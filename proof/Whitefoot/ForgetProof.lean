@@ -484,14 +484,14 @@ private theorem goto_unstep {x y : Strand P} {p : P} (h : x.unstep = y.unstep) :
     have heq := congrArg (fun t : Strand P => { t with frames := { f with point := p } :: fs }) h
     exact heq
 
-private theorem changeSteps_reach (st : Strand P) (k : Nat) :
+theorem changeSteps_reach (st : Strand P) (k : Nat) :
     ({ st with steps := k } : Strand P).reach = st.reach := rfl
 
-private theorem changeSteps_writes (st : Strand P) (k : Nat) :
+theorem changeSteps_writes (st : Strand P) (k : Nat) :
     ({ st with steps := k } : Strand P).writes = st.writes := rfl
 
-private theorem changeSteps_reached (st : Strand P) (k : Nat) (p : Place) :
-    ({ st with steps := k } : Strand P).reached p = st.reached p := rfl
+theorem changeSteps_reached (st : Strand P) (k : Nat) :
+    ({ st with steps := k } : Strand P).reached = st.reached := rfl
 
 set_option maxHeartbeats 2000000 in
 private theorem Agree.control (h : Agree T U a b) (env : Env) (st : Strand P) (k : Nat) (f : Frame P)

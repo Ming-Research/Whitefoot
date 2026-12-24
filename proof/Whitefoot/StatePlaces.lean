@@ -1,0 +1,176 @@
+import Whitefoot.StateTypes
+
+/-!
+# The rows and a reading's setting select the same places
+
+The machine finds the parts of a place by the rows' parameters
+(`RowParams.step`, `.subscript`, `.measure`), and the symbolic state finds
+them by its setting (`σ.field`, `.payloadField`, `.slot` below `.slotsPath`,
+`.measure`). An act of the state describes the row's access only where both
+select one place. `PlacesRead` says that they do, at each step of each place
+the source writes, by the type the step's base has there; and so for the
+other parts of a value the rows and the symbolic code find apart from each
+other: a constructed, matched or destructured value's fields, a result list's
+values, what a propagation passes on and the bindings an edge releases.
+
+Where a parameter of the rows gives no answer, the row stops outside the
+model, and nothing is asked. So a reading gives no subscript cell at a step
+that selects an element of a run, which the rows take from the run itself
+(`withElement`), and none at a base whose subscript selects no one slot. The
+rows look a field up by its name alone (`RowParams.step`), so a source that
+declares one name at two indices has no answer there either.
+-/
+
+namespace Kernel
+
+variable {σ : StateSetting}
+
+/-! ## A step -/
+
+/-- The setting reads a measure of a type as the rows do: a constant, or the
+word stored at a path. The length of a run is a value of the reference to it,
+and no part of a place. -/
+def MeasureSelects (σ : StateSetting) (t : σ.Ty) (m : String) : MeasureRead → Prop
+  | .constant n => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true → σ.measure t m w = some (n : Int)
+  | .word path => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
+      ∃ z, w.at? path = some (.int 64 false z) ∧ σ.measure t m w = some z
+  | .elements => True
+
+/-- The setting selects the slot of each offset below the length that a
+subscript cell does, by the head and the capacity the value stores where the
+cell reads them. -/
+def SlotSelects (σ : StateSetting) (t : σ.Ty) (sub : Subscript) : Prop :=
+  ∀ w, σ.typed w t = true → ∃ n h c : Nat, σ.measure t "len" w = some (n : Int) ∧
+    (sub.reads = true → w.at? [Layout.head] = some (.int 64 false h) ∧ w.at? [Layout.cap] = some (.int 64 false c)) ∧
+    (sub.reads = false → h = 0 ∧ c = 0) ∧
+    ∀ z : Nat, z < n → ∃ k, σ.slot t w (z : Int) = some k ∧
+      σ.toRelSetting.slotPath t k = Layout.slotPath (sub.slot h c z)
+
+/-- What the rows' subscript cell at a bracketed step is of the type `t`: for a
+range, the cell the setting forms runs of `t` with (`σ.rangeCells`); for one
+element, a cell that selects the setting's slots. -/
+def SubscriptSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : σ.Ty) (s : Tree) : Prop :=
+  ∀ sub, prm.subscript src s = some sub →
+    if hasNode s.kids "range_tail" = true then ∃ tc, σ.rangeCells = some tc ∧ tc.subscript t = sub else SlotSelects σ t sub
+
+/-- The setting takes a place's step from a base of the type `t` as the rows
+do. A name is a measure only as a place's last step (`measured?`). -/
+def StepSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : σ.Ty) (last : Bool) (s : Tree) : Prop :=
+  match s.kids with
+  | [.leaf _, .leaf f] =>
+    match (if last then prm.measure src s else none) with
+    | some how => MeasureSelects σ t f.text how
+    | none => ∀ i, prm.step src (.field f.text) = some i → (σ.field t f.text).map (·.1) = some i
+  | [.leaf _, .leaf v, .leaf _, .leaf f] =>
+    ∀ i, prm.step src (.payload v.text f.text) = some i → (σ.payloadField t v.text f.text).map (·.1) = some i
+  | .leaf _ :: _ :: _ => SubscriptSelects prm src σ t s
+  | _ => True
+
+/-- The setting takes each of a place's steps as the rows do, from a base of
+the type `t`, and knows the type each step but the last reaches. After a
+range step the base is a run of the same elements. -/
+def StepsSelect (prm : RowParams) (src : Source) (σ : StateSetting) : σ.Ty → List Tree → Prop
+  | _, [] => True
+  | t, s :: rest => StepSelects prm src σ t rest.isEmpty s ∧
+      (hasNode s.kids "range_tail" = true → StepsSelect prm src σ t rest) ∧
+      (hasNode s.kids "range_tail" = false → rest ≠ [] → ∀ step, wildStep s = some step →
+        ∃ u, pathTy σ t [step] = some u ∧ StepsSelect prm src σ u rest)
+
+/-- The binding in scope a place starts from, whether its first step selects
+that binding's referent, and its steps below. -/
+def placeBase? (f : SourceFn) (pos : SPos) (p : Tree) : Option (String × Bool × List Tree) :=
+  match p.kids with
+  | .node "pbase" [.leaf x] :: steps => (List.lookup x.text (scopeAt f pos)).map fun b =>
+      let held := (steps.take 1).any isReferentStep
+      (b, held, if held then steps.drop 1 else steps)
+  | _ => none
+
+/-- The type a place's steps are taken from: its base binding's, or its
+referent's. -/
+def baseTy (σ : StateSetting) (rootTy : String → Option σ.Ty) (b : String) (held : Bool) : Option σ.Ty :=
+  if held then (rootTy b).bind σ.referent else rootTy b
+
+/-- The setting takes the steps of a place at a position as the rows do, from
+the type its base has. -/
+def PlaceSelects (prm : RowParams) (src : Source) (f : SourceFn) (rootTy : String → Option σ.Ty) (pos : SPos)
+    (p : Tree) : Prop :=
+  ∀ b held steps, placeBase? f pos p = some (b, held, steps) →
+    ∃ t, baseTy σ rootTy b held = some t ∧ StepsSelect prm src σ t steps
+
+/-! ## The parts of an aggregate -/
+
+/-- What the rows take a variant for is what the setting does: its tag, and
+the index of each payload field. -/
+def VariantRead (σ : StateSetting) (t : σ.Ty) (v : String) (tag : Nat) (fields : List String) : Prop :=
+  (σ.variants t).bind (indexIn v) = some tag ∧
+    ∀ (k : Nat) (g : String), fields[k]? = some g → (σ.payloadField t v g).map (·.1) = some k
+
+/-- The same of a struct, which has no variant and the tag 0. -/
+def StructRead (σ : StateSetting) (t : σ.Ty) (tag : Nat) (fields : List String) : Prop :=
+  σ.variants t = none ∧ tag = 0 ∧ ∀ (k : Nat) (g : String), fields[k]? = some g → (σ.field t g).map (·.1) = some k
+
+/-- The type a destructuring names, as its row resolves it. -/
+def destructuredPath (s : Tree) : List String :=
+  match s.kids with
+  | _ :: .leaf t :: _ => [t.text]
+  | _ :: n :: _ => calleePath (n.tokens.length * 4 + 8) n
+  | _ => []
+
+/-- What a propagation passes on of a value of a type: a success's payload,
+and a failure whose value is the one a construction of the failure's payload
+makes at the function's result type [ERR-3]. -/
+def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty) (result : Option σ.Ty) (w : Owned) :
+    Prop :=
+  ∃ (vs : List String) (tag : Nat) (parts : Parts), σ.variants t = some vs ∧ w = .agg false tag parts ∧
+    (indexIn "Ok" vs = some tag → ∃ k y, (σ.payloadField t "Ok" "value").map (·.1) = some k ∧
+      parts.get? k = some (some y) ∧ prm.outcome src w = .ok (true, y)) ∧
+    (indexIn "Err" vs = some tag → ∃ k y r failure, (σ.payloadField t "Err" "error").map (·.1) = some k ∧
+      parts.get? k = some (some y) ∧ result = some r ∧ (σ.variants r).bind (indexIn "Err") = some failure ∧
+      (σ.payloadField r "Err" "error").map (·.1) = some 0 ∧
+      prm.outcome src w = .ok (false, .agg false failure (Parts.ofList [some y])))
+
+/-! ## The condition -/
+
+/-- The rows and the setting select the same places.
+
+- `places`: under the types `TypesRead` gives a function's bindings, each
+  place the source writes takes the same step in both: a field's and a payload
+  field's index, a subscript's slot with the path to it, a measure's value and
+  a run's slots.
+- `constructions`, `arms`, `destructured`: a constructed value has the tag and
+  the order of fields its type has, and an arm or a destructuring reads the
+  fields its variant or struct has.
+- `lists`: a result list's values are the fields of its one value, in order.
+- `outcomes`: a propagation finds the success and the failure the setting's
+  `Ok` and `Err` are (`OutcomeRead`).
+- `releases`, `remains`: an edge releases whole bindings of its activation,
+  the ones the symbolic code consumes (`releasedRoots`), and what a move out
+  of a part leaves is what the bindings it ends still hold [STOR-3, WIN-3]. -/
+structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
+  places : ∀ f ∈ src.fns, ∃ rootTy : String → Option σ.Ty, AllGiven (typeEquations prm sp src f rootTy) ∧
+    ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
+  constructions : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
+    x.2.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .construction tag fields →
+    sp.exprTy f x.1 x.2 = some t →
+    StructRead σ t tag fields ∨ ((∀ g ∈ fields, σ.field t g = none) ∧ VariantRead σ t (calleeVariant ck) tag fields)
+  arms : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ arm ∈ armsOf x.2, ∀ (n : Tok) (tag : Nat) (fields : List String)
+      (e : Tree) (t : σ.Ty),
+    firstLeaf? arm.kids = some n → n.shape = .upper → prm.callee src [n.text] = .construction tag fields →
+    ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
+    sp.exprTy f x.1 (dispatchedExpr e) = some t → VariantRead σ t n.text tag fields
+  destructured : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, hasNode x.2.stmt.kids "fieldbind_list" = true →
+    x.2.stmt.prod = "let_stmt" → ∀ (p : Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
+    x.2.stmt.kids.find? (·.prod == "place") = some p →
+    prm.callee src (destructuredPath x.2.stmt) = .construction tag fields →
+    sp.exprTy f x.1 (placeExpr p) = some t → StructRead σ t tag fields
+  lists : ∀ f ∈ src.fns, f.results.length ≠ 1 → ∀ d, sp.declared f.name = some d → ∀ (k : Nat) (r : String),
+    f.results[k]? = some r → (σ.field d.resultTy r).map (·.1) = some k
+  outcomes : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ (e : Tree) (t : σ.Ty), propagated? x.2.stmt = some e →
+    sp.exprTy f x.1 e = some t → ∀ w, σ.typed w t = true →
+    OutcomeRead σ prm src t ((sp.declared f.name).map (·.resultTy)) w
+  releases : ∀ (pt : SourcePt) (act : ActId) (gone : List String),
+    (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act)
+  remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String) (left : List (Place × (Owned → List ObjId))),
+    prm.remaining pt act ended = some left → left.map (·.1) = ended.map (Place.binding act)
+
+end Kernel

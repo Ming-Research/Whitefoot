@@ -44,7 +44,7 @@ use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrPlaceId, IrVa
 pub(super) type Names = Option<Rc<HashSet<ValueId>>>;
 
 /// The inputs of a join formed so far, and what they name together.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Inputs {
     values: Vec<ValueId>,
     /// At least as many as the distinct values they name.
