@@ -2003,7 +2003,7 @@ def RowRun.formations (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
     resolveFormation d.context val s d.f.act (boundSoFar d.f.act prior) p = some sel ∧
     (d.captures (pre ++ [e])).refs.lookup name = some (some sel) ∧
     (∃ t, d.b.decl? name = some (t, .ref) ∧
-      RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t sel = true) ∧
+      sourcePlaced d.R.tc s (d.R.rootTy d.st.frames s) d.b p t sel = true) ∧
     RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act a.refs p = some sel ∧
     RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (boundSoFar d.f.act prior) p = some sel

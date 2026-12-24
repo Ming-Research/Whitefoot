@@ -1372,6 +1372,7 @@ theorem rowTailSelections : RowTailSelections := by
     simp [paramTys, d.body, param]
   obtain ⟨now, hnow, typedNow⟩ := any_witness (argument_at args _ _ i p t sources hp tyAt)
   obtain ⟨y, hy, ty⟩ := any_witness typedNow
+  replace ty := placed_of_source ty
   have nd := fresh_noDeref hy
   have notState : ∀ z, p.root ≠ .state z := place_not_state d.toRowRun callMem (ref_place hmem)
   -- The stores agree between the positions.

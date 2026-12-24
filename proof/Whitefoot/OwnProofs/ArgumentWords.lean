@@ -35,6 +35,29 @@ theorem Passes.calledRow {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args
   rcases h with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩ <;>
     exact ⟨ws, by simp [Ev.calledRow, body]⟩
 
+/-- A typed reference argument starts at no saved target of a parameter. -/
+theorem Passes.direct {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {e : Ev Ty}
+    {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
+    (h : Passes prog e cb args off) (typed : evTyped tc prog fn b e = true) (actual : args[i]? = some (.ref p))
+    (param : cb.params[i + off]? = some (x, t, mode)) : ∀ y, p.root ≠ .refParam y := by
+  have all : argsTyped tc b cb args off = true := by
+    rcases h with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩
+    · simp only [evTyped, body, Bool.and_eq_true] at typed
+      exact typed.1.1
+    · cases ty : b.placeTy tc q with
+      | none => simp [evTyped, body, ty] at typed
+      | some tp =>
+        simp only [evTyped, body, ty, Bool.and_eq_true] at typed
+        exact typed.2
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 i
+    (List.mem_range.mpr (List.getElem?_eq_some_iff.mp actual).1)
+  intro y eq
+  obtain ⟨r, steps⟩ := p
+  cases eq
+  cases mode with
+  | own => simp [actual, param] at one
+  | ref => cases steps <;> simp [actual, param, argumentReferentTyped] at one
+
 /-- An argument for a parameter the callee's row writes crosses no measure
 [TYPE-2]. -/
 theorem Passes.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
@@ -159,20 +182,8 @@ theorem RowContext.argument_strict (d : RowContext C P Ty) {pre post : List (Ev 
   refine Bool.eq_false_iff.mpr fun word => ?_
   have here := back word
   have mem : e ∈ d.node.evs := by rw [split]; simp
-  have place : p ∈ e.places := by
-    have arg : Arg.ref p ∈ args := List.mem_of_getElem? actual
-    rcases passes with ⟨f, ws, dest, tail, rfl, _, _⟩ | ⟨q, f, ws, rfl, _, _⟩
-    · exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, arg, rfl⟩)
-    · exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, arg, rfl⟩)
-  have root : ∀ y, p.root ≠ .refParam y := by
-    have allowed := nodeFormed_of_programFormed d.reached.1.2.1 (RowEditEvents.node_at d.toRowRun)
-    simp only [nodeFormed, Bool.and_eq_true] at allowed
-    have projected : e.projectionsFormed d.context.body = true := by
-      have all : d.node.evs.all (Ev.projectionsFormed d.context.body) = true := by simp only [allowed]
-      exact List.all_eq_true.mp all e mem
-    intro y eq
-    have check := List.all_eq_true.mp projected p place
-    simp [eq] at check
+  have root : ∀ y, p.root ≠ .refParam y :=
+    passes.direct (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem).1 actual param
   obtain ⟨G, entry⟩ := d.shares
   have shared := d.sharedAtBoundary RowShares.rowBoundaryWitnesses entry cut
   have valid : ∀ name, holderOf d.context p = some name →

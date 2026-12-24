@@ -472,9 +472,7 @@ def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
   | _ => true
 
 /-- A projection from a reference variable must start at its referent
-[TYPE-7, REF-1]. No written place starts at the saved target of a parameter
-(`refParam`), which belongs to resolved locations: the source names the
-parameter's binding. A range, a payload selection and an end take project
+[TYPE-7, REF-1]. A range, a payload selection and an end take project
 from their base even when the base has no written steps. Passing a
 reference variable as a reference argument projects nothing. -/
 def Ev.projectionsFormed (b : Body Ty) (e : Ev Ty) : Bool :=
@@ -485,7 +483,6 @@ def Ev.projectionsFormed (b : Body Ty) (e : Ev Ty) : Bool :=
     match p.root with
     | .binding x =>
       (!projectsBase && p.steps.isEmpty) || !b.isRef x || p.steps.head? == some .deref
-    | .refParam _ => false
     | _ => true
 
 /-- An assignment that displaces an old value gives its temporary the type
@@ -3250,11 +3247,22 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) 
     pendingFit c store st0 node.evs ctl.pendingDest &&
     writesMatchSources c before (RowEvent.accesses evs) st0 node.evs ctl
 
+/-- What a reference to `want` formed at the written place `p` may select. A
+place written at the saved target of a parameter, which passes the parameter's
+binding, selects a descriptor word only where it may name one
+(`Loc.mayWord`). -/
+def sourcePlaced (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (p : RPlace Ty)
+    (want : Ty) (sel : Sel) : Bool :=
+  RowEdit.selectionTyped tc s rt want sel ||
+    ((match p.root with
+      | .refParam _ => (Loc.path p).mayWord b
+      | _ => true) && RowEdit.selectionPlaced tc s rt want sel)
+
 /-- At the boundary where a source is evaluated, check its actual route
 and final selection. All the binders of a selection share these inputs. -/
 def sourceTyped (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty)
     (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty) (t : Ty) : Bool :=
-  (RowEdit.fresh c val entry now rt act refs p).any (RowEdit.selectionPlaced c.tc now rt t)
+  (RowEdit.fresh c val entry now rt act refs p).any (sourcePlaced c.tc now rt c.body p t)
 
 /-- Each argument is formed after the accesses of the preceding arguments.
 For an update the target has already been read or taken [OP-12]. -/

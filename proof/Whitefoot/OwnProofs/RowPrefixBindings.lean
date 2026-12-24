@@ -2015,6 +2015,7 @@ theorem RowRun.keys_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
   have sameSel := Option.some.inj
     ((RowEdit.fresh_resolves fresh).symm.trans (d.formation_entry_agrees boundary hs resolved))
   subst selected
+  replace typed := placed_of_source typed
   refine ⟨tk, placed, isSet, fresh, ?_⟩
   -- A key set is no descriptor word: a word's type is primitive.
   cases sel with

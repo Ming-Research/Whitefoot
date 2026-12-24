@@ -3430,7 +3430,7 @@ private theorem argumentSources_at {before : Nat → Option Store} {rt : Store �
         obtain ⟨now, snap, source⟩ := any_witness (Bool.and_eq_true_iff.mp h).1
         unfold sourceTyped at source
         obtain ⟨x, fresh, ty⟩ := any_witness source
-        exact ⟨now, x, by simpa [earlierAccesses] using snap, fresh, ty⟩
+        exact ⟨now, x, by simpa [earlierAccesses] using snap, fresh, placed_of_source ty⟩
       | succ i =>
         simp only [List.getElem?_cons_succ] at hi ht
         cases a with

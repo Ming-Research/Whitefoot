@@ -268,10 +268,10 @@ theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b 
     rcases Bool.or_eq_true_iff.mp placed with typed | word
     · exact part (by simpa only [RowEdit.selectionTyped, beq_iff_eq] using typed)
     · obtain ⟨unwritten, placed⟩ := Bool.and_eq_true_iff.mp word
-      rcases selectionPlaced_one.mp placed with typed | ⟨rfl, word⟩
+      rcases selectionPlaced_one.mp placed with typed | ⟨rfl, position⟩
       · exact part typed
       · refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨unwritten, ?_⟩))
-        exact bindingWord_iff.mpr ⟨q, _, stored, word_of_occupied word (occupied ok.1)⟩
+        exact bindingWord_iff.mpr ⟨q, _, stored, word_of_occupied position (occupied ok.1)⟩
   | range base es =>
     simp only [Held.sel?, Option.some.injEq] at held
     subst held

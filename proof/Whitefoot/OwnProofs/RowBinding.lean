@@ -1769,43 +1769,6 @@ private theorem event_formed {e : Ev Ty} (he : e ∈ d.node.evs) : e.referentFor
   simp only [nodeFormed, Bool.and_eq_true] at allowed
   exact List.all_eq_true.mp allowed.1.2 e he
 
-/-- No written place of an event starts at the saved target of a parameter. -/
-theorem written_root {d : RowContext C P Ty} {e : Ev Ty} {p : RPlace Ty} {name : String} (he : e ∈ d.node.evs)
-    (place : e.formedPlace d.context name = some p) : ∀ y, p.root ≠ .refParam y := by
-  have allowed := nodeFormed_of_programFormed d.reached.1.2.1 (nodeAt_binding (d := d))
-  simp only [nodeFormed, Bool.and_eq_true] at allowed
-  have projected : e.projectionsFormed d.context.body = true := by
-    have all : d.node.evs.all (Ev.projectionsFormed d.context.body) = true := by simp only [allowed]
-    exact List.all_eq_true.mp all e he
-  unfold Ev.projectionsFormed at projected
-  have base {q : RPlace Ty} (mem : q ∈ e.places) : ∀ y, q.root ≠ .refParam y := by
-    intro y eq
-    have check := List.all_eq_true.mp projected q mem
-    simp [eq] at check
-  intro y eq
-  cases e with
-  | formRef x q =>
-    by_cases same : (x == name) = true
-    · simp only [Ev.formedPlace, same, ite_true, Option.some.injEq] at place
-      exact base (q := q) (by simp [Ev.places]) y (place ▸ eq)
-    · simp [Ev.formedPlace, same] at place
-  | formRange x q lo hi =>
-    by_cases same : (x == name) = true
-    · simp only [Ev.formedPlace, same, ite_true] at place
-      obtain ⟨t, _, rfl⟩ := Option.map_eq_some_iff.mp place
-      exact base (q := q) (by simp [Ev.places]) y eq
-    · simp [Ev.formedPlace, same] at place
-  | formEntries x q keys i =>
-    by_cases same : (x == name) = true
-    · simp only [Ev.formedPlace, same, ite_true, Option.some.injEq] at place
-      subst p
-      exact base (q := q) (by simp [Ev.places]) y eq
-    · simp [Ev.formedPlace, same] at place
-  | selectRef q tag bs =>
-    obtain ⟨⟨_, i⟩, _, rfl⟩ := Option.map_eq_some_iff.mp place
-    exact base (q := q) (by simp [Ev.places]) y eq
-  | _ => cases place
-
 theorem event_clean {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) :
     (evStep d.context (d.captures pre).input e).2 = [] := by
   have yes := event_not_rejected d.reached.1.1 (nodeAt_binding (d := d)) pre e post split
@@ -1915,7 +1878,7 @@ private theorem binding_formation {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {
         some (s, sel, reads) ∧
       resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel ∧
       d.b.decl? holder.name = some (t, .ref) ∧
-      RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t sel = true ∧
+      sourcePlaced d.R.tc s (d.R.rootTy d.st.frames s) d.b p t sel = true ∧
       RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
         (d.captures pre).refs p = some sel := by
   obtain ⟨p, sel, reads, place, capture, _, _, ⟨t, decl, layout⟩, fresh, _⟩ := forms _ bound
@@ -1982,10 +1945,20 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (targets : holder.targets = resolve (d.captures pre).input p)
     (ready : FirstEvent.Ready d.context (d.captures pre).input p)
     (noDeref : .deref ∉ (writtenSteps d.context p).2)
-    (layout : RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t sel = true) :
+    (layout : sourcePlaced d.R.tc s (d.R.rootTy d.st.frames s) d.b p t sel = true) :
     RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true ∨
       (holder.targets.any (Loc.mayWord d.b) = true ∧
         RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t sel = true) := by
+  rcases Bool.or_eq_true_iff.mp layout with typed | marked
+  · exact .inl typed
+  obtain ⟨start, layout⟩ := Bool.and_eq_true_iff.mp marked
+  by_cases saved : ∃ y, p.root = .refParam y
+  · obtain ⟨y, root⟩ := saved
+    refine .inr ⟨?_, layout⟩
+    rw [targets]
+    have only : resolve (d.captures pre).input p = [.path p] := by simp [resolve, root]
+    simpa [only, root] using start
+  have written : ∀ y, p.root ≠ .refParam y := fun y eq => saved ⟨y, eq⟩
   cases sel with
   | elems b es => exact .inl (by rwa [selectionPlaced_elems] at layout)
   | one q =>
@@ -2003,7 +1976,7 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
       rw [← d.written_lookup before source user]
       exact prefix_newest path (d.cut_claims before) d.f.act name stored
     exact source_marked_here (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
-      shared ready.1 noDeref (written_root he place) lookup fresh word
+      shared ready.1 noDeref written lookup fresh word
 
 /-- A place an event reads its keys from resolves, in the state before the
 event, to a location typed there that selects what the event reads. -/
@@ -2203,7 +2176,7 @@ theorem binding_witness_at {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior
     ((RowEvent.accesses x.prior).length + 1) x.after lo hi x.snapshot_after
   have roots : ∀ q ∈ sel.places, q.root ≠ .binding d.f.act holder.name := by
     intro q hq eq
-    have typed := selection_roots_typed layout q hq
+    have typed := selection_roots_typed (placed_of_source layout) q hq
     rw [eq, binding_untyped (d := d) he bound] at typed
     simp at typed
   exact ⟨sel, l, pick', mem, write, roots,

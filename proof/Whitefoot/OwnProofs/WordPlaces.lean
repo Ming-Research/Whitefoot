@@ -85,6 +85,13 @@ theorem placed_of_typed {sel : Sel} (h : RowEdit.selectionTyped tc s rt want sel
     RowEdit.selectionPlaced tc s rt want sel = true := by
   simp [RowEdit.selectionPlaced, h]
 
+/-- What a formed reference selects is placed. -/
+theorem placed_of_source {b : Body Ty} {p : RPlace Ty} {sel : Sel}
+    (h : sourcePlaced tc s rt b p want sel = true) : RowEdit.selectionPlaced tc s rt want sel = true := by
+  rcases Bool.or_eq_true_iff.mp h with typed | word
+  · exact placed_of_typed typed
+  · exact (Bool.and_eq_true_iff.mp word).2
+
 /-- What `wordTyped` asks: a word of a storage that is a part of its root. -/
 theorem wordTyped_iff : wordTyped tc s rt want q = true ↔
     ∃ z i T t, q = Place.below z [i] ∧ i < Layout.slots ∧ want = tc.word ∧ rt z.root = some T ∧
