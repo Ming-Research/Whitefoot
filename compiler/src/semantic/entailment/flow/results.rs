@@ -2072,6 +2072,7 @@ fn probe(flag: Bool, inner: Bool) -> result: u64 pure {
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations: Vec::new(),

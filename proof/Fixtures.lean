@@ -166,6 +166,8 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsMore
+import Fixtures.CleanupMachines
+import Fixtures.MemberPairs
 import Fixtures.CleanupCutByOrder
 import Fixtures.FrameReads
 import Fixtures.ExchangeCounterexamples
@@ -178,6 +180,8 @@ import Fixtures.MemberOrigins
 import Fixtures.RaceParts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
+import Fixtures.SerialOwed
+import Fixtures.SerialShared
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
 import Fixtures.JoinHandleProof

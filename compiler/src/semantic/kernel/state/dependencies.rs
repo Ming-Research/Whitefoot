@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 
 use super::accesses::{Access, AccessKind, Accessed};
+use super::sides::Through;
 use super::table::Subscripts;
 use super::targets::{From, Naming, Offset, Origin, Raw};
 use super::values::ValueId;
@@ -67,6 +68,7 @@ impl State<'_> {
                 kind: AccessKind::Read,
                 place: Accessed::Unresolved { within: None },
                 argument: None,
+                through: Through::Itself,
             });
         }
         Ok(())
