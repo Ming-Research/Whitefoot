@@ -247,6 +247,15 @@ import Whitefoot.SecondCase
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
+import Whitefoot.StateJudgments
+import Whitefoot.StateTypes
+import Whitefoot.StatePlaces
+import Whitefoot.StateRows
+import Whitefoot.StateReading
+import Whitefoot.StateTypesProof
+import Whitefoot.StatePlacesProof
+import Whitefoot.StateRowsProof
+import Whitefoot.StateReadingProof
 import Whitefoot.SecondCaseBodies
 import Whitefoot.SecondCaseStatements
 import Whitefoot.SecondCaseProof.Parses
@@ -1045,6 +1054,8 @@ import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
+import Whitefoot.DescribeStatements
+import Whitefoot.DescribeProof.Compose
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
