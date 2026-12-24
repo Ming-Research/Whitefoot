@@ -456,7 +456,7 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact goes_joined (hSite _ _ _ _ _ (by assumption)).1 (hSite _ _ _ _ _ (by assumption)).2.2
       | split
       | (dsimp only)
-      | (refine fine_of_one ?_)
+      | apply fine_of_one
 
 theorem listEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) :
