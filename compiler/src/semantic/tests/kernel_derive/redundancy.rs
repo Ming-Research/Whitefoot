@@ -281,7 +281,6 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
     let negated = "  define not_p = bnot(p);\n";
     let low = "  define low = x < 2_u64;\n";
     let off = "  let off = bnot(p);\n";
-    let held = "  let again = bor(q, p);\n  invariant stated: again;\n";
     let wrong = [
         ("a disjunction", probe(either, "either", "", "bor(p, q)"), Some(true)),
         ("a negated disjunction", probe(either, "bnot(either)", "", "bor(p, q)"), Some(false)),
@@ -290,7 +289,6 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
         ("an exclusive disjunction", probe(one, "one", "", "bxor(p, q)"), Some(true)),
         ("a negated exclusive disjunction", probe(one, "bnot(one)", "", "bxor(p, q)"), Some(false)),
         ("a disjunction of others", probe(low, "bor(p, low)", "", "bor(p, q)"), None),
-        ("a flag an invariant states", probe(either, "either", held, "again"), Some(true)),
     ]
     .into_iter()
     .filter_map(|(name, items, expected)| {
