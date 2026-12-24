@@ -669,7 +669,7 @@ theorem releaseGoes (facts : MemberFacts c env J V den T m) (live : m.ended = no
   refine ⟨n', e, hstepM, fun stepM => ⟨pm ++ rest, commit nn eN,
     { t with steps := t.steps + 1, pending := pn ++ ts }, nextLook look rfl strandsM, ?_, ?_, activeN⟩⟩
   case refine_2 =>
-    rw [if_pos programM]
+    rw [ite_eq_left programM]
     exact consumes_match stepN addsM addsN (consumed (src := .strand y) F.frame stepN getN putN addsN)
       (edited.place p same)
   have countsM : ∀ o, (commit n' e).counts o = m.counts o :=
@@ -705,7 +705,7 @@ theorem dropGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)
   obtain ⟨n', e, hstepM⟩ := dropRuns (st := { st with steps := st.steps + 1, pending := rest }) clean
   refine ⟨n', e, hstepM, fun stepM => ⟨[] ++ rest, commit nn eN,
     { t with steps := t.steps + 1, pending := [] ++ ts }, nextLook look rfl (dropStrands hstepM framesM), ?_,
-    Eq.mpr (if_pos rfl) (quiet_match stepN (ReplayCleanup.dropFacts hstepM).2.2.2
+    Eq.mpr (ite_eq_left rfl) (quiet_match stepN (ReplayCleanup.dropFacts hstepM).2.2.2
       (ReplayCleanup.dropFacts hstepN).2.2.2), activeN⟩⟩
   have countsM : ∀ o, (commit n' e).counts o = m.counts o :=
     fun o => ReplaySteps.pendingCounts (n := n') hstepM o

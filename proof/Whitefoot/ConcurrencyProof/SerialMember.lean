@@ -304,7 +304,7 @@ theorem memberStands : MemberStands := by
   obtain ⟨st, k, h⟩ := runner faithful run
   have between := running_between faithful run
   obtain ⟨b, ids, wait, cells⟩ := waits_under between.state h.waiter h.listed h.look h.live h.taken
-  obtain ⟨y', look, bare, agree⟩ := h.stage.starter run.listed h.waiter h.known
+  obtain ⟨y', look, bare, agree⟩ := between.starter run.listed h.waiter h.known
   rw [h.waiter.id, run.starter] at look
   obtain rfl : y = y' := Option.some.inj look
   rw [run.first] at bare
