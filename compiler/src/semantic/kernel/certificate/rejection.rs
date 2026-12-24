@@ -120,10 +120,10 @@ pub(crate) enum Condition {
     Repeated { earlier: String },
     /// The step is not derived in the entering state.
     Derivation,
-    /// The product of the multiplicity with the term numbered `term` (from
-    /// 1) folds to no exact multiplication. With `iteration` the term is one
-    /// of a separation certificate's two names, whose product is one the
-    /// loop's body forms.
+    /// The product of the multiplicity with the term numbered `term`, from 1,
+    /// folds to no exact multiplication. With `iteration` the term is one of
+    /// a separation certificate's two names, whose product is one the loop's
+    /// body forms.
     Fold { term: usize, iteration: bool },
 }
 
