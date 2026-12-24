@@ -191,8 +191,9 @@ def ends : List Asked := [
     (decls := pairOnly) (invariants := smallLeft),
   asked "a written referent left above its invariant" "of(p: &Pair) -> r: unit writes(p)" []
     ["set p^.left = 9_u64;", "return unit;"] ["exit"] (decls := pairOnly) (invariants := smallLeft),
-  asked "a written referent left at its invariant" "of(p: &Pair) -> r: unit writes(p)" []
-    ["set p^.left = 3_u64;", "return unit;"] [] (decls := pairOnly) (invariants := smallLeft)]
+  -- The stand-in reads a field of a value only where a construction made the value.
+  asked "a written referent given a value at its invariant" "of(p: &Pair) -> r: unit writes(p)" []
+    ["set p^ = Pair(left: 3_u64, right: 2_u64);", "return unit;"] [] (decls := pairOnly) (invariants := smallLeft)]
 
 /-! ## A shared object's state on each way out of the block [SHARE-2] -/
 
@@ -214,5 +215,35 @@ def leavings : List Asked := [
 
 #eval FirstCaseCorners.expectNone "what a state refuses" <|
   (rows ++ places ++ subscripts ++ invariants ++ ends ++ leavings).flatMap (·.problems)
+
+/-! ## The length of a formed run [REF-4]
+
+The one measure `len` of a run's reference equals its endpoints' difference. -/
+
+/-- What the state at the end of a function `of` with this body says of
+`part^.len`: whether it derives that it is `n`, and the facts that name the
+value the read stands for. -/
+def partLength (body : List String) (n : Int) : List String :=
+  match treeOf (fnProgram arrayOnly [] body) with
+  | none => ["the text derives no tree"]
+  | some tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    let c := Kernel.srcCode (paramsFor []) (sourceParams src (fnInfos tree src d) d) src
+    match (statesOf c srcDerives).lookup { fn := "of", pos := [body.length - 1] } with
+    | none => ["no state"]
+    | some st =>
+      let len : Term := .measure (.deref (.name "part")) "len"
+      let is := fun op => Stated.rel (.cmp op len (.lit 64 false n))
+      if srcDerives st (.entails [] (is .le)) && srcDerives st (.entails [] (is .ge)) then []
+      else
+        let (view, m) := st.valuesFor ["part"] (requests := some (is .le).readUses)
+        let named := (view.facts.filter fun f => (m.length "part").any f.stated.names.contains).map (·.id)
+        [s!"part^.len is not derived to be {n}: it reads {m.length "part"}, which the facts {named} name; formation gives " ++
+          s!"{(st.facts.filter (·.source == .formation)).map fun f => (f.id, f.stated.names)}"]
+
+#eval FirstCaseCorners.expectNone "a run's length" <|
+  partLength ["let part = &v^[1_u64..3_u64];", "return 0_u64;"] 2 ++
+  partLength ["let whole = &v^[0_u64..4_u64];", "let part = &whole^[1_u64..2_u64];", "return 0_u64;"] 1
 
 end StateJudgmentsTesting

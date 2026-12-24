@@ -46,17 +46,21 @@ theorem postulated_types : TypesRead firstCaseSource firstCaseParams postulated 
   · intro ty w z h hw applied
     exact firstCaseTypes_read.next ty w z h hw applied
 
-theorem postulated_reads (bound : List (String × Owned)) :
-    StateReading firstCaseSource firstCaseParams postulated bound := by
-  have true_ := firstCaseReading bound
-  exact { true_ with
-    types := postulated_types
-    declared := by
-      intro f hf d hd
-      have same : postulated.declared f.name = (stateParamsOf firstCaseParams firstCaseSource).declared f.name := by
-        show (if (f.name == "std::process::exit_status") = true then _ else _) = _
-        rw [if_neg (by simpa using noHostName f hf)]
-      exact true_.declared f hf d (same ▸ hd) }
+/-- No reading of the program: a caller is told `0 == 1` after a call whose
+declaration promises nothing [CALL-6, PRE-1]. -/
+example (bound : List (String × Owned)) : True := by
+  fail_if_success
+    have : StateReading firstCaseSource firstCaseParams postulated bound := by
+      have true_ := firstCaseReading bound
+      exact { true_ with
+        types := postulated_types
+        declared := by
+          intro f hf d hd
+          have same : postulated.declared f.name = (stateParamsOf firstCaseParams firstCaseSource).declared f.name := by
+            show (if (f.name == "std::process::exit_status") = true then _ else _) = _
+            exact ite_eq_right (by simpa using noHostName f hf)
+          exact true_.declared f hf d (same ▸ hd) }
+  trivial
 
 /-! ## An effect row the source does not write -/
 
@@ -98,94 +102,98 @@ theorem unwriting_types : TypesRead secondCaseSource secondCaseParams unwriting 
   · intro ty w z h hw applied
     exact secondCaseTypes_read.next ty w z h hw applied
 
-theorem unwriting_reads (bound : List (String × Owned)) :
-    StateReading secondCaseSource secondCaseParams unwriting bound := by
-  have true_ := secondCaseReadingTrue bound
-  exact {
-    table := true_.table
-    operation := true_.operation
-    occurrence := by
-      refine ⟨MT.ownedTy?, ?_, ?_⟩
-      · intro t bits signed w ht hw
-        cases ownedTy_some ht
-        exact mtTyped_int hw
-      · intro st r args inv bounds occ h
-        unfold unwriting at h
-        dsimp only at h
-        split at h
-        · split at h
-          · split at h <;> exact absurd h (by simp)
-          · exact absurd h (by simp)
-        · exact occurrence_of_map h
-    always := by
-      intro st r args h ws hl hw
-      unfold unwriting at h
-      dsimp only at h
-      split at h
-      · rename_i hrow
-        split at h
-        · rename_i x ty htargs hty
+/-- No reading of the program: a caller is told that `fill` changes nothing it
+passes, and the source's row says it may [EFF-1, EFF-5]. -/
+example (bound : List (String × Owned)) : True := by
+  fail_if_success
+    have : StateReading secondCaseSource secondCaseParams unwriting bound := by
+      have true_ := secondCaseReadingTrue bound
+      exact {
+        table := true_.table
+        operation := true_.operation
+        occurrence := by
+          refine ⟨MT.ownedTy?, ?_, ?_⟩
+          · intro t bits signed w ht hw
+            cases ownedTy_some ht
+            exact mtTyped_int hw
+          · intro st r args inv bounds occ h
+            unfold unwriting at h
+            dsimp only at h
+            split at h
+            · split at h
+              · split at h <;> exact absurd h (by simp)
+              · exact absurd h (by simp)
+            · exact occurrence_of_map h
+        always := by
+          intro st r args h ws hl hw
+          unfold unwriting at h
+          dsimp only at h
           split at h
-          · rename_i hint
-            obtain ⟨w, rfl⟩ := List.length_eq_one_iff.mp hl
-            have hty : st.tyOf (st.canon x) = some ty := hty
-            obtain ⟨ty', hty', hw'⟩ := hw x w (by simp)
-            rw [hty] at hty'
-            cases hty'
-            have htyEq : ty = MT.owned (.int 64 false) := isInt_eq hint
-            subst htyEq
-            obtain ⟨z, rfl⟩ := mtTyped_int hw'
-            show ((secondCaseParams.operation (rowKeyParts r).1 (rowKeyParts r).2 [.int 64 false z]).toOption).isSome = true
-            rw [eq_of_beq hrow, htargs]
+          · rename_i hrow
+            split at h
+            · rename_i x ty htargs hty
+              split at h
+              · rename_i hint
+                obtain ⟨w, rfl⟩ := List.length_eq_one_iff.mp hl
+                have hty : st.tyOf (st.canon x) = some ty := hty
+                obtain ⟨ty', hty', hw'⟩ := hw x w (by simp)
+                rw [hty] at hty'
+                cases hty'
+                have htyEq : ty = MT.owned (.int 64 false) := isInt_eq hint
+                subst htyEq
+                obtain ⟨z, rfl⟩ := mtTyped_int hw'
+                show ((secondCaseParams.operation (rowKeyParts r).1 (rowKeyParts r).2 [.int 64 false z]).toOption).isSome = true
+                rw [eq_of_beq hrow, htargs]
+                rfl
+              · exact absurd h (by simp)
+            · exact absurd h (by simp)
+          · exact (not_always_of_map h).elim
+        derived := true_.derived
+        functions := true_.functions
+        functionKeys := true_.functionKeys
+        keys := true_.keys
+        entry := by
+          intro f hf
+          obtain ⟨sig, he, h⟩ := true_.entry f hf
+          exact ⟨{ fn := sig.fn, params := sig.params, contract := sig.contract, ctx := {} }, by
+            show ((secondCaseStateParams secondCaseSource).entry f).map _ = _
+            rw [he]; rfl, h⟩
+        contract := by
+          intro d hd hp hr
+          have h := true_.contract d hd hp hr
+          refine ⟨?_, h.2⟩
+          rw [← h.1]
+          show (((secondCaseStateParams secondCaseSource).entry (readFn d)).map _).map _ = _
+          cases (secondCaseStateParams secondCaseSource).entry (readFn d) <;> rfl
+        declared := by
+          intro f hf d hd
+          have hd' : ((secondCaseStateParams secondCaseSource).declared f.name).map _ = some d := hd
+          obtain ⟨d0, h0, rfl⟩ := Option.map_eq_some_iff.mp hd'
+          obtain ⟨sig, he, h⟩ := true_.declared f hf d0 h0
+          exact ⟨{ fn := sig.fn, params := sig.params, contract := sig.contract, ctx := {} }, by
+            show ((secondCaseStateParams secondCaseSource).entry f).map _ = _
+            rw [he]; rfl, h⟩
+        literals := true_.literals
+        types := unwriting_types
+        references := true_.references
+        states := fun _ _ h => absurd h (by simp [unwriting])
+        carried := ⟨true_.carried.1, fun _ _ => rfl⟩
+        headers := by
+          intro f hf x hx
+          obtain ⟨hs, _, h, none_⟩ := true_.headers f hf x hx
+          have empty : hs = [] := List.map_eq_nil_iff.mp none_.symm
+          subst empty
+          exact ⟨[], fun _ => none, h, rfl⟩
+        locals := by
+          intro f hf x hx
+          have h := true_.locals f hf x hx
+          split at h
+          · obtain ⟨_, _, _, no⟩ := h
+            exact absurd no (by simp [secondCaseStateParams])
+          · rename_i hne
+            rw [ite_eq_right hne]
             rfl
-          · exact absurd h (by simp)
-        · exact absurd h (by simp)
-      · exact (not_always_of_map h).elim
-    derived := true_.derived
-    functions := true_.functions
-    functionKeys := true_.functionKeys
-    keys := true_.keys
-    entry := by
-      intro f hf
-      obtain ⟨sig, he, h⟩ := true_.entry f hf
-      exact ⟨{ fn := sig.fn, params := sig.params, contract := sig.contract, ctx := {} }, by
-        show ((secondCaseStateParams secondCaseSource).entry f).map _ = _
-        rw [he]; rfl, h⟩
-    contract := by
-      intro d hd hp hr
-      have h := true_.contract d hd hp hr
-      refine ⟨?_, h.2⟩
-      rw [← h.1]
-      show (((secondCaseStateParams secondCaseSource).entry (readFn d)).map _).map _ = _
-      cases (secondCaseStateParams secondCaseSource).entry (readFn d) <;> rfl
-    declared := by
-      intro f hf d hd
-      have hd' : ((secondCaseStateParams secondCaseSource).declared f.name).map _ = some d := hd
-      obtain ⟨d0, h0, rfl⟩ := Option.map_eq_some_iff.mp hd'
-      obtain ⟨sig, he, h⟩ := true_.declared f hf d0 h0
-      exact ⟨{ fn := sig.fn, params := sig.params, contract := sig.contract, ctx := {} }, by
-        show ((secondCaseStateParams secondCaseSource).entry f).map _ = _
-        rw [he]; rfl, h⟩
-    literals := true_.literals
-    types := unwriting_types
-    references := true_.references
-    states := fun _ _ h => absurd h (by simp [unwriting])
-    carried := ⟨true_.carried.1, fun _ _ => rfl⟩
-    headers := by
-      intro f hf x hx
-      obtain ⟨hs, _, h, none_⟩ := true_.headers f hf x hx
-      have empty : hs = [] := List.map_eq_nil_iff.mp none_.symm
-      subst empty
-      exact ⟨[], fun _ => none, h, rfl⟩
-    locals := by
-      intro f hf x hx
-      have h := true_.locals f hf x hx
-      split at h
-      · obtain ⟨_, _, _, no⟩ := h
-        exact absurd no (by simp [secondCaseStateParams])
-      · rename_i hne
-        rw [if_neg hne]
-        rfl
-    constants := fun x ty z h => true_.constants x ty z h }
+        constants := fun x ty z h => true_.constants x ty z h }
+  trivial
 
 end StateReadingsTesting
