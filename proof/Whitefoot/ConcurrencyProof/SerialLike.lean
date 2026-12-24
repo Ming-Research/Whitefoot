@@ -328,8 +328,8 @@ theorem key (z : StrandId) (k : MemberKey) (other : k.taken = true → k.origin.
     simp only [List.map_cons, List.map_nil, keeps]
   · show (n.members ++ [(z, k)]).any _ = _
     rw [List.any_append, ← h.level t]
-    simp only [List.any_cons, List.any_nil, Bool.and_assoc, off, Bool.and_false, Bool.or_false]
-    rfl
+    simp only [Machine.levelMember, List.any_cons, List.any_nil, Bool.and_assoc, off, Bool.and_false,
+      Bool.or_false]
 
 /-- An object a step creates, with its walk. -/
 theorem object (x : ObjId) (ob : Obj) (w : Owned → List ObjId) :
@@ -557,7 +557,18 @@ theorem start {site : Nat} {cells : List Cell} {r : StrandReach} (other : o.leng
   | [], _, _, _, h, _ => ⟨h, rfl⟩
   | (entry, args) :: ms, i, m, n, h, fresh => by
     simp only [startMembers, h.counts]
-    have next := ((((h.bind (o ++ [(n.counts o).started], 0) _).push _ (fresh _ (Nat.le_refl _))).key _
+    let numbered := (List.range cells.length).zip cells
+    let member : Strand P :=
+      { id := o ++ [(n.counts o).started],
+        frames := [{ point := entry, act := (o ++ [(n.counts o).started], 0),
+                     origin := o ++ [(n.counts o).started] }],
+        member := true, starter := y,
+        redirect := (numbered.map fun (i, cl) => (cl.cell, copyPlace (o ++ [(n.counts o).started], 0) i)) ++
+          r.redirect,
+        within := r.holding, withinReadOnly := r.readOnly }
+    have free : G member.id = false := fresh _ (Nat.le_refl _)
+    have next := ((((h.bind (o ++ [(n.counts o).started], 0) (args ++ numbered.filterMap fun (i, cl) =>
+      cl.family.initialCopy.map fun h => (copyName i, h))).push member free).key (o ++ [(n.counts o).started])
       { origin := o, site, index := i, taken := true } fun _ => other).setCounts o
         { n.counts o with started := (n.counts o).started + 1 }).quiet y
       (quiet_start (o ++ [(n.counts o).started]) (o ++ [(n.counts o).started], 0) args)
@@ -576,7 +587,7 @@ theorem inOrder {site : Nat} :
   | [], _, _, _, h => ⟨h, rfl⟩
   | (entry, args) :: ms, i, m, n, h => by
     simp only [inOrderMembers, h.counts]
-    have rest := inOrder ms (i + 1) (((h.bind (o ++ [(n.counts o).started], 0) args).key
+    have rest := inOrder (site := site) ms (i + 1) (((h.bind (o ++ [(n.counts o).started], 0) args).key
       (o ++ [(n.counts o).started]) { origin := o, site, index := i, taken := false }
         fun t => by cases t).setCounts o { n.counts o with started := (n.counts o).started + 1 })
     exact ⟨rest.1, congrArg _ rest.2⟩
@@ -617,10 +628,14 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
       erw [values]
       split
       · split
-        · exact .error _ _
-        · exact (h.quiet y all all).write target _
+        · rename_i few
+          rw [if_pos few]
+          exact .error _ _
+        · rename_i few
+          rw [if_neg few]
+          exact (h.quiet y all all).write target _
       · exact .error _ _
-    · have bad : ∃ e, reduceCell n y r acts i ⟨p, .op e op⟩ = .error e := by
+    · have bad : ∃ w, reduceCell n y r acts i ⟨p, .op e op⟩ = .error w := by
         simp only [reduceCell]
         split
         · split
