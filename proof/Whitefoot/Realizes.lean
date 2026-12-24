@@ -1456,7 +1456,7 @@ value for every call that completes [HOST-2], and has a row whose `writes`
 entries name places apart from each other (`writesUncovered`), so that the
 order in which the host writes them does not matter. [WAIT-3] admits a start of a
 host function that does not wait and takes values alone; the machine has no
-step that starts one, so this refuses it. -/
+step that starts one, so this refuses it (#1896). -/
 def hostsFormed (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
     (b.host.isNone || (b.nodes.isEmpty && (b.result.isSome && writesUncovered b.row))) &&

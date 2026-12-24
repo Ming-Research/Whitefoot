@@ -320,9 +320,9 @@ start and makes no shared access gives no step taken there one.
   the strands of every
   machine a realized run reaches (`reached_strands`,
   `OwnProofs/Strands.lean`), extended to the host's steps: every strand
-  runs rows or waits at a join, so the host produces nothing
-  (`StrandsShape.no_production`), and its termination keeps the strands
-  and the trace's recording. L4's #1221 merged that shape after this work
+  ran rows or waited at a join, so the host produced nothing, and its
+  termination keeps the strands and the trace's recording. Since #1876 a
+  realized run does call the host, and `OwnProofs/HostSteps.lean` proves both. L4's #1221 merged that shape after this work
   had the host's steps; the merge carried it over them, and over the
   machine's result lists: a return's strand lemma (`ret_strands`) gives a
   finished strand the first value returned, and `controlMatches` admits a

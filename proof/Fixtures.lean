@@ -212,6 +212,8 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.OwnershipHostTesting
+import Fixtures.HostCallRealizes
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.StatementStepsTesting

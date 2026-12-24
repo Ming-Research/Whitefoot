@@ -768,7 +768,7 @@ Part L4 records a field move's remaining owner last with its original type, and 
 - rejected: an agent proposed recording the end of the remaining owner separately from releases; the architect rejected it for the owner, because keeping one record preserves release order and the proof interfaces while still excluding every declared `nodrop` type.
 
 ### decision l4-release-premises-belong-to-the-release-statement
-Outside `RealizesProgram`, release, counts, `HandleStopsExcluded`, `ReleaseStopsExcluded` and `OwnershipStepsProgress` take L2's row and walk facts; counts and handles take no `programReleasesOwners`.
+Outside `RealizesProgram`, release, counts, `HandleStopsExcluded`, `ReleaseStopsExcluded` and `OwnershipStepsProgress` take L2's row and walk facts and handle-free host values; counts read no graph.
 - rejected: an agent proposed putting them in the realization relation every block shares, with the graph facts as rejections of the checker; the owner rejected it, because the blocks proving in parallel would have to change, and changing the checker changes the specification.
 - rejected: an agent proposed dropping the clauses that every handle has ended at the end and no owner is left at a return, keeping "at most once"; the owner rejected it, because the statement would no longer promise that nothing leaks.
 - rejected: an agent proposed putting the fixes for a walk missing a handle, a tail call without its transfer and a scope exit listing a temporary in the shared program form; the owner rejected it, because only this statement uses them and the blocks in progress would take a premise for nothing.
@@ -1045,3 +1045,16 @@ One Lean item lists what gives each premise of the safety composition and correc
 ### decision lean-warnings-fail-the-proof-check
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
+
+### decision l4-realization-admits-the-steps-of-the-host
+Chapter 7's realization in the Lean model admits host calls, external inputs and an end of the execution by a host call, and refuses self-tail calls and overlap sites.
+- rejected: an agent proposed admitting the self-tail call in the same item; the architect rejected it for the owner, because it rewrites the proofs of a jump to the function's start, shares almost nothing with the host steps and would delay their merge.
+- rejected: an agent proposed admitting all five steps in one item; the architect rejected it for the owner, because each step needs its proofs at once, and the hardest, overlap, would hold back the host steps and the work that waits for them.
+
+### decision l4-host-calls-are-ordinary-calls
+Chapter 7's Lean model describes a host call as the call of a body with no node, which carries the host function's name and whether it waits.
+- rejected: an agent proposed an event of its own for a host call; the architect rejected it for the owner, because each judgment and theorem would gain a case, and the rules for arguments, writes and results would be written twice.
+
+### decision a-waiting-host-call-stands-at-its-resume-point
+The Lean machine moves the caller's frame to the point a waiting host call goes on at when the call begins, as it does at an ordinary call.
+- replaced: the frame staying at the call until the outcome arrived was on main; the architect changed it for the owner, because a second form of waiting would give every ownership definition and proof of a waiting caller one more case.

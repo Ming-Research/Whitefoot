@@ -18,8 +18,8 @@ It is the composition and not the safety statement, which is `NeverStuck`,
 records (#762). Three things stand between them.
 
 1. The construct table's rows do not meet `RealizesProgram` (#1225), which
-   itself admits no overlapped run, self-tail transfer, host call, host input
-   or end of the execution (#1888), and no closing of a shared handle and no
+   itself admits no overlapped run and no self-tail transfer (#1888), no start
+   of a host function, and no closing of a shared handle and no
    creation of a frozen object or a one-word cell (no item yet).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
    item that owes each. Whole programs need two that #1848 owes. No row makes

@@ -2243,15 +2243,16 @@ or any other step of a strand (`OtherStepsAgree`); the start is
 `StartAgrees`. Lean checks that the cases are every step: a row step's
 control is one of those (`stepRealizes_controls`). The host's
 steps are part L6's (#494): the host produces the outcome of a strand's
-waiting host call or terminates the execution [HOST-2]. A realized run makes
-no host call, so the host produces nothing in it, and after the termination
-the invariant asks only that the machine keep its trace: item 494 proves it
-so (`hostStepsAgree`, `OwnProofs/Calls.lean`), from the shape of the strands
-(`reached_strands`, `OwnProofs/Strands.lean`), which it extends to the
-host's steps. An execution the
+waiting host call or terminates the execution [HOST-2]. The host's
+production writes the places the call named and leaves the strand's frames in
+agreement but at the place of the outcome, and after the termination
+the invariant asks only that the machine keep its trace (`hostStepsAgree`,
+`OwnProofs/HostSteps.lean`; "Host calls, inputs and ends by a host call
+(#1876)", below). An execution the
 host terminates ends with its handles as they are [HOST-2], so
 `ReleasedExactlyOnce`'s end clause speaks only of a trace with no
-`hostTermination` event, an execution the root's return ended, and so does
+`hostTermination` event and no end by a host call (`EndsByHost`), an
+execution the root's return ended, and so does
 the fixtures' reading `Report.releasedOnce`. The section "An execution the
 host terminates" of `proof/Fixtures/OwnershipCounterexamples.lean` shows why:
 a realized run the host terminates after a creation ends with one handle
@@ -5867,9 +5868,8 @@ take `RowEventsAgreeShared` with the map from `StepFrom`, and
 reads, at reached machines. `allAgree_of_reached` proves both invariants
 from the fourteen obligations of each, the host's steps' among them
 (`HostStepsAgree` and `HostStepsShare`, both proved in
-`OwnProofs/Calls.lean` by part L6, #494: the host produces nothing in a
-realized run, and the second invariant asks nothing once it has terminated
-the execution); the release block and every `…Agrees` statement are
+`OwnProofs/HostSteps.lean`; the second invariant asks nothing once the host
+has terminated the execution); the release block and every `…Agrees` statement are
 unchanged. Part 5c5 has twelve obligations, not seven: main
 gained the obligations of a step that starts or joins a strand while this
 work was written (#1221), and later those of a further handle and of the
@@ -11338,9 +11338,9 @@ at least `hi - lo` elements. A page takes its extent from the length
 word of the descriptor of that same selected base.
 
 For object walks, `WalkOrder.lean` uses `reached_strands` from
-`OwnProofs/Strands.lean`. The possible strand modes are running, joining
-and waiting at an atomic statement, so the host cannot produce a waiting
-call's result. Host termination preserves
+`OwnProofs/Strands.lean`. The possible strand modes are running, joining,
+waiting at an atomic statement and waiting on the host. The host's
+production and its termination preserve
 `walks`, as do pending steps and each write in a return's `writePairs`.
 Only creation appends a walk. `CreationsWalkTheirType` identifies the
 entire function because agreement at the initial value alone would
@@ -16100,10 +16100,11 @@ its site and its text. `stopSites` gives each with its rules, and
 | handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
 | releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
-| unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a host call, an input or a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
+| hosts | an undefined write of a host call, at its step or at its resume, or of an input | `HostStopsExcluded`, proved (#1876) |
+| unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
 
 An item that has `controlMatches` admit one of the last group's controls owes
-the exclusion of its reasons: #1876 for host calls and inputs, #1889 for the
+the exclusion of its reasons: #1889 for the
 tail control, #1890 for overlapped members.
 
 **Set aside.**
@@ -16195,3 +16196,58 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
 A fact these proofs may meet has its own owner: that a callee which can write a
 shared object's state has below it a call layer that opened the object with a
 writable handle is proved for #1895. A part that needs it takes it as a premise.
+
+## Host calls, inputs and ends by a host call (#1876)
+
+`controlMatches` admits a host call, waiting or not, at a call and at an
+in-place update, an input, and an end of the execution by a host call. It
+refuses a self-tail call (#1889) and an overlap site (#1890).
+
+**A host call is a call.** Chapter 7 judges a call by its callee's signature
+and effect row, so a host function is a body with no node and a name
+(`Body.host`), and its call the event of any call. The control must name the
+callee, wait as it does (`hostCallee`), pass the event's arguments
+(`hostPassed`), send the outcome to the event's destination and name, in
+order, the places the row's `writes` entries select (`hostWritesMatch`). An
+input is an event of its own (`Ev.input`), since it calls nothing and the
+machine writes its value after the row.
+
+**The wait.** The machine moves the caller's frame to the point the call goes
+on at when the call begins, as it does for an ordinary call, so the frame
+invariant judges that frame there but at the place of the outcome
+(`Strand.awaited`). While the strand waits, `Awaits`
+(`OwnProofs/HostWaits.lean`) keeps what the
+host's later writes need: each named place exists, admits a write and holds a
+value of the type of what it takes, while other strands step.
+
+**What the environment gives.** `HostValuesFit`, in `RealizesProgram`, says
+that each outcome, write and input is an owned value of its declared type's
+shape; #1225 derives it from `HostMeets`. `HostValuesHoldNoHandle` says that
+no value passed to or from the host holds a handle. Only the statements that
+count handles take it. A run whose host outcome is a handle meets every
+other premise and then ends one handle more than its object has
+(`takesHandle`, `proof/Fixtures/OwnershipHostTesting.lean`).
+
+**The end.** An execution a host call ends keeps its handles [EXEC-5], so
+`ReleasedExactlyOnce`'s end clause leaves out such an end (`EndsByHost`).
+`ends`, in the same file, ends with one handle given and none ended.
+
+**The writes land.** `HostStopsExcluded` says that in a realized run each of
+these values goes to a place that exists and admits the write, and that an
+outstanding call's production is defined. The machine does stop, or never
+produces, where the place does not exist (`misplaced`).
+
+**Limits.**
+
+- A host function that takes or gives a handle, as the seven cancellation
+  functions of `std::time` do, is outside the statements that count handles,
+  since the machine has no host step that creates, shares or ends an object
+  (#1896).
+- A start of a host function, which [WAIT-3] admits where it does not wait and
+  takes values alone, is refused by `hostsFormed`, since the machine has no
+  such step.
+
+`proof/Fixtures/HostCallRealizes.lean` proves the whole of `RealizesProgram`
+for one program with a waiting host call, under one environment: the row of a
+host call reads what the environment gives, so no walk covers every
+environment.

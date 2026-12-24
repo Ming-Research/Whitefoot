@@ -424,7 +424,7 @@ premise of the statements that count handles alone. What the host promises
 (`HostMeets`) does not give it, since a value of a handle's type is a handle
 (`fitsTy`), and it is false of the host functions that take a handle, the
 seven cancellation functions of `std::time` [PRE-2], so those
-statements say nothing yet of a run that calls one. -/
+statements say nothing yet of a run that calls one (#1896). -/
 def HostValuesHoldNoHandle (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
     (ctl : Control P), RunningFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →

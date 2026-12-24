@@ -92,6 +92,7 @@ structure TRow where
   releaseAction : Bool := false
   state : Option String := none
   readOnly : Bool := false
+  keyed : Bool := false
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -207,6 +208,7 @@ def cells : TypeCells T where
   word := "u64"
   state t := (row t).state
   readOnly t := (row t).readOnly
+  keyed t := (row t).keyed
 
 /-! ## Values -/
 
@@ -343,6 +345,7 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
   | .one q, .field i => k (.one (q.below [i]))
   | .one q, .payload _ i => k (.one (q.below [i]))
   | .one q, .measure m => k (.one (q.below [m]))
+  | .one q, .key i => withSym b act i fun n => k (.one (q.below [Layout.slots, n]))
   | .one q, .index t i =>
     withSym b act i fun n => withShape t q fun h c => k (.one (q.below [Layout.slots, (subscriptOf t).slot h c n]))
   | .elems _ es, .index _ i =>
@@ -537,6 +540,21 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
     | none => .outside "a window operation on a base of no known type"
   | _ => .outside "an event this lowering does not lower"
 
+/-- The control of a call of function `f` that passes `hs` and whose result goes
+to `dest`. A call of a host function is a host call, which carries the owned
+values and names the places the row lets the host write [HOST-2]; one that
+binds no result ends the execution, with its first argument as the code. -/
+def callControl (L : Lowered) (f : Nat) (hs : List Held) (dest : List Place) (next : Pt) : Control Pt :=
+  match (L.prog[f]?).bind fun cb => cb.host.map fun h => (cb, h) with
+  | none => .call (f, 0) (bindingsOf L.prog[f]? hs) dest next
+  | some (cb, h) =>
+    let owned := hs.filterMap fun
+      | .owned v => some v
+      | _ => none
+    match dest with
+    | [] => .endExecution h.name owned (.agg false 0 (Parts.ofList (owned.take 1 |>.map some)))
+    | d :: _ => .host h.name owned h.waits d ((hostWriteTargets cells cb hs).map (·.1)) next
+
 /-- The step of the last event of a node, the node's event at index `k`,
 which ends with its control; `rel` and `ends` are the node's releases and the
 bindings that leave scope. -/
@@ -546,11 +564,11 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   match e with
   | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
   | .call f args _ dest false =>
-    argsRow b act args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)).toList next)
+    argsRow b act args fun hs => .finish (callControl L f hs (dest.map (Place.binding act)).toList next)
   | .update p f args _ =>
     resolveRow b act p fun sel => onePlace sel fun q =>
       let rest := fun (h : Held) => argsRow b act args fun hs =>
-        .finish (.call (f, 0) (bindingsOf L.prog[f]? (h :: hs)) [q] next)
+        .finish (callControl L f (h :: hs) [q] next)
       if targetConsumed c p then .consume q rest true else .read q rest
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
@@ -690,7 +708,7 @@ def valOf (vals : Vals) (act : ActId) (s : Sym) : Nat :=
 def nodeSyms (node : Node T) : List Sym :=
   (node.evs.flatMap Ev.places).flatMap fun p =>
     p.steps.flatMap fun
-      | .index _ i | .segment _ i | .page _ i => [i]
+      | .index _ i | .key i | .segment _ i | .page _ i => [i]
       | .range _ lo hi => [lo, hi]
       | _ => []
 
@@ -756,9 +774,11 @@ consuming its place before the next (`ExitsWalkTheirType`); or the last
 return of a started context meets a walk that ends other handles of the
 result than the walk of the function's result type (`StartsWalkTheirType`,
 read at the one value the walk is applied to); or a value that passes between
-it and the host holds a handle (`HostValuesHoldNoHandle`). -/
-def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String)
-    (res : RowResult Pt) : List Finding :=
+it and the host holds a handle (`HostValuesHoldNoHandle`). Beside them, a
+value the environment gives the step that is not of its declared type's shape
+(`HostValuesFit`, a premise of the relation that reads the environment). -/
+def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals) (m : Machine Pt) (f : Frame Pt)
+    (here : String) (res : RowResult Pt) : List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
   | some (c, st0, node), .ok store _ ctl =>
     let rels := (nodeReleases c st0 node.evs).1
@@ -787,7 +807,8 @@ def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (m : Machine
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
       (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)]) ++
       (if (ctl.hostHandles env f.origin (m.counts f.origin) store).isEmpty then [] else
-        [("HostValuesHoldNoHandle", here)])
+        [("HostValuesHoldNoHandle", here)]) ++
+      (if controlValuesFit env c (valOf vals f.act) L.prog node store m f ctl then [] else [("HostValuesFit", here)])
   | _, _ => []
 
 /-- The frames of a strand, from `g` down, that do not agree with the
@@ -1330,7 +1351,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let r1 : List Finding :=
       (if grounded then [] else [("ApartGround", here)]) ++
       unrealized ++ beginFindings ++ joins ++
-        lostOwners f.act here res ++ premiseFindings cells env L m f here res ++
+        lostOwners f.act here res ++ premiseFindings cells env L vals m f here res ++
         stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with
     | none => r1
@@ -1361,7 +1382,11 @@ the frames of every strand about to take a step it owes, the running frame
 but at the places of the releases it owes (`stackChecks`), reported as
 `FrameAgrees owed`, of the frames of every strand waiting at a join, the
 waiting frame against the state on entry to its join's node, reported as
-`FrameAgrees joining`, and of the frames of every strand whose atomic statement
+`FrameAgrees joining`, of the frames of every strand waiting on the host, the
+first against the state on entry to the point the call goes on at but at the
+place its outcome goes to (`Strand.awaited`), reported as `FrameAgrees host`,
+with whether the places the outcome and the host's writes go to exist, and of
+the frames of every strand whose atomic statement
 has begun and not taken effect, the waiting frame against the state on entry
 to its begin's node, reported as `FrameAgrees atomic`. -/
 def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt)
@@ -1377,6 +1402,12 @@ def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine
       if st.completed then [] else
         (stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
           (k ++ " joining", w)
+    | .host _ dest writes _ _, _, f :: _ =>
+      if st.completed then [] else
+        (stackChecksWith cells L vals m st.frames st.frames [dest] (pendingPlaces st.pending) none).map (fun (k, w) =>
+          (k ++ " host", w)) ++
+        (if (dest :: writes).all m.store.placeExists then []
+         else [("HostStopsExcluded", s!"function {f.point.1} node {f.point.2}: a place that does not exist")])
     | .atomic _ _ _ _, _, f :: _ =>
       if st.completed then [] else
         (if guardStateFit cells L.prog some m st then []
