@@ -19,11 +19,12 @@ completed row that makes no claim gives one (`RowPart.ofRun`), and so does
 every cut of any row under `RowsAttemptTheirNode` (`RowPart.ofPrefix`), so
 what is proved of a `RowPart` holds of both.
 
-The four statements at the end are what is left of `RowStopsExcluded` once a
+The four statements at the end are what `RowStopsExcluded` needs once a
 row's first access of an event is known to be defined from what the store
 holds before the event: what it holds there (`PartBoundariesHold`), an
 event's accesses past its first (`LaterAccessesDefined`), a transfer's
-(`TransferAccessesDefined`) and a guard's reads (`GuardReadsDefined`).
+(`TransferAccessesDefined`) and a guard's reads (`GuardReadsDefined`, proved
+in `OwnProofs/GuardReads.lean`).
 `OwnProofs/RowStops.lean` composes them. None says that the row completes.
 -/
 
@@ -478,7 +479,7 @@ theorem Test.not_stuck {holding : List ObjId} {check : Test → List Access → 
     subst stuck
     exact own _ _ (by simpa [Test.attemptsAll] using all)
 
-/-! ## What is left of the rows' group -/
+/-! ## The four parts of the rows' group -/
 
 /-- OWN-1, OWN-17, REF-1, REF-2 and WIN-1: wherever a row has made the
 accesses of the events before one of its node, whether or not it completes,

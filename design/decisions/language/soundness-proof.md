@@ -785,7 +785,7 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-ownership-stops-are-proved-by-group
-Five statements that compose exclude chapter 7's stuck reasons; the rows' one follows from four open statements proved in parallel after its premise, partial row and composition.
+Five statements that compose exclude chapter 7's stuck reasons; the rows' one follows from four statements proved in parallel after its premise, partial row and composition.
 - rejected: an agent proposed proving every group in one item; the architect rejected it for the owner, because the three groups could only be proved one after another, and the new premises would reach main last, so that other work built on the old ones would be redone.
 - replaced: the rows group as one item was on main; the architect changed it for the owner, because the corrected premise reaches main first and four proofs proceed and are reviewed at once, though the theorem waits for all four and four more items need planning and review.
 

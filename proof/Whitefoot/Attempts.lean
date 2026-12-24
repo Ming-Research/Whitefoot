@@ -328,8 +328,8 @@ def readsKept (xs : List String) : List (SAccess Ty) → Bool
 is rooted at a binding or a named constant, and each captured value it is
 resolved with is read from a binding live then: live before the event, and
 consumed by no earlier access of it [OWN-17]. Chapter 7's analysis
-judges a place's own root and not the binding a subscript's value is read
-from, and no place of a guard. That no write is of a constant [CONST-2] is
+judges a place's own root, a guard's place included, and not the binding a
+subscript's value is read from. That no write is of a constant [CONST-2] is
 `rowsCover`'s. Part L2's construct table gives a program this form once #762
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
