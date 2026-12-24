@@ -564,8 +564,13 @@ L12's `SerialMatchesInOrder` follows from seven statements: rows, calls and retu
 - rejected: an agent proposed the corrected statements and every proof in one item; the architect rejected it for the owner, because the corrections would wait for eight to fifteen thousand lines, by a guess, while the reordering proof was written against false statements.
 
 ### decision race-freedom-proof-has-three-parts
-L12's `ChapterTwelveRaceFree` follows from orders one step establishes, stated together and proved in three items: strands and bindings, shared states, and handles with frozen values and words.
+L12's `ChapterTwelveRaceFree` follows from orders one step establishes, stated together and proved in three parts: strands and bindings, shared states, and handles with frozen values and words.
 - rejected: an agent proposed the statements and every proof in one item; the architect rejected it for the owner, because an error in a statement would be found late and, in a proof two to three times the first estimate, by a guess, one part that is held up would hold up the others.
+
+### decision race-freedom-handle-part-has-three-items
+L12's orders on handles, frozen values and words follow from how handles move, how order follows them and the order of uses in atomic statements, each stated with its proof left to its own item.
+- rejected: an agent proposed proving the handle part in one item, in order; the architect rejected it for the owner, because an error in a statement would show late, while with the statements tried on small programs first, the two proofs can be written at once.
+- rejected: an agent proposed proving the order of every use in two atomic statements inside the handle part; the architect rejected it for the owner, because the shared-state item proves the same order anyway, and the one argument would be written twice.
 
 ### decision simulation-frees-the-end-order-of-frozen-and-word-handles
 In L12's rearrangement a frozen or word object's handles end in any order and machines compare after its cleanup, whoever did it; a shared object's keep their order but for members' exchanges.
