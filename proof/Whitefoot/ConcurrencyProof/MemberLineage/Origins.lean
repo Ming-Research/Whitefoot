@@ -72,7 +72,7 @@ def Reserved (m : Machine P) (x : StrandId) : Prop :=
   ∀ o i, o ++ [i] <+: x → i < (m.counts o).started
 
 theorem Reserved.above (h : Reserved m x) (pre : y <+: x) : Reserved m y :=
-  fun o i sub => h o i (chain sub pre)
+  fun o i sub => h o i (List.IsPrefix.trans sub pre)
 
 theorem Reserved.excludes (h : Reserved m x)
     (new : Fresh o (m.counts o).started len y) : ¬ y <+: x := by
@@ -133,7 +133,7 @@ theorem Growth.inOrder (g : Growth m n) (h : Owner m s o)
     (next : (m.counts o).started + len ≤ (n.counts o).started)
     (new : Fresh o (m.counts o).started len x) (absent : ¬ Present n x) :
     Owner n s x := by
-  refine ⟨g.fresh h.used next new, chain h.under ?_, ?_⟩
+  refine ⟨g.fresh h.used next new, List.IsPrefix.trans h.under ?_, ?_⟩
   · obtain ⟨i, rfl⟩ := new.child
     exact ⟨[i], rfl⟩
   · intro y hy pre

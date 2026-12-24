@@ -1035,20 +1035,13 @@ theorem Progress.row (h : Progress m m) {r : StrandReach} {code : Row P} {evs : 
 
 variable {o : StrandId} {a : ActId}
 
-theorem counts_ne (m : Machine P) {i o : StrandId} (c : Counts) (hne : i ≠ o) :
-    (m.setCounts o c).counts i = m.counts i := by
-  have keep := own_find?_filter_of_keeps (fun x : StrandId × Counts => x.1 != o)
-    (fun x => x.1 == i) (fun x hx => by simp [beq_iff_eq.mp hx, hne]) m.origins
-  have miss : (o == i) = false := by simp [Ne.symm hne]
-  simp only [Machine.setCounts, Machine.counts, List.find?_cons, miss, keep]
-
 theorem larger (m : Machine P) (o : StrandId) (c : Counts)
     (ha : (m.counts o).acts ≤ c.acts) (hs : (m.counts o).started ≤ c.started) (i : StrandId) :
     (m.counts i).acts ≤ ((m.setCounts o c).counts i).acts ∧
     (m.counts i).started ≤ ((m.setCounts o c).counts i).started := by
   by_cases eq : i = o
   · subst i; rw [StepWalk.counts_setCounts]; exact ⟨ha, hs⟩
-  · rw [counts_ne _ _ eq]; exact ⟨Nat.le_refl _, Nat.le_refl _⟩
+  · rw [StepWalk.counts_setCounts_other _ _ eq]; exact ⟨Nat.le_refl _, Nat.le_refl _⟩
 
 theorem Bounds.increase {acts : List ActId} {f g : StrandId → Counts} (h : Bounds acts f)
     (le : ∀ i, (f i).acts ≤ (g i).acts ∧ (f i).started ≤ (g i).started) :

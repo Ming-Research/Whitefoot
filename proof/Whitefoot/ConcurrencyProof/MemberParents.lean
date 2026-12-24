@@ -135,7 +135,7 @@ theorem actualObserve {p q : Place} (facts : MemberFacts c env J V den T m)
         apply Classical.byContradiction
         intro changed
         by_cases inside : y <+: a.originOf src.concerns
-        · exact foreign act name root (ov_prefix_trans inside (here.acts act changed).1)
+        · exact foreign act name root (List.IsPrefix.trans inside (here.acts act changed).1)
         · exact apart a b src before move tail inside
             (.inr ⟨act, name, (ov_covers_iff.mp under).1.trans root, changed⟩)
   exact along start m (afterStart hist) (.refl _) (.refl _)
@@ -227,7 +227,7 @@ theorem ordinaryEntry {p : Place} (facts : MemberFacts c env J V den T m)
     exact nearer (protectedWrite facts hist pos
       (path.members start m (reachedStart hist) (afterStart hist) (.refl _))
       (fun z l mem taken pre => facts.faithful.covered i e w z l record kind program mem taken
-        (ov_prefix_trans pre inside))
+        (List.IsPrefix.trans pre inside))
       (ov_covers_trans above under) fromReach loc ord held) above
   by_cases isolated : ∃ e ∈ stepEvents start n, ∃ w, e.kind = .access w ∧ w.writes = true ∧
       w.place.covers (parent a.place) = true

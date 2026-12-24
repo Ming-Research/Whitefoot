@@ -105,7 +105,7 @@ theorem param_row {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEvent p
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
   have mem : sa ∈ nodeAccesses d.context d.input d.node.evs := List.mem_of_getElem? (x.static_at ev)
   have under := List.all_eq_true.mp (List.all_eq_true.mp
-    (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) sa mem) l hl
+    (nodeAccessesUnderRow d.toRowRun.nodeAtRow rowsCovered) sa mem) l hl
   obtain rfl := direct l hl
   exact inRow_of (c := d.context) under root
 
@@ -965,7 +965,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
 /-- An event that another follows does not end its step. -/
 theorem goes_on (split : d.node.evs = pre ++ e :: post) (next : post ≠ []) : e.endsStep = false := by
   obtain ⟨_, hform, _⟩ := d.reached.1
-  have formed := nodeFormed_of_programFormed hform (RowEditEvents.node_at d.toRowRun)
+  have formed := nodeFormed_of_programFormed hform d.toRowRun.nodeAtRow
   unfold nodeFormed at formed
   simp only [Bool.and_eq_true] at formed
   have ends := formed.1.1.1.1.1.1.1.1.1.1

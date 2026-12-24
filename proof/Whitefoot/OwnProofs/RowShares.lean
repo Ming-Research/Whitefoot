@@ -1499,12 +1499,6 @@ theorem passes_of {pre : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess T
   rw [inside, List.getElem?_append_left hj] at hy
   exact List.mem_of_getElem? hy
 
-theorem clean_at {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs = pre ++ e :: post) :
-    (evStep d.context (d.captures pre).input e).2 = [] := by
-  have ok := event_not_rejected d.reached.1.1 (RowEditEvents.node_at d.toRowRun) pre e post events
-  rw [← (d.capturePositions pre).2.2.1] at ok
-  exact ok
-
 /-- The argument premise at an event of the node (`argumentsApart`). -/
 theorem args_apart_at {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs = pre ++ e :: post) :
     argumentsApart d.context (d.captures pre).input e = true := by
@@ -1621,7 +1615,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
     (nonread : sa.kind ≠ .read) (popOnly : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
     {q0 : RPlace Ty} (hp : sa.place = some q0) {r : String} (hr : holderOf d.context q0 = some r) :
     ∃ h, (d.captures pre).input.holders.find? (·.name == r) = some h ∧ Passes d pre e left.length h := by
-  have clean := clean_at events
+  have clean := RowBinding.event_clean events
   have good := RowEdit.prefix_good (d := d.toRowRun) ⟨e :: post, events.symm⟩
   have facts := RowEditEvents.ev_facts d events
   have inside0 := inside
@@ -1809,7 +1803,7 @@ theorem select_at {pre post : List (Ev Ty)} {e : Ev Ty} {x : RowAccess d.toRowRu
   | some p =>
     obtain ⟨sel, _, here, fresh, _⟩ := facts.2.2.2.1 p hp
     have locs : sa.locs = resolve (d.captures pre).input p :=
-      placed_event _ _ _ _ (clean_at events) sa mem popOnly snr p hp
+      placed_event _ _ _ _ (RowBinding.event_clean events) sa mem popOnly snr p hp
     have good := RowEdit.prefix_good (d := d.toRowRun) ⟨e :: post, events.symm⟩
     have lookup : ∀ (name : String) (x' : Sel) (ks : List Place), p.root = .binding name →
         x.before.root? (.binding d.f.act name) = some (x'.capture ks) →

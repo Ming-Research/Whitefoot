@@ -120,7 +120,7 @@ theorem Here.ok (H : Here d pre e post s prior) : RowOwners.EvOk d.context d.R.p
   (RowOwners.row_facts d).2 e H.mem
 
 theorem Here.clean (H : Here d pre e post s prior) : (evStep d.context (d.captures pre).input e).2 = [] :=
-  RowShares.clean_at H.split
+  RowBinding.event_clean H.split
 
 theorem Here.mid (H : Here d pre e post s prior) : Mid d pre s (d.captures pre).input s where
   restricts := FirstEvent.Restricts.refl _

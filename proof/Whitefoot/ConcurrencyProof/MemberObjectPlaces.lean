@@ -209,7 +209,7 @@ private theorem RootTarget.identity {k : ObjKind} {x : ObjId} (h : RootTarget o 
   cases k <;> simp [RootTarget, Target, ObjKind.root] at h <;> exact h.symm
 
 /-- A shared object's state admits an access only under an object held. -/
-private theorem admittedState {a : Access} {hs : List ObjId} {x : ObjId}
+theorem admittedState {a : Access} {hs : List ObjId} {x : ObjId}
     (root : a.place.root = .state x) (ok : a.admitted hs = true) : x ∈ hs := by
   simp [Access.admitted, root] at ok
   simpa using ok

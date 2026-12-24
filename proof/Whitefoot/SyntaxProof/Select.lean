@@ -61,30 +61,17 @@ attribute [local irreducible] grammarTerms ntNames bnf iRules termsArray fixedAt
 
 /-! ## Arrays and lists -/
 
-theorem getD_lt {α : Type} (xs : Array α) (i : Nat) (d : α) (h : i < xs.size) : xs.getD i d = xs[i] := by
-  first
-  | exact dite_eq_left h
-  | simp [Array.getD, h]
-  | simp [h]
-
-theorem getD_ge {α : Type} (xs : Array α) (i : Nat) (d : α) (h : xs.size ≤ i) : xs.getD i d = d := by
-  have h' : ¬ i < xs.size := Nat.not_lt.mpr h
-  first
-  | exact dite_eq_right h'
-  | simp [Array.getD, h']
-  | simp [h']
-
 theorem lt_of_getD_ne {xs : Array Nat} {i : Nat} (h : xs.getD i 0 ≠ 0) : i < xs.size := by
   rcases Nat.lt_or_ge i xs.size with hlt | hge
   · exact hlt
-  · exact absurd (getD_ge xs i 0 hge) h
+  · exact absurd (TablesProof.getD_of_ge xs hge 0) h
 
 theorem arr_ext_getD {α : Type} {xs ys : Array α} (d : α) (hs : xs.size = ys.size)
     (h : ∀ i, xs.getD i d = ys.getD i d) : xs = ys := by
   apply Array.ext hs
   intro i h1 h2
   have := h i
-  rw [getD_lt xs i d h1, getD_lt ys i d h2] at this
+  rw [TablesProof.getD_of_lt xs h1 d, TablesProof.getD_of_lt ys h2 d] at this
   exact this
 
 theorem size_modify' {α : Type} (xs : Array α) (a : Nat) (g : α → α) : (xs.modify a g).size = xs.size := by
@@ -100,15 +87,15 @@ theorem size_set!' {α : Type} (xs : Array α) (i : Nat) (v : α) : (xs.set! i v
 theorem getD_ofFn {α : Type} {n : Nat} (f : Fin n → α) (i : Nat) (d : α) :
     (Array.ofFn f).getD i d = if h : i < n then f ⟨i, h⟩ else d := by
   by_cases h : i < n
-  · rw [getD_lt (Array.ofFn f) i d (by rw [Array.size_ofFn]; exact h), dite_eq_left h]
+  · rw [TablesProof.getD_of_lt (i := i) (Array.ofFn f) (by rw [Array.size_ofFn]; exact h) d, dite_eq_left h]
     simp
-  · rw [getD_ge (Array.ofFn f) i d (by rw [Array.size_ofFn]; omega), dite_eq_right h]
+  · rw [TablesProof.getD_of_ge (i := i) (Array.ofFn f) (by rw [Array.size_ofFn]; omega) d, dite_eq_right h]
 
 theorem getD_replicate {α : Type} (n i : Nat) (v : α) : (Array.replicate n v).getD i v = v := by
   by_cases h : i < n
-  · rw [getD_lt (Array.replicate n v) i v (by simpa using h)]
+  · rw [TablesProof.getD_of_lt (i := i) (Array.replicate n v) (by simpa using h) v]
     simp
-  · rw [getD_ge (Array.replicate n v) i v (by simp; omega)]
+  · rw [TablesProof.getD_of_ge (i := i) (Array.replicate n v) (by simp; omega) v]
 
 theorem getD_append_len {α : Type} (d : α) :
     ∀ (pre L : List α) (k : Nat), (pre ++ L).getD (pre.length + k) d = L.getD k d
@@ -416,7 +403,7 @@ theorem F2Ok_cat {f g : F2} (hf : F2Ok f) (hg : F2Ok g) : F2Ok (f.cat g) := by
     by_cases hi : i < nLa
     · rw [cat_two_getD f g i hi]
       exact bitsOk_or (bitsOk_or (hf.2.2 i) (bitsOk_ite _ (hg.2.2 i))) (bitsOk_ite _ (bitsOk_firsts hg))
-    · rw [getD_ge (f.cat g).two i 0 (by rw [cat_two_size]; omega)]
+    · rw [TablesProof.getD_of_ge (i := i) (f.cat g).two (by rw [cat_two_size]; omega) 0]
       exact bitsOk_zero
 
 theorem F2Ok_endEnd : F2Ok endEnd := by
@@ -555,7 +542,7 @@ theorem below_union {f : F2} (hf : f.two.size = nLa) (s : F2) : F2Below f (f.uni
   by_cases hi : i < nLa
   · rw [ite_eq_left hi, Nat.testBit_or, h]
     try simp
-  · rw [getD_ge f.two i 0 (by omega), Nat.zero_testBit] at h
+  · rw [TablesProof.getD_of_ge (i := i) f.two (by omega) 0, Nat.zero_testBit] at h
     exact absurd h Bool.false_ne_true
 
 /-- A table grows into another: one size, and each set lies below the other
@@ -940,7 +927,7 @@ theorem termsOk_of_rule {r : Nat × List ISym} (hr : r ∈ iRules.toList) : Term
 
 theorem ruleAt_mem {r : Nat} (h : r < iRules.size) : ruleAt r ∈ iRules.toList := by
   unfold ruleAt
-  rw [getD_lt _ _ _ h]
+  rw [TablesProof.getD_of_lt _ h _]
   first
   | exact Array.getElem_mem_toList h
   | exact Array.getElem_mem_toList _ h

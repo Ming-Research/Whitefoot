@@ -212,11 +212,6 @@ theorem at_other {w w' : Owned} {i j : Nat} {x : Option Owned} (h : w.setAt [i] 
 theorem at_set {w w' : Owned} {i : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') : w'.at? [i] = x :=
   (Owned.setAt_reads [] i w w' x h).1
 
-theorem set?_length {ps ps' : Parts} {i : Nat} {x : Option Owned} (h : ps.set? i x = some ps') :
-    ps.length = ps'.length :=
-  (setAt_shape (a := .agg false 0 ps) (b := .agg false 0 ps') (i := i) (rest := []) (x := x)
-    (by rw [setAt_single, h]; rfl)).2
-
 /-- A descriptor word and another part can be set in either order. -/
 theorem setAt_comm {w w1 w2 : Owned} {i j n : Nat} {y : Option Owned} (hij : i ≠ j)
     (h1 : w.setAt [i] (some (u64V n)) = some w1) (h2 : w1.setAt [j] y = some w2) :
@@ -227,11 +222,11 @@ theorem setAt_comm {w w1 w2 : Owned} {i j n : Nat} {y : Option Owned} (hij : i �
   obtain ⟨p2, s2, rfl⟩ := setAt_one_agg h2
   have hj : j < p1.length := (set?_isSome p1 j y).1 (by rw [s2]; rfl)
   have hi : i < ps.length := (set?_isSome ps i x).1 (by rw [s1]; rfl)
-  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ((set?_isSome ps j y).2 (by rw [set?_length s1]; exact hj))
-  obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 ((set?_isSome q i x).2 (by rw [← set?_length hq]; exact hi))
+  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ((set?_isSome ps j y).2 (by rw [parts_set_length _ _ _ _ s1]; exact hj))
+  obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 ((set?_isSome q i x).2 (by rw [← parts_set_length _ _ _ _ hq]; exact hi))
   have he : r = p2 := by
     refine parts_ext r p2 ?_ fun k => congrArg Option.join ?_
-    · rw [← set?_length hr, ← set?_length hq, ← set?_length s2, set?_length s1]
+    · rw [← parts_set_length _ _ _ _ hr, ← parts_set_length _ _ _ _ hq, ← parts_set_length _ _ _ _ s2, parts_set_length _ _ _ _ s1]
     · by_cases hki : k = i
       · rw [hki, get?_set?_self q i x r hr, get?_set?_ne p1 j y p2 i s2 hij, get?_set?_self ps i x p1 s1]
       · rw [get?_set?_ne q i x r k hr hki]

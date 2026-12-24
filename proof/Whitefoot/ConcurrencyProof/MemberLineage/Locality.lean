@@ -13,16 +13,11 @@ namespace Kernel.Lineage
 variable {P : Type} {o x y z : StrandId} {ids : List StrandId}
   {m n u : Machine P} {s t : Store} {p : Place} {a : ActId}
 
-theorem chain (h : x <+: y) (k : y <+: z) : x <+: z := by
-  obtain ⟨l, rfl⟩ := h
-  obtain ⟨r, rfl⟩ := k
-  exact ⟨l ++ r, (List.append_assoc ..).symm⟩
-
 def Local (o : StrandId) (p : Place) : Prop :=
   ∀ a name, p.root = .binding a name → a.1 <+: o
 
 theorem Local.extend (h : Local x p) (sub : x <+: y) : Local y p :=
-  fun a name eq => chain (h a name eq) sub
+  fun a name eq => List.IsPrefix.trans (h a name eq) sub
 
 theorem Local.under {q : Place} (h : Local x p) (covers : p.covers q = true) : Local x q := by
   simp only [Place.covers, Bool.and_eq_true, beq_iff_eq] at covers

@@ -795,20 +795,6 @@ theorem bounds_true {st fork : State σ} {v : SValuation} {entry now : Store} {h
   have h := holds_le.1 (part_sup A laws hE hsel hd)
   exact holds_le.2 ⟨h.1, Int.le_trans h.2 hle⟩
 
-/-- Two states with the same nodes give one frame. -/
-theorem frame_nodes {S T : State σ} (h : S.nodes = T.nodes) (v : SValuation) (entry now : Store)
-    (history : σ.History) :
-    frameOf σ S (evalAll σ v S) entry now history = frameOf σ T (evalAll σ v T) entry now history := by
-  have e1 : S.tyOf = T.tyOf := by
-    funext x
-    unfold State.tyOf State.node?
-    rw [h]
-  have e2 : evalAll σ v S = evalAll σ v T := by
-    unfold evalAll
-    rw [h, e1]
-  unfold frameOf
-  rw [h, e2]
-
 theorem addPart_facts (ver : String) (S : State σ) (b : (PartForm × Int) × Nat) {f : Fact}
     (h : f ∈ (addPart ver S b).facts) :
     f ∈ S.facts ∨ (f.cond = [] ∧ f.source = .join ∧ f.route = b.1.1.route ∧
@@ -878,7 +864,7 @@ theorem verParts_facts (laws : StateLaws σ) {st S fork : State σ} {a : Arrival
     have hB := bounds_true (fork := fork) A laws H.mem hE
     have hF := factsWF_foldl (g := addPart ver.1) hP.2
       (verBounds σ fork remaining ver (verPlaced remaining S ver)).zipIdx fun s _ ws b _ => addPart_wf ws ver.1 b
-    have hfr := frame_nodes hF.1.nodes v a.entry a.store a.history
+    have hfr := frameOf_of_nodes v hF.1.nodes a.entry a.store a.history
     intro f hf
     rcases foldl_addPart_facts ver.1 _ _ hf with hf | ⟨b, hb, hc, hsrc, hr, hs⟩
     · rw [hfacts] at hf

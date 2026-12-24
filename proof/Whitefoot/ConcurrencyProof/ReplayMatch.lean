@@ -362,7 +362,7 @@ theorem outAt
   have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have valid := (ObjectPlaces.along law (ObjectPlaces.along law
     (ObjectPlaces.initial c (o := (o, (u.counts o).creations)) (r := .frozen (o, (u.counts o).creations))
-      (.inl rfl)) (ChildRun.reachesStart given.ready.wait.launch)).1 path₀.reaches).1
+      (.inl rfl)) (JoinProtection.reachesStart given.ready.wait.launch)).1 path₀.reaches).1
   have bound := valid.bound ((ObjectPlaces.life_ne _ _).mpr (by rw [found]; simp))
   have same : u₀.counts o = u.counts o := by
     unfold Machine.counts
@@ -476,7 +476,7 @@ theorem olderFrozen (frk : FrozenRootKept)
   obtain ⟨xi, _, toXi, _, _, _, _, ob₁, hob₁, _⟩ := reads x kind o read root
   have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have valid := (ObjectPlaces.along law (ObjectPlaces.initial c (o := o) (r := .frozen o) (.inl rfl))
-    (ChildRun.reachesStart given.ready.wait.launch)).1
+    (JoinProtection.reachesStart given.ready.wait.launch)).1
   have atStart : b.start.obj? o ≠ none := by
     rcases (ObjectPlaces.solo law valid toXi).2 ((ObjectPlaces.life_ne _ _).mpr (by rw [hob₁]; simp)) with
       h | h
@@ -488,7 +488,7 @@ theorem olderFrozen (frk : FrozenRootKept)
     unfold Machine.obj? at aliveU ⊢
     rw [objects₀]
     exact aliveU
-  have keptU := frk C P c env env.solo b.start b.start u₀ o (ChildRun.reachesStart given.ready.wait.launch) (.refl _) path₀.reaches
+  have keptU := frk C P c env env.solo b.start b.start u₀ o (JoinProtection.reachesStart given.ready.wait.launch) (.refl _) path₀.reaches
     atStart aliveU₀
   have own := gets x.place (fun a name h => by rw [root] at h; cases h)
   calc w.store.get? x.place = q.store.get? x.place := getOf keptW

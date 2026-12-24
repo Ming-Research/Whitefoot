@@ -419,7 +419,7 @@ theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes 
   have nonread' : sa.kind ≠ .read := kind ▸ nonread
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
   have covered := List.all_eq_true.mp
-    (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) sa (List.mem_of_getElem? static)
+    (nodeAccessesUnderRow d.toRowRun.nodeAtRow rowsCovered) sa (List.mem_of_getElem? static)
   have under := List.all_eq_true.mp covered l loc
   rw [show (sa.kind != .read) = true by simpa using nonread'] at under
   exact access_origin d x nonread at' nonread' loc under here
@@ -480,7 +480,7 @@ theorem take_origin (d : RowContext C P Ty) {pre post : List (Ev Ty)} {op : RPla
     rw [events, (d.toRowRun.capturePositions pre).2.2.2 (.pop op dest :: post), nodeAccessesFrom]
     exact List.mem_append_right _ (List.mem_append_left _ (by simp [evAccesses, type]))
   have covered := List.all_eq_true.mp
-    (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) _ slot
+    (nodeAccessesUnderRow d.toRowRun.nodeAtRow rowsCovered) _ slot
   exact underRow_part (List.all_eq_true.mp covered _ (List.mem_map.mpr ⟨loc, member, rfl⟩))
 
 /-! ### Structural writes -/
@@ -785,7 +785,7 @@ theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind 
   have nd : l.known.hasDeref = false := by
     obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
     have covered := List.all_eq_true.mp
-      (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) sa (List.mem_of_getElem? (x.static_at at'))
+      (nodeAccessesUnderRow d.toRowRun.nodeAtRow rowsCovered) sa (List.mem_of_getElem? (x.static_at at'))
     have under := List.all_eq_true.mp covered l loc
     unfold underRow at under
     simpa using (Bool.and_eq_true_iff.mp under).1

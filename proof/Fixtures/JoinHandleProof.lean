@@ -527,7 +527,7 @@ theorem obligations : ObligationsSound prog judges caseViews casePlaces takeEnv 
       rw [hid] at row
       exact row
   · intro i e a hi hpre hkind hrel z k' hmem' htaken hz
-    exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' htaken (prefix_trans hz hpre)
+    exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' htaken (List.IsPrefix.trans hz hpre)
 
 /-- Each machine of a member's run alone from its launch, as the walk
 tested it, keeps its stored handles live and counted. -/

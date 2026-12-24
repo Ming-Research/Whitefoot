@@ -65,11 +65,6 @@ theorem mem_zipIdx_zero {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i]? 
   have hm := mem_zipIdx_of_getElem? l 0 i x h
   rwa [Nat.zero_add] at hm
 
-theorem prefix_trans {a b d : StrandId} (h₁ : a <+: b) (h₂ : b <+: d) : a <+: d := by
-  obtain ⟨t₁, e₁⟩ := h₁
-  obtain ⟨t₂, e₂⟩ := h₂
-  exact ⟨t₁ ++ t₂, by rw [← List.append_assoc, e₁, e₂]⟩
-
 theorem foldl_of_fixed {α β : Type} {f : β → α → β} {b : β} :
     ∀ {l : List α}, (∀ a ∈ l, f b a = b) → l.foldl f b = b
   | [], _ => rfl

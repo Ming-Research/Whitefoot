@@ -273,11 +273,6 @@ private theorem entry_outside {s : Store} {act : ActId} {name : String}
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
 
-private theorem node_at (d : RowContext C P Ty) :
-    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp only [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, Option.bind_some, id, d.atNode]
-  rfl
-
 private theorem event_access {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (position : x.atEvent pre e sa) : ∃ post, d.node.evs = pre ++ e :: post ∧
     sa ∈ evAccesses d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input) pre.length e := by
@@ -289,7 +284,7 @@ private theorem local_location {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {
     {sa : SAccess Ty} (position : x.atEvent pre e sa)
     {name : String} (localRoot : x.access.place.root = .binding d.f.act name) :
     ∃ l ∈ sa.locs, sa.kind = x.access.kind ∧ l.root = .binding name := by
-  have covered := nodeAccessesUnderRow (node_at d) d.reached.1.2.2.2.2.2.1
+  have covered := nodeAccessesUnderRow d.toRowRun.nodeAtRow d.reached.1.2.2.2.2.2.1
   have allowed := List.all_eq_true.mp covered sa (List.mem_of_getElem? (x.static_at position))
   have matchAccess := (x.positions.2 pre e sa position).2.1
   simp only [accessMatches, Bool.and_eq_true] at matchAccess
@@ -446,7 +441,7 @@ private theorem source_formation_shape {pre post : List (Ev Ty)} {e : Ev Ty} {na
     (known : ∀ name result, (d.captures pre).refs.lookup name = some result → SibsO result ∧ NodupO result) :
     SibsO (some sel) ∧ NodupO (some sel) := by
   obtain ⟨p, place, _, selection⟩ := capture_formation formed
-  have clean := event_not_rejected d.reached.1.1 (node_at d) pre e post events
+  have clean := event_not_rejected d.reached.1.1 d.toRowRun.nodeAtRow pre e post events
   rw [← (d.capturePositions pre).2.2.1] at clean
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := d.reached.1
   have useFormation (good : formationRejection d.context (d.captures pre).input p = none) :
@@ -935,7 +930,7 @@ private theorem prepared_shape {x : RowAccess d.toRowRun} {i : Nat} {name : Stri
   have law : LawfulCells d.R.tc := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact law
-  have clean := event_not_rejected d.reached.1.1 (node_at d) pre _ post events
+  have clean := event_not_rejected d.reached.1.1 d.toRowRun.nodeAtRow pre _ post events
   rw [← (d.capturePositions pre).2.2.1] at clean
   obtain ⟨st, formed⟩ := clean_argument clean (List.mem_of_getElem? arg)
   obtain ⟨parts, ranges, selectors⟩ := formation_checks formed

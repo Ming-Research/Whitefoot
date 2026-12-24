@@ -40,8 +40,8 @@ theorem State.below (h : State c env last u) (hp : u.strand? parent.id = some pa
       subst p
       have lists := (Mode.joining.inj (mode.symm.trans wait.mode)).1
       exact ⟨a.id, by rw [lists]; exact wait.listed, self _⟩
-    · obtain ⟨w, hw, sub'⟩ := ih par same (fun z hz pre => above z hz (chain pre edge))
-      exact ⟨w, hw, chain sub' edge⟩
+    · obtain ⟨w, hw, sub'⟩ := ih par same (fun z hz pre => above z hz (List.IsPrefix.trans pre edge))
+      exact ⟨w, hw, List.IsPrefix.trans sub' edge⟩
 
 theorem Advance.notBlocked (a : Advance c env last u v s)
     (get : u.strand? parent.id = some parent) (mode : parent.mode = .joining ids cells next)
@@ -70,7 +70,7 @@ def Fork (c : C) (env : Env) (last m : Machine P) (x y : StrandId) : Prop :=
 theorem Fork.extend {z : StrandId} (h : Fork c env last m x y) (pre : x <+: z) :
     Fork c env last m z y := by
   obtain ⟨b, d, w, k, l, occ, path, left, right, diff, mem, mem', sub, sub'⟩ := h
-  exact ⟨b, d, w, k, l, occ, path, left, right, diff, mem, mem', chain sub pre, sub'⟩
+  exact ⟨b, d, w, k, l, occ, path, left, right, diff, mem, mem', List.IsPrefix.trans sub pre, sub'⟩
 
 theorem siblings {b : MemberSite P} {k l : MemberKey}
     (left : b.Starts x k) (right : b.Starts y l) (diff : x ≠ y) : k.index ≠ l.index := by
@@ -111,7 +111,7 @@ theorem Preserves.fork (steps : Preserves c env last) (h : State c env last m)
     have above : SameContext u p.id s := by
       intro z hz
       rw [← same z hz]
-      refine ⟨fun hz => chain hz sub, ?_⟩
+      refine ⟨fun hz => List.IsPrefix.trans hz sub, ?_⟩
       intro hz'
       obtain ⟨ctx, found, context⟩ := hz
       rw [← unchanged.id] at hz'
@@ -134,7 +134,7 @@ theorem Preserves.fork (steps : Preserves c env last) (h : State c env last m)
       have ne : t.id ≠ w := fun eq => outside (eq.symm ▸ branch)
       exact ⟨b, t.id, w, k, l, occ, reached, left, right, siblings left right ne,
         steps.recorded occ reached after left, steps.recorded occ reached after right,
-        self _, chain branch (a.origin hu)⟩
+        self _, List.IsPrefix.trans branch (a.origin hu)⟩
     · exact (ih ⟨_, now.atParent, now.active⟩ above pre).extend sub
 
 theorem Preserves.divergence (steps : Preserves c env last) (h : State c env last m)
@@ -150,7 +150,7 @@ theorem Preserves.divergence (steps : Preserves c env last) (h : State c env las
     · subst z
       exact ⟨fun _ => ⟨s, rfl⟩, fun _ => ⟨x, rfl⟩⟩
     · exact Classical.byContradiction (fun bad => sep ⟨z, root, hz, bad⟩)
-  have diff : ¬ x <+: s := fun pre => outside (chain pre (a.origin hu))
+  have diff : ¬ x <+: s := fun pre => outside (List.IsPrefix.trans pre (a.origin hu))
   right
   rw [← Machine.strand?_id get] at active same diff ⊢
   exact steps.fork h hu after path a (lookupSelf get) live active same diff

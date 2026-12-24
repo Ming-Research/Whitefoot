@@ -287,4 +287,14 @@ theorem single_has (x : Nat) : (F2.single x).has [x] = true := by
   show Nat.testBit (bit x) x = true
   rw [bit, Nat.one_shiftLeft, Nat.testBit_two_pow_self]
 
+/-- One step of the scanner on a nonempty text. -/
+theorem formTokens_cons (F pos b : Nat) (rest : Bytes) : formTokens (F + 1) pos (b :: rest) =
+    match formAt pos (b :: rest) with
+    | .defect rule s e what => .error { cls := .raw, rule, start := s, stop := e, what }
+    | .trivia n => if n == 0 then .ok [] else formTokens F (pos + n) ((b :: rest).drop n)
+    | .token shape n =>
+      match formTokens F (pos + n) ((b :: rest).drop n) with
+      | .ok ts => .ok ({ shape, text := asciiText ((b :: rest).take n), start := pos, stop := pos + n } :: ts)
+      | .error e => .error e := rfl
+
 end Kernel

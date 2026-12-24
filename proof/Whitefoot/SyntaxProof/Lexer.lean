@@ -401,16 +401,6 @@ private theorem formMove (pos d b : Nat) (bs : Bytes) :
       rfl
     simp only [ite_eq_right h14]; rfl
 
-private theorem tokensCons (f pos b : Nat) (bs : Bytes) :
-    formTokens (f + 1) pos (b :: bs) =
-      match formAt pos (b :: bs) with
-      | .defect rule s e what => .error { cls := .raw, rule, start := s, stop := e, what }
-      | .trivia n => if n == 0 then .ok [] else formTokens f (pos + n) ((b :: bs).drop n)
-      | .token sh n =>
-        match formTokens f (pos + n) ((b :: bs).drop n) with
-        | .ok ts => .ok (Tok.mk sh (asciiText ((b :: bs).take n)) pos (pos + n) :: ts)
-        | .error e => .error e := rfl
-
 private def moveResult (d : Nat) : Except SyntaxFailure (List Tok) → Except SyntaxFailure (List Tok)
   | .ok ts => .ok (ts.map (shiftTok d))
   | .error e => .error { e with start := e.start + d, stop := e.stop + d }
@@ -423,7 +413,7 @@ private theorem tokensMove (d f pos : Nat) (bs : Bytes) :
     cases bs with
     | nil => rfl
     | cons b bs =>
-      rw [tokensCons, tokensCons, formMove]
+      rw [formTokens_cons, formTokens_cons, formMove]
       cases formAt pos (b :: bs) with
       | defect => rfl
       | trivia n =>
@@ -701,7 +691,7 @@ private theorem isolated {pos n : Nat} {bs : Bytes} {sh : Shape}
         have := List.take_append_drop n (b :: xs)
         rw [ht] at this
         simpa using this
-      rw [formSegment, tokensCons, he]
+      rw [formSegment, formTokens_cons, he]
       simp only [ht, hd, formTokens]
   rw [segmentMove] at one
   simp only [Tok.shaped, textBytes hr.ascii]
@@ -790,7 +780,7 @@ private theorem covers (fuel pos : Nat) (bs : Bytes) (ts : List Tok)
     | nil => cases h; constructor <;> simp
     | cons b bs =>
       have hstep := step pos b bs
-      rw [tokensCons] at h
+      rw [formTokens_cons] at h
       generalize formAt pos (b :: bs) = current at hstep h
       cases current with
       | defect => contradiction

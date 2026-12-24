@@ -104,7 +104,7 @@ theorem Waiting.above (h : Waiting b m st parent ids) (ok : Sound m parent) :
   obtain ⟨_, i, eq⟩ := h.edge ok
   rw [eq]
   have le := lengthLe ok.owner.under
-  exact ⟨chain ok.owner.under ⟨[i], rfl⟩, by simp; omega⟩
+  exact ⟨List.IsPrefix.trans ok.owner.under ⟨[i], rfl⟩, by simp; omega⟩
 
 structure State (c : C) (env : Env) (last m : Machine P) : Prop where
   roots : Roots m.store

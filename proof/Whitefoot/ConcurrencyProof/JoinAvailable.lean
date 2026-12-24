@@ -110,7 +110,7 @@ private theorem extendCopies {s z : StrandId} {r : List (Place × Place)}
     · obtain ⟨i, _, rfl⟩ := inLayer.mp head
       exact ⟨z, i, ⟨[], List.append_nil _⟩, rfl⟩
     · obtain ⟨w, j, pre, eq⟩ := roots _ tail
-      exact ⟨w, j, ov_prefix_trans pre below, eq⟩
+      exact ⟨w, j, List.IsPrefix.trans pre below, eq⟩
 
 /-- A descendant of a direct child has a prefix of redirects owned
 by that child's branch, followed by the starter's redirects. -/
@@ -861,7 +861,8 @@ theorem targetStorage {w u : Machine P} {t : Strand P} {cl : Cell}
 
 /-! ## The starter and its subtree between the launch and the join -/
 
-private theorem fromStart (launch : b.Occurs c env m) :
+/-- The actual launch is reached from the start. -/
+theorem reachesStart (launch : b.Occurs c env m) :
     Reaches c env (Machine.start c) b.start :=
   Reaches.append launch.1 (.step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 (.refl _))
 
@@ -927,7 +928,7 @@ private theorem starterStill (ready : JoinReady c env m y k st b ids n) {u w : M
 and the join. -/
 private theorem starterAt (ready : JoinReady c env m y k st b ids n) {u : Machine P}
     (path : Reaches c env b.start u) (rest : Reaches c env u m) : u.strand? y = some st :=
-  starterStill ready (fromStart ready.wait.launch) path rest ready.wait.same
+  starterStill ready (reachesStart ready.wait.launch) path rest ready.wait.same
 
 /-- The starter takes no step there: its join gives it a record that runs rows. -/
 private theorem joinMoves {u w : Machine P} {t : Strand P} {e : List Effect} {js : List StrandId}
@@ -979,7 +980,7 @@ private theorem notStarter (facts : MemberFacts c env J V den T m)
   · contradiction
 
 /-- The machine invariants of part #1119 along every prefix of the run. -/
-private theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none) :
+theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none) :
     Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
   intro u v t turn mode pending run
@@ -1035,7 +1036,7 @@ private theorem under (state : Lineage.State c env m n) (ystill : n.strand? y = 
         · rw [Lineage.reachRedirect v, wait'.exact, same.2.1, yreach]
           exact Inherits.first _ _ _
       · obtain ⟨z, hz, zpre, _, inh⟩ := ih above py
-        have zv := Lineage.chain zpre (wait'.above ok).1
+        have zv := List.IsPrefix.trans zpre (wait'.above ok).1
         refine ⟨z, hz, zv, vmember, ?_⟩
         rw [Lineage.reachRedirect v, wait'.exact]
         exact inh.extend zv site.cells
@@ -1130,7 +1131,7 @@ theorem subtreeKept (facts : MemberFacts c env J V den T m)
   intro u v src path step rest outside
   have launch := ready.wait.launch
   have steps := preserves facts ready.live
-  have reach := Reaches.append (fromStart launch) path
+  have reach := Reaches.append (reachesStart launch) path
   have tail := Reaches.append (.step _ _ _ _ step (.refl _)) rest
   have state := steps.state ⟨reach, tail⟩
   have adv := steps u v src reach step rest state
@@ -1148,7 +1149,7 @@ theorem subtreeKept (facts : MemberFacts c env J V den T m)
       (launchOrigin state ystill yframes launch get origin.symm)
   have used : Lineage.Reserved u z := by
     obtain ⟨_, key, _, born, _, _⟩ := ready.wait.children z hz
-    exact state.records z key (membersKept (fromStart launch) path _ born)
+    exact state.records z key (membersKept (reachesStart launch) path _ born)
   have away : ∀ x ∈ ids', ¬ z <+: x := by
     intro x hx pre
     obtain ⟨_, j', rfl⟩ := children x hx
@@ -1164,8 +1165,8 @@ theorem subtreeKept (facts : MemberFacts c env J V den T m)
       rw [root]
       intro eq
       rcases ok with here | ⟨x, hx, there⟩
-      · exact outside (Lineage.chain below (here act name eq))
-      · exact away x hx (Lineage.chain below (there act name eq))
+      · exact outside (List.IsPrefix.trans below (here act name eq))
+      · exact away x hx (List.IsPrefix.trans below (there act name eq))
     have apart : a.place.overlaps p = false := by
       simp [Place.overlaps, Place.covers, diff, Ne.symm diff]
     rw [apart] at over
@@ -1258,7 +1259,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
       ∀ x ∈ v.strands, x ∈ u.strands ∨ JoinWrites.Good (JoinWrites.Released b) z x := by
   have tail := Reaches.step _ _ _ src step rest
   have here := starterAt ready path tail
-  have before := Reaches.append (fromStart ready.wait.launch) path
+  have before := Reaches.append (reachesStart ready.wait.launch) path
   have steps := preserves facts ready.live
   have state := steps.state ⟨before, tail⟩
   have adv := steps u v src before step rest state
@@ -1296,7 +1297,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
   refine ⟨good, ?_, ?_, ?_, ?_⟩
   · intro f hf
     have frame := ok.stack.frame f hf
-    exact ⟨Lineage.chain underZ frame.owner.under, frame.origin⟩
+    exact ⟨List.IsPrefix.trans underZ frame.owner.under, frame.origin⟩
   · intro f fs store events ctl mode pending frames row
     refine ⟨facts.faithful.names u t.id (turn.taken mode) _ _ _ _ _ _ turn.get mode pending frames row, ?_⟩
     cases wait : ctl.waits with
@@ -1313,7 +1314,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
   · intro js cells next mode i hi
     obtain ⟨_, j, eq⟩ := (ok.joining _ _ _ mode).1 i hi
     have sub : t.origin <+: i := by rw [eq]; exact ⟨[j], rfl⟩
-    have down := Lineage.chain underZ (Lineage.chain ok.owner.under sub)
+    have down := List.IsPrefix.trans underZ (List.IsPrefix.trans ok.owner.under sub)
     intro x found
     exact (goods x (List.mem_of_find?_eq_some found) z hz
       (by rw [Machine.strand?_id found]; exact down)).result
@@ -1331,7 +1332,7 @@ private theorem keepGoods (facts : MemberFacts c env J V den T m)
   · exact goods x old z hz below
   have tail := Reaches.step _ _ _ _ step rest
   have here := starterAt ready path tail
-  have before := Reaches.append (fromStart ready.wait.launch) path
+  have before := Reaches.append (reachesStart ready.wait.launch) path
   have steps := preserves facts ready.live
   have state := steps.state ⟨before, tail⟩
   obtain ⟨t, get, _⟩ := (steps u v src before step rest state).stepping
@@ -1342,7 +1343,7 @@ private theorem keepGoods (facts : MemberFacts c env J V den T m)
     rcases Lineage.lastChild below with pre | same
     · obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
       obtain ⟨child, found, _⟩ := state.taken z key
-        ⟨membersKept (fromStart ready.wait.launch) path _ born, (startsAt ready.wait born fresh).2.2.1⟩
+        ⟨membersKept (reachesStart ready.wait.launch) path _ born, (startsAt ready.wait born fresh).2.2.1⟩
       have h : u.originOf src.concerns = t.origin := by simp [Machine.originOf, get]
       rw [h] at pre
       rw [← Machine.strand?_id get]
@@ -1377,7 +1378,7 @@ theorem branchOfStep (facts : MemberFacts c env J V den T m)
     ∃ t, u.strand? src.concerns = some t ∧ t.completed = false ∧
       ∃ z ∈ ids, z <+: src.concerns ∧ z <+: u.originOf src.concerns ∧
         Inherits z b.cells b.starter.reach.redirect t.reach.redirect := by
-  have before := Reaches.append (fromStart ready.wait.launch) path
+  have before := Reaches.append (reachesStart ready.wait.launch) path
   have tail := Reaches.step _ _ _ _ step rest
   have steps := preserves facts ready.live
   have state := steps.state ⟨before, tail⟩
@@ -1393,7 +1394,7 @@ theorem branchOfStep (facts : MemberFacts c env J V den T m)
   obtain ⟨z, hz, pre, _, inherits⟩ :=
     under state here ready.wait.waiting reach member (Lineage.lookupSelf get) active yt ne
   have sub : z <+: src.concerns := by rw [← Machine.strand?_id get]; exact pre
-  exact ⟨t, get, active, z, hz, sub, Lineage.chain sub (adv.origin state), inherits⟩
+  exact ⟨t, get, active, z, hz, sub, List.IsPrefix.trans sub (adv.origin state), inherits⟩
 
 theorem waitingFrames (wait : MemberWaiting c env m y k st b ids n) :
     st.frames = b.starter.frames :=
@@ -1412,7 +1413,7 @@ theorem waitingCounts (facts : MemberFacts c env J V den T m)
   | step a d e src step later ih =>
     intro pre post
     refine (ih (pre.tail step) post).trans ?_
-    have reached := Reaches.append (fromStart ready.wait.launch) pre
+    have reached := Reaches.append (reachesStart ready.wait.launch) pre
     apply (frameRecords C P c env a d src reached step).2.2.1 o
     intro eq
     subst o
@@ -1433,7 +1434,7 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   obtain ⟨t, get, active, z, hz, sub, branch, front, redirects, maps, own⟩ :=
     branchOfStep facts ready path step rest inside
   have launch := ready.wait.launch
-  have before := Reaches.append (fromStart launch) path
+  have before := Reaches.append (reachesStart launch) path
   have onPath := Ordinary.onPath facts (Ordinary.advances facts ready.live)
   have during := onPath.step u v src before step rest
   have footprint : InFootprint u v (b.starter.reached cl.cell) :=
@@ -1441,14 +1442,14 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   rcases footprint with ⟨e, he, a, kind, write, over⟩ | ⟨act, name, root, changed⟩
   case inr =>
     exact (older facts ready.wait hc z hz act name root
-      (Lineage.chain branch (during.acts act changed).1)).elim
+      (List.IsPrefix.trans branch (during.acts act changed).1)).elim
   have same : a.place.root = (b.starter.reached cl.cell).root := by
     apply Classical.byContradiction
     intro unequal
     rw [ov_overlaps_of_root unequal] at over
     cases over
   obtain ⟨origin, i, record⟩ := during.recorded e he
-  have members := membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2
+  have members := membersKept (reachesStart launch) launch.2.2.2.2.2.2.2.2
   by_cases mine : OwnRoot z a.place.root
   · obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
     exact ⟨z, key, a, hz, startsAt ready.wait born fresh, branch, Or.inl mine, write,
@@ -1499,11 +1500,11 @@ theorem actualAccess (facts : MemberFacts c env J V den T m)
   obtain ⟨t, get, active, z, hz, sub, branch, front, redirects, maps, _⟩ :=
     branchOfStep facts ready path step rest inside
   have launch := ready.wait.launch
-  have before := Reaches.append (fromStart launch) path
+  have before := Reaches.append (reachesStart launch) path
   have onPath := Ordinary.onPath facts (Ordinary.advances facts ready.live)
   have during := onPath.step u v src before step rest
   obtain ⟨origin, i, record⟩ := during.recorded e he
-  have members := membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2
+  have members := membersKept (reachesStart launch) launch.2.2.2.2.2.2.2.2
   obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
   have starts := startsAt ready.wait born fresh
   have reach := (installedAt ready.wait).2.2.1
@@ -1609,7 +1610,7 @@ theorem childHolding (facts : MemberFacts c env J V den T m)
     t.reach.holding = b.starter.reach.holding := by
   have launch := ready.wait.launch
   obtain ⟨_, _, _, _, _, _, listed, taken⟩ := position.birth
-  have reach := fromStart launch
+  have reach := reachesStart launch
   have steps := preserves facts ready.live
   have rest := launch.2.2.2.2.2.2.2.2
   have start := steps.state (show PassesThrough c env m b.start from ⟨reach, rest⟩)
@@ -1635,7 +1636,7 @@ theorem soloActs (facts : MemberFacts c env J V den T m)
       ∀ i : ActId, ¬ z <+: i.1 → (i ∈ a.store.acts ↔ i ∈ d.store.acts) := by
   have launch := ready.wait.launch
   have starts := childKey facts ready hz position
-  have reach := fromStart launch
+  have reach := reachesStart launch
   have unbarred := MemberSite.unbarred launch facts.faithful.sites facts.permitted starts.2.2.2.1
   have proved : J.obligations ((V key.origin key.site).member key.index) = .proved := by
     rw [starts.2.1, starts.1]
@@ -1656,7 +1657,7 @@ private theorem solo (facts : MemberFacts c env J V den T m)
     t.reach.holding = b.starter.reach.holding ∧
       PlaceAgrees u.store b.start.store (b.starter.reached cl.cell) := by
   refine ⟨childHolding facts ready hz h.position seen, ?_⟩
-  refine soloFrame (PlaceFrame.reached (fromStart ready.wait.launch)) ?_ h.position.alone
+  refine soloFrame (PlaceFrame.reached (reachesStart ready.wait.launch)) ?_ h.position.alone
     (fun e he a ha => h.clear e he a ha cl hc)
   intro a d pre step act name root
   exact soloActs facts ready hz h.position a d pre step act
@@ -1670,7 +1671,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
   have frame : ∃ fs, st.frames = b.frame :: fs := by
     rw [yframes]
     exact wait.launch.2.2.2.2.1
-  have members := membersKept (fromStart wait.launch) wait.launch.2.2.2.2.2.2.2.2
+  have members := membersKept (reachesStart wait.launch) wait.launch.2.2.2.2.2.2.2.2
   have resources : m.exhausted env = false := by
     simp [Machine.exhausted]
     exact fun x _ _ => facts.inexhaustible x.id x.steps
@@ -1792,7 +1793,7 @@ theorem soloObserve (facts : MemberFacts c env J V den T m)
     (clear : ∀ e ∈ stepEvents b.start u, ∀ a, e.kind = .access a → a.writes = true →
       a.place.covers x = false) :
     b.start.store.observe x = u.store.observe x :=
-  PlaceFrame.alone_observe (PlaceFrame.reached (fromStart ready.wait.launch)) position.alone
+  PlaceFrame.alone_observe (PlaceFrame.reached (reachesStart ready.wait.launch)) position.alone
     (fun a d pre step act name root => soloActs facts ready hz position a d pre step act
       (outside act name root)) clear
 
@@ -1818,7 +1819,7 @@ theorem outsideChild (facts : MemberFacts c env J V den T m)
     (outY : OutsidePreserves c env b.start m y x) : OutsidePreserves c env b.start m z x := by
   intro u v src path step rest notZ
   have launch := ready.wait.launch
-  have reached := Reaches.append (fromStart launch) path
+  have reached := Reaches.append (reachesStart launch) path
   by_cases inside : y <+: u.originOf src.concerns
   · apply memberPlaceFrame _ _ c env u v src _ reached step
     rintro (⟨e, he, d, kind, dw, over⟩ | ⟨act, name, root, changed⟩)
@@ -1827,7 +1828,7 @@ theorem outsideChild (facts : MemberFacts c env J V den T m)
           inside he kind (same ▸ ord) (fun o r => held o (same ▸ r))
         have different : z ≠ z' := fun eq => notZ (eq ▸ under)
         have apart := writesApart facts launch atOne
-          (membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2) xz xz' different ac dc aw dw reach
+          (membersKept (reachesStart launch) launch.2.2.2.2.2.2.2.2) xz xz' different ac dc aw dw reach
         rw [overlapsOfCover cover over] at apart
         cases apart
       · rw [ov_overlaps_of_root same] at over
@@ -1835,7 +1836,7 @@ theorem outsideChild (facts : MemberFacts c env J V den T m)
     · obtain ⟨_, _, _, z', hz', _, branch, _⟩ := branchOfStep facts ready path step rest inside
       have during := (Ordinary.onPath facts (Ordinary.advances facts ready.live)).step u v src
         reached step rest
-      exact notChild z' hz' act name root (Lineage.chain branch (during.acts act changed).1)
+      exact notChild z' hz' act name root (List.IsPrefix.trans branch (during.acts act changed).1)
   · exact outY u v src path step rest inside
 
 /-- With no write below the waiting starter at or above `x` between the launch
@@ -1859,7 +1860,7 @@ theorem keptSinceLaunch (facts : MemberFacts c env J V den T m)
     refine Eq.trans ?_ (ih (pre.tail step) post)
     have rest := Reaches.append later post
     by_cases inside : y <+: a.originOf src.concerns
-    · have reached := Reaches.append (fromStart ready.wait.launch) pre
+    · have reached := Reaches.append (reachesStart ready.wait.launch) pre
       refine (PlaceFrame.step (PlaceFrame.reached reached) step).observes
         (fun ev he acc kind hw => quiet a d src pre step rest inside ev he acc kind hw) ?_
       intro act name root
@@ -1868,13 +1869,13 @@ theorem keptSinceLaunch (facts : MemberFacts c env J V den T m)
       obtain ⟨_, _, _, z, hz, _, branch, _⟩ := branchOfStep facts ready pre step rest inside
       have during := (Ordinary.onPath facts (Ordinary.advances facts ready.live)).step a d src
         reached step rest
-      exact notChild z hz act name root (Lineage.chain branch (during.acts act changed).1)
+      exact notChild z hz act name root (List.IsPrefix.trans branch (during.acts act changed).1)
     · exact PlaceFrame.agrees_observe (outY a d src pre step rest inside)
 
 /-- Every membership at the launch is still listed at the join. -/
 theorem membersAtJoin (ready : JoinReady c env m y k st b ids n) :
     ∀ x ∈ b.start.members, x ∈ m.members :=
-  membersKept (fromStart ready.wait.launch) ready.wait.launch.2.2.2.2.2.2.2.2
+  membersKept (reachesStart ready.wait.launch) ready.wait.launch.2.2.2.2.2.2.2.2
 
 /-- A read or a claim of a word by a step below the waiting starter between the launch and
 the join is made by a child's subtree, and the word is private to that child: the child's
@@ -1889,11 +1890,11 @@ theorem wordClaim (facts : MemberFacts c env J V den T m)
     ∃ z ∈ ids, z <+: u.originOf src.concerns ∧ m.privateWord z d.place.root = true := by
   obtain ⟨t, get, active, z, hz, sub, branch, _⟩ := branchOfStep facts ready path step rest inside
   have launch := ready.wait.launch
-  have before := Reaches.append (fromStart launch) path
+  have before := Reaches.append (reachesStart launch) path
   have onPath := Ordinary.onPath facts (Ordinary.advances facts ready.live)
   have during := onPath.step u v src before step rest
   obtain ⟨origin, i, record⟩ := during.recorded e he
-  have members := membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2
+  have members := membersKept (reachesStart launch) launch.2.2.2.2.2.2.2.2
   obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
   have starts := startsAt ready.wait born fresh
   have unbarred : ((V key.origin key.site).member key.index).barred J = false := by

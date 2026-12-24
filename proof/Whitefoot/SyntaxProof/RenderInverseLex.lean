@@ -618,15 +618,6 @@ theorem formAt_bound (pos b : Nat) (hb : b ≠ 10) (w : Bytes) :
 
 /-! ## Formation over its fuel -/
 
-theorem formTokens_cons (F pos b : Nat) (rest : Bytes) : formTokens (F + 1) pos (b :: rest) =
-    match formAt pos (b :: rest) with
-    | .defect rule s e what => .error { cls := .raw, rule, start := s, stop := e, what }
-    | .trivia n => if n == 0 then .ok [] else formTokens F (pos + n) ((b :: rest).drop n)
-    | .token shape n =>
-      match formTokens F (pos + n) ((b :: rest).drop n) with
-      | .ok ts => .ok ({ shape, text := asciiText ((b :: rest).take n), start := pos, stop := pos + n } :: ts)
-      | .error e => .error e := rfl
-
 theorem formTokens_fuel : ∀ (F1 F2 pos : Nat) (bs : Bytes), bs.length < F1 → bs.length < F2 →
     formTokens F1 pos bs = formTokens F2 pos bs := by
   intro F1

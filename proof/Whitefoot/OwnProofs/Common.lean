@@ -42,6 +42,14 @@ theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β
     simp only [List.findSome?_cons, h x (List.mem_cons_self ..),
       ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
 
+/-- Searches of a list by tests equal on its members agree. -/
+theorem find?_congr_mem {α : Type} {l : List α} {p q : α → Bool} (h : ∀ x ∈ l, p x = q x) :
+    l.find? p = l.find? q := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.find?_cons, h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
 /-- A reference parameter's root selects what its entry binding holds. -/
 theorem rootSel_ref_held {st : Store} {act : ActId} {x : String} {z : Sel}
     (h : rootSel st act (.refParam x) = some z) :

@@ -116,12 +116,6 @@ theorem cert_lookup_append_some {β : Type} {x : String} {l₂ : List (String ×
       simp only [List.cons_append, List.lookup, hxy]
       exact cert_lookup_append_some h
 
-theorem cert_contains_iff {B : List String} {x : String} : B.contains x = true ↔ x ∈ B := by
-  first
-  | exact List.contains_iff_mem
-  | exact List.elem_iff
-  | simp
-
 /-! ## FoldKeepsMeaning -/
 
 section Fold
@@ -1476,7 +1470,7 @@ variable {σ : RelSetting} {ctx : PlaceCtx σ} {k : PlaceKind} {B : List String}
 
 theorem cert_bound_ty {x : String} (hx : x ∈ B) :
     typeOf σ (ctx.rootTy k B) (.name x) = some (σ.int 64 true) := by
-  have hc : B.contains x = true := cert_contains_iff.mpr hx
+  have hc : B.contains x = true := List.contains_iff_mem.mpr hx
   show ctx.rootTy k B x = some (σ.int 64 true)
   unfold PlaceCtx.rootTy
   rw [ite_eq_left hc]
@@ -1502,7 +1496,7 @@ theorem cert_formed_ty (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
   | .lit _ _ _, _ => Or.inl trivial
   | .name x, _ => by
     by_cases hx : x ∈ B
-    · exact Or.inr ⟨cert_contains_iff.mpr hx, cert_bound_ty hx⟩
+    · exact Or.inr ⟨List.contains_iff_mem.mpr hx, cert_bound_ty hx⟩
     · exact Or.inl hx
   | .entry t, h => absurd h (cert_entry_fails hk t)
   | .field t fl, h => by

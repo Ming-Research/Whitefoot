@@ -326,10 +326,6 @@ def SameAt (sc : NameScope) (L L' : Locals) (pt : Point) : Prop :=
   ∀ p l, lookup sc (placeBaseUse p pt) = .ok (.local l) →
     L.lookup (l.name, l.point, l.scope) = L'.lookup (l.name, l.point, l.scope)
 
-private theorem boolBranch {γ : Type} (b : Bool) (x y : γ) :
-    (if b then x else y) = (match b with | true => x | false => y) := by
-  cases b <;> rfl
-
 section
 variable {cx : TCtx} {L : Locals}
 
@@ -337,7 +333,7 @@ theorem elabEq (pt site t) : (withLocals cx L).elab pt site t = cx.elab pt site 
   simp only [TCtx.elab, wSc]
 
 theorem resolveEq (pt c) : resolveCallee (withLocals cx L) pt c = resolveCallee cx pt c := by
-  simp only [resolveCallee, wSc, ↓boolBranch]
+  simp only [resolveCallee, wSc, ↓EntryChange.boolBranch]
 
 theorem memberEq (pt c r iface name) :
     memberCall (withLocals cx L) pt c r iface name = memberCall cx pt c r iface name := by
@@ -350,7 +346,7 @@ theorem sourceSigEq (m f d σ ρ φ) : sourceSig (withLocals cx L) m f d σ ρ �
   simp only [sourceSig, wSc]
 
 theorem boundFaultsEq (site ps xs) : boundFaults (withLocals cx L) site ps xs = boundFaults cx site ps xs := by
-  simp only [boundFaults, wInv, wBounds, ↓boolBranch]
+  simp only [boundFaults, wInv, wBounds, ↓EntryChange.boolBranch]
 
 theorem writtenBoundsEq (pt site ps items) :
     writtenBoundFaults (withLocals cx L) pt site ps items = writtenBoundFaults cx pt site ps items := by
@@ -364,7 +360,7 @@ include same
 
 theorem placeEq (p : PlaceW) (w : Bool) :
     placeTy (withLocals cx L) pt p w = placeTy (withLocals cx L') pt p w := by
-  simp only [placeTy, wSc, wInv, ↓boolBranch]
+  simp only [placeTy, wSc, wInv, ↓EntryChange.boolBranch]
   cases get : lookup cx.sc (placeBaseUse p pt) with
   | error => rfl
   | ok found =>
@@ -375,7 +371,7 @@ theorem placeEq (p : PlaceW) (w : Bool) :
         first | rfl | (dsimp only; done) | (simp only []; done)
 
 theorem atomEq (a : AtomW) : atomTy (withLocals cx L) pt a = atomTy (withLocals cx L') pt a := by
-  cases a <;> simp only [atomTy, elabEq, wBounds, placeEq same, wInv, ↓boolBranch]
+  cases a <;> simp only [atomTy, elabEq, wBounds, placeEq same, wInv, ↓EntryChange.boolBranch]
 
 theorem checkArgsEq (params row args) :
     checkArgs (withLocals cx L) pt params row args = checkArgs (withLocals cx L') pt params row args := by
@@ -391,7 +387,7 @@ theorem operandsEq (c : CallW) :
 
 theorem constructEq (c id v) :
     constructionTy (withLocals cx L) pt c id v = constructionTy (withLocals cx L') pt c id v := by
-  simp only [constructionTy, constructedTy, wInv, wSc, checkOperandsEq same, checkArgsEq same, ↓boolBranch]
+  simp only [constructionTy, constructedTy, wInv, wSc, checkOperandsEq same, checkArgsEq same, ↓EntryChange.boolBranch]
 
 theorem inferredEq (c : CallW) (n : String) :
     Prelude.inferredArgs (withLocals cx L) pt c n = Prelude.inferredArgs (withLocals cx L') pt c n := by

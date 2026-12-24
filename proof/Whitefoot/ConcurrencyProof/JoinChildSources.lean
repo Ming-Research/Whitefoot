@@ -68,14 +68,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
   {den : Denotes Q} {T : Place → Owned → Prop} {m n start after next : Machine P}
   {y : StrandId} {k : MemberKey} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
 
-/-- The machine invariants of part #1119 along every prefix of the run. -/
-private theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none) :
-    Lineage.Preserves c env m := by
-  apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
-  intro u v t turn mode pending run
-  exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
-    (Lineage.controls c env openEnd) mode pending run
-
 /-- An entry's strand of the launch is new at it: no member of the machine
 before the launch has that strand, whatever its key. The strand names the
 origin and the count of the entry (`JoinLaunch.stack`), and each strand a
@@ -83,7 +75,7 @@ member names is below its origin's count of started children. -/
 theorem newKey (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
     {z : StrandId} (hz : z ∈ ids) {key : MemberKey} : (z, key) ∉ b.before.members := by
   intro mem
-  have steps := preserves ctx.facts ctx.ready.live
+  have steps := JoinProtection.preserves ctx.facts ctx.ready.live
   obtain ⟨reach0, _, _, _, _, _, _, stepL, restL⟩ := ctx.ready.wait.launch
   have state := steps.state (show PassesThrough c env m b.before from
     ⟨reach0, .step _ _ _ (.strand b.starter.id) stepL restL⟩)
@@ -143,10 +135,6 @@ theorem targets (ctx : JoinOrderInputs c env J V den T m y k st b ids n start af
   simp only [Bool.not_eq_true'] at h1
   exact h1
 
-/-- The actual launch is reached from the start. -/
-theorem reachesStart (launch : b.Occurs c env m) : Reaches c env (Machine.start c) b.start :=
-  Reaches.append launch.1 (.step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 (.refl _))
-
 /-- Everything the child's run appends to the trace is an event of its own
 strand under an origin the child is a prefix of. -/
 theorem events (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
@@ -157,7 +145,7 @@ theorem events (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
   have sound := ctx.facts.obligations _ _ _ position.birth
     (JoinSiblingsApart.provedAt ctx.facts.faithful.sites ctx.facts.permitted ctx.ready.wait.launch
       (starts ctx hz position))
-  have reach := reachesStart ctx.ready.wait.launch
+  have reach := JoinProtection.reachesStart ctx.ready.wait.launch
   exact PlaceSource.soloEvents ctx.ready.wait.launch (starts ctx hz position)
     (fun w path => ObjectPlaces.originAlong reach path.reaches z)
     (fun w path => (sound w path).2.1) position.alone
@@ -335,7 +323,7 @@ theorem kept (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
         exact alive)
     rw [rel] at no
     cases no
-  · rcases ChildWalk.bornInside (reachesStart ctx.ready.wait.launch) position.alone
+  · rcases ChildWalk.bornInside (JoinProtection.reachesStart ctx.ready.wait.launch) position.alone
         (ChildWalk.released_present he ha root rel) with old | mine
     · exact absurd absent old
     · exact mine

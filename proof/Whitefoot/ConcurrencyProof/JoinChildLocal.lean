@@ -675,7 +675,7 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
       · exact su.compat x k o0 ctx
       · exact su.ctx x ctx zx
     · have hi' : x = g.origin ++ [i] := hi
-      exact su.ctx x ctx (by rw [hi']; exact ov_prefix_trans above ⟨[i], rfl⟩)
+      exact su.ctx x ctx (by rw [hi']; exact List.IsPrefix.trans above ⟨[i], rfl⟩)
   have mv : Ordinary.Move r u v a.id := by
     refine rr.control data loc src' ?_ step compat running
     intro e args d k walk eq
@@ -704,7 +704,7 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
       exact inv.members x old'
     · right
       rw [hi]
-      exact ov_prefix_trans above ⟨[i], rfl⟩
+      exact List.IsPrefix.trans above ⟨[i], rfl⟩
   · intro y hy hid
     rcases plain.strands y hy with old | ⟨_, hm⟩
     · have old' : y ∈ (u.afterRow a.id store events).strands := old
@@ -885,15 +885,15 @@ theorem memberChildLocal : MemberChildLocal := by
   · constructor
     · intro h
       exfalso
-      have h1 : z <+: b.starter.id := ov_prefix_trans hxz h
+      have h1 : z <+: b.starter.id := List.IsPrefix.trans hxz h
       have h2 : b.starter.id <+: b.frame.origin := by
         rw [sid]
         exact fok.above
-      have len := (ov_prefix_trans h1 h2).length_le
+      have len := (List.IsPrefix.trans h1 h2).length_le
       rw [hzo, List.length_append, List.length_singleton] at len
       omega
     · intro h
-      exact absurd (ov_prefix_trans hxz h) hownA
+      exact absurd (List.IsPrefix.trans hxz h) hownA
   · have hxr : IsContext (below z m) x := isContext_below.mpr ⟨hx, hxz⟩
     rw [sid]
     exact ((fok.same x hxr).trans (sameOZ x hxr)).trans (sameA x hxr)

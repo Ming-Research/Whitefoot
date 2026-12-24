@@ -76,37 +76,6 @@ theorem boundNames_nodup [DecidableEq Ty] {prog : OwnProgram Ty} {b : Body Ty}
   rw [Bool.and_eq_true] at hbody
   exact of_decide_eq_true hbody.1
 
-private theorem fold_bind_other (act : ActId) (r : Root) (args : List (String × Held)) (s : Store)
-    (h : ∀ x ∈ args.map Prod.fst, r ≠ .binding act x) :
-    (args.foldl (fun st a => st.setRoot (.binding act a.1) (some a.2)) s).root? r = s.root? r := by
-  induction args generalizing s with
-  | nil => rfl
-  | cons a args ih =>
-    rw [List.foldl_cons, ih _ (fun x hx => h x (List.mem_cons_of_mem _ hx))]
-    exact Store.root?_setRoot_other _ _ (h a.1 List.mem_cons_self)
-
-/-- The fold that binds a parameter or entry copy leaves its own argument
-there, since no later binding has the same name. -/
-theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held)) {x : String} {v : Held}
-    (hd : (args.map Prod.fst).Nodup) (hv : (x, v) ∈ args) :
-    (bindArgs s act args).root? (.binding act x) = some v := by
-  change (args.foldl (fun st a => st.setRoot (.binding act a.1) (some a.2))
-    (s.beginActivation act)).root? (.binding act x) = some v
-  generalize s.beginActivation act = store
-  induction args generalizing store with
-  | nil => cases hv
-  | cons a args ih =>
-    rw [List.map_cons, List.nodup_cons] at hd
-    rw [List.foldl_cons]
-    rcases List.mem_cons.mp hv with he | hm
-    · subst a
-      rw [fold_bind_other]
-      · exact Store.root?_setRoot_self _ _ _
-      · intro y hy hxy
-        cases hxy
-        exact hd.1 hy
-    · exact ih hd.2 hm _
-
 theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     (hm : (vs.zip ws).all (fun (v, w) => v.sameRef w) = true) :
     vs = ws ∧ ∀ v ∈ vs, v.targets.isSome = true := by
@@ -265,11 +234,11 @@ private theorem entry_reference [DecidableEq Ty] (tc : TypeCells Ty) (val : Valu
       locHolds tc val st act (.path ⟨.refParam x, []⟩) ts v.base = true := by
   obtain ⟨v, hx, he, hv⟩ := entry_pair hn hm hp
   have hnames : (args.map Prod.fst).Nodup := by rw [hn]; exact hd
-  have hcopy := bindArgs_lookup store act args hnames he
+  have hcopy := bindArgs_root hnames he
   cases ht : v.targets with
   | none => simp [ht] at hv
   | some ts =>
-    refine ⟨v, ts, hx, ht, bindArgs_lookup store act args hnames hx, hcopy,
+    refine ⟨v, ts, hx, ht, bindArgs_root hnames hx, hcopy,
       bindEvents_valid m s act args _ hr (.inr ⟨x, v, ts, hx, ht, rfl⟩), ?_⟩
     cases v <;> simp [Held.targets] at ht
     all_goals
@@ -362,7 +331,7 @@ variable {b : Body Ty} {store : Store} {act : ActId} {args : List (String × Hel
 
 theorem lookup (h : EntryBindings b store act args) {x : String} {v : Held}
     (hv : (x, v) ∈ args) : (bindArgs store act args).root? (.binding act x) = some v :=
-  bindArgs_lookup _ _ _ (h.names.symm ▸ h.distinct) hv
+  bindArgs_root (h.names.symm ▸ h.distinct) hv
 
 private theorem member (h : EntryBindings b store act args) {x : String} {v : Held}
     (hv : (.binding act x, v) ∈ (bindArgs store act args).roots) : (x, v) ∈ args := by

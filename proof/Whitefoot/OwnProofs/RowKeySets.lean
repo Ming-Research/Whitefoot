@@ -428,7 +428,7 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
     · have miss := rows e he cat p hp
       rw [ov_covers_trans covers hit] at miss
       cases miss
-    · rw [RowEditEvents.node_at d.toRowRun] at hat
+    · rw [d.toRowRun.nodeAtRow] at hat
       simp only [Option.some.injEq, Prod.mk.injEq] at hat
       obtain ⟨rfl, rfl, rfl⟩ := hat
       obtain ⟨param, hparam, held, get, mem⟩ := entry

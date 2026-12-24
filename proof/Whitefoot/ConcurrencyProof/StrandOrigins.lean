@@ -1365,7 +1365,7 @@ theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all :
     · have res := (rel.now.acts act (mv.live act ha)).2
       have base := growth.owner (w.origin rel.old hs)
       rw [e] at res ⊢
-      refine ⟨res, chain base.under ⟨[j], rfl⟩, ?_⟩
+      refine ⟨res, List.IsPrefix.trans base.under ⟨[j], rfl⟩, ?_⟩
       intro y hy pre
       rcases lastChild pre with sub | rfl
       · exact base.longest y hy sub

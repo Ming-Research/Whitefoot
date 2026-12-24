@@ -45,14 +45,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
   {den : Denotes Q} {T : Place → Owned → Prop} {m n start after : Machine P} {y : StrandId}
   {k : MemberKey} {st : Strand P} {b : MemberSite P} {ids : List StrandId}
 
-/-- A strand that owns storage owns it for every strand it extends. -/
-theorem ownRoot_of_prefix {x z : StrandId} {r : Root} (h : OwnRoot z r) (xz : x <+: z) :
-    OwnRoot x r := by
-  unfold OwnRoot at h ⊢
-  rcases r with ⟨⟨o, i⟩, name⟩ | name | ⟨o, i⟩ | ⟨o, i⟩ | ⟨o, i⟩ <;>
-    simp only [ownRootB, List.isPrefixOf_iff_prefix] at h ⊢
-  all_goals first | exact ov_prefix_trans xz h | exact absurd h (by decide)
-
 /-- The strand that owns a binding is a prefix of its activation's origin. -/
 theorem ownBinding_prefix {z : StrandId} {act : ActId} {name : String}
     (h : OwnRoot z (.binding act name)) : z <+: act.1 := by
@@ -62,7 +54,7 @@ theorem ownBinding_prefix {z : StrandId} {act : ActId} {name : String}
 /-- A cover of the child's accesses covers them for every strand it extends. -/
 theorem cover_of_child {u : Machine P} {x z : StrandId} {a : Access}
     (h : EnclosingCover V den u z a) (xz : x <+: z) : EnclosingCover V den u x a :=
-  fun w key mem taken pre => h w key mem taken (ov_prefix_trans pre xz)
+  fun w key mem taken pre => h w key mem taken (List.IsPrefix.trans pre xz)
 
 /-- Every access of a child's isolated return after the launch is covered by
 the views of the child's site and of the sites enclosing it: `ObligationsSound`
@@ -163,7 +155,7 @@ theorem footprint (facts : MemberFacts c env J V den T m)
   · obtain ⟨act, name, hroot, ownz⟩ := own
     have ownY : b.starter.id <+: act.1 := by
       rw [hroot] at ownz
-      exact ov_prefix_trans yz (ownBinding_prefix ownz)
+      exact List.IsPrefix.trans yz (ownBinding_prefix ownz)
     exact outside_covered (Ordinary.privateBinding hist ownY name)
       (ov_covers_iff.mpr ⟨hroot, ⟨_, rfl⟩⟩)
   · have path := Ordinary.onPath facts (Ordinary.advances facts ready.live)
@@ -176,7 +168,7 @@ theorem footprint (facts : MemberFacts c env J V den T m)
         cover_of_child covered yz,
         by
           rcases sources.own a acc.1 acc.2.1 with ownz | ⟨p, hp⟩
-          · exact .inr (ownRoot_of_prefix ownz yz)
+          · exact .inr (Ordinary.ownAncestor yz ownz)
           · exact .inl ⟨p, by rw [hp.trans (reachEq p)]; exact ov_covers_refl _⟩,
         fun act name hroot => by
           by_cases ownz : OwnRoot z a.place.root

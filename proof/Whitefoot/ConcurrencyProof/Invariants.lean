@@ -156,7 +156,7 @@ theorem Tree.step {src : StepSource} (tree : Tree u) (reach : Reaches c env (Mac
       · rw [here, Ordinary.idOf look]
         exact next
       · rw [here, id]
-        exact ov_prefix_trans above ⟨_, rfl⟩
+        exact List.IsPrefix.trans above ⟨_, rfl⟩
       · rw [here, id]
         have := above.length_le
         simp
@@ -186,7 +186,7 @@ theorem Tree.holder (tree : Tree u) : ∀ (n : Nat) (st : Strand P), st.id.lengt
         have through : o ∈ p.reach.holding := link.within ▸ held
         obtain ⟨z, hz, own, pre⟩ := Tree.holder tree n p (by rw [id]; omega)
           (List.mem_of_find?_eq_some link.look) link.active o through
-        exact ⟨z, hz, own, ov_prefix_trans pre (id ▸ link.pre)⟩
+        exact ⟨z, hz, own, List.IsPrefix.trans pre (id ▸ link.pre)⟩
     · exact ⟨st, mem, held, Lineage.self _⟩
 
 /-! ## References at an ended machine -/

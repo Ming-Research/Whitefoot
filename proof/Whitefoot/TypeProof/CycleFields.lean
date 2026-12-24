@@ -346,16 +346,6 @@ private theorem written_walk (ea : ExpandedArguments) (formed : Formed pr l3 p)
 
 /-! ## Arguments on a written return -/
 
-private theorem closed_mem {ys : List Argument} (hc : closedArgs ys = true) {x : Argument}
-    (hx : x ∈ ys) : x.closed = true := by
-  induction ys with
-  | nil => cases hx
-  | cons y ys ih =>
-    have hc' : y.closed = true ∧ closedArgs ys = true := Bool.and_eq_true_iff.mp hc
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact hc'.1
-    · exact ih hc'.2 hx
-
 private theorem closed_named {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (hts : ∀ t ∈ ts, t.closed = true) (hcs : ∀ c ∈ cs, c.closed = true)
     (hfs : ∀ g ∈ fs, g.closed = true) :
@@ -379,7 +369,7 @@ private theorem closed_part (a : Argument) (t : Ty) (hc : a.closed = true)
     subst h
     have hys : closedArgs ys = true := hc
     exact closed_named (fun u hu => closed_list ys hys u hu)
-      (fun c hcm => closed_mem hys (GeneratedProof.constant_mem hcm)) (closed_fns ys hys)
+      (fun c hcm => RootArguments.closedArgs_mem hys (GeneratedProof.constant_mem hcm)) (closed_fns ys hys)
   | typeParam j => simp [Argument.closed] at hc
   | int b s =>
     simp only [typePart, Option.some.injEq] at h
@@ -405,7 +395,7 @@ private theorem closed_fnPart (a : Argument) (g : FnTy) (hc : a.closed = true)
     subst h
     have hys : closedArgs ys = true := hc
     exact closed_fn (fun u hu => closed_list ys hys u hu)
-      (fun c hcm => closed_mem hys (GeneratedProof.constant_mem hcm)) (closed_fns ys hys)
+      (fun c hcm => RootArguments.closedArgs_mem hys (GeneratedProof.constant_mem hcm)) (closed_fns ys hys)
   | fnParam j => simp [Argument.closed] at hc
   | _ => simp [fnPart] at h
 

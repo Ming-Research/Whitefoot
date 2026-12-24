@@ -216,16 +216,11 @@ theorem covers_antisymm {a b : Place} (hab : a.covers b = true) (hba : b.covers 
   subst eq
   rfl
 
-theorem ov_prefix_trans {l₁ l₂ l₃ : List Nat} (h₁ : l₁ <+: l₂) (h₂ : l₂ <+: l₃) : l₁ <+: l₃ := by
-  obtain ⟨t₁, rfl⟩ := h₁
-  obtain ⟨t₂, rfl⟩ := h₂
-  exact ⟨t₁ ++ t₂, by rw [List.append_assoc]⟩
-
 theorem ov_covers_trans {p q r : Place} (h₁ : p.covers q = true) (h₂ : q.covers r = true) :
     p.covers r = true := by
   obtain ⟨e₁, h₁⟩ := ov_covers_iff.mp h₁
   obtain ⟨e₂, h₂⟩ := ov_covers_iff.mp h₂
-  exact ov_covers_iff.mpr ⟨e₂.trans e₁, ov_prefix_trans h₁ h₂⟩
+  exact ov_covers_iff.mpr ⟨e₂.trans e₁, List.IsPrefix.trans h₁ h₂⟩
 
 theorem ov_covers_below (p : Place) (s : List Nat) : p.covers (p.below s) = true :=
   ov_covers_iff.mpr ⟨rfl, ⟨s, rfl⟩⟩
@@ -289,11 +284,11 @@ theorem ov_apart_of_covers {x y x' y' : Place} (h : x.overlaps y = false) (hx : 
     cases hc₂
   constructor
   · intro hp
-    rcases ov_prefix_total _ _ _ (ov_prefix_trans px hp) py with h' | h'
+    rcases ov_prefix_total _ _ _ (List.IsPrefix.trans px hp) py with h' | h'
     · exact n₁ h'
     · exact n₂ h'
   · intro hp
-    rcases ov_prefix_total _ _ _ px (ov_prefix_trans py hp) with h' | h'
+    rcases ov_prefix_total _ _ _ px (List.IsPrefix.trans py hp) with h' | h'
     · exact n₁ h'
     · exact n₂ h'
 

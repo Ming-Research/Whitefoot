@@ -539,7 +539,7 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
   have mem : sa ∈ nodeAccesses d.context d.input d.node.evs := List.mem_of_getElem? (x.static_at ev)
   have under := List.all_eq_true.mp (List.all_eq_true.mp
-    (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) sa mem) l hl
+    (nodeAccessesUnderRow d.toRowRun.nodeAtRow rowsCovered) sa mem) l hl
   have nd := RowOwners.plain_of_under under
   obtain ⟨r, hr, cover⟩ := rootCovers nd conc
   have sameRoot : x.access.place.root = r.root := (ov_covers_iff.mp cover).1

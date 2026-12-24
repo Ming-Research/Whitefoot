@@ -160,13 +160,6 @@ section Types
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers gs : List (Frame P)}
 
-private theorem find?_mem_congr {α : Type} {l : List α} {p q : α → Bool} (h : ∀ x ∈ l, p x = q x) :
-    l.find? p = l.find? q := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.find?_cons, h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
 /-- A row keeps the declared types the frames `gs` of its stack give, where the
 running frame is not one of them or its node begins no statement. -/
 theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
@@ -194,7 +187,7 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
       | some bk =>
         simp only [Option.bind_some, hb]
         congr 1
-        refine find?_mem_congr fun x hx => ?_
+        refine find?_congr_mem fun x hx => ?_
         have same : RootKept.Same (.binding k.act x) m.store u := by
           refine BinderSet.row_keeps reach run res point body atNode ?_ ?_ ?_
           · obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx

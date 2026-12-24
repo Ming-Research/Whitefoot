@@ -26,7 +26,7 @@ private theorem properPrefix_of_cover {t : Place} (h : p.covers q = true)
   obtain ⟨hr, hp⟩ := ov_covers_iff.mp h
   simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
     List.isPrefixOf_iff_prefix] at ht ⊢
-  exact ⟨⟨hr.symm.trans ht.1.1, Nat.lt_of_le_of_lt hp.length_le ht.1.2⟩, ov_prefix_trans hp ht.2⟩
+  exact ⟨⟨hr.symm.trans ht.1.1, Nat.lt_of_le_of_lt hp.length_le ht.1.2⟩, List.IsPrefix.trans hp ht.2⟩
 
 theorem coverHeld_of_cover {act : ActId} {opened : Bool} {ws : List Place} (h : p.covers q = true)
     (hc : coverHeld act opened ws p = true) : coverHeld act opened ws q = true := by

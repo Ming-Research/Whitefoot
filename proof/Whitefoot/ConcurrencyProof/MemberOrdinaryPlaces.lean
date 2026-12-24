@@ -143,10 +143,11 @@ theorem notOtherRoot {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
   · exact differentRoots left right ne _ own
   · exact excl w l member (sameView left right).1 (sameView left right).2
 
-private theorem ownAncestor {z y : StrandId} {r : Root} (above : z <+: y)
+/-- A strand that owns storage owns it for every strand it extends. -/
+theorem ownAncestor {z y : StrandId} {r : Root} (above : z <+: y)
     (own : OwnRoot y r) : OwnRoot z r := by
   cases r <;> simp only [OwnRoot, ownRootB, List.isPrefixOf_iff_prefix] at * <;>
-    first | exact ov_prefix_trans above own | contradiction
+    first | exact List.IsPrefix.trans above own | contradiction
 
 /-- The left access comes from an isolated extension or from the starter
 at a launch. Only the write on the right must occur on the actual path. -/
@@ -307,7 +308,7 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
     · have cov := sel.cover z k (sel.listed _ hz) left.2.2.1 above
       apply notOtherRoot left right ne cov (sel.listed _ hw)
       rw [root]
-      exact List.isPrefixOf_iff_prefix.mpr (ov_prefix_trans other changes.1)
+      exact List.isPrefixOf_iff_prefix.mpr (List.IsPrefix.trans other changes.1)
 
 /-- A saved operand is selected before the call or scope exit. Its reach
 is unchanged while this member remains unfinished. -/
@@ -428,7 +429,7 @@ theorem pendingFromBirth {m start n : Machine P} {y : StrandId} {k : MemberKey} 
   obtain ⟨_, s₀, init, first, _⟩ := hist.birth
   have sel : Selected V den start m b.before y st a :=
     ⟨path.members _ _ (init.tail (s := .strand s₀) first) through tail,
-      fun z key hz taken pre => covered z key hz taken (ov_prefix_trans pre above),
+      fun z key hz taken pre => covered z key hz taken (List.IsPrefix.trans pre above),
       .inl ⟨cl.cell, by
         have eq : b.starter.reached cl.cell = st.reached cl.cell := by unfold Strand.reached; rw [same]
         rw [← eq]

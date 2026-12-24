@@ -50,15 +50,12 @@ theorem idx_map {Ty : Type} : ∀ (path : List (Nat × PartStep Ty)),
 
 /-! ## The names `#k` -/
 
-theorem contains_iff {A : List String} {x : String} : A.contains x = true ↔ x ∈ A :=
-  List.contains_iff_mem
-
 theorem not_contains_iff {A : List String} {x : String} : (!A.contains x) = true ↔ x ∉ A := by
   cases hc : A.contains x
   · refine ⟨fun _ hx => ?_, fun _ => rfl⟩
-    rw [contains_iff.2 hx] at hc
+    rw [List.contains_iff_mem.2 hx] at hc
     cases hc
-  · refine ⟨fun h => ?_, fun h => absurd (contains_iff.1 hc) h⟩
+  · refine ⟨fun h => ?_, fun h => absurd (List.contains_iff_mem.1 hc) h⟩
     simp at h
 
 theorem hash_inj {a b : Nat} (h : s!"#{a}" = s!"#{b}") : a = b := by
@@ -105,7 +102,7 @@ theorem cand_length (A : List String) (N : Nat) : N ≤ (cand A N).length + A.le
     ((List.range N).map fun k => s!"#{k}")
   have hsub : (((List.range N).map fun k => s!"#{k}").filter A.contains).length ≤ A.length :=
     List.Nodup.length_le_of_subset (List.Pairwise.sublist List.filter_sublist hL)
-      (fun x hx => contains_iff.1 (List.mem_filter.1 hx).2)
+      (fun x hx => List.contains_iff_mem.1 (List.mem_filter.1 hx).2)
   have hlen : ((List.range N).map fun k => s!"#{k}").length = N := by simp
   show N ≤ (((List.range N).map fun k => s!"#{k}").filter fun x => !A.contains x).length + A.length
   omega

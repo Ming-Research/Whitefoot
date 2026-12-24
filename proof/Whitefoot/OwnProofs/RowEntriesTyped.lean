@@ -348,7 +348,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
       rcases stateWriteSource d.reached.1 d.running d.point d.body d.result mem wr (same.trans hr) with
         ⟨e, he, hcat, r, hrr, cover⟩ | ⟨c, st0, node, hat, sa, hsa, l, hl, y, hy⟩
       · exact covered_protected d row saved hz he hcat hrr cover
-      · rw [RowEditEvents.node_at d.toRowRun] at hat
+      · rw [d.toRowRun.nodeAtRow] at hat
         simp only [Option.some.injEq, Prod.mk.injEq] at hat
         obtain ⟨rfl, rfl, rfl⟩ := hat
         obtain ⟨t, param⟩ := row_param d row

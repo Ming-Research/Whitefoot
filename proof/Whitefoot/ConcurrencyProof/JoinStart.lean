@@ -54,7 +54,7 @@ theorem childPrefix {after : Machine P} (h : JoinLaunch b ids n after)
     ⟨b.entries[j].1, b.entries[j].2, List.getElem?_eq_some_iff.mpr ⟨lt, rfl⟩⟩
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, indexed⟩ := h.stack
   rw [(indexed j z entry args hj ha).1]
-  exact Lineage.chain pre ⟨_, rfl⟩
+  exact List.IsPrefix.trans pre ⟨_, rfl⟩
 
 end JoinStart
 
@@ -85,7 +85,7 @@ theorem memberJoinStart : MemberJoinStart := by
     exact ⟨(same.2 _ (ov_covers_refl _)).trans kept.1, kept.2⟩
   · intro z hz o sub
     exact (ctx.launched.counts o
-      (Lineage.chain (JoinStart.childPrefix ctx.launched pre hz) sub)).symm
+      (List.IsPrefix.trans (JoinStart.childPrefix ctx.launched pre hz) sub)).symm
   · intro o inside away
     exact (JoinProtection.waitingCounts ctx.facts ctx.ready o inside away).trans
       (ctx.launched.counts o (by rw [ctx.paused.id]; exact inside))

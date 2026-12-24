@@ -1079,9 +1079,6 @@ section Conclusion
 
 variable {C P : Type} [Code C P] {d : RowContext C P Ty}
 
-private theorem nodeAt_binding : nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
-
 /-- The reference variable an event binds is declared as one. -/
 theorem binding_declared {d : RowRun C P Ty} {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : ∃ t, d.b.decl? name = some (t, .ref) := by
@@ -1250,20 +1247,6 @@ private theorem symbolic_root_kept {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store
     simp only [rootSel, unchanged]
   | _ => rfl
 
-private theorem findSome_eq {α β : Type} {f g : α → Option β} (xs : List α)
-    (same : ∀ x ∈ xs, f x = g x) : xs.findSome? f = xs.findSome? g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => simp only [List.findSome?_cons, same x List.mem_cons_self,
-      ih (fun y hm => same y (List.mem_cons_of_mem _ hm))]
-
-private theorem find_eq {α : Type} {f g : α → Bool} (xs : List α)
-    (same : ∀ x ∈ xs, f x = g x) : xs.find? f = xs.find? g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => simp only [List.find?_cons, same x List.mem_cons_self,
-      ih (fun y hm => same y (List.mem_cons_of_mem _ hm))]
-
 /-- Within a stack, only its current frame can own a binding at the
 current activation. Its atomic binders are disjoint from this event's. -/
 theorem root_types_kept {e : Ev Ty} {s u : Store} (ev : e ∈ d.node.evs)
@@ -1274,7 +1257,7 @@ theorem root_types_kept {e : Ev Ty} {s u : Store} (ev : e ∈ d.node.evs)
   cases r <;> try rfl
   case state o =>
     unfold Realized.rootTy stackRootTy
-    apply findSome_eq
+    apply findSome?_congr_mem
     intro g hg
     cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with
     | none => rfl
@@ -1282,7 +1265,7 @@ theorem root_types_kept {e : Ev Ty} {s u : Store} (ev : e ∈ d.node.evs)
       simp only [Option.bind_some]
       have eq : b.atomicBinders.find? (fun x => u.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) =
           b.atomicBinders.find? (fun x => s.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) := by
-        apply find_eq
+        apply find?_congr_mem
         intro x atomic
         rw [kept (.binding g.act x)]
         intro name member eq
@@ -1550,13 +1533,13 @@ section Binding
 variable {C P : Type} [Code C P] {d : RowContext C P Ty}
 
 private theorem event_formed {e : Ev Ty} (he : e ∈ d.node.evs) : e.referentFormed d.context = true := by
-  have allowed := nodeFormed_of_programFormed d.reached.1.2.1 (nodeAt_binding (d := d))
+  have allowed := nodeFormed_of_programFormed d.reached.1.2.1 d.toRowRun.nodeAtRow
   simp only [nodeFormed, Bool.and_eq_true] at allowed
   exact List.all_eq_true.mp allowed.1.2 e he
 
 theorem event_clean {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) :
     (evStep d.context (d.captures pre).input e).2 = [] := by
-  have yes := event_not_rejected d.reached.1.1 (nodeAt_binding (d := d)) pre e post split
+  have yes := event_not_rejected d.reached.1.1 d.toRowRun.nodeAtRow pre e post split
   rwa [(d.capturePositions pre).2.2.1]
 
 private theorem slot_written_resolved {c : Ctx Ty} {p : RPlace Ty} {t : Ty}

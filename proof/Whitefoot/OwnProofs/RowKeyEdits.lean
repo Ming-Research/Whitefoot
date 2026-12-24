@@ -322,7 +322,7 @@ theorem access_plain {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs 
     obtain ⟨y, rfl⟩ := RowKept.bound_event _ _ _ _ sa mem hp l' hl
     exact ⟨by simp [bindingLoc, Loc.syms], trivial⟩
   | some p =>
-    rw [placed_event _ _ _ _ (clean_at events) sa mem popOnly nonread p hp] at hl
+    rw [placed_event _ _ _ _ (RowBinding.event_clean events) sa mem popOnly nonread p hp] at hl
     have named := node_named d.toRowRun e (by rw [events]; simp)
     exact SelectorIdentities.resolved (prefix_separate d.toRowRun ⟨e :: post, events.symm⟩)
       (SelectorIdentities.headName_place named (written_place _ _ _ e mem popOnly nonread hp)) l' hl

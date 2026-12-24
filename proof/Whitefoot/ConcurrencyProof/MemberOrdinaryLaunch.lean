@@ -421,7 +421,7 @@ theorem Current.inOrder (cur : Current m u a) (origin : u.originOf a.id = o) (si
       intro f hf
       rcases List.mem_cons.mp hf with eq | later
       · subst f
-        exact ⟨result.index.members _ _ listed, rfl, ov_prefix_trans above ⟨_, rfl⟩,
+        exact ⟨result.index.members _ _ listed, rfl, List.IsPrefix.trans above ⟨_, rfl⟩,
           family, by simp [frame], by simp [frame]⟩
       · exact frames f later
 

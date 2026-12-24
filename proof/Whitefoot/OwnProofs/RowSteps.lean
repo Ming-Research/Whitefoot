@@ -719,6 +719,7 @@ theorem accessesMatch_length {Ty : Type} {tc : TypeCells Ty} {val : Valuation}
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+/-- The node of a run is the one `nodeAt?` gives. -/
 theorem RowRun.nodeAtRow (d : RowRun C P Ty) :
     nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
   simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]

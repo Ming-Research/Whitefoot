@@ -321,14 +321,14 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
   have facts : JoinWrites.Stepping c Never z u t := by
     refine ⟨good, ?_, ?_, ?_, ?_⟩
     · intro f hf
-      exact ⟨Lineage.chain below (StrandOrigins.frameOwner reach get hf).under,
+      exact ⟨List.IsPrefix.trans below (StrandOrigins.frameOwner reach get hf).under,
         (StrandOrigins.everyone reach s t get).homed f hf⟩
     · intro f fs store evs ctl mode pending frames row
       refine ⟨names u s ⟨reach, v, step, rest⟩ _ _ _ _ _ _ get mode pending frames row, ?_⟩
       cases wait : ctl.waits with
       | false => rfl
       | true =>
-        have inside : z <+: f.origin := Lineage.chain below
+        have inside : z <+: f.origin := List.IsPrefix.trans below
           (StrandOrigins.frameOwner reach get (by rw [frames]; exact List.mem_cons_self)).under
         have may := sites.2.1 u t f fs store evs ctl z k ⟨reach, .step _ _ _ (.strand s) step rest⟩
           mem mode pending frames row wait kept.member inside

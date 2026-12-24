@@ -998,11 +998,11 @@ theorem noProper_of_reached {x y z : Sel} (sibs : SibsO (some y))
     | true =>
       obtain ⟨r, lt, pre⟩ := proper e
       exact absurd (Nat.lt_of_lt_of_le lt le.length_le)
-        (strict w hw (r.trans root.symm) (ov_prefix_trans pre le))
+        (strict w hw (r.trans root.symm) (List.IsPrefix.trans pre le))
   | elems b es =>
     obtain ⟨k, rfl⟩ := sibs t ht
     have slots : b.path ++ [Layout.slots] <+: u.path := by
-      refine ov_prefix_trans ⟨[k], ?_⟩ le
+      refine List.IsPrefix.trans ⟨[k], ?_⟩ le
       simp [Place.below]
     have deep : b.path.length + 2 ≤ u.path.length := by
       have := le.length_le
@@ -1020,7 +1020,7 @@ theorem noProper_of_reached {x y z : Sel} (sibs : SibsO (some y))
           simp only [List.length_append, List.length_cons, List.length_nil]
           omega
         exact absurd (Nat.lt_of_lt_of_le short deep)
-          (strict w hw (r.trans at'.symm) (ov_prefix_trans under slots))
+          (strict w hw (r.trans at'.symm) (List.IsPrefix.trans under slots))
     · have eq : b = c := Option.some.inj hc
       subst eq
       cases e : w.covers b with
@@ -1030,7 +1030,7 @@ theorem noProper_of_reached {x y z : Sel} (sibs : SibsO (some y))
         have short := pre.length_le
         exact absurd (by omega : w.path.length < u.path.length)
           (strict w hw (r.symm.trans at'.symm)
-            (ov_prefix_trans (ov_prefix_trans pre (List.prefix_append _ _)) slots))
+            (List.IsPrefix.trans (List.IsPrefix.trans pre (List.prefix_append _ _)) slots))
 
 /-- A cover's target is at or below the place its anchor selects. Where a
 path's steps start the anchor's, that place is no higher in storage than what
@@ -1085,7 +1085,7 @@ theorem noProper_under (h : NoProper u y) (hx : Encloses (some u) x.places x.bas
       have yes : machineRel.properPrefix a z = true := by
         simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
           List.isPrefixOf_iff_prefix]
-        exact ⟨⟨root.symm.trans e.1.1, Nat.lt_of_le_of_lt le.length_le e.1.2⟩, ov_prefix_trans le e.2⟩
+        exact ⟨⟨root.symm.trans e.1.1, Nat.lt_of_le_of_lt le.length_le e.1.2⟩, List.IsPrefix.trans le e.2⟩
       exact yes.symm.trans (h.1 a ha z hz)
   · obtain ⟨a, ha, haw⟩ := hx.1 w hw
     cases e : w.covers b with

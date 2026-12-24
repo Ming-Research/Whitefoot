@@ -119,7 +119,7 @@ theorem State.holder (h : State c env last m) (get : m.strand? st.id = some st)
   · intro t _ _ _ site par js _ _ wait ih o ho
     rw [wait.holding] at ho
     obtain ⟨w, hw, pre, held⟩ := ih o ho
-    exact ⟨w, hw, chain pre (wait.above (h.get wait.lookup)).1, held⟩
+    exact ⟨w, hw, List.IsPrefix.trans pre (wait.above (h.get wait.lookup)).1, held⟩
 
 theorem suffixTrans {α : Type} {xs ys zs : List α} (h : xs <:+ ys) (j : ys <:+ zs) :
     xs <:+ zs := by

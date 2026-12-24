@@ -532,7 +532,7 @@ theorem obligationsSound (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine 
     rw [e]
     exact stepStrand_not_stuck hstuck y why
   · intro i e a hi hpre hkind hrel z k' hmem' htaken hz
-    exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' htaken (prefix_trans hz hpre)
+    exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' htaken (List.IsPrefix.trans hz hpre)
 
 /-- Where the trusted base reports no exhaustion, every final machine an
 execution under `env` reaches that the host did not terminate has every

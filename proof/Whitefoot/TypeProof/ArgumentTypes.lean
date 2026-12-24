@@ -68,14 +68,6 @@ private theorem flat_find {α β : Type} (F : α → List β) (key : β → α) 
       rw [miss, Option.none_or]
       exact flat_find F key q m hF hq l ((List.mem_cons.mp h).resolve_left fun e => ha e.symm)
 
-private theorem ofRef_program {root : Modules.DirId} {m m' : ModId} {n n' : String}
-    (h : DeclId.ofRef root (.decl m' n') = .program m n) : m' = m ∧ n' = n := by
-  simp only [DeclId.ofRef] at h
-  split at h
-  · cases h
-  · cases h
-    exact ⟨rfl, rfl⟩
-
 /-- The first program row of an identity, after the fixed rows, comes
 from the first nominal of that module and name. -/
 private theorem own_find {α : Type} (g : ModId × FileId × DeclView → Option (DeclId × α))
@@ -176,7 +168,7 @@ private theorem program_row {pr : Modules.Params} {l3 : L3Params} {p : Modules.P
     split at h
     · rename_i a b hr
       cases h
-      obtain ⟨rfl, rfl⟩ := ofRef_program hr
+      obtain ⟨rfl, rfl⟩ := ModuleInput.ofRef_program hr
       rfl
     · cases h
   · dsimp only

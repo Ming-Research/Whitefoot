@@ -29,7 +29,7 @@ theorem Child.outside (h : Child m o x) (live : Active m y) (done : ¬ Active m 
 
 theorem Local.apart (h : Local o p) (pre : y <+: a.1) (outside : ¬ y <+: o) (name : String) :
     p.overlaps (Place.binding a name) = false := by
-  have diff : p.root ≠ .binding a name := fun eq => outside (chain pre (h a name eq))
+  have diff : p.root ≠ .binding a name := fun eq => outside (List.IsPrefix.trans pre (h a name eq))
   simp [Place.overlaps, Place.covers, Place.binding, diff, Ne.symm diff]
 
 /-- Every activation that appears or disappears has the origin of the

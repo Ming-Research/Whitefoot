@@ -34,12 +34,6 @@ section Program
 
 variable {C P : Type} [Code C P]
 
-/-- The node of a run is the one `nodeAt?` gives. -/
-theorem node_at (d : RowRun C P Ty) :
-    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp only [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, Option.bind_some, id, d.atNode]
-  rfl
-
 /-- The binders of an atomic statement of the body are reference variables. -/
 theorem atomic_ref (d : RowRun C P Ty) {x : String} (hx : x ∈ d.b.atomicBinders) :
     ∃ t, d.b.decl? x = some (t, .ref) := by
@@ -61,7 +55,7 @@ theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
   have hn : d.node ∈ d.b.nodes := List.mem_of_getElem? d.atNode
   obtain ⟨_, hform, _, htyped, _, _, _, _, hnames, hmeasures, _⟩ := d.reached.1
   have hnode : nodeFormed d.context d.input d.node.evs = true :=
-    nodeFormed_of_programFormed hform (node_at d.toRowRun)
+    nodeFormed_of_programFormed hform d.toRowRun.nodeAtRow
   have ins := Realized.ins_of_stateAt d.body d.state
   have cap : (d.captures pre).input = pre.foldl (fun st e => (evStep d.context st e).1) d.input :=
     (d.capturePositions pre).2.2.1

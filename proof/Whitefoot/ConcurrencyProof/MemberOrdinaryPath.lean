@@ -23,7 +23,7 @@ theorem Same.child {i : Nat} (notContext : ¬ IsContext m (y ++ [i])) :
     Same m y (y ++ [i]) := by
   intro x ctx
   constructor
-  · exact fun h => ov_prefix_trans h ⟨_, rfl⟩
+  · exact fun h => List.IsPrefix.trans h ⟨_, rfl⟩
   · intro pre
     rcases Lineage.lastChild pre with h | rfl
     · exact h
