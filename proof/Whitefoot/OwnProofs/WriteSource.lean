@@ -81,9 +81,11 @@ omit [DecidableEq Ty] in
 private theorem Rooted.reads {xs : List (SAccess Ty)} (h : AllReads xs) : Rooted allow xs :=
   fun sa mem nonread => absurd (h sa mem) nonread
 
+omit [DecidableEq Ty] in
 private theorem rooted_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Rooted allow (resolveAccesses c a p) := .reads (allReads_resolve c a p)
 
+omit [DecidableEq Ty] in
 private theorem rooted_leaf {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allow a) {l : Leaf Ty}
     (place : ∀ p sp, l = .use p sp → allow p.root) : Rooted allow (leafAccesses c a l) := by
   cases l with
@@ -93,12 +95,14 @@ private theorem rooted_leaf {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allo
       exact .append (rooted_resolve c a p)
         (.cons (fun _ _ hl => good.resolve_root (place p _ rfl) hl) .nil)
 
+omit [DecidableEq Ty] in
 private theorem rooted_leaves {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allow a) {ls : List (Leaf Ty)}
     (places : ∀ p ∈ ls.filterMap (fun | .use p _ => some p | .lit _ => none), allow p.root) :
     Rooted allow (ls.flatMap (leafAccesses c a)) :=
   .flatMap fun _ hl => rooted_leaf good fun p _ eq =>
     places p (List.mem_filterMap.mpr ⟨_, hl, by rw [eq]⟩)
 
+omit [DecidableEq Ty] in
 private theorem rooted_args {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allow a) {args : List (Arg Ty)}
     (places : ∀ p sp, Arg.own (.use p sp) ∈ args → allow p.root) :
     Rooted allow (args.flatMap fun
@@ -234,7 +238,7 @@ theorem written_state (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     {l : Loc Ty} (loc : l ∈ sa.locs) {y : String} (root : l.known.root = .state y) :
     y ∈ d.b.atomicBinders := by
   have here : e ∈ d.node.evs := by rw [events]; simp
-  have good := RowBinding.state_good (d := d) (pre := pre) ⟨e :: post, events.symm⟩
+  have good := RowBinding.state_good (d := d.toRowRun) (pre := pre) ⟨e :: post, events.symm⟩
   refine rooted_event (allow := RowBinding.StateRoot d.b) (fun z name eq => by cases eq) good k
     (fun p hp name eq => (RowTail.place_not_state d.toRowRun here hp name eq).elim) sa mem nonread l loc y ?_
   rw [← root]
@@ -256,6 +260,7 @@ inductive OriginIn (d : RowRun C P Ty) (row : List RowEntry) (p : Place) : Prop
 /-- An origin among all the entries of the activation's row. -/
 abbrev Origin (d : RowRun C P Ty) (p : Place) : Prop := OriginIn d d.b.row p
 
+omit [DecidableEq Ty] in
 /-- What an entry of the row selects is a place the activation may write. -/
 theorem entry_place {s : Store} {b : Body Ty} {act : ActId} {e : RowEntry} (mem : e ∈ b.row)
     (writes : e.cat = .writes) {q : Place}
@@ -630,10 +635,12 @@ omit [DecidableEq Ty] in
 private theorem taken_other {a : AState Ty} {ls : List (Leaf Ty)} {sa : SAccess Ty} (h : sa.kind ≠ .consume) :
     Taken a ls sa := fun eq => (h eq).elim
 
+omit [DecidableEq Ty] in
 private theorem taken_resolve (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : RPlace Ty) :
     RowShares.AllOf (Taken a ls) (resolveAccesses c st p) :=
   .reads (fun _ h => taken_other (by rw [h]; decide)) (RowEditEvents.allRead_resolveAccesses c st p)
 
+omit [DecidableEq Ty] in
 private theorem taken_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l : Leaf Ty} (mem : l ∈ ls) :
     RowShares.AllOf (Taken a ls) (leafAccesses c a l) := by
   cases l with
@@ -647,10 +654,12 @@ private theorem taken_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l
       simp only [leafAccesses]
       exact .append (taken_resolve c a ls a p) (.cons (fun _ _ => .inl ⟨p, mem, rfl⟩) .nil)
 
+omit [DecidableEq Ty] in
 private theorem taken_leaves (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
     RowShares.AllOf (Taken a ls) (ls.flatMap (leafAccesses c a)) :=
   .flatMap fun _ hl => taken_leaf c a hl
 
+omit [DecidableEq Ty] in
 private theorem taken_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) :
     RowShares.AllOf (Taken a (ownOperands args)) (args.flatMap fun
       | .own l => leafAccesses c a l

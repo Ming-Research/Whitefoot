@@ -664,7 +664,7 @@ namespace Binder
 
 def entering : Cx := stateAtEntry cx (sigOf [("lo", u64, false), ("hi", u64, false)])
 def h : HeaderInfo :=
-  { name := "L", writes := [("i", [])],
+  { name := "L", writes := [("i", { path := [] })],
     counted := some { name := "i", root := "i", value := "L i value", ver := "L i version",
                       lower := "lo", upper := "hi", next := "i next" } }
 def hdr : Cx := header cx never entering h
@@ -1144,6 +1144,8 @@ def namedJoins (st : Cx) : List String :=
       | .val (.refRead reads selection) =>
         selection.joins.map (·.2.choice) ++ reads.flatMap fun r => ofCond r.target.cond
       | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.flatMap fun t => ofCond t.cond
+      | .val (.handed call) => call.targets.flatMap fun t => ofCond t.target.cond
+      | .ver (.stored _ call _ t) => (t :: call.targets).flatMap fun t => ofCond t.target.cond
       | _ => []
 
 /-- `TookKept`, decided. -/
@@ -1555,7 +1557,7 @@ def sigX : EntrySig cxI :=
 
 def entering : CxI := stateAtEntry cxI sigX
 def h : HeaderInfo :=
-  { name := "L", writes := [("x", [])], invariants := [.rel "small" (.cmp .le (n "x") (lit 5))] }
+  { name := "L", writes := [("x", { path := [] })], invariants := [.rel "small" (.cmp .le (n "x") (lit 5))] }
 def hdr : CxI := header cxI derivesI entering h
 def input : CxI :=
   entering.applyAll [.lit "nine" (u 9) u64, .write "x" [] (.value "nine") "x1", .lit "three" (u 3) u64,
@@ -1780,7 +1782,7 @@ entering state has a name that begins with the header's. -/
 
 namespace HeaderNameTaken
 
-def h : HeaderInfo := { name := "L", writes := [("x", [])] }
+def h : HeaderInfo := { name := "L", writes := [("x", { path := [] })] }
 def enteringWith (lit : String) : Cx :=
   (stateAtEntry cx (sigOf [("x", u64, false)])).applyAll [.lit lit (u 1) u64]
 def a : ArrivalAt cx := arriveCx [("x", o 3)]
@@ -1805,7 +1807,7 @@ entering state a version of the type it has there. -/
 
 namespace HeaderType
 
-def h : HeaderInfo := { name := "L", writes := [("x", [])] }
+def h : HeaderInfo := { name := "L", writes := [("x", { path := [] })] }
 def entering : Cx := stateAtEntry cx (sigOf [("x", u64, false)])
 def hdr : Cx := header cx never entering h
 /-- The input keeps the original entry version. Only its current version
@@ -1850,8 +1852,8 @@ entering version's content is fixed by `KeepsInputs`. -/
 
 namespace VacatedSlot
 
-def pats : List SPath := [[.index "i", .field "hi"]]
-def h : HeaderInfo := { name := "L", writes := [("xs", [.index "i", .field "hi"])] }
+def pats : List ChangedPlace := [{ path := [.index "i", .field "hi"] }]
+def h : HeaderInfo := { name := "L", writes := [("xs", { path := [.index "i", .field "hi"] })] }
 def arr (ps : List (Option Owned)) : Owned := .arrayParts 2 (Parts.ofList ps)
 def o0 : Owned := arr [some (pairV 1 2 3), some (pairV 4 5 6)]
 def o1 : Owned := arr [some (pairV 1 8 3), none]
@@ -2023,7 +2025,7 @@ theorem setAt_single (o p : Owned) (i : Nat) (m m' : Owned)
       | simp [Owned.setAt, Owned.at?] at hi
 
 /-- The overlay of `hi`, the written field of a slot. -/
-def hiOver (a b : Owned) : Owned := overlayAt cx false a b T.pair [.field "hi"]
+def hiOver (a b : Owned) : Owned := overlayAt cx none false a b T.pair [.field "hi"]
 
 theorem field_hiT : (cx.field T.pair "hi").map (fun p => (p.1, asT p.2)) = some (1, u64) := by
   decide +kernel
@@ -2087,8 +2089,8 @@ theorem slots_keep (o0 : Owned) (qs1 qs2 : Parts)
     headerOverlay cx false o0 (.arrayParts 2 qs2) ty pats = .arrayParts 2 qs2 := by
   have hsl : cx.slotsPath ty = [Layout.slots] := rfl
   have hel : cx.element ty = some T.pair := rfl
-  change overlayAt cx false o0 (.arrayParts 2 qs1) ty [.index "i", .field "hi"] = _ at h0
-  change overlayAt cx false o0 (.arrayParts 2 qs2) ty [.index "i", .field "hi"] = _
+  change overlayAt cx none false o0 (.arrayParts 2 qs1) ty [.index "i", .field "hi"] = _ at h0
+  change overlayAt cx none false o0 (.arrayParts 2 qs2) ty [.index "i", .field "hi"] = _
   simp only [overlayAt, Bool.false_eq_true, ↓reduceIte, hsl, hel] at h0 ⊢
   rw [show (Owned.arrayParts 2 qs1).at? [Layout.slots] = some (.agg false 0 qs1) from rfl] at h0
   rw [show (Owned.arrayParts 2 qs2).at? [Layout.slots] = some (.agg false 0 qs2) from rfl]
@@ -2151,7 +2153,7 @@ passes it (`wholeStep`). -/
 
 namespace VacatedRoot
 
-def h : HeaderInfo := { name := "L", writes := [("x", [.field "hi"])] }
+def h : HeaderInfo := { name := "L", writes := [("x", { path := [.field "hi"] })] }
 def ty : T := T.pair
 def o0 : Owned := pairV 1 2 3
 def o2 : Owned := pairV 7 9 7
@@ -2171,7 +2173,7 @@ def back : Cx := entering.applyAll [.lit "next" o2 ty, .write "x" [] (.value "ne
 #guard covers hdr a1 (val a1 [("entry x", o0)])
 #guard contentBad hdr a2 (val a2 [("entry x", o0)] [("L x", .owned o2)])
 #guard contentBad hdr a2 (val a2 [("entry x", o0)])
-#guard headerOverlay cx false o0 o2 ty [[.field "hi"]] != o2
+#guard headerOverlay cx false o0 o2 ty [{ path := [.field "hi"] }] != o2
 
 theorem roots_eq : entering.roots = [("x", entryVerName "x")] := by decide +kernel
 theorem formal_none : entering.formal? "x" = none :=
@@ -2206,7 +2208,7 @@ example : ¬ UnwrittenKept cx entering h a0 a1 := by
   decide +kernel
 
 /-- A loop that writes the whole root may empty it. -/
-def hWhole : HeaderInfo := { name := "L", writes := [("x", [])] }
+def hWhole : HeaderInfo := { name := "L", writes := [("x", { path := [] })] }
 
 theorem wholeStep : UnwrittenKept cx entering hWhole a0 a1 := by
   unfold UnwrittenKept
@@ -2237,7 +2239,7 @@ the arrival. -/
 namespace StoredReference
 
 def entering : Cx := (stateAtEntry cx (sigOf [])).applyAll [.own "z" T.pair, .declare "x" "x" "z" "x0"]
-def h : HeaderInfo := { name := "L", writes := [("x", [.field "hi"])] }
+def h : HeaderInfo := { name := "L", writes := [("x", { path := [.field "hi"] })] }
 def hdr : Cx := header cx never entering h
 def held : Held := .ref (pl "y")
 def a : ArrivalAt cx := arriveCx [("x", held), ("y", .owned (pairV 1 2 3))]
@@ -2373,7 +2375,7 @@ def v (x : String) (own : Int) : SValuation :=
 
 /-- The same loop with a binder of another name. -/
 def hj : HeaderInfo :=
-  { name := "L", writes := [("j", [])],
+  { name := "L", writes := [("j", { path := [] })],
     counted := some { name := "j", root := "j", value := "L j value", ver := "L j version",
                       lower := "lo", upper := "hi", next := "i next" } }
 #guard hj.formedIn entering [next entering]
@@ -2419,7 +2421,7 @@ def entering (ty : T) : State two :=
     { fn := "f", params := [("lo", u64, false), ("hi", u64, false), ("j", ty, false)],
       contract := { params := ["lo", "hi", "j"], result := "result", requires := [], ensures := [] }, ctx := {} }
 def h : HeaderInfo :=
-  { name := "L", writes := [("j", [])],
+  { name := "L", writes := [("j", { path := [] })],
     counted := some { name := "i", root := "j", value := "L i value", ver := "L i version",
                       lower := "lo", upper := "hi", next := "i next" },
     invariants := [.rel "short" (.cmp .le (.measure (n "j") "len") (lit 4))] }
@@ -2561,7 +2563,7 @@ namespace EntryPosition
 def entering : Cx :=
   let st := stateAtEntry cx (sigOf [("p", T.ref (T.arr u64), true), ("N", u64, false)])
   { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [.index "N"] }] }) }
-def h : HeaderInfo := { name := "L", writes := [("p^", [.index "k"])] }
+def h : HeaderInfo := { name := "L", writes := [("p^", { path := [.index "k"] })] }
 def kept : Cx :=
   entering.applyAll [.lit "zero" (u 0) u64, .write "N" [] (.value "zero") "n1", .write "p^" [] .effect "w1"]
 def without : Cx := { kept with nodes := kept.nodes.filter (·.name != "entry N") }
@@ -2580,7 +2582,7 @@ def v (w : Owned) : SValuation :=
 #guard entering.WellFormed && without.WellFormed && retyped.WellFormed && kept.WellFormed
 #guard covers entering (at_ good) (v good) && covers (header cx never entering h) (at_ good) (v good)
 #guard covers without (at_ bad) (v bad)
-#guard decide (headerOverlay cx false good bad (T.arr u64) [[.index "k"]] = bad)
+#guard decide (headerOverlay cx false good bad (T.arr u64) [{ path := [.index "k"] }] = bad)
 #guard contentBad (header cx never entering h) (at_ bad) (v bad)
 #guard !h.formedIn entering [without] && !h.formedIn entering [retyped]
 -- The formal's parameters alone refuse them.
@@ -2621,7 +2623,7 @@ def seen (w : Owned) : List ObservedPart :=
   observePath cxTag (fun _ => none) [.index 0] [] ty (some w) false
 
 #guard seen before == seen after
-#guard seen (headerOverlay cxTag false before after ty [[.index "i"]]) == seen after
+#guard seen (headerOverlay cxTag false before after ty [{ path := [.index "i"] }]) == seen after
 
 end OverlaidTag
 
@@ -2684,7 +2686,7 @@ def d : FormalReads :=
     writes := [], requirements := [], postconditions := [] }
 def seen (w : Owned) : List (List ObservedPart) :=
   observedEach ({} : State cxGroup) d [] (storeOf []) ty (some w)
-def over (e : Owned) : Owned := headerOverlay cxGroup true e after ty [[.index "i", .field "hi"]]
+def over (e : Owned) : Owned := headerOverlay cxGroup true e after ty [{ path := [.index "i", .field "hi"] }]
 
 #guard over before == of 0 1 8
 #guard (seen before).flatten == (seen after).flatten && (seen (over before)).flatten != (seen after).flatten
@@ -3908,7 +3910,7 @@ taken from that store has no content to give the invariant's read. -/
 namespace ConsumedNext
 
 open ConsumedInvariant (entered st a v aKept vKept)
-def h : HeaderInfo := { ConsumedHeader.h with writes := [("s", [])] }
+def h : HeaderInfo := { ConsumedHeader.h with writes := [("s", { path := [] })] }
 def hdr := header stSetting derives entered h
 def kept := witness aKept [("entry s", u 3)] [("L s", o 3)]
 
@@ -4851,7 +4853,7 @@ def missing := base.setRoot "xs" "gone"
 #guard !(formSlice left 1).formedIn (operands.setRoot "xs" "gone")
 def insnRef := ({} : Cx).applyAll [.own "arg" T.insn,
   .declare "op" "op" "arg" "op0", .form "r" "op" [] (T.ref T.insn) none]
-def payload : Act cx := .payloadRef "p" "r" "Branch" "t" (T.ref u64)
+def payload : Act cx := .refPart "p" "r" [.payload "Branch" "t"] (T.ref u64)
 #guard insnRef.WellFormed && payload.formedIn insnRef && (insnRef.perform payload).WellFormed
 #guard !payload.formedIn (insnRef.setRoot "op" "gone")
 def missingField : Act cx := .form "r" "xs" [.field "missing"] refTy (some (lit 2))
@@ -5604,6 +5606,22 @@ def indexed (r : Bool) : St :=
   out.WellFormed && out.sameFormals st &&
     sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (versionOf r [3, 9])))
 
+-- An arrival records what a call wrote through a reference to one place, and
+-- through one to a run of elements. Without the record the call is not usable.
+def setAtUnformed (r : Bool) (recorded : Bool := true) : List (SPt × String) :=
+  let src : SourcePt := { fn := "caller", pos := [0] }
+  let dst : SourcePt := { fn := "caller", pos := [1] }
+  let written := (setAtInfo.writeName 0, "&p")
+  let edge : Arrive stSetting :=
+    { src := src, choice := none, result := some setAtInfo.result,
+      writes := if recorded then [written] else [] }
+  let c : SrcCode stSetting :=
+    { table := [(SPt.of dst, .continuation (SPt.of src) [] setAtInfo [])], nexts := [], order := [SPt.of dst],
+      arrivals := [((src, dst), [edge])] }
+  unformedCalls c [(SPt.of src, indexed r)]
+#guard [false, true].all fun r => setAtUnformed r == []
+#guard [false, true].all fun r => setAtUnformed r false == [({ fn := "caller", pos := [0] }, "setAt")]
+
 -- Install the inputs from the actual return frame. The two legs
 -- use two distinct names even when the callee did not write.
 #guard [false, true].all fun r =>
@@ -5706,7 +5724,7 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
 example (r : Bool) :
     CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
       (entryOf "result" u64 (o 0)) := by
-  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_⟩
+  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_, rfl, rfl⟩
   · cases r <;> rfl
   · intro p hp
     apply StateProof.get?_put_apart (put_second r)
@@ -6103,7 +6121,7 @@ def frame : RelFrame cx.toRelSetting := returnFrame cx [] (entryOf "out" u64 (o 
 theorem not_returned :
     ¬ CallReturned cx ({} : Cx) info (val a []) a a [] (entryOf "out" u64 (o 0)) := by
   intro h
-  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2
+  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2.1
   have hn := hk "N" _ _ rfl
   have hn' : (none : Option Held) = some (.owned (u 8)) := hn
   cases hn'
@@ -6624,7 +6642,7 @@ def v := witness a [("x", pairV 3 4 5), ("x.lo", u 7)]
 
 def fork := (stateAtEntry cx (sigOf [("r", u64, false)])).perform (.lit "one" (u 1) u64)
 def arm := fork.perform (.write "r" [] (.value "one") "changed")
-def loop (site : String) : HeaderInfo := { name := site, writes := [("r", [])] }
+def loop (site : String) : HeaderInfo := { name := site, writes := [("r", { path := [] })] }
 def call (site : String) : CallInfo stSetting := { OverlappingActuals.nested with site }
 
 #guard joinFormed "J" fork [fork, arm] && (join cx "J" fork [fork, arm]).WellFormed
@@ -6637,7 +6655,7 @@ def call (site : String) : CallInfo stSetting := { OverlappingActuals.nested wit
 -- Distinct roots can cause two allocations *in one header* to
 -- take the name L r summary, even with no collision in the input.
 def roots := (Summary.entering.addNode "z" (.ver .base) u64).setRoot "r summary" "z"
-def both : HeaderInfo := { Summary.h1 with writes := [("r summary", [])] }
+def both : HeaderInfo := { Summary.h1 with writes := [("r summary", { path := [] })] }
 #guard Summary.h1.formedIn roots []
 #guard !both.formedIn roots []
 
@@ -7202,7 +7220,7 @@ def wrong := missing.addValue "old" .own u64
 def good := missing.addNode "old" (.ver .base) u64
 def write : Act stSetting := .write "r" [] .effect "w"
 def load : Act stSetting := .read "x" "r" []
-def loop : HeaderInfo := { name := "L", writes := [("r", [])] }
+def loop : HeaderInfo := { name := "L", writes := [("r", { path := [] })] }
 def before := arrive []
 def after : ArrivalAt stSetting := { before with store := storeOf [("r", o 1)] }
 
@@ -7233,7 +7251,7 @@ def wholeRef (ty : T) (extent : Option Term) : Act cx := .form "ref" "xs" [] ty 
 #guard !(wholeRef (T.ref u64) none).formedIn base
 #guard !(wholeRef (T.ref u64) (some (lit 2))).formedIn base
 #guard !(wholeRef u64 none).formedIn base
-#guard !(.payloadRef "p" "r" "Branch" "t" refTy : Act cx).formedIn insnRef
+#guard !(.refPart "p" "r" [.payload "Branch" "t"] refTy : Act cx).formedIn insnRef
 #guard !(.formRange "r" "size" "xs" [] (T.ref (T.arr u8)) left (lit 1) : Act cx).formedIn operands
 
 -- A known read and a through write still need the current binding's
@@ -7257,7 +7275,7 @@ def entering : Cx := EqualExtents.base.applyAll
 def target (idx : String) (i : Nat) : RefTarget :=
   { cond := [⟨"choice", i⟩], root := "xs", ver := "xs0", path := [.index idx] }
 def loop : HeaderInfo :=
-  { name := "H", writes := [("r", [])], summaries := [("r", [target "i" 0, target "j" 1])] }
+  { name := "H", writes := [("r", { path := [] })], summaries := [("r", [target "i" 0, target "j" 1])] }
 def onlySummary : HeaderInfo := { loop with writes := [] }
 def atSlot (i : Nat) : ArrivalAt cx :=
   { arriveCx [("xs", .owned EqualExtents.xs), ("r", .ref (EqualExtents.slot i))] [("choice", i)]
@@ -7406,7 +7424,7 @@ def seed : Cx := ({} : Cx).applyAll
   [.lit "arr" (arrV [3]) (T.arr u64), .declare "xs" "xs" "arr" "xs0",
    .lit "i" (u 0) u64, .lit "j" (u 1) u64,
    .form "first" "xs" [.index "i"] (T.ref u64) none, .declare "r" "r" "first" "binding"]
-def loopInfo := { ReboundOffset.shape with writes := [("xs", []), ("r", [])] }
+def loopInfo := { ReboundOffset.shape with writes := [("xs", { path := [] }), ("r", { path := [] })] }
 def hdr := header cx never seed loopInfo
 def body : List (Act cx) :=
   [.lit "larger" EqualExtents.xs (T.arr u64), .write "xs" [] (.value "larger") "xs1",
@@ -7448,7 +7466,7 @@ def p : RefTarget := { root := "p^", ver := "entry p^", path := [], cond := [] }
 def q : RefTarget := { root := "q^", ver := "entry q^", path := [], cond := [] }
 def seed := (entryRoots cx (sigOf [("p", T.ref u64, true), ("q", T.ref u64, true)])).perform
   (.declare "r" "r" "&p" "binding")
-def h : HeaderInfo := { name := "H", writes := [("r", [])], summaries := [("r", [p, q])] }
+def h : HeaderInfo := { name := "H", writes := [("r", { path := [] })], summaries := [("r", [p, q])] }
 def hdr := header cx never seed h
 def rebind : Act cx := .write "r" [] (.value "&q") "next"
 def back := hdr.perform rebind
@@ -7493,7 +7511,7 @@ def seed := operands.applyAll
    .formRange "fromY" "ny" "ys" [] refTy right (lit 1),
    .declare "r" "r" "fromX" "binding", .lit "nine" (u 9) u64]
 def h : HeaderInfo :=
-  { name := "H", writes := [("r", [])], summaries := [("r", [target "xs", target "ys"])] }
+  { name := "H", writes := [("r", { path := [] })], summaries := [("r", [target "xs", target "ys"])] }
 def hdr := header cx never seed h
 def rebind : Act cx := .write "r" [] (.value "fromY") "next"
 def back := hdr.perform rebind
@@ -7590,7 +7608,7 @@ open EqualExtents
 
 def seed := named left
 def h : HeaderInfo :=
-  { name := "H", writes := [("r", [])], summaries := [("r", [RangeChoice.target "xs" left])] }
+  { name := "H", writes := [("r", { path := [] })], summaries := [("r", [RangeChoice.target "xs" left])] }
 def hdr := header cx never seed h
 def wide := slice "i0" "upper"
 def body : List (Act cx) :=
@@ -7643,7 +7661,7 @@ def seed := operands.applyAll acts
 def shapes (names : List String) :=
   names.flatMap (seed.targetsOf seed.nodes.length)
 def info (names : List String) : HeaderInfo :=
-  { name := "H", writes := [("r", [])], summaries := [("r", shapes names)] }
+  { name := "H", writes := [("r", { path := [] })], summaries := [("r", shapes names)] }
 def positions (names : List String) :=
   let h := info names
   let ts := h.targets seed (headerBases seed h) "r" (shapes names)
@@ -7893,7 +7911,7 @@ open SlicePositions
 def deepest := h.withSummaries seed (hdr.perform (.write "r" [] (.value "deeper") "last")) a first
 def sources := (innerSeed.targetsOf innerSeed.nodes.length "again").map fun t =>
   { t with coversSlices := true }
-def loop : HeaderInfo := { inner with writes := [("r", [])], summaries := [("r", sources)] }
+def loop : HeaderInfo := { inner with writes := [("r", { path := [] })], summaries := [("r", sources)] }
 def headState := header cx never innerSeed loop
 def part := childOf (loop.summaryName "r")
 def body : List (Act cx) := [cut "nextSlice" part, .write "r" [] (.value "nextSlice") "nextInner"]
@@ -8012,7 +8030,7 @@ def changes (pages : Bool) : Bool × Bool :=
      .lit "i0" (u 0) u64, .lit "one" (u 1) u64,
      .formRange "orig" "n" "xs" [] refTy sel (lit count), .declare "r" "r" "orig" "binding"]
   let h : HeaderInfo :=
-    { name := "H", writes := [("r", [])], summaries := [("r", [RangeChoice.target "xs" sel])] }
+    { name := "H", writes := [("r", { path := [] })], summaries := [("r", [RangeChoice.target "xs" sel])] }
   let hdr := header σ (fun _ _ => false) seed h
   let next := selector pages "k"
   let computeIndex : Act σ := .row "k" "+" ["i0", "one"] u64
@@ -8058,7 +8076,7 @@ def operandsAtPage := ({} : State env).applyAll
 def seed := operandsAtPage.applyAll
   [.formRange "page" "n" "xs" [] refTy (.page "i0") (lit 1), .declare "r" "r" "page" "binding"]
 def h : HeaderInfo :=
-  { name := "H", writes := [("xs", [])], summaries := [("r", [RangeChoice.target "xs" (.page "i0")])] }
+  { name := "H", writes := [("xs", { path := [] })], summaries := [("r", [RangeChoice.target "xs" (.page "i0")])] }
 def hdr := header env (fun _ _ => false) seed h
 def saved := RangeChoice.cap "xs" [0]
 def original := storeOf [("xs", .owned oneSlot), ("r", saved)]
@@ -8104,7 +8122,7 @@ def seed := ({} : Cx).applyAll
    .form "rx" "x" [] (T.ref u64) none, .form "ry" "y" [] (T.ref u64) none,
    .declare "p" "p" "rx" "p0", .declare "q" "q" "ry" "q0", .declare "r" "r" "rx" "r0"]
 def h : HeaderInfo :=
-  { name := "H", writes := [("p", []), ("q", [])],
+  { name := "H", writes := [("p", { path := [] }), ("q", { path := [] })],
     summaries := [("p", [{ root := "x", ver := "x0", path := [], cond := [] }]),
                   ("q", [{ root := "y", ver := "y0", path := [], cond := [] }])] }
 def hdr := header cx never seed h
@@ -8762,7 +8780,7 @@ def bad := input (.ver .base)
 def good := input (.val .own)
 def edge : Act stSetting := .binder "i" "upper" true "edge"
 def loop : HeaderInfo :=
-  { name := "L", writes := [("j", [])],
+  { name := "L", writes := [("j", { path := [] })],
     counted := some { name := "j", root := "j", value := "L j value", ver := "L j version",
                       lower := "i", upper := "upper", next := "j next" } }
 def atHeader (st : St) := header stSetting (fun _ _ => false) st loop
@@ -10541,7 +10559,7 @@ store holds of its root (`HeaderInfo.rootValues`), so it admits only the
 valuation under which the call after the loop is covered. -/
 namespace AfterHeader
 
-def loop : HeaderInfo := { name := "H", writes := [("p^", [.index "k"])] }
+def loop : HeaderInfo := { name := "H", writes := [("p^", { path := [.index "k"] })] }
 def after {σ : StateSetting} (st : State σ) : State σ := header σ (fun _ _ => false) st loop
 def content (v : SValuation) (w : Owned) : SValuation := v.supply [("H p^", some (.owned w))]
 

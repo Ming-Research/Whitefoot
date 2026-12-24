@@ -1,0 +1,14 @@
+fn call(m: &ConcurrentHashMap<Box<u64>>, first: &KeySet, second: &KeySet) -> result: unit reads(first), reads(second), writes(m) {
+  let left = &m^[first^];
+  let right = &m^[second^];
+  if 0_u64 < left^.len {
+    if 1_u64 < right^.len {
+      swap(first: &left^[0_u64], second: &right^[1_u64]);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

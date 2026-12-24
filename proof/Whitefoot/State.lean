@@ -218,6 +218,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val (.measure x _) => [x]
   | .val (.guarded ts src) => (ts.flatMap fun t => choiceReads t.choice) ++ src.toList
   | .val (.summary ts) | .val (.ref ts) => ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands)
+  | .val (.handed call) => call.reads
   | .ver .base => []
   | .ver (.value x) => [x]
   | .ver (.write old place w) =>
@@ -230,17 +231,22 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
       (match w with | .value x => [x] | _ => []))
   | .ver (.region old before src row) =>
     old :: before :: src.ref :: (src.projection.toList ++ row.positions)
+  | .ver (.stored old call _ t) => old :: (call.reads ++ t.reads)
   | .ver (.cond _ choice chosen other) => chosen :: other :: choiceReads choice
   | .ver (.joined _ ins) => ins
   | .ver (.header entering _ _) => [entering]
 
 /-- The roots whose places a node's content reads: each target's root of a
-reference or a summary, and a range source's root. -/
+reference, a summary or a table row's operand, and a range source's root, a
+read's of an element of a run among them. -/
 def SNode.placeRoots {σ : StateSetting} (n : SNode σ) : List String :=
   match n.kind with
   | .val (.summary ts) | .val (.ref ts) => ts.map (·.root)
+  | .val (.refRead reads _) => reads.flatMap fun r => (r.source.map (·.root)).toList
   | .val (.slot _ src _) | .val (.projection _ src) => [src.root]
   | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => [src.root]
+  | .val (.handed call) => call.targets.map (·.src.root)
+  | .ver (.stored _ call _ t) => t.src.root :: call.targets.map (·.src.root)
   | _ => []
 
 /-- The roots whose places some node of a state reads, a root a scope end
@@ -370,38 +376,68 @@ def overlayPart (o h : Owned) (i : Nat) (k : Owned → Owned → Owned) : Owned 
   | some a, some b => (o.setAt [i] (some (k a b))).getD o
   | _, b => (o.setAt [i] b).getD o
 
--- spec STATE-5 7a055cad74eb2259
-/-- The content `o` with the parts at or below the places a pattern names
+/-- The window `o` with the slot aggregate at `pre` laid out as `h`'s. With
+as many slots as `h` has, `o` stays as it is. With another number, as after a
+growth, it has `h`'s slots, each holding what `o` holds there where both hold
+a value and what `h` holds otherwise. -/
+def withSlotsOf (o h : Owned) (pre : Path) : Owned :=
+  match o.at? pre, h.at? pre with
+  | some (.agg _ _ ps), some (.agg hp t qs) =>
+    if ps.length = qs.length then o
+    else (o.setAt pre (some (.agg hp t (Parts.overlayWith (fun a _ => a) ps qs)))).getD h
+  | _, _ => h
+
+/-- The value `o` with `h`'s part at `q`. -/
+def withPartOf (o h : Owned) (q : Path) : Owned :=
+  match h.at? q with
+  | some w => (o.setAt q (some w)).getD h
+  | none => h
+
+/-- The window `o` with the word that stores the measure `m` taken from `h`,
+its slots laid out as `h`'s. The number of slots is no value a program reads:
+the capacity is the word [WIN-1], so taking the layout from `h` gives no
+slot's value to the changed place. A type with no such word below the value
+gives `h`. -/
+def overlayWord (σ : StateSetting) (o h : Owned) (ty : σ.Ty) (m : String) : Owned :=
+  match σ.slotsPath ty, σ.measurePath ty h m with
+  | s :: ss, some (i :: q) => withPartOf (withSlotsOf o h (s :: ss)) h (i :: q)
+  | _, _ => h
+
+-- spec STATE-5 3d121cdac1098a25
+/-- The content `o` with the parts at or below the place a pattern names
 taken from `h`: along a path at or below the pattern's place, `h`'s; along a
 path above it, the value whose parts these cases give; along every other
-path, `o`'s. A subscript of the pattern, a constant one included, stands for
+path, `o`'s. The place is the path's end, or the word of the measure `word`
+there. A subscript of the pattern, a constant one included, stands for
 any offset, so it names every element in the slot aggregate, whose tag and
 number of parts are `h`'s, and the comparison uses no fact [STATE-5]. -/
-def overlayAt (σ : StateSetting) (projected : Bool) : Owned → Owned → σ.Ty → SPath → Owned
-  | _, h, _, [] => h
+def overlayAt (σ : StateSetting) (word : Option String) (projected : Bool) :
+    Owned → Owned → σ.Ty → SPath → Owned
+  | o, h, ty, [] =>
+    match word with
+    | none => h
+    | some m => overlayWord σ o h ty m
   | o, h, ty, .field f :: rest =>
     match σ.field ty f with
-    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ false a b ty' rest
+    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ word false a b ty' rest
     | none => o
   | o, h, ty, .payload vn f :: rest =>
     match σ.payloadField ty vn f with
-    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ false a b ty' rest
+    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ word false a b ty' rest
     | none => o
   | o, h, ty, .index _ :: rest =>
     let pre := if projected then [] else σ.slotsPath ty
     match σ.element ty, o.at? pre, h.at? pre with
     | some ty', some (.agg _ _ ps), some (.agg hp t qs) =>
-      let merged := Owned.agg hp t (Parts.overlayWith (fun a b => overlayAt σ false a b ty' rest) ps qs)
+      let merged := Owned.agg hp t (Parts.overlayWith (fun a b => overlayAt σ word false a b ty' rest) ps qs)
       if pre.isEmpty then merged else (o.setAt pre (some merged)).getD o
     | _, _, _ => h
-
-def overlay (σ : StateSetting) := overlayAt σ false
 
 /-- Only the outermost selection of a range formal uses its captured order.
 The entering root determines this for both the node and the loop premise. -/
 def headerOverlay (σ : StateSetting) (projected : Bool) (o h : Owned) (ty : σ.Ty)
-    (pats : List SPath) : Owned :=
-  pats.foldl (fun acc pat => overlayAt σ projected acc h ty pat) o
+    (pats : List ChangedPlace) : Owned :=
+  pats.foldl (fun acc pat => overlayAt σ pat.word projected acc h ty pat.path) o
 
 /-- Each captured physical place has one path in the backing
 version. A formal's projected slots use logical offsets even when
@@ -764,11 +800,62 @@ def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRe
     let out ← ps.foldlM (fun (acc : Owned) p => (src.versionPath base parent p).bind (post.takePart · acc)) (← old)
     return .owned out
 
+/-- The place a reference operand of a table row names at the arrival, and
+the path of its root's version before the call that leads there, where the
+arrival selects this target. A range names no window. -/
+def TableTarget.place (v : SValuation) (memo : List (String × Option Held)) (t : TableTarget) : Option (Place × Path) :=
+  if t.target.selected v memo then
+    match contentIn memo t.src.ref with
+    | some (.ref p _) =>
+      (t.src.versionPath (v.place t.src.root) (t.src.projection.bind (contentIn memo)) p).map fun q => (p, q)
+    | _ => none
+  else none
+
+/-- The window a target names in the version before the call, with its
+type. -/
+def TableTarget.operand (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (t : TableTarget) : Option (σ.Ty × Owned) :=
+  match t.place v memo, (tyOf t.src.ref).bind σ.referent, contentValue memo t.before with
+  | some (_, q), some ty, some w => (w.at? q).map fun x => (ty, x)
+  | _, _, _ => none
+
+/-- An operand of a table row's call, with its type: a value, or the window a
+reference names in the version before the call. -/
+def TableOperand.operand (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) : TableOperand → Option (σ.Ty × Owned)
+  | .value x =>
+    match tyOf x, contentValue memo x with
+    | some ty, some w => some (ty, w)
+    | _, _ => none
+  | .ref ts => ts.findSome? (TableTarget.operand σ v memo tyOf)
+
+-- spec OP-17 f301ab36dc6c541e
+/-- What the row gives at the call's operands as the state before the call
+has them: the content after the call of the window each reference operand
+names, and the result. -/
+def TableCall.gives (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (c : TableCall) : Option (List Owned × Owned) :=
+  (c.operands.mapM (TableOperand.operand σ v memo tyOf)).bind (σ.rowStored c.op)
+
+/-- The value `o` with its part at `q` holding `w`, all of it where `q` is
+empty. A part that holds `w` already is left alone, so that a write of it
+into a map adds no entry. -/
+def Owned.putPart (w : Owned) (q : Path) (o : Owned) : Option Owned :=
+  if o.at? q = some w then some o else if q.isEmpty then some w else o.setAt q (some w)
+
+/-- The version `old` with the window of the call's `k`-th reference operand,
+where `t` is its path, holding what the row gives there. -/
+def TableCall.puts (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (c : TableCall) (k : Nat) (t : TableTarget) (old : Owned) : Option Owned :=
+  match c.gives σ v memo tyOf, t.place v memo with
+  | some (ws, _), some (_, q) => (ws[k]?).bind fun w => w.putPart q old
+  | _, _ => none
+
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 28ff4a67a73d3d95
+-- spec STATE-3 a5220dd7285f88a0
 -- spec STATE-3 079f469e2396537b
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-5 7a055cad74eb2259
+-- spec STATE-5 3d121cdac1098a25
 /-- The contents of a version along a resolved path. -/
 def readContent (σ : StateSetting) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held :=
@@ -779,9 +866,26 @@ def readContent (σ : StateSetting) (memo : List (String × Option Held))
     let (p, _) ← walkPath σ (contentIndex memo) w ty path
     (w.at? p).map Held.owned
 
+/-- The content of the version `ver` at an offset of a range source's
+capture, along the rest of the path. -/
+def RangeSource.read (src : RangeSource) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held := do
+  let w ← contentValue memo ver
+  let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
+    (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (tyOf src.ref) (some w) path
+  (w.at? q).map Held.owned
+
+/-- What one alternative of a read through a reference gives. -/
+def RefRead.content (r : RefRead) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) : Option Held :=
+  match r.source with
+  | none => readContent σ memo tyOf r.version r.path
+  | some src => src.read σ v memo tyOf r.version r.path
+
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
-of its own the valuation's, a row's result its Result value at its operands,
+of its own the valuation's, a row's result its Result value at its operands, the result
+of a table row's call what the row gives, or its own value where it gives none,
 a construction the aggregate of its fields' values,
 a read the part of its version's content its path selects, the content
 itself along no path, a reference included, a measure the
@@ -791,9 +895,10 @@ the valuation's; a written version, by STATE-3's cases over where a path
 meets the written place, the old content with the written place holding the
 written value, a value of its own for an effect write, or no value for a
 consumption, and no value too where a range's element is written a content
-that is no owned value, as `projectSlots` holds none for it; a conditional version the new or the old by its condition; a
+that is no owned value, as `projectSlots` holds none for it; a table row's
+version the old one with a window holding what the row gives there; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
-entering content with each place the body may write holding the header's
+entering content with each place the body may change holding the header's
 own content, or that own content itself where either is no owned value, a
 reference having no part a write below it could replace. -/
 def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
@@ -807,13 +912,9 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .val (.read ver path) => readContent σ memo tyOf ver path
   | .val (.refRead reads selection) =>
     match reads.filter (RefRead.selected (selection.origin v.took) v memo) with
-    | [r] => readContent σ memo tyOf r.version r.path
+    | [r] => r.content σ v memo tyOf
     | _ => none
-  | .val (.slot ver src path) => do
-    let w ← contentValue memo ver
-    let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
-      (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (tyOf src.ref) (some w) path
-    (w.at? q).map Held.owned
+  | .val (.slot ver src path) => src.read σ v memo tyOf ver path
   | .val (.extent ref) => do
     let h ← contentIn memo ref
     let some (.inr k) := derefStep h .len | none
@@ -851,6 +952,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
             Held.ref ⟨p.root, p.path ++ q⟩ (((v.own n.name).map Held.selectors).getD [])
         | _, _, _ => none
     | none => none
+  | .val (.handed call) =>
+    match call.gives σ v memo tyOf with
+    | some (_, r) => some (.owned r)
+    | none => v.own n.name
   | .ver .base => (v.base n.name).map Held.owned
   | .ver (.value x) => contentIn memo x
   | .ver (.write old place w) =>
@@ -883,6 +988,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     src.applyRegion σ row (row.positions.map fun x => (x, contentIndex memo x))
       (v.place src.root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref)
       (tyOf src.ref) (contentValue memo before) (contentValue memo old) (v.own n.name)
+  | .ver (.stored old call k t) =>
+    match (contentValue memo old).bind (call.puts σ v memo tyOf k t) with
+    | some w => some (.owned w)
+    | none => contentIn memo old
   | .ver (.cond c choice chosen other) =>
     if v.holds c && choiceHolds memo choice then contentIn memo chosen else contentIn memo other
   | .ver (.joined j ins) =>
@@ -893,7 +1002,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       | none => none
     | none => none
   | .ver (.header entering pats projected) =>
-    if pats.any (·.isEmpty) then v.own n.name
+    if pats.any (·.whole) then v.own n.name
     else
       match contentValue memo entering, tyOf entering, v.own n.name with
       | some o, some ty, some (.owned h) =>
@@ -1371,7 +1480,7 @@ def writeVersion (st : State σ) (root old : String) (path : SPath) (wk : WriteK
   | some r => .slots old (st.rangeSource root r) path wk
   | none => .write old path wk
 
--- spec STATE-3 28ff4a67a73d3d95
+-- spec STATE-3 a5220dd7285f88a0
 -- spec STATE-3 1575058549a22603
 /-- A step that writes a place of a root gives the root a new version, named
 `ver`, whose read along a path `evalNode` gives by STATE-3's cases; a step
@@ -1446,14 +1555,17 @@ def targetsVia (st : State σ) (holds : Cond → Bool) : Nat → String → List
 def targetsOf (st : State σ) : Nat → String → List RefTarget :=
   st.targetsVia (fun _ => true)
 
--- spec STATE-3 9527736e58931a98
+-- spec STATE-3 74b4aaf5481d107f
 /-- STATE-3's first bullet: two values are one without a proof exactly when
 they are one name, the results of one row at operands that are one, the
 reads of one version along one path whose subscripts are one, or the value
 of a join whose every remaining input passes that value. The state names
 such values once (`aliases`), so a transfer that makes a value one with an
-older one gives it the older one's name; a call's result and a value of its
-own are one with no other value. -/
+older one gives it the older one's name. A value of its own is one with
+another only through such a join. The comparison does not look into what a
+table row's call gives (`SVal.handed`): that the element `take_back` returns
+is the one `place_back` placed shows only in what the two evaluate to
+(`nodeContent`). -/
 def oneValue (st : State σ) : Nat → String → String → Bool
   | 0, a, b => st.canon a == st.canon b
   | n + 1, a, b =>

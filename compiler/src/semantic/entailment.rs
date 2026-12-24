@@ -139,7 +139,8 @@ pub(crate) struct EntailmentCallee {
     /// postcondition.
     pub(crate) range_boundary: bool,
     /// Whether the callee states a range requirement, which the range
-    /// judgment discharges at each call to it [RANGE-3]; a range
+    /// judgment discharges at each call to it [RANGE-3], or a requirement
+    /// only the draft's formation forms, which the new checker does; a range
     /// postcondition is owed at the callee's own exits and supplies facts at
     /// the call.
     pub(crate) range_requirements: bool,
@@ -499,11 +500,12 @@ pub(crate) struct Reliance {
     pub(crate) fact: Option<NodePath>,
 }
 
-/// [PAR-2] a fact an obligation in a counted loop's body uses that only
-/// another iteration establishes, such as the loop's written invariant.
+/// [PAR-2] a fact a proof in a counted loop's body uses that only another
+/// iteration establishes, such as the loop's written invariant.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct IterationReliance {
-    /// The obligation's node.
+    /// The obligation's node, the `apart` of a certificate inside [RANGE-5],
+    /// or the second statement of a separation question.
     pub(crate) obligation: NodePath,
     /// The node that states or establishes the fact, where the walk names
     /// one inside the loop.
@@ -536,8 +538,13 @@ pub(crate) struct PermissionEvidence {
     /// before its first whose fact its proof rests on.
     pub(crate) separation_reliance: Vec<Option<Reliance>>,
     /// For each counted loop, by its `for_stmt` node, the first body
-    /// obligation that rests on a fact another iteration establishes.
+    /// obligation or certificate inside that rests on a fact another
+    /// iteration establishes.
     pub(crate) iterations: BTreeMap<NodePath, IterationReliance>,
+    /// For each planned separation query, in plan order, the counted loops
+    /// around its pair whose other iterations establish a fact its proof
+    /// rests on.
+    pub(crate) separation_iterations: Vec<BTreeMap<NodePath, IterationReliance>>,
 }
 
 impl PermissionEvidence {
@@ -549,6 +556,7 @@ impl PermissionEvidence {
         let mut evidence = Self {
             separations: separations.iter().map(|proof| proof.discharged).collect(),
             separation_reliance: vec![None; separations.len()],
+            separation_iterations: vec![BTreeMap::new(); separations.len()],
             ..Self::default()
         };
         for outcome in obligations.iter().filter(|outcome| outcome.discharged) {

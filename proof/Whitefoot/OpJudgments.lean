@@ -1,4 +1,5 @@
 import Whitefoot.OpMeaning
+import Whitefoot.Places
 
 /-!
 # The judgments of chapter 8 (OP-17, OP-18, OP-7, OP-4, OP-5, OP-15, OP-10 to
@@ -37,6 +38,7 @@ structure Occurrence where
 
 -- spec OP-17 78a2458a55974ee2
 -- spec OP-17 d37ddd7e3d13193e
+-- spec ERR-4 d527f0d024ccb63f
 /-- The obligation an occurrence owes: a row with a domain predicate owes its
 positive domain atom, that predicate with the row's selected type arguments
 and its operand values in order [REL-1]; a row with no domain predicate owes
@@ -608,32 +610,19 @@ theorem execExchange {P : Type} (r : StrandReach) (p q : Place) (s : Store)
   · simp only [Row.exchange, execRow, rp, rq, wp, wq, ha, hb, hp, hq]
     exact ⟨_, rfl⟩
 
-/-- A step of a place's path as the equality allowance reads it: a field, or
-an index by a term. -/
-inductive PathStep where
-  | field (i : Nat)
-  | index (t : String)
-  deriving DecidableEq, Repr
+/-- One possible pair of an exchange's targets: how each is written in a
+report, and OWN-7's verdict on the two (`exchangeVerdict`). -/
+structure ExchangePair where
+  first : String
+  second : String
+  verdict : PathVerdict
 
-/-- Two containing paths identical step for step or differing only in index
-steps. -/
-def sameUpToIndices : List PathStep → List PathStep → Bool
-  | [], [] => true
-  | .field i :: p, .field j :: q => i == j && sameUpToIndices p q
-  | .index _ :: p, .index _ :: q => sameUpToIndices p q
-  | _, _ => false
-
-/-- An exchange: its two operands' type, whether that type is a copy type at
-its written bound, its two targets' paths, whether they are equal captured
-targets, and whether OWN-7 (part L4) shows every possible pair of them equal
-or disjoint, neither a proper ancestor of the other. -/
+/-- An exchange: whether its operands' type is a copy type at its written
+bound, and every possible pair of its two targets, judged by OWN-7. -/
 structure Exchange where
-  ty : Ty
   copy : Bool
-  first : List PathStep
-  second : List PathStep
-  sameCapture : Bool := false
-  disjoint : Bool := false
+  first : String
+  pairs : List ExchangePair
 
 -- spec OP-11 350e37930c620a1f
 -- spec OP-11 2f24688545b828aa
@@ -647,11 +636,11 @@ under paths identical step for step or differing only in index steps meet,
 and equal descendant covers alone do not. The exclusion unproved is refused
 at the exchange with its two targets, with a repair. -/
 def judgeOp11 (x : Exchange) : Verdict :=
-  if x.copy then .reject "OP-11" .semantic "first operand" (.exchange [] true) (some .given)
-  else if x.sameCapture || x.disjoint || sameUpToIndices x.first x.second then .accept
+  if x.copy then .reject "OP-11" .semantic "first operand" (.exchange [x.first] true) (some .given)
   else
-    .reject "OP-11" .semantic "exchange"
-      (.exchange [toString (repr x.first), toString (repr x.second)] false) (some .given)
+    match x.pairs.find? (·.verdict == .overlap) with
+    | none => .accept
+    | some b => .reject "OP-11" .semantic "exchange" (.exchange [b.first, b.second] false) (some .given)
 
 /-! ## OP-12: in-place update -/
 

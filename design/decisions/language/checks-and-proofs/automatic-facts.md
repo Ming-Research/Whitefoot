@@ -13,6 +13,7 @@ Every integer operation row but a conversion gives the value it binds the interv
 - rejected: an agent proposed closed intervals without relations to the operands; the owner rejected it, because five sweep idioms bound a result by another term, such as a clamp to a runtime length (data: `research/investigations/automatic-operation-facts/DESIGN.md`).
 - rejected: an agent proposed the difference interval of every result against every operand; the owner rejected it, because no idiom needs a relation beyond order and offset, and each further relation adds closure work.
 - rejected: an agent proposed exact affine images for wrap forms that cannot wrap, saturating forms that cannot saturate and shifts that lose no bits; the owner rejected it, because the exact row already states that identity, and only it says that no overflow occurs.
+- rejected: an agent proposed letting an operand's interval read facts about every element; the overseer rejected it for the owner, because every interval takes longer to compute and the rule grows, while an `invariant` for each factor is accepted.
 
 ### decision range-endpoints-through-contracts
 A range endpoint reaches the caller only through the callee's ordinary requires and ensures, for Whitefoot bodies and linked definitions alike, by the same contract formation and result routes.
@@ -119,3 +120,12 @@ Growing a boxed Slots or Paged window keeps facts supported by its length and fi
 - rejected: an agent proposed per-element equality postconditions for growth; the owner rejected it, because element types that cannot be compared and enum payload fields still need their facts kept.
 - rejected: an agent proposed an effect row for growth that writes only the capacity; the owner rejected it, because parallel element reads could then overlap the relocation that frees their block.
 - rejected: an agent proposed proving filled-element facts again in a loop after growth; the owner rejected it, because it hides the language gap and adds writer work for values that did not change.
+
+### decision unchanged-places-survive-row-calls
+In the draft, a step changes the places it writes, except those whose value an operation table row's cells give as unchanged, and a loop header keeps every other place as straight-line code does.
+- rejected: an agent proposed a loop header rule for growth alone; the overseer rejected it for the owner, because it is a special case for two functions and leaves the same gap at a ring's front rows.
+
+### decision table-calls-give-their-rows-values
+In the draft, a call of an operation table row gives its written places and its result the values the row's cells give, an exchange gives each place the other's old value, and the rest is unknown.
+- replaced: giving every place a table call writes, and its result, an unknown value, in the draft, was on main; the overseer changed it for the owner, because programs whose moved value keeps its known facts would be refused, against the draft's expected verdicts.
+- rejected: an agent proposed naming only whole moved values: an exchange's two, a placed argument and a taken element; the overseer rejected it for the owner, because shifted and appended elements would stay unknown and the rule would read as special cases for a few operations.

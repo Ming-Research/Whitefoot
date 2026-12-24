@@ -44,7 +44,9 @@
 
 use crate::NodePath;
 
-use super::loop_permission::{LoopDenial, LoopPermission, LoopVerdict, SplitAdvice};
+use super::loop_permission::{
+    IterationProof, LoopDenial, LoopPermission, LoopVerdict, SplitAdvice,
+};
 use super::permission::{
     Access, Denial, ExitKind, PairSide, PermissionMetadata, PermissionVerdict, StoragePlace,
 };
@@ -389,6 +391,10 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
             "the body writes shared storage without an admitted element or range family, or reads that storage outside the family's permitted accesses, at {}",
             source.spelling(argument)?
         ),
+        LoopDenial::EntersMap { statement } => format!(
+            "each iteration forms a reference to write entries of one map, which may change the whole map, at {}; form it before the loop where the entries are the same in every iteration",
+            source.spelling(statement)?
+        ),
         LoopDenial::UnresolvedWrite { argument } => format!(
             "unresolved write footprint through {}",
             source.spelling(argument)?
@@ -402,8 +408,18 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
             "the body contains the waiting call {}",
             source.spelling(call)?
         ),
-        LoopDenial::RestsOnAnotherIteration { obligation, fact } => format!(
-            "the proof of {} rests on {}, which holds at an iteration only once the iterations before it complete",
+        LoopDenial::RestsOnAnotherIteration {
+            proof,
+            obligation,
+            fact,
+        } => format!(
+            "the proof {} {} rests on {}, which holds at an iteration only once the iterations before it complete",
+            match proof {
+                IterationProof::Obligation => "of",
+                IterationProof::Certificate => "of the certificate",
+                IterationProof::Separation =>
+                    "of the ranges that separate an earlier statement from",
+            },
             source.spelling(obligation)?,
             match fact {
                 Some(fact) => format!("the fact {}", source.spelling(fact)?),

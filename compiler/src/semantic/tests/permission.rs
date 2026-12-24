@@ -31,6 +31,7 @@ use super::super::permission::{
 use super::super::places::ResolvedPlace;
 use super::{assert_rule_kind, with_semantics};
 
+pub(super) mod key_sets;
 mod reliance;
 
 /// Read/read footprints cannot reorder two control verdicts, including a
@@ -2480,6 +2481,286 @@ fn a_rebinding_set_writes_the_reference_it_rebinds() {
     );
 }
 
+/// A `set` that rebinds a reference variable and the next statement that
+/// writes or reads through it stay ordered, in either order: the use reads
+/// the variable the rebinding writes [REF-1, PAR-1].
+#[test]
+fn a_rebinding_set_and_a_use_through_the_reference_stay_ordered() {
+    let source = br#"fn bump(x: &u64) -> result: unit writes(x) {
+  set x^ = 1_u64;
+  return unit;
+}
+
+fn called(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {
+  let p = &a^;
+  bump(x: p);
+  set p = &b^;
+  bump(x: p);
+  return unit;
+}
+
+fn written(b: &u64, c: &u64) -> result: unit writes(b), writes(c) {
+  let first = 0_u64;
+  let p = &first;
+  set p = &b^;
+  set p^ = 1_u64;
+  bump(x: c);
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    let called = function_table(&table, "called");
+    assert!(called.pairs.len() >= 3, "{:?}", called.pairs);
+    assert!(
+        called.pairs.iter().all(|pair| !pair.verdict.is_eligible()),
+        "no use of the variable moves past a write of it: {:?}",
+        called.pairs
+    );
+    let written = function_table(&table, "written");
+    assert!(
+        !written.runs.iter().any(|run| {
+            run.sites
+                .iter()
+                .filter(|site| site.callee_name == "a set statement")
+                .count()
+                > 1
+        }),
+        "the rebinding and the write through it must stay ordered: {:?}",
+        written.runs
+    );
+}
+
+/// Forming a map's entries under a key set reads the set, and finding an
+/// entry reads its key's bytes, though both are written as borrows: neither
+/// moves past the call that writes them. A call that writes another set
+/// does move [OP-4, PAR-1].
+#[test]
+fn a_maps_entries_read_the_key_set_and_the_bytes_that_select_them() {
+    let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn stamp(bytes: &[u8]) -> result: unit writes(bytes) contract {
+  requires 0_u64 < bytes^.len;
+} {
+  set bytes^[0_u64] = 1_u8;
+  return unit;
+}
+
+fn entries(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), writes(keys), writes(other) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  let same = &m^[keys^];
+  let count = same^.len;
+  key_set_insert(keys: other, key: &names[1_u64..2_u64]);
+  let beside = &m^[keys^];
+  return count +wrap beside^.len;
+}
+
+fn stamped(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), writes(bytes) contract {
+  requires 2_u64 <= bytes^.len;
+} {
+  stamp(bytes: bytes);
+  set m^[&bytes^[0_u64..2_u64]] = Some<u8>(value: 1_u8);
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    let eligible = |function: &str| {
+        function_table(&table, function)
+            .pairs
+            .iter()
+            .filter(|pair| pair.second.call.is_none() && pair.second.callee_name != "a return statement")
+            .map(|pair| pair.verdict.is_eligible())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(eligible("entries"), [false, true]);
+    assert_eq!(eligible("stamped"), [false]);
+}
+
+/// Calls that select a shared map's entries beside calls that write the key
+/// bytes or the key set, before and after, and one that writes another set.
+pub(super) const KEYED_CALLS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
+  set out^[0_u64] = 98_u8;
+  return unit;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+fn seen(slot: &Option<u8>) -> result: u64 reads(slot) {
+  match slot^ {
+    Some(value: byte) => {
+      return 1_u64;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn bytes_first(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
+  spell(out: name);
+  let count = seen(slot: &m^[&name^[0_u64..1_u64]]);
+  return count;
+}
+
+fn bytes_after(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
+  let count = seen(slot: &m^[&name^[0_u64..1_u64]]);
+  spell(out: name);
+  return count;
+}
+
+fn set_first(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  fill(keys: keys);
+  let count = total(entries: &m^[keys^]);
+  return count;
+}
+
+fn set_after(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let count = total(entries: &m^[keys^]);
+  fill(keys: keys);
+  return count;
+}
+
+fn other_set(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  fill(keys: other);
+  let count = total(entries: &m^[keys^]);
+  return count;
+}
+"#;
+
+/// [PAR-1, OP-4] a call handed a map's entries reads, as its argument is
+/// formed, what selects them. Overlapping it with a call that writes the key
+/// bytes gave wrong results at run time (#1755).
+#[test]
+fn a_call_that_selects_entries_keeps_its_order_with_a_write_of_their_keys() {
+    let table = permission_of(KEYED_CALLS.as_bytes());
+    for (function, first, second, eligible) in [
+        ("bytes_first", "spell", "seen", false),
+        ("bytes_after", "seen", "spell", false),
+        ("set_first", "fill", "total", false),
+        ("set_after", "total", "fill", false),
+        ("other_set", "fill", "total", true),
+    ] {
+        let pairs = &function_table(&table, function).pairs;
+        let pair = pairs
+            .iter()
+            .find(|pair| pair.first.callee_name == first && pair.second.callee_name == second)
+            .unwrap_or_else(|| panic!("{function} has the pair: {pairs:?}"));
+        assert_eq!(pair.verdict.is_eligible(), eligible, "{function}: {pair:?}");
+    }
+}
+
+/// Statements that select a shared map's entry by a key they reach another way
+/// than [`KEYED_CALLS`] do: through a reference variable that was moved, and
+/// through a struct's key set; and stores to an entry, which read the key too.
+pub(super) const KEYED_STATEMENTS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Request {
+  keys: KeySet;
+  count: u64;
+}
+
+fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
+  set out^[0_u64] = 98_u8;
+  return unit;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+fn bump(x: &u64) -> result: unit writes(x) {
+  set x^ = 1_u64;
+  return unit;
+}
+
+fn poke(out: &u8) -> result: unit writes(out) {
+  set out^ = 98_u8;
+  return unit;
+}
+
+fn moved_key(m: &ConcurrentHashMap<u8>, a: &[u8], b: &[u8]) -> result: unit reads(a), writes(m), writes(b) contract {
+  requires 1_u64 <= a^.len;
+  requires 1_u64 <= b^.len;
+} {
+  let first = a^[0_u64];
+  let key = &a^[0_u64..1_u64];
+  set key = &b^[0_u64..1_u64];
+  poke(out: &b^[0_u64]);
+  set m^[key] = None<u8>();
+  return unit;
+}
+
+fn beside_key(m: &ConcurrentHashMap<u8>, a: &[u8], b: &[u8]) -> result: unit reads(a), writes(m), writes(b) contract {
+  requires 1_u64 <= a^.len;
+  requires 1_u64 <= b^.len;
+} {
+  let key = &a^[0_u64..1_u64];
+  poke(out: &b^[0_u64]);
+  set m^[key] = None<u8>();
+  return unit;
+}
+
+fn store_first(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: unit writes(m), writes(name) {
+  set m^[&name^[0_u64..1_u64]] = None<u8>();
+  spell(out: name);
+  return unit;
+}
+
+fn own_keys(m: &ConcurrentHashMap<u8>, r: &Request) -> result: u64 reads(m), writes(r) {
+  fill(keys: &r^.keys);
+  let found = &m^[r^.keys];
+  return found^.len;
+}
+
+fn own_count(m: &ConcurrentHashMap<u8>, r: &Request) -> result: u64 reads(m), writes(r) {
+  bump(x: &r^.count);
+  let found = &m^[r^.keys];
+  return found^.len;
+}
+"#;
+
+/// Whether the two statements of each function of [`KEYED_STATEMENTS`] may
+/// overlap, by how each begins, under both checkers.
+pub(super) const KEYED_STATEMENT_VERDICTS: [(&str, &str, &str, bool); 5] = [
+    ("moved_key", "poke(", "set m^", false),
+    ("beside_key", "poke(", "set m^", true),
+    ("store_first", "set m^", "spell(", false),
+    ("own_keys", "fill(", "let found", false),
+    ("own_count", "bump(", "let found", true),
+];
+
+/// [PAR-1, OP-4] a statement that finds an entry reads the key's bytes or the
+/// key set through any name for them, a store as a read does.
+#[test]
+fn a_statement_reads_the_key_of_its_entry_through_every_name() {
+    let table = permission_of(KEYED_STATEMENTS.as_bytes());
+    let label = |text: &'static str| match text {
+        "set m^" => "a set statement",
+        "let found" => "a let statement",
+        call => call.trim_end_matches('('),
+    };
+    let verdicts = KEYED_STATEMENT_VERDICTS.map(|(function, first, second, _)| {
+        let pairs = &function_table(&table, function).pairs;
+        let pair = pairs
+            .iter()
+            .find(|pair| {
+                pair.first.callee_name == label(first) && pair.second.callee_name == label(second)
+            })
+            .unwrap_or_else(|| panic!("{function} has the pair: {pairs:?}"));
+        (function, first, second, pair.verdict.is_eligible())
+    });
+    assert_eq!(verdicts, KEYED_STATEMENT_VERDICTS);
+}
+
 /// [PAR-1] a run means every source-ordered pair, including nonadjacent
 /// members. The benign scalar statement reaches neither range, so the two
 /// calls and that statement form one run only when the first/third captured
@@ -3479,4 +3760,232 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
         };
         assert_eq!(planned.before, None);
     });
+}
+
+/// Statements beside a write of the key set or key bytes their references
+/// were formed under [SHARE-2], and the pairs that stay apart.
+pub(super) const KEY_SET_STATEMENTS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+fn size(keys: &KeySet) -> result: u64 reads(keys) {
+  return keys^.len;
+}
+
+fn seen_byte(slot: &Option<u8>) -> result: u64 reads(slot) {
+  match slot^ {
+    Some(value: byte) => {
+      return 1_u64;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
+  set out^[0_u64] = 98_u8;
+  return unit;
+}
+
+fn through_alias(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let other = entries;
+  let count = total(entries: other);
+  fill(keys: keys);
+  return count;
+}
+
+fn read_then_write(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = total(entries: entries);
+  fill(keys: keys);
+  return count;
+}
+
+fn write_then_form(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  fill(keys: keys);
+  let count = total(entries: &m^[keys^]);
+  return count;
+}
+
+fn key_bytes(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
+  spell(out: name);
+  let count = seen_byte(slot: &m^[&name^[0_u64..1_u64]]);
+  return count;
+}
+
+fn both_read(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), reads(keys) {
+  let entries = &m^[keys^];
+  let count = total(entries: entries);
+  let length = size(keys: keys);
+  return count +wrap length;
+}
+
+fn other_set(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  let count = total(entries: entries);
+  fill(keys: other);
+  return count;
+}
+
+fn count_of(length: &u64) -> result: u64 reads(length) {
+  return length^;
+}
+
+fn first_byte(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  if 0_u64 < entries^.len {
+    return seen_byte(slot: &entries^[0_u64]);
+  }
+  return 0_u64;
+}
+
+fn callee_selects(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = first_byte(entries: entries);
+  fill(keys: keys);
+  return count;
+}
+
+fn one_entry(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  if 0_u64 < entries^.len {
+    let slot = &entries^[0_u64];
+    let count = seen_byte(slot: slot);
+    fill(keys: keys);
+    return count;
+  }
+  return 0_u64;
+}
+
+fn length_only(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = count_of(length: &entries^.len);
+  fill(keys: keys);
+  return count;
+}
+
+fn joined(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, pick: Bool) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  if pick {
+    set entries = &m^[other^];
+  }
+  let count = total(entries: entries);
+  fill(keys: other);
+  return count;
+}
+
+fn joined_third(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, third: &KeySet, pick: Bool) -> result: u64 reads(m), reads(keys), reads(other), writes(third) {
+  let entries = &m^[keys^];
+  if pick {
+    set entries = &m^[other^];
+  }
+  let count = total(entries: entries);
+  fill(keys: third);
+  return count;
+}
+
+fn rebound(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  for (i in 0_u64..2_u64) {
+    set entries = &m^[other^];
+  }
+  let count = total(entries: entries);
+  fill(keys: other);
+  return count;
+}
+
+fn atomic_target(store: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+  let keys = key_set_new(capacity: 2_u64);
+  let count = 0_u64;
+  atomic entries = &store[keys] {
+    set count = total(entries: entries);
+    fill(keys: &keys);
+  }
+  return count;
+}
+"#;
+
+/// Each function of [`KEY_SET_STATEMENTS`]: what its two calls spell, their
+/// callees, and whether the two may overlap.
+pub(super) const KEY_SET_PAIRS: [(&str, &str, &str, &str, &str, bool); 13] = [
+    ("through_alias", "total(", "fill(", "total", "fill", false),
+    ("read_then_write", "total(", "fill(", "total", "fill", false),
+    ("write_then_form", "fill(", "total(", "fill", "total", false),
+    ("key_bytes", "spell(", "seen_byte(", "spell", "seen_byte", false),
+    ("callee_selects", "first_byte(", "fill(", "first_byte", "fill", false),
+    ("one_entry", "seen_byte(", "fill(", "seen_byte", "fill", false),
+    ("length_only", "count_of(", "fill(", "count_of", "fill", false),
+    ("joined", "total(", "fill(", "total", "fill", false),
+    ("rebound", "total(", "fill(", "total", "fill", false),
+    ("atomic_target", "total(", "fill(", "a set statement", "fill", false),
+    ("both_read", "total(", "size(", "total", "size", true),
+    ("joined_third", "total(", "fill(", "total", "fill", true),
+    ("other_set", "total(", "fill(", "total", "fill", true),
+];
+
+/// [PAR-1, SHARE-2] an entries reference names keys its key set holds, and a
+/// map key's bytes are read where its entry is selected: a statement that
+/// uses either conflicts with a neighbour that writes them.
+#[test]
+fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
+    let table = permission_of(KEY_SET_STATEMENTS.as_bytes());
+    let verdicts = KEY_SET_PAIRS.map(|(function, _, _, first, second, _)| {
+        let verdict = match &pair_of(&table, function, first, second).verdict {
+            PermissionVerdict::PermittedEligible => "granted",
+            PermissionVerdict::Denied(Denial::Footprint { .. }) => "overlaps",
+            _ => "denied otherwise",
+        };
+        (function, verdict)
+    });
+    let expected = KEY_SET_PAIRS.map(|(function, .., granted)| (function, if granted { "granted" } else { "overlaps" }));
+    assert_eq!(verdicts, expected);
+}
+
+/// [PAR-1, OWN-7, SHARE-2] two key sets may hold one key at different
+/// positions, so positions separate entries only within one selection.
+#[test]
+fn positions_separate_the_entries_of_one_key_set_selection_only() {
+    let source = br#"fn put(slot: &Option<u8>) -> result: unit writes(slot) {
+  set slot^ = Some<u8>(value: 1_u8);
+  return unit;
+}
+
+fn two_sets(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: unit reads(first), reads(second), writes(m) {
+  let left = &m^[first^];
+  let right = &m^[second^];
+  if 0_u64 < left^.len {
+    if 1_u64 < right^.len {
+      put(slot: &left^[0_u64]);
+      put(slot: &right^[1_u64]);
+    }
+  }
+  return unit;
+}
+
+fn one_set(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  if 1_u64 < entries^.len {
+    put(slot: &entries^[0_u64]);
+    put(slot: &entries^[1_u64]);
+  }
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    assert_eq!(
+        pair_of(&table, "one_set", "put", "put").verdict,
+        PermissionVerdict::PermittedEligible
+    );
+    assert!(matches!(
+        denial(pair_of(&table, "two_sets", "put", "put"), 1),
+        Denial::Footprint { .. }
+    ));
 }

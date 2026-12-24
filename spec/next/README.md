@@ -67,15 +67,12 @@ headings whose slugs are equal would make two blocks of one name, which the
 check refuses, so a heading with lines before its first rule has a title no
 other such heading has.
 
-An S item that adds a rule, or a lead block, adds `pending ID Lk` in the same
-change, `Lk` being the part of the Lean model that SKELETON.md's table gives
-the block's chapter, or, for a block of an appendix, which that table does not
-list, the part whose subject the block states.
-An L item that models a block turns its entry into `rule ID`, after which every
-counted line of the block, a table's data rows included, is marked or listed
-outside like a rule's line: a row added to a table whose block is `rule` needs
-its mark or its listing in the same change. The list's own header gives the
-entries' forms.
+A change that adds a rule, or a lead block, adds `rule ID` in the same change,
+and every counted line of the block, a table's data rows included, is marked
+in the model or listed outside with its reason: a line or a row added to a
+block needs its mark or its listing in the same change. The check refuses a
+block left out as a whole or put off. The list's own header gives the entries'
+forms and the grounds a line may be outside on.
 
 ## The fixed rule form
 
@@ -198,7 +195,12 @@ The check holds:
 - Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
   graph rows' modules, in their order.
 - Each record's fence equals its `lib/std` record, so the compiler's own check
-  of the library's records judges the appendix's text.
+  of the library's records judges the appendix's text. One line differs: a map
+  is an ordinary value in the draft, so `release_map_reserve` takes
+  `&ConcurrentHashMap<V>` there and `&Shared<ConcurrentHashMap<V>>` in
+  `lib/std` until the switch. The script holds that difference in
+  `DRAFT_RECORD_LINES`, and the compiler forms the same record under the
+  draft's rules (`compiler/src/library.rs`).
 - Each opaque struct of a record has exactly one row in its module's table,
   every row names one, and its cell is `yes` or `no`.
 - Outside the three tables and the grammar, `kernel-spec.md` names no struct,
@@ -209,6 +211,8 @@ The check holds:
 
 ### What the switch changes for appendix B
 
+- `release_map_reserve` in `lib/std/process/module.wfm` takes the draft's
+  parameter, and `DRAFT_RECORD_LINES` in the script goes.
 - The doc strings of `exit_now` and `release_map_reserve` in
   `lib/std/process/module.wfm` cite WAIT-2 and SHARE-1, whose sentences on them
   appendix B now states. The switch changes them to cite PRE-2, in
@@ -219,6 +223,19 @@ The check holds:
   `the_self_changing_host_handles_are_the_specification_table` in
   `compiler/src/library.rs`, read the six markers and the per-module tables in
   place of the seven records and the table of self-changing host handles.
+
+## What the switch changes for FN-12
+
+FN-12 is new to the redesigned language: the compiler judges it under the
+draft's rules alone, and the active specification has no such limit. The switch
+
+- drops the compiler's condition on the draft's rules at that judgment;
+- adds an entry to `docs/manual/03-types.md` with one accepted and one rejected
+  example of at most 20 lines each, such as a function of six and of seven type
+  parameters that calls itself once for each parameter, with that parameter
+  replaced by `u8`;
+- names FN-12 in the switch's `spec/log.md` entry, as a program the active rules
+  accept can be rejected by it.
 
 ## The rule map
 

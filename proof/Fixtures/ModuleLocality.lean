@@ -1,5 +1,5 @@
 import Fixtures.Modules
-import Whitefoot.ModuleInputs
+import Whitefoot.ExpansionLimit
 import Whitefoot.TypeProof.Sources
 
 /-!
@@ -224,7 +224,7 @@ private def wrapValue : Site := ⟨x.interfaceFile, 60, 80⟩
 private def acrossRecords (p : Program) : Program :=
   let wrap : DeclView :=
     { kind := .struct, name := "Wrap", isPublic := true, site := ⟨x.interfaceFile, 40, 59⟩,
-      generic := true, header := { generics := [{ name := "T" }] },
+      header := { generics := [{ name := "T" }] },
       fields := [{ name := "value", ty := tyN "Option" [tyN "T"], site := wrapValue }] }
   let s : DeclView :=
     { kind := .struct, name := "S", site := ⟨xImpl, 0, 10⟩,
@@ -346,7 +346,7 @@ private def wholeSites (p : Program) := cycleSites (wholeReports p dataMod)
 private def arrayConstant : Program :=
   let a := tyN "Array" [tyP "u8", [.const { left := .num 2 }]]
   let cell : DeclView :=
-    { kind := .struct, name := "Cell", generic := true, header := { generics := [{ name := "T" }] },
+    { kind := .struct, name := "Cell", header := { generics := [{ name := "T" }] },
       fields := [{ name := "value", ty := tyN "T", site := ⟨dataIface, 16, 25⟩ }],
       site := ⟨dataIface, 0, 15⟩ }
   let c : DeclView :=
@@ -855,7 +855,7 @@ private def nestedLayout (deep : Bool) : Program :=
     let a := 40 + 40 * i
     ItemView.decl
       { kind := .struct, name := s!"D{i}", site := mainAt a (a + 14),
-        generic := true, header := { generics := [{ name := "T" }] },
+        header := { generics := [{ name := "T" }] },
         fields := [{ name := "value", ty := inner, site := mainAt (a + 15) (a + 34) }] }
   let field := (List.range (if deep then 6 else 0)).foldl (fun t _ => tyN "Option" [t]) (tyP "u8")
   let other : DeclView :=

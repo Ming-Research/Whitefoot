@@ -1,12 +1,14 @@
 //! Statements: each checked statement is one region of the statement tree,
 //! built into the current block and the blocks it opens.
 
-use super::super::SemanticCompilerFailure;
+use super::super::places::Places;
+use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::super::model::{
     BindingId, CheckedDrop, CheckedEnumType, CheckedExpression, CheckedLoopId,
     CheckedLoopInvariant, CheckedMatchArm, CheckedMatchSelection, CheckedMatchType, CheckedMode,
     CheckedSetTarget, CheckedStatement, CheckedTarget, CheckedType,
 };
+use super::roots::Parts;
 use super::{Builder, LoopFrame};
 use crate::ir::{
     IrAnalysisInstruction, IrEnumType, IrIntegerMatchTarget, IrMatchTarget, IrNewContent,
@@ -573,13 +575,14 @@ impl Builder<'_> {
             .iter()
             .flat_map(|arm| &arm.binders)
             .any(|binder| binder.mode != CheckedMode::Own);
-        let place = if borrowed {
-            self.expression_parts(branch.scrutinee, node)?
-        } else {
-            None
+        // A match on a reference reads its referent's tag, and one whose
+        // binders borrow its scrutinee starts their paths at the
+        // scrutinee's place: each reads the scrutinee in place.
+        let place = match self.scrutinee_referent(branch.scrutinee, node)? {
+            Some(parts) => Some(parts),
+            None if borrowed => self.expression_parts(branch.scrutinee, node)?,
+            None => None,
         };
-        // A match whose binders borrow its scrutinee reads the scrutinee in
-        // place, where the binders' paths start.
         let scrutinee = match &place {
             Some(parts) => {
                 let ty = branch.scrutinee.ty();
@@ -671,7 +674,7 @@ impl Builder<'_> {
                             variant: tag,
                             field: binder.field,
                         });
-                        let path = self.borrow(parts, binder.ty, binder_node, true, mode, None, Vec::new())?;
+                        let path = self.borrow(parts, binder.ty, binder_node, true, mode, None, Places::default())?;
                         self.bind(binder.binding, path, binder_node)?;
                     }
                     _ => {
@@ -877,7 +880,10 @@ impl Builder<'_> {
     }
 
     /// An atomic statement: each target's state held, the guard awaited,
-    /// then the body [SHARE-2, SHARE-3].
+    /// then the body [SHARE-2, SHARE-3]. A target's state is storage of its
+    /// own, as a reference parameter's referent is, and its binding a
+    /// reference to the whole of it: the hold gives that storage its content,
+    /// and the binding takes the path that names it.
     fn atomic(
         &mut self,
         node_path: &NodePath,
@@ -900,13 +906,7 @@ impl Builder<'_> {
                 | super::super::model::CheckedTargetKind::MapWhole => None,
             };
             self.offer(&target.node_path)?;
-            let root = self.binding_root(target.binding)?;
-            #[cfg(test)]
-            let root = if self.retain_atomic_state {
-                self.root(IrRootKey::Storage(super::super::CheckedPlaceRoot::Binding(target.binding)))?
-            } else {
-                root
-            };
+            let root = self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(target.binding)))?;
             self.introduce(root, target_node);
             let new_content = self.content_value(root)?;
             self.emit(
@@ -921,19 +921,20 @@ impl Builder<'_> {
                 },
             );
             self.set_content(root, new_content);
-            #[cfg(test)]
-            if self.retain_atomic_state && self.is_holder(target.binding) {
-                let state = self.borrow(
-                    super::roots::Parts { base: root, steps: Vec::new(), possible: vec![root] },
-                    target.referent,
-                    target_node,
-                    false,
-                    super::super::CheckedMode::Reference,
-                    None,
-                    Vec::new(),
-                )?;
-                self.rebind(target.binding, state, target_node, true)?;
-            }
+            let state = self.borrow(
+                Parts {
+                    base: root,
+                    steps: Vec::new(),
+                    possible: vec![root],
+                },
+                target.referent,
+                target_node,
+                false,
+                CheckedMode::Reference,
+                None,
+                Places::default(),
+            )?;
+            self.rebind(target.binding, state, target_node, true)?;
         }
         if let Some(guard) = guard {
             let guard = self.expression(guard, node)?;

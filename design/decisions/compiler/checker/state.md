@@ -23,12 +23,14 @@ In the new checker, a write or read through a reference that may name several pl
 The new checker computes by the draft's own rule which places a reference may name at a loop's header; whether a reference is valid is still the active checker's judgment.
 - rejected: an agent proposed converting the summaries the active checker computes for its loops; the architect rejected it for the owner, because the new checker would rest on the active one's internal result, and each unknown position would need a conversion to a value.
 
+### decision reads-through-references-stop-at-the-atoms-ceiling
+In the new checker, a read through the reference just written is defined as the written value; one of it, moved elements or a joined value's part naming more values than DER-2 allows atoms is over it.
+- replaced: reading each place by itself against each place of a write, and counting after merging equal values, was on main; the architect changed it for the owner, because the work grew about 4 times per two-way choice (data: `research/investigations/shared-reference-targets/README.md`).
+- rejected: an agent proposed making the value read back the written value itself; the architect rejected it for the owner, because the judgment that opens no definition would call a condition redundant that it leaves open, and a program the rules accept would be refused.
+- rejected: an agent proposed merging equal values level by level and counting the distinct ones; the architect rejected it for the owner, because it keeps a second way to compute a read, counts otherwise than the draft, and still misses some equal values.
+- rejected: an agent proposed leaving a read unopened until a proof reaches it, then opening it level by level; the architect rejected it for the owner, because the steps between are further atoms and put some problems over the ceiling that are within it today.
+- rejected: an agent proposed that a rule reading an interval take the written value's for a value read back, so that a product of it is proved; the architect rejected it for the owner, because the draft's rule for intervals, which opens no definition, would have to change.
+
 ### decision reference-places-have-no-ceiling
 The new checker puts no limit of its own on how many places a reference may name.
 - rejected: an agent proposed a ceiling past which a reference's places count as unknown; the architect rejected it for the owner, because it would refuse programs the draft accepts, and growth belongs to a language rule, not the checker.
-
-### decision references-are-compared-on-one-graph-of-places
-The new checker's overlap permission and its loop writes compare the places references may name on one shared graph, one position at a time, and list no path.
-- replaced: listing every path a reference may name and comparing each pair was on main; the overseer changed it for the owner, because the paths double at each two-way choice (data: `research/investigations/shared-reference-targets/README.md`).
-- rejected: an agent proposed one ceiling at every join, past which the places become a common prefix with unknown steps below; the overseer rejected it for the owner, because one more branch could then reject a program without a loop, and the draft's join rule and its proofs would change.
-- replaced: posing the conditions of all positions of two paths as one problem was on main; the architect changed it for the owner, because it separates more than the draft's OWN-7 does and needs whole paths, which the graph does not list.

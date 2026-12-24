@@ -1,7 +1,7 @@
 //! [OWN-7] the walk of the shared graph of places against listing every
 //! path: for two references that joins formed, comparing each path of one
 //! with each path of the other, position by position, by the same table of
-//! steps.
+//! steps; and what the paths of one node share, against the same listing.
 
 use std::collections::hash_map::DefaultHasher;
 use std::convert::Infallible;
@@ -9,9 +9,9 @@ use std::hash::{Hash, Hasher};
 
 use crate::ir::IrRootId;
 use crate::semantic::kernel::state::compare::{Answer, position, stored};
-use crate::semantic::kernel::state::values::{Condition, Step, ValueId};
+use crate::semantic::kernel::state::values::{Condition, Step, StepKind, ValueId};
 use crate::semantic::model::CheckedMeasure;
-use crate::semantic::place_graph::{Judge, PlaceGraph, PlaceId, Position, Stands, counted, stands};
+use crate::semantic::place_graph::{Judge, PlaceGraph, PlaceId, Position, Shared, Stands, counted, stands};
 use crate::semantic::places::WindowPart;
 
 type Graph = PlaceGraph<IrRootId, Step>;
@@ -63,8 +63,8 @@ impl Judge for Reader<'_> {
         self.graph
     }
 
-    fn shares(&self, root: IrRootId) -> bool {
-        root != OWN
+    fn shares(&self, left: IrRootId, right: IrRootId) -> bool {
+        left == right && left != OWN
     }
 
     fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
@@ -333,6 +333,122 @@ fn the_pairs_met_grow_with_the_levels_of_a_two_way_descent() {
     );
 }
 
+/// A step's kind, its captured values left out; `None` for unknown steps.
+fn kind(step: Step) -> Option<StepKind> {
+    Some(match step {
+        Step::Field(field) => StepKind::Field(field),
+        Step::Payload { variant, field } => StepKind::Payload { variant, field },
+        Step::Deref => StepKind::Deref,
+        Step::Index(_) | Step::Key(_) => StepKind::Index,
+        Step::Page(_) => StepKind::Page,
+        Step::Range { .. } => StepKind::Range,
+        Step::All => StepKind::All,
+        Step::Measure(measure) => StepKind::Measure(measure),
+        Step::Part { part, .. } => StepKind::Part(part),
+        Step::Tag => StepKind::Tag,
+        Step::Tail(_) => return None,
+    })
+}
+
+/// What listed paths share below each root, in root order: the steps at each
+/// position of their longest common prefix of kinds, in value order, and
+/// whether every path ends there.
+type Prefixes = Vec<(u32, Vec<Vec<String>>, bool)>;
+
+fn in_order(steps: impl IntoIterator<Item = Step>) -> Vec<String> {
+    let mut steps = steps.into_iter().map(|step| format!("{step:?}")).collect::<Vec<_>>();
+    steps.sort();
+    steps.dedup();
+    steps
+}
+
+fn shared_of_listed(paths: &[Listed]) -> Prefixes {
+    let mut roots = paths.iter().map(|(root, _)| root.0).collect::<Vec<_>>();
+    roots.sort_unstable();
+    roots.dedup();
+    roots
+        .into_iter()
+        .map(|root| {
+            let below = paths.iter().filter(|(at, _)| at.0 == root).map(|(_, path)| path).collect::<Vec<_>>();
+            let mut length = 0;
+            while let Some(first) = below[0].get(length).and_then(|step| kind(*step)) {
+                if below.iter().any(|path| path.get(length).and_then(|step| kind(*step)) != Some(first)) {
+                    break;
+                }
+                length += 1;
+            }
+            let steps = (0..length).map(|at| in_order(below.iter().map(|path| path[at]))).collect();
+            (root, steps, below.iter().all(|path| path.len() == length))
+        })
+        .collect()
+}
+
+fn in_root_order(shared: Vec<Shared<IrRootId, Step>>) -> Prefixes {
+    let mut shared = shared
+        .into_iter()
+        .map(|shared| {
+            let steps = shared.steps.into_iter().map(in_order).collect();
+            (shared.root.0, steps, shared.whole)
+        })
+        .collect::<Vec<_>>();
+    shared.sort_by_key(|(root, ..)| *root);
+    shared
+}
+
+/// [REF-1] the one shape of a reference's paths below a root, or their
+/// longest common prefix by step kinds, is what listing the paths gives. A
+/// walk that drops an arm of each join, and one whose prefix stops at
+/// differing captured values, each give another answer for some of the same
+/// references.
+#[test]
+fn what_the_paths_of_a_node_share_is_what_listing_them_gives() {
+    let mut random = Lcg(1750);
+    let (mut whole, mut part, mut several) = (0, 0, 0);
+    let (mut lacking_differs, mut values_differ) = (0, 0);
+    for case in 0..6000 {
+        let mut graph = Graph::default();
+        let [reference, _] = references(&mut random, &mut graph);
+        let expected = shared_of_listed(&reference.paths);
+        let found = in_root_order(graph.shared(reference.node, kind));
+        assert_eq!(found, expected, "case {case}: {:?}", reference.paths);
+        for (_, steps, all) in &expected {
+            whole += usize::from(*all && !steps.is_empty());
+            part += usize::from(!*all && !steps.is_empty());
+            several += usize::from(steps.iter().any(|at| at.len() > 1));
+        }
+        lacking_differs += usize::from(in_root_order(graph.shared(reference.lacking, kind)) != expected);
+        let by_value = graph.shared(reference.node, |step| kind(step).map(|_| step));
+        values_differ += usize::from(in_root_order(by_value) != expected);
+    }
+    eprintln!("{whole} whole, {part} part, {several} with several values; {lacking_differs} and {values_differ} told apart");
+    assert!([whole, part, several].iter().all(|count| *count >= 100), "{whole}, {part}, {several}");
+    assert!(lacking_differs > 0, "a dropped arm is found");
+    assert!(values_differ > 0, "a prefix that stops at differing values is found");
+}
+
+/// [REF-1] finding what the paths of a descent of two-way choices of one kind
+/// share passes the nodes of each level once, where the paths double.
+#[test]
+fn what_a_two_way_descent_shares_is_found_level_by_level() {
+    let [short, long] = [16_u32, 32].map(|levels| {
+        let mut graph = Graph::default();
+        let mut at = graph.root(IrRootId(0));
+        for level in 0..levels {
+            let arms = [0, 1].map(|arm| graph.step(at, Step::Index(ValueId(4 + 2 * level + arm))));
+            at = graph.join(arms).expect("two arms");
+        }
+        counted::passed();
+        let shared = graph.shared(at, kind);
+        assert!(
+            matches!(shared.as_slice(), [one] if one.whole && one.steps.len() == levels as usize),
+            "one shape: {shared:?}"
+        );
+        counted::passed()
+    });
+    assert!(short >= 16, "{short}");
+    assert!(long <= 3 * short, "{short} nodes at 16 levels, {long} at 32");
+}
+
 /// [SHARE-1, REF-1] two keys of one map may be one key, and the unknown steps
 /// of a cursor in two iterations may lead to one place, so the places below
 /// either are left open: neither separated nor sure to meet.
@@ -566,8 +682,8 @@ impl Judge for Valued<'_> {
         self.graph
     }
 
-    fn shares(&self, root: IrRootId) -> bool {
-        root != OWN
+    fn shares(&self, left: IrRootId, right: IrRootId) -> bool {
+        left == right && left != OWN
     }
 
     fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {

@@ -150,6 +150,7 @@ theorem rekey_vals (val' v : Valuation) : KeyVals val' (rekey val' v) := by
 
 theorem rekey_keyed {i : Sym} (hi : i.keyed = true) : rekey val' v i = v i := by simp [rekey, hi]
 
+omit [DecidableEq Ty] in
 /-- An identity a key set's location names on entry to a head stands for the
 same selection in the renewed map: it is a key set's, or an earlier head's. -/
 theorem renewed (h : KeyLoc k l) : ∀ p t suf, l = .cover p t suf →

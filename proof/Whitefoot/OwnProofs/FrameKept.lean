@@ -38,6 +38,7 @@ private theorem SameMachine.at (h : SameMachine s t act) {n : String}
   · exact h _ (Creation.entry_machine y)
   · exact h _ (Creation.argument_machine i)
 
+omit [DecidableEq Ty] in
 theorem rows_same (h : SameMachine s t act) : rowsApartHeld t b act = rowsApartHeld s b act := by
   simp only [rowsApartHeld]
   apply own_all_congr
@@ -49,19 +50,20 @@ theorem rows_same (h : SameMachine s t act) : rowsApartHeld t b act = rowsApartH
   apply own_all_congr
   rintro ⟨n1, n2⟩ hp
   have hp' := List.of_mem_zip hp
-  have h1 := h.at (ConsumeKeeps.mem_roots_name hp'.1)
-  have h2 := h.at (ConsumeKeeps.mem_roots_name hp'.2)
+  have h1 := h.at (StrandLocal.mem_roots_name hp'.1)
+  have h2 := h.at (StrandLocal.mem_roots_name hp'.2)
   simp only [h1, h2]
 
+omit [DecidableEq Ty] in
 theorem writes_same (h : SameMachine s t act) : writeEntryPlaces t b act = writeEntryPlaces s b act := by
   unfold writeEntryPlaces
   congr 1
   funext e
   split
-  · apply ConsumeKeeps.flatMap_congr_mem
+  · apply StrandLocal.flatMap_congr_mem
     intro x hx
     show heldRowPlaces e.path (t.root? (.binding act x)) = heldRowPlaces e.path (s.root? (.binding act x))
-    rw [h.at (ConsumeKeeps.mem_roots_name hx)]
+    rw [h.at (StrandLocal.mem_roots_name hx)]
   · rfl
 
 omit [DecidableEq Ty] in
@@ -138,18 +140,14 @@ variable {Ty : Type} [DecidableEq Ty] {k : Limits} {tc : TypeCells Ty} {val : Va
   {rt rt' : Root → Option Ty} {s t : Store} {tr tr' : History} {b : Body Ty} {act : ActId} {a : AState Ty}
   {L L' : List Place}
 
-/-- What a valid reference selected in the first store it selects in the
-second, where the edits are in no binding that may hold a reference. -/
-theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
-    (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
+/-- Edits in no binding that may hold a reference are in none a reference is
+read through: its own, an entry copy or an open statement's. -/
+theorem still_read (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
     (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
-    {z : Holder Ty} (resolved : ∀ l ∈ z.targets, Joins.Resolved l) {w : RowSelection Ty}
-    (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
-    (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
+    {z : Holder Ty} {w : RowSelection Ty} (resolved : Joins.Resolved w.loc)
+    (known : w.Known tc val act s rt b z) : ∀ n ∈ readThrough z.name w.loc.root, k.still (.binding act n) := by
   obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
   have here := still _ (.inl ⟨u, decl⟩)
-  have resolved := resolved w.loc known.2.2.1
-  refine chain.known law (fun bad => resolved _ bad rfl) ?_ targets base known
   intro n hn
   cases lr : w.loc.root with
   | binding x =>
@@ -172,6 +170,17 @@ theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
     · obtain ⟨_, sel⟩ := ReferenceNames.selects_some known.2.1
       obtain ⟨q, ks, held⟩ := state_held resolved known.2.2.2.1 lr sel
       exact still _ (named _ q ks held)
+
+/-- What a valid reference selected in the first store it selects in the
+second, where the edits are in no binding that may hold a reference. -/
+theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
+    (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
+    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
+    {z : Holder Ty} (resolved : ∀ l ∈ z.targets, Joins.Resolved l) {w : RowSelection Ty}
+    (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
+    (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
+  have resolved := resolved w.loc known.2.2.1
+  exact chain.known law (fun bad => resolved _ bad rfl) (still_read still named resolved known) targets base known
 
 /-- What a chain of edits from the store `s` to `t` must respect for the
 activation `act` of body `b`, which agrees with its state `a` in `s` but at the

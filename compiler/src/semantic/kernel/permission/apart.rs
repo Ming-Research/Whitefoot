@@ -120,6 +120,7 @@ fn attempt(
             function,
             contracts: &read.contracts,
             names: &read.names,
+            taken: None,
             vacuity: Vacuity::Unasked,
             alone: state.counted_header(region)?.map(|header| Alone {
                 header,
@@ -282,6 +283,7 @@ impl Owed for Separation<'_, '_> {
                 outcome: derive::Outcome::Open { undecided: Vec::new() },
                 residual: Vec::new(),
                 endpoint: None,
+                conclusion: None,
             })
         })
     }

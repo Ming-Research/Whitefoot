@@ -266,7 +266,7 @@ structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
 theorem SourceFormat.useBindings {sc : NameScope} (source : SourceFormat sc.p)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) (s : Site)
     (a : Argument) : UseBindings sc s a :=
-  ⟨source.interfacesRecorded, source.shape, fun _ gi g _ _ hg group _ _ _ _ _ _ _ =>
+  ⟨source.interfacesRecorded, source.shape, fun _ _ g _ _ hg group _ _ _ _ _ _ _ =>
     introduction_kind (valid g (List.mem_of_getElem? hg)) group⟩
 
 /-- No binding a use can enter declares a parameter. -/
@@ -426,6 +426,12 @@ structure ApplicationChecks (sc : NameScope) : Prop where
   kinds : ArgumentsPass sc.pr sc.l3 sc.p → KindChecks sc
   complete : ArgumentsPass sc.pr sc.l3 sc.p → CompleteRecords sc.p →
     WrittenExpansions sc ∧ BindingApplication sc ∧ InitializerChecks sc
+
+/-- The application checks of one program: those of every declaration a
+module of the unit reads. `ExpandedArguments` states them of every program. -/
+def UnitApplications (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+    ApplicationChecks (NameScope.of pr l3 p m f d)
 
 def Written (sc : NameScope) (s : Site) (dst : DeclRef) (args : List Argument) : Prop :=
   ∃ a, Use sc s a ∧ (Subterm a (.function dst args) ∨
@@ -735,10 +741,7 @@ def FiniteInstances (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
       (∀ sc, Defined pr l3 p j.fn sc →
         ∃ e, DependencyOf pr l3 p e ∧ e.src = i.fn ∧ e.dst = j.fn ∧ e.site = s)
 
-/-- Each construction of the declaration names an identity with a header.
-The draft states no rejection of a member callee whose type name names
-neither an enum nor an interface, such as the prelude's `Run`, and the
-model constructs that name without comparing kinds or reporting. -/
+/-- Each construction of the declaration names an identity with a header. -/
 def ConstructionKnown (sc : NameScope) : Prop :=
   ∀ s id xs, Construction sc s id xs → (nominalHeader sc id).isSome = true
 
@@ -764,9 +767,13 @@ def ArgumentKindsAndScope : Prop :=
   OnArgumentScopes fun sc => L3.ArgumentsPass sc.pr sc.l3 sc.p → L3.KindChecks sc
 
 /-- Under the argument checks, every construction names an identity with
-a header (`L3.ConstructionKnown`); no checked condition gives it yet. -/
+a header (`L3.ConstructionKnown`): TYPE-5's condition 8 rejects one that
+writes a variant no source enum declares. A lookup reads the interface
+record of a registered module, while the inventory reads the module's own
+records, so the interface records are among them. -/
 def ConstructionHeaders : Prop :=
-  OnArgumentScopes fun sc => L3.ArgumentsPass sc.pr sc.l3 sc.p → L3.ConstructionKnown sc
+  OnArgumentScopes fun sc =>
+    L3.ArgumentsPass sc.pr sc.l3 sc.p → L3.InterfacesRecorded sc.p → L3.ConstructionKnown sc
 
 def ArgumentNumbering : Prop :=
   (∀ ks, L3.Numbering ks)

@@ -307,6 +307,7 @@ theorem stepRealizes_controls {P : Type} {tc : TypeCells Ty} {val : Valuation} {
   simp only [Bool.and_eq_true] at hacts
   exact controlMatches_realizable hacts.2
 
+omit [DecidableEq Ty] in
 /-- The last of a list's elements is one of them. -/
 theorem Ev.mem_of_getLast? {evs : List (Ev Ty)} {e : Ev Ty} (h : evs.getLast? = some e) : e ∈ evs := by
   induction evs with
@@ -318,6 +319,7 @@ theorem Ev.mem_of_getLast? {evs : List (Ev Ty)} {e : Ev Ty} (h : evs.getLast? = 
       simp [h]
     | cons y ys => exact List.mem_cons_of_mem x (ih h)
 
+omit [DecidableEq Ty] in
 /-- No node of a sequential program holds an event that
 does. -/
 theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
@@ -327,20 +329,6 @@ theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body
   have h1 := List.all_eq_true.mp hseq b (List.mem_of_getElem? hb)
   have h2 := List.all_eq_true.mp h1 node (List.mem_of_getElem? hn)
   intro e he
-  cases hc : e.concurrent with
-  | false => rfl
-  | true =>
-    have hany : node.evs.any Ev.concurrent = true := List.any_eq_true.mpr ⟨e, he, hc⟩
-    rw [hany] at h2
-    cases h2
-
-/-- No event of a program that runs no concurrent event is one. -/
-theorem OwnProgram.sequential_mem {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
-    (hseq : prog.sequential = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
-    e.concurrent = false := by
-  unfold OwnProgram.sequential at hseq
-  have h1 := List.all_eq_true.mp hseq b hb
-  have h2 := List.all_eq_true.mp h1 node hn
   cases hc : e.concurrent with
   | false => rfl
   | true =>
@@ -426,70 +414,6 @@ runs rows, each of whose frames is at a point of a node. -/
 def RunShape {P : Type} (nodeOf : P → Option (Nat × Nat)) (m : Machine P) : Prop :=
   ∃ x : Strand P, m.strands = [x] ∧ x.mode = .run ∧ AtNodes nodeOf x.frames
 
-/-- The control a realized step ends with goes on at points of nodes: a step
-at a node's successor or loop head, a call at its callee's entry and its
-resume node, a scope exit and a creation at a node; a return goes on at the
-frames below. `controlMatches` admits no other control. -/
-def ControlGoesOn {P : Type} (nodeOf : P → Option (Nat × Nat)) : Control P → Prop
-  | .goto n => (nodeOf n).isSome = true
-  | .scopeExit _ _ n => (nodeOf n).isSome = true
-  | .call entry _ _ resume => (nodeOf entry).isSome = true ∧ (nodeOf resume).isSome = true
-  | .ret _ => True
-  | .create .shared _ _ _ n => (nodeOf n).isSome = true
-  | _ => False
-
-/-- A control `controlMatches` admits goes on at points of nodes
-(`ControlGoesOn`). -/
-theorem controlMatches_goesOn {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
-    {store : Store} {act : ActId} {ctl : Control P} (hk : ctl.realizable = true)
-    (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) : ControlGoesOn nodeOf ctl := by
-  unfold controlMatches at h
-  generalize nodeReleases c st0 evs = r at h
-  obtain ⟨rels, ends⟩ := r
-  cases ctl
-  case goto n =>
-    show (nodeOf n).isSome = true
-    cases hx : nodeOf n with
-    | some _ => rfl
-    | none =>
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨_, h2⟩ := h
-      split at h2 <;> simp_all
-  case scopeExit es rs n =>
-    show (nodeOf n).isSome = true
-    cases hx : nodeOf n with
-    | some _ => rfl
-    | none => simp [hx] at h
-  case call entry args dest resume =>
-    show (nodeOf entry).isSome = true ∧ (nodeOf resume).isSome = true
-    constructor
-    · cases hx : nodeOf entry with
-      | some _ => rfl
-      | none =>
-        simp only [Bool.and_eq_true] at h
-        obtain ⟨_, h2⟩ := h
-        split at h2 <;> simp_all
-    · cases hx : nodeOf resume with
-      | some _ => rfl
-      | none =>
-        simp only [Bool.and_eq_true] at h
-        obtain ⟨_, h2⟩ := h
-        split at h2 <;> simp_all
-  case ret r => trivial
-  case create k w v d n =>
-    cases k
-    case shared =>
-      show (nodeOf n).isSome = true
-      cases hx : nodeOf n with
-      | some _ => rfl
-      | none =>
-        simp only [Bool.and_eq_true] at h
-        obtain ⟨_, h2⟩ := h
-        split at h2 <;> simp_all
-    all_goals simp [Control.realizable] at hk
-  all_goals simp [Control.realizable] at hk
-
 section
 variable {P : Type}
 
@@ -550,6 +474,35 @@ theorem writePairs_strands {s : StrandId} {holding : List ObjId} {pairs : List (
     | ok m1 =>
       simp only [writePairs, h1] at h
       rw [ih h, lifecycleWrite_strands h1]
+
+/-- A return to an older frame that steps drops the returning activation,
+writes its results to the frame's destinations, as many as it has if it has
+any, and goes on with the caller on top. -/
+theorem applyControl_ret_cons {env : Env} {n n' : Machine P} {x : Strand P} {f g : Frame P}
+    {rest : List (Frame P)} {results : List Owned} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env n x f (g :: rest) (.ret results) accs eff = .next n' e) :
+    ∃ y, writePairs ((n.emit x.id (activationEnd n f.act)).dropActivation f.act) x.id x.writes
+        (if !f.dests.isEmpty then (f.dests.map x.reached).zip (results.map Held.owned) else []) = .ok y ∧
+      n' = y.setStrand { x with frames := g :: rest } ∧ e = eff ∧
+      (f.dests ≠ [] → results.length = f.dests.length) := by
+  simp only [applyControl, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Bool.and_false] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  rename_i length
+  split at h
+  · cases h
+  split at h
+  · first | cases h | simp at h
+  split at h
+  · rename_i y hw
+    cases h
+    refine ⟨y, hw, rfl, rfl, fun some => ?_⟩
+    cases hd : f.dests with
+    | nil => exact absurd hd some
+    | cons d ds => simpa [hd] using length
+  · cases h
 
 /-- An object's creation changes no strand. -/
 theorem create_strands {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {kind : ObjKind}
@@ -779,6 +732,7 @@ theorem stepLeaves_selectors {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val
       (nodeCaptures c val act before st0 node.evs) = true :=
   (stepLeaves_parts h).boundSelectorsCovered
 
+omit [DecidableEq Ty] in
 /-- A record an atomic statement's begin accounts for writes the statement's
 binding of the step's activation, at a node whose last event begins it. -/
 theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
@@ -794,6 +748,7 @@ theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts
       exact ⟨x, q, g, rfl, h.1.1⟩
     all_goals simp [hl] at h
 
+omit [DecidableEq Ty] in
 /-- Each binding record of a successful match came from a source
 formation in this row or from a checked transfer. -/
 theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}

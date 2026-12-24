@@ -16,10 +16,12 @@ use super::super::super::model::{
     CheckedMatchSelection, CheckedMatchType, CheckedMode, CheckedNominalKind, CheckedProjectedDrop,
     CheckedStatement, CheckedType, CheckedValue, FunctionId,
 };
-use super::super::super::places::{PlaceRoot, PlaceStep};
+use super::super::super::places::{PlaceRoot, PlaceStep, Places};
 use super::super::super::tree::ConditionalAlternative;
 use super::super::references::{ReferenceInfo, RequiredReferent};
-use super::super::{CheckStop, Checker, EffectSet, LocalBinding, RefinementWitness};
+use super::super::{
+    CheckStop, Checker, EffectSet, LocalBinding, RefinementWitness, TypedExpression,
+};
 use super::{BlockResult, ControlCounters, ControlScope, GiveContext, LoopTransferState};
 use crate::syntax::views::MatchArmHeader;
 
@@ -33,6 +35,17 @@ struct VariantDescriptor {
 struct MatchDescriptor {
     enum_type: CheckedEnumType,
     variants: Vec<VariantDescriptor>,
+}
+
+/// The places a scrutinee selects, without those its operands read.
+fn selected_places(scrutinee: &TypedExpression) -> Places {
+    Places::join(
+        scrutinee
+            .accesses
+            .iter()
+            .filter(|access| access.selected)
+            .map(|access| access.place.clone()),
+    )
 }
 
 struct ArmDescriptor {
@@ -146,14 +159,10 @@ impl<'unit> Checker<'_, 'unit> {
             // place read to evaluate their operands. Only the selected set is
             // the borrowed-match referent; an index loaded from another place
             // must not become another enum root [REF-1, OWN-13].
-            let mut places = scrutinee
-                .accesses
-                .iter()
-                .filter(|access| access.selected)
-                .map(|access| access.place.clone());
-            let first = places
-                .next()
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let places = selected_places(&scrutinee);
+            if places.is_empty() {
+                return Err(SemanticCompilerFailure::InvalidResolution.into());
+            }
             // [SHARE-2] the payloads follow what the matched place's root does.
             let through = self.types.declarations.scrutinee_reference(
                 check_context,
@@ -162,16 +171,9 @@ impl<'unit> Checker<'_, 'unit> {
             )?;
             let mut reference = ReferenceInfo::formed(
                 super::super::references::ReferenceKind::Single,
-                first,
+                places,
                 Some(through),
             );
-            for place in places {
-                reference.join(&ReferenceInfo::formed(
-                    super::super::references::ReferenceKind::Single,
-                    place,
-                    Some(through),
-                ));
-            }
             reference.selection = Some(self.payload_selection_identity(
                 &scrutinee.expression,
                 &reference.paths,
@@ -238,10 +240,10 @@ impl<'unit> Checker<'_, 'unit> {
         // to every resolved referent, at the most precise EFF-1 path; EFF-1
         // has no separate tag step. Operand reads remain in scrutinee.effects.
         if let Some(reference) = &scrutinee.reference {
-            for place in &reference.paths {
-                for path in self.effect_paths_for_place(expression_node, place, &base_bindings)? {
-                    effects.add_read(path);
-                }
+            for path in
+                self.effect_paths_for_place(&reference.paths, &base_bindings)
+            {
+                effects.add_read(path);
             }
         }
         let mut all_paths_deliver = true;
@@ -261,39 +263,44 @@ impl<'unit> Checker<'_, 'unit> {
                     let places = if let Some(reference) = &scrutinee.reference {
                         reference.paths.clone()
                     } else if spelling == ScrutineeSpelling::OwnedPlace {
-                        scrutinee
-                            .accesses
-                            .iter()
-                            .filter(|access| access.selected)
-                            .map(|access| access.place.clone())
-                            .collect()
+                        selected_places(&scrutinee)
                     } else {
-                        Vec::new()
+                        Places::default()
                     };
-                    let selection = if places.is_empty() {
-                        None
-                    } else {
-                        Some(self.payload_selection_identity(
+                    if !places.is_empty() {
+                        let selection = self.payload_selection_identity(
                             &scrutinee.expression,
                             &places,
                             expression_node,
                             bindings,
-                        )?)
-                    };
-                    for place in places {
-                        if let PlaceRoot::Binding(root) = place.root
+                        )?;
+                        // One occurrence states the whole set, so it stands
+                        // on one of the roots, and holds only where each root
+                        // is a binding whose state the writes here reach.
+                        let mut roots = Vec::new();
+                        let mut valid = true;
+                        for root in places.roots() {
+                            match root {
+                                PlaceRoot::Binding(root)
+                                    if arm_bindings.values().any(|local| local.binding == root) =>
+                                {
+                                    roots.push(root);
+                                }
+                                _ => valid = false,
+                            }
+                        }
+                        if let Some(root) = roots.into_iter().min_by_key(|root| root.0)
                             && let Some(local) = arm_bindings
                                 .values_mut()
                                 .find(|local| local.binding == root)
                         {
                             local.refinement_witnesses.push(RefinementWitness {
                                 origin: origin.clone(),
-                                selection: selection
-                                    .clone()
-                                    .ok_or(SemanticCompilerFailure::InvalidResolution)?,
-                                place,
+                                selection,
+                                places,
                                 variant: variant.tag,
-                                valid: true,
+                                valid,
+                                offsets_current: true,
                             });
                         }
                     }
@@ -1090,8 +1097,7 @@ impl<'unit> Checker<'_, 'unit> {
                 None
             };
             if let Some(reference) = &reference {
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             if bindings
                 .insert(

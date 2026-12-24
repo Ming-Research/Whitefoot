@@ -29,7 +29,7 @@ condition always holds. -/
 abbrev Cond := List Took
 
 /-- A step of a symbolic path: a field, a payload field of a variant, or a
-subscript by a value the state names. In a place a step may write
+subscript by a value the state names. In a place a step may change
 [STATE-5], a subscript, a constant one included, stands for any offset. -/
 inductive SStep where
   | field (f : String)
@@ -152,6 +152,33 @@ def RowRegion.positions (r : RowRegion) : List String :=
     | .page i | .segment i => [i]
     | _ => []) ++ r.suffix.subscripts
 
+/-- A place a step may change, below a root: the places at or below a path,
+or the one word that stores a measure of the window at the path [WIN-1]. The
+capacity, the length and a ring's start are such words, and a step may change
+one and keep the others and the elements [STATE-3]. -/
+structure ChangedPlace where
+  path : SPath
+  word : Option String := none
+  deriving DecidableEq, Repr
+
+/-- Whether the place is the whole of its root. -/
+def ChangedPlace.whole (c : ChangedPlace) : Bool := c.path.isEmpty && c.word.isNone
+
+theorem ChangedPlace.eq_of_whole {c : ChangedPlace} (h : c.whole = true) : c = { path := [] } := by
+  obtain ⟨p, w⟩ := c
+  cases p <;> cases w <;> simp_all [ChangedPlace.whole]
+
+/-- The changed place a row's entry names below the place `base` its reference
+names, where one place covers it. An entry of every filled slot names each
+slot, whose offset `"*"` stands for. An interval, a page and a selected slot
+give none. -/
+def RowRegion.changed (base : SPath) (r : RowRegion) : Option ChangedPlace :=
+  match r.selection with
+  | .whole => some { path := base ++ r.path ++ r.suffix }
+  | .measure m => if r.suffix.isEmpty then some { path := base ++ r.path, word := some m } else none
+  | .all => some { path := base ++ r.path ++ (SStep.index "*" :: r.suffix) }
+  | _ => none
+
 /-- The activation retains the original reads, including their scopes.
 Only the comparison of footprints widens a variable position. -/
 structure FormalReads where
@@ -232,18 +259,6 @@ def RefSelection.origin (s : RefSelection) (took : String → Option Nat) : Opti
 def RefSelection.namesJoin (s : RefSelection) (j : String) : Bool :=
   s.joins.any (·.2.choice == j)
 
-/-- A read of the current version at one possible target of a reference.
-`target.ver` is the version its path captured when it was formed. -/
-structure RefRead where
-  target : RefTarget
-  version : String
-  path : SPath
-  origin : String := ""
-  deriving DecidableEq
-
-def RefRead.operands (r : RefRead) : List String :=
-  r.version :: (r.path.subscripts ++ choiceReads r.target.choice)
-
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange
 the projection can name a larger capture than the reference itself. -/
@@ -253,11 +268,72 @@ structure RangeSource where
   projection : Option String
   deriving DecidableEq, Repr
 
+def RangeSource.operands (s : RangeSource) : List String := s.ref :: s.projection.toList
+
+/-- A read of the current version at one possible target of a reference.
+`target.ver` is the version its path captured when it was formed. An element
+of a run is found by its offset among the elements the reference captured
+(`source`), and `path` then begins at that offset. -/
+structure RefRead where
+  target : RefTarget
+  version : String
+  path : SPath
+  origin : String := ""
+  source : Option RangeSource := none
+  deriving DecidableEq
+
+def RefRead.operands (r : RefRead) : List String :=
+  r.version :: (r.path.subscripts ++ choiceReads r.target.choice ++ r.source.toList.flatMap RangeSource.operands)
+
+/-- One path of a reference passed to a call of an operation table row: the
+target, the range its root's version is read in, and the version the root had
+before the call. -/
+structure TableTarget where
+  target : RefTarget
+  src : RangeSource
+  before : String
+  deriving DecidableEq
+
+/-- An operand of a call of an operation table row: a value, or a reference
+by its paths, which stands for the window it names. -/
+inductive TableOperand where
+  | value (x : String)
+  | ref (targets : List TableTarget)
+  deriving DecidableEq
+
+/-- A call of an operation table row through its record [OP-17]: the row and
+the operands, in the order of the record's parameters. The operands are
+values and versions of the state before the call. -/
+structure TableCall where
+  op : String
+  operands : List TableOperand
+  deriving DecidableEq
+
+/-- The names a target's window is read through. -/
+def TableTarget.reads (t : TableTarget) : List String :=
+  t.before :: t.src.ref :: (t.src.projection.toList ++ choiceReads t.target.choice)
+
+/-- The targets of a call's reference operands. -/
+def TableCall.targets (c : TableCall) : List TableTarget :=
+  c.operands.flatMap fun
+    | .ref ts => ts
+    | .value _ => []
+
+/-- The values a call takes by value. -/
+def TableCall.values (c : TableCall) : List String :=
+  c.operands.flatMap fun
+    | .value x => [x]
+    | .ref _ => []
+
+/-- The names a call's operands are read through. -/
+def TableCall.reads (c : TableCall) : List String :=
+  c.values ++ c.targets.flatMap TableTarget.reads
+
 /-- A symbolic value. Its operands and the versions it reads are named: each
 is a node of the state. -/
 inductive SVal where
   /-- A value of its own, which only the facts of its source bound: a call's
-  result [CALL-6], a counted loop's binder at its header [STATE-5]. -/
+  result that no operation table row gives (`handed`) [CALL-6], a counted loop's binder at its header [STATE-5]. -/
   | own
   /-- A literal value. -/
   | lit (v : Owned)
@@ -287,6 +363,10 @@ inductive SVal where
   /-- A mapped read requires the same active target as a write. The
   conditions include every join between the header and the read. -/
   | guarded (targets : List RefTarget) (source : Option String)
+  /-- The result of a call of an operation table row: what the row's Result
+  value cell gives at the operands [STATE-3, OP-17], and a value of its own
+  where the cell gives none. -/
+  | handed (call : TableCall)
   deriving DecidableEq
 
 /-- What a write leaves at and below the place it writes [STATE-3]: a written
@@ -319,6 +399,12 @@ inductive Ver where
   the places takes the part there of the version's one input, the root's
   content after the call. -/
   | region (old before : String) (src : RangeSource) (row : RowRegion)
+  /-- What a call of an operation table row leaves in a window it is passed:
+  the version `old` with the window that the call's `k`-th reference operand
+  names, where `target` is its path, holding what the row's cells give there
+  after the call [STATE-3, OP-17]. Where they give nothing the version is
+  `old`, whose written places hold a value of their own. -/
+  | stored (old : String) (call : TableCall) (k : Nat) (target : TableTarget)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
   | cond (c : Cond) (choice : Option TargetChoice) (chosen other : String)
@@ -326,10 +412,10 @@ inductive Ver where
   input's conditions [STATE-4]. -/
   | joined (join : String) (inputs : List String)
   /-- A loop's header version, one for every iteration: a value of its own
-  along each path at or below a place the body may write, and the entering
+  along each path at or below a place the body may change, and the entering
   version's read along every other path [STATE-5]. A projected version
   holds the elements of a range formal in capture order. -/
-  | header (entering : String) (writes : List SPath) (projected : Bool)
+  | header (entering : String) (changes : List ChangedPlace) (projected : Bool)
   deriving DecidableEq
 
 /-- One lookup in a storage layout. Range capture offsets use their
@@ -398,6 +484,14 @@ structure StateSetting extends RelSetting where
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)
+  /-- The operation table row a function is the record of, where it is one
+  [OP-17] (L5). -/
+  rowOp : String → Option String := fun _ => none
+  /-- What an operation table row gives at its operands, a reference operand
+  being the window it names: each such window's content after the row, in
+  operand order, and the row's result; none where the cells give none
+  [OP-17] (L5). -/
+  rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String
@@ -412,6 +506,39 @@ structure StateSetting extends RelSetting where
   contradictory with a set of relations, where one exists [DER-1] (L9).
   `TheorySup` states that it is that least integer. -/
   theorySup : List Rel → Term → Option Int
+
+-- spec STATE-3 0aa549764f4f36aa
+/-- The places a call of an operation table row changes, of those its effect
+row writes: the entries whose value the row's Result value and Result facts
+cells do not give as the value before the call [STATE-3, OP-17]. Growth keeps
+the length, a ring's start and every element, so of the window in its cell it
+changes the capacity alone. A ring's front row keeps the capacity, and moves
+the start, so every logical offset names another element.
+
+A row not listed changes what it writes. `insert_at`, `remove_at` and
+`split_off` write every filled slot, though their cells give the elements
+below the index as before. A header's subscripts stand for any offset
+[STATE-5], so the elements below the index are among the places a header
+takes as changed either way, and a larger list only leaves more to a value of
+its own. Only a header reads this list: the state after one call takes what
+the row gives each place from `rowStored`. -/
+def changedPlaces (op : String) (writes : List (String × RowRegion)) : List (String × RowRegion) :=
+  match op with
+  | "grow" | "grow_paged" =>
+    writes.map fun (r, w) => (r, { w with path := w.path ++ [SStep.field "inner"], selection := .measure "cap" })
+  | "place_front" | "take_front" =>
+    writes.flatMap fun (r, w) =>
+      [(r, { w with selection := .measure "len" }), (r, { w with selection := .measure "head" }),
+       (r, { w with selection := .all })]
+  | _ => writes
+
+/-- The places a call of a function changes, over its parameters: those of the
+operation table row it is the record of, and otherwise the places its effect
+row writes [STATE-3]. -/
+def StateSetting.rowChanges (σ : StateSetting) (fn : String) : List (String × RowRegion) :=
+  match σ.rowOp fn with
+  | some op => changedPlaces op (σ.rowWrites fn)
+  | none => σ.rowWrites fn
 
 /-- The relation `F >= c + 1`. -/
 def atLeastNext (F : Term) (c : Int) : Rel :=

@@ -419,12 +419,12 @@ private theorem fits_source (decls : Declarations (Inventory.ofProgram pr l3 p))
         by simp only [ref, dst, NameScope.of]⟩
     · simpa [get, dst] using fits
 
-theorem formal_actual {P : Argument → Prop} (ea : ExpandedArguments) {ks : List Kind} {xs : List Argument}
-    (kinds : xs.map Argument.kind = ks) (ready : ∀ x ∈ xs, P x)
+theorem formal_actual {P : Argument → Prop} (numbering : ArgumentNumbering) {ks : List Kind}
+    {xs : List Argument} (kinds : xs.map Argument.kind = ks) (ready : ∀ x ∈ xs, P x)
     (k : Kind) (j : Nat) (pos : (ordinal? ks k j).isSome = true) :
     ∃ b, substitute xs (.formal k j) = some b ∧ P b := by
   obtain ⟨i, hi⟩ := Option.isSome_iff_exists.mp pos
-  have num := ea.2.1 ks
+  have num := numbering ks
   have index := (num.2.2.1 i k j).mp hi
   have bound := (List.getElem?_eq_some_iff.mp index).1
   rw [num.1, ← kinds, List.length_map] at bound
@@ -457,9 +457,9 @@ private theorem instantiate (ea : ExpandedArguments) (decls : Declarations (Inve
         ∀ z ∈ zs, Ready pr l3 p z)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a
   · intro j
-    exact fun h => formal_actual ea kinds ready .ty j (h _ (.self _))
+    exact fun h => formal_actual ea.2.1 kinds ready .ty j (h _ (.self _))
   · intro j
-    exact fun h => formal_actual ea kinds ready .fn j (h _ (.self _))
+    exact fun h => formal_actual ea.2.1 kinds ready .fn j (h _ (.self _))
   · exact fun c _ => ⟨_, rfl, ready_const _⟩
   · exact fun _ _ _ => ⟨_, rfl, by intro _ _ _ sub; cases sub⟩
   · exact fun _ _ => ⟨_, rfl, by intro _ _ _ sub; cases sub⟩
@@ -872,7 +872,7 @@ theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
   rw [← types]
   exact List.mem_cons_self
 
-private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
+private theorem read_field (ea : ExpandedArguments) (_lr : LookupByRoleOnly)
     {sc : NameScope} {s : Site} {w : TyW} {ys : List Argument}
     (exp : Expands sc none s (referentItems sc none s w) ys) :
     (∀ us ds gs, ownedStepTys inv ((elabTy! sc none w).subst us ds gs) = []) ∨

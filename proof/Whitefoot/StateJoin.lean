@@ -666,7 +666,8 @@ def condNamesJoin (c : Cond) (j : String) : Bool :=
   c.any (·.join == j)
 
 /-- Whether a node names a join: as a joined version's join, or in the
-condition of a conditional version or of a reference's path. -/
+condition of a conditional version, of a reference's path or of the path of a
+table row's operand. -/
 def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
   match n.kind with
   | .ver (.joined j' _) => j' == j
@@ -674,6 +675,9 @@ def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
   | .val (.refRead reads selection) =>
     selection.namesJoin j || reads.any fun r => condNamesJoin r.target.cond j
   | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
+  | .val (.handed call) => call.targets.any fun t => condNamesJoin t.target.cond j
+  | .ver (.stored _ call _ t) =>
+    condNamesJoin t.target.cond j || call.targets.any fun t => condNamesJoin t.target.cond j
   | _ => false
 
 namespace State
@@ -752,16 +756,16 @@ structure Counted where
   upper : String
   next : String
 
--- spec STATE-5 d98e43bd77fd1b53
+-- spec STATE-5 a081006d90c43c8e
 /-- What a loop's header is given: its name, each root and the place a step
-on some path from the header to a next-header input may write, the next
+on some path from the header to a next-header input may change, the next
 inputs being the end of the loop's body and each edge that continues this
 loop, and a step only on paths that leave the loop and reach no next-header
-input writing nothing here; each reference root's summary [REF-1]; its
+input changing nothing here; each reference root's summary [REF-1]; its
 counted binder; and its invariants in written order. -/
 structure HeaderInfo where
   name : String
-  writes : List (String × SPath)
+  writes : List (String × ChangedPlace)
   summaries : List (String × List RefTarget) := []
   counted : Option Counted := none
   invariants : List HeaderInvariant := []
@@ -1011,7 +1015,7 @@ with the binder at `b + 1`. -/
 def nextBatchState {σ : StateSetting} (input : State σ) (h : HeaderInfo) : State σ :=
   input.withBinder h (h.counted.map (·.next))
 
--- spec STATE-5 7a055cad74eb2259
+-- spec STATE-5 3d121cdac1098a25
 -- spec STATE-5 42c5538b0272151b
 -- spec STATE-5 7249828fa74b2fcc
 -- spec STATE-5 37e67becdcb3b070
@@ -1128,7 +1132,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     (baseBatchState entering h).bindingsApart names &&
     nexts.all (fun s => s.sameFormals entering && (nextBatchState s h).bindingsApart names &&
       (nextBatchState s h).bindingsApart h.endpoints) &&
-    h.writes.all (fun w => (entering.versionType w.1 w.2).isSome ||
+    h.writes.all (fun w => (entering.versionType w.1 w.2.path).isSome ||
       ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
     h.summaries.all (fun (r, ts) => ((entering.versionType r []).bind σ.referent).isSome &&
       (entering.formal? r).isNone && !ts.isEmpty && (entering.summaryGroups ts).all fun resolved =>
