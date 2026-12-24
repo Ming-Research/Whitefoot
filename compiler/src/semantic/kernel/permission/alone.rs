@@ -87,6 +87,7 @@ pub(super) fn iteration<'f>(
             function,
             contracts: &read.contracts,
             names: &read.names,
+            taken: None,
             vacuity: Vacuity::Unasked,
             alone: (!headers.is_empty()).then(|| sources::Alone {
                 headers,

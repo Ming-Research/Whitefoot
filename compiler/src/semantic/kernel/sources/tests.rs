@@ -46,6 +46,7 @@ mod invariants;
 mod one;
 mod ranges;
 mod reads;
+mod shared;
 mod soundness;
 mod spawn;
 mod truths;
@@ -1637,6 +1638,7 @@ fn payloads_spell_values_as_written() {
             function: &form.function,
             contracts: &form.contracts,
             names: &form.names,
+            taken: None,
             vacuity: super::Vacuity::Unasked,
             alone: None,
         };
@@ -1699,6 +1701,7 @@ fn payloads_spell_values_as_written() {
         function: &form.function,
         contracts: &form.contracts,
         names: &form.names,
+        taken: None,
         vacuity: super::Vacuity::Unasked,
         alone: None,
     };

@@ -45,7 +45,7 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, draft_decisions};
+pub(crate) use check::{DraftKept, draft_decisions, take_expansion_work};
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,
@@ -274,6 +274,10 @@ pub enum SemanticRule {
     /// An operation whose domain the new checker does not derive [OP-17];
     /// cited only under the draft's rules [`crate::RuleSet::Draft`].
     Op17,
+    /// More argument lists at a declaration than the open applications on
+    /// the way allow [FN-12]; cited only under the draft's rules
+    /// [`crate::RuleSet::Draft`].
+    Fn12,
     /// A type that carries a declared invariant on more paths than its limit
     /// allows [INV-2]; cited only under the draft's rules
     /// [`crate::RuleSet::Draft`].
@@ -361,6 +365,7 @@ impl SemanticRule {
             Self::Rel5 => "REL-5",
             Self::Rel6 => "REL-6",
             Self::Op17 => "OP-17",
+            Self::Fn12 => "FN-12",
             Self::Inv2 => "INV-2",
         }
     }
@@ -369,7 +374,13 @@ impl SemanticRule {
     /// `spec/next/` and of no active specification, outside the active
     /// definition order.
     #[cfg(test)]
-    pub(crate) const DRAFT_ONLY: [Self; 4] = [Self::Op17, Self::Rel5, Self::Rel6, Self::Inv2];
+    pub(crate) const DRAFT_ONLY: [Self; 5] = [
+        Self::Op17,
+        Self::Rel5,
+        Self::Rel6,
+        Self::Fn12,
+        Self::Inv2,
+    ];
 
     /// The first rule in the active specification's definition order.
     #[cfg(test)]
@@ -460,7 +471,12 @@ impl SemanticRule {
             Self::Range3 => Self::Range4,
             Self::Range4 => Self::Range5,
             // The draft-only rules follow no active rule.
-            Self::Range5 | Self::Rel5 | Self::Rel6 | Self::Op17 | Self::Inv2 => return None,
+            Self::Range5
+            | Self::Rel5
+            | Self::Rel6
+            | Self::Op17
+            | Self::Fn12
+            | Self::Inv2 => return None,
         })
     }
 
@@ -552,7 +568,8 @@ impl SemanticRule {
             Self::Op17 => 71,
             Self::Rel5 => 72,
             Self::Rel6 => 73,
-            Self::Inv2 => 74,
+            Self::Fn12 => 74,
+            Self::Inv2 => 75,
         }
     }
 }
@@ -598,6 +615,39 @@ pub struct NonExhaustiveMatchSite {
     /// Declared variants with no written arm, in declaration order.
     pub missing_variants: Vec<String>,
 }
+
+/// Whose verdict a check of a unit is [MOD-8].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VerdictScope {
+    /// One module's, on its own records and the interfaces it reads.
+    Module(crate::ModuleId),
+    /// A program entry's composition, after every selected module's verdict.
+    Composition,
+}
+
+impl VerdictScope {
+    /// A source bundle's verdict is its root module's [PROG-2].
+    pub const BUNDLE: Self = Self::Module(crate::ModuleId::BUNDLE_ROOT);
+}
+
+/// One open application on the way to a declaration that too many argument
+/// lists reach [FN-12].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExpansionApplication {
+    /// Its number in the rejection, from 1, which the routes name.
+    pub number: u32,
+    /// The declaration that writes it.
+    pub writer: String,
+    /// The declaration it applies.
+    pub target: String,
+    /// A place that writes it.
+    pub at: SemanticLocation,
+}
+
+/// Argument lists that arrive at one declaration, each as the numbers of the
+/// applications that lead to it, in order [FN-12].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExpansionRoutes(pub Vec<Vec<u32>>);
 
 /// One non-discharged static source obligation disposition [ENT-6].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1544,6 +1594,21 @@ pub enum SemanticIssueKind {
         /// forwarding it unchanged at the same position and kind.
         changed_argument: String,
         /// Required FN-6 restructuring.
+        mechanical_fix: &'static str,
+    },
+    /// From the rejected declaration, more argument lists arrive at
+    /// `declaration` than 16 for each open application on the way [FN-12],
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    ExpansionBeyondLimit {
+        /// The declaration the argument lists arrive at.
+        declaration: String,
+        /// The number of argument lists it may have.
+        allowance: u64,
+        /// Every open application on the way, in source order.
+        applications: Vec<ExpansionApplication>,
+        /// One argument list more than the allowance.
+        routes: ExpansionRoutes,
+        /// How to bring the lists within the limit.
         mechanical_fix: &'static str,
     },
     /// A statement follows a structurally terminating statement.

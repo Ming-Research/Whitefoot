@@ -45,10 +45,10 @@ pub(crate) mod values;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-pub(crate) use rows::StorageRow;
-pub(crate) use point::ReadBase;
+pub(crate) use point::{Below, Evaluated, ReadBase};
 #[cfg(test)]
 pub(crate) use reading::Trial;
+pub(crate) use rows::StorageRow;
 pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
