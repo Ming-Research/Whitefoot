@@ -207,7 +207,7 @@ def onEntry (use : List (Ev T)) (e : T) (functions : List (Body T) := []) : Lowe
         syms := [(5, "k")],
         nodes := [
           nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
-          nd [.init "bytes" (.leaf (lit (full ((List.range 4).map fun n => .int 8 false n))))] [2],
+          nd [.init "bytes" (.leaf (lit (full ([7, 97, 255, 0].map fun n => .int 8 false n))))] [2],
           nd [.formRange "k" (B "bytes") 1 3] [3],
           nd use [4],
           nd [.scopeExit [["m", "bytes", "k"]]] [5],
