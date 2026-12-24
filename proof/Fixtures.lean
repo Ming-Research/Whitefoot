@@ -242,3 +242,4 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.RowActsInstances

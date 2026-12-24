@@ -135,8 +135,11 @@ def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Lis
 - `values`: an expression that enters no function, whose value the name
   `exprActs` gives it has.
 - `places`: a place, found where the store has one there.
-- `guards`: the guard of an atomic statement, tested in the store of the
-  machine that tests it and under the object it takes.
+- `guards`: the guard of an atomic statement, tested under the object it
+  takes, in the store the acts before it leave. They begin at the machine that
+  tests it, whose row has bound the statement's reference already: the act
+  that binds it puts there what is there, so the two stores hold the same at
+  every root, though not as one list (`Fixtures/RowActsInstances.lean`).
 - `calls`: a call's arguments (`CallsTake`). -/
 structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
@@ -165,8 +168,8 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ tree rd fuel, (tree, rd, fuel) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
     ∀ g, atomicGuard? tree = some g → ∀ name acts x,
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name g = some (acts, x) →
-    ∀ st a held, InRow R src m prior s f acts st a held → a.store = m.store →
-    ∀ fin : WalkEnd Held, TestWalks [o] m.store
+    ∀ st a held, InRow R src m prior s f acts st a held →
+    ∀ fin : WalkEnd Held, TestWalks [o] a.store
         (withExpr (R.params src) (R.source src) f.act rd.names fuel g) fin →
       WalkTaken st acts a held (fun _ v h =>
         contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin

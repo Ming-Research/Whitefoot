@@ -18,7 +18,8 @@ what each takes and who proves it.
    of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first into parts.
+   divides the first and the third into parts (#1998 to #2001), and the last
+   is #2002.
 3. `EntriesAndReturns` (#1912): an activation begins, and goes on after a
    call, as the entry and the continuation say.
 4. `JoinsAndHeaders` (#1913): the machine's record keeps the edge a join took,
@@ -586,7 +587,7 @@ def ObjectStatesKept : Prop :=
 /-- Acceptance excludes every site that is undefined: it derived each
 operation's Domain, each subscript's bound and each run's endpoints in the
 state before it, and a run's arrivals are covered by the states
-(`StepStaysCovered`). -/
+(`StepStaysCovered`). #2002. -/
 def AcceptedOperationsDefined : Prop :=
   StepStaysCovered → AcceptedCodeFormed → ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     StateLaws (R.setting src) → DerivesSound (R.setting src) (R.derives src) → ¬ R.SiteReached src
