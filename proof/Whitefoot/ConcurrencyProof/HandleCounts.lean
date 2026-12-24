@@ -478,8 +478,8 @@ theorem endHandle_count {o : ObjId} {r : Option Place} {ps : List Pending}
   · subst e
     rw [outstanding_some ho]
     by_cases one : ob.handles = 1
-    · simp [less, lifeOwed, one]
-    · simp [less, lifeOwed, one, Ne.symm one]
+    · simp [lifeOwed, one]
+    · simp [lifeOwed, one, Ne.symm one]
   · simp [lifeOwed, e, Ne.symm e]
 
 theorem Re.endOne (h : Re u d a b) {o : ObjId} {r : Option Place} {ps : List Pending}
