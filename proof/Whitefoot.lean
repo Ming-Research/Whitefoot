@@ -295,6 +295,7 @@ import Whitefoot.ConcurrencyProof.CleanupSteps
 import Whitefoot.ConcurrencyProof.CleanupMachines
 import Whitefoot.ConcurrencyProof.MemberSteps
 import Whitefoot.ConcurrencyProof.MemberBeside
+import Whitefoot.ConcurrencyProof.MemberRowPairs
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles
