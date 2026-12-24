@@ -464,7 +464,8 @@ theorem stepAbove (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (pai
       have origin : n.originOf w.id = w.origin := by rw [Machine.originOf, gx]
       have firstN : ¬ AfterIncomplete n (n.originOf w.id) := by rw [origin]; exact first
       obtain ⟨_, _, ⟨roomN, _⟩, turns⟩ := serialTurnKept C P Q c env J T L m n (.strand w.id) faithful pair
-        (fun _ eq => by cases eq) ⟨w, gx, lx, fun ids cells next mode _ => absurd mode (joins ids cells next)⟩ firstN
+        (fun _ eq => by cases eq)
+        ⟨w, gx, lx, fun ids cells next mode _ => absurd mode (joins ids cells next)⟩ firstN
       rw [under] at turns
       obtain ⟨n₁, e, high⟩ := goes (c := c) (env := env.below (L + 1)) live gx lx roomN
         ((faithful _ n (env.below_within _) b.reach).2 w.id)
@@ -546,8 +547,8 @@ theorem returned_above (b : Between c env J T L m n u os) (returned : MembersRet
 
 /-- In a serial execution that has not ended, a late strand that has not
 completed has a frame: it has taken no step. -/
-theorem late_frames {V : Views Q} {den : Denotes Q} (facts : MemberFacts c env J V den T n) (unended : n.ended = none)
-    (path : SerialReaches c env (Machine.start c) n) :
+theorem late_frames {V : Views Q} {den : Denotes Q} (facts : MemberFacts c env J V den T n)
+    (unended : n.ended = none) (path : SerialReaches c env (Machine.start c) n) :
     ∀ s st, n.strand? s = some st → st.completed = false → AfterIncomplete n st.origin → st.frames ≠ [] := by
   have steps := SerialJoins.preserves facts unended
   have main : ∀ a b, SerialReaches c env a b → Reaches c env (Machine.start c) a → Reaches c env b n →

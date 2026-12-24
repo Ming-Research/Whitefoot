@@ -479,7 +479,8 @@ theorem sibling_listed (b : Between c env J T L m n u os) (w : Waiter L o u st) 
 /-- The first member that has not completed is not late: its starter is not,
 and no member before it is left. -/
 theorem first_early (b : Between c env J T L m n u os) (ho : o ∈ os) (rest : (o.split n).2 = x :: later) :
-    x.id ∈ o.ids ∧ u.strand? x.id = some x ∧ x.completed = false ∧ (∃ k, Lineage.Taken u x.id k ∧ k.origin.length = L) ∧
+    x.id ∈ o.ids ∧ u.strand? x.id = some x ∧ x.completed = false ∧
+      (∃ k, Lineage.Taken u x.id k ∧ k.origin.length = L) ∧
       ¬ AfterIncomplete u x.origin := by
   obtain ⟨st, w, _⟩ := b.waiter ho
   obtain ⟨listed, lookN⟩ := split_mem (o := o) (n := n) (x := x) (.inr (by rw [rest]; exact List.mem_cons_self))

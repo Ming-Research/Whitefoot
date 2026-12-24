@@ -2688,7 +2688,7 @@ roots and activations that putting it back may change (`LevelSite.region`,
 | `OutsideRow` | `outsideRow`, `SerialOutsideRow` | A row outside every open site makes the same events and control at both levels, before its control is applied. | #1861, #1862, #1864 |
 | `OutsideStepLowers` | `outsideStepLowers`, `SerialLower` | A whole step outside every open site is a step below and keeps the relation, but for a launch the two levels treat differently and the host's termination. | #1861, #1862, #1928, #1864, #1866 |
 | `MemberStands` | `memberStands`, `SerialMember` | The starter below runs the member's frames, in its mode, owing what it owes. | #1861, #1862, #1928, #1864 |
-| `MemberRowLowers`, `MemberPendingLowers`, `MemberCleanupLowers`, `MemberRunsExtend`, `MemberEffect` | open, #1965 | A step of the running member below is the one its run `varied` takes, the runs alone go on to where they compare again, and the ordered effects are the same. | #1861, #1862, #1928, #1864, #1867 |
+| `MemberRowLowers`, `MemberPendingLowers`, `MemberCleanupLowers`, `MemberRunsExtend`, `MemberEffect` | open, #1965 | A step of the running member below is the one its run `varied` takes, the runs alone go on to where they compare again, and the ordered effects are the same. | #1861, #1862, #1928, #1864 |
 
 Two of the open five are to be restated first, which was inferred from the
 definitions and shown by no script. `MemberRowLowers` relates the whole stores
@@ -2701,8 +2701,17 @@ No proof in the table takes an open statement as a premise. The lemmas of
 starter that is a member, and isolated runs.
 
 Each part keeps what no other uses: #1862 a member's last return, where the
-next member takes over; #1864 the new site; #1866 the host's termination;
-#1867 that a step below of a strand outside the open sites is one above.
+next member takes over; #1864 the new site; #1866 the host's termination.
+
+**`SerialBack` is proved** (`serialBack`, `SerialBackProof`). It takes the six
+others as the premises its statement names and no other open statement, nothing
+of #1965 included. `SerialAbove` shows that the strand above can take the step
+taken below. A strand outside every open site reads the same at both levels, so
+its row, its waits and its effects are the same (`rowAbove`, `strandAbove`,
+`hostAbove`). A running member is not stuck and waits for nothing, and the
+second clause of its kind's part gives the starter the same effects below, so
+`SerialTurnKept` gives the member its turn (`member_runs`). The step above then goes down by the six others, and
+a source has one step at a machine, so it is the step taken below.
 
 **The five parts of #1031.** Item #917 corrects the premises of section 4,
 keeps the five instances and both further checks, states the four component propositions in
