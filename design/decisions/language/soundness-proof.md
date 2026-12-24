@@ -785,8 +785,9 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-ownership-stops-are-proved-by-group
-Chapter 7's stuck reasons are excluded by five statements that compose: the machine and unadmitted groups are proved with the composition, and rows, handles and releases in an item each.
+Five statements that compose exclude chapter 7's stuck reasons; the rows' one follows from four open statements proved in parallel after its premise, partial row and composition.
 - rejected: an agent proposed proving every group in one item; the architect rejected it for the owner, because the three groups could only be proved one after another, and the new premises would reach main last, so that other work built on the old ones would be redone.
+- replaced: the rows group as one item was on main; the architect changed it for the owner, because the corrected premise reaches main first and four proofs proceed and are reviewed at once, though the theorem waits for all four and four more items need planning and review.
 
 ### decision l4-frame-invariant-says-only-live-bindings-own
 Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding, an argument temporary or a place owed a release, and none where a control writes later.
@@ -1038,3 +1039,7 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 One Lean item lists what gives each premise of the safety composition and corrects the premise on overlapped members' ends; seven other parts prove the premises no chapter gives.
 - rejected: an agent proposed doing every part in one item in stages; the architect rejected it for the owner, because the parts would queue, and other items would start from the wrong premise until all of it merged.
 - rejected: an agent proposed two further items, one for ownership, calls, syntax and types and one for facts and concurrency; the architect rejected it for the owner, because unrelated parts would still queue within each and each review would be larger.
+
+### decision lean-warnings-fail-the-proof-check
+The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
+- replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.

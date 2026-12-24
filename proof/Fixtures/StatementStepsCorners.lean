@@ -326,7 +326,7 @@ private def listing : List (Trial × SPos × List (String × List String)) := [
 
 private def constArms : List Trial :=
   let decls := "const fifth: i64 = fourth;\n\nconst fourth: i64 = third;\n\nconst third: i64 = -3_i64;\n\nconst mark: u8 = 'a'_u8;\n\nconst low: u64 = 3_u64;\n\n"
-  let armed := fun (scrutinee : String) (a b : String) (at_ : Nat) (before : List String) =>
+  let armed := fun (scrutinee : String) (a b : String) (_ : Nat) (before : List String) =>
     program (decls ++ fnText "same(n: u64) -> made: u64 pure" ["return n;"])
       (["  let e = 0_u64;"] ++ before ++ [s!"  match {scrutinee} \{", s!"    {a} => \{", "      set e = 1_u64;", "    }", s!"    {b} => \{",
         "      set e = 2_u64;", "    }", "    else => {", "      set e = 5_u64;", "    }", "  }", "  let y = e;"])
