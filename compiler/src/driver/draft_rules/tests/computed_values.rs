@@ -317,7 +317,9 @@ fn a_named_constant_in_an_operand_is_the_integer_it_holds() {
     };
     let mut programs = Vec::new();
     let twos = ["2_u64", "two", "masks.low", "table[0_u64]"];
-    for (contract, other) in twos.into_iter().zip(["table[1_u64]", "masks.high", "three", "3_u64"]) {
+    // The active formation refuses an element of a constant in a contract
+    // [FN-8], so `table` is read in the body alone.
+    for (contract, other) in [("2_u64", "table[1_u64]"), ("two", "masks.high"), ("masks.low", "three")] {
         for body in twos {
             programs.push((contract, source(contract, body), Accepted));
         }
