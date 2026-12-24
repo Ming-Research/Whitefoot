@@ -609,7 +609,7 @@ theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true
   rcases atMember with own | ⟨pair, place⟩
   · exact .inl own
   · cases pair
-    refine .inr ⟨?_, ⟨.write, none, false⟩, List.mem_cons_self, rfl, fun _ => rfl,
+    refine .inr ⟨?_, ⟨.write, none, false, false⟩, List.mem_cons_self, rfl, fun _ => rfl,
       .inl rfl⟩
     intro z l entry _ _
     rw [mem] at entry
