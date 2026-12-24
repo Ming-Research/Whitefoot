@@ -225,12 +225,36 @@ def unreadable : Option (List SiteFault × List SiteFault) := do
   | _ => false
 
 
+def diagTerm : Term → String
+  | .lit _ _ z => toString z
+  | .name x => "<" ++ x ++ ">"
+  | .entry t => "entry " ++ diagTerm t
+  | .deref t => diagTerm t ++ "^"
+  | .measure t m => diagTerm t ++ "." ++ m
+  | .add a b => "(" ++ diagTerm a ++ " + " ++ diagTerm b ++ ")"
+  | .sub a b => "(" ++ diagTerm a ++ " - " ++ diagTerm b ++ ")"
+  | _ => "?"
+
+def diagRel : Rel → String
+  | .cmp op a b => diagTerm a ++ " " ++ reprStr op ++ " " ++ diagTerm b
+  | _ => "rel?"
+
+def diagNode {σ : StateSetting} (n : SNode σ) : String :=
+  n.name ++ " := " ++ match n.kind with
+    | .ver (.value x) => "version " ++ x
+    | .ver _ => "other version"
+    | .val (.ref ts) => "ref " ++ toString (ts.map fun t => (t.root, t.ver, reprStr t.capture))
+    | .val (.extent x) => "extent " ++ x
+    | .val (.read v _) => "read " ++ v
+    | .val .own => "own"
+    | _ => "other"
+
 def diagFault : SiteFault → String
   | .noState => "noState"
   | .unread w => "unread " ++ w
   | .operation _ => "operation"
   | .obligation o => "obligation " ++ (match o with
-    | .entails _ (.rel (.cmp op a b)) => reprStr op ++ " " ++ reprStr a ++ " " ++ reprStr b
+    | .entails _ (.rel r) => diagRel r
     | _ => "?")
 
 def diagRange (body : List String) : String :=
@@ -242,9 +266,9 @@ def diagRange (body : List String) : String :=
     let last := (c.transfers srcDerives).flatMap fun (p, st, acts) => match st with
       | some st => if p.pos == [body.length - 2] then
           let e := st.applyAll acts
-          e.facts.filterMap fun f => match f.stated with
-            | .rel r => some (f.id ++ ":" ++ reprStr r)
-            | _ => none
+          (e.facts.filterMap fun f => match f.stated with
+            | .rel r => some (f.id ++ ":" ++ diagRel r)
+            | _ => none) ++ e.nodes.map diagNode ++ e.aliases.map (fun (a, b) => a ++ " = " ++ b)
         else []
       | none => ["none"]
     String.intercalate "; " faults ++ " FACTS " ++ (String.intercalate " | " last)
