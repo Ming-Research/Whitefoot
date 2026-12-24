@@ -12,8 +12,8 @@ other machine (`StepsIgnoreHandleCounts`), and from there to the other machine
 by the frame of reads (`FrameRepeatsRecounted`). The two outcomes differ only
 in the ends of life owed of the objects both steps use (`AlikeOwing`).
 
-The machine with the other counts is none an execution reaches, so
-`FrameRepeatsRecounted` is a premise beside `FrameRepeats`.
+No execution reaches the machine with the other counts, so `FrameRepeats` does
+not apply to it. The premise here is `FrameRepeatsRecounted` in its place.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
