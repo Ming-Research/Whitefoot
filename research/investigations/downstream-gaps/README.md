@@ -152,6 +152,47 @@ brought to today's syntax, which is Snowghost's work.
 #1697's five minimal forms of them are permitted by both checkers
 (run 51156444130).
 
+## The comparison repeated with #1800 merged
+
+On main at `44e3a8f61`, 2026-12-24 (run 51536526997, commit `9f41645ff`, which adds
+only tests and a workflow). No obligation the active checker refutes is proved by
+the new one.
+
+| Program | Answered | Not proved | Unanswered | Loops only the active checker permits |
+|---|---:|---:|---:|---|
+| Firn | 8,320 | 25 | 0 | `log_accept_error`, `sha1hex` |
+| Halo | 5,060 | 2 | 0 | `sha1hex` |
+| Snowghost | 13,967 | 2 | 11 | `match_all`, `store_transparency` |
+
+Everything given to #1754 and #1664 above is gone but `classify_n_text`. The causes
+of what was not traced:
+
+- `classify_n_text`: two `+wrap 1_u64` in a row (`17-wrap-wrap`). OP-17 states the
+  first as two bounds, `1 <= r - a` and `r - a <= 1`, not as `r == a + 1`; so
+  `r <= end` is only combined from other facts, and DER-1 does not make a combined
+  bound strict by `r != end`. The second sum may then wrap as far as OP-18's
+  interval says. With either sum written `+` both rule sets accept the program.
+  With the first stated as an equality `17-wrap-wrap` is accepted and
+  `classify_n_text` is proved (run 51538659372).
+- `answer_call` and `answer_call_entries`: each returns after a call through a
+  function-kind parameter, whose contract the new checker does not read
+  (`Unsupported::FormalContract`); `18-formal-ensures` shows it (run 51538659372).
+- `match_all`'s loop, and the other loops only the active checker permits: the
+  permission is judged without the fact sources, so the exact products that keep
+  the ranges apart are unknown. With the sources read, no loop of the three
+  programs is only the active checker's (Firn and Halo run 51538659372, Snowghost
+  run 51543474835, there also with the sources read in `match_all` and
+  `store_transparency` alone). #1704's trial had read them; #1800's run had not.
+  With them the function `finish_lines` alone takes 548 s.
+
+Two gaps no downstream program meets, both accepted by the active rules and
+rejected by the draft's (REL-6, run 51538659372):
+
+- `15-two-bindings`: a join forms a state form for the first binding with a fork
+  value only. With one for each such binding the program is accepted.
+- `16-checked-two-arms`: two arms compute one checked product under different
+  bounds. Matching it in each arm is accepted by both.
+
 ## Work without a memo
 
 Three walks repeated shared work before #1704:
