@@ -16,9 +16,9 @@ that no two of them take each other:
 
 | Statement | Item and file | May take as premises |
 | --- | --- | --- |
-| `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing |
-| `ActivationsOrdered` | #1930, `StrandOrder.lean` | `StrandsOrdered` |
-| `BindingsOrdered` | #1930, `StrandOrder.lean` | `StrandsOrdered` |
+| `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `ActivationsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `BindingsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
 | `StatesOrdered` | #1932, `StateOrder.lean` | `StrandsOrdered`, `AtomicExclusive` |
 | `HandlesOrdered` | #1931, `HandleOrder.lean` | the four above and their premises |
 | `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` and what it takes |

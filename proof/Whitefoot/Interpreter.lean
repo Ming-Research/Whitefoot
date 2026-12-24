@@ -1174,6 +1174,11 @@ theorem Machine.start_event_keeps [Code C P] {c : C} {record : Bool} {e : Event}
     e.kind ≠ .endOfLife o r := by
   obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event h <;> rw [k] <;> simp
 
+/-- The start accesses no place. -/
+theorem Machine.start_event_access [Code C P] {c : C} {record : Bool} {e : Event}
+    (h : e ∈ (Machine.start c record : Machine P).trace.toList) (a : Access) : e.kind ≠ .access a := by
+  obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event h <;> rw [k] <;> simp
+
 /-- Each object of a recorded start has its creation there. -/
 theorem Machine.start_created [Code C P] {c : C} {o : ObjId}
     (h : (Machine.start c : Machine P).obj? o ≠ none) :

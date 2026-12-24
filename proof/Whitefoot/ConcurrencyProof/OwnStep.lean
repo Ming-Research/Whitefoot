@@ -265,7 +265,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   row := fun h ok => h.keep ((frameWalk c env s).row h.rel ok)
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h hs hid _ fr _ adv _ => h.set (h.rel.set hs hid fr) hs hid adv
-  emit := fun h q => h.keep ((frameWalk c env s).emit h.rel q) (Machine.emit_strands _ _ _)
+  emit := fun h q still => h.keep ((frameWalk c env s).emit h.rel q still) (Machine.emit_strands _ _ _)
   ended := fun h => h.keep ((frameWalk c env s).ended h.rel) rfl
   drop := fun h owed => h.keep ((frameWalk c env s).drop h.rel owed) rfl
   write := fun h ok => h.keep ((frameWalk c env s).write h.rel ok) (lifecycleWrite_strands ok)

@@ -395,9 +395,7 @@ theorem loggedAlong (adv : Advances c env m) (pre : Reaches c env (Machine.start
 /-- Every access an execution made on the way to the endpoint. -/
 theorem logged (adv : Advances c env m) (reach : Reaches c env (Machine.start c) m) :
     Logged m m :=
-  loggedAlong adv (.refl _) reach (.refl _) fun e he a kind => by
-    obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;>
-      rw [k] at kind <;> cases kind
+  loggedAlong adv (.refl _) reach (.refl _) fun _ he a kind => absurd kind (Machine.start_event_access he a)
 
 theorem onPath (facts : MemberFacts c env J V den T m) (adv : Advances c env m) :
     OnPath c env m := by
