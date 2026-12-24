@@ -269,7 +269,8 @@ pub(crate) struct Rejection {
     pub(crate) rule: &'static str,
     /// The certificate.
     pub(crate) at: NodePath,
-    /// The first pair of accesses left overlapping [PAR-3].
+    /// The first pair of accesses left overlapping and its disposition
+    /// [PAR-3].
     pub(crate) payload: String,
     /// The one alternative a refuted pair carries: change one of the two
     /// accesses.
@@ -288,9 +289,10 @@ pub(crate) fn rejection(at: &NodePath, overlapping: &Overlapping, spell: impl Fn
         rule: "PAR-3",
         at: at.clone(),
         payload: format!(
-            "{} and {} of another iteration",
+            "{} and {} of another iteration, {}",
             access(&overlapping.first),
-            access(&overlapping.second)
+            access(&overlapping.second),
+            overlapping.disposition.describe()
         ),
         repair: (overlapping.disposition == Disposition::Refuted).then(|| apart_overlap_repair(&first, &second)),
     }

@@ -56,8 +56,8 @@ manifest case.
 | `par3-pos-certificate-over-ordered-runs` | the wiring of the new checker, whose permission holds the certificate: the draft front end judges `apart` by the active rules, which reject it |
 | `par3-neg-each-iteration-rebinds-an-outer-reference` | the same wiring: the active rules, to which rebinding a reference writes no storage, hold the certificate. Its control `par3-pos-each-iteration-rebinds-its-own-reference` is in `t7.jsonl` |
 | `par3-pos-an-inner-invariant-separates-outer-iterations` | the same wiring: the active rules do not read the inner loop's range invariant for the pair of accesses and reject the certificate |
-| `share-run-guard-deadline-through-a-cancel-watch-one-object` | the readable `fired` flag of a watch (part 3 of ONE-OBJECT.md; C10), which appendix B's `CancelWatch` lacks |
-| `cancel-guard-neg-disjunction-not-readiness-one-object` | the same flag (C10) |
+| `share-run-guard-deadline-through-a-cancel-watch-one-object` | the readable `fired` flag of a watch (part 3 of ONE-OBJECT.md; C10), which appendix B's `CancelWatch` lacks. The target assumes a design that is not made: [the flag](#a-guard-that-reads-a-cancellation-flag) |
+| `cancel-guard-neg-disjunction-not-readiness-one-object` | the same flag (C10), with the same assumption |
 | `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. Its ledger entry is replaced then |
 | `share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. The active range judgment forgets every location at an atomic statement (RANGE-2), so it refuses the write's subscript at OP-4; the redesigned rules keep each fact about its version [STATE-3]. The new checker also names no value yet for `t^.len`, a read of the object the atomic statement holds; with a constant as that step's argument its certificate holds, and it needs both steps on `inv` (the test `the_share2_apart_case_needs_its_written_instances`) |
 
@@ -66,6 +66,23 @@ Snowghost-wf, `research/investigations/layout/par-forms/`), copied as it stands,
 `par3-neg-certificate-over-sorted-starts` is its overlapping variant. The draft front end judges an `apart` certificate
 by the active rules, which refuse both (run 51283551379). The second is therefore at its target, PAR-3, and in
 `t7.jsonl`; it tells the overlapping form from the accepted one only once the first is accepted.
+
+### A guard that reads a cancellation flag
+
+`share-run-guard-deadline-through-a-cancel-watch-one-object` and
+`cancel-guard-neg-disjunction-not-readiness-one-object` wait with a guard that reads `watch.fired` beside the state of
+another object. The draft does not have this form. Its `CancelWatch` has no such field, `fired` being a field of the
+shared cancellation state (appendix B), and a guard reads the state of its statement's one object alone [SHARE-2].
+
+The owner's answer on guards and `DecisionCell` (#1800, `guard_cell`, option 1) refuses one-word cells in a guard. Of
+the flag it says that a guard which reads it directly needs a design of its own later. So the answer neither gives the
+two lines their targets nor withdraws them. They are the targets of part 3 of `ONE-OBJECT.md` and move to the ledger
+only with a design that says in SHARE-2 that a guard may read the flag, and how a firing wakes a guard that waits on it.
+If that design makes the flag a one-word cell and leaves SHARE-2 as it is, both lines are retargeted to reject SHARE-2.
+
+Until then, a statement that waits for a time or a cancellation together with another object's condition has no
+spelling with a watch. The program keeps the fact in the awaited object's state: the context that sleeps, or that
+fires the source, also writes it there in an atomic statement of its own, and the guard reads it from that state.
 
 ## The written forms of PAR-2
 

@@ -311,66 +311,72 @@ What the pairs lose, for the families that own these cases:
     in a `use` step. If their certificates are redundant too, they have the
     same conflict between PRF-1 and SHARE-2, for t7's owner.
 
-## Value `if`s the draft's deletion does not settle
+## Decided tests no deletion alone repairs
 
-The deletion request met two shapes of a decided value `if` that the draft's
-OP-5 repair and DIAG-3 do not settle. In both, `requires x < 8_u64` lets the
-basis decide `x < 9_u64` true.
+OP-5 gives a condition its basis decides one of two dispositions. It is
+`redundant` where deleting the test and the dead branch leaves an admitted form
+that does what the program did, and `decided` otherwise. The deletion request
+[DIAG-3] carries out the first and lists the second, which a person rewrites
+by the rejection's repair. It never writes source. Seven kinds are listed;
+in each but the last, `requires x < 8_u64` lets the basis decide `x < 9_u64` true. The
+tests are in `compiler/src/driver/tests/redundant_deletion.rs`, and
+`the_decided_condition_repairs_are_pinned` checks the repair's words against
+the rewritten program.
 
-No deletion leaves a value form (test
-`a_kept_branch_with_no_value_form_is_listed_and_left`):
+| The kept branch | Test | Repair |
+| --- | --- | --- |
+| delivers inside an `if` with no `else` before its last `give`, so the `let` would need an added `else` | `a_kept_branch_that_delivers_before_its_give_is_listed_and_left` | end the branch in one statement that delivers on every path |
+| delivers two levels down, in a loop or in an atomic block, before its last `give`, so no form the `let` can take is left | `a_kept_branch_with_no_value_form_is_listed_and_left`, `a_kept_branch_that_delivers_in_a_loop_before_its_give_is_listed_and_left` | the same |
+| declares a binding whose release at the branch's end does work, such as a box or a shared handle | `a_kept_branch_whose_block_releases_a_cell_is_listed_and_left` | move the statements out and call `release` where the branch ended |
+| starts a call with a binding that no later statement of the branch names, so that the branch's end, or the delivery of a value `if`, joins it | `a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left`, `a_strand_joined_only_because_the_kept_branch_delivers_is_listed_and_left` | move the statements out and name the binding where the branch ended |
+| declares, in its own block, a name that a later statement of the enclosing block declares at any depth, or that the `let` taking its value declares, so that the name would be declared twice where it is visible [TYPE-6] | `a_kept_branch_whose_name_competes_is_listed_and_left`, `of_two_tests_whose_names_compete_one_is_deleted` | rename it throughout the branch |
+| (any kept branch) the statement that holds the test joins a call started before it, and with the test deleted no longer does, or does after the kept branch's first statement: only the test or a dead branch names the call's binding or returns, or the kept branch does so in a later statement | `a_test_whose_branches_join_an_earlier_strand_is_listed_and_left`, `a_kept_branch_that_joins_an_earlier_strand_later_is_listed_and_left`, `a_test_inside_the_joining_statement_is_judged_by_what_stays_in_it` | name the binding in front of that statement |
+| (any kept branch) the condition calls a function, whose writes, waits and postconditions the deletion would remove; no judgment of today decides such a condition, since the stand-in relates only integer comparisons | `a_decided_condition_that_calls_a_function_is_listed_and_left` | bind the call's result in front of the test |
 
-```
-let selected = if x < 9_u64 {
-  if y < 4_u64 {
-    if y < 2_u64 {
-      give 1_u64;
-    }
-  }
-  give 2_u64;
-} else {
-  give 3_u64;
-}
-```
+The kinds that delay a release or a join, or lose a call, change what a program does, not only when memory is freed.
+In the conformance case `stor3-run-a-handle-is-released-where-its-block-ends`,
+`shared_close` receives the object's value when the other handle was held by an
+inner block that has ended, and `None` when the enclosing block still holds it.
+The strand of `wait3-run-a-bound-spawn-is-joined-where-its-block-ends` holds
+such a handle until its join, and `shared_close` in a statement of its own
+follows the block. With the block's statements moved out, the join would come
+after that statement, at the `match` whose arms return. In
+`wait3-run-an-if-that-may-return-joins-an-earlier-strand` the strand starts
+before the `if`, whose `return` joins it there, and the same `match` would join
+it with the `if` deleted. A join also publishes the callee's postconditions, so
+moving it later could take a fact away from the statements between.
 
-- The kept branch delivers on every path [GIVE-1]. A binding's initializer
-  is a value `if` or a value `match` [GRAM-7], and a value `if` has an `else`
-  [GRAM-4]. The kept statements start with an `if` with no `else` whose
-  branch can continue, so deleting the test and the dead branch leaves no
-  value form. A form that keeps the delivery, as OP-5's repair requires,
-  needs source the input does not hold: an `else` with a delivery of its own.
-- A delivery through a `loop` or an `atomic` block has the same problem.
-- The request leaves the test in place and lists it. It ends when only such
-  tests are left, so the OP-5 rejection remains. DIAG-3 says the request
-  repeats until no redundant rejection remains.
-- None of the forms the repair's words name fits this branch, so the
-  rejection does not lead the writer to an accepted form.
+A test stays deletable where every started call is joined before the same
+statements without it (`a_test_that_moves_no_join_is_deleted`,
+`a_join_no_statement_comes_before_is_not_moved`), and the kept branch delivers
+nothing before its last statement, and its bindings are released with no work, or are moved
+away or released in the branch. It also stays deletable where the branch
+returns, and where it is a later link of a chain, whose branch remains a block
+(`a_kept_branch_that_delays_no_working_release_loses_its_test`), unless the
+chain joins an earlier call only through what the deletion takes away.
 
-A deletion that adds source (test
-`a_kept_branch_whose_if_delivers_before_its_give_takes_it_as_its_else`):
+Two tests may each join a call while the other stands. Each alone is then
+redundant, and deleting one makes the other decided, so a round of the request
+deletes one test of the unit's functions that start a call under a binding
+(`of_two_tests_that_each_keep_a_join_one_is_deleted`).
 
-```
-let selected = if x < 9_u64 {
-  if y < 4_u64 {
-    give 1_u64;
-  }
-  give 2_u64;
-} else {
-  give 3_u64;
-}
-```
+Two tests whose branches declare one name are never both deleted in a round:
+the first one's name already meets the declaration in the second one's branch,
+so the first is decided until that declaration is gone.
 
-- The request writes `let selected = if y < 4_u64 { give 1_u64; } else {
-  give 2_u64; }`. That adds `else` and its braces. DIAG-3 says each round
-  deletes source and adds none.
-- The request still ends: each round that changes a source deletes a test, a
-  certificate or a row entry and adds none of these.
+A deletion can leave statements unreachable [FN-11]: those after a kept branch
+that never completes, and those after an enclosing statement that only the dead
+branch let complete, such as a loop its `break` alone left. The test stays
+redundant, the request lists the statements and deletes none of them, and the
+form is judged admitted with them deleted too
+(`every_statement_a_deletion_leaves_unreachable_is_listed`).
 
-Both are the request's provisional reading, in library code only the tests
-reach, and neither is settled language behaviour. The draft has to say which
-decided value `if`s a deletion alone repairs, what the rejection and its
-repair are for the others, and how DIAG-3's stop rule and "adds none" read
-for them.
+A test can be decided for several of these reasons at once. The repair then has
+a step for each, in an order that keeps the calls, releases and joins in the
+order the program had them
+(`the_repair_of_a_test_decided_for_several_reasons_makes_up_for_each`). A call
+bound in front of the test can itself move an earlier call's join past it, so
+that join is then named first.
 
 ## Rerun
 

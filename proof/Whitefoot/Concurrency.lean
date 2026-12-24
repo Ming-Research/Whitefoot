@@ -762,10 +762,65 @@ theorem FirstFrameTailsIn.of_noTail {C P Q : Type} [Code C P] {c : C} {V : Views
   rw [htail] at no
   cases no
 
+/-- The construct table gives operands at the source places [GRAM-13].
+Only the machine's redirection can turn one into a copy [WAIT-2]. -/
+def Place.outsideCopies (p : Place) : Bool :=
+  match p.root with
+  | .binding _ name => !name.startsWith copyPrefix
+  | _ => true
+
+def Control.outsideCopies {P : Type} (ctl : Control P) : Bool :=
+  let namesOk := fun (args : List (String × Held)) => args.all fun a => !a.1.startsWith copyPrefix
+  (ctl.places ++ ctl.passes.flatMap Held.places).all Place.outsideCopies &&
+    match ctl with
+    | .call _ args _ _ | .start _ args _ _ _ | .tail _ args _ => namesOk args
+    | .overlap entries _ _ => entries.all fun e => namesOk e.2
+    | .atomicBegin _ h _ => h.words.all Place.outsideCopies
+    | _ => true
+
+/-- Check the original operands on the path a row takes. A trace alone
+cannot distinguish a write through the cell from a direct write to its
+copy. This check uses `execRow` with the same reads and continuations.
+It is used only to state a property of a successful row. -/
+def Row.checkCopyNames {P : Type} : Row P → Row P
+  | .read p k =>
+    if p.outsideCopies then .read p (fun h => Row.checkCopyNames (k h))
+    else .outside "read names a copy"
+  | .consume p k updateTarget =>
+    if p.outsideCopies then .consume p (fun h => Row.checkCopyNames (k h)) updateTarget
+    else .outside "consumption names a copy"
+  | .write p h next =>
+    if p.outsideCopies && h.places.all Place.outsideCopies then
+      .write p h (Row.checkCopyNames next)
+    else .outside "write names a copy"
+  | .claim p update k =>
+    if p.outsideCopies then .claim p update (fun h => Row.checkCopyNames (k h))
+    else .outside "claim names a copy"
+  | .finish ctl => if ctl.outsideCopies then .finish ctl else .outside "control names a copy"
+  | .outside why => .outside why
+
+/-- Reserved names are disjoint from the program's names on the actual
+path, in order and with varied copy starts. A failing row owes no event. -/
+def CopyNamesApart {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId) : Prop :=
+  ∀ st f fs store evs ctl, m.strand? y = some st → st.mode = .run → st.pending = [] →
+    st.frames = f :: fs →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+    execRow st.reach (Code.rowAt c f.point f.act).checkCopyNames m.store [] = .ok store evs ctl
+
+/-- No step the execution reaching `m` took names a member's copy of a cell:
+source names come from the construct table [GRAM-13] and the copies' names
+are reserved to the machine, which alone turns a cell into a copy [WAIT-2].
+Without it a nested site could list the enclosing member's copy as its cell,
+and two of its members would reach that one copy through the enclosing site's
+cell (`copyListed`, `Fixtures/ConcurrencyCounterexamples.lean`). -/
+def CopiesUnnamedIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+  ∀ n y, StepTaken c env m n y → CopyNamesApart c n y
+
 /-- What the execution under `env` reaching `m` gives chapter 12's
 statements, each a fact of its own steps: the effect cover of its trace, the
-sites it passed, the places its steps named, and the count of handles at
-every machine it passed through. -/
+sites it passed, the places its steps named, the count of handles at every
+machine it passed through, tail transfers of a member's first frame only where
+its view may leave, and no step that names a member's copy of a cell. -/
 structure StepsFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
     (den : Denotes Q) (m : Machine P) : Prop where
   covered : CoveredIn V den m
@@ -773,6 +828,7 @@ structure StepsFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judge
   stayLocal : RowsStayLocalIn c env m
   counted : ∀ m₀, PassesThrough c env m m₀ → HandlesCountedIn m₀
   firstFrame : FirstFrameTailsIn c V env m
+  names : CopiesUnnamedIn c env m
 
 /-- The values a member's copy of a cell may start from: for an operation, a
 value of the cell's type `T`, and for a mark, a value or none [WAIT-2]. -/
@@ -821,51 +877,6 @@ def MemberStart {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P)
 def EnclosingCover {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P)
     (y : StrandId) (a : Access) : Prop :=
   ∀ z k, (z, k) ∈ m.members → k.taken = true → z <+: y → AccessCovered V den m z k a
-
-/-- The construct table gives operands at the source places [GRAM-13].
-Only the machine's redirection can turn one into a copy [WAIT-2]. -/
-def Place.outsideCopies (p : Place) : Bool :=
-  match p.root with
-  | .binding _ name => !name.startsWith copyPrefix
-  | _ => true
-
-def Control.outsideCopies {P : Type} (ctl : Control P) : Bool :=
-  let namesOk := fun (args : List (String × Held)) => args.all fun a => !a.1.startsWith copyPrefix
-  (ctl.places ++ ctl.passes.flatMap Held.places).all Place.outsideCopies &&
-    match ctl with
-    | .call _ args _ _ | .start _ args _ _ _ | .tail _ args _ => namesOk args
-    | .overlap entries _ _ => entries.all fun e => namesOk e.2
-    | .atomicBegin _ h _ => h.words.all Place.outsideCopies
-    | _ => true
-
-/-- Check the original operands on the path a row takes. A trace alone
-cannot distinguish a write through the cell from a direct write to its
-copy. This check uses `execRow` with the same reads and continuations.
-It is used only to state a property of a successful row. -/
-def Row.checkCopyNames {P : Type} : Row P → Row P
-  | .read p k =>
-    if p.outsideCopies then .read p (fun h => Row.checkCopyNames (k h))
-    else .outside "read names a copy"
-  | .consume p k updateTarget =>
-    if p.outsideCopies then .consume p (fun h => Row.checkCopyNames (k h)) updateTarget
-    else .outside "consumption names a copy"
-  | .write p h next =>
-    if p.outsideCopies && h.places.all Place.outsideCopies then
-      .write p h (Row.checkCopyNames next)
-    else .outside "write names a copy"
-  | .claim p update k =>
-    if p.outsideCopies then .claim p update (fun h => Row.checkCopyNames (k h))
-    else .outside "claim names a copy"
-  | .finish ctl => if ctl.outsideCopies then .finish ctl else .outside "control names a copy"
-  | .outside why => .outside why
-
-/-- Reserved names are disjoint from the program's names on the actual
-path, in order and with varied copy starts. A failing row owes no event. -/
-def CopyNamesApart {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId) : Prop :=
-  ∀ st f fs store evs ctl, m.strand? y = some st → st.mode = .run → st.pending = [] →
-    st.frames = f :: fs →
-    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
-    execRow st.reach (Code.rowAt c f.point f.act).checkCopyNames m.store [] = .ok store evs ctl
 
 /-- Row facts for the successful isolated step [GRAM-13, REF-1, REF-3,
 WAIT-3, PAR-1]. In particular an input or host result cannot import a
@@ -1193,7 +1204,6 @@ structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : De
   reached : Reaches c env (Machine.start c) m
   faithful : StepsFaithful c env J V den m
   lawful : CellsLawfulIn c T env m
-  names : ∀ n y, StepTaken c env m n y → CopyNamesApart c n y
   sites : ∀ b : MemberSite P, b.Occurs c env m → b.Targets V den T ∧ b.Contributions c env T
   resources : ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true →
     MemberResources n st
@@ -1389,6 +1399,7 @@ def PermissionSeparates : Prop :=
     (m : Machine P),
     SeparationSound J V den → PermittedChoice J V env →
     Reaches c env (Machine.start c) m → CoveredIn V den m → SitesFaithfulIn c J V den env m →
+    CopiesUnnamedIn c env m →
     ∀ (i j : Nat) (e e' : Event), m.trace[i]? = some e → m.trace[j]? = some e' →
       Apart m e.origin e'.origin → m.objectReleaseAt i = false → m.objectReleaseAt j = false →
       conflict m.trace i j = false
@@ -1588,7 +1599,7 @@ def StartedStrandIsolated : Prop :=
       x ≠ [] → IsContext m x → e ∈ m.trace.toList → e.kind = .access a →
       a.place.root = .binding (y, n) name → (x <+: e.strand ↔ x <+: y)
 
--- spec SHARE-3 479219d99562fc1d
+-- spec SHARE-3 277f656123a3f1c4
 -- spec SHARE-3 c8584a74286c051b
 /-- [SHARE-3]: no two strands hold one object at once, so a statement's guard
 and block execute with exclusive access to its object's state; and two
@@ -1607,10 +1618,11 @@ def AtomicExclusive : Prop :=
 def stepEvents {P : Type} (m m' : Machine P) : List Event :=
   m'.trace.toList.drop m.trace.size
 
--- spec SHARE-3 479219d99562fc1d
+-- spec SHARE-3 277f656123a3f1c4
 /-- [SHARE-3]: a statement takes effect at a step at which its guard is true,
 on its object's state then and on the value each of its reads of a one-word
-cell observed, every read made before. -/
+cell observed, every read made before; a source's guard reads no such cell
+[SHARE-2], so its test depends on the state alone. -/
 def GuardHoldsAtEffect : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (o : ObjId),
     Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
@@ -1619,7 +1631,7 @@ def GuardHoldsAtEffect : Prop :=
       m.strand? s = some st ∧ st.mode = .atomic o h seen next ∧ seen.length = h.words.length ∧
       evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
 
--- spec SHARE-3 5c4440f7a1faebb5
+-- spec SHARE-3 59f67006ee97ef9e
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
@@ -1630,7 +1642,8 @@ the whole cell, so a claim of a part the guard did not read has it read again
 too (`guardPart`), and the premise on the words names the cell and not the
 place. A test that reads a binding of another strand's activation is not
 defined once that activation returns, with no write (`guardForeign`), which
-`RowsStayLocalIn` leaves out. -/
+`RowsStayLocalIn` leaves out. A source's guard reads no one-word cell
+[SHARE-2], so the premise on the words asks nothing of it. -/
 def GuardChangesOnlyByWrites : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (t : StepSource)
     (o : ObjId) (st : Strand P) (h : Atomic) (seen : List (Held × Nat)) (next : P) (reads : List Access),
@@ -1704,7 +1717,8 @@ def NoLinearSelfHandle : Prop :=
 permitted choice, a sound derivation and starts that pass only values, an
 execution whose own steps are faithful (`StepsFaithful`: views that cover
 its members' accesses, the code's sites, steps that name only their frames'
-places and counted handles) has no race. -/
+places and no member's copy, counted handles, and tail transfers of members'
+first frames only where their views may leave) has no race. -/
 def ChapterTwelveRaceFree : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
