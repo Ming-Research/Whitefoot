@@ -45,7 +45,8 @@ theorem postulated_not_reading (bound : List (String × Owned)) :
     ¬ StateReading firstCaseSource firstCaseParams postulated bound := by
   intro reading
   have declared : postulated.declared exitName = some promising := by
-    show (if (exitName == exitName) = true then some promising else _) = _
+    show (if (exitName == exitName) = true then some promising
+      else (stateParamsOf firstCaseParams firstCaseSource).declared exitName) = some promising
     exact ite_eq_left (beq_self_eq_true _)
   have elsewhere : firstCaseSource.fn? exitName = none := by
     have h : (firstCaseSource.fn? exitName).isNone = true := by decide +kernel

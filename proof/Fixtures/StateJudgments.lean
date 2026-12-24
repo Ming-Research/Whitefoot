@@ -202,7 +202,7 @@ def unreadable : Option (List SiteFault × List SiteFault) := do
   let src := readSource tree
   let d := typeDeclsOf tree
   let sp := sourceParams src (fnInfos tree src d) d
-  let c := Kernel.srcCode params sp src
+  let c := Kernel.srcCode DeclaredPlaces.params sp src
   let faults := fun (sp : SourceStateParams (sourceStateSettingOf d)) (c : SrcCode (sourceStateSettingOf d)) =>
     (rowRejections sp c srcDerives).map (·.fault)
   return (faults { sp with rowReading := fun _ _ _ => none } c,

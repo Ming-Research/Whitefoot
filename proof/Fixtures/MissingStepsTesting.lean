@@ -415,6 +415,31 @@ private def sumDecl2 := fnText "shift(to: &u64, from: &u64) -> made: u64 reads(f
 private def mixed (k : Nat) := steps ++ [part, "let slot = &v[0_u64];", s!"if {k}_u64 == 1_u64 \{", "  set slot = &part^[1_u64];", "}",
   "let a = slot^;", "set slot^ = 9_u64;", "let x = bump(slot: slot);", "let b = v[0_u64];", "let c = v[2_u64];", "let d = c;"]
 
+-- PROBE
+#eval show IO Unit from do
+  let text := program putDecl ((steps ++ ["let x = put(part: &v[1_u64..3_u64], i: 0_u64);", "let d = x;"]).map ("  " ++ ·))
+  for tree in (treeOf text).toList do
+    let c := symOf tree
+    let states := Kernel.statesOf c srcDerives
+    for (q, i) in c.table do
+      if q.fn == "put" && q.tag.startsWith "exit" then
+        match i with
+        | .step p acts =>
+          IO.println s!"{p.pos} {p.phase} {p.tag}: {acts.length} acts, state {(states.lookup p).isSome}"
+          for st in (states.lookup p).toList do
+            let mut st := st
+            for act in acts do
+              match act with
+              | .read name root path => IO.println s!"read {name} {root} {repr path} {act.formedIn st}"
+              | .readThrough name ref path =>
+                IO.println s!"through {name} {ref} {repr path} {act.formedIn st} fresh {st.fresh name} canon {st.canon ref} type {(st.tyOf (st.canon ref)).isSome} reads {(st.refReads ref path).isSome}"
+                for (origin, t) in ((st.readTargets ref).map (·.2)).getD [] do
+                  IO.println s!"{origin}: {t.root} {repr t.path} {repr t.capture} version {repr (st.rootVer t.root)} read {st.versionRead t.root t.path} values {t.capture.below.subscripts.map st.isVal}"
+                  IO.println s!"{((st.formal? t.root).map fun d => repr d.rows).getD "none"}"
+              | _ => IO.println s!"other {act.formedIn st}"
+              st := st.perform act
+        | _ => IO.println "no step"
+
 #eval report "corners of elements of a run" [
   plain "an element kept after its run is bound again" "" (steps ++ [part, "let slot = &part^[0_u64];", "set part = &v[0_u64..1_u64];",
     "let a = slot^;", "set slot^ = 9_u64;", "let b = v[1_u64];", "let c = part^[0_u64];", "let d = c;"]) [("a", [6], 5), ("b", [8], 9), ("c", [9], 4)],

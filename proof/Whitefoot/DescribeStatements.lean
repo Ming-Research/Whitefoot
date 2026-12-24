@@ -253,7 +253,8 @@ def Arrives (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) :
 history and where the activation's roots are there. -/
 def AtMachine (src : SourceProgram) (ms : List (Machine SourcePt)) (act : ActId) (a : ArrivalAt (R.setting src)) :
     Prop :=
-  ∃ n ∈ ms, a.store = n.store ∧ a.history = R.history src n.trace ∧ a.place = placesAt n.store act referentBinding
+  ∃ n ∈ ms, a.store = n.store ∧ a.history = R.history src n.trace ∧
+    a.place = placesAt a.entry n.store act referentBinding
 
 /-- A symbolic run of activation `act` of strand `s` that reads the execution
 `ms`: it begins at an activation's entry in one of its machines, goes on by
