@@ -31,6 +31,24 @@ fn pigeons(count: u32, values: i128) -> Problem {
     }
 }
 
+/// `pigeons` with each inequality stated by a fact under a guard, as a
+/// `when` clause is: where `left <= right`, `left < right`.
+fn guarded_pigeons(count: u32, values: i128) -> Problem {
+    let mut problem = pigeons(count, values);
+    problem.given.retain(|given| given.literal.rel != Rel::Ne);
+    for left in 0..count {
+        for right in left + 1..count {
+            problem.rules.push(Rule {
+                condition: Vec::new(),
+                guards: vec![Literal::at_most(&x(left), &x(right))],
+                conclusions: vec![Literal::at_most(&x(left).plus(&c(1)), &x(right))],
+                reaches: true,
+            });
+        }
+    }
+    problem
+}
+
 /// The number DER-1 of the draft writes is the one the decision nests
 /// trials to.
 #[test]
@@ -240,37 +258,23 @@ fn a_refutation_stays_at_higher_levels_and_with_literals_added() {
 /// at level 1 and at level 2, and each trial at level 2 tries each case
 /// once more; and each of these C + 2 sets is followed down one branch for
 /// each level it is tried at, at most C cases each. That is at most
-/// 2 C + C * C + (2 + C) * C, below 3 C * C for C of 4 and more. The same
-/// problem refuted by trials nested without a limit passes the bound.
+/// 2 C + C * C + (2 + C) * C, below 3 C * C for C of 4 and more. An item is
+/// a disequality or a fact under a guard, each of two cases. Of either kind,
+/// at every size, trials nested without a limit pass the bound.
 #[test]
 fn what_is_tried_grows_with_the_square_of_the_open_cases() {
-    for count in 5..=8_usize {
-        let problem = pigeons(count as u32, count as i128 - 1);
-        let cases = count * (count - 1);
-        let (refuted, work) = problem.contradictory();
-        assert!(!refuted, "{count} integers");
-        assert!(work.trials <= 3 * cases * cases, "{count} integers: {} trials of {cases} cases", work.trials);
-        if count == 5 {
-            let (refuted, work) = problem.contradictory_within(8);
-            assert!(refuted && work.trials > 3 * cases * cases, "{count} integers: {} trials", work.trials);
+    let kinds: [(&str, fn(u32, i128) -> Problem); 2] = [("disequalities", pigeons), ("guarded facts", guarded_pigeons)];
+    for (kind, problem) in kinds {
+        for count in 5..=8_usize {
+            let problem = problem(count as u32, count as i128 - 1);
+            let cases = count * (count - 1);
+            let bound = 3 * cases * cases;
+            let (refuted, work) = problem.contradictory();
+            assert!(!refuted, "{count} integers by {kind}");
+            assert!(work.trials <= bound, "{count} integers by {kind}: {} trials of {cases} cases", work.trials);
+            let unlimited = problem.at_level(u8::MAX, false, bound);
+            assert!(unlimited.refuted.is_none(), "{count} integers by {kind}, with no limit: {unlimited:?}");
         }
-    }
-    for count in [2, 4, 8, 16_usize] {
-        let rules = (0..count)
-            .map(|at| Rule {
-                condition: Vec::new(),
-                guards: vec![Literal::at_most(&x(at as AtomId), &c(0))],
-                conclusions: vec![Literal::at_most(&c(1), &x((at + count) as AtomId))],
-                reaches: true,
-            })
-            .collect();
-        let problem = Problem {
-            atoms: plain(2 * count),
-            rules,
-            ..Problem::default()
-        };
-        let (refuted, work) = problem.contradictory();
-        assert!(!refuted && work.trials <= 3 * 4 * count * count, "{count} facts: {} trials", work.trials);
     }
 }
 
