@@ -16,7 +16,7 @@ node, judged at the state on entry to the node it reaches (`advance`, from
 `StackNext.along`), or it
 stays at its node, judged at the state on entry to that node, while the strand
 waits (`stay`). `ofRow` gives what every such step starts from: the row's data
-(`RowContext`), with the frames that wait below its frame.
+(`RowDone`), with the frames that wait below its frame.
 
 `allAgree_of_others` puts a step's `AllAgree` together from the stack of the
 strand that takes it, that of any strand it starts, and `OtherStrandsAgree`. It
@@ -176,7 +176,7 @@ theorem silent_row {r : StrandReach} {row : Row P} {u v : Store} {es : List RowE
 /-! ## The row of a step -/
 
 /-- To prove a step's `AllAgree` where its strand runs a row that does not end
-with a jump, it is enough to prove it of the row's `RowContext`, with the
+with a jump, it is enough to prove it of the row's `RowDone`, with the
 frames that wait below the running one in agreement. -/
 theorem ofRow {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}

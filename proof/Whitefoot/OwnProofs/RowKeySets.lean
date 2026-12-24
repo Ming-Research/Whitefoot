@@ -395,16 +395,6 @@ theorem boundaries_keyed (d : RowContext C P Ty) {G : TargetMap}
 
 /-! ## A write -/
 
-/-- An access a row makes is admitted [EFF-5]. -/
-private theorem advance_admits {Q : Type} {r : StrandReach} {row next : Row Q} {s u : Store}
-    {a : Access} {added : List RowEvent} (step : RowAdvance r row s a added next u) :
-    ∃ holding, a.admitted holding = true := by
-  cases step with
-  | read _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-  | consume _ hd _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-  | write _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-  | claim _ hd _ _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-
 /-- An access that writes covers no key set of an argument: one outside the
 activation is under a `writes` entry, whose places are apart from the key
 set, and one through a statement's binding is excluded while an argument's

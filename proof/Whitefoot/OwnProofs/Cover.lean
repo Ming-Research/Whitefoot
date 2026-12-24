@@ -366,43 +366,6 @@ theorem underRow_part {pr : Query Ty → Bool} {row : List RowEntry} {w : Bool} 
         exact entry
       | _ => rfl
 
-/-- A place of a state's storage is selected from a reference parameter's
-entry or from an atomic statement's binding. -/
-private theorem stateRoot {r : SRoot} {q : Place} (hq : q ∈ ovPlaces (rootSel st act r))
-    {o : ObjId} (ho : q.root = .state o) : (∃ x, r = .refParam x) ∨ ∃ y, r = .state y := by
-  cases r with
-  | refParam x => exact .inl ⟨x, rfl⟩
-  | state y => exact .inr ⟨y, rfl⟩
-  | binding x =>
-    have h : q = Place.binding act x := ov_mem_one.mp hq
-    simp [h, Place.binding] at ho
-  | constant x =>
-    have h : q = ⟨.constant x, []⟩ := ov_mem_one.mp hq
-    rw [h] at ho
-    cases ho
-
-/-- With no referent step left, a selection covering a state's place starts
-at a reference parameter or at an atomic statement's binding. -/
-private theorem stateParam {p : RPlace Ty} {q a : Place}
-    (hnd : ∀ s ∈ p.steps, s ≠ .deref) (hq : q ∈ selPlaces tc val st act p)
-    (hqa : q.covers a = true) {o : ObjId} (ho : a.root = .state o) :
-    (∃ x, p.root = .refParam x) ∨ ∃ y, p.root = .state y := by
-  rw [ov_selPlaces, ov_conc_fold] at hq
-  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd p.steps hnd (rootSel st act p.root) q hq
-  apply stateRoot hr (o := o)
-  rw [← (ov_covers_iff.mp (ov_covers_trans hrq hqa)).1]
-  exact ho
-
-/-- A location the row check admits has no referent step in its known path. -/
-private theorem knownNoDeref {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty}
-    (hu : underRow tc pr row true l = true) : ∀ s ∈ l.known.steps, s ≠ .deref := by
-  unfold underRow at hu
-  obtain ⟨hd, _⟩ := Bool.and_eq_true_iff.mp hu
-  intro s hs he
-  subst s
-  simp [RPlace.hasDeref] at hd
-  exact hd hs
-
 private theorem rowPathSame {st' : Store} (path : RowPath)
     (h : st.root? (.binding act (entryName path.param)) = st'.root? (.binding act (entryName path.param))) :
     selPlaces tc val st act path.place = selPlaces tc val st' act path.place := by

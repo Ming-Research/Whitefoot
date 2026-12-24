@@ -9,9 +9,10 @@ import Whitefoot.OwnProofs.SharesReached
 /-!
 # A row executed partway (part L4)
 
-The proofs of the frame invariant speak of a row whose node's events were all
-made (`RowRun`, and `RowWhole` where it completed). A row that is stuck completed only its first accesses, and
-what the machine left there decides whether the next one is defined.
+The proofs of the frame invariant speak of a row up to a cut between two events
+of its node, which may have more events (`RowRun`), or of one that completed
+(`RowWhole`). A row that is stuck completed only its first accesses, and what
+the machine left there decides whether the next one is defined.
 `RowPart` is a row cut after some of its accesses: the machine before it, the
 store and the records at the cut, what the row does from there, and what it
 attempted up to there and attempts next (`attemptRealizes`). Every cut of a

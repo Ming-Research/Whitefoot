@@ -33,20 +33,6 @@ variable {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)} {s : Store} {pri
 
 /-! ## Values under a whole place -/
 
-/-- A place on an unchanged root is a filled slot in both stores or in
-neither. -/
-theorem filled_same {s u : Store} {q : Place} (r : u.root? q.root = s.root? q.root) :
-    slotFilled d.R.tc u (RowKept.startTy d) q = slotFilled d.R.tc s (RowKept.startTy d) q := by
-  rcases EntryOccupancy.slot_cases (tc := d.R.tc) q with all | ⟨p, j, rfl⟩
-  · rw [all, all]
-  · have r' : u.root? p.root = s.root? p.root := r
-    refine EntryOccupancy.slotFilled_same (RowTail.storageAt_congr r' rfl) fun _ _ => ?_
-    have word : ∀ i, wordAt u p i = wordAt s p i := fun i => by
-      unfold wordAt
-      rw [RowTail.get_congr (s := u) (u := s) (p := p.below [i]) r']
-    unfold descriptor
-    simp only [word]
-
 theorem fit_value {u : Store} {T : Ty} {q : Place} (h : holdsFitExcept d.R.tc u T q [] = true) :
     ∃ w, u.get? q = some (.owned w) := by
   obtain ⟨v, hv, _⟩ := holdsFit_get h (by simp [exemptUnder])
