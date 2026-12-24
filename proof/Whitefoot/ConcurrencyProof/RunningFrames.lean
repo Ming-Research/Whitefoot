@@ -53,7 +53,7 @@ omit [Code C P] in
 private theorem control_framed {m n : Machine P} {st y : Strand P} {f : Frame P} {callers : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff e : List Effect} {s : StrandId}
     (h : applyControl env m st f callers ctl accs eff = .next n e) (id : st.id = s)
-    (still : ∀ y, m.strand? s = some y → y.frames ≠ []) (hy : n.strand? s = some y) : Framed y := by
+    (frames : st.frames ≠ []) (still : ∀ y, m.strand? s = some y → y.frames ≠ []) (hy : n.strand? s = some y) : Framed y := by
   cases ctl <;> simp only [applyControl] at h
   all_goals repeat' split at h
   all_goals first
@@ -62,12 +62,17 @@ private theorem control_framed {m n : Machine P} {st y : Strand P} {f : Frame P}
        rw [setStrand_found hy id]
        first
          | exact .inr (.inl (List.cons_ne_nil _ _))
+         | exact .inr (.inl frames)
          | exact .inl rfl
          | exact .inr (.inr ⟨[_], _, rfl⟩)
          | exact .inr (.inl (by simp)))
     | (cases h
-       exact .inr (.inl (still y
-         ((StrandOrigins.strand?_same ((Machine.emit_strands _ _ _).trans rfl) s).symm.trans hy))))
+       refine .inr (.inl (still y ?_))
+       rw [← hy]
+       refine Eq.symm (StrandOrigins.strand?_same ?_ s)
+       first
+         | exact Machine.emit_strands _ _ _
+         | exact (OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _))
 
 private theorem step_framed {m n : Machine P} {s : StrandId} {e : List Effect} {st y : Strand P}
     (h : stepStrand c env m s = .next n e) (hs : m.strand? s = some st) (old : Framed st)
@@ -109,7 +114,6 @@ private theorem step_framed {m n : Machine P} {s : StrandId} {e : List Effect} {
             simp only [List.nil_append, List.cons.injEq] at eq
             by_cases frames : st.frames = []
             · refine .inl ?_
-              show (st.completed || (st.frames.isEmpty && rest.isEmpty)) = true
               simp [frames, eq.2]
             · exact .inr (.inl frames)
           | cons q qs =>
@@ -126,7 +130,7 @@ private theorem step_framed {m n : Machine P} {s : StrandId} {e : List Effect} {
       · cases h
       · split at h
         · cases h
-        · refine control_framed h id (fun y there => ?_) hy
+        · refine control_framed h id frames (fun y there => ?_) hy
           have there : m.strand? s = some y :=
             (StrandOrigins.strand?_same
               (by rw [Machine.noteClaims_strands, Machine.emit_strands]) s).symm.trans there

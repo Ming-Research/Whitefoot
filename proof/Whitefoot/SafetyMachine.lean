@@ -288,9 +288,15 @@ theorem Begins.refl (o : StrandId) (site : Nat) (m : Machine P) : Begins o site 
 theorem Begins.cons {o : StrandId} {site : Nat} {m k n : Machine P} {x : StrandId × MemberKey}
     (one : k.kept = ({ m with members := m.members ++ [x] } : Machine P).kept)
     (key : x.2.origin = o ∧ x.2.site = site) (h : Begins o site k n) : Begins o site m n where
-  ended := h.ended.trans (Machine.ended_of_kept one)
-  launches := h.launches.trans (Machine.launches_of_kept one)
-  sites := fun y => (h.sites y).trans (Machine.sites_of_kept one y)
+  ended := by
+    have same := Machine.ended_of_kept one
+    exact h.ended.trans same
+  launches := by
+    have same := Machine.launches_of_kept one
+    exact h.launches.trans same
+  sites := fun y => by
+    have same := Machine.sites_of_kept one y
+    exact (h.sites y).trans same
   members := by
     intro y hy
     rcases h.members y hy with old | new
