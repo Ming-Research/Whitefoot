@@ -385,7 +385,7 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
             | none => simp [eq] at prod
             | some s =>
               simp only [eq, Option.map_some, Option.some.injEq] at prod
-              exact ⟨s, rfl, prod ▸ ne⟩
+              exact ⟨s, eq, prod ▸ ne⟩
           have other : ∀ p phase : _, prodAt body b.dropLast = some p → p ≠ "invariant_stmt" →
               p ≠ "loop_stmt" → phase = 3 ∨ phase = 7 →
               Good body ((b.dropLast, phase), header ++ (leadingInvariants (ss.drop i) i).map
@@ -438,7 +438,8 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
                 rcases resumes ss block with e | ⟨j, _, s, at', run⟩
                 · exact e
                 · obtain ⟨_, first, _⟩ := first_before ss 0 j s at' run
-                  exact absurd (first0 ▸ first.1) (by simp)
+                  rw [first0] at first
+                  cases first
               have k0 : k = 0 := loop_block (split ▸ block) prod
               have loopBody : isLoopBody body b = true := by
                 unfold prodAt at prod
