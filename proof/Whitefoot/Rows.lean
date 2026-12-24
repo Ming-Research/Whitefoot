@@ -1596,8 +1596,11 @@ def entryOf (g : SourceFn) : SourcePt := (entryWith g).1
 
 /-- What a call binds after a callee's parameters: for each reference
 parameter among them, the reference it is passed, once more under
-`entryName`. The parameter's own binding may be rebound [REF-1], while a path
-rooted at its target names what the caller passed. -/
+`entryName`. A path of the callee's row rooted at the parameter takes the path
+the caller passed [EFF-5], and an access of the body is attributed to the path
+its reference names and not to the reference variable [EFF-2]. A rebinding of
+the parameter writes no storage [REF-1] and changes neither, so the target at
+entry keeps a name of its own. -/
 def entryTargets (g : SourceFn) (args : List (String × Held)) : List (String × Held) :=
   (args.filter fun a => g.refParams.contains a.1).map fun a => (entryName a.1, a.2)
 

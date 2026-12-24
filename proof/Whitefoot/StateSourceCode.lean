@@ -342,9 +342,8 @@ structure OpenHeader (σ : StateSetting) where
 /-- The header with the places its changes are to. `resolve` gives those of a
 change through a reference value, or nothing where it does not know them, and
 the change may then be to any of `anywhere`. A change of a part below a known
-prefix counts as one of all the prefix covers, though its part is known: the
-header then gives a value of its own to more places than STATE-5 names, never
-to fewer. -/
+prefix is of that part under each value the prefix covers, whatever its type,
+as STATE-5 lets the unknown tail be any of its paths. -/
 def OpenHeader.header {σ : StateSetting} (o : OpenHeader σ)
     (resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))) : HeaderInfo :=
   let places := o.written.flatMap fun

@@ -6,7 +6,7 @@ import Whitefoot.Rearrange
 # The statements of part L12
 
 The sentences of chapter 12 that state a consequence, each a closed `Prop`
-listed in `theorems.txt` with part L12, and the definitions they are stated
+of part L12, and the definitions they are stated
 over. The judgments of `Permission.lean` and `Sharing.lean` reach the machine
 through three parameters that other parts give once they exist: the view of
 each overlap site (part L2's construct table), which concrete places a view's
@@ -204,9 +204,10 @@ def CoveredIn {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) : Pro
     m.trace[i]? = some e → e.kind = .access a → m.objectReleaseAt i = false →
     (y, k) ∈ m.members → k.taken = true → y <+: e.origin → AccessCovered V den m y k a
 
+-- spec WAIT-1 360530962e9b0764
 /-- Whether a control is a waiting step: a waiting host call, the beginning
 of an atomic statement, a close, `shared_close` being a waiting call, a
-starting call, whose callee may wait, a join, which waits for the strands an
+starting call, itself a waiting call, a join, which waits for the strands an
 activation started, and the end of the execution, a waiting host call
 [WAIT-1, WAIT-2, WAIT-3, SHARE-2, HOST-2]. -/
 def Control.waits {P : Type} : Control P → Bool
@@ -335,7 +336,7 @@ execution reaching `m` passes, whatever the choice there, at origin `o` after
 view accumulates (`SiteView.acc`), cell `i` of the list being the place that
 each of the view's uses of cell `i` stands for, with an operation's family
 where the view accumulates the cell by an operation and a mark's where by a
-mark [PAR-4, WAIT-2]. A waiting step requires a view that may wait [PAR-1,
+mark [PAR-4, WAIT-2]. A waiting step requires a view that contains one [PAR-1,
 WAIT-1], and each external word read or claim requires a call boundary
 reaching a one-word cell. These are facts of the code's rows. A site
 inside a later member of a taken site whose earlier member never returns is
@@ -681,7 +682,7 @@ def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next walk) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 /-- A member's first frame makes a self-tail transfer only where the member's
 view has a row that leaves it other than by its normal continuation [PAR-1].
 A `return` statement leaves the member, and a self-tail transfer is the sole
@@ -1226,8 +1227,8 @@ structure Env.Within (env' env : Env) : Prop where
   maps : env'.inputs.maps = env.inputs.maps
 
 /-- The premises of the members hold at every machine of every execution that
-takes no more sites than `env` does, whatever its orders (`Env.Within`): of
-the execution at hand, of the one that overlaps nothing, and of those that
+takes no more sites than `env` does, whatever its orders (`Env.Within`), and
+no strand is stuck there: of the execution at hand, of the one that overlaps nothing, and of those that
 take only the sites up to one level of nesting, which the proof that a taken
 execution gives the in-order result passes through. The statements that say
 so take it: `PermissionKeepsInOrder`, `HostEffectsFollowSharedState`,
@@ -1235,6 +1236,12 @@ so take it: `PermissionKeepsInOrder`, `HostEffectsFollowSharedState`,
 races does not: `ChapterTwelveRaceFree` takes the facts of the execution at
 hand alone, so part L14's induction on an execution needs no fact of another
 one.
+
+That no strand is stuck is what the safety theorem concludes of each of these
+executions (`SafeRunsUnderEnv`), and no proof of safety takes these facts. A
+member can write a reference into its copy, a whole binding, where in order the
+cell is a part of a value and holds none, so only the execution in order is
+stuck (`Fixtures/NestingLevels.lean`, `refInCell`).
 
 The views and what their places stand for are those of the machine reached.
 `Views` names a site by the origin that reaches it and how many it reached
@@ -1244,7 +1251,8 @@ a key need not fit every execution (`Fixtures/ConcurrencyCounterexamples.lean`,
 `orderedSite`). -/
 def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
   ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
-    ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m
+    (∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m) ∧
+      ∀ s why, stepStrand c env' m s ≠ .stop (.stuck why)
 
 /-- What the rearrangement of an execution takes of the handles at a machine
 it reaches, besides `MemberFacts`. The first field is the premise the overlap

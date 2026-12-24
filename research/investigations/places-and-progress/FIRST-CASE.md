@@ -79,8 +79,7 @@ expects the same place.
 
 ## The propositions
 
-Each is a closed `Prop` with a proved row of part L14 in
-[theorems.txt](../../../proof/Whitefoot/theorems.txt).
+Each is a closed `Prop` of part L14 and is proved.
 
 Part L6 (item #494) gave the machine two steps of the host: it produces the
 outcome of a waiting host call, and it terminates the execution with a

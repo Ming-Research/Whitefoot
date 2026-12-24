@@ -10,6 +10,9 @@ import Whitefoot.Release
 /-!
 # The first concurrent case: its statement
 
+Part L14 covers chapter 1's safety statement, stated first of this one
+program.
+
 The program `tests/programs/bound_context_block_end.wf` starts a context that
 waits at an atomic statement's guard until its starter sets the shared cell,
 and joins the context's unused result at the end of the loop body [WAIT-3].
