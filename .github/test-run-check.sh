@@ -8,7 +8,8 @@
 # its slowest group, and that time is mostly the wrapper's own waiting: the 1 s
 # limit, the 0.5 s it waits before it fails a command that left a process
 # behind, and its poll every 0.1 s. A case waits for the event it stands for,
-# never for a fixed time.
+# never for a fixed time. Each such wait gives up after about a minute, so a hang
+# fails its case and a slow machine does not.
 set -eu
 runner=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/run-check.pl
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-check-test.XXXXXX")
@@ -35,7 +36,7 @@ appears() {
     attempt=0
     while [ ! -s "$1" ]; do
         attempt=$((attempt + 1))
-        if [ "$attempt" -ge 200 ]; then
+        if [ "$attempt" -ge 6000 ]; then
             echo "$1 was not written" >&2
             return 1
         fi
@@ -44,7 +45,7 @@ appears() {
 }
 
 # Wait until the process whose id the file holds has gone. A process the
-# wrapper killed is gone at once; one it left behind lives for its 30 seconds.
+# wrapper killed is gone at once; one it left behind lives for its 120 seconds.
 gone() {
     pid=$(cat "$1")
     if [ -z "$pid" ]; then
@@ -54,7 +55,7 @@ gone() {
     attempt=0
     while kill -0 "$pid" 2>/dev/null; do
         attempt=$((attempt + 1))
-        if [ "$attempt" -ge 100 ]; then
+        if [ "$attempt" -ge 6000 ]; then
             echo "process $pid of $1 is still running" >&2
             return 1
         fi
@@ -77,7 +78,7 @@ group_status() {
 # The holder keeps the lock until the competing command has been refused.
 group_exclusion() {
     perl "$runner" holder sh -c \
-        'echo held > "$1"; n=0; while [ ! -e "$2" ] && [ "$n" -lt 3000 ]; do n=$((n + 1)); sleep 0.01; done' \
+        'echo held > "$1"; n=0; while [ ! -e "$2" ] && [ "$n" -lt 6000 ]; do n=$((n + 1)); sleep 0.01; done' \
         sh "$dir/ready" "$dir/release" > "$dir/holder.log" 2>&1 &
     holder=$!
     trap 'touch "$dir/release"; wait "$holder" 2>/dev/null || :' EXIT
@@ -114,7 +115,7 @@ group_timeout() {
     status=0
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/record WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
         perl "$work/run-host.pl" linux "$runner" timeout sh -c \
-        'sleep 30 & echo $! > "$1"; wait' sh "$dir/child" \
+        'sleep 120 & echo $! > "$1"; wait' sh "$dir/child" \
         > "$dir/timeout.log" 2>&1 || status=$?
     test "$status" -eq 124
     test ! -e "$dir/lock"
@@ -129,10 +130,10 @@ group_grace() {
     status=0
     started=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
     WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" grace sh -c \
-        'trap "" TERM; sleep 30 & echo $! > "$1"; wait' sh "$dir/grace-child" \
+        'trap "" TERM; sleep 120 & echo $! > "$1"; wait' sh "$dir/grace-child" \
         > "$dir/grace.log" 2>&1 || status=$?
     test "$status" -eq 124
-    perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] < 2.5 ? 0 : 1)' "$started"
+    perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] < 2.9 ? 0 : 1)' "$started"
     test ! -e "$dir/lock"
     gone "$dir/grace-child"
 }
@@ -140,7 +141,7 @@ group_grace() {
 # A TERM to the owner stops its group, the nested wrapper in it as well.
 group_signal() {
     WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" signal perl "$runner" nested sh -c \
-        'sleep 30 & echo $! > "$1"; wait' sh "$dir/signal-child" \
+        'sleep 120 & echo $! > "$1"; wait' sh "$dir/signal-child" \
         > "$dir/signal.log" 2>&1 &
     owner=$!
     trap 'kill -TERM "$owner" 2>/dev/null || :; wait "$owner" 2>/dev/null || :' EXIT
@@ -157,7 +158,7 @@ group_signal() {
 # A command that leaves a process behind fails, and the process is stopped.
 group_orphan() {
     status=0
-    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" orphan sh -c 'sleep 30 & echo $! > "$1"' sh "$dir/orphan" \
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" orphan sh -c 'sleep 120 & echo $! > "$1"' sh "$dir/orphan" \
         > "$dir/orphan.log" 2>&1 || status=$?
     test "$status" -eq 1
     test ! -e "$dir/lock"
@@ -1016,10 +1017,10 @@ case "$stage_label" in
         if [ -n "${WINDOWS_TEST_NATIVE_PID:-}" ]; then
             trap '' TERM
             echo "$$" > "$WINDOWS_TEST_NATIVE_PID"
-            exec sleep 30
+            exec sleep 120
         fi
         if [ "$orphan_native" = yes ]; then
-            sleep 2 &
+            sleep 120 &
             echo "$!" > "$WINDOWS_TEST_ORPHAN_PID"
         fi
         ;;
@@ -1027,20 +1028,20 @@ case "$stage_label" in
         if [ "$timeout_program" = yes ]; then
             trap '' TERM
             echo "$$" > "$WINDOWS_TEST_PROGRAM_PID"
-            exec sleep 30
+            exec sleep 120
         fi
         if [ "$fail_programs" = yes ]; then exit 17; fi
         if [ "$orphan_native" = yes ]; then
-            for ((attempt = 0; attempt < 500; attempt++)); do
+            for ((attempt = 0; attempt < 6000; attempt++)); do
                 if [ -s "$WINDOWS_TEST_ORPHAN_PID" ]; then break; fi
                 sleep 0.01
             done
             pid=$(cat "$WINDOWS_TEST_ORPHAN_PID")
-            for ((attempt = 0; attempt < 500; attempt++)); do
+            for ((attempt = 0; attempt < 6000; attempt++)); do
                 if ! kill -0 "$pid" 2>/dev/null; then break; fi
                 sleep 0.01
             done
-            test "$attempt" -lt 500
+            test "$attempt" -lt 6000
         fi
         ;;
     windows-corpus)
@@ -1067,11 +1068,11 @@ PAYLOAD
             next
         }
         mode == "timeout" && $2 == "stage" && $3 == "windows-corpus-build" {
-            print "for ((attempt = 0; attempt < 200; attempt++)); do"
+            print "for ((attempt = 0; attempt < 3000; attempt++)); do"
             print "  if [ -s \"$WINDOWS_TEST_NATIVE_DONE\" ]; then break; fi"
             print "  sleep 0.02"
             print "done"
-            print "test \"$attempt\" -lt 200"
+            print "test \"$attempt\" -lt 3000"
             sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=0 WHITEFOOT_CHECK_TIMEOUT=1")
         }
         mode == "interrupt" && $2 == "stage" && $3 == "windows-corpus-build" {

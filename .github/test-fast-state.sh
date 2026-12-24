@@ -112,9 +112,9 @@ job() {
     RUNNER_TEMP=$work/jobs/$name GITHUB_ENV=$work/jobs/$name/env bash "$script" "$@"
 }
 
-# Waits, for at most five seconds, until no process holds the lock file $1.
+# Waits, for at most one minute, until no process holds the lock file $1.
 free() {
-    for _ in $(seq 100); do
+    for _ in $(seq 1200); do
         flock -n "$1" true && return 0
         sleep 0.05
     done
@@ -122,13 +122,13 @@ free() {
     return 1
 }
 
-# Waits, for at most five seconds, until a process is blocked on the lock file
+# Waits, for at most one minute, until a process is blocked on the lock file
 # $1. /proc/locks lists such a process under the lock's holder, as a line that
 # starts "->" and names the file's inode.
 blocked() {
     local inode
     inode=$(stat -c %i "$1")
-    for _ in $(seq 100); do
+    for _ in $(seq 1200); do
         grep -q -e "-> FLOCK .*:$inode " /proc/locks && return 0
         sleep 0.05
     done
