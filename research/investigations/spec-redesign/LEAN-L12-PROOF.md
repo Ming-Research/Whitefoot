@@ -2347,7 +2347,8 @@ from their statements: `CleanupsSettle`, `StepBesideCleanup`,
 first two give `CleanupExpands`, `CleanupFinishes` and `CleanupProjects` by
 induction over the cleanups between a machine and its drained form.
 `CleanupsSettle` is proved, and `CleanupFinishes`, which needs no other part,
-with it (`ConcurrencyProof/CleanupSettle.lean`).
+with it (`ConcurrencyProof/CleanupSettle.lean`). `StepBesideCleanup` is proved
+too (`ConcurrencyProof/CleanupThenStep.lean`).
 
 The machines in between need not be reached (`sharedFirst`), nor need those a
 step makes of them. So the first two parts speak of `Machine.Cleanable`
@@ -2374,12 +2375,24 @@ takes no unproved premise. That a reached machine is `Cleanable`
 leaves a release of a frozen or one-word object's root owed only right after
 the object's end of life, and a strand it completes owes nothing.
 
-`StepBesideCleanup` says that a step is taken before a cleanup exactly when it
-is taken after it, to machines whose drained forms are equivalent. The machines
-themselves need not be: where the cleanup and the step end the two handles of
-an inner object, the order decides which strand owes that object's cleanup
-(`ownerDiffers`). `Machine.SameButOwners.drained` compares the drained forms
-in that case.
+`StepBesideCleanup` says that a step is taken before the cleanups of any
+objects exactly when it is taken after them, to machines whose drained forms
+are equivalent. The machines themselves need not be: where a cleanup and the
+step end the two handles of an inner object, the order decides which strand
+owes that object's cleanup (`ownerDiffers`).
+
+Its proof compares a step at two machines once (`MoreHandles.lean`): the one
+some of whose cleanups are done lacks the roots they released, the handles
+those held and the lives they ended, and a step that needs none of these does
+the same at both. A step of a reached machine needs none: whatever it reads or
+ends a handle of is in its frame or reached through a handle outside the
+released roots (`RowsStayLocalIn`), and an object that has such a handle after
+the step is not cleaned up, by the counts of handles (`CleanupBeside.lean`).
+It does not use that there is no race. The step leaves every owed cleanup owed
+(`StepQueue.lean`), so the cleanups that lead from one machine to the other
+lead, in the same view as above, from the step's machine to the other step's
+(`CleanupsAfterStep.lean`). The two drained forms then end two orders of the
+cleanups of one view, and all orders end alike.
 
 An object's end of life and the release of its root are one unit there
 (`Machine.cleanObject`). `Machine.drain` recognizes a cleanup by the two events
@@ -2473,8 +2486,8 @@ cleanup stands between the steps, since its end of life may be what orders them.
 The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
 the third row needed. For the second row there is no such script.
 
-**How the three proofs may go** (inferred; of these only `CleanupsSettle` and
-`CleanupFinishes` are proved).
+**How the three proofs may go** (inferred; of these only `CleanupsSettle`,
+`CleanupFinishes` and `StepBesideCleanup` are proved).
 
 - `CleanupTransfers`, by the parts above: which frozen and one-word objects are dead after a drain
   depends only on the counts of their handles and on what the dead ones hold,
@@ -2599,9 +2612,9 @@ names and leaves `X` open (section 8).
 | M2 | 834 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupSteps.lean`, `ConcurrencyProof/Reorder.lean` | the statements of the three blocks below, each decided on the fixtures; `drainedExchanges_of`; `CleanupPremises.defined`; and `cleanupPremises_of` | the statements of `CleanupTransfers`, for `drainedExchanges_of`; `ChapterTwelveRaceFree`, for `cleanupPremises_of` | no |
 | M2a | 1869 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupMachines.lean`, `ConcurrencyProof/MemberSteps.lean` | the corrected statements of `CleanupTransfers`, those of its parts and those of a member's step, each decided on the fixtures; `distinct_of_reaches`, `drain_distinct`; `cleanupTransfers_of`, which gives `CleanupTransfers` (#1960); `MemberPair.mayPass` | the statements of M2a1 to M2a4, for `cleanupTransfers_of`; those of M2b1 and M2b2, for `MemberPair.mayPass` | no |
 | M2a1 | 1961 | `ConcurrencyProof/CleanupOrder.lean`, `CleanupReached.lean`, `CleanupSettle.lean`; states in `CleanupMachines.lean` | `CleanupsSettle`, proved, and `CleanupFinishes` from it; `Machine.SameButOwners.drained`; `cleanable_of_reaches` | the invariants, `ReachableWellFormed` | yes, in `CleanupReached.lean`, for what a strand owes |
-| M2a2 | 1962 | a file of its own; states in `CleanupMachines.lean` | `StepBesideCleanup`, `StepsIgnoreSpareHandles` | `CleanupsSettle`; `Machine.SameButOwners` and `Machine.SameButOwners.drained` (`CleanupOrder.lean`), for the machines after a cleanup and the step, which may differ in who owes an inner object's cleanup; the frame statements, the invariants, `ReachableWellFormed` | yes (inferred) |
+| M2a2 | 1962 | `ConcurrencyProof/MoreHandles.lean`, `CleanupBeside.lean`, `OwedEnds.lean`, `StepQueue.lean`, `CleanedMachines.lean`, `CleanupsDone.lean`, `HostWaits.lean`, `StepReadings.lean`, `CleanupsAfterStep.lean`, `CleanupThenStep.lean`; states in `CleanupMachines.lean` | `StepBesideCleanup`, proved | the views and the confluence of `CleanupOrder.lean`, `cleanable_of` and `cleanable_of_reaches`; the frame statements, the invariants, `ReachableWellFormed` | yes, in `MoreHandles.lean`, to compare the step of two machines |
 | M2a3 | 1963 | a file of its own, and the frame proofs whose premise it widens | `DrainedStepsRespect` | `CleanupsSettle`, the frame statements, the invariants, `ReachableWellFormed`; starts after F1 and F2 | yes (inferred) |
-| M2a4 | 1964 | a file of its own | `DrainedStepsExchange`, `DrainedStepsPass` | the statements of M2a1 to M2a3, the exchange statements, the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
+| M2a4 | 1964 | a file of its own | `DrainedStepsExchange`, `DrainedStepsPass`, `StepsIgnoreSpareHandles` | the statements of M2a1 to M2a3, the exchange statements, the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | M2b1 | 1958 | a file of its own; states in `MemberSteps.lean` | `MemberStepsApart` | `StartedStrandIsolated`, `PermissionSeparates`, `ChapterTwelveRaceFree`, `AtomicExclusive`, `TakenMemberStepsDefined`, the invariants | no (inferred) |
 | M2b2 | 1959 | a file of its own; states in `MemberSteps.lean` | `MemberStepsSpare` | `StartedStrandIsolated`, `AtomicExclusive`, the invariants, `MembersNeverWait` | no (inferred) |
 | M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of` | `CleanupTransfers`, `MemberStepsApart`, `MemberStepsSpare`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
@@ -4941,7 +4954,7 @@ Proofs that discharge all their premises fill their rows directly. These
 include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
 `memberOtherSteps` and `memberPlacesStable`, which composes five proved
 statements.
-`cleanupsSettle` and `cleanupFinishes` fill theirs too. The rows of
+`cleanupsSettle`, `cleanupFinishes` and `stepBesideCleanup` fill theirs too. The rows of
 `TakenReordersToSerial`, `LateStepsLeave`, `CleanupTransfers`, its other
 clauses and parts, `MemberStepsApart` and `MemberStepsSpare` are open;
 `drainedExchanges_of`, `cleanupPremises_of`, `cleanupTransfers_of` and

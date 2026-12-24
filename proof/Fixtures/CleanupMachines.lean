@@ -117,8 +117,7 @@ def cleanupsRespect (c : Script) (env : Env := takeAll) : Bool :=
 
 /-- A step that is no cleanup and one whole cleanup from `n`: the step is
 taken before the cleanup exactly when it is taken after it, with labels alike,
-to `Machine.Cleanable` machines with equivalent drained forms. The proof of
-`StepBesideCleanup` compares the drained forms one cleanup at a time. -/
+to `Machine.Cleanable` machines with equivalent drained forms. -/
 def besideAt (c : Script) (u : Env) (n : Machine Pt) : Bool :=
   n.strands.all fun t => (n.cleanObject t.id).all fun n₁ =>
     (Probe.Determinism.sources n).all fun s => s == .terminate || n.sourceCleans s ||
