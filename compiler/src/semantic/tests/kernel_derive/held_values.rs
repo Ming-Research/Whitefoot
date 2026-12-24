@@ -55,7 +55,7 @@ impl Act {
                 NAMES[*limit],
                 of = NAMES[*of],
             ),
-            Self::Lower(of) => writeln!(out, "    if {of} > 0_u64 {{\n      set {of} = {of} - 1_u64;\n    }}", of = NAMES[*of]),
+            Self::Lower(of) => writeln!(out, "    let t{fresh} = {of};\n    if t{fresh} > 0_u64 {{\n      set {of} = t{fresh} - 1_u64;\n    }}", of = NAMES[*of]),
         };
     }
 
@@ -291,19 +291,17 @@ fn a_length_and_a_binding_that_holds_it_keep_their_relations() {
     proves(&items, &["length", "holder"]);
 }
 
-/// [STATE-4] a binding comes before the measures below it and before every
-/// binding declared later, whether that is of an integer or of a window: the
-/// form with the second binding `f` of `h` has, of the places that held the
-/// length, the first.
+/// [STATE-4] of a length's holder and the length of a window declared after it,
+/// the holder is the first: the form with the second binding `f` of `h` has
+/// the holder in the place of the value both held.
 #[test]
-fn the_first_of_a_length_and_its_holder_is_the_one_declared_first() {
-    let grow = |limit: &str| format!("    let was = cells^.len;\n    let grown = was + 1_u64;\n    if grown < {limit} {{\n      place_back(window: cells, value: 1_u64);\n    }}\n");
-    let up = "    set e = e + 1_u64;\n    set f = f + 2_u64;\n";
-    let window_first = format!(
-        "fn probe(cells: &Slots<u64, 64>, h: u64, c: Bool, d: Bool) -> result: unit writes(cells) contract {{\n  requires cells^.len < h;\n  requires h <= 20_u64;\n}} {{\n  let n = cells^.len;\n  let e = h;\n  let f = h;\n{}  let now = cells^.len;\n  invariant first: now < f;\n  return unit;\n}}\n",
-        twice(&format!("{up}{}{}", grow("f"), raise("n", 3, "< e")))
+fn the_first_of_a_holder_and_a_length_is_the_one_declared_first() {
+    let moves = "    set e = e + 1_u64;\n    set f = f + 2_u64;\n    let gone = take_back(window: &own);\n".to_owned() + &raise("n", 3, "< f");
+    let items = format!(
+        "fn probe(given: Slots<u64, 64>, h: u64, c: Bool, d: Bool) -> result: unit pure contract {{\n  requires given.len >= 4_u64;\n  requires given.len < h;\n  requires h <= 20_u64;\n}} {{\n  let n = given.len;\n  let own = move given;\n  let e = h;\n  let f = h;\n{}  let now = own.len;\n  invariant holder: n < f;\n  invariant length: now < h;\n  return unit;\n}}\n",
+        twice(&moves)
     );
-    proves(&window_first, &["first"]);
+    proves(&items, &["holder", "length"]);
 }
 
 /// [STATE-4] a comparison of three values gives each place that held one of
@@ -314,7 +312,7 @@ fn a_relation_of_three_values_keeps_a_form_for_each_place() {
         format!("    let next_{name} = {name} + {by}_u64;\n    let sum_{name} = next_{name} + {with};\n    if sum_{name} <= n {{\n      set {name} = next_{name};\n    }}\n")
     };
     // `a` and `b` are the first places, `later` and `last` the second ones, and
-    // all but one of each program's move.
+    // all four move.
     let start = "  let a = x;\n  let b = y;\n  let later = x;\n  let last = y;\n";
     let contract = "  requires x + y <= n;\n  requires n <= 1000_u64;\n";
     let mut open = Vec::new();
@@ -322,7 +320,7 @@ fn a_relation_of_three_values_keeps_a_form_for_each_place() {
         let items = format!(
             "fn probe(x: u64, y: u64, n: u64, c: Bool, d: Bool) -> result: unit pure contract {{\n{contract}}} {{\n{start}{}  invariant kept: {name} + {with} <= n;\n  return unit;\n}}\n",
             twice(&format!(
-                "{}    if {with} > 0_u64 {{\n      set {with} = {with} - 1_u64;\n    }}\n    set {other} = {other} + 5_u64;\n",
+                "{}    if a > 0_u64 {{\n      set a = a - 1_u64;\n    }}\n    if b > 0_u64 {{\n      set b = b - 1_u64;\n    }}\n    set {other} = {other} + 5_u64;\n",
                 raised(name, 3, with)
             ))
         );
@@ -333,23 +331,32 @@ fn a_relation_of_three_values_keeps_a_form_for_each_place() {
     assert!(open.is_empty(), "open:\n{}", open.join("\n"));
 }
 
-/// [STATE-4] two run references that held different runs and become one have
-/// one joined length, and each is bounded against the length it had; that the
-/// joined length is above the one its own reference had by more than the
-/// requirements say is not proved.
+/// [STATE-4] the lengths of two windows that one split index or another cuts
+/// become one joined value, and each is bounded against the length its own
+/// window had; that they fall by more than the requirements say is not proved.
 #[test]
-fn the_length_of_each_reference_that_becomes_one_run_keeps_its_own_bound() {
+fn the_length_of_each_window_that_becomes_one_value_keeps_its_own_bound() {
     let mut body = String::new();
     for (a, b, coin) in [("a", "b", "c"), ("e", "f", "d")] {
-        let _ = write!(
-            body,
-            "  let {a} = xs;\n  let {b} = ys;\n  if {coin} {{\n    set {a} = ps;\n    set {b} = ps;\n  }} else {{\n    set {a} = qs;\n    set {b} = qs;\n  }}\n"
-        );
+        let cut = |index: &str| {
+            [a, b].map(|name| format!("    split_off(source: {name}, index: {index}, destination: rest);\n    clear(window: rest);\n")).concat()
+        };
+        let _ = write!(body, "  if {coin} {{\n{}  }} else {{\n{}  }}\n", cut("p"), cut("q"));
     }
+    let mut requires = String::new();
+    for (name, more) in [("a", " + 3_u64"), ("b", ""), ("e", " + 3_u64"), ("f", "")] {
+        for index in ["p", "q"] {
+            let _ = writeln!(requires, "  requires {index}{more} <= {name}^.len;");
+        }
+    }
+    let window = |name: &str| format!("{name}: &Slots<u64, 64>");
+    let windows = ["a", "b", "e", "f", "rest"];
     let items = format!(
-        "fn probe(xs: &[u64], ys: &[u64], ps: &[u64], qs: &[u64], c: Bool, d: Bool) -> result: unit reads(xs), reads(ys), reads(ps), reads(qs) contract {{\n  requires ys^.len <= ps^.len;\n  requires ys^.len <= qs^.len;\n  requires xs^.len + 3_u64 <= ps^.len;\n  requires xs^.len + 3_u64 <= qs^.len;\n  requires ps^.len <= 1000_u64;\n  requires qs^.len <= 1000_u64;\n}} {{\n{body}  let u = xs^.len;\n  let v = ys^.len;\n  let one = a^.len;\n  let two = b^.len;\n  let three = e^.len;\n  let four = f^.len;\n  invariant first: u + u + 6_u64 <= one + three;\n  invariant second: v + v <= two + four;\n  invariant leak: v + v + 1_u64 <= two + four;\n  return unit;\n}}\n"
+        "fn probe({}, p: u64, q: u64, c: Bool, d: Bool) -> result: unit {} contract {{\n{requires}  requires rest^.len == 0_u64;\n}} {{\n  let u = a^.len;\n  let v = b^.len;\n  let s = e^.len;\n  let t = f^.len;\n{body}  let one = a^.len;\n  let two = b^.len;\n  let three = e^.len;\n  let four = f^.len;\n  invariant first: one + three + 6_u64 <= u + s;\n  invariant second: two + four <= v + t;\n  invariant leak: two + four + 1_u64 <= v + t;\n  return unit;\n}}\n",
+        windows.map(window).join(", "),
+        windows.map(|name| format!("writes({name})")).join(", "),
     );
     proves(&items, &["first", "second"]);
-    // Every run of 3 elements but an empty xs: v + v is two + four.
+    // Where b and f hold p elements and c and d are true, none falls.
     assert_ne!(judged(&items)["leak"], Outcome::Proved, "{items}");
 }
