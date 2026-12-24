@@ -1148,8 +1148,8 @@ structure Env.Within (env' env : Env) : Prop where
   maps : env'.inputs.maps = env.inputs.maps
 
 /-- The premises of the members hold at every machine of every execution that
-takes no more sites than `env` does, whatever its orders (`Env.Within`): of
-the execution at hand, of the one that overlaps nothing, and of those that
+takes no more sites than `env` does, whatever its orders (`Env.Within`), and
+no strand is stuck there: of the execution at hand, of the one that overlaps nothing, and of those that
 take only the sites up to one level of nesting, which the proof that a taken
 execution gives the in-order result passes through. The statements that say
 so take it: `PermissionKeepsInOrder`, `HostEffectsFollowSharedState`,
@@ -1157,6 +1157,12 @@ so take it: `PermissionKeepsInOrder`, `HostEffectsFollowSharedState`,
 races does not: `ChapterTwelveRaceFree` takes the facts of the execution at
 hand alone, so part L14's induction on an execution needs no fact of another
 one.
+
+That no strand is stuck is what the safety theorem concludes of each of these
+executions (`SafeRunsUnderEnv`), and no proof of safety takes these facts. A
+member can write a reference into its copy, a whole binding, where in order the
+cell is a part of a value and holds none, so only the execution in order is
+stuck (`Fixtures/NestingLevels.lean`, `refInCell`).
 
 The views and what their places stand for are those of the machine reached.
 `Views` names a site by the origin that reaches it and how many it reached
@@ -1166,7 +1172,8 @@ a key need not fit every execution (`Fixtures/ConcurrencyCounterexamples.lean`,
 `orderedSite`). -/
 def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
   ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
-    ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m
+    (∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m) ∧
+      ∀ s why, stepStrand c env' m s ≠ .stop (.stuck why)
 
 end
 

@@ -8,12 +8,6 @@ namespace Probe.SerialOwed
 open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
   Probe.ConcurrencyLemmas Probe.MemberSteps Probe.NestingLevels
 
-/-- Print what a walk gives, as an error so that the check lists it. -/
-def tell (name : String) (r : Except String (List SerialKind)) : IO Unit :=
-  throw <| IO.userError <| name ++ ": " ++ match r with
-    | .ok met => s!"holds, {reprStr met}"
-    | .error e => s!"FAILS, {e}"
-
 /-- Each member writes the mark, releases the place it marked and marks it
 again. -/
 def markRelease : Script := ⟨[
@@ -81,15 +75,19 @@ def tailRelease : Script := ⟨[
     fun _ => .finish (.ret []) ]
 ]⟩
 
-#eval tell "releaseRewrite 1" (levelReport ReplayQueues.releaseRewrite takeAll 1)
-#eval tell "releaseRewrite 0" (levelReport ReplayQueues.releaseRewrite takeAll 0)
-#eval tell "markRelease" (levelReport markRelease takeAll 0)
-#eval tell "releaseKept" (levelReport releaseKept takeAll 0)
-#eval tell "besideContext frozen" (levelReport (besideContext .frozen) takeAll 0)
-#eval tell "besideContext shared" (levelReport (besideContext .shared) takeAll 0)
-#eval tell "tailRelease" (levelReport tailRelease takeAll 0)
-#eval tell "nestedRoot shared" (levelReport (⟨[CleanupTransfer.nestedRoot .shared, CleanupTransfer.releases 1, CleanupTransfer.releases 2]⟩ : Script) takeAll 0)
-#eval tell "views" (if addJudge.runPermits [accumulatorView, accumulatorView] &&
-  premisesHold addJudges (oneSite [accumulatorView, accumulatorView]) releaseKept takeAll then .ok [] else .error "premises")
+-- The member's copy is empty between the release and the write that follows,
+-- and in order the cell is.
+#guard partsHold ReplayQueues.releaseRewrite takeAll 1 [.owed]
+#guard partsHold ReplayQueues.releaseRewrite takeAll 0 [.owed]
+#guard partsHold markRelease takeAll 0 [.owed]
+#guard partsHold releaseKept takeAll 0 [.owed]
+#guard choiceHoldsB addJudges (oneSite [accumulatorView, accumulatorView]) releaseKept takeAll
+-- An object's last handle ended by a member or by a context beside the site.
+#guard partsHold (besideContext .frozen) takeAll 0 [.owed]
+#guard partsHold (besideContext .shared) takeAll 0 [.owed]
+#guard partsHold tailRelease takeAll 0 [.owed]
+#guard neverStuck markRelease takeAll && neverStuck markRelease {}
+#guard [ObjKind.frozen, .shared].all fun k => neverStuck (besideContext k) takeAll && neverStuck (besideContext k) {}
+#guard neverStuck tailRelease takeAll && neverStuck tailRelease {}
 
 end Probe.SerialOwed

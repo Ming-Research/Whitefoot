@@ -3,6 +3,7 @@ import Whitefoot.PremiseWalk
 import Whitefoot.OverlapCaseResults
 import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.SourceRowsProof
+import Whitefoot.SafetyMachine
 
 /-!
 # Part L12's per-machine premises on the first case of automatic overlap
@@ -215,7 +216,8 @@ theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
 
 theorem overlapCaseChoiceFaithful : OverlapCaseChoiceFaithful := by
   intro T env hno env' m hw hr
-  refine ⟨overlapCaseCode.views, siteDenotes, overlapCaseMemberFacts T env' m (fun s n => ?_) hr⟩
+  refine ⟨⟨overlapCaseCode.views, siteDenotes, overlapCaseMemberFacts T env' m (fun s n => ?_) hr⟩,
+    (safeRunsUnderEnv _ _ overlapCaseCode env' (overlapCaseSafe env').1 m hr).1⟩
   rw [hw.exhaust]
   exact hno s n
 

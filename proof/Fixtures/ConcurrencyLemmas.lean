@@ -770,10 +770,14 @@ def simulationAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
               else (m.objects.map (·.1)).all fun o =>
                 !untouchedLateB m o || heldSame (m'.store.root? (.state o)) (m.store.root? (.state o))))
 
+/-- No strand of a machine `c` reaches under `env` is stuck. -/
+def neverStuck (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  (machinesOf c env fuel).all fun m => m.strands.all fun st => !stuckB c env m st.id
+
 /-- The premises of `ChoiceFaithful` a machine decides, at every machine of
 every execution under `env` and of every one that overlaps nothing. -/
 def choiceHoldsB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) : Bool :=
-  premisesHold J S c env && premisesHold J S c env.inOrder
+  premisesHold J S c env && premisesHold J S c env.inOrder && neverStuck c env && neverStuck c env.inOrder
 
 /-- What the pieces take of a final `m` besides `ChoiceFaithful`: the orders
 covering `m`, no termination by the host (`HostTerminated`), and no race. -/
