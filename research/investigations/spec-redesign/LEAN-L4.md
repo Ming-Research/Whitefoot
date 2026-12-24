@@ -16144,6 +16144,12 @@ through an invalid reference [REF-2]. An assignment applies it to every
 target, also one that starts at an own binding, whose other judgments of an
 access a reinitialization of a dead binding does not owe.
 
+**A guard's reads.** They are accesses of the atomic statement and not of the
+row that begins it, so `evAccesses` does not list them. `rowsCover` judges
+them apart (`Ev.guardAccesses`): a key's bytes, or another parameter's target,
+that a guard reads need a `reads` entry, and what it reads of its object's
+state needs none [SHARE-2].
+
 **Cases.** `proof/Fixtures/KeyReads.lean` runs a formation and an assignment
 under a key of two bytes and under an empty key, and an entry of a map and
 key passed as parameters. It refuses a byte left out, a byte too many, the

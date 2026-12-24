@@ -1646,14 +1646,27 @@ def structuralWritesCovered (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty �
      | .update p .. | .pop p _ => under p (resolve st p)
      | _ => true)
 
+/-- The reads an atomic statement's guard makes at the statement's point, in
+order: for each place it reads, those that resolve it, then its own, in the
+state in which the statement's binding names the object's state [SHARE-2].
+They are accesses of the statement and none of the row that begins it, so
+`evAccesses` leaves them out. -/
+def Ev.guardAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
+  | .atomicBegin x h g =>
+    let inside := (evStep c st (.atomicBegin x h g)).1
+    g.flatMap fun p => resolveAccesses kw c inside p ++ [⟨.read, resolve inside p, false, some p, none⟩]
+  | _ => []
+
 /-- Whether every function's effect row covers what its body reaches through
 its reference parameters [EFF-1, EFF-2]: every access a node makes there, a
 write or a consumption under a `writes` entry; every entry of a callee's row,
-substituted at the call, the callee's `writes` under a `writes` entry; and an
+substituted at the call, the callee's `writes` under a `writes` entry; an
 atomic update's target, which its commit writes, under a `writes` entry; and
-whether a structural `writes` entry covers each of those writes at a
-structural path, and the window of an end take, whose own accesses are only
-at its slot and its length (`structuralWritesCovered`).
+each read of an atomic statement's guard (`Ev.guardAccesses`), of which those
+at its object's state need no entry [SHARE-2]. Also whether a structural
+`writes` entry covers each of those writes at a structural path, and the
+window of an end take, whose own accesses are only at its slot and its length
+(`structuralWritesCovered`).
 Each path or cover anchor must be resolved in the state before its event
 [REF-1]. To derive this premise of `RealizesProgram`, #762 must relate those
 locations in chapter 7's view to the resolved accesses of the same program
@@ -1669,6 +1682,8 @@ def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog
      | none => true) &&
     (match e with
      | .update p .. => (resolve st p).all (under true)
+     | .atomicBegin x h g =>
+       (Ev.guardAccesses oneRead c st (.atomicBegin x h g)).all fun acc => acc.locs.all (under false)
      | _ => true)
 
 /-- Whether every call and atomic update records as its written paths

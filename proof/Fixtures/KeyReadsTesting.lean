@@ -239,6 +239,25 @@ private def guardedBy (readsKey : Bool) : Lowered :=
 #eval expectEq "a guard's key under a row that leaves the read out"
   (rejectionsOf (guardedBy false), premisesMissed (guardedBy false)) ([], ["rowsCover"])
 
+/-- `atomic v = h when p^ == 0_u64 and v^ == 0_u64`: the guard reads the
+target of a parameter, which the row owes, and its object's state, which it
+does not [SHARE-2]. -/
+private def guardedByNumber (readsTarget : Bool) : Lowered :=
+  { prog := [{ nodes := [nd [retStatus 0] []] },
+    { params := [("h", "Shared", .ref), ("p", "u64", .ref)],
+      row := rowReads "h" :: (if readsTarget then [rowReads "p"] else []),
+      locals := [("v", "u64", .ref)],
+      nodes := [
+        nd [.atomicBegin "v" (via "h") [via "p", via "v"]] [1],
+        nd [.atomicEnd "v"] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [.scopeExit [["h", "p"]]] [4],
+        nd [retUnit] []] }] }
+
+#eval expectEq "a guard's read of a parameter's target, and a row that leaves it out"
+  ([true, false].map fun reads => (rejectionsOf (guardedByNumber reads), premisesMissed (guardedByNumber reads)))
+  [([], []), ([], ["rowsCover"])]
+
 /-! ## A guard's reads of a key -/
 
 /-- `atomic v = h when v^[k^] is None`, its guard's test written here from

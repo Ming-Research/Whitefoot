@@ -218,13 +218,10 @@ def readOnlyStatement (c : Ctx Ty) (node : Node Ty) : Bool :=
   | _ => false
 
 /-- The reads the guard of a node's atomic statement makes at the point, in
-order: for each place it reads, those that resolve it, then its own, in the
-state in which the statement's binding names the object's state [SHARE-2]. -/
+order (`Ev.guardAccesses`). -/
 def guardReads (kw : KeyWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
   match node.evs with
-  | [.atomicBegin x h g] =>
-    let st := (evStep c st0 (.atomicBegin x h g)).1
-    g.flatMap fun p => resolveAccesses kw c st p ++ [⟨.read, resolve st p, false, some p, none⟩]
+  | [e] => e.guardAccesses kw c st0
   | _ => []
 
 /-- Whether what a guard's test attempts after the reads `acc` is the next
