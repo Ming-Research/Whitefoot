@@ -587,3 +587,23 @@ fn probe(x: u64) -> result: unit pure {
     assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
     assert_eq!(cited, "x / n", "{failure}");
 }
+
+/// Temporary: what the active rules say of a combination whose parts are known.
+#[test]
+fn combinations_of_known_parts() {
+    let head = "fn probe(p: Bool, q: Bool, x: u64, y: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n  requires y < 8_u64;\n} {\n";
+    let cases = [
+        ("band of two known flags", "  if p {\n    if q {\n      if band(p, q) {\n        return 1_u64;\n      }\n      return 2_u64;\n    }\n  }\n  return 0_u64;\n"),
+        ("band of two known comparisons", "  let a = x < 9_u64;\n  let b = y < 9_u64;\n  if band(a, b) {\n    return 1_u64;\n  }\n  return 0_u64;\n"),
+        ("bor of two false flags", "  if p {\n    return 1_u64;\n  }\n  if q {\n    return 2_u64;\n  }\n  if bor(p, q) {\n    return 3_u64;\n  }\n  return 0_u64;\n"),
+        ("band tested twice", "  if band(p, q) {\n    if band(p, q) {\n      return 1_u64;\n    }\n    return 2_u64;\n  }\n  return 0_u64;\n"),
+        ("one name tested twice", "  let both = band(p, q);\n  if both {\n    if both {\n      return 1_u64;\n    }\n    return 2_u64;\n  }\n  return 0_u64;\n"),
+        ("band with one part false", "  if p {\n    return 1_u64;\n  }\n  if band(p, q) {\n    return 2_u64;\n  }\n  return 0_u64;\n"),
+    ];
+    for (name, body) in cases {
+        let source = format!("{head}{body}}}\n{MAIN}");
+        let (verdict, new) = crate::driver::tests::trial_conditions::decided(|| judge(&source, RuleSet::Active));
+        println!("PROBE {name}: new {new:?}; active {}", verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned()));
+    }
+    panic!("the verdicts are printed above");
+}
