@@ -38,7 +38,8 @@ use crate::semantic::kernel::relation::{
     Version,
 };
 use crate::semantic::kernel::state::constants::ConstantStep;
-use crate::semantic::kernel::state::facts::{ClauseRoots, relation_keys};
+use crate::semantic::kernel::state::facts::ClauseRoots;
+use crate::semantic::kernel::state::type_parts::PARTS;
 use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
 use crate::semantic::kernel::state::{
     Evaluated, Point, State, StateFailure, integer_range, truth_tag,
@@ -204,7 +205,11 @@ pub(crate) fn payload(
         Disposition::Refuted => vec![words::change_what_reaches(&construct, &obligation)],
         Disposition::Unproved => match &formed.goal.claim {
             Claim::Clause { roots, .. } => range_routes(walk, state, point, formed, roots, &construct, &obligation)?,
-            _ => routes(walk, state, point, formed, &construct, &obligation)?,
+            claim => {
+                let mut alternatives = routes(walk, state, point, formed, &construct, &obligation)?;
+                alternatives.extend(unbounded_parts(walk, state, point, claim, &construct)?);
+                alternatives
+            }
         },
         Disposition::OverCeiling(_) => vec![words::move_computation_out(&construct, &obligation)],
     };
@@ -281,17 +286,7 @@ fn routes(
         _ => true,
     };
     let mut routes = Vec::new();
-    let values = match &formed.goal.claim {
-        Claim::Relation(relation) => {
-            let mut values = Vec::new();
-            relation_keys(relation, &mut values);
-            values
-        }
-        // [`range_routes`] gives a range clause's.
-        Claim::Clause { .. } => Vec::new(),
-        Claim::Instance(instance) => instance.named(),
-        Claim::Defined(_) => Vec::new(),
-    };
+    let values = formed.goal.claim.named();
     let range = matches!(formed.goal.claim, Claim::Instance(_));
     let requirement = match &formed.goal.claim {
         Claim::Instance(_) => None,
@@ -353,6 +348,28 @@ fn routes(
         Some(condition) => words::add_guard(construct, &condition, obligation),
         None => words::add_match(construct, obligation),
     });
+    Ok(routes)
+}
+
+/// The route for each integer or measure `claim` names that a join left with
+/// no bound because it comes after those of the joined value's type that a join
+/// bounds [STATE-4], which also says so.
+fn unbounded_parts(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    claim: &Claim,
+    construct: &str,
+) -> Result<Vec<String>, StateFailure> {
+    let mut routes = Vec::new();
+    for value in claim.named() {
+        let Some(path) = state.past_bounded_parts(value)? else {
+            continue;
+        };
+        let text = spell(walk, state, point, value)?;
+        let part = if text.contains(DESCRIBED_OPEN) { path } else { text };
+        routes.push(words::bind_before_join(&part, construct, PARTS));
+    }
     Ok(routes)
 }
 

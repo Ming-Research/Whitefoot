@@ -178,6 +178,11 @@ HeaderIterationsKept L8 proved headerIterationsKept
 HeaderSummariesAgree L8 proved headerSummariesAgree
 HeaderInvariantsCovered L8 proved headerInvariantsCovered
 
+# #1903 StateProof/Header/Places.lean: what a header version keeps of the entering one,
+# and what the changed place of a call's row covers
+HeaderVersionReads L8 proved headerVersionReads
+ChangedPlaceCoversRow L8 proved changedPlaceCoversRow
+
 # #1745 StateProof/Header/Binder.lean
 HeaderBinderCovered L8 proved headerBinderCovered
 
@@ -1040,16 +1045,23 @@ ReleasedExactlyOnce L4 open
 FramesAgree L4 open
 
 # #1878 OwnProofs/Stops.lean: the groups of chapter 7's stuck reasons.
-# ownershipStepsProgress_of gives OwnershipStepsProgress from the three open
-# groups, the rows (#1893), the handles (#1894) and the releases (#1895).
+# ownershipStepsProgress_of_open (OwnProofs/HandleStops.lean) gives
+# OwnershipStepsProgress from the two open groups, the rows (#1934) and the
+# releases (#1895).
+# OwnProofs/RowStops.lean: rowStopsExcluded_of gives RowStopsExcluded from the
+# four statements after it (OwnProofs/RowPart.lean): #1935, #1936, #1937, #1938.
 RowStopsExcluded L4 open
-HandleStopsExcluded L4 open
+PartBoundariesHold L4 open
+LaterAccessesDefined L4 open
+TransferAccessesDefined L4 open
+GuardReadsDefined L4 open
+HandleStopsExcluded L4 proved handleStopsExcluded
 ReleaseStopsExcluded L4 open
 MachineStopsExcluded L4 proved machineStopsExcluded
 UnadmittedStopsExcluded L4 proved unadmittedStopsExcluded
 OwnershipStepsProgress L4 open
-# OwnProofs/FirstAccess.lean: firstAccessesDefined takes FramesAgree.
-FirstAccessesDefined L4 open
+# OwnProofs/FirstAccess.lean
+FirstAccessesDefined L4 proved firstAccessesDefined
 
 # #798 DerivationProof/Solve.lean
 DerSolveEqsExact L9 proved derSolveEqsExact
@@ -1134,13 +1146,26 @@ AtomicExclusive L12 open
 StartedStrandIsolated L12 open
 PermissionSeparates L12 open
 
-# #831 ConcurrencyProof/RaceFree.lean
+# #831 ConcurrencyProof/RaceFree.lean, from the four statements of a step
+# below by `chapterTwelveRaceFree_of`
 ChapterTwelveRaceFree L12 open
+
+# #1930 ConcurrencyProof/StrandOrder.lean
+StrandsOrdered L12 open
+ActivationsOrdered L12 open
+BindingsOrdered L12 open
+
+# #1931 ConcurrencyProof/HandleOrder.lean
+HandlesOrdered L12 open
+FrozenWordsOrdered L12 open
+
+# #1932 ConcurrencyProof/StateOrder.lean
+StatesOrdered L12 open
 
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open
 StepsExchangeDiamond L12 open
-OrdersReadBack L12 open
+OrdersReadBack L12 proved ordersReadBack
 
 # #778, with part L1's SameRespectsSteps
 AlikeRespectsSteps L12 open

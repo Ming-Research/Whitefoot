@@ -340,9 +340,11 @@ theorem complete_one {M M' : Machine P} {o : ObjId} {pend : List Pending}
     cases h
     simpa using one_end ended
 
-theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn j b node)
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-      (.atomicEnd n) accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) : Count R (fun _ => 0) m₂ := by
+/-- A strand whose row completes an atomic statement holds the statement's
+object and no other, and the binding of the statement references its state. -/
+theorem ended_statement {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn j b node) :
+    ∃ o x, st.holding = [o] ∧ m.store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩) ∧
+      b.hasAtomic = true ∧ (b.opensOnEntry[j]?).bind id = some (some x) := by
   obtain ⟨hedge, xe, hlast⟩ := T.row.rf.edge
   obtain ⟨k, hk, hedge⟩ := hedge
   have sh0 := (hold_inv T.reach).sh st T.row.hmem
@@ -352,6 +354,12 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
   have hel := end_labels T.row.rf.closed T.row.rf.edges ha T.row.rf.hn hl T.row.rf.steps hlast hedge
   rw [hel.1] at hl
   obtain ⟨o, holds, hroot, _⟩ := (Pr.sh_cons_open T.row.rf.point T.row.rf.body ha hl).mp sh0
+  exact ⟨o, xe, holds, hroot, ha, hl⟩
+
+theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+      (.atomicEnd n) accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) : Count R (fun _ => 0) m₂ := by
+  obtain ⟨o, xe, holds, hroot, ha, hl⟩ := ended_statement T
   -- the state the strand held has the type its creation gave the walk of
   have binder : xe ∈ b.atomicBinders :=
     BinderSet.label_binder j (List.getElem?_eq_some_iff.mp T.row.rf.hn).1 xe hl

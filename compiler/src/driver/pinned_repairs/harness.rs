@@ -371,7 +371,7 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
         .chain(super::draft_contradictory_contracts::DRAFT_CONTRADICTORY_CONTRACTS)
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
-        .chain(std::iter::once(super::draft_sources::over_ceiling()))
+        .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
         .chain(super::draft_expansion::draft_expansion())
 }
 

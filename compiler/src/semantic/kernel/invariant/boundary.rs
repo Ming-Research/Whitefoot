@@ -321,7 +321,7 @@ fn draft_unclaimed(
                 };
                 walk.draft_carried(state, derivation, site.point, formed, carried)?;
             }
-            Err(unsupported) => walk.sources.unformed.push(unsupported),
+            Err(unsupported) => walk.open(site.point, unsupported),
         }
     }
     Ok(())
@@ -846,7 +846,7 @@ pub(crate) fn hold(
         .iter()
         .any(|owed| !owed.carried.path.is_empty() || matches!(owed.carried.invariant.formed, Ok(FormedRelation::Forall(_))))
     {
-        walk.sources.unformed.push(Unsupported::AtomicExit);
+        walk.open(after, Unsupported::AtomicExit);
     }
     let value = state.class(content)?;
     let binder = Binder::Body {

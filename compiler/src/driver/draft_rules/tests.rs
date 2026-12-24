@@ -14,6 +14,8 @@ mod contract_subscript_corners;
 mod contradictory_contracts;
 mod corners;
 mod expansion;
+mod join_part_places;
+mod join_parts;
 mod joined_references;
 mod lock_units;
 mod map_overlap;
