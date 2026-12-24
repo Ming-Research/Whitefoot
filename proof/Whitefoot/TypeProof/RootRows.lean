@@ -2,7 +2,7 @@ import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.Sources
 import Whitefoot.OpProof.Values
 
-/-! # Result types supplied at an operation or prelude use
+/-! # Result types at an operation or prelude use
 
 A template can only introduce fixed heads. The caller supplies every
 variable type and constant. A scalar row either returns one input or

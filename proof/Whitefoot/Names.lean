@@ -20,9 +20,10 @@ The key that orders events is
 DIAG-4's, which changes no verdict and for which `Select` stands.
 
 The PRE-1 records supply the constructors, built-in bounds and callable
-signatures for every module. `L3Params` supplies the operation names,
-results and heap classifications (part L5) and the effect-row subset
-judgment (EFF-2, part L6).
+signatures for every module. `L3Params` supplies the operation names and
+heap classifications (part L5) and the effect-row subset judgment (EFF-2,
+part L6). Typing takes an operation's result from the operation table
+(`opRowType`).
 -/
 
 namespace Kernel

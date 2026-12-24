@@ -1123,8 +1123,8 @@ def operationKinds (name : String) (ks : List L3.Kind) : Bool :=
     | some (.win _) => ks.isEmpty
     | none => true
 
-/-- The supplier sees a type list only after complete expansion and
-agreement with the family's written arity. -/
+/-- The written types an operation's row is read at: a list only after
+complete expansion and agreement with the family's written arity. -/
 def operationTypes (name : String) (xs : List XArg) : Option (List Ty) :=
   if operationKinds name (xs.map XArg.kindOf) then some (XArg.types xs) else none
 

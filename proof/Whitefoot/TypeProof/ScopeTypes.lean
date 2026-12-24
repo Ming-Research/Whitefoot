@@ -3652,9 +3652,10 @@ private theorem inputsAt (res : LookupExtendsResolve) (origin : RecordAt sc sc)
     intro n file decl get
     exact known _ (callRecord v hc get)
 
-/-- An accepted declaration's values lie in its scope once the results
-supplied to its operations and prelude calls do. The checks of the unit's
-own declarations are the only application checks read. -/
+/-- An accepted declaration's values lie in its scope, where the rows of the
+operation table and the prelude signatures keep the types it writes there.
+`ViewProof.value_domain` proves that they do. The checks of the unit's own
+declarations are the only application checks read. -/
 theorem valuesOf (encoding : ArgumentEncoding) (unique : LookupUnique) (lr : LookupByRoleOnly)
     (res : LookupExtendsResolve) (inventory : InventorySources)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u) (applications : UnitApplications pr l3 p)

@@ -17,8 +17,8 @@ show that the hypothesis can be met and is no stronger than needed.
   verdict changes from none to MOD-5.
 - Pair 3 varies an unrelated field's depth while keeping a long
   TYPE-2 cycle and its entire diagnostic unchanged.
-- Pair 4 differs only in a private type of another module that one fixed
-  operation supplier names as a result.
+- Pair 4 differs only in the modifier of another module's private type,
+  while the caller compares an operation's result with itself.
 - Pair 5 changes a foreign recursive call, including one whose recorded
   site names the caller's file.
 - Pair 6 changes whether a bundle selects the library module asked about.

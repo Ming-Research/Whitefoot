@@ -7,8 +7,8 @@ import Whitefoot.TypeProof.Views
 /-! # The typed view of one accepted program
 
 The view relates every reachable instance of an accepted program to its
-typed record. Its premises are the module verdict and the results supplied
-at operations and prelude calls. Nothing is asked of any other program. -/
+typed record. Its premises are the module verdict and the application checks
+of the unit's own declarations. Nothing is asked of any other program. -/
 
 namespace Kernel.L3.ViewProof
 open Modules (Params DeclRef Site TyW)
