@@ -1595,7 +1595,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
         exact eq.trans raw
       refine ⟨⟨root, ?_⟩, ?_⟩
       · intro q a h
-        rcases h with known | ⟨slot, p', id', ss', start', n, hloc, hmap, hn, hq⟩
+        rcases h with known | ⟨slot, p', id', ss', _, start', n, hloc, hmap, hn, hq⟩
         · exact obsKnown.2 _ _ known
         · rw [hl] at hloc
           cases hloc
