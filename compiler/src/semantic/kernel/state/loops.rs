@@ -284,8 +284,7 @@ impl State<'_> {
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
-            | Node::Unspecified
-            | Node::UnspecifiedEnd { .. } => false,
+            | Node::Unspecified => false,
             #[cfg(test)]
             Node::WaitParameter(_) => false,
         };

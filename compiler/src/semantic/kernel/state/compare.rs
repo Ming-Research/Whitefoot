@@ -80,7 +80,7 @@ pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
     }
     let mut conditions = Vec::new();
     for (read_step, written_step) in read.iter().zip(written) {
-        match value_pair(*read_step, *written_step) {
+        match pair(*read_step, *written_step, &|_| true).0 {
             Pair::Same => {}
             Pair::Disjoint => return Overlap::Disjoint,
             Pair::If(condition) => conditions.push(condition),
@@ -124,34 +124,6 @@ const fn range_length(path: &[Step]) -> bool {
         path,
         [.., Step::Range { .. } | Step::Entries(_), Step::Measure(CheckedMeasure::Length)]
     )
-}
-
-/// [`pair`] where the question is what a read finds: a payload is read only
-/// where its variant is held, which a write of another variant's payload
-/// neither is reached under nor changes [STATE-3].
-fn value_pair(read: Step, written: Step) -> Pair {
-    match (read, written) {
-        (Step::Payload { variant: read, .. }, Step::Payload { variant: written, .. }) if read != written => Pair::Disjoint,
-        _ => pair(read, written, &|_| true).0,
-    }
-}
-
-/// Whether a loop's write of a place that ends in `suffix`, the steps after
-/// its unknown steps or all of them, may change what the path `read` finds
-/// [STATE-5]; `from` gives the positions of `read` the steps may stand at.
-/// Below the last one the write may lie at any depth, as `below` says.
-pub(super) fn may_change(read: &[Step], suffix: &[Step], from: &[usize], below: bool) -> bool {
-    below
-        || from.iter().any(|at| {
-            for (read, written) in read[*at..].iter().zip(suffix) {
-                match value_pair(*read, *written) {
-                    Pair::Disjoint => return false,
-                    Pair::Same | Pair::If(_) => {}
-                    Pair::MayOverlap | Pair::IfThenStop(_) | Pair::Contains => return true,
-                }
-            }
-            true
-        })
 }
 
 /// The answer for one step of the read path beside the written path's step

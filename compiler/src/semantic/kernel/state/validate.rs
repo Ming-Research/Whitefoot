@@ -211,7 +211,6 @@ impl State<'_> {
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Unspecified
-            | Node::UnspecifiedEnd { .. }
             | Node::Iteration(_)
             | Node::Binder(_) => {}
             #[cfg(test)]

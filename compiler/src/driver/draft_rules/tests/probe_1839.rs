@@ -21,10 +21,9 @@ fn permissions(source: &str) -> String {
     );
     let groups = recording.finish();
     let mut out = String::new();
-    let Ok(active) = checked else {
-        return "  (rejected)\n".to_owned();
-    };
-    for record in groups.into_iter().filter(|group| group.old.is_some()).flat_map(|group| group.functions) {
+    let active = checked.ok();
+    let rejected = active.is_none();
+    for record in groups.into_iter().filter(|group| rejected || group.old.is_some()).flat_map(|group| group.functions) {
         if !record.function.starts_with("probe") {
             continue;
         }
@@ -36,7 +35,7 @@ fn permissions(source: &str) -> String {
             }
             Err(failure) => out.push_str(&format!("    new {}: failure {}\n", record.function, failure.0)),
         }
-        if let Some(function) = active.named(&record.function) {
+        if let Some(function) = active.as_ref().and_then(|active| active.named(&record.function)) {
             for pair in &function.pairs {
                 out.push_str(&format!(
                     "    old {}: {} | {}: {}\n",
@@ -89,6 +88,10 @@ fn probe_a_joins() {
         out += &look(&format!("1 taken from above, {kind}"), &head("", "  let before = x;\n  if second {\n    set x = x -wrap s.low;\n    set x = before;\n  }\n  let z = y;\n  if first {\n    set z = s.low;\n  }\n  invariant one: z <= y + s.low;\n"), false);
         out += &look(&format!("1 exact in both arms, {kind}"), &head(small, "  let before = x;\n  if second {\n    set x = x + s.low;\n  } else {\n    let other = x + s.low;\n    set x = other;\n  }\n  invariant most: x == before + s.low;\n"), false);
         out += &look(&format!("1 control beyond, {kind}"), &head(small, "  let before = x;\n  if second {\n    set x = x + s.low;\n  }\n  invariant most: x + 1_u64 <= before + s.low;\n"), false);
+    }
+    for (kind, joined, last) in [("joined", true, 9), ("plain", false, 9), ("joined, beyond", true, 8)] {
+        let again = if joined { "  if first {\n    set s = Pair(low: b, high: a);\n  }\n" } else { "" };
+        out += &look(&format!("1 a range fact's premise, {kind}"), &format!("{PAIR}fn probe(v: &[u64], x: u64, a: u64, b: u64, first: Bool) -> result: unit reads(v) contract {{\n  requires x <= 100_u64;\n  requires forall small(k in 0_u64..v^.len): v^[k] <= 9_u64;\n}} {{\n  let s = Pair(low: a, high: b);\n{again}  let before = x;\n  if s.low < 50_u64 {{\n    set x = x + s.low;\n  }}\n  if s.low < 60_u64 {{\n    let top = before + s.low;\n    if top < v^.len {{\n      let seen = v^[x];\n      invariant least: seen <= {last}_u64;\n    }}\n  }}\n  return unit;\n}}\n"), false);
     }
     let need = "fn wipe(part: &[u64]) -> result: unit writes(part) {\n  for (i in 0_u64..part^.len) {\n    set part^[i] = 9_u64;\n  }\n  return unit;\n}\n\nfn need(v: &[u64]) -> result: unit pure contract {\n  requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;\n} {\n  return unit;\n}\n\n";
     for (kind, body) in [
@@ -260,6 +263,9 @@ fn probe_d_rows() {
     let valued = |source: &str| source.replace("fn fill(out: &[u64])", "fn fill(out: &[u64], value: u64)").replace("= 1_u64;", "= value;").replace("&bits^[start..end])", "&bits^[start..end], value: i)");
     out += &look("2 rows, plain, a value of each round", &valued(plain), true);
     out += &look("2 rows, apart", apart, true);
+    out += &look("2 rows, apart, a value of each round", &valued(apart), true);
+    out += &look("2 rows, apart, another multiplicity", &valued(apart).replace("use words times (a", "use count times (a"), true);
+    out += &look("2 rows, apart, a false step", &valued(apart).replace("a + 1_u64 <= b", "a + 2_u64 <= b"), true);
     out += &look("2 rows, plain", plain, true);
     out += &look("2 one step of a comparison", &apart.replace("use words times (a + 1_u64 <= b);", "use (a + 1_u64 <= b);"), true);
     out += &look("2 literal multiplicity", &apart.replace("use words times", "use 4_u64 times"), true);

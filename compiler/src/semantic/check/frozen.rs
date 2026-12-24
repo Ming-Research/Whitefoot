@@ -39,7 +39,7 @@ impl TypeContext<'_> {
     /// Depth-first declaration order, with nominal cycles visited once. Symbolic
     /// parameters are checked again at each concrete instantiation.
     pub(super) fn first_unfrozen_part(&self, ty: CheckedType) -> Result<Option<String>, CheckStop> {
-        let part = self.first_part(ty, true, false, |types, ty| {
+        let part = self.first_part(ty, false, false, |types, ty| {
             let CheckedType::Nominal(id) = ty else {
                 return Ok(false);
             };
@@ -120,8 +120,7 @@ impl TypeContext<'_> {
         state: CheckedType,
         handle: super::super::model::NominalId,
     ) -> Result<Option<String>, CheckStop> {
-        let draft = self.declarations.rule_set() == crate::RuleSet::Draft;
-        let part = self.first_part(state, draft, true, |_, ty| {
+        let part = self.first_part(state, false, true, |_, ty| {
             Ok(ty == CheckedType::Nominal(handle))
         })?;
         self.record_property(Question::OwnHandle, state, None, part.is_none(), |r| {
