@@ -92,6 +92,7 @@ structure TRow where
   releaseAction : Bool := false
   state : Option String := none
   readOnly : Bool := false
+  keyed : Bool := false
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -171,6 +172,8 @@ def rows : List TRow := [
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
   { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "Opt<u64>", copy := true, variants := [[], ["u64"]] },
+  { name := "Map<u64>", elem := some "Opt<u64>", releaseAction := true, keyed := true },
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
 
@@ -203,6 +206,7 @@ def cells : TypeCells T where
   word := "u64"
   state t := (row t).state
   readOnly t := (row t).readOnly
+  keyed t := (row t).keyed
 
 /-! ## Values -/
 
@@ -339,6 +343,7 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
   | .one q, .field i => k (.one (q.below [i]))
   | .one q, .payload _ i => k (.one (q.below [i]))
   | .one q, .measure m => k (.one (q.below [m]))
+  | .one q, .key i => withSym b act i fun n => k (.one (q.below [Layout.slots, n]))
   | .one q, .index t i =>
     withSym b act i fun n => withShape t q fun h c => k (.one (q.below [Layout.slots, (subscriptOf t).slot h c n]))
   | .elems _ es, .index _ i =>
@@ -685,7 +690,7 @@ def valOf (vals : Vals) (act : ActId) (s : Sym) : Nat :=
 def nodeSyms (node : Node T) : List Sym :=
   (node.evs.flatMap Ev.places).flatMap fun p =>
     p.steps.flatMap fun
-      | .index _ i | .segment _ i | .page _ i => [i]
+      | .index _ i | .key i | .segment _ i | .page _ i => [i]
       | .range _ lo hi => [lo, hi]
       | _ => []
 

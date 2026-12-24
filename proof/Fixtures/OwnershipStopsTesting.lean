@@ -191,6 +191,34 @@ def assignsAtSubscript (moved : String) : Lowered :=
           nd [.scopeExit [["a", "i", "j"]]] [5],
           nd [retStatus 0] []] }] }
 
+/-- A map's entry updated by a function that returns `v`. -/
+def updatesEntry (v : Owned) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("m", "Map<u64>", .own)],
+        nodes := [
+          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+          nd [.update (at_ "m" [.key 0]) 1 [] []] [2],
+          nd [.scopeExit [["m"]]] [3],
+          nd [retStatus 0] []] },
+      { params := [("x", "Opt<u64>", .own)], result := some "Opt<u64>",
+        nodes := [nd [.ret (some (.leaf (lit v))) none] []] }] }
+
+/-- A map's entry assigned `v`. -/
+def assignsEntry (v : Owned) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("m", "Map<u64>", .own)],
+        nodes := [
+          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+          nd [.assign (at_ "m" [.key 0]) (.leaf (lit v)), .scopeExit []] [2],
+          nd [.scopeExit [["m"]]] [3],
+          nd [retStatus 0] []] }] }
+
+#eval IO.println s!"Probe {[updatesEntry, assignsEntry].map fun f => [false, true].map fun heap =>
+  let L := f (.agg heap 1 (.full (u 5) .nil))
+  ((OwnStops.stop L).map fun (w, s) => (w, reprStr s, reprStr (siteGroup s w)), missed L)}"
+
 def suspects : List (String × Lowered) :=
   [("a read-only header, a block that assigns the state", assignsState true),
    ("a read-only header, a block that updates the state", updatesState true),
