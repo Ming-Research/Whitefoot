@@ -277,7 +277,7 @@ theorem emit_store_emit (m : Machine P) (t u : Store) (s : StrandId) (ks ks' : L
     ({ (({ m with store := t } : Machine P).emit s ks) with store := u } : Machine P).emit s ks' =
       ({ m with store := u } : Machine P).emit s (ks ++ ks') := by
   unfold Machine.emit Machine.noteBindings
-  cases hr : m.record <;> simp [hr, Machine.originOf, Machine.strand?, List.foldl_append]
+  cases m.record <;> simp [Machine.originOf, Machine.strand?, List.foldl_append]
 
 /-- The same of the writes of places in order (`writePairs`). -/
 theorem writesAlike {s : StrandId} {hs : List ObjId} : ∀ (ps : List (Place × Held)) {m n m' : Machine P},
@@ -1268,7 +1268,7 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact ((h.emit _ (StepWalk.fixedExit _ _)).drop ⟨x, hs, .inl ⟨_, hp⟩⟩).set _
   row := fun h ok => ⟨h.1.row ok, h.2.row h.1 ok⟩
   set := fun h hs hid ow fr ad av fu => ⟨(frameWalk c env s).set h.1 hs hid ow fr ad av fu, h.2.set _⟩
-  emit := fun h quiet => ⟨h.1.emit _ _, h.2.emit _ quiet⟩
+  emit := fun h quiet _ => ⟨h.1.emit _ _, h.2.emit _ quiet⟩
   ended := fun h => ⟨(frameWalk c env s).ended h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
   drop := fun h d => ⟨h.1.drop _, h.2.drop d⟩

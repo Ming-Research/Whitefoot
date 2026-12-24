@@ -18,6 +18,7 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::certificate::{self, rejection::{Condition, Rejection}};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
+use crate::semantic::kernel::invariant::identity::Position;
 use crate::semantic::kernel::invariant::limit::carried;
 use crate::semantic::kernel::invariant::{Subject, lift};
 use crate::semantic::kernel::number::Num;
@@ -28,7 +29,7 @@ use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
-use crate::semantic::kernel::sources::{Answer, Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
+use crate::semantic::kernel::sources::{Answer, Claim, Drafted, ExitAnswer, Goal, Slot, Sources};
 use crate::semantic::kernel::state::facts::{ClauseRoot, Fact, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::{Step, ValueId};
@@ -40,6 +41,7 @@ mod corners;
 mod enumeration;
 mod identity;
 mod limit;
+mod positions;
 
 /// `Leaf` declares an invariant, `Mid` one of its own over a `Leaf` part,
 /// and `Top` none, over a `Mid` and a `Leaf`.
@@ -202,12 +204,18 @@ fn local_root(kept: &KeptForm, statement: usize) -> IrRootId {
     root(&kept.form, IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding)))
 }
 
-/// The goals the walk drafted at `at` as carried invariants no record owes.
-fn carried_drafts(sources: &Sources, at: Point) -> Vec<Claim> {
+/// The goals of the carried set that answer no record of the active checker.
+fn unrecorded(sources: &Sources) -> impl Iterator<Item = &Drafted> {
     sources
         .draft_only
         .iter()
-        .filter(|drafted| drafted.kind == DraftKind::CarriedInvariant && drafted.point == at)
+        .filter(|drafted| drafted.carried.as_ref().is_some_and(|carried| !sources.keys.contains(&carried.key)))
+}
+
+/// The claims of the goals of the carried set at `at` that answer no record.
+fn carried_drafts(sources: &Sources, at: Point) -> Vec<Claim> {
+    unrecorded(sources)
+        .filter(|drafted| drafted.point == at)
         .map(|drafted| drafted.answer.goal.claim.clone())
         .collect()
 }
@@ -435,7 +443,7 @@ fn carried_invariants_hold_from_the_entry_after_the_written_requirements() {
 /// [REL-3] a call owes its callee's carried requirements: the record the
 /// active checker forms for a struct's own invariant is answered over the
 /// argument's referent before the call, and each part's invariant, which
-/// no record owes, is drafted in the carried set's order.
+/// has no record, is a goal in the carried set's order.
 #[test]
 fn a_call_owes_its_callees_carried_requirements() {
     let items = format!("{LEAVES}{NEED}");
@@ -497,8 +505,7 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
     let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
     assert_eq!(answer.goal.claim, at_most_claim(field, 9), "over the returned value");
     assert!(
-        carried_drafts(&sources, return_point(&form.form)).is_empty()
-            && sources.draft_only.iter().all(|drafted| drafted.kind != DraftKind::CarriedInvariant),
+        unrecorded(&sources).next().is_none(),
         "a record owes each: {:?}",
         sources.draft_only
     );
@@ -1051,44 +1058,37 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
     }
 }
 
-/// [REL-3, SHARE-2] a type invariant owed at an edge that leaves an atomic
-/// block is listed, the state modelling no such edge yet (item #477): each
-/// record the active checker forms there, which the record's place in the
-/// atomic statement identifies, and, for a state that carries an invariant
-/// no record owes, its hold once.
+/// [REL-3, SHARE-2, STATE-2] each edge that leaves an atomic block owes the
+/// invariants of the state the statement holds, over what the block left in
+/// it: the record of the state's own invariant takes the answer, and an
+/// invariant of a part, which no record owes, is listed alone. A write
+/// through the binding is a write of the held object, so the value judged is
+/// the written one.
 #[test]
-fn an_atomic_exit_is_listed_unsupported() {
+fn an_atomic_exit_owes_the_held_states_invariants() {
     with_sources_of(RESET, "reset", &mut proved(), |kept, _, sources| {
         let records = records_of(kept, RecordKind::AtomicExit);
-        assert!(!records.is_empty(), "the atomic block's end owes Tally's invariant");
-        for record in records {
-            assert!(
-                sources.unanswered.contains(&(record, Unsupported::AtomicExit)),
-                "{:?}",
-                sources.unanswered
-            );
-        }
-        assert!(
-            !sources.unformed.contains(&Unsupported::AtomicExit),
-            "Tally's own invariant is the record's: {:?}",
-            sources.unformed
-        );
+        let [record] = records.as_slice() else {
+            panic!("the atomic block's end owes Tally's invariant once: {records:?}");
+        };
+        assert!(sources.unanswered.is_empty() && sources.unformed.is_empty(), "{sources:?}");
+        let Slot::One(answer) = &sources.answers[*record as usize] else {
+            panic!("the record's answer: {:?}", sources.answers[*record as usize]);
+        };
+        assert_eq!(answer.outcome, Outcome::Proved);
     });
     with_sources_of(&format!("{LEAVES}{SHELF}"), "wipe", &mut proved(), |kept, _, sources| {
         assert!(
             records_of(kept, RecordKind::AtomicExit).is_empty(),
             "no record owes Leaf's invariant through Shelf's part"
         );
-        assert_eq!(
-            sources
-                .unformed
-                .iter()
-                .filter(|why| **why == Unsupported::AtomicExit)
-                .count(),
-            1,
-            "the hold lists its exits once: {:?}",
-            sources.unformed
-        );
+        let owed = sources
+            .draft_only
+            .iter()
+            .filter_map(|goal| goal.carried.as_ref())
+            .map(|carried| (carried.position, carried.key.role.clone()))
+            .collect::<Vec<_>>();
+        assert_eq!(owed, [(Position::Target(0), "carried-atomic:0:f0".to_owned())]);
     });
 }
 

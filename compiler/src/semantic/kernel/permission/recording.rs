@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::sources::Names;
+use super::super::sources::obligations::{self, RecordKind};
 use super::super::state::{StateFailure, Types};
 use crate::semantic::analysis_form::AnalysisInputs;
 use super::accumulate::Summaries;
@@ -63,6 +64,7 @@ struct Group {
     derived_consts: Vec<DerivedConst>,
     constants: Vec<CheckedConstant>,
     boundaries: Vec<Boundary>,
+    handles: Vec<bool>,
     bodies: BTreeMap<u32, Body>,
     spellings: HashMap<NodePath, Spelling>,
     old: Option<Vec<OldVerdict>>,
@@ -177,6 +179,7 @@ pub(crate) fn open_group(
     callees: &[EntailmentCallee],
     types: Types<'_>,
     boundaries: Vec<Boundary>,
+    handles: Vec<bool>,
 ) {
     SINK.with(|current| {
         let mut current = current.borrow_mut();
@@ -191,6 +194,7 @@ pub(crate) fn open_group(
             derived_consts: types.derived_consts.to_vec(),
             constants: types.constants.to_vec(),
             boundaries,
+            handles,
             ..Group::default()
         });
         *group = Some(recorded.groups.len() - 1);
@@ -199,13 +203,21 @@ pub(crate) fn open_group(
 
 /// Keeps one built function's analysis phase in this thread's group, and
 /// what the fact sources read where a counted loop of it carries a
-/// separation certificate.
+/// separation certificate or a header invariant.
 pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) {
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };
-    let certified = function.range_facts.loops.values().any(|range| range.apart.is_some());
-    let sourced = certified.then(|| Sourced {
+    let judged_alone = function
+        .range_facts
+        .loops
+        .values()
+        .any(|range| range.apart.is_some() || !range.invariants.is_empty())
+        || function
+            .obligations
+            .iter()
+            .any(|record| obligations::kind(function, record) == RecordKind::HeaderInvariant);
+    let sourced = judged_alone.then(|| Sourced {
         contracts: inputs.contracts.clone(),
         names: Names::of(function, form, inputs),
     });
@@ -321,6 +333,7 @@ fn judge_group(group: Group) -> GroupRecord {
         },
         bodies: &group.bodies,
         boundaries: &group.boundaries,
+        handles: &group.handles,
     };
     let mut functions = Vec::new();
     let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));

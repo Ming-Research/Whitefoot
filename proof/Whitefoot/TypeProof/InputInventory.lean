@@ -245,9 +245,9 @@ theorem placeSums_eq {t : Ty} (h : Known key t) :
       exact List.map_congr_left fun u hu => ih u hu (args u hu)
     simp only [placeSums, hl, A.places d hd (capOf cs), ownPlaceSum_eq A h]
 
-theorem placeSumAt_eq {t : Ty} (h : Known key t) (s : ValuePlace) :
-    placeSumAt ia t s = placeSumAt ib t s := by
-  simp only [placeSumAt, placeSums_eq A h]
+theorem placeSumIn_eq {t : Ty} (h : Known key t) (s : ValuePlace) :
+    placeSumIn ia (placeSummaries ia) t s = placeSumIn ib (placeSummaries ib) t s := by
+  simp only [placeSumIn, placeSums_eq A h]
 
 omit A in
 theorem flatMap_congr' {α β : Type} {l : List α} {f g : α → List β} (h : ∀ x ∈ l, f x = g x) :

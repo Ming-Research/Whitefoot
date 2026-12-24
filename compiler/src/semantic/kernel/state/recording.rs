@@ -67,8 +67,24 @@ pub(crate) struct SourcesRun {
 pub(crate) struct JudgedSources {
     pub(crate) sources: Sources,
     pub(crate) kinds: Vec<RecordKind>,
+    /// The judgments of places that stand behind each record.
+    pub(crate) judgments: Vec<Vec<u32>>,
     /// Each local invariant's name and the index of its answer.
     pub(crate) locals: Vec<(String, usize)>,
+}
+
+impl JudgedSources {
+    pub(crate) fn of(function: &CheckedFunction, sources: Sources, locals: Vec<(String, usize)>) -> Self {
+        let records = || function.obligations.iter();
+        Self {
+            sources,
+            kinds: records().map(|record| obligations::kind(function, record)).collect(),
+            judgments: records()
+                .map(|record| sources::separations::judgments(function, record).unwrap_or_default().to_vec())
+                .collect(),
+            locals,
+        }
+    }
 }
 
 /// The active checker's answer to each record of one function.
@@ -358,11 +374,8 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     };
     if judged_only {
         let judged = held.then(|| {
-            sources::judged(function, form, inputs, Shortcuts::On, vacuity).map(|(sources, _)| JudgedSources {
-                kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
-                sources,
-                locals: Vec::new(),
-            })
+            sources::judged(function, form, inputs, Shortcuts::On, vacuity)
+                .map(|(sources, _)| JudgedSources::of(function, sources, Vec::new()))
         });
         recorded.lock().unwrap_or_else(PoisonError::into_inner).records.push(StateRecord {
             function: function.name.clone(),
@@ -530,11 +543,6 @@ fn judge_twice(
         )));
     }
     let audit = sources::audit::audit(&mut state, function, &first)?;
-    let kinds = function
-        .obligations
-        .iter()
-        .map(|record| obligations::kind(function, record))
-        .collect();
     let mut locals = Vec::new();
     for instruction in form.blocks.iter().flat_map(|body| &body.instructions) {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(crate::ir::IrProof::SourceProof(proof))) = instruction
@@ -545,7 +553,7 @@ fn judge_twice(
             locals.push((proof.name.clone(), index));
         }
     }
-    Ok((JudgedSources { sources: first, kinds, locals }, audit))
+    Ok((JudgedSources::of(function, first, locals), audit))
 }
 
 /// Records what the active checker answered for each record of `function`
