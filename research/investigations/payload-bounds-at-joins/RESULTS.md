@@ -309,8 +309,8 @@ of the seconds.
 
 Arm Own is built in the new checker, in `derive/join.rs` and
 `derive/join/parts.rs`. The numbers here are of [run
-51463101350](https://github.com/Ming-Research/Whitefoot/actions/runs/51463101350),
-scratch commit `158403b34` over `cb8aeb9e1`, unless another run is named. The
+51471445034](https://github.com/Ming-Research/Whitefoot/actions/runs/51471445034),
+scratch commit `4d0e633c1` over `970798e3d`, unless another run is named. The
 scratch commits alone have the switches named here. The build bounds the first
 512 integers and measures of each joined value's type, as STATE-4 now says.
 
@@ -320,12 +320,16 @@ with the range clauses (#1664), so its bounds are more than in the runs above:
 
 | | Literals: main, lengths, all | Seconds: main, lengths, all | All over main | All over lengths, seconds |
 | --- | --- | --- | --- | --- |
-| Firn | 2,872,535, 2,969,431, 3,051,894 | 9.62, 9.84, 9.97 | literals +6.2%, seconds +3.6% | +1.3% |
-| Halo | 1,013,572, 1,022,761, 1,063,846 | 13.40, 13.47, 13.67 | literals +5.0%, seconds +2.0% | +1.5% |
-| Snowghost | 3,120,338, 3,194,861, 3,266,956 | 5.90, 6.17, 6.29 | literals +4.7%, seconds +6.5% | +1.9% |
+| Firn | 2,882,657, 2,979,651, 3,077,960 | 14.17, 14.35, 14.58 | literals +6.8%, seconds +2.9% | +1.6% |
+| Halo | 1,023,560, 1,032,755, 1,084,872 | 11.73, 11.77, 11.90 | literals +6.0%, seconds +1.5% | +1.1% |
+| Snowghost | 3,157,199, 3,231,414, 3,324,730 | 6.04, 6.30, 6.46 | literals +5.3%, seconds +7.0% | +2.4% |
 
-This is the first build over main's joins that leave contradictory inputs out
-(#1704). Before it, the literals were +3.7%, +3.4% and +5.3% in three builds, and
+This is the first build over main's windows whose length after a storage row is a
+sum of what the call was given (#1886). The build before it, the first over
+main's joins that leave contradictory inputs out (#1704), added 6.2%, 5.0% and
+4.7% of the literals and 3.6%, 2.0% and 6.5% of the seconds (run 51463101350).
+The runs were on processors of different models, so seconds compare only within
+a row. Before #1704, the literals were +3.7%, +3.4% and +5.3% in three builds, and
 the seconds +4.1%, +2.6% and +7.2% before the ceiling (run 51350125602), +4.5%,
 +3.5% and +7.2% before main's joins that stop at the atoms' ceiling (#1775, run
 51383513047), and +4.1%, +4.7% and +7.7% after them (run 51424790960).
@@ -373,7 +377,7 @@ every integer and measure below each joined value from its type, takes a measure
 where STATE-4 does, where some input reads it, leaves nothing out, and compares
 the recorded and carried bounds, under the same ceiling. They are the same at all
 12,893 joins of the three programs, at the 1,800 of the ledger walk, and at the
-41,857 of `kernel_corpus`, the chains and the other suites below. The bounds of
+42,074 of `kernel_corpus`, the chains and the other suites below. The bounds of
 each join are also computed with no ceiling: they are the same at every join of
 the three programs, and differ at 1 join of the ledger walk, the one of the
 case past the ceiling, and at 14 of the suites. Three of these are in the two
@@ -523,7 +527,7 @@ rewritten:
 | no measure below a subscript | 1 accept case, `state4-pos-a-row-s-length-is-kept-over-two-joins` |
 
 Without a defect no case is caught. `kernel_corpus`, `redundancy_corpus`,
-`relation_formation`, `driver::draft_rules` and `semantic::` pass (3,085 tests),
+`relation_formation`, `driver::draft_rules` and `semantic::` pass (3,155 tests),
 and so does the ledger walk.
 
 The first build counted a value as one of the fork only where a fact there named
