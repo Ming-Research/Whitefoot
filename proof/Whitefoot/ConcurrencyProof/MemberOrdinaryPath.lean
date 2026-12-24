@@ -235,25 +235,25 @@ theorem State.changed (h : State m u) (ctx : ∀ x, IsContext u x → IsContext 
 
 theorem State.write (h : State m u) (alive : HeldLive.All u) (counted : HandlesCountedIn u)
     {a : Strand P} (ha : a ∈ u.strands) (active : a.completed = false)
-    {p : Place} (issued : Issued m u a p)
+    {p : Place} (issued : Issuable m u a p)
     (mem : st ∈ u.strands) (live : st.completed = false) (ord : OrdinaryRoot p.root)
     (loc : Local m st.id p) (held : ∀ o, p.root = .state o → o ∈ st.reach.holding) :
     Same m st.id a.id := by
   cases root : p.root with
   | word | frozen => rw [root] at ord; cases ord
   | constant n =>
-    rcases issued with ⟨permit, _⟩ | ⟨k, q, eq, _⟩
+    rcases issued with permit | ⟨k, q, eq, _⟩
     · exact (permit.mutableRoot n root).elim
     · rw [root] at eq
       cases k <;> cases eq
   | binding act n =>
-    rcases issued with ⟨permit, _⟩ | ⟨k, q, eq, _⟩
+    rcases issued with permit | ⟨k, q, eq, _⟩
     · exact (loc _ _ root).trans (permit.loc _ _ root).symm
     · rw [root] at eq
       cases k <;> cases eq
   | state obj =>
     obtain ⟨r, hr, sr, owns⟩ := (h.support st mem live).2 obj (held obj root)
-    rcases issued with ⟨permit, _⟩ | ⟨k, q, eq, absent⟩
+    rcases issued with permit | ⟨k, q, eq, absent⟩
     · rcases permit.held obj root with reach | zero
       · obtain ⟨d, hd, ad, owns'⟩ := (h.support a ha active).2 obj reach
         have eq := h.exclusive r hr d hd obj owns owns'
@@ -315,7 +315,7 @@ theorem Move.during (h : Move m u v s) (prior : State m u) (alive : HeldLive.All
     have ok := (log.events he).2.2
     rw [kind] at ok
     rw [← idOf look]
-    exact prior.write alive counted (List.mem_of_find?_eq_some look) active (ok.2 write)
+    exact prior.write alive counted (List.mem_of_find?_eq_some look) active (Issued.issuable (ok.2 write))
       hb unfinished ord loc held
 
 /-- A step of a strand, or the host's production of a waiting strand's

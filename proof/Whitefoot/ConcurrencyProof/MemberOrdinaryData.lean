@@ -365,6 +365,14 @@ def Issued (m u : Machine P) (st : Strand P) (p : Place) : Prop :=
   (Writable m u st p ∧ ((∀ o, p.root = .state o → o ∈ st.reach.holding) ∨ Cleans u st.id p)) ∨
     ∃ k : ObjKind, ∃ o, p.root = k.root o ∧ u.obj? o = none
 
+/-- A place the strand may write, now or once the work it owes drains, or the
+root of an object no step has created. -/
+def Issuable (m u : Machine P) (st : Strand P) (p : Place) : Prop :=
+  Writable m u st p ∨ ∃ k : ObjKind, ∃ o, p.root = k.root o ∧ u.obj? o = none
+
+theorem Issued.issuable {p : Place} (h : Issued m u st p) : Issuable m u st p :=
+  Or.imp_left And.left h
+
 /-- An access a step makes: a place on the strand's side of each context
 boundary, which the strand may write where the access writes. -/
 def Allowed (m u : Machine P) (st : Strand P) (a : Access) : Prop :=
