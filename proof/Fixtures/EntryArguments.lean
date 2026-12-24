@@ -553,7 +553,7 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
   args := by
     intro b body
     obtain rfl := Option.some.inj body
-    refine ⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_⟩, by decide +kernel, ?_, ?_⟩
+    refine ⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel, ?_, ?_⟩
     · intro x t param v arg
       obtain ⟨rfl, rfl⟩ := mixed_ref param
       obtain rfl := mixed_r arg
@@ -567,11 +567,15 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
     · intro x t param v arg
       obtain ⟨rfl, rfl⟩ := mixed_ref param
       obtain rfl := mixed_r arg
-      exact ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl⟩
+      exact ⟨Or.inl ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl⟩
     · intro x t param v arg
       obtain ⟨rfl, rfl⟩ := mixed_ref param
       obtain rfl := mixed_r arg
       rfl
+    · intro x t param _ q ks arg
+      obtain ⟨rfl, rfl⟩ := mixed_ref param
+      obtain ⟨rfl, _⟩ := Held.ref.inj (mixed_r arg)
+      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
     · rintro q ⟨x, _, e, get, key⟩
       have plain : mixedStart.args.all (fun a => decide (a.2.selectors = [])) = true := by decide +kernel
       rcases Machine.start_root?_some get with held | ⟨_, _, _, eq, _⟩
@@ -645,6 +649,87 @@ example : ¬ Realized constantWritten lentConstant lentConstant_formed := by
   exact (h.args _ rfl).constants _ (List.contains_iff_mem.mp written) "c" rfl
 -- The machine stops at that write.
 #guard (ran constantWritten lentConstant).ended.isNone
+
+/-! A reference to a descriptor word, which a caller passes to a parameter
+the row only reads [TYPE-2]. -/
+
+/-- `main(r: &u64, q: &u64)` copies what `r` selects to where `q` points. -/
+def copiesNumber : Lowered :=
+  { prog := [{
+      params := [("r", "u64", .ref), ("q", "u64", .ref)], row := [rowReads "r", rowWrites "q"],
+      nodes := [nd [.assign (via "q") (.leaf (bare (via "r")))] [1], nd [retStatus 0] []] }] }
+
+/-- The caller lends two places of `w`, a storage of one element and capacity
+2, and of the number `k`. -/
+def copiesFrom (r q : Place) : EntryStart :=
+  { args := [("r", .ref r), ("q", .ref q), (entryName "r", .ref r), (entryName "q", .ref q)],
+    caller := [("w", slotsOf (u 1) (u 2)), ("k", u 9)] }
+
+/-- The length of `w`. -/
+def lentWord : Place := (lent "w").below [Layout.len]
+
+#guard exitOf (ran copiesNumber (copiesFrom lentWord (lent "k"))) == some 0
+#guard (ran copiesNumber (copiesFrom lentWord (lent "k"))).store.root? (lent "k").root == some (.owned (u 1))
+
+/-- The types of the bindings `copiesFrom` gives the caller. -/
+def wordTypes : NodeMap Pt T where
+  node := some
+  caller x := if x == "w" then some "Slots<u64>" else if x == "k" then some "u64" else none
+  object _ := none
+
+theorem writtenWord_formed : (copiesFrom (lent "k") lentWord).Formed := formed_of_check (by decide +kernel)
+
+/-- The arguments of an entry that reads a word are what part L4 asks of
+them. -/
+theorem readWord_values :
+    ArgumentValues cells (startWith copiesNumber (copiesFrom lentWord (lent "k"))).store
+      (stackRootTy copiesNumber.prog wordTypes [] (startWith copiesNumber (copiesFrom lentWord (lent "k"))).store)
+      (copiesNumber.prog.getD 0 {}) (copiesFrom lentWord (lent "k")).args := by
+  have param : ∀ {x : String} {t : T} {mode : BindMode}, (x, t, mode) ∈ (copiesNumber.prog.getD 0 {}).params →
+      mode = .ref ∧ t = "u64" ∧ (x = "r" ∨ x = "q") := by
+    intro x t mode mem
+    have mem : (x, t, mode) ∈ [("r", ("u64" : T), BindMode.ref), ("q", "u64", .ref)] := mem
+    simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
+    rcases mem with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, .inl rfl⟩
+    · exact ⟨rfl, rfl, .inr rfl⟩
+  have arg : ∀ {x : String} {v : Held}, (x, v) ∈ (copiesFrom lentWord (lent "k")).args →
+      (x = "r" → v = .ref lentWord) ∧ (x = "q" → v = .ref (lent "k")) := by
+    intro x v mem
+    have all : (copiesFrom lentWord (lent "k")).args.all (fun a =>
+        (a.1 != "r" || decide (a.2 = .ref lentWord)) && (a.1 != "q" || decide (a.2 = .ref (lent "k")))) = true := by
+      decide +kernel
+    have here := List.all_eq_true.mp all _ mem
+    simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq] at here
+    exact ⟨fun eq => here.1.resolve_left (fun ne => ne eq), fun eq => here.2.resolve_left (fun ne => ne eq)⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro x t mem
+    exact nomatch (param mem).1
+  · intro x t mem v held
+    obtain ⟨_, rfl, rfl | rfl⟩ := param mem
+    · obtain rfl := (arg held).1 rfl
+      exact ⟨Or.inr ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl⟩
+    · obtain rfl := (arg held).2 rfl
+      exact ⟨Or.inl ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl⟩
+  · intro x t mem v held
+    obtain ⟨_, rfl, rfl | rfl⟩ := param mem
+    · obtain rfl := (arg held).1 rfl
+      rfl
+    · obtain rfl := (arg held).2 rfl
+      rfl
+  · intro x t mem written q ks held
+    obtain ⟨_, rfl, rfl | rfl⟩ := param mem
+    · exact absurd written (by decide +kernel)
+    · obtain ⟨rfl, _⟩ := Held.ref.inj ((arg held).2 rfl)
+      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+-- A word where the row writes, whose place is no part of its root's type.
+example : ¬ EntryRealized (P := Pt) (⟨copiesNumber, copiesFrom (lent "k") lentWord, writtenWord_formed⟩ : Started Lowered)
+    cells copiesNumber.prog wordTypes := by
+  intro h
+  have part := (h.args _ rfl).values.parts "q" "u64" (List.mem_cons_of_mem _ List.mem_cons_self) (by decide +kernel)
+    lentWord [] (List.mem_cons_of_mem _ List.mem_cons_self)
+  exact absurd part.typed (by decide +kernel)
 
 /-! ## The conformance case whose entry takes two `Args` -/
 

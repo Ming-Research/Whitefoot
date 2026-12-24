@@ -632,6 +632,13 @@ private theorem keysLive (hk : KeysBelow n u) {r : Root} (below : RootBelow n r)
     (hw : u.root? r = some w) : selectorRootsLive v w = selectorRootsLive u w :=
   own_all_congr fun q hq => by rw [h.get (hk r w below hw q hq)]
 
+include ha hr ht in
+private theorem bindingWords (tc : TypeCells Ty) (t : Ty) (x : String) :
+    bindingWord tc v rt' act t x = bindingWord tc u rt act t x := by
+  refine bindingWord_congr (h.binding ha x) fun p ks hw => ?_
+  have hs : SelectionBelow n (Held.ref p ks).sel? := hr _ (ov_root?_mem hw) ha
+  exact ⟨ht p.root hs, h.get (q := ⟨p.root, []⟩) hs⟩
+
 include ha hr in
 omit [DecidableEq Ty] in
 private theorem fits (hk : KeysBelow n u) {extra : List Place} (outside : Outside n extra)
@@ -700,7 +707,8 @@ theorem frame (hk : KeysBelow n u) {extra : List Place} (outside : Outside n ext
   refine ⟨⟨⟨h.fits ha hr hk outside hf, h.owners ha (extra := extra) ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
     List.all_eq_true.mpr ?_⟩
   · simpa only [rowsApartHeld, h.binding ha] using hap
-  · simpa only [refsTyped, entriesTyped, holderTyped, h.bindingType ha hr ht] using hty
+  · simpa only [refsTyped, entriesTyped, holderTyped, argTyped, h.bindingType ha hr ht,
+      h.bindingWords ha hr ht] using hty
   · intro g hg
     cases hi : g.invalid with
     | some => rfl
@@ -1046,7 +1054,7 @@ private theorem start_lent (reach : R.Reached (Machine.start R.code)) :
     WritesLent R (Machine.start R.code : Machine P).store (Code.entryStart (P := P) R.code).act
       ((R.nodeOf (Code.entry R.code)).map Prod.fst) := by
   intro i b eq body q hq
-  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.2.1
+  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
   rw [point] at eq
   obtain rfl : 0 = i := Option.some.inj eq
   have real := StartState.realized reach.1

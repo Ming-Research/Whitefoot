@@ -81,7 +81,7 @@ open StartState
 theorem startAgrees : StartAgrees := by
   intro C P Ty code dec R reach
   have real := reach.1
-  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.2.1
+  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.1
   refine ⟨rfl, ?_⟩
   intro _ s strand found
   have mem : strand ∈ [({ id := [], frames := [frame R.code] } : Strand P)] := List.mem_of_find?_eq_some found
@@ -114,7 +114,7 @@ theorem startAgrees : StartAgrees := by
 theorem startShares : StartShares := by
   intro C P Ty code dec R reach live s strand found g hg
   have real := reach.1
-  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.2.1
+  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.1
   have agrees := (startAgrees C P Ty R reach).2 live s strand found
   have mem : strand ∈ [({ id := [], frames := [frame R.code] } : Strand P)] := List.mem_of_find?_eq_some found
   obtain rfl := List.mem_singleton.mp mem
@@ -150,7 +150,7 @@ theorem startShares : StartShares := by
           | range base es =>
             obtain rfl := Option.some.inj sel
             exact outside R.code one (.inr (List.mem_append_left _ (by simp [Held.support, Held.base]))) y
-        exact (RowShares.selectionTyped_rt (types (R := R) (f := frame R.code) rfl free) t).trans typed)
+        exact (SharesKept.arg_moved (types (R := R) (f := frame R.code) rfl free) rfl).trans typed)
     args.keys
   refine ⟨⟨0, 0, b, a', G, point, body, state', shared⟩, SharesKept.Idle.prepared fun i w root => ?_⟩
   rw [store_eq R.code] at root

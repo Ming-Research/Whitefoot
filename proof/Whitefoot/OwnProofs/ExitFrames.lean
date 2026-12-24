@@ -55,7 +55,7 @@ def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := by
-    have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.2.1
+    have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     have entry : Entry R (Code.entry R.code) (Code.entryStart (P := P) R.code).args :=
       ⟨0, point, StartState.names reach.1⟩
     rw [StartState.store_eq R.code]

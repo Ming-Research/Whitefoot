@@ -121,7 +121,7 @@ theorem Here.occupied_at (H : Here d pre e post s prior) {a : AState Ty} {u : St
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨sel, _, mem, fresh, _⟩ := operand p hp
   obtain ⟨T0, hT0⟩ := root_typed ty
-  obtain ⟨T, Z, cov, whole, same⟩ := H.cover_at M bef ev hp ready noPart noState locs hT0
+  obtain ⟨T, Z, cov, whole, same, _⟩ := H.cover_at M bef ev hp ready noPart noState locs hT0
   have sameW : u.root? x.access.place.root = s.root? x.access.place.root := by
     rw [(ov_covers_iff.mp cov).1]
     exact same
@@ -205,7 +205,7 @@ theorem Here.place_ty (H : Here d pre e post s prior) {x : RowAccess d.toRowRun}
   obtain ⟨_, _, _, _, edit⟩ := operand p hp
   rw [types_at H.before.noBegin x] at edit
   cases ty : d.b.placeTy d.R.tc p with
-  | some t => exact ⟨t, rfl, edit_address edit nm ty⟩
+  | some t => exact ⟨t, rfl, edit_address edit (by rw [write]; decide) nm ty⟩
   | none =>
     exfalso
     have ty' : d.context.body.placeTy d.context.tc p = none := ty
@@ -570,14 +570,14 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
         rw [refs hd] at hx
         exact H.swap_apart inside2 rfl rfl c3 bef3 k3 wr hg hx m strict.1
     · have wholeQ : Whole d s t x4.access.place := by
-        refine ⟨FitEdit.fit_of_get hv2 fit2, .inl ?_⟩
+        refine ⟨FitEdit.fit_of_get hv2 fit2, ?_⟩
         obtain ⟨_, _, _, operand⟩ := x2.positions.2 _ _ _ ev2
         obtain ⟨_, _, _, _, edit⟩ := operand q rfl
         obtain ⟨_, matched, _⟩ := x4.positions.2 _ _ _ ev4
         obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
         rw [types_at H.before.noBegin x2, bef2] at edit
         rw [← placeQ]
-        exact edit_address edit (RowEditEvents.nonmeasure_of_kept facts.2 hl) tyQ
+        exact edit_placed edit (RowEditEvents.nonmeasure_of_kept facts.2 hl) tyQ
       exact fit_value (wholeQ.put put3 addrP ⟨o1, hv1⟩ fit2 fun c =>
         Nat.le_of_not_lt fun lt => strict ⟨c, lt⟩).1
   have second := put_keeps x4 (d.captures pre).input.live k4 addrQ (by rw [bef4]; exact occ) left4 fit1
@@ -628,11 +628,7 @@ theorem Whole.put_below {s u : Store} {T : Ty} {Z W : Place} {l : Path} {x : Opt
     rw [c1] at c
     cases c
   refine ⟨FitEdit.fit_of_same (StateProof.get?_put_apart put (by simp [Place.overlaps, c1, c2])) h.1, ?_⟩
-  rcases h.2 with ty | ⟨ty, nc⟩
-  · left
-    rw [RowEdit.addressTy_put put safe]
-    exact ty
-  · exact .inr ⟨RowKept.Edit.typed (.inr ⟨_, put⟩) (RowKept.protect safe) ty, nc⟩
+  exact h.2.put put safe
 
 /-- The part an end take consumes is of the window type its place has, and is
 the slot of the last element. -/
@@ -865,7 +861,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     exact ready
   have locs := H.locs_at H.mid ready
   obtain ⟨T0, hT0⟩ := root_typed tq
-  obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at H.mid bef1 ev1 rfl readyW
+  obtain ⟨T, Z, cov, whole, _, near⟩ := H.cover_at H.mid bef1 ev1 rfl readyW
     (by simpa [namesPart, RPlace.extend] using noPart) (fun z hz => noState z hz) (fun l hl => by
       obtain ⟨l0, hl0, rfl⟩ := List.mem_map.mp hl
       rw [holder]
@@ -876,7 +872,13 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
         exact live
       · exact .inr ⟨none, rfl⟩) (T0 := T0) (by rw [place1]; exact hT0)
   rw [place1] at cov hv1 found1
-  have cq := whole.over_word storage (by decide) cov
+  have cq : Z.covers q = true := by
+    rcases near q Layout.len (by simp [RPlace.extend]) place1 with cq | hole
+    · exact cq
+    rcases whole.over_word storage (by decide) cov with cq | ⟨eq, _⟩
+    · exact cq
+    · rw [eq] at hole
+      exact (EntryOccupancy.no_take d (by simp) hole H.split H.cut k window).elim
   obtain ⟨vw, _, hvw, _⟩ := whole.value
   have owned : ∃ w, v1 = .owned w := by
     obtain ⟨hr, ⟨l, hl⟩⟩ := ov_covers_iff.mp cov
@@ -953,7 +955,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     have stored := value_leaves (found4.trans hve) val
     have elemTy : d.context.body.placeTy d.context.tc (p.extend [.part t .last]) = some tx :=
       OccupiedSlots.append_type ty elemT
-    have addr := edit_address edit4 (by simp [RPlace.extend]) elemTy
+    have addr := edit_address edit4 (by rw [k4]; decide) (by simp [RPlace.extend]) elemTy
     have cz : Z.covers x4.access.place = true := by
       rw [place4]
       exact ov_covers_trans cq (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)

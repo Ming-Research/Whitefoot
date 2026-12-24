@@ -321,7 +321,7 @@ def startCheck (tc : TypeCells T) (b : Body T) (s : EntryStart) (callerTy : Stri
     s.caller.all (fun x => startValue tc s.objects objectTy (callerTy x.1) x.2 && !machineName x.1) &&
     (b.params.all fun p => decide (p.2.2 = .ref) || passedValue tc s objectTy p.1 p.2.1) &&
     b.params.all fun p => decide (p.2.2 = .own) ||
-      s.args.all fun a => a.1 != p.1 || startSelects tc s callerTy objectTy p.2.1 a.2
+      s.args.all fun a => a.1 != p.1 || startSelects tc s callerTy objectTy b p.1 p.2.1 a.2
 
 theorem startFormed_of_check {tc : TypeCells T} {b : Body T} {s : EntryStart} {callerTy : String → T}
     {objectTy : Nat → T} (check : startCheck tc b s callerTy objectTy = true)
@@ -391,8 +391,15 @@ example : ¬ StartFormed cells (some (bodyOf readsLentState)) number := by
   intro ⟨_, _, callerTy, objectTy, typed, _⟩
   have selects := typed.refs _ rfl "r" "Shared<Outer>" List.mem_cons_self (.ref (lent "k")) List.mem_cons_self
   have type : callerTy "k" = "Shared<Outer>" := by
-    simpa [startSelects, startRootTy, lent, Held.sel?, Held.selectors, RowEdit.selectionTyped, RowEdit.addressTy,
-      RowEdit.route] using selects
+    have here : argPlaced cells { roots := number.roots } (startRootTy callerTy objectTy) (bodyOf readsLentState) "r"
+        "Shared<Outer>" (.one (lent "k")) = true := (Bool.and_eq_true_iff.mp selects).1
+    have placed : RowEdit.selectionPlaced cells { roots := number.roots } (startRootTy callerTy objectTy)
+        "Shared<Outer>" (.one (lent "k")) = true := by
+      rcases Bool.or_eq_true_iff.mp here with part | word
+      · exact Bool.or_eq_true_iff.mpr (.inl part)
+      · exact (Bool.and_eq_true_iff.mp word).2
+    simpa [startRootTy, lent, RowEdit.selectionPlaced, RowEdit.selectionTyped, RowEdit.wordPos, RowEdit.addressTy,
+      RowEdit.route] using placed
   have handle : startValue cells number.objects objectTy (callerTy "k") (.handle ([], 0)) = true :=
     (typed.caller "k" _ List.mem_cons_self).1
   have names := startValue_shared handle (x := object "u64" 1 (u 5)) rfl rfl
@@ -411,6 +418,20 @@ example : ¬ StartFormed cells (some (bodyOf readsLentState)) number := by
   (fun _ => "u64")
 #guard !startCheck cells { params := [("r", "u64", .ref)] } { lastTwo with args := passes "r" (slotOf 1) }
   (fun _ => "Slots<u8>") (fun _ => "u64")
+
+-- A descriptor word of the caller's storage, for a parameter the row only
+-- reads [TYPE-2]. The word is no part of a type, so a caller passes it to no
+-- parameter the row writes, and as no other type than the word's.
+def wordCheck (row : List RowEntry) (t : T) (r q : Place) : Bool :=
+  startCheck cells { params := [("r", t, .ref), ("q", "u64", .ref)], row } (copiesFrom r q)
+    (fun x => if x == "w" then "Slots<u64>" else "u64") (fun _ => "u64")
+#guard wordCheck [rowReads "r", rowWrites "q"] "u64" lentWord (lent "k")
+#guard !wordCheck [rowReads "r", rowWrites "q"] "u64" (lent "k") lentWord
+#guard !wordCheck [rowReads "r", rowWrites "q"] "u8" lentWord (lent "k")
+-- Neither the slots, which stand at the step after the words, nor a step
+-- below a number is one.
+#guard !wordCheck [rowReads "r", rowWrites "q"] "u64" ((lent "w").below [Layout.slots]) (lent "k")
+#guard !wordCheck [rowReads "r", rowWrites "q"] "u64" ((lent "k").below [Layout.len]) (lent "k")
 
 /-- `main(r: &u64, h: Frozen<u64>)` releases `h`, then reads `r`. -/
 def readsAfterRelease : Lowered :=

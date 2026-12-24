@@ -128,8 +128,7 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
           | state o => exact True.intro
           | frozen o => exact True.intro
           | word o => exact True.intro
-        rw [typesX, types, RowTail.typed_congr (s := store) (u := m.store) (by
-          cases z <;> exact sameRow.root _ older)]
+        rw [typesX, types, arg_moved (u := store) (s := m.store) rfl (sameRow.root _ older)]
         exact typed) (transfer_apart d
         (fun _ he => rowParameter (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp reach.1.2.1).2).1
           (List.mem_of_getElem? at'.body) he) (StackOrder.parameterRoots reach f.act b) passed separate)

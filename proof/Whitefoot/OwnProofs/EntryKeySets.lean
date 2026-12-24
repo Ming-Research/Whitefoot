@@ -1108,7 +1108,7 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
     subst hy
     refine StackKeys.none.push ?_ fun _ h => (by cases h)
     rintro q ⟨fn, j, b, pt, body, p, _, v, saved, selects⟩
-    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.2.1
+    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
     obtain ⟨ts, targets⟩ := selectors_targets selects
@@ -1205,7 +1205,7 @@ theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
   simp only [List.length_append, List.length_cons] at len
   exact RowFormedStep.rowFormedStep C P Ty d pre e post s prior events cut B.shaped
     (entry_keys d (EntryKeys.entryKeySetsHeld d) cut)
-    (B.fits (EntryKeys.entryKeySetsHeld d) events cut) x (by omega) (by omega)
+    (B.fits (EntryKeys.entryKeySetsHeld d) events cut) B.occupied x (by omega) (by omega)
 
 /-- The last binding of a surviving reference gives its selection. -/
 theorem rowLastBinding : RowLastBinding :=

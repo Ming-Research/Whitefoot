@@ -236,12 +236,12 @@ variable [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- What a realized run establishes of its entry's call. -/
 theorem realized (h : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
-    EntryRealized (P := P) R.code R.tc R.prog R.nodeOf := h.2.2.2.2.2.2.2.2.2.2.2.1
+    EntryRealized (P := P) R.code R.tc R.prog R.nodeOf := h.2.2.2.2.2.2.2.2.2.2.1
 
 /-- The entry's function has a body with a first node. -/
 theorem entry_body (h : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     ∃ b, R.prog[0]? = some b ∧ 0 < b.nodes.length := by
-  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := h.2.2.2.2.2.2.2.2.2.2.1
+  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := h.2.2.2.2.2.2.2.2.2.1
   obtain ⟨fn, j, here, step⟩ := realizes_at h (running R)
   have same : (0, 0) = (fn, j) := Option.some.inj (point.symm.trans here)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same

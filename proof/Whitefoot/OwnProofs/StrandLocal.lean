@@ -523,6 +523,26 @@ theorem bindingTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root �
           exact typedAt_congr h (hh.1.2 q hq)
   · rw [bindingTyped_noRef p', bindingTyped_noRef p]
 
+theorem bindingWord_same (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
+    {act : ActId} {t : Ty} {x : String} (hact : BindRead Z s s' act) (hn : NamedIn Z s act x) :
+    bindingWord tc s' rt act t x = bindingWord tc s rt act t x := by
+  rcases hact x with hz | ⟨p, p'⟩
+  · exact bindingWord_congr (h.root _ hz) fun q ks held => ⟨rfl, h.get? [] (hn _ held).1⟩
+  · have none {st : Store} (np : ∀ v, st.root? (.binding act x) = some v → v.targets = none) :
+        bindingWord tc st rt act t x = false := by
+      apply Bool.eq_false_iff.mpr
+      intro word
+      obtain ⟨q, ks, held, _⟩ := bindingWord_iff.mp word
+      have := np _ held
+      simp [Held.targets] at this
+    rw [none p', none p]
+
+theorem argTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty} {b : Body Ty}
+    {act : ActId} {y : String} {t : Ty} {x : String} (hact : BindRead Z s s' act) (hn : NamedIn Z s act x) :
+    argTyped tc s' rt b act y t x = argTyped tc s rt b act y t x := by
+  unfold argTyped
+  rw [bindingTyped_congr h hact hn, bindingWord_same h hact hn]
+
 theorem entriesTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} (hact : BindRead Z s s' act)
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
@@ -539,10 +559,11 @@ theorem entriesTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root �
     | own => rfl
     | ref =>
       have hmem : (x, t, BindMode.ref) ∈ b.params := List.mem_of_getElem? hp
-      have htk := bindingTyped_congr (tc := tc) (rt := rt) (t := t) h hact (htemp k x t hp)
+      have htk := argTyped_congr (tc := tc) (rt := rt) (b := b) (y := x) (t := t) h hact (htemp k x t hp)
       cases hin : b.inRow x with
       | false => simp [hin, htk]
-      | true => simp [hin, htk, bindingTyped_congr (tc := tc) (rt := rt) (t := t) h hact (hent x t hmem hin)]
+      | true =>
+        simp [hin, htk, argTyped_congr (tc := tc) (rt := rt) (b := b) (y := x) (t := t) h hact (hent x t hmem hin)]
 
 theorem holderTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {g : Holder Ty} (hact : BindRead Z s s' act)
@@ -555,7 +576,9 @@ theorem holderTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root →
     obtain ⟨t, m⟩ := d
     cases m with
     | own => rfl
-    | ref => exact bindingTyped_congr h hact hn
+    | ref =>
+      show (_ || (_ && _)) = (_ || (_ && _))
+      rw [bindingTyped_congr h hact hn, bindingWord_same h hact hn]
 
 theorem refsTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {a : AState Ty} (hact : BindRead Z s s' act)
@@ -1352,14 +1375,14 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
     | some walk =>
       rw [hc] at hl
       exact ⟨walk, hc, matchesCapture_z hl hts hb⟩
-  | cover a t suf =>
+  | cover a t suf crossed =>
     unfold locSelects at hl
     simp only [Bool.and_eq_true, List.all_eq_true] at hl
     obtain ⟨hall, hbase⟩ := hl
     cases hc : concretize tc val s act a with
     | none =>
       exfalso
-      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf) q = false := by
+      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = false := by
         intro q
         simp [concretizesB, hc]
       cases hbq : base with
@@ -1376,7 +1399,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · exact hne hbq
     | some fin =>
       have hok := concretize_ok hf hact a hc
-      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf) q = fin.places.any (·.covers q) := by
+      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.places.any (·.covers q) := by
         intro q
         simp [concretizesB, hc]
       refine ⟨fin, hc, ?_⟩
@@ -1419,9 +1442,10 @@ theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells 
     | path p =>
       have hcp : concretize tc val s' act p = concretize tc val s act p := hcc
       simp only [locSelects, hcp]
-    | cover a t suf =>
+    | cover a t suf crossed =>
       have hca : concretize tc val s' act a = concretize tc val s act a := hcc
-      have hfun : concretizesB tc val s' act (.cover a t suf) = concretizesB tc val s act (.cover a t suf) := by
+      have hfun : concretizesB tc val s' act (.cover a t suf crossed) =
+          concretizesB tc val s act (.cover a t suf crossed) := by
         funext q
         simp only [concretizesB, hca]
       simp only [locSelects, hfun, hca]

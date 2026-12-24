@@ -137,20 +137,21 @@ def startRootTy (callerTy : String → Ty) (objectTy : Nat → Ty) : Root → Op
   | .frozen o => some (objectTy o.2)
   | _ => none
 
-/-- Whether what the start passes a reference parameter of type `t` is a
-reference to a place of that type [TYPE-8], or to elements of a storage of
-the parameter's element type, read from the types of the roots of the start
-(`RowEdit.selectionTyped`, as for any argument), and whether each place it
-depends on is a key set's [PRE-1]. A place under a named constant is not
-typed here: the start does not hold the constant's value. -/
+/-- Whether what the start passes the reference parameter `x`, of type `t`, of
+the entry's body `b` is a reference to a place of that type [TYPE-8], to a
+descriptor word where the row does not write through `x` [TYPE-2], or to
+elements of a storage of the parameter's element type, read from the types of
+the roots of the start (`argPlaced`, as for any argument), and whether each
+place it depends on is a key set's [PRE-1]. A place under a named constant is
+not typed here: the start does not hold the constant's value. -/
 def startSelects (tc : TypeCells Ty) (start : EntryStart) (callerTy : String → Ty) (objectTy : Nat → Ty)
-    (t : Ty) (h : Held) : Bool :=
+    (b : Body Ty) (x : String) (t : Ty) (h : Held) : Bool :=
   let store : Store := { roots := start.roots }
   let rootTy := startRootTy callerTy objectTy
   (h.sel?.any fun z =>
     match (match z with | .one q => q.root | .elems q _ => q.root) with
     | .constant _ => true
-    | _ => RowEdit.selectionTyped tc store rootTy t z) &&
+    | _ => argPlaced tc store rootTy b x t z) &&
     h.selectors.all fun q => (RowEdit.addressTy tc store rootTy q).any tc.keySet
 
 /-- What the implementation passes the entry, whose body is `entry`, is of
@@ -159,7 +160,7 @@ and object `i` holds a value of type `objectTy i`: each object's value is of
 its type and its walk is that type's derived walk [STOR-3], each binding of
 the caller holds a value of its type under a name the machine gives no
 binding of its own, each value parameter's argument is of the parameter's
-type, and each reference parameter's selects what is of its
+type, and each reference parameter's selects what a call may pass it
 (`startSelects`). -/
 structure StartTyped (tc : TypeCells Ty) (entry : Option (Body Ty)) (start : EntryStart)
     (callerTy : String → Ty) (objectTy : Nat → Ty) : Prop where
@@ -170,7 +171,7 @@ structure StartTyped (tc : TypeCells Ty) (entry : Option (Body Ty)) (start : Ent
   args : ∀ b, entry = some b → ∀ (x : String) (t : Ty), (x, t, BindMode.own) ∈ b.params →
     ∃ v, (x, Held.owned v) ∈ start.args ∧ startValue tc start.objects objectTy t v = true
   refs : ∀ b, entry = some b → ∀ (x : String) (t : Ty), (x, t, BindMode.ref) ∈ b.params →
-    ∀ h, (x, h) ∈ start.args → startSelects tc start callerTy objectTy t h = true
+    ∀ h, (x, h) ∈ start.args → startSelects tc start callerTy objectTy b x t h = true
 
 /-- The places the `writes` entries of body `b`'s row select through the
 arguments of the start, as `writeEntryPlaces` reads them in a store. -/

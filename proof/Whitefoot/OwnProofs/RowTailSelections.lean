@@ -465,6 +465,18 @@ theorem typed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} 
   | elems q es =>
     simp only [RowEdit.selectionTyped, storageAt_congr (rt := rt) (rt' := rt) (q := q) h rfl]
 
+/-- Where a selection is placed reads the store only at its anchor's root. -/
+theorem placed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {t : Ty} {x : Sel}
+    (h : s.root? (anchor x).root = u.root? (anchor x).root) :
+    RowEdit.selectionPlaced tc s rt t x = RowEdit.selectionPlaced tc u rt t x := by
+  unfold RowEdit.selectionPlaced
+  rw [typed_congr h]
+  cases x with
+  | one q =>
+    simp only [RowEdit.wordPos,
+      storageAt_congr (tc := tc) (s := s) (u := u) (rt := rt) (rt' := rt) (q := ⟨q.root, q.path.dropLast⟩) h rfl]
+  | elems => rfl
+
 omit [DecidableEq Ty] in
 theorem bindingLoc_place {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {y : String}
     {q : Place} (h : concretizesB tc val st act (bindingLoc y : Loc Ty) q = true) :
@@ -1365,6 +1377,7 @@ theorem rowTailSelections : RowTailSelections := by
   replace hnow : d.snapshot ((d.captures pre).accesses +
       ((args.take i).flatMap (argAccesses d.widths d.context (d.captures pre).input)).length) = some now := hnow
   obtain ⟨y, hy, ty⟩ := any_witness typedNow
+  replace ty := placed_of_source ty
   have nd := fresh_noDeref hy
   have notState : ∀ z, p.root ≠ .state z := place_not_state d.toRowRun callMem (ref_place hmem)
   -- The stores agree between the positions.
@@ -1406,8 +1419,8 @@ theorem rowTailSelections : RowTailSelections := by
     have yx : y = x := Option.some.inj (freshNow.symm.trans toNow)
     rw [yx] at hy ty
     -- The type in the store the row leaves.
-    have typedEnd : RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
-      rw [← rootTy_agree d A3, ← typed_congr (anchorEq A3)]
+    have typedEnd : RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
+      rw [← rootTy_agree d A3, ← placed_congr (anchorEq A3)]
       exact ty
     refine ⟨p, v, x, hp, hv, hvx, atS, nd, holder_valid d hsplit hmem, typedEnd, now, source, d.store,
       hnow, hy, hsource, hx, ?_, hv⟩

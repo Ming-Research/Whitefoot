@@ -370,7 +370,7 @@ def nameTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   closed _ _ _ _ _ _ := trivial
   initial reach := by
     rintro fn j b pt hb x r ⟨held, ts, get, ht, _⟩
-    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.2.1
+    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
     obtain ⟨_, arg, _⟩ := StartState.reference get ht
