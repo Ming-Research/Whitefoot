@@ -22,13 +22,13 @@ mod contexts;
 mod guards;
 mod probe;
 mod units;
-#[cfg(test)]
 mod wait_sites;
 
 pub(crate) use callback::Callback;
 pub(crate) use chunks::{Outlined, OutlinedFamily, retarget};
 #[cfg(test)]
-pub(crate) use wait_sites::{WaitSite, WaitSiteKind, wait_sites};
+pub(crate) use wait_sites::WaitSite;
+pub(crate) use wait_sites::{WaitSiteKind, wait_sites};
 
 use std::collections::HashMap;
 
