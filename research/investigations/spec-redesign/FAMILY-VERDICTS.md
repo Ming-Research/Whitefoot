@@ -207,6 +207,32 @@ rejected whether it takes the container as a parameter or runs after the functio
 the reader each element's invariant and owes it at every position, so it rejects the function that leaves one broken
 (`inv2-neg-a-broken-element-at-the-exit`).
 
+### The value of a frozen object a function receives
+
+A function that receives a frozen object learns no invariant of its value. TYPE-12 gives `Frozen<T>` a value that is
+reached and not owned, and INV-2 follows owned parts, so `Frozen<T>` carries nothing.
+
+```
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn look(it: &Sealed) -> result: unit pure {
+  return unit;
+}
+
+fn reader(f: &Frozen<Sealed>) -> result: unit pure {
+  look(it: &f^.inner);
+  return unit;
+}
+```
+
+The new checker rejects the call of `look` at REL-6 and the active one at FN-8, and both do so for a parameter
+`f: Frozen<Sealed>` too. `f^.inner.value` as a subscript of an `Array<u8, 31>` is rejected at OP-4 (run 51528532928).
+The program is safe: `frozen_new` owes its argument's invariants (a value broken before it is rejected in the same run),
+and nothing writes the value afterwards [SHARE-1]. Item 1825 leaves this gap open.
+
 ## Stage III: range clauses
 
 Item 1664 lets the new checker decide a function with range clauses: a callee's range requirement at each call, the
