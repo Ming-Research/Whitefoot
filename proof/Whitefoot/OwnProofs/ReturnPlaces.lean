@@ -338,7 +338,6 @@ theorem set_vacant_one {st' : Strand P} (reach : R.Reached m) (live : m.ended = 
     (own : Vacant R m₂.store st'.frames) : AllVacant R m₂ :=
   set_vacant (extra := []) reach live old (by rw [List.append_nil]; exact hs) id (fun _ h => by cases h) others own
 
-omit [DecidableEq Ty] in
 /-- A return leaves the places older frames wait for quiet: it writes apart
 from them. -/
 theorem return_vacant (reach : R.Reached m) {g : Frame P} {rest : List (Frame P)} {r : List Owned}
