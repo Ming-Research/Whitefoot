@@ -235,6 +235,8 @@ import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
 import Whitefoot.SourceSitesFormed
 import Whitefoot.RowReasons
+import Whitefoot.CopyNames
+import Whitefoot.SourceNames
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
@@ -389,6 +391,8 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.CopiesUnnamed
+import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
 import Whitefoot.ConcurrencyProof.StepSquare

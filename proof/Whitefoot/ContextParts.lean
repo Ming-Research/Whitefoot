@@ -69,6 +69,11 @@ leave the statement. -/
 def FirstFramesMakeNoTail : Prop :=
   AfterRaceFree c env fun m => FirstFrameTailsIn c (viewsAt c views m) env m
 
+/-- No row a strand runs names a member's copy of a cell, which only the
+machine's redirection reaches [WAIT-2]. -/
+def CopiesAreUnnamed : Prop :=
+  AfterRaceFree c env fun m : Machine P => ∀ n y, StepTaken c env m n y → CopyNamesApart c n y
+
 /-- The parts give what chapter 12's race statement takes of an execution's
 steps. -/
 theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P → SiteView Q}
