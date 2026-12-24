@@ -284,7 +284,7 @@ def obligationsFree (src : Source) (name : String) (args : List (String × Tree)
 
 /-- The view of the statement at a position of a function, when it is a call
 of a function of the source as a whole statement: its accesses, whether it
-may wait [WAIT-1], its boundary nodes and whether it leaves other than by its
+contains a waiting step, a waiting call here [WAIT-1], its boundary nodes and whether it leaves other than by its
 normal continuation, with whether the stand-in proves its obligations. -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Option (Member SitePlace × Bool) :=
   match posInfo f pos with

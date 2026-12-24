@@ -1122,7 +1122,7 @@ structure Counted where
   upper : String
   next : String
 
--- spec STATE-5 a081006d90c43c8e
+-- spec STATE-5 ffdaedf039c2707e
 /-- What a loop's header is given: its name, each root and the place a step
 on some path from the header to a next-header input may change, the next
 inputs being the end of the loop's body and each edge that continues this
@@ -1348,7 +1348,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     (baseBatchState entering h).bindingsApart names &&
     nexts.all (fun s => s.sameFormals entering && (nextBatchState s h).bindingsApart names &&
       (nextBatchState s h).bindingsApart h.endpoints) &&
-    h.writes.all (fun w => (entering.versionType w.1 w.2.path).isSome ||
+    h.writes.all (fun w => (entering.versionType w.1 w.2.known).isSome ||
       ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
     h.summaries.all (fun (r, ls) => ((entering.versionType r []).bind σ.referent).isSome &&
       (entering.formal? r).isNone && !ls.isEmpty && ls.all fun l =>
