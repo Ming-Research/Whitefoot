@@ -1052,7 +1052,8 @@ theorem rightBindings_match :
   · intro y mem
     have mem : y ∈ [((some sharedByte : Option MT), if "h" = "h" then some sharedByte else none)] := mem
     obtain rfl := List.mem_singleton.mp mem
-    exact ⟨sharedByte, rfl, ite_eq_left rfl⟩
+    have given : (if "h" = "h" then some sharedByte else none) = some sharedByte := by simp
+    exact ⟨sharedByte, rfl, given⟩
   · intro x t s mode typed declared
     have typed : (if x = "h" then some sharedByte else none) = some t := typed
     split at typed
