@@ -282,18 +282,12 @@ end Types
 
 /-! ## Relations -/
 
-/-- A domain predicate's truth value at integers. -/
-def DomKey.at (d : DomKey σ) (zs : List Int) : Option Bool :=
-  match σ.rowValue d.row d.tys d.ats (zs.map Val.int) with
-  | some (.other w) => w.bool?
-  | _ => none
-
 /-- A reading that also gives each domain predicate its row's value. -/
 structure RelReading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) : Prop
     extends Reading E C f I where
   agree : ∀ x a b, f.tyOf x = some a → E.typeName C x = some b → a = b
   doms : ∀ {d k}, E.dom d = .ok k → ∀ zs,
-    I.dom k zs = if d.made then (d.at zs).isSome else d.at zs == some true
+    I.dom k zs = d.holds zs
 
 /-- What a relation's translation says of it. -/
 structure RelDen (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) (x : RelRes) (r : Rel) : Prop where
@@ -348,6 +342,28 @@ theorem operands_den (laws : StateLaws σ) (R : Reading E C f I) :
         exact ⟨.int z :: vs, by simp only [evalVals, hz, hvs]⟩
       · exact (List.mem_append.1 hl).elim (D.2 l) (h3 l)
 
+/-- A predicate's literal holds where the predicate does, at constants too. -/
+theorem domLit_den (R : RelReading E C f I) {d : DomKey σ} {es : List Affine} {l : Lit} (h : domLit E d es = .ok l) :
+    l.holds I ↔ d.holds (es.map (Affine.eval I.val)) = true := by
+  unfold domLit at h
+  split at h
+  · next hc =>
+    cases pure_ok h
+    have he : es.map (Affine.eval I.val) = es.map (·.const) := List.map_congr_left fun e hm => by
+      have h1 : e.coeffs.isEmpty = true := List.all_eq_true.1 hc e hm
+      simp only [Affine.eval, List.isEmpty_iff.1 h1, List.foldl_nil]
+    rw [he]
+    cases d.holds (es.map (·.const)) with
+    | true => exact ⟨fun _ => rfl, fun _ => Int.le_refl 0⟩
+    | false =>
+      refine ⟨fun h1 => ?_, fun h1 => by cases h1⟩
+      have h2 : (1 : Int) ≤ 0 := h1
+      omega
+  · obtain ⟨k, hk, h⟩ := bind_ok h
+    cases pure_ok h
+    simp only [Lit.holds]
+    rw [R.doms hk]
+
 /-- A domain atom's translation, for whichever relation its row's value is. -/
 theorem domain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {tys ats : List σ.Ty}
     {args : Terms} {x : RelRes} {r : Rel} (h : domainTr E C q tys args.toList ats = .ok x)
@@ -361,6 +377,10 @@ theorem domain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {
   obtain ⟨m, hm, h⟩ := bind_ok h
   cases pure_ok h
   obtain ⟨h1, h2, h3⟩ := operands_den laws R.toReading args y hy
+  have hkd : k.holds I ↔ (DomKey.at ⟨q, tys, ats, false⟩ (y.1.map (Affine.eval I.val)) == some true) = true :=
+    domLit_den R hk
+  have hmd : m.holds I ↔ (DomKey.at ⟨q, tys, ats, false⟩ (y.1.map (Affine.eval I.val))).isSome = true :=
+    domLit_den R hm
   have hq : ∀ vs, evalVals σ.toRelSetting f args = some vs →
       evalRel σ.toRelSetting f r = DomKey.at ⟨q, tys, ats, false⟩ (y.1.map (Affine.eval I.val)) := by
     intro vs hv
@@ -371,30 +391,18 @@ theorem domain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {
     cases σ.rowValue q tys ats vs with
     | none => rfl
     | some v => cases v <;> rfl
-  have hkd := R.doms hk (y.1.map (Affine.eval I.val))
-  have hmd := R.doms hm (y.1.map (Affine.eval I.val))
-  simp only [Bool.false_eq_true, ↓reduceIte] at hkd
-  simp only [↓reduceIte] at hmd
   refine ⟨fun b hb => ?_, fun hn ds hds hh => ?_, h3⟩
   · obtain ⟨vs, hv⟩ := hs b hb
     have h5 := hq vs hv
     rw [hb] at h5
     refine ⟨?_, fun l hl => ?_⟩
-    · simp only [Lit.holds]
-      rw [hkd, ← h5]
+    · rw [hkd, ← h5]
       cases b <;> simp
-    · rw [List.mem_singleton.1 hl]
-      simp only [Lit.holds]
-      rw [hmd]
-      show (DomKey.at ⟨q, tys, ats, false⟩ (y.1.map (Affine.eval I.val))).isSome = true
-      rw [← h5]
+    · rw [List.mem_singleton.1 hl, hmd, ← h5]
       rfl
   · obtain ⟨ds', h5, rfl⟩ := rel_map_some hds
     obtain ⟨vs, hv⟩ := h2 hn ds' h5 fun d hd => hh d (List.mem_append_left _ hd)
-    have h6 := hh _ (List.mem_append_right ds' (List.mem_singleton.2 rfl))
-    simp only [Lit.holds] at h6
-    rw [hmd] at h6
-    have h7 : (DomKey.at ⟨q, tys, ats, false⟩ (y.1.map (Affine.eval I.val))).isSome = true := h6
+    have h7 := hmd.1 (hh _ (List.mem_append_right ds' (List.mem_singleton.2 rfl)))
     rw [← hq vs hv] at h7
     exact Option.isSome_iff_exists.1 h7
 

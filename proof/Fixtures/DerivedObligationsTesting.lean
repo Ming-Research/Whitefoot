@@ -222,7 +222,8 @@ namespace TruthValues
 
 def cfg : StateSetting :=
   { stSetting with
-    rowTruth := fun r => if r == "band" then some .band else if r == "bnot" then some .bnot else none }
+    rowTruth := fun r => if r == "band" then some .band else if r == "bnot" then some .bnot else none
+    rowValue := fun r tys ats vs => stSetting.rowValue r (if tys.isEmpty then ats.take 1 else tys) ats vs }
 def base (reqs : List Stated) : State cfg :=
   (stateAtEntry cfg
     { fn := "f", params := [("x", u64, false), ("y", u64, false)], ctx := {},
@@ -252,6 +253,19 @@ def asked (on : Bool) : State cfg :=
   (base []).applyAll [.row "v" "/defined" ["vx", "vy"] T.bool, .declare "d" "d" "v" "d0", .branch "v" on "if"]
 #guard derived (asked true) (.rel (.isV (n "d") false "True"))
 #guard !derived (asked false) (.rel (.isV (n "d") false "True"))
+
+/-- A query a state's row states names no type arguments (`State.statedBy`),
+so its value is that at its operands' type.
+
+`let d = 5 /defined 2;`: at constants the query has its value [OP-17]. -/
+def constant (z : Int) : State cfg :=
+  (base []).applyAll [.lit "z" (.int 64 false z) u64, .row "v" "/defined" ["five", "z"] T.bool, .declare "d" "d" "v" "d0"]
+#guard derived (constant 2) (.rel (.isV (n "d") false "True"))
+#guard !derived (constant 0) (.rel (.isV (n "d") false "True"))
+#guard derived (constant 0) (.rel (.isV (n "d") false "False"))
+def over (z : Int) : Stated := .rel (.bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (lit z) .nil))))
+#guard derived (base []) (over 2)
+#guard !derived (base []) (over 0)
 
 /-- `let b = if m < 10 { x < 5 } else { x < 9 };` with `x <= 3`. -/
 def joined : St := ite ((stateAtEntry stSetting (sig [("x", u64, false), ("m", u64, false)] [.rel (le (n "x") (lit 3))])).applyAll

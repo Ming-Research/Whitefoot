@@ -270,7 +270,7 @@ def Env.versMem (E : Env σ) (v : SValuation) (M : List (String × Option Held))
 /-- The domain predicates' truth at integers. -/
 def Env.domHolds (E : Env σ) (k : Nat) (zs : List Int) : Bool :=
   match E.doms[k]? with
-  | some d => if d.made then (d.at zs).isSome else d.at zs == some true
+  | some d => d.holds zs
   | none => false
 
 open Classical in

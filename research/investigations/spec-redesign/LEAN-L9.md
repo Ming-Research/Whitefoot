@@ -203,7 +203,8 @@ obligation to a `Problem`, and `ObligationProblem.derives`, which asks
   and a link from its atom to the tag (`tagTr`). A value that exists only on some branches
   has this under its own condition (`Env.openedAt`), and a join of such values
   has it in the case of the input that computed it (`joinTr`);
-- a domain query and `Rel.defined` as domain atoms;
+- a domain query and `Rel.defined` as domain atoms, and as their value where
+  every operand is constant (`domLit`);
 - a range clause as a `Schema`, or as the goal `Goal.clause`;
 - each value and version of the state as a version of the problem, its writes,
   joins and constructions as `VerDef`s, and each read as a `Read`;

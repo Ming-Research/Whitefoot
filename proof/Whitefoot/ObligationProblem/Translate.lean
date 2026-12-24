@@ -476,14 +476,32 @@ def operandsTr (E : Env σ) (C : Ctx) : List Term → Tr σ (List Affine × Opti
       let rest ← operandsTr E C ts
       return (e :: rest.1, both r.need rest.2.1, r.facts ++ rest.2.2)
 
+/-- A domain predicate's truth value at integers. -/
+def DomKey.at (d : DomKey σ) (zs : List Int) : Option Bool :=
+  match σ.rowValue d.row d.tys d.ats (zs.map Val.int) with
+  | some (.other w) => w.bool?
+  | _ => none
+
+/-- Whether a predicate holds at integers: that its row gives `True`, or, for
+`made`, that it gives a truth value. -/
+def DomKey.holds (d : DomKey σ) (zs : List Int) : Bool :=
+  if d.made then (d.at zs).isSome else d.at zs == some true
+
+/-- A domain predicate at its operands: its value where each is constant
+[OP-17], and otherwise an atom. -/
+def domLit (E : Env σ) (d : DomKey σ) (es : List Affine) : Tr σ Lit :=
+  if es.all Affine.isConst then return if d.holds (es.map (·.const)) then Lit.top else Lit.bot
+  else do
+    let k ← E.dom d
+    return .dom k es true
+
 /-- A domain atom's translation. -/
 def domainTr (E : Env σ) (C : Ctx) (q : String) (tys : List σ.Ty) (args : List Term) (ats : List σ.Ty) :
     Tr σ RelRes := do
   let x ← operandsTr E C args
-  let k ← E.dom ⟨q, tys, ats, false⟩
-  let m ← E.dom ⟨q, tys, ats, true⟩
-  return { lit := .dom k x.1 true, need := x.2.1.map (· ++ [.dom m x.1 true]), facts := x.2.2,
-           made := [.dom m x.1 true] }
+  let k ← domLit E ⟨q, tys, ats, false⟩ x.1
+  let m ← domLit E ⟨q, tys, ats, true⟩ x.1
+  return { lit := k, need := x.2.1.map (· ++ [m]), facts := x.2.2, made := [m] }
 
 /-- A truth row of two literals. -/
 def rowLit : TruthRow → Lit → Lit → Tr σ Lit
