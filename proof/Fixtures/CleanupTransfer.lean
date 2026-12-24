@@ -273,6 +273,15 @@ def lateHost : Env := endsBy [] [] [[1]] []
       !lateLeaveB m m₁ { m₂ with store := m₂.store.setRoot (.state inner) (some (.owned (u8 9))) } &&
       !lateLeaveB m m₁ { m₂ with trace := m₂.trace.map fun e => if e.host then { e with origin := [] } else e }
 
+-- What the rearrangement keeps of the taken execution refuses a member lost
+-- and an end of a shared object's handle that the taken execution lacks.
+#guard everyFinal lateBesideState lateHost fun m =>
+  let ends := fun (m₂ : Machine Pt) => { m₂ with trace := m₂.trace.push ⟨[1], .handleEnd inner, [1], false⟩ }
+  let rs := reorderingsAt lateBesideState lateHost m 40
+  !rs.isEmpty && rs.all fun (_, _, _, _, m₂) =>
+    sourcesKeptB m m₂ && !sourcesKeptB m { m₂ with members := m₂.members.drop 1 } &&
+      (m₂.obj? inner).any (·.kind == .shared) && !sourcesKeptB m (ends m₂) && sourcesKeptB (ends m) (ends m₂)
+
 /-! ## An end by another strand while a site's members run
 
 The root starts context `[0]`, which reaches a taken site, and ends the

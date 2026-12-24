@@ -622,6 +622,17 @@ def alwaysMatchesB (m n : Machine P) : Bool :=
     ((m.strands ++ n.strands).flatMap (·.holding)).all fun o =>
       m.strands.any (·.holding.contains o) == n.strands.any (·.holding.contains o)
 
+/-- What `m₂`, which compares with `m` at every machine, keeps of it beside
+that: the members of `m` are members, and each end of a handle of a shared
+object in its trace is one in `m`'s of the same origin. -/
+def sourcesKeptB (m m₂ : Machine P) : Bool :=
+  m.members.all (m₂.members.contains ·) &&
+    m₂.trace.toList.all fun e =>
+      match e.kind with
+      | .handleEnd o => (m₂.obj? o).any (·.kind != .shared) ||
+          m.trace.toList.any fun e' => e'.kind == e.kind && e'.origin == e.origin
+      | _ => true
+
 /-- `Machine.Matches` decided. -/
 def matchesB (m n : Machine P) : Bool :=
   alwaysMatchesB m n && sameStoreTest m.store n.store && settledB m == settledB n &&
@@ -676,8 +687,9 @@ def rearrangedEnv (env : Env) (m : Machine P) (made : List Event) : Env :=
 /-- The rearrangements piece 2 asks for of the execution of `c` that reached
 `m` under `env`: a serial execution to `m₁` with every order open, and late
 steps beside it to `m₂` (`LateAside`) that compares with `m` as `Rearranged`
-says and to which `m`'s history comes. Where `m` ended, the late steps are
-taken before the last step of the serial execution, which ends it; elsewhere
+says and to which `m`'s history comes (`sourcesKeptB` too). Where `m` ended,
+the late steps are taken before the last step of the serial execution, which
+ends it alike and with like events without them; elsewhere
 after it, until none is left. Each is given with the environment it reads
 back or `env` itself, whose orders an execution they block may need whole, the
 serial schedule, and the host events of the late steps. -/
@@ -685,7 +697,7 @@ def rearrangements (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
     List (Env × List StepSource × Machine P × List Event × Machine P) :=
   let u := env.unordered
   let given := fun (w₁ : List StepSource) (m₁ : Machine P) (late : List Event) (m₂ : Machine P) =>
-    if alwaysMatchesB m₂ m && (!owesNothingB m || matchesB m₂ m) &&
+    if alwaysMatchesB m₂ m && sourcesKeptB m m₂ && (!owesNothingB m || matchesB m₂ m) &&
         admitsTo m (history m.trace) ((history m₂.trace).map Event.proj) then
       [(rearrangedEnv env m (m₁.trace.toList ++ late), w₁, m₁, late.filter Event.host, m₂),
        (env, w₁, m₁, late.filter Event.host, m₂)]
@@ -698,7 +710,10 @@ def rearrangements (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
         if m₁.ended.isSome && serialOk u₁ s then
           (pathsBy c u (lateOk m) fuel u₁).flatMap fun (_, u₂) =>
             match stepAt c u u₂ s with
-            | some m₂ => if m₂.ended.isSome then given (w ++ [s]) m₁ (made u₁ u₂) m₂ else []
+            | some m₂ =>
+              if heldSame m₂.ended m₁.ended && eventsAlikeB (stepEvents u₂ m₂) (stepEvents u₁ m₁) then
+                given (w ++ [s]) m₁ (made u₁ u₂) m₂
+              else []
             | none => []
         else []
   else
