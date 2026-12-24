@@ -178,6 +178,11 @@ HeaderIterationsKept L8 proved headerIterationsKept
 HeaderSummariesAgree L8 proved headerSummariesAgree
 HeaderInvariantsCovered L8 proved headerInvariantsCovered
 
+# #1903 StateProof/Header/Places.lean: what a header version keeps of the entering one,
+# and what the changed place of a call's row covers
+HeaderVersionReads L8 proved headerVersionReads
+ChangedPlaceCoversRow L8 proved changedPlaceCoversRow
+
 # #1745 StateProof/Header/Binder.lean
 HeaderBinderCovered L8 proved headerBinderCovered
 
@@ -1051,9 +1056,15 @@ FramesAgree L4 open
 
 # #1878 OwnProofs/Stops.lean: the groups of chapter 7's stuck reasons.
 # ownershipStepsProgress_of_open (OwnProofs/HandleStops.lean) gives
-# OwnershipStepsProgress from the two open groups, the rows (#1893) and the
+# OwnershipStepsProgress from the two open groups, the rows (#1934) and the
 # releases (#1895).
+# OwnProofs/RowStops.lean: rowStopsExcluded_of gives RowStopsExcluded from the
+# four statements after it (OwnProofs/RowPart.lean): #1935, #1936, #1937, #1938.
 RowStopsExcluded L4 open
+PartBoundariesHold L4 open
+LaterAccessesDefined L4 open
+TransferAccessesDefined L4 open
+GuardReadsDefined L4 open
 HandleStopsExcluded L4 proved handleStopsExcluded
 ReleaseStopsExcluded L4 open
 MachineStopsExcluded L4 proved machineStopsExcluded
@@ -1061,8 +1072,8 @@ MachineStopsExcluded L4 proved machineStopsExcluded
 HostStopsExcluded L4 proved hostStopsExcluded
 UnadmittedStopsExcluded L4 proved unadmittedStopsExcluded
 OwnershipStepsProgress L4 open
-# OwnProofs/FirstAccess.lean: firstAccessesDefined takes FramesAgree.
-FirstAccessesDefined L4 open
+# OwnProofs/FirstAccess.lean
+FirstAccessesDefined L4 proved firstAccessesDefined
 
 # #798 DerivationProof/Solve.lean
 DerSolveEqsExact L9 proved derSolveEqsExact

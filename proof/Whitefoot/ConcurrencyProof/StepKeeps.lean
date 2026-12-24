@@ -317,10 +317,10 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       · cases ok
       · cases ok
         exact .set look hL (X := { x with
-            steps := x.steps + 1, mode := .host (M.counts f.origin).hostCalls dest writes next none })
+            steps := x.steps + 1, frames := { f with point := next } :: callers
+            mode := .host (M.counts f.origin).hostCalls dest writes next none })
           (by (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl) rfl
-          (.waits hp (fun _ => rfl) rfl rfl fun i hi => .inl
-            (less_kids (md := .host _ dest writes next none) rfl i hi))
+          (.waits hp (fun _ => rfl) rfl rfl (headKids frames rfl fun i hi => .inl (idle rfl hi)))
   | input dest next =>
     exact .set look hL (ReplaySteps.input_strands ok) rfl (.runs hm rfl rfl (headKids frames rfl own))
   | endExecution fn args status =>

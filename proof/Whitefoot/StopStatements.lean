@@ -6,7 +6,7 @@ import Whitefoot.Attempts
 `stopTable` gives chapter 7 twenty-four of the reasons a step can be stuck
 for. This file splits them by the step that gives them (`StopSite`) and what
 excludes them (`StopGroup`), and states each group's exclusion: the reads,
-writes and consumptions of rows and guards (`RowStopsExcluded`, #1893), the
+writes and consumptions of rows and guards (`RowStopsExcluded`, #1934), the
 handles a step names (`HandleStopsExcluded`, #1894), the releases and the
 places results land in (`ReleaseStopsExcluded`, #1895), what the machine
 itself keeps (`MachineStopsExcluded`), the places the host's values land in

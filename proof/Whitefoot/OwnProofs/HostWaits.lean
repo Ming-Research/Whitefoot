@@ -314,7 +314,7 @@ theorem call_awaits {d : RowContext C P Ty} (stack : d.st.frames = d.f :: caller
   obtain ⟨fn', j', point', body', state'⟩ := stands.node
   obtain ⟨rfl, rfl, rfl, rfl⟩ := same_state (R := d.R) (c := next) point d.body state point' body' state'
   have moved : Ready d.R (framesAt d.R m' (HostCalls.waiting d.st d.f callers (d.m.counts d.f.origin).hostCalls dest
-      writes next none) { d.f with point := next } callers d.b e) m'.store dest writes
+      writes next none) { d.f with point := next } callers d.b a') m'.store dest writes
       (d.R.env.inputs.hostWrites d.f.origin (d.m.counts d.f.origin).hostCalls)
       (d.R.env.inputs.hostOutcome d.f.origin (d.m.counts d.f.origin).hostCalls) := by
     refine ready.map fun q _ ty lands => lands.move ?_ (by rw [store]) ?_ (fun _ _ _ _ _ => by rw [store]) ?_
@@ -331,8 +331,8 @@ theorem call_awaits {d : RowContext C P Ty} (stack : d.st.frames = d.f :: caller
     · intro above g rest suf
       have suf : (above :: g :: rest) <:+ ({ d.f with point := next } :: callers) := suf
       rcases List.suffix_cons_iff.mp suf with eq | suf
-      · obtain ⟨rfl, eq⟩ := List.cons.inj eq
-        exact ⟨d.f, g, rest, by rw [eq]; exact List.suffix_refl _, rfl⟩
+      · obtain ⟨rfl, tail⟩ := List.cons.inj eq
+        exact ⟨d.f, g, rest, by rw [tail]; exact List.suffix_refl _, rfl⟩
       · exact ⟨above, g, rest, suf.trans (List.suffix_cons _ _), rfl⟩
   refine ⟨fun _ => ?_, ?_, fun _ => moved⟩
   · rw [store]
@@ -434,7 +434,7 @@ theorem production_own (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId
   obtain ⟨x, k, dest, writes, next, N, f, callers, b, a, _, before, _, owes, stands, level, store, trace, _, after⟩ :=
     production reach run step
   obtain rfl := Option.some.inj (after.symm.trans found)
-  have arrived := level.arrives stands reach (fun h => nomatch h) step before after rfl store
+  have arrived := level.arrives stands reach (src := .host s) (fun h => nomatch h) step before after rfl store
     (fun r ok => by rw [trace]; exact ok)
   refine ⟨?_, arrived.2⟩
   show R.StackAgrees m' [dest] (pendingPlaces x.pending) x.frames
@@ -465,7 +465,7 @@ theorem production_agrees (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
       ranges_at live run.agree before (g := g) (by rw [frames]; exact List.mem_cons_self)
     obtain ⟨new, after, apart⟩ := quiet.events
     rw [← frames]
-    exact ExitOthers.stackAgrees_kept stateRootsHeld reach live (fun h => nomatch h) step before found rfl
+    exact ExitOthers.stackAgrees_kept (src := .host s) stateRootsHeld reach live (fun h => nomatch h) step before found rfl
       (OtherStrands.same_of_quiet reach.2.2.1 step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
       ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
 
@@ -478,7 +478,7 @@ theorem production_shares (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
   obtain ⟨live, before, quiet⟩ := production_others reach run step same found
   intro g hg
   have ranges : rangesWellFormed m.store = true := ranges_at live run.agree before hg
-  exact others_keep_at reach (fun h => nomatch h) step live run.agree run.share before found rfl (quiet.ranges ranges)
+  exact others_keep_at reach (src := .host s) (fun h => nomatch h) step live run.agree run.share before found rfl (quiet.ranges ranges)
     (OtherStrands.same_of_quiet reach.2.2.1 step quiet).root g hg
 
 theorem production_fits (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}

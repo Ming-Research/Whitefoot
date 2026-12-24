@@ -1156,6 +1156,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
   case endExecution => exact ((end_step hc).1 live).elim
   all_goals exact False.elim land
 
+omit [Code C P] in
 /-- A release a strand owes empties no argument temporary: it takes an
 object's root, a binding the scope exit lists, or a discarded result. -/
 private theorem due_apart {p : Place} {walk : Owned → List ObjId} {tail : List Pending}

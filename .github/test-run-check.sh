@@ -208,7 +208,7 @@ group_record() {
     test_table
     record=$dir/over-budget
     perl "$work/run-host.pl" linux "$runner" over true > "$dir/report.log" 2>&1
-    grep -q 'OVER BUDGET: enforced: over took' "$dir/report.log"
+    grep -q 'OVER BUDGET: report-only: over took' "$dir/report.log"
     perl "$work/run-host.pl" linux "$runner" within true > "$dir/within.log" 2>&1
     grep -q '== BUDGET within: [0-9.]* s of 600 s (linux) ==' "$dir/within.log"
     perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/unlisted.log" 2>&1
@@ -243,6 +243,7 @@ group_record() {
     test "$status" -eq 1
     grep -q 'TIME BUDGET TABLE FAULT' "$dir/verdict.log"
     : > "$dir/empty-record"
+    printf 'within\t1.000\t600\n' > "$dir/empty-record.stages"
     verdict_main "$dir/empty-record" > "$dir/verdict-empty.log" 2>&1
     mkdir "$dir/directory-record"
     for bad in "$dir/absent-record" "$dir/directory-record"; do
@@ -346,7 +347,7 @@ group_hosts() {
     for budget_host in macos windows; do
         case "$budget_host" in
             macos) platform=darwin; kind=REPORT-ONLY; mode=report-only ;;
-            windows) platform=MSWin32; kind=ENFORCED; mode=enforced ;;
+            windows) platform=MSWin32; kind=ENFORCED; mode=report-only ;;
         esac
         WHITEFOOT_TIME_BUDGET_RECORD=$dir/$budget_host-within-record \
             perl "$work/run-host.pl" "$platform" "$runner" host-within true > "$dir/$budget_host-within.log" 2>&1
@@ -469,7 +470,7 @@ group_cygwin() {
     test_table
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/cygwin-record \
         perl "$work/run-host.pl" cygwin "$runner" host-over true > "$dir/cygwin.log" 2>&1
-    grep -q "== OVER BUDGET: enforced: host-over took [0-9.]* s, over its 0 s windows budget ==" "$dir/cygwin.log"
+    grep -q "== OVER BUDGET: report-only: host-over took [0-9.]* s, over its 0 s windows budget ==" "$dir/cygwin.log"
     grep -q '^  ENFORCED: host-over took [0-9.]* s, over its 0 s windows budget$' "$dir/cygwin-record"
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/cygwin-within-record \
         perl "$work/run-host.pl" cygwin "$runner" host-within true > "$dir/cygwin-within.log" 2>&1
@@ -754,12 +755,13 @@ group_windows_form() {
     ' "$workflow" > "$dir/windows-steps"
     test -s "$dir/windows-steps"
     if grep -qx noid "$dir/windows-steps"; then exit 1; fi
-    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 3
+    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 4
     grep -qx 'untimed r' "$dir/windows-steps"
     grep -qx 'untimed vao' "$dir/windows-steps"
-    # The step that writes the stage seconds for the engine states no flag: it
-    # reads the records and is not timed.
-    grep -qx 'untimed ' "$dir/windows-steps"
+    # The step that says whether a compiler rejected the code and the step
+    # that writes the stage seconds for the engine state no flag: they read
+    # logs and records and are not timed.
+    test "$(grep -cx 'untimed ' "$dir/windows-steps")" -eq 2
     sed -n 's/^timed //p' "$dir/windows-steps" | sort > "$dir/windows-step-ids"
     test -s "$dir/windows-step-ids"
 
@@ -897,6 +899,7 @@ group_windows_verdict() {
     record=$dir/verdict-record
     export WHITEFOOT_TIME_BUDGET_RECORD="$record"
     : > "$record"
+    printf 'windows-checks\t1.000\t10\n' > "$record.stages"
     run_windows_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-clean.log" 2>&1
     printf '  ENFORCED: windows-checks took 99.0 s, over its 10 s windows budget\n' > "$record"
     printf '  ENFORCED: windows-image-imports took 99.0 s, over its 10 s windows budget\n' > "$record.native"
@@ -1177,9 +1180,17 @@ group_verdict_mode() {
     verdict_premerge "$dir/legacy-record" > "$dir/legacy-verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
 
-    # An empty readable record has no overrun. The group runs under set -x,
-    # so read the first line after the trace lines (which begin with "+").
+    # An empty readable record beside no recorded stage held nothing to a
+    # budget, and the verdict fails saying so.
     : > "$dir/empty-record"
+    status=0
+    verdict_premerge "$dir/empty-record" > "$dir/no-stage-verdict.log" 2>&1 || status=$?
+    test "$status" -eq 1
+    grep -q 'empty-record: no stage was recorded$' "$dir/no-stage-verdict.log"
+    # An empty readable record beside a recorded stage has no overrun. The
+    # group runs under set -x, so read the first line after the trace lines
+    # (which begin with "+").
+    printf 'within\t1.000\t600\n' > "$dir/empty-record.stages"
     for event in 'workflow_dispatch refs/heads/work-1' 'push refs/heads/main'; do
         # shellcheck disable=SC2086
         verdict_as $event "$dir/empty-record" > "$dir/mode-clean.log" 2>&1
@@ -1297,7 +1308,7 @@ group_scale() {
     # A stage over its scaled budget is an overrun that names the scaled seconds.
     WHITEFOOT_BUDGET_ESTIMATE=500 WHITEFOOT_TIME_BUDGET_RECORD=$dir/over-record \
         perl "$work/run-host.pl" linux "$runner" scaled-over true > "$dir/over.log" 2>&1
-    grep -q '^== OVER BUDGET: enforced: scaled-over took [0-9.]* s, over its 0 s linux budget ==$' "$dir/over.log"
+    grep -q '^== OVER BUDGET: report-only: scaled-over took [0-9.]* s, over its 0 s linux budget ==$' "$dir/over.log"
     grep -q '^  ENFORCED: scaled-over took [0-9.]* s, over its 0 s linux budget$' "$dir/over-record"
     # The command's own status is kept, and the budget is still compared.
     status=0
