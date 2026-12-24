@@ -408,7 +408,7 @@ private theorem callResultArgumentFit (d : RowDone C P Ty)
   have prim : d.R.tc.primitive t = true := by
     change name ∈ (stateBeforeLast (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).live at live
     simpa [live, decl] using site
-  have checked := (stepLeaves_parts d.toRowRun.stepChecks.2).pendingFit
+  have checked := (stepLeaves_parts d.toRowWhole.stepChecks.2).pendingFit
   have hd : d.context.body.decl? name = some (t, .own) := decl
   have hp : d.context.tc.primitive t = true := prim
   simp only [pendingFit, last, alive, Bool.not_true, Bool.false_or, hd, Option.any, hp,
@@ -1067,7 +1067,7 @@ private theorem RowDone.copyEntry (row : RowEventsAgreeShared)
   subst t
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
     d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-    d.state d.out d.agrees d.shared d.history d.result
+    d.state d.out d.agrees d.shared d.history d.ran
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at ag
   exact CopyAt.of_entry ag.1.2.1.2.1 hm (List.any_eq_true.mpr ⟨entry, mem, by simp⟩) point.selection
 
@@ -1366,7 +1366,7 @@ private theorem RowDone.constantsBefore (cut : d.boundary d.node.evs.dropLast be
   have body := List.all_eq_true.mp hc b member
   obtain ⟨row, _, rest⟩ := cut.2.2
   have suffix := ConstantsKept.execRow_consts d.st.reach row rest
-  have whole := ConstantsKept.execRow_consts d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.result
+  have whole := ConstantsKept.execRow_consts d.st.reach d.start d.result
   simp only [constantsHeld, List.all_cons, List.all_nil, Bool.and_true]
   apply List.all_eq_true.mpr
   rintro ⟨x, t⟩ hx
@@ -1806,7 +1806,7 @@ private theorem CheckedCall.localArgument
   have after : holdsFitExcept d.R.tc d.store a (Place.binding d.f.act x) d.ctl.pendingDest = true := by
     have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
       d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-      d.state d.out d.agrees d.shared d.history d.result
+      d.state d.out d.agrees d.shared d.history d.ran
     simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at ag
     have fit := ag.1.1.1.1.1 x survives
     rw [decl] at fit
@@ -2734,7 +2734,7 @@ private theorem RowDone.callWrites (d : RowDone C P Ty) {e : Ev Ty} {fa : Nat}
     have unnamed := OpenBelow.binder_unnamed d.reached d.running d.point d.body binder
       ⟨_, _, start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩
     obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
-    rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).calls entry args dests
+    rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).calls entry args dests
         resume ctl o (.inl ⟨y, v, ts, passed, targets, .inl (.inl ⟨x, mem, root.symm.trans state⟩)⟩) with
       ⟨_, opened⟩ | named
     · exact .inr (.inr ⟨o, state, opened, unnamed⟩)
@@ -3119,7 +3119,7 @@ private theorem RowDone.entryTargetAt (d : RowDone C P Ty) (row : RowEventsAgree
       · cases hz
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
     d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-    d.state d.out d.agrees d.shared d.history d.result
+    d.state d.out d.agrees d.shared d.history d.ran
   simp only [frameAgrees, fitsIn, refsTyped, Bool.and_eq_true] at ag
   have fit := ag.1.1.1.1.2
   have typed := ag.1.2.1.2.1

@@ -85,8 +85,8 @@ theorem final_snapshot (d : RowDone C P Ty) :
   exact final
 
 theorem first_snapshot (d : RowDone C P Ty) : d.snapshot 0 = some d.m.store :=
-  (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
-    (initial := d.m.store)).storeBefore
+  (RowPrefix.entry (r := d.st.reach) (start := d.start)
+    (initial := d.m.store)).storeBefore (point := d.f.point)
 
 /-- The row of a node with no access leaves the store as it was. -/
 theorem quiet_row (d : RowDone C P Ty) (silent : nodeAccesses d.context d.input d.node.evs = []) :
@@ -324,7 +324,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
     refine ⟨w, witness_moved (n := x) hw resolved suffix ranges ?_ ?_ roots (binder_untyped (d := d.toRowRun) binders store)
       (begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid) ?_⟩
     · intro q hq o'
-      exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) member valid
+      exact atomicSources_holder d.toRowWhole.atomic_sources (by simp [Node.beginsAtomic, only]) member valid
         hw.1.1 hq o'
     · intro r hr
       exact rootTy_off_state R st.frames m.store store hr

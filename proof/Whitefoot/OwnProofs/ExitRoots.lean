@@ -488,12 +488,12 @@ other record names a source binder. -/
 theorem inherited (d : RowWhole C P Ty) {a : ActId} {name : String}
     (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites ∧ machineName name = false) :
     ∀ r, RootPoints d.store a name r → RootPoints d.m.store a name r := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun s _ => ∀ r, RootPoints s a name r → RootPoints d.m.store a name r) (fun _ h => h) ?_
   intro row s acc z added next t path step rest ih r point
   obtain ⟨held, ts, hv, ht, sel⟩ := point
-  let w : RowAccess d := ⟨row, s, acc, z, added, next, t, path, step, rest⟩
+  let w : RowAccess d.toRowRun := ⟨row, s, acc, z, added, next, t, path, step, rest⟩
   obtain ⟨_, events⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
   have claims k value (mem : RowEvent.access k value ∈ added) (claim : k.claim = true) :
       (value.bind Held.targets).isNone = true := by

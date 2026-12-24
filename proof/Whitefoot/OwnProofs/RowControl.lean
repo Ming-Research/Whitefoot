@@ -187,11 +187,11 @@ theorem ofRow {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Stra
   obtain ⟨run, both⟩ := StackNext.before h hp hm hfr
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := both.1
   obtain ⟨node, a', o, atNode, ordinary, state', out⟩ := ExitOthers.row_node h.1 run hres plain point body
-  exact use
+  exact use (StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
       reached := h.1, running := run, point, body, atNode, ordinary, state, out, result := hres
       agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run point body state
-      history := h.2.2.2.2.2.1 }
+      history := h.2.2.2.2.2.1 })
     h hfr both.2 rfl
 
 variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P} {X : Strand P}
@@ -205,14 +205,14 @@ theorem after_row (row : RowEventsAgreeShared) :
     frameAgrees d.R.tc (d.R.val d.m d.f) d.store (rowMachine d).trace (d.R.rootTy d.st.frames d.store) d.b d.f.act
       d.ctl.pendingDest d.ctl.releasedPlaces d.output (d.ctl.waitingBinder d.node) = true :=
   row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output d.store d.events d.ctl d.reached
-    d.running d.point d.body d.atNode d.ordinary d.state d.out d.agrees d.shared d.history d.result
+    d.running d.point d.body d.atNode d.ordinary d.state d.out d.agrees d.shared d.history d.ran
 
 /-- So do the frames that wait below it. -/
 theorem waits_after_row (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) :
     (d.R.valuedAt d.m).SuspendedAgree (rowMachine d) d.st.frames d.ctl.pendingDest d.f callers :=
   suspendedFramesAgree C P Ty d.R d.m d.strand d.st d.f callers d.store d.events d.ctl d.reached d.running frames
-    ⟨d.fn, d.j, d.b, d.input, d.point, d.body, d.state, d.agrees⟩ waits d.history d.result
+    ⟨d.fn, d.j, d.b, d.input, d.point, d.body, d.state, d.agrees⟩ waits d.history d.ran
 
 /-- The edge the row's control takes. -/
 theorem control_edge : Strands.ControlEdge d.R.nodeOf d.fn d.node d.ctl := by

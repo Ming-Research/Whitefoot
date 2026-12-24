@@ -9,7 +9,7 @@ namespace Kernel
 decomposition gives the facts in the store immediately before that access. -/
 theorem rowPrefixCorrespondence : RowPrefixCorrespondence := by
   intro C P Ty _ _ d
-  obtain ⟨boundaries, prefixPositions, accessPositions, _⟩ := rowPrefixPositions C P Ty d
+  obtain ⟨boundaries, prefixPositions, accessPositions⟩ := rowPrefixPositions C P Ty d
   obtain ⟨sourceRecords, bindingFacts⟩ := rowPrefixBindings C P Ty d
   obtain ⟨accessReferences, _⟩ := rowPrefixReferences C P Ty d sourceRecords
   obtain ⟨takes, accessComparisons, finalComparison⟩ := rowPrefixWindows C P Ty d

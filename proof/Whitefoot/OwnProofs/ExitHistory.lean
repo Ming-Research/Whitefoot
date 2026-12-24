@@ -115,7 +115,7 @@ private theorem rowRecords (d : RowWhole C P Ty) {ends : List Root}
     obtain ⟨x, eq, ne, _⟩ := scope_names d exit hg valid mem
     exact ne (Root.binding.inj eq).2
   intro held ts hv ht
-  refine ⟨recordedAfter d.reached d.running d.result _ _ _ hv ht, ?_⟩
+  refine ⟨recordedAfter d.reached d.running d.ran _ _ _ hv ht, ?_⟩
   constructor
   · intro q hq mem
     obtain ⟨x, eq, _, miss, missKeys⟩ := scope_names d exit hg valid mem

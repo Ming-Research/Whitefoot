@@ -36,7 +36,7 @@ private theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
 
 theorem RowAccess.snapshot_after {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty}
     (x : RowAccess d) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
-  have after := (RowPrefix.step x.path x.advance).storeBefore
+  have after := (RowPrefix.step x.path x.advance).storeBefore (point := d.f.point)
   rw [advance_count x.prior x.advance] at after
   exact after
 

@@ -1419,7 +1419,7 @@ structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   within : node.evs <+: whole.evs
   ordinary : node.transfers = false
   state : R.stateAt fn j = some input
-  output_after : output = node.evs.foldl (fun s e => (evStep (ctxAt R.tc (R.pr fn) b j) s e).1) input
+  leaves : output = node.evs.foldl (fun s e => (evStep (ctxAt R.tc (R.pr fn) b j) s e).1) input
   result : execRow st.reach start m.store [] = .ok store events ctl
   compared : rowCompared (ctxAt R.tc (R.pr fn) b j) R.prog R.nodeOf st.frames (R.val m f) m.store f.act
     (start.storeBefore st.reach f.point m.store) input node.evs events ctl = true

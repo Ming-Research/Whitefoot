@@ -2592,7 +2592,7 @@ private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
   obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  have run := d.result
+  have run := d.ran
   unfold Realized.result at run
   rw [run] at real
   obtain ⟨c, st0, node, hnode, acts, leaves⟩ := stepRealizes_ok real
@@ -2728,7 +2728,7 @@ theorem dest_holds {C P : Type} [Code C P] (d : RowDone C P Ty) {q : Place}
   obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  have run := d.result
+  have run := d.ran
   unfold Realized.result at run
   rw [run] at real
   obtain ⟨c, st0, node, hnode, acts, leaves⟩ := stepRealizes_ok real

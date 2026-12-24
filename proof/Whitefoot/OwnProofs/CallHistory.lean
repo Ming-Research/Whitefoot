@@ -1544,7 +1544,7 @@ theorem RowDone.callState (d : RowDone C P Ty) {entry resume : P} {args : List (
       ∃ q ∈ dests, q.root = .state o) :
     d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨ StateHeld.Names d.m.trace d.f o := by
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
-  rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).uses entry args dests
+  rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).uses entry args dests
       resume ctl o used with ⟨held, fn, j, b, x, point, body, label⟩ | named
   · left
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans d.point))

@@ -381,11 +381,11 @@ variable {C P : Type} [Code C P] {d : RowContext C P Ty}
 private theorem same_access_stores (x y : RowAccess d.toRowRun)
     (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length) :
     x.before = y.before ∧ x.after = y.after := by
-  have before := x.path.storeBefore
+  have before := x.path.storeBefore (point := d.f.point)
   rw [index] at before
   have after := x.snapshot_after
   rw [index] at after
-  exact ⟨Option.some.inj (before.symm.trans y.path.storeBefore),
+  exact ⟨Option.some.inj (before.symm.trans (y.path.storeBefore (point := d.f.point))),
     Option.some.inj (after.symm.trans y.snapshot_after)⟩
 
 /-- An event's operand reads and whole-reference writes determine the

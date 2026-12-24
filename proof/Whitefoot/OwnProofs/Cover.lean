@@ -90,6 +90,14 @@ theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
     intro s e h
     exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
 
+/-- The accesses of the events made lie under the effect row
+(`nodeAccessesUnderRow`). -/
+theorem RowRun.accessesUnderRow {C P : Type} [Code C P] (d : RowRun C P Ty) (rows : rowsCover d.R.tc d.R.pr d.R.prog = true) :
+    (nodeAccesses d.context d.input d.node.evs).all (fun a =>
+      a.locs.all (underRow d.context.tc d.context.proves d.context.body.row (a.kind != .read))) = true :=
+  List.all_eq_true.mpr fun a mem =>
+    List.all_eq_true.mp (nodeAccessesUnderRow d.nodeAtRow rows) a (d.accesses_within.subset mem)
+
 private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {entry : Store} {before : Nat → Option Store}
     {act : ActId} {dest : List Place} {as : List Access} {ss : List (SAccess Ty)}
     (hm : accessesMatch c.tc val entry before act dest as ss = true) (hr : ss.all (rowAllows c) = true)

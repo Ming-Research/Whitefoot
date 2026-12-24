@@ -159,7 +159,7 @@ structure StartArgs (entry : P) (args : List (String × Held)) (fa : Nat) (cb : 
 
 theorem start_args (ctl : d.ctl = .start entry args dest n walk) :
     ∃ fa cb, StartArgs d entry args fa cb := by
-  have checks := d.toRowRun.stepChecks
+  have checks := d.toRowWhole.stepChecks
   have acts := checks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.2

@@ -42,7 +42,7 @@ variable {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g : Frame P
 /-- The node of a return begins no atomic statement. -/
 private theorem return_quiet (d : RowDone C P Ty) {results : List Owned} (ctl : d.ctl = .ret results) :
     d.node.beginsAtomic = false := by
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have control := acts.2
   rw [ctl] at control
@@ -97,7 +97,7 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       resolved := h.resolved
       named := by
         intro x q ks held
-        rcases CallScope.row_reference d.reached d.running d.result held rfl with prior | ⟨⟨n, eq⟩, _⟩
+        rcases CallScope.row_reference d.reached d.running d.ran held rfl with prior | ⟨⟨n, eq⟩, _⟩
         · exact reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) prior rfl
         · exact ((h.outside (Foot.own x)).own n eq).elim
       known := by
@@ -173,7 +173,7 @@ selects. -/
 private theorem dropped_logged (d : RowDone C P Ty) : ∀ r w ts, (dropped d).store.root? r = some w →
     w.targets = some ts → ∃ i, lastBind (dropped d).trace r = some (i, ts, w.support) := by
   intro r w ts held targets
-  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result r w ts
+  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran r w ts
     (Store.root?_of_dropActivation held) targets
   exact ⟨i, (end_last (row_record d) d.strand r).trans last⟩
 
@@ -192,15 +192,15 @@ private theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .re
   have lower := callers_lower stack
   have closed : EarlierRefs d.f.act.2 (RowControl.rowMachine d).store := by
     rw [store]
-    exact earlierAfterRow d.reached d.running d.result _
+    exact earlierAfterRow d.reached d.running d.ran _
   have keys : KeysBelow d.f.act.2 (RowControl.rowMachine d).store := by
     rw [store]
-    exact keysAfterRow d.reached d.running d.result _
+    exact keysAfterRow d.reached d.running d.ran _
   have valid : KeepsHeldValid d.f.act.2 (RowControl.rowMachine d).store (RowControl.rowMachine d).trace
       (dropped d).trace := by
     refine closed.endValid (act := d.f.act) keys (row_record d) (fun r w ts held targets => ?_) d.strand
     rw [store] at held
-    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result r w ts held targets
+    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran r w ts held targets
     exact ⟨i, last⟩
   have view : BelowView d.f.act.2 (RowControl.rowMachine d).store (dropped d).store := by
     rw [store]
@@ -274,7 +274,7 @@ private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ct
         obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector ho
         exact SavedKeys.callers_clear d.reached d.history d.running.2.1 d.running.2.2.1 stack x hx o
           ⟨fn, r, c, s, z, w, point, body, state, mem, valid,
-            SavedKeys.RefsFrom.row d.reached d.running d.result ne _ w ts (Store.root?_of_dropActivation root) targets,
+            SavedKeys.RefsFrom.row d.reached d.running d.ran ne _ w ts (Store.root?_of_dropActivation root) targets,
             ho⟩ q (by rw [saved]; exact List.mem_cons_self)
       write :=
         { law := RowEdits.lawful d.toRowRun

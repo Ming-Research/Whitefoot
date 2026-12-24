@@ -86,7 +86,7 @@ theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
   · exact fun x hx => RowBinding.binding_declared (d := d.toRowRun) he hx
   · intro x hh g eq
     subst eq
-    have typed := (callsTyped_at htyped d.body hn he).1
+    have typed := (callsTyped_at htyped d.body d.atWhole (d.mem_whole he)).1
     simp only [evTyped] at typed
     split at typed <;> first | contradiction | exact ⟨_, ‹_›⟩
   · intro p s eq

@@ -168,11 +168,11 @@ theorem call_refs {entry resume : P} {args : List (String × Held)} {dests : Lis
 /-- An ordinary row keeps the names of its activation's references. -/
 theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.b) :
     Names d.store d.f.act d.b := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result (fun s _ => Names s d.f.act d.b) input ?_
   intro row s acc z added next t path step rest ih name r point
   obtain ⟨held, ts, hv, ht, sel⟩ := point
-  let w : RowAccess d := ⟨row, s, acc, z, added, next, t, path, step, rest⟩
+  let w : RowAccess d.toRowRun := ⟨row, s, acc, z, added, next, t, path, step, rest⟩
   obtain ⟨_, events⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
   have claims k value (mem : RowEvent.access k value ∈ added) (claim : k.claim = true) :
       (value.bind Held.targets).isNone = true := by

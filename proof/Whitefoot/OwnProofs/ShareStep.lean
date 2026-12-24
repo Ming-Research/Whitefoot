@@ -107,7 +107,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) {calle
 
 theorem share_event {o : ObjId} {dest : Place} {n : P} (ctl : d.ctl = .share o dest n) :
     ∃ x h, d.node.evs.getLast? = some (.handle x h) ∧ dest = Place.binding d.f.act x := by
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.2
   rw [ctl] at matched

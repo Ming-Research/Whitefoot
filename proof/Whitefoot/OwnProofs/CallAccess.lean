@@ -144,7 +144,7 @@ private theorem consume_step {reach : StrandReach} {row next : Row P}
 
 /-- A consumption has a written operand and a physical type. Retain
 the actual access record for identifying the saved value at a take. -/
-structure Taken (x : RowAccess r) (p : RPlace Ty) : Prop where
+structure Taken (x : RowAccess r.toRowRun) (p : RPlace Ty) : Prop where
   put : x.before.put x.access.place none = some x.after
   record : ∃ v, x.before.get? x.access.place = some v ∧
     x.added = [.access x.access (if x.access.updateTarget then some v else none)]
@@ -154,7 +154,7 @@ structure Taken (x : RowAccess r) (p : RPlace Ty) : Prop where
     RowEdit.fresh r.context (r.R.val r.m r.f) r.m.store x.before (r.R.rootTy r.st.frames x.before)
       r.f.act (boundSoFar r.f.act x.prior) p = some sel ∧ x.access.place ∈ sel.places
 
-private theorem taken {x : RowAccess r} {sa : SAccess Ty} {p : RPlace Ty}
+private theorem taken {x : RowAccess r.toRowRun} {sa : SAccess Ty} {p : RPlace Ty}
     (operand : x.operandAt sa) (hp : sa.place = some p) (kind : x.access.kind = .consume) :
     Taken x p := by
   obtain ⟨sel, _, mem, fresh, typed⟩ := operand p hp
@@ -167,7 +167,7 @@ private theorem taken {x : RowAccess r} {sa : SAccess Ty} {p : RPlace Ty}
   · obtain ⟨t, ty, addr⟩ := any_witness typed
     exact ⟨t, ty, beq_iff_eq.mp addr⟩
 
-theorem Taken.binding {x : RowAccess r} {name : String} (h : Taken x (wholeOf name)) :
+theorem Taken.binding {x : RowAccess r.toRowRun} {name : String} (h : Taken x (wholeOf name)) :
     x.access.place = Place.binding r.f.act name := by
   obtain ⟨sel, form, mem⟩ := h.selected
   change some (Sel.one (Place.binding r.f.act name)) = some sel at form
@@ -175,7 +175,7 @@ theorem Taken.binding {x : RowAccess r} {name : String} (h : Taken x (wholeOf na
   rw [← eq] at mem
   exact List.mem_singleton.mp mem
 
-theorem Taken.source {x : RowAccess r} {p : RPlace Ty} (h : Taken x p)
+theorem Taken.source {x : RowAccess r.toRowRun} {p : RPlace Ty} (h : Taken x p)
     {now : Store} (roots : r.R.rootTy r.st.frames x.before = r.R.rootTy r.st.frames now) :
     x.access.place.path = [] ∨ ∃ w t, x.before.get? x.access.place = some (.owned w) ∧
       RowEdit.addressTy r.R.tc x.before (r.R.rootTy r.st.frames now) x.access.place = some t := by
@@ -199,7 +199,7 @@ the one marked take before the written arguments, or the consumption
 of a specific written operand. The latter can be tied to the argument
 comparison even when several operands have the same type. -/
 theorem classify (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn, ws))
-    (x : RowAccess r) (lo : (r.captures pre).accesses ≤ (RowEvent.accesses x.prior).length) :
+    (x : RowAccess r.toRowRun) (lo : (r.captures pre).accesses ≤ (RowEvent.accesses x.prior).length) :
     let s := r.captures pre
     x.before = x.after ∨
       ((RowEvent.accesses x.prior).length + 1 = argumentStart r.context s e ∧
@@ -245,7 +245,7 @@ theorem targetAt {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : Lis
     (last : r.node.evs = pre ++ [.update p fn args ws]) (cut : r.boundary pre s prior) :
     let a := r.captures pre
     let i := a.accesses + (resolveAccesses r.context a.input p).length
-    ∃ x : RowAccess r, (RowEvent.accesses x.prior).length = i ∧
+    ∃ x : RowAccess r.toRowRun, (RowEvent.accesses x.prior).length = i ∧
       (RowEvent.accesses r.events)[i]? = some x.access ∧
       x.before = s ∧ boundSoFar r.f.act x.prior = boundSoFar r.f.act prior ∧
       x.positionFacts (targetAccess r.context a.input p) := by
@@ -397,8 +397,8 @@ theorem selectedTarget {d : RowDone C P Ty} {G : TargetMap} {p : RPlace Ty}
       (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
     ∃ l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p, ∃ sel : Sel, dest ∈ sel.places ∧
       RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
-  obtain ⟨sel, _, fresh, mem, _⟩ := target (r := d.toRowRun) last cut pending selected matched
-  obtain ⟨x, _, _, same, _⟩ := targetAt (r := d.toRowRun) last cut
+  obtain ⟨sel, _, fresh, mem, _⟩ := target (r := d.toRowWhole) last cut pending selected matched
+  obtain ⟨x, _, _, same, _⟩ := targetAt (r := d.toRowWhole) last cut
   have roots := ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).1
   rw [same] at roots
   obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_selection (d := d) cut good shared ready roots fresh
@@ -420,7 +420,7 @@ theorem selectedTake {d : RowDone C P Ty} {G : TargetMap} {p : RPlace Ty}
     (taken : Taken x p) :
     ∃ l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p, ∃ sel : Sel,
       x.access.place ∈ sel.places ∧ RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
-  obtain ⟨y, count, _, before, refs, _⟩ := targetAt (r := d.toRowRun) last cut
+  obtain ⟨y, count, _, before, refs, _⟩ := targetAt (r := d.toRowWhole) last cut
   rw [argumentStart] at index
   obtain ⟨same, records⟩ := x.path.same_cut d.f.point y.path ((Nat.succ.inj index).trans count.symm)
   obtain ⟨sel, fresh, mem⟩ := taken.selected

@@ -375,7 +375,7 @@ theorem row_valid (respects : Respects d k) {r : Root} (still : k.still r)
   rw [trace_after _ (ExitHistory.recording d.reached)]
   let trace := fun es : List RowEvent =>
     appendEvents d.m.trace d.strand (d.m.originOf d.strand) (es.map RowEvent.toEvKind)
-  refine (execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine (execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result (fun s es => Reach d k s ∧
       lastBind (trace es) r = some (i, w.targets, w.held.support) ∧ refValid (trace es) r = true)
     ⟨.start, by simpa [trace] using last, by simpa [trace] using valid⟩ ?_).2.2

@@ -24,13 +24,13 @@ theorem root_accesses (d : RowWhole C P Ty) (r0 : Root)
     (hty : ∀ s, d.R.rootTy d.st.frames s r0 = none) :
     RootKept.Same r0 d.m.store d.store ∧
       ∀ a ∈ RowEvent.accesses d.events, a.kind ≠ .read → a.place.root ≠ r0 := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun s acc => RootKept.Same r0 d.m.store s ∧
       ∀ a ∈ RowEvent.accesses acc, a.kind ≠ .read → a.place.root ≠ r0)
     ⟨RootKept.Same.refl _ _, fun a ha => by simp [RowEvent.accesses] at ha⟩ ?_
   intro row s acc a added next t pre move run ih
-  let x : RowAccess d := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
+  let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
   have hne : a.kind ≠ .read → a.place.root ≠ r0 := by
     intro nr h
     rcases root_class x nr with ⟨e, he, y, hpl, hy⟩ | hty'

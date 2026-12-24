@@ -414,13 +414,13 @@ theorem Within.row {part : Body Ty} (of : Part R.tc b part) (old : Within chosen
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-    exact ordinary
+    exact ordinary (StepRow.whole
       { R := R, m := m, strand := sid, st := st, f := f, fn := g, j := j, b := b
         node := node, input := input, output := _, store := t, events := evs, ctl := ctl
         reached := reach, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
         state := Realized.stateAt_of hb hi
         out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-        result := res } of old he hw slot ht hr bind hq
+        result := res }) of old he hw slot ht hr bind hq
   | true =>
     have formed := nodeFormed_of_programFormed reach.1.2.1 hat
     have single := SelfTransfer.singleton reach.1.2.2.2.1 hb hnd formed htr
@@ -522,14 +522,14 @@ theorem EntriesFrom.calls (reach : R.Reached m) (run : RunningFrame R.code R.env
       simp at control
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-  exact (entry_kept
+  exact (entry_kept (StepRow.whole
     { R := R, m := m, strand := sid, st := st, f := f, fn := g, j := j, b := body
       node := node, input := input, output := _, store := t, events := evs
       ctl := .call entry args dests resume
       reached := reach, running := run, point := hn, body := hb, atNode := hnd, ordinary := ordinary
       state := Realized.stateAt_of hb hi
       out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-      result := res } x bind).elim
+      result := res }) x bind).elim
 
 /-! ## The frame above the original caller -/
 

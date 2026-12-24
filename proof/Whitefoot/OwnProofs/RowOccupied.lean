@@ -388,7 +388,7 @@ reference parameters' entry targets. -/
 theorem rowBindingOccupied_of_boundaries
     (boundaries : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
       (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), d.boundary pre s prior →
-      BoundaryOccupied d pre s ∧ EntryInnerFilled d s) :
+      BoundaryOccupied d.toRowContext pre s ∧ EntryInnerFilled d.toRowContext s) :
     RowBindingOccupied := by
   intro C P Ty instCode instEq d x h w _ _ binds selected q hq qual
   exact occupied_of_boundary d x binds selected (fun pre s prior cut _ => boundaries C P Ty d pre s prior cut) q hq qual

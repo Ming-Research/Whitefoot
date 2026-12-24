@@ -734,12 +734,15 @@ private theorem releases_prefix (c : Ctx Ty) (tail : List (Ev Ty)) : ∀ evs : L
     split at fine
     · rename_i p
       simp only [Bool.or_eq_true, Bool.not_eq_true'] at fine ⊢
-      refine fine.imp id fun none => ?_
-      rw [List.any_eq_false] at none ⊢
-      intro x hx hit
-      refine none x hx ?_
-      unfold writesBinding at hit ⊢
-      rw [← List.cons_append, List.any_append, hit, Bool.true_or]
+      refine fine.imp id fun clear => ?_
+      cases root : ownRoot c p with
+      | none => rfl
+      | some x =>
+        rw [root, Option.any_some] at clear
+        rw [Option.any_some]
+        unfold writesBinding at clear ⊢
+        rw [← List.cons_append, List.any_append, Bool.or_eq_false_iff] at clear
+        exact clear.1
     · rfl
 
 private theorem temporaries_prefix (c : Ctx Ty) (tail : List (Ev Ty)) : ∀ (evs : List (Ev Ty)) (st : AState Ty),
@@ -804,6 +807,12 @@ end
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- The analysis's state at the row's end is what the events made leave of the
+state on entry. -/
+theorem RowRun.output_after (d : RowRun C P Ty) :
+    d.output = d.node.evs.foldl (fun s e => (evStep d.context s e).1) d.input :=
+  d.leaves
 
 /-- An event the row made is one of its program's node. -/
 theorem RowRun.mem_whole (d : RowRun C P Ty) {e : Ev Ty} (h : e ∈ d.node.evs) : e ∈ d.whole.evs :=
@@ -973,7 +982,7 @@ private theorem StepRow.checks :
 
 /-- The analysis's state after the row's node is what the node's events
 leave of the state on entry to it. -/
-private theorem RowStep.output_after :
+private theorem StepRow.output_after :
     s.output = s.node.evs.foldl (fun a e => (evStep (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) a e).1) s.input := by
   obtain ⟨_, pass⟩ := Joins.final_pass s.reached.1.1 s.reached.1.2.1 s.body
   have hj := (List.getElem?_eq_some_iff.mp s.atNode).1
@@ -1055,7 +1064,7 @@ private theorem StepRow.apart (x : String) (t : Ty) (mode : BindMode) (v : Held)
   within := List.prefix_refl _
   ordinary := s.ordinary
   state := s.state
-  output_after := s.output_after
+  leaves := s.output_after
   result := s.result
   compared := s.compared
   records := s.records
@@ -1070,7 +1079,7 @@ end
 
 /-- `StepRow.whole` with the frame's agreement and sharing. -/
 @[reducible] def StepRowContext.done (s : StepRowContext C P Ty) : RowDone C P Ty where
-  toRowContext := { toRowRun := s.toRowStep.whole.toRowRun, agrees := s.agrees, shared := s.shared, history := s.history }
+  toRowContext := { toRowRun := s.toStepRow.whole.toRowRun, agrees := s.agrees, shared := s.shared, history := s.history }
   full := rfl
   starts := rfl
 
@@ -1089,14 +1098,6 @@ theorem RowRun.accesses_within (d : RowRun C P Ty) :
   obtain ⟨tail, eq⟩ := d.within
   rw [← eq, (d.capturePositions d.node.evs).2.2.2 tail]
   exact List.prefix_append _ _
-
-/-- The accesses of the events made lie under the effect row
-(`nodeAccessesUnderRow`). -/
-theorem RowRun.accessesUnderRow (d : RowRun C P Ty) (rows : rowsCover d.R.tc d.R.pr d.R.prog = true) :
-    (nodeAccesses d.context d.input d.node.evs).all (fun a =>
-      a.locs.all (underRow d.context.tc d.context.proves d.context.body.row (a.kind != .read))) = true :=
-  List.all_eq_true.mpr fun a mem =>
-    List.all_eq_true.mp (nodeAccessesUnderRow d.nodeAtRow rows) a (d.accesses_within.subset mem)
 
 theorem RowRun.access_count (d : RowRun C P Ty) :
     (RowEvent.accesses d.events).length = (nodeAccesses d.context d.input d.node.evs).length := by
@@ -1196,7 +1197,7 @@ this root. A new binding supplies all the witnesses together. Every later
 access keeps those same witnesses by parts 5 and 6. -/
 theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
     (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
-    (d : RowContext C P Ty)
+    (d : RowDone C P Ty)
     (h : Holder Ty) (hm : h ∈ d.output.holders) (hv : h.invalid = none) :
     ∃ w, RowSelected d.toRowRun h d.store d.events w := by
   let root := Root.binding d.f.act h.name

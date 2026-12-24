@@ -361,7 +361,7 @@ private theorem after_cut (x : RowAccess d.toRowRun) :
   have append : RowEvent.accesses (x.prior ++ x.added) = RowEvent.accesses x.prior ++ [x.access] := by
     rw [← x.advance.one_access]
     exact List.filterMap_append
-  have he := (RowPrefix.step x.path x.advance).storeBefore
+  have he := (RowPrefix.step x.path x.advance).storeBefore (point := d.f.point)
   simpa only [RowRun.snapshot, append, List.length_append, List.length_singleton] using he
 
 theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
@@ -889,7 +889,7 @@ private theorem tail_same_temp {x : RowAccess d.toRowRun} {pre post : List (Ev T
           intro same
           have he := ReleaseOwners.arg_inj (Root.binding.inj same).2
           omega
-        have first := y.path.storeBefore
+        have first := y.path.storeBefore (point := d.f.point)
         change d.snapshot (RowEvent.accesses y.prior).length = some y.before at first
         rw [hy] at first
         have next := after_cut y

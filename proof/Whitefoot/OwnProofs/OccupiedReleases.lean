@@ -1515,7 +1515,7 @@ theorem present_at_call {C : Type} [Code C P] (d : RowDone C P Ty)
   have nd : d.input.live.Nodup := by
     rw [(pass.atNode lt).before] at ins
     exact Option.some.inj (Option.some.inj ins) ▸ (pass.goodAt lt).1.liveNodup
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched : Matched d.context (d.R.val d.m d.f) d.m.store d.snapshot d.f.act
       (RowEvent.accesses d.events) (nodeAccesses d.context d.input d.node.evs) d.ctl.pendingDest :=

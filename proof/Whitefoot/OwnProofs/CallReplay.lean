@@ -611,7 +611,7 @@ theorem Evaluation.through (e : Evaluation r rt i j k s now u) (law : LawfulCell
     obtain ⟨before, middle⟩ := e.holder he
     have atSource : ss.foldl (fun (o : Option Sel) a => o.bind fun w =>
         RowEdit.freshStep r.R.tc val now rt w a) (some start) = some z := by
-      rcases RowBinding.boundary_lookup (d := r) cut before with absent | captured
+      rcases RowBinding.boundary_lookup (d := r.toRowContext) cut before with absent | captured
       · simp only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, absent, middle] at fresh
         exact fresh
       · simp only [RowEdit.fresh, resolvePlaceWith, hr, ↓reduceIte, captured] at fresh
