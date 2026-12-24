@@ -203,6 +203,70 @@ fn goal_position(goal: GoalExpression, inside: Vec<GoalExpression>) -> Position 
     }
 }
 
+/// The const generics `goal` names.
+fn goal_consts(goal: &GoalExpression, consts: &mut Vec<DeclarationId>) {
+    match goal {
+        GoalExpression::Datum(GoalDatum::Literal(CheckedValue::ConstGeneric { declaration, .. })) => {
+            consts.push(*declaration);
+        }
+        GoalExpression::Datum(GoalDatum::Parameter { projections, .. }) => {
+            consts.extend(projections.iter().filter_map(|projection| match projection {
+                GoalProjection::Subscript(CapturedValue {
+                    term: CapturedTerm::Const(declaration),
+                    ..
+                }) => Some(*declaration),
+                _ => None,
+            }));
+        }
+        GoalExpression::Datum(_) => {}
+        GoalExpression::Operation { arguments, .. } => {
+            for argument in arguments {
+                goal_consts(argument, consts);
+            }
+        }
+    }
+}
+
+impl Position {
+    /// The const generics this position names.
+    fn consts(&self) -> Vec<DeclarationId> {
+        let mut consts = Vec::new();
+        match self {
+            Self::Fixed(CapturedTerm::Const(declaration)) => consts.push(*declaration),
+            Self::Parameter(_) | Self::Fixed(_) => {}
+            Self::Read(goal, inside) => {
+                goal_consts(goal, &mut consts);
+                for goal in inside {
+                    goal_consts(goal, &mut consts);
+                }
+            }
+        }
+        consts
+    }
+}
+
+impl NamedStep {
+    /// Whether a position of this step names a const generic whose argument
+    /// in `signature` is computed from the consts of a generic caller. Its
+    /// value is known only where that caller is instantiated, which is checked
+    /// on its own [FN-2].
+    fn awaits_instance(&self, signature: &FunctionSignature) -> bool {
+        let awaits = |position: &Position| {
+            position.consts().into_iter().any(|declaration| {
+                matches!(
+                    signature.substitution.const_argument(declaration),
+                    Some(CheckedConst::Derived(_))
+                )
+            })
+        };
+        match self {
+            Self::Below(_) => false,
+            Self::Index(at) | Self::Page(at) => awaits(at),
+            Self::Range(start, end) => awaits(start) || awaits(end),
+        }
+    }
+}
+
 impl Checker<'_, '_> {
     /// The paths `signature` names: `row`'s, and those its contract reads.
     pub(super) fn boundary_names(
@@ -290,10 +354,18 @@ impl Checker<'_, '_> {
                 }
             }
         }
+        let mut stop = read.stop.clone();
+        if let Some(at) = steps.iter().position(|step| step.awaits_instance(signature)) {
+            steps.truncate(at);
+            stop = Some(self.types.declarations.unsupported_at(
+                UnsupportedSemanticFeature::RangeCallFootprint,
+                node,
+            )?);
+        }
         Ok(NamedPath {
             parameter: signature.ordinal(read.root)?,
             steps,
-            stop: read.stop.clone(),
+            stop,
         })
     }
 
@@ -438,7 +510,16 @@ impl Checker<'_, '_> {
     ) -> Vec<(usize, Naming)> {
         let same_position = |named: &Position, at: CapturedValue| {
             match (named, self.held_position(function, at, positions, bindings)) {
-                (named, Held::Known(held)) => Some(*named == held),
+                (named, Held::Known(held)) => {
+                    // A const of the callee that is left here has an argument
+                    // computed from this function's own (`awaits_instance`).
+                    let foreign = |declaration| function.substitution.const_argument(declaration).is_none();
+                    if held.consts().into_iter().any(foreign) {
+                        None
+                    } else {
+                        Some(*named == held)
+                    }
+                }
                 (Position::Read(..), Held::Unsettled) => None,
                 (_, Held::Unsettled) => Some(false),
             }
@@ -651,20 +732,20 @@ impl Checker<'_, '_> {
         }
         let call_value = bindings[&parameter.declaration].call_value;
         if parameter.mode.is_reference() {
-            // A write below this parameter that a path to here made may have
-            // changed what the place held at the call.
+            // A write a path to here made at an overlapping place [OWN-7] may
+            // have changed what this one held at the call, and the row names
+            // every such write [EFF-2].
             if !call_value
                 && function
                     .declared_effects
                     .writes
                     .iter()
-                    .any(|path| path.root == parameter.declaration)
+                    .any(|path| path.root == parameter.declaration && write_overlaps(&path.steps, &projections))
             {
                 return None;
             }
             projections.insert(0, GoalProjection::Deref);
-        } else if !projections.is_empty() || !call_value {
-            // A field of a value parameter may have been set by itself.
+        } else if !call_value {
             return None;
         }
         Some(GoalExpression::Datum(GoalDatum::Parameter {
@@ -673,6 +754,37 @@ impl Checker<'_, '_> {
             ty,
         }))
     }
+}
+
+/// Whether a write of `written` may change what the place `read` below the same
+/// parameter holds: neither selects a part the other leaves out [OWN-7].
+fn write_overlaps(written: &[CheckedEffectStep], read: &[GoalProjection]) -> bool {
+    for (written, read) in written.iter().zip(read) {
+        match (written, read) {
+            (CheckedEffectStep::Deref, GoalProjection::Deref) => {}
+            (CheckedEffectStep::Field(one), GoalProjection::Field(other)) => {
+                if one != other {
+                    return false;
+                }
+            }
+            (
+                CheckedEffectStep::Payload { variant, field },
+                GoalProjection::Payload {
+                    variant: other_variant,
+                    field: other_field,
+                },
+            ) if variant == other_variant => {
+                if field != other_field {
+                    return false;
+                }
+            }
+            (CheckedEffectStep::Measure(one), GoalProjection::Measure(other)) => {
+                return one.support_word() == other.support_word();
+            }
+            _ => return true,
+        }
+    }
+    true
 }
 
 fn captured_constant(at: CapturedValue) -> Result<Position, CheckStop> {

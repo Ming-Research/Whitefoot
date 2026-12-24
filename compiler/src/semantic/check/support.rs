@@ -280,13 +280,19 @@ impl<'unit> DeclarationInventory<'unit> {
         feature: UnsupportedSemanticFeature,
         node: NodeId,
     ) -> Result<ResultValue, CheckStop> {
+        Err(CheckStop::Unsupported(self.unsupported_at(feature, node)?))
+    }
+
+    /// The stop `unsupported` gives, for a caller that may not need it.
+    pub(super) fn unsupported_at(
+        &self,
+        feature: UnsupportedSemanticFeature,
+        node: NodeId,
+    ) -> Result<SemanticUnsupported, CheckStop> {
         let node = SemanticLocation::SourceNode(
             self.tree.path(node)?.clone(),
             self.tree.coordinate(node)?,
         );
-        Err(CheckStop::Unsupported(SemanticUnsupported {
-            feature,
-            node,
-        }))
+        Ok(SemanticUnsupported { feature, node })
     }
 }

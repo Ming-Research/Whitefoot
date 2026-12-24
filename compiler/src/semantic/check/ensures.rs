@@ -960,6 +960,10 @@ impl<'unit> Checker<'_, 'unit> {
             active_result_datums: &datums,
             ..*check_context
         };
+        let context = FunctionContext {
+            check_context,
+            function,
+        };
         {
             let mut expanded_bindings = HashMap::<BindingId, ExpandedClauseExpression>::new();
             let mut clause_places = ClausePlaces::default();
@@ -1039,7 +1043,7 @@ impl<'unit> Checker<'_, 'unit> {
                     bindings,
                 )?;
                 let expanded = self.types.build_clause_expression(
-                    check_context,
+                    context,
                     expression,
                     value,
                     bindings,
@@ -1090,7 +1094,7 @@ impl<'unit> Checker<'_, 'unit> {
                 );
             }
             let expanded = self.types.build_clause_expression(
-                check_context,
+                context,
                 expression,
                 &condition.expression,
                 bindings,

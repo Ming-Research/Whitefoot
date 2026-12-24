@@ -3081,20 +3081,17 @@ impl<'unit> TypeContext<'unit> {
         // [REF-1] a reference keeps the index value its formation read, so a
         // write of that binding leaves the reference valid but ends the
         // binding's spelling as a name for its index. [EFF-1] A parameter no
-        // longer holds its call value, a reference parameter once anything of
-        // its referent is written.
+        // longer holds its call value once anything of it is written, and a
+        // reference parameter once anything of its referent is.
         for root in written.roots() {
             let PlaceRoot::Binding(binding) = root else {
                 continue;
             };
-            let whole = written.whole(root).is_some();
             for local in bindings
                 .values_mut()
                 .filter(|local| local.binding == binding)
             {
-                if whole || local.mode.is_reference() {
-                    local.call_value = false;
-                }
+                local.call_value = false;
             }
         }
         superseded
