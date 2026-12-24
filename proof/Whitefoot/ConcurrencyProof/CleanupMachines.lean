@@ -142,9 +142,6 @@ def Obj.recount (ob : Obj) (up down : Nat) : Obj := { ob with handles := ob.hand
 def Machine.recount (n : Machine P) (up down : ObjId → Nat) : Machine P :=
   { n with objects := n.objects.map fun x => (x.1, x.2.recount (up x.1) (down x.1)) }
 
-/-- The handles `n` counts of object `o`; none of one that does not exist. -/
-def Machine.countOf (n : Machine P) (o : ObjId) : Nat := ((n.obj? o).map (·.handles)).getD 0
-
 /-- Whether an owed step is no end of life of an object whose count
 changed. -/
 def keepsOwed (up down : ObjId → Nat) : Pending → Bool
@@ -189,10 +186,50 @@ def StepsIgnoreHandleCounts : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (n k : Machine P) (s : StepSource) (up down : ObjId → Nat),
     n.record = true → (∀ x ∈ n.objects, x.1.2 < (n.counts x.1.1).creations) →
     stepAt c env n s = some k →
-    (∀ o, up o ≠ down o → 0 < n.countOf o ∧ down o < n.countOf o + up o ∧
-      down o + stepEnds n k o ≤ n.countOf o + up o) →
+    (∀ o, up o ≠ down o → 0 < n.outstanding o ∧ down o < n.outstanding o + up o ∧
+      down o + stepEnds n k o ≤ n.outstanding o + up o) →
     ∃ k', stepAt c env (n.recount up down) s = some k' ∧
-      Recounted up down n.countOf (stepEnds n k) s.concerns k k'
+      Recounted up down n.outstanding (stepEnds n k) s.concerns k k'
+
+/-! ## The handles a machine counts -/
+
+theorem outstanding_some {m : Machine P} {o : ObjId} {ob : Obj} (h : m.obj? o = some ob) :
+    m.outstanding o = ob.handles := by simp [Machine.outstanding, h]
+
+theorem outstanding_same {m n : Machine P} (h : n.objects = m.objects) (o : ObjId) :
+    n.outstanding o = m.outstanding o := by simp only [Machine.outstanding, Machine.obj?, h]
+
+theorem outstanding_claims (m : Machine P) (xs : List Access) (o : ObjId) :
+    (m.noteClaims xs).outstanding o = m.outstanding o :=
+  congrArg (·.getD 0) (HeldLive.handles_noteClaims xs m o)
+
+/-- The end of a handle counts one off its object. -/
+theorem outstanding_endHandle {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
+    (h : endHandle m s o r = .ok (n, ps)) (i : ObjId) :
+    n.outstanding i + [o].count i = m.outstanding i := by
+  unfold endHandle at h
+  split at h
+  · cases h
+  · rename_i ob hob
+    split at h
+    · cases h
+    · rename_i z
+      have z : ob.handles ≠ 0 := by simpa using z
+      have after : ((m.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit s
+          [.handleEnd o]).outstanding i + [o].count i = m.outstanding i := by
+        rw [HandleCount.outstanding_emit]
+        unfold Machine.outstanding
+        rw [ReplayOwed.obj_set]
+        by_cases e : i = o
+        · subst e
+          rw [hob]
+          simp
+          omega
+        · have c : [o].count i = 0 := List.count_eq_zero.mpr (by simpa using e)
+          rw [c]
+          cases m.obj? i <;> simp [e]
+      dsimp only at h
+      split at h <;> (cases h; exact after)
 
 /-! ## What a cleanup step keeps -/
 

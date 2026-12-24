@@ -24,9 +24,6 @@ def withHandles (n : Machine Pt) (o : ObjId) (h : Nat) : Machine Pt :=
   | some ob => n.setObj o { ob with handles := h }
   | none => n
 
-/-- The handles counted of object `o`. -/
-def handlesOf (n : Machine Pt) (o : ObjId) : Nat := ((n.obj? o).map (·.handles)).getD 0
-
 /-- How often the strands owe the end of object `o`'s life. -/
 def endsOwed (n : Machine Pt) (o : ObjId) : Nat :=
   (n.strands.flatMap (·.pending)).countP fun
@@ -65,10 +62,10 @@ def sameStepAt (c : Script) (u : Env) (n : Machine Pt) (r : Recount) : Bool :=
   let o := r.object
   match stepAt c u (withHandles n o r.count) r.source with
   | some k =>
-    r.ends ≤ r.count && handlesOf k o + handlesOf n o == handlesOf r.after o + r.count &&
-      endsOwed k o == (if handlesOf k o == 0 then 1 else 0) &&
-      (withHandles k o (handlesOf r.after o)).objects == r.after.objects &&
-      alikeB (withoutEnds (withHandles k o (handlesOf r.after o)) o) (withoutEnds r.after o)
+    r.ends ≤ r.count && k.outstanding o + n.outstanding o == r.after.outstanding o + r.count &&
+      endsOwed k o == (if k.outstanding o == 0 then 1 else 0) &&
+      (withHandles k o (r.after.outstanding o)).objects == r.after.objects &&
+      alikeB (withoutEnds (withHandles k o (r.after.outstanding o)) o) (withoutEnds r.after o)
   | none => r.count < r.ends
 
 /-- The machines cleaned from the states of `c` that have not ended. -/
@@ -85,7 +82,7 @@ and with a smaller count ends the last. -/
 def becomesLast (kind : ObjKind) (c : Script) (env : Env := takeAll) : Bool :=
   (cleanedStates c env).any fun n => (recounts inUse c env.unordered n).any fun r =>
     (n.obj? r.object).any (·.kind == kind) && r.ends != 0 && r.count == r.ends &&
-      r.ends < handlesOf n r.object
+      r.ends < n.outstanding r.object
 
 #guard countsIgnored flatRelease
 #guard countsIgnored nestedRelease

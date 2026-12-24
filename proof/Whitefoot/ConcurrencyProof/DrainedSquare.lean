@@ -491,7 +491,7 @@ theorem square (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand
 /-- An object both of two steps use has a handle after either of them. -/
 theorem counted_after (premises : CleanupPremises c env) {E : Option (Strand P) → Option (Strand P) → Prop}
     (A : Side E c env a m x w y) (liveA : a ≠ .terminate) {l : List Event} (use : UsedApart (stepEvents m x) l)
-    {o : ObjId} (both : Both (stepEvents m x) l o) : 0 < w.countOf o := by
+    {o : ObjId} (both : Both (stepEvents m x) l o) : 0 < w.outstanding o := by
   obtain ⟨e, he, v, k⟩ := use_alike A.events.symm both.1
   exact HandleRoom.uses_here premises A.reachN A.stepN liveA (lives_alike A.events (use.lives both)) he k
 
@@ -506,7 +506,7 @@ theorem last_beside {E E' : Option (Strand P) → Option (Strand P) → Prop} {y
   by_cases both : Both (stepEvents m x) (stepEvents m w) o
   · rw [any_false (pos o both), any_false fun ob look _ => ?_]
     have := counted_after premises A liveA use both
-    rwa [HandleCounts.countOf_of look] at this
+    rwa [outstanding_some look] at this
   · rw [same o]
     refine any_same (IndependentReads.recordKept A.reachN A.stepN fun e' he' v k' => both ?_).1
     exact ⟨use_alike A.events ⟨e', he', v, k'⟩, e, he, false, by rw [k]; rfl⟩
@@ -561,11 +561,11 @@ theorem exchange (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStra
     intro o both ob look shared
     have hereX := counted_after premises B liveB use.symm both.symm
     have after := HandleRoom.count_after reachX hb hereX fun ends => by
-      rw [HandleCounts.countOf_of look]
+      rw [outstanding_some look]
       obtain ⟨⟨e, he, v, k⟩, _⟩ := both
       obtain ⟨e', he', k'⟩ := ends_pos.mp ends
       exact left_one (may.1.2.2.1 e he e' he' o v false k (by rw [k']; rfl)).2.2 ends look shared
-    rwa [HandleCounts.countOf_of look] at after
+    rwa [outstanding_some look] at after
   have lastB := last_beside premises A B liveA al.objects use pos
   have lastA := last_beside premises B A liveB (fun o => (al.objects o).symm) use.symm
     fun o both ob look => pos o both.symm ob ((al.objects o).trans look)
@@ -614,15 +614,15 @@ theorem after (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand)
     have hereX := counted_after premises B liveB use.symm both.symm
     have hereW := counted_after premises A liveA use both
     have endsB := ends_alike B.events o
-    suffices after : 0 < y.countOf o by rwa [HandleCounts.countOf_of look] at after
+    suffices after : 0 < y.outstanding o by rwa [outstanding_some look] at after
     refine HandleRoom.count_after reachX B.stepN hereX fun eb => ?_
     have ownB := HandleRoom.ends_own reachX B.stepN liveB theirs' eb
     have ownW := HandleRoom.ends_own reach hb liveB theirs (by omega)
     obtain ⟨obm, lookM⟩ : ∃ obm, m.obj? o = some obm := by
       cases lookM : m.obj? o with
-      | none => simp [Machine.countOf, lookM] at ownW; omega
+      | none => simp [Machine.outstanding, lookM] at ownW; omega
       | some obm => exact ⟨obm, rfl⟩
-    have countM := HandleCounts.countOf_of lookM
+    have countM := outstanding_some lookM
     by_cases ea : 0 < stepEnds m x o
     · have ownA := HandleRoom.ends_own reach ha liveA mine ea
       obtain ⟨obx, lookX, kindX⟩ := kind_after reach ha lookM
@@ -632,7 +632,7 @@ theorem after (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand)
       omega
     · obtain ⟨obx, lookX, _, balance⟩ := (Guards.stepLog reach ha).2.2 o obm lookM
       have none : ((stepEvents m x).map (·.kind)).countP (Guards.ends o) = stepEnds m x o := HandleRoom.ends_countP
-      have countX := HandleCounts.countOf_of lookX
+      have countX := outstanding_some lookX
       omega
   · obtain ⟨beside, use⟩ := beside_of (n := x) reach ha (.inl ⟨rfl, rfl⟩) hb liveB may
     obtain ⟨y, S⟩ := carry frame premises beside use (O := fun _ => true) (fun _ _ => rfl) fun i hi => by

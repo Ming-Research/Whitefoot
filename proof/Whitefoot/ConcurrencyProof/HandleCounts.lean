@@ -367,34 +367,7 @@ private theorem results (h : Re u d a b) (s : StrandId) (r : StrandReach) (ids :
 /-- The new count of each object whose count changes is not zero, and the
 object has a handle. -/
 def Fine (u d : ObjId → Nat) (a : Machine P) : Prop :=
-  ∀ o, u o ≠ d o → 0 < a.countOf o ∧ d o < a.countOf o + u o
-
-theorem countOf_of {o : ObjId} {ob : Obj} (h : a.obj? o = some ob) : a.countOf o = ob.handles := by
-  simp [Machine.countOf, h]
-
-theorem countOf_same (h : b.objects = a.objects) (o : ObjId) : b.countOf o = a.countOf o := by
-  simp only [Machine.countOf, Machine.obj?, h]
-
-theorem countOf_emit (a : Machine P) (s : StrandId) (ks : List EvKind) (o : ObjId) :
-    (a.emit s ks).countOf o = a.countOf o := countOf_same (ReplayOwed.emit_objects a s ks) o
-
-theorem countOf_claims : ∀ (xs : List Access) (a : Machine P) (o : ObjId),
-    (a.noteClaims xs).countOf o = a.countOf o
-  | [], _, _ => rfl
-  | x :: xs, a, o => by
-    rw [FrameStep.noteClaims_cons, countOf_claims xs]
-    simp only [Machine.noteClaims, List.foldl]
-    split
-    · rename_i w _ _
-      cases ho : a.obj? w with
-      | none => rfl
-      | some ob =>
-        simp only [Machine.countOf, ReplayOwed.obj_set]
-        by_cases e : o = w
-        · subst e
-          simp [ho]
-        · simp [e]
-    · rfl
+  ∀ o, u o ≠ d o → 0 < a.outstanding o ∧ d o < a.outstanding o + u o
 
 theorem Re.share (h : Re u d a b) (fine : Fine u d a) {hs : List ObjId} {o : ObjId} {p : Place}
     (ok : Kernel.share a s hs o p = .ok m) : ∃ n, Kernel.share b s hs o p = .ok n ∧ Re u d m n := by
@@ -409,7 +382,7 @@ theorem Re.share (h : Re u d a b) (fine : Fine u d a) {hs : List ObjId} {o : Obj
       have cover : u o = d o ∨ d o < ob.handles + u o := by
         by_cases e : u o = d o
         · exact .inl e
-        · exact .inr (countOf_of ho ▸ (fine o e).2)
+        · exact .inr (outstanding_some ho ▸ (fine o e).2)
       have pos' : ((ob.recount (u o) (d o)).handles != 0) = true := by
         simp only [Obj.recount, bne_iff_ne]
         omega
@@ -440,7 +413,7 @@ theorem Re.beginAtomic (h : Re u d a b) (fine : Fine u d a) {o : ObjId}
       have cover : u o = d o ∨ d o < ob.handles + u o := by
         by_cases e : u o = d o
         · exact .inl e
-        · exact .inr (countOf_of ho ▸ (fine o e).2)
+        · exact .inr (outstanding_some ho ▸ (fine o e).2)
       have pos' : ((ob.recount (u o) (d o)).handles != 0) = true := by
         simp only [Obj.recount, bne_iff_ne]
         omega
@@ -490,34 +463,33 @@ theorem due_lifeOf (o : ObjId) (r : Option Place) (k : ObjKind) (h : Nat) (x : O
     · simp [one, e, Ne.symm e]
   · simp [one]
 
-/-- The end of a handle counts one off its object. -/
+/-- The end of a handle counts one off its object, and queues the end of its
+life where it is the last. -/
 theorem endHandle_count {o : ObjId} {r : Option Place} {ps : List Pending}
     (ok : endHandle a s o r = .ok (m, ps)) (x : ObjId) :
-    m.countOf x + [o].count x = a.countOf x ∧ Reachability.due ps x = lifeOwed ([o].count x) (a.countOf x) := by
+    m.outstanding x + [o].count x = a.outstanding x ∧
+      Reachability.due ps x = lifeOwed ([o].count x) (a.outstanding x) := by
+  refine ⟨outstanding_endHandle ok x, ?_⟩
   obtain ⟨ob, ho, pos⟩ := endHandle_pos ok
   rw [endHandle_shape ho pos] at ok
   cases ok
-  rw [countOf_emit, due_lifeOf]
+  rw [due_lifeOf]
   by_cases e : x = o
   · subst e
-    simp only [Machine.countOf, ReplayOwed.obj_set, ho, less, lifeOwed, List.count_cons_self, List.count_nil]
-    refine ⟨by simp; omega, ?_⟩
+    rw [outstanding_some ho]
     by_cases one : ob.handles = 1
-    · simp [one]
-    · simp [one, Ne.symm one]
-  · have none' : [o].count x = 0 := by simp [Ne.symm e]
-    rw [none']
-    refine ⟨?_, by simp [e, lifeOwed]⟩
-    simp [Machine.countOf, ReplayOwed.obj_set, e]
+    · simp [less, lifeOwed, one]
+    · simp [less, lifeOwed, one, Ne.symm one]
+  · simp [lifeOwed, e, Ne.symm e]
 
 theorem Re.endOne (h : Re u d a b) {o : ObjId} {r : Option Place} {ps : List Pending}
-    (enough : u o ≠ d o → d o < a.countOf o + u o) (ok : endHandle a s o r = .ok (m, ps)) :
+    (enough : u o ≠ d o → d o < a.outstanding o + u o) (ok : endHandle a s o r = .ok (m, ps)) :
     ∃ n qs, endHandle b s o r = .ok (n, qs) ∧ Re u d m n ∧
       ps.filter (keepsOwed u d) = qs.filter (keepsOwed u d) := by
   obtain ⟨ob, ho, pos⟩ := endHandle_pos ok
   rw [endHandle_shape ho pos] at ok
   cases ok
-  rw [countOf_of ho] at enough
+  rw [outstanding_some ho] at enough
   have hb : b.obj? o = some (ob.recount (u o) (d o)) := by rw [h.obj, ho]; rfl
   have cover : u o = d o ∨ d o < ob.handles + u o := by
     by_cases e : u o = d o
@@ -545,8 +517,8 @@ theorem Re.endOne (h : Re u d a b) {o : ObjId} {r : Option Place} {ps : List Pen
 /-- The ends of handles of several objects count each off, and queue the end
 of an object's life where they end the last. -/
 theorem endHandles_count {os : List ObjId} : ∀ {a : Machine P} {ps : List Pending},
-    endHandles a s os = .ok (m, ps) → ∀ x, m.countOf x + os.count x = a.countOf x ∧
-      Reachability.due ps x = lifeOwed (os.count x) (a.countOf x) := by
+    endHandles a s os = .ok (m, ps) → ∀ x, m.outstanding x + os.count x = a.outstanding x ∧
+      Reachability.due ps x = lifeOwed (os.count x) (a.outstanding x) := by
   induction os with
   | nil =>
     intro a ps ok x
@@ -573,7 +545,7 @@ theorem endHandles_count {os : List ObjId} : ∀ {a : Machine P} {ps : List Pend
         all_goals omega
 
 theorem Re.endMany {os : List ObjId} : ∀ {a b : Machine P} {ps : List Pending}, Re u d a b →
-    (∀ x, u x ≠ d x → d x + os.count x ≤ a.countOf x + u x) →
+    (∀ x, u x ≠ d x → d x + os.count x ≤ a.outstanding x + u x) →
     endHandles a s os = .ok (m, ps) →
     ∃ n qs, endHandles b s os = .ok (n, qs) ∧ Re u d m n ∧
       ps.filter (keepsOwed u d) = qs.filter (keepsOwed u d) := by
@@ -608,8 +580,8 @@ theorem Re.endMany {os : List ObjId} : ∀ {a b : Machine P} {ps : List Pending}
         simp only [first', rest']
 
 theorem complete_count {os : List ObjId} : ∀ {a : Machine P} {ps : List Pending},
-    completeStatement a s os = .ok (m, ps) → ∀ x, m.countOf x + os.count x = a.countOf x ∧
-      Reachability.due ps x = lifeOwed (os.count x) (a.countOf x) := by
+    completeStatement a s os = .ok (m, ps) → ∀ x, m.outstanding x + os.count x = a.outstanding x ∧
+      Reachability.due ps x = lifeOwed (os.count x) (a.outstanding x) := by
   induction os with
   | nil =>
     intro a ps ok x
@@ -626,7 +598,7 @@ theorem complete_count {os : List ObjId} : ∀ {a : Machine P} {ps : List Pendin
       · rename_i k q rest
         cases ok
         have one := endHandle_count first x
-        rw [countOf_emit] at one
+        rw [HandleCount.outstanding_emit] at one
         have more := ih rest x
         have split : (o :: os).count x = [o].count x + os.count x := by
           rw [← List.count_append]; rfl
@@ -637,7 +609,7 @@ theorem complete_count {os : List ObjId} : ∀ {a : Machine P} {ps : List Pendin
         all_goals omega
 
 theorem Re.complete {os : List ObjId} : ∀ {a b : Machine P} {ps : List Pending}, Re u d a b →
-    (∀ x, u x ≠ d x → d x + os.count x ≤ a.countOf x + u x) →
+    (∀ x, u x ≠ d x → d x + os.count x ≤ a.outstanding x + u x) →
     completeStatement a s os = .ok (m, ps) →
     ∃ n qs, completeStatement b s os = .ok (n, qs) ∧ Re u d m n ∧
       ps.filter (keepsOwed u d) = qs.filter (keepsOwed u d) := by
@@ -661,13 +633,13 @@ theorem Re.complete {os : List ObjId} : ∀ {a b : Machine P} {ps : List Pending
         obtain ⟨n', p', first', hn, fp⟩ := (h.emit s [.atomicEnd o]).endOne (fun e => by
           have := enough o e
           rw [List.count_cons_self] at this
-          rw [countOf_emit]
+          rw [HandleCount.outstanding_emit]
           omega) first
         obtain ⟨k', q', rest', hk, fq⟩ := ih hn (fun x e => by
           have := enough x e
           rw [split] at this
           have := (endHandle_count first x).1
-          rw [countOf_emit] at this
+          rw [HandleCount.outstanding_emit] at this
           omega) rest
         refine ⟨k', p' ++ q', ?_, hk, by rw [List.filter_append, List.filter_append, fp, fq]⟩
         rw [completeStatement]
@@ -678,10 +650,10 @@ recounted `b` to `y`: what each queues, and that the second is defined where
 the new counts cover the ends. -/
 def Works (u d : ObjId → Nat) (a b : Machine P) (os : List ObjId)
     (x y : Except String (Machine P × List Pending)) : Prop :=
-  ∀ m ps, x = .ok (m, ps) → (∀ z, Reachability.due ps z = lifeOwed (os.count z) (a.countOf z)) ∧
-    ((∀ z, u z ≠ d z → d z + os.count z ≤ a.countOf z + u z) → Fine u d a →
+  ∀ m ps, x = .ok (m, ps) → (∀ z, Reachability.due ps z = lifeOwed (os.count z) (a.outstanding z)) ∧
+    ((∀ z, u z ≠ d z → d z + os.count z ≤ a.outstanding z + u z) → Fine u d a →
       ∃ n qs, y = .ok (n, qs) ∧ Re u d m n ∧ ps.filter (keepsOwed u d) = qs.filter (keepsOwed u d) ∧
-        ∀ z, Reachability.due qs z = lifeOwed (os.count z) (b.countOf z))
+        ∀ z, Reachability.due qs z = lifeOwed (os.count z) (b.outstanding z))
 
 theorem works_complete (h : Re u d a b) (os : List ObjId) :
     Works u d a b os (completeStatement a s os) (completeStatement b s os) := by
@@ -701,9 +673,9 @@ theorem works_close (h : Re u d a b) {hs : List ObjId} {p q : Place} {ps : List 
     simp only [Kernel.close, h.store, may, room, there, put]
     intro m ps ok
     have old : ∀ (c : Machine P) z, (({ c with store := t } : Machine P).emit s
-        [.access { kind := .consume, place := p }, .close o]).countOf z = c.countOf z := fun c z => by
-      rw [countOf_emit]
-      exact countOf_same rfl z
+        [.access { kind := .consume, place := p }, .close o]).outstanding z = c.outstanding z := fun c z => by
+      rw [HandleCount.outstanding_emit]
+      exact outstanding_same rfl z
     refine ⟨fun z => by rw [(endHandle_count ok z).2, old], fun enough fine => ?_⟩
     obtain ⟨n, qs, ok', hn, f⟩ := ((h.withStore t).emit s _).endOne (fun e => by
       rw [old]
@@ -721,7 +693,7 @@ def releasedAt (t : Store) (w : Owned → List ObjId) (p : Place) : List ObjId :
 theorem works_release (h : Re u d a b) (w : Owned → List ObjId) (p : Place) :
     Works u d a b (releasedAt a.store w p) (Kernel.release w a s p) (Kernel.release w b s p) := by
   intro m ps ok
-  have zero : ∀ (c : Machine P) z, Reachability.due [] z = lifeOwed (([] : List ObjId).count z) (c.countOf z) :=
+  have zero : ∀ (c : Machine P) z, Reachability.due [] z = lifeOwed (([] : List ObjId).count z) (c.outstanding z) :=
     fun c z => by simp [Reachability.due, lifeOwed]
   simp only [Kernel.release] at ok
   simp only [Kernel.release, h.store]
@@ -741,18 +713,18 @@ theorem works_release (h : Re u d a b) (w : Owned → List ObjId) (p : Place) :
       by_cases free : (v.allocations == 0) = true
       · rw [ite_eq_left free] at ok ⊢
         have old : ∀ (c : Machine P) z, (({ c with store := t } : Machine P).emit s
-            [.access { kind := .consume, place := p }]).countOf z = c.countOf z := fun c z => by
-          rw [countOf_emit]
-          exact countOf_same rfl z
+            [.access { kind := .consume, place := p }]).outstanding z = c.outstanding z := fun c z => by
+          rw [HandleCount.outstanding_emit]
+          exact outstanding_same rfl z
         refine ⟨fun z => by rw [(endHandles_count ok z).2, old], fun enough _ => ?_⟩
         obtain ⟨n, qs, ok', hn, f⟩ := he.endMany (fun z e => by rw [old]; exact enough z e) ok
         exact ⟨n, qs, ok', hn, f, fun z => by rw [(endHandles_count ok' z).2, old]⟩
       · rw [ite_eq_right free] at ok ⊢
         have old : ∀ (c : Machine P) z, ((({ c with store := t } : Machine P).emit s
-            [.access { kind := .consume, place := p }]).emit s [.free v.allocations]).countOf z =
-              c.countOf z := fun c z => by
-          rw [countOf_emit, countOf_emit]
-          exact countOf_same rfl z
+            [.access { kind := .consume, place := p }]).emit s [.free v.allocations]).outstanding z =
+              c.outstanding z := fun c z => by
+          rw [HandleCount.outstanding_emit, HandleCount.outstanding_emit]
+          exact outstanding_same rfl z
         refine ⟨fun z => by rw [(endHandles_count ok z).2, old], fun enough _ => ?_⟩
         obtain ⟨n, qs, ok', hn, f⟩ := (he.emit s [.free v.allocations]).endMany
           (fun z e => by rw [old]; exact enough z e) ok
@@ -801,9 +773,9 @@ theorem Re.install (h : Re u d a b) {x y : Strand P} {es : List Effect} (no : No
   rw [hs]
   exact (h.set x).next no
 
-theorem Re.countOf (h : Re u d a b) {x : ObjId} (pos : 0 < a.countOf x) :
-    b.countOf x = a.countOf x + u x - d x := by
-  unfold Machine.countOf at pos ⊢
+theorem Re.outstanding (h : Re u d a b) {x : ObjId} (pos : 0 < a.outstanding x) :
+    b.outstanding x = a.outstanding x + u x - d x := by
+  unfold Machine.outstanding at pos ⊢
   rw [h.obj]
   cases ho : a.obj? x with
   | none => simp [ho] at pos
@@ -811,7 +783,7 @@ theorem Re.countOf (h : Re u d a b) {x : ObjId} (pos : 0 < a.countOf x) :
 
 /-- What an operation that ends handles queues, for the step it is in. -/
 theorem Works.goes {os : List ObjId} {x y : Except String (Machine P × List Pending)}
-    (w : Works u d a b os x y) (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+    (w : Works u d a b os x y) (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstanding z = cnt z)
     {es : List Effect} (ends : ∀ z, es.count (.handleEnd z) = os.count z) {ps : List Pending}
     (ok : x = .ok (m, ps)) (cover : Covers u d cnt es) :
     ∃ n qs, y = .ok (n, qs) ∧ Re u d m n ∧
@@ -825,7 +797,7 @@ theorem Works.goes {os : List ObjId} {x y : Except String (Machine P × List Pen
   · show _ = lifeOwed (es.count (.handleEnd z)) (cnt z)
     rw [left, ends, same]
   · show _ = lifeOwed (es.count (.handleEnd z)) (cnt z + u z - d z)
-    rw [due, ends, h.countOf (fine z e).1, same]
+    rw [due, ends, h.outstanding (fine z e).1, same]
 
 theorem count_ends (os : List ObjId) (z : ObjId) : (os.map Effect.handleEnd).count (.handleEnd z) = os.count z := by
   induction os with
@@ -840,7 +812,7 @@ theorem Re.waiting (h : Re u d a b) (ids : List StrandId) : waitingAtJoin b ids 
   simp only [waitingAtJoin, h.strand?]
 
 set_option maxHeartbeats 2000000 in
-theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstanding z = cnt z)
     (fresh : ∀ o, u (o, (a.counts o).creations) = d (o, (a.counts o).creations))
     (env : Env) (st : Strand P) (f : Frame P)
     (fs : List (Frame P)) (ctl : Control P) (xs : List Access) {es : List Effect} (no : NoEnds es) :
@@ -999,7 +971,7 @@ theorem noAccesses (xs : List Access) : NoEnds (xs.map fun _ => Effect.shared) :
   | nil => exact noNone
   | cons x xs ih => exact noShared.append ih
 
-theorem Fine.same (h : Fine u d a) (eq : ∀ z, b.countOf z = a.countOf z) : Fine u d b := by
+theorem Fine.same (h : Fine u d a) (eq : ∀ z, b.outstanding z = a.outstanding z) : Fine u d b := by
   intro o e
   rw [eq]
   exact h o e
@@ -1009,7 +981,7 @@ theorem emit_counts (a : Machine P) (s : StrandId) (ks : List EvKind) (o : Stran
   unfold Machine.emit
   split <;> rfl
 
-theorem Re.row [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+theorem Re.row [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstanding z = cnt z)
     (fresh : ∀ o, u (o, (a.counts o).creations) = d (o, (a.counts o).creations)) (c : C) (env : Env)
     (st : Strand P) : Goes u d cnt st.id (rowStep c env a st) (rowStep c env b st) := by
   simp only [rowStep, h.store]
@@ -1019,15 +991,15 @@ theorem Re.row [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.
     · exact goes_stop
     · rename_i t evs ctl _
       have count : ∀ z, (((({ a with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs)).countOf z) = a.countOf z := fun z => by
-        rw [countOf_claims, countOf_emit]
-        exact countOf_same rfl z
+          (RowEvent.accesses evs)).outstanding z) = a.outstanding z := fun z => by
+        rw [outstanding_claims, HandleCount.outstanding_emit]
+        exact outstanding_same rfl z
       refine (((h.withStore t).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)).control
         (fine.same count) (fun z => (count z).trans (same z)) (fun o => ?_) env st _ _ ctl _ (noAccesses _)
       rw [Strands.noteClaims_counts, emit_counts]
       exact fresh o
 
-theorem Re.pending (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+theorem Re.pending (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstanding z = cnt z)
     (st : Strand P) (p : Pending) : Goes u d cnt st.id (pendingStep a st p) (pendingStep b st p) := by
   cases p with
   | release p w =>
@@ -1086,7 +1058,7 @@ theorem Re.atomic (h : Re u d a b) (st : Strand P) (o : ObjId) (hd : Atomic)
 /-! ## A strand and its turn -/
 
 set_option maxHeartbeats 1000000 in
-theorem Re.step [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.countOf z = cnt z)
+theorem Re.step [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstanding z = cnt z)
     (fresh : ∀ o, u (o, (a.counts o).creations) = d (o, (a.counts o).creations)) (c : C) (env : Env)
     (s : StrandId) : Goes u d cnt s (stepStrand c env a s) (stepStrand c env b s) := by
   have ex : b.exhausted env = a.exhausted env := by simp only [Machine.exhausted, h.strands]
@@ -1223,7 +1195,7 @@ theorem stepsIgnoreHandleCounts : StepsIgnoreHandleCounts := by
     intro o
     refine Classical.byContradiction fun ne => ?_
     have pos := (fine _ ne).1
-    unfold Machine.countOf Machine.obj? at pos
+    unfold Machine.outstanding Machine.obj? at pos
     cases hf : n.objects.find? (·.1 == (o, (n.counts o).creations)) with
     | none => simp [hf] at pos
     | some x =>
@@ -1244,7 +1216,7 @@ theorem stepsIgnoreHandleCounts : StepsIgnoreHandleCounts := by
         have t := StepCounts.strandTally hr raw
         have ends : ∀ x, stepEnds n (commit k₀ es) x = es.count (.handleEnd x) :=
           fun x => (show stepEnds n (commit k₀ es) x = stepEnds n k₀ x from rfl).trans (stepEnds_of t x)
-        have go := h.step (cnt := n.countOf) fine (fun _ => rfl) fresh c env s
+        have go := h.step (cnt := n.outstanding) fine (fun _ => rfl) fresh c env s
         rw [raw] at go
         obtain ⟨k', hk, rec⟩ := go fun x e => by
           have := (cover x e).2.2

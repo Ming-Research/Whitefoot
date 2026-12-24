@@ -213,14 +213,14 @@ theorem carry (frame : FrameRepeatsRecounted) (premises : CleanupPremises c env)
     ∃ n', Side (AlikeOwing O) c env a u u' n n' := by
   have reachU := h.reachU
   have reachN := reachN h
-  let up := shift (stepEvents u u') (stepEvents p p') n.countOf
-  let down := shift (stepEvents u u') (stepEvents p p') u.countOf
+  let up := shift (stepEvents u u') (stepEvents p p') n.outstanding
+  let down := shift (stepEvents u u') (stepEvents p p') u.outstanding
   have differ : ∀ o, up o ≠ down o → Both (stepEvents u u') (stepEvents p p') o := by
     intro o ne
     refine Classical.byContradiction fun no => ne ?_
     rw [show up o = 0 from shift_none no _, show down o = 0 from shift_none no _]
   have pos : ∀ o, Both (stepEvents u u') (stepEvents p p') o →
-      0 < u.countOf o ∧ 0 < n.countOf o ∧ stepEnds u u' o ≤ n.countOf o := by
+      0 < u.outstanding o ∧ 0 < n.outstanding o ∧ stepEnds u u' o ≤ n.outstanding o := by
     intro o both
     have mine := use.lives both
     have theirs := use.symm.lives both.symm
@@ -231,8 +231,8 @@ theorem carry (frame : FrameRepeatsRecounted) (premises : CleanupPremises c env)
     (fun x hx => (Reachability.reached reachU).bound x.1 x.2 hx) h.step (fun o ne => by
       have both := differ o ne
       obtain ⟨one, two, three⟩ := pos o both
-      have hu : up o = n.countOf o := shift_both both _
-      have hd : down o = u.countOf o := shift_both both _
+      have hu : up o = n.outstanding o := shift_both both _
+      have hd : down o = u.outstanding o := shift_both both _
       omega)
   have rests := Rests.of rec fun o ne => hO o (differ o ne)
   have evs : stepEvents (u.recount up down) w = stepEvents u u' := by
@@ -256,16 +256,16 @@ theorem carry (frame : FrameRepeatsRecounted) (premises : CleanupPremises c env)
       have same := h.flip (fun m => (m.obj? o).map fun x => (x.kind, x.live)) kept.1
       refine ⟨?_, h.flip (fun m => m.walk? o) kept.2⟩
       obtain ⟨one, two, _⟩ := pos o both
-      rw [show up o = n.countOf o from shift_both both _, show down o = u.countOf o from shift_both both _]
+      rw [show up o = n.outstanding o from shift_both both _, show down o = u.outstanding o from shift_both both _]
       cases hu : u.obj? o with
-      | none => simp [Machine.countOf, hu] at one
+      | none => simp [Machine.outstanding, hu] at one
       | some x =>
         cases hn : n.obj? o with
-        | none => simp [Machine.countOf, hn] at two
+        | none => simp [Machine.outstanding, hn] at two
         | some y =>
           rw [hu, hn] at same
           simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at same
-          rw [countOf_of hu, countOf_of hn]
+          rw [outstanding_some hu, outstanding_some hn]
           simp only [Option.map_some, Obj.recount, Option.some.injEq, Prod.mk.injEq]
           exact ⟨same.1, same.2, by omega⟩
     · have kept := recordKept h.reach h.other (o := o)

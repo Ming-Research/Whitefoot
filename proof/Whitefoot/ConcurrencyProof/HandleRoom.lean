@@ -373,9 +373,9 @@ theorem reachN (h : Beside c env a b p p' u u' n) : Reaches c env (Machine.start
   · exact h.reach
 
 theorem counted_at (premises : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) m)
-    (alive : HeldLive.Alive m o) : m.countOf o = handlesHeld m o := by
+    (alive : HeldLive.Alive m o) : m.outstanding o = handlesHeld m o := by
   obtain ⟨ob, look, live⟩ := alive
-  rw [HandleCounts.countOf_of look]
+  rw [outstanding_some look]
   exact premises.counted m reach o ob look live
 
 theorem gains_loud {k : EvKind} (h : Guards.gains o k = true) : Guards.loud k = true := by
@@ -398,7 +398,7 @@ count by them. -/
 theorem ends_balance {s : StrandId} (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u (.strand s) = some u') (quiet : ∀ k, ¬ Guards.RowAdds c u s k) (lives : Lives u u' o)
     (pos : 0 < stepEnds u u' o) :
-    HeldLive.Alive u o ∧ HeldLive.Alive u' o ∧ u'.countOf o + stepEnds u u' o = u.countOf o := by
+    HeldLive.Alive u o ∧ HeldLive.Alive u' o ∧ u'.outstanding o + stepEnds u u' o = u.outstanding o := by
   have kept := (lifeKept reach step lives).1
   obtain ⟨adds, _, count⟩ := Guards.stepLog reach step
   cases look : u.obj? o with
@@ -442,7 +442,7 @@ theorem ends_balance {s : StrandId} (reach : Reaches c env (Machine.start c) u)
         have zero := (OtherStep.Inv.path reach (.start c)).dead o ob look l
         omega
     refine ⟨⟨ob, look, live⟩, alive_of kept ⟨ob, look, live⟩, ?_⟩
-    rw [HandleCounts.countOf_of look', HandleCounts.countOf_of look]
+    rw [outstanding_some look', outstanding_some look]
     exact balance
 
 /-- A step of a source other than the host's termination that ends handles of
@@ -489,22 +489,22 @@ theorem ends_calm (reach : Reaches c env (Machine.start c) u) (step : stepAt c e
 /-- `ends_balance` of any source. -/
 theorem ends_own (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u a = some u')
     (live : a ≠ .terminate) (lives : Lives u u' o) (pos : 0 < stepEnds u u' o) :
-    u'.countOf o + stepEnds u u' o = u.countOf o := by
+    u'.outstanding o + stepEnds u u' o = u.outstanding o := by
   obtain ⟨s, k, es, rfl, raw, _, ends⟩ := ends_strand reach step live pos
   exact (ends_balance reach step (ends_shape raw (o := o) (by omega)).1 lives pos).2.2
 
 /-- An object with a handle keeps one over a step that ends its last handle at
 most where it ends none. -/
 theorem count_after (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u a = some u')
-    (pos : 0 < u.countOf o) (kept : 0 < stepEnds u u' o → 0 < u'.countOf o) : 0 < u'.countOf o := by
+    (pos : 0 < u.outstanding o) (kept : 0 < stepEnds u u' o → 0 < u'.outstanding o) : 0 < u'.outstanding o := by
   by_cases ends : 0 < stepEnds u u' o
   · exact kept ends
   cases look : u.obj? o with
-  | none => simp [Machine.countOf, look] at pos
+  | none => simp [Machine.outstanding, look] at pos
   | some ob =>
     obtain ⟨ob', look', _, balance⟩ := (Guards.stepLog reach step).2.2 o ob look
-    rw [HandleCounts.countOf_of look] at pos
-    rw [HandleCounts.countOf_of look']
+    rw [outstanding_some look] at pos
+    rw [outstanding_some look']
     have none : ((stepEvents u u').map (·.kind)).countP (Guards.ends o) = stepEnds u u' o := ends_countP
     omega
 
@@ -514,7 +514,7 @@ theorem count_after (reach : Reaches c env (Machine.start c) u) (step : stepAt c
 does neither finds the handles of it that it ends. -/
 theorem ends_le (premises : CleanupPremises c env) (h : Beside c env.unordered a b p p' u u' n)
     (mine : Lives u u' o) (theirs : Lives p p' o) (pos : 0 < stepEnds u u' o) :
-    stepEnds u u' o ≤ n.countOf o := by
+    stepEnds u u' o ≤ n.outstanding o := by
   obtain ⟨s, k, es, rfl, raw, done, ends⟩ := ends_strand h.reachU h.step h.live pos
   · obtain ⟨quiet, _, x, look, shape⟩ := ends_shape raw (o := o) (by omega)
     obtain ⟨aliveU, aliveU', balance⟩ := ends_balance h.reachU h.step quiet mine pos
@@ -651,7 +651,7 @@ theorem use_source (premises : CleanupPremises c env) (reach : Reaches c env.uno
 
 /-- An object the store holds a handle of counts one. -/
 theorem counts_stored (premises : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) m)
-    {q : Place} {w : Held} (get : m.store.get? q = some w) (has : o ∈ w.handleList) : 0 < m.countOf o := by
+    {q : Place} {w : Held} (get : m.store.get? q = some w) (has : o ∈ w.handleList) : 0 < m.outstanding o := by
   obtain ⟨w', mem, there⟩ := Store.handleAtRoot get has
   have alive : HeldLive.Alive m o := (premises.owned m reach).live (q.root, w') mem o there
   have stored := count_pos get has
@@ -661,7 +661,7 @@ theorem counts_stored (premises : CleanupPremises c env) (reach : Reaches c env.
 /-- An object a strand holds through an atomic statement counts a handle. -/
 theorem counts_begun (premises : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) m)
     {s : StrandId} {x : Strand P} (look : m.strand? s = some x) (holds : HeldLive.Holds x o) :
-    0 < m.countOf o := by
+    0 < m.outstanding o := by
   have mem := List.mem_of_find?_eq_some look
   have alive := HeldLive.All.along reach (.start c) (fun w to _ => premises.counted w to) (.initial c) x mem o holds
   rw [counted_at premises reach alive]
@@ -672,7 +672,7 @@ handle where the step is taken. -/
 theorem uses_here (premises : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) u)
     (step : stepAt c env.unordered u a = some u') (live : a ≠ .terminate) (mine : Lives u u' o)
     {e : Event} (he : e ∈ stepEvents u u') {v : Bool} (use : e.kind.objectUse = some (o, v)) :
-    0 < u.countOf o := by
+    0 < u.outstanding o := by
   by_cases pos : 0 < stepEnds u u' o
   · have := ends_own reach step live mine pos
     omega
@@ -685,7 +685,7 @@ the life of, a step that uses it finds a handle where the other was taken, and
 as many as it ends. -/
 theorem uses_handle (premises : CleanupPremises c env) (h : Beside c env.unordered a b p p' u u' n)
     (mine : Lives u u' o) (theirs : Lives p p' o) {e : Event} (he : e ∈ stepEvents u u') {v : Bool}
-    (use : e.kind.objectUse = some (o, v)) : 0 < n.countOf o ∧ stepEnds u u' o ≤ n.countOf o := by
+    (use : e.kind.objectUse = some (o, v)) : 0 < n.outstanding o ∧ stepEnds u u' o ≤ n.outstanding o := by
   by_cases pos : 0 < stepEnds u u' o
   · have le := ends_le premises h mine theirs pos
     exact ⟨Nat.lt_of_lt_of_le pos le, le⟩
