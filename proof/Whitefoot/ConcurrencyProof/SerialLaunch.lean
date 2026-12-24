@@ -393,12 +393,12 @@ theorem launch_differs (h : Mover c env J T L m n os x) {f : Frame P} {store : S
     (by rw [Env.below_below (Nat.le_succ L)]; exact ordered)
   rw [Env.below_below (Nat.le_refl L)] at run
   have stepM := FrameSample.stepAt_of run ((turnM _).trans turn)
-  subst done
-  let site : MemberSite P := ⟨n, x, f, es, cells, next, store, _⟩
-  have occurs : site.Occurs c (env.below (L + 1)) site.start :=
+  have occurs : MemberSite.Occurs (⟨n, x, f, es, cells, next, store, n'⟩ : MemberSite P) c (env.below (L + 1)) n' :=
     ⟨b.reach, h.look, mode, owed, ⟨fs, frames⟩, ⟨evs, row⟩, yes, step, .refl _⟩
   obtain ⟨_, _, w⟩ := began (h.faithful.within (env.below_within (L + 1))) occurs
-  exact ⟨_, stepM, w.related (b := site) h level stepQ earlyM stepM (like.commit _) ((settled_launch _ (quiet_bindings _ _)).commit _)⟩
+  subst done
+  exact ⟨_, stepM, Began.related (b := ⟨n, x, f, es, cells, next, store, _⟩) h w level stepQ earlyM stepM
+    (like.commit _) ((settled_launch _ (quiet_bindings _ _)).commit _)⟩
 
 /-- The launch of a strand that is no member of a site that differs, as
 `SerialLaunch` asks for it. -/
