@@ -55,12 +55,12 @@ facts of the other; that program is its control.
 
 ## What it changes elsewhere
 
-The new checker of main and the changed one were run over the corpus, 39,452
+The new checker of main and the changed one were run over the corpus, 39,507
 answers and permissions each, and over Firn, Halo and Snowghost at the pins of
 `.github/measure-programs.pin`.
 
-- Obligations: no answer differs, over the corpus or a downstream program (runs
-  51574527009 and 51577628562).
+- Obligations: no answer differs, over the corpus and Snowghost (run 51581156349) or
+  Firn and Halo (run 51574527009).
 - Counted loops: no permission differs.
 - Adjacent statements of the downstream programs were not compared; the study
   prints loops only.
