@@ -97,7 +97,7 @@ structure RunFormed (σ : StateSetting) where
 /-- The runs a list of acts from a point forms, in order. -/
 def runsFormed {σ : StateSetting} (p : SPt) (acts : List (Act σ)) : List (RunFormed σ) :=
   acts.filterMap fun
-    | .formRange name .. => some { name, input := (p, acts) }
+    | .formRange name .. | .slice name .. => some { name, input := (p, acts) }
     | _ => none
 
 /-- An arrival records its source, the edge it takes among its source's

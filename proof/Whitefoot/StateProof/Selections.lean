@@ -3977,13 +3977,13 @@ theorem selectedPlace_congr {S : Store} {idx idx' : String → Option Int} {ty :
 
 theorem leadsTo_covers {c : Capture} {q0 b : Place} (h : c.leadsTo q0 b = true) : q0.covers b = true := by
   unfold Capture.leadsTo at h
-  split at h
-  · exact h
-  · have he : q0 = b := by simpa using h
-    subst he
-    have h1 := covers_append q0 []
-    rw [List.append_nil] at h1
-    exact h1
+  split at h <;> first
+    | exact h
+    | (have he : q0 = b := by simpa using h
+       subst he
+       have h1 := covers_append q0 []
+       rw [List.append_nil] at h1
+       exact h1)
 
 theorem option_any_mono {α : Type} {f g : α → Bool} (h : ∀ x, f x = true → g x = true) :
     ∀ {o : Option α}, o.any f = true → o.any g = true

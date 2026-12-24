@@ -428,6 +428,15 @@ def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
     | _ => []
   return .range b es ks
 
+/-- The run of the elements from the offset `lo` up to `hi` of the run the
+reference value `parent` refers to [REF-4]. -/
+def sliceOf (get : String → Option Held) (parent lo hi : String) : Option Held := do
+  let some (.range b es ks) := get parent | none
+  let some (.owned (.int _ _ l)) := get lo | none
+  let some (.owned (.int _ _ h)) := get hi | none
+  guard (0 ≤ l ∧ l ≤ h ∧ h ≤ Int.ofNat es.length)
+  return .range b ((es.drop l.toNat).take (h.toNat - l.toNat)) ks
+
 /-- A named reference uses the history and content of its binding.
 A parent still held as a temporary can instead have its capture in
 the valuation alone. The live binding in the history must have captured
@@ -493,6 +502,19 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   return σ.sameTy cellEl el && captureTyped σ target selector.mode? a.store b h &&
     sameHeld (v.own name) (some h) &&
     evalInt σ.toRelSetting f extent == some (Int.ofNat n)
+
+/-- Source evidence for a run taken of the one the reference value `ref`
+refers to: the elements its offsets select there, in order, of the type the
+reference has, with the length the extent gives. -/
+def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (name ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term) : Bool :=
+  let memo := evalAll σ v st
+  match σ.referent ty, sliceOf (contentIn memo) (st.canon ref) (st.canon lo) (st.canon hi) with
+  | some target, some (.range b es ks) =>
+    validReferenceSource st a memo ref true && captureTyped σ target (some mode) a.store b (.range b es ks) &&
+      sameHeld (v.own name) (some (.range b es ks)) &&
+      evalInt σ.toRelSetting (frameOf σ st memo a.entry a.store a.history) extent == some (Int.ofNat es.length)
+  | _, _ => false
 
 /-- Direct accesses below a private formal root use the validity of
 its parameter at this arrival, independently of version reuse. -/
@@ -597,6 +619,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .refPart name ref path ty =>
     a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
       referenceValid st a v ref = true
+  | .slice name len ref mode lo hi ty e =>
+    a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
+      sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧

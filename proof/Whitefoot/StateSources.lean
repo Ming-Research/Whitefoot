@@ -191,6 +191,24 @@ def formRange (st : State σ) (name length root : String) (path : SPath)
     let st := st.addValue length (.extent name) (σ.int 64 false)
     st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
 
+/-- The run of the elements from `lo` up to `hi` of the run one target `t` of
+the reference value `ref` refers to, in the version its root holds now. -/
+def sliceTarget (st : State σ) (ref : String) (mode : RangeMode) (lo hi : String) (t : RefTarget) :
+    Option RefTarget :=
+  (st.rootVer t.root).map fun ver =>
+    { t with ver, capture := .interval mode lo hi (some ref), projection := none }
+
+/-- A reference to the elements from `lo` up to `hi` of the run the reference
+value `ref` refers to, each of whose paths it keeps, with its length [REF-1,
+REF-4]. -/
+def slice (st : State σ) (name length ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty)
+    (extent : Term) : State σ :=
+  let ts := (st.targetsOf st.nodes.length ref).filterMap
+    (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi))
+  let st := st.addValue name (.ref ts) ty
+  let st := st.addValue length (.extent name) (σ.int 64 false)
+  st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
+
 /-- The place `path` below one target `t` of the reference value `ref`, in the
 version its root holds now. -/
 def partTarget (st : State σ) (ref : String) (path : SPath) (t : RefTarget) : Option RefTarget :=
@@ -1143,6 +1161,7 @@ inductive Act (σ : StateSetting) where
   | form (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term)
   | formRange (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture) (extent : Term)
   | refPart (name ref : String) (path : SPath) (ty : σ.Ty)
+  | slice (name length ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term)
   | declare (x root v ver : String)
   | write (root : String) (place : SPath) (w : WriteKind) (ver : String)
   | through (ref : String) (place : SPath) (w : WriteKind) (ver : String)
@@ -1369,6 +1388,7 @@ def perform (st : State σ) : Act σ → State σ
   | .form name root path ty extent => st.formRef name root path ty extent
   | .formRange name len root path ty sel e => st.formRange name len root path ty sel (st.canonTerm e)
   | .refPart name ref path ty => st.refPart name ref path ty
+  | .slice name len ref mode lo hi ty e => st.slice name len ref mode lo hi ty (st.canonTerm e)
   | .declare x root v ver => st.declare x root v ver
   | .write root place w ver => st.write root (place.canonical st.canon) (st.canonWrite w) ver
   | .through ref place w ver =>
@@ -1543,6 +1563,12 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
     st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && st.placesKnown ref &&
       targets.all fun t => (!t.capture.isRun || State.startsAtOffset path) &&
         (st.partTarget (st.canon ref) path t).any fun part => st.placeFormed part ty
+  | .slice name len ref mode lo hi ty e =>
+    let targets := st.targetsOf st.nodes.length ref
+    st.fresh name && st.fresh len && name != len && st.readsVal ref && [lo, hi].all st.readsVal &&
+      st.termReadsValues (st.canonTerm e) && !targets.isEmpty && st.placesKnown ref &&
+      (st.tyOf (st.canon ref)).any (σ.sameTy ty) &&
+      targets.all fun t => t.capture.mode? == some mode && (st.rootVer t.root).isSome
   | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&

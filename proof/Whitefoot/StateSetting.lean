@@ -130,9 +130,10 @@ def Capture.mode? : Capture → Option RangeMode
 
 /-- Whether the place the target's path names leads to `b`: it is the array
 of a run formed there, and covers whatever a saved reference has, as it does
-the array of a run an element is taken of, which may be a saved one. -/
+the array of a run a part or an element is taken of, which may be a saved
+one. -/
 def Capture.leadsTo (known b : Place) : Capture → Bool
-  | .saved _ | .element .. => known.covers b
+  | .saved _ | .element .. | .interval _ _ _ (some _) => known.covers b
   | _ => known == b
 
 def Capture.canonical (f : String → String) : Capture → Capture

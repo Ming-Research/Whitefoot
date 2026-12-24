@@ -50,9 +50,7 @@ A call of a declared function is a call [CALL-6] whichever way the rows
 carry it out: its arguments' acts, then the call's continuation, its result
 what a table row gives or a value of its own. An exchange is no call: it reads
 both of its places and writes each the other's value [OP-11]
-(`exchangeActs`). Every other form has no edge, and
-neither has a statement whose expression takes a run of elements of another
-run whose root and path the code does not know (`runSource`) [REF-4]. After an
+(`exchangeActs`). Every other form has no edge. After an
 edge's other acts, each root that leaves scope on it leaves the state [STATE-3].
 -/
 
@@ -107,6 +105,7 @@ private def targetOfActs {σ : StateSetting} (referent : String → Option (Stri
     match act with
     | .form name root path _ _ | .formRange name _ root path _ _ _ => (name, root, path) :: known
     | .read name holder [] => ((referent holder).map fun p => (name, p)).toList ++ known
+    | .slice name _ above .. => ((known.lookup above).map fun p => (name, p)).toList ++ known
     | .refPart name above path _ => ((known.lookup above).map fun (root, q) => (name, root, q ++ path)).toList ++ known
     | _ => known) []
   places.lookup ref

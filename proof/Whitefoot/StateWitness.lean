@@ -109,11 +109,14 @@ def RunFormed.held {σ : StateSetting} (x : RunFormed σ) (state : SPt → Optio
     (store : Store) : Option Held := do
   let tc ← σ.rangeCells
   let st := (← state x.input.1).applyAll x.input.2
-  let ⟨_, .val (.ref [t]), _⟩ ← st.node? x.name | none
+  let ⟨_, .val (.ref ts), _⟩ ← st.node? x.name | none
+  let memo := evalAll σ v st
+  let t ← ts.find? (RefTarget.selected v memo)
+  if let .interval _ lo hi (some parent) := t.capture then return ← sliceOf (contentIn memo) parent lo hi
   let here := st.setRoot t.root t.ver
   let base ← if t.path.isEmpty then v.place t.root else placeAtPath σ here v t.root t.path
   let ty ← here.versionType t.root t.path
-  selectionAt tc store base ty (contentIn (evalAll σ v st)) t.capture
+  selectionAt tc store base ty (contentIn memo) t.capture
 
 /-- The witness with each run an edge forms, in the order
 they are formed, a later one perhaps a part of an earlier: it has no
