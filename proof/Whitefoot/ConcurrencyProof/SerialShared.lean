@@ -171,16 +171,18 @@ def OutsideKeepsBelow : Prop :=
 
 /-- The row of a strand outside every open site runs below with the same
 events and the same control. The stores after it hold the same outside the
-sites, and each site is as it was in either. -/
+sites, and each site is as it was in either. The strand takes the row's step
+above: what a row's places are is known of the steps an execution takes. -/
 def OutsideRow : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
-    (m n : Machine P) (os : List (LevelSite P)) (s : StrandId) (st : Strand P) (f : Frame P)
+    (m n n' : Machine P) (os : List (LevelSite P)) (s : StrandId) (st : Strand P) (f : Frame P)
     (fs : List (Frame P)) (above : Store) (evs : List RowEvent) (ctl : Control P),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n → n.LevelSites c env T L os →
     m.LevelAt L n os → (∀ o ∈ os, o.Outside (.strand s)) → n.ended = none →
     ¬ AfterIncomplete n (n.originOf s) → n.strand? s = some st → st.completed = false → st.pending = [] →
     st.mode = .run → st.frames = f :: fs →
     execRow st.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl →
+    stepBy c (env.below (L + 1)) n s = some n' →
       ∃ (st' : Strand P) (below : Store), m.strand? s = some st' ∧ st'.bare = st.bare ∧
         execRow st'.reach (Code.rowAt c f.point f.act) m.store [] = .ok below evs ctl ∧
         (∀ x, (∀ o ∈ os, ¬ o.region x) → below.root? x = above.root? x) ∧

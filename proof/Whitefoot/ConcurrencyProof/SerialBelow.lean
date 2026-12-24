@@ -160,7 +160,7 @@ theorem ids_ascend (all : Everywhere (P := P) c env J T) (reach : Reaches c env 
   have steps := all.preserves reach live
   obtain ⟨b, occ, starts, path, _, _, wait⟩ := (all.state reach live).launch y gy ly k taken
   obtain ⟨before, look, _, idle, ⟨fs, frames⟩, ⟨evs, row⟩, _, step, _⟩ := occ
-  have begun : Reaches c env (Machine.start c) b.start := before.tail (src := .strand b.starter.id) step
+  have begun : Reaches c env (Machine.start c) b.start := before.tail (s := .strand b.starter.id) step
   have first := steps.state ⟨begun, path⟩
   obtain ⟨_, span⟩ := steps.interval begun first path (.refl _)
   have here : Lineage.Taken b.start y.id k := ⟨starts.2.2.2.2.2.2, starts.2.2.1⟩
@@ -416,7 +416,7 @@ theorem first (ho : o ∈ os) (listed : x.id ∈ o.ids) (gx : u.strand? x.id = s
       intro w k s
       refine h.stands.taken.mpr ⟨?_, s.2.2.1⟩
       have occ := site.launch
-      exact members_kept (occ.1.tail (src := .strand o.site.starter.id) occ.2.2.2.2.2.2.2.1)
+      exact members_kept (occ.1.tail (s := .strand o.site.starter.id) occ.2.2.2.2.2.2.2.1)
         occ.2.2.2.2.2.2.2.2 _ s.2.2.2.2.2.2
     rw [rest] at inside
     rcases List.mem_cons.mp inside with rfl | after

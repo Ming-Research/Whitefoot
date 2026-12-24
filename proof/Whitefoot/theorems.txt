@@ -1156,7 +1156,7 @@ SitesApart L12 proved sitesApart
 RelatedByRegion L12 proved relatedByRegion
 OutsideKeepsOpen L12 proved outsideKeepsOpen
 OutsideKeepsBelow L12 proved outsideKeepsBelow
-OutsideRow L12 open
+OutsideRow L12 proved outsideRow
 OutsideStepLowers L12 open
 SerialTurnKept L12 proved serialTurnKept
 MemberStands L12 open
