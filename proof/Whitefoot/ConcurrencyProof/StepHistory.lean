@@ -204,6 +204,7 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok => h.keep (OwnStep.reduceCells_strands _ ok)
   results := fun h ok => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
+  note := fun h => h.keep rfl
 
 theorem queuedHost (s : StrandId) : HostWalk s (QueuedAll (P := P) s) where
   mark := fun h => h.keep rfl
