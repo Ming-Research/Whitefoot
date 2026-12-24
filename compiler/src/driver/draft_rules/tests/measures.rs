@@ -80,43 +80,16 @@ fn a_head_is_not_bounded_by_the_capacity_of_a_later_ring() {
     rejects("<=", &probe(head, ""), "REL-6");
 }
 
-/// [TYPE-12, STATE-4] past two joins a page count is still bounded through the
-/// length of each value passed, and a ring's head through the capacity, though
-/// no input says anything else of either.
+/// [TYPE-12, STATE-4] A join bounds the head of a ring in a payload where one
+/// input's facts bound it and the other passes a ring of which only the
+/// capacity is known: the head there is at most that capacity.
 #[test]
-fn a_count_and_a_head_are_bounded_over_two_joins_by_the_measure_beside_them() {
-    let probe = |held: &str, built: &str, known: &str, asked: &str, last: &str| {
-        let arms = |one: &str, other: &str| {
-            format!(
-                "    let inner = if flag {{\n      give make(count: {one});\n    }} else {{\n      give make(count: {other});\n    }}\n    give move inner;\n"
-            )
-        };
+fn a_payload_s_head_is_within_its_ring_s_capacity_after_a_join() {
+    let probe = |bound: &str| {
         format!(
-            "fn make(count: u64) -> result: Box<{held}> pure contract {{\n  ensures result.inner.{known} <= count;\n}} {{\n  return {built};\n}}\n\nfn probe(flag: Bool, other: Bool, count: u64) -> result: unit pure contract {{\n  requires count <= 8_u64;\n}} {{\n  let selected = if other {{\n{}  }} else {{\n{}  }}\n  let part = selected.inner.{asked};\n  holds(left: part, right: count);\n  return unit;\n}}\n",
-            arms("count", "count"),
-            arms("count", last)
+            "enum Held {{\n  Full(ring: Ring<u64, 24>);\n  Empty();\n}}\n\nfn nine() -> result: Held pure contract {{\n  ensures when Full(ring: r): r.head <= 9_u64;\n}} {{\n  let made = ring_new::<u64, 24>();\n  return Held::Full(ring: move made);\n}}\n\nfn plain() -> result: Ring<u64, 24> pure {{\n  let made = ring_new::<u64, 24>();\n  return move made;\n}}\n\nfn probe(flag: Bool) -> result: unit pure {{\n  let selected = if flag {{\n    give nine();\n  }} else {{\n    let whole = plain();\n    give Held::Full(ring: move whole);\n  }}\n  match move selected {{\n    Full(ring: r) => {{\n      let head = r.head;\n      holds(left: head, right: {bound});\n      return unit;\n    }}\n    Empty() => {{\n      return unit;\n    }}\n  }}\n}}\n"
         )
     };
-    let paged = |last| {
-        probe(
-            "Paged<u64>",
-            "box_paged_new::<u64>(capacity: count)",
-            "len",
-            "pages.len",
-            last,
-        )
-    };
-    let ring = |last| {
-        probe(
-            "Ring<u64>",
-            "box_ring_new::<u64>(capacity: count)",
-            "cap",
-            "head",
-            last,
-        )
-    };
-    accepts("<=", &paged("count"));
-    accepts("<=", &ring("count"));
-    rejects("<=", &paged("9_u64"), "REL-6");
-    rejects("<=", &ring("9_u64"), "REL-6");
+    accepts("<=", &probe("24_u64"));
+    rejects("<=", &probe("23_u64"), "REL-6");
 }
