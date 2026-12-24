@@ -37,16 +37,16 @@ private def Use.events : Use → List (Ev T)
 
 /-- `k = &bytes[lo..hi]`, then, after the events `between`, one use of
 `table[k^]`. `syms` gives the binding the key's symbol is captured from, and
-`extra` the bindings `between` adds. -/
+`extra` further bindings, the owned ones initialized by `first`. -/
 def keyed (use : Use) (lo hi : Nat) (between : List (Ev T) := []) (syms : List (Sym × String) := [(5, "k")])
-    (extra : List (String × T × BindMode) := []) : Lowered :=
+    (extra : List (String × T × BindMode) := []) (first : List (Ev T) := []) : Lowered :=
   { prog := [{
       locals := [("table", "Map<u8>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref),
         ("e", "Option<u8>", .ref)] ++ extra,
       syms,
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
-        nd [.init "bytes" (.leaf (lit source))] [2],
+        nd (.init "bytes" (.leaf (lit source)) :: first) [2],
         nd [.formRange "k" (B "bytes") lo hi] [3],
         nd (between ++ [.scopeExit []]) [4],
         nd use.events [5],
@@ -189,27 +189,29 @@ private def staleKey (use : Use) : Lowered := keyed use 1 3 [.assign (B "bytes")
 
 /-! ## The operand a key step takes
 
-The checker accepts each of these programs, and the only premise it misses is
-`callsTyped`, through `keysTyped`: every other judgment of the premise holds,
-since the same events under `k` miss nothing. -/
+The checker accepts each of these programs, and `keysTyped` alone makes them
+miss `callsTyped`. No other premise judges a symbol captured from no binding
+or from a reference that names something else. A symbol captured from an own
+binding misses `rowsCover` too: that binding holds no reference, so the place
+of the bytes read keeps its referent step. -/
 
-/-- The uses under a key symbol captured from no binding, from an own array of
-bytes, from an own number, from a reference to a number and from a reference
-to a range whose elements are not primitive. -/
+/-- The uses under a key symbol captured from no binding, from a reference to
+a number, from a reference to a range whose elements are not primitive, from
+an own number and from an own array of bytes. -/
 private def otherOperands (use : Use) : List Lowered :=
-  let number : Ev T := .init "i" (.leaf (lit (u 7)))
-  let outers : Ev T := .init "outers" (.leaf (lit (full [strct [strct [u 1], u 2]])))
-  let ranged := keyed use 1 3 [outers, .formRange "r" (B "outers") 0 1] [(5, "r")]
-    [("outers", "Array<Outer>", .own), ("r", "Range<Outer>", .ref)]
+  let number : List (Ev T) := [.init "i" (.leaf (lit (u 7)))]
+  let outers : List (Ev T) := [.init "outers" (.leaf (lit (full [strct [strct [u 1], u 2]])))]
+  let ranged := keyed use 1 3 [.formRange "r" (B "outers") 0 1] [(5, "r")]
+    [("outers", "Array<Outer>", .own), ("r", "Range<Outer>", .ref)] outers
   [keyed use 1 3 [] [],
-   keyed use 1 3 [] [(5, "bytes")],
-   keyed use 1 3 [number] [(5, "i")] [("i", "u64", .own)],
-   keyed use 1 3 [number, .formRef "r" (B "i")] [(5, "r")] [("i", "u64", .own), ("r", "u64", .ref)],
-   { ranged with facts := ranged.facts ++ [(0, .le 0 1), (0, .leLen 1 (B "outers"))] }]
+   keyed use 1 3 [.formRef "r" (B "i")] [(5, "r")] [("i", "u64", .own), ("r", "u64", .ref)] number,
+   { ranged with facts := ranged.facts ++ [(0, .le 0 1), (0, .leLen 1 (B "outers"))] },
+   keyed use 1 3 [] [(5, "i")] [("i", "u64", .own)] number,
+   keyed use 1 3 [] [(5, "bytes")]]
 
 #eval expectEq "a key captured from no reference to bytes: rejections and premises missed"
   ([Use.form, .assign].map fun use => (otherOperands use).map fun L => (rejectionsOf L, premisesMissed L))
-  (List.replicate 2 (List.replicate 5 ([], ["callsTyped"])))
+  (List.replicate 2 (List.replicate 3 ([], ["callsTyped"]) ++ List.replicate 2 ([], ["callsTyped", "rowsCover"])))
 
 /-! ## The read of a segment's index -/
 

@@ -16026,9 +16026,10 @@ under a key of two bytes and under an empty key, and an entry of a map and
 key passed as parameters. It refuses a byte left out, a byte too many, the
 bytes in another order, another key's entry, the empty key's entry with no
 byte read, a row that leaves `reads(k)` out, and a key whose reference a write
-ended. A key's symbol captured from no binding, from an own binding or from a
-reference to anything but a range of primitive elements misses `callsTyped`
-and no other premise. A formation of `&run[i]` that reads `i` once realizes
-its node; one that does not read `i`, reads it twice or takes another segment
-does not. No row of the construct table forms an entry or a segment yet, so
-these rows are the fixtures' own.
+ended. A key's symbol captured from no binding, or from a reference to
+anything but a range of primitive elements, misses `callsTyped` and no other
+premise; one captured from an own binding misses `rowsCover` as well. A
+formation of `&run[i]` that reads `i` once realizes its node; one that does
+not read `i`, reads it twice or takes another segment does not. No row of the
+construct table forms an entry or a segment yet, so these rows are the
+fixtures' own.
