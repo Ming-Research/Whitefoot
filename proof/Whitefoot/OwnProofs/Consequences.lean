@@ -229,7 +229,7 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
           (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
         have mem : q ∈ es := hprefix.places_subset hq
         simp [Sel.places, mem]
-  | cover a t s =>
+  | cover a t s _ =>
     simp only [locSelects, Bool.and_eq_true, List.all_eq_true] at hs
     exact hs.1 q hq
 

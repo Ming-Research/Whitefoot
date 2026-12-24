@@ -67,7 +67,7 @@ theorem selects_plain {n : Nat} {l : Loc Ty} (plain : SelectorIdentities.Plain n
     exact h.2.1
   · cases l with
     | path => trivial
-    | cover a t suf =>
+    | cover a t suf _ =>
       obtain ⟨resolved, start, map, wf, walk, run, capture⟩ := h.2.2
       refine ⟨resolved, start, (atKey_other plain.2.1).trans map, wf, walk, ?_, capture⟩
       rw [TargetIdentities.stepsFrom_congr (val' := v) (val := val) start suf
@@ -86,7 +86,7 @@ theorem selected_plain {n : Nat} {l : Loc Ty} (plain : SelectorIdentities.Plain 
   · have mapped := h.mapped
     cases l with
     | path => trivial
-    | cover a t suf =>
+    | cover a t suf _ =>
       obtain ⟨start, map, wf, walk, run, capture⟩ := mapped
       refine ⟨start, (atKey_other plain.2.1).trans map, wf, walk, ?_, capture⟩
       rw [TargetIdentities.stepsFrom_congr (val' := v) (val := val) start suf
@@ -112,12 +112,12 @@ theorem part_free {steps : List (StepR Ty)} (h : steps.all StepR.placed = true) 
 theorem suffix_resolved (h : Reads tc v s rt act G q l) : l.suffixResolved := by
   cases l with
   | path => trivial
-  | cover p t suf => exact deref_free (h.suffix p t suf rfl)
+  | cover p t suf _ => exact deref_free (h.suffix p t suf _ rfl)
 
 theorem suffix_parts (h : Reads tc v s rt act G q l) : SuffixPartFree l := by
   cases l with
   | path => trivial
-  | cover p t suf => exact part_free (h.suffix p t suf rfl)
+  | cover p t suf _ => exact part_free (h.suffix p t suf _ rfl)
 
 /-- The key set `q` as a selection at one of its locations. -/
 abbrev keySelection (q : Place) (l : Loc Ty) : RowSelection Ty := ⟨.ref q [], [q], l⟩
@@ -550,7 +550,7 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
       intro i hi enclosed
       obtain ⟨a, ha, covers⟩ := enclosed.1 q (by simp [Sel.places])
       obtain rfl := ov_mem_one.mp ha
-      rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) typed] at covers
+      rw [RowEditAccess.word_apart storage hi typed] at covers
       contradiction)
   exact clear.1 _ (by simp [Sel.places]) q (by simp [Sel.places])
 
@@ -606,7 +606,8 @@ theorem take_keeps {p : RPlace Ty} {dest : String} (events : d.node.evs = pre ++
       (typed_rooted events state (a := take.window) sameRoot (RowEdit.storage_facts storage).1)
       (.inr (.inr (.inr ⟨take.window, t, kind, eq, storage,
         RowPop.storage_excluded (w := keySelection q k.selector) rfl reads.selects
-          (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads) targets base⟩)))⟩
+          (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads)
+          ⟨fun z hz => .inl (targets z hz), base⟩⟩)))⟩
 
 /-- An access that is neither a read nor a begin's covers no key set of a
 reference its event leaves valid, and keeps what selects it. -/

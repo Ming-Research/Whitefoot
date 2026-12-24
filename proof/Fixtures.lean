@@ -32,6 +32,7 @@ import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
 import Fixtures.SecondCaseRebinding
 import Fixtures.SecondCaseWalk
+import Fixtures.StatementInstances
 import Fixtures.SecondCasePrefixes
 import Fixtures.SecondCaseRealizes
 import Fixtures.SecondCaseAnswers
@@ -124,6 +125,8 @@ import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
+import Fixtures.MeasureReferences
+import Fixtures.MeasureReferencesTesting
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
@@ -173,6 +176,9 @@ import Fixtures.FrameReads
 import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
+import Fixtures.OverlapStates
+import Fixtures.ReturnedOperations
+import Fixtures.SharedInputs
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
@@ -227,7 +233,13 @@ import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.StateReadings
+import Fixtures.StateReadingsTesting
+import Fixtures.StatePlacesTesting
+import Fixtures.VersionsFollow
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
+import Fixtures.StateJudgments
+import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting

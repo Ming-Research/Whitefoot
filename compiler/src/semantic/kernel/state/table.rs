@@ -133,6 +133,7 @@ impl State<'_> {
     fn class_of(&mut self, value: IrValueId) -> Result<ValueId, StateFailure> {
         let form = self.form;
         match self.graph.defs.get(value.index()).copied().flatten() {
+            None if self.is_content(value) => self.leaf(value, Vec::new()),
             None => Err(StateFailure(format!("value {} has no definition", value.0))),
             Some(Def::Parameter { block, slot }) => {
                 let role = form.blocks[block]
@@ -507,7 +508,8 @@ impl State<'_> {
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
         let previous = self.graph.previous.get(&content).copied();
         match self.graph.defs.get(content.index()).copied().flatten() {
-            None => Err(StateFailure(format!("content {} has no definition", content.0))),
+            // One an overlapped member begins with (`Graph::resume`).
+            None => Ok(Looked::Value(self.fresh(content, path)?)),
             Some(Def::Parameter { block, slot }) => {
                 if self.graph.is_header(block) {
                     self.header(content, block, slot, root, path)

@@ -6,6 +6,11 @@ Effect rows: what a function declares it reads and writes, how exact that declar
 An effect row is exact in both directions: an effect the body shows but the row does not declare, and one the row declares but the body does not show, are both errors.
 - rejected: an agent proposed rows as upper bounds that a padded declaration may overstate; the owner rejected it, because a row a caller cannot read exactly is not a boundary, and entries the body does not show are a place to smuggle effects.
 
+### decision segment-formation-reads-the-length-it-captures
+Forming `&s[i]` reads the segment's length `s[i].len` and forming `&s.all` reads `s.len`, in effect rows and in the overlap judgment; a direct access `s[i][j]` reads no length.
+- rejected: an agent proposed that both forms read `s.len`, as selecting a page reads `p.len`; the overseer rejected it for the owner, because a function with `writes(s[i])` that forms `&s[i]` would also have to declare `reads(s.len)`.
+- rejected: an agent proposed counting the read for overlap only and leaving it out of effect rows; the overseer rejected it for the owner, because a caller would not see the read of a callee, and a wrong permission would remain across a call.
+
 ### decision rows-only-on-reference-parameters
 An effect row is declared only on reference parameters and holds only `reads` and `writes`; a by-value argument's consumption or copy is recorded at the call from its own place.
 - rejected: an agent proposed rows over owned parameters; the owner rejected it, because a row exists to tell a caller which of its storage a callee may reach, and the fate of an owned argument is already visible where it is written.

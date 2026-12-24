@@ -1992,6 +1992,33 @@ impl<'program> Walker<'program> {
         }
     }
 
+    /// [RANGE-5] The read of a measure of the place `target` names, written
+    /// out or made by forming a reference that captures the length [REF-4].
+    /// Below an element it is an access of that element. Where the walk does
+    /// not place it, the certificate takes what the root's reference may
+    /// reach. A measure of a whole place is changed by a write of the whole
+    /// alone, which no certificate admits.
+    fn length_access(&mut self, state: &State, target: &Target, root: PlaceRoot, node: &NodePath) {
+        match target {
+            Target::Element {
+                container, indices, ..
+            } => self.access(*container, indices, false, node, state),
+            Target::Either(members) => {
+                for member in members {
+                    self.length_access(state, member, root, node);
+                }
+            }
+            Target::Unknown => {
+                if let PlaceRoot::Binding(binding) = root
+                    && let Some(Value::Ref(view)) = state.values.get(&binding).cloned()
+                {
+                    self.unplaced_view(&view, false, node, state);
+                }
+            }
+            Target::Location(_) | Target::Run { .. } | Target::Row { .. } => {}
+        }
+    }
+
     // ----- expressions -----
 
     fn int(&mut self, state: &mut State, expression: &CheckedExpression) -> Linear {
@@ -2379,7 +2406,12 @@ impl<'program> Walker<'program> {
             }
             CheckedExpression::ContainerMeasure { measure, root } => {
                 let barrier = Self::root_barrier(state, root.root);
-                match self.path_target(state, root.root, &root.path) {
+                let target = self.path_target(state, root.root, &root.path);
+                if !matches!(target, Target::Element { .. }) {
+                    let cite = self.cite.clone();
+                    self.length_access(state, &target, root.root, &cite);
+                }
+                match target {
                     Target::Location(location) => {
                         let location = state.resolve(&location);
                         let arity = if matches!(root.ty, CheckedType::Segments { .. }) {
@@ -2423,6 +2455,16 @@ impl<'program> Walker<'program> {
             }
             CheckedExpression::RangeMeasure { measure, root } => {
                 let value = match root.formation.as_deref() {
+                    // [MSR-1] A length written of the selected run itself is
+                    // read here, where a reference captured it earlier.
+                    Some(CheckedExpression::BorrowSegment {
+                        carrier,
+                        root,
+                        segment,
+                        ..
+                    }) => Some(Value::Ref(
+                        self.segment_view(state, carrier, root, segment, true),
+                    )),
                     Some(formation) => Some(self.eval(state, formation)),
                     None => state.values.get(&root.binding).cloned(),
                 };
@@ -2451,8 +2493,13 @@ impl<'program> Walker<'program> {
                 carrier,
                 place,
                 measure,
-            } => match self.range_element(state, place) {
-                Some((container, indices, mut projection, barrier)) => {
+            } => match self.range_element_view(state, place) {
+                View::Element {
+                    container,
+                    indices,
+                    mut projection,
+                    barrier,
+                } => {
                     if let Some(path) = &mut projection {
                         path.push(CheckedRangeProjection::Measure(*measure));
                     }
@@ -2466,7 +2513,10 @@ impl<'program> Walker<'program> {
                         barrier.as_ref(),
                     )
                 }
-                None => self.opaque_of(expression.ty()),
+                view => {
+                    self.unplaced_view(&view, false, carrier, state);
+                    self.opaque_of(expression.ty())
+                }
             },
             CheckedExpression::BorrowRangeIndex { place, .. } => {
                 Value::Ref(self.range_element_view(state, place))
@@ -2488,99 +2538,15 @@ impl<'program> Walker<'program> {
                 }
                 Value::Ref(self.view_of(state, root.root, &root.path))
             }
-            CheckedExpression::BorrowSegment { root, segment, .. } => {
-                let (target, barrier) = match root {
-                    crate::semantic::CheckedSegmentSource::Storage(root) => {
-                        let barrier = Self::root_barrier(state, root.root);
-                        (self.path_target(state, root.root, &root.path), barrier)
-                    }
-                    crate::semantic::CheckedSegmentSource::Element(place) => {
-                        match self.range_element(state, place) {
-                            Some((container, indices, projection, barrier)) => (
-                                Target::Element {
-                                    container,
-                                    indices,
-                                    projection,
-                                },
-                                barrier,
-                            ),
-                            None => (Target::Unknown, None),
-                        }
-                    }
-                };
-                let (CheckedSegmentSelect::One(index) | CheckedSegmentSelect::Page(index)) =
-                    segment
-                else {
-                    return Value::Ref(View::Unknown);
-                };
-                let row = self.int(state, &index.offset);
-                let page = matches!(segment, CheckedSegmentSelect::Page(_));
-                let length = self.target_measure(
-                    state,
-                    &target,
-                    root.ty(),
-                    if page {
-                        CheckedMeasure::Pages
-                    } else {
-                        CheckedMeasure::Length
-                    },
-                );
-                self.ordinary_bound(state, &index.obligation, &row, length);
-                if page {
-                    // OWN-7 deliberately supplies no page/logical-index
-                    // arithmetic. Retain the page's logical write footprint
-                    // without pretending that page-local reads have an index.
-                    return Value::Ref(self.unindexed_view(state, target, barrier));
-                }
-                match target {
-                    Target::Location(location) => {
-                        let location = state.resolve(&location);
-                        match state.container(&mut self.world, location, 2) {
-                            Some(container) => {
-                                let generation = state.generation(container);
-                                let length =
-                                    self.world
-                                        .segment_length(container, generation, row.clone());
-                                Value::Ref(View::Run {
-                                    container,
-                                    prefix: vec![row],
-                                    offset: Linear::constant(0),
-                                    length,
-                                    barrier: None,
-                                    projection: Vec::new(),
-                                })
-                            }
-                            None => Value::Ref(View::Unknown),
-                        }
-                    }
-                    Target::Element {
-                        container,
-                        mut indices,
-                        projection: Some(mut projection),
-                    } => {
-                        projection.push(CheckedRangeProjection::Index(indices.len() as u32));
-                        indices.push(row);
-                        let mut length_path = projection.clone();
-                        length_path.push(CheckedRangeProjection::Measure(CheckedMeasure::Length));
-                        let version = state.version(&mut self.world, container);
-                        let length = self.world.read(
-                            version,
-                            indices.clone(),
-                            length_path,
-                            Some(IntegerType::U64),
-                        );
-                        projection.push(CheckedRangeProjection::Index(indices.len() as u32));
-                        Value::Ref(View::Run {
-                            container,
-                            prefix: indices,
-                            offset: Linear::constant(0),
-                            length,
-                            barrier,
-                            projection,
-                        })
-                    }
-                    _ => Value::Ref(View::Unknown),
-                }
+            CheckedExpression::BorrowSegment {
+                carrier,
+                root,
+                segment,
+                forms_reference,
+                ..
+            } => {
+                let reads_length = segment.length_read(*forms_reference).is_some();
+                Value::Ref(self.segment_view(state, carrier, root, segment, reads_length))
             }
             CheckedExpression::RangeOf {
                 carrier,

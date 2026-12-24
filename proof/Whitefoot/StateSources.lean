@@ -15,10 +15,11 @@ The facts of a join, a loop header and a call are `StateJoin.lean`'s and
 
 namespace Kernel
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- STATE-2's type row: wherever a value is read, it lies in its type's
 range: an integer from the type's least to its greatest value, and a value
-whose type has variants holds one of them. -/
+whose type has one or more variants holds one of them; a type with none gives
+no fact. -/
 def typeFacts (σ : StateSetting) (x : String) (ty : σ.Ty) : List Stated :=
   match σ.range ty, σ.variants ty with
   | some (lo, hi), _ =>
@@ -31,7 +32,7 @@ namespace State
 
 variable {σ : StateSetting}
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- Publish the type facts at this read, which may name an older value. -/
 def addTypeFacts (st : State σ) (site value : String) (ty : σ.Ty) : State σ :=
   (typeFacts σ value ty).zipIdx.foldl (fun st (s, i) => st.addFact s!"{site}:type{i}" [] s .type) st
@@ -1286,14 +1287,16 @@ reference value `ref`, whose targets the node `origin` stores: of the
 version the target's root holds now, along the target's path and the suffix.
 Below a run the path begins with an element's offset among those the
 reference to it captured. The read of the version must then be known for the whole
-of the place the run lies in, since that offset is not one of the place. Where the
+of the place the run lies in, since that offset is not one of the place. The version
+of a run parameter's root holds the run's own elements, so a path of one place
+in it begins with an element's offset too. Where the
 read is only of the measure `m` of one place, it is enough that the version
 is known for that measure. -/
 def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (origin : String) (target : RefTarget)
     (m : Option String := none) : Option RefRead := do
   let version ← st.rootVer target.root
   if target.capture == .plain then
-    guard target.projection.isNone
+    guard (target.projection.isNone || startsAtOffset (target.path ++ suffix))
     let path := target.path ++ suffix
     guard (st.isVer version && path.subscripts.all st.isVal &&
       (st.versionRead target.root path || m.any (st.measureKnown target.root path)))

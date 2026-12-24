@@ -168,7 +168,7 @@ spelling, refused it. A grant that the active checker does not give changes no v
 | `par2-neg-indexed-field-sibling-read` | granted, `+wrap` | the read of `rows[0_u64].tag` is disjoint from `rows[0_u64].count` |
 | `par2-neg-indexed-copied-cell-twice` | granted, `+wrap` | as `-temporary-twice`, for the cell's value copied before the row |
 | `par2-neg-indexed-contribution-read` | granted, `+wrap` | `cells.inner[1_u64]` is no cell the members accumulate, so the contribution may read it |
-| `par2-neg-indexed-copied-cell-root-read` | not granted | the one derivation does not prove `i % 2_u64` apart from 3, since it opens an operation's result only as a constant |
+| `par2-neg-indexed-copied-cell-root-read` | granted, `+wrap` | `i % 2_u64` is at most 1 [OP-17], so the read of `counts[3_u64]` is disjoint from the cell; not proved until the permission was judged in a state with the function's facts (#1945) |
 | `par2-neg-indexed-copied-cell-wrong-cell`, `par2-neg-indexed-mark-subscript-read`, `par2-neg-signed-saturating` | not granted | the write is no row applied to the cell's own value; the subscript reads the cell; signed `+sat` has no identity [OP-17] |
 | `par2-pos-indexed-marks` | granted, marks | `one`, `also_one` and `1_u8` are one value [EXEC-1]: a const item reads as its value |
 

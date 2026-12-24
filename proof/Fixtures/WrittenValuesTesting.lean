@@ -218,6 +218,60 @@ def selectedField : Probe where
       nd [retStatus 0] []] }] }
   wrong := [writes 0 (boxed (u 2))]
 
+/-! ## The old value of a copy type [WIN-4, STOR-3]
+
+A `u64`'s old value is released like any other type's that has drop, though
+the release does no work, and the release is of the temporary the machine
+keeps the old value in, never of the target. -/
+
+/-- `x = 2` over a live `u64`. -/
+def displacedCopy : Probe where
+  name := "an assignment over a live binding of a copy type"
+  low := { prog := [{
+    locals := [("x", "u64", .own)],
+    nodes := [
+      nd [.init "x" (.leaf (lit (u 1)))] [1],
+      nd [.assign (B "x") (.leaf (lit (u 2))), .scopeExit []] [2],
+      nd [.scopeExit [["x"]]] [3],
+      nd [retStatus 0] []] }] }
+  wrong := [writes 0 (u 9), writes 1 (u 9)]
+
+/-- `x` assigned whole after its value moved to `y`. -/
+def reinitialized : Probe where
+  name := "an assignment of a dead binding"
+  pt := (0, 2)
+  low := { prog := [{
+    locals := [("x", "Box<u64>", .own), ("y", "Box<u64>", .own)],
+    nodes := [
+      nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+      nd [.init "y" (.leaf (mv (B "x"))), .scopeExit []] [2],
+      nd [.assign (B "x") (.leaf (lit (boxed (u 2)))), .scopeExit []] [3],
+      nd [.scopeExit [["x", "y"]]] [4],
+      nd [retStatus 0] []] }] }
+  wrong := [writes 0 (boxed (u 9))]
+
+/-- The accesses and the releases a probe's node owes. -/
+def owed (p : Probe) : Option (List (AccessKind × List (Loc T)) × List (Loc T × T)) := do
+  let b ← p.low.prog[p.pt.1]?
+  let st ← ((p.low.insOf p.pt.1 b)[p.pt.2]?).bind id
+  let node ← b.nodes[p.pt.2]?
+  let c := ctxAt cells (p.low.pr p.pt.1) b p.pt.2
+  some ((nodeAccesses (keyWidths Sym.own) c st node.evs).map fun a => (a.kind, a.locs),
+    (nodeReleases c st node.evs).1)
+
+/-- The probes whose node owes other accesses or releases than the draft's:
+one release, of the temporary, over a live `u64`, whose write comes last, and
+none over a dead binding. -/
+def disposedOtherwise : List String :=
+  let x : List (Loc T) := [bindingLoc "x"]
+  let old : Loc T := bindingLoc (tempName "old" 0)
+  [(displacedCopy, [(AccessKind.read, x), (.write, [old]), (.write, x)], [(old, "u64")]),
+    (reinitialized, [(.write, x)], [])].filterMap fun (p, accesses, releases) =>
+      if owed p == some (accesses, releases) then none else some p.name
+
+#eval expectNone "assignments that dispose of the old value otherwise" disposedOtherwise
+#guard releaseWalk cells "u64" (u 1) == []
+
 /-! ## Self-tail calls [FN-10] -/
 
 /-- A callee whose parameters are a flag, a box, a reference and a box, and
@@ -320,7 +374,7 @@ def readsState : Probe where
 
 def writers : List Probe :=
   [oneSlotTwice, exchangedTwice, exchangedFields, exchangedState, twoTakes, takenThenAssigned, displacedTwice,
-    displacedInRing, boundAndCovered, selectedField, boxesChangedOver false, boxesChangedOver true]
+    displacedInRing, displacedCopy, reinitialized, boundAndCovered, selectedField, boxesChangedOver false, boxesChangedOver true]
 
 def readers : List Probe := [readsConstant, readsPayload, readsSelected, readsState]
 
