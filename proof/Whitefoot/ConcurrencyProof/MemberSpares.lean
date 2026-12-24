@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.CleanupMachines
 import Whitefoot.ConcurrencyProof.MemberGuards
 
 /-! # A member's step and a step outside it spare each other (#1959)
@@ -88,27 +89,6 @@ theorem Runs.others (path : Runs c env a u v) : Reaches c env (Machine.start c) 
   | step u v w src concerns _ step _ ih =>
     intro reach x d look ne
     exact ih (reach.tail step) (StrandSteps.otherKeeps reach step look (concerns ▸ ne)) ne
-
-/-- A machine from which a step is taken has not ended. -/
-theorem unended (step : stepAt c env u src = some v) : u.ended = none := by
-  cases src with
-  | strand s =>
-    obtain ⟨_, _, raw⟩ := stepBy_next step
-    exact (stepStrand_next_shape raw).1
-  | host s =>
-    simp only [stepAt] at step
-    split at step
-    · rename_i may
-      simp only [Machine.hostMay, Bool.and_eq_true, Option.isNone_iff_eq_none] at may
-      exact may.1
-    · cases step
-  | terminate =>
-    simp only [stepAt] at step
-    split at step
-    · rename_i may
-      simp only [Machine.hostMay, Bool.and_eq_true, Option.isNone_iff_eq_none] at may
-      exact may.1
-    · cases step
 
 /-! ## The three placements -/
 
@@ -317,7 +297,7 @@ theorem memberStepsSpare : MemberStepsSpare := by
     have beside := standing (wasThere reach ta.step ta.strand thereV)
     have running := goesOn (.refl m) taken live beside.below ta
     have path : Reaches c env.unordered m n := .step _ _ _ _ ta.step runs.reaches
-    have ends := unended tb.step
+    have ends := live_of_step tb.step
     obtain ⟨r, there⟩ := beside.there
     have ne : b.source.concerns ≠ a.source.concerns := by
       intro same
@@ -368,7 +348,7 @@ theorem memberStepsSpare : MemberStepsSpare := by
     have beside := standing (.inl (stepsThere reach tb.step tb.strand))
     have first : Reaches c env.unordered m vb := .step _ _ _ _ tb.step (.refl _)
     have toN : Reaches c env.unordered m n := .step _ _ _ _ tb.step runs.reaches
-    have ends := unended ta.step
+    have ends := live_of_step ta.step
     have takenN : Taken n z k :=
       ⟨((preserves facts reachN ends).interval reach
         ((preserves facts reachN ends).state ⟨reach, toN⟩) toN (.refl _)).2.records _ recorded, chosen⟩

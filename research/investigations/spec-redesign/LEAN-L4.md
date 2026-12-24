@@ -12226,8 +12226,8 @@ theorems.
 Used as proved: `exitStackOrigins`, `writesUnderRow`, `StackOrder.targetsAt`
 and `refsAt`, `reachableWellFormed` (the store's roots have distinct keys),
 `reached_strands` (an ordinary strand has no `within` set),
-`ExitHistory.frame_ids` and `ExitHistory.endingNames`, and
-`capturesKept_of_realizes`.
+`ExitHistory.frame_ids` and `capturesKept_of_realizes`. A scope exit ends only
+bindings of the running activation, by the definition of the control.
 
 **Structure.**
 
