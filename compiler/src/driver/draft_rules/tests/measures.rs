@@ -4,7 +4,7 @@
 //! A checker that kept a page count, or a head, beside a newer length or
 //! capacity would hold a contradiction and accept each program refused here.
 
-use super::{MAIN, assert_accepted, rejected};
+use super::{MAIN, assert_accepted, judge, rejected};
 use crate::RuleSet;
 
 /// The relation `left op right` as a requirement.
@@ -82,14 +82,33 @@ fn a_head_is_not_bounded_by_the_capacity_of_a_later_ring() {
 
 /// [TYPE-12, STATE-4] A join bounds the head of a ring in a payload where one
 /// input's facts bound it and the other passes a ring of which only the
-/// capacity is known: the head there is at most that capacity.
+/// capacity is known: the head there is at most that capacity. A second join
+/// reads the bound the first one recorded.
 #[test]
 fn a_payload_s_head_is_within_its_ring_s_capacity_after_a_join() {
-    let probe = |bound: &str| {
+    let probe = |joins: usize, body: &str| {
+        let one = "if flag {\n    give nine();\n  } else {\n    let whole = plain();\n    give Held::Full(ring: move whole);\n  }";
+        let selected = match joins {
+            1 => one.to_owned(),
+            _ => format!("if other {{\n    let inner = {one}\n    give move inner;\n  }} else {{\n    give nine();\n  }}"),
+        };
         format!(
-            "enum Held {{\n  Full(ring: Ring<u64, 24>);\n  Empty();\n}}\n\nfn nine() -> result: Held pure contract {{\n  ensures when Full(ring: r): r.head <= 9_u64;\n}} {{\n  let made = ring_new::<u64, 24>();\n  return Held::Full(ring: move made);\n}}\n\nfn plain() -> result: Ring<u64, 24> pure {{\n  let made = ring_new::<u64, 24>();\n  return move made;\n}}\n\nfn probe(flag: Bool) -> result: unit pure {{\n  let selected = if flag {{\n    give nine();\n  }} else {{\n    let whole = plain();\n    give Held::Full(ring: move whole);\n  }}\n  match move selected {{\n    Full(ring: r) => {{\n      let head = r.head;\n      holds(left: head, right: {bound});\n      return unit;\n    }}\n    Empty() => {{\n      return unit;\n    }}\n  }}\n}}\n"
+            "enum Held {{\n  Full(ring: Ring<u64, 24>);\n  Empty();\n}}\n\nfn nine() -> result: Held pure contract {{\n  ensures when Full(ring: r): r.head <= 9_u64;\n}} {{\n  let made = ring_new::<u64, 24>();\n  return Held::Full(ring: move made);\n}}\n\nfn plain() -> result: Ring<u64, 24> pure {{\n  let made = ring_new::<u64, 24>();\n  return move made;\n}}\n\nfn probe(flag: Bool, other: Bool) -> result: unit pure {{\n  let selected = {selected}\n  match move selected {{\n    Full(ring: r) => {{\n      let head = r.head;\n{body}      return unit;\n    }}\n    Empty() => {{\n      return unit;\n    }}\n  }}\n}}\n"
         )
     };
-    accepts("<=", &probe("24_u64"));
-    rejects("<=", &probe("23_u64"), "REL-6");
+    let within = |bound: u64| format!("      holds(left: head, right: {bound}_u64);\n");
+    // 24 times the first factor fits a `u64`, and 24 times the second does not.
+    let scaled = |factor: u64| format!("      let scaled = head * {factor}_u64;\n      holds(left: scaled, right: scaled);\n");
+    let mut refused = Vec::new();
+    for joins in [1, 2] {
+        for body in [within(24), scaled(768_614_336_404_564_650)] {
+            let source = format!("{}{}{MAIN}", relation("<="), probe(joins, &body));
+            if let Err(failure) = judge(&source, RuleSet::Draft) {
+                refused.push(format!("{joins} joins, {body}: {failure}"));
+            }
+        }
+        rejects("<=", &probe(joins, &within(23)), "REL-6");
+        rejects("<=", &probe(joins, &scaled(768_614_336_404_564_651)), "OP-17");
+    }
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
 }
