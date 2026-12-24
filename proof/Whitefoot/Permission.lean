@@ -23,16 +23,24 @@ statements.
 namespace Kernel
 
 -- spec PAR-1 52897c4cbf4f697c
-/-- What the one derivation gives for an obligation [DER-1]: proved, not
-proved, or over one of its ceilings [DER-2]. Only `proved` grants: an
+/-- What the one derivation gives for an obligation [DER-1]: proved, or one of
+DIAG-1's dispositions, unproved, refuted or over one of its ceilings [DER-2]. Only `proved` grants: an
 obligation of [PAR-1] over a ceiling leaves its permission not granted and no
 verdict changed, while a certificate's obligation over a ceiling rejects
 [PAR-3]. -/
 inductive Derived where
   | proved
-  | notProved
+  | unproved
+  | refuted
   | overCeiling
   deriving DecidableEq, Repr
+
+/-- An outcome's name in a rejection's payload. -/
+def Derived.name : Derived → String
+  | .proved => "proved"
+  | .unproved => "unproved"
+  | .refuted => "refuted"
+  | .overCeiling => "over a ceiling"
 
 -- spec PAR-4 e3c169a9593c52cc
 -- spec PAR-4 9fb1d4e60b6897bc
@@ -47,7 +55,9 @@ members accumulate (`clean`). `markWrite cell value clean` writes the one
 value `value`, whose definition reads no storage when `clean`; `value` is that
 value's spelling as value equality [EXEC-1] decides it, with no proof.
 `cellRead cell onlyOld` reads the cell, `onlyOld` when its value reaches only
-the member's accumulating writes of the cell as their old value.
+the member's accumulating writes of the cell as their old value; the read a
+call makes through a reference argument whose callee accumulates the referent
+(`Judges.bodyAcc`) is such a read.
 `callWrite cell callee` writes the cell through a reference argument of a
 call of `callee`. Every other access is a `read`, a `write` or a
 `consume`. -/
@@ -76,16 +86,20 @@ def Use.cell? : Use → Option Nat
   | .callWrite c _ => some c
   | _ => none
 
--- spec PAR-4 190d33a7d4685dc8
+-- spec PAR-4 1f1578d67fbb5441
 /-- What a callee's body does with the referent of a reference parameter,
 read with that referent in place of the cell's root: an operation
 accumulation by a row, a mark, a read of the old value (`onlyOld` when it
-reaches only those writes), any other access, or a call that passes the
+reaches only those writes), a read of a measure of the referent or of a part
+of it (`reached` when the type of a value that these writes write there, those
+of a call that passes the referent on among them, or a part of that type, has
+a measure [TYPE-12]), any other access, or a call that passes the
 referent on [PAR-4]. -/
 inductive BodyUse where
   | op (row : String) (fromOld clean : Bool)
   | mark (value : String) (clean : Bool)
   | oldRead (onlyOld : Bool)
+  | measureRead (reached : Bool)
   | other
   | call (callee : String)
   deriving DecidableEq, Repr
@@ -269,10 +283,11 @@ it establishes. -/
 def Member.barred (J : Judges Q) (m : Member Q) : Bool :=
   m.mayWait || J.reachesWord m.calls || m.leaves || J.writesHandle m || J.obligations m != .proved
 
--- spec PAR-4 190d33a7d4685dc8
+-- spec PAR-4 1f1578d67fbb5441
 /-- The ways a callee's body writes a reference parameter's referent, along
 the calls that pass it on: `some` when the body writes it only by
-accumulations and reads it only as their old values, along a chain of calls
+accumulations and reads it only as their old values or in a measure none of
+those writes reaches, along a chain of calls
 that never returns to a callee it has passed (`seen`), `none` otherwise. The
 fuel bounds the chain by the number of callees, so a chain that would need
 more is a cycle. -/
@@ -287,6 +302,7 @@ def Judges.bodyAcc (J : Judges Q) : Nat → List String → String → Option (L
         | some xs, .op row fromOld clean => if fromOld && clean then some (xs ++ [.op row]) else none
         | some xs, .mark value clean => if clean then some (xs ++ [.mark value]) else none
         | some xs, .oldRead onlyOld => if onlyOld then some xs else none
+        | some xs, .measureRead reached => if reached then none else some xs
         | some _, .other => none
         | some xs, .call g => (J.bodyAcc fuel (f :: seen) g).map (xs ++ ·))
       (some [])
@@ -297,7 +313,7 @@ def Judges.bodyAcc (J : Judges Q) : Nat → List String → String → Option (L
 -- spec PAR-4 fa3119702ff83fab
 -- spec PAR-4 bdba961fbb0be3ff
 -- spec PAR-4 3c7645369f9200e7
--- spec PAR-4 190d33a7d4685dc8
+-- spec PAR-4 1f1578d67fbb5441
 /-- How the members, whose accesses are `uses`, accumulate cell `cell`:
 `some` the one row with an accumulation identity at the cell's type, or the
 one marked value, when every write of the cell is such an accumulation and
@@ -417,12 +433,19 @@ def firstOverlapping (sep : Q → Q → Derived) (acc : Nat → Option AccBy) (i
     | some a, some b => !pairOk sep acc a b
     | _, _ => false
 
+/-- What the derivation gives for the places of two accesses of two
+iterations, unproved where a place is not resolved. -/
+def dispositionOf (sep : Q → Q → Derived) (it : Member Q) (i j : Nat) : Derived :=
+  match it.accesses[i]?.bind (·.place), it.accesses[j]?.bind (·.place) with
+  | some p, some q => sep p q
+  | _, _ => .unproved
+
 -- spec PAR-3 6ffb4e78cbb1dabc
 -- spec PAR-3 973a480866aaba2c
 -- spec PAR-3 9df25e941281aaa8
 -- spec PAR-3 107e5aab0aa788ee
 -- spec PAR-3 29b1c753c13a94f8
--- spec PAR-3 145776fea6b055ca
+-- spec PAR-3 9e8c8d381c78351b
 /-- The judgment of a separation certificate: the obligation that, for any
 two distinct values of the binder, each pair of accesses of the two
 iterations of which one writes is disjoint or a pair of accumulating accesses
@@ -435,15 +458,16 @@ it has steps and its basis decides the obligation, their count and repeats,
 then their derivation and fold, each rejecting under its own rule. Only when
 the steps hold is the obligation derived with their relations; one that does
 not hold, over a ceiling included, rejects with the first pair left
-overlapping. A certificate without steps asks the derivation to prove the
+overlapping and the disposition of its obligation, unproved where a place is
+not resolved. A certificate without steps asks the derivation to prove the
 obligation, and is never redundant. -/
 def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option PermissionRejection :=
   let acc := J.accOf .certificate [l.iteration]
-  let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
+  let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .unproved
   let leftOverlapping (rels : List Stated) : Option PermissionRejection :=
     (firstOverlapping (J.separateWith rels) acc l.iteration).map fun (i, j) =>
       { rule := "PAR-3", location := l.location,
-        payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
+        payload := s!"the accesses {i} and {j} of two iterations are left overlapping: {(dispositionOf (J.separateWith rels) l.iteration i j).name}" }
   match rejectCertificate (J.steps l) (firstOverlapping byBasis acc l.iteration).isNone leftOverlapping
       l.steps with
   | none => none

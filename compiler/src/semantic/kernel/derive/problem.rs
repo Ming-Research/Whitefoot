@@ -26,7 +26,7 @@ use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::ir::{IrBlockId, IrBooleanOperation, IrValueId};
-use crate::semantic::model::{CheckedType, ConstOperation, DerivedConstId, IntegerType};
+use crate::semantic::model::{CheckedMeasure, CheckedType, ConstOperation, DerivedConstId, IntegerType};
 
 mod clauses;
 mod combine;
@@ -844,7 +844,7 @@ impl<'s, 'f> Former<'s, 'f> {
             let key = self.atom_keys[self.opened];
             self.opened += 1;
             self.range(atom, key)?;
-            self.capacity(atom, key)?;
+            self.measured(atom, key, opening == Opening::All)?;
             if opening != Opening::Ranges {
                 self.define(atom, key, opening == Opening::All)?;
             }
@@ -908,18 +908,33 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 
-    /// [STATE-2] a read of a window's length is at most the capacity of the
-    /// same window at the same version, wherever the length is read: a
-    /// program's read, a requirement's, a call's or an exit's.
-    fn capacity(&mut self, atom: AtomId, (copy, key): Key) -> Result<(), StateFailure> {
+    /// [STATE-2, TYPE-12] what a measure's cell states of it in every state,
+    /// against the measure beside it at the same version, wherever it is read:
+    /// a program's read, a requirement's, a call's or an exit's. A window's
+    /// length and head are at most its capacity. A page count is at most the
+    /// length, and with `cases` it is zero where the length is zero and above
+    /// zero where the length is, which no judgment without cases reads. The
+    /// measure beside it may be a sum a storage row leaves, which is one only
+    /// where the call ran ([`Self::defining`]).
+    fn measured(&mut self, atom: AtomId, (copy, key): Key, cases: bool) -> Result<(), StateFailure> {
         let AtomKey::Value(value) = key else {
             return Ok(());
         };
-        let Some(capacity) = self.state.capacity_beside(value)? else {
+        let Some((measure, beside)) = self.state.bound_beside(value)? else {
             return Ok(());
         };
-        let capacity = self.lin_at(copy, AtomKey::Value(capacity))?;
-        self.give(Literal::at_most(&Lin::atom(atom), &capacity), false);
+        let (read, beside) = (Lin::atom(atom), self.defining(copy, value, beside)?);
+        self.give(Literal::at_most(&read, &beside), false);
+        if cases && measure == CheckedMeasure::Pages {
+            let (none, one) = (Lin::default(), Lin::constant(Num::ONE));
+            self.problem.choices.push(Choice {
+                alternatives: vec![
+                    vec![Literal::equal(&beside, &none), Literal::equal(&read, &none)],
+                    vec![Literal::at_most(&one, &beside), Literal::at_most(&one, &read)],
+                ],
+                join: None,
+            });
+        }
         Ok(())
     }
 
@@ -1008,7 +1023,8 @@ impl<'s, 'f> Former<'s, 'f> {
         })
     }
 
-    /// What the definition of `of` equates it with where it is `value`. A sum
+    /// What the definition of `of` equates it with where it is `value`, or, for
+    /// a measure `of`, what the measure `value` beside it bounds it by. A sum
     /// a storage row leaves lies in its type only where the call ran, and
     /// `of` has the type's range on every path, so the two are one only where
     /// the sum is within that range: elsewhere nothing would follow of the

@@ -218,6 +218,16 @@ pub(crate) struct State<'f> {
     types_beyond: Vec<CheckedType>,
 }
 
+/// The blocks the terminator of `block` of `form` may go to.
+pub(crate) fn successors(form: &IrFunction, block: IrBlockId) -> Vec<IrBlockId> {
+    form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
+        graph::successors(&body.terminator)
+            .into_iter()
+            .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
+            .collect()
+    })
+}
+
 impl<'f> State<'f> {
     /// The state of `form`, the analysis phase of `function`.
     pub(crate) fn new(
@@ -375,12 +385,7 @@ impl<'f> State<'f> {
 
     /// The blocks `block`'s terminator may go to.
     pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
-        self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
-            graph::successors(&body.terminator)
-                .into_iter()
-                .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
-                .collect()
-        })
+        successors(self.form, block)
     }
 
     /// The reachable blocks in reverse postorder.
@@ -452,6 +457,12 @@ impl<'f> State<'f> {
     /// The checked type a value is read at, where the table records one.
     pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
         self.values.ty(value)
+    }
+
+    /// Whether the release of a value of `ty`, a type with no copy
+    /// capability, does work [TYPE-12, STOR-3].
+    pub(crate) fn release_does_work(&self, ty: CheckedType) -> Result<bool, StateFailure> {
+        self.types.release_does_work(ty)
     }
 
     /// A run has a length and subscriptable elements but no checked type

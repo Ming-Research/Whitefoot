@@ -1394,6 +1394,8 @@ WindowRowFactsSound L5 proved windowRowFactsSound
 PagedReplacementCopiesBounded L5 proved pagedReplacementCopiesBounded
 PageLengthBound L5 proved pageLengthBound
 SubscriptInBoundsSelectsFilled L5 proved subscriptInBoundsSelectsFilled
+WindowMeasuresBounded L5 proved windowMeasuresBounded
+EntryOffsetsInjective L5 proved entryOffsetsInjective
 LayoutMeasuresAgree L5 proved layoutMeasuresAgree
 ClearReleasesInOrder L5 proved clearReleasesInOrder
 FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
