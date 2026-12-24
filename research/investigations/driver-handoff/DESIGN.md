@@ -962,6 +962,8 @@ physical cores, and its CPUs `n` and `n+4` are siblings
      the clients bound the rate. That comparison takes the 14900K, by the
      Firn part of the rule above, and only once the owner approves the use of
      the machine.
+     (#1831 later gave the NUC a cheaper client, and these pieces were read
+     there: "GET, SET and MSET at depth 1 on two server CPUs" below.)
 
    The first request, run
    [50514543431](https://github.com/Ming-Research/Whitefoot/actions/runs/50514543431)
