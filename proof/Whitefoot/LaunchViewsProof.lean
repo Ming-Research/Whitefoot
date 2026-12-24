@@ -33,8 +33,8 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env}
 /-! ## What a step records -/
 
 private theorem same_of_kept {m n : Machine P} (h : n.kept.2 = m.kept.2) :
-    n.launches = m.launches ∧ ∀ y, (n.counts y).sites = (m.counts y).sites :=
-  ⟨congrArg Prod.fst h, fun y => congrFun (congrArg Prod.snd h) y⟩
+    n.launches = m.launches ∧ (∀ y, (n.counts y).sites = (m.counts y).sites) ∧ n.members = m.members :=
+  ⟨congrArg Prod.fst h, fun y => congrFun (congrArg (·.2.2) h) y, congrArg (·.2.1) h⟩
 
 private theorem committed {m m' n : Machine P} {s : StrandId} {e : List Effect}
     (hs : stepStrand c env m s = .next n e) (h : stepBy c env m s = some m') : m'.kept = n.kept := by
@@ -44,28 +44,33 @@ private theorem committed {m m' n : Machine P} {s : StrandId} {e : List Effect}
     rfl
   · cases h
 
-private theorem noted {m k n : Machine P} {o : StrandId} {p : P}
-    (new : n.launches = ((o, (k.counts o).sites), p) :: k.launches)
-    (more : ∀ y, (n.counts y).sites = if y = o then (k.counts o).sites + 1 else (k.counts y).sites)
-    (launches : k.launches = m.launches) (counts : ∀ y, k.counts y = m.counts y) :
-    n.launches = ((o, (m.counts o).sites), p) :: m.launches ∧
-      ∀ y, (n.counts y).sites = if y = o then (m.counts o).sites + 1 else (m.counts y).sites := by
-  refine ⟨by rw [new, launches, counts o], fun y => ?_⟩
-  rw [more y, counts o, counts y]
+/-- What the launch of a site by frame `f` makes of a machine's record. -/
+structure Records (f : Frame P) (m n : Machine P) : Prop where
+  launches : n.launches = ((f.origin, (m.counts f.origin).sites), f.point) :: m.launches
+  sites : ∀ y, (n.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites
+  members : ∀ x ∈ n.members, x ∈ m.members ∨ (x.2.origin = f.origin ∧ x.2.site = (m.counts f.origin).sites)
+
+private theorem Records.from {f : Frame P} {m k n : Machine P} (h : Records f k n) (launches : k.launches = m.launches)
+    (counts : ∀ y, k.counts y = m.counts y) (members : k.members = m.members) : Records f m n where
+  launches := by rw [h.launches, launches, counts]
+  sites := fun y => by rw [h.sites y, counts f.origin, counts y]
+  members := fun x hx => by
+    have := h.members x hx
+    rw [counts, members] at this
+    exact this
 
 /-- The step of a strand that stands at a site records its launch, the frame's
 point by its origin and the sites that origin reached before. -/
 theorem launch_recorded {m m' : Machine P} {st : Strand P} {f : Frame P}
     {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
     (site : AtSite c m st f members cells next) (h : stepAt c env m (.strand st.id) = some m') :
-    m'.launches = ((f.origin, (m.counts f.origin).sites), f.point) :: m.launches ∧
-      ∀ y, (m'.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites := by
+    Records f m m' := by
   have h : stepBy c env m st.id = some m' := h
   obtain ⟨n, e, hs⟩ := stepBy_next h
   have same := same_of_kept (congrArg Prod.snd (committed hs h))
-  suffices goal : n.launches = ((f.origin, (m.counts f.origin).sites), f.point) :: m.launches ∧
-      ∀ y, (n.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites from
-    ⟨same.1.trans goal.1, fun y => (same.2 y).trans (goal.2 y)⟩
+  suffices goal : Records f m n from
+    ⟨same.1.trans goal.launches, fun y => (same.2.1 y).trans (goal.sites y),
+      fun x hx => goal.members x (same.2.2 ▸ hx)⟩
   obtain ⟨live, ⟨st', hst', active⟩, room⟩ := stepStrand_next_shape hs
   obtain ⟨hst, hp, hmode, ⟨callers, hf⟩, store, evs, hx⟩ := site
   cases hst.symm.trans hst'
@@ -86,22 +91,21 @@ theorem launch_recorded {m m' : Machine P} {st : Strand P} {f : Frame P}
         · cases hs
         · rename_i store' evs' ctl hx'
           cases hx.symm.trans hx'
-          obtain ⟨_, new, more⟩ := overlap_kept hs
-          exact noted new more
+          obtain ⟨_, new, more, begun⟩ := overlap_kept hs
+          exact Records.from ⟨new, more, begun⟩
             ((Machine.launches_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))).trans rfl)
             (fun y => FrameSample.afterRow_counts m st.id store evs y)
+            ((Machine.members_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))).trans rfl)
     all_goals
       rename_i hmode'
       have hmode' := hmode.symm.trans hmode'
       cases hmode'
 
-/-- A step keeps the record of launches and each origin's count of sites, or
-launches the overlap site its strand stands at. -/
+/-- A step keeps the record of launches, each origin's count of sites and the
+sites' members, or launches the overlap site its strand stands at. -/
 theorem stepAt_launches {m m' : Machine P} {src : StepSource} (h : stepAt c env m src = some m') :
-    (m'.launches = m.launches ∧ ∀ y, (m'.counts y).sites = (m.counts y).sites) ∨
-    ∃ st f members cells next, src = .strand st.id ∧ AtSite c m st f members cells next ∧
-      m'.launches = ((f.origin, (m.counts f.origin).sites), f.point) :: m.launches ∧
-      ∀ y, (m'.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites := by
+    (m'.launches = m.launches ∧ (∀ y, (m'.counts y).sites = (m.counts y).sites) ∧ m'.members = m.members) ∨
+    ∃ st f members cells next, src = .strand st.id ∧ AtSite c m st f members cells next ∧ Records f m m' := by
   cases src with
   | terminate =>
     left
@@ -111,7 +115,7 @@ theorem stepAt_launches {m m' : Machine P} {src : StepSource} (h : stepAt c env 
       split at h
       · split at h
         · cases h
-          exact ⟨rfl, fun _ => rfl⟩
+          exact ⟨rfl, fun _ => rfl, rfl⟩
         · cases h
       · cases h
     · cases h
@@ -133,8 +137,7 @@ theorem stepAt_launches {m m' : Machine P} {src : StepSource} (h : stepAt c env 
     subst id
     by_cases site : ∃ f members cells next, AtSite c m st f members cells next
     · obtain ⟨f, members, cells, next, site⟩ := site
-      have new := launch_recorded site step
-      exact .inr ⟨st, f, members, cells, next, rfl, site, new.1, new.2⟩
+      exact .inr ⟨st, f, members, cells, next, rfl, site, launch_recorded site step⟩
     refine .inl (same_of_kept (same.trans ?_))
     simp only [stepStrand, live, hst, active, room, Bool.false_eq_true, ↓reduceIte] at hs
     split at hs
@@ -186,7 +189,7 @@ theorem launches_fresh {m : Machine P} (reach : Reaches c env (Machine.start c) 
     (fun m : Machine P => (∀ x ∈ m.launches, x.1.2 < (m.counts x.1.1).sites) ∧ (m.launches.map (·.1)).Nodup)
     ⟨fun x hx => absurd hx List.not_mem_nil, List.nodup_nil⟩ ?_ reach
   intro m m' src _ ⟨below, apart⟩ step
-  rcases stepAt_launches step with ⟨same, sites⟩ | ⟨st, f, _, _, _, _, _, new, sites⟩
+  rcases stepAt_launches step with ⟨same, sites, _⟩ | ⟨st, f, _, _, _, _, _, new, sites, _⟩
   · rw [same]
     exact ⟨fun x hx => by rw [sites]; exact below x hx, apart⟩
   · rw [new]
@@ -217,10 +220,10 @@ theorem launches_kept {m n : Machine P} (path : Reaches c env m n) : ∀ x ∈ m
   | step m m' n src step _ ih =>
     intro x hx
     apply ih
-    rcases stepAt_launches step with ⟨same, _⟩ | ⟨_, _, _, _, _, _, _, new, _⟩
+    rcases stepAt_launches step with ⟨same, _⟩ | ⟨_, _, _, _, _, _, _, new⟩
     · rw [same]
       exact hx
-    · rw [new]
+    · rw [new.launches]
       exact List.mem_cons_of_mem _ hx
 
 private theorem find?_of_keys {K V : Type} [DecidableEq K] {k : K} {v : V} :
@@ -240,6 +243,23 @@ theorem sitePoint_recorded {m : Machine P} (reach : Reaches c env (Machine.start
     {pt : P} (mem : ((o, n), pt) ∈ m.launches) : m.sitePoint? c o n = some pt := by
   unfold Machine.sitePoint?
   rw [find?_of_keys (launches_fresh reach).2 mem]
+
+/-- Each member of a reached machine is of a site whose launch is recorded. -/
+theorem members_recorded {m : Machine P} (reach : Reaches c env (Machine.start c) m) :
+    ∀ x ∈ m.members, ∃ pt, ((x.2.origin, x.2.site), pt) ∈ m.launches := by
+  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
+    (fun m : Machine P => ∀ x ∈ m.members, ∃ pt, ((x.2.origin, x.2.site), pt) ∈ m.launches)
+    (fun x hx => absurd hx List.not_mem_nil) ?_ reach
+  intro m m' src _ old step x hx
+  rcases stepAt_launches step with ⟨same, _, members⟩ | ⟨_, f, _, _, _, _, _, new⟩
+  · rw [members] at hx
+    rw [same]
+    exact old x hx
+  · rw [new.launches]
+    rcases new.members x hx with hx | ⟨origin, site⟩
+    · obtain ⟨pt, mem⟩ := old x hx
+      exact ⟨pt, List.mem_cons_of_mem _ mem⟩
+    · exact ⟨f.point, by rw [origin, site]; exact List.mem_cons_self⟩
 
 /-! ## A frame that stands at a site -/
 
@@ -376,7 +396,7 @@ theorem sitePoint_atSite (any : SitesAnyStore (P := P) c) {m n : Machine P} (pat
     by_cases own : src = .strand st.id
     · subst own
       refine sitePoint_recorded (Lineage.append reach' rest) (launches_kept rest _ ?_)
-      rw [(launch_recorded site step).1]
+      rw [(launch_recorded site step).launches]
       exact List.mem_cons_self
     · have there := atSite_kept reach site step own
       have site' : AtSite c m' st f members cells next := by
@@ -384,7 +404,7 @@ theorem sitePoint_atSite (any : SitesAnyStore (P := P) c) {m n : Machine P} (pat
         obtain ⟨t', evs', hx'⟩ := any _ _ _ _ _ _ _ _ _ hx m'.store
         exact ⟨there, hp, hmode, hf, t', evs', hx'⟩
       have count : (m'.counts f.origin).sites = (m.counts f.origin).sites := by
-        rcases stepAt_launches step with ⟨_, same⟩ | ⟨st₂, f₂, _, _, _, eq, site₂, _, sites⟩
+        rcases stepAt_launches step with ⟨_, same, _⟩ | ⟨st₂, f₂, _, _, _, eq, site₂, _, sites, _⟩
         · exact same _
         · rw [sites, if_neg]
           intro one
@@ -412,10 +432,10 @@ theorem launch_origin {m : Machine P} (reach : Reaches c env (Machine.start c) m
       x = ((f.origin, (m₀.counts f.origin).sites), f.point) := fun hx => by
     obtain ⟨m₀, st, f, members, cells, next, m₁, start, site, first, rest, eq⟩ := old x hx
     exact ⟨m₀, st, f, members, cells, next, m₁, start, site, first, rest.tail step, eq⟩
-  rcases stepAt_launches step with ⟨same, _⟩ | ⟨st, f, members, cells, next, rfl, site, new, _⟩
+  rcases stepAt_launches step with ⟨same, _⟩ | ⟨st, f, members, cells, next, rfl, site, new⟩
   · rw [same] at hx
     exact before hx
-  · rw [new] at hx
+  · rw [new.launches] at hx
     rcases List.mem_cons.mp hx with eq | hx
     · exact ⟨m, st, f, members, cells, next, m', here, site, step, .refl _, eq⟩
     · exact before hx
@@ -449,7 +469,7 @@ theorem launched_point {m : Machine P} {o : StrandId} {n : Nat} {m₀ : Machine 
     (h : Launched c env m o n m₀ f) : m.sitePoint? c o n = some f.point := by
   obtain ⟨start, _, rfl, rfl, st, members, cells, next, m₁, site, first, rest⟩ := h
   refine sitePoint_recorded (Lineage.append (start.tail first) rest) (launches_kept rest _ ?_)
-  rw [(launch_recorded site first).1]
+  rw [(launch_recorded site first).launches]
   exact List.mem_cons_self
 
 /-- Every launch recorded one step from a machine with no race has a launching
@@ -464,10 +484,10 @@ theorem launched_exists {m m' : Machine P} {src : StepSource} (reach : Reaches c
     exact ⟨(m₀, f), start,
       fun race => free (race_of_prefix race (prefix_of_reaches start (.step _ _ _ _ first rest))), rfl, rfl,
       st, members, cells, next, m₁, site, first, rest.tail step⟩
-  rcases stepAt_launches step with ⟨same, _⟩ | ⟨st, f, members, cells, next, rfl, site, new, _⟩
+  rcases stepAt_launches step with ⟨same, _⟩ | ⟨st, f, members, cells, next, rfl, site, new⟩
   · rw [same] at mem
     exact before mem
-  · rw [new] at mem
+  · rw [new.launches] at mem
     rcases List.mem_cons.mp mem with eq | mem
     · cases eq
       exact ⟨(m, f), reach, free, rfl, rfl, st, members, cells, next, m', site, step, .refl _⟩
@@ -484,6 +504,14 @@ theorem viewsAt_atSite (any : SitesAnyStore (P := P) c) (views : P → SiteView 
     viewsAt c views n f.origin (m.counts f.origin).sites = views f.point := by
   unfold viewsAt
   rw [sitePoint_atSite any path start site]
+
+/-- The site of a member keeps its view at every later machine. -/
+theorem viewsAt_member (views : P → SiteView Q) {m n : Machine P} (start : Reaches c env (Machine.start c) m)
+    (path : Reaches c env m n) {x : StrandId × MemberKey} (mem : x ∈ m.members) :
+    viewsAt c views n x.2.origin x.2.site = viewsAt c views m x.2.origin x.2.site := by
+  obtain ⟨pt, here⟩ := members_recorded start x mem
+  unfold viewsAt
+  rw [sitePoint_recorded start here, sitePoint_recorded (Lineage.append start path) (launches_kept path _ here)]
 
 /-- A choice permitted at each launch is permitted at the views of every
 machine an execution reaches. -/

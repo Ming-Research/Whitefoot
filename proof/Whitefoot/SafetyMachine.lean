@@ -11,8 +11,8 @@ order open is safe under the environment itself, exhaustion and all
 (`SafeRunsUnderEnv`); `SafeRuns` is of the first kind. And an execution ends
 by its own source only at the return of its entry's activation or at a
 context's end event [EFF-4] (`EndsOnlyByItsSource`). Each operation of a step keeps the
-execution's end, the record of launches and each origin's count of sites
-(`Machine.kept`), which only an overlap site changes otherwise.
+execution's end, the record of launches, the sites' members and each origin's
+count of sites (`Machine.kept`), which only an overlap site changes otherwise.
 -/
 
 namespace Kernel
@@ -77,18 +77,22 @@ def EndsOnlyByItsSource : Prop :=
         ∃ fn args status, ctl = .endExecution fn args status)
 
 /-- What only the end of an execution and the launch of an overlap site
-change: the end's status, the record of launches and how many sites each
-origin reached. -/
-def Machine.kept (m : Machine P) : Option Held × List ((StrandId × Nat) × P) × (StrandId → Nat) :=
-  (m.ended, m.launches, fun o => (m.counts o).sites)
+change: the end's status, the record of launches, the sites' members and how
+many sites each origin reached. -/
+def Machine.kept (m : Machine P) :
+    Option Held × List ((StrandId × Nat) × P) × List (StrandId × MemberKey) × (StrandId → Nat) :=
+  (m.ended, m.launches, m.members, fun o => (m.counts o).sites)
 
 theorem Machine.ended_of_kept {m n : Machine P} (h : n.kept = m.kept) : n.ended = m.ended := congrArg Prod.fst h
 
 theorem Machine.launches_of_kept {m n : Machine P} (h : n.kept = m.kept) : n.launches = m.launches :=
   congrArg (·.2.1) h
 
+theorem Machine.members_of_kept {m n : Machine P} (h : n.kept = m.kept) : n.members = m.members :=
+  congrArg (·.2.2.1) h
+
 theorem Machine.sites_of_kept {m n : Machine P} (h : n.kept = m.kept) (o : StrandId) :
-    (n.counts o).sites = (m.counts o).sites := congrFun (congrArg (·.2.2) h) o
+    (n.counts o).sites = (m.counts o).sites := congrFun (congrArg (·.2.2.2) h) o
 
 namespace EndOf
 
@@ -121,7 +125,7 @@ theorem setCounts_kept (n : Machine P) (o : StrandId) (k : Counts) (same : k.sit
     by_cases e : y = o
     · rw [e, StepWalk.counts_setCounts, same]
     · rw [StepWalk.counts_setCounts_other _ _ e]
-  show (n.ended, n.launches, fun y => ((n.setCounts o k).counts y).sites) = _
+  show (n.ended, n.launches, n.members, fun y => ((n.setCounts o k).counts y).sites) = _
   rw [sites]
   rfl
 
@@ -221,7 +225,7 @@ theorem endOfLife_kept {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Option
             · cases h
               first
                 | (simp only [emit_kept, setObj_kept]; done)
-                | exact (store_kept _ _).trans (emit_kept _ _ _)
+                | (rw [emit_kept]; exact (store_kept _ _).trans (emit_kept _ _ _))
 
 theorem release_kept {walk : Owned → List ObjId} {m m' : Machine P} {s : StrandId} {p : Place}
     {ps : List Pending} (h : release walk m s p = .ok (m', ps)) : m'.kept = m.kept := by
@@ -271,21 +275,51 @@ theorem completeStatement_kept {s : StrandId} :
         cases h
         (rw [completeStatement_kept hn', endHandle_kept hn, emit_kept]) <;> kept_close
 
-theorem startMembers_kept {s origin : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach} :
+/-- Machine `n` is `m` with members of one site begun, as far as `kept` goes. -/
+structure Begins (o : StrandId) (site : Nat) (m n : Machine P) : Prop where
+  ended : n.ended = m.ended
+  launches : n.launches = m.launches
+  sites : ∀ y, (n.counts y).sites = (m.counts y).sites
+  members : ∀ x ∈ n.members, x ∈ m.members ∨ (x.2.origin = o ∧ x.2.site = site)
+
+theorem Begins.refl (o : StrandId) (site : Nat) (m : Machine P) : Begins o site m m :=
+  ⟨rfl, rfl, fun _ => rfl, fun _ hx => .inl hx⟩
+
+theorem Begins.cons {o : StrandId} {site : Nat} {m k n : Machine P} {x : StrandId × MemberKey}
+    (one : k.kept = ({ m with members := m.members ++ [x] } : Machine P).kept)
+    (key : x.2.origin = o ∧ x.2.site = site) (h : Begins o site k n) : Begins o site m n where
+  ended := h.ended.trans (Machine.ended_of_kept one)
+  launches := h.launches.trans (Machine.launches_of_kept one)
+  sites := fun y => (h.sites y).trans (Machine.sites_of_kept one y)
+  members := by
+    intro y hy
+    rcases h.members y hy with old | new
+    · rw [Machine.members_of_kept one] at old
+      rcases List.mem_append.mp old with old | old
+      · exact .inl old
+      · rw [List.mem_singleton.mp old]
+        exact .inr key
+    · exact .inr new
+
+theorem startMembers_begins {s origin : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach} :
     ∀ (ms : List (P × List (String × Held))) (m : Machine P) (k : Nat),
-      (startMembers m s origin site cells r k ms).1.kept = m.kept
-  | [], _, _ => rfl
+      Begins origin site m (startMembers m s origin site cells r k ms).1
+  | [], m, _ => .refl _ _ m
   | (e, args) :: rest, m, k => by
     simp only [startMembers]
-    (rw [startMembers_kept rest, emit_kept, setCounts_kept]) <;> kept_close
+    refine Begins.cons (x := (origin ++ [(m.counts origin).started], { origin, site, index := k, taken := true }))
+      ?_ ⟨rfl, rfl⟩ (startMembers_begins rest _ (k + 1))
+    (rw [emit_kept, setCounts_kept]) <;> kept_close
 
-theorem inOrderMembers_kept {origin : StrandId} {site : Nat} :
+theorem inOrderMembers_begins {origin : StrandId} {site : Nat} :
     ∀ (ms : List (P × List (String × Held))) (m : Machine P) (k : Nat),
-      (inOrderMembers m origin site k ms).1.kept = m.kept
-  | [], _, _ => rfl
+      Begins origin site m (inOrderMembers m origin site k ms).1
+  | [], m, _ => .refl _ _ m
   | (e, args) :: rest, m, k => by
     simp only [inOrderMembers]
-    (rw [inOrderMembers_kept rest, setCounts_kept]) <;> kept_close
+    refine Begins.cons (x := (origin ++ [(m.counts origin).started], { origin, site, index := k, taken := false }))
+      ?_ ⟨rfl, rfl⟩ (inOrderMembers_begins rest _ (k + 1))
+    (rw [setCounts_kept]) <;> kept_close
 
 theorem reduceCell_kept {m m' : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
     {cl : Cell} (h : reduceCell m s r acts i cl = .ok m') : m'.kept = m.kept := by
@@ -453,23 +487,26 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
     · cases h
 
 /-- An overlap site ends no execution, records its launch, the running frame's
-point by the frame's origin and the sites that origin reached before, and
-counts one more site of that origin. -/
+point by the frame's origin and the sites that origin reached before, counts
+one more site of that origin, and begins members of that site alone. -/
 theorem overlap_kept {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {members : List (P × List (String × Held))} {cells : List Cell} {next : P} {accs : List Access}
     {eff e : List Effect}
     (h : applyControl env m st f callers (.overlap members cells next) accs eff = .next n e) :
     n.ended = m.ended ∧ n.launches = ((f.origin, (m.counts f.origin).sites), f.point) :: m.launches ∧
-      ∀ y, (n.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites := by
+      (∀ y, (n.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites) ∧
+      ∀ x ∈ n.members, x ∈ m.members ∨ (x.2.origin = f.origin ∧ x.2.site = (m.counts f.origin).sites) := by
   have noted : ∀ u : Machine P,
-      u.kept = (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }).kept →
+      Begins f.origin (m.counts f.origin).sites
+        (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) u →
       u.ended = m.ended ∧ ((f.origin, (m.counts f.origin).sites), f.point) :: u.launches =
         ((f.origin, (m.counts f.origin).sites), f.point) :: m.launches ∧
-      ∀ y, (u.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites := by
+      (∀ y, (u.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites) ∧
+      ∀ x ∈ u.members, x ∈ m.members ∨ (x.2.origin = f.origin ∧ x.2.site = (m.counts f.origin).sites) := by
     intro u same
-    have launches : u.launches = m.launches := (Machine.launches_of_kept same).trans rfl
-    refine ⟨(Machine.ended_of_kept same).trans rfl, by rw [launches], fun y => ?_⟩
-    rw [Machine.sites_of_kept same y]
+    have launches : u.launches = m.launches := same.launches.trans rfl
+    refine ⟨same.ended.trans rfl, by rw [launches], fun y => ?_, fun x hx => same.members x hx⟩
+    rw [same.sites y]
     split
     · rename_i eq
       rw [eq, StepWalk.counts_setCounts]
@@ -478,9 +515,15 @@ theorem overlap_kept {m n : Machine P} {st : Strand P} {f : Frame P} {callers : 
   simp only [applyControl] at h
   split at h
   · cases h
-    exact noted _ (startMembers_kept _ _ _)
+    exact noted _ (startMembers_begins _ _ _)
   · cases h
-    exact noted _ ((emit_kept _ _ _).trans (inOrderMembers_kept _ _ _))
+    have begun := inOrderMembers_begins (origin := f.origin) (site := (m.counts f.origin).sites) members
+      (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) 0
+    refine noted _ ⟨(Machine.ended_of_kept (emit_kept _ _ _)).trans begun.ended,
+      (Machine.launches_of_kept (emit_kept _ _ _)).trans begun.launches,
+      fun y => (Machine.sites_of_kept (emit_kept _ _ _) y).trans (begun.sites y), fun x hx => begun.members x ?_⟩
+    rw [← Machine.members_of_kept (emit_kept _ _ _)]
+    exact hx
 
 /-- A control ends an execution only as the return of the root context's
 last activation or as a context's end event. -/
@@ -500,7 +543,8 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     exact (overlap_kept h).1.trans hm
   · exact (Machine.ended_of_kept (applyControl_kept h root stop site)).trans hm
 
-/-- Only an overlap site changes the record of launches or a count of sites. -/
+/-- Only an overlap site changes the record of launches, the sites' members or
+a count of sites. -/
 theorem applyControl_sites {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e)

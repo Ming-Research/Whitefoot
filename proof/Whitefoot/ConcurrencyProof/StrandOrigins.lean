@@ -981,7 +981,12 @@ theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (r
     · cases ok
       obtain ⟨c, keep, _, ids⟩ := launched st.id f.origin (m.counts f.origin).sites cells st.reach entries
         (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) 0 k'.carries le
-      refine ⟨_, g.here (f' := f) ⟨c.present, c.others⟩ (fun act ha => keep act (k'.keep ha)) hid hfr rfl rfl nd active ?_⟩
+      have others := fun t y (here : _) => (c.others t y here).imp_right fun ⟨b, j⟩ =>
+        And.intro (⟨b.frames, b.pending, b.mode, b.completed, b.live⟩ : Begun (((startMembers
+          (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) st.id f.origin
+          (m.counts f.origin).sites cells st.reach 0 entries).1).noteLaunch f.origin (m.counts f.origin).sites
+          f.point) t y) j
+      refine ⟨_, g.here (f' := f) ⟨c.present, others⟩ (fun act ha => keep act (k'.keep ha)) hid hfr rfl rfl nd active ?_⟩
       intro i hi
       rcases List.mem_append.mp hi with hi | hi
       · exact c.present i (g.children i hi)

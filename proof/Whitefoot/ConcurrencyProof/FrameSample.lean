@@ -339,7 +339,8 @@ theorem setStrand (h : Pair Z A T o a b ks m n) (x : Strand P) (hx : T x.id)
 theorem noteLaunch (h : Pair Z A T o a b ks m n) (x : StrandId) (site : Nat) (pt : P) :
     Pair Z A T o a b ks (m.noteLaunch x site pt) (n.noteLaunch x site pt) :=
   h.silent ⟨h.agree.recordL, h.agree.recordR, h.agree.ended, h.agree.counts, h.agree.strands,
-    h.agree.places, h.agree.acts⟩ rfl rfl
+    h.agree.places, fun act ha => ⟨(h.agree.acts act ha).live, (h.agree.acts act ha).roots,
+      (h.agree.acts act ha).ended⟩⟩ rfl rfl
 
 theorem write (h : Pair Z A T o a b ks m n) (hy : T y) {hs : List ObjId} {p : Place} {v : Held} (hp : Z p)
     (ok : lifecycleWrite m y hs p v = .ok m') :
