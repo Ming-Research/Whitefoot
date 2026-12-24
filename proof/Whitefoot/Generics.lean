@@ -737,13 +737,12 @@ def rowByPosition (ps : List Param) (row : List STok) : List STok :=
 -- spec FN-4 26bb17d38e573148
 -- spec FN-4 90e04c07dc818407
 -- spec FN-4 ea022a642d0b1896
--- spec FN-4 2389ce372b6a0904
--- spec FN-4 2f34d01b63cdf350
 /-- FN-4: an actual against its instantiated formal. Parameter and result
 counts, modes and exact types agree in order, binder spellings taking no
 part (condition 1); the actual's declared row is a subset of the formal's
 after normalization (condition 2); an actual that waits needs a formal that
-waits (condition 3). -/
+waits (condition 3). Condition 4, on the places the contract of the actual
+reads, is `unnamedRead` over the resolved boundaries. -/
 def refines (l3 : L3Params) (site : Site) (what : String)
     (formal actual : List MT × List MT) (formalRow actualRow : List STok) (formalWaits actualWaits : Bool) :
     Option Rejection :=

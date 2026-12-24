@@ -71,7 +71,7 @@ def CoveredRuns {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] 
   ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
     ∃ st, stateAt sym derives (pointOf x.1) = some st ∧ Covers σ st x.2
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- A symbolic code describes a program's code when, at every machine of every
 execution of `code` under `env`, each strand that executes a row next, read
 as an arrival as `CoveredRuns` reads it, is reached by a symbolic run at the

@@ -439,6 +439,22 @@ def outerCall (r e : Bool) : Option (L6Fail FTy) :=
 #guard (outerCall false false).isSome
 #guard (outerCall true false).isNone
 #guard (outerCall false true).isNone
+-- FN-4 condition 4: `act`, supplied for a formal `touch(a, b)` of the same
+-- row, reads `a.right` in its postcondition. The formal must name it, in its
+-- own contract or in its row, and a requirement is judged the same way.
+def touchB (row : List Entry) (e : Bool) : Boundary FTy Clause :=
+  { bnd [refP "a", refP "b"] row with ensures := if e then [⟨[actRight "a"]⟩] else [] }
+def touchRow : List Entry := [ent .writes "a" [.field "left"], ent .writes "b" []]
+def actRequires : Boundary FTy Clause := { actB with requires := actB.ensures, ensures := [] }
+def aRight : CodePath := { root := .refParam "a", steps := [.field "right"] }
+#guard unnamedRead (touchB touchRow false) actB == some aRight
+#guard unnamedRead (touchB touchRow false) actRequires == some aRight
+#guard (unnamedRead (touchB touchRow true) actB).isNone
+#guard (unnamedRead (touchB touchRow true) actRequires).isNone
+#guard (unnamedRead (touchB [ent .writes "a" [], ent .writes "b" []] false) actB).isNone
+-- A path of the other parameter, or one below the place read, names nothing.
+#guard (unnamedRead (touchB (touchRow ++ [ent .reads "b" [.field "right"]]) false) actB).isSome
+#guard (unnamedRead (touchB (touchRow ++ [ent .reads "a" [.field "right", .field "low"]]) false) actB).isSome
 -- EFF-5 clause 1 and STATE-6, no conformance case: two reference parameters
 -- whose entries in the enclosing row are both reads may be one referent, so a
 -- helper that writes through one beside a read of the other is refused.
