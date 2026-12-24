@@ -89,7 +89,7 @@ structure Machine.Cleanable (n : Machine P) : Prop where
   end of that life would make a cleanup of events before it
   (`Machine.splitCleanup`), of which `Machine.AlikeButCleanup` compares less
   than of a strand's own. -/
-  lives : ∀ e ∈ n.trace.toList, ∀ (o : ObjId) (given : Bool), e.kind = .endOfLife o given →
+  lives : ∀ e ∈ n.trace.toList, ∀ (o : ObjId) (toClose : Bool), e.kind = .endOfLife o toClose →
     ∃ ob, n.obj? o = some ob ∧ ob.live = false
 
 /-! ## The statements of the parts -/
