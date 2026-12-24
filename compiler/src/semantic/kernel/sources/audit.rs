@@ -80,7 +80,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             (RecordKind::CertificateBounds, Some(Slot::Certified)) => true,
             // [REL-3, OP-11] the draft's rules do not owe it.
             (RecordKind::CarriedRequirement, Some(Slot::Unowed)) => continue,
-            (RecordKind::Condition | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
+            (RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
             | (_, Some(Slot::Condition(_) | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
                 audit
                     .defects

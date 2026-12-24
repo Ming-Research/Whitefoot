@@ -52,7 +52,7 @@ use std::sync::PoisonError;
 use super::references::{self, InvalidationEvent};
 use super::{CheckStop, TypeContext, repairs};
 use crate::diagnostic_repairs::redundant::condition_fix;
-use crate::syntax::kept_branch;
+use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
 use crate::{NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;
 use crate::semantic::entailment::ObligationFamily;
@@ -60,7 +60,7 @@ use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
-use crate::semantic::kernel::redundancy::Deletion;
+use crate::semantic::kernel::redundancy::{Deletion, Repair};
 use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
@@ -95,6 +95,14 @@ struct Failure<'s> {
 }
 
 impl<'s> Failure<'s> {
+    /// The construct that owes the goal.
+    fn site(&self) -> &'s NodePath {
+        match self.owed {
+            Owed::Record(record) => &record.site,
+            Owed::Clause { by, .. } => &by.site,
+        }
+    }
+
     /// The call and the clause of a callee's written requirement; `None` for
     /// any other goal.
     fn called(&self) -> Option<(&'s NodePath, &'s NodePath)> {
@@ -228,7 +236,24 @@ impl TypeContext<'_> {
             || sources.answers.len() != function.obligations.len() {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
         }
-        let Some(failure) = first_failure(function, sources) else {
+        let mut untaken = Vec::new();
+        if let Some((_, decided)) = first_condition(function, sources) {
+            untaken = match self.untaken(decided) {
+                Ok(found) => found,
+                Err(stop) => return Some(Err(stop)),
+            };
+        }
+        let never = |site: &NodePath| {
+            untaken.iter().any(|branch| {
+                let tree = &self.declarations.tree;
+                tree.node_with_path(site)
+                    .and_then(|node| tree.coordinate(node).ok())
+                    .is_some_and(|at| {
+                        at.source() == branch.source() && branch.start() <= at.start() && at.end() <= branch.end()
+                    })
+            })
+        };
+        let Some(failure) = first_failure(function, sources, &never) else {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
         };
         #[cfg(test)]
@@ -465,6 +490,25 @@ impl TypeContext<'_> {
             && unrecorded(contracts.postconditions(function.id)) >= postconditions
     }
 
+    /// The extents of what the condition `decided` never reaches: the
+    /// statements of its dead branch, or the chain's links after it.
+    fn untaken(&self, decided: &DecidedCondition) -> Result<Vec<SyntaxCoordinate>, CheckStop> {
+        let tree = &self.declarations.tree;
+        let nodes = kept_branch::dropped(tree, self.link(decided)?.0, decided.truth)?;
+        nodes.into_iter().map(|node| Ok(tree.coordinate(node)?)).collect()
+    }
+
+    /// The link whose test `decided` is, with the repair that deletes it.
+    fn link<'d>(&self, decided: &'d DecidedCondition) -> Result<(NodeId, &'d Repair<NodePath>), CheckStop> {
+        let tree = &self.declarations.tree;
+        let repair = decided.repair.as_ref().ok_or(SemanticCompilerFailure::ObligationContract)?;
+        let (Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. }) = &repair.deletion else {
+            return Err(SemanticCompilerFailure::ObligationContract.into());
+        };
+        let link = tree.node_with_path(link).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        Ok((kept_branch::link_of(tree, link)?, repair))
+    }
+
     /// The rejection of what the new checker rejects `function` for.
     fn rejection(
         &self,
@@ -482,12 +526,7 @@ impl TypeContext<'_> {
     /// repair deletes its test where that alone does what the program did.
     fn condition_issue(&self, record: &ObligationRecord, decided: &DecidedCondition) -> Result<SemanticIssue, CheckStop> {
         let tree = &self.declarations.tree;
-        let repair = decided.repair.as_ref().ok_or(SemanticCompilerFailure::ObligationContract)?;
-        let (Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. }) = &repair.deletion else {
-            return Err(SemanticCompilerFailure::ObligationContract.into());
-        };
-        let link = tree.node_with_path(link).ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let link = kept_branch::link_of(tree, link)?;
+        let (link, repair) = self.link(decided)?;
         let mut unreachable = Vec::new();
         let mut gone = Vec::new();
         for statement in &repair.then_unreachable {
@@ -526,10 +565,7 @@ impl TypeContext<'_> {
             .payload
             .as_ref()
             .ok_or(SemanticCompilerFailure::ObligationContract)?;
-        let location = self.declarations.node_location(match failure.owed {
-            Owed::Record(record) => &record.site,
-            Owed::Clause { by, .. } => &by.site,
-        })?;
+        let location = self.declarations.node_location(failure.site())?;
         let disposition = derived(payload);
         let mechanical_fix = match (failure.kind, failure.owed) {
             (RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant), Owed::Record(record)) => {
@@ -901,6 +937,23 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
     }
 }
 
+/// The first condition of `function` the basis decides, in the order the walk
+/// judged them in, with its record.
+fn first_condition<'s>(
+    function: &'s CheckedFunction,
+    sources: &'s Sources,
+) -> Option<(&'s ObligationRecord, &'s DecidedCondition)> {
+    function
+        .obligations
+        .iter()
+        .zip(&sources.answers)
+        .filter_map(|(record, slot)| match slot {
+            Slot::Condition(Some(decided)) => Some((record, decided.as_ref())),
+            _ => None,
+        })
+        .min_by_key(|(_, decided)| decided.order)
+}
+
 /// The failure reported of `function`'s goals the new checker does not prove
 /// [DIAG-4]: the first in the order the walk judged the body's goals in, a
 /// loop header invariant's inputs, a local invariant's certificate and the
@@ -912,14 +965,18 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
 /// the first exit in source order, as the active checker reports a body's
 /// obligation before its postconditions; and else the first condition the
 /// basis decides [OP-5], since a goal that is not proved may be the fact that
-/// decides it;
+/// decides it. A goal of the body at a site `never` names, in the branch that
+/// condition never takes, is not reported: the condition's repair deletes it;
 /// `Some(None)` where every goal is proved, and `None` where a record of
 /// these kinds has no answer.
-fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Option<Option<Rejected<'s>>> {
+fn first_failure<'s>(
+    function: &'s CheckedFunction,
+    sources: &'s Sources,
+    never: &dyn Fn(&NodePath) -> bool,
+) -> Option<Option<Rejected<'s>>> {
     let mut body = Vec::new();
     let mut exits = Vec::new();
     let mut carried_exits = Vec::new();
-    let mut condition: Option<(&ObligationRecord, &DecidedCondition)> = None;
     for (record, slot) in function.obligations.iter().zip(&sources.answers) {
         let kind = obligations::kind(function, record);
         // A carried record's member reports it.
@@ -941,14 +998,8 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
             Slot::Certified => None,
             // [FN-2] a generic body's conditions are its template's.
             Slot::Unowed if kind == RecordKind::Condition => None,
-            Slot::Condition(decided) => {
-                if let Some(decided) = decided.as_deref()
-                    && condition.is_none_or(|(_, first)| decided.order < first.order)
-                {
-                    condition = Some((record, decided));
-                }
-                None
-            }
+            // Reported after every goal.
+            Slot::Condition(_) => None,
             Slot::Unanswered | Slot::Unowed => return None,
         };
         let Some(answer) = failed else {
@@ -1025,11 +1076,11 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
     });
     Some(
         body.into_iter()
-            .next()
+            .find(|failure| !never(failure.site()))
             .or_else(|| exits.into_iter().map(|(_, failure)| failure).next())
             .or_else(|| carried_exits.into_iter().map(|(_, failure)| failure).next())
             .map(Rejected::Goal)
-            .or_else(|| condition.map(|(record, decided)| Rejected::Condition(record, decided))),
+            .or_else(|| first_condition(function, sources).map(|(record, decided)| Rejected::Condition(record, decided))),
     )
 }
 

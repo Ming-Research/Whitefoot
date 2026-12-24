@@ -123,6 +123,18 @@ fn kept(view: &SyntaxView<'_>, link: NodeId, keep: bool) -> Answer<Option<Vec<No
     })
 }
 
+/// The nodes of the branch that deleting the test of `link` and keeping its
+/// `keep` branch deletes: its statements, or the chain's next link.
+pub(crate) fn dropped(view: &SyntaxView<'_>, link: NodeId, keep: bool) -> Answer<Vec<NodeId>> {
+    let blocks = view.conditional_blocks(link)?;
+    Ok(match (keep, blocks.alternative) {
+        (false, _) => blocks.then_statements,
+        (true, ConditionalAlternative::Block(statements)) => statements,
+        (true, ConditionalAlternative::Chain(next)) => vec![next],
+        (true, ConditionalAlternative::Absent) => Vec::new(),
+    })
+}
+
 /// The position of the first of `statements` that delivers to the binding of
 /// the value branch they are.
 pub(crate) fn first_delivering(view: &SyntaxView<'_>, statements: &[NodeId]) -> Answer<Option<usize>> {

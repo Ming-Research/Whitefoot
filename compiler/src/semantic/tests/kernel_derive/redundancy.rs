@@ -277,7 +277,7 @@ fn deciding_facts_are_spelled_as_source() {
         ))
     };
     for (tests, facts) in [
-        ("  if y > 9_u64 {\n    set y = 1_u64;\n  }\n", vec!["y == x + 1_u64", "x <= 7_u64"]),
+        ("  if y > 9_u64 {\n    set y = 1_u64;\n  }\n", vec!["x <= 7_u64", "x + 1_u64 == y"]),
         ("  if flag {\n    if flag {\n      set y = 1_u64;\n    }\n  }\n", vec!["flag"]),
         ("  if flag {\n    set y = 2_u64;\n  } else {\n    if flag {\n      set y = 1_u64;\n    }\n    set y = 3_u64;\n  }\n", vec!["bnot(flag)"]),
         ("  match sign {\n    Neg() => {\n      if sign == Neg() {\n        set y = 1_u64;\n      }\n    }\n    Zero() => {\n      set y = 2_u64;\n    }\n  }\n", vec!["sign == Neg()"]),
