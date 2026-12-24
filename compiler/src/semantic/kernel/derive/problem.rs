@@ -1210,7 +1210,7 @@ impl<'s, 'f> Former<'s, 'f> {
                     }
                     let mut holding = self.literals(&part.relation, true)?;
                     if let [only] = holding.as_slice()
-                        && let Some((value, variant)) = self.value_of(only)?
+                        && let Some((value, variant)) = self.truth_stated(only)?
                     {
                         self.give(alike(this, &Lin::atom(value), variant == *agrees), true);
                         return Ok(());

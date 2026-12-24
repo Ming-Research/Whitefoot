@@ -194,7 +194,7 @@ impl Former<'_, '_> {
     /// stands for another comparison.
     fn side(&mut self, relation: &Relation<ValueId>) -> Result<(AtomId, bool), StateFailure> {
         let literal = self.member(relation, true)?;
-        if let Some(value) = self.value_of(&literal)? {
+        if let Some(value) = self.truth_stated(&literal)? {
             return Ok(value);
         }
         let complement = self.of_truth(literal.complement());
@@ -213,7 +213,7 @@ impl Former<'_, '_> {
     /// The truth value `literal` is about, and the variant it says that value
     /// holds: the one it compares with a variant, or the exclusive or of the
     /// two it compares with each other. `None` for any other literal.
-    pub(super) fn value_of(&mut self, literal: &Literal) -> Result<Option<(AtomId, bool)>, StateFailure> {
+    pub(super) fn truth_stated(&mut self, literal: &Literal) -> Result<Option<(AtomId, bool)>, StateFailure> {
         if let Some(tested) = self.tested(literal) {
             return Ok(Some(tested));
         }
