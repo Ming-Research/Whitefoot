@@ -221,8 +221,9 @@ two bindings each has 2^t of them.
 The active rules accept all four (`15` run 51538659372, the others run 51550831634;
 `15` under the last two columns is inferred, since each holds every relation of
 "one each"). The last program states the lost relation as an `invariant` between
-the joins. All readings accept the same programs with one join, which the
-derivation proves by probing it.
+the joins. With only the first of their two joins, the `20` and `21` programs are
+accepted under every reading (run 51550831634): the derivation proves such a goal
+by probing the join, and only a later join needs the recorded relation.
 
 Literals of the derivation when a program doubles (run 51550831634):
 
