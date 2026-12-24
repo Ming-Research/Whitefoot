@@ -20,7 +20,7 @@ variable {C P : Type}
 
 namespace CleanupSettle
 
-theorem step_object {n : Machine P} (g : n.Cleanable) {o : ObjId} {w : View} (h : (view n).step o = some w) :
+theorem step_object {n : Machine P} (g : n.Cleanable) {o : ObjId} {w : CleanupOrder.View} (h : (view n).step o = some w) :
     ((view n).obj o).isSome = true := by
   rcases (goodView g).cases h with ⟨ob, _, a, _⟩ | ⟨ob, _, _, a, _⟩
   · rw [a.obj]
@@ -45,7 +45,7 @@ theorem finish [Code C P] {c : C} {env : Env} (premises : CleanupPremises c env)
       obtain ⟨_, _, n, clean, _⟩ := cleanupStep_cleanAt cleans step
       obtain ⟨_, _, _, _, _, o, _, _, _, done⟩ := cleaned_at g clean
       obtain ⟨light, lighter, _⟩ := (goodView g).lighter done.view
-      have fewer := View.total_lt light lighter (listed o (step_object g done.view))
+      have fewer := CleanupOrder.View.total_lt light lighter (listed o (step_object g done.view))
       omega
   | succ k ih =>
     intro m reached live listed bound
@@ -61,7 +61,7 @@ theorem finish [Code C P] {c : C} {env : Env} (premises : CleanupPremises c env)
       have taken := done.view
       rw [same] at taken
       obtain ⟨light, lighter, objects⟩ := (goodView g).lighter taken
-      have fewer := View.total_lt light lighter (listed o (step_object g taken))
+      have fewer := CleanupOrder.View.total_lt light lighter (listed o (step_object g taken))
       obtain ⟨m₁, path, own⟩ := ih m' reached' (ended.trans live) (fun x hx => listed x (by rw [← objects]; exact hx))
         (by omega)
       exact ⟨m₁, .step m m' m₁ s hs cleans step path, own⟩
