@@ -143,7 +143,7 @@ theorem argument_missed
     have stEq := (d.toRowRun.capturePositions pre).2.2.1
     have hl' := hl
     rw [stEq] at hl'
-    rcases boundaries_keyed d shared noBegin pre s prior cut g (List.mem_of_find?_eq_some found) ok held stored z hk
+    rcases boundaries_keyed d.toRowContext shared noBegin pre s prior cut g (List.mem_of_find?_eq_some found) ok held stored z hk
       with entry | selected
     · unfold rowsCover at covered
       have check := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode

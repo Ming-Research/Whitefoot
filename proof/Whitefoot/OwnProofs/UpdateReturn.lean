@@ -346,7 +346,7 @@ theorem callers_lower (stack : d.st.frames = d.f :: callers) : ∀ x ∈ callers
 /-- The row keeps the types its callers declare. -/
 theorem row_types (stack : d.st.frames = d.f :: callers) {gs : List (Frame P)} (sub : ∀ x ∈ gs, x ∈ callers) :
     d.R.rootTy gs d.store = d.R.rootTy gs d.m.store :=
-  types_kept d.reached d.running d.result d.point d.body d.atNode
+  types_kept d.reached d.running d.ran d.point d.body d.atNode
     (fun x hx => by rw [stack]; exact List.mem_cons_of_mem _ (sub x hx))
     (fun x hx act => by
       have lt := callers_lower stack x (sub x hx)
@@ -495,7 +495,7 @@ theorem named (x : String) (p : Place) (ks : List Place)
     (held : y.store.root? (.binding g.act x) = some (.ref p ks)) :
     ReferenceNames.MayHoldRef b x := by
   rw [k.binding h] at held
-  rcases CallScope.row_reference d.reached d.running d.result held rfl with prior | ⟨⟨n, eq⟩, _⟩
+  rcases CallScope.row_reference d.reached d.running d.ran held rfl with prior | ⟨⟨n, eq⟩, _⟩
   · exact reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [p]) prior rfl
   · exact ((h.outside (Foot.own x)).own n eq).elim
 

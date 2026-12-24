@@ -1899,7 +1899,7 @@ private theorem CheckedCall.argumentBefore
       (stateBeforeLast d.context d.input d.node.evs) p v) :
     resolveFormation d.context (d.R.val d.m d.f) before d.f.act [] p = v.sel? ∧
       ArgumentWalk d.context (d.R.val d.m d.f) before d.f.act p v := by
-  obtain ⟨now, z, snapshot, source, _⟩ := d.toRowRun.referenceSource last callee body actual param
+  obtain ⟨now, z, snapshot, source, _⟩ := d.toRowWhole.referenceSource last callee body actual param
   have origin := h.origin actual typed arg
   have eval := h.evaluation (d := d) last callee cut i snapshot
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
@@ -2506,7 +2506,7 @@ private theorem RowDone.argumentTyped (d : RowDone C P Ty) {bindings : List (Str
       RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t z = true := by
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ :=
     d.sharedBeforeLast last
-  obtain ⟨now, z, snapshot, source, ty⟩ := d.toRowRun.referenceSource last callee body actual param
+  obtain ⟨now, z, snapshot, source, ty⟩ := d.toRowWhole.referenceSource last callee body actual param
   have origin := call.origin actual typed arg
   have eval := call.evaluation (d := d) last callee cut i snapshot
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1

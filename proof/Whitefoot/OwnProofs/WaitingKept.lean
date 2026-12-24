@@ -1016,7 +1016,7 @@ theorem position (hq : q ∈ above.dests) {t : Ty}
   obtain ⟨typed, filled⟩ := Bool.and_eq_true_iff.mp old
   have kept := (h.dest_left hq typed).1
   have root := suffix_root d.reached (strand (d := d)) h.suf typed
-  rw [types_kept d.reached d.running d.result d.point d.body d.atNode (fun k hk => h.suf.subset hk)
+  rw [types_kept d.reached d.running d.ran d.point d.body d.atNode (fun k hk => h.suf.subset hk)
     fun k hk act => ((h.outside (Foot.mono (xs := [k]) (fun x hx => by
       rw [List.mem_singleton.mp hx]; exact hk) (Foot.own ""))).own "" (by rw [act])).elim]
   refine Bool.and_eq_true_iff.mpr ⟨(chain d).typed kept typed, ?_⟩

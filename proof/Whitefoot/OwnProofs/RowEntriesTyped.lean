@@ -458,7 +458,7 @@ theorem entry_or (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty} (param 
   | true => rw [Bool.not_true, Bool.false_or]; exact entry_after d param row
 
 /-- An argument temporary is typed after the row. -/
-theorem temp_after (d : RowContext C P Ty) (tails : RowTailSelections) {k : Nat} {x : String} {t : Ty}
+theorem temp_after (d : RowDone C P Ty) (tails : RowTailSelections) {k : Nat} {x : String} {t : Ty}
     (param : d.b.params[k]? = some (x, t, .ref)) :
     bindingTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.f.act t (tempName "arg" k) = true := by
   cases tail : d.node.evs.any Ev.isTailCall with
@@ -501,7 +501,7 @@ theorem rowEntriesTyped_of_tails (tails : RowTailSelections) : RowEntriesTyped :
     | ref =>
       refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
       · exact EntriesTyped.entry_or d.toRowContext param
-      · exact EntriesTyped.temp_after d.toRowContext tails param
+      · exact EntriesTyped.temp_after d tails param
 
 /-- Part 4d (#1573): `RowEntriesTyped`. -/
 theorem rowEntriesTyped : RowEntriesTyped := rowEntriesTyped_of_tails rowTailSelections

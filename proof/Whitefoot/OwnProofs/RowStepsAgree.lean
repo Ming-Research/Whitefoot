@@ -238,7 +238,7 @@ private theorem create_row (d : RowDone C P Ty) {callers : List (Frame P)} {m' :
     {n : P} (ctl : d.ctl = .create .shared w x dest n) : d.R.AllAgree m' := by
   have hp := d.running.2.2.2.1
   have hm := d.running.2.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := RowControl.after_row d rowEventsAgreeShared
   have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts

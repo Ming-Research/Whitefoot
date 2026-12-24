@@ -72,7 +72,7 @@ theorem open_no_begin (d : RowContext C P Ty) {x : String}
     unfold Node.beginsAtomic at hb
     obtain ⟨e, he, hbe⟩ := List.any_eq_true.mp hb
     cases e
-    case atomicBegin y h g => exact ((quiet _ he).1 y h g rfl).elim
+    case atomicBegin y h g => exact ((quiet _ (d.mem_whole he)).1 y h g rfl).elim
     all_goals simp at hbe
 
 end Row

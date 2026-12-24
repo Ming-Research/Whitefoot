@@ -56,7 +56,7 @@ theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
   have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result)
+    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran)
   have entries : ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     intro name root
@@ -93,7 +93,7 @@ theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List
       rw [d.atomic_only begins] at last
       simp at last) d.finalBoundary bound
     obtain ⟨_, stack⟩ := d.running.2.2.2.2.2
-    rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).calls entry actual [q] resume
+    rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).calls entry actual [q] resume
       ctl o (.inr ⟨q, List.mem_singleton_self _, root⟩) with ⟨_, opened⟩ | named
     · exact .inr (.inr ⟨o, root, opened⟩)
     · exact (OpenBelow.binder_unnamed d.reached d.running d.point d.body binder

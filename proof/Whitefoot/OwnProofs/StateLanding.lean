@@ -509,7 +509,7 @@ the trace records. -/
 theorem entry_logged (d : RowWhole C P Ty) {x : String} {o : ObjId}
     (h : selectsState d.store d.f.act (entryName x) o) : entryRecords (after d) d.f.act d.b o := by
   obtain ⟨held, ts, get, ht, sl⟩ := h
-  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result _ held ts get ht
+  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran _ held ts get ht
   exact ⟨x, i, ts, held.support, last, sl⟩
 
 /-- The same, in the store the row starts with. -/
@@ -1217,7 +1217,7 @@ theorem capture_matched (d : RowWhole C P Ty) {pre : List (Ev Ty)} (hp : pre <+:
   obtain ⟨ts, sup, m⟩ := matchRefRecords_each _ _ h.2 b mem
   exact targets_of_match m
 
-theorem captures_snoc (d : RowWhole C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) :
+theorem captures_snoc (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) :
     d.captures (pre ++ [e]) =
       captureEvent d.context (d.R.val d.m d.f) d.f.act d.snapshot (d.captures pre) e := by
   simp only [RowRun.captures, capturesThrough, List.foldl_append, List.foldl_cons, List.foldl_nil]

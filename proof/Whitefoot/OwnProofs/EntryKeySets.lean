@@ -255,8 +255,8 @@ variable (d : RowDone C P Ty) {callers : List (Frame P)} {g : Frame P} {q : Plac
 
 /-- The key sets the running frame was passed are held on entry to its row,
 where they are live: they lie outside the activation. -/
-omit d in
-theorem entry_sets (d : RowContext C P Ty) (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) : EntryKeySetsHeld d d.m.store := by
+theorem entry_sets (d : RowContext C P Ty) (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) :
+    EntryKeySetsHeld d d.m.store := by
   intro p hp held root
   obtain ⟨_, _, _, apart⟩ := d.shared
   have key : ∀ q ∈ held.selectors, EntryKey d.m.store d.b d.f.act q := fun q hq => ⟨p, hp, held, root, hq⟩
@@ -1177,7 +1177,8 @@ theorem rowSelectedOccupied : RowSelectedOccupied := by
 /-- What a last binding selects is counted filled. -/
 theorem rowBindingOccupied : RowBindingOccupied :=
   RowOccupied.rowBindingOccupied_of_boundaries fun _ _ _ _ _ d pre s prior cut =>
-    ⟨(boundary_sound d (EntryKeys.entryKeySetsHeld d) (RowShape.endShaped d) _ pre s prior rfl cut).occupied, entryInnerFilled d cut⟩
+    ⟨(boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior
+      rfl cut).occupied, entryInnerFilled d.toRowContext cut⟩
 
 /-- The places a formation selects exist, and fit outside the activation. -/
 theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by

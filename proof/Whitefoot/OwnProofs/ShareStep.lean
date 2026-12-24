@@ -135,7 +135,7 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (ctl : d.ctl = .share o dest n) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := after_row d row
   have below := waits_after_row d frames waits
   have goes := control_edge d
@@ -192,7 +192,7 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   rw [target] at after below
   -- no reference names some object, which stands for the one a creation makes
   obtain ⟨u, free⟩ := Creation.tracked_unused (u := d.store) (t := (rowMachine d).trace) fun r x ts hr ht => by
-    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result _ _ _ hr ht
+    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran _ _ _ hr ht
     exact ⟨i, last⟩
   have tracked : Creation.Tracked u d.store mid := free.push _ (by intro _ _ _ same; cases same)
   have outside : passedRefsOutside d.store d.f.act = true := by
@@ -227,14 +227,14 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       cases x with
       | owned => exact True.intro
       | ref q =>
-        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.result hx (ts := [q]) rfl
+        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.ran hx (ts := [q]) rfl
         exact WaitingCreate.below_of_accessible (sel.1 q (List.mem_singleton_self q)) low
       | range q es =>
-        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.result hx (ts := es) rfl
+        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.ran hx (ts := es) rfl
         have base := sel.2 q (by simp [Held.support, RefSupport.places, Held.base])
         exact ⟨WaitingCreate.below_of_accessible base low,
           fun z hz => WaitingCreate.below_of_accessible (sel.1 z hz) low⟩
-    · exact keysAfterRow d.reached d.running d.result _
+    · exact keysAfterRow d.reached d.running d.ran _
     · intro r x ts hr ht
       obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt h.next_reached _ _ _ hr ht
       exact ⟨i, last⟩

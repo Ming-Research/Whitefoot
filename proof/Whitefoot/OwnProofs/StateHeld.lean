@@ -603,13 +603,13 @@ theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowW
     rintro o ⟨x, k, ts, support, last, sel⟩
     exact named_held H d.reached d.running.2.1 d.running.2.2.1 d.f
       (by rw [frames]; exact List.mem_cons_self) o
-      ((row_leaves H d.reached d.running frames d.result).names o (.inl ⟨x, k, ts, support, last, sel⟩))
+      ((row_leaves H d.reached d.running frames d.ran).names o (.inl ⟨x, k, ts, support, last, sel⟩))
   refine ⟨fun h hh valid held ts get ht => uses_held fun o sel => ?_, fun i x t param =>
     ⟨fun _ held ts get ht => ?_, fun held ts get ht => uses_held fun o sel => ?_⟩⟩
   · rcases out.holders h hh valid o ⟨held, ts, get, ht, sel⟩ with entry | ⟨_, _, here, _⟩
     · exact named o entry
     · exact here
-  · obtain ⟨k, _, last, _⟩ := recordedAfter d.reached d.running d.result _ held ts get ht
+  · obtain ⟨k, _, last, _⟩ := recordedAfter d.reached d.running d.ran _ held ts get ht
     exact uses_held fun o sel => named o ⟨x, k, ts, held.support, last, sel⟩
   · rcases out.temps i x t param o ⟨held, ts, get, ht, sel⟩ with ⟨_, _, here⟩ | entry
     · exact here

@@ -391,7 +391,7 @@ theorem rowBindingOccupied_of_boundaries
       BoundaryOccupied d.toRowContext pre s ∧ EntryInnerFilled d.toRowContext s) :
     RowBindingOccupied := by
   intro C P Ty instCode instEq d x h w _ _ binds selected q hq qual
-  exact occupied_of_boundary d x binds selected (fun pre s prior cut _ => boundaries C P Ty d pre s prior cut) q hq qual
+  exact occupied_of_boundary d.toRowContext x binds selected (fun pre s prior cut _ => boundaries C P Ty d pre s prior cut) q hq qual
 
 end Occupancy
 

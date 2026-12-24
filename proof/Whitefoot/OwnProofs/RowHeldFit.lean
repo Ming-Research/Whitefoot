@@ -1735,7 +1735,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       · -- a hole is a binding, holds nothing, or holds a primitive's value
         -- (`RowOwners.dest_holds`), never a slots component's value
         intro z hz c _ _ qc hzc _ _ w hget
-        rcases end_hole d h.name hz with hD | ⟨o, ho⟩
+        rcases end_hole d.toRowContext h.name hz with hD | ⟨o, ho⟩
         · rcases RowOwners.dest_holds d hD with ⟨y, hy⟩ | hnone | ⟨t, hpr, hfv⟩
           · rw [hy] at hzc
             have := congrArg (fun z : Place => z.path.length) hzc

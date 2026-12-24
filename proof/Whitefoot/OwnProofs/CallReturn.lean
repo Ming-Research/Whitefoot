@@ -318,7 +318,7 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R)
   rw [ctx] at ready
   obtain ⟨_, _, old, _, _, _, _, _, _, valid⟩ := u.oldValue
   rw [ctx] at valid
-  obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := row) (old := old)
+  obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := row.toRowContext) (old := old)
     (split_last u.last) cut good shared ready rfl selected valid
   have formed := call.rowBefore (d := row) (e := .update u.target u.fa u.actuals u.written)
     u.last (fa := u.fa) (ws := u.written) rfl u.declared cut

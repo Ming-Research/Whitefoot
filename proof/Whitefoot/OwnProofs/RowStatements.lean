@@ -32,7 +32,7 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {n : P} (ctl : d.ctl = .atomicEnd n) :
     d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := after_row d row
   have below := waits_after_row d frames waits
   have goes := control_edge d
@@ -158,7 +158,7 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {o : ObjId} {hd : Atomic} {n : P}
     (ctl : d.ctl = .atomicBegin o hd n) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := after_row d row
   have below := waits_after_row d frames waits
   have goes := control_edge d
@@ -230,7 +230,7 @@ theorem joinStepAgrees_of_obligations (others : OtherStrandsAgree) : JoinStepAgr
     rcases kind with ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> intro _ e <;> cases e
   refine ofRow h hp hm hfr hres plain fun d h frames waits ctl => ?_
   have pend := d.running.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.2

@@ -813,7 +813,7 @@ accesses and the places the formation selects (`rowLastBinding_at`). -/
 theorem rowLastBinding_of (induct : RowSharingInduction) (present : RowFormedPlacesPresent) :
     RowLastBinding := by
   intro C P Ty _ _ d x h matched survives binds
-  exact rowLastBinding_at induct d x h (present C P Ty d x) matched survives binds
+  exact rowLastBinding_at induct d.toRowContext x h (present C P Ty d x) matched survives binds
 
 end Conclusion
 
