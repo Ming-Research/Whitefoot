@@ -419,6 +419,7 @@ import Whitefoot.ConcurrencyProof.StepHistory
 import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.ConcurrencyProof.HandleStores
+import Whitefoot.ConcurrencyProof.HandleHolders
 import Whitefoot.ConcurrencyProof.IndependentReads
 import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ReadyArrivalsProof
