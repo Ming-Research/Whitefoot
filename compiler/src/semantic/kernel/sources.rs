@@ -28,6 +28,7 @@ pub(crate) mod obligations;
 pub(crate) mod operations;
 pub(crate) mod payloads;
 pub(crate) mod range_text;
+pub(crate) mod separations;
 #[cfg(test)]
 mod tests;
 
@@ -78,6 +79,9 @@ pub(crate) enum Claim {
     /// One instance of a range clause at written values, as a named
     /// certificate step states it [PRF-2].
     Instance(Instance),
+    /// The places of the function's separation judgment of this number stand
+    /// as it asks [EFF-5, REF-2, OP-11].
+    Separation(u32),
 }
 
 impl Claim {
@@ -91,7 +95,7 @@ impl Claim {
                 values
             }
             Self::Instance(instance) => instance.named(),
-            Self::Clause { .. } | Self::Defined(_) => Vec::new(),
+            Self::Clause { .. } | Self::Defined(_) | Self::Separation(_) => Vec::new(),
         }
     }
 }
@@ -118,7 +122,6 @@ impl Goal {
 /// payload a rejection would carry, and its place in the order the walk
 /// judged the function's goals in.
 #[derive(Clone, Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and a test's report of contradictory successes read the goal and whether its state is contradictory"))]
 pub(crate) struct Answer {
     pub(crate) goal: Goal,
     pub(crate) outcome: Outcome,
@@ -153,8 +156,6 @@ pub(crate) enum Slot {
     /// Not answered yet; at the end, the record is listed in
     /// [`Sources::unanswered`].
     Unanswered,
-    /// A record of a kind another block answers.
-    Other,
     One(Box<Answer>),
     /// A postcondition record's answers, one per exit, in source order.
     Exits(Vec<ExitAnswer>),
@@ -220,6 +221,15 @@ pub(crate) enum Unsupported {
     /// unit's table does not hold, or a form the checker reports it cannot
     /// judge yet [PRF-1].
     Certificate(String),
+    /// A write beside the protected regions of a block's observation, which
+    /// no rule of the draft judges [HOLD-1].
+    HeldSeparation,
+    /// A place a judgment of places compares, at a point the walk reaches,
+    /// that the state does not name [EFF-5, OP-11, REF-2]: at which node.
+    UnresolvedPlace(NodePath),
+    /// Two targets of one atomic statement, which the draft gives one target
+    /// alone [SHARE-2].
+    AtomicTargets,
 }
 
 /// A goal the walk formed with no checker record, where it is posed and how
@@ -318,6 +328,9 @@ pub(crate) struct Sources {
     /// judged them: a record answered as not proved whose certificate is
     /// rejected has its rejection here.
     pub(crate) certificates: Vec<Certified>,
+    /// What each of the function's judgments of places came to, by its
+    /// number.
+    pub(crate) separations: separations::Judged,
     /// Each invariant of a loop inside an iteration judged alone that the
     /// walk added as a fact and did not derive at a next-header input
     /// [`Alone`].
@@ -573,6 +586,8 @@ pub(crate) struct Walk<'c> {
     pub(crate) holds: Vec<invariant::boundary::Hold>,
     /// The node of each postcondition without a record some exit selects.
     pub(crate) selected_clauses: HashSet<NodePath>,
+    /// What each of the function's separation judgments came to.
+    pub(crate) separations: separations::Judged,
     /// Whether the walk reached an exit of the function.
     pub(crate) exited: bool,
     /// The record of the condition the present block ends with.
@@ -598,7 +613,6 @@ impl<'c> Walk<'c> {
             .obligations
             .iter()
             .map(|record| match obligations::kind(function, record) {
-                RecordKind::Other => Slot::Other,
                 // [FN-2] a generic body's conditions are judged once, at its
                 // template, and an iteration's by the whole function's walk.
                 RecordKind::Condition if context.names.judged_at_template || context.alone.is_some() => Slot::Unowed,
@@ -627,6 +641,7 @@ impl<'c> Walk<'c> {
             edges: invariant::boundary::edges(state, function)?,
             holds: Vec::new(),
             selected_clauses: HashSet::new(),
+            separations: function.separations.iter().map(|_| None).collect(),
             exited: false,
             condition: None,
             decided: false,
@@ -712,6 +727,9 @@ impl<'c> Walk<'c> {
             IrAnalysisInstruction::Proof(IrProof::Postcondition { record, value }) => {
                 self.exit(state, derivation, point, *record, *value)
             }
+            IrAnalysisInstruction::Proof(IrProof::Separation { judgment }) => {
+                separations::judge(self, state, derivation, point, *judgment)
+            }
             IrAnalysisInstruction::Read { result, place, .. } => {
                 if payloads::has_own_node(state, *place) {
                     self.note_origin(state, point, *result, Some(*place))?;
@@ -794,9 +812,6 @@ impl<'c> Walk<'c> {
         let Some(slot) = self.sources.answers.get(record as usize) else {
             return Err(StateFailure(format!("record {record} is not the function's")));
         };
-        if matches!(slot, Slot::Other) {
-            return Ok(());
-        }
         let function = self.context.function;
         match function
             .obligations
@@ -820,6 +835,9 @@ impl<'c> Walk<'c> {
                 }
                 return Ok(());
             }
+            // Its judgment is answered where the places met, and the record
+            // takes the answer once the walk is over.
+            Some(kind) if kind.separation() => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
             // The carried set's judgment at the record's site answers it.
             Some(RecordKind::CarriedRequirement | RecordKind::Construction | RecordKind::AtomicExit) => {
@@ -1407,6 +1425,7 @@ impl<'c> Walk<'c> {
 
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
+        separations::answer_records(&mut self)?;
         self.collect(state)?;
         if !self.exited {
             let carried = invariant::boundary::unrouted_postconditions(&self, state)?;
@@ -1474,7 +1493,7 @@ impl<'c> Walk<'c> {
                         self.sources.unanswered.push((record, why));
                     }
                 }
-                Slot::Other | Slot::One(_) | Slot::Condition(_) | Slot::Certified | Slot::Unowed => {}
+                Slot::One(_) | Slot::Condition(_) | Slot::Certified | Slot::Unowed => {}
             }
         }
         self.sources.unselected_clauses = self

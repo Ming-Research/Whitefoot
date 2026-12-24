@@ -233,7 +233,6 @@ fn answers(posed: &Posed, trial: Trial) -> Vec<String> {
         .iter()
         .map(|slot| match slot {
             Slot::Unanswered => "unanswered".to_owned(),
-            Slot::Other => "other".to_owned(),
             Slot::Condition(None) => "admitted".to_owned(),
             Slot::Condition(Some(decided)) => format!("decided {}", decided.truth),
             Slot::Certified => "certified".to_owned(),

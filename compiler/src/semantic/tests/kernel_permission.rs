@@ -9,13 +9,18 @@
 //! active checker's verdicts and the source spellings went to.
 
 use crate::SemanticOutcome;
-use crate::ir::IrRegionKind;
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRegionKind};
 use crate::NodePath;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as Derived, Prf1, Rejection};
 use crate::semantic::kernel::certificate;
 use crate::semantic::kernel::derive;
 use crate::semantic::kernel::permission::apart::{contained, rejection, settled};
-use crate::semantic::kernel::sources::derivation::Judged;
+use crate::semantic::kernel::derive::Shortcuts;
+use crate::semantic::kernel::meeting::{Answers, Question, found};
+use crate::semantic::kernel::sources::derivation::{Derivation, Judged, One};
+use crate::semantic::kernel::state::Point;
+use crate::semantic::kernel::state::values::Step;
+use crate::semantic::places::WindowPart;
 use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::permission::recording::{FunctionRecord, GroupRecord, Recording};
@@ -2490,6 +2495,74 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     let (_, apart, shown) = certified_loop(&source("k"), "stall");
     assert_eq!(apart, Apart::Holds, "{shown}");
     assert_overlaps(&source("twice"), "stall");
+}
+
+/// A page formed before two uses beside its window's next slot: a statement
+/// beside an append, and one call that takes the page and appends.
+const PAGE_BESIDE_NEXT: &str = "fn first_of(run: &[u64]) -> result: u64 reads(run) {\n  if run^.len > 0_u64 {\n    return run^[0_u64];\n  }\n  return 0_u64;\n}\n\nfn add(window: &Paged<u64>, run: &[u64]) -> result: unit reads(run), writes(window.next), writes(window.len) contract {\n  requires window^.len < window^.cap;\n} {\n  let value = first_of(run: run);\n  place_back(window: window, value: value);\n  return unit;\n}\n\nfn cut(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.len) {\n  if window^.len > 0_u64 {\n    let old = take_back(window: window);\n  }\n  return unit;\n}\n\nfn aside(window: &Paged<u64>) -> result: u64 writes(window) contract {\n  requires 0_u64 < window^.pages.len;\n} {\n  let page = &window^.pages[0_u64];\n  if window^.len < window^.cap {\n    let seen = first_of(run: page);\n    place_back(window: window, value: 1_u64);\n    return seen;\n  }\n  return 0_u64;\n}\n\nfn together(window: &Paged<u64>) -> result: unit writes(window) contract {\n  requires 0_u64 < window^.pages.len;\n} {\n  let page = &window^.pages[0_u64];\n  if window^.len < window^.cap {\n    add(window: window, run: page);\n  }\n  return unit;\n}\n";
+
+/// [WIN-2, EFF-5, PAR-1] a page and its window's `next` stand to each other
+/// in one way, whichever judgment asks: apart where the page was formed under
+/// the length the window still has, and open for both where a call may have
+/// shortened the window since.
+#[test]
+fn a_page_beside_next_has_one_answer_for_a_call_and_for_two_statements() {
+    let answers = |source: &str| {
+        let (_, groups) = judged(source);
+        let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        let (record, permissions) = function(&functions, "aside");
+        // The arm's statements are the last the function has a pair of.
+        let [.., pair, _] = permissions.pairs.as_slice() else {
+            panic!("the arm's two pairs: {permissions:?}");
+        };
+        let spelled = (record.spell(&pair.first), record.spell(&pair.second));
+        let statements = kind(&pair.verdict) == "granted";
+
+        let relations = Relations::start();
+        let states = States::keeping(&["together"]);
+        with_semantics(source.as_bytes(), |_| ());
+        let (_, kept) = states.finish();
+        drop(relations.finish());
+        let form = kept.first().expect("the calling function is kept");
+        let mut state = form.state().expect("the state forms");
+        let mut one = One::new(Shortcuts::On);
+        form.sources(&mut state, &mut one).expect("the sources form");
+        let (at, call) = form
+            .form
+            .blocks
+            .iter()
+            .enumerate()
+            .flat_map(|(block, body)| body.instructions.iter().enumerate().map(move |(index, one)| (block, index, one)))
+            .find_map(|(block, index, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if call.arguments.len() == 2 => {
+                    Some((Point::at(block, index).expect("a point"), call))
+                }
+                _ => None,
+            })
+            .expect("the call of two arguments");
+        let next = Step::Part { part: WindowPart::Next, length: None };
+        let mut side = |position, below: &[Step]| {
+            state.argument_side(call, position, below, at).expect("the side is read").expect("the side is known")
+        };
+        let (next, page) = (side(0, &[next]), side(1, &[]));
+        let mut answers = Answers::default();
+        let together = found(&mut state, Question::Overlap, (&next, &page), at, &mut |state, condition| {
+            answers.get((condition, (0, 0)), &[], |((condition, _), _)| one.meeting(state, at, condition).map(Some))
+                .map(|(answer, _)| answer)
+        })
+        .expect("the places are compared")
+        .0;
+        (spelled, statements, !together.open)
+    };
+    let source = format!("{PAGE_BESIDE_NEXT}{MAIN}");
+    let ((first, second), statements, call) = answers(&source);
+    assert!(first.contains("let seen") && second.contains("place_back"), "{first} beside {second}");
+    assert_eq!((statements, call), (true, true), "a page formed under the window's length");
+
+    let formed = "  let page = &window^.pages[0_u64];\n";
+    let shortened = source.replace(formed, &format!("{formed}  cut(window: window);\n"));
+    let (_, statements, call) = answers(&shortened);
+    assert_eq!((statements, call), (false, false), "a page formed before the window was shortened");
 }
 
 /// `helpers`, then a function `loops` whose one counted loop runs `body` over

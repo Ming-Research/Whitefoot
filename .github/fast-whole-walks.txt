@@ -19,6 +19,8 @@ driver::tests::kernel_corpus::the_access_list_covers_the_old_checkers_footprints
 driver::tests::kernel_corpus::apart_certificates_keep_their_verdict	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::the_questions_about_places_are_answered_as_the_active_checker_answers_them	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::a_wrong_answer_about_places_is_found	-	checks every conformance case with the new checker's recordings
 driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms	-	checks every conformance case with the new checker's recordings
 driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed	-	checks every conformance case with the new checker's recordings

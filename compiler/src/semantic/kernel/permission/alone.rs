@@ -24,19 +24,16 @@
 //! An obligation of the body that cannot be judged is not proved, so its loop
 //! has no permission.
 
-use std::collections::HashSet;
-
 use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::obligations::{self, DraftKind, RecordKind};
 use super::super::sources::{self, Context, Slot, Sources, Unsupported, Vacuity};
 use super::super::state::{Point, State, StateFailure};
 use super::members::Tree;
-use super::{Apart, Body, Program, Resting, Sourced, apart, judge};
+use super::{Apart, Body, Program, Resting, Sourced, apart};
 use crate::NodePath;
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrTerminator};
-use crate::semantic::entailment::ObligationFamily;
-use crate::semantic::model::{CheckedLoopId, CheckedSeparationOccasion};
-use crate::semantic::obligations::ObligationSubject;
+use crate::ir::{IrBlockId, IrRegionId, IrTerminator};
+use crate::semantic::model::CheckedLoopId;
+use crate::semantic::obligations::ObligationRecord;
 
 /// A counted loop of the function whose accesses are apart.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -147,8 +144,8 @@ impl Nest<'_, '_> {
         let mut members = around.iter().map(|outer| outer.region).collect::<Vec<_>>();
         members.push(candidate.region);
         let kept_after = self.kept_after(read, &members)?;
-        let mut iteration = iteration(self.program, self.body, read, &members, &kept_after)?;
-        if let Some(open) = self.obligation(&mut iteration)? {
+        let iteration = iteration(self.program, self.body, read, &members, &kept_after)?;
+        if let Some(open) = self.obligation(&iteration)? {
             return Ok(Some(open));
         }
         for (region, id) in self.tree.counted_loops() {
@@ -273,7 +270,7 @@ impl Nest<'_, '_> {
     /// record, and each invariant of a loop inside it that was withheld. A
     /// fact that a source could not form leaves the state weaker, so what is
     /// derived without it stands.
-    fn obligation(&self, iteration: &mut Iteration<'_>) -> Result<Option<Resting>, StateFailure> {
+    fn obligation(&self, iteration: &Iteration<'_>) -> Result<Option<Resting>, StateFailure> {
         let function = &self.body.function;
         let region = self.candidate.region;
         let points = self.tree.iteration(region);
@@ -286,6 +283,12 @@ impl Nest<'_, '_> {
                 continue;
             }
             let kind = obligations::kind(function, record);
+            if kind.separation() {
+                if let Some(resting) = self.paths_apart(&iteration.sources.answers[number], &origins, record)? {
+                    return Ok(Some(resting));
+                }
+                continue;
+            }
             let proved = match &iteration.sources.answers[number] {
                 Slot::One(answer) => answer.outcome == Outcome::Proved,
                 Slot::Inputs(inputs) => inputs.iter().all(|(_, answer)| answer.outcome == Outcome::Proved),
@@ -306,12 +309,6 @@ impl Nest<'_, '_> {
                         }
                 }),
                 Slot::Exits(_) => false,
-                Slot::Other => {
-                    if let Some(resting) = self.paths_apart(iteration, &origins, &record.site, &record.subject)? {
-                        return Ok(Some(resting));
-                    }
-                    true
-                }
             };
             if !proved {
                 return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind) }));
@@ -368,59 +365,28 @@ impl Nest<'_, '_> {
         })
     }
 
-    /// What the separation `subject` asks at `site` rests on, none where it
-    /// asks nothing no path of `origins` reaches or where `iteration` derives
-    /// it. The accesses of a call hold each declared entry of its callee's row
-    /// by the argument that supplies it, so two arguments' are compared there
-    /// [OWN-7, EFF-5]; any other separation is not judged by the state yet.
+    /// What the separation `record` asks rests on: none where no path of
+    /// `origins` reaches its event, or where `answer`, of the walk that judges
+    /// the iteration, proves it [EFF-5, REF-2, OP-11].
     fn paths_apart(
         &self,
-        iteration: &mut Iteration<'_>,
+        answer: &Slot,
         origins: &[(Point, NodePath)],
-        site: &NodePath,
-        subject: &ObligationSubject,
+        record: &ObligationRecord,
     ) -> Result<Option<Resting>, StateFailure> {
-        let ObligationSubject::Source { family, .. } = subject else {
-            // [OP-5] whether a condition is redundant is no obligation of the
-            // execution.
-            return Ok(None);
+        let Some(separation) = sources::separations::question(&self.body.function, record) else {
+            return Err(StateFailure(format!("the separation at {:?} is not the function's", record.site)));
         };
-        let (ObligationFamily::CallSeparation(query)
-        | ObligationFamily::ExchangeSeparation(query)
-        | ObligationFamily::AtomicTargetSeparation(query)
-        | ObligationFamily::ReferencePreservation(query)) = family
-        else {
+        if !origins.iter().any(|(_, origin)| origin.components().starts_with(separation.site.components()))
+            || matches!(answer, Slot::One(answer) if answer.outcome == Outcome::Proved)
+        {
             return Ok(None);
-        };
-        let Some(separation) = self.body.function.call_separations.get(*query as usize) else {
-            return Err(StateFailure(format!("separation {query} is not the function's")));
-        };
-        if !origins.iter().any(|(_, origin)| origin.components().starts_with(separation.site.components())) {
-            return Ok(None);
-        }
-        let called = matches!(separation.occasion, CheckedSeparationOccasion::Call | CheckedSeparationOccasion::Exchange);
-        if called && separation.declared_entries {
-            let calls = origins
-                .iter()
-                .filter(|(point, origin)| *origin == separation.site && self.is_call(*point))
-                .map(|(point, _)| *point)
-                .collect::<HashSet<_>>();
-            if !calls.is_empty() && judge::arguments_apart(&mut iteration.state, &calls)? {
-                return Ok(None);
-            }
         }
         Ok(Some(Resting::Paths {
-            at: site.clone(),
+            at: record.site.clone(),
             first: separation.left_spelling.clone(),
             second: separation.right_spelling.clone(),
         }))
-    }
-
-    fn is_call(&self, point: Point) -> bool {
-        matches!(
-            self.body.form.blocks[point.block.index()].instructions.get(point.index),
-            Some(IrInstruction::Analysis(IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. }))
-        )
     }
 }
 
@@ -435,8 +401,12 @@ const fn record_name(kind: RecordKind) -> &'static str {
         RecordKind::Construction | RecordKind::AtomicExit => "an invariant of a type",
         RecordKind::HeaderInvariant => "an invariant of an inner loop",
         RecordKind::LocalInvariant => "a local invariant",
+        RecordKind::CallSeparation
+        | RecordKind::ExchangeSeparation
+        | RecordKind::ReferencePreservation
+        | RecordKind::HeldSeparation
+        | RecordKind::AtomicTargets => "a separation",
         RecordKind::Condition => "a condition",
-        RecordKind::Other => "a separation",
     }
 }
 
