@@ -95,9 +95,7 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   `reached_of_realizes` proves it with the count of handles, from `realizes`,
   `holds`, `constants`, `handles`, `walks` and `starts`. #1877 owes the
   conjuncts from the other judgments and the map between the two views' nodes; #1891 owes the calls
-  that this chapter's rows are too coarse to separate. `measuresKept` follows
-  from no judgment: it refuses a reference to a measure, which TYPE-2 allows
-  (#1897). In `apartGround`, #814 owes that the compared paths' places do not
+  that this chapter's rows are too coarse to separate. In `apartGround`, #814 owes that the compared paths' places do not
   overlap, and #1891 that both select and neither covers the other's range
   base. The relation admits no
   overlapped run, self-tail transfer, host call, host input or end of the
@@ -192,6 +190,52 @@ structure CallPremises : Prop where
 
 /-! ## Chapters 8, 10 and 11 -/
 
+/-- No strand of the machine reached a parallel group [PAR-1]. A machine keeps
+every member its execution began, so this says it of the execution up to the
+machine, as do the two kinds below. -/
+def NoMember {P : Type} (m : Machine P) : Prop := m.members = []
+
+/-- An execution up to the machine reached a parallel group, and no group's
+permission was taken: each member ran in order on the strand that reached
+it. -/
+def MembersInOrder {P : Type} (m : Machine P) : Prop := m.members ≠ [] ∧ ∀ x ∈ m.members, x.2.taken = false
+
+/-- An execution up to the machine took a group's permission, whose members
+are strands of their own. -/
+def MembersOverlapped {P : Type} (m : Machine P) : Prop := ∃ x ∈ m.members, x.2.taken = true
+
+/-- Each machine is of one of the three kinds. -/
+theorem memberKinds {P : Type} (m : Machine P) : NoMember m ∨ MembersInOrder m ∨ MembersOverlapped m := by
+  by_cases none : m.members = []
+  · exact .inl none
+  · by_cases taken : ∃ x ∈ m.members, x.2.taken = true
+    · exact .inr (.inr taken)
+    · refine .inr (.inl ⟨none, fun x hx => ?_⟩)
+      cases h : x.2.taken with
+      | false => rfl
+      | true => exact absurd ⟨x, hx, h⟩ taken
+
+/-- What the states give of the executions whose newest machine is of kind
+`K`.
+
+- `describes`: every strand that executes a row next is reached by a symbolic
+  run of its activation (`ArrivalsDescribedIn`).
+- `stops`: where the states cover those strands, no strand of the newest
+  machine is stuck for a reason of an operation's, a subscript's or a run's,
+  since acceptance derived its obligation. A strand that waits at a guard is
+  among them: it executes no row next, so `describes` does not speak of it. -/
+structure DescribedKind (K : Machine SourcePt → Prop) : Prop where
+  describes : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+    Execution (R.code src) env (m :: prior) → K m →
+    ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of (m :: prior)
+  stops : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+    Execution (R.code src) env (m :: prior) → K m →
+    ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of (m :: prior) →
+    ∀ (s : StrandId) (why : String), stepStrand (R.code src) env m s = .stop (.stuck why) →
+      stuckOwner why ≠ some .operations
+
 /-- What `StepStaysCovered` and `DescribedRunsCovered` take beside
 acceptance (part L8), and what chapter 8 concludes from covered states.
 
@@ -205,35 +249,30 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   constants as the setting folds them: `storesFold_of_run` gives it along a
   run. Each reference an obligation reads through points where the state
   records (`FrameSources`): #1880 owes it at the frames of a run, and
-  `describes` says who owes it elsewhere.
+  `noMember` says who owes it elsewhere.
 - `ordered`: the symbolic code read from the source lists its points in an
-  order (part L8, #1881). That each of its steps is formed is a condition of
-  acceptance (`unformedSteps`).
-- `describes`: that symbolic code describes the construct table's code: each
-  machine row is its symbolic step's acts (parts L2 and L5). Its proof needs
-  that the reads of an entry's clauses are available in the entry's frame
-  (`ReadUse.available`), that each reference a loop's invariants or a local
-  invariant read through points where the state records (`ReadSources`, #1911),
-  and each that an exit's clauses read through (`ExitSources`, #1912), that
-  each write leaves a value (`WriteGives`, #1911 for a row's writes and #1912
-  about a call), that each value whose measure a relation of the state reads
-  has its type (`MeasuresTyped`, #1967), and where each return selects its
-  value from (`ReturnSelectionSource`). No statement gives these yet; #1881
-  composes them.
-- `stops`: where every ready strand is covered, each applied row's domain
-  and each subscript's bound holds, since acceptance derived its obligation
-  (parts L5 and L8, #1881). -/
+  order (part L8, #1881 from the statements of its five pieces, #1910 to
+  #1914). That each of its steps is formed is a condition of acceptance
+  (`unformedSteps`).
+- `noMember`: the executions that reach no parallel group (#1881, from the
+  same statements). What a sound derivation asks of an arrival is among them:
+  that each reference the clauses of a loop's header or of an invariant
+  statement read through points where the state records (`ReadSources`,
+  `ClauseReadsAvailable`, #1911), and each that an exit's clauses read through
+  (`ExitSources`, #1912); that each write leaves a value (`WriteGives`, #1911
+  for a row's writes and #1912 about a call); and that each value whose measure
+  a relation of the state reads has its type (`MeasuresTyped`, #1967).
+- `inOrder`: those that reach one and take no permission, whose members run
+  in activations of their own at points whose states are the caller's
+  (#1915).
+- `overlapped`: those that take a permission (#893). -/
 structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
   ordered : SymCode.Ordered (R.symbolic src)
-  describes : RaceFreeRuns (R.code src) env →
-    Describes (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of
-  stops : RaceFreeRuns (R.code src) env →
-    CoveredRuns (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of →
-    StopsExcluded (R.code src) env .operations
+  noMember : DescribedKind (R := R) src env NoMember
+  inOrder : DescribedKind (R := R) src env MembersInOrder
+  overlapped : DescribedKind (R := R) src env MembersOverlapped
 
 /-! ## Chapter 12 -/
 
