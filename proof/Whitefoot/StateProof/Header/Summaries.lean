@@ -402,7 +402,7 @@ theorem summarySteps_folded {st0 : State σ} {h : HeaderInfo} (ap : Apart h) :
     rw [List.map_cons, List.nodup_cons] at hd
     have hp := hm (r, ts) List.mem_cons_self
     obtain ⟨⟨ty, h0, ht⟩, hs, hv⟩ := hl (r, ts) List.mem_cons_self
-    have s := summaryStep_spec (ts := ts) ap hp ht hs hv
+    have s := summaryStep_spec (st0 := st0) (ts := ts) ap hp ht hs hv
     generalize summaryStep st0 h T (r, ts) = V at s ⊢
     have hnext : ∀ p ∈ l, (∃ ty, st0.versionType p.1 [] = some ty ∧ (V.rootVer p.1).bind V.tyOf = some ty) ∧
         V.has (h.summaryName p.1) = false ∧ V.has (versionName h p.1) = false := by

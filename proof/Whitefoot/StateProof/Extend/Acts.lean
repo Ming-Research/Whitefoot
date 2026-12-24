@@ -574,6 +574,7 @@ theorem capture_operands (f : String → String) : ∀ c : Capture, (c.canonical
   | .page _ => rfl
   | .segment _ => rfl
   | .all => rfl
+  | .saved _ => rfl
 
 theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {path : SPath}
     {ty : σ.Ty} {selector : Capture} {extent : Term} (hn : VersionName st name) (hlen : VersionName st length)
