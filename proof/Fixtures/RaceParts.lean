@@ -1,3 +1,4 @@
+import Whitefoot.RaceByEvents
 import Fixtures.MemberOrigins
 
 /-!
