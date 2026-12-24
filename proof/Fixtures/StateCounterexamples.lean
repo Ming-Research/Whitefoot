@@ -7212,6 +7212,82 @@ def summaryValue (i : Nat) :=
 
 end CaptureStep
 
+/-! ## A payload of an element of a run
+
+A match of `part^[i]` binds a reference below that element, whose offset is
+among those the run captured [REF-1, OWN-13]. Its path starts with the
+offset: below a run itself there is no variant. -/
+namespace ElementPayload
+
+open EqualExtents
+
+def branches : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0),
+  some (.agg false 0 (Parts.ofList [some (branch 4 6), some (branch 5 7)]))])
+def store := storeOf [("xs", .owned branches)]
+def arrival : ArrivalAt cx := { arriveCx [("xs", .owned branches)] with history := [rootOf "r"] }
+def runTy := T.ref (T.arr T.insn)
+def before : Cx := ({} : Cx).applyAll
+  [.lit "data" branches (T.arr T.insn), .declare "xs" "xs" "data" "xs0",
+   .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
+   .formRange "r" "size" "xs" [] runTy (slice "i1" "i2") (lit 1)]
+def v := val arrival [] [("r", .range (pl "xs") [slot 1])]
+def part (path : SPath) (ty : T := T.ref u64) : Act cx := .refPart "p" "r" path ty
+def payload := part [.index "i0", .payload "Branch" "e"]
+def nine := (before.perform payload).applyAll [.lit "nine" (u 9) u64]
+def write : Act cx := .through "p" [] (.value "nine") "write"
+
+#guard before.WellFormed && payload.formedIn before && (before.perform payload).WellFormed
+#guard covers (before.perform payload) arrival v
+#guard match contentIn (evalAll cx v (before.perform payload)) "p", contentIn (evalAll cx v (before.perform (part [.index "i0"] (T.ref T.insn)))) "p" with
+  | some (.ref q _), some (.ref e _) => e == slot 1 && e.covers q && q != e && (match store.get? q with
+    | some (.owned (.int 64 false z)) => z == 5 || z == 7
+    | _ => false)
+  | _, _ => false
+#guard write.formedIn nine && (nine.perform write).WellFormed
+-- A path that names no element, one past a reference to an element, and a
+-- type that is not the place's are refused.
+#guard !(part [.payload "Branch" "e"]).formedIn before && !(part [] runTy).formedIn before
+#guard !(part [.index "i0", .payload "Branch" "e"] (T.ref T.insn)).formedIn before
+#guard !(part [.index "i0", .field "missing"]).formedIn before
+
+-- A part of the element, taken through a reference to the element, is the same
+-- place as the one taken of the run.
+def element := before.perform (.refPart "whole" "r" [.index "i0"] (T.ref T.insn))
+def below : Act cx := .refPart "p" "whole" [.payload "Branch" "e"] (T.ref u64)
+#guard below.formedIn element && (element.perform below).WellFormed
+#guard sameHeld (contentIn (evalAll cx v (element.perform below)) "p") (contentIn (evalAll cx v (before.perform payload)) "p")
+
+end ElementPayload
+
+/-! ## The measures a window stores [WIN-1, OP-15]
+
+A version's read gives each measure the word that stores it, and two reads
+of one measure of one version are one value. -/
+namespace StoredMeasures
+
+open EqualExtents
+
+def words (t : T) (m : String) (w : Owned) : Option Int := do
+  guard (t == T.wordStorage)
+  let i ← ["len", "cap", "head"].findIdx? (· == m)
+  let some (.int 64 false n) := w.at? [i] | none
+  return n
+def setting : StateSetting := { cx with measure := words }
+def window : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 3), some (u 1), some (projV [3, 7])])
+def st : State setting := ({} : State setting).applyAll
+  [.lit "data" window T.wordStorage, .declare "xs" "xs" "data" "xs0", .measureAt "n" "xs" [] "len", .measureAt "m" "xs" [] "cap",
+   .measureAt "k" "xs" [] "head", .measureAt "j" "xs" [] "len"]
+def v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun r => some (pl r) }
+def content (x : String) := contentIn (evalAll setting v st) (st.canon x)
+
+#guard st.WellFormed && sameHeld (content "n") (some (o 2)) && sameHeld (content "m") (some (o 3)) && sameHeld (content "k") (some (o 1))
+#guard st.canon "j" == st.canon "n" && st.canon "m" != st.canon "n"
+-- After a write of the window another read is another value.
+def later := st.applyAll [.lit "new" window T.wordStorage, .write "xs" [] (.value "new") "xs1", .measureAt "l" "xs" [] "len"]
+#guard later.WellFormed && later.canon "l" != later.canon "n"
+
+end StoredMeasures
+
 /-! ## A root name without a version, and a value used as a version -/
 namespace MissingVersion
 

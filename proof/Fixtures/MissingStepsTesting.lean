@@ -27,6 +27,8 @@ private structure Trial where
   text : String
   holds : List (String × SPos × Int) := []
 
+private def problem (ok : Bool) (text : String) : List String := if ok then [] else [text]
+
 private def ranTo (text : String) : List String :=
   (treeOf text).toList.flatMap fun tree =>
     let o := Kernel.run ({ source := readSource tree, params } : SourceCode) {} 900
@@ -62,6 +64,102 @@ private def totalDecl := fnText "total(part: &[u64]) -> made: u64 reads(part)"
   plain "a loop over a run by its length" totalDecl [ones, "let x = total(part: &v[1_u64..3_u64]);", "let y = x;"] [("x", [1], 2)],
   plain "the length of a range step" "" [ones, "let n = v[1_u64..3_u64].len;", "let m = n;"] [("n", [1], 2)]]
 
+/-- Whether the state at a statement of `fn` derives a binding's value to be
+the one given, and no other of the first six. -/
+private def derives (text fn : String) (pos : SPos) (x : String) (n : Int) : Bool :=
+  (treeOf text).any fun tree =>
+    ((Kernel.statesOf (symOf tree) srcDerives).lookup { fn, pos }).any fun st =>
+      (([0, 1, 2, 3, 4, 5] : List Int).filter fun k => [Cmp.ge, .le].all fun op =>
+        srcDerives st (.holds .localInvariant 0 (.rel (.cmp op (.name x) (.lit 64 false k))) none)) == [n]
+
+private def ofArray := program (fnText "count(h: &Array<u64, 3>) -> made: u64 reads(h.len)" ["let n = h^.len;", "let m = n;", "return m;"])
+  ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let n = v.len;", "  let x = count(h: &v);", "  let y = x;"]
+private def ofRun := program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let part = &v[1_u64..3_u64];", "  let n = part^.len;", "  let m = n;"]
+/-- The contract reads the length of the run beside the body. -/
+private def required := program
+  "fn count(part: &[u64]) -> made: u64 reads(part) contract {\n  requires part^.len == 2_u64;\n} {\n  let n = part^.len;\n  let m = n;\n  return m;\n}\n\n"
+  ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let x = count(part: &v[1_u64..3_u64]);", "  let y = x;"]
+
+#eval report "lengths states derive" [{ what := "an array's in a callee", text := ofArray, holds := [("n", [1], 3), ("x", [2], 3)] },
+  { what := "a run's in a contract", text := required, holds := [("x", [1], 2)] }]
+#guard derives ofArray "main" [2] "n" 3
+#guard derives ofArray "count" [1] "n" 3
+#guard derives ofRun "main" [3] "n" 2
+#guard derives required "count" [1] "n" 2
+
+-- Without the fact its formation gives, the state derives nothing of the length.
+#guard (treeOf ofRun).any fun tree =>
+  ((Kernel.statesOf (symOf tree) srcDerives).lookup { fn := "main", pos := [3] }).any fun st =>
+    let two := fun (st : State (sourceStateSettingOf (typeDeclsOf tree))) => [Cmp.ge, .le].any fun op =>
+      srcDerives st (.holds .localInvariant 0 (.rel (.cmp op (.name "n") (.lit 64 false 2))) none)
+    two st && !two { st with facts := st.facts.filter fun f => f.source != .formation }
+
+/-- What fails of the run of `ofRun` where each run's formation captures the
+upper endpoint `upper` gives. -/
+private def formedWith (upper : String → String) : List String :=
+  match treeOf ofRun with
+  | none => []
+  | some tree =>
+    let c := symOf tree
+    let act := fun (a : Act (sourceStateSettingOf (typeDeclsOf tree))) => match a with
+      | .formRange name len root path ty (.interval mode lo hi parent) e =>
+        .formRange name len root path ty (.interval mode lo (upper hi) parent) e
+      | a => a
+    let c := { c with table := c.table.map fun (q, i) => (q, match i with
+      | .step p acts => .step p (acts.map act)
+      | i => i),
+      arrivals := c.arrivals.map fun (e, as) => (e, as.map fun a =>
+        { a with formed := a.formed.map fun r => { r with input := (r.input.1, r.input.2.map act) } }) }
+    runProblems tree c
+
+#guard (formedWith id).isEmpty
+-- A run formed with the lower endpoint as its upper one is not the machine's.
+#guard !(formedWith fun hi => (hi.dropEnd " upper".length).toString ++ " lower").isEmpty
+
+/-! ## Measures a window stores
+
+A struct whose first three words stand for a window's length, capacity and
+start, which the rows' parameters name [WIN-1, OP-15]. -/
+
+private def windowed := program "struct Window {\n  a: u64;\n  b: u64;\n  c: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+  ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let w = Window(a: 2_u64, b: 3_u64, c: 1_u64, cells: v);", "  let n = w.len;",
+   "  let m = w.cap;", "  let k = w.head;", "  let j = w.len;"]
+
+private def wordOf (step : Tree) : Option Nat :=
+  ["len", "cap", "head"].findIdx? fun m => step.tokens.any (·.text == m)
+
+/-- The machines of the run, each measure read as the word `wordOf` gives. -/
+private def windowRun : List (Machine SourcePt) :=
+  (treeOf windowed).toList.flatMap fun tree =>
+    machines { source := readSource tree, params := { params with measure := fun _ s => (wordOf s).map fun i => .word [i] } }
+
+private def accessesOf (m : Machine SourcePt) : List (AccessKind × Place) :=
+  m.trace.toList.filterMap fun e => match e.kind with
+    | .access a => some (a.kind, a.place)
+    | _ => none
+
+/-- What the statement at `[i]` leaves in its binding, with the reads made at
+or below `w` from its first machine to the next statement's. -/
+private def measured (i : Nat) (x : String) : Option Held × List Place :=
+  let at_ := fun (j : Nat) (m : Machine SourcePt) => (m.strand? []).any fun st =>
+    (st.frames.head?.map (·.point.pos)) == some [j]
+  let window := Place.binding ([], 0) (binderName "w" [1])
+  match windowRun.find? (at_ i), windowRun.find? (at_ (i + 1)) with
+  | some before, some after =>
+    (after.store.get? (Place.binding ([], 0) (binderName x [i])),
+      ((accessesOf after).drop (accessesOf before).length).filterMap fun (_, p) =>
+        if p.root == window.root then some ⟨p.root, p.path⟩ else none)
+  | _, _ => (none, [])
+
+private def word (i : Nat) : Place := { Place.binding ([], 0) (binderName "w" [1]) with path := [i] }
+private def holdsWord (n : Int) (h : Option Held) : Bool :=
+  match h with
+  | some (.owned (.int 64 false z)) => z == n
+  | _ => false
+#guard holdsWord 2 (measured 2 "n").1 && (measured 2 "n").2 == [word 0]
+#guard holdsWord 3 (measured 3 "m").1 && (measured 3 "m").2 == [word 1]
+#guard holdsWord 1 (measured 4 "k").1 && (measured 4 "k").2 == [word 2]
+
 /-! ## An element of a run through a local reference -/
 
 private def bumpDecl := fnText "bump(slot: &u64) -> made: u64 writes(slot)" ["set slot^ = 9_u64;", "return slot^;"]
@@ -73,14 +171,119 @@ private def bumpDecl := fnText "bump(slot: &u64) -> made: u64 writes(slot)" ["se
     [("a", [4], 9)],
   plain "an element of a run read through a reference" "" [ones, part, "let slot = &part^[0_u64];", "let a = slot^;", "let b = a;"] [("a", [3], 1)],
   plain "an element of a run passed to a call" bumpDecl [ones, part, "let x = bump(slot: &part^[0_u64]);", "let a = v[1_u64];", "let b = a;"]
-    [("x", [2], 9), ("a", [3], 9)]]
+    [("x", [2], 9), ("a", [3], 9)],
+  plain "an element of a run of a run" "" [ones, "let all = &v[0_u64..3_u64];", "let part = &all^[1_u64..3_u64];", "let slot = &part^[1_u64];",
+    "set slot^ = 9_u64;", "let a = v[2_u64];", "let b = v[1_u64];", "let c = b;"] [("a", [5], 9), ("b", [6], 1)],
+  plain "an element of a run below a field" "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+    [ones, "let r = Row(used: 5_u64, cells: v);", "let part = &r.cells[1_u64..3_u64];", "let slot = &part^[0_u64];", "set slot^ = 9_u64;",
+     "let a = r.cells[1_u64];", "let b = r.used;", "let c = b;"] [("a", [5], 9), ("b", [6], 5)],
+  plain "the array written after the reference is formed" "" [ones, part, "let slot = &part^[0_u64];", "set v[1_u64] = 9_u64;", "let a = slot^;",
+    "let b = a;"] [("a", [4], 9)],
+  plain "one of two elements, written and passed after a join" bumpDecl [ones, part, "let slot = &part^[0_u64];", "if 1_u64 == 1_u64 {",
+    "  set slot = &part^[1_u64];", "}", "set slot^ = 7_u64;", "let a = v[2_u64];", "let x = bump(slot: slot);", "let b = v[2_u64];", "let c = v[1_u64];",
+    "let d = c;"] [("a", [5], 7), ("x", [6], 9), ("b", [7], 9), ("c", [8], 1)],
+  plain "a reference to an element kept across a loop" "" [ones, part, "let slot = &part^[0_u64];", "for (i in 0_u64..2_u64) {", "  set slot^ = i;",
+    "  let a = slot^;", "}", "let b = v[1_u64];", "let c = b;"] [("b", [4], 1)],
+  plain "a reference bound to an element again in a loop" "" [ones, part, "let slot = &part^[0_u64];", "for (i in 0_u64..2_u64) {",
+    "  set slot = &part^[1_u64];", "  set slot^ = i;", "  let a = slot^;", "}", "let b = v[2_u64];", "let c = v[1_u64];", "let d = c;"]
+    [("b", [4], 1), ("c", [5], 1)]]
+
+-- The state after the write through the element does not hold the old value.
+#guard (derivedValues (program "" (["let v = array_filled::<u64, 3>(value: 1_u64);", part, "let slot = &part^[0_u64];", "set slot^ = 9_u64;",
+  "let a = v[1_u64];", "let b = a;"].map ("  " ++ ·))) [5] "a" [1, 9]) == [9]
+
+-- A reference that names the array's element at that offset, without the run it
+-- was selected through, is not the machine's.
+#guard (treeOf (program "" (["let v = array_filled::<u64, 3>(value: 1_u64);", part, "let slot = &part^[0_u64];", "set slot^ = 9_u64;"].map ("  " ++ ·)))).any
+  fun tree =>
+    let c := symOf tree
+    let found := fun (drop : Bool) => runProblems tree { c with table := c.table.map fun (q, i) => (q, match i with
+      | .step p acts => .step p (acts.map fun a => match a with
+        | .refPart n _ path ty => if drop then .form n (binderName "v" [0]) path ty none else a
+        | a => a)
+      | i => i) }
+    (found false).isEmpty && !(found true).isEmpty
+
+/-! ## An element of a run a loop carries to its next header
+
+The reference comes to the header from before the loop and from its body, each
+time as an element of a run formed there. The header's summary, which
+`headerOf` leaves out for a reference the loop binds again, is given here from
+the paths before the loop [REF-1]; at each arrival the run and the offset it
+names are the ones the reference was bound with [STATE-5]. -/
+
+private def carried := program "" (["let v = array_filled::<u64, 3>(value: 1_u64);", part, "let slot = &part^[0_u64];", "for (i in 0_u64..2_u64) {",
+  "  set slot^ = 9_u64;", "  let other = &v[0_u64..2_u64];", "  set slot = &other^[0_u64];", "}", "let a = v[1_u64];", "let b = v[0_u64];",
+  "let c = v[2_u64];", "let d = c;"].map ("  " ++ ·))
+
+private def carriedSlot := binderName "slot" [2]
+
+/-- `carried`'s code with the summary, and the inputs its header reads: the
+offsets, the runs, and the reference itself. -/
+private def summarized (tree : Tree) :
+    SrcCode (sourceStateSettingOf (typeDeclsOf tree)) × List (List String × List String × List String) :=
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let found := c.table.map fun (q, i) => match i with
+    | .header e acts h =>
+      match (states.lookup e).map (·.applyAll acts) with
+      | some st =>
+        let ts := ((st.rootVer carriedSlot).map (st.targetsOf st.nodes.length)).getD []
+        let h := { h with summaries := [(carriedSlot, ts)] }
+        let names := h.selectorNames st carriedSlot ts
+        ((q, .header e acts h), [(names.1, names.2, h.summaryName carriedSlot :: h.choiceNames st carriedSlot ts)])
+      | none => ((q, i), [])
+    | i => ((q, i), [])
+  ({ c with table := found.map (·.1) }, found.flatMap (·.2))
+
+/-- What fails along the run, each arrival at the header given the run
+`runs` names in the store before it. -/
+private def carriedProblems (runs : Bool → String) : List String :=
+  match treeOf carried with
+  | none => ["not parsed"]
+  | some tree =>
+    let (c, inputs) := summarized tree
+    let src := readSource tree
+    let code : SourceCode := { source := src, params }
+    let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
+      { src, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
+    let supplied := fun (k : FactsCarry) (m : Machine SourcePt) =>
+      k.wits.map fun (act, w) =>
+        let at_ := (stepArrivals k.prev m).any fun a => a.frame.act == act && a.frame.point.pos == [3] && a.frame.point.phase == 2
+        if !at_ then (act, w) else
+        let get := fun x => m.store.get? (Place.binding ([], 0) x)
+        let was := fun x => k.prev.store.get? (Place.binding ([], 0) x)
+        let own := inputs.flatMap fun (offsets, parents, slots) =>
+          offsets.map (·, some (.owned (.int 64 false 0))) ++ parents.map (·, was (runs (w.last.phase == 3))) ++ slots.map (·, get carriedSlot)
+        (act, { w with own := (own.filterMap fun (x, h) => h.map (x, ·)) ++ w.own.filter fun p => own.all (·.1 != p.1) })
+    let ended := match machines code with
+      | [] => ["no start"]
+      | m :: rest => (rest.foldl (init := factsStart F m) fun k next =>
+          factsFrom F k.records (supplied k next) k.problems (stepArrivals k.prev next) next).problems.map
+            fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
+    problem (inputs.length == 1) "no header" ++ ended.take 3 ++ codeProblems params src c srcDerives
+
+private def runBefore (next : Bool) : String := if next then binderName "other" [3, 0, 1] else binderName "part" [1]
+
+#eval (do
+  let bad := ranTo carried ++ carriedProblems runBefore
+  unless bad.isEmpty do throw (IO.userError ("a carried element:\n" ++ "\n".intercalate bad)) : IO Unit)
+#guard endHolds carried "a" [4] 9 && endHolds carried "b" [5] 9 && endHolds carried "c" [6] 1
+-- With the run of the first arrival kept at the next, the state is not the run's.
+#guard !(carriedProblems fun _ => runBefore false).isEmpty
 
 /-! ## An element of a range step -/
 
 #eval report "elements of a range step" [
   plain "read" "" [ones, "set v[1_u64] = 9_u64;", "let a = v[1_u64..3_u64][0_u64];", "let b = a;"] [("a", [2], 9)],
   plain "written" "" [ones, "set v[1_u64..3_u64][0_u64] = 9_u64;", "let a = v[1_u64];", "let b = a;"] [("a", [2], 9)],
-  plain "borrowed" "" [ones, "let slot = &v[1_u64..3_u64][0_u64];", "set slot^ = 9_u64;", "let a = v[1_u64];", "let b = a;"] [("a", [3], 9)]]
+  plain "borrowed" "" [ones, "let slot = &v[1_u64..3_u64][0_u64];", "set slot^ = 9_u64;", "let a = v[1_u64];", "let b = a;"] [("a", [3], 9)],
+  plain "written in a loop" "" [ones, "for (i in 0_u64..2_u64) {", "  set v[1_u64..3_u64][i] = i;", "}", "let a = v[1_u64];", "let b = v[2_u64];",
+    "let c = v[0_u64];", "let d = c;"] [("a", [2], 0), ("b", [3], 1), ("c", [4], 1)]]
+
+-- The loop's header counts the elements the range step reaches as changed.
+#guard (derivedValues (program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  for (i in 0_u64..2_u64) {",
+  "    set v[1_u64..3_u64][i] = i;", "  }", "  let a = v[1_u64];", "  let b = a;"]) [3] "a" [0, 1, 2]).isEmpty
 
 /-! ## A reference parameter bound again -/
 

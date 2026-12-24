@@ -936,10 +936,15 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .val (.ref ts) =>
     match ts.find? (RefTarget.selected v memo) with
     | some t =>
-      if t.capture != .plain then
+      if t.capture.isRun then
         match v.own n.name with
         | some (.range b es ks) => some (.range b es ks)
         | _ => none
+      else if t.capture != .plain then
+        let src : RangeSource := ⟨t.root, t.capture.source n.name, t.projection⟩
+        let cap := contentIn memo src.ref
+        (src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo)) cap (tyOf src.ref)
+          (contentValue memo t.ver) t.capture.below).map fun a => Held.ref a.1 ((cap.map Held.selectors).getD [])
       else if let some ref := t.projection then
         let src : RangeSource := ⟨t.root, ref, some ref⟩
         let cap := contentIn memo ref
@@ -1522,7 +1527,7 @@ def writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (plac
         let update := match region with
           | some (row, roots) => Ver.region old ((roots.lookup t.root).getD old) (st.rangeSource t.root ref) row
           | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) w
-            else Ver.slots old (st.rangeSource t.root ref) place w
+            else Ver.slots old (st.rangeSource t.root (t.capture.source ref)) (t.capture.below ++ place) w
         let st := st.addNode fresh (.ver update) ty
         (st.addNode chosen (.ver (.cond t.cond t.choice fresh old)) ty).setRoot t.root chosen
       | none => st

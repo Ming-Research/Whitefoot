@@ -180,7 +180,7 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   let path := path.canonical st.canon
   let p ← selectedPlace σ s (contentIndex memo) ty h path
   let q ← if t.capture == .plain then placeAtPath σ st v t.root (t.path ++ path)
-    else (rangeAddress σ st v (st.rangeSource t.root r) path).map Prod.fst
+    else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).map Prod.fst
   guard (p = q)
   return p
 
@@ -837,7 +837,9 @@ the backing root or parent capture. The array holds a value where the root is
 not a range formal: the version of a range formal has a content whatever its
 array holds. That version lists the elements of its capture alone, so no slot
 below one of them has a place in it.
-An ordinary path has the type and address given by its source.
+An ordinary path has the type and address given by its source. A path below an
+element of a run has those of the element, the run its parent captured being
+such a range.
 No comparison with a generated read node is made here. -/
 def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     (s : Store) (t : RefTarget) (h : Held) (ty : σ.Ty) : Bool := Id.run do
@@ -850,17 +852,24 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     | some r => contentIn memo r
     | none => some (.ref p)
   let some parent := base | return false
-  match h with
-  | .ref q _ =>
-    return t.capture == .plain && (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
-      selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
-  | .range b es _ =>
-    let src := st.rangeSource t.root ""
-    let array := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
-    return t.capture != .plain && decide es.Nodup && (σ.element ty).isSome &&
+  let src := st.rangeSource t.root ""
+  let array := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
+  let runAt := fun (b : Place) (es : List Place) (ty : σ.Ty) =>
+    decide es.Nodup && (σ.element ty).isSome &&
       array == some b && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
       es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
         (src.relative (some p) (some parent) q).isSome
+  match h with
+  | .ref q _ =>
+    if t.capture == .plain then
+      return (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
+        selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
+    let run := t.capture.source ""
+    let some (.range b es ks) := contentIn memo run | return false
+    let some runTy := (st.tyOf run).bind σ.referent | return false
+    return runAt b es runTy && (pathTy σ runTy t.capture.below).any (σ.sameTy ty) &&
+      selectedPlace σ s (contentIndex memo) runTy (.range b es ks) t.capture.below == some q
+  | .range b es _ => return t.capture.isRun && runAt b es ty
   | _ => return false
 
 /-- The capture in the frame must agree with the unique active
@@ -1249,7 +1258,7 @@ def summaryAgreement (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : S
       | some (.owned (.int 64 false z)) => typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false)
       | _ => false) then return false
     if !targetAt σ s v a.store t actual ty then return false
-    if t.capture != .plain then return summaryRange σ s v a t saved
+    if t.capture.isRun then return summaryRange σ s v a t saved
     return sameHeld (some actual)
       (nodeContent σ v memo s.tyOf { name, kind := .val (.ref [t]), ty := refTy })
 
