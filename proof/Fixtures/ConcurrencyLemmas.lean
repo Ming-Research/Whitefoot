@@ -623,8 +623,9 @@ def alwaysMatchesB (m n : Machine P) : Bool :=
       m.strands.any (·.holding.contains o) == n.strands.any (·.holding.contains o)
 
 /-- What `m₂`, which compares with `m` at every machine, keeps of it beside
-that: the members of `m` are members, and each end of a handle of a shared
-object in its trace is one in `m`'s of the same origin. -/
+that: the members of `m` are members (`Rearranged.members`), and each end of a
+handle of a shared object in its trace is one in `m`'s of the same origin
+(`Rearranged.handleEnds`). -/
 def sourcesKeptB (m m₂ : Machine P) : Bool :=
   m.members.all (m₂.members.contains ·) &&
     m₂.trace.toList.all fun e =>
@@ -684,13 +685,19 @@ def rearrangedEnv (env : Env) (m : Machine P) (made : List Event) : Env :=
       firstEnd := env.inputs.firstEnd.drop m.ends,
       handleEndOrder := fun o => (env.inputs.handleEndOrder o).drop (((m.obj? o).map (·.ended)).getD 0) }
 
+/-- What `LateAside` says of a step that ends the execution, from `u₁` to
+`m₁` without the late steps and from `u₂` to `m₂` after them: it ends both
+alike, with like events. -/
+def endsAlikeB (u₁ m₁ u₂ m₂ : Machine P) : Bool :=
+  heldSame m₂.ended m₁.ended && eventsAlikeB (stepEvents u₂ m₂) (stepEvents u₁ m₁)
+
 /-- The rearrangements piece 2 asks for of the execution of `c` that reached
 `m` under `env`: a serial execution to `m₁` with every order open, and late
 steps beside it to `m₂` (`LateAside`) that compares with `m` as `Rearranged`
 says and to which `m`'s history comes (`sourcesKeptB` too). Where `m` ended,
-the late steps are taken before the last step of the serial execution, which
-ends it alike and with like events without them; elsewhere
-after it, until none is left. Each is given with the environment it reads
+the late steps are taken before the last step of the serial execution, from a
+machine a path from the start reaches, and that step ends it alike without them
+(`endsAlikeB`); elsewhere after it, until none is left. Each is given with the environment it reads
 back or `env` itself, whose orders an execution they block may need whole, the
 serial schedule, and the host events of the late steps. -/
 def rearrangements (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
@@ -711,7 +718,7 @@ def rearrangements (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
           (pathsBy c u (lateOk m) fuel u₁).flatMap fun (_, u₂) =>
             match stepAt c u u₂ s with
             | some m₂ =>
-              if heldSame m₂.ended m₁.ended && eventsAlikeB (stepEvents u₂ m₂) (stepEvents u₁ m₁) then
+              if endsAlikeB u₁ m₁ u₂ m₂ then
                 given (w ++ [s]) m₁ (made u₁ u₂) m₂
               else []
             | none => []

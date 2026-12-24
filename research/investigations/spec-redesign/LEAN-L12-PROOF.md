@@ -2041,8 +2041,14 @@ each step of an origin that is not `AfterIncomplete` at the machine it is
 taken from (`SerialReaches`), reaches `m₁`; late steps, each of an origin
 `AfterIncomplete` at `m`, lead to `m₂`, or, where another strand ended the
 execution, come before the step that ends it, which `m₁` has without them
-(`LateAside`); `m₂` ends as `m` does with the same shared states and the same
-objects held, and where no strand of `m` owes a step holds what `m` holds
+(`LateAside`). In the second case an execution under `env'` reaches the
+machine the late steps start from, and the last step ends both executions
+alike, with like events. `m₂` ends as `m` does with the same shared states and the same
+objects held. Every member of `m` is a member of `m₂`
+(`Rearranged.members`), and each end of a shared object's handle in `m₂`'s
+trace is one in `m`'s of the same origin (`Rearranged.handleEnds`). Piece 3
+needs both: a late step is recognized as a member's by the members `m₂` has,
+and `UntouchedLate` speaks of the handle ends in `m`'s trace. And where no strand of `m` owes a step holds what `m` holds
 (`Machine.Matches`: the end, the store, the members, which strands completed,
 whether every taken site is past its join and which objects a statement
 holds); and `m`'s history comes to `m₂`'s as `HostOrderAdmits` allows. Piece 2 also gives, where `m` is final
@@ -2374,9 +2380,22 @@ the third row needed. For the second row there is no such script.
   `Confluence.Exchanges.rearrange`, and expand each. Where the last machine
   owes nothing, finish the cleanup, so that the whole store matches. Take the
   ending step from the end of the serial part, and read the environment with
-  `OrdersReadBack`.
-- `LateStepsLeave`: from the frame statements, the cover and the invariants. It
-  uses neither of the other two.
+  `OrdersReadBack`. The ending step's like end and events without the late
+  steps are planned to come from the statement `DrainedStepsPass`, in the
+  direction that takes a step back over an earlier one, and from
+  `CleanupExpands` extended to a step that ends the execution. Neither
+  exists yet (items 1869 and 1870). `FrameRepeats` does not give them, since
+  its equivalence compares each strand's count of steps, which differs once
+  cleanup has moved.
+
+`LateStepsLeave` is proved (`ConcurrencyProof/LateSteps.lean`) and uses
+neither of the other two. A late step is a member's: its origin lies below a
+member of a taken site, and no context lies between them. A member's strand
+holds no object, never waits and does not end the execution, and what it owes
+is the cleanup of objects a handle of which a strand below it ended (`owing`).
+So it writes an object's state only where a statement holds the object, where
+its own origin created it, or where a late origin ended a handle of it, and
+`UntouchedLate` excludes all three.
 
 ### One level of nesting at a time
 
@@ -2467,8 +2486,8 @@ names and leaves `X` open (section 8).
 | M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`) | the seven statements, `TakenMemberStepsDefined` | only where a step reads the choice |
 | M2 | 834 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupSteps.lean`, `ConcurrencyProof/Reorder.lean` | the statements of the three blocks below, each decided on the fixtures; `drainedExchanges_of`; `CleanupPremises.defined`; and `cleanupPremises_of` | the statements of `CleanupTransfers`, for `drainedExchanges_of`; `ChapterTwelveRaceFree`, for `cleanupPremises_of` | no |
 | M2a | 1869 | a file of its own | `CleanupTransfers` | the frame statements, the invariants, `ReachableWellFormed` | yes (inferred) |
-| M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of` | `CleanupTransfers`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
-| M2c | 1871 | a file of its own | `LateStepsLeave` (piece 3) | the frame statements, the invariants | no (inferred) |
+| M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of`; with it `Rearranged.members`, `Rearranged.handleEnds` and, for `LateAside`, that an execution reaches the machine before the late steps and that the last step ends both executions alike, the last planned from `DrainedStepsPass` and `CleanupExpands` | `CleanupTransfers`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
+| M2c | 1871 | `ConcurrencyProof/LateSteps.lean` | `LateStepsLeave` (piece 3), proved | no open statement; it uses the theorems of the frame statements and the invariants, `MembersNeverWait`, `HolderPrefixesMembers` and `EndsOnlyByItsSource` among them | yes, over a member's step only (`memberStep`), from the cases blocks M1 and R2 share |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statement of reads by `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and the five parts of #1031 below, with their premises proved by then | no |
 
 Blocks R1, R2 and M2a to M2c start from the statements items 833 and 834
@@ -4754,8 +4773,8 @@ Proofs that discharge all their premises fill their rows directly. These
 include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
 `memberOtherSteps` and `memberPlacesStable`, which composes five proved
 statements.
-The rows of `TakenReordersToSerial`, `LateStepsLeave` and the five parts of
-`CleanupTransfers` are open; `drainedExchanges_of` and `cleanupPremises_of` are
+The row of `LateStepsLeave` is filled by `lateStepsLeave`. The rows of
+`TakenReordersToSerial` and the five parts of `CleanupTransfers` are open; `drainedExchanges_of` and `cleanupPremises_of` are
 conditional and fill none.
 Block A groups the rows of part L12 by block under comment lines that
 name each block's item and file, as part L9's rows are grouped.

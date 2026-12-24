@@ -1194,8 +1194,8 @@ SerialBack L12 open
 # #1870 ConcurrencyProof/Reorder.lean
 TakenReordersToSerial L12 open
 
-# #1871
-LateStepsLeave L12 open
+# ConcurrencyProof/LateSteps.lean
+LateStepsLeave L12 proved lateStepsLeave
 
 # #1869 CleanupTransfers.lean: object cleanup that moves between strands
 CleanupExpands L12 open

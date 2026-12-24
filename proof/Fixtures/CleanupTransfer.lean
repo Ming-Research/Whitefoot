@@ -337,6 +337,23 @@ def cutBeforeFirstEnv : Env :=
   let ms := cutFinals cutBeforeFirst cutBeforeFirstEnv fun m => !completedB m [0, 0] && completedB m [0, 1]
   !ms.isEmpty && ms.all (cutMatched cutBeforeFirst cutBeforeFirstEnv)
 #guard piecesHold pathJudges contextSite cutBeforeFirst cutBeforeFirstEnv
+-- After the late steps the root's step ends the execution alike, and the
+-- comparison refuses another end and an event of another origin.
+#guard
+  let u := cutBeforeFirstEnv.unordered
+  let ms := cutFinals cutBeforeFirst cutBeforeFirstEnv fun m => !completedB m [0, 0] && completedB m [0, 1]
+  !ms.isEmpty && ms.all fun m =>
+    let rs := rearrangements cutBeforeFirst cutBeforeFirstEnv m 40
+    !rs.isEmpty && (rs.take 1).all fun (_, w, m₁, _, _) =>
+      match w.getLast?, afterSources cutBeforeFirst u w.dropLast with
+      | some s, some u₁ =>
+        let late := (pathsBy cutBeforeFirst u (lateOk m) 40 u₁).filterMap fun (l, u₂) =>
+          if l.isEmpty then none else (stepAt cutBeforeFirst u u₂ s).map fun m₂ => (u₂, m₂)
+        !late.isEmpty && late.all fun (u₂, m₂) =>
+          let moved := (m₂.trace.back?.map fun e => { e with origin := [0, 1] }).toList
+          endsAlikeB u₁ m₁ u₂ m₂ && !endsAlikeB u₁ m₁ u₂ { m₂ with ended := some (.owned (u8 9)) } &&
+            !endsAlikeB u₁ m₁ u₂ { m₂ with trace := m₂.trace.pop ++ moved }
+      | _, _ => false
 
 /-- Each member writes a binding of its own and returns. -/
 def cutBeforeJoin : Script :=
