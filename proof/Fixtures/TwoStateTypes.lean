@@ -1,4 +1,4 @@
-import Fixtures.OwnershipAtomicRealizes
+import Fixtures.OwnershipAtomicRealizesWalk
 import Fixtures.OwnershipCounterexamples
 
 /-!
@@ -11,6 +11,12 @@ other: the object has the same identity, origin and count, on both branches,
 and which type it has depends on the path. No list of types fixed for each object
 fits either program: the walk judges each begin against the creations on its
 own path (`Created`, `WalkRealizes.lean`), and accepts both.
+
+The kernel's walk of `branchTypes`, 5702 machines, is split at depth 10,
+before the branch, into 37 subtrees; `TwoStateTypesWalk1.lean` to
+`TwoStateTypesWalk4.lean`, which the build checks side by side, share them out,
+and `TwoStateTypesRealizes.lean` joins them and proves that both programs
+realize.
 -/
 
 namespace OwnFixture
@@ -98,21 +104,6 @@ private def typedWalk (L : Lowered) (n : Nat) (a : Created T) (m : Machine Pt) :
 #guard typedWalk bothTypes 19 (createdStart bothTypes) (Machine.start bothTypes)
 #guard typedWalk branchTypes 60 (createdStart branchTypes) (Machine.start branchTypes)
 
-/-- The machines a walk visits, and the least number of steps it needs. -/
-private partial def size (L : Lowered) (m : Machine Pt) : Nat × Nat :=
-  (nextMachines L ({} : Env).unordered m).foldl (fun (n, d) m' =>
-    let (k, e) := size L m'
-    (n + k, max d (e + 1))) (1, 1)
-
-#eval size branchTypes (Machine.start branchTypes)
--- For each depth: the paths there, and the machines of the largest subtree and of all.
-#eval (List.range 24).map fun d =>
-  let ps := pathsAt branchTypes ({} : Env).unordered d (Machine.start branchTypes)
-  let ns := ps.map fun p =>
-    ((carriedAt branchTypes ({} : Env).unordered (fun _ _ => ()) p () (Machine.start branchTypes)).map
-      fun (_, m) => (size branchTypes m).1).getD 0
-  (d, ps.length, ns.foldl max 0, ns.sum)
-
 /-- The machines, along every path from `m`, where a next step first begins on
 the object the branch creates, each with the value carried to it. -/
 private partial def atBranchBegin (a : Created T) (m : Machine Pt) : List (Created T × Machine Pt) :=
@@ -134,38 +125,23 @@ private def branchBegins : List (Created T × Machine Pt) :=
   let other := a.made.map fun (o, t) => (o, if o != branchObject then t else if t == "u64" then "Outer" else "u64")
   !typedWalk branchTypes 60 (createdAlong branchTypes { made := other } m) m
 
-/-! ## The first program realizes -/
+/-! ## The split of the second program's walk -/
 
-theorem bothTypes_walk :
-    walk bothTypes ({} : Env).unordered (realizedTest bothTypes) (createdAlong bothTypes) typedEnd 19
-      (createdStart bothTypes) (Machine.start bothTypes) = true := by
-  decide +kernel
+/-- The paths at depth 18, past the branch: each has created its object and
+none has begun on it. -/
+private def pastBranch : List (List Nat) := pathsAt branchTypes ({} : Env).unordered 18 (Machine.start branchTypes)
 
-/-- The program that creates objects of two types realizes its program under
-every environment. -/
-theorem bothTypes_realizes (env : Env) :
-    RealizesProgram bothTypes env cells bothTypes.pr bothTypes.prog (fun p => some p)
-      (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType bothTypes rfl) cells_lawful
-    (by decide +kernel) (insOf_eq bothTypes (by decide +kernel)) bothTypes_walk
-    (realizedTest_parts bothTypes) typedEnd_ok (realizedTest_live bothTypes) ?_ env
-  intro m _ _ _ _ _ _ fn j _ p q h
-  change false = true at h
-  contradiction
-
-/-- Every machine it reaches meets the premises of the statements about
-runs. -/
-theorem bothTypes_premises (env : Env) (m : Machine Pt)
-    (hr : Reaches bothTypes env (Machine.start bothTypes) m) :
-    RunPremises bothTypes env cells bothTypes.pr bothTypes.prog (fun p => some p)
-      (fun _ _ => Sym.own) m :=
-  runPremises_of_walk bothTypes_realizes bothTypes_walk (realizedTest_parts bothTypes)
-    typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) env m hr
-
-/-! ## The second program realizes
-
-Its walk is split at depth 10, before the branch, into subtrees whose checks
-are shared out among eight theorems. -/
+-- Split there, each subtree gets its path's creations.
+#guard
+  let paths := pastBranch
+  walkTop branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd paths 18 []
+      (createdStart branchTypes) (Machine.start branchTypes) &&
+    paths.all (walkAt branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd
+      42 (createdStart branchTypes) (Machine.start branchTypes))
+-- Every subtree started without them is refused.
+#guard pastBranch.all fun p =>
+  (carriedAt branchTypes ({} : Env).unordered (createdAlong branchTypes) p (createdStart branchTypes)
+    (Machine.start branchTypes)).any fun (_, m) => !typedWalk branchTypes 42 {} m
 
 /-- The paths of the machines at depth 10. -/
 def branchFrontier : List (List Nat) :=
@@ -176,74 +152,5 @@ def branchPart (k : Nat) : Bool :=
   branchFrontier.zipIdx.all fun (p, i) => i % 8 != k ||
     walkAt branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd 50
       (createdStart branchTypes) (Machine.start branchTypes) p
-
-theorem branchTypes_part0 : branchPart 0 = true := by decide +kernel
-theorem branchTypes_part1 : branchPart 1 = true := by decide +kernel
-theorem branchTypes_part2 : branchPart 2 = true := by decide +kernel
-theorem branchTypes_part3 : branchPart 3 = true := by decide +kernel
-theorem branchTypes_part4 : branchPart 4 = true := by decide +kernel
-theorem branchTypes_part5 : branchPart 5 = true := by decide +kernel
-theorem branchTypes_part6 : branchPart 6 = true := by decide +kernel
-theorem branchTypes_part7 : branchPart 7 = true := by decide +kernel
-
-theorem branchTypes_parts : ∀ k, k < 8 → branchPart k = true
-  | 0, _ => branchTypes_part0
-  | 1, _ => branchTypes_part1
-  | 2, _ => branchTypes_part2
-  | 3, _ => branchTypes_part3
-  | 4, _ => branchTypes_part4
-  | 5, _ => branchTypes_part5
-  | 6, _ => branchTypes_part6
-  | 7, _ => branchTypes_part7
-  | _ + 8, h => absurd h (by omega)
-
-theorem branchTypes_top :
-    walkTop branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd
-      branchFrontier 10 [] (createdStart branchTypes) (Machine.start branchTypes) = true := by
-  decide +kernel
-
-theorem branchTypes_walk :
-    walk branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd 60
-      (createdStart branchTypes) (Machine.start branchTypes) = true :=
-  walk_of_split_at (n := 50) (d := 10) branchTypes_top fun p hp => by
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
-    have part := List.all_eq_true.mp (branchTypes_parts (i % 8) (Nat.mod_lt _ (by omega))) (p, i)
-      (List.mem_zipIdx_iff_getElem?.mpr hi)
-    simpa using part
-
-/-- The program whose branches create one object at different types realizes
-its program under every environment. -/
-theorem branchTypes_realizes (env : Env) :
-    RealizesProgram branchTypes env cells branchTypes.pr branchTypes.prog (fun p => some p)
-      (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType branchTypes rfl) cells_lawful
-    (by decide +kernel) (insOf_eq branchTypes (by decide +kernel)) branchTypes_walk
-    (realizedTest_parts branchTypes) typedEnd_ok (realizedTest_live branchTypes) ?_ env
-  intro m _ _ _ _ _ _ fn j _ p q h
-  change false = true at h
-  contradiction
-
-/-- Every machine it reaches meets the premises of the statements about
-runs. -/
-theorem branchTypes_premises (env : Env) (m : Machine Pt)
-    (hr : Reaches branchTypes env (Machine.start branchTypes) m) :
-    RunPremises branchTypes env cells branchTypes.pr branchTypes.prog (fun p => some p)
-      (fun _ _ => Sym.own) m :=
-  runPremises_of_walk branchTypes_realizes branchTypes_walk (realizedTest_parts branchTypes)
-    typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) env m hr
-
-/-! ## A split past the branch
-
-A subtree that starts past the branch begins on the object with no creation of
-its own to read, so it needs the value carried to it. -/
-
-/-- Whether every path to depth `d` passes the walk of its subtree from the
-value `at_` gives there. -/
-private def splitAt (d : Nat) (at_ : Created T → Created T) : Bool :=
-  (pathsAt branchTypes ({} : Env).unordered d (Machine.start branchTypes)).all fun p =>
-    (carriedAt branchTypes ({} : Env).unordered (createdAlong branchTypes) p (createdStart branchTypes)
-      (Machine.start branchTypes)).any fun (a, m) => typedWalk branchTypes 60 (at_ a) m
-
-#eval (List.range 30).map fun d => (d, splitAt d id, splitAt d fun _ => {})
 
 end OwnFixture

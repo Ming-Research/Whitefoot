@@ -1,0 +1,93 @@
+import Fixtures.OwnershipAtomicRealizes
+import Fixtures.TwoStateTypesWalk1
+import Fixtures.TwoStateTypesWalk2
+import Fixtures.TwoStateTypesWalk3
+import Fixtures.TwoStateTypesWalk4
+
+/-!
+# The programs that create objects of two state types realize (#1943)
+
+`TwoStateTypes.lean` gives the programs and the split of the second one's walk.
+-/
+
+namespace OwnFixture
+
+open Kernel
+
+/-! ## The first program realizes -/
+
+theorem bothTypes_walk :
+    walk bothTypes ({} : Env).unordered (realizedTest bothTypes) (createdAlong bothTypes) typedEnd 19
+      (createdStart bothTypes) (Machine.start bothTypes) = true := by
+  decide +kernel
+
+/-- The program that creates objects of two types realizes its program under
+every environment. -/
+theorem bothTypes_realizes (env : Env) :
+    RealizesProgram bothTypes env cells bothTypes.pr bothTypes.prog (fun p => some p)
+      (fun _ _ => Sym.own) := by
+  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType bothTypes rfl) cells_lawful
+    (by decide +kernel) (insOf_eq bothTypes (by decide +kernel)) bothTypes_walk
+    (realizedTest_parts bothTypes) typedEnd_ok (realizedTest_live bothTypes) ?_ env
+  intro m _ _ _ _ _ _ fn j _ p q h
+  change false = true at h
+  contradiction
+
+/-- Every machine it reaches meets the premises of the statements about
+runs. -/
+theorem bothTypes_premises (env : Env) (m : Machine Pt)
+    (hr : Reaches bothTypes env (Machine.start bothTypes) m) :
+    RunPremises bothTypes env cells bothTypes.pr bothTypes.prog (fun p => some p)
+      (fun _ _ => Sym.own) m :=
+  runPremises_of_walk bothTypes_realizes bothTypes_walk (realizedTest_parts bothTypes)
+    typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) env m hr
+
+/-! ## The second program realizes -/
+
+theorem branchTypes_parts : ∀ k, k < 8 → branchPart k = true
+  | 0, _ => branchTypes_part0
+  | 1, _ => branchTypes_part1
+  | 2, _ => branchTypes_part2
+  | 3, _ => branchTypes_part3
+  | 4, _ => branchTypes_part4
+  | 5, _ => branchTypes_part5
+  | 6, _ => branchTypes_part6
+  | 7, _ => branchTypes_part7
+  | _ + 8, h => absurd h (by omega)
+
+theorem branchTypes_top :
+    walkTop branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd
+      branchFrontier 10 [] (createdStart branchTypes) (Machine.start branchTypes) = true := by
+  decide +kernel
+
+theorem branchTypes_walk :
+    walk branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd 60
+      (createdStart branchTypes) (Machine.start branchTypes) = true :=
+  walk_of_split_at (n := 50) (d := 10) branchTypes_top fun p hp => by
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
+    have part := List.all_eq_true.mp (branchTypes_parts (i % 8) (Nat.mod_lt _ (by omega))) (p, i)
+      (List.mem_zipIdx_iff_getElem?.mpr hi)
+    simpa using part
+
+/-- The program whose branches create one object at different types realizes
+its program under every environment. -/
+theorem branchTypes_realizes (env : Env) :
+    RealizesProgram branchTypes env cells branchTypes.pr branchTypes.prog (fun p => some p)
+      (fun _ _ => Sym.own) := by
+  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType branchTypes rfl) cells_lawful
+    (by decide +kernel) (insOf_eq branchTypes (by decide +kernel)) branchTypes_walk
+    (realizedTest_parts branchTypes) typedEnd_ok (realizedTest_live branchTypes) ?_ env
+  intro m _ _ _ _ _ _ fn j _ p q h
+  change false = true at h
+  contradiction
+
+/-- Every machine it reaches meets the premises of the statements about
+runs. -/
+theorem branchTypes_premises (env : Env) (m : Machine Pt)
+    (hr : Reaches branchTypes env (Machine.start branchTypes) m) :
+    RunPremises branchTypes env cells branchTypes.pr branchTypes.prog (fun p => some p)
+      (fun _ _ => Sym.own) m :=
+  runPremises_of_walk branchTypes_realizes branchTypes_walk (realizedTest_parts branchTypes)
+    typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) env m hr
+
+end OwnFixture
