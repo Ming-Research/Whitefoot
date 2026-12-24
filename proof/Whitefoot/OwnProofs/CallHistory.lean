@@ -147,34 +147,6 @@ def KeepsHeldValid (n : Nat) (u : Store) (tr tr' : History) : Prop :=
   ∀ r, RootBelow n r → ∀ w ts, u.root? r = some w → w.targets = some ts →
     refValid tr r = true → refValid tr' r = true
 
-/-- The part of creation's tracking invariant about the trace is
-independent of which absent object witnesses it. A finite object table
-always leaves such an identifier. -/
-theorem trackedStore {m : Machine P} (safe : Creation.Safe m) :
-    ∃ o, Creation.Tracked o m.store m.trace := by
-  have upper (ns : List Nat) : ∃ k, ∀ n ∈ ns, n < k := by
-    induction ns with
-    | nil => exact ⟨0, by simp⟩
-    | cons a ns ih =>
-      obtain ⟨k, hk⟩ := ih
-      refine ⟨a + k + 1, fun n hn => ?_⟩
-      rcases List.mem_cons.mp hn with rfl | hn
-      · omega
-      · have := hk n hn
-        omega
-  obtain ⟨k, hk⟩ := upper (m.objects.map fun z => z.1.2)
-  have ho : Creation.Absent ([], k) m := by
-    intro ob hmem
-    exact Nat.lt_irrefl k (hk k (List.mem_map.mpr ⟨_, hmem, rfl⟩))
-  exact ⟨_, safe.tracked _ ho⟩
-
-theorem recordedHolder {m : Machine P} (safe : Creation.Safe m)
-    {r : Root} {w : Held} {ts : List Place}
-    (hr : m.store.root? r = some w) (ht : w.targets = some ts) :
-    ∃ i, lastBind m.trace r = some (i, ts, w.support) := by
-  obtain ⟨_, tracked⟩ := trackedStore safe
-  exact (tracked.refs r w ts hr ht).2
-
 private theorem earlier_not_ended {act : ActId} {u : Store} {r : Root}
     (hr : RootBelow act.2 r) : r ∉ u.activationRoots act := by
   intro hm
@@ -192,12 +164,10 @@ rooted below it. -/
 def KeysBelow (n : Nat) (store : Store) : Prop :=
   ∀ r v, RootBelow n r → store.root? r = some v → ∀ q ∈ v.selectors, RootBelow n q.root
 
-/-- In a row's store no reference of an activation below `n` selects a newer
-one: a reference reaches only its own activation and earlier ones of the same
-strand (`StackOrder.refsAfterRow`). -/
-theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
-    {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
-    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
+/-- No reference of an activation below `n` selects a newer one, where each
+reaches only its own activation and earlier ones of the same strand. -/
+theorem EarlierRefs.of_accessible {t : Store} (refs : ∀ r v ts, (r, v) ∈ t.roots → v.targets = some ts →
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a)) (n : Nat) :
     EarlierRefs n t := by
   rintro ⟨r, v⟩ hz below
   cases ht : v.targets with
@@ -207,7 +177,7 @@ theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : M
     | ref => cases ht
     | range => cases ht
   | some ts =>
-    obtain ⟨a, x, rfl, roots⟩ := StackOrder.refsAfterRow h run res hz ht
+    obtain ⟨a, x, rfl, roots⟩ := refs r v ts hz ht
     have near : ∀ {q : Root}, ExitFacts.accessible a q → RootBelow n q := by
       intro q acc
       cases q with
@@ -216,17 +186,24 @@ theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : M
     exact (selection_targets ht).mpr ⟨fun q hq => near (roots.1 q hq), fun b hb =>
       near (roots.2 b (by simp [Held.support, RefSupport.places, hb]))⟩
 
-/-- A row's store keeps each activation's key sets no newer than it
-(`StackOrder.refsAfterRow`). -/
-theorem keysAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+/-- In a row's store no reference of an activation below `n` selects a newer
+one (`StackOrder.refsAfterRow`). -/
+theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
     (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
+    EarlierRefs n t :=
+  .of_accessible (fun _ _ _ hv ht => StackOrder.refsAfterRow h run res hv ht) n
+
+/-- Each activation's key sets are no newer than it, where its references
+reach no newer one. -/
+theorem KeysBelow.of_accessible {t : Store} (refs : ∀ r v ts, (r, v) ∈ t.roots → v.targets = some ts →
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a)) (n : Nat) :
     KeysBelow n t := by
   intro r v below hv q hq
   cases ht : v.targets with
   | none => cases v <;> simp [Held.targets, Held.selectors] at ht hq
   | some ts =>
-    obtain ⟨a, x, rfl, roots⟩ := StackOrder.refsAfterRow h run res (ov_root?_mem hv) ht
+    obtain ⟨a, x, rfl, roots⟩ := refs r v ts (ov_root?_mem hv) ht
     have near := roots.2 q (List.mem_append_right _ hq)
     cases hr : q.root with
     | binding b y =>
@@ -234,13 +211,23 @@ theorem keysAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Mach
       exact Nat.lt_of_le_of_lt near.2 below
     | _ => trivial
 
+/-- A row's store keeps each activation's key sets no newer than it
+(`StackOrder.refsAfterRow`). -/
+theorem keysAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+    {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
+    KeysBelow n t :=
+  .of_accessible (fun _ _ _ hv ht => StackOrder.refsAfterRow h run res hv ht) n
+
 /-- Ending the current activation cannot affect a reference still held
 below it. The recorded base matters even if no element was selected. -/
 theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
-    (h : EarlierRefs act.2 m.store) (keys : KeysBelow act.2 m.store) (safe : Creation.Safe m) (s : StrandId) :
+    (h : EarlierRefs act.2 m.store) (keys : KeysBelow act.2 m.store) (record : m.record = true)
+    (logged : ∀ r w ts, m.store.root? r = some w → w.targets = some ts →
+      ∃ i, lastBind m.trace r = some (i, ts, w.support)) (s : StrandId) :
     KeepsHeldValid act.2 m.store m.trace (m.emit s (activationEnd m act)).trace := by
   intro r hr w ts hw ht hv
-  obtain ⟨i, last⟩ := recordedHolder safe hw ht
+  obtain ⟨i, last⟩ := logged r w ts hw ht
   have below := (selection_targets ht).mp (h _ (ov_root?_mem hw) hr)
   have sub : ∀ x ∈ (m.store.activationRoots act).filter (fun r => !m.endedBindings.contains r),
       x ∈ m.store.activationRoots act := fun x hx => (List.mem_filter.mp hx).1
@@ -258,7 +245,7 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
     cases he : ends.contains r with
     | false => rfl
     | true => exact False.elim (earlier_not_ended hr (sub _ (List.contains_iff_mem.mp he)))
-  simp only [Machine.emit, safe.record, ↓reduceIte]
+  simp only [Machine.emit, record, ↓reduceIte]
   cases ends with
   | nil => simpa using hv
   | cons a roots =>

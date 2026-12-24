@@ -505,15 +505,14 @@ repo=$(CDPATH= cd -- "$(dirname -- "$runner")/.." && pwd)
 workflow=$repo/.github/workflows/io-hosts.yml
 table=$repo/.github/time-budgets.txt
 
-# Read each job's entire tool check, including any self-hosted preparation
-# between the interpreter's hosted installation and its tool check.
+# Read each job's tool check.
 comparison_preparation() {
     case "$1" in
         interpreter)
             job=compare
             file=interpreter-compare.yml
             ;;
-        compare-firn|scale-echo)
+        compare-firn)
             job=$1
             file=io-bench.yml
             ;;
@@ -524,14 +523,10 @@ comparison_preparation() {
         /^      - / {
             if (tools) exit
             tools = ($0 == "      - name: Check the host\047s tools")
-            selected = (tools || after_install)
             collect = 0
-            if (job == "  compare:" && $0 == "      - name: Install perf (GitHub, sample)") {
-                after_install = 1
-            }
         }
-        selected && /^        run: [|]$/ { collect = 1; found = tools; next }
-        selected && /^        run: / { print substr($0, 14); found = tools; next }
+        tools && /^        run: [|]$/ { collect = 1; found = 1; next }
+        tools && /^        run: / { print substr($0, 14); found = 1; next }
         collect && /^          / { print substr($0, 11); next }
         collect && /^$/ { print; next }
         { collect = 0 }
@@ -541,7 +536,7 @@ comparison_preparation() {
 
 run_comparison_preparation() (
     cd "$dir"
-    RUNNER_KIND=14900k RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir \
+    RUNNER_TEMP=$dir \
         HOME=$dir/tool-home GITHUB_ENV=$dir/github-env GITHUB_PATH=$dir/github-path \
         BASH_ENV=$dir/scope CHECK_TEST_PID=$1 bash -eo pipefail isolated-preparation
 ) > "$dir/preparation.log" 2>&1
@@ -580,7 +575,7 @@ stop_comparison_fixtures() {
 }
 
 group_comparison_preparation() {
-    # The workflows with a process scan run on the self-hosted Linux runner.
+    # These fixtures need Linux's stat and process listings.
     [ "$(uname -s)" = Linux ] || return 0
     comparison_preparation "$1" > "$dir/preparation"
     test -s "$dir/preparation"
@@ -626,10 +621,10 @@ SCOPE
         "$dir/preparation" > "$dir/isolated-preparation"
 
     # Leave a real check command running after its wrapper dies. A separate
-    # unrelated process has arguments that resemble all three comparisons.
+    # unrelated process has arguments that resemble both comparisons.
     holder=
     child=
-    matching_args='interpreter-compare/run redis-bench.sh compare echo-scale/netload'
+    matching_args='interpreter-compare/run redis-bench.sh compare'
     perl "$dir/hold.pl" "$dir/target-ready" "$matching_args" &
     target=$!
     trap stop_comparison_fixtures EXIT
@@ -656,54 +651,51 @@ SCOPE
         failed=1
     fi
     kill -0 "$child"
-    if [ "$1" != scale-echo ]; then
-        for state in missing-pid empty-pid; do
-            rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
-            mkdir "$WHITEFOOT_CHECK_LOCK_DIR"
-            identity=$(comparison_lock_identity)
-            pid_file=$WHITEFOOT_CHECK_LOCK_DIR/pid
-            if [ "$state" = empty-pid ]; then
-                : > "$pid_file"
-            fi
-            if ! run_comparison_preparation 0; then
-                echo "$1 ($state) preparation aborted" >&2
-                failed=1
-            fi
-            if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ]; then
-                echo "$1 ($state) preparation changed the lock directory" >&2
-                failed=1
-            fi
-            if [ "$state" = missing-pid ]; then
-                if [ -e "$pid_file" ] || [ -L "$pid_file" ]; then
-                    echo "$1 preparation published a PID for another check" >&2
-                    failed=1
-                fi
-            elif [ ! -f "$pid_file" ] || [ -s "$pid_file" ]; then
-                echo "$1 preparation changed the empty PID record" >&2
-                failed=1
-            fi
-            comparison_lock_excludes "$1 ($state)" || failed=1
-        done
-
-        # Another check acquired the lock before preparation began.
+    for state in missing-pid empty-pid; do
         rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
-        start_comparison_holder new-owner
+        mkdir "$WHITEFOOT_CHECK_LOCK_DIR"
         identity=$(comparison_lock_identity)
-        cp "$pid_file" "$dir/owner-pid"
-        run_comparison_preparation 0
-        if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ] ||
-            ! cmp -s "$pid_file" "$dir/owner-pid" || ! kill -0 "$holder" 2>/dev/null; then
-            echo "$1 preparation disturbed the new lock holder" >&2
+        pid_file=$WHITEFOOT_CHECK_LOCK_DIR/pid
+        if [ "$state" = empty-pid ]; then
+            : > "$pid_file"
+        fi
+        if ! run_comparison_preparation 0; then
+            echo "$1 ($state) preparation aborted" >&2
             failed=1
         fi
-        comparison_lock_excludes "$1 (new owner)" || failed=1
+        if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ]; then
+            echo "$1 ($state) preparation changed the lock directory" >&2
+            failed=1
+        fi
+        if [ "$state" = missing-pid ]; then
+            if [ -e "$pid_file" ] || [ -L "$pid_file" ]; then
+                echo "$1 preparation published a PID for another check" >&2
+                failed=1
+            fi
+        elif [ ! -f "$pid_file" ] || [ -s "$pid_file" ]; then
+            echo "$1 preparation changed the empty PID record" >&2
+            failed=1
+        fi
+        comparison_lock_excludes "$1 ($state)" || failed=1
+    done
+
+    # Another check acquired the lock before preparation began.
+    rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
+    start_comparison_holder new-owner
+    identity=$(comparison_lock_identity)
+    cp "$pid_file" "$dir/owner-pid"
+    run_comparison_preparation 0
+    if [ "$(comparison_lock_identity 2>/dev/null)" != "$identity" ] ||
+        ! cmp -s "$pid_file" "$dir/owner-pid" || ! kill -0 "$holder" 2>/dev/null; then
+        echo "$1 preparation disturbed the new lock holder" >&2
+        failed=1
     fi
+    comparison_lock_excludes "$1 (new owner)" || failed=1
     test "$failed" -eq 0
 }
 
 group_comparison_interpreter() { group_comparison_preparation interpreter; }
 group_comparison_firn() { group_comparison_preparation compare-firn; }
-group_comparison_echo() { group_comparison_preparation scale-echo; }
 
 # Read an actual run block from the Windows job. The step key is either an id
 # or the name of its untimed budget step.
@@ -1373,7 +1365,7 @@ group_scale() {
 # kept, so that a failure names the group and the commands it ran last.
 running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism \
-    comparison_interpreter comparison_firn comparison_echo \
+    comparison_interpreter comparison_firn \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale \
     over_budget; do

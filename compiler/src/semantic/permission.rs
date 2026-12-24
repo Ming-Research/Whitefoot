@@ -108,10 +108,11 @@ use super::loop_permission::LoopPermission;
 use super::model::{
     BindingId, CheckedArrayRoot, CheckedEffects, CheckedExpression, CheckedFunction,
     CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedRangeSource, CheckedSegmentSource,
-    CheckedSetTarget, CheckedStatePath, CheckedStatement, FunctionId, expression_children,
+    CheckedSetTarget, CheckedStatePath, CheckedStatement, CheckedType, FunctionId,
+    expression_children,
 };
 use super::places::{
-    CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
+    CaptureId, CapturedRange, CapturedValue, Listing, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
     ResolvedPlace, SeparationOracle, UnprovedSeparations, named_place, places_overlap,
     range_separation_candidate,
 };
@@ -1514,6 +1515,15 @@ impl<'check> Program<'check> {
                 | CheckedExpression::BorrowSegment { .. }
                 | CheckedExpression::RangeOf { .. } => {
                     extend_storage_places(&mut effects.borrowed, places, Some(expression), source);
+                    // Selecting an entry to write may free another, so it
+                    // stays apart from every use of the map [SHARE-2].
+                    effects
+                        .released
+                        .extend(entered_maps(expression).into_iter().map(|map| StoragePlace {
+                            place: Some(map),
+                            source: source.clone(),
+                            owner: false,
+                        }));
                     if let Some(named) = named_place(expression) {
                         let mut prefix = Vec::new();
                         for step in named.steps.iter().chain(&named.suffix) {
@@ -2193,7 +2203,7 @@ pub(super) fn set_target_place(
                 argument: node.clone(),
             });
         } else {
-            push_reference_holder_read(places, binding, node, footprint);
+            push_reference_reads(places, binding, node, footprint);
         }
     }
     let resolved = match target {
@@ -2362,7 +2372,7 @@ pub(super) fn visit_read_bindings(
 ///
 /// The match is exhaustive so that a new expression form decides whether it
 /// names a binding.
-fn named_binding(expression: &CheckedExpression) -> Option<BindingId> {
+pub(super) fn named_binding(expression: &CheckedExpression) -> Option<BindingId> {
     match expression {
         CheckedExpression::Binding { binding, .. }
         | CheckedExpression::Project { binding, .. }
@@ -2403,8 +2413,9 @@ fn named_binding(expression: &CheckedExpression) -> Option<BindingId> {
 /// [PAR-1] a `let`'s defined binding is a write path, and a statement that
 /// uses a local reference variable reads that binding, which holds what the
 /// reference's formation captured; the path the reference names is read or
-/// written separately, as the use requires [REF-1].
-fn push_reference_holder_read(
+/// written separately, as the use requires [REF-1]. It also reads each key
+/// set the reference depends on, by which its entries are found [SHARE-2].
+fn push_reference_reads(
     places: &PlaceMap,
     binding: BindingId,
     node: &NodePath,
@@ -2416,6 +2427,12 @@ fn push_reference_holder_read(
             argument: node.clone(),
         });
     }
+    footprint
+        .operand_reads
+        .extend(places.reference_key_sets(binding).iter().map(|place| Access {
+            place: place.clone(),
+            argument: node.clone(),
+        }));
 }
 
 /// Every caller place one operand expression reads on the calling thread,
@@ -2429,7 +2446,8 @@ fn push_reference_holder_read(
 /// callee's declared row already covers whatever it reaches through that
 /// reference. Naming a local reference variable, to pass it, read through
 /// it or form a range from it, reads that variable's own binding as well,
-/// which the `let` that formed it or a `set` that rebinds it writes [PAR-1].
+/// which the `let` that formed it or a `set` that rebinds it writes, and the
+/// key sets the reference depends on [PAR-1, SHARE-2].
 ///
 /// The match is exhaustive on purpose. A future expression form that reads
 /// caller storage must be classified here rather than silently contributing
@@ -2454,7 +2472,7 @@ pub(super) fn collect_operand_reads(
             }));
     };
     if let Some(binding) = named_binding(expression) {
-        push_reference_holder_read(places, binding, node, footprint);
+        push_reference_reads(places, binding, node, footprint);
     }
     match expression {
         // Reads no caller storage of its own.
@@ -2766,6 +2784,35 @@ fn resolve_storage_places(
     } else {
         into.push(None);
     }
+}
+
+/// The maps in which forming the reference `expression`, which may be written
+/// through, may add an entry and free an emptied one: no other access of such
+/// a map may run beside it. A path selects entries of a map only by its last
+/// subscript [OP-4].
+pub(super) fn entered_maps(expression: &CheckedExpression) -> Vec<ResolvedPlace> {
+    let (last, entries) = match expression {
+        CheckedExpression::BorrowAddressed {
+            root,
+            writable: true,
+            write_places,
+            ..
+        } => (root.path.last(), write_places),
+        CheckedExpression::BorrowRangeIndex {
+            place,
+            writable: true,
+            write_places,
+            ..
+        } => (place.path.last(), write_places),
+        _ => return Vec::new(),
+    };
+    // Of the bases a subscript has, only a map is a nominal type.
+    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
+        return Vec::new();
+    }
+    entries
+        .above_last(|step| matches!(step, PlaceStep::Index(_) | PlaceStep::Entries(_)))
+        .list(Listing::HandOver)
 }
 
 /// The caller places one actual names [REF-1].

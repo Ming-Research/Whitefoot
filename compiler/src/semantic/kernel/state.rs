@@ -9,7 +9,8 @@
 //! was defined (`table`), every rule that asks whether two paths overlap
 //! reading one comparison of steps (`compare`), the places several
 //! references name being nodes of one graph, what a read through a reference
-//! that may name several places gives (`reading`), and each instruction's
+//! that may name several places gives (`reading`), what a join gives whose
+//! inputs name more values than a problem holds (`unread`), and each instruction's
 //! accesses (`accesses`), which a loop header's write set and the overlap permission
 //! both read. Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
@@ -22,6 +23,7 @@
 pub(crate) mod accesses;
 pub(crate) mod compare;
 pub(crate) mod constants;
+mod dependencies;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -34,6 +36,7 @@ pub(crate) mod rows;
 mod sums;
 mod table;
 mod targets;
+mod unread;
 pub(crate) mod types;
 #[cfg(test)]
 mod validate;
@@ -42,10 +45,10 @@ pub(crate) mod values;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-pub(crate) use rows::StorageRow;
-pub(crate) use point::ReadBase;
+pub(crate) use point::{Below, Evaluated, ReadBase};
 #[cfg(test)]
 pub(crate) use reading::Trial;
+pub(crate) use rows::StorageRow;
 pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
@@ -110,6 +113,19 @@ pub(crate) struct State<'f> {
     leaves: HashMap<(IrValueId, Path), ValueId>,
     /// The value at a path below each joined or conditional value asked for.
     below_joins: HashMap<(ValueId, Path), ValueId>,
+    /// What each value names through joins and conditions, and a count that
+    /// is at least as great, where a join's inputs were counted (`unread`).
+    names: HashMap<ValueId, unread::Names>,
+    most_names: HashMap<ValueId, usize>,
+    /// The names a join that stopped at the ceiling is built of: what each
+    /// content's own definition says of a path, what the content holds there,
+    /// the joins a further step takes apart, and each such step; and the value
+    /// a name is of.
+    said: HashMap<(IrValueId, Path), unread::Said>,
+    asked: HashMap<(IrValueId, Path), ValueId>,
+    open_joins: HashSet<ValueId>,
+    stepped_joins: HashMap<(ValueId, Path), ValueId>,
+    formed_joins: HashMap<ValueId, ValueId>,
     /// How many times a path below a joined value was formed from the
     /// join's inputs, which a test holds to the number of joins.
     #[cfg(test)]
@@ -118,7 +134,8 @@ pub(crate) struct State<'f> {
     /// (`targets`).
     places: PlaceGraph<IrRootId, Step>,
     /// The places each reference value names, by how their subscripts are
-    /// given.
+    /// given. A value whose origin is a header's description is stored only
+    /// once every description is solved, since `described` solves them first.
     reference_nodes: HashMap<(ValueId, table::Subscripts), Option<targets::Placed>>,
     /// The most atoms a problem holds [DER-2], which the values one definition
     /// names may not pass (`reading`); the state's tests lower it.
@@ -147,6 +164,10 @@ pub(crate) struct State<'f> {
     /// How many rounds the descriptions took.
     #[cfg(test)]
     pub(crate) description_rounds: usize,
+    /// The reference values and the nodes of the graphs the descriptions were
+    /// formed on, over all rounds.
+    #[cfg(test)]
+    pub(crate) description_places: usize,
     /// Classes and lookups under way, to stop a cycle.
     classing: HashSet<IrValueId>,
     looking: HashSet<(IrValueId, Path)>,
@@ -168,6 +189,15 @@ pub(crate) struct State<'f> {
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
     iteration_names: Option<[ValueId; 2]>,
+    /// The arms each join leaves out because the basis finds the facts they
+    /// end with contradictory [DER-3, STATE-4].
+    left_out: HashMap<usize, Vec<usize>>,
+    /// The joins a value that selects among their arms was formed for, which
+    /// an arm left out afterwards does not change.
+    selected: HashSet<usize>,
+    /// How many arms were left out after such a value was formed.
+    #[cfg(test)]
+    pub(crate) left_out_late: usize,
     /// What each truth value a rule asked for states.
     truths: HashMap<ValueId, Rc<Stated>>,
     /// Whether the fact sources publish into this state [`State::note_sources`].
@@ -178,6 +208,9 @@ pub(crate) struct State<'f> {
     /// The bounds the declarations give each read of a named constant asked
     /// for [`State::declared_bounds`].
     declared_bounds: HashMap<ValueId, Option<(i128, i128)>>,
+    /// The types only the function's relations name, numbered after the
+    /// ones its analysis phase does.
+    types_beyond: Vec<CheckedType>,
 }
 
 impl<'f> State<'f> {
@@ -202,6 +235,13 @@ impl<'f> State<'f> {
             classes: HashMap::new(),
             leaves: HashMap::new(),
             below_joins: HashMap::new(),
+            names: HashMap::new(),
+            most_names: HashMap::new(),
+            said: HashMap::new(),
+            asked: HashMap::new(),
+            open_joins: HashSet::new(),
+            stepped_joins: HashMap::new(),
+            formed_joins: HashMap::new(),
             #[cfg(test)]
             joined_paths_formed: 0,
             places: PlaceGraph::default(),
@@ -219,6 +259,8 @@ impl<'f> State<'f> {
             descriptions: None,
             #[cfg(test)]
             description_rounds: 0,
+            #[cfg(test)]
+            description_places: 0,
             classing: HashSet::new(),
             looking: HashSet::new(),
             parts: 0,
@@ -227,10 +269,15 @@ impl<'f> State<'f> {
             edge_added: HashMap::new(),
             freed_binder: None,
             iteration_names: None,
+            left_out: HashMap::new(),
+            selected: HashSet::new(),
+            #[cfg(test)]
+            left_out_late: 0,
             truths: HashMap::new(),
             sourced: false,
             constants: HashMap::new(),
             declared_bounds: HashMap::new(),
+            types_beyond: Vec::new(),
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -405,10 +452,14 @@ impl<'f> State<'f> {
         Ok(value)
     }
 
-    /// The checked type an analysis-phase type names.
+    /// The checked type `ty`, the analysis phase's or one of
+    /// [`Self::ir_type`]'s own, names.
     pub(crate) fn checked(&self, ty: IrType) -> Option<CheckedType> {
         match ty {
-            IrType::Checked(ty) => self.form.analysis.types.get(ty.index()).copied(),
+            IrType::Checked(ty) => {
+                let named = &self.form.analysis.types;
+                named.get(ty.index()).or_else(|| self.types_beyond.get(ty.index().checked_sub(named.len())?)).copied()
+            }
             _ => None,
         }
     }
@@ -514,16 +565,22 @@ impl<'f> State<'f> {
         }
     }
 
-    /// The analysis-phase type of the checked type `ty`, where the phase
-    /// names it.
-    pub(crate) fn ir_type(&self, ty: CheckedType) -> Option<IrType> {
-        let position = self.form.analysis.types.iter().position(|known| *known == ty)?;
+    /// The type a row of this state names the checked type `ty` by: the
+    /// analysis phase's own where the phase names it, and otherwise one of
+    /// this state's, since a relation may name a type the body does not.
+    pub(crate) fn ir_type(&mut self, ty: CheckedType) -> Option<IrType> {
+        let named = &self.form.analysis.types;
+        let mut known = named.iter().chain(&self.types_beyond);
+        let position = known.position(|known| *known == ty).unwrap_or_else(|| {
+            self.types_beyond.push(ty);
+            named.len() + self.types_beyond.len() - 1
+        });
         IrCheckedType::from_index(position).map(IrType::Checked)
     }
 
     /// The integer constant `value` of type `ty`, the value the program's own
-    /// constant of that type and value is; `None` where the phase names no
-    /// such type or `value` is outside it.
+    /// constant of that type and value is; `None` where `value` is outside
+    /// the type.
     pub(crate) fn constant(&mut self, ty: IntegerType, value: i128) -> Result<Option<ValueId>, StateFailure> {
         let checked = CheckedType::Integer(ty);
         let Some(ir) = self.ir_type(checked) else {
@@ -542,8 +599,8 @@ impl<'f> State<'f> {
     }
 
     /// The value of the constant subscript `index`: the program's `u64`
-    /// constant, or, where the phase names no `u64`, an integer constant no
-    /// value of the program is.
+    /// constant, or, where `index` is outside `u64`, as the slot before the
+    /// first one is, an integer constant no value of the program is.
     pub(crate) fn subscript_constant(&mut self, index: i128) -> Result<ValueId, StateFailure> {
         match self.constant(IntegerType::U64, index)? {
             Some(constant) => Ok(constant),
@@ -681,6 +738,23 @@ impl<'f> State<'f> {
             .iter()
             .filter_map(|edge| u32::try_from(edge.from).ok().map(IrBlockId))
             .collect()
+    }
+
+    /// The arms the join at `block` leaves out [STATE-4], as far as the facts
+    /// that reach it are formed; none where no arm would remain, so that the
+    /// facts of a join no arrival reaches stay contradictory.
+    pub(crate) fn left_out(&self, block: IrBlockId) -> &[usize] {
+        match self.left_out.get(&block.index()) {
+            Some(arms) if !self.unreached(block) => arms,
+            _ => &[],
+        }
+    }
+
+    /// Whether the basis finds every arm of the join at `block` contradictory.
+    pub(crate) fn unreached(&self, block: IrBlockId) -> bool {
+        self.left_out
+            .get(&block.index())
+            .is_some_and(|arms| arms.len() == self.graph.arms(block.index()).len())
     }
 
     /// The block where the arms of the join at `block` fork: its immediate

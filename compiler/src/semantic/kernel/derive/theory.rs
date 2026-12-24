@@ -624,6 +624,8 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
         }
         current.insert(inequality, why);
     }
+    #[cfg(test)]
+    super::census::inequalities(current.0.len());
     current.settle_alone(keep)?;
     loop {
         // The atom with the fewest products, least identity first.
@@ -676,6 +678,8 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
             }
         }
         current = next;
+        #[cfg(test)]
+        super::census::inequalities(current.0.len());
     }
     // What is left names `keep` alone: a * t + b <= 0, a bound -b / a on t,
     // kept as a fraction with a positive denominator.
