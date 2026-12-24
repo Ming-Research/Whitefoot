@@ -52,7 +52,7 @@ theorem rows : ∀ v : Machine P, Reaches c env (Machine.start c) v → RowsStay
   obtain ⟨_, _, facts⟩ := L.facts v reach
   exact facts.faithful.stayLocal
 
-theorem good (reach : Reaches c env (Machine.start c) u) : Good c env u :=
+theorem good (reach : Reaches c env (Machine.start c) u) : MemberStands.Good c env u :=
   ⟨reach, L.counted reach, All.passed (fun _ pass => L.counted pass.1) ⟨reach, .refl _⟩⟩
 
 theorem state (reach : Reaches c env (Machine.start c) u) (running : u.ended = none) :
