@@ -185,7 +185,7 @@ theorem shift_declared (bound : List (String × Owned)) :
   intro h
   refine h.total ["ishl"] "ishl" (by simp [shiftParams]) (by simp [shiftReading]) [] [.int 64 false 1, .int 32 false 64] (domainFailureText "ishl") ?_ ?_
   · have spelled : OpFamily.ofSpelling? "ishl" = some (.op .ishl) := by decide +kernel
-    show firstCaseParams.operation "ishl" [] _ = _
+    show firstCaseParams.operation "ishl" [] [.int 64 false 1, .int 32 false 64] = .error (domainFailureText "ishl")
     rw [firstCase_table "ishl" [] _ .ishl spelled]
     exact (tableDomainFailure _ _ _).mpr ⟨.ishl, [], spelled, rfl, by decide +kernel, by decide +kernel⟩
   · decide +kernel
