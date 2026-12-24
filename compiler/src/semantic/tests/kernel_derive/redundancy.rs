@@ -304,6 +304,20 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// [DER-3, STATE-2] a fact that a computed flag is true states the relation
+/// the flag states. A callee's postcondition names the flag alone, and its
+/// recursive call gives the caller a fact it did not have.
+#[test]
+fn a_postcondition_of_a_computed_flag_decides_its_condition() {
+    for (computed, test) in [("bor(p, q)", "known"), ("bor(p, q)", "bor(p, q)"), ("x < 4_u64", "x < 4_u64")] {
+        let found = judged(&format!(
+            "fn insist(flag: Bool) -> done: unit pure contract {{\n  ensures flag;\n}} {{\n  if flag {{\n    return unit;\n  }}\n  let done = insist(flag: flag);\n  return done;\n}}\n\nfn probe(p: Bool, q: Bool, x: u64) -> r: u64 pure {{\n  let known = {computed};\n  let done = insist(flag: known);\n  let y = x;\n  if {test} {{\n    set y = 1_u64;\n  }}\n  return y;\n}}\n"
+        ));
+        assert_eq!(found.redundant.len(), 1, "{computed}, {test}: {found:?}");
+        assert_eq!(only(&found).decided, Decided::Truth(true), "{computed}, {test}");
+    }
+}
+
 /// [DIAG-1, OP-17] the facts that decide a condition are spelled as source: a
 /// comparison with the locals and parameters it is written over, a selection
 /// as the comparison with its variant, `Bool`'s as the value or its negation,
