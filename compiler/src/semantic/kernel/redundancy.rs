@@ -27,6 +27,7 @@ use super::state::{Point, State, StateFailure, successors};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrEnumType, IrFunction, IrInstruction, IrProof, IrRegion, IrRegionKind, IrTerminator,
+    IrValueId,
 };
 use crate::semantic::model::CheckedFunction;
 use crate::semantic::obligations::ObligationSubject;
