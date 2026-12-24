@@ -1,0 +1,32 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum Cell {
+  Item(n: i32);
+  Empty();
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "A payload-carrying variant is constructed, matched, and its bound payload feeds arithmetic delivered by give; the value-match round-trips the payload through codegen [TYPE-2, GRAM-8, GRAM-10, GIVE-1].";
+  let b = Cell::Item(n: 7_i32);
+  let r = match b {
+    Item(n: v) => {
+      give v +wrap 35_i32;
+    }
+    Empty() => {
+      give 0_i32;
+    }
+  }
+  let tested_1 = r == 42_i32;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+  } else {
+    return exit_status(code: 201_u8);
+  }
+  return exit_status(code: 0_u8);
+}

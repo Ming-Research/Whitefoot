@@ -1,0 +1,65 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> return_value: ExitStatus pure {
+  let false_value = False();
+  let true_value = True();
+  let eq00 = false_value == false_value;
+  let ne00 = false_value != false_value;
+  let outcome_1 = seen_at_run(value: eq00);
+  if outcome_1 {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  let not_ne00 = bnot(ne00);
+  let outcome_2 = seen_at_run(value: not_ne00);
+  if outcome_2 {
+  } else {
+    return exit_status(code: 2_u8);
+  }
+  let eq01 = false_value == true_value;
+  let ne01 = false_value != true_value;
+  let not_eq01 = bnot(eq01);
+  let outcome_3 = seen_at_run(value: not_eq01);
+  if outcome_3 {
+  } else {
+    return exit_status(code: 3_u8);
+  }
+  let outcome_4 = seen_at_run(value: ne01);
+  if outcome_4 {
+  } else {
+    return exit_status(code: 4_u8);
+  }
+  let eq10 = true_value == false_value;
+  let ne10 = true_value != false_value;
+  let not_eq10 = bnot(eq10);
+  let outcome_5 = seen_at_run(value: not_eq10);
+  if outcome_5 {
+  } else {
+    return exit_status(code: 5_u8);
+  }
+  let outcome_6 = seen_at_run(value: ne10);
+  if outcome_6 {
+  } else {
+    return exit_status(code: 6_u8);
+  }
+  let eq11 = true_value == true_value;
+  let ne11 = true_value != true_value;
+  let outcome_7 = seen_at_run(value: eq11);
+  if outcome_7 {
+  } else {
+    return exit_status(code: 7_u8);
+  }
+  let not_ne11 = bnot(ne11);
+  let outcome_8 = seen_at_run(value: not_ne11);
+  if outcome_8 {
+  } else {
+    return exit_status(code: 8_u8);
+  }
+  return exit_status(code: 0_u8);
+}

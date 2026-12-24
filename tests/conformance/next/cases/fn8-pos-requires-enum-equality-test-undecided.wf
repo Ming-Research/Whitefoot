@@ -1,0 +1,33 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum ClauseEq {
+  ClauseFirst();
+  ClauseSecond();
+  ClauseThird();
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn guarded(left: ClauseEq, right: ClauseEq) -> result: unit pure contract {
+  define same = left == right;
+  requires same;
+} {
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  let left = ClauseEq::ClauseSecond();
+  let right = ClauseEq::ClauseSecond();
+  let same = left == right;
+  let outcome_1 = seen_at_run(value: same);
+  if outcome_1 {
+    guarded(left: left, right: right);
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  return exit_status(code: 0_u8);
+}
