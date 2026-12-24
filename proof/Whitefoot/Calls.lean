@@ -40,13 +40,10 @@ def keepOrWiden : List FootStep → List RStep
        | other => other) :: keepOrWiden rest
     else []
 
--- spec EFF-5 559dec814f64a7dd
+-- spec EFF-5 9e341efd0a0e24fe
 /-- Whether a contract read is of the length of a parameter of either
 range-reference kind, which the reference's formation captured [REF-4], so
-that no write changes it and the read is of no place. A measure that the
-measured type gives as constant stays in the footprint, since a read carries
-no type here: a call is then refused where the draft admits it, and none is
-admitted that the draft refuses. -/
+that no write changes it and the read is of no place. -/
 def FootRead.isCapturedLength (params : List (BoundaryParam T)) (r : FootRead) : Bool :=
   r.steps == [.plain (.measure "len")] && params.any fun p => p.name == r.param && p.mode == .rangeRef
 

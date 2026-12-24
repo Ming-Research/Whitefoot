@@ -5,13 +5,6 @@ fn note(part: &[u64], out: &u64) -> result: unit writes(out) contract {
   return unit;
 }
 
-fn note_row(row: &Slots<u64, 4>, out: &u64) -> result: unit writes(out) contract {
-  requires row^.cap == 4_u64;
-} {
-  set out^ = 1_u64;
-  return unit;
-}
-
 fn formed(v: &Array<u64, 8>, out: &u64) -> result: unit writes(out) {
   note(part: &v^[0_u64..4_u64], out: out);
   let part = &v^[4_u64..8_u64];
@@ -21,14 +14,6 @@ fn formed(v: &Array<u64, 8>, out: &u64) -> result: unit writes(out) {
 
 fn passed_on(part: &[u64], out: &u64) -> result: unit writes(out) {
   note(part: part, out: out);
-  return unit;
-}
-
-fn fixed(v: &Array<Slots<u64, 4>, 8>, i: u64, out: &u64) -> result: unit writes(out) contract {
-  requires i < 7_u64;
-} {
-  let j = i + 1_u64;
-  note_row(row: &v^[j], out: out);
   return unit;
 }
 

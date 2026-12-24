@@ -12,9 +12,8 @@ use crate::{
 
 use super::super::model::{
     CheckedConst, CheckedConstant, CheckedConstantId, CheckedEffectStep, CheckedElement,
-    CheckedField, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedStatePath, CheckedType,
-    CheckedValue, CheckedVariant, ConstOperation, FloatType, IntegerType, NominalId, WindowShape,
-    evaluate_const_operation,
+    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedStatePath, CheckedType, CheckedValue,
+    ConstOperation, FloatType, IntegerType, WindowShape, evaluate_const_operation,
 };
 use super::super::places::WindowPart;
 use super::floats::parse_float_literal;
@@ -72,17 +71,6 @@ pub(super) enum SelectedPlaceType {
     /// A symbolic PRE-1 window part whose element type awaits its operand.
     /// It carries a path identity but admits no further typed projection.
     UnresolvedWindowElement,
-}
-
-impl SelectedPlaceType {
-    /// What the bare root `parameter` selects.
-    pub(super) fn referent(parameter: &ParameterSignature) -> Self {
-        if parameter.mode.is_range() {
-            Self::Range(parameter.ty)
-        } else {
-            Self::Value(parameter.ty)
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1610,81 +1598,9 @@ impl<'unit> TypeContext<'unit> {
             .map(|element| self.element_type(element))
             .transpose()
     }
-    /// Field `field` of the struct `nominal`.
-    fn struct_field(&self, nominal: NominalId, field: u32) -> Result<&CheckedField, CheckStop> {
-        let CheckedNominalKind::Struct { fields } = &self.nominal(nominal)?.kind else {
-            return Err(SemanticCompilerFailure::InvalidResolution.into());
-        };
-        fields
-            .get(field as usize)
-            .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
-    }
-    /// Variant `variant` of the enum `nominal`, and its payload field `field`.
-    fn enum_payload(
-        &self,
-        nominal: NominalId,
-        variant: u32,
-        field: u32,
-    ) -> Result<(&CheckedVariant, &CheckedField), CheckStop> {
-        let CheckedNominalKind::Enum { variants } = &self.nominal(nominal)?.kind else {
-            return Err(SemanticCompilerFailure::InvalidResolution.into());
-        };
-        let variant = variants
-            .get(variant as usize)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let field = variant
-            .fields
-            .get(field as usize)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        Ok((variant, field))
-    }
-    /// What `step` selects below `selected` [EFF-1].
-    pub(super) fn effect_step_selected(
-        &self,
-        selected: SelectedPlaceType,
-        step: CheckedEffectStep,
-    ) -> Result<SelectedPlaceType, CheckStop> {
-        let value = || match selected {
-            SelectedPlaceType::Value(ty) => Ok(ty),
-            _ => Err(CheckStop::from(SemanticCompilerFailure::InvalidResolution)),
-        };
-        let nominal = || match value()? {
-            CheckedType::Nominal(nominal) => Ok(nominal),
-            _ => Err(CheckStop::from(SemanticCompilerFailure::InvalidResolution)),
-        };
-        Ok(match step {
-            CheckedEffectStep::Field(field) => {
-                SelectedPlaceType::Value(self.struct_field(nominal()?, field)?.ty)
-            }
-            CheckedEffectStep::Deref => SelectedPlaceType::Value(
-                self.box_content(value()?)?
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?,
-            ),
-            CheckedEffectStep::Payload { variant, field } => {
-                SelectedPlaceType::Value(self.enum_payload(nominal()?, variant, field)?.1.ty)
-            }
-            CheckedEffectStep::Index(_) => self.effect_selected_position(selected, false)?,
-            CheckedEffectStep::Page(_) | CheckedEffectStep::Range { .. } => {
-                self.effect_selected_position(selected, true)?
-            }
-            CheckedEffectStep::Part(_) => {
-                let ty = value()?;
-                if matches!(ty, CheckedType::Generic(declaration)
-                    if self.declarations.is_window_type_parameter(declaration)?)
-                {
-                    SelectedPlaceType::UnresolvedWindowElement
-                } else {
-                    SelectedPlaceType::Value(self.container_element_type(ty)?.unwrap_or(ty))
-                }
-            }
-            CheckedEffectStep::Measure(_) => {
-                SelectedPlaceType::Value(CheckedType::Integer(IntegerType::U64))
-            }
-        })
-    }
     /// Select a row position by the same stored element as ordinary path
     /// typing. A segment or page selects a run; indexing a run selects T.
-    pub(super) fn effect_selected_position(
+    fn effect_selected_position(
         &self,
         selected: SelectedPlaceType,
         run: bool,
@@ -2587,28 +2503,61 @@ impl<'unit> TypeContext<'unit> {
             .find(|parameter| parameter.declaration == path.root)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         let mut rendered = parameter.name.clone();
-        let mut selected = SelectedPlaceType::referent(parameter);
+        let mut selected = if parameter.mode.is_range() {
+            SelectedPlaceType::Range(parameter.ty)
+        } else {
+            SelectedPlaceType::Value(parameter.ty)
+        };
         for step in &path.steps {
-            let below = self.effect_step_selected(selected, *step)?;
             match *step {
                 CheckedEffectStep::Field(field) => {
                     let SelectedPlaceType::Value(CheckedType::Nominal(nominal)) = selected else {
                         return Err(SemanticCompilerFailure::InvalidResolution.into());
                     };
+                    let CheckedNominalKind::Struct { fields } = &self.nominal(nominal)?.kind else {
+                        return Err(SemanticCompilerFailure::InvalidResolution.into());
+                    };
+                    let field = fields
+                        .get(field as usize)
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     rendered.push('.');
-                    rendered.push_str(&self.struct_field(nominal, field)?.name);
+                    rendered.push_str(&field.name);
+                    selected = SelectedPlaceType::Value(field.ty);
                 }
-                CheckedEffectStep::Deref => rendered.push_str(".inner"),
+                CheckedEffectStep::Deref => {
+                    let SelectedPlaceType::Value(ty) = selected else {
+                        return Err(SemanticCompilerFailure::InvalidResolution.into());
+                    };
+                    let referent = self
+                        .box_content(ty)?
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                    rendered.push_str(".inner");
+                    selected = SelectedPlaceType::Value(referent);
+                }
                 CheckedEffectStep::Payload { variant, field } => {
                     let SelectedPlaceType::Value(CheckedType::Nominal(nominal)) = selected else {
                         return Err(SemanticCompilerFailure::InvalidResolution.into());
                     };
-                    let (variant, field) = self.enum_payload(nominal, variant, field)?;
+                    let CheckedNominalKind::Enum { variants } = &self.nominal(nominal)?.kind else {
+                        return Err(SemanticCompilerFailure::InvalidResolution.into());
+                    };
+                    let variant = variants
+                        .get(variant as usize)
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                    let field = variant
+                        .fields
+                        .get(field as usize)
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     rendered.push_str(&format!(".{}.{}", variant.name, field.name));
+                    selected = SelectedPlaceType::Value(field.ty);
                 }
                 CheckedEffectStep::Page(index)
                 | CheckedEffectStep::Index(index)
                 | CheckedEffectStep::Range { start: index, .. } => {
+                    selected = self.effect_selected_position(
+                        selected,
+                        !matches!(*step, CheckedEffectStep::Index(_)),
+                    )?;
                     let index = self.declarations.declaration_spelling(index)?;
                     match *step {
                         CheckedEffectStep::Page(_) => {
@@ -2626,15 +2575,25 @@ impl<'unit> TypeContext<'unit> {
                     };
                 }
                 CheckedEffectStep::Part(part) => {
+                    let SelectedPlaceType::Value(ty) = selected else {
+                        return Err(SemanticCompilerFailure::InvalidResolution.into());
+                    };
                     rendered.push('.');
                     rendered.push_str(part.spelling());
+                    selected = if matches!(ty, CheckedType::Generic(declaration)
+                        if self.declarations.is_window_type_parameter(declaration)?)
+                    {
+                        SelectedPlaceType::UnresolvedWindowElement
+                    } else {
+                        SelectedPlaceType::Value(self.container_element_type(ty)?.unwrap_or(ty))
+                    };
                 }
                 CheckedEffectStep::Measure(measure) => {
                     rendered.push('.');
                     rendered.push_str(measure.spelling());
+                    selected = SelectedPlaceType::Value(CheckedType::Integer(IntegerType::U64));
                 }
             }
-            selected = below;
         }
         Ok((rendered, selected))
     }

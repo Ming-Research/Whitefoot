@@ -591,7 +591,7 @@ def relLen : RelClause :=
 def lengthCallee (m : PassMode) : Boundary FTy RelClause :=
   { relCallee [relLen] [] with params := [refP "a" .u8, { refP "b" .u8 with mode := m }, valP "i"] }
 
--- EFF-5: eff5-pos-captured-and-constant-measures-need-no-name. The length of a
+-- EFF-5: eff5-pos-captured-length-needs-no-name. The length of a
 -- range reference was captured where the reference was formed, so its read
 -- joins no comparison; the length of the storage itself does.
 #guard (footprint (lengthCallee .rangeRef) (relArgs "x" "y")).isEmpty
