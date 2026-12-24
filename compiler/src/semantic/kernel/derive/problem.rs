@@ -156,6 +156,11 @@ pub(crate) struct Former<'s, 'f> {
     /// Each read the problem names, in the order it came to name them, with
     /// its base.
     named_reads: Vec<(u32, Key)>,
+    /// The reads of the versions among the problem's first `surveyed` atoms:
+    /// by version, each read's path, its iteration and its value
+    /// ([`super::instances::Reads::survey`]).
+    version_reads: HashMap<Version, Vec<clauses::VersionRead>>,
+    surveyed: usize,
     /// The subscripted reads of the clauses, by the number a clause's
     /// [`super::instances::Key::Read`] gives one.
     clause_reads: Vec<clauses::ClauseRead>,
@@ -217,6 +222,8 @@ impl<'s, 'f> Former<'s, 'f> {
             bases: HashMap::new(),
             read_atoms: HashMap::new(),
             named_reads: Vec::new(),
+            version_reads: HashMap::new(),
+            surveyed: 0,
             clause_reads: Vec::new(),
             clause_read_places: HashMap::new(),
             clause_offsets: HashMap::new(),
@@ -249,6 +256,8 @@ impl<'s, 'f> Former<'s, 'f> {
             bases: self.bases.clone(),
             read_atoms: self.read_atoms.clone(),
             named_reads: self.named_reads.clone(),
+            version_reads: self.version_reads.clone(),
+            surveyed: self.surveyed,
             clause_reads: self.clause_reads.clone(),
             clause_read_places: self.clause_read_places.clone(),
             clause_offsets: HashMap::new(),
@@ -407,10 +416,9 @@ impl<'s, 'f> Former<'s, 'f> {
         *self.bases.entry(base).or_insert(next)
     }
 
-    /// Where `value` is a read of a version along a path with integer
-    /// subscripts, its base, the subscripts left out, and the value of each
-    /// subscript in path order; `None` for any other value.
-    fn read_base(&mut self, copy: u8, value: ValueId) -> Result<Option<(Base, Vec<ValueId>)>, StateFailure> {
+    /// The version `value` is a read of and the path it is read along;
+    /// `None` for any other value.
+    fn version_path(&mut self, value: ValueId) -> Result<Option<(Version, Vec<Step>)>, StateFailure> {
         let (version, path) = match self.state.node(value).clone() {
             Node::Leaf { content, path } => (Version::Content(0, content), path),
             Node::Header { content, path } => (Version::Content(1, content), path),
@@ -421,7 +429,16 @@ impl<'s, 'f> Former<'s, 'f> {
         };
         // An aggregate keeps the slice it was read through, whose element is
         // the base's [REF-4].
-        let path = self.state.element_path(&path)?;
+        Ok(Some((version, self.state.element_path(&path)?)))
+    }
+
+    /// Where `value` is a read of a version along a path with integer
+    /// subscripts, its base, the subscripts left out, and the value of each
+    /// subscript in path order; `None` for any other value.
+    fn read_base(&mut self, copy: u8, value: ValueId) -> Result<Option<(Base, Vec<ValueId>)>, StateFailure> {
+        let Some((version, path)) = self.version_path(value)? else {
+            return Ok(None);
+        };
         if !path.iter().any(|step| matches!(step, Step::Index(_))) {
             return Ok(None);
         }
