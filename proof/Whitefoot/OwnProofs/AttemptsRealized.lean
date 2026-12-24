@@ -853,7 +853,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
     | refBind q ts base =>
       obtain ⟨z, record⟩ := record_access d mem
       obtain ⟨kind, _, _⟩ := z.advance.binding_write record
-      obtain ⟨sa, now, static, fits⟩ := placed_at _ _ _ _ matched z.RowAccess.access_get
+      obtain ⟨sa, now, static, fits⟩ := placed_at _ _ _ _ matched z.access_get
       have write : sa.kind = .write := by
         simp only [accessMatches, Bool.and_eq_true] at fits
         exact (beq_iff_eq.mp fits.1.1.1).symm.trans kind
@@ -902,7 +902,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
       (d.captures pre).accesses + ops.length + args.length at finish
     have here : (RowEvent.accesses x.prior).length = (d.captures pre).accesses + ops.length + j := by omega
     have dest_ : x.access.place = Place.binding d.f.act (tempName "arg" j) := by
-      obtain ⟨sa, now, at', fits⟩ := placed_at _ _ _ _ matched x.RowAccess.access_get
+      obtain ⟨sa, now, at', fits⟩ := placed_at _ _ _ _ matched x.access_get
       rw [here, static j small] at at'
       cases at'
       exact binding_place rfl fits

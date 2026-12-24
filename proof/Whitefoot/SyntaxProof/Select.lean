@@ -894,7 +894,7 @@ theorem mem_bnf {ρ : Rule} (h : ρ ∈ bnf) : ∃ p ∈ grammar, ρ ∈ lowerPr
   exact List.mem_flatMap.mp h
 
 theorem prod_name_mem {q : Production} (hq : q ∈ grammar) : q.name ∈ ntNames :=
-  lhs_mem_ntNames (ρ := { lhs := q.name, rhs := (lowerE q.name [] q.rhs).1 })
+  lhs_mem_ntNames (r := { lhs := q.name, rhs := (lowerE q.name [] q.rhs).1 })
     (by rw [bnf_eq]; exact List.mem_flatMap.mpr ⟨q, hq, List.mem_cons_self ..⟩)
 
 theorem rhs_nt_mem {ρ : Rule} (hρ : ρ ∈ bnf) {m : String} (hm : GramSym.n m ∈ ρ.rhs) : m ∈ ntNames := by
@@ -1772,7 +1772,7 @@ theorem rowsMeet_of {xr yr : Array Nat} {i' x j' y : Nat}
   refine ⟨i', List.mem_range.mpr hi', ?_⟩
   simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.any_eq_true]
   refine ⟨TablesProof.ne_zero_of_testBit hxr, x, mem_maskIndices.mpr ⟨hx, (testBit_overlapMasks hi' hx).mpr ho1⟩, ?_⟩
-  apply TablesProof.ne_zero_of_testBit (j := y)
+  apply TablesProof.ne_zero_of_testBit (k := y)
   rw [Nat.testBit_and, Bool.and_eq_true]
   exact ⟨(testBit_widen _ _).mpr ⟨j', mem_maskIndices.mpr ⟨hj', hxr⟩, (testBit_overlapMasks hj' hy).mpr ho2⟩,
     hyr⟩
@@ -1845,7 +1845,7 @@ theorem choose_exact (hs : GrammarStrongLL2)
       ((ruleAt r).2, select2 (ruleAt r).1 (ruleAt r).2) = true := by
     have hand : ((select2 (ruleAt r).1 (ruleAt r).2).getD x 0 &&&
         maskOf (laOf ((LTree.yieldList kids).map tokSats ++ las) 1)) ≠ 0 := by
-      apply TablesProof.ne_zero_of_testBit (j := y)
+      apply TablesProof.ne_zero_of_testBit (k := y)
       rw [Nat.testBit_and, hsel0, (testBit_maskOf _ _).mpr hy]
       rfl
     have hany : (laOf ((LTree.yieldList kids).map tokSats ++ las) 0).any (fun i =>

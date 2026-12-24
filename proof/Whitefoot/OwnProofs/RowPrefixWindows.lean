@@ -208,7 +208,7 @@ theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
   rw [count, static] at same
   have atStatic := facts pre e other atEvent
   rw [← Option.some.inj same] at atStatic
-  exact ⟨x, count, by simpa only [count] using x.RowAccess.access_get, atStatic⟩
+  exact ⟨x, count, by simpa only [count] using x.access_get, atStatic⟩
 
 omit [DecidableEq Ty] in
 private theorem access_marks {tc : TypeCells Ty} {val : Valuation} {entry now : Store}

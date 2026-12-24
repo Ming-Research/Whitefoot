@@ -170,8 +170,19 @@ theorem func_of_beq {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func
 
 /-- Substitution keeps an argument's kind. -/
 theorem substitute_kind {xs : List Argument} {a b : Argument} (h : substitute xs a = some b) :
-    b.kind = a.kind :=
-  (argumentSubstitution xs a b h).1
+    b.kind = a.kind := by
+  cases a with
+  | typeParam | fnParam =>
+    rw [substitute] at h
+    exact beq_iff_eq.mp (List.mem_filter.mp (List.mem_of_getElem? h)).2
+  | nominal | function =>
+    rw [substitute] at h
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    rfl
+  | _ =>
+    rw [substitute] at h
+    · cases h; rfl
+    all_goals simp
 
 end L3.Selection
 

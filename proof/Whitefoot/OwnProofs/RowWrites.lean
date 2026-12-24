@@ -227,13 +227,13 @@ theorem RowAccess.found {d : RowRun C P Ty} (x : RowAccess d) :
     foundAt d.snapshot (RowEvent.accesses d.events) (RowEvent.accesses x.prior).length =
       x.before.get? x.access.place := by
   have here : d.snapshot (RowEvent.accesses x.prior).length = some x.before := x.path.storeBefore
-  simp only [foundAt, x.RowAccess.access_get, here, Option.bind_eq_bind, Option.bind_some]
+  simp only [foundAt, x.access_get, here, Option.bind_eq_bind, Option.bind_some]
 
 /-- What an access left is the value at its place in the store after it. -/
 theorem RowAccess.left {d : RowRun C P Ty} (x : RowAccess d) :
     leftAt d.snapshot (RowEvent.accesses d.events) (RowEvent.accesses x.prior).length =
       x.after.get? x.access.place := by
-  simp only [leftAt, x.RowAccess.access_get, x.snapshot_after, Option.bind_eq_bind, Option.bind_some]
+  simp only [leftAt, x.access_get, x.snapshot_after, Option.bind_eq_bind, Option.bind_some]
 
 end
 end Kernel

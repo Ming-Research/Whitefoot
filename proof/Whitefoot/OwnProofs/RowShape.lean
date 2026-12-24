@@ -477,8 +477,8 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
   -- each write is at the place its operand's read is at
   obtain ⟨⟨r1, w1, hr1, hw1, same1⟩, ⟨r2, w2, hr2, hw2, same2⟩⟩ := places
   have placeP : x1.access.place = x3.access.place := by
-    have h1 := x1.RowAccess.access_get
-    have h3 := x3.RowAccess.access_get
+    have h1 := x1.access_get
+    have h3 := x3.access_get
     rw [c1, hr1] at h1
     rw [c3, show (d.captures pre).accesses + ((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ :
       SAccess Ty)]) ++ [(⟨.read, resolve (d.captures pre).input q, false, some q⟩ : SAccess Ty)]).length =
@@ -486,8 +486,8 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
     rw [← Option.some.inj h1, ← Option.some.inj h3]
     exact same1
   have placeQ : x2.access.place = x4.access.place := by
-    have h2 := x2.RowAccess.access_get
-    have h4 := x4.RowAccess.access_get
+    have h2 := x2.access_get
+    have h4 := x4.access_get
     rw [c2, show (d.captures pre).accesses + (L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ :
       SAccess Ty)]).length = (d.captures pre).accesses + L.length + 1 by simp [Nat.add_assoc], hr2] at h2
     rw [c4, show (d.captures pre).accesses + (((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ :
@@ -794,15 +794,15 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     rw [c4]
     simp [Nat.add_assoc]
   have acc1 : x1.access = len := by
-    have h := x1.RowAccess.access_get
+    have h := x1.access_get
     rw [c1] at h
     exact Option.some.inj (h.symm.trans (nth 0 len rfl))
   have acc4 : x4.access = take := by
-    have h := x4.RowAccess.access_get
+    have h := x4.access_get
     rw [count4] at h
     exact Option.some.inj (h.symm.trans (nth 3 take rfl))
   have acc5 : x5.access = shorten := by
-    have h := x5.RowAccess.access_get
+    have h := x5.access_get
     rw [c5, four] at h
     exact Option.some.inj (h.symm.trans (nth 4 shorten rfl))
   obtain ⟨_, _, _, operand4⟩ := x4.positions.2 _ _ _ ev4

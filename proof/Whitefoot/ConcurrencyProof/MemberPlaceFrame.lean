@@ -1598,7 +1598,7 @@ theorem joinResults_none {P : Type} {s : StrandId} {r : StrandReach} : ∀ {ids 
     have h : (Except.ok M : Except String (Machine P)) = .ok M' := h
     exact (Except.ok.inj h).symm
   | i :: is, M, M', none_, h => by
-    have rest := fun M' => joinResults_none (r := r) (ids := is) (M := M) (M' := M') fun k hk => none_ k (List.mem_cons_of_mem _ hk)
+    have rest := fun M' => joinResults_none (s := s) (r := r) (ids := is) (M := M) (M' := M') fun k hk => none_ k (List.mem_cons_of_mem _ hk)
     simp only [joinResults] at h
     split at h
     · rename_i y found

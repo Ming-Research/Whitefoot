@@ -20,6 +20,7 @@ namespace Kernel
 namespace StateProof
 namespace HeaderPlaces
 
+open Owned (setAt_reads)
 open Writes (observe_prefix)
 
 variable {σ : StateSetting}
