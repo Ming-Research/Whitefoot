@@ -773,7 +773,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
     rw [same] at typedO fit
     have addressO := CallFill.address_of_typed (fun c eq => by cases eq)
       ((Bool.or_eq_true_iff.mp typedO).resolve_right (by
-        rw [show wordTyped d.R.tc d.store (startTy d) t' (Place.binding g.act x) = false from wordTyped_root]
+        rw [show wordTyped d.R.tc d.store (startTy d.toRowContext) t' (Place.binding g.act x) = false from wordTyped_root]
         simp))
     obtain rfl := Option.some.inj (addressO.symm.trans addressQ)
     have law := lawful d.toRowWhole

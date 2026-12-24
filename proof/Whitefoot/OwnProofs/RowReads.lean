@@ -660,7 +660,7 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
   · obtain ⟨c, hc⟩ := constant
     rw [hc] at root
     refine ⟨T0, ⟨.constant c, []⟩, ov_covers_iff.mpr ⟨hc, List.nil_prefix⟩, ⟨?_, .inl (rooted rfl root)⟩,
-      .constant c, fun n eq => by cases eq, fun q i _ eq =>
+      .constant c, (fun n eq => by cases eq), fun q i _ eq =>
         .inl (ov_covers_iff.mpr ⟨by rw [eq] at hc; exact hc, List.nil_prefix⟩)⟩
     exact constant_fit_of d H.before.consts (by rw [types]; exact root)
   cases kroot : l.known.root with

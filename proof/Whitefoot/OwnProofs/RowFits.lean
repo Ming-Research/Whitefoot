@@ -171,7 +171,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
 /-- A kept descriptor word that held an integer but at the holes `L` holds one
 when the row ends but at `L` and the places the row's control writes. -/
 theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ rowHoles d.m.store d.b d.f.act [])
-    (kept : k.kept z) (word : wordTyped d.R.tc d.m.store (startTy d) U z = true)
+    (kept : k.kept z) (word : wordTyped d.R.tc d.m.store (startTy d.toRowContext) U z = true)
     (fit : holdsFitExcept d.R.tc d.m.store U z L = true) :
     holdsFitExcept d.R.tc d.store U z (d.ctl.pendingDest ++ L) = true := by
   have law := lawful d.toRowWhole
@@ -198,7 +198,7 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
     obtain ⟨t, fitE, typedE⟩ := entry_end d mem
     have ncE : ∀ c, e.root ≠ .constant c := fun c root => nc c ((ov_covers_iff.mp cover).1.trans root)
     obtain ⟨c, i, T, rfl, lt, start⟩ := wordPos_iff.mp (wordPos_of_typed nc word)
-    have base : RowEdit.storageAt d.R.tc d.store (startTy d) c = some T := (chain.storage (l := []) kept).trans start
+    have base : RowEdit.storageAt d.R.tc d.store (startTy d.toRowContext) c = some T := (chain.storage (l := []) kept).trans start
     refine holdsFit_mono (L := d.ctl.pendingDest) (fun h mem => List.mem_append_left _ mem) ?_
     rcases cover_one cover with over | rfl
     · have addressC := (RowEdit.storage_facts base).1

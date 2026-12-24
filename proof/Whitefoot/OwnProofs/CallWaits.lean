@@ -2134,7 +2134,7 @@ theorem CheckedCall.argumentRoots {G : TargetMap}
     (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before)
       d.b d.f.act G (stateBeforeLast d.context d.input d.node.evs) = true)
-    (source : PassedReady d e before G) :
+    (source : PassedReady d.toRowContext e before G) :
     ArgumentRoots d.context before (d.R.rootTy d.st.frames before) d.f.act
       (stateBeforeLast d.context d.input d.node.evs) (callActuals e) := by
   constructor
@@ -3299,7 +3299,7 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
       (∃ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, E.covers H = true) ∧
       ∃ t w, pendingPosition d.R.tc before (d.R.rootTy d.st.frames before) t H = true ∧
         before.get? H = some (.owned w) ∧ fitsTy d.R.tc t w = true) :
-    PassedReady d e before G := by
+    PassedReady d.toRowContext e before G := by
   unfold PassedReady
   intro g _ _ mem valid _ _ _ x lookup _ q target
   have mem' : g ∈ (d.captures d.node.evs.dropLast).input.holders := by
