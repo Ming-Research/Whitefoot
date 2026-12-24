@@ -563,4 +563,46 @@ def sharedStandsFirst (m : Machine Pt) : Bool :=
     let d := { m.drain with strands := m.drain.strands.map Strand.untimed }
     all.all fun n => !alikeB d { n with strands := n.strands.map Strand.untimed }
 
+
+/-! ## Machines whose lists name a strand or a root twice
+
+`Machine.AlikeButCleanup` compares a strand and a root by their first entries,
+so a machine no step makes, with a further entry behind the first, is
+equivalent to a drained one. The steps see that entry: an atomic statement's
+point asks every strand in the list whether it holds the object, and the end
+of an activation names every binding in the store's list. -/
+
+/-- `d` with a further entry for context `[0]`, behind its own, that holds
+the root context's first object. -/
+def hiddenHolder (d : Machine Pt) : Machine Pt :=
+  { d with strands := d.strands ++ [{ id := [0], frames := [], holding := [([], 0)] }] }
+
+/-- `d` with each entry of the store listed twice. -/
+def rootsTwice (d : Machine Pt) : Machine Pt :=
+  { d with store := { d.store with roots := d.store.roots ++ d.store.roots } }
+
+/-- `CleanupExpands` at `m`, for the drained steps from a machine `d`
+equivalent to its drained form. -/
+def expandsFrom (c : Script) (u : Env) (m d : Machine Pt) : Bool :=
+  (drainedSteps c u d).all fun (l, d') =>
+    let m₁ := cleanedBy c u l.source.concerns 60 m
+    match steppedFrom Machine.drain c u m₁ l.source with
+    | some (l', d'') => drainedLabelAlikeB l' l && alikeButCleanupB d'' d'
+    | none => false
+
+-- The script meets the premises. Where the root is about to take effect, its
+-- step is defined at the drained machine and not at the equivalent one.
+#guard cleanupPremisesB closeDuringStatement {}
+#guard (openStates closeDuringStatement {}).any fun m =>
+  let d := m.drain
+  m.ended.isNone && (d.strand? [0]).isSome && alikeButCleanupB d (hiddenHolder d) &&
+    !drainedRespectsAt closeDuringStatement (Env.unordered {}) d (hiddenHolder d)
+-- A join from the equivalent machine names the bindings of the context's
+-- activation twice, which no step of the execution does.
+#guard (openStates closeDuringStatement {}).any fun m =>
+  let d := m.drain
+  m.ended.isNone && alikeButCleanupB d (rootsTwice d) &&
+    expandsFrom closeDuringStatement (Env.unordered {}) m d &&
+    !expandsFrom closeDuringStatement (Env.unordered {}) m (rootsTwice d)
+
 end Probe.DrainedSteps
