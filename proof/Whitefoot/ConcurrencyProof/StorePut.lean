@@ -92,8 +92,6 @@ theorem below_of {s t : Store} {p p' : Place} (same : s.get? p = t.get? p') (d :
   rw [get?_append, get?_append]
   exact congrArg (descend · d) same
 
-/-! ## Agreement at a place -/
-
 /-! ## The same write in both stores -/
 
 /-- Follow the two paths until they separate or one ends. Equal old

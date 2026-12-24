@@ -75,27 +75,17 @@ theorem holder_good (agree : frameAgrees tc val s trace rt b act [] releasing a 
   obtain ⟨⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩, _⟩ := SharesKept.holder_of_frame shared mem valid
   have same : w.held = v := Option.some.inj (known.symm.trans root)
   rw [same] at qualified
-  cases decl : b.decl? z.name with
-  | none => simp [heldFits, decl] at fits
-  | some pair =>
-    obtain ⟨t, mode⟩ := pair
-    cases mode with
-    | own => simp [heldFits, decl] at fits
-    | ref =>
-      simp only [heldFits, decl, Bool.and_eq_true] at fits
-      cases selects : v.sel? with
-      | none => simp [Held.qualified, decl, selects] at qualified
-      | some sel =>
-        simp only [Held.qualified, decl, selects] at qualified
-        rw [selects] at fits
-        obtain ⟨u, typed, each⟩ := RowFormedStep.typed_places qualified
-        obtain ⟨u', typed', fit⟩ := RowFormedStep.selFits_iff.mp fits.1
-        obtain rfl := Option.some.inj (typed.symm.trans typed')
-        have places := (RowFormedStep.held_parts selects).1
-        obtain rfl := Option.some.inj (targets.symm.trans places)
-        refine ⟨v, sel, root, selects, places, fun d hd => ⟨List.all_eq_true.mp exist d hd, fun k hk => ?_⟩⟩
-        obtain rfl := Option.some.inj ((each d hd).symm.trans hk)
-        exact ⟨List.all_eq_true.mp exist d hd, fit d hd⟩
+  obtain ⟨t, sel, decl, selects, placed⟩ := qualified_placed qualified
+  simp only [heldFits, decl, Bool.and_eq_true] at fits
+  rw [selects] at fits
+  obtain ⟨u, typed, each⟩ := RowFormedStep.placed_places placed
+  obtain ⟨u', typed', fit⟩ := RowFormedStep.selFits_iff.mp fits.1
+  obtain rfl := Option.some.inj (typed.symm.trans typed')
+  have places := (RowFormedStep.held_parts selects).1
+  obtain rfl := Option.some.inj (targets.symm.trans places)
+  refine ⟨v, sel, root, selects, places, fun d hd => ?_⟩
+  have there := List.all_eq_true.mp exist d hd
+  exact ⟨there, good_of_placed (each d hd) there (fit d hd)⟩
 
 end Frame
 
@@ -108,7 +98,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
-  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
@@ -152,7 +142,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have saved := (Hold.hold_inv reach).wr st mem o h seen next f callers hm hf x begins
   obtain ⟨t, decl, stateTy⟩ := StepShares.binder_type reach mem hf point body binder saved
   have fit : holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
     have fit := (states m reach.2.2.1 live st mem).1
     have statement : statementAt R.prog R.nodeOf f = some (b, x, p) := by
       simp [statementAt, point, body, atNode, last]
@@ -173,14 +163,14 @@ theorem guardReadsDefined : GuardReadsDefined := by
   -- what each reference variable the guard may read holds
   have holds : ∀ y, FirstEvent.Valid (a.bindRef x [.path ⟨.state x, []⟩]).holders y →
       ∃ v sel, m.store.root? (.binding f.act y) = some v ∧ v.sel? = some sel ∧ ∀ d ∈ sel.places,
-        m.store.placeExists d = true ∧ FormedFit.Good R.tc m.store (R.rootTy st.frames m.store) [] d ∧
+        m.store.placeExists d = true ∧ Sound R.tc m.store (R.rootTy st.frames m.store) d ∧
           ExitFacts.stateHeld [o] d.root := by
     rintro y ⟨z, found, valid⟩
     have name : z.name = y := by simpa using List.find?_some found
     rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with old | new
     · have old : z ∈ a.holders := (List.mem_filter.mp old).1
       obtain ⟨v, sel, root, selects, places, good⟩ := holder_good agree shared old valid
-      refine ⟨v, sel, name ▸ root, selects, fun d hd => ⟨(good d hd).1, (good d hd).2, ?_⟩⟩
+      refine ⟨v, sel, name ▸ root, selects, fun d hd => ⟨(good d hd).1, fun _ => (good d hd).2, ?_⟩⟩
       have away := (((stateRootsHeld C P Ty R m s st reach live hs f top).2 fn j b a point body state).1 z old valid
         v sel.places root places).1 d hd
       rw [free] at away
@@ -193,9 +183,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
       obtain rfl : x = y := name
       refine ⟨_, _, saved, rfl, fun d hd => ?_⟩
       rw [List.mem_singleton.mp hd]
-      refine ⟨present, fun u hu => ?_, List.mem_singleton_self o⟩
-      have ty : R.rootTy st.frames m.store (.state o) = some u := by
-        simpa [RowEdit.addressTy, RowEdit.route] using hu
+      refine ⟨present, root_good rfl fun u ty => ?_, List.mem_singleton_self o⟩
       obtain rfl := Option.some.inj (stateTy.symm.trans ty)
       exact ⟨present, fit⟩
   -- each live binding fits the type it declares
@@ -269,15 +257,11 @@ theorem guardReadsDefined : GuardReadsDefined := by
       own := fun y t _ ty => by
         show b.isOwn y = true
         simp [Body.isOwn, typed y t ty]
-      root := fun y own u hu => by
-        have ty : R.rootTy st.frames m.store (.binding f.act y) = some u := by
-          simpa [RowEdit.addressTy, RowEdit.route, Place.binding] using hu
+      root := fun y own => root_good rfl fun u ty => by
         have alive : y ∈ a.live := ready.2 y own
         exact ⟨(there y alive).1, live_fit fits alive (typed y u ty)⟩
-      constant := fun y _ u hu => by
-        have ty : R.rootTy st.frames m.store (.constant y) = some u := by
-          simpa [RowEdit.addressTy, RowEdit.route] using hu
-        exact ⟨rfl, constantsHeld_fit (constantsHeld_reached reach.2.2.2.1 reach.2.2.1) ty⟩
+      constant := fun y _ => root_good rfl fun u ty =>
+        ⟨rfl, constantsHeld_fit (constantsHeld_reached reach.2.2.2.1 reach.2.2.1) ty⟩
       held := fun y through => by
         obtain ⟨v, _, root, _⟩ := holds y (ready.1 y through)
         have full : m.store.holds (Place.binding f.act y) = true := by

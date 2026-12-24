@@ -81,7 +81,7 @@ def holdersAt (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (G
 
 /-- Whether a location is a cover. -/
 def isCover : Loc T → Bool
-  | .cover _ _ _ => true
+  | .cover _ _ _ _ => true
   | .path _ => false
 
 /-- The analysis's state on entry to a point. -/
@@ -95,11 +95,11 @@ second selects. -/
 def pairAt (tc : TypeCells T) (pr : Query T → Bool) (g h : HolderAt) : Bool × Bool :=
   let same := g.strong.any fun l1 => h.strong.any fun l2 =>
     match l1, l2 with
-    | .cover _ t _, .cover _ u _ => t == u
+    | .cover _ t _ _, .cover _ u _ _ => t == u
     | _, _ => false
   let bad := g.strong.any fun l1 => h.strong.any fun l2 =>
     match l1, l2 with
-    | .cover _ t _, .cover _ u _ =>
+    | .cover _ t _ _, .cover _ u _ _ =>
       t == u && !mayProperPrefix tc pr l1 l2 &&
         g.targets.any fun w => h.targets.any fun x => machineRel.properPrefix w x
     | _, _ => false
@@ -340,7 +340,7 @@ suffix. -/
 def coverIds (ls : List (Loc T)) : List ((Nat × String) × List (StepR T)) :=
   ls.filterMap fun l =>
     match l with
-    | .cover _ t s => some (t, s)
+    | .cover _ t s _ => some (t, s)
     | .path _ => none
 
 /-- The identities a state at node `j` should not hold: one of a head after
@@ -708,7 +708,7 @@ def ringSuffixMoved : Option (List Finding × List Finding) := do
 -- in y's suffix even though its anchor, top, names no symbol.
 example {a : AState T} {y : Holder T} {v v' : Valuation} {st : Store} {act : ActId}
     (hy : y ∈ a.holders) (hv : y.invalid = none)
-    (hl : Loc.cover (B "top") (5, "x") [.index "Ring<Outer>" 0, .field 0] ∈ y.targets)
+    (hl : Loc.cover (B "top") (5, "x") [.index "Ring<Outer>" 0, .field 0] false ∈ y.targets)
     (hc : CapturesCarried cells [] a v v' st act) : v' 0 = v 0 :=
   ((hc y hy hv).2 (by simp)).1 _ hl 0 (by decide)
 
@@ -1167,7 +1167,7 @@ private def pageWitnesses : Option (Bool × Bool × Bool) := do
   let g : TargetMap := fun t => if t == target then some (.one (Place.binding act "w")) else none
   let check := targetsShared cells Sym.own s (pageWindowType act) c.body act g
   let shared := fun (k : Nat) =>
-    let l := Loc.cover (B "w") target [page k]
+    let l := Loc.cover (B "w") target [page k] false
     check { a with holders := [{ h with targets := [l] }] }
   return (check a, shared 1, shared 0)
 
@@ -1180,7 +1180,7 @@ private def pageReplayControls : Option (List (Bool × Bool)) := do
   let x := w.below [Layout.slots, 4]
   let y := w.below [Layout.slots, 5]
   let check := fun (step : StepR T) (base : Place) (ts : List Place) =>
-    let cover := Loc.cover (B "w") (2, "cur") [step]
+    let cover := Loc.cover (B "w") (2, "cur") [step] false
     (locHolds cells Sym.own s act (.path (at_ "w" [step])) ts (some base),
      cover.readsBelow cells Sym.own s (fun _ => some (.one w)) (.range base ts))
   return [check (page 1) w [], check (page 1) w [y], check (page 1) w [y, x],
@@ -1323,7 +1323,7 @@ private def pageAliasSlice (suffix : Option (List (StepR T))) : Option (Bool × 
   let h ← a.holders.find? (·.name == "s")
   let h := match suffix with
     | none => h
-    | some suf => { h with targets := [.cover (B "w") (2, "cur") suf] }
+    | some suf => { h with targets := [.cover (B "w") (2, "cur") suf false] }
   let input := { a with holders := [h] }
   guard (provedPage store act "w" 1)
   let body := { c.body with locals := c.body.locals ++ [("q", "Range<u64>", .ref)] }
@@ -1369,10 +1369,10 @@ private def coveredPageReslice (suffix : List (StepR T)) (useCapture : Bool) : O
       let entries := (seed.atHeader 2 names).holders
       let backs := [(back.atHeader 2 names)]
       (enterHolders 2 ("w" :: seed.live) entries (headerHolders [] entries 2 backs)).map (Holder.atHeader 2 names)
-    else seed.holders.map fun h => { h with targets := [.cover (B "w") (2, h.name) suffix] }
+    else seed.holders.map fun h => { h with targets := [.cover (B "w") (2, h.name) suffix false] }
   let expected := names.map fun n =>
     let anchor := if suffix.isEmpty then direct.atHeader 2 n else B "w"
-    [Loc.cover anchor (2, n) suffix]
+    [Loc.cover anchor (2, n) suffix false]
   guard (holders.map (·.targets) == expected)
   let input := { a with holders }
   let slice := StepR.range "Range<u64>" 0 1
@@ -1435,7 +1435,7 @@ private def coverRebindSlice (viaAlias : Bool) (hi : Sym) (entryProof : Bool) :
   let seed := (passEvents { c with body } a
     [.formRef "s" direct, .formRef "q" direct, .formRef "u" direct]).1
   let holders := seed.holders.map fun h =>
-    { h with targets := [.cover (B "w") (2, h.name) []] }
+    { h with targets := [.cover (B "w") (2, h.name) [] false] }
   let input := { seed with holders, refSubjects := [] }
   let sliced := if viaAlias then "u" else "s"
   let slice := StepR.range "Range<u64>" 0 2
@@ -1728,7 +1728,7 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
     (survives : h ∈ (evStep d.context (d.captures pre).input (.pop p dest)).1.holders)
     (valid : h.invalid = none)
     (selected : (s.root? (.binding d.f.act h.name)).bind Held.sel? = some y) :
-    RowComparison.NoProper (.one k.window) y :=
+    (∃ i < Layout.slots, y = .one (k.window.below [i])) ∨ RowComparison.NoProper (.one k.window) y :=
   RowPop.window_noProper k events boundary shared member survives valid selected
 
 /-! ## A temporary overwritten before handoff
@@ -2475,10 +2475,10 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
   let e ← node.evs.head?
   let h ← a.holders.find? (·.name == "y")
   let l ← h.targets.find? fun
-    | .cover _ t _ => t == (3, "cur")
+    | .cover _ t _ _ => t == (3, "cur")
     | _ => false
   let p ← h.targets.find? fun
-    | .cover _ t _ => t == (3, "recRef")
+    | .cover _ t _ _ => t == (3, "recRef")
     | _ => false
   let held ← m.store.root? (.binding f.act h.name)
   let ts ← held.targets
@@ -2647,11 +2647,11 @@ private def referentWalks : List (List Bool) :=
   let body : Body T := {locals := [("x", "Pair", .own), ("r", "u64", .ref)]}
   let write : Access := { kind := .write, place := p }
   let locs : List (Loc T) := [.path (at_ "x" [.field 0]), .path (at_ "x" [.field 0, .deref]),
-    .cover (B "x") (1, "cur") [.field 0], .cover (B "x") (1, "cur") [.field 0, .deref]]
+    .cover (B "x") (1, "cur") [.field 0] false, .cover (B "x") (1, "cur") [.field 0, .deref] false]
   locs.map fun l =>
     let w : RowSelection T := ⟨.ref p, [p], l⟩
     [locHolds cells Sym.own s oneAct l [p] none, l.readsBelow cells Sym.own s G w.held,
-      w.held.qualified cells s rt body "r" && l.knownTyped cells Sym.own s rt oneAct &&
+      w.held.qualified cells s rt body { name := "r", targets := [l] } && l.knownTyped cells Sym.own s rt oneAct &&
         l.typedBelow cells Sym.own s rt G w.held,
       keepsTests [] [] write w, wordsKept cells Sym.own s oneAct "r" write w,
       argLocHolds cells Sym.own s oneAct l [p] none]
@@ -2749,7 +2749,7 @@ private def nestedAlternatives (empty : Bool) : List Bool :=
   let b : Body T := { locals := [("a", outer, .own), ("r", ty, .ref)] }
   let G : TargetMap := fun _ => some (.one q)
   let steps := fun t => [StepR.index outer 0, if empty then .range t 1 1 else .index t 0]
-  let alternative := fun t u => Loc.cover (at_ "a" (steps t)) (1, "cur") (steps u)
+  let alternative := fun t u => Loc.cover (at_ "a" (steps t)) (1, "cur") (steps u) false
   let partials := [alternative "Slots<u64>" "Array<u64>", alternative "Array<u64>" "Slots<u64>"]
   let good := alternative "Slots<u64>" "Slots<u64>"
   let shared := fun ls => targetsShared tc Sym.own s rt b oneAct G

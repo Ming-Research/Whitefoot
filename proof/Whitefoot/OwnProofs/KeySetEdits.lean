@@ -48,8 +48,8 @@ theorem step_reads (law : LawfulCells tc) (st : StoreEdits.Step k tc rt s p t)
     · exact .inr (.inr (.inl typed))
     · refine .inr (.inr (.inr ⟨q', T, rfl, len, storage, ?_⟩))
       refine RowPop.storage_excluded (w := keySelection q l) rfl reads.selects
-        (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads) (fun z hz => ?_)
-        (none q')
+        (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads)
+        ⟨fun z hz => .inl ?_, none q'⟩
       rw [List.mem_singleton.mp hz]
       exact RowEditClass.proper_of_covers (clear (away _ kept))
   obtain ⟨holds, typed, below⟩ := RowEdit.selection_edit (a := { kind := .write, place := p })
