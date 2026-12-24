@@ -181,6 +181,42 @@ SCRIPT
     test ! -e "$dir/lock"
 }
 
+# Each wait gives up at its bound, with its message, and an event that comes
+# late still passes. A stand-in for sleep counts the polls, so each case takes
+# no time and its count is the bound itself.
+group_waits() {
+    (
+        sleeps=0
+        sleep() { sleeps=$((sleeps + 1)); }
+        status=0
+        appears "$dir/never" 2> "$dir/never.log" || status=$?
+        test "$status" -eq 1
+        test "$(cat "$dir/never.log")" = "$dir/never was not written"
+        test "$sleeps" -eq 5999
+
+        sleeps=0
+        sleep() { sleeps=$((sleeps + 1)); if [ "$sleeps" -eq 600 ]; then echo late > "$dir/late"; fi; }
+        appears "$dir/late"
+        test "$sleeps" -eq 600
+
+        sleeps=0
+        sleep() { sleeps=$((sleeps + 1)); }
+        echo "$$" > "$dir/live"
+        status=0
+        gone "$dir/live" 2> "$dir/live.log" || status=$?
+        test "$status" -eq 1
+        test "$(cat "$dir/live.log")" = "process $$ of $dir/live is still running"
+        test "$sleeps" -eq 5999
+
+        sh -c 'exit 0' & dead=$!
+        wait "$dead"
+        echo "$dead" > "$dir/dead"
+        sleeps=0
+        gone "$dir/dead"
+        test "$sleeps" -eq 0
+    )
+}
+
 # Emulate the platform seen by the wrapper, so every CI host checks Linux,
 # macOS and Windows budget policy without changing the real command's host.
 # An external command, not a shell function: a POSIX shell may keep the
@@ -1392,7 +1428,7 @@ group_scale() {
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
-for group in timeout grace cancelled signal orphan stop_report status exclusion parallelism \
+for group in timeout grace cancelled signal orphan stop_report waits status exclusion parallelism \
     comparison_interpreter comparison_firn \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale \

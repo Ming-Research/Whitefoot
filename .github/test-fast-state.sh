@@ -533,4 +533,42 @@ test -d "$root/302"
 test -d "$root/manual"
 test -d "$root/main"
 test -d "$root/box"
+
+# The two waits give up at their bound, with their message. A lock given back,
+# or a run seen blocked, at a later poll still passes. Stand-ins count the
+# polls, so each case takes no time and its count is the bound itself.
+(
+    lock=$work/waits.lock
+    : > "$lock"
+    flocks=0 sleeps=0 greps=0 late=0
+    sleep() { sleeps=$((sleeps + 1)); }
+    flock() { flocks=$((flocks + 1)); [ "$flocks" -gt "$late" ]; }
+    grep() { greps=$((greps + 1)); [ "$greps" -gt "$late" ]; }
+
+    late=100000
+    status=0
+    free "$lock" 2> "$work/waits.log" || status=$?
+    test "$status" -eq 1
+    test "$(cat "$work/waits.log")" = "the lock $lock was not given back"
+    test "$flocks" -eq 1200
+    test "$sleeps" -eq 1200
+
+    flocks=0 sleeps=0 late=599
+    free "$lock"
+    test "$flocks" -eq 600
+    test "$sleeps" -eq 599
+
+    greps=0 sleeps=0 late=100000
+    status=0
+    blocked "$lock" 2> "$work/waits.log" || status=$?
+    test "$status" -eq 1
+    test "$(cat "$work/waits.log")" = "no run is blocked on the lock $lock"
+    test "$greps" -eq 1200
+    test "$sleeps" -eq 1200
+
+    greps=0 sleeps=0 late=599
+    blocked "$lock"
+    test "$greps" -eq 600
+    test "$sleeps" -eq 599
+)
 echo "test-fast-state: ok"
