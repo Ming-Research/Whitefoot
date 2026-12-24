@@ -169,7 +169,6 @@ the table-class lines. The first column names the block whose merge makes the
 draft compiler reach the line.
 
 ```jsonl
-{"id": "op5-pos-redundant-explicit-use-needed", "target": {"kind": "reject", "rule": "OP-5"}, "rules": ["OP-5", "PRF-1", "OP-17"], "class": "now-redundant", "why": "The condition abc <= capabc needs three weighted premises, which AUTO's two-premise family did not reach and the one derivation does: the bounds alone decide it true (prototype run 47801360433, condition decided-true, reference decided-true), so OP-5 rejects it as decided, and deleting the test removes no fact a later obligation could use (OP-5 line 1252). Ground: the owner's 2026-12-06 rule (conditions by the bounds alone). Pair: op5-pos-redundant-explicit-use-needed-test-deleted."}
 ```
 
 | Line | Block that moves it | Section 6 kind |

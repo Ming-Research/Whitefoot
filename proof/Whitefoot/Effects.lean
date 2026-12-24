@@ -118,7 +118,10 @@ inductive Eff1Why where
   | notCanonical
   deriving DecidableEq, Repr
 
--- spec EFF-1 3da8a57bf4251d13
+-- spec EFF-1 c064af8242a7634f
+-- spec EFF-1 c62f9ec3e293f0b9
+-- spec EFF-1 bf5827a91430360b
+-- spec EFF-1 cdb402c72c2051b8
 /-- An EFF-1 rejection, at the entry of this place in written order. -/
 structure Eff1Fail where
   entry : Nat

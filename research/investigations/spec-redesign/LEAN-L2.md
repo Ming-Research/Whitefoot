@@ -192,15 +192,12 @@ In `tests/conformance/next/ledger/t5.jsonl`, replacing the entries there,
 when the draft front end judges reserved names in TYPE-6's inventory [OP-7]:
 
 ```
-{"id": "form3-neg-counted-operation-name", "target": {"kind": "reject", "rule": "TYPE-6"}, "rules": ["TYPE-6", "OP-7"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: OP-1 splits among OP-17 and OP-7, and OP-7 holds the reservation; `cvt` is a reserved name, the dotless spelling of an operation family [OP-7], and a loop binding is a covered role, so TYPE-6's inventory rejects it [OP-7]; as a lower word it satisfies IDENT, so it derives and no FORM-3 condition fails."}
-{"id": "form3-neg-counted-mode-name", "target": {"kind": "reject", "rule": "TYPE-6"}, "rules": ["TYPE-6", "OP-7"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: OP-1 splits among OP-17 and OP-7, and OP-7 holds the reservation; `checked` is a reserved name, a mode word [OP-7], and a loop binding is a covered role, so TYPE-6's inventory rejects it [OP-7]; as a lower word it satisfies IDENT, so it derives and no FORM-3 condition fails."}
 ```
 
 In `tests/conformance/next/ledger/t8.jsonl`, replacing the entry there, at
 the same time:
 
 ```
-{"id": "form3-neg-nearest-field", "target": {"kind": "reject", "rule": "TYPE-6"}, "rules": ["TYPE-6", "OP-7"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: `nearest` is a reserved name, a mode word [OP-7], and a field is a covered role, so TYPE-6's inventory rejects it [OP-7]; as a lower word it satisfies IDENT, so it derives and no FORM-3 condition fails."}
 ```
 
 In `tests/conformance/next/ledger/t8.jsonl`, the first replacing the entry
@@ -208,11 +205,6 @@ there, when the draft front end derives relations by chapter 10's grammar and
 judges REL-5:
 
 ```
-{"id": "gram9-neg-range-binder-call", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1", "REL-2"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a range binder's endpoints are affine expressions, which admit a call [REL-1], and GRAM-9 restricts neither endpoint, so the source derives; a function's result is no value REL-2 admits, so REL-5's first condition rejects the call in the semantic stage."}
-{"id": "range1-neg-bool-guard-integer", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a guard is a relation, and a relation may be one affine expression alone, so the source derives [REL-1]; an integer read alone is no atom REL-1 admits, so REL-5's first condition rejects it in the semantic stage."}
-{"id": "range1-neg-bool-guard-reference", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a guard is a relation, and a relation may be one affine expression alone, so the source derives [REL-1]; a Bool read alone is no atom REL-1 admits, so REL-5's first condition rejects it in the semantic stage."}
-{"id": "range1-neg-bool-guard-compound", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a guard is a relation, and a relation may be one affine expression alone, so the source derives [REL-1]; an integer sum alone is no atom REL-1 admits, so REL-5's first condition rejects it in the semantic stage."}
-{"id": "range1-neg-bool-guard-bare-bool", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a guard is a relation, and a relation may be one affine expression alone, so the source derives [REL-1]; a Bool read alone is no atom REL-1 admits, so REL-5's first condition rejects it in the semantic stage."}
 ```
 
 ## What exercises each construct row

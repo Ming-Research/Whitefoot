@@ -18,6 +18,7 @@ fail it with the message that names the fault.
 """
 
 from pathlib import Path
+from typing import NamedTuple
 import json
 import re
 import shutil
@@ -32,6 +33,7 @@ CORE = Path("spec/next/kernel-spec.md")
 APPENDIX = Path("spec/next/kernel-appendix.md")
 RULES = Path("spec/next/rules")
 LEDGER = Path("tests/conformance/next/ledger")
+READY = Path("tests/conformance/next/ready")
 NEXT_CASES = Path("tests/conformance/next/cases")
 MANIFEST = Path("tests/conformance/manifest.jsonl")
 CASES = Path("tests/conformance/cases")
@@ -744,33 +746,73 @@ def map_errors(rows, active):
     return files, errors
 
 
+class Route(NamedTuple):
+    """Where a case that cites an old id maps: the id's distinct surviving
+    destinations, in map order, and whether the id is ambiguous, so that the
+    map alone does not say which rule such a case exercises (README, "A
+    case's rules")."""
+    to: list
+    ambiguous: bool
+
+
 def destinations(rows):
-    """Each old id's distinct surviving destinations, in map order (README)."""
-    result = {}
+    """Each old id's Route.
+
+    An id is ambiguous where it has several destinations, and where part of
+    its block retires while the rest merges into or becomes another rule: the
+    case may exercise the part that is gone.
+    """
+    targets, partly_retired = {}, set()
     for _, _, old, _, disposition, new in rows:
         if old == "-":
             continue
-        targets = result.setdefault(old, [])
-        if disposition != "retire" and new not in targets:
-            targets.append(new)
-    return result
+        to = targets.setdefault(old, [])
+        if disposition == "retire":
+            partly_retired.add(old)
+        elif new not in to:
+            to.append(new)
+    return {old: Route(to, len(to) > 1 or (len(to) == 1 and old in partly_retired and to != [old]))
+            for old, to in targets.items()}
 
 
 def mapped_rules(case_rules, routes):
     """A manifest case's cited ids in the redesigned language (README).
 
-    Gives the mapped list and the cited ids with several destinations. A case
-    that cites such an id has no mapped list of its own: its ledger entry
+    Gives the mapped list and the ambiguous ids cited. A case that cites such
+    an id has no mapped list of its own: its ledger entry or its ready line
     names the new ids, and it is never spread over every destination.
     """
     result, ambiguous = [], []
     for rule in case_rules:
-        targets = routes.get(rule, [rule])
-        if len(targets) > 1:
+        to, unsettled = routes.get(rule, Route([rule], False))
+        if unsettled:
             ambiguous.append(rule)
-        elif targets and targets[0] not in result:
-            result.append(targets[0])
+        elif to and to[0] not in result:
+            result.append(to[0])
     return result, ambiguous
+
+
+class Draft(NamedTuple):
+    """What the draft and the rule map say that judging a ledger line reads."""
+    known: set  # the ids the draft defines or the map reserves
+    routes: dict  # each old id's Route
+    silent: set  # the defined rules whose Rejection line is `none`
+    semantic: set  # the defined rules whose text names the semantic stage
+
+
+def target_rules(expect):
+    """The rules a reject EXPECT names, each once, in order."""
+    if not isinstance(expect, dict) or expect.get("kind") != "reject":
+        return []
+    named = expect.get("diagnostics")
+    rules = [item.get("rule") for item in named if isinstance(item, dict)] if named else [expect.get("rule")]
+    return list(dict.fromkeys(rules))
+
+
+def silent_errors(case_id, expect, draft):
+    """A rejection cites a rule that rejects: not one whose Rejection line is `none`."""
+    return [f"{case_id}: the target rejects by {rule}, whose Rejection line is none"
+            for rule in target_rules(expect) if rule in draft.silent]
 
 
 def key_errors(label, key):
@@ -813,13 +855,16 @@ def obligation_errors(where, obligations):
     return errors
 
 
-def read_ledger(root):
-    """The ledger's entries by case id, and the errors of each line's form."""
+def read_ledger(root, part=LEDGER):
+    """The lines by case id of the ledger, or of the ready lines when `part` is
+    READY, and the errors of each line's form. A ready line has the ledger's
+    form and says in `waits` what its target waits for."""
     errors, entries = [], {}
-    directory = root / LEDGER
+    kind, waits = ("ready line", {"waits"}) if part == READY else ("ledger entry", set())
+    directory = root / part
     for path in sorted(directory.glob("*.jsonl")) if directory.is_dir() else []:
         for number, line in enumerate(path.read_text().splitlines(), 1):
-            where = f"{LEDGER / path.name}:{number}"
+            where = f"{part / path.name}:{number}"
             if not line.strip():
                 continue
             try:
@@ -831,10 +876,11 @@ def read_ledger(root):
                 continue
             fields = set(entry)
             verdict = ("target" in fields) + ("removed" in fields)
-            allowed = {"id", "class", "why", "rules", "obligations", "target", "removed", "replaced_by"}
-            if not {"id", "class", "why"} <= fields or fields - allowed:
-                errors.append(f"{where}: fields must be id, target or removed, class, why "
-                              "and optional replaced_by, rules and obligations")
+            needed = {"id", "class", "why"} | waits
+            allowed = needed | {"rules", "obligations", "target", "removed", "replaced_by"}
+            if not needed <= fields or fields - allowed:
+                errors.append(f"{where}: fields must be id, target or removed, class, why"
+                              + (", waits" if waits else "") + " and optional replaced_by, rules and obligations")
                 continue
             if verdict != 1:
                 errors.append(f"{where}: an entry has exactly one of target and removed")
@@ -847,91 +893,153 @@ def read_ledger(root):
                 errors.append(f"{where}: replaced_by belongs to a removed entry")
                 continue
             case_id = entry["id"]
-            if not isinstance(case_id, str) or not isinstance(entry["why"], str) or not entry["why"]:
-                errors.append(f"{where}: id and why must be nonempty strings")
+            words = [entry[field] for field in ["id", "why", *sorted(waits)]]
+            if not all(isinstance(word, str) and word.strip() for word in words):
+                errors.append(f"{where}: id and why{' and waits' if waits else ''} must be nonempty strings")
                 continue
             if entry["class"] not in CLASSES:
                 errors.append(f"{where}: unknown class {entry['class']!r}")
             if "obligations" in fields:
                 errors += obligation_errors(where, entry["obligations"])
             if case_id in entries:
-                errors.append(f"{where}: case {case_id} already has a ledger entry at {entries[case_id][0]}")
+                errors.append(f"{where}: case {case_id} already has a {kind} at {entries[case_id][0]}")
                 continue
             entries[case_id] = (where, entry)
     return entries, errors
 
 
-def ledger_errors(root, known, routes):
-    """Each entry against the manifest and the map, and the cases still owed."""
-    entries, errors = read_ledger(root)
+class Suite(NamedTuple):
+    """The manifest's cases by id and both directories' case sources."""
+    manifest: dict
+    sources: set
+    next_sources: set
+    root: Path
+
+    def new_source(self, case_id):
+        return f"{case_id}.wf" in self.next_sources or f"{case_id}/" in self.next_sources
+
+    def sources_of(self, case_id):
+        """The source names a case is validated against, and their directory."""
+        if case_id in self.manifest:
+            return self.sources, self.root / CASES
+        return self.next_sources, self.root / NEXT_CASES
+
+
+def read_suite(root):
     cases, _ = load_manifest(root / MANIFEST)
-    manifest = {case.get("id"): case for case in cases}
     next_cases = root / NEXT_CASES
-    next_sources = runner.case_source_names(next_cases) if next_cases.is_dir() else set()
-    manifest_sources = runner.case_source_names(root / CASES)
-    new_cases = {case_id for case_id, (_, entry) in entries.items() if entry["class"] == "new-case"}
-    for case_id, (where, entry) in entries.items():
-        in_manifest = case_id in manifest
-        has_new_source = f"{case_id}.wf" in next_sources or f"{case_id}/" in next_sources
-        if not in_manifest and not has_new_source:
-            errors.append(f"{where}: case {case_id} names no manifest case and no case source in {NEXT_CASES}")
+    return Suite({case.get("id"): case for case in cases}, runner.case_source_names(root / CASES),
+                 runner.case_source_names(next_cases) if next_cases.is_dir() else set(), root)
+
+
+def line_errors(where, entry, suite, draft, new_cases):
+    """One ledger entry or ready line against the manifest, the sources and the
+    map; `new_cases` are the ids a `replaced_by` may name."""
+    case_id = entry["id"]
+    in_manifest = case_id in suite.manifest
+    if not in_manifest and not suite.new_source(case_id):
+        return [f"{where}: case {case_id} names no manifest case and no case source in {NEXT_CASES}"]
+    if entry["class"] == "new-case" and in_manifest:
+        return [f"{where}: new-case entry {case_id} has a manifest case"]
+    if entry["class"] != "new-case" and not in_manifest:
+        return [f"{where}: case {case_id} has no manifest case and is not a new-case entry"]
+    cited = suite.manifest[case_id].get("rules") or [] if in_manifest else []
+    if "removed" in entry:
+        if entry["class"] == "new-case":
+            return [f"{where}: a new-case entry is not removed"]
+        replaced = entry["replaced_by"]
+        if not isinstance(replaced, list) or not all(isinstance(r, str) for r in replaced):
+            return [f"{where}: replaced_by must be a list of case ids"]
+        errors = [f"{where}: replacement {replacement} has no new-case entry"
+                  for replacement in replaced if replacement not in new_cases]
+        if not replaced:
+            if entry["class"] != "capability-retired":
+                errors.append(f"{where}: an empty replacement needs class capability-retired")
+            if not any(rule in draft.routes and not draft.routes[rule].to for rule in cited):
+                errors.append(f"{where}: an empty replacement needs a cited rule that retires whole")
+        return errors
+    if "rules" in entry:
+        rules = entry["rules"]
+    else:
+        rules, ambiguous = mapped_rules(cited, draft.routes)
+        if ambiguous:
+            return [f"{where}: {case_id} cites {', '.join(ambiguous)}, which the map alone does not "
+                    "settle; the entry must give rules"]
+    sources, directory = suite.sources_of(case_id)
+    found = runner.expectation_errors(case_id, entry["target"], rules, draft.known, sources, directory)
+    return [f"{where}: {error}" for error in found + silent_errors(case_id, entry["target"], draft)]
+
+
+def is_owed(case, suite, draft):
+    """Whether a manifest case's mapped verdict does not stand by itself: it
+    cites an ambiguous id, fails the runner's validation, or rejects by a rule
+    that rejects nothing. Gives that and whether an ambiguous id is the reason."""
+    rules, ambiguous = mapped_rules(case.get("rules") or [], draft.routes)
+    if ambiguous:
+        return True, True
+    expect = case.get("expect")
+    mapped = [rule for item in rejections(expect, draft.routes) for rule in item["rules"]]
+    return bool(runner.expectation_errors(case["id"], expect, rules, draft.known, suite.sources, suite.root / CASES)
+                or any(rule in draft.silent for rule in mapped)), False
+
+
+def poses_obligation(entry, draft):
+    """Whether an entry's verdict comes from the semantic stage, where
+    obligations are: every one but a rejection by rules judged before it."""
+    rules = target_rules(entry.get("target"))
+    return not rules or any(rule in draft.semantic for rule in rules)
+
+
+def ledger_errors(root, draft):
+    """Each entry and ready line against the manifest, the map and each other,
+    and how many there are: the entries, the ready lines, and the manifest
+    cases whose verdict only a ready line gives, those citing an ambiguous id
+    counted apart."""
+    entries, errors = read_ledger(root)
+    ready, malformed = read_ledger(root, READY)
+    errors += malformed
+    suite = read_suite(root)
+    in_ledger, in_either = (
+        {case_id for part in parts for case_id, (_, entry) in part.items() if entry["class"] == "new-case"}
+        for parts in ((entries,), (entries, ready)))
+    for where, entry in entries.values():
+        errors += line_errors(where, entry, suite, draft, in_ledger)
+    for case_id, (where, line) in ready.items():
+        errors += line_errors(where, line, suite, draft, in_either)
+        if case_id not in entries:
             continue
-        if entry["class"] == "new-case" and in_manifest:
-            errors.append(f"{where}: new-case entry {case_id} has a manifest case")
-            continue
-        if entry["class"] != "new-case" and not in_manifest:
-            errors.append(f"{where}: case {case_id} has no manifest case and is not a new-case entry")
-            continue
-        cited = manifest[case_id].get("rules") or [] if in_manifest else []
-        if "removed" in entry:
-            if entry["class"] == "new-case":
-                errors.append(f"{where}: a new-case entry is not removed")
-                continue
-            replaced = entry["replaced_by"]
-            if not isinstance(replaced, list) or not all(isinstance(r, str) for r in replaced):
-                errors.append(f"{where}: replaced_by must be a list of case ids")
-                continue
-            for replacement in replaced:
-                if replacement not in new_cases:
-                    errors.append(f"{where}: replacement {replacement} has no new-case entry")
-            if not replaced:
-                if entry["class"] != "capability-retired":
-                    errors.append(f"{where}: an empty replacement needs class capability-retired")
-                if not any(rule in routes and not routes[rule] for rule in cited):
-                    errors.append(f"{where}: an empty replacement needs a cited rule that retires whole")
-            continue
-        if "rules" in entry:
-            rules = entry["rules"]
-        else:
-            rules, ambiguous = mapped_rules(cited, routes)
-            if ambiguous:
-                errors.append(f"{where}: {case_id} cites {', '.join(ambiguous)}, which has several "
-                              "destinations; the entry must give rules")
-                continue
-        sources, cases_dir = ((manifest_sources, root / CASES) if in_manifest
-                              else (next_sources, next_cases))
-        for error in runner.expectation_errors(case_id, entry["target"], rules, known,
-                                               sources, cases_dir):
-            errors.append(f"{where}: {error}")
-    owed = ambiguous_owed = 0
-    for case_id, case in manifest.items():
+        # The entry holds what the draft's rules reach today and the ready line
+        # what the draft's text gives, so the two differ; the obligation that
+        # differs is written down for the side-by-side comparison.
+        _, entry = entries[case_id]
+        if all(entry.get(field) == line.get(field) for field in ("target", "removed", "replaced_by")):
+            errors.append(f"{where}: case {case_id}'s ledger entry has the ready line's target; delete the ready line")
+        elif "obligations" not in entry and poses_obligation(entry, draft):
+            errors.append(f"{where}: case {case_id} also has a ledger entry, which must pair the obligation the "
+                          "two targets differ in")
+    for name in sorted(suite.next_sources):
+        case_id = name.removesuffix(".wf").removesuffix("/")
+        if case_id not in entries and case_id not in ready:
+            errors.append(f"{NEXT_CASES / case_id}: no ledger entry and no ready line names this case")
+    waiting = waiting_ambiguous = 0
+    for case_id, case in suite.manifest.items():
         if case_id in entries:
             continue
-        rules, ambiguous = mapped_rules(case.get("rules") or [], routes)
-        if ambiguous:
-            owed += 1
-            ambiguous_owed += 1
-        elif runner.expectation_errors(case_id, case.get("expect"), rules, known,
-                                       manifest_sources, root / CASES):
-            owed += 1
-    return len(entries), owed, ambiguous_owed, errors
+        owed, ambiguous = is_owed(case, suite, draft)
+        if owed and case_id not in ready:
+            errors.append(f"{MANIFEST}: case {case_id} needs a ledger entry or a ready line: "
+                          + ("it cites an id the map alone does not settle" if ambiguous
+                             else "its mapped verdict does not stand under the draft's rules"))
+        waiting += owed
+        waiting_ambiguous += ambiguous
+    return len(entries), len(ready), waiting, waiting_ambiguous, errors
 
 
 def rejections(expect, routes):
     """Each rejection an EXPECT names, its rule mapped through `routes`.
 
     A rejection gives the ids its rule maps to (several where the map splits
-    the rule), and, for an entry of the `diagnostics` form or a pinned span,
+    the rule, and none where it retires), and, for an entry of the `diagnostics` form or a pinned span,
     the source ordinal and the first byte it names; an accept or run EXPECT
     names none. An EXPECT a ledger entry gives is in new ids already, so it is
     read with no routes.
@@ -941,7 +1049,7 @@ def rejections(expect, routes):
     named = expect.get("diagnostics") or [
         {"rule": expect.get("rule"), "source_ordinal": 0 if "span" in expect else None,
          "byte_start": expect["span"]["start"] if "span" in expect else None}]
-    return [{"rules": routes.get(item.get("rule"), [item.get("rule")]),
+    return [{"rules": routes[item.get("rule")].to if item.get("rule") in routes else [item.get("rule")],
              "source_ordinal": item.get("source_ordinal"), "byte_start": item.get("byte_start")}
             for item in named if isinstance(item, dict)]
 
@@ -1098,13 +1206,12 @@ def load_manifest(path):
 
 def check(root):
     """Every fault found, and a summary line when there is none."""
-    errors, summary, _, _ = checked(root)
+    errors, summary, _ = checked(root)
     return errors, summary
 
 
 def checked(root):
-    """check's faults and summary, with the rule ids the draft knows and each
-    old id's destinations, which the overlay reads."""
+    """check's faults and summary, with what the overlay reads of the draft."""
     errors = []
     texts = {}
     for path, expected in ((CORE, CORE_HEADINGS), (APPENDIX, APPENDIX_HEADINGS)):
@@ -1114,7 +1221,7 @@ def checked(root):
         texts[path] = (root / path).read_text()
         errors += headings(str(path), texts[path], expected)
     if len(texts) != 2:
-        return errors, None, set(), {}
+        return errors, None, Draft(set(), {}, set(), set())
 
     active = {rule: len(lines) for rule, _, _, lines in
               blocks_of(runner.active_spec_text(root))}
@@ -1136,10 +1243,12 @@ def checked(root):
             return f"{path}:{number}"
         errors.append(re.sub(r"specification line ([0-9]+)", located, str(error)))
 
-    written = 0
+    written, silent, semantic = 0, set(), set()
     for path in (CORE, APPENDIX):
         blocks = blocks_of(texts[path])
         written += len(blocks)
+        silent |= {rule for rule, _, _, lines in blocks if lines[-1] == "Rejection: none."}
+        semantic |= {rule for rule, _, _, lines in blocks if any("semantic stage" in line for line in lines)}
         errors += form_errors(str(path), blocks)
         for rule, part, _, _ in blocks:
             if rule not in reserved:
@@ -1156,64 +1265,61 @@ def checked(root):
     errors += constructs
     errors += name_errors(core, vocabulary)
 
-    known = defined | set(reserved)
-    routes = destinations(rows)
-    entries, owed, ambiguous, ledger = ledger_errors(root, known, routes)
+    draft = Draft(defined | set(reserved), destinations(rows), silent, semantic)
+    entries, ready, waiting, ambiguous, ledger = ledger_errors(root, draft)
     errors += ledger
     sub = sum(1 for rule in active if "." in rule)
     summary = (f"spec-next: {len(rows)} map rows cover {len(active)} rule blocks "
                f"({len(active) - sub} rules, {sub} sub-ids); {len(reserved)} reserved ids, "
                f"{written} rules written, {property_rows} type property rows, "
-               f"{records} host module records equal to {LIBRARY}, {entries} ledger entries; "
-               f"{owed} manifest cases still owe a ledger entry, "
-               f"{ambiguous} of them citing a rule with several destinations")
-    return errors, summary, known, routes
+               f"{records} host module records equal to {LIBRARY}, {entries} ledger entries, "
+               f"{ready} ready lines; {waiting} manifest cases owe a ledger entry and wait in a ready line, "
+               f"{ambiguous} of them citing an id the map alone does not settle")
+    return errors, summary, draft
 
 
-def overlay(root, known, routes):
+def overlay(root, draft):
     """The overlaid verdict table (README, "The overlay"), one line per case.
 
     Each line gives a case's id; its source relative to the repository, a
-    `.wf` file or a module-form directory; its `expect` and `rules`, its
-    ledger entry's target and rules when it has one, else the manifest's
-    EXPECT and the mapped rules; whether it is `owed`, having no entry while
-    its overlay fails the runner's validation or cites an id with several
-    destinations; those `destinations` for each such cited id; and its
-    `rejections`. A removed case has no line, and a `new-case` entry's case
-    has one, its source under `NEXT_CASES`. The Lean model reads this table
-    through `proof/Overlay.lean` (`lake exe syntax`, `lake exe runs`) and keeps
-    no map or ledger logic of its own, so the overlay is defined only here.
+    `.wf` file or a module-form directory; its `expect` and `rules`, those of
+    its ready line, else of its ledger entry, else the manifest's EXPECT and
+    the mapped rules; whether it is `owed`, having no line of either kind
+    while its mapped verdict does not stand; the `destinations` of each
+    ambiguous id it cites; and its `rejections`. A ready line goes first
+    because it gives the draft's text's verdict where the entry gives the one
+    reached today. A case the line that counts removes has no line here, and a
+    `new-case` line's case has one, its source under `NEXT_CASES`. The Lean
+    model reads this table through `proof/Overlay.lean` (`lake exe syntax`,
+    `lake exe runs`) and keeps no map or ledger logic of its own, so the
+    overlay is defined only here.
     """
     entries, _ = read_ledger(root)
-    cases, _ = load_manifest(root / MANIFEST)
-    sources = runner.case_source_names(root / CASES)
-    lines = []
-    for case in cases:
-        case_id = case.get("id")
-        entry = entries[case_id][1] if case_id in entries else None
-        if entry is not None and "removed" in entry:
-            continue
-        rules, ambiguous = mapped_rules(case.get("rules") or [], routes)
-        source = CASES / case_id if f"{case_id}/" in sources else CASES / f"{case_id}.wf"
-        if entry is None:
-            expect = case.get("expect")
-            owed = bool(ambiguous) or bool(runner.expectation_errors(case_id, expect, rules, known,
-                                                                     sources, root / CASES))
-            read = routes
+    ready, _ = read_ledger(root, READY)
+    verdicts = {case_id: line for case_id, (_, line) in [*entries.items(), *ready.items()]}
+    suite = read_suite(root)
+
+    def row(case_id, sources, directory, line, rules, ambiguous):
+        source = directory / case_id if f"{case_id}/" in sources else directory / f"{case_id}.wf"
+        if line is None:
+            case = suite.manifest[case_id]
+            expect, read, owed = case.get("expect"), draft.routes, is_owed(case, suite, draft)[0]
         else:
-            expect, rules, owed, read = entry.get("target", case.get("expect")), entry.get("rules", rules), False, {}
-        lines.append({"id": case_id, "source": str(source), "expect": expect, "rules": rules, "owed": owed,
-                      "destinations": {rule: routes[rule] for rule in ambiguous},
-                      "rejections": rejections(expect, read)})
-    next_cases = root / NEXT_CASES
-    next_sources = runner.case_source_names(next_cases) if next_cases.is_dir() else set()
-    for case_id, (_, entry) in entries.items():
-        if entry.get("class") != "new-case" or "target" not in entry:
+            expect, rules, read, owed = line["target"], line.get("rules", rules), {}, False
+        return {"id": case_id, "source": str(source), "expect": expect, "rules": rules, "owed": owed,
+                "destinations": {rule: draft.routes[rule].to for rule in ambiguous},
+                "rejections": rejections(expect, read)}
+
+    lines = []
+    for case_id, case in suite.manifest.items():
+        line = verdicts.get(case_id)
+        if line is not None and "removed" in line:
             continue
-        source = NEXT_CASES / case_id if f"{case_id}/" in next_sources else NEXT_CASES / f"{case_id}.wf"
-        lines.append({"id": case_id, "source": str(source), "expect": entry["target"],
-                      "rules": entry.get("rules", []), "owed": False, "destinations": {},
-                      "rejections": rejections(entry["target"], {})})
+        rules, ambiguous = mapped_rules(case.get("rules") or [], draft.routes)
+        lines.append(row(case_id, suite.sources, CASES, line, rules, ambiguous))
+    for case_id, line in verdicts.items():
+        if line["class"] == "new-case" and "target" in line:
+            lines.append(row(case_id, suite.next_sources, NEXT_CASES, line, [], []))
     return lines
 
 
@@ -1797,13 +1903,13 @@ def main():
         self_test()
         return
     if len(sys.argv) == 3 and sys.argv[1] == "--overlay":
-        errors, _, known, routes = checked(ROOT)
+        errors, _, draft = checked(ROOT)
         for error in errors:
             print(f"spec-next: {error}", file=sys.stderr)
         if errors:
             raise SystemExit(1)
         Path(sys.argv[2]).write_text("".join(json.dumps(line, sort_keys=True) + "\n"
-                                             for line in overlay(ROOT, known, routes)))
+                                             for line in overlay(ROOT, draft)))
         return
     if sys.argv[1:]:
         raise SystemExit("usage: check-spec-next.py [--self-test | --overlay FILE]")
