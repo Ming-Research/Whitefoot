@@ -1,0 +1,7 @@
+fn seal(value: ConcurrentHashMap<Shared<u64>>) -> result: Frozen<ConcurrentHashMap<Shared<u64>>> pure {
+  return frozen_new::<ConcurrentHashMap<Shared<u64>>>(value: move value);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

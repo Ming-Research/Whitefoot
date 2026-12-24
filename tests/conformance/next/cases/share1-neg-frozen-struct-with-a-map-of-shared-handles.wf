@@ -1,0 +1,12 @@
+struct Kept {
+  handles: ConcurrentHashMap<Shared<u64>>;
+  count: u64;
+}
+
+fn seal(value: Kept) -> result: Frozen<Kept> pure {
+  return frozen_new::<Kept>(value: move value);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
