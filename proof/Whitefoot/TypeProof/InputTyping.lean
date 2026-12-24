@@ -762,7 +762,7 @@ theorem constructEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.lo
     constructionTy (lift a ia cx) pt c id v = constructionTy cx pt c id v := by
   unfold constructionTy constructedTy
   rw [lift_inv, variantFault_eq R.inv ok.1]
-  simp only [lift_sc, lift_inv, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareKinds, C.bareFns, ok.2,
+  simp only [lift_sc, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareKinds, C.bareFns, ok.2,
     checkOperandsEq R L atoms, checkArgsEq R L atoms]
 
 theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Option String}
