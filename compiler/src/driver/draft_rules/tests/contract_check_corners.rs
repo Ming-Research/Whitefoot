@@ -301,6 +301,92 @@ fn a_definition_above_a_nested_one_is_still_judged() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// [STATE-3, CONST-2] a constant's root holds one version everywhere, so a
+/// row applied to one is the same value in a contract and in the body,
+/// whatever its type, its position, what is computed from it first and the
+/// name it reaches the row by; an element that may be another integer is not.
+#[test]
+fn a_named_constant_is_one_value_wherever_an_operand_reads_it() {
+    let constants = "const two: u64 = 2_u64;\n\nconst one: u32 = 1_u32;\n\nconst small: u8 = 6_u8;\n\nconst minus: i64 = -2_i64;\n\nconst table: Array<u64, 2> =[2_u64, 3_u64];\n\n";
+    let source = |ty: &str, defines: &str, body: &str| {
+        let (need, suffix) = (NEED.replace("u64", ty), format!("1_{ty}"));
+        format!("{constants}{need}fn probe(i: {ty}, k: u64) -> r: {ty} pure contract {{\n{defines}  requires k < 2_u64;\n  requires low == {suffix};\n}} {{\n{body}  return need(left: low, right: {suffix});\n}}\n")
+    };
+    let mut programs = Vec::new();
+    for (name, ty, lines, other) in [
+        ("signed", "i64", vec![("low", "iand(i, minus)")], "iand(i, -3_i64)"),
+        ("the first operand", "u64", vec![("low", "iand(two, i)")], "iand(3_u64, i)"),
+        ("a shift's count", "u64", vec![("low", "ishl.wrap(i, one)")], "ishl.wrap(i, 2_u32)"),
+        ("converted first", "u64", vec![("wide", "cvt::<u8, u64>(small)"), ("low", "iand(i, wide)")], "iand(i, 3_u64)"),
+        ("complemented first", "u64", vec![("flip", "inot(two)"), ("low", "iand(i, flip)")], "iand(i, 3_u64)"),
+    ] {
+        let write = |word: &str, lines: &[(&str, &str)]| lines.iter().map(|(name, value)| format!("  {word} {name} = {value};\n")).collect::<String>();
+        let defines = write("define", &lines);
+        programs.push((name.to_owned(), source(ty, &defines, &write("let", &lines)), Accepted));
+        programs.push((format!("{name}, another"), source(ty, &defines, &format!("  let low = {other};\n")), Rejected("REL-6", "")));
+    }
+    let masked = "  define low = iand(i, two);\n";
+    for (name, mask, expected) in [
+        ("through a local", "two", Accepted),
+        ("an element at a variable index", "table[k]", Rejected("REL-6", "")),
+    ] {
+        programs.push((name.to_owned(), source("u64", masked, &format!("  let mask = {mask};\n  let low = iand(i, mask);\n")), expected));
+    }
+    for (name, argument, expected) in [("an argument", "two", Accepted), ("another argument", "table[1_u64]", Rejected("REL-6", ""))] {
+        let callee = "fn take(i: u64, m: u64) -> r: u64 pure contract {\n  define low = iand(i, m);\n  requires low == 1_u64;\n} {\n  return i;\n}\n\n";
+        let caller = format!("fn probe(i: u64) -> r: u64 pure contract {{\n{masked}  requires low == 1_u64;\n}} {{\n  let mask = {argument};\n  return take(i: i, m: mask);\n}}\n");
+        programs.push((name.to_owned(), format!("{constants}{callee}{caller}"), expected));
+    }
+    let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
+    assert_verdicts(&programs);
+}
+
+/// [OP-7, OP-17, REL-2] each operand has the type its own expression has: a
+/// conversion's result the written destination, a sum that of its operands,
+/// a constant and a const generic the declared one. The verdict over a
+/// nested read is the one over a plain read.
+#[test]
+fn a_computed_operand_over_a_nested_definition_has_its_own_type() {
+    let mut wrong = Vec::new();
+    for (value, cited) in [
+        ("iand(narrow, 1_u8)", None),
+        ("iand(narrow, 1_u64)", Some("1_u64")),
+        ("iand(wide, 1_u64)", None),
+        ("iand(wide, 1_u8)", Some("1_u8")),
+        ("iand(sum, 1_u64)", None),
+        ("iand(sum, 1_u8)", Some("1_u8")),
+        ("iand(twice, 1_u8)", None),
+        ("iand(twice, wide)", Some("wide")),
+        ("iand(width, two)", None),
+        ("iand(two, width)", None),
+        ("iand(width, small)", Some("small")),
+        ("iand(small, width)", Some("width")),
+        ("iand(width, n)", None),
+        ("iand(narrow, n)", Some("n")),
+        ("ishl.wrap(narrow, count)", None),
+        ("ishl.wrap(narrow, small)", Some("small")),
+    ] {
+        for clause in ["", "  requires low <= low;\n"] {
+            for width in ["a^[i].len", READ] {
+                let contract = format!("  define width = {width};\n  define narrow = cvt.wrap::<u64, u8>(width);\n  define wide = cvt::<u8, u64>(narrow);\n  define sum = width + 1_u64;\n  define twice = narrow * 2_u8;\n  define low = {value};\n  requires i < b^.len;\n  requires i < 9_u64;\n{clause}");
+                let source = "const two: u64 = 2_u64;\n\nconst small: u8 = 6_u8;\n\nconst count: u32 = 1_u32;\n\n".to_owned()
+                    + &probe(HEAD, "pure", &contract, "").replace("fn probe(", "fn probe<const n: u64>(")
+                    + MAIN;
+                let verdict = judge(&source, RuleSet::Draft);
+                let right = match (&verdict, cited) {
+                    (Ok(()), None) => true,
+                    (Err(failure), Some(cited)) => failure.rule_id() == Some("TYPE-5") && &source[span(failure)] == cited,
+                    _ => false,
+                };
+                if !right {
+                    wrong.push(format!("{value} over {width}, expected {cited:?}: {verdict:?}\n{source}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// [CALL-6, REL-6, STATE-2] a postcondition over such an operand reaches the
 /// caller as the value the caller computes, and gives it nothing of the
 /// sum's domain [OP-17].
