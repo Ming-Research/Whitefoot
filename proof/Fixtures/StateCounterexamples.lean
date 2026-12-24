@@ -4856,7 +4856,7 @@ def realizesSlice (c : Capture) (es : List Place) (k : Int) : Bool :=
   let act := formSlice c k
   let st := operands.perform act
   act.formedIn operands && st.WellFormed && covers st machine v &&
-    rangeAt cx operands v machine "r" "size" "xs" [] refTy c (lit k)
+    rangeAt cx operands v machine "r" "xs" [] refTy c (lit k)
 def left := slice "i0" "i1"
 def right := slice "i1" "i2"
 def whole := slice "i0" "i2"
@@ -4905,9 +4905,9 @@ def viaRef : Act cx := .through "whole" [.index "j"] (.value "ix") "update"
 #guard !realizesSlice left [slot 1] 1 && !realizesSlice whole [slot 1, slot 0] 2
 #guard !realizesSlice right [slot 1] 2 && !realizesSlice (slice "i2" "i1") [] 0
 #guard !(formSlice (slice "missing" "i1") 1).formedIn operands
-#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "size" "xs" [] refTy
+#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "xs" [] refTy
   (.interval .run "i0" "i1" none) (lit 1)
-#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "size" "xs" [] refTy left (lit 2)
+#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "xs" [] refTy left (lit 2)
 #guard [left, right].zipIdx.all fun (c, i) =>
   let st := operands.perform (formSlice c 1)
   let v := witnessFor [slot i] 1
@@ -4926,7 +4926,7 @@ def subVal (i : Nat) :=
 #guard child.formedIn parentState && (parentState.perform child).WellFormed
 -- The root list carries no binding. TemporaryCapture supplies the trace
 -- for both the matching and the wrong child below this parent.
-#guard !rangeAt cx parentState (subVal 1) machine "s" "length" "xs" [] refTy subslice (lit 1)
+#guard !rangeAt cx parentState (subVal 1) machine "s" "xs" [] refTy subslice (lit 1)
 #guard !(formSlice subslice 1).formedIn operands
 
 -- The first offset of a subrange updates the second physical element.
@@ -5037,16 +5037,16 @@ def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
       readsAs (len (deref x)) 1 && readsAs (.index (deref x) (lit 0)) z
 
 #guard atCut.actsFormed slices && splitState.actsFormed moveCut
-#guard rangeAt cx atCut cutVal (cutArrival 1) "l" "lsize" "xs" [] refTy (slice "i0" "mid") (lit 1)
+#guard rangeAt cx atCut cutVal (cutArrival 1) "l" "xs" [] refTy (slice "i0" "mid") (lit 1)
 #guard rangeAt cx (atCut.applyAll (slices.take 1)) cutVal (cutArrival 1)
-  "r" "size" "xs" [] refTy (slice "mid" "i2") (lit 1)
+  "r" "xs" [] refTy (slice "mid" "i2") (lit 1)
 #guard stillSplit splitState (cutArrival 1) && stillSplit afterCut (cutArrival 0)
 #guard !covers afterCut (cutArrival 1) cutVal
 #guard
   let memo := evalAll cx cutVal afterCut
   afterCut.rootVer "cut" == some "cut1" && intIn memo (afterCut.canon "current") == some 0 &&
     intIn memo (afterCut.canon "mid") == some 1 &&
-    !rangeAt cx afterCut cutVal (cutArrival 0) "r" "size" "xs" [] refTy (slice "current" "i2") (lit 1)
+    !rangeAt cx afterCut cutVal (cutArrival 0) "r" "xs" [] refTy (slice "current" "i2") (lit 1)
 
 -- Either use the evaluated temporary directly or read back the
 -- binding holding it. The machine stores here include the fresh
@@ -7234,6 +7234,80 @@ def summaryValue (i : Nat) :=
 
 end CaptureStep
 
+/-! ## A payload of an element of a run
+
+A match of `part^[i]` binds a reference below that element, whose offset is
+among those the run captured [REF-1, OWN-13]. Its path starts with the
+offset: below a run itself there is no variant. -/
+namespace ElementPayload
+
+open EqualExtents
+
+def branches : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0),
+  some (.agg false 0 (Parts.ofList [some (branch 4 6), some (branch 5 7)]))])
+def arrival : ArrivalAt cx := { arriveCx [("xs", .owned branches)] with history := [rootOf "r"] }
+def runTy := T.ref (T.arr T.insn)
+def before : Cx := ({} : Cx).applyAll
+  [.lit "data" branches (T.arr T.insn), .declare "xs" "xs" "data" "xs0",
+   .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
+   .formRange "r" "size" "xs" [] runTy (slice "i1" "i2") (lit 1)]
+def v := val arrival [] [("r", .range (pl "xs") [slot 1])]
+def part (path : SPath) (ty : T := T.ref u64) : Act cx := .refPart "p" "r" path ty
+def payload := part [.index "i0", .payload "Branch" "c"]
+def nine := (before.perform payload).applyAll [.lit "nine" (u 9) u64]
+def write : Act cx := .through "p" [] (.value "nine") "write"
+
+#guard before.WellFormed && payload.formedIn before && (before.perform payload).WellFormed
+#guard covers (before.perform payload) arrival v
+#guard match contentIn (evalAll cx v (before.perform payload)) "p", contentIn (evalAll cx v (before.perform (part [.index "i0"] (T.ref T.insn)))) "p" with
+  | some (.ref q _), some (.ref e _) => e == slot 1 && q == (slot 1).below [1]
+  | _, _ => false
+#guard sameHeld (arrival.store.get? ((slot 1).below [1])) (some (o 7))
+#guard write.formedIn nine && (nine.perform write).WellFormed
+-- A path that names no element, one past a reference to an element, and a
+-- type that is not the place's are refused.
+#guard !(part [.payload "Branch" "c"]).formedIn before && !(part [] runTy).formedIn before
+#guard !(part [.index "i0", .payload "Branch" "c"] (T.ref T.insn)).formedIn before
+#guard !(part [.index "i0", .field "missing"]).formedIn before
+
+-- A part of the element, taken through a reference to the element, is the same
+-- place as the one taken of the run.
+def element := before.perform (.refPart "whole" "r" [.index "i0"] (T.ref T.insn))
+def below : Act cx := .refPart "p" "whole" [.payload "Branch" "c"] (T.ref u64)
+#guard below.formedIn element && (element.perform below).WellFormed
+#guard sameHeld (contentIn (evalAll cx v (element.perform below)) "p") (contentIn (evalAll cx v (before.perform payload)) "p")
+
+end ElementPayload
+
+/-! ## The measures a window stores [WIN-1, OP-15]
+
+A version's read gives each measure the word that stores it, and two reads
+of one measure of one version are one value. -/
+namespace StoredMeasures
+
+open EqualExtents
+
+def words (t : T) (m : String) (w : Owned) : Option Int := do
+  guard (t == T.wordStorage)
+  let i ← ["len", "cap", "head"].findIdx? (· == m)
+  let some (.int 64 false n) := w.at? [i] | none
+  return n
+def setting : StateSetting := { cx with measure := words }
+def window : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 3), some (u 1), some (projV [3, 7])])
+def st : State setting := ({} : State setting).applyAll
+  [.lit "data" window T.wordStorage, .declare "xs" "xs" "data" "xs0", .measureAt "n" "xs" [] "len", .measureAt "m" "xs" [] "cap",
+   .measureAt "k" "xs" [] "head", .measureAt "j" "xs" [] "len"]
+def v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun r => some (pl r) }
+def content (x : String) := contentIn (evalAll setting v st) (st.canon x)
+
+#guard st.WellFormed && sameHeld (content "n") (some (o 2)) && sameHeld (content "m") (some (o 3)) && sameHeld (content "k") (some (o 1))
+#guard st.canon "j" == st.canon "n" && st.canon "m" != st.canon "n"
+-- After a write of the window another read is another value.
+def later := st.applyAll [.lit "new" window T.wordStorage, .write "xs" [] (.value "new") "xs1", .measureAt "l" "xs" [] "len"]
+#guard later.WellFormed && later.canon "l" != later.canon "n"
+
+end StoredMeasures
+
 /-! ## A root name without a version, and a value used as a version -/
 namespace MissingVersion
 
@@ -7648,7 +7722,7 @@ def later := h.withSummaries back (visit finish) arrived
 #guard covers seed (visit start) v && summaryHolds seed h first (visit start) &&
   covers hdr (visit start) first && covers back (visit finish) arrived
 #guard rangeAt cx (hdr.perform (.row "upper" "+" ["i1", "i1"] u64)) arrived (visit start)
-  "wide" "count" "xs" [] refTy wide (lit 2)
+  "wide" "xs" [] refTy wide (lit 2)
 #guard summaryHolds seed h later (visit finish) && covers hdr (visit finish) later
 #guard SameAddress.chosen hdr "H r" later == ["xs"] &&
   mappedAt hdr later 2 (len (deref "r")) && mappedAt hdr later 7 (atOffset 1)
@@ -7744,7 +7818,7 @@ def edge := hdr.applyAll (body "i0")
 def supplied (w : SValuation) :=
   w.supply [("nextSlice", some emptyRange), ("nextSlice len", some (o 0))]
 def forms (w : SValuation) (start : ArrivalAt cx) :=
-  rangeAt cx hdr (supplied w) start "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part "i0") (lit 0) &&
+  rangeAt cx hdr (supplied w) start "nextSlice" "xs" [] EqualExtents.refTy (part "i0") (lit 0) &&
     covers edge after (supplied w)
 def step (w : SValuation) := h.withSummaries edge after (supplied w)
 def arrives (w : SValuation) :=
@@ -7760,7 +7834,7 @@ def singleInput := supplied (one.withSummaries ReboundRange.seed
   (ReboundRange.visit ReboundRange.start) ReboundRange.v)
 #guard one.formedIn ReboundRange.seed [single] && oneHead.actsFormed (body "i0") &&
   covers single singleEnd singleInput && rangeAt cx oneHead singleInput
-    (ReboundRange.visit ReboundRange.start) "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part "i0") (lit 0)
+    (ReboundRange.visit ReboundRange.start) "nextSlice" "xs" [] EqualExtents.refTy (part "i0") (lit 0)
 #guard summaryHolds ReboundRange.seed one (one.withSummaries single singleEnd singleInput) singleEnd
 -- The shape of the entering slice alone is not settled: the back edge
 -- brings a run below it.
@@ -7780,7 +7854,7 @@ def fourth := step third
 
 -- Slicing past the empty parent or returning a slot for [0..0] is still wrong.
 def sliceAt (w : SValuation) (start : ArrivalAt cx) (hi : String) (size : Int) :=
-  rangeAt cx hdr w start "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part hi) (lit size)
+  rangeAt cx hdr w start "nextSlice" "xs" [] EqualExtents.refTy (part hi) (lit size)
 #guard !sliceAt (supplied twice) after "i1" 0
 #guard
   let wrong := twice.supply [("nextSlice", some held), ("nextSlice len", some (o 1))]
@@ -7854,7 +7928,7 @@ def keeps (h : HeaderInfo) (i : Nat) :=
     let v := SelfSlice.supplied w
     covers entering (before i) (inputs i) && summaryHolds entering h w (before i) &&
       covers (hdr h) (before i) w && tookKept entering (before i) (after i) &&
-      rangeAt cx (hdr h) v (before i) "nextSlice" "nextSlice len" "xs" [] refTy (SelfSlice.part "i0") (lit 0) &&
+      rangeAt cx (hdr h) v (before i) "nextSlice" "xs" [] refTy (SelfSlice.part "i0") (lit 0) &&
       covers (back h) (after i) v
 #guard keeps joined 0 && keeps joined 1
 
@@ -7906,7 +7980,7 @@ def selected (w : SValuation) := SameAddress.chosen headState "I r" w
   summaryHolds seed h w a && covers hdr a w && covers innerSeed a v &&
     summaryHolds innerSeed loop v a && covers headState a v &&
     selected v == ["xs"] &&
-    rangeAt cx headState input a "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy part (lit 1) &&
+    rangeAt cx headState input a "nextSlice" "xs" [] EqualExtents.refTy part (lit 1) &&
     covers edge a input && covers headState a (step v)
 
 def repeats (w : SValuation) : Bool :=
@@ -8001,7 +8075,7 @@ def changes (pages : Bool) : Bool × Bool :=
   let later := h.withSummaries back b w
   let input := !seed.has "k" && h.formedIn seed [back] && hdr.actsFormed body && back.WellFormed &&
     summaryAgreement σ seed h first a &&
-    rangeAt σ (hdr.perform computeIndex) w a "new" "n1" "xs" [] refTy next (lit count) &&
+    rangeAt σ (hdr.perform computeIndex) w a "new" "xs" [] refTy next (lit count) &&
     (checkCovers σ back b w (fun _ => "")).problems.isEmpty
   (input, summaryAgreement σ seed h later b && (checkCovers σ hdr b later (fun _ => "")).problems.isEmpty)
 
@@ -8047,7 +8121,7 @@ def later (cap : Held) := h.atArrival seed hdr (visit cap) advanced (fun _ => no
 
 #guard filled == some (storage 7) && !WinOp.placeBack.invalidation [pl "xs"] (slot 0)
 #guard seed.WellFormed && h.formedIn seed [hdr] && summaryAgreement env seed h first start &&
-  rangeAt env operandsAtPage v start "page" "n" "xs" [] refTy (.page "i0") (lit 1)
+  rangeAt env operandsAtPage v start "page" "xs" [] refTy (.page "i0") (lit 1)
 #guard (checkCovers env hdr (visit saved) advanced (fun _ => "")).problems.isEmpty &&
   env.refValid (visit saved).history (rootOf "r") &&
   sameHeld (selectionAt (TerminalIndex.cells true) (visit saved).store (pl "xs") T.wordStorage
@@ -8436,7 +8510,7 @@ namespace ParentValidity
 open EqualExtents
 
 def accepted (st : Cx) (a : ArrivalAt cx) :=
-  rangeAt cx st (subVal 1) a "s" "length" "xs" [] refTy subslice (lit 1)
+  rangeAt cx st (subVal 1) a "s" "xs" [] refTy subslice (lit 1)
 def bound := parentState.perform (.declare "p" "binding" "r" "pv")
 def atBinding (slots : List Place) : ArrivalAt cx :=
   { machine with
@@ -8477,7 +8551,7 @@ def ended : History := #[firstBind, ⟨[], .scopeEnd [rootOf "r"], [], false⟩]
 def visit (h : History) : ArrivalAt traced :=
   { store := machine.store, entry := machine.entry, history := h, place := machine.place, took := machine.took }
 def accepts (h : History) :=
-  rangeAt traced parent inputs (visit h) "s" "length" "xs" [] refTy cut (lit 1)
+  rangeAt traced parent inputs (visit h) "s" "xs" [] refTy cut (lit 1)
 def rebound := ended.push (bind (pl "xs") [slot 1])
 
 #guard parent.WellFormed && (Act.formRange "s" "length" "xs" [] refTy cut (lit 1)).formedIn parent
@@ -8495,7 +8569,7 @@ def ordered (es : List Place) (i : Nat := 1) :=
      .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
      .formRange "r" "size" "xs" [] refTy whole (lit 2)]
   rangeAt traced (st.alias "parent" "r") (subVal i) (visit #[bind (pl "xs") es])
-    "s" "length" "xs" [] refTy (slice "i1" "i2" (some "parent")) (lit 1)
+    "s" "xs" [] refTy (slice "i1" "i2" (some "parent")) (lit 1)
 #guard ordered [slot 0, slot 1]
 #guard !ordered [slot 0, slot 1] 0
 #guard !ordered [slot 1, slot 0]

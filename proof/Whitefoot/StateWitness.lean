@@ -101,32 +101,30 @@ def witnessValuation {σ : StateSetting} (src : Source) (a : ArrivalAt σ) (act 
     took := a.took,
     place := a.place }
 
-/-- The reference to a run an edge forms, and its length, as the state the
-edge's acts make gives them under the valuation `v` [REF-4]: the elements
+/-- The reference to a run an edge forms, as the state the
+edge's acts make gives it under the valuation `v` [REF-4]: the elements
 its endpoints select of the place it is taken of, whose descriptor `store`
 holds, or of the run it is a part of. Nothing where they select none. -/
 def RunFormed.held {σ : StateSetting} (x : RunFormed σ) (state : SPt → Option (State σ)) (v : SValuation)
-    (store : Store) : Option (Held × Held) := do
+    (store : Store) : Option Held := do
   let tc ← σ.rangeCells
   let st := (← state x.input.1).applyAll x.input.2
   let ⟨_, .val (.ref [t]), _⟩ ← st.node? x.name | none
   let here := st.setRoot t.root t.ver
   let base ← if t.path.isEmpty then v.place t.root else placeAtPath σ here v t.root t.path
   let ty ← here.versionType t.root t.path
-  let run ← selectionAt tc store base ty (contentIn (evalAll σ v st)) t.capture
-  let .inr n ← derefStep run .len | none
-  return (run, .owned (.int 64 false (Int.ofNat n)))
+  selectionAt tc store base ty (contentIn (evalAll σ v st)) t.capture
 
-/-- The witness with each run an edge forms and its length, in the order
-they are formed, a later one perhaps a part of an earlier: neither has a
+/-- The witness with each run an edge forms, in the order
+they are formed, a later one perhaps a part of an earlier: it has no
 content where the state's operands select no run. `value` is the valuation
 the arrival reads under a witness. -/
 def Wit.withRuns {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (value : Wit → SValuation)
     (store : Store) (x : Arrive σ) : Wit :=
   x.formed.foldl (fun w run =>
-    let own := w.own.filter fun p => p.1 != run.name && p.1 != run.length
+    let own := w.own.filter fun p => p.1 != run.name
     match run.held state (value w) store with
-    | some (h, n) => { w with own := (run.name, h) :: (run.length, n) :: own }
+    | some h => { w with own := (run.name, h) :: own }
     | none => { w with own }) w
 
 /-- What the header an edge passes takes from the arrival for its summaries:

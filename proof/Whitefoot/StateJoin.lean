@@ -792,7 +792,7 @@ def Capture.steps : Capture → List RangeStep
   | .page .. => [.page]
   | .segment .. => [.segment]
   | .all => [.segAll]
-  | .formal _ | .plain | .saved _ => []
+  | .formal _ | .plain | .element .. | .saved _ => []
 
 /-- REF-1 keys an opaque subscript by the shape above it.
 Field and payload steps distinguish positions, subscripts do not. -/

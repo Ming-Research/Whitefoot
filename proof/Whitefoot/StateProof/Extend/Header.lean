@@ -198,21 +198,28 @@ theorem Made.own {st0 st : State σ} {V S : List String} (h : Made st0 V S st) {
     (addNode_wf h.wf fun _ => h.nodeOk hf (fun _ hy => absurd hy List.not_mem_nil) rfl).2,
     h.newAt (addNode_kept st x _ ty) (fun _ hy => addNode_node?_ne st x _ ty hy) (fun _ hy => hy) (Or.inr hx)⟩
 
-theorem Made.owns {st0 : State σ} {V S : List String} {ty : σ.Ty} :
+theorem Made.ownsEach {st0 : State σ} {V S : List String} {ty : String → σ.Ty} :
     ∀ (l : List String) {st : State σ}, Made st0 V S st → (∀ x ∈ l, st0.fresh x = true ∧ x ∈ S) →
-      Made st0 V S (l.foldl (fun s k => s.addNode k (.val .own) ty) st) ∧
-        NodesKept st (l.foldl (fun s k => s.addNode k (.val .own) ty) st) ∧
-        ∀ x ∈ l, (l.foldl (fun s k => s.addNode k (.val .own) ty) st).has x = true
+      Made st0 V S (l.foldl (fun s k => s.addNode k (.val .own) (ty k)) st) ∧
+        NodesKept st (l.foldl (fun s k => s.addNode k (.val .own) (ty k)) st) ∧
+        ∀ x ∈ l, (l.foldl (fun s k => s.addNode k (.val .own) (ty k)) st).has x = true
   | [], _, h, _ => ⟨h, fun _ _ hn => hn, fun _ hx => absurd hx List.not_mem_nil⟩
   | k :: l, st, h, hl => by
     rw [List.foldl_cons]
     have hk := hl k List.mem_cons_self
-    obtain ⟨a, b, c⟩ := Made.owns l (h.own hk.1 hk.2 ty) fun x hx => hl x (List.mem_cons_of_mem _ hx)
-    refine ⟨a, fun x n hn => b x n (addNode_kept st k _ ty x n hn), fun x hx => ?_⟩
+    obtain ⟨a, b, c⟩ := Made.ownsEach l (h.own hk.1 hk.2 (ty k)) fun x hx => hl x (List.mem_cons_of_mem _ hx)
+    refine ⟨a, fun x n hn => b x n (addNode_kept st k _ (ty k) x n hn), fun x hx => ?_⟩
     rcases List.mem_cons.1 hx with hx | hx
     · rw [hx]
-      exact b.has (addNode_has st k _ ty)
+      exact b.has (addNode_has st k _ (ty k))
     · exact c x hx
+
+theorem Made.owns {st0 : State σ} {V S : List String} {ty : σ.Ty} (l : List String) {st : State σ}
+    (h : Made st0 V S st) (hl : ∀ x ∈ l, st0.fresh x = true ∧ x ∈ S) :
+    Made st0 V S (l.foldl (fun s k => s.addNode k (.val .own) ty) st) ∧
+      NodesKept st (l.foldl (fun s k => s.addNode k (.val .own) ty) st) ∧
+      ∀ x ∈ l, (l.foldl (fun s k => s.addNode k (.val .own) ty) st).has x = true :=
+  Made.ownsEach (ty := fun _ => ty) l h hl
 
 /-- A new version is added and becomes its root's. -/
 theorem Made.version {st0 st : State σ} {V S : List String} (h : Made st0 V S st) {x : String} (r : String)

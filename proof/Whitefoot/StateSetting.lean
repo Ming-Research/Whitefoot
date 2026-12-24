@@ -88,7 +88,11 @@ structure ReadUse where
 /-- The two REF-4 kinds have the same ordered selection semantics. -/
 abbrev RangeMode := RangeKind
 
-/-- An interval uses the values of its two endpoints at formation. A
+/-- What a reference's path selects at its end: the place itself, a run of
+elements, or the place `below` what the reference value `parent` refers to:
+a run, and `below` starts with the offset of one of its elements [REF-4], or
+one place a header saved. An
+interval uses the values of its two endpoints at formation. A
 subrange also records the earlier selection it slices. A loop's header knows
 a run, or a place at or below a known one, only as the reference its holder
 has in the iteration (`saved`), with the kind of the run where it is one. -/
@@ -100,36 +104,66 @@ inductive Capture where
   | segment (index : String)
   | all
   | saved (mode : Option RangeMode)
+  | element (parent : String) (below : SPath)
   deriving DecidableEq, Repr
 
 def Capture.positions : Capture → List String
   | .interval _ l h _ => [l, h]
   | .page i | .segment i => [i]
+  | .element _ below => below.subscripts
   | _ => []
 
 def Capture.parent? : Capture → Option String
   | .interval _ _ _ parent => parent
+  | .element parent _ => some parent
   | _ => none
 
 def Capture.operands (c : Capture) : List String := c.positions ++ c.parent?.toList
 
+/-- The kind of the run a capture selects, and none where it selects one
+place. -/
 def Capture.mode? : Capture → Option RangeMode
-  | .plain => none
+  | .plain | .element .. => none
   | .interval mode .. | .formal mode => some mode
   | .page _ | .segment _ | .all => some .contiguous
   | .saved mode => mode
 
 /-- Whether the place the target's path names leads to `b`: it is the array
-of a run formed there, and covers whatever a saved reference has. -/
+of a run formed there, and covers whatever a saved reference has, as it does
+the array of a run an element is taken of, which may be a saved one. -/
 def Capture.leadsTo (known b : Place) : Capture → Bool
-  | .saved _ => known.covers b
+  | .saved _ | .element .. => known.covers b
   | _ => known == b
 
 def Capture.canonical (f : String → String) : Capture → Capture
   | .interval mode lo hi parent => .interval mode (f lo) (f hi) (parent.map f)
   | .page i => .page (f i)
   | .segment i => .segment (f i)
+  | .element parent below => .element (f parent) (below.canonical f)
   | c => c
+
+/-- Whether a capture selects a run of elements, and not one place. -/
+def Capture.isRun (c : Capture) : Bool := c.mode?.isSome
+
+/-- Whether a capture is the reference a holder has in an iteration, which the
+target's path gives only a prefix of. -/
+def Capture.isSaved : Capture → Bool
+  | .saved _ => true
+  | _ => false
+
+/-- The reference value the place of a path with this capture lies below, `ref`
+being the one that has the path: the run an element is taken of, or the
+reference to one place a part extends. -/
+def Capture.source (ref : String) : Capture → String
+  | .element parent _ => parent
+  | _ => ref
+
+/-- The path from what `Capture.source` refers to, with an element's offset
+first where that is a run, to the place a reference names; none for a run
+itself. -/
+def Capture.below : Capture → SPath
+  | .element _ below => below
+  | _ => []
 
 /-- A row projection retains the terminal operation as well as the
 ordinary steps that lead to it. The arguments of a selector name
@@ -258,8 +292,8 @@ structure RefTarget where
   ver : String
   path : SPath
   capture : Capture := .plain
-  /-- For a plain reference below a projected formal, the capture
-  mapping the logical first step to a physical place. -/
+  /-- For a reference to one place below a projected formal, the capture
+  mapping the formal's logical slots to physical places. -/
   projection : Option String := none
   choice : Option TargetChoice := none
   deriving DecidableEq, Repr
@@ -308,8 +342,8 @@ def RangeSource.operands (s : RangeSource) : List String := s.ref :: s.projectio
 
 /-- A read of the current version at one possible target of a reference.
 `target.ver` is the version its path captured when it was formed. An element
-of a run is found by its offset among the elements the reference captured
-(`source`), and `path` then begins at that offset. -/
+of a run is found by its offset among the elements a reference to the run
+captured (`source`), and `path` then begins at that offset. -/
 structure RefRead where
   target : RefTarget
   version : String

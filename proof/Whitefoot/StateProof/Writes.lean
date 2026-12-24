@@ -754,7 +754,8 @@ theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : Stri
     {p : Place} (h : throughPlace σ st v s ref t path = some p) :
     (t.capture == .plain) = true ∧ placeAtPath σ st v t.root (t.path ++ path.canonical st.canon) = some p ∨
       (t.capture == .plain) = false ∧
-        ∃ q, rangeAddress σ st v (st.rangeSource t.root (st.canon ref)) (path.canonical st.canon) = some (p, q) := by
+        ∃ q, rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+          (t.capture.below ++ path.canonical st.canon) = some (p, q) := by
   unfold throughPlace at h
   dsimp only at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -810,11 +811,11 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
     refine subscripts_has ?_
     have h7 := h6.1
     split at h7
-    · rw [Bool.and_eq_true, Bool.and_eq_true] at h7
-      exact h7.1.2
     · have h8 := capturePath_subscripts h7
       rw [subscripts_append, List.all_append, Bool.and_eq_true] at h8
       exact h8.2
+    · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
+      exact h7.1.2.2
   have F : ThroughFormed st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver
       none := by
     refine ⟨targetsOf_ok wf _ ref, fun i hi => ?_, fun i hi x => ?_, fun _ => hrefh,
@@ -896,13 +897,23 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
       rcases List.mem_append.1 hi with hi | hi
       · exact (targetsOf_ok wf _ ref t htm).path i hi
       · exact hplace i hi
-    · have hcc : st.rangeSource t.root (st.canon ref) = st.rangeSource t.root ref := by
+    · have hok := targetsOf_ok wf st.nodes.length ref t htm
+      have hself : st.rangeSource t.root (st.canon ref) = st.rangeSource t.root ref := by
         unfold State.rangeSource
         rw [canon_of_has hw hrefh]
+      have hcc : st.rangeSource t.root (t.capture.source (st.canon ref)) =
+          st.rangeSource t.root (t.capture.source ref) := by
+        cases t.capture <;> first
+          | exact hself
+          | rfl
       rw [← rangeAddress_val hplv he, hcc] at h7
       simp only [h6, Bool.false_eq_true, ↓reduceIte]
       exact ⟨q, rangeAddress_lands hpu h7,
-        slots_written C hr (has_of_tyOf hty) (rangeSource_has wf t.root hrefh) hplace hleaves h7⟩
+        slots_written C hr (has_of_tyOf hty) (rangeSource_has wf t.root (hok.source wf hrefh)) (fun i hi => by
+          rw [subscripts_append] at hi
+          rcases List.mem_append.1 hi with hi | hi
+          · exact hok.below i hi
+          · exact hplace i hi) hleaves h7⟩
   obtain ⟨q, hl, hwr⟩ := hwritten
   refine writeThrough_covers hw F hts hcu ((hselv t).trans hsel) hno hr hty hsame hread hSe' fun rv hrv hrr => ?_
   obtain ⟨hnty, hcon⟩ := hmine rv hrv hrr

@@ -174,7 +174,11 @@ theorem addNode_new {st : State σ} {name : String} {k : NodeKind} {ty : σ.Ty} 
     rw [addNode_node?_ne st name k ty hx] at h
     exact h
 
-/-- The state with an opaque input for each name. -/
+/-- The state with an opaque input for each name, of the type `ty` gives it. -/
+abbrev withParents (ty : String → σ.Ty) (l : List String) (st : State σ) : State σ :=
+  l.foldl (fun s key => s.addNode key (.val .own) (ty key)) st
+
+/-- The state with an opaque input for each name, all of one type. -/
 abbrev withInputs (ty : σ.Ty) (l : List String) (st : State σ) : State σ :=
   l.foldl (fun s key => s.addNode key (.val .own) ty) st
 
@@ -185,13 +189,13 @@ structure Inputs (N : String → Prop) (T U : State σ) : Prop where
   roots : U.roots = T.roots
   facts : U.facts = T.facts
 
-theorem withInputs_spec (ty : σ.Ty) : ∀ (l : List String) (T : State σ),
-    Inputs (· ∈ l) T (withInputs ty l T) ∧ ∀ x ∈ l, (withInputs ty l T).has x = true
+theorem withParents_spec (ty : String → σ.Ty) : ∀ (l : List String) (T : State σ),
+    Inputs (· ∈ l) T (withParents ty l T) ∧ ∀ x ∈ l, (withParents ty l T).has x = true
   | [], _ => ⟨⟨fun _ _ hn => hn, fun _ hx => Or.inl hx, rfl, rfl⟩, fun _ hx => absurd hx List.not_mem_nil⟩
   | k :: l, T => by
-    obtain ⟨i, hi⟩ := withInputs_spec ty l (T.addNode k (.val .own) ty)
-    refine ⟨⟨fun x n hn => i.kept x n (addNode_kept T k _ ty x n hn), fun x hx => ?_,
-      i.roots.trans (addNode_roots T k _ ty), i.facts.trans (addNode_facts T k _ ty)⟩, fun x hx => ?_⟩
+    obtain ⟨i, hi⟩ := withParents_spec ty l (T.addNode k (.val .own) (ty k))
+    refine ⟨⟨fun x n hn => i.kept x n (addNode_kept T k _ (ty k) x n hn), fun x hx => ?_,
+      i.roots.trans (addNode_roots T k _ (ty k)), i.facts.trans (addNode_facts T k _ (ty k))⟩, fun x hx => ?_⟩
     · rcases i.names x hx with h1 | h1
       · rcases addNode_new h1 with h2 | h2
         · exact Or.inr (h2 ▸ List.mem_cons_self)
@@ -199,8 +203,12 @@ theorem withInputs_spec (ty : σ.Ty) : ∀ (l : List String) (T : State σ),
       · exact Or.inr (List.mem_cons_of_mem _ h1)
     · rcases List.mem_cons.1 hx with h1 | h1
       · rw [h1]
-        exact i.kept.has (addNode_has T k _ ty)
+        exact i.kept.has (addNode_has T k _ (ty k))
       · exact hi x h1
+
+theorem withInputs_spec (ty : σ.Ty) (l : List String) (T : State σ) :
+    Inputs (· ∈ l) T (withInputs ty l T) ∧ ∀ x ∈ l, (withInputs ty l T).has x = true :=
+  withParents_spec (fun _ => ty) l T
 
 theorem rootVer_of_roots {st T : State σ} (h : T.roots = st.roots) (r : String) : T.rootVer r = st.rootVer r := by
   unfold State.rootVer

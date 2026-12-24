@@ -278,8 +278,8 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
         ((st.tyOf ref).bind σ.referent).any fun ty =>
           row.typedAt σ ty && ts.all fun t =>
             (st.versionType t.root t.path).any fun backing =>
-              if let .saved _ := t.capture then true
-              else if t.capture == .plain then σ.sameTy backing ty
+              if t.capture.isSaved then true
+              else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     !State.madeByTransfer (info.site ++ " ") &&

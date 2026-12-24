@@ -47,8 +47,9 @@ def HeaderLoc.storage (l : HeaderLoc) : SPath :=
 /-- The locations of a reference value of the state, over every path to the
 point, with those of each value read on the way: a run several paths slice is
 read once. A target a header saved has the location that header gives its
-choice (`known`), and a part of a run is below the locations of the run. The
-nesting of runs, each older than its part, is at most the number given. -/
+choice (`known`), and a part of a run, or a place below one of its elements or
+below a saved reference, is below the locations of what it is taken of. The
+nesting of those, each older than its part, is at most the number given. -/
 def State.locationsIn {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) :
     Nat → String → List (String × List HeaderLoc) → List HeaderLoc × List (String × List HeaderLoc)
   | 0, _, seen => ([], seen)
@@ -62,6 +63,10 @@ def State.locationsIn {σ : StateSetting} (st : State σ) (known : String → Op
           else { l with steps := l.steps ++ t.capture.steps.map .run, mode := t.capture.mode? }
         match t.capture, t.capture.parent? with
         | .saved _, _ => (ls ++ (t.choice.bind known).toList, seen)
+        | .element parent path, _ =>
+          let (ps, seen) := st.locationsIn known n parent seen
+          (ls ++ (ps.filter (·.root == t.root)).map fun l =>
+            { l with steps := if l.cover then l.steps else l.steps ++ path.shape, mode := none }, seen)
         | _, some parent =>
           let (ps, seen) := st.locationsIn known n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map below, seen)

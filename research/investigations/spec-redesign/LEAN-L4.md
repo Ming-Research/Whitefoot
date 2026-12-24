@@ -16104,3 +16104,21 @@ tail control, #1890 for overlapped members.
   `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
   discarded result, the return's own check leaves no release work in the
   activation and the release before the drop empties the result's place.
+
+## What the rows ask of part L4 for a measure (#1843)
+
+`RowParams.measure` is part L4's Measures cell [TYPE-12] as the rows read it.
+It takes the source and the step that names the measure, and says that the
+measure is a constant of the base's type, the number of elements of a run, or
+the word at a path below the place. For a window that word is one of the
+descriptor words the layout keeps before the slots, so the row reads the word
+alone, as the typed accesses of a measure do (`measureStepTyped`). The
+fixtures give `len` of an array and of a run, and stand a struct's first
+three words for a window's `len`, `cap` and `head`. The definition for every
+storage type, from the resolved types, is still to be given with the field
+steps.
+
+A whole statement or a result list that makes a handle holds it in a slot of
+the activation until it is released or returned. Those slots are `%result` and
+`%list` with the expression's number, and the statement's end releases the
+first [STOR-3].

@@ -180,7 +180,7 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   let path := path.canonical st.canon
   let p ← selectedPlace σ s (contentIndex memo) ty h path
   let q ← if t.capture == .plain then placeAtPath σ st v t.root (t.path ++ path)
-    else (rangeAddress σ st v (st.rangeSource t.root r) path).map Prod.fst
+    else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).map Prod.fst
   guard (p = q)
   return p
 
@@ -458,11 +458,11 @@ def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : S
     (ref : String) : Bool :=
   validReferenceSource st a (evalAll σ v st) ref false
 
-/-- Source evidence for the two new nodes, checked before adding any
-fact. Length is taken from the actual ordered capture. Even a capture of
-the correct length fails if it names different slots. -/
+/-- Source evidence for the new reference, checked before adding any
+fact. The extent is compared with the length of the actual ordered capture.
+Even a capture of the correct length fails if it names different slots. -/
 def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture)
+    (name root : String) (path : SPath) (ty : σ.Ty) (selector : Capture)
     (extent : Term) : Bool := Id.run do
   let some tc := σ.rangeCells | return false
   let some target := σ.referent ty | return false
@@ -492,7 +492,6 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   let f := frameOf σ st memo a.entry a.store a.history
   return σ.sameTy cellEl el && captureTyped σ target selector.mode? a.store b h &&
     sameHeld (v.own name) (some h) &&
-    sameHeld (v.own length) (some (.owned (.int 64 false (Int.ofNat n)))) &&
     evalInt σ.toRelSetting f extent == some (Int.ofNat n)
 
 /-- Direct accesses below a private formal root use the validity of
@@ -580,6 +579,16 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       ∃ t p h, st.selectedReadTargets ref v (evalAll σ v st) = [t] ∧
         throughPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
         contentIn (evalAll σ v next) (next.canon name) = some h
+  | .measureAt name root path m =>
+    let next := st.perform (.measureAt name root path m)
+    a' = a ∧ NewNodesTaken σ st v (.measureAt name root path m) ∧ formalValid st a root = true ∧
+      (st.versionRead root path || st.measureKnown root path m ||
+        independentRead σ st v a (st.measuredName name) root path) = true ∧
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
+  | .lengthOf name ref =>
+    let next := st.perform (.lengthOf name ref)
+    a' = a ∧ NewNodesTaken σ st v (.lengthOf name ref) ∧ referenceValid st a v ref = true ∧
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
   | .form name root path ty extent =>
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧
@@ -591,7 +600,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
-      rangeAt σ st v a name len root path ty sel (st.canonTerm e) = true
+      rangeAt σ st v a name root path ty sel (st.canonTerm e) = true
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
@@ -604,6 +613,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         Holds σ.toRelSetting
           (frameOf σ (st.perform (.atomic root ver ty site))
             (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated
+  | .measure name x m =>
+    let next := st.perform (.measure name x m)
+    a' = a ∧ NewNodesTaken σ st v (.measure name x m) ∧
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
   | act => a' = a ∧ NewNodesTaken σ st v act
 
 /-- Old values, including the exact captures and all their operands,
@@ -818,13 +831,22 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
   InvariantsAtEntry σ sig a ∧
   ∀ u ∈ entryUses σ sig, u.available σ (entryFrame σ sig a)
 
+/-- The held value a reference's path begins from: the capture a range
+formal's root indexes, or the root's own place. -/
+def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : Place) : Option Held :=
+  match proj with
+  | some r => contentIn memo r
+  | none => some (.ref p)
+
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
 the backing root or parent capture. The array holds a value where the root is
 not a range formal: the version of a range formal has a content whatever its
 array holds. That version lists the elements of its capture alone, so no slot
 below one of them has a place in it.
-An ordinary path has the type and address given by its source.
+An ordinary path has the type and address given by its source. A path below an
+element of a run has those of the element, the run its parent captured being
+such a range.
 No comparison with a generated read node is made here. -/
 def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     (s : Store) (t : RefTarget) (h : Held) (ty : σ.Ty) : Bool := Id.run do
@@ -833,24 +855,31 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
   if !st.isVer ver then return false
   let some baseTy := st.tyOf ver | return false
   let memo := evalAll σ v st
-  let base := match st.projectionOf t.root with
-    | some r => contentIn memo r
-    | none => some (.ref p)
-  let some parent := base | return false
+  let some parent := parentIn memo (st.projectionOf t.root) p | return false
   let src := st.rangeSource t.root ""
   let known := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
+  let runAt := fun (b : Place) (es : List Place) (ty : σ.Ty) =>
+    decide es.Nodup && (σ.element ty).isSome &&
+      known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
+      es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
+        (src.relative (some p) (some parent) q).isSome
   match h with
   | .ref q _ =>
     if t.capture == .plain then
       return (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
         selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
-    return t.capture.mode?.isNone && known.any (·.covers q) &&
-      (src.versionPath (some p) (some parent) q).isSome
-  | .range b es _ =>
-    return t.capture.mode?.isSome && decide es.Nodup && (σ.element ty).isSome &&
-      known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
-      es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
-        (src.relative (some p) (some parent) q).isSome
+    if t.capture.isSaved then
+      return !t.capture.isRun && known.any (·.covers q) && (src.versionPath (some p) (some parent) q).isSome
+    let source := t.capture.source ""
+    let some sourceTy := (st.tyOf source).bind σ.referent | return false
+    let some held := contentIn memo source | return false
+    return (pathTy σ sourceTy t.capture.below).any (σ.sameTy ty) &&
+      selectedPlace σ s (contentIndex memo) sourceTy held t.capture.below == some q &&
+      match held with
+      | .range b es _ => runAt b es sourceTy && b != q
+      | .ref p' _ => known.any (·.covers p') && (src.versionPath (some p) (some parent) p').isSome
+      | _ => false
+  | .range b es _ => return t.capture.isRun && runAt b es ty
   | _ => return false
 
 /-- The capture in the frame must agree with the unique active
