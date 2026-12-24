@@ -442,8 +442,7 @@ Item 840 proved it in Lean: `derChoiceFree_of` in
 `proof/Whitefoot/DerivationProof/Choice.lean` derives `DerChoiceFree` from the
 three statements of step 4 below, which item 841 proved on main, and does not
 use `Problem.WellFormed`. Item 797 composed it with the three statements
-(`derChoiceFree` in `DerivationProof/Compose.lean`), and its row of the
-theorem table is `proved`. The steps below are the route the
+(`derChoiceFree` in `DerivationProof/Compose.lean`), and it is proved. The steps below are the route the
 proof took; where it differs from the sketch first written here, the step
 says so. Write `L*` for the literals of a set `L` with literals added that
 `L`'s solutions already decide (below).

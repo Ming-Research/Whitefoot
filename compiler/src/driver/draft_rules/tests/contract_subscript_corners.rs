@@ -5,7 +5,7 @@
 //! [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program
 //! stands beside one that breaks the one fact it rests on.
 
-use super::{MAIN, judge, span};
+use super::{APART, MAIN, judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
@@ -16,10 +16,8 @@ enum Expected {
     /// Rejected under the rule at the source text, wherever it is where the
     /// text is empty.
     Rejected(&'static str, &'static str),
-    /// Stopped as an unsupported capability.
-    Stops,
 }
-use Expected::{Accepted, Rejected, Stops};
+use Expected::{Accepted, Rejected};
 
 /// What is wrong with the draft's verdict on `items`, if anything.
 fn wrong(items: &str, expected: Expected) -> Option<String> {
@@ -33,7 +31,6 @@ fn wrong(items: &str, expected: Expected) -> Option<String> {
         (Rejected(rule, cited), Err(failure)) => {
             failure.rule_id() == Some(rule) && failure.source_coordinate().is_some() && (cited.is_empty() || &source[span(failure)] == cited)
         }
-        (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
         _ => false,
     };
     let text = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
@@ -292,9 +289,8 @@ fn a_nested_requirement_follows_a_range_requirement() {
 
 /// [EFF-5, OWN-7] the inner read of a nested requirement is a read of its own
 /// row alone, at the position the call gives, so a write of another row is
-/// apart from it and a write of that row is not. The active checker still
-/// answers the pair of two computed rows, and proves them apart by their
-/// order.
+/// apart from it and a write of that row is not. A row no fact tells apart is
+/// named as the callee's clause reads it, with the caller's arguments.
 #[test]
 fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
     let types = "struct Cursor {\n  slot: u64;\n}\n\n";
@@ -332,10 +328,16 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
         ("two literal rows", source(nested, false, false, "0_u64", "5_u64"), Accepted),
         ("one literal row", source(nested, false, false, "0_u64", "0_u64"), Rejected("EFF-5", "")),
         ("a tested row", source(nested, false, true, "i", "5_u64"), Accepted),
-        ("an untested row", source(nested, false, false, "i", "5_u64"), Stops),
+        ("an untested row", source(nested, false, false, "i", "5_u64"), Rejected("EFF-5", "")),
         ("a row a field selects, tested", source(nested, true, true, "at", "5_u64"), Accepted),
-        ("a row a field selects, untested", source(nested, true, false, "at", "5_u64"), Stops),
+        ("a row a field selects, untested", source(nested, true, false, "at", "5_u64"), Rejected("EFF-5", "")),
     ]);
+    let untested = format!("{}{MAIN}", source(nested, true, false, "at", "5_u64"));
+    let failure = judge(&untested, RuleSet::Draft).expect_err("nothing tells the two rows apart").to_string();
+    assert!(
+        failure.contains("residual: rows^[5_u64].len and rows^[at^.slot].len require their captured indices to be distinct"),
+        "{failure}"
+    );
 }
 
 /// [REL-6] of the clauses one exit or one call owes and does not derive, the
@@ -455,23 +457,23 @@ fn a_type_invariant_s_nested_subscript_is_not_accepted_unjudged() {
 /// [REL-4, INV-1] a page's length below a nested selector is read in a local
 /// invariant with the value its selector has there: unbounded it is refused,
 /// and what held of the page selected before a write of the selector's row
-/// says nothing of the one selected after. `Span` leaves the function to the
-/// active verdict.
+/// says nothing of the one selected after, also where a loop leaves the
+/// function to the active verdict.
 #[test]
 fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
-    let span = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
     let page = "p^.pages[b^[0_u64].len].len";
     let source = |kept: bool, bound: &str, body: &str| {
-        let (types, head) = if kept { (span, "span: Span, ") } else { ("", "") };
-        types.to_owned()
-            + &function(
-                "probe",
-                &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
-                "u64",
-                if body.contains("place_back") { "reads(p), writes(b)" } else { "pure" },
-                &format!("  requires 0_u64 < b^.len;\n{bound}"),
-                &format!("{body}  return 0_u64;\n"),
-            )
+        let (head, writes, apart) = if kept { ("out: &[u64], ", "writes(out)", APART) } else { ("", "", "") };
+        let read = if body.contains("place_back") { "reads(p), writes(b)" } else { "" };
+        let row = [read, writes].into_iter().filter(|row| !row.is_empty()).collect::<Vec<_>>().join(", ");
+        function(
+            "probe",
+            &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
+            "u64",
+            if row.is_empty() { "pure" } else { &row },
+            &format!("  requires 0_u64 < b^.len;\n{bound}"),
+            &format!("{apart}{body}  return 0_u64;\n"),
+        )
     };
     let bound = "  requires b^[0_u64].len < p^.pages.len;\n";
     let low = format!("  invariant low: 0_u64 <= {page};\n");

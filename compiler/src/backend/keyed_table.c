@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include "completion/bridge.h"
+#include "sched/core.h"
 
 #ifndef WF_CMAP_TAKE
 #define WF_CMAP_TAKE(bytes) wf__runtime_take(bytes)
@@ -95,6 +96,63 @@ void *wf__shared_map_new(uint64_t slot_size, uint64_t slot_align, uint64_t capac
     void *object = wf__shared_new(sizeof(void *));
     *(wf_cmap **)((unsigned char *)object + WF_SHARED_STATE_OFFSET) = wf_cmap_create_entries(slot_size, slot_align, capacity);
     return object;
+}
+
+/* Maps as ordinary values: each is this table's address, wherever it lies.
+ *
+ * A program that holds maps so names one object in a statement and writes by
+ * wf__map_own_entry and wf__map_own_entries wherever no entry is locked alone.
+ * Only the active rules' lowering calls wf__shared_map_new,
+ * wf__table_held_entry to write, wf__table_held_entries, wf__table_hold_key,
+ * wf__table_hold_keys, wf__table_hold_slot, wf__keyed_table_clear and the
+ * wf__atomic_group functions, and only those calls give a hold key records. */
+void *wf__map_new(uint64_t slot_size, uint64_t slot_align, uint64_t capacity, uint64_t tag_offset,
+                  uint32_t tag_width, uint64_t none_tag) {
+    wf_cmap *map = wf_cmap_create_entries(slot_size, slot_align, capacity);
+    wf_cmap_set_tag(map, tag_offset, tag_width, none_tag);
+    return map;
+}
+
+void *wf__map_own_entry(void *table, const unsigned char *key, uint64_t length, uint32_t access) {
+    return wf_cmap_own_entry((wf_cmap *)table, key, length, access);
+}
+
+void wf__map_own_entries(void *table, const wf_key_set *set, uint32_t access) {
+    wf_cmap_own_entries((wf_cmap *)table, set, access);
+}
+
+void wf__map_settle(void *table) { wf_cmap_settle((wf_cmap *)table); }
+
+void *wf__map_take_contents(void *table) { return wf_cmap_take_contents((wf_cmap *)table); }
+
+/* The maps cleared while a statement holds anything of its object, each a
+ * new map with the entries a clear took out and its release. The statement
+ * keeps the list in its frame, and every thread that runs a part of it finds
+ * the list through the scheduler (wf__par_statement): a statement does not
+ * suspend while it holds anything, and what it offers to other threads joins
+ * before it gives anything up. Parts may add at the same time. */
+void wf__statement_begin(void **cleared) {
+    *cleared = NULL;
+    wf__par_set_statement(cleared);
+}
+
+void wf__statement_end(void **cleared) {
+    wf__par_set_statement(NULL);
+    wf_cmap_release_cleared((wf_cmap *)*cleared);
+}
+
+void wf__map_clear(void *table, void (*release)(void *)) {
+    wf_cmap *taken = wf_cmap_take_contents((wf_cmap *)table);
+    void **cleared = wf__par_statement();
+    if (cleared == NULL) {
+        release(taken);
+        return;
+    }
+    taken->cleared_release = release;
+    void *head = __atomic_load_n(cleared, __ATOMIC_RELAXED);
+    do {
+        taken->cleared_next = head;
+    } while (!__atomic_compare_exchange_n(cleared, &head, taken, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED));
 }
 
 void *wf__table_held_entry(void *table, const unsigned char *key, uint64_t length, uint32_t write) {

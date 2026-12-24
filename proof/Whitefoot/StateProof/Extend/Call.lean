@@ -8,7 +8,8 @@ The continuation is built in three steps, and each keeps every node, fact,
 join and carried form and leaves the state well formed:
 
 - the writes of the callee's row (`callWritten_inv`), each through a passed
-  reference at every target it has (`throughStep_inv`). Each version is named
+  reference at every target it has (`throughStep_inv`), then the windows an
+  operation table row gives (`callValued_inv`). Each version is named
   from the call's site, which names nothing in the state before the call, so
   a version's name is new or a version's already (`ThroughInv`);
 - the result and the reads of the referents the clauses ask for
@@ -59,7 +60,8 @@ theorem callFormed_of {info : CallInfo σ} {st : State σ} (h : info.formedIn st
         ((st.tyOf ref).bind σ.referent).any (fun ty =>
           row.typedAt σ ty && (st.targetsOf st.nodes.length ref).all fun t =>
             (st.versionType t.root t.path).any fun backing =>
-              if t.capture == .plain then σ.sameTy backing ty
+              if t.capture.isSaved then true
+              else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el))) = true := h
       rw [Bool.and_eq_true, Bool.and_eq_true] at h'
       refine ⟨ref, row, rfl, List.all_eq_true.1 h'.1.2, ?_⟩
@@ -181,6 +183,126 @@ theorem callWritten_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
   · rw [← Option.some.inj he]
     exact ⟨hposh, fun rv hrv => has_of_isVer (w.rootsVer rv hrv)⟩
 
+/-! ## What a table row gives -/
+
+/-- A target of a table row's call: one of a passed reference, whose version
+before the call it names. -/
+theorem tableTarget_spec {st : State σ} {info : CallInfo σ} {op : String} {t : TableTarget}
+    (h : t ∈ (tableCall st info op).targets) :
+    ∃ p r before, (p, r) ∈ info.refs ∧ t.target ∈ st.targetsOf st.nodes.length (st.canon r) ∧
+      st.rootVer t.target.root = some before ∧ t = ⟨t.target, st.rangeSource t.target.root (st.canon r), before⟩ := by
+  obtain ⟨o, ho, ht⟩ := List.mem_flatMap.1 h
+  obtain ⟨x, _, hx⟩ := List.mem_filterMap.1 ho
+  cases hr : info.refs.lookup x with
+  | none =>
+    simp only [hr] at hx
+    obtain ⟨y, _, rfl⟩ := Option.map_eq_some_iff.1 hx
+    cases ht
+  | some r =>
+    simp only [hr, Option.some.injEq] at hx
+    subst hx
+    obtain ⟨t0, ht0, h1⟩ := List.mem_filterMap.1 ht
+    obtain ⟨before, hb, rfl⟩ := Option.map_eq_some_iff.1 h1
+    exact ⟨x, r, before, mem_of_lookup _ hr, ht0, hb, rfl⟩
+
+theorem windows_targets {c : TableCall} {k : Nat} {t : TableTarget} (h : (k, t) ∈ c.windows) : t ∈ c.targets := by
+  unfold TableCall.windows at h
+  obtain ⟨⟨ts, i⟩, hts, ht⟩ := List.mem_flatMap.1 h
+  obtain ⟨t', ht', he⟩ := List.mem_map.1 ht
+  cases he
+  obtain ⟨o, ho, h1⟩ := List.mem_filterMap.1 (mem_of_mem_zipIdx hts)
+  cases o with
+  | value _ => cases h1
+  | ref us =>
+    cases h1
+    exact table_target_mem ho ht'
+
+/-- A table row's call reads the values it is passed, and each reference with
+what its paths are read through. -/
+theorem tableCall_has {st : State σ} (w : WF st) {info : CallInfo σ} (hf : CallFormed info st) (op : String) :
+    ∀ y ∈ (tableCall st info op).reads, st.has y = true := by
+  intro y hy
+  rcases List.mem_append.1 hy with hy | hy
+  · obtain ⟨o, ho, hyo⟩ := List.mem_flatMap.1 hy
+    obtain ⟨x, hx, hxo⟩ := List.mem_filterMap.1 ho
+    cases hr : info.refs.lookup x with
+    | some r =>
+      simp only [hr, Option.some.injEq] at hxo
+      subst hxo
+      cases hyo
+    | none =>
+      simp only [hr] at hxo
+      obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.1 hxo
+      have hyv : y = st.canon v := List.mem_singleton.1 hyo
+      subst hyv
+      rw [← hf.formed.params] at hx
+      obtain ⟨⟨x', ty⟩, hm, he⟩ := List.mem_map.1 hx
+      have he' : x' = x := he
+      subst he'
+      obtain ⟨v', hl, hval⟩ := hf.formed.args x' ty hm
+      split at hl
+      · rw [hr] at hl
+        cases hl
+      · rw [hv] at hl
+        rw [Option.some.inj hl]
+        exact has_of_isVal hval
+  · obtain ⟨t, ht, hyt⟩ := List.mem_flatMap.1 hy
+    obtain ⟨p, r, before, hm, htg, hb, he⟩ := tableTarget_spec ht
+    have href : st.has (st.canon r) = true := has_of_isVal (ref_readsVal hf p r hm)
+    have hsrc := rangeSource_has w t.target.root (ref := st.canon r) (by rw [w.canon href]; exact href)
+    have hok := targetsOf_ok w _ _ _ htg
+    rw [he] at hyt
+    have hyt' : y ∈ before :: (st.rangeSource t.target.root (st.canon r)).ref ::
+        ((st.rangeSource t.target.root (st.canon r)).projection.toList ++ choiceReads t.target.choice) := hyt
+    rcases List.mem_cons.1 hyt' with h | h
+    · rw [h]
+      exact has_of_isVer (w.rootsVer _ (mem_of_lookup _ hb))
+    rcases List.mem_cons.1 h with h | h
+    · exact hsrc y (by rw [h]; exact List.mem_cons_self)
+    rcases List.mem_append.1 h with h | h
+    · exact hsrc y (List.mem_cons_of_mem _ h)
+    · exact choice_has hok y h
+
+/-- One window of a row's call keeps what the writes keep. -/
+theorem storedStep_inv (hl : StateLaws σ) {st s : State σ} {info : CallInfo σ} (hf : CallFormed info st)
+    {c : TableCall} (hc : ∀ y ∈ c.reads, st.has y = true) (h : ThroughInv st s) {x : Nat × TableTarget}
+    (hx : x ∈ c.windows) : ThroughInv st (storedStep info.site c s x) := by
+  have kept := h.rooted.adds.kept
+  unfold storedStep
+  split
+  · next old hr =>
+    split
+    · next ty hty =>
+      have hname := prefixed_version hl hf (unused_prefixed s (rowName_prefixed info.site x.1) [])
+      obtain ⟨h1, v1⟩ := addNode_version_inv h (v := .stored old c x.1 x.2) (ty := ty) hname (fun y hy => by
+        have hy' : y ∈ old :: (c.reads ++ x.2.reads) := hy
+        rcases List.mem_cons.1 hy' with hy' | hy'
+        · rw [hy']
+          exact has_of_tyOf hty
+        · rcases List.mem_append.1 hy' with hy' | hy'
+          · exact kept.has (hc y hy')
+          · exact kept.has (hc y (table_target_reads (windows_targets hx) y hy'))) rfl
+      exact ⟨h1.rooted.trans (setRoot_rooted _ x.2.src.root _), (setRoot_wf h1.wf x.2.src.root v1).2, h1.new⟩
+    · exact h
+  · exact h
+
+theorem callValued_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
+    (hf : CallFormed info st) : ThroughInv st (callValued σ st info) := by
+  have h := callWritten_inv hl w hf
+  unfold callValued
+  split
+  · next op _ =>
+    exact foldl_inv (ThroughInv st) _ (fun s x hx hs => storedStep_inv hl hf (tableCall_has w hf op) hs hx) _ h
+  · exact h
+
+theorem callResult_has {st : State σ} (w : WF st) {info : CallInfo σ} (hf : CallFormed info st) :
+    ∀ y ∈ (⟨info.result, .val (callResult σ st info), info.resultTy⟩ : SNode σ).reads, st.has y = true := by
+  unfold callResult
+  split
+  · next op _ => exact tableCall_has w hf op
+  · intro y hy
+    cases hy
+
 /-! ## The result and the reads of the referents -/
 
 /-- A fold that keeps what the reads of a map keep adds to a state that has
@@ -193,14 +315,21 @@ theorem fold_reads_wf {α : Type} {st U : State σ} (hU : Adds st U) {g : State 
 
 theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
     (hf : CallFormed info st) : AddsWF st (callReadMap σ st info).1 := by
-  have h1 := callWritten_inv hl w hf
+  have h1 := callValued_inv hl w hf
+  have hv := callResult_has w hf
+  have hk : ∀ T : State σ, kindOk T ⟨info.result, .val (callResult σ st info), info.resultTy⟩ = true := by
+    intro T
+    unfold callResult
+    split <;> rfl
   unfold callReadMap
   dsimp only
-  generalize callWritten σ st info = T at h1 ⊢
+  generalize callValued σ st info = T at h1 ⊢
+  generalize callResult σ st info = sv at hv hk ⊢
   have hn := fresh_name hf.formed.fresh
-  have h2 := addValue_wf h1.wf (name := info.result) (sv := .own) (ty := info.resultTy) fun _ =>
-    ⟨by rw [h1.rooted.aliases]; exact hn.free, hn.noConst, fun y hy => (by cases hy), rfl, readNamed_of_not_v hn.notRead⟩
-  generalize T.addValue info.result .own info.resultTy = U at h2 ⊢
+  have h2 := addValue_wf h1.wf (name := info.result) (sv := sv) (ty := info.resultTy) fun _ =>
+    ⟨by rw [h1.rooted.aliases]; exact hn.free, hn.noConst, fun y hy => h1.rooted.adds.kept.has (hv y hy), hk T,
+      readNamed_of_not_v hn.notRead⟩
+  generalize T.addValue info.result sv info.resultTy = U at h2 ⊢
   have hU : NodesKept st U := (h1.rooted.adds.trans h2.1.adds).kept
   refine fold_reads_wf (h1.rooted.adds.trans h2.1.adds) (MapInv.start h2.2 rfl) fun acc a ha h => ?_
   obtain ⟨s, m⟩ := acc
@@ -247,6 +376,10 @@ end Extend
 end StateProof
 
 open StateProof StateProof.Extend
+
+/-- What a table row's call reads names nodes of the state before the call. -/
+theorem tableReads : StateProof.CallReads.TableReads :=
+  fun _ _ _ hw hf op => tableCall_has (wellFormed_iff.1 hw) (callFormed_of hf) op
 
 theorem callExtends : CallExtends := by
   intro σ hl st info hw hf

@@ -1,0 +1,22 @@
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn spread<T: copy>(part: &Slots<T, 4>) -> result: unit writes(part) contract {
+  requires 0_u64 < part^.len;
+} {
+  let first = part^[0_u64];
+  let n = part^.len;
+  for (i in 0_u64..n) {
+    set part^[i] = first;
+  }
+  return unit;
+}
+
+fn whole(w: &Slots<Sealed, 4>) -> result: unit writes(w) contract {
+  requires w^.len == 3_u64;
+} {
+  spread::<Sealed>(part: w);
+  return unit;
+}

@@ -626,49 +626,6 @@ def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Q
        | none => false)
   | _, _ => false
 
-omit [DecidableEq Ty] in
-/-- A body of a program that runs no atomic statement binds no atomic
-statement's binding. -/
-theorem atomicBinders_of_sequential {prog : OwnProgram Ty} (hseq : prog.sequential = true) {b : Body Ty}
-    (hb : b ∈ prog) : b.atomicBinders = [] := by
-  unfold OwnProgram.sequential at hseq
-  have hall := List.all_eq_true.mp hseq b hb
-  unfold Body.atomicBinders
-  apply List.flatMap_eq_nil_iff.mpr
-  intro node hn
-  have hno := List.all_eq_true.mp hall node hn
-  apply List.filterMap_eq_nil_iff.mpr
-  intro e he
-  cases e <;> first
-    | rfl
-    | exact absurd (List.any_eq_true.mpr ⟨_, he, rfl⟩) (by simpa using hno)
-
-omit [DecidableEq Ty] in
-/-- In a program that runs no atomic statement, the declared types of a
-stack's roots do not depend on the store: no root is a state an atomic
-statement's binding names. -/
-theorem stackRootTy_store {P : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    (hseq : prog.sequential = true) (frames : List (Frame P)) (s s' : Store) :
-    stackRootTy prog nodeOf frames s = stackRootTy prog nodeOf frames s' := by
-  funext r
-  cases r with
-  | state o =>
-    unfold stackRootTy
-    show List.findSome? _ frames = List.findSome? _ frames
-    congr 1
-    funext h
-    cases hp : (nodeOf h.point).bind fun (fn, _) => prog[fn]? with
-    | none => rfl
-    | some b =>
-      have hb : b ∈ prog := by
-        cases hn : nodeOf h.point with
-        | none => simp [hn] at hp
-        | some idx =>
-          simp only [hn, Option.bind_some] at hp
-          exact List.mem_of_getElem? hp
-      simp [atomicBinders_of_sequential hseq hb]
-  | _ => rfl
-
 /-! ## What one access of a row keeps of a reference's selection
 
 The decidable content of the statements of block D's parts 4 to 6 on one
@@ -943,13 +900,6 @@ bindings present in this store (`stackRootTy`). -/
 def rootTy (R : Realized C P Ty) (frames : List (Frame P)) (store : Store) : Root → Option Ty :=
   stackRootTy R.prog R.nodeOf frames store
 
-omit [Code C P] [DecidableEq Ty] in
-/-- In a program that runs no atomic statement, the declared types of a
-stack's roots do not depend on the store (`stackRootTy_store`). -/
-theorem rootTy_store {R : Realized C P Ty} (hseq : R.prog.sequential = true) (frames : List (Frame P))
-    (s s' : Store) : R.rootTy frames s = R.rootTy frames s' :=
-  stackRootTy_store hseq frames s s'
-
 /-- Frame `f` of `m`, of the stack `frames`, agrees with the analysis's state
 on entry to its node (`frameAgrees`), but at the places `holes` and
 `releasing`. -/
@@ -1012,16 +962,48 @@ def AllAgree (R : Realized C P Ty) (m : Machine P) : Prop :=
 /-- What every machine of a realized run has: the code realizes the program,
 the state's facts hold where proved, the run reaches the machine, and the
 store the execution started with holds the program's named constants
-(`constantsHeld`), so the machine's store does (`constantsHeld_reached`). -/
+(`constantsHeld`), so the machine's store does (`constantsHeld_reached`), and
+the objects atomic statements hold or have begun on live at each machine
+passed on the way to this one (`StatementObjectsLiveTo`). Of a later machine
+it says nothing, so a step to one is given `Reached` of the machine it leads
+to as well (`StepFrom`). `reached_of_realizes` proves it of every machine a
+realized run reaches whose rows keep the handles. -/
 def Reached (R : Realized C P Ty) (m : Machine P) : Prop :=
   RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val ∧
     ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val ∧ Reaches R.code R.env (Machine.start R.code) m ∧
-    constantsHeld R.tc R.prog (Machine.start R.code).store = true
+    constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧ StatementObjectsLiveTo R.code R.env m
 
 /-- The part of the run premises used before reasoning about the trace. -/
 theorem reached_of_premises {R : Realized C P Ty} {m : Machine P} (h : R.premises m) : R.Reached m := by
-  obtain ⟨hreal, hproves, hreach, _, _, hconst⟩ := h
-  exact ⟨hreal, hproves, hreach, hconst⟩
+  obtain ⟨hreal, hproves, hreach, _, _, hconst, hlive⟩ := h
+  exact ⟨hreal, hproves, hreach, hconst, hlive⟩
+
+/-- At a reached machine the objects atomic statements hold or have begun on
+live. -/
+theorem Reached.statementsLive {R : Realized C P Ty} {m : Machine P} (h : R.Reached m) : m.statementsLive :=
+  h.2.2.2.2 m h.2.2.1 (.refl _)
+
+/-- A machine passed on the way to a reached one is reached. -/
+theorem Reached.earlier {R : Realized C P Ty} {m₀ m : Machine P} (h : R.Reached m)
+    (reach : Reaches R.code R.env (Machine.start R.code) m₀) (path : Reaches R.code R.env m₀ m) : R.Reached m₀ :=
+  ⟨h.1, h.2.1, reach, h.2.2.2.1, h.2.2.2.2.earlier path⟩
+
+/-- The machine a step to a reached one is taken from is reached. -/
+theorem Reached.before {R : Realized C P Ty} {m m' : Machine P} {src : StepSource} (h : R.Reached m')
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (step : stepAt R.code R.env m src = some m') :
+    R.Reached m :=
+  h.earlier reach (.step _ _ _ src step (.refl _))
+
+/-- What the start has and each step between reached machines keeps holds at
+a reached machine. -/
+theorem Reached.invariant {R : Realized C P Ty} {m : Machine P} (h : R.Reached m) (Q : Machine P → Prop)
+    (start : Q (Machine.start R.code))
+    (keep : ∀ (m₁ m₂ : Machine P) (src : StepSource), R.Reached m₁ → R.Reached m₂ → Q m₁ →
+      stepAt R.code R.env m₁ src = some m₂ → Q m₂) : Q m := by
+  refine reaches_invariant (fun x => R.Reached x → Q x) (fun _ => start) ?_ h.2.2.1 h
+  intro m₁ m₂ src path old step after
+  have here := after.before path step
+  exact keep m₁ m₂ src here after (old here) step
 
 /-- Frame `f` of `m` has a map of what its target identities stand for under
 which the state on entry to its node reads below them, and the key sets its
@@ -1071,10 +1053,16 @@ theorem AgreedRun.share {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m
   cases h <;> assumption
 
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
-invariants hold, as at every machine before it (`AgreedRun`), to `m'`. -/
+invariants hold, as at every machine before it (`AgreedRun`), to `m'`, on the
+way to which statements' objects live (`StatementObjectsLiveTo`), as at `m`. -/
 def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m ∧
-    R.AgreedRun m
+    R.AgreedRun m ∧ StatementObjectsLiveTo R.code R.env m'
+
+/-- A step leads to a reached machine. -/
+theorem StepFrom.next_reached {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : R.Reached m' :=
+  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2.1, h.2.2.2.2.2.2⟩
 
 /-- The running frame of a machine at which `AllShare` holds has a map under
 which it and the state on entry to its node share what they name. -/
@@ -1418,6 +1406,10 @@ structure RowAccess (d : RowRun C P Ty) where
   advance : RowAdvance d.st.reach row before access added next after
   rest : execRow d.st.reach next after (prior ++ added) = .ok d.store d.events d.ctl
 
+/-- The number of bytes each key has in the step, which its accesses read
+one by one (`keyAccesses`). -/
+abbrev RowRun.widths (d : RowRun C P Ty) : KeyWidths := keyWidths (d.R.val d.m d.f)
+
 /-- The access index counts only accesses. In the static list it falls
 inside the event after `pre`, at the offset given by `left`. The access is at
 a place a location of that static access selects (`accessMatches`), and at
@@ -1429,8 +1421,8 @@ def RowAccess.Matched {d : RowRun C P Ty} (x : RowAccess d) : Prop :=
   ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
       (left : List (SAccess Ty)) (sa : SAccess Ty) (right : List (SAccess Ty)),
     d.node.evs = pre ++ e :: post ∧
-    evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
-    (RowEvent.accesses x.prior).length = (nodeAccesses c d.input pre).length + left.length ∧
+    evAccesses d.widths c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
+    (RowEvent.accesses x.prior).length = (nodeAccesses d.widths c d.input pre).length + left.length ∧
     accessMatches d.R.tc (d.R.val d.m d.f) d.m.store x.before d.f.act d.ctl.pendingDest x.access sa = true ∧
     accessHeld c (d.R.val d.m d.f) d.m.store x.before (d.R.rootTy d.st.frames x.before) d.f.act x.prior x.access sa = true
 
@@ -1453,7 +1445,7 @@ agree. The continuation fixes the records to this execution. -/
 def RowRun.boundary (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
     Prop :=
   pre <+: d.node.evs ∧
-  (RowEvent.accesses prior).length = (nodeAccesses d.context d.input pre).length ∧
+  (RowEvent.accesses prior).length = (nodeAccesses d.widths d.context d.input pre).length ∧
   ∃ row, RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior ∧
     execRow d.st.reach row s prior = .ok d.store d.events d.ctl
 
@@ -1589,8 +1581,8 @@ def RowAccess.SharesCover {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) 
   ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
       (left : List (SAccess Ty)) (sa : SAccess Ty) (right : List (SAccess Ty)),
     d.node.evs = pre ++ e :: post ∧
-    evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
-    (RowEvent.accesses x.prior).length = (nodeAccesses c d.input pre).length + left.length ∧
+    evAccesses d.widths c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
+    (RowEvent.accesses x.prior).length = (nodeAccesses d.widths c d.input pre).length + left.length ∧
     ∃ (a a' : RPlace Ty) (t : Nat × String) (s s' : List (StepR Ty)),
       Loc.cover a t s ∈ sa.locs ∧ Loc.cover a' t s' ∈ h.targets
 
@@ -2030,7 +2022,7 @@ def RowRun.endTake (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (s : Store) (prior : List RowEvent) : Prop :=
   let a := d.captures pre
   let val := d.R.val d.m d.f
-  let n := a.accesses + (resolveAccesses d.context a.input p).length
+  let n := a.accesses + (resolveAccesses d.widths d.context a.input p).length
   ∃ (t : Ty) (q : Place) (last : Sel) (len head cap take shorten put : Access),
     d.b.placeTy d.R.tc p = some t ∧
     resolvePlaceWith (formationStep d.R.tc val s) d.b (formationStore d.m.store s d.f.act p.root)
@@ -2051,7 +2043,7 @@ def RowRun.prefixFacts (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store)
   d.snapshot a.accesses = some s ∧
   (∀ name ∈ pre.flatMap Ev.boundRefs, (boundSoFar d.f.act prior).lookup name = a.refs.lookup name) ∧
   (∀ tail, d.node.evs = pre ++ tail →
-    nodeAccesses c d.input d.node.evs = nodeAccesses c d.input pre ++ nodeAccessesFrom c a.index a.input tail) ∧
+    nodeAccesses d.widths c d.input d.node.evs = nodeAccesses d.widths c d.input pre ++ nodeAccessesFrom d.widths c a.index a.input tail) ∧
   (∀ e post, d.node.evs = pre ++ e :: post →
     d.formations pre e s prior ∧
     (post = [] → a.input = stateBeforeLast c d.input d.node.evs) ∧
@@ -2063,7 +2055,7 @@ def RowAccess.atEvent {d : RowRun C P Ty} (x : RowAccess d) (pre : List (Ev Ty))
     (e : Ev Ty) (sa : SAccess Ty) : Prop :=
   let a := d.captures pre
   ∃ (post : List (Ev Ty)) (left right : List (SAccess Ty)), d.node.evs = pre ++ e :: post ∧
-    evAccesses d.context a.input pre.length e = left ++ sa :: right ∧
+    evAccesses d.widths d.context a.input pre.length e = left ++ sa :: right ∧
     (RowEvent.accesses x.prior).length = a.accesses + left.length
 
 /-- The checked operand and its projection for comparisons select the
@@ -2114,8 +2106,8 @@ def RowRun.prefixPosition (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store)
   a.index = pre.length ∧ a.accesses = (RowEvent.accesses prior).length ∧
   a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
   d.snapshot a.accesses = some s ∧
-  (∀ tail, d.node.evs = pre ++ tail → nodeAccesses d.context d.input d.node.evs =
-    nodeAccesses d.context d.input pre ++ nodeAccessesFrom d.context a.index a.input tail) ∧
+  (∀ tail, d.node.evs = pre ++ tail → nodeAccesses d.widths d.context d.input d.node.evs =
+    nodeAccesses d.widths d.context d.input pre ++ nodeAccessesFrom d.widths d.context a.index a.input tail) ∧
   (∀ e, d.node.evs = pre ++ [e] → a.input = stateBeforeLast d.context d.input d.node.evs)
 
 /-- The first four clauses of `factsAt`, for the static access with
@@ -2134,8 +2126,8 @@ def RowRun.preparedAt (d : RowRun C P Ty) (pre : List (Ev Ty)) (fn : Nat)
     (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String) : Prop :=
   let a := d.captures pre
   let operands := args.flatMap fun
-    | .own l => leafAccesses d.context a.input l
-    | .ref p => resolveAccesses d.context a.input p
+    | .own l => leafAccesses d.widths d.context a.input l
+    | .ref p => resolveAccesses d.widths d.context a.input p
   let start := a.accesses + operands.length
   let stop := (d.captures (pre ++ [.call fn args writes dest true])).accesses
   stop = start + args.length ∧
@@ -2188,8 +2180,8 @@ def RowTailSelections : Prop :=
     let rt := d.R.rootTy d.st.frames
     let call := Ev.call fn args writes dest true
     let offset := fun (xs : List (Arg Ty)) => a.accesses + (xs.flatMap fun
-      | .own l => leafAccesses d.context a.input l
-      | .ref p => resolveAccesses d.context a.input p).length
+      | .own l => leafAccesses d.widths d.context a.input l
+      | .ref p => resolveAccesses d.widths d.context a.input p).length
     d.node.evs = pre ++ call :: post → d.boundary pre s prior →
     d.ctl.pendingDest = [] ∧
     ∀ (i : Nat) (name : String) (t : Ty), d.b.params[i]? = some (name, t, .ref) →
@@ -2941,29 +2933,6 @@ def ReturnAgrees : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.ret r) → R.AllAgree m'
 
-/-- Block F, part 3 (#930, #1674): a realized row step of a sequential
-program that returns to a caller waiting at an update keeps the invariant: the
-caller resumes with the result written to the place its update's target
-resolved to at the call, which may lie inside a binding, a reference
-argument's target or a place a reference selects of any waiting frame. -/
-def UpdateReturnAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
-    (st : Strand P) (f g : Frame P) (fs : List (Frame P)) (store : Store) (evs : List RowEvent) (v : Owned)
-    (d : Place) (fn j fi k next : Nat) (t : Ty) (b : Body Ty) (node : Node Ty) (prev : Machine P)
-    (sid : StrandId) (caller : Strand P) (site : Frame P) (post : Store) (events : List RowEvent) (entry : P)
-    (args : List (String × Held)) (p : RPlace Ty) (as : List (Arg Ty)) (ws : List (RPlace Ty)),
-    R.prog.sequential = true →
-    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: g :: fs →
-    R.result m st f = .ok store evs (.ret [v]) → f.dests = [d] → R.nodeOf f.point = some (fn, j) →
-    fitsTy R.tc t v = true → R.nodeOf g.point = some (fi, next) → (next ∈ node.succ ∨ node.back = some next) →
-    R.prog[fi]? = some b → b.nodes[k]? = some node → RunningFrame R.code R.env prev sid caller site →
-    R.nodeOf site.point = some (fi, k) → site.act = g.act →
-    R.result prev caller site = .ok post events (.call entry args [d] g.point) →
-    node.evs.getLast? = some (.update p fn as ws) → b.placeTy R.tc p = some t →
-    argumentLayoutTyped R.tc b p = true →
-    variantsProved (fun q => q.holds R.tc (R.val prev site) post site.act) p = true →
-    resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d) → R.AllAgree m'
-
 /-- Block D (#1514): a step of one strand, of whatever kind, leaves every
 other strand of the machine as it was and its frames in agreement. -/
 def OtherStrandsAgree : Prop :=
@@ -3217,15 +3186,12 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m := by
-  obtain ⟨hreal, hproves, hreach, hconst⟩ := hp
-  refine reaches_invariant (fun m => R.AgreedRun m)
-    (.start (hStart C P Ty R hreal) (sStart C P Ty R hreal)) ?_ hreach
-  intro m₁ m₂ src hr history hstep
+  have hreal := hp.1
+  refine hp.invariant (fun m => R.AgreedRun m) (.start (hStart C P Ty R hreal) (sStart C P Ty R hreal)) ?_
+  intro m₁ m₂ src hreached hafter history hstep
+  have hr := hreached.2.2.1
   have hq : R.AllAgree m₁ ∧ R.AllShare m₁ := ⟨history.agree, history.share⟩
   suffices both : R.AllAgree m₂ ∧ R.AllShare m₂ from .step src history hstep both.1 both.2
-  have hreached : R.Reached m₁ := by
-    unfold Realized.Reached
-    exact ⟨hreal, hproves, hr, hconst⟩
   cases src with
   | host s =>
     exact ⟨hHost C P Ty R m₁ m₂ (.host s) hreached hq.1 (by intro _ h; cases h) hstep,
@@ -3239,7 +3205,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
     have hfrom : R.StepFrom m₁ s st m₂ := by
       unfold Realized.StepFrom
-      exact ⟨hreached, hq.1, hs, hstep, hq.2, history⟩
+      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter.2.2.2.2⟩
     by_cases hpend : st.pending = []
     · by_cases hrow : st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
           R.result m₁ st f = .ok store evs ctl

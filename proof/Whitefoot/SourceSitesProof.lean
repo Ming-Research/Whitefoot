@@ -31,7 +31,7 @@ theorem SiteCode.views_run (c : SiteCode) (o : StrandId) (n : Nat) : ∃ ms, c.v
   · exact ⟨_, rfl⟩
 
 /-- The judgment never separates a place from itself. -/
-theorem siteSeparate_self (p : SitePlace) : siteSeparate p p = .notProved := by
+theorem siteSeparate_self (p : SitePlace) : siteSeparate p p = .unproved := by
   unfold siteSeparate overlapsR
   rw [judge_self]
   decide

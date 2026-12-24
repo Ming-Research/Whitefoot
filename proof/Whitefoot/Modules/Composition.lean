@@ -159,7 +159,7 @@ judgment's stage. -/
 def tagged (js : List ModuleJudgment) (p : Program) (m : ModId) : List (Stage × Rejection) :=
   js.flatMap fun j => (j.judge p m).map fun r => (j.stage, r)
 
--- spec MOD-8 fb116de2629b2955
+-- spec MOD-8 6dcc65c3a4583a5b
 /-- A module's source verdict: every judgment on its records, this chapter's
 and the other chapters', the one DIAG-4 selects reported. It reads no other
 module's implementation record. -/

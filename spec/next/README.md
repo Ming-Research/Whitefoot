@@ -195,7 +195,12 @@ The check holds:
 - Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
   graph rows' modules, in their order.
 - Each record's fence equals its `lib/std` record, so the compiler's own check
-  of the library's records judges the appendix's text.
+  of the library's records judges the appendix's text. One line differs: a map
+  is an ordinary value in the draft, so `release_map_reserve` takes
+  `&ConcurrentHashMap<V>` there and `&Shared<ConcurrentHashMap<V>>` in
+  `lib/std` until the switch. The script holds that difference in
+  `DRAFT_RECORD_LINES`, and the compiler forms the same record under the
+  draft's rules (`compiler/src/library.rs`).
 - Each opaque struct of a record has exactly one row in its module's table,
   every row names one, and its cell is `yes` or `no`.
 - Outside the three tables and the grammar, `kernel-spec.md` names no struct,
@@ -206,6 +211,8 @@ The check holds:
 
 ### What the switch changes for appendix B
 
+- `release_map_reserve` in `lib/std/process/module.wfm` takes the draft's
+  parameter, and `DRAFT_RECORD_LINES` in the script goes.
 - The doc strings of `exit_now` and `release_map_reserve` in
   `lib/std/process/module.wfm` cite WAIT-2 and SHARE-1, whose sentences on them
   appendix B now states. The switch changes them to cite PRE-2, in
@@ -216,6 +223,19 @@ The check holds:
   `the_self_changing_host_handles_are_the_specification_table` in
   `compiler/src/library.rs`, read the six markers and the per-module tables in
   place of the seven records and the table of self-changing host handles.
+
+## What the switch changes for FN-12
+
+FN-12 is new to the redesigned language: the compiler judges it under the
+draft's rules alone, and the active specification has no such limit. The switch
+
+- drops the compiler's condition on the draft's rules at that judgment;
+- adds an entry to `docs/manual/03-types.md` with one accepted and one rejected
+  example of at most 20 lines each, such as a function of six and of seven type
+  parameters that calls itself once for each parameter, with that parameter
+  replaced by `u8`;
+- names FN-12 in the switch's `spec/log.md` entry, as a program the active rules
+  accept can be rejected by it.
 
 ## The rule map
 

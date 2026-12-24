@@ -14,13 +14,19 @@ pub(crate) mod header;
 pub(crate) mod identity;
 pub(crate) mod limit;
 pub(crate) mod local;
+mod naming;
 pub(crate) mod positions;
 
-use super::relation::{Application, DomainSide, Formed, Linear, RangeClause, Read, Root, Step, Version};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use super::relation::{
+    Application, DomainSide, Formed, Linear, RangeClause, Read, Root, Shared, Step, Version,
+};
 use super::sources::contracts::Contract;
 use super::state::Types;
-use limit::Owner;
 use crate::semantic::model::{CheckedNominalKind, CheckedType, NominalId};
+use limit::Owner;
 
 /// The most bound variables an invariant lifted to a path may have, its
 /// own and one for each subscript on the path [INV-2].
@@ -110,7 +116,7 @@ pub(crate) enum OwnedStep {
 fn owned_parts(owner: Owner, types: Types<'_>) -> Vec<(OwnedStep, Owner)> {
     let ty = match owner {
         Owner::Value(ty) => ty,
-        Owner::Segment(element) => return vec![(OwnedStep::Subscript, Owner::Value(element))],
+        Owner::Run(element) => return vec![(OwnedStep::Subscript, Owner::Value(element))],
     };
     match ty {
         CheckedType::Nominal(nominal) => match types.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind) {
@@ -146,7 +152,7 @@ fn owned_parts(owner: Owner, types: Types<'_>) -> Vec<(OwnedStep, Owner)> {
         }
         CheckedType::Segments { element } => types
             .element_type(element)
-            .map(|element| vec![(OwnedStep::Subscript, Owner::Segment(element))])
+            .map(|element| vec![(OwnedStep::Subscript, Owner::Run(element))])
             .unwrap_or_default(),
         _ => Vec::new(),
     }
@@ -165,15 +171,9 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
         Err(why) => return Err(why.clone()),
     };
     let subscripts = carried.subscripts();
-    let clause = subscripts > 0 || carried.through_payload();
-    let lifting = Lifting {
-        subject,
-        path: &carried.path,
-        shift: u32::try_from(subscripts).unwrap_or(u32::MAX),
-        clause,
-    };
+    let lifting = Lifting::of(carried, subject);
     let lifted = formed.map_keys(&mut |read| Linear::term(lifting.read(read)));
-    if !clause {
+    if !lifting.clause {
         return Ok(lifted);
     }
     let path_binders = (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
@@ -209,6 +209,13 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     }))
 }
 
+/// Each place `carried`'s invariant reads of its binder as written, read of
+/// `subject` through its path as [`lift`] reads it.
+pub(crate) fn carried_reads(carried: &Carried, subject: &Subject) -> Vec<Read> {
+    let lifting = Lifting::of(carried, subject);
+    carried.invariant.reads.iter().map(|(read, _)| lifting.read(read)).collect()
+}
+
 /// How one lift rewrites a read.
 struct Lifting<'l> {
     subject: &'l Subject,
@@ -218,9 +225,25 @@ struct Lifting<'l> {
     /// Whether the lift gives a range clause, whose reads hold where they
     /// are defined.
     clause: bool,
+    /// Each shared offset and application rewritten, by the address of the
+    /// one it rewrites, so that the rewriting keeps them shared.
+    offsets: RefCell<HashMap<usize, Shared<Linear<Read>>>>,
+    applications: RefCell<HashMap<usize, Shared<Application>>>,
 }
 
-impl Lifting<'_> {
+impl<'l> Lifting<'l> {
+    fn of(carried: &'l Carried, subject: &'l Subject) -> Self {
+        let subscripts = carried.subscripts();
+        Self {
+            subject,
+            path: &carried.path,
+            shift: u32::try_from(subscripts).unwrap_or(u32::MAX),
+            clause: subscripts > 0 || carried.through_payload(),
+            offsets: RefCell::default(),
+            applications: RefCell::default(),
+        }
+    }
+
     fn read(&self, read: &Read) -> Read {
         let mut steps = Vec::new();
         let binder = read.root == Root::Parameter(0);
@@ -239,16 +262,13 @@ impl Lifting<'_> {
             &read.steps
         };
         steps.extend(own.iter().map(|step| match step {
-            Step::Index(offset) => Step::Index(self.linear(offset)),
+            Step::Index(offset) => Step::Index(self.offset(offset)),
             other => other.clone(),
         }));
         let root = match &read.root {
             Root::Parameter(0) => self.subject.root.clone(),
             Root::Bound(position) => Root::Bound(position + self.shift),
-            Root::Apply(application) => Root::Apply(Box::new(Application {
-                row: application.row.clone(),
-                operands: application.operands.iter().map(|operand| self.linear(operand)).collect(),
-            })),
+            Root::Apply(application) => Root::Apply(self.application(application)),
             other => other.clone(),
         };
         Read {
@@ -263,13 +283,48 @@ impl Lifting<'_> {
         }
     }
 
+    /// A subscript's offset rewritten, once however many reads hold it.
+    fn offset(&self, offset: &Shared<Linear<Read>>) -> Shared<Linear<Read>> {
+        if let Some(rewritten) = self.offsets.borrow().get(&offset.address()) {
+            return rewritten.clone();
+        }
+        let rewritten = Shared::new(self.linear(offset));
+        self.offsets
+            .borrow_mut()
+            .insert(offset.address(), rewritten.clone());
+        rewritten
+    }
+
+    /// An application rewritten, once however many reads hold it.
+    fn application(&self, application: &Shared<Application>) -> Shared<Application> {
+        if let Some(rewritten) = self.applications.borrow().get(&application.address()) {
+            return rewritten.clone();
+        }
+        let rewritten = Shared::new(Application {
+            row: application.row.clone(),
+            operands: application
+                .operands
+                .iter()
+                .map(|operand| self.linear(operand))
+                .collect(),
+        });
+        self.applications
+            .borrow_mut()
+            .insert(application.address(), rewritten.clone());
+        rewritten
+    }
+
     /// An offset or an operand with each read rewritten, its terms sorted
     /// again: the rewriting is one to one, so no two terms merge.
     fn linear(&self, linear: &Linear<Read>) -> Linear<Read> {
         let mut terms = linear
             .terms
             .iter()
-            .map(|(read, coefficient)| (self.read(read), coefficient.clone()))
+            .map(|(read, coefficient)| {
+                #[cfg(test)]
+                super::tallies::add(super::tallies::Tally::Walk);
+                (self.read(read), coefficient.clone())
+            })
             .collect::<Vec<_>>();
         terms.sort_by(|left, right| left.0.cmp(&right.0));
         Linear {

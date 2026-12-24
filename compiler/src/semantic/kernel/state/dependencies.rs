@@ -6,11 +6,12 @@
 use std::collections::HashSet;
 
 use super::accesses::{Access, AccessKind, Accessed};
+use super::sides::Through;
 use super::table::Subscripts;
 use super::targets::{From, Naming, Offset, Origin, Raw};
-use super::values::{Node, ValueId};
+use super::values::ValueId;
 use super::{Point, State, StateFailure};
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootKey, IrValueId};
+use crate::ir::{IrPlaceId, IrRootId, IrRootKey, IrValueId};
 use crate::semantic::model::CheckedType;
 
 /// What a walk back from one reference has found.
@@ -67,6 +68,7 @@ impl State<'_> {
                 kind: AccessKind::Read,
                 place: Accessed::Unresolved { within: None },
                 argument: None,
+                through: Through::Itself,
             });
         }
         Ok(())
@@ -86,22 +88,19 @@ impl State<'_> {
                 Some(Origin::Formed(naming)) => self.formation_dependencies(&naming, found)?,
                 Some(Origin::Joined { arms, .. }) => found.pending.extend(arms),
                 Some(Origin::Described { places, .. }) => {
-                    for (_, path) in places {
+                    for (root, path) in places {
+                        self.held_dependencies(root, found)?;
                         self.described_dependencies(&path, found)?;
                     }
                 }
-                None => match self.held_key(value) {
-                    Some(Some(key)) => self.note_key(key, found)?,
-                    Some(None) => {}
-                    None => found.unknown = true,
-                },
+                None => found.unknown = true,
             }
         }
         Ok(())
     }
 
     /// The key sets the steps of one formation select by, and the reference
-    /// it was formed through.
+    /// it was formed through or the state an atomic statement holds.
     fn formation_dependencies(
         &mut self,
         naming: &Naming,
@@ -112,10 +111,22 @@ impl State<'_> {
                 self.note_offset(offset, found)?;
             }
         }
-        if let From::Reference(through) = naming.from {
-            found.pending.push(through);
+        match naming.from {
+            From::Reference(through) => {
+                found.pending.push(through);
+                Ok(())
+            }
+            From::Root(root) => self.held_dependencies(root, found),
         }
-        Ok(())
+    }
+
+    /// The key set an atomic statement selected `root` by [SHARE-2]; none
+    /// where `root` is no state one holds.
+    fn held_dependencies(&mut self, root: IrRootId, found: &mut Found) -> Result<(), StateFailure> {
+        match self.graph.held_keys.get(&root).copied() {
+            Some(key) => self.note_key(key, found),
+            None => Ok(()),
+        }
     }
 
     /// The key sets a place a loop header describes was selected by. Unknown
@@ -163,26 +174,6 @@ impl State<'_> {
         match self.naming_of(key)? {
             Some(naming) => self.formation_dependencies(&naming, found),
             None => Ok(()),
-        }
-    }
-
-    /// The key of the atomic target whose reference `value` is, `Some(None)`
-    /// for a target with none; `None` where `value` is no such reference.
-    fn held_key(&self, value: ValueId) -> Option<Option<IrValueId>> {
-        let Node::Fresh { content, path } = self.values.node(value) else {
-            return None;
-        };
-        if !path.is_empty() {
-            return None;
-        }
-        let Some(super::graph::Def::Instruction { block, index }) =
-            self.graph.defs.get(content.index()).copied().flatten()
-        else {
-            return None;
-        };
-        match &self.form.blocks[block].instructions[index] {
-            IrInstruction::Analysis(IrAnalysisInstruction::Hold { key, .. }) => Some(*key),
-            _ => None,
         }
     }
 }

@@ -655,8 +655,10 @@ theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
         rintro _ rfl
         exact List.mem_singleton.mpr rfl
       exact out _ gone)
-  refine Pair.repeats (s := st.id) q ho (stepAt_of ((stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes
-    mode top run').trans cn) turn) (ml.trans (afterRow_members _ _ _ _)) (mr.trans (afterRow_members _ _ _ _))
+  refine Pair.repeats (s := st.id) (added := []) q rfl ho
+    (stepAt_of ((stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans cn) turn)
+    ((ml.trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm)
+    ((mr.trans (afterRow_members _ _ _ _)).trans (List.append_nil _).symm)
     (fun x hx => ?_) fun x hx => ?_
   · rcases List.mem_append.mp hx with h | h
     · exact (row_plain h).1 x rfl
@@ -715,8 +717,10 @@ theorem resumeRepeats {k : Nat} {dest : Place} {ws : List Place} {next : P} {v :
       rw [List.nil_append] at hx
       rw [List.mem_singleton.mp hx]
       exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
-    refine Pair.repeats (s := st.id) q rfl (stepAt_of ?_ turn) (ml.trans (emit_members _ _ _))
-      (mr.trans (emit_members _ _ _)) (fun x hx => (plain _ hx).1 x rfl) fun x hx => absurd rfl ((plain _ hx).2 x)
+    refine Pair.repeats (s := st.id) (added := []) q rfl rfl (stepAt_of ?_ turn)
+      ((ml.trans (emit_members _ _ _)).trans (List.append_nil _).symm)
+      ((mr.trans (emit_members _ _ _)).trans (List.append_nil _).symm)
+      (fun x hx => (plain _ hx).1 x rfl) fun x hx => absurd rfl ((plain _ hx).2 x)
     rw [stepResume (ag.ended.trans going) (ag.strand.trans hs) active owes mode, okn]
     rfl
 
@@ -843,7 +847,9 @@ theorem produceRepeats (rm : Reaches c env.unordered (Machine.start c) m)
       rw [List.nil_append] at hx
       rw [List.mem_singleton.mp hx]
       exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
-    refine Pair.repeats (s := s) q rfl ?_ (ml.trans (emit_members _ _ _)) (mr.trans (emit_members _ _ _))
+    refine Pair.repeats (s := s) (added := []) q rfl rfl ?_
+      ((ml.trans (emit_members _ _ _)).trans (List.append_nil _).symm)
+      ((mr.trans (emit_members _ _ _)).trans (List.append_nil _).symm)
       (fun x hx => (plain _ hx).1 x rfl) fun x hx => absurd rfl ((plain _ hx).2 x)
     have made' : produce n s st.writes k (env.unordered.inputs.hostOutcome st.origin k)
         ((ws.map st.reached).zip (env.unordered.inputs.hostWrites st.origin k)) =
@@ -910,7 +916,7 @@ theorem terminateRepeats (rm : Reaches c env.unordered (Machine.start c) m)
     exact Nat.zero_lt_one)
   simp only [terminatesBy, due, Nat.add_zero, decide_eq_decide] at come
   have p := (Pair.start im inn ag).agree
-  refine Pair.repeats (s := []) (o := m.originOf []) (ks := [.hostTermination status])
+  refine Pair.repeats (s := []) (T := (· = [])) (added := []) (o := m.originOf []) (ks := [.hostTermination status])
     (m₁ := { m with
       ended := some status
       endedByHost := true
@@ -922,7 +928,8 @@ theorem terminateRepeats (rm : Reaches c env.unordered (Machine.start c) m)
     ⟨⟨p.recordL, p.recordR, rfl, p.counts, p.strands, p.places, fun act ha =>
       ⟨(p.acts act ha).live, (p.acts act ha).roots, (p.acts act ha).ended⟩⟩,
       ⟨_, tl.symm⟩, ⟨_, tr.symm⟩, ?_, ?_⟩
-    rfl ?_ rfl rfl (fun x hx => by cases List.mem_singleton.mp hx) fun x hx => by cases List.mem_singleton.mp hx
+    rfl rfl ?_ (List.append_nil _).symm (List.append_nil _).symm
+    (fun x hx => by cases List.mem_singleton.mp hx) fun x hx => by cases List.mem_singleton.mp hx
   · have alike : ∀ l l' : List Event, l = l' → EventsAlike l l' := fun l _ e => e ▸ .refl l
     exact alike _ _ (evl.trans evr.symm)
   · exact congrArg (List.map (·.kind)) evl

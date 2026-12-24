@@ -214,7 +214,7 @@ theorem dependencies_live {a : AState Ty} (ha : SelectorsLive a) {c : Ctx Ty} {p
   have hnp : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, h] at hok
+    | true => simp [accessRejection, placeRejection, h] at hok
   intro d hmem
   unfold dependenciesOf at hmem
   split at hmem
@@ -228,7 +228,7 @@ theorem dependencies_live {a : AState Ty} (ha : SelectorsLive a) {c : Ctx Ty} {p
         have hv : g.invalid = none := by
           cases hgi : g.invalid with
           | none => rfl
-          | some w => simp [accessRejection, hnp, hh, hg, hgi] at hok
+          | some w => simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
         obtain ⟨d', hd', rfl⟩ := List.mem_map.mp hmem
         exact ha g (List.mem_of_find?_eq_some hg) hv d' hd'
       · have hh : holderOf c p = none := by simp [holderOf, hpr, htail, hrf]
@@ -479,13 +479,24 @@ theorem ValidSelectors.atHeader {Q : SRoot → Prop} (hx : ValidSelectors (fun z
   rw [hr]
   exact hx e he hv u hu
 
-theorem ValidSelectors.covers {Q : SRoot → Prop} (hx : ValidSelectors (fun z => Q z.root) xs) (k : Nat)
-    (rb : List String) : ValidSelectors (fun z => Q z.root) (xs.map (Holder.joinCovers k rb)) := by
+theorem ValidSelectors.entering {Q : SRoot → Prop} (hx : ValidSelectors (fun z => Q z.root) xs) (k : Nat)
+    (rb : List String) : ValidSelectors (fun z => Q z.root) (xs.map (Holder.joinEntering k rb)) := by
   intro x hm hv d hd
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hm
-  rw [Holder.joinCovers_invalid] at hv
-  rw [Holder.joinCovers_dependencies] at hd
+  rw [Holder.joinEntering_invalid] at hv
+  rw [Holder.joinEntering_dependencies] at hd
   exact hx e he hv d hd
+
+/-- A key set a head's joined description holds has the root of one it was
+joined from (`Holder.joinKeySets`). -/
+theorem joinKeySets_selector_mem {k : Nat} {rb : List String} {x : Holder Ty} {d : SelectionDep Ty}
+    (hd : d ∈ (x.joinKeySets k rb).dependencies) :
+    ∃ u ∈ x.dependencies, d.selector.root = u.selector.root := by
+  unfold Holder.joinKeySets at hd
+  split at hd
+  · obtain ⟨_, u, hu, _, hr⟩ := joinSelectors_mem hd
+    exact ⟨u, hu, hr⟩
+  · exact ⟨d, hd, rfl⟩
 
 /-- A holder valid on entry to a loop head depends on what the entering
 edges give it, or on sets its summary contributes, whose roots the header
@@ -549,11 +560,15 @@ theorem entry_input_selectors (c : Ctx Ty) (ps : List (AState Ty)) (summary : Li
     (hc0 : c.node = 0) : SelectorsLive (passInput c ps summary).1 := by
   unfold passInput
   split
-  · intro h hm hv z hz y hy
-    obtain ⟨e, he, _, hd⟩ := enter_selectors hm hv
+  · intro h hm hv z' hz' y hy
+    obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+    rw [Holder.joinKeySets_invalid] at hv
+    obtain ⟨z, hz, hr⟩ := joinKeySets_selector_mem hz'
+    rw [hr] at hy
+    obtain ⟨e, he, _, hd⟩ := enter_selectors hg hv
     rcases hd z hz with h1 | h1
     · obtain ⟨e1, he1, rfl⟩ := List.mem_map.mp he
-      rw [Holder.joinCovers_dependencies] at h1
+      rw [Holder.joinEntering_dependencies] at h1
       obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he1
       obtain ⟨u, hu, _⟩ := atHeader_selector_mem h1
       rw [entry_selectors e0 he0] at hu
@@ -571,10 +586,14 @@ theorem input_selectors (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Ho
     simp [hc0] at h0
   · dsimp only
     split
-    · intro h hm hv z hz y hy
-      obtain ⟨e, he, hev, hd⟩ := enter_selectors hm hv
+    · intro h hm hv z' hz' y hy
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+      rw [Holder.joinKeySets_invalid] at hv
+      obtain ⟨z, hz, hr⟩ := joinKeySets_selector_mem hz'
+      rw [hr] at hy
+      obtain ⟨e, he, hev, hd⟩ := enter_selectors hg hv
       rcases hd z hz with h1 | h1
-      · exact ((hjoin.atHeader c.node (reboundAt c.body c.node)).covers c.node (reboundAt c.body c.node))
+      · exact ((hjoin.atHeader c.node (reboundAt c.body c.node)).entering c.node (reboundAt c.body c.node))
           e he hev z h1 y hy
       · exact h1 y hy
     · exact hjoin
