@@ -1,0 +1,258 @@
+//! Temporary probe of #1839: prints what both rule sets answer today.
+
+use super::super::super::{FrontEnd, with_checked_program_using};
+use super::{MAIN, judge};
+use crate::semantic::draft_decisions::decisions;
+use crate::semantic::kernel::permission::recording::Recording;
+use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::relation::recording::Recording as Relations;
+use crate::{CompilerLimits, RuleSet, SourceInput};
+
+fn permissions(source: &str) -> String {
+    let _contracts = Relations::contracts_only();
+    let recording = Recording::start();
+    let checked = with_checked_program_using(
+        &[SourceInput::new("draft.wf", source.as_bytes())],
+        None,
+        CompilerLimits::default(),
+        FrontEnd::under(RuleSet::Draft),
+        crate::VerdictScope::BUNDLE,
+        |checked, _| Ok(checked.data.permission.clone()),
+    );
+    let groups = recording.finish();
+    let mut out = String::new();
+    let Ok(active) = checked else {
+        return "  (rejected)\n".to_owned();
+    };
+    for record in groups.into_iter().filter(|group| group.old.is_some()).flat_map(|group| group.functions) {
+        if !record.function.starts_with("probe") {
+            continue;
+        }
+        match &record.permissions {
+            Ok(permissions) => {
+                for line in lines(permissions, |node| record.spell(node).lines().next().unwrap_or_default().to_owned()) {
+                    out.push_str(&format!("    new {}: {line}\n", record.function));
+                }
+            }
+            Err(failure) => out.push_str(&format!("    new {}: failure {}\n", record.function, failure.0)),
+        }
+        if let Some(function) = active.named(&record.function) {
+            for pair in &function.pairs {
+                out.push_str(&format!(
+                    "    old {}: {} | {}: {}\n",
+                    record.function,
+                    pair.first.callee_name,
+                    pair.second.callee_name,
+                    pair.verdict.is_eligible()
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn look(name: &str, items: &str, overlap: bool) -> String {
+    let source = if items.contains("fn main()") { items.to_owned() } else { format!("{items}{MAIN}") };
+    let mut out = format!("=== {name}\n");
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        let (verdict, made) = decisions(|| judge(&source, rules));
+        let text = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
+        let short = text.lines().take(14).map(|line| line.chars().take(400).collect::<String>()).collect::<Vec<_>>().join("\n      ");
+        out.push_str(&format!("  {rules:?}: {short}\n"));
+        for (function, decision) in made.iter().filter(|(function, _)| function.starts_with("probe")) {
+            out.push_str(&format!("    {function}: {}\n", format!("{decision:?}").chars().take(200).collect::<String>()));
+        }
+    }
+    if overlap {
+        out.push_str(&permissions(&source));
+    }
+    out
+}
+
+const PAIR: &str = "struct Pair {
+  low: u64;
+  high: u64;
+}
+
+";
+
+#[test]
+fn probe_a_joins() {
+    let mut out = String::new();
+    for (kind, joined) in [("joined", "  if first {\n    set s = Pair(low: b, high: a);\n  }\n"), ("plain", "")] {
+        let head = |requires: &str, body: &str| {
+            format!("{PAIR}fn probe(x: u64, y: u64, a: u64, b: u64, first: Bool, second: Bool) -> result: unit pure{requires} {{\n  let s = Pair(low: a, high: b);\n{joined}{body}  return unit;\n}}\n")
+        };
+        let small = " contract {\n  requires a <= 10_u64;\n  requires b <= 10_u64;\n  requires x <= 100_u64;\n}";
+        out += &look(&format!("1 arm form, {kind}"), &head("", "  if second {\n    if s.low < y {\n      return unit;\n    }\n  } else {\n    if s.low < y {\n      return unit;\n    }\n  }\n  invariant kept: y <= s.low;\n"), false);
+        out += &look(&format!("1 transition, {kind}"), &head(small, "  let before = x;\n  if second {\n    set x = x + s.low;\n  }\n  invariant most: x <= before + s.low;\n"), false);
+        out += &look(&format!("1 exact in both arms, {kind}"), &head(small, "  let before = x;\n  if second {\n    set x = x + s.low;\n  } else {\n    let other = x + s.low;\n    set x = other;\n  }\n  invariant most: x == before + s.low;\n"), false);
+        out += &look(&format!("1 control beyond, {kind}"), &head(small, "  let before = x;\n  if second {\n    set x = x + s.low;\n  }\n  invariant most: x + 1_u64 <= before + s.low;\n"), false);
+    }
+    let need = "fn wipe(part: &[u64]) -> result: unit writes(part) {\n  for (i in 0_u64..part^.len) {\n    set part^[i] = 9_u64;\n  }\n  return unit;\n}\n\nfn need(v: &[u64]) -> result: unit pure contract {\n  requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;\n} {\n  return unit;\n}\n\n";
+    for (kind, body) in [
+        ("straight", "  let last = v^[3_u64];\n"),
+        ("through an overlapping slice", "  let tail = &v^[2_u64..4_u64];\n  let last = tail^[1_u64];\n"),
+        ("the written one, through the slice", "  let tail = &v^[2_u64..4_u64];\n  let last = tail^[0_u64];\n"),
+    ] {
+        out += &look(&format!("3 {kind}"), &format!("{need}fn probe(v: &[u64]) -> result: unit writes(v) contract {{\n  requires v^.len == 4_u64;\n  requires v^[3_u64] < 4_u64;\n}} {{\n  wipe(part: &v^[1_u64..3_u64]);\n{body}  invariant small: last < 4_u64;\n  return unit;\n}}\n"), false);
+    }
+    for (kind, body) in [
+        ("no invariant", ""),
+        ("one line", "  invariant two: part^.len == 2_u64;\n"),
+        ("measure read", "  let n = part^.len;\n"),
+    ] {
+        out += &look(&format!("4 {kind}"), &format!("{need}fn probe(v: &[u64], given: Bool) -> result: unit pure contract {{\n  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..4_u64): v^[k] < 4_u64;\n}} {{\n  let part = &v^[0_u64..2_u64];\n  if given {{\n    set part = &v^[2_u64..4_u64];\n  }}\n{body}  need(v: part);\n  return unit;\n}}\n"), false);
+    }
+    out += &look("4 subscript of a joined slice", "fn probe(v: &[u64], given: Bool) -> result: u64 reads(v) contract {\n  requires v^.len == 4_u64;\n} {\n  let part = &v^[0_u64..2_u64];\n  if given {\n    set part = &v^[2_u64..4_u64];\n  }\n  return part^[1_u64];\n}\n", false);
+    let body = "  let count = rows^[i].len;\n  if 1_u64 <= count {\n    let gone = take_back(window: &rows^[i]);\n  }\n  let now = rows^[r].len;\n";
+    for (kind, stated, last) in [("unstated", "", "9"), ("stated", "  invariant bound: now <= 8_u64;\n", "9"), ("beyond", "", "8")] {
+        out += &look(&format!("11 {kind} {last}"), &format!("fn probe(rows: &Array<Slots<u64, 8>, 4>, values: &[u64], i: u64, r: u64) -> result: unit reads(values), writes(rows) contract {{\n  requires i < 4_u64;\n  requires r == i;\n  requires values^.len == 9_u64;\n  requires forall small(k in 0_u64..values^.len): values^[k] <= 9_u64;\n}} {{\n{body}{stated}  let found = values^[now];\n  invariant last: found <= {last}_u64;\n  return unit;\n}}\n"), false);
+    }
+    let shelf = "struct Leaf {\n  left: u64;\n  right: u64;\n}\n\nstruct Box1 {\n  pair: Leaf;\n}\n\nstruct Shelf {\n  pair: Leaf;\n  box1: Box1;\n}\n\n";
+    for (kind, again, read) in [("cover right", "&s.box1.pair", "right"), ("same right", "&s.pair", "right"), ("cover left", "&s.box1.pair", "left")] {
+        out += &look(&format!("13 {kind}"), &format!("{shelf}fn probe(n: u64) -> result: u64 pure {{\n  let c = Leaf(left: 1_u64, right: 2_u64);\n  let d = Leaf(left: 5_u64, right: 6_u64);\n  let b = Box1(pair: d);\n  let s = Shelf(pair: c, box1: b);\n  let x = &s.pair;\n  for (i in 0_u64..n) {{\n    set x^.left = 0_u64;\n    set x = {again};\n  }}\n  return 10_u64 / s.pair.{read};\n}}\n"), false);
+    }
+    for (kind, inside) in [
+        ("other payload written", "    match &m {\n      One(foo: c) => {\n      }\n      Two(left: d) => {\n        set d^ = 0_u64;\n      }\n    }\n"),
+        ("nothing written", "    match &m {\n      One(foo: c) => {\n      }\n      Two(left: d) => {\n        let z = d^;\n      }\n    }\n"),
+        ("same payload written", "    match &m {\n      One(foo: c) => {\n        set c^ = 0_u64;\n      }\n      Two(left: d) => {\n      }\n    }\n"),
+        ("replaced whole", "    set m = given;\n"),
+    ] {
+        out += &look(&format!("14 {kind}"), &format!("enum Side {{\n  One(foo: u64);\n  Two(left: u64);\n}}\n\nfn probe(n: u64, given: Side) -> result: u64 pure {{\n  let m = given;\n  match &m {{\n    One(foo: a) => {{\n      if a^ == 0_u64 {{\n        return 0_u64;\n      }}\n    }}\n    Two(left: b) => {{\n      return 0_u64;\n    }}\n  }}\n  for (i in 0_u64..n) {{\n{inside}  }}\n  match &m {{\n    One(foo: k) => {{\n      return 10_u64 / k^;\n    }}\n    Two(left: l) => {{\n      return 0_u64;\n    }}\n  }}\n}}\n"), false);
+    }
+    panic!("{out}");
+}
+
+const SETS: &str = "const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Node {
+  users: ConcurrentHashMap<u64>;
+  size: u64;
+  next: Option<Box<Node>>;
+}
+
+fn total(entries: &Entries<u64>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn count_of(keys: &KeySet) -> result: u64 reads(keys) {
+  return keys^.len;
+}
+
+fn weigh(size: &u64) -> result: u64 reads(size) {
+  return size^;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+";
+
+const WORK: &str = "fn settled(value: u64) -> result: u64 pure contract {
+  ensures result == value;
+  ensures result < 4_u64;
+} {
+  if value < 4_u64 {
+    return value;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
+  let n = part^.len;
+  for (i in 0_u64..n) {
+    set part^[i] = value;
+  }
+  return unit;
+}
+
+fn sort_n(n: u64) -> result: Result<u64, u64> pure {
+  return Ok<u64, u64>(value: n);
+}
+
+";
+
+#[test]
+fn probe_b_permissions() {
+    let mut out = String::new();
+    let sets = "keys: &KeySet, other: &KeySet, flag: Bool, n: u64";
+    for (kind, body) in [
+        ("rebound", "  let chosen = keys;\n  let before = count_of(keys: chosen);\n  set chosen = other;\n  let count = count_of(keys: keys);\n  fill(keys: chosen);\n"),
+        ("direct", "  let count = count_of(keys: keys);\n  fill(keys: other);\n"),
+        ("rebound in a branch", "  let chosen = keys;\n  if flag {\n    set chosen = other;\n  }\n  let count = count_of(keys: keys);\n  fill(keys: chosen);\n"),
+        ("rebound in a loop", "  let chosen = keys;\n  for (i in 0_u64..n) {\n    let count = count_of(keys: keys);\n    fill(keys: chosen);\n    set chosen = other;\n  }\n"),
+        ("rebound after", "  let chosen = keys;\n  let count = count_of(keys: other);\n  fill(keys: chosen);\n  set chosen = other;\n"),
+    ] {
+        out += &look(&format!("5 {kind}"), &format!("{SETS}fn probe({sets}) -> result: unit writes(keys), writes(other) {{\n{body}  return unit;\n}}\n"), true);
+    }
+    for (kind, set, read) in [("entries, another set", "other", "total(entries: entries)"), ("entries, the set", "keys", "total(entries: entries)"), ("no entries, another set", "other", "weigh(size: &cursor^.size)")] {
+        out += &look(&format!("10 {kind}"), &format!("{SETS}fn probe(root: &Node, keys: &KeySet, other: &KeySet) -> result: u64 reads(root), writes(keys), writes(other) {{\n  let cursor = root;\n  let entries = &cursor^.users[keys^];\n  let sum = 0_u64;\n  for (i in 0_u64..2_u64) {{\n    match cursor^.next {{\n      Some(value: child) => {{\n        set cursor = &child^.inner;\n      }}\n      None() => {{\n        break;\n      }}\n    }}\n    set entries = &cursor^.users[keys^];\n  }}\n  let count = {read};\n  fill(keys: {set});\n  return count;\n}}\n"), true);
+    }
+    for (kind, helper, ty, body) in [
+        ("slice", "fn wipe(cells: &[u64], at: u64) -> result: unit writes(cells) contract {\n  requires at < cells^.len;\n} {\n  set cells^[at] = 0_u64;\n  return unit;\n}\n\n", "[u64]", "    if 0_u64 < cells^.len {\n      wipe(cells: cells, at: 0_u64);\n    }\n"),
+        ("slice, own element", "fn wipe(cells: &[u64], at: u64) -> result: unit writes(cells[at]) contract {\n  requires at < cells^.len;\n} {\n  set cells^[at] = 0_u64;\n  return unit;\n}\n\n", "[u64]", "    if i < cells^.len {\n      wipe(cells: cells, at: i);\n    }\n"),
+        ("window that shrinks", "fn wipe(cells: &Slots<u64, 8>) -> result: unit writes(cells) contract {\n  requires 0_u64 < cells^.len;\n} {\n  let gone = take_back(window: cells);\n  return unit;\n}\n\n", "Slots<u64, 8>", "    if 0_u64 < cells^.len {\n      wipe(cells: cells);\n    }\n"),
+        ("pair on a slice", "fn wipe(cells: &[u64], at: u64) -> result: unit writes(cells) contract {\n  requires at < cells^.len;\n} {\n  set cells^[at] = 0_u64;\n  return unit;\n}\n\nfn grow(n: u64) -> result: u64 pure {\n  return n;\n}\n\n", "[u64]", "    if 0_u64 < cells^.len {\n      wipe(cells: cells, at: 0_u64);\n      let seen = cells^.len;\n    }\n"),
+    ] {
+        out += &look(&format!("7 {kind}"), &format!("{helper}fn probe(cells: &{ty}, n: u64) -> result: unit writes(cells) {{\n  for (i in 0_u64..n) {{\n{body}  }}\n  return unit;\n}}\n"), true);
+    }
+    for (kind, requires, before) in [
+        ("no call fact needed", "  requires a <= end;\n", "settled(value: b)"),
+        ("a detour through the call", "  requires a <= end;\n  requires 4_u64 <= b;\n", "settled(value: a)"),
+        ("only by the call", "  requires 4_u64 <= end;\n", "settled(value: a)"),
+    ] {
+        out += &look(&format!("9 {kind}"), &format!("{WORK}fn probe(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) contract {{\n{requires}  requires end <= part^.len;\n  requires b <= end;\n}} {{\n  let first = {before};\n  match sort_n(n: b) {{\n    Ok(value: good) => {{\n      stamp(part: &part^[0_u64..a], value: 1_u64);\n    }}\n    Err(error: bad) => {{\n      let none = bad;\n    }}\n  }}\n  return first;\n}}\n"), true);
+    }
+    panic!("{out}");
+}
+
+#[test]
+fn probe_c_forms() {
+    let mut out = String::new();
+    let frozen = |ty: &str| format!("fn probe(value: {ty}) -> result: Frozen<{ty}> pure {{\n  return frozen_new::<{ty}>(value: move value);\n}}\n");
+    for ty in ["ConcurrentHashMap<Shared<u64>>", "ConcurrentHashMap<u64>", "ConcurrentHashMap<Box<Slots<u8>>>", "ConcurrentHashMap<Frozen<u64>>"] {
+        out += &look(&format!("6 frozen {ty}"), &frozen(ty), false);
+    }
+    out += &look("6 frozen struct with a map of handles", &format!("struct Kept {{\n  m: ConcurrentHashMap<Shared<u64>>;\n  n: u64;\n}}\n\n{}", frozen("Kept")), false);
+    out += &look("6 frozen literal values", "fn probe() -> result: Frozen<ConcurrentHashMap<Shared<u64>>> pure {\n  let m = map_new::<Shared<u64>>(capacity: 1_u64);\n  return frozen_new::<ConcurrentHashMap<Shared<u64>>>(value: move m);\n}\n", false);
+    for (kind, field) in [("map", "ConcurrentHashMap<Shared<Hub>>"), ("option", "Option<Shared<Hub>>"), ("plain map", "ConcurrentHashMap<Shared<u64>>")] {
+        out += &look(&format!("6 own handle in a {kind}"), &format!("struct Hub {{\n  links: {field};\n  n: u64;\n}}\n\nfn probe(value: Hub) -> result: Shared<Hub> pure {{\n  return shared_new::<Hub>(value: move value);\n}}\n"), false);
+    }
+    for (kind, define, clause) in [
+        ("+wrap", "i +wrap i", "d <= 9_u64"), ("-wrap", "i -wrap j", "d <= 9_u64"), ("*wrap", "i *wrap j", "d <= 9_u64"),
+        ("+sat", "i +sat j", "d <= 9_u64"), ("-sat", "i -sat j", "d <= 9_u64"), ("*sat", "i *sat j", "d <= 9_u64"),
+        ("+checked", "i +checked j", "i <= 9_u64"), ("/checked", "i /checked j", "i <= 9_u64"), ("%checked", "i %checked j", "i <= 9_u64"),
+        ("/", "i / 2_u64", "d <= 9_u64"), ("%", "i % 2_u64", "d <= 9_u64"),
+        ("+", "i + j", "d <= 9_u64"), ("* const", "2_u64 * i", "d <= 9_u64"), ("* two values", "i * j", "d <= 9_u64"),
+        ("two values by definitions", "i + 1_u64", "d * j <= 9_u64"),
+        ("+defined", "i +defined j", "d"), ("imin", "imin(i, j)", "d <= 9_u64"), ("ishr.wrap", "ishr.wrap(i, 2_u32)", "d <= 9_u64"),
+        ("cvt.wrap", "cvt.wrap::<u64, u8>(i)", "d <= 9_u8"), ("cvt exact", "cvt::<u64, u8>(i)", "d <= 9_u8"), ("cvt.checked", "cvt.checked::<u64, u8>(i)", "i <= 9_u64"),
+        ("cvt widening", "cvt::<u8, u64>(small)", "d <= 9_u64"),
+        ("compare", "i < j", "d"), ("truth value", "flag", "d"), ("truth value, written", "i", "flag"), ("float sum", "fadd(f, f)", "fle(d, f)"),
+        ("float +", "f + f", "fle(d, f)"),
+        ("band", "band(flag, flag)", "d"), ("bnot of a comparison", "i < j", "bnot(d)"), ("value equality", "flag == flag", "d"),
+        ("a user call", "same(n: i)", "d <= 9_u64"), ("a constructor", "Some<u64>(value: i)", "i <= 9_u64"), ("popcount", "ipopcnt(i)", "d <= 9_u32"),
+    ] {
+        out += &look(&format!("8 {kind}"), &format!("fn same(n: u64) -> result: u64 pure {{\n  return n;\n}}\n\nfn probe(i: u64, j: u64, small: u8, flag: Bool, f: f64) -> result: unit pure contract {{\n  define d = {define};\n  requires {clause};\n}} {{\n  return unit;\n}}\n"), false);
+    }
+    panic!("{out}");
+}
+
+#[test]
+fn probe_d_rows() {
+    let mut out = String::new();
+    let apart = include_str!("../../../../../research/investigations/downstream-gaps/probes/07-rows-apart.wf");
+    let plain = include_str!("../../../../../research/investigations/downstream-gaps/probes/07-rows.wf");
+    out += &look("2 rows, apart", apart, true);
+    out += &look("2 rows, plain", plain, true);
+    out += &look("2 one step of a comparison", &apart.replace("use words times (a + 1_u64 <= b);", "use (a + 1_u64 <= b);"), true);
+    out += &look("2 literal multiplicity", &apart.replace("use words times", "use 4_u64 times"), true);
+    out += &look("2 no step", &apart.replace("      use words times (a + 1_u64 <= b);\n", ""), true);
+    out += &look("2 fixed width", "fn probe(bits: &[u64], count: u64) -> r: unit writes(bits) contract {\n  requires count <= 1000_u64;\n} {\n  let total = 8_u64 * count;\n  if bits^.len == total {\n  } else {\n    return unit;\n  }\n  for (i in 0_u64..count) {\n    let start = 8_u64 * i;\n    set bits^[start] = 1_u64;\n  }\n  return unit;\n}\n", true);
+    panic!("{out}");
+}
