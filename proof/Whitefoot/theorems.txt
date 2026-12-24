@@ -1049,13 +1049,14 @@ FramesAgree L4 open
 # OwnershipStepsProgress from the two open groups, the rows (#1934) and the
 # releases (#1895).
 # OwnProofs/RowStops.lean: rowStopsExcluded_of gives RowStopsExcluded from the
-# four statements after it (OwnProofs/RowPart.lean): #1935, #1936, #1937, #1938.
-# OwnProofs/FirstAccess.lean proves the transfer's.
+# four statements after it (OwnProofs/RowPart.lean). Two are open: #1935 and
+# #1936. OwnProofs/FirstAccess.lean proves the transfer's and
+# OwnProofs/GuardReads.lean the guard's.
 RowStopsExcluded L4 open
 PartBoundariesHold L4 open
 LaterAccessesDefined L4 open
 TransferAccessesDefined L4 proved transferAccessesDefined
-GuardReadsDefined L4 open
+GuardReadsDefined L4 proved guardReadsDefined
 HandleStopsExcluded L4 proved handleStopsExcluded
 ReleaseStopsExcluded L4 open
 MachineStopsExcluded L4 proved machineStopsExcluded
@@ -1160,8 +1161,15 @@ BindingsOrdered L12 proved bindingsOrdered
 HandlesOrdered L12 open
 FrozenWordsOrdered L12 open
 
+# #1949 ConcurrencyProof/HandleMoves.lean
+HandlesMove L12 open
+
+# #1950 ConcurrencyProof/HolderOrder.lean
+HoldersKeepOrder L12 open
+
 # #1932 ConcurrencyProof/StateOrder.lean
 StatesOrdered L12 open
+StatementUsesOrdered L12 open
 
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open
