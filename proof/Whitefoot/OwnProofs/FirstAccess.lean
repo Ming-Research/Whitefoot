@@ -568,6 +568,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
         (np.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
   | read p | test p _ | branch p | handle _ p =>
     exact access (by simp [Ev.places]) (by simpa [evStep] using clean) h
+  | input x t => exact single h
   | atomicBegin x p g =>
     simp only [evStep, List.append_eq_nil_iff] at clean
     exact access (by simp [Ev.places]) (by simpa using clean.1) h

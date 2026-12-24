@@ -24,6 +24,8 @@ namespace HostPlaces
 
 open CallAccess (callActuals)
 open HostCalls
+open Strands (setL setStrand_strands)
+open ControlSame (setStrand_store setCounts_store)
 
 /-! ## What a host call checks -/
 

@@ -718,7 +718,7 @@ theorem waiting_off {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedR
         exact HostPlaces.with_call (Q := fun _ m f _ t => EntriesFrom m.store t f.act)
           (fun row _ _ => running_entries row) here now made.running made.frames made.row
       · exact CallScope.EntriesFrom.row here made.running made.row (lower_act here mem made.frames low)
-    obtain ⟨_, at_⟩ := rf.edge
+    obtain ⟨_, _, at_, _⟩ := rf.edge
     rcases List.mem_cons.mp hg with rfl | low
     · exact off p hp f (by rw [made.frames]; exact List.mem_cons_self) q
         ((key.moved (f := f) (f' := { f with point := next }) rfl rf.point rf.body at_).back
@@ -798,7 +798,7 @@ theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place}
         (fun p hp _ => off p hp g (by rw [stack]; exact hg) q (key.back (all g hg))) back
   obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
   rw [S.hM1s] at h2
-  obtain ⟨_, at_⟩ := S.rf.edge
+  obtain ⟨_, _, at_, _⟩ := S.rf.edge
   exact set_keys_one (st := st) h2 rfl others
     (stay.head (f' := { f with point := n }) rfl fun _ key => key.moved rfl S.rf.point S.rf.body at_)
 
