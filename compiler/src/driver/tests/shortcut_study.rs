@@ -692,7 +692,7 @@ pub(super) fn compare_permissions(groups: &[GroupRecord]) -> Named {
                 }
             };
             let shown = |permissions: &NewPermissions| {
-                report::lines(permissions, |node| function.spell(node).chars().take(200).collect()).join(" | ")
+                report::lines(permissions, |node| shortened(&function.spell(node))).join(" | ")
             };
             let shown_pair = |pair: &PairPermission| shown(&NewPermissions { pairs: vec![pair.clone()], ..NewPermissions::default() });
             let active = |key: &Key| match old.get(key) {
@@ -751,13 +751,19 @@ pub(super) fn compare_permissions(groups: &[GroupRecord]) -> Named {
                         let pair = pair_of(two).map_or_else(|| format!("{} then {}: no pair", function.spell(&two[0]), function.spell(&two[1])), shown_pair);
                         (denial, pair)
                     });
-                    let line = format!("run of {}: {whose}, {how}\t{}\t{}\t{denial}\t{} | {shown}", run.len(), key.module, key.function, function.spell(&run[0]).chars().take(200).collect::<String>());
+                    let line = format!("run of {}: {whose}, {how}\t{}\t{}\t{denial}\t{} | {shown}", run.len(), key.module, key.function, shortened(&function.spell(&run[0])));
                     named.lines.push(line);
                 }
             }
         }
     }
     named
+}
+
+/// The first 200 characters of a statement's text, and its line.
+fn shortened(spelled: &str) -> String {
+    let (text, line) = spelled.rsplit_once(" (line ").unwrap_or((spelled, "?)"));
+    format!("{} (line {line}", text.chars().take(200).collect::<String>())
 }
 
 fn print_lines(program: &str, what: &str, lines: &[String]) {

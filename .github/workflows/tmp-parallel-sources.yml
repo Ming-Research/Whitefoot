@@ -31,6 +31,6 @@ jobs:
         run: |
           perl .github/run-check.pl tmp-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --nocapture the_permission_judgment_runs no_permission_the_old > "$RUNNER_TEMP/corpus" 2>&1 || true
           grep -aE "^permission over|the old and|test result|panicked|^real|tmp-corpus" "$RUNNER_TEMP/corpus" | cut -c1-2500 | tail -20
-          grep -aP "^\S+\t(pair|loop|run|not judged)" "$RUNNER_TEMP/corpus" | sort -u | cut -c1-700 > "$RUNNER_TEMP/listed.txt" || true
+          grep -aP "^\S+\t(pair|loop|run|not judged)" "$RUNNER_TEMP/corpus" | sort -u | cut -c1-4000 > "$RUNNER_TEMP/listed.txt" || true
           wc "$RUNNER_TEMP/listed.txt"
           gzip -9c "$RUNNER_TEMP/listed.txt" | base64 -w 4000 | sed 's/^/GZ /'

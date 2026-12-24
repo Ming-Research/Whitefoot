@@ -886,8 +886,7 @@ pub(crate) fn hold(
 
 /// [REL-3, SHARE-2] each edge at `point` that leaves an atomic block owes the
 /// invariants of the state the statement holds, over the content its storage
-/// has there. A walk that has judged an edge judges it no more: the walk of a
-/// part of the function ends where that of the next one may begin.
+/// has there.
 pub(crate) fn atomic_exits(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -896,9 +895,6 @@ pub(crate) fn atomic_exits(
 ) -> Result<(), StateFailure> {
     let edges = walk.edges.iter().filter(|edge| edge.point == point).cloned().collect::<Vec<_>>();
     for edge in edges {
-        if !walk.left.insert((edge.point, edge.atomic)) {
-            continue;
-        }
         let mut owed = Vec::new();
         let holds = walk.holds.iter().filter(|hold| hold.atomic == edge.atomic).cloned().collect::<Vec<_>>();
         for hold in &holds {

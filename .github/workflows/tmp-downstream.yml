@@ -41,7 +41,7 @@ jobs:
           perl .github/run-check.pl shortcut-loops cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/out" 2>&1 || status=$?
           grep -aE '^(error|real|user|test result)|panicked' "$RUNNER_TEMP/out" | head -20 || true
           cat "$RUNNER_TEMP/loops.tsv" || true
-          grep -aE '(pair|loop|run of [0-9]+): |not judged' "$RUNNER_TEMP/out" | grep -a GAP | grep -av 'active refused, new refused' | cut -c1-900 > "$RUNNER_TEMP/gaps.txt" || true
+          grep -aE '(pair|loop|run of [0-9]+): |not judged' "$RUNNER_TEMP/out" | grep -a GAP | grep -av 'active refused, new refused' | cut -c1-4000 > "$RUNNER_TEMP/gaps.txt" || true
           wc "$RUNNER_TEMP/gaps.txt"
           echo "PACKED $(gzip -9c "$RUNNER_TEMP/gaps.txt" | base64 -w0 | wc -c)"
           gzip -9c "$RUNNER_TEMP/gaps.txt" | base64 -w 4000 | sed 's/^/GZ /'
