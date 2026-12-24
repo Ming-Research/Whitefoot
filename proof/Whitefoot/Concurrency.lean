@@ -1166,7 +1166,8 @@ a key need not fit every execution (`Fixtures/ConcurrencyCounterexamples.lean`,
 `orderedSite`). -/
 def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
   ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
-    ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m
+    (∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m) ∧
+      ∀ s why, stepStrand c env' m s ≠ .stop (.stuck why)
 
 end
 
