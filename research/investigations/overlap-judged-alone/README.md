@@ -134,9 +134,10 @@ five-fold for every column:
 | | 4 | 2,248 | 1,868 | 746 | 17,794 |
 | | 8 | 6,208 | 7,980 | 830 | 8,374 |
 
-A doubled depth multiplies the work by at most 4.5, the checks between inner and
-outer members included, so it grows about as the square of the depth and not by a
-factor for each level. From some depth on the walk asks once for the whole
+A doubled depth multiplies the work by at most 4.9 (values copied for pairs, from
+depth 4 to 8; 4.4 from 8 to 16), the checks between inner and outer members
+included, so it grows about as the square of the depth and not by a factor for
+each level. From some depth on the walk asks once for the whole
 function whether the facts are contradictory, which is why literals fall there.
 
 ## Reproduce
