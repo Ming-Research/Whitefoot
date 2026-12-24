@@ -4439,7 +4439,8 @@ Why each zero is zero:
   statement, five hold it in a function or at a statement no run reaches.
   The sixth, `op2-pos-runtime-division-aliases`, states
   `product <= saved_count` over a quotient and a product, which the
-  stand-in derivation does not derive, so no fact enters.
+  one derivation does not derive: the setting states the result facts of `+`
+  and `-` alone (`exactRowFacts`), none of `/` or `*`. So no fact enters.
 
 Of these, the probes of `States.lean` exercise a reference's formation, a
 write through a reference (S2 and the call whose effect row writes a path)
