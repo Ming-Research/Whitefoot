@@ -1,0 +1,45 @@
+# Temporary (#1945): the two checkers' permissions of the pinned downstream programs; removed before merge.
+name: tmp-downstream
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  permissions:
+    name: ${{ matrix.program }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { program: firn, pin: firn-test }
+          - { program: halo, pin: halo-e2e }
+          - { program: snowghost, pin: snowghost }
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source "${{ matrix.pin }}")
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$source_dir" >> "$GITHUB_ENV"
+          echo "SOURCE $source_dir"
+      - name: Compare
+        env:
+          WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
+          WHITEFOOT_SHORTCUT_MODE: permission
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/loops.tsv
+          WHITEFOOT_CHECK_TIMEOUT: 3000
+        run: |
+          status=0
+          perl .github/run-check.pl shortcut-loops cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/out" 2>&1 || status=$?
+          grep -aE '^(error|real|user|test result)|panicked' "$RUNNER_TEMP/out" | head -20 || true
+          cat "$RUNNER_TEMP/loops.tsv" || true
+          grep -aE 'active granted, new refused|: active, ' "$RUNNER_TEMP/out" | cut -c1-700 | head -c 90000 || true
+          exit $status

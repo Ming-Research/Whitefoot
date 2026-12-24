@@ -1,6 +1,6 @@
 # Permission
 
-The new checker's overlap permission beside the active checker: where its report appears, which of its differences from the active verdicts the verdict ledger records, what it judges with and without the fact sources, and who poses a separation certificate's obligation.
+The new checker's overlap permission beside the active checker: where its report appears, which of its differences from the active verdicts the verdict ledger records, the state it judges a member in, and who poses a separation certificate's obligation.
 
 ### decision new-permission-reports-only-in-tests
 The new checker's permission report is formed and printed only in the compiler's tests; the parallel report the command line prints stays the active checker's.
@@ -10,11 +10,11 @@ The new checker's permission report is formed and printed only in the compiler's
 The verdict ledger pairs a permission only where the active checker grants it and the new one refutes or excludes it, and a separation certificate where the verdicts differ; the rest is counted.
 - rejected: an agent proposed pairing every difference in both directions, a permission only the new checker grants included; the owner rejected it, because the pairs could number in the hundreds and every later work on the permission would have to keep them.
 
-### decision new-permission-judges-without-fact-sources
-The new permission judges certificates, and what a loop with a header invariant owes, in a state that has run the fact sources, and every other separation in a state without them.
-- rejected: an agent proposed waiting until the new checker's fact sources and certificate steps merge; the owner rejected it, because the permission would wait for two works that had not begun, while the count says what is left to judge.
-- rejected: an agent proposed judging the whole permission in a state with the fact sources; the architect rejected it for the owner, because every function's permission verdict could change before the switch, so the ledger and corpus comparison would need a full review outside this work.
-- replaced: judging a certificate without steps in a state without the fact sources was on main; the architect changed it for the owner, because the draft reads each access's branch conditions, and such a certificate over a guarded write then had no verdict.
+### decision members-are-derived-again-alone
+The new permission judges each overlapped statement or iteration in a sourced state from before the overlapped members, walking that member alone, so no fact of a member before it is ever there.
+- rejected: an agent proposed recording the facts each proof used and refusing one that used an earlier member's; the architect rejected it for the owner, because one use left unrecorded grants a wrong permission, and a proof by other facts goes unseen.
+- rejected: an agent proposed walking only statements alone and the whole function once more for each loop with an invariant; the architect rejected it for the owner, because the work grows with the loops times the function's length, and one rule has two methods.
+- replaced: judging every separation but certificates and invariant-bearing loops' in a state without fact sources was on main; the architect changed it for the owner, because branch conditions gave nothing and an earlier statement's facts proved a later one's obligations.
 
 ### decision the-permission-poses-the-separation-obligation
 The overlap permission poses a separation certificate's obligation over the two iterations it forms for each counted loop, and judges a certificate without steps by the one derivation alone.
