@@ -204,7 +204,7 @@ static void test_give(void *block, size_t bytes) {
 /* What keyed_table.c takes from the completion runtime, here: each test
  * thread names the driver it stands for, and a guard's watch is counted on
  * its table, whose wakes are counted. */
-static _Thread_local unsigned test_driver;
+_Thread_local wf_run_state wf__run_state;
 static _Atomic uint64_t written_calls;
 
 /* The standalone map harness does not run ordinary object holds. */
@@ -217,8 +217,6 @@ int wf__shared_acquire(void *object, uint32_t write, void *frame) {
 }
 void wf__shared_unlock(void *object, uint32_t write) { (void)object; (void)write; abort(); }
 void wf__shared_unlock_unwritten(void *object, uint32_t write) { (void)object; (void)write; abort(); }
-
-unsigned wf__driver_index(void) { return test_driver; }
 
 /* A test thread stands for one context: a call that would suspend it answers
  * so, and the test_ calls below then wait on the thread and call again, as a
@@ -257,12 +255,12 @@ void wf__hold_resumed(void) {
 void wf__hold_wake(void *context) { atomic_store(&((test_context *)context)->woken, 1); }
 
 /* The word of the driver whose run a test asks to yield, which moves it. */
-_Thread_local wf_run_words wf__run_words;
 static _Thread_local uint64_t run_word;
 static void ask_to_pass(void) {
     self.pass = 1;
     run_word = 1;
-    wf__run_words = (wf_run_words){&run_word, 0};
+    wf__run_state.word = &run_word;
+    wf__run_state.departed = 0;
 }
 
 int wf__context_pass(void *frame) {
@@ -467,7 +465,7 @@ static void finishing(struct wf_cmap *map) {
             fail("a non-inserting update did not restore the old cell before helping the move", key, old_update_key);
         old_update_cell = NULL;
     }
-    if (map != pause_map || test_driver != 1 || !atomic_exchange(&pause_armed, 0))
+    if (map != pause_map || wf__run_state.executor != 1 || !atomic_exchange(&pause_armed, 0))
         return;
     atomic_store(&pause_reached, 1);
     while (!atomic_load(&pause_released))
@@ -1942,7 +1940,7 @@ static _Atomic int door_entered, door_release, door_held;
 
 static void *enter_at_door(void *arg) {
     wf_cmap *map = arg;
-    test_driver = 1;
+    wf__run_state.executor = 1;
     wf_cmap_user *user = wf_cmap_user_at(map, 1);
     unsigned char bytes[16];
     wf_cmap_entry entry;
@@ -1958,7 +1956,7 @@ static void *enter_at_door(void *arg) {
 
 static void *hold_behind_door(void *arg) {
     wf_cmap *map = arg;
-    test_driver = 2;
+    wf__run_state.executor = 2;
     wf_cmap_user *user = wf_cmap_user_at(map, 2);
     test_hold(user);
     atomic_store(&door_held, 1);
@@ -2200,7 +2198,7 @@ static void move_at_lock(struct cell *c) {
 /* An existing-entry writer can meet a move at its cell lock or after
  * finding the entry. Both paths must give back the old cell. */
 static void present_update_follows_move(int after_found) {
-    test_driver = 0;
+    wf__run_state.executor = 0;
     wf_cmap *map = wf_cmap_create_entries(16, 8, 0);
     other_user = wf_cmap_user_at(map, 1);
     uint64_t capacity = atomic_load(&map->current)->capacity;
@@ -2238,12 +2236,12 @@ static void present_update_follows_move(int after_found) {
     slot[1] = 77;
     wf__table_unlock_entry(&entry, 1);
 
-    test_driver = 1;
+    wf__run_state.executor = 1;
     const uint64_t *read = test_table_entry(map, key, sizeof zero, 1, &entry);
     if (read[0] != 1 || read[1] != 77 || wf_cmap_count(map) != capacity / 2)
         fail("a non-inserting update was not retained after growth", read[1], wf_cmap_count(map));
     wf__table_unlock_entry(&entry, 1);
-    test_driver = 0;
+    wf__run_state.executor = 0;
     wf_cmap_destroy(map);
 }
 
@@ -2399,7 +2397,7 @@ typedef struct {
 
 static void *move_between(void *arg) {
     mover_t *m = arg;
-    test_driver = m->index;
+    wf__run_state.executor = m->index;
     wf_cmap_user *user = wf_cmap_user_at(m->map, m->index);
     unsigned char bytes[SET_KEYS][16];
     wf_cmap_holding hold;
@@ -2442,7 +2440,7 @@ static void *count_account(void *arg) {
 
 static void *audit_accounts(void *arg) {
     mover_t *m = arg;
-    test_driver = m->index;
+    wf__run_state.executor = m->index;
     wf_cmap_user *user = wf_cmap_user_at(m->map, m->index);
     static unsigned char bytes[ACCOUNTS][16];
     wf_cmap_holding hold;
@@ -2539,7 +2537,7 @@ static unsigned char pair_bytes[2][16];
 
 static void *hold_pair(void *arg) {
     mover_t *m = arg;
-    test_driver = m->index;
+    wf__run_state.executor = m->index;
     wf_cmap_user *user = wf_cmap_user_at(m->map, m->index);
     wf_cmap_holding hold;
     for (uint64_t i = 0; i < statements; i++) {
@@ -3086,7 +3084,7 @@ typedef struct {
 
 static void *move_across(void *arg) {
     across_t *p = arg;
-    test_driver = p->index;
+    wf__run_state.executor = p->index;
     wf_cmap_user *users[2] = {wf_cmap_user_at(p->maps[0], p->index), wf_cmap_user_at(p->maps[1], p->index)};
     unsigned char bytes[2][3][16];
     wf_cmap_holding holds[2];
@@ -3117,7 +3115,7 @@ static void *move_across(void *arg) {
 
 static void *count_across(void *arg) {
     across_t *p = arg;
-    test_driver = p->index;
+    wf__run_state.executor = p->index;
     unsigned char bytes[16];
     uint64_t state = mix64(p->index + 13);
     for (uint64_t i = 0; i < PAIR_COUNTS || atomic_load(p->audits) < PAIR_AUDITS; i++) {
@@ -3134,7 +3132,7 @@ static void *count_across(void *arg) {
 
 static void *audit_across(void *arg) {
     across_t *p = arg;
-    test_driver = p->index;
+    wf__run_state.executor = p->index;
     static unsigned char bytes[PAIR_ACCOUNTS][16];
     wf_cmap_holding holds[2];
     while (!atomic_load(p->stop)) {
@@ -3206,7 +3204,7 @@ static _Atomic int entry_holding, entry_release, whole_taken, beside_started, be
 
 static void *hold_one_entry(void *arg) {
     (void)arg;
-    test_driver = 1;
+    wf__run_state.executor = 1;
     wf_cmap_user *user = wf_cmap_user_at(whole_map, 1);
     wf_cmap_entry entry;
     test_lock_entry(user, whole_keys[1], 12, 0, &entry);
@@ -3218,7 +3216,7 @@ static void *hold_one_entry(void *arg) {
 }
 
 static void *take_whole(void *arg) {
-    test_driver = 2;
+    wf__run_state.executor = 2;
     test_hold_take(wf_cmap_user_at(whole_map, 2), arg);
     atomic_store(&whole_taken, 1);
     return NULL;
@@ -3226,7 +3224,7 @@ static void *take_whole(void *arg) {
 
 static void *lock_beside(void *arg) {
     (void)arg;
-    test_driver = 3;
+    wf__run_state.executor = 3;
     wf_cmap_user *user = wf_cmap_user_at(whole_map, 3);
     wf_cmap_entry entry;
     atomic_store(&beside_started, 1);
@@ -3309,7 +3307,7 @@ static _Atomic int moved_hold_done;
 
 static void *insert_until_move(void *arg) {
     wf_cmap *map = arg;
-    test_driver = 1;
+    wf__run_state.executor = 1;
     wf_cmap_user *user = wf_cmap_user_at(map, 1);
     unsigned char bytes[16];
     table *first = atomic_load(&map->current);
@@ -3324,7 +3322,7 @@ static void *insert_until_move(void *arg) {
 
 static void *hold_after_move(void *arg) {
     wf_cmap *map = arg;
-    test_driver = 2;
+    wf__run_state.executor = 2;
     wf_cmap_user *user = wf_cmap_user_at(map, 2);
     test_hold(user);
     atomic_store(&moved_hold_done, 1);
@@ -3367,7 +3365,7 @@ static _Atomic int swap_waited;
 
 static void *lock_after_swap(void *arg) {
     (void)arg;
-    test_driver = 1;
+    wf__run_state.executor = 1;
     wf_cmap_user *user = wf_cmap_user_at(swap_map, 1);
     unsigned char bytes[16];
     wf_cmap_entry entry;
@@ -3492,7 +3490,7 @@ static void maps_swap(void) {
  * has; a whole hold that swapped, or wrote below an entry it looked up,
  * does. Each also does what the map's own function does. */
 static void tables_wake_writers(void) {
-    test_driver = 0;
+    wf__run_state.executor = 0;
     void *table = wf_cmap_create_entries(16, 8, 0);
     wf_table_entry entry;
     wf_cmap_holding hold;
@@ -4603,7 +4601,7 @@ static void spares_match_the_current_size(void) {
  * nothing. With WF_CMAP_IGNORE_ACTIVITY, both users still pin T and the
  * counted-byte assertion fails, reproducing the old repeated-zero result. */
 static void reserves_collect_retired(void) {
-    test_driver = 0;
+    wf__run_state.executor = 0;
     wf_cmap *map = wf_cmap_create_entries(8, 8, 1);
     wf_cmap_user *a = wf_cmap_user_at(map, 0);
     wf_cmap_user *b = wf_cmap_user_at(map, 1);
@@ -5230,7 +5228,7 @@ typedef struct {
 
 static void *present_race(void *argument) {
     present_racer *race = argument;
-    test_driver = 1;
+    wf__run_state.executor = 1;
     wf_table_entry entry;
     uint64_t *slot = test_table_entry(race->map, (const unsigned char *)"key", 3, race->flags, &entry);
     race->upgraded = entry.inner.upgraded != 0;
@@ -5242,7 +5240,7 @@ static void *present_race(void *argument) {
 }
 
 static void entries_noninserting(void) {
-    test_driver = 0;
+    wf__run_state.executor = 0;
     wf_cmap *map = wf_cmap_create_entries(16, 8, 0);
     wf_cmap_user *u = wf_cmap_user_at(map, 0);
     wf_table_entry entry;
@@ -5644,7 +5642,7 @@ typedef struct {
  * one holds the cell, so a release that waited for it would never end. */
 static void *start_a_move(void *arg) {
     started_move *m = arg;
-    test_driver = 1;
+    wf__run_state.executor = 1;
     wf_cmap_user *user = wf_cmap_user_at(m->map, 1);
     unsigned char bytes[16];
     table *first = atomic_load(&m->map->current);
@@ -5678,7 +5676,7 @@ static void finds_each(wf_cmap *map, uint64_t keys, int removed, uint64_t which)
 static void move_left_unfinished(int part, int then) {
     uint64_t which = (uint64_t)(part * 10 + then);
     int removed = part == PART_REMOVED;
-    test_driver = 0;
+    wf__run_state.executor = 0;
     wf_cmap_key_set_drop_spare();
     int64_t blocks = atomic_load(&blocks_out), pool = atomic_load(&pool_bytes_out),
             mapped = atomic_load(&mapped_bytes_out);
@@ -5768,7 +5766,7 @@ static void moves_left_unfinished(void) {
  * to: it suspends once, with nothing of the map marked, and then goes on; a
  * take that is not the first never does. */
 static void first_takes_pass(void) {
-    test_driver = 0;
+    wf__run_state.executor = 0;
     wf_cmap *map = wf_cmap_create_entries(16, 8, 0);
     wf_cmap_user *user = wf_cmap_user_at(map, 0);
     wf_table_entry entry;

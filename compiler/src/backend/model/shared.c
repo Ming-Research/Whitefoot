@@ -71,7 +71,7 @@ static _Alignas(64) uint64_t storage[(WF_SHARED_STATE_OFFSET + 8) / 8];
 #define COUNT (storage[WF_SHARED_STATE_OFFSET / 8])
 
 static void bind_agent(agent *a) {
-    wf_executor_index = (unsigned)(a - agents);
+    wf__run_state.executor = (unsigned)(a - agents);
     wf_driver_self = &a->driver;
     wf_driver_service = &a->driver;
     wf_context_current = &a->context;

@@ -46,15 +46,15 @@ void wf_driver_service_test_destroy(void *opaque) {
 void wf_driver_service_test_resume(void *opaque) {
     service_frame *frame = opaque;
     CHECK(wf_driver_service == NULL);
-    CHECK((wf__run_words.departed & WF_DRIVER_PHASE_MASK) == WF_DRIVER_OUTSIDE);
+    CHECK((wf__run_state.departed & WF_DRIVER_PHASE_MASK) == WF_DRIVER_OUTSIDE);
     /* Reassignment may win even between OUTSIDE and this function's entry. */
     if (frame->kind == FRAME_FAIR) {
         /* With no request, a pass goes on however often it is reached. */
         for (unsigned pass = 0u; pass < 3u; ++pass) CHECK(wf__context_pass(frame) == 0);
         /* The monitor's request, made as wf_monitor_watch makes it. */
-        uint64_t expected = wf__run_words.departed;
+        uint64_t expected = wf__run_state.departed;
         CHECK(atomic_compare_exchange_strong(&wf_driver_self->service_token, &expected,
-            (wf__run_words.departed & ~WF_DRIVER_PHASE_MASK) | WF_DRIVER_YIELD));
+            (wf__run_state.departed & ~WF_DRIVER_PHASE_MASK) | WF_DRIVER_YIELD));
         CHECK(wf__context_pass(frame) == 1);
         CHECK(wf_context_parked_away == WF_SUSPEND_FAIR);
         CHECK(!atomic_load(&wf_context_current->wake_gate));
@@ -168,7 +168,7 @@ static void fixture_begin(void) {
     CHECK(wf_contexts.head == NULL);
     /* The token the last resumed invocation left is global to the thread; the
      * drivers below start with a zero token, so start from zero here too. */
-    wf__run_words.departed = 0u;
+    wf__run_state.departed = 0u;
     wf_contexts.next_identity = 0u;
     memset(&wf_driver_root, 0, sizeof(wf_driver_root));
     memset(&wf_context_root, 0, sizeof(wf_context_root));
@@ -178,7 +178,7 @@ static void fixture_begin(void) {
     memset(wf_executors, 0, sizeof(wf_executors));
     wf_executor_count = 0u;
     wf_monitor_started = 0u;
-    wf_executor_index = 0u;
+    wf__run_state.executor = 0u;
     atomic_flag_clear(&wf_executor_lock);
     for (unsigned i = 0; i < WF_EXECUTOR_LIMIT; ++i)
         atomic_store(&wf_invocations[i].sequence, 0u);
@@ -236,8 +236,8 @@ static void fair_yield_boundaries(void) {
     service_frame frame = {0};
     wf_context peer = {.driver = &wf_driver_root};
     uint64_t run = WF_DRIVER_EPOCH_STEP;
-    wf__run_words.departed = run | WF_DRIVER_OUTSIDE;
-    atomic_store(&wf_driver_root.service_token, wf__run_words.departed);
+    wf__run_state.departed = run | WF_DRIVER_OUTSIDE;
+    atomic_store(&wf_driver_root.service_token, wf__run_state.departed);
     wf_context_current = &wf_context_root;
     wf_context_parked_away = WF_SUSPEND_NONE;
 
@@ -281,7 +281,7 @@ static void fair_yield_boundaries(void) {
         wf_context_adopt(&wf_driver_root, &wf_context_root);
         CHECK(wf_run_take(&wf_driver_root) == &wf_context_root);
     }
-    atomic_store(&wf_driver_root.service_token, wf__run_words.departed);
+    atomic_store(&wf_driver_root.service_token, wf__run_state.departed);
     wf_context_parked_away = WF_SUSPEND_NONE;
     fixture_end();
 }
@@ -298,16 +298,16 @@ static void invocation_collections(void) {
     CHECK(wf_contexts_stuck_locked());
     CHECK(wf_invocations_collect(sequence));
     uint64_t changes = atomic_load(&wf_drivers_changes);
-    wf_executor_index = WF_EXECUTOR_LIMIT - 1u;
+    wf__run_state.executor = WF_EXECUTOR_LIMIT - 1u;
     wf_invocation_begin();
     CHECK(!wf_invocations_unchanged(sequence));
     CHECK(!wf_contexts_stuck_locked());
-    wf_executor_index = 0u;
+    wf__run_state.executor = 0u;
     wf_invocation_begin();
     wf_invocation_end();
     CHECK(!wf_contexts_stuck_locked());
     CHECK(atomic_load(&wf_invocations[WF_EXECUTOR_LIMIT - 1u].sequence) & 1u);
-    wf_executor_index = WF_EXECUTOR_LIMIT - 1u;
+    wf__run_state.executor = WF_EXECUTOR_LIMIT - 1u;
     wf_invocation_end();
     CHECK(!wf_invocations_unchanged(sequence));
     CHECK(!wf_contexts_stuck_since(sequence, changes));
@@ -321,7 +321,7 @@ static void invocation_collections(void) {
     CHECK(wf_driver_poll_wait_ms(&wf_driver_root) == 1);
     wf_invocation_end();
     CHECK(wf_drivers_quiescent());
-    wf_executor_index = 0u;
+    wf__run_state.executor = 0u;
     fixture_end();
 }
 
@@ -785,7 +785,7 @@ static void timer_migration(void) {
     while (!atomic_load(&computing)) wf_prim_yield();
     wf_driver_self = &assistant;
     wf_driver_service = &assistant;
-    wf_executor_index = 1u;
+    wf__run_state.executor = 1u;
     /* The production idle loop must discover, detach and run the root.
      * The computing invocation does not return until that continuation runs. */
     wf_context_drive(&assistant);
@@ -943,7 +943,7 @@ static void take_reservation(unsigned index) {
     CHECK(wf_executors[index].assignment == &wf_driver_root);
     wf_executors[index].assignment = NULL;
     wf_spin_unlock(&wf_executor_lock);
-    wf_executor_index = index;
+    wf__run_state.executor = index;
     wf_driver_acquire_reserved(&wf_driver_root);
 }
 
@@ -971,8 +971,8 @@ static void reassignment_races(void) {
     uint64_t prior = 0u;
     for (unsigned monitor_first = 0; monitor_first < 2u; ++monitor_first) {
         for (unsigned repeat = 0; repeat < 4u; ++repeat) {
-            unsigned spare = 1u - wf_executor_index;
-            wf_executors[wf_executor_index].available = 0u;
+            unsigned spare = 1u - wf__run_state.executor;
+            wf_executors[wf__run_state.executor].available = 0u;
             wf_executors[spare].available = 1u;
             uint64_t outside = wf_driver_leave_service(&wf_driver_root);
             uint64_t word = repeat % 2u
@@ -1015,8 +1015,8 @@ static void reassignment_races(void) {
     wf_context_unpark(&wf_driver_root, &timer);
     wf_context_host_wait_ended(&wf_driver_root);
     wf_driver_release_borrow(&wf_driver_root, borrowed);
-    wf_executors[wf_executor_index].available = 0u;
-    wf_executors[1u - wf_executor_index].available = 1u;
+    wf_executors[wf__run_state.executor].available = 0u;
+    wf_executors[1u - wf__run_state.executor].available = 1u;
     CHECK(!wf_driver_reassign(&wf_driver_root, outside));
     CHECK(atomic_load(&wf_driver_root.service_token) == outside);
     CHECK(wf_driver_return_service(&wf_driver_root, outside));
