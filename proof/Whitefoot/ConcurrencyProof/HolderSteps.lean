@@ -90,7 +90,7 @@ theorem created {hs : List ObjId} {kind : ObjKind} {walk : Owned → List ObjId}
   dsimp only at ok
   obtain ⟨put, adm, more⟩ := written (by rw [Machine.emit_record]; exact recs) ok
   rw [Machine.emit_store] at put
-  exact ⟨_, root?_setRoot_self _ _ _, put, adm, Lists.trans (Lists.same (m := m) (Lists.emit
+  exact ⟨_, Store.root?_setRoot_self _ _ _, put, adm, Lists.trans (Lists.same (m := m) (Lists.emit
     ({ m with
         store := m.store.setRoot (kind.root o) (some (.owned value))
         objects := m.objects ++ [(o, { kind, handles := 1 })]
@@ -189,10 +189,9 @@ theorem direct_into (plain : b.shared = false) (nojoin : ∀ y, b.kind ≠ .join
   rcases h with (((h | h) | h) | h) | h
   · exact .inl (.inl (.inl (.inl (by rw [← same]; exact h))))
   · exact .inl (.inl (.inl (.inr (by rw [← same]; exact h))))
-  · split at h
-    · rename_i eq
-      exact absurd eq (nojoin _)
-    · cases h
+  · cases k : b.kind with
+    | join y => exact absurd k (nojoin y)
+    | _ => rw [k] at h; cases h
   · rw [plain, Bool.and_false] at h
     cases h
   · split at h
@@ -584,7 +583,7 @@ theorem handle_under {v : Owned} {d : Path}
     obtain ⟨u, hu, eq⟩ := Option.map_eq_some_iff.mp
       (show (v.at? (i :: d)).map Held.owned = some (.owned (.handle o)) from h)
     cases eq
-    exact MemberHandles.path_handles hu own
+    exact path_handles hu own
 
 /-- A handle at a place is one of the value at the place's root. -/
 theorem handle_at_root {t : Store} {p : Place} {v : Owned} (root : t.root? p.root = some (.owned v))
@@ -639,7 +638,7 @@ theorem row_word {r : StrandReach} {act : ActId} {p : Place} (root : p.root = .w
     split at ok
     · rename_i defined put
       refine (HandleSteps.Edit.apart put fun c => ?_).mp (ih _ _ _ _ _ ok valid h)
-      exact (ChildEvents.admitted_write_not_object rfl rfl (ReplayChildWrites.defined_admitted defined)).2
+      exact (ChildEvents.admitted_write_not_object rfl rfl (ChildWrites.defined_admitted defined)).2
         ((covers_root c).symm.trans root)
     · cases ok
   | claim q update k ih =>
