@@ -304,6 +304,12 @@ ExpansionInterfacesAgree L3 proved expansionInterfacesAgree
 # types, which WrittenUsesFinite makes finite.
 ExpansionCoversInstances L3 proved expansionCoversInstances
 ExpansionBoundsPrelude L3 proved expansionBoundsPrelude
+# TypeProof/ExpansionPasses.lean. The limit is a judgment of each module's
+# check, so ModulesPass gives both premises above. PassingModulesBounded
+# still takes argumentsFit, which waits for ArgumentKindsAndScope (open), and
+# bounds one module's input, not an entry's closure.
+ExpansionLimitPasses L3 proved expansionLimitPasses
+PassingModulesBounded L3 proved passingModulesBounded
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 # #1063 TypeProof/ModuleInputCompose.lean.

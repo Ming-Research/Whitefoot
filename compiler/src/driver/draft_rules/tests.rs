@@ -11,6 +11,7 @@ mod changed_places;
 mod constants;
 mod contract_subscript_corners;
 mod corners;
+mod expansion;
 mod joined_references;
 mod lock_units;
 mod map_overlap;
