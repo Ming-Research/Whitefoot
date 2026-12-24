@@ -39,6 +39,9 @@ pub(crate) enum Question {
     OwnHandle,
     /// Whether a callable boundary reaches a one-word cell [SHARE-3].
     OneWordCell,
+    /// Whether a value of the type is or holds a handle of a shared object
+    /// [PAR-1].
+    SharedHandle,
 }
 
 impl Question {
@@ -54,6 +57,7 @@ impl Question {
             Self::FrozenContent | Self::OwnHandle => &["SHARE-1"],
             Self::Guard => &["SHARE-2"],
             Self::OneWordCell => &["SHARE-3", "PAR-1"],
+            Self::SharedHandle => &["PAR-1", "PAR-2"],
         }
     }
 }

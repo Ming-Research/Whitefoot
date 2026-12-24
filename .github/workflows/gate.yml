@@ -72,7 +72,9 @@ name: gate
 run-name: ${{ inputs.call && format('gate {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
+  # The engine's trial branches run only the workflows written for a trial.
   push:
+    branches-ignore: ['wf-try/**']
   pull_request:
     types: [opened, reopened, ready_for_review]
   # weekly.yml calls this workflow on main's head, once a week.
@@ -176,7 +178,7 @@ jobs:
       head: ${{ steps.scope.outputs.head }}
       base: ${{ steps.scope.outputs.base }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -277,7 +279,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           sparse-checkout: .github/workflows
@@ -313,13 +315,13 @@ jobs:
       # archives against main) and the design-tree skill's lint and CI base
       # script, design/skill, a submodule; no other group's recipe or test
       # runs git, so each of them takes the one commit.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: matrix.group == 'static'
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           submodules: true
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: matrix.group != 'static'
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
@@ -349,7 +351,9 @@ jobs:
           echo "REVIEW_BASE=$REVIEW_BASE" >> "$GITHUB_ENV"
 
       # Batch and engine dispatches review the pinned base. For other events
-      # design/skill/review-base.sh selects the design review base.
+      # design/skill/review-base.sh selects the design review base. A push to
+      # main is compared with its previous tip by every check, since the merge
+      # base of origin/main and HEAD would be the pushed commit itself.
       - name: Select the design review base
         if: matrix.group == 'static'
         env:
@@ -360,6 +364,9 @@ jobs:
             design_review_base=$REVIEW_BASE
           else
             design_review_base=$(sh design/skill/review-base.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUSH_BEFORE")
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+              echo "REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
+            fi
           fi
           echo "DESIGN_REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
           git log --oneline -1 "$design_review_base"
@@ -411,7 +418,8 @@ jobs:
 
       - name: Record the host
         run: |
-          uname -a
+          # No host name: the log is public.
+          uname -srm
           if [ "$RUNNER_OS" = Linux ]; then
             nproc
             grep -m 1 'model name' /proc/cpuinfo
@@ -511,11 +519,11 @@ jobs:
           # The seconds and the budget of each stage of this job, as the two
           # files the engine reads beside the results. Their unit is the
           # job's name, which tells apart the machines whose budgets differ.
-          python3 -B .github/junit.py stages --command gate --job "$JOB" --unit "$STAGE ($STAGE_OS)" \
+          python3 -B .github/junit.py stages --command gate --job "$JOB" --unit="$STAGE ($STAGE_OS)" \
             --out-dir "$RUNNER_TEMP/junit" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && inputs.call }}
         with:
           name: junit-${{ matrix.name }}-${{ matrix.os }}
@@ -542,11 +550,11 @@ jobs:
     # of one revision or a hung call can reach the limit, which fails the step.
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
       # A branch cut before main gained the script judges with main's copy.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           path: default-branch
@@ -633,7 +641,7 @@ jobs:
           [ -z "$missing" ] || echo "::error::No result made since the start of its job for: $(printf '%s\n' "$missing" | paste -sd, -)"
           [ -z "$unmatched" ] || echo "::error::These artifacts match no job of the run: $(printf '%s\n' "$unmatched" | paste -sd, -)"
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         id: merge-results
         if: ${{ !cancelled() && inputs.call }}
         continue-on-error: ${{ needs.gate.result != 'success' }}
@@ -764,7 +772,7 @@ jobs:
         run: |
           printf '%s\n' "$LOT_CHECK" |
             jq -ce --argjson attempt "${GITHUB_RUN_ATTEMPT}" '. + {attempt: $attempt}' > "$RUNNER_TEMP/lot-check.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

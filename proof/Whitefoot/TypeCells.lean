@@ -92,6 +92,8 @@ structure TypeCells (Ty : Type) where
   input of the execution (`Prelude.MapInputs.releases`) that linking puts
   here. Every statement about release walks holds for each such order. -/
   entryOrder : EntryOrder := {}
+  /-- A handle through which the object's state is only read [SHARE-1]. -/
+  readOnly : Ty → Bool := fun _ => false
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed

@@ -44,7 +44,7 @@ private theorem flatMap_filter {α β : Type} (p : α → Bool) (f : α → List
     have tail := flatMap_filter p f xs fun y hy => h y (List.mem_cons_of_mem _ hy)
     cases hx : p x with
     | true => simp only [List.filter_cons, hx, ↓reduceIte, List.flatMap_cons, tail]
-    | false => simp [List.filter_cons, hx, tail, h x List.mem_cons_self hx]
+    | false => simp [hx, tail, h x List.mem_cons_self hx]
 
 /-- Offsets that select distinct slots, among them every slot that holds a
 value, visit the values of the storage once each. -/

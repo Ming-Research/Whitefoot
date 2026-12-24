@@ -163,7 +163,7 @@ theorem call_apart (d : RowContext C P Ty) {entry resume : P} {args : List (Stri
       cases h
   · cases root.symm.trans (same.trans state)
   · exfalso
-    have good := RowBinding.state_good (d := d) (List.dropLast_prefix d.node.evs)
+    have good := RowBinding.state_good (d := d.toRowRun) (List.dropLast_prefix d.node.evs)
     rw [(d.toRowRun.capturePositions d.node.evs.dropLast).2.2.1] at good
     have binder : y ∈ d.b.atomicBinders :=
       good.resolve_root (p := p) (fun z eq =>
@@ -304,6 +304,7 @@ theorem set_vacant_one {st' : Strand P} (reach : R.Reached m) (live : m.ended = 
     (own : Vacant m₂.store st'.frames) : AllVacant m₂ :=
   set_vacant (extra := []) reach live old (by rw [List.append_nil]; exact hs) id (fun _ h => by cases h) others own
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A return leaves the places older frames wait for quiet: it writes apart
 from them. -/
 theorem return_vacant {g : Frame P} {rest : List (Frame P)} {r : List Owned}
@@ -528,7 +529,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
 
 /-- At every machine of an agreed run the places in a state that frames write
 on their return are quiet and apart from those of the frames above. -/
-theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) : AllVacant m := by
+theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m := by
   induction run with
   | start _ _ =>
     intro y hy
@@ -540,7 +541,7 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
     · obtain rfl := Option.some.inj last
       rfl
   | @step m m' src run step _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → AllVacant x → AllVacant y := by
       intro x y hs ht all z hz
       rw [hs] at hz
@@ -558,11 +559,11 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact carry (x := u) rfl rfl (step_vacant here run old hu)
+      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu)
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht old
+      exact carry hs ht (old here)
 
 /-- After the row of a return the places of the frame in a state hold nothing
 the return's write would lose. -/

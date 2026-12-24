@@ -16,6 +16,15 @@ way it ends [EXEC-7]. -/
 def observable {P : Type} (m : Machine P) : List Event × Option Held :=
   (history m.trace, m.ended)
 
+-- spec EXEC-7 95f49dab2e4546a8
+/-- Whether a behavior is one an implementation may show for the code: the
+observable behavior, at some machine it reaches, of an execution under some
+environment whose inputs chapter 2 admits. How the implementation steps, and
+which steps it leaves out or repeats, is no part of it. -/
+def ConformingBehavior {C P : Type} [Code C P] (admits : Env → Prop) (c : C)
+    (seen : List Event × Option Held) : Prop :=
+  ∃ (env : Env) (m : Machine P), admits env ∧ Reaches c env (Machine.start c) m ∧ observable m = seen
+
 /-- The events of one strand's own steps, in order: every event with its
 identity but those a step of the host made for it, the production of a
 call's outcome and the writes the production makes through the call's

@@ -143,7 +143,9 @@ carried forms, its own carried forms hold and the stores hold each named
 const at its folded value, by which a form's coefficients are computed
 [REL-2]: the theory step's supremum of a bounded form bounds it in every
 remaining input, and a state form whose margin is at most 0 is bounded by the fact or carried form it comes from
-and the bounds the join records of its places' moves. The bounds this join
+and the bounds the join records of its places' moves. A bound of a payload's
+part holds where the joined value holds the variant that has the payload,
+the bound's route. The bounds this join
 records are its facts of the join's source that no input holds, since no
 input holds a fact of a name the join gives a bound (`joinFormed`). -/
 def JoinBoundsHold : Prop :=
@@ -156,6 +158,8 @@ def JoinBoundsHold : Prop :=
     basisContradictory σ st = false →
     (∀ fact ∈ (join σ j fork inputs).facts, fact.source = .join →
       (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
+      fact.Selected
+        (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history) →
       Holds σ.toRelSetting
         (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history)
         fact.stated) ∧
@@ -653,7 +657,7 @@ def ValuesForCovered : Prop :=
 
 /-- The acts that make values keep a covered arrival covered: a literal, a
 read, a read through a reference, a row's application, a construction, a
-measure's read, a constant's read, a value of its own, a reference's formation and a payload
+measure's read of a place or of what a reference names, a run's length, a constant's read, a value of its own, a reference's formation and a payload
 binder's referent, each formed in a well-formed state. Proved by piece 1
 (#894). -/
 def ValueActsCovered : Prop :=
@@ -661,12 +665,13 @@ def ValueActsCovered : Prop :=
     StateLaws σ → st.WellFormed = true → act.formedIn st = true → CoversUnder σ st a v →
     (∃ name w ty, act = .lit name w ty) ∨ (∃ name root path, act = .read name root path) ∨
       (∃ name ref path, act = .readThrough name ref path) ∨
-      (∃ name r args ty, act = .row name r args ty) ∨ (∃ name x m, act = .measure name x m) ∨
+      (∃ name r args ty, act = .row name r args ty) ∨ (∃ name ref path m, act = .measureThrough name ref path m) ∨
       (∃ name k, act = .constant name k) ∨ (∃ name ty, act = .own name ty) ∨
       (∃ name root path ty e, act = .form name root path ty e) ∨
       (∃ name len root path ty sel e, act = .formRange name len root path ty sel e) ∨
       (∃ name ref path ty, act = .refPart name ref path ty) ∨
-      (∃ name tag fields ty, act = .construct name tag fields ty) →
+      (∃ name tag fields ty, act = .construct name tag fields ty) ∨
+      (∃ name root path m, act = .measureAt name root path m) ∨ (∃ name ref, act = .lengthOf name ref) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- Two arrivals agree on what a state reads of the store, the roots of
@@ -734,7 +739,8 @@ def EdgeActsCovered : Prop :=
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- A call's writes keep the returned arrival covered: the state with each
-written root's new version (`callWritten`) covers the arrival after the
+written root's new version, a table row's values in it (`callValued`), covers
+the arrival after the
 return under a valuation that keeps every node of the state before the call
 and gives each version the writes make what the store holds of the written
 root after the return (`CallInputs`), and the writes make only nodes whose
@@ -744,8 +750,8 @@ def CallWritesCovered : Prop :=
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
     CoversUnder σ st a v → CallReturned σ st info v a a' params result →
-    ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
-      ∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
+    ∃ w, CoversUnder σ (callValued σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
+      ∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
 
 /-- What the statement of a call's reads asks of one clause of its
 continuation, with the variant its route names: where the return frame's
@@ -773,14 +779,14 @@ def CallReadMapAgrees : Prop :=
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
     CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
     ResultEntry σ info result →
-    CoversUnder σ (callWritten σ st info) a' w → KeepsInputs st v w →
-    (∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
+    CoversUnder σ (callValued σ st info) a' w → KeepsInputs st v w →
+    (∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
     let s := (callReadMap σ st info).1
     let m := (callReadMap σ st info).2
     let f := returnFrame σ params result a.store a'.store a'.history
     ∃ w', CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
       contentIn (evalAll σ w' s) info.result = some result.held ∧
-      (∀ n ∈ (callWritten σ st info).nodes, w'.own n.name = w.own n.name) ∧
+      (∀ n ∈ (callValued σ st info).nodes, w'.own n.name = w.own n.name) ∧
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
       ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c
@@ -804,7 +810,10 @@ def UntouchedKeepsCovered : Prop :=
 `HeaderExtends` and four of the statements below, the header's versions
 (`HeaderIterationsKept`), its summaries (`HeaderSummariesAgree`), its counted
 binder (`HeaderBinderCovered`) and its invariants (`HeaderInvariantsCovered`);
-`HeaderOverlayObserved` is what the first of them takes of the overlay. -/
+`HeaderOverlayObserved` is what the first of them takes of the overlay.
+`HeaderVersionReads` says what a header version keeps of the entering one, and
+`ChangedPlaceCoversRow` that the places a header lists cover what its calls'
+rows select. -/
 
 /-- The premises an arrival at a loop's header is read under: the setting's
 laws, the well-formed states, the header formed in them, and the arrival. -/
@@ -842,6 +851,88 @@ def HeaderOverlayObserved : Prop :=
     observedEach st d memo entry ty (some o) = observedEach st d memo entry ty (some x) →
       observedEach st d memo entry ty (some (headerOverlay σ d.mode.isSome o x ty pats)) =
         observedEach st d memo entry ty (some x)
+
+/-- A part's path follows a symbolic path at a type: a field and a payload
+field step to their part's number, and a subscript to some slot of the value's
+slot sequence, whichever it names. A captured range is its own sequence. -/
+inductive StepsTo (σ : StateSetting) : Bool → σ.Ty → SPath → Path → σ.Ty → Prop where
+  | here (projected : Bool) (ty : σ.Ty) : StepsTo σ projected ty [] [] ty
+  | field {projected : Bool} {ty el t : σ.Ty} {f : String} {i : Nat} {rest : SPath} {q : Path} :
+      σ.field ty f = some (i, el) → StepsTo σ false el rest q t → StepsTo σ projected ty (.field f :: rest) (i :: q) t
+  | payload {projected : Bool} {ty el t : σ.Ty} {vn f : String} {i : Nat} {rest : SPath} {q : Path} :
+      σ.payloadField ty vn f = some (i, el) → StepsTo σ false el rest q t →
+        StepsTo σ projected ty (.payload vn f :: rest) (i :: q) t
+  | index {projected : Bool} {ty el t : σ.Ty} {x : String} {rest : SPath} {q : Path} (k : Nat) :
+      σ.element ty = some el → StepsTo σ false el rest q t →
+        StepsTo σ projected ty (.index x :: rest) ((if projected then [] else σ.slotsPath ty) ++ k :: q) t
+
+/-- STATE-5's reading of a changed place: a part is the place's where its path
+follows the place's at the types. The whole slot sequence stands for a last
+subscript, and a measure is the word that stores it. -/
+inductive ChangedPlace.Names (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) : Path → Prop where
+  | part {p : Path} {t : σ.Ty} : c.word = none → (∀ x, c.path.getLast? ≠ some (.index x)) →
+      StepsTo σ projected ty c.path p t → c.Names σ projected ty p
+  | slots {p : Path} {t : σ.Ty} {x : String} : c.word = none → c.path.getLast? = some (.index x) →
+      StepsTo σ projected ty c.path.dropLast p t → (σ.element t).isSome = true →
+        c.Names σ projected ty (p ++ if projected && c.path.dropLast.isEmpty then [] else σ.slotsPath t)
+  | word {p q : Path} {t : σ.Ty} {m : String} {w : Owned} : c.word = some m → StepsTo σ projected ty c.path p t →
+      σ.measurePath t w m = some q → c.Names σ projected ty (p ++ q)
+
+/-- The parts a header's overlay takes from `h`, place after place. -/
+def overlayParts (σ : StateSetting) (projected : Bool) (h : Owned) (ty : σ.Ty) : Owned → List ChangedPlace → List Path
+  | _, [] => []
+  | o, c :: cs => c.partsIn σ projected o ty ++ overlayParts σ projected h ty (overlayPlace σ projected o h ty c) cs
+
+/-- The slot sequences it may lengthen: those of the windows a measure of which
+it takes. -/
+def overlayRooms (σ : StateSetting) (projected : Bool) (h : Owned) (ty : σ.Ty) : Owned → List ChangedPlace → List Path
+  | _, [] => []
+  | o, c :: cs => c.roomsIn σ projected o ty ++ overlayRooms σ projected h ty (overlayPlace σ projected o h ty c) cs
+
+/-- What a value is above its parts: an aggregate with its tag, and whether it
+is an allocation, or no aggregate. -/
+def Owned.header (w : Owned) : Option (Bool × Nat) := w.shape.map fun s => (s.1, s.2.1)
+
+/-- The content `o` has a part at `q`, which may hold no value, that can hold
+`h`'s there, and `h` holds the value the part is directly in. -/
+def PartOfBoth (o h : Owned) (q : Path) : Prop :=
+  q = [] ∨ ((o.setAt q (h.at? q)).isSome = true ∧ (h.at? q.dropLast).isSome = true)
+
+/-- STATE-5 of a header version, for every valuation, where the loop does not
+change the whole root. The version is the entering content with parts taken
+from the header's own value, each a part that a changed place names. It reads
+as the entering content along every path neither at, above nor below such a
+part. Above one it holds a value where the entering content does, with the same
+tag and the same number of parts, but that a window whose measure changes may
+have more slots, with no value in them. At and below one it reads as the own
+value, where both contents have the part. An own value that is no owned one has
+no parts, and the version is then the entering content. -/
+def HeaderVersionReads : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (v : SValuation) (name entering : String) (pats : List ChangedPlace)
+    (projected : Bool) (ty cur : σ.Ty) (o : Owned),
+    st.WellFormed = true → (⟨name, .ver (.header entering pats projected), ty⟩ : SNode σ) ∈ st.nodes →
+    pats.any (·.whole) = false → st.tyOf entering = some cur → contentValue (evalAll σ v st) entering = some o →
+    ∃ z, contentIn (evalAll σ v st) name = some (.owned z) ∧
+      ((∀ h, v.own name ≠ some (.owned h)) → z = o) ∧
+      ∀ h, v.own name = some (.owned h) →
+        (∀ p ∈ overlayParts σ projected h cur o pats, ∃ c ∈ pats, c.Names σ projected cur p) ∧
+        (∀ q, (∀ p ∈ overlayParts σ projected h cur o pats, ¬ p <+: q ∧ ¬ q <+: p) →
+          (∀ s ∈ overlayRooms σ projected h cur o pats, ¬ q <+: s) → z.at? q = o.at? q) ∧
+        (∀ q, (∀ p ∈ overlayParts σ projected h cur o pats, ¬ p <+: q) →
+          (z.at? q).map Owned.header = (o.at? q).map Owned.header ∧
+          (q ∉ overlayRooms σ projected h cur o pats → shapeAt (some z) q = shapeAt (some o) q)) ∧
+        ∀ p ∈ overlayParts σ projected h cur o pats, PartOfBoth o h p → ∀ q, p <+: q → z.at? q = h.at? q
+
+/-- The changed place of an entry of a call's row covers what the entry
+selects: every part it names, at any positions, lies at or below a part of the
+place. A key a map stores no entry for has no parts, so below an entry only
+stored ones are asked about. -/
+def ChangedPlaceCoversRow : Prop :=
+  ∀ (σ : StateSetting) (idx : String → Option Int) (ty : σ.Ty) (w : Owned) (projected : Bool) (base : SPath)
+    (r : RowRegion) (c : ChangedPlace), StateLaws σ → r.changed base = some c →
+    ∀ part ∈ ({ r with path := base ++ r.path } : RowRegion).parts σ idx ty (some w) projected, part.support = false →
+      (∀ q s k, w.at? q = some (.keyed s) → q ++ [k] <+: part.path → k ∈ s.keys ∨ q ++ [k] = part.path) →
+      ∃ p ∈ c.partsIn σ projected w ty, p <+: part.path
 
 /-- STATE-5's header versions: at every arrival at the header, each root of
 the header's state that no summary gives agrees with the arrival's stores

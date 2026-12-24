@@ -1,0 +1,291 @@
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Two {
+  a: u64;
+  b: Box<Inner>;
+}
+
+fn make(value: u64) -> result: Two pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return Two(a: value, b: move boxed);
+}
+
+fn count(x: &[u64]) -> result: u64 reads(x.len) {
+  return x^.len;
+}
+
+fn touch(x: &u64) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn touch_run(x: &[u64]) -> result: u64 pure {
+  return 1_u64;
+}
+
+fn read(x: &u64) -> result: u64 reads(x) {
+  return x^;
+}
+
+fn narrowed(r: &Two, out: &[u64]) -> result: unit reads(r.b.inner.v), writes(out) {
+  let a0 = box_array_filled::<u64>(count: 4_u64, value: 0_u64);
+  let b0 = box_new::<u64>(value: 0_u64);
+  let s0 = box_slots_new::<u64>(capacity: 2_u64);
+  let q0 = &r^.b.inner.v[0_u64..0_u64];
+  let a1 = box_array_filled::<u64>(count: 4_u64, value: 1_u64);
+  let b1 = box_new::<u64>(value: 1_u64);
+  let s1 = box_slots_new::<u64>(capacity: 2_u64);
+  let q1 = &r^.b.inner.v[0_u64..1_u64];
+  let a2 = box_array_filled::<u64>(count: 4_u64, value: 2_u64);
+  let b2 = box_new::<u64>(value: 2_u64);
+  let s2 = box_slots_new::<u64>(capacity: 2_u64);
+  let q2 = &r^.b.inner.v[0_u64..2_u64];
+  let a3 = box_array_filled::<u64>(count: 4_u64, value: 3_u64);
+  let b3 = box_new::<u64>(value: 3_u64);
+  let s3 = box_slots_new::<u64>(capacity: 2_u64);
+  let q3 = &r^.b.inner.v[0_u64..3_u64];
+  let a4 = box_array_filled::<u64>(count: 4_u64, value: 4_u64);
+  let b4 = box_new::<u64>(value: 4_u64);
+  let s4 = box_slots_new::<u64>(capacity: 2_u64);
+  let q4 = &r^.b.inner.v[0_u64..4_u64];
+  let a5 = box_array_filled::<u64>(count: 4_u64, value: 5_u64);
+  let b5 = box_new::<u64>(value: 5_u64);
+  let s5 = box_slots_new::<u64>(capacity: 2_u64);
+  let q5 = &r^.b.inner.v[0_u64..0_u64];
+  let a6 = box_array_filled::<u64>(count: 4_u64, value: 6_u64);
+  let b6 = box_new::<u64>(value: 6_u64);
+  let s6 = box_slots_new::<u64>(capacity: 2_u64);
+  let q6 = &r^.b.inner.v[0_u64..1_u64];
+  let a7 = box_array_filled::<u64>(count: 4_u64, value: 7_u64);
+  let b7 = box_new::<u64>(value: 7_u64);
+  let s7 = box_slots_new::<u64>(capacity: 2_u64);
+  let q7 = &r^.b.inner.v[0_u64..2_u64];
+  let a8 = box_array_filled::<u64>(count: 4_u64, value: 8_u64);
+  let b8 = box_new::<u64>(value: 8_u64);
+  let s8 = box_slots_new::<u64>(capacity: 2_u64);
+  let q8 = &r^.b.inner.v[0_u64..3_u64];
+  let a9 = box_array_filled::<u64>(count: 4_u64, value: 9_u64);
+  let b9 = box_new::<u64>(value: 9_u64);
+  let s9 = box_slots_new::<u64>(capacity: 2_u64);
+  let q9 = &r^.b.inner.v[0_u64..4_u64];
+  let n = out^.len;
+  for (i in 0_u64..n) {
+    let t0 = 0_u64;
+    let x0 = touch(x: &b0.inner);
+    let y0 = touch_run(x: q0);
+    set t0 = t0 +wrap x0;
+    set t0 = t0 +wrap y0;
+    let w0 = a0.inner.len;
+    set t0 = t0 +wrap w0;
+    let x1 = read(x: &b1.inner);
+    let y1 = count(x: q1);
+    set t0 = t0 +wrap x1;
+    set t0 = t0 +wrap y1;
+    let w1 = s1.inner.len;
+    set t0 = t0 +wrap w1;
+    let x2 = touch(x: &b2.inner);
+    let y2 = touch_run(x: q2);
+    set t0 = t0 +wrap x2;
+    set t0 = t0 +wrap y2;
+    let x3 = read(x: &b3.inner);
+    let y3 = count(x: q3);
+    set t0 = t0 +wrap x3;
+    set t0 = t0 +wrap y3;
+    let w3 = a3.inner.len;
+    set t0 = t0 +wrap w3;
+    let x4 = touch(x: &b4.inner);
+    let y4 = touch_run(x: q4);
+    set t0 = t0 +wrap x4;
+    set t0 = t0 +wrap y4;
+    let w4 = s4.inner.len;
+    set t0 = t0 +wrap w4;
+    let x5 = read(x: &b5.inner);
+    let y5 = count(x: q5);
+    set t0 = t0 +wrap x5;
+    set t0 = t0 +wrap y5;
+    let x6 = touch(x: &b6.inner);
+    let y6 = touch_run(x: q6);
+    set t0 = t0 +wrap x6;
+    set t0 = t0 +wrap y6;
+    let w6 = a6.inner.len;
+    set t0 = t0 +wrap w6;
+    let x7 = read(x: &b7.inner);
+    let y7 = count(x: q7);
+    set t0 = t0 +wrap x7;
+    set t0 = t0 +wrap y7;
+    let w7 = s7.inner.len;
+    set t0 = t0 +wrap w7;
+    let x8 = touch(x: &b8.inner);
+    let y8 = touch_run(x: q8);
+    set t0 = t0 +wrap x8;
+    set t0 = t0 +wrap y8;
+    let x9 = read(x: &b9.inner);
+    let y9 = count(x: q9);
+    set t0 = t0 +wrap x9;
+    set t0 = t0 +wrap y9;
+    let w9 = a9.inner.len;
+    set t0 = t0 +wrap w9;
+    set out^[i] = t0;
+  }
+  return unit;
+}
+
+fn declined(r: &Two, out: &[u64]) -> result: unit reads(r.b.inner.v), writes(out) {
+  let a0 = box_array_filled::<u64>(count: 4_u64, value: 0_u64);
+  let b0 = box_new::<u64>(value: 0_u64);
+  let s0 = box_slots_new::<u64>(capacity: 2_u64);
+  let q0 = &r^.b.inner.v[0_u64..0_u64];
+  let a1 = box_array_filled::<u64>(count: 4_u64, value: 1_u64);
+  let b1 = box_new::<u64>(value: 1_u64);
+  let s1 = box_slots_new::<u64>(capacity: 2_u64);
+  let q1 = &r^.b.inner.v[0_u64..1_u64];
+  let a2 = box_array_filled::<u64>(count: 4_u64, value: 2_u64);
+  let b2 = box_new::<u64>(value: 2_u64);
+  let s2 = box_slots_new::<u64>(capacity: 2_u64);
+  let q2 = &r^.b.inner.v[0_u64..2_u64];
+  let a3 = box_array_filled::<u64>(count: 4_u64, value: 3_u64);
+  let b3 = box_new::<u64>(value: 3_u64);
+  let s3 = box_slots_new::<u64>(capacity: 2_u64);
+  let q3 = &r^.b.inner.v[0_u64..3_u64];
+  let a4 = box_array_filled::<u64>(count: 4_u64, value: 4_u64);
+  let b4 = box_new::<u64>(value: 4_u64);
+  let s4 = box_slots_new::<u64>(capacity: 2_u64);
+  let q4 = &r^.b.inner.v[0_u64..4_u64];
+  let a5 = box_array_filled::<u64>(count: 4_u64, value: 5_u64);
+  let b5 = box_new::<u64>(value: 5_u64);
+  let s5 = box_slots_new::<u64>(capacity: 2_u64);
+  let q5 = &r^.b.inner.v[0_u64..0_u64];
+  let a6 = box_array_filled::<u64>(count: 4_u64, value: 6_u64);
+  let b6 = box_new::<u64>(value: 6_u64);
+  let s6 = box_slots_new::<u64>(capacity: 2_u64);
+  let q6 = &r^.b.inner.v[0_u64..1_u64];
+  let a7 = box_array_filled::<u64>(count: 4_u64, value: 7_u64);
+  let b7 = box_new::<u64>(value: 7_u64);
+  let s7 = box_slots_new::<u64>(capacity: 2_u64);
+  let q7 = &r^.b.inner.v[0_u64..2_u64];
+  let a8 = box_array_filled::<u64>(count: 4_u64, value: 8_u64);
+  let b8 = box_new::<u64>(value: 8_u64);
+  let s8 = box_slots_new::<u64>(capacity: 2_u64);
+  let q8 = &r^.b.inner.v[0_u64..3_u64];
+  let a9 = box_array_filled::<u64>(count: 4_u64, value: 9_u64);
+  let b9 = box_new::<u64>(value: 9_u64);
+  let s9 = box_slots_new::<u64>(capacity: 2_u64);
+  let q9 = &r^.b.inner.v[0_u64..4_u64];
+  let a10 = box_array_filled::<u64>(count: 4_u64, value: 10_u64);
+  let b10 = box_new::<u64>(value: 10_u64);
+  let s10 = box_slots_new::<u64>(capacity: 2_u64);
+  let q10 = &r^.b.inner.v[0_u64..0_u64];
+  let a11 = box_array_filled::<u64>(count: 4_u64, value: 11_u64);
+  let b11 = box_new::<u64>(value: 11_u64);
+  let s11 = box_slots_new::<u64>(capacity: 2_u64);
+  let q11 = &r^.b.inner.v[0_u64..1_u64];
+  let a12 = box_array_filled::<u64>(count: 4_u64, value: 12_u64);
+  let b12 = box_new::<u64>(value: 12_u64);
+  let s12 = box_slots_new::<u64>(capacity: 2_u64);
+  let q12 = &r^.b.inner.v[0_u64..2_u64];
+  let a13 = box_array_filled::<u64>(count: 4_u64, value: 13_u64);
+  let b13 = box_new::<u64>(value: 13_u64);
+  let s13 = box_slots_new::<u64>(capacity: 2_u64);
+  let q13 = &r^.b.inner.v[0_u64..3_u64];
+  let n = out^.len;
+  for (i in 0_u64..n) {
+    let t0 = 0_u64;
+    let x0 = touch(x: &b0.inner);
+    let y0 = touch_run(x: q0);
+    set t0 = t0 +wrap x0;
+    set t0 = t0 +wrap y0;
+    let w0 = a0.inner.len;
+    set t0 = t0 +wrap w0;
+    let x1 = read(x: &b1.inner);
+    let y1 = count(x: q1);
+    set t0 = t0 +wrap x1;
+    set t0 = t0 +wrap y1;
+    let w1 = s1.inner.len;
+    set t0 = t0 +wrap w1;
+    let x2 = touch(x: &b2.inner);
+    let y2 = touch_run(x: q2);
+    set t0 = t0 +wrap x2;
+    set t0 = t0 +wrap y2;
+    let x3 = read(x: &b3.inner);
+    let y3 = count(x: q3);
+    set t0 = t0 +wrap x3;
+    set t0 = t0 +wrap y3;
+    let w3 = a3.inner.len;
+    set t0 = t0 +wrap w3;
+    let x4 = touch(x: &b4.inner);
+    let y4 = touch_run(x: q4);
+    set t0 = t0 +wrap x4;
+    set t0 = t0 +wrap y4;
+    let w4 = s4.inner.len;
+    set t0 = t0 +wrap w4;
+    let x5 = read(x: &b5.inner);
+    let y5 = count(x: q5);
+    set t0 = t0 +wrap x5;
+    set t0 = t0 +wrap y5;
+    let x6 = touch(x: &b6.inner);
+    let y6 = touch_run(x: q6);
+    set t0 = t0 +wrap x6;
+    set t0 = t0 +wrap y6;
+    let w6 = a6.inner.len;
+    set t0 = t0 +wrap w6;
+    let x7 = read(x: &b7.inner);
+    let y7 = count(x: q7);
+    set t0 = t0 +wrap x7;
+    set t0 = t0 +wrap y7;
+    let w7 = s7.inner.len;
+    set t0 = t0 +wrap w7;
+    let x8 = touch(x: &b8.inner);
+    let y8 = touch_run(x: q8);
+    set t0 = t0 +wrap x8;
+    set t0 = t0 +wrap y8;
+    let x9 = read(x: &b9.inner);
+    let y9 = count(x: q9);
+    set t0 = t0 +wrap x9;
+    set t0 = t0 +wrap y9;
+    let w9 = a9.inner.len;
+    set t0 = t0 +wrap w9;
+    let x10 = touch(x: &b10.inner);
+    let y10 = touch_run(x: q10);
+    set t0 = t0 +wrap x10;
+    set t0 = t0 +wrap y10;
+    let w10 = s10.inner.len;
+    set t0 = t0 +wrap w10;
+    let x11 = read(x: &b11.inner);
+    let y11 = count(x: q11);
+    set t0 = t0 +wrap x11;
+    set t0 = t0 +wrap y11;
+    let x12 = touch(x: &b12.inner);
+    let y12 = touch_run(x: q12);
+    set t0 = t0 +wrap x12;
+    set t0 = t0 +wrap y12;
+    let w12 = a12.inner.len;
+    set t0 = t0 +wrap w12;
+    let x13 = read(x: &b13.inner);
+    let y13 = count(x: q13);
+    set t0 = t0 +wrap x13;
+    set t0 = t0 +wrap y13;
+    let w13 = s13.inner.len;
+    set t0 = t0 +wrap w13;
+    set out^[i] = t0;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 7_u64);
+  let cells = array_filled::<u64, 64>(value: 0_u64);
+  narrowed(r: &one, out: &cells[0_u64..64_u64]);
+  if cells[63_u64] != 61_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  declined(r: &one, out: &cells[0_u64..64_u64]);
+  if cells[63_u64] != 97_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

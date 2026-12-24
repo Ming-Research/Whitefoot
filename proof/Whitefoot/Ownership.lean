@@ -198,8 +198,10 @@ structure Body (Ty : Type) where
   row : List RowEntry := []
   /-- The nodes whose call applies a window row itself [OP-17] and not a
   function, a row that has no event of its own as an end take has (`Ev.pop`):
-  a removal at an index or a clearing. The lowering lists them, since a row's
-  written paths are those of a function that declares the same row. -/
+  a removal at an index or a clearing. A split is not listed: it keeps a
+  reference on the terms a function's call does [OP-10]. The lowering lists
+  them, since a row's written paths are those of a function that declares the
+  same row. -/
   rowCalls : List Nat := []
 
 /-- A program: its functions, function 0 the entry. -/

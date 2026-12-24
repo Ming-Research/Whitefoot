@@ -3,6 +3,11 @@
 //! [PAR-2] of one function, and the obligation of a loop's separation
 //! certificate [PAR-3].
 //!
+//! The counted loops are judged from the outside in. One whose accesses are
+//! apart still has no permission where an obligation of its body, or the
+//! separation a permission around it rests on, is derived only with what the
+//! members before establish (`alone`).
+//!
 //! Each pair of accesses of the two members of which one writes takes one
 //! disposition. An access names one place or one of several, a node of the
 //! state's graph of places, and two accesses are compared by the one walk of
@@ -27,6 +32,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::super::derive::instances::Ceiling;
 use super::super::derive::{self, Outcome};
 use super::super::state::compare::{Answer, position, stored};
 use super::super::state::loops::{CountedLoop, Iterations};
@@ -35,10 +41,10 @@ use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::Accessed;
 use super::super::state::facts::Fact;
 use super::accumulate::{Met, Summaries, Tags, accumulating};
-use super::apart::Loop;
+use super::alone::{self, Loop};
 use super::members::Tree;
 use super::{
-    AccessSite, Apart, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
+    AccessSite, Apart, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, Position};
@@ -67,44 +73,36 @@ pub(crate) fn permissions(
             verdict,
         });
     }
+    let mut granted: Vec<Loop> = Vec::new();
     for (region, id) in tree.counted_loops() {
         let Some(node) = tree.node(region) else {
             return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
         };
-        // A loop no backedge returns to is judged in a state of its own that
-        // frees its binder, so each iteration's binder is its own [PAR-2].
-        let mut freed = None;
-        let counted = match state.counted_loop(region)? {
-            Iterations::Unreached => continue,
-            Iterations::Counted(counted) => counted,
-            Iterations::Once => {
-                let mut free = State::new(form, body.function.id, program.callees, program.types)?;
-                free.free_binder(region)?;
-                let Iterations::Counted(counted) = free.counted_loop(region)? else {
-                    return Err(StateFailure(format!(
-                        "the counted loop of region {} has no two iterations with its binder freed",
-                        region.0
-                    )));
-                };
-                freed = Some(free);
-                counted
-            }
+        let Iterations::Counted(counted) = state.counted_loop(region)? else {
+            continue;
         };
-        let was_freed = freed.is_some();
-        let state = freed.as_mut().unwrap_or(&mut state);
         let points = tree.iteration(region);
-        let member = mets(state, &points)?;
-        let own = iteration_roots(state, &points);
-        let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
+        let member = mets(&mut state, &points)?;
+        let own = iteration_roots(&state, &points);
+        let tags = accumulating(&mut state, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
         let cells = cells(&tree, &member, &own, &tags);
-        let apart = super::apart::judge(program, body, &tree, Loop { id, region, freed: was_freed });
+        let apart = super::apart::judge(program, body, &tree, (region, id), (&[region], &[]));
         // A certificate that holds has established the disjointness [PAR-2]
         // asks for [PAR-3], so the loop's pairs are not judged again.
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
+            None if ends_handles(program, &state, &member, &own)? => Verdict::Excluded(Exclusion::SharedHandle),
             None if apart == Some(Apart::Holds) => Verdict::Granted,
-            None => pairs(state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
+            None => pairs(&mut state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
+        let candidate = Loop { id, region, certified: apart == Some(Apart::Holds) };
+        let verdict = match verdict {
+            Verdict::Granted => alone::resting(program, body, &tree, &granted, candidate).map_or(Verdict::Granted, Verdict::Rests),
+            refused => refused,
+        };
+        if verdict == Verdict::Granted {
+            granted.push(candidate);
+        }
         permissions.loops.push(LoopPermission {
             node,
             verdict,
@@ -131,12 +129,19 @@ fn statements(
             return Ok(Verdict::Excluded(exclusion));
         }
     }
+    let members = [mets(state, &first_points)?, mets(state, &second_points)?];
+    for (points, member) in [(&first_points, &members[0]), (&second_points, &members[1])] {
+        // The roots a statement declares are its own for this exclusion
+        // alone: another statement's access of one still meets it.
+        if ends_handles(program, state, member, &iteration_roots(state, points))? {
+            return Ok(Verdict::Excluded(Exclusion::SharedHandle));
+        }
+    }
     // Every access is an instruction's, so a first member with none has no
     // pair to judge; otherwise the pairs are judged before its first one.
     let Some(at) = first_points.first().copied() else {
         return Ok(Verdict::Granted);
     };
-    let members = [mets(state, &first_points)?, mets(state, &second_points)?];
     let tags = accumulating(
         state,
         &[
@@ -166,6 +171,53 @@ pub(super) fn mets(state: &mut State<'_>, points: &[Point]) -> Result<Vec<Met>, 
         }
     }
     Ok(mets)
+}
+
+/// Whether a member may end a handle of a shared object it does not own
+/// [PAR-1]: it writes or consumes a place outside `own`, the roots it
+/// creates, whose type is or holds one. A place moved out of consumes its
+/// whole owner [WIN-3]. Rebinding a reference variable stores no value of its
+/// referent's type [REF-1]. A place that is not typed may hold one.
+fn ends_handles(
+    program: &Program<'_>,
+    state: &State<'_>,
+    member: &[Met],
+    own: &HashSet<IrRootId>,
+) -> Result<bool, StateFailure> {
+    let form = state.form();
+    let of_root = |root: IrRootId| {
+        form.analysis
+            .roots
+            .get(root.index())
+            .and_then(|root| form.analysis.types.get(root.ty.index()))
+            .is_none_or(|ty| program.holds_handle(*ty))
+    };
+    for met in member {
+        if !met.access.kind.writes() {
+            continue;
+        }
+        let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
+        if matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Rebind { .. })) {
+            continue;
+        }
+        let holds = match &met.access.place {
+            Accessed::Places { roots, .. } if roots.iter().all(|root| own.contains(root)) => false,
+            Accessed::Places { node, .. } => match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Take { place, .. }) => {
+                    of_root(form.analysis.places[place.index()].base)
+                }
+                _ => state.accessed_type(*node)?.is_none_or(|ty| program.holds_handle(ty)),
+            },
+            Accessed::Unresolved { within: Some(within) } => {
+                within.iter().any(|root| !own.contains(root) && of_root(*root))
+            }
+            Accessed::Unresolved { within: None } => true,
+        };
+        if holds {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The roots an iteration creates: those its statements declare, each
@@ -220,8 +272,12 @@ struct Pairing<'s, 'f, 'a> {
     /// none for two statements.
     reached: Vec<(u8, Point)>,
     /// What each condition posed so far comes to, over the iterations its
-    /// two operand groups are of, at the two iterations' accesses.
-    answers: HashMap<Posed, Answer>,
+    /// two operand groups are of, at the two iterations' accesses, with the
+    /// ceiling a problem over one exceeds.
+    answers: HashMap<Posed, (Answer, Option<Ceiling>)>,
+    /// The ceiling a problem of the pair being compared exceeds, the atoms'
+    /// where problems of it exceed both [DER-2].
+    ceiling: Option<Ceiling>,
 }
 
 /// How the conditions under which two steps meet are decided.
@@ -271,6 +327,7 @@ pub(super) fn pairs(
         seen: Seen::new(),
         reached: Vec::new(),
         answers: HashMap::new(),
+        ceiling: None,
     };
     for (position, one) in first.iter().enumerate() {
         let others = if matches!(members, Members::Iterations(_)) { &second[position..] } else { second };
@@ -343,6 +400,7 @@ impl Pairing<'_, '_, '_> {
             Members::Iterations(_) => vec![(1, one.point), (2, other.point)],
             Members::Statements(_) => Vec::new(),
         };
+        self.ceiling = None;
         let one_argument = one.point == other.point
             && one.access.argument == other.access.argument
             && one.access.kind == other.access.kind;
@@ -352,8 +410,8 @@ impl Pairing<'_, '_, '_> {
             None
         } else if stands.surely {
             Some(Disposition::Refuted)
-        } else if stands.over {
-            Some(Disposition::OverCeiling)
+        } else if let (true, Some(ceiling)) = (stands.over, self.ceiling) {
+            Some(Disposition::OverCeiling(ceiling))
         } else {
             Some(Disposition::Open)
         })
@@ -416,8 +474,9 @@ impl Pairing<'_, '_, '_> {
             posed => posed,
         };
         let key = (posed, self.reached.clone());
-        if let Some(answer) = self.answers.get(&key) {
-            return Ok(*answer);
+        if let Some(&(answer, ceiling)) = self.answers.get(&key) {
+            self.exceeded(ceiling);
+            return Ok(answer);
         }
         let (posed, reached) = &key;
         #[cfg(test)]
@@ -431,14 +490,22 @@ impl Pairing<'_, '_, '_> {
             Decide::WithSteps(steps) => Some(derive::meeting_with(self.state, self.at, counted, reached, steps, posed)?.0),
             Decide::Basis => derive::meeting_basis(self.state, self.at, counted, reached, posed)?.then_some(Outcome::Proved),
         };
-        let answer = match outcome {
-            Some(Outcome::Proved) => Answer::Fails,
-            Some(Outcome::Refuted) => Answer::Holds,
-            Some(Outcome::OverCeiling(_)) => Answer::OverCeiling,
-            Some(Outcome::Open { .. }) | None => Answer::Open,
+        let (answer, ceiling) = match outcome {
+            Some(Outcome::Proved) => (Answer::Fails, None),
+            Some(Outcome::Refuted) => (Answer::Holds, None),
+            Some(Outcome::OverCeiling(ceiling)) => (Answer::OverCeiling, Some(ceiling)),
+            Some(Outcome::Open { .. }) | None => (Answer::Open, None),
         };
-        self.answers.insert(key, answer);
+        self.answers.insert(key, (answer, ceiling));
+        self.exceeded(ceiling);
         Ok(answer)
+    }
+
+    /// Notes the ceiling a problem of the pair exceeds.
+    fn exceeded(&mut self, ceiling: Option<Ceiling>) {
+        if self.ceiling != Some(Ceiling::Atoms) {
+            self.ceiling = ceiling.or(self.ceiling);
+        }
     }
 }
 
@@ -482,6 +549,43 @@ impl Judge for Walked<'_, '_, '_, '_> {
     }
 }
 
+/// Whether the accesses each call of `calls` makes through different arguments
+/// are apart where one of them writes, in the state before the call [EFF-5,
+/// OWN-7]. A call that makes none through two of them is not judged.
+pub(super) fn arguments_apart(state: &mut State<'_>, calls: &HashSet<Point>) -> Result<bool, StateFailure> {
+    let own = HashSet::new();
+    for call in calls {
+        let accesses = mets(state, &[*call])?;
+        let mut pairing = Pairing {
+            state: &mut *state,
+            at: *call,
+            members: Members::Statements(&[]),
+            own: &own,
+            decide: Decide::Standard,
+            seen: Seen::new(),
+            reached: Vec::new(),
+            answers: HashMap::new(),
+            ceiling: None,
+        };
+        let mut compared = false;
+        for (position, one) in accesses.iter().enumerate() {
+            for other in &accesses[position + 1..] {
+                if one.access.argument == other.access.argument || !(one.access.kind.writes() || other.access.kind.writes()) {
+                    continue;
+                }
+                compared = true;
+                if pairing.disposition(one, other)?.is_some() {
+                    return Ok(false);
+                }
+            }
+        }
+        if !compared {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The cells `member` accumulates, by the first write of each [PAR-4]; a
 /// root the member creates, one of `own`, is its own storage and no cell.
 fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) -> Vec<Cell> {
@@ -495,7 +599,7 @@ fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) 
         };
         let cell = Cell {
             node: tree.origin(met.point),
-            accumulation: *accumulation,
+            accumulation: accumulation.clone(),
         };
         if !cells.contains(&cell) {
             cells.push(cell);
