@@ -583,9 +583,9 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
     intro q
     by_cases he : q = o
     · subst q
-      rw [if_pos rfl]
+      rw [ite_eq_left rfl]
       exact Store.root?_setRoot_self _ _ _
-    · rw [if_neg he]
+    · rw [ite_eq_right he]
       exact Store.root?_setRoot_other _ _ (by simp [he])
   have outs : ∀ q, (created m o w v).outstanding q = m.outstanding q + [o].count q := by
     intro q
@@ -615,7 +615,7 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
       split
       · rfl
       · rename_i ne
-        rw [if_neg ne] at hx
+        rw [ite_eq_right ne] at hx
         exact registry.state q x hx
     · rw [obj]
       split
@@ -647,11 +647,11 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
     rw [walk] at hu
     rw [state] at hx
     by_cases eq : q = o
-    · rw [if_pos eq] at hu hx
+    · rw [ite_eq_left eq] at hu hx
       cases hu
       cases hx
       exact .inl visits
-    · rw [if_neg eq] at hu hx
+    · rw [ite_eq_right eq] at hu hx
       exact .inr ⟨hu, hx⟩
   · intro a x u _ _ hx
     rwa [binding] at hx
@@ -667,17 +667,17 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
   · intro q _ _ alive
     by_cases eq : q = o
     · right
-      rw [state, if_pos eq]
+      rw [state, ite_eq_left eq]
       rfl
     · left
-      rw [life, obj, if_neg eq] at alive
+      rw [life, obj, ite_eq_right eq] at alive
       exact alive
   · intro q done
     have ne : q ≠ o := by
       intro eq
       rw [life, eq, ho] at done
       cases done
-    rw [life, obj, if_neg ne]
+    rw [life, obj, ite_eq_right ne]
     exact done
   · intro q zero present
     rw [outs] at zero
@@ -685,14 +685,14 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
     by_cases eq : q = o
     · subst q
       simp at zero
-    · rw [if_neg eq] at present
+    · rw [ite_eq_right eq] at present
       exact .inl ⟨Nat.eq_zero_of_add_eq_zero_right zero, present⟩
   · intro q ⟨here, zero⟩
     have ne : q ≠ o := by
       intro eq
       rw [eq, ho] at here
       cases here
-    exact ⟨by rw [obj, if_neg ne]; exact here, by rw [outs, zero]; simp [Ne.symm ne]⟩
+    exact ⟨by rw [obj, ite_eq_right ne]; exact here, by rw [outs, zero]; simp [Ne.symm ne]⟩
   · rfl
   · rfl
 

@@ -167,8 +167,7 @@ theorem call_return_stops (idle : (M.store.held f.act (x.redirect.map (·.2))).a
   | nil =>
     rcases dests with none_ | ⟨q, saved⟩
     · simp only [applyControl, kids, none_, idle, unreceived none_, List.isEmpty_nil, List.isEmpty_cons,
-        Bool.and_false, Bool.not_true, Bool.not_false, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte,
-        writePairs] at step
+        Bool.and_false, Bool.not_true, Bool.not_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, writePairs] at step
       cases step
     · simp only [applyControl, kids, saved, idle, List.isEmpty_nil, List.isEmpty_cons, Bool.and_false, Bool.not_true,
         Bool.not_false, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte] at step
