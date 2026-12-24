@@ -125,8 +125,7 @@ def details : CoreM Unit := do
           if (`Whitefoot).isPrefixOf names[j.toNat]! then deps := deps.insert j.toNat
       let un := privateToUserName n
       let clash := (user.getD un #[]).toList.filter (· != n)
-      let isSimp := (← getSimpTheorems).isLemma (.decl n)
-      IO.println s!"MEM {g} {names[i]!} {n} {r.range.pos.line} {r.range.endPos.line} {isPrivateName n} {env.contains un} simp={isSimp} | {" ".intercalate (binders c.type)} | {deps.toList.map fun j => names[j]!} | {clash}"
+      IO.println s!"MEM {g} {names[i]!} {n} {r.range.pos.line} {r.range.endPos.line} {isPrivateName n} {env.contains un} | {" ".intercalate (binders c.type)} | {deps.toList.map fun j => names[j]!} | {clash}"
 
 end Duplicates
 
