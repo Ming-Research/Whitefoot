@@ -89,6 +89,8 @@ pub(crate) enum TypeSite {
     Exit,
     /// At a formation of a value of the type.
     Formation,
+    /// At an edge that leaves an atomic block [SHARE-2].
+    AtomicExit,
 }
 
 /// What a rejection of a goal carries.
@@ -145,8 +147,7 @@ pub(crate) fn payload(
         RecordKind::CarriedRequirement => ("REL-6", Some(Place::TypeInvariant(TypeSite::Call))),
         RecordKind::CarriedPostcondition => ("REL-6", Some(Place::TypeInvariant(TypeSite::Exit))),
         RecordKind::Construction => ("REL-6", Some(Place::TypeInvariant(TypeSite::Formation))),
-        // Never judged: the state models no edge that leaves the block.
-        RecordKind::AtomicExit => ("REL-6", None),
+        RecordKind::AtomicExit => ("REL-6", Some(Place::TypeInvariant(TypeSite::AtomicExit))),
         RecordKind::HeaderInvariant => ("REL-6", Some(Place::LoopHeaderInvariant)),
         RecordKind::LocalInvariant => ("REL-6", Some(Place::LocalInvariant)),
         RecordKind::RelationBounds(RelationPlace::Requirement) => ("REL-6", Some(Place::Requirement)),
@@ -172,11 +173,16 @@ pub(crate) fn payload(
             _ => None,
         })
         .unwrap_or_else(|| described("the construct that owes the goal"));
-    let obligation = match &formed.goal.claim {
-        Claim::Relation(relation) => spell_relation(walk, state, point, relation)?,
-        Claim::Defined(check) => check.spelling.clone(),
-        Claim::Clause { .. } => clause_text(walk, state, formed, None),
-        Claim::Instance(_) => formed
+    let obligation = match (&formed.stated, &formed.goal.claim) {
+        (Some(stated), Claim::Relation(relation)) if stated.by_values => {
+            let spelled = spell_relation(walk, state, point, relation)?;
+            if spelled.contains(DESCRIBED_OPEN) { stated.instance.clone() } else { spelled }
+        }
+        (Some(stated), _) => stated.instance.clone(),
+        (None, Claim::Relation(relation)) => spell_relation(walk, state, point, relation)?,
+        (None, Claim::Defined(check)) => check.spelling.clone(),
+        (None, Claim::Clause { .. }) => clause_text(walk, state, formed, None),
+        (None, Claim::Instance(_)) => formed
             .clause
             .clone()
             .unwrap_or_else(|| described("the range clause of the contract")),
@@ -191,7 +197,13 @@ pub(crate) fn payload(
             Claim::Clause { .. } => clause_text(walk, state, formed, Some(atom)),
             _ => atom.clone(),
         }),
-        (true, None, Some(first)) => Some(spell_relation(walk, state, point, first)?),
+        (true, None, Some(first)) => {
+            let residual = spell_relation(walk, state, point, first)?;
+            // A residual with a value no source text names says less than the
+            // instance that names it.
+            let unnamed = formed.stated.is_some() && residual.contains(DESCRIBED_OPEN);
+            Some(if unnamed { obligation.clone() } else { residual })
+        }
         (true, None, None) => Some(conclusion.unwrap_or_else(|| obligation.clone())),
     };
     let repairs = match disposition {
@@ -205,6 +217,13 @@ pub(crate) fn payload(
             } else {
                 vec![words::add_requirement_before_range(read, &construct)]
             }
+        }
+        Disposition::Refuted | Disposition::Unproved if formed.kind == RecordKind::AtomicExit => {
+            // The statement that leaves is the atomic statement itself where
+            // its block ends.
+            let leaves = (!construct.starts_with("atomic ")).then_some(construct.as_str());
+            let rebound = formed.stated.as_ref().is_some_and(|stated| stated.rebound);
+            vec![words::restore_state(leaves, &obligation, rebound)]
         }
         Disposition::Refuted => vec![words::change_what_reaches(&construct, &obligation)],
         Disposition::Unproved => match &formed.goal.claim {
@@ -348,6 +367,13 @@ fn routes(
         Claim::Relation(relation) => written(walk, state, point, relation, Wording::Condition)?,
         _ => Some(obligation.to_owned()),
     };
+    if formed.kind.carried() && condition.as_deref().is_some_and(|condition| condition.contains(DESCRIBED_OPEN)) {
+        routes.push(match &formed.stated {
+            Some(_) => words::add_guard(construct, obligation, obligation),
+            None => words::name_the_value(construct, obligation),
+        });
+        return Ok(routes);
+    }
     routes.push(match condition {
         Some(condition) => words::add_guard(construct, &condition, obligation),
         None => words::add_match(construct, obligation),
@@ -850,7 +876,7 @@ fn call_result_callee(state: &State<'_>, value: ValueId) -> Option<FunctionId> {
 }
 
 /// The source text of the node at `path` of the function.
-fn node_text(walk: &Walk<'_>, state: &State<'_>, path: &NodePath) -> Option<String> {
+pub(crate) fn node_text(walk: &Walk<'_>, state: &State<'_>, path: &NodePath) -> Option<String> {
     let index = state.form().analysis.nodes.iter().position(|node| node == path)?;
     walk.context.names.nodes.get(index).cloned().flatten()
 }
@@ -931,6 +957,11 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
     }
     if let Some(named) = walk.named.get(&(value, point)) {
         return Ok(named.clone());
+    }
+    if let Node::ConstGeneric(declaration) = state.node(value)
+        && let Some(name) = walk.context.names.const_generics.get(declaration)
+    {
+        return Ok(name.clone());
     }
     Ok(described(&description(walk, state, value)))
 }

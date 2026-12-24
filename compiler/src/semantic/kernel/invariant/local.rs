@@ -93,6 +93,7 @@ pub(crate) fn record(
         clause: Some(contract.spelling.clone()),
         relation: None,
         drafts: Vec::new(),
+        stated: None,
     };
     // [INV-1, PRF-1] a local invariant with a written `use` block is a
     // certificate.

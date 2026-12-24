@@ -14,6 +14,7 @@ pub(crate) mod header;
 pub(crate) mod identity;
 pub(crate) mod limit;
 pub(crate) mod local;
+mod naming;
 pub(crate) mod positions;
 
 use std::cell::RefCell;

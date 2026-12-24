@@ -1,0 +1,24 @@
+struct Pair<T> {
+  first: T;
+  second: T;
+  invariant ordered(pair): pair.first <= pair.second;
+}
+
+fn probe(pair: Pair<Bool>, n: u64, x: u64, y: u64) -> result: unit pure contract {
+  requires n <= 100_u64;
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
+} {
+  let sx = n * x;
+  let sy = n * y;
+  invariant scaled: sx <= sy {
+    use n times (x <= y);
+    use ordered(pair);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

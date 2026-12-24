@@ -526,11 +526,25 @@ fn a_loop_whose_obligation_rests_on_its_header_invariant_is_not_granted() {
     assert_granted(&looked("      let v = at;\n"), "looked", &[true]);
 }
 
-/// [PAR-1, INV-2] the invariant of a type is owed where a value is built.
+/// [PAR-1, INV-2] the invariant of a type is owed where a value is built, and
+/// the report names the construction, not the type's clause.
 #[test]
 fn a_construction_resting_on_the_header_invariant_is_not_granted() {
-    assert_rests(CONSTRUCTED, "built", "an invariant of a type");
+    assert_rests(CONSTRUCTED, "built", "an invariant of a type `Zeroes(cells: cells)");
     assert_granted(CONSTRUCTED_ALONE, "built", &[true]);
+}
+
+/// [PAR-1, OP-11] the draft's exchange owes no invariant of its operands'
+/// types, so the active checker's records of them deny a loop nothing.
+#[test]
+fn an_exchange_of_values_with_invariants_leaves_the_loop_granted() {
+    let source = replaced(
+        RANGE_KEPT,
+        "    set out^[k] = here;\n",
+        "    let one = Sealed(value: 1_u64);\n    let two = Sealed(value: 2_u64);\n    swap(first: &one, second: &two);\n    set out^[k] = one.value;\n",
+    );
+    let sealed = "nocopy struct Sealed {\n  value: u64;\n  invariant small(it): it.value <= 30_u64;\n}\n\n";
+    assert_granted(&format!("{sealed}{source}"), "kept", &[true]);
 }
 
 /// [PAR-1, INV-1] an inner loop's invariant is an obligation of the iteration

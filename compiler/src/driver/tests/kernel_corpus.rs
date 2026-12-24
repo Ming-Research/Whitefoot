@@ -265,7 +265,7 @@ fn answers_to(slot: &Slot) -> Option<Vec<&Answer>> {
                 .collect(),
         ),
         Slot::Inputs(inputs) => Some(inputs.iter().map(|(_, answer)| answer).collect()),
-        Slot::Unanswered | Slot::Other | Slot::Certified => None,
+        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => None,
     }
 }
 
@@ -884,7 +884,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             })
                             .collect(),
                         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                        Slot::Unanswered | Slot::Other | Slot::Certified => Vec::new(),
+                        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
                     };
                     for answer in answers {
                         let outcome = if answer.contradictory == Some(true) {
