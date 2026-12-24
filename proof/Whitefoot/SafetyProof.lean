@@ -40,10 +40,10 @@ namespace Kernel
 
 open ReadyArrivalsProof
 
-/-- The composition, for an entry that takes nothing. The three statements
+/-- The composition, for an entry that takes nothing. The four statements
 it takes first are the parts' own, each stated for every code. -/
 def ChaptersGiveSafety : Prop :=
-  CallStepsProgress → StepStaysCovered → ChapterTwelveRaceFree →
+  OwnershipStepsProgress → CallStepsProgress → StepStaysCovered → ChapterTwelveRaceFree →
   ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env),
     R.Accepts src → R.TrustedBase permits src env {} →
     (∃ w : Witness R, ChapterPremises w src env) →
@@ -121,14 +121,19 @@ theorem contextStopsExcluded (choice : PermittedChoice (R.judges src) (R.views s
       w.denotes m choice reach faithful.sites faithful.stayLocal s waits
 
 /-- No strand is stuck: each reason's part excludes it. -/
-theorem stuckExcluded (progress : CallStepsProgress) (covered : StepStaysCovered) (accepts : R.Accepts src)
+theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
+    (covered : StepStaysCovered) (accepts : R.Accepts src)
     (supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
     (choice : PermittedChoice (R.judges src) (R.views src) env)
     (h : ChapterPremises w src env) (free : RaceFreeRuns (R.code src) env) :
     ∀ m : Machine SourcePt, Reaches (R.code src) env (Machine.start (R.code src)) m →
       ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why) := by
   have own : StopsExcluded (R.code src) env .ownership :=
-    h.ownership.stops free (h.ownership.realizes free accepts.ownership) (h.ownership.holds free) h.ownership.constants
+    owned SiteCode SourcePt R.OwnTy (w.realized src env) (h.ownership.realizes free accepts.ownership)
+      (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
+      h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
+      (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
+      h.ownership.owners
   have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded choice h.contexts free
   intro m reach s why stuck
   cases owner : stuckOwner why with
@@ -156,9 +161,10 @@ theorem stuckExcluded (progress : CallStepsProgress) (covered : StepStaysCovered
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
-  intro progress covered races R src permits env accepts base ⟨w, h⟩
+  intro owned progress covered races R src permits env accepts base ⟨w, h⟩
   have free := racesExcluded races base.choice h.contexts
-  refine ⟨fun m reach => stuckExcluded progress covered accepts base.supplied base.choice h free m reach, ?_,
+  refine ⟨fun m reach => stuckExcluded owned progress covered accepts base.supplied base.choice h free m reach,
+    ?_,
     fun m reach => free m reach⟩
   intro ms ex x hx
   exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ (runsCovered covered accepts h.states free) ms
