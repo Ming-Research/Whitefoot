@@ -8,8 +8,8 @@ import Whitefoot.Reachability
 Between the two stand the machines some of whose owed cleanups are done
 (`Machine.CleanedReaches`), which need not be machines an execution reaches.
 `Machine.Cleanable` says what of such a machine the cleanups rely on. The
-statements here are of cleanups among themselves (`CleanupsSettle`), of a
-cleanup and a step beside it (`StepBesideCleanup`), and of a step where an
+statements here are of cleanups among themselves (`CleanupsSettle`), of
+cleanups and a step beside them (`StepBesideCleanup`), and of a step where an
 object has more handles (`StepsIgnoreSpareHandles`), which the proofs of the
 exchange of drained steps use. `cleanupTransfers_of` gives `CleanupTransfers`
 from the first two and the three statements of drained steps.
@@ -124,21 +124,20 @@ def CleanupsSettle : Prop :=
     m.Cleanable ∧
     ∀ who : StrandId → Prop, ∃ m₁, CleanupReaches c env who m m₁ ∧ ∀ s, who s → m₁.cleansNext s = false
 
-/-- *A cleanup and a step beside it.* A step that is no cleanup and not the
-host's termination is taken before the cleanup of an object exactly when it is
-taken after it, with labels alike, and the machines after both have equivalent
-drained forms. The two need not be equivalent themselves: where the cleanup and
-the step end the two handles of an inner object, the order decides which strand
-owes the inner object's cleanup. -/
+/-- *Cleanups and a step beside them.* Where a strand's next step is no
+cleanup and not the host's termination, it is taken before the cleanups of any
+objects exactly when it is taken after them, with labels alike, and the
+machines after both have equivalent drained forms. The two need not be
+equivalent themselves: where a cleanup and the step end the two handles of an
+inner object, the order decides which strand owes the inner object's cleanup. -/
 def StepBesideCleanup : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (n n₁ : Machine P) (t : StrandId) (s : StepSource),
-    CleanupPremises c env → CleanedFrom c env n → n.cleanObject t = some n₁ →
-    n.sourceCleans s = false → s ≠ .terminate →
-    (∀ k, stepAt c env.unordered n s = some k →
-      ∃ k₁, stepAt c env.unordered n₁ s = some k₁ ∧
-        (drainedLabelOf n₁ k₁ s).Alike (drainedLabelOf n k s) ∧ Machine.AlikeButCleanup k.drain k₁.drain ∧
-        (k.ended = none → k.Cleanable ∧ k₁.Cleanable)) ∧
-    ∀ k₁, stepAt c env.unordered n₁ s = some k₁ → ∃ k, stepAt c env.unordered n s = some k
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (s : StepSource),
+    CleanupPremises c env → Reaches c env.unordered (Machine.start c) m → m.ended = none →
+    m.CleanedReaches n → m.sourceCleans s = false → s ≠ .terminate →
+    (∀ m', stepAt c env.unordered m s = some m' →
+      ∃ n', stepAt c env.unordered n s = some n' ∧
+        (drainedLabelOf n n' s).Alike (drainedLabelOf m m' s) ∧ Machine.AlikeButCleanup m'.drain n'.drain) ∧
+    ∀ n', stepAt c env.unordered n s = some n' → ∃ m', stepAt c env.unordered m s = some m'
 
 /-- Whether `o` is a live frozen or one-word object that has a handle. -/
 def Machine.inUse (n : Machine P) (o : ObjId) : Bool :=
@@ -614,36 +613,6 @@ theorem cleanupReaches_drain (settle : CleanupsSettle) (premises : CleanupPremis
     obtain ⟨live', quiet', alike⟩ := ih (reached.tail step) (ended.trans live)
     exact ⟨live', quietTo_trans quiet quiet', (cleanupStep_drain settle premises reached cleans step).trans alike⟩
 
-/-- `StepBesideCleanup` along any number of cleanups. -/
-theorem beside_along (settle : CleanupsSettle) (beside : StepBesideCleanup) (premises : CleanupPremises c env)
-    {s : StepSource} (strand : s ≠ .terminate) {n k : Machine P} (path : n.CleanedReaches k)
-    (source : CleanedFrom c env n) (own : n.sourceCleans s = false) :
-    (∀ n', stepAt c env.unordered n s = some n' →
-      ∃ k', stepAt c env.unordered k s = some k' ∧ (drainedLabelOf k k' s).Alike (drainedLabelOf n n' s) ∧
-        Machine.AlikeButCleanup n'.drain k'.drain) ∧
-    ∀ k', stepAt c env.unordered k s = some k' → ∃ n', stepAt c env.unordered n s = some n' := by
-  induction path with
-  | refl n => exact ⟨fun n' h => ⟨n', h, .refl _, .refl _⟩, fun k' h => ⟨k', h⟩⟩
-  | step n n₁ n₂ t clean _ ih =>
-    obtain ⟨m, reached, live, before⟩ := source
-    have ok := cleaned_kept (settle.1 P) before (settle.2 C P c env m premises reached live).1
-    have own₁ : n₁.sourceCleans s = false := by
-      cases s with
-      | strand x => exact ((settle.1 P).heads n n₁ t ok clean x own).1
-      | host x => rfl
-      | terminate => rfl
-    obtain ⟨there, back⟩ :=
-      beside C P c env n n₁ t s premises ⟨m, reached, live, before⟩ clean own strand
-    obtain ⟨there₁, back₁⟩ := ih ⟨m, reached, live, before.tail clean⟩ own₁
-    constructor
-    · intro n' step
-      obtain ⟨u, step₁, label, alike, _⟩ := there n' step
-      obtain ⟨k', step₂, label₂, alike₂⟩ := there₁ u step₁
-      exact ⟨k', step₂, label₂.trans label, alike.trans alike₂⟩
-    · intro k' step
-      obtain ⟨u, step₁⟩ := back₁ k' step
-      exact back u step₁
-
 theorem projects (settle : CleanupsSettle) (beside : StepBesideCleanup) : CleanupProjects := by
   intro C P _ c env m m' s premises reached step
   have live := live_of_step step
@@ -655,8 +624,8 @@ theorem projects (settle : CleanupsSettle) (beside : StepBesideCleanup) : Cleanu
     | terminate => cases cleans
   · intro own strand
     have ok := (settle.2 C P c env m premises reached live).1
-    obtain ⟨k', step', label, alike⟩ := (beside_along settle beside premises strand
-      ((settle.1 P).drains m ok).1 ⟨m, reached, live, .refl m⟩ own).1 m' step
+    obtain ⟨k', step', label, alike⟩ := (beside C P c env m m.drain s premises reached live
+      ((settle.1 P).drains m ok).1 own strand).1 m' step
     exact ⟨k'.drain, drainedStep_some.mpr ⟨strand, k', step', label, rfl⟩, alike⟩
 
 theorem expands (settle : CleanupsSettle) (beside : StepBesideCleanup) (respect : DrainedStepsRespect) :
@@ -682,9 +651,8 @@ theorem expands (settle : CleanupsSettle) (beside : StepBesideCleanup) (respect 
       exact own x (by rw [src]; rfl)
     | host x => rfl
     | terminate => rfl
-  obtain ⟨there, back⟩ := beside_along settle beside premises strand
-    ((settle.1 P).drains m₁ (settle.2 C P c env m₁ premises reached₁ live₁).1).1
-    ⟨m₁, reached₁, live₁, .refl m₁⟩ own₁
+  obtain ⟨there, back⟩ := beside C P c env m₁ m₁.drain l.source premises reached₁ live₁
+    ((settle.1 P).drains m₁ (settle.2 C P c env m₁ premises reached₁ live₁).1).1 own₁ strand
   obtain ⟨m₂, final⟩ := back u taken
   obtain ⟨u', taken', label', alike'⟩ := there m₂ final
   obtain rfl : u = u' := Option.some.inj (taken.symm.trans taken')

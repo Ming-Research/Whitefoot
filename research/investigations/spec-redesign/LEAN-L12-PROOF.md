@@ -2349,13 +2349,18 @@ script that meets the premises, and do not for `closesSee` and `nestedStuck`.
 `cleanupTransfers_of` (`ConcurrencyProof/CleanupMachines.lean`) proves the whole
 from their statements: `CleanupsSettle`, `StepBesideCleanup`,
 `DrainedStepsRespect`, and `DrainedStepsExchange` with `DrainedStepsPass`. The
-first two give `CleanupExpands`, `CleanupFinishes` and `CleanupProjects` by
-induction over the cleanups between a machine and its drained form.
+first two give `CleanupProjects`, and with the third `CleanupExpands`; the
+first alone gives `CleanupFinishes`. `CleanupProjects` applies them to a
+machine and its drained form. The other two first run the cleanups owed next,
+and go by induction over those (`cleanupReaches_drain`).
 `CleanupsSettle` is proved, and `CleanupFinishes`, which needs no other part,
-with it (`ConcurrencyProof/CleanupSettle.lean`).
+with it (`ConcurrencyProof/CleanupSettle.lean`). `StepBesideCleanup` is proved
+too, and with it `CleanupProjects` (`ConcurrencyProof/CleanupThenStep.lean`,
+described in `LEAN-L12/1962.md`).
 
 The machines in between need not be reached (`sharedFirst`), nor need those a
-step makes of them. So the first two parts speak of `Machine.Cleanable`
+step makes of them. So `StepBesideCleanup` speaks of a reached machine and of
+any machine cleaned from it, and `CleanupsSettle` of `Machine.Cleanable`
 machines: distinct, handles counted, `CleanupPremises` holding of the objects,
 each owed cleanup standing in its queue as the strand's own steps leave it,
 the trace recorded, and no event naming the end of a life that has not ended.
@@ -2379,12 +2384,11 @@ takes no unproved premise. That a reached machine is `Cleanable`
 leaves a release of a frozen or one-word object's root owed only right after
 the object's end of life, and a strand it completes owes nothing.
 
-`StepBesideCleanup` says that a step is taken before a cleanup exactly when it
-is taken after it, to machines whose drained forms are equivalent. The machines
-themselves need not be: where the cleanup and the step end the two handles of
-an inner object, the order decides which strand owes that object's cleanup
-(`ownerDiffers`). `Machine.SameButOwners.drained` compares the drained forms
-in that case.
+`StepBesideCleanup` says that a step is taken before the cleanups of any
+objects exactly when it is taken after them, to machines whose drained forms
+are equivalent. The machines themselves need not be: where a cleanup and the
+step end the two handles of an inner object, the order decides which strand
+owes that object's cleanup (`ownerDiffers`).
 
 An object's end of life and the release of its root are one unit there
 (`Machine.cleanObject`). `Machine.drain` recognizes a cleanup by the two events
@@ -2478,14 +2482,14 @@ cleanup stands between the steps, since its end of life may be what orders them.
 The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
 the third row needed. For the second row there is no such script.
 
-**How the three proofs may go** (inferred; of these only `CleanupsSettle` and
-`CleanupFinishes` are proved).
+**How the three proofs may go** (inferred; of these only `CleanupsSettle`,
+`CleanupFinishes`, `StepBesideCleanup` and `CleanupProjects` are proved).
 
-- `CleanupTransfers`, by the parts above: which frozen and one-word objects are dead after a drain
-  depends only on the counts of their handles and on what the dead ones hold,
-  not on the order of the ends or their places in a queue. Race freedom puts
-  every read of an object before its release, so a drain commutes with every
-  step that ends none of its handles. The frame statements of section 3 are of
+- `CleanupTransfers`, by the parts above. That a drain gives one form in every
+  order, and that a step passes the cleanups beside it, also where it ends
+  handles of the same objects, is proved. What is open are the statements of
+  drained steps: that equivalent machines take the same ones, and that two of
+  them exchange or pass. The frame statements of section 3 are of
   reached machines and do not reach drained ones. Their proofs use a few
   invariants of such machines, so their premise may be widened to these (from
   reading the proofs of `FrameRepeatsRows` and `FrameRepeatsObjects` before
