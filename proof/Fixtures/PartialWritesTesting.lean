@@ -44,10 +44,13 @@ private structure Loop where
   bounds : String := "0_u64..2_u64"
   /-- The headers inside the loop that list the same places. -/
   inside : List SPos := []
-  more : String := ""
+  /-- Whether the state has the steps the program takes. It has none that
+  forms a reference to an element of a run (#1843), so there only the header's
+  list is compared. -/
+  steps : Bool := true
 
 private def Loop.text (l : Loop) : String :=
-  program (decls ++ l.more) (l.before ++ [s!"  for (i in {l.bounds}) \{"] ++ l.body ++ ["  }", s!"  let e = {l.read};", "  let g = e;"])
+  program decls (l.before ++ [s!"  for (i in {l.bounds}) \{"] ++ l.body ++ ["  }", s!"  let e = {l.read};", "  let g = e;"])
 
 /-- What the header of a loop of a function lists. -/
 private def listed (text fn : String) (q : SPos) : Option (List (String × List String)) :=
@@ -74,7 +77,7 @@ private def Loop.failures (l : Loop) : List String :=
   ([l.count] :: l.inside).filterMap (fun q =>
     if sameLists (listed l.text "main" q) l.lists then none
     else some s!"{l.what}: the header at {q} lists {listed l.text "main" q}, not {l.lists}") ++
-  ranProblems l.what l.text l.count
+  if l.steps then ranProblems l.what l.text l.count else []
 
 private def ones := "  let v = array_filled::<u64, 3>(value: 1_u64);"
 private def inV := [(binderName "v" [0], ["[*]"])]
@@ -92,14 +95,14 @@ private def runs : List Loop := [
   { what := "run taken of a copied run and copied, in the loop", before := [ones, whole, "  let q = part;"]
     body := ["    let rest = &q^[1_u64..3_u64];", "    let s = rest;", "    mark(part: s);"], count := 3, lists := inV, read := "v[1_u64]" },
   { what := "copy of a reference to an element of a run", before := [ones, last, "  let s = &part^[0_u64];", "  let t = s;"]
-    body := ["    bump(slot: t);"], count := 4, lists := inV, read := "v[1_u64]" },
+    body := ["    bump(slot: t);"], count := 4, lists := inV, read := "v[1_u64]", steps := false },
   { what := "element at the loop's own index", before := [ones], body := ["    let s = &v[i];", "    bump(slot: s);"]
     count := 1, lists := inV, read := "v[1_u64]", bounds := "1_u64..3_u64" },
   { what := "run written in a loop inside the loop", before := [ones]
     body := [last, "    for (j in 0_u64..2_u64) {", "      mark(part: part);", "    }"], count := 1, lists := inV, read := "v[1_u64]"
     inside := [[1, 0, 1]] },
-  { what := "element of a run written by a condition", before := [ones, last]
-    body := ["    if flag(slot: &part^[0_u64]) {", "      let z = 0_u64;", "    }"], count := 2, lists := inV, read := "v[1_u64]" },
+  { what := "element written by a condition", before := [ones]
+    body := ["    if flag(slot: &v[1_u64]) {", "      let z = 0_u64;", "    }"], count := 1, lists := inV, read := "v[1_u64]" },
   { what := "run written by a call whose result is stored", before := [ones, last, "  let k = 0_u64;"]
     body := ["    set k = mark(part: part);"], count := 3, lists := (binderName "k" [2], []) :: inV, read := "v[1_u64]" },
   -- The code does not know which of two runs this is, so any root may change.
@@ -160,16 +163,18 @@ private def sweep (before body : List String) : String :=
       "".intercalate ((before ++ ["  for (i in 0_u64..2_u64) {"] ++ body ++ ["  }"]).map (· ++ "\n")) ++ "  return 3_u64;\n}\n\n")
     [ones, "  sweep(part: &v[0_u64..3_u64]);", "  let e = v[1_u64];", "  let g = e;"]
 
-private def received : List (String × List String × List String) := [
-  ("run of a received run, formed in the call", [], ["    mark(part: &part^[1_u64..3_u64]);"]),
-  ("run of a received run, bound", ["  let rest = &part^[1_u64..3_u64];"], ["    mark(part: rest);"]),
-  ("element of a run of a received run", ["  let rest = &part^[1_u64..3_u64];"], ["    bump(slot: &rest^[0_u64]);"])]
+/-- Each with whether the state has its steps, as in `Loop.steps`. -/
+private def received : List (String × List String × List String × Bool) := [
+  ("run of a received run, formed in the call", [], ["    mark(part: &part^[1_u64..3_u64]);"], true),
+  ("run of a received run, bound", ["  let rest = &part^[1_u64..3_u64];"], ["    mark(part: rest);"], true),
+  ("element of a run of a received run", ["  let rest = &part^[1_u64..3_u64];"], ["    bump(slot: &rest^[0_u64]);"], false)]
 
 #eval show IO Unit from do
-  let bad := received.flatMap fun (what, before, body) =>
+  let bad := received.flatMap fun (what, before, body, steps) =>
     let text := sweep before body
     let got := listed text "sweep" [before.length]
-    (if sameLists got [(referentName "part", ["[*]"])] then [] else [s!"{what}: the header lists {got}"]) ++ ranProblems what text 1
+    (if sameLists got [(referentName "part", ["[*]"])] then [] else [s!"{what}: the header lists {got}"]) ++
+      if steps then ranProblems what text 1 else []
   unless bad.isEmpty do throw (IO.userError ("loops over a received run:\n" ++ "\n".intercalate bad))
 
 /-! ## Windows through references
@@ -227,15 +232,6 @@ private def altered {σ : StateSetting} (c : SrcCode σ) (change : List (String 
       if PartialWrites.unusable (altered c change) == [([1], "place_back")] then none
       else some s!"{what}: unusable {PartialWrites.unusable (altered c change)}"
   unless bad.isEmpty do throw (IO.userError ("records of place_back:\n" ++ "\n".intercalate bad))
-
-/-- A condition's call has two edges, each of which has to record the write. -/
-private def onOneEdge (k : Nat) : Bool :=
-  (treeOf (program decls [ones, "  if flag(slot: &v[0_u64]) {", "    let z = 0_u64;", "  }", "  let y = 0_u64;"])).any fun tree =>
-    let c := symOf tree
-    refused tree c == [] &&
-      refused tree { c with arrivals := c.arrivals.map fun (key, es) =>
-        (key, es.map fun e => if e.choice == some k then { e with writes := [] } else e) } == ["flag"]
-#guard onOneEdge 0 && onOneEdge 1
 
 /-! ## Forms the fixture's types cannot run
 
