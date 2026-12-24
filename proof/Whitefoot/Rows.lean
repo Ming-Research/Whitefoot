@@ -694,7 +694,7 @@ def resumeCore (body : List Tree) : Nat → Bool → SPos → Nat → Option Arr
             let q := b.dropLast
             match (stmtAt body q).map (·.stmt.prod) with
             | some "loop_stmt" =>
-              if (firstRunnable ss 0).isSome then after (resumeCore body fuel true b 0) else some ((q, 1), passed)
+              if (firstRunnable ss 0).isSome then after (resumeCore body fuel true b 0) else some ((q, 0), passed)
             | some "for_stmt" => some ((q, 3), passed)
             | some "atomic_stmt" => some ((q, 7), passed)
             | some "if_stmt" | some "match_stmt" =>
