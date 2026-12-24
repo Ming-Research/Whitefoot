@@ -89,7 +89,7 @@ over the program itself shows the record gone with that item's change, and
 | Firn, two objects in one `atomic` | 21 not proved | #480, the switch: rewrite the program | inferred: SHARE-2 |
 | Firn and Halo, `move_results` | 2 each | the follow-up: hand the rewrite to the programs | inferred: the `09-*` programs, not run over either |
 | Firn, `answer_call` and `answer_call_entries` | 2 not proved | the follow-up: trace them | no cause known |
-| Five loops of four Snowghost functions | 5 loops | #1800 | measured with a trial change (run 51303138099); to be confirmed with #1800's own |
+| Five loops of four Snowghost functions | 5 loops | #1800; `match_all`'s loop: the follow-up | measured with #1800's own change: four are permitted, `match_all`'s is not (run 51312682534) |
 | `log_accept_error` and `sha1hex` (Firn), `store_transparency` (Snowghost) | 3 loops | #480 | measured with those facts given (run 51292611463) |
 | `sha1hex` (Halo) | 1 loop | #480 | inferred: the same loop as Firn's |
 
@@ -114,18 +114,21 @@ Only the active checker permits:
   that change.
 - Five loops of four functions, `build_filters` (two), `collect_stage`, `match_all`
   and `match_elements` (Snowghost): the called function also reads the length of
-  what it accumulates into. PAR-4 as drafted refuses this for `&Box<Array<T>>`
+  what it accumulates into. PAR-4 as drafted before #1800 refused this for `&Box<Array<T>>`
   (`07-marks-through-call`), whose length is a place. For a slice the length is
   the reference's own (MSR-1) and refusing is a fault (`07-marks-through-slice`).
   With that read left out of the summary, no loop is only the active checker's
   (run 51303138099).
 
-The owner decided that such a read keeps the permission; #1800 changes PAR-4, the
-new checker and the cases. Its programs to check are
+The owner decided that such a read keeps the permission, and #1800 changed PAR-4,
+the new checker and the cases. With its change four of the five loops are permitted;
+`match_all`'s is still refused, because its places are not proved disjoint (run
+51312682534, `../draft-gaps/README.md`). The trial permitted that one too; why the
+two differ is not traced. The two minimal programs are
 [`07-marks-through-slice.wf`](probes/07-marks-through-slice.wf) and
 [`07-marks-through-call.wf`](probes/07-marks-through-call.wf) (`&Box<Array<T>>`),
 `probe`'s loop in each. The active checker permits it in the second only. The
-new one permits neither before the change (run 51292611463) and both with the read
+new one permitted neither before the change (run 51292611463) and both with the read
 left out (run 51303138099). A read of any other part of the argument does not follow: a call is
 judged by its row alone, so two calls with one row, each accumulating the field
 the other reads, would be permitted wrongly (by reading, not run).
@@ -203,9 +206,9 @@ hand, copies the two jobs into a `tmp-<name>.yml` that starts on `wf-try/**`.
 
 To judge a change not merged yet, merge its branch into a side commit and run
 there. #1754's conflicts with #1704 are in `derive/join.rs`, `sources/branches.rs` and
-`kernel_derive/probes.rs`; #1800's only in `ledger/t1.jsonl`, where both sides' lines
-stay. #1664 is merged, so the follow-up can also run the minimal programs of the
-`08-*` group, which wait for it.
+`kernel_derive/probes.rs`. #1800 and #1664 are merged,
+so the follow-up can also run the minimal programs of the `08-*` group, which wait
+for #1664.
 
 ## Limits
 
