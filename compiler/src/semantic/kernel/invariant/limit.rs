@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::super::relation::{Linear, Step};
+use super::super::relation::{Linear, Shared, Step};
 use super::super::sources::contracts::ContractTable;
 use super::super::state::Types;
 use super::{BOUND_VARIABLES, Carried, OwnedStep, bound, own_bound_variables, owned_parts};
@@ -130,11 +130,12 @@ type Declared = (usize, usize);
 
 /// The types a root reaches, the root first, with their owned-part steps and
 /// the bound variables of each of their declared invariants, both in
-/// declaration order. Two steps of one type to one type stay two steps.
+/// declaration order; an invariant inactive at the type [REL-3] has none and is
+/// carried nowhere, and keeps its ordinal. Two steps of one type to one type stay two steps.
 struct Graph {
     owners: Vec<Owner>,
     edges: Vec<Vec<Edge>>,
-    declared: Vec<Vec<usize>>,
+    declared: Vec<Vec<Option<usize>>>,
     /// For each node, the nodes with a step to it, each once for each step,
     /// and the step's subscripts.
     into: Vec<Vec<(usize, usize)>>,
@@ -221,7 +222,7 @@ impl Graph {
             graph.declared.push(
                 owner
                     .nominal()
-                    .map(|nominal| table.invariants(nominal).iter().map(own_bound_variables).collect())
+                    .map(|nominal| table.invariants(nominal).iter().map(|own| (!own.inactive).then(|| own_bound_variables(own))).collect())
                     .unwrap_or_default(),
             );
             next += 1;
@@ -254,7 +255,7 @@ impl Graph {
                 if declared
                     .iter()
                     .enumerate()
-                    .any(|(ordinal, own)| *own <= left && wanted((node, ordinal)))
+                    .any(|(ordinal, own)| own.is_some_and(|own| own <= left) && wanted((node, ordinal)))
                 {
                     *distance = Some(0);
                     reached.push((node, left));
@@ -316,7 +317,7 @@ impl Graph {
     fn at_end(&self, wanted: &dyn Fn(Declared) -> bool, path: &Path, found: &mut Vec<Found>) {
         let node = path.last();
         for (ordinal, own) in self.declared[node].iter().enumerate() {
-            if *own <= path.left && wanted((node, ordinal)) {
+            if own.is_some_and(|own| own <= path.left) && wanted((node, ordinal)) {
                 found.push(Found {
                     path: path.clone(),
                     ordinal,
@@ -372,7 +373,7 @@ impl Graph {
                 OwnedStep::Payload { variant, field } => Step::Payload { variant, field },
                 OwnedStep::Subscript => {
                     subscripts += 1;
-                    Step::Index(Linear::term(bound(subscripts - 1)))
+                    Step::Index(Shared::new(Linear::term(bound(subscripts - 1))))
                 }
             });
         }

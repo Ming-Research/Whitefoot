@@ -292,8 +292,8 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
     refine List.all_eq_true.mpr fun node hnode => List.all_eq_true.mpr fun e he => ?_
     have mine := List.all_eq_true.mp (List.all_eq_true.mp other node hnode) e he
     simp only [Bool.and_eq_true] at mine ⊢
-    obtain ⟨⟨typed, steps⟩, layout⟩ := mine
-    refine ⟨⟨?_, steps⟩, layout⟩
+    obtain ⟨⟨⟨typed, steps⟩, layout⟩, keys⟩ := mine
+    refine ⟨⟨⟨?_, steps⟩, layout⟩, keys⟩
     obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hnode
     obtain ⟨f, v, hf, hv, bound⟩ := view_exists functions numbered hb hj
     have stands := functionsAll_at nodes hb hf

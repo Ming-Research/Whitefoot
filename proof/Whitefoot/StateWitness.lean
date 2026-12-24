@@ -101,32 +101,82 @@ def witnessValuation {σ : StateSetting} (src : Source) (a : ArrivalAt σ) (act 
     took := a.took,
     place := a.place }
 
-/-- The reference to a run an edge forms, and its length, as the state the
-edge's acts make gives them under the valuation `v` [REF-4]: the elements
+/-- The reference to a run an edge forms, as the state the
+edge's acts make gives it under the valuation `v` [REF-4]: the elements
 its endpoints select of the place it is taken of, whose descriptor `store`
 holds, or of the run it is a part of. Nothing where they select none. -/
 def RunFormed.held {σ : StateSetting} (x : RunFormed σ) (state : SPt → Option (State σ)) (v : SValuation)
-    (store : Store) : Option (Held × Held) := do
+    (store : Store) : Option Held := do
   let tc ← σ.rangeCells
   let st := (← state x.input.1).applyAll x.input.2
-  let ⟨_, .val (.ref [t]), _⟩ ← st.node? x.name | none
+  let ⟨_, .val (.ref ts), _⟩ ← st.node? x.name | none
+  let memo := evalAll σ v st
+  let t ← ts.find? (RefTarget.selected v memo)
+  if let .interval _ lo hi (some parent) := t.capture then return ← runPartOf (contentIn memo) parent lo hi
   let here := st.setRoot t.root t.ver
   let base ← if t.path.isEmpty then v.place t.root else placeAtPath σ here v t.root t.path
   let ty ← here.versionType t.root t.path
-  let run ← selectionAt tc store base ty (contentIn (evalAll σ v st)) t.capture
-  let .inr n ← derefStep run .len | none
-  return (run, .owned (.int 64 false (Int.ofNat n)))
+  selectionAt tc store base ty (contentIn memo) t.capture
 
-/-- The witness with each run an edge forms and its length, in the order
-they are formed, a later one perhaps a part of an earlier: neither has a
+/-- The witness with each run an edge forms, in the order
+they are formed, a later one perhaps a part of an earlier: it has no
 content where the state's operands select no run. `value` is the valuation
 the arrival reads under a witness. -/
 def Wit.withRuns {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (value : Wit → SValuation)
     (store : Store) (x : Arrive σ) : Wit :=
   x.formed.foldl (fun w run =>
-    let own := w.own.filter fun p => p.1 != run.name && p.1 != run.length
+    let own := w.own.filter fun p => p.1 != run.name
     match run.held state (value w) store with
-    | some (h, n) => { w with own := (run.name, h) :: (run.length, n) :: own }
+    | some h => { w with own := (run.name, h) :: own }
     | none => { w with own }) w
+
+/-- What the header an edge passes takes from the arrival for its summaries:
+each holder's reference, the choice of its root and the value of each opaque
+subscript [REF-1], as the state the edge brings there gives them under the
+valuation `v`, read before the header's own values change. A name with no
+value at the arrival has none. -/
+def Arrive.summaryValues {σ : StateSetting} (x : Arrive σ) (state : SPt → Option (State σ)) (a : ArrivalAt σ)
+    (v : SValuation) : List (String × Option Held) :=
+  match x.passes with
+  | none => []
+  | some (h, _, p, acts) =>
+    if h.summaries.isEmpty then []
+    else
+      match state p with
+      | none => []
+      | some st =>
+        let input := st.applyAll acts
+        let w := h.withSummaries input a v
+        (h.summaries.flatMap fun (r, ls) => h.summaryName r :: h.choiceNames r ls).map (fun n => (n, w.own n)) ++
+          h.indices.map fun key => (key, h.indexValues input v key)
+
+/-- Whether the summaries of the header an edge passes hold at the arrival
+under the valuation `v` after the edge (`SummaryHolds`): each holder's stored
+reference is the one the state the edge brought gives, at a place the header
+describes. STATE-1's own check takes the holder's reference from the store,
+so it does not compare the two. -/
+def Arrive.summariesHold {σ : StateSetting} (x : Arrive σ) (state : SPt → Option (State σ)) (a : ArrivalAt σ)
+    (v : SValuation) : Bool :=
+  match x.passes with
+  | none => true
+  | some (h, (p, acts), _) =>
+    h.summaries.isEmpty || (state p).any fun st => summaryAgreement σ (st.applyAll acts) h v a
+
+/-- The witness after an edge, whose values are set in the order the edge
+makes them: the runs it forms, its own values and its call's writes, then
+what the header it passes takes from the state it brings there, and the
+header's own values. `value` is the valuation the arrival `a` reads under a
+witness, `held` what the store holds of a root. -/
+def Wit.after {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (st : State σ) (x : Arrive σ)
+    (a : ArrivalAt σ) (value : Wit → SValuation) (held : String → Option Held) : Wit :=
+  let edge := x.headerStart.getD x.owns.length
+  let w := witnessOver state st (w.withRuns state value a.store x) { x with owns := x.owns.take edge } held
+  let passed := x.summaryValues state a (value w)
+  let w := witnessOver state st w { x with owns := x.owns.drop edge, writes := [] } held
+  passed.foldl (fun w (n, h) =>
+    let own := w.own.filter fun p => p.1 != n
+    { w with own := match h with
+        | some h => (n, h) :: own
+        | none => own }) w
 
 end Kernel

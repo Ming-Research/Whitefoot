@@ -140,15 +140,16 @@ def otherTyped (tc : TypeCells T) (bodies : OwnProgram T) (fn : Nat) (b : Body T
   | e => evTyped tc bodies fn b e
 
 /-- What `callsTyped` says beyond the callees' signatures and the returns:
-each event is `otherTyped` and each place it names has steps of its bases'
-types. Three of its conditions are on the places a formation or a selection
+each event is `otherTyped`, and each place it names has steps of its bases'
+types and takes a map's key from a reference to bytes [OP-4]. Three of its conditions are on the places a formation or a selection
 through a reference selects, which #508 owes; chapter 6's typing of the source
 gives the others, which #762 reads. -/
 def otherEventsTyped (tc : TypeCells T) (bodies : OwnProgram T) : Bool :=
   (List.range bodies.length).all fun fn =>
     match bodies[fn]? with
     | some b => b.nodes.all fun node => node.evs.all fun e =>
-        otherTyped tc bodies fn b e && e.places.all (stepsTyped tc b) && e.places.all (layoutTyped tc b)
+        otherTyped tc bodies fn b e && e.places.all (stepsTyped tc b) && e.places.all (layoutTyped tc b) &&
+          (e.places ++ e.guardPlaces).all (keysTyped tc b)
     | none => true
 
 end Kernel

@@ -1,0 +1,19 @@
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn lower(part: &[Sealed]) -> result: unit writes(part) contract {
+  requires forall before(k in 0_u64..part^.len): part^[k].value <= 30_u64;
+  ensures forall after(k in 0_u64..part^.len): part^[k].value <= 30_u64;
+} {
+  if 0_u64 < part^.len {
+    set part^[0_u64].value = 1_u64;
+  }
+  return unit;
+}
+
+fn whole(w: &Slots<Sealed, 4>) -> result: unit writes(w) {
+  lower(part: &w^[0_u64..w^.len]);
+  return unit;
+}

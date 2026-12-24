@@ -913,8 +913,9 @@ impl FunctionEmitter<'_, '_> {
     /// incoming operands whose load belongs to the predecessor's exit block.
     ///
     /// The loaded pointer carries what the parameter's attributes would
-    /// have said and a load can say: it is nonnull, and a reference is
-    /// dereferenceable for its referent's extent. `noalias` has no load
+    /// have said and a load can say: it is nonnull, and a reference the
+    /// declared effects name is dereferenceable for its referent's extent.
+    /// `noalias` has no load
     /// form, which is why only read-only borrows enter the record.
     pub(super) fn register_environment_operands(&mut self) -> Result<(), BackendFailure> {
         if self.environment.is_none() {
@@ -945,6 +946,7 @@ impl FunctionEmitter<'_, '_> {
                 if field == 0 && kind != SlotKind::Entries {
                     facts.push_str(", !nonnull !{}");
                     if let Some(IrType::Address(referent)) = self.value_type(value)
+                        && !self.function.unnamed_reference_parameters.contains(&value)
                         && let Ok(layout) = crate::target::validate_static_storage(
                             self.target,
                             self.program,
@@ -1094,6 +1096,7 @@ mod tests {
             whole_read_reference_parameters: Vec::new(),
             whole_write_reference_parameters: Vec::new(),
             box_keeping_reference_parameters: Vec::new(),
+            unnamed_reference_parameters: Vec::new(),
             source_signature: None,
             source_calls: Vec::new(),
             lock_ledger: Vec::new(),
@@ -1278,6 +1281,7 @@ mod tests {
             actualization: Vec::new(),
             sequential_compute_refusal: false,
             recursion_budget: None,
+            map_values: false,
             loop_candidate_constructions: 0,
         };
         let llvm = crate::emit_llvm(&program)

@@ -4,9 +4,8 @@ import Whitefoot.Interpreter
 # The statements of part L1
 
 The sentences of chapter 2 that state a consequence rather than a definition,
-each written as a closed `Prop`. `theorems.txt` lists each with its part and
-whether it is proved; `lake exe theorems` checks the list against this
-library.
+each written as a closed `Prop`. `lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel
@@ -15,6 +14,15 @@ namespace Kernel
 way it ends [EXEC-7]. -/
 def observable {P : Type} (m : Machine P) : List Event × Option Held :=
   (history m.trace, m.ended)
+
+-- spec EXEC-7 95f49dab2e4546a8
+/-- Whether a behavior is one an implementation may show for the code: the
+observable behavior, at some machine it reaches, of an execution under some
+environment whose inputs chapter 2 admits. How the implementation steps, and
+which steps it leaves out or repeats, is no part of it. -/
+def ConformingBehavior {C P : Type} [Code C P] (admits : Env → Prop) (c : C)
+    (seen : List Event × Option Held) : Prop :=
+  ∃ (env : Env) (m : Machine P), admits env ∧ Reaches c env (Machine.start c) m ∧ observable m = seen
 
 /-- The events of one strand's own steps, in order: every event with its
 identity but those a step of the host made for it, the production of a
@@ -147,6 +155,7 @@ def EndedTakesNoStep : Prop :=
     m.ended.isSome = true → stepAt c env m src = none
 
 -- spec STOR-8 f44375a8a146a933
+-- spec EXEC-8 9297a86b16c49d11
 /-- STOR-8, lines 2 and 3: allocation fails in no step, and a strand stops
 for exhaustion exactly when the trusted base says that the next step of some
 strand that has not completed meets it: exhaustion ends the program, so it

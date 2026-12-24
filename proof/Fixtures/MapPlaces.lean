@@ -94,6 +94,19 @@ private def nested : Bool := Id.run do
 
 #guard nested
 
+/-- Three entries of handles under different keys, whose release order a
+release takes from the execution's inputs and not from their keys. -/
+private def releaseOrders : Bool := Id.run do
+  let ty := mapOf (Ty.prelude "Shared" [Ty.unit])
+  let some a := (Owned.emptyMap 0).setAt [Layout.slots, 500] (some (present (.handle ([], 1)))) | return false
+  let some b := a.setAt [Layout.slots, 16] (some (present (.handle ([], 2)))) | return false
+  let some v := b.setAt [Layout.slots, 98] (some (present (.handle ([], 3)))) | return false
+  let reversed := { tc with entryOrder := { arrange := List.reverse, perm := fun l => l.reverse_perm } }
+  return releaseWalk tc ty v == [([], 2), ([], 3), ([], 1)] &&
+    releaseWalk reversed ty v == [([], 1), ([], 3), ([], 2)]
+
+#guard releaseOrders
+
 -- An empty key and the byte sequence [0,255]. The number of keys, retained
 -- bytes and original capacity are all different. The words are private.
 private def keySetSample : Owned := .agg true 0 (Parts.ofList [
@@ -265,7 +278,7 @@ private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse
   let val : Valuation := fun _ => code.getD keys.capture
   let before := fun i => some (if i == 0 then s else s.setRoot alias.root (some (.ref first)))
   let caps := nodeCaptures selectionCtx val act before input selectionEvents
-  let accesses := nodeAccesses selectionCtx input selectionEvents
+  let accesses := nodeAccesses (keyWidths val) selectionCtx input selectionEvents
   return accessesMatch tc val s before act [] (RowEvent.accesses es) accesses &&
     accessesHeld selectionCtx val s before selectionRoots act es accesses &&
     rowSources selectionCtx [selectionBody] val s selectionRoots act before ⟨input, 0, 0, []⟩ selectionEvents &&

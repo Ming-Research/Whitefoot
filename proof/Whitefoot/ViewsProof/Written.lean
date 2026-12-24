@@ -79,16 +79,20 @@ theorem rowWrites_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizati
     rfl
   have node' := node_at va hb hn view
   have number : c.node = j := by rw [same]
-  -- The access is one the node contributes.
-  have matched := nodeAccesses_all (q := fun a => a.locs.all
+  -- The access is one the node contributes: one of the list the source gives,
+  -- which holds one read of each key's bytes.
+  have matched := nodeAccesses_all (kw := oneRead) (q := fun a => a.locs.all
       ((r.states (vm.name k) (vm.node k j)).sameAccess (nodeContributes prog v (vm.node k j)) (a.kind != .read)))
     (fun _ => rfl) at' cl.accesses (by
       intro s e h
       unfold accessesAt at h
       rw [number, view] at h
-      exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
-  have mine := List.all_eq_true.mp (List.all_eq_true.mp matched w hw) l hl
-  have wrote : (w.kind != .read) = true := by rw [← kind]; exact write
+      have both := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+      rw [List.all_append] at both
+      exact (Bool.and_eq_true_iff.mp both).1)
+  obtain ⟨u, hu, ukind, ulocs, _⟩ := nodeAccesses_listed c st0 node.evs w hw
+  have mine := List.all_eq_true.mp (List.all_eq_true.mp matched u hu) l (by rw [ulocs]; exact hl)
+  have wrote : (u.kind != .read) = true := by rw [ukind, ← kind]; exact write
   rw [wrote] at mine
   unfold OverlapAt.sameAccess at mine
   have mine := (Bool.and_eq_true_iff.mp mine).2

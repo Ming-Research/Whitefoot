@@ -881,9 +881,9 @@ entry of the row, and a row's entries name parameters [EFF-1, EFF-2]. -/
 theorem keys_param {d : RowContext C P Ty} {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty} {i : Sym}
     (events : d.node.evs = pre ++ .formEntries y m keys i :: post) {z : String}
     (root : keys.root = .refParam z) : ∃ x ∈ d.b.params, x.1 = z := by
-  have under := nodeAccessesUnderRow d.toRowRun.nodeAtRow d.reached.1.2.2.2.2.2.1
-  have mem : (⟨.read, resolve (d.captures pre).input keys, false, some keys⟩ : SAccess Ty) ∈
-      nodeAccesses d.context d.input d.node.evs := by
+  have under := nodeAccessesUnderRow (kw := d.widths) d.toRowRun.nodeAtRow d.reached.1.2.2.2.2.2.1
+  have mem : (⟨.read, resolve (d.captures pre).input keys, false, some keys, none⟩ : SAccess Ty) ∈
+      nodeAccesses d.widths d.context d.input d.node.evs := by
     obtain ⟨_, _, _, splitAt⟩ := d.capturePositions pre
     rw [events, splitAt]
     refine List.mem_append_right _ ?_
@@ -1055,7 +1055,7 @@ theorem formed_present (d : RowContext C P Ty)
     simp only [decl, hs, Bool.and_eq_true]
     refine ⟨?_, List.all_eq_true.mpr fun q hq => (sets q hq).1⟩
     refine selFits_iff.mpr ⟨v, hv, fun q hq => ?_⟩
-    rw [RowLastBinding.holdsFitExcept_congr (under q hq q.path)]
+    rw [holdsFitExcept_same (under q hq q.path)]
     exact (good q hq v (addr q hq)).2 (outs q hq)
 
 end Row

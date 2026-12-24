@@ -30,7 +30,7 @@ namespace LeavingAtomic
 
 open Kernel FirstCaseCorners
 
-private abbrev σ1 := firstCaseStateSetting
+abbrev σ1 := firstCaseStateSetting
 
 /-! ## Programs left once by each kind of edge -/
 
@@ -107,20 +107,20 @@ private def trials : List Trial := [
 
 /-- What a run of a program is compared by: its source, its machine code and
 its symbolic code. -/
-private structure Coded where
+structure Coded where
   src : Source
   prm : RowParams
   code : SourceCodeK
   sym : SrcCode σ1
 
-private def codedOf (text : String) (handles : List (String × String)) : Option Coded :=
+def codedOf (text : String) (handles : List (String × String)) : Option Coded :=
   (sourceOf text).map fun src =>
     let prm := releasing handles
     { src, prm, code := { source := src, params := prm }, sym := srcCode prm (stateParamsOf prm src) src }
 
 /-- The problems of every ready strand at each machine of an execution under
 the symbolic code `sym`. -/
-private def covers (c : Coded) (sym : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
+def covers (c : Coded) (sym : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
   match ms with
   | [] => ["no machine"]
   | m :: rest =>
@@ -134,7 +134,7 @@ private def covers (c : Coded) (sym : SrcCode σ1) (ms : List (Machine SourcePt)
     last.problems.map FirstCaseStates.problemText
 
 /-- The points where the symbolic code stops short. -/
-private def stopsShort (c : Coded) (sym : SrcCode σ1) : List SourcePt :=
+def stopsShort (c : Coded) (sym : SrcCode σ1) : List SourcePt :=
   incompleteFlow c.prm c.src sym (Kernel.statesOf sym firstCaseDerives)
 
 #eval expectNone "programs that leave an atomic block" <|
@@ -161,7 +161,7 @@ private def waitedFor : String := mainOf
 
 private def leaver (phase : Nat) : SourcePt := sp "main" [3, 0, 0, 0, 2] phase
 
-private def rootAt (p : SourcePt) (m : Machine SourcePt) : Bool :=
+def rootAt (p : SourcePt) (m : Machine SourcePt) : Bool :=
   (m.strand? []).any fun st => (st.frames.head?.map (·.point)) == some p
 
 private def holds (m : Machine SourcePt) (s : StrandId) : Bool :=

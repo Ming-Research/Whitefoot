@@ -93,7 +93,7 @@ the one the trusted base owes among the trusted base's conditions.
 
 Both premises use L4's places (`OverlapAt.places`) under the realization's
 valuation. Applying L4's results takes the agreement of the two views of a
-program (`ViewsAgree`; "The two views of one program" in `LEAN-L4.md`). For
+program (`ViewsAgree`; [LEAN-L4/1877.md](LEAN-L4/1877.md)). For
 `ResolvedOverlapSound`, L4's frame invariant supplies `heldWellFormed` and L3
 supplies `LawfulCells` through `RealizesProgram`. Its paths stand within
 bounds and shapes in the current store (`boundsHold`, `shapedAlong`), as L4's
@@ -431,8 +431,9 @@ against the host's production of an outcome:
   same instance makes `HostEffectsFollowSharedState` false, which no ended
   or final form names, and the two instances make the pieces
   `SerialMatchesInOrder` (b) and `TakenReordersToSerial` false.
-  - Corrected: the three statements take `¬ HostTerminated m`, and the
-    pieces take it through `TakenFaithful.notTerminated`, so they say what
+  - Corrected: the three statements take `¬ HostTerminated m`, and so do the
+    pieces (`TakenFaithful.notTerminated`, and `SerialMatchesInOrder` (b)
+    of its serial execution), so they say what
     they said before the machine had the termination;
     `Fixtures/ConcurrencyCounterexamples.lean` shows both instances, and
     `LEAN-L12-PROOF.md` lists them. No statement yet says what overlap

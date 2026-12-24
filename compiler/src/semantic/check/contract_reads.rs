@@ -9,7 +9,7 @@ use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Linear, Read, Root, Selected, Step};
 use crate::semantic::kernel::sources::contracts::read_reads;
 use crate::semantic::kernel::state::facts::relation_keys;
-use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, MovedClause};
+use crate::semantic::model::{CheckedCallOffset, CheckedCallStep, CheckedEffectStep, CheckedMeasure, MovedClause};
 use crate::semantic::places::{CaptureId, CapturedTerm, CapturedValue, PlaceStep};
 use crate::semantic::range_facts::{
     CheckedRangeClause, CheckedRangePlace, CheckedRangeProjection, CheckedRangeRoot,
@@ -1345,5 +1345,148 @@ pub(super) fn has_result(term: &CheckedRangeTerm) -> bool {
         CheckedRangeTerm::ValueProjection { indices, .. } => indices.iter().any(has_result),
         CheckedRangeTerm::Sum { terms, .. } => terms.iter().any(|(_, term)| has_result(term)),
         _ => false,
+    }
+}
+
+/// One step of a declared row as a call takes it: each offset the value of
+/// the argument the row's parameter names.
+fn row_call_step(signature: &FunctionSignature, step: CheckedEffectStep) -> Option<CheckedCallStep> {
+    let argument = |declaration: DeclarationId| {
+        signature
+            .parameters
+            .iter()
+            .position(|parameter| parameter.declaration == declaration)
+            .and_then(|position| u32::try_from(position).ok())
+            .map(CheckedCallOffset::Argument)
+    };
+    Some(match step {
+        CheckedEffectStep::Field(field) => CheckedCallStep::Field(field),
+        CheckedEffectStep::Deref => CheckedCallStep::Deref,
+        CheckedEffectStep::Payload { variant, field } => CheckedCallStep::Payload { variant, field },
+        CheckedEffectStep::Index(parameter) => CheckedCallStep::Index(argument(parameter)?),
+        CheckedEffectStep::Page(parameter) => CheckedCallStep::Page(argument(parameter)?),
+        CheckedEffectStep::Range { start, end } => CheckedCallStep::Range {
+            start: argument(start)?,
+            end: argument(end)?,
+        },
+        CheckedEffectStep::Part(part) => CheckedCallStep::Part(part),
+        CheckedEffectStep::Measure(measure) => CheckedCallStep::Measure(measure),
+    })
+}
+
+/// The steps of a declared row entry as a call takes them.
+pub(super) fn row_call_steps(
+    signature: &FunctionSignature,
+    steps: &[CheckedEffectStep],
+) -> Option<Vec<CheckedCallStep>> {
+    steps
+        .iter()
+        .map(|step| row_call_step(signature, *step))
+        .collect()
+}
+
+/// A place step whose offsets are literals or const generics as a call takes
+/// it; `None` for any other offset.
+fn captured_call_step(step: PlaceStep) -> Option<CheckedCallStep> {
+    let offset = |captured: CapturedValue| {
+        let goal = match captured.term {
+            CapturedTerm::Literal(value) => range_constant_goal(i128::from(value)),
+            CapturedTerm::Const(declaration) => {
+                GoalExpression::Datum(GoalDatum::Literal(CheckedValue::ConstGeneric {
+                    declaration,
+                    ty: crate::semantic::model::IntegerType::U64,
+                }))
+            }
+            _ => return None,
+        };
+        Some(CheckedCallOffset::Computed {
+            goal,
+            captures: Vec::new(),
+        })
+    };
+    Some(match step {
+        PlaceStep::Field(field) => CheckedCallStep::Field(field),
+        PlaceStep::Deref => CheckedCallStep::Deref,
+        PlaceStep::Payload { variant, field } => CheckedCallStep::Payload { variant, field },
+        PlaceStep::Index(captured) => CheckedCallStep::Index(offset(captured)?),
+        PlaceStep::Page(captured) => CheckedCallStep::Page(offset(captured)?),
+        PlaceStep::Range(range) => CheckedCallStep::Range {
+            start: offset(range.start)?,
+            end: offset(range.end)?,
+        },
+        PlaceStep::Part(part) => CheckedCallStep::Part(part),
+        PlaceStep::Measure(measure) => CheckedCallStep::Measure(measure),
+        // No parameter of a call is a selection of entries or a descent.
+        PlaceStep::Entries(_) | PlaceStep::Descendant(_) => return None,
+    })
+}
+
+impl TypeContext<'_> {
+    /// The steps the contract read `read` takes below its argument at
+    /// `call`, each offset an expression over the callee's parameters.
+    pub(super) fn contract_call_steps(
+        &self,
+        read: &ContractReadPath,
+        signature: &FunctionSignature,
+        call: NodeId,
+    ) -> Option<Vec<CheckedCallStep>> {
+        let mut steps = Vec::with_capacity(read.steps.len());
+        let mut position = 0;
+        for step in &read.steps {
+            match step {
+                ContractReadStep::Row(step) => steps.push(row_call_step(signature, *step)?),
+                ContractReadStep::Captured(step) => steps.push(captured_call_step(*step)?),
+                ContractReadStep::FormalPath(place) => {
+                    for step in self.captured_places.formal(*place) {
+                        steps.push(captured_call_step(step)?);
+                    }
+                }
+                ContractReadStep::Projected(projection) => {
+                    let (ordinal, place, ty, page) = match projection {
+                        GoalProjection::FormalPlaceSubscript { ordinal, place, ty } => {
+                            (*ordinal, *place, *ty, false)
+                        }
+                        GoalProjection::FormalPlacePage { ordinal, place, ty } => {
+                            (*ordinal, *place, *ty, true)
+                        }
+                        _ => return None,
+                    };
+                    let mut projections =
+                        crate::semantic::goal::formal_offset_projections(place, &self.captured_places)?;
+                    if signature.parameters.get(ordinal as usize)?.mode.is_reference() {
+                        projections.insert(0, GoalProjection::Deref);
+                    }
+                    let offset = CheckedCallOffset::Computed {
+                        goal: GoalExpression::Datum(GoalDatum::Parameter {
+                            ordinal,
+                            projections,
+                            ty,
+                        }),
+                        captures: Vec::new(),
+                    };
+                    steps.push(if page {
+                        CheckedCallStep::Page(offset)
+                    } else {
+                        CheckedCallStep::Index(offset)
+                    });
+                }
+                ContractReadStep::Computed(term, definitions) => {
+                    let mut captures = Vec::new();
+                    let goal = range_term_goal(
+                        term,
+                        signature,
+                        definitions,
+                        call,
+                        &mut position,
+                        &mut captures,
+                    )?;
+                    steps.push(CheckedCallStep::Index(CheckedCallOffset::Computed {
+                        goal,
+                        captures,
+                    }));
+                }
+            }
+        }
+        Some(steps)
     }
 }

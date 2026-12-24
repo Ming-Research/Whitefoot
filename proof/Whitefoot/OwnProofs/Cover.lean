@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.StaticAccesses
 
 /-!
 # Part L4, block F, part 2 (#929): a step's writes lie under its row
@@ -16,6 +17,8 @@ selection gives `EffectCover` directly and lies below an entry target for
 
 namespace Kernel
 
+variable {kw : KeyWidths}
+
 section
 variable {Ty : Type} [DecidableEq Ty]
 
@@ -27,9 +30,9 @@ private def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
 section
 variable {q : SAccess Ty → Bool}
 
-private theorem allCoveredFields (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none⟩ = true) (k : Nat)
+private theorem allCoveredFields (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none, none⟩ = true) (k : Nat)
     (fields : List Nat) :
-    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none⟩ : SAccess Ty)).all q = true := by
+    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none, none⟩ : SAccess Ty)).all q = true := by
   apply List.all_eq_true.mpr
   intro a ha
   obtain ⟨i, _, rfl⟩ := List.mem_map.mp ha
@@ -37,8 +40,8 @@ private theorem allCoveredFields (fresh : ∀ x, q ⟨.write, [bindingLoc x], fa
 
 /-- The event index names only the temporaries for a displaced value or
 covered fields. Their writes are to whole bindings of this activation. -/
-private theorem allAtIndex (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none⟩ = true) (c : Ctx Ty)
-    (st : AState Ty) (e : Ev Ty) (k : Nat) : (evAccesses c st k e).all q = (evAccesses c st 0 e).all q := by
+private theorem allAtIndex (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none, none⟩ = true) (c : Ctx Ty)
+    (st : AState Ty) (e : Ev Ty) (k : Nat) : (evAccesses kw c st k e).all q = (evAccesses kw c st 0 e).all q := by
   cases e <;> try rfl
   case assign p s =>
     cases h : targetJudgment c (useLeaves c st s.leaves).1 p <;>
@@ -51,12 +54,12 @@ private theorem allAtIndex (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, n
 
 /-- The fold in `programEvsAll` and the list in `nodeAccessesFrom` visit
 each event in the same state. -/
-private theorem allFrom (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none⟩ = true) (c : Ctx Ty)
-    (ok : AState Ty → Ev Ty → Bool) (allows : ∀ st e, ok st e = true → (evAccesses c st 0 e).all q = true)
+private theorem allFrom (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none, none⟩ = true) (c : Ctx Ty)
+    (ok : AState Ty → Ev Ty → Bool) (allows : ∀ st e, ok st e = true → (evAccesses kw c st 0 e).all q = true)
     (es : List (Ev Ty)) (st : AState Ty) (start : Bool) (k : Nat)
     (h : (es.foldl (fun (acc : Bool × AState Ty) e =>
       (acc.1 && ok acc.2 e, (evStep c acc.2 e).1)) (start, st)).1 = true) :
-    start = true ∧ (nodeAccessesFrom c k st es).all q = true := by
+    start = true ∧ (nodeAccessesFrom kw c k st es).all q = true := by
   induction es generalizing st start k with
   | nil => exact ⟨h, rfl⟩
   | cons e es ih =>
@@ -67,12 +70,12 @@ private theorem allFrom (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none
 
 /-- What a check of each event of a program says of the event's accesses holds
 of the node's, where it holds of a write of a whole binding. -/
-theorem nodeAccesses_all (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none⟩ = true) {tc : TypeCells Ty}
+theorem nodeAccesses_all (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none, none⟩ = true) {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {fn j : Nat} {c : Ctx Ty} {st : AState Ty}
     {node : Node Ty} (hn : nodeAt? tc prog pr fn j = some (c, st, node))
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool} (hp : programEvsAll tc pr prog ok = true)
-    (allows : ∀ s e, ok fn c.body c s e = true → (evAccesses c s 0 e).all q = true) :
-    (nodeAccesses c st node.evs).all q = true := by
+    (allows : ∀ s e, ok fn c.body c s e = true → (evAccesses kw c s 0 e).all q = true) :
+    (nodeAccesses kw c st node.evs).all q = true := by
   obtain ⟨b, hb, hs, hj, rfl⟩ := nodeAt?_some hn
   obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
   obtain ⟨hidx, _⟩ := List.getElem?_eq_some_iff.mp hj
@@ -85,16 +88,22 @@ theorem nodeAccesses_all (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, non
 
 end
 
-/-- Keep the order of the node's accesses when using row coverage. -/
+/-- Keep the order of the node's accesses when using row coverage. The row
+check judges one read of each key's bytes, which stands for all of them. -/
 theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true) :
-    (nodeAccesses c st node.evs).all (fun a =>
+    (nodeAccesses kw c st node.evs).all (fun a =>
       a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))) = true := by
   unfold rowsCover at hr
-  exact nodeAccesses_all (q := rowAllows c) (fun _ => rfl) hn (Bool.and_eq_true_iff.mp hr).2 (by
+  have static := nodeAccesses_all (kw := oneRead) (q := rowAllows c) (fun _ => rfl) hn (Bool.and_eq_true_iff.mp hr).2 (by
     intro s e h
     exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
+  refine List.all_eq_true.mpr fun a ha => ?_
+  obtain ⟨b, hb, kind, locs, _⟩ := nodeAccesses_listed c st node.evs a ha
+  have allowed := List.all_eq_true.mp static b hb
+  rw [rowAllows, kind, locs] at allowed
+  exact allowed
 
 private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {entry : Store} {before : Nat → Option Store}
     {act : ActId} {dest : List Place} {as : List Access} {ss : List (SAccess Ty)}
@@ -130,9 +139,9 @@ theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     {val : Valuation} {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
     {as : List Access}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true)
-    (hm : accessesMatch c.tc val entry before act dest as (nodeAccesses c st node.evs) = true)
+    (hm : accessesMatch c.tc val entry before act dest as (nodeAccesses kw c st node.evs) = true)
     {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
-    ∃ s ∈ nodeAccesses c st node.evs, a.kind = s.kind ∧
+    ∃ s ∈ nodeAccesses kw c st node.evs, a.kind = s.kind ∧
       ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
         ∃ now, concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place = true := by
   exact matchedWrite hm (nodeAccessesUnderRow hn hr) ha hw
@@ -468,7 +477,7 @@ theorem stateWriteSource {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realiz
       ∃ q ∈ heldRowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
         q.covers a.place = true) ∨
     ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) ∧
-      ∃ sa ∈ nodeAccesses c st0 node.evs, ∃ l ∈ sa.locs, ∃ y, l.root = .state y := by
+      ∃ sa ∈ nodeAccesses (keyWidths (R.val m f)) c st0 node.evs, ∃ l ∈ sa.locs, ∃ y, l.root = .state y := by
   obtain ⟨fn', j', hn, hstep⟩ := realizes_at hreal hrun
   rw [hnode] at hn
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
@@ -508,7 +517,7 @@ theorem outsideWriteSource {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
         q.covers a.place = true) ∨
     (∃ o, a.place.root = .state o) ∧
       ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) ∧
-        ∃ sa ∈ nodeAccesses c st0 node.evs, ∃ l ∈ sa.locs, ∃ y, l.root = .state y := by
+        ∃ sa ∈ nodeAccesses (keyWidths (R.val m f)) c st0 node.evs, ∃ l ∈ sa.locs, ∃ y, l.root = .state y := by
   obtain ⟨fn', j', hn, hstep⟩ := realizes_at hreal hrun
   rw [hnode] at hn
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)

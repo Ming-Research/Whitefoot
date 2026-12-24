@@ -193,7 +193,7 @@ def frozenInner (handle : Held) (k : Place → Row P) : Row P :=
   | .owned (.handle o) => k ⟨.frozen o, []⟩
   | _ => .outside "expected a frozen handle"
 
--- spec PRE-1 14e413f0394f42ed
+-- spec PRE-1 af5af84bcb982632
 /-- Keep the map allocation at its current place. Only the detached
 contents go to the leaving edge, with the map's derived traversal. -/
 def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (next : P) : Row P :=
@@ -373,7 +373,7 @@ def LinkedCode.ofInstances (inv : Inventory) (inputs : Inputs) (start : P)
     (source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)) :
     Option (LinkedCode P) := do
   guard (instances.map (·.id)).Nodup
-  let tc := L3.actualCells inv L3.segmentsLengths
+  let tc := { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
   let definitions ← instances.zipIdx.mapM fun (app, i) => do
     let selected ← specializationOf app.name app.types app.consts inv
     let d ← supply tc inputs selected.fn app.types selected.consts (CallPoint.enter (P := P) i) (.resume i)

@@ -205,6 +205,17 @@ theorem under_of {pr : Query T → Bool} {b : Body T} {e : RowEntry} (he : e ∈
 
 /-! ## The premise -/
 
+/-- A guard only reads. -/
+theorem guardAccesses_read {kw : KeyWidths} {c : Ctx T} {st : AState T} {e : Ev T} {a : SAccess T}
+    (h : a ∈ e.guardAccesses kw c st) : a.kind = .read := by
+  cases e with
+  | atomicBegin x p g =>
+    simp only [Ev.guardAccesses, List.mem_flatMap, List.mem_append, List.mem_singleton] at h
+    obtain ⟨q, _, h | rfl⟩ := h
+    · exact resolveAccesses_read h
+    · rfl
+  | _ => simp [Ev.guardAccesses] at h
+
 /-- What chapter 9's judgments give of the locations one event reaches. -/
 theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
     (constArgs : ConstArgsUnwritten prog) {fn j : Nat} {b : Body T} {node : Node T} {e : Ev T} {st : AState T}
@@ -212,10 +223,12 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
     (acc : accessesAt prog states vm fn (ctxAt tc (pr fn) b j) st e = true)
     (arg : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st e = true)
     (kept : constantKeptAt (ctxAt tc (pr fn) b j) st e = true) :
-    (∀ a ∈ evAccesses (ctxAt tc (pr fn) b j) st 0 e, ∀ l ∈ a.locs, underRow tc (pr fn j) b.row (a.kind != .read) l = true) ∧
+    (∀ a ∈ evAccesses oneRead (ctxAt tc (pr fn) b j) st 0 e, ∀ l ∈ a.locs, underRow tc (pr fn j) b.row (a.kind != .read) l = true) ∧
       (∀ sub ws, e.calledRow bodies = some (sub, ws) → ∀ i k p, (i, k, p) ∈ sub → ∀ l ∈ resolve st p,
         underRow tc (pr fn j) b.row (k == .writes) l = true) ∧
-      ∀ p g as ws, e = .update p g as ws → ∀ l ∈ resolve st p, underRow tc (pr fn j) b.row true l = true := by
+      (∀ p g as ws, e = .update p g as ws → ∀ l ∈ resolve st p, underRow tc (pr fn j) b.row true l = true) ∧
+      ∀ a ∈ e.guardAccesses oneRead (ctxAt tc (pr fn) b j) st, ∀ l ∈ a.locs,
+        underRow tc (pr fn j) b.row false l = true := by
   have cl := clauses va.program
   unfold accessesAt at acc
   cases hv : viewAt prog states vm fn (ctxAt tc (pr fn) b j).node with
@@ -247,10 +260,12 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
         have := Option.some.inj same
         exact Loc.path.inj this
       exact under_of he' param (fun h => cat (write h)) (lroot.trans root) resolved same.symm
-    refine ⟨?_, ?_, ?_⟩
-    · intro a ha l hl
+    have accessed : ∀ a ∈ evAccesses oneRead (ctxAt tc (pr fn) b j) st 0 e ++
+        e.guardAccesses oneRead (ctxAt tc (pr fn) b j) st,
+        (a.kind == .read || a.locs.all Loc.notConstant) = true →
+        ∀ l ∈ a.locs, underRow tc (pr fn j) b.row (a.kind != .read) l = true := by
+      intro a ha constant l hl
       have one := List.all_eq_true.mp (List.all_eq_true.mp reached a ha) l hl
-      have constant := List.all_eq_true.mp keptAccess a ha
       unfold OverlapAt.sameAccess at one
       obtain ⟨resolved, one⟩ := Bool.and_eq_true_iff.mp one
       cases root : l.root with
@@ -315,6 +330,8 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
                 cases l <;> exact root
       | binding y => unfold underRow; rw [resolved, root]; rfl
       | state y => unfold underRow; rw [resolved, root]; rfl
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · exact fun a ha => accessed a (List.mem_append_left _ ha) (List.all_eq_true.mp keptAccess a ha)
     · intro sub ws hr i k p mem l hl
       obtain ⟨g, args, off, hm⟩ : ∃ g args off, e.madeCall (ctxAt tc (pr fn) b j) = some (g, args, off) := by
         cases e with
@@ -452,6 +469,11 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
           | refParam x => exact direct u mem true (fun _ => write) l x (lroot.symm.trans root) res
           | binding y => unfold underRow; rw [resolved, root]; rfl
           | state y => unfold underRow; rw [resolved, root]; rfl
+    · intro a ha l hl
+      have read := guardAccesses_read ha
+      have := accessed a (List.mem_append_right _ ha) (by simp [read]) l hl
+      rw [read] at this
+      exact this
 
 /-- EFF-2's judgment of chapter 9's view, with CONST-2's of a call's constants
 and what typing gives of a write, gives chapter 7's premise that a body stays
@@ -468,7 +490,7 @@ theorem rowsCover_of_views [TypeSys T] (va : ViewsAgree tc pr bodies prog states
     obtain ⟨views, typing⟩ := Bool.and_eq_true_iff.mp both
     obtain ⟨acc, arg⟩ := Bool.and_eq_true_iff.mp views
     obtain ⟨parts, kept⟩ := Bool.and_eq_true_iff.mp typing
-    obtain ⟨access, called, target⟩ := under_at va accepts constArgs hb hn he acc arg kept
+    obtain ⟨access, called, target, _⟩ := under_at va accepts constArgs hb hn he acc arg kept
     -- one written place, whose locations are each under the row
     have one : ∀ p ls, (p, ls) ∈ writtenPlaces bodies (ctxAt tc (pr fn) b j) st e →
         (∀ l ∈ ls, underRow tc (pr fn j) b.row true l = true) →
@@ -528,7 +550,7 @@ theorem rowsCover_of_views [TypeSys T] (va : ViewsAgree tc pr bodies prog states
         | none => rw [ht] at ty; cases ty
         | some t =>
           have mem : (⟨.consume, (resolve st p).map (·.extend [.part t .last]), false,
-              some (p.extend [.part t .last])⟩ : SAccess T) ∈ evAccesses (ctxAt tc (pr fn) b j) st 0 (.pop p x) := by
+              some (p.extend [.part t .last]), none⟩ : SAccess T) ∈ evAccesses oneRead (ctxAt tc (pr fn) b j) st 0 (.pop p x) := by
             unfold evAccesses
             dsimp only
             have ht' : (ctxAt tc (pr fn) b j).body.placeTy (ctxAt tc (pr fn) b j).tc p = some t := ht
@@ -542,7 +564,7 @@ theorem rowsCover_of_views [TypeSys T] (va : ViewsAgree tc pr bodies prog states
     obtain ⟨views, typing⟩ := Bool.and_eq_true_iff.mp both
     obtain ⟨acc, arg⟩ := Bool.and_eq_true_iff.mp views
     obtain ⟨_, kept⟩ := Bool.and_eq_true_iff.mp typing
-    obtain ⟨access, called, target⟩ := under_at va accepts constArgs hb hn he acc arg kept
+    obtain ⟨access, called, target, guarded⟩ := under_at va accepts constArgs hb hn he acc arg kept
     dsimp only
     refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, ?_⟩
     · exact List.all_eq_true.mpr fun a ha => List.all_eq_true.mpr fun l hl => access a ha l hl
@@ -554,6 +576,8 @@ theorem rowsCover_of_views [TypeSys T] (va : ViewsAgree tc pr bodies prog states
           called sub ws hr s.1 s.2.1 s.2.2 hs l hl
     · cases e with
       | update p g as ws => exact List.all_eq_true.mpr fun l hl => target p g as ws rfl l hl
+      | atomicBegin x h g =>
+        exact List.all_eq_true.mpr fun a ha => List.all_eq_true.mpr fun l hl => guarded a ha l hl
       | _ => rfl
 
 end ViewsProof

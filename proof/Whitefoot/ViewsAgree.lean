@@ -346,15 +346,16 @@ def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (writ
           | _ => false))
     | _ => true
 
-/-- Every access of an event is one its node contributes
-(`OverlapAt.sameAccess`), and so is an update's write of its target, which its
+/-- Every access of an event, the reads of an atomic statement's guard
+included, is one its node contributes (`OverlapAt.sameAccess`), and so is an update's write of its target, which its
 first argument names; and each contributed path at a reference parameter
 resolves step by step. -/
 def accessesAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
   match viewAt prog states vm fn c.node with
   | none => false
   | some (_, v, n, o) =>
-    (evAccesses c st 0 e).all (fun a => a.locs.all (o.sameAccess (nodeContributes prog v n) (a.kind != .read))) &&
+    (evAccesses oneRead c st 0 e ++ e.guardAccesses oneRead c st).all (fun a =>
+        a.locs.all (o.sameAccess (nodeContributes prog v n) (a.kind != .read))) &&
       (nodeContributes prog v n).all (fun a =>
         match a.path.root with
         | .refParam _ => o.stepwise a.path
@@ -431,7 +432,7 @@ Neither chapter judges these; chapter 6's typing of the source does (#762). -/
 an update's target and an end take's window included, with what it resolves to
 in the state before the event. -/
 def writtenPlaces (bodies : OwnProgram T) (c : Ctx T) (st : AState T) (e : Ev T) : List (RPlace T × List (Loc T)) :=
-  (evAccesses c st 0 e).filterMap (fun a => if a.kind == .read then none else a.place.map (·, a.locs)) ++
+  (evAccesses oneRead c st 0 e).filterMap (fun a => if a.kind == .read then none else a.place.map (·, a.locs)) ++
     (match e.calledRow bodies with
      | some (sub, _) => sub.filterMap fun (_, k, p) => if k == .writes then some (p, Kernel.resolve st p) else none
      | none => []) ++
@@ -455,7 +456,7 @@ def Loc.notConstant (l : Loc T) : Bool :=
 
 /-- Whether an event writes no named constant itself. -/
 def constantKeptAt (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
-  (evAccesses c st 0 e).all (fun a => a.kind == .read || a.locs.all Loc.notConstant) &&
+  (evAccesses oneRead c st 0 e).all (fun a => a.kind == .read || a.locs.all Loc.notConstant) &&
     match e with
     | .update p .. => (Kernel.resolve st p).all Loc.notConstant
     | _ => true
@@ -517,7 +518,7 @@ def FormedBefore {C P : Type} [Code C P] (write : Bool) (c : C) (env : Env) (tc 
     (node : Node T) (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame c env m s st f → nodeOf f.point = some (fn, j) → nodeAt? tc bodies pr fn j = some (x, st0, node) →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
-    ∀ a ∈ RowEvent.accesses evs, a.writes = write → ∀ w ∈ nodeAccesses x st0 node.evs, a.kind = w.kind → ∀ l ∈ w.locs,
+    ∀ a ∈ RowEvent.accesses evs, a.writes = write → ∀ w ∈ nodeAccesses (keyWidths (val m f)) x st0 node.evs, a.kind = w.kind → ∀ l ∈ w.locs,
       ∀ now, concretizesB tc (val m f) (formationStore m.store now f.act l.known.root) f.act l a.place = true →
       ∀ k, ∃ q ∈ selPlaces tc (val m f) m.store f.act (l.known.take k), q.covers a.place = true
 

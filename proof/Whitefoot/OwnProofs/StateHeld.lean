@@ -75,7 +75,7 @@ private theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
     .deref ∉ (writtenSteps d.context p).2 := by
   obtain ⟨k', st', hk⟩ := Dests.nodeAccessesFrom_mem_of d.context d.node.evs 0 d.input _ mem
   have static := hk ⟨if targetConsumed d.context p then .consume else .read, resolve st' p,
-      targetConsumed d.context p, some p⟩
+      targetConsumed d.context p, some p, none⟩
     (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp static
   obtain ⟨x, _, _, facts⟩ := access_at_static d hi
@@ -452,7 +452,7 @@ def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Track
   At _ t h g rest := NamesHeld R t h g rest
   Wait _ t h g rest := NamesHeld R t h g rest
   Closed := StateRuns.Closed R
-  keep hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
+  keep hk _ k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   keepWait hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   children _ k := k
   childrenWait _ k := k

@@ -6,7 +6,7 @@
 //! that graph ([`EffectGraph::matches`]). Only a rejection and the active
 //! flow list the paths.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
@@ -470,6 +470,39 @@ impl EffectGraph {
             .collect::<BTreeSet<_>>();
         counted::add(why, paths.len());
         paths.into_iter().collect()
+    }
+
+    /// The struct fields each path of `nodes` starts with, and whether it ends
+    /// there, each pair once.
+    pub(super) fn leading_fields(&self, nodes: &EffectNodes) -> Vec<(Vec<u32>, bool)> {
+        let known = RefCell::new(vec![(Vec::new(), true)]);
+        let numbered = |one: (Vec<u32>, bool)| {
+            let mut known = known.borrow_mut();
+            let at = known.iter().position(|other| *other == one);
+            at.unwrap_or_else(|| {
+                known.push(one);
+                known.len() - 1
+            })
+        };
+        let graph = self.graph();
+        let found = nodes
+            .iter()
+            .flat_map(|(_, node)| {
+                graph.ends(*node, &|_| 0, &|above, step| {
+                    let (mut fields, whole) = known.borrow()[above].clone();
+                    match step {
+                        _ if !whole => above,
+                        CheckedEffectStep::Field(field) => {
+                            fields.push(field);
+                            numbered((fields, true))
+                        }
+                        _ => numbered((fields, false)),
+                    }
+                })
+            })
+            .collect::<BTreeSet<_>>();
+        let known = known.borrow();
+        found.into_iter().map(|at| known[at].clone()).collect()
     }
 
     /// The row that names every path of `effects`.
