@@ -48,6 +48,7 @@ my $path_coverage = 'receipt_coverage::every_accepted_analysis_is_taken_from_its
 # `--self-test` reads the driver tests' sources and requires every test that
 # calls corpus(), directly or through a function of its file, to be named.
 my @corpus_readers = qw(
+    driver::tests::kernel_corpus::a_wrong_answer_about_places_is_found
     driver::tests::kernel_corpus::apart_certificates_keep_their_verdict
     driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new
     driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new
@@ -55,6 +56,7 @@ my @corpus_readers = qw(
     driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus
     driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them
     driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus
+    driver::tests::kernel_corpus::the_questions_about_places_are_answered_as_the_active_checker_answers_them
     driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus
     driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus
     driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed

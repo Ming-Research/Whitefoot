@@ -4,6 +4,8 @@ import Fixtures.PreludeCalls
 import Fixtures.PreludeCallsTesting
 import Fixtures.PreludeRealization
 import Fixtures.MapPlaces
+import Fixtures.KeyReads
+import Fixtures.KeyReadsTesting
 import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
 import Fixtures.MapScans
@@ -164,6 +166,8 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsMore
+import Fixtures.CleanupMachines
+import Fixtures.MemberPairs
 import Fixtures.CleanupCutByOrder
 import Fixtures.FrameReads
 import Fixtures.ExchangeCounterexamples
@@ -176,6 +180,8 @@ import Fixtures.MemberOrigins
 import Fixtures.RaceParts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
+import Fixtures.SerialOwed
+import Fixtures.SerialShared
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
 import Fixtures.JoinHandleProof
@@ -200,6 +206,7 @@ import Fixtures.DeclaredPlacesTesting
 import Fixtures.DraftAgreement
 import Fixtures.DraftAgreementTesting
 import Fixtures.HeaderChanges
+import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
@@ -208,6 +215,8 @@ import Fixtures.PartialWrites
 import Fixtures.PartialWritesTesting
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
+import Fixtures.ReboundReferences
+import Fixtures.ReboundReferencesTesting
 import Fixtures.RunReferencesTesting
 import Fixtures.StuckOwners
 import Fixtures.OwnershipStuckRows

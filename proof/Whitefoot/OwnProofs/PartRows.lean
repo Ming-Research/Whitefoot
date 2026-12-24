@@ -29,7 +29,7 @@ theorem RowPrefix.last {P : Type} {r : StrandReach} {start row : Row P} {initial
 namespace PartRows
 
 section Static
-variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty}
 
 /-- A write ends references and forms none. -/
 theorem write_restricts (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
@@ -43,17 +43,17 @@ theorem write_restricts (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
 omit [DecidableEq Ty] in
 /-- The values of operands that make no access are those of its literals. -/
 theorem literal_values {before : Nat → Option Store} {accs : List Access} : ∀ (ls : List (Leaf Ty)) (n : Nat),
-    ls.flatMap (leafAccesses c a) = [] →
-    (leafValues c a before accs n ls).length = ls.length ∧
+    ls.flatMap (leafAccesses kw c a) = [] →
+    (leafValues kw c a before accs n ls).length = ls.length ∧
       ∀ (i : Nat) (l : Leaf Ty), ls[i]? = some l →
-        ∃ v, l = .lit v ∧ (leafValues c a before accs n ls)[i]? = some (some (Held.owned v))
+        ∃ v, l = .lit v ∧ (leafValues kw c a before accs n ls)[i]? = some (some (Held.owned v))
   | [], _, _ => ⟨rfl, fun i l h => by simp at h⟩
   | l :: ls, n, quiet => by
     rw [List.flatMap_cons] at quiet
     obtain ⟨one, rest⟩ := List.append_eq_nil_iff.mp quiet
     obtain ⟨v, rfl⟩ := FirstAccess.leaf_quiet one
     obtain ⟨len, each⟩ := literal_values (before := before) (accs := accs) ls
-      (n + (leafAccesses c a (.lit v)).length) rest
+      (n + (leafAccesses kw c a (.lit v)).length) rest
     refine ⟨by simp only [leafValues, List.length_cons, len], fun i l h => ?_⟩
     cases i with
     | zero =>
@@ -63,9 +63,9 @@ theorem literal_values {before : Nat → Option Store} {accs : List Access} : �
 
 /-- A selection that takes a whole binding and binds one field makes two
 accesses. -/
-theorem select_accesses (c : Ctx Ty) (a : AState Ty) (k : Nat) (y : String) (v : Nat) (x : String) (i : Nat) :
-    evAccesses c a k (.select (.use (wholeOf y) .move) v [(x, i)] []) =
-      [⟨.consume, [bindingLoc y], false, some (wholeOf y)⟩, ⟨.write, [bindingLoc x], false, none⟩] := by
+theorem select_accesses (kw : KeyWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (y : String) (v : Nat) (x : String) (i : Nat) :
+    evAccesses kw c a k (.select (.use (wholeOf y) .move) v [(x, i)] []) =
+      [⟨.consume, [bindingLoc y], false, some (wholeOf y), none⟩, ⟨.write, [bindingLoc x], false, none, none⟩] := by
   simp [evAccesses, leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf, resolve, bindingLoc,
     Leaf.consumes]
 
@@ -75,7 +75,7 @@ end PartRows
 
 namespace RowPart
 
-open FirstAccess PartRows
+open FirstAccess PartRows PlaceReads
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
 
@@ -86,10 +86,10 @@ theorem last (some_ : 0 < d.made) : ∃ (row : Row P) (s : Store) (acc : List Ro
     (a : Access) (added : List RowEvent) (sa : SAccess Ty),
     RowEvent.accesses d.events = RowEvent.accesses acc ++ [a] ∧
     RowAdvance d.st.reach row s a added d.row d.store ∧
-    (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
+    (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
     (∀ x, sa.locs = [bindingLoc x] → a.place = Place.binding d.f.act x) ∧
     (sa.kind = .write → ∃ v, s.put a.place (some v) = some d.store ∧
-      (nodeWriteAt d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses acc) 0 0 d.input
+      (nodeWriteAt d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses acc) 0 0 d.input
         d.node.evs (RowEvent.accesses acc).length).any (·.stores d.R.tc v) = true) := by
   obtain ⟨row, s, acc, a, added, path, move, split⟩ := d.path.last some_
   obtain ⟨value, starts, wrote⟩ := move.attempted
@@ -111,7 +111,7 @@ theorem at_start {row : Row P} {s : Store} {acc : List RowEvent}
   (RowPrefix.same_cut d.f.point path .entry none_).1
 
 /-- A row past its node's last access goes on. -/
-theorem ended (all : (nodeAccesses d.context d.input d.node.evs).length ≤ d.made) :
+theorem ended (all : (nodeAccesses d.widths d.context d.input d.node.evs).length ≤ d.made) :
     d.row.StartsDefined d.st.reach d.store := by
   cases starts : d.row.attempt d.st.reach with
   | finish => simp only [Row.StartsDefined, starts]
@@ -198,10 +198,10 @@ theorem ready_after {e : Ev Ty} {rest : List (Ev Ty)} (transfers : transfersFoll
 /-- What an initialization with literals leaves readies the event after it. -/
 theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
     (transfers : transfersFollowTailCalls d.R.prog = true) (ordinary : d.node.transfers = false)
-    (form : d.node.evs = .init x src :: rest) (quiet : src.leaves.flatMap (leafAccesses d.context d.input) = [])
+    (form : d.node.evs = .init x src :: rest) (quiet : src.leaves.flatMap (leafAccesses d.widths d.context d.input) = [])
     (one : d.made = 1) : d.Ready (d.after [.init x src]) := by
   have mem : Ev.init x src ∈ d.node.evs := by rw [form]; exact List.mem_cons_self
-  have accesses : ∀ k, evAccesses d.context d.input k (.init x src) = [⟨.write, [bindingLoc x], false, none⟩] := by
+  have accesses : ∀ k, evAccesses d.widths d.context d.input k (.init x src) = [⟨.write, [bindingLoc x], false, none, none⟩] := by
     intro k
     simp only [evAccesses, quiet, List.nil_append]
   obtain ⟨row, s, acc, path, a, added, sa, records, move, index, place, wrote⟩ := d.last (by omega)
@@ -254,11 +254,11 @@ on at each of its cuts. -/
 theorem literal_init_goes {x : String} {src : Src Ty} {e : Ev Ty}
     (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) (form : d.node.evs = [.init x src, e])
-    (quiet : src.leaves.flatMap (leafAccesses d.context d.input) = [])
-    (single : (evAccesses d.context (d.after [.init x src]) 1 e).length = 1) :
+    (quiet : src.leaves.flatMap (leafAccesses d.widths d.context d.input) = [])
+    (single : (evAccesses d.widths d.context (d.after [.init x src]) 1 e).length = 1) :
     d.row.StartsDefined d.st.reach d.store := by
   have ordinary := d.ordinary form
-  have first : nodeAccesses d.context d.input [.init x src] = [⟨.write, [bindingLoc x], false, none⟩] := by
+  have first : nodeAccesses d.widths d.context d.input [.init x src] = [⟨.write, [bindingLoc x], false, none, none⟩] := by
     simp only [nodeAccesses, nodeAccessesFrom, evAccesses, quiet, List.nil_append, List.append_nil]
   rcases (by omega : d.made = 0 ∨ d.made = 1 ∨ 2 ≤ d.made) with none_ | one | more
   · exact d.start_defined transfers named none_
@@ -267,10 +267,10 @@ theorem literal_init_goes {x : String} {src : Src Ty} {e : Ev Ty}
     · unfold Node.transfers at ordinary
       simpa using List.any_eq_false.mp ordinary e (by rw [form]; simp)
     · intro none_
-      rw [show evAccesses d.context (d.after [.init x src]) 1 e = [] from none_] at single
+      rw [show evAccesses d.widths d.context (d.after [.init x src]) 1 e = [] from none_] at single
       cases single
   · refine d.ended ?_
-    have all : (nodeAccesses d.context d.input d.node.evs).length = 1 + 1 := by
+    have all : (nodeAccesses d.widths d.context d.input d.node.evs).length = 1 + 1 := by
       rw [form, show [Ev.init x src, e] = [.init x src] ++ [e] from rfl]
       unfold nodeAccesses at first ⊢
       rw [nodeAccessesFrom_append, first, List.length_append]
@@ -312,7 +312,7 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
     (d.cut path₁).last (show 0 < (RowEvent.accesses acc₁).length by omega)
   have records₁ : RowEvent.accesses acc₁ = RowEvent.accesses acc₀ ++ [a₁] := records₁
   have move₁ : RowAdvance d.st.reach row₀ s₀ a₁ added₁ row₁ s₁ := move₁
-  have index₁ : (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses acc₀).length]? = some sa₁ := index₁
+  have index₁ : (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc₀).length]? = some sa₁ := index₁
   have place₁ : ∀ x, sa₁.locs = [bindingLoc x] → a₁.place = Place.binding d.f.act x := place₁
   have count₀ : (RowEvent.accesses acc₀).length = 0 := by
     rw [records₁, List.length_append, List.length_singleton] at count₁
@@ -331,18 +331,18 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
   have fitY := live_fit d.start_live liveY declY
   obtain ⟨o, getY, fitO⟩ := holdsFit_get fitY (by simp [exemptUnder])
   simp only [exemptUnder, List.filterMap_nil] at fitO
-  have value : leafValue d.context d.input (rowStoreBefore d.R.code d.m d.st d.f) [a₁] 0
+  have value : leafValue d.widths d.context d.input (rowStoreBefore d.R.code d.m d.st d.f) [a₁] 0
       (.use (wholeOf y) .move) = some (.owned o) := by
-    have len : (leafAccesses d.context d.input (.use (wholeOf y) .move)).length = 1 := by
+    have len : (leafAccesses d.widths d.context d.input (.use (wholeOf y) .move)).length = 1 := by
       simp [leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf]
     simp only [leafValue, len, foundAt]
     simp [rowStoreBefore, thereY, getY]
   have variant : ∃ hp ps, o = .agg hp v ps := by
     have h := (d.cut path₁).variants
-    have h : variantsHeldTo d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses acc₁) 0 0 d.input
+    have h : variantsHeldTo d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses acc₁) 0 0 d.input
       d.node.evs = true := h
     rw [form, single] at h
-    have len : (leafAccesses d.context d.input (.use (wholeOf y) .move)).length = 1 := by
+    have len : (leafAccesses d.widths d.context d.input (.use (wholeOf y) .move)).length = 1 := by
       simp [leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf]
     simp only [variantsHeldTo, len, Bool.and_eq_true] at h
     have held := h.1
@@ -393,15 +393,15 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
     (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (form : d.node.evs = [.select (.use (wholeOf y) .move) v [(x, i)] [], e])
-    (single : (evAccesses d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e).length = 1) :
+    (single : (evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e).length = 1) :
     d.row.StartsDefined d.st.reach d.store := by
   have ordinary := d.ordinary form
-  have first : nodeAccesses d.context d.input [.select (.use (wholeOf y) .move) v [(x, i)] []] =
-      [⟨.consume, [bindingLoc y], false, some (wholeOf y)⟩, ⟨.write, [bindingLoc x], false, none⟩] := by
+  have first : nodeAccesses d.widths d.context d.input [.select (.use (wholeOf y) .move) v [(x, i)] []] =
+      [⟨.consume, [bindingLoc y], false, some (wholeOf y), none⟩, ⟨.write, [bindingLoc x], false, none, none⟩] := by
     simp only [nodeAccesses, nodeAccessesFrom, select_accesses, List.append_nil]
-  have split : nodeAccesses d.context d.input d.node.evs =
-      nodeAccesses d.context d.input [.select (.use (wholeOf y) .move) v [(x, i)] []] ++
-        evAccesses d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e := by
+  have split : nodeAccesses d.widths d.context d.input d.node.evs =
+      nodeAccesses d.widths d.context d.input [.select (.use (wholeOf y) .move) v [(x, i)] []] ++
+        evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e := by
     rw [form, show [Ev.select (.use (wholeOf y) .move) v [(x, i)] [], e] =
       [.select (.use (wholeOf y) .move) v [(x, i)] []] ++ [e] from rfl]
     unfold nodeAccesses
@@ -429,7 +429,7 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
     · unfold Node.transfers at ordinary
       simpa using List.any_eq_false.mp ordinary e (by rw [form]; simp)
     · intro none_
-      rw [show evAccesses d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e = [] from none_]
+      rw [show evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e = [] from none_]
         at single
       cases single
   · refine d.ended ?_
@@ -452,8 +452,8 @@ theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached 
     (named : programPlacesNamed R.tc R.pr R.prog = true) (run : RunningFrame R.code R.env m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input) (form : node.evs = [.init x src, e])
-    (quiet : src.leaves.flatMap (leafAccesses (ctxAt R.tc (R.pr fn) b j) input) = [])
-    (single : (evAccesses (ctxAt R.tc (R.pr fn) b j) (evStep (ctxAt R.tc (R.pr fn) b j) input (.init x src)).1
+    (quiet : src.leaves.flatMap (leafAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) input) = [])
+    (single : (evAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) (evStep (ctxAt R.tc (R.pr fn) b j) input (.init x src)).1
       1 e).length = 1) :
     ∀ why, execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .stuck why →
       stuckOwner why ≠ some .ownership :=
@@ -468,7 +468,7 @@ theorem selection_not_stuck {y x : String} {v i : Nat} {e : Ev Ty} (reached : R.
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input)
     (form : node.evs = [.select (.use (wholeOf y) .move) v [(x, i)] [], e])
-    (single : (evAccesses (ctxAt R.tc (R.pr fn) b j) (evStep (ctxAt R.tc (R.pr fn) b j) input
+    (single : (evAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) (evStep (ctxAt R.tc (R.pr fn) b j) input
       (.select (.use (wholeOf y) .move) v [(x, i)] [])).1 1 e).length = 1) :
     ∀ why, execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .stuck why →
       stuckOwner why ≠ some .ownership :=

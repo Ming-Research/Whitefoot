@@ -565,7 +565,8 @@ structure Case (σ : StateSetting) where
   /-- The reads before each function's first point. -/
   entryReads : List (String × Except String (ReadBatch σ))
   /-- What fails of the premises `StepStaysCovered` takes of the symbolic
-  code and its states, and the number of points decided. -/
+  code and its states, with each input a header's summary does not describe,
+  and the number of points decided. -/
   premises : Unit → List String × Nat
 
 /-- A case from the symbolic code of its source: each point's state by the
@@ -587,7 +588,9 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
          afterHeader := prepareReads states (i + 2 * k + 1) x.afterHeader } : MonitorEdge σ)
     (i + 2 * xs.length, m.insert (s, d) { cands, target := targets[SPt.of d]? })) (start, {})
   { code, fns, rels, count, referent, history, targets, hops, entryReads,
-    premises := fun _ => sym.premiseProblems derives fun q => states[q]? }
+    premises := fun _ =>
+      let (ps, points) := sym.premiseProblems derives fun q => states[q]?
+      (ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points) }
 
 /-- Prepare a case's relations and states from its derivation tree, with the
 struct and enum types it declares where it is given them. -/
@@ -914,7 +917,8 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             | _ => false
           -- The call's result and the values the edge makes hold before the
           -- relations on the way are read; the header's own values only after
-          -- its batch, read in the state at the end of the incoming edge; and
+          -- its batch, read in the state at the end of the incoming edge, which
+          -- also gives its summaries their references; and
           -- the join's input once every read on the way is made.
           let (edgeOwns, headerOwns) := match x.headerStart with
             | some i => (x.owns.take i, x.owns.drop i)
@@ -929,11 +933,24 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             w.set false run.name (run.held state (w.atPoint c act dst store entry).2 store)) w
           let w := (edgeOwns ++ writtenRoots state x).foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
+          -- One case has ten million arrivals: only an edge into a header that
+          -- has summaries reads the arrival for them.
+          let summarized := x.passes.any fun (h, _) => !h.summaries.isEmpty
+          let passed := if summarized then
+              let (a, v) := w.atPoint c act dst store entry
+              x.summaryValues state a v
+            else []
           let w := headerOwns.foldl setOwn w
+          let w := passed.foldl (fun (w : Witness) (n, h) => w.set false n h) w
           let (cv, w) := checkReads c cv act dst w store entry e.afterHeader
           let w := match x.join with
             | some (j, i) => w.setTook j i
             | none => w
+          let cv := if summarized then
+              let (a, v) := w.atPoint c act dst store entry
+              if x.summariesHold state a v then cv
+              else cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: a header's summary does not hold"
+            else cv
           (cv, w, hop.target)
   let (cv, w) := coverAt c cv act dst target w store entry
   { cv with acts := (act, { w with last := dst }) :: cv.acts }
@@ -1297,7 +1314,8 @@ def referentRootProbeProblems : List String :=
       else ["the referent probe: an arrival whose referent changed is taken for one decided before"])
   | _ => ["the referent probe: part L2's syntactic stages reject its source"]
 
-/-- The places each header of `main` lists, none of them a measure's word, for
+/-- The places each header of `main` lists, none of them a measure's word or
+below an unknown tail, for
 the loops at the positions given, in the fragment's symbolic code of the program `text`. -/
 def mainHeaderWrites (text : String) (loops : List SPos) : Option (List (List (String × SPath))) :=
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
@@ -1307,7 +1325,7 @@ def mainHeaderWrites (text : String) (loops : List SPos) : Option (List (List (S
     let c := Fixture.srcCode src (Fixture.fnInfos tree src d) d
     loops.mapM fun q =>
       match SymCode.into c { fn := "main", pos := q, tag := "header" } with
-      | .header _ _ h => h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
+      | .header _ _ h => h.writes.mapM fun (r, c) => if c.word.isNone && c.above.isNone then some (r, c.path) else none
       | _ => none
   | _ => none
 
