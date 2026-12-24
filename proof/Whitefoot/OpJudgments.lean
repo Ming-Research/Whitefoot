@@ -383,14 +383,28 @@ def byteRunTy : Ty := .run false Ty.u8
 -- spec OP-4 56c44935148e2c27
 /-- What a subscript's types require: the types its base's Subscript cell
 [TYPE-12] admits for the offset, or none where the cell admits no subscript.
-A key cell takes the byte-run reference `&[u8]`, here by the run it names, or
+A base that a cell holds is the cell's content, never the cell. A key cell takes the byte-run reference `&[u8]`, here by the run it names, or
 a key-set place [SHARE-2]; every other cell takes `u64`. Typing judges the
 offset's mode and type by it (`subscriptFault`), and `judgeOp4` a site. -/
 def offsetTypes (inv : Inventory) (t : Ty) : Option (List Ty) :=
-  let cells := (rowOf inv (subscriptBase inv t)).subscript
+  let cells := (rowOf inv t).subscript
   if cells.all (· == .noSubscript) then none
   else if cells.contains .key then some [byteRunTy, keySetTy]
   else some [Ty.u64]
+
+/-- The type of the place a subscript selects [OP-4]: the entry `Option<V>`
+under a key or at an entry offset, a run of the elements of one segment, or
+one of one page where the page selector precedes the subscript (`page`)
+[REF-4], and the element otherwise. -/
+def subscriptType (inv : Inventory) (page : Bool) (t : Ty) : Ty :=
+  let cells := (rowOf inv t).subscript
+  let element := (elementType inv t).getD .unit
+  if page || cells.contains .segmentOffset then .run false element
+  else if cells.contains .key || cells.contains .entryOffset then
+    match t with
+    | .named _ (v :: _) _ _ => Ty.option v
+    | _ => .unit
+  else element
 
 -- spec OP-4 1c0cac0e07344a56
 -- spec OP-4 98885602a15b9de6
@@ -432,7 +446,7 @@ def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : SubscriptSite) 
   let cells := (rowOf inv (subscriptBase inv s.base)).subscript
   let reject (at_ : String) (f : SubscriptFailure) : Verdict :=
     .reject "OP-4" .semantic at_ (.subscript f) (some .given)
-  match offsetTypes inv s.base with
+  match offsetTypes inv (subscriptBase inv s.base) with
   | none => reject "selector" (.noSubscript (subscriptBase inv s.base))
   | some types =>
     if s.run && s.use == .other then reject "selector" .runSelectorUse

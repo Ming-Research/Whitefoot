@@ -476,12 +476,14 @@ structure Rules (inv : Inventory) (P : Ty → Prop) : Prop where
   u64 : P Ty.u64
   first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs) → P u
   run : ∀ {b t}, P (.run b t) → P t
+  option : ∀ {t}, P t → P (Ty.option t)
   field : ∀ {t name variant u ro owner}, P t →
     fieldOf inv t name variant = some (u, ro, owner) → P u
 
 private theorem domainRules (sc : NameScope) (decls : Declarations inv) :
     Rules inv (domain sc inv) := by
   refine ⟨ArgumentType.unit, ArgumentType.u64, ?_, fun h => ArgumentType.run.mp h,
+    fun h => ArgumentType.option decls.1 h,
     fun h get => field decls h get⟩
   intro id u ts cs fs h
   exact ⟨(applied_named.mp h.1).2.1 _ List.mem_cons_self, (scoped_named.mp h.2).1 _ List.mem_cons_self⟩
@@ -565,6 +567,28 @@ private theorem Rules.element (rules : Rules inv P) {t : Ty} (h : Target P t) :
   · exact h
   · exact rules.unit
 
+private theorem Rules.subscript (rules : Rules inv P) {t : Ty} {page : Bool} (h : Target P t) :
+    Target P (subscriptType inv page t) := by
+  unfold subscriptType
+  dsimp only
+  split
+  · exact rules.element h
+  split
+  · split
+    · exact rules.option (rules.first h)
+    · exact rules.unit
+  · exact rules.target (rules.element h)
+
+private theorem Rules.range (rules : Rules inv P) {t : Ty} (h : Target P t) :
+    Target P (rangeType inv t) := by
+  unfold rangeType rangeReference
+  split
+  · exact rules.first h
+  · exact h
+  · exact rules.first h
+  · exact h
+  · exact rules.unit
+
 private def placeOK (P : Ty → Prop) (acc : PlaceAcc) : Prop :=
   PlaceMode P acc.1.mt
 
@@ -613,7 +637,8 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
         | exact rules.u64
         | exact rules.target valid
         | exact rules.element valid
-        | exact rules.target (rules.element valid)
+        | exact rules.subscript valid
+        | exact rules.range valid
         | exact True.intro
         | dsimp only [Next, placeOK]
         | split

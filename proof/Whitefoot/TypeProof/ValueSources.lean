@@ -180,7 +180,7 @@ theorem Supply.field (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3
 theorem Supply.rules (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
     (kinds : i.args.map Argument.kind = header sc) :
     Scope.Rules (Inventory.ofProgram pr l3 p) (InstanceType pr l3 p Q sc i) := by
-  refine ⟨(facts.builders sc i).unit, (facts.builders sc i).int 64 false rfl, ?_, ?_,
+  refine ⟨(facts.builders sc i).unit, (facts.builders sc i).int 64 false rfl, ?_, ?_, ?_,
     fun h get => facts.field reach kinds h get⟩
   · intro d u us ds gas ready
     exact facts.typeArg ready List.mem_cons_self
@@ -188,6 +188,10 @@ theorem Supply.rules (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3
     have closed := ready.closed
     rw [AtInstance, Ty.subst] at closed
     exact ⟨ArgumentType.run.mp ready.domain, facts.run closed⟩
+  · intro u ready
+    obtain ⟨arity, _⟩ := applied_named.mp (ArgumentType.option facts.decls.1 ready.domain).1
+    exact (facts.builders sc i).named (.prelude "Option") [u] [] (fun _ _ h => nomatch h) arity
+      (fun _ h => List.mem_singleton.mp h ▸ ready) (fun _ h => nomatch h)
 
 /-! ## Results at a written expression -/
 

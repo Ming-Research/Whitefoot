@@ -461,7 +461,7 @@ def subscriptFault (inv : Inventory) (t : Ty) (i : IndexW) (offset : Option MT) 
   let op4 (at_ : String) (f : SubscriptFailure) : Option Rejection :=
     (Verdict.reject "OP-4" .semantic at_ (.subscript f) (some .given)).toRejection i.site
   match offsetTypes inv t with
-  | none => op4 "selector" (.noSubscript (subscriptBase inv t))
+  | none => op4 "selector" (.noSubscript t)
   | some types =>
     offset.bind fun mt =>
       if types.any fun u => (offsetMT u).agrees mt then none
@@ -476,6 +476,20 @@ def endpointFaults (bounds : List IndexW) (types : List (Option MT)) : List Reje
     m.bind fun mt =>
       if (MT.owned Ty.u64).agrees mt then none
       else (referenceFault i.expr (· == Ty.u64) none mt).or (some (condRej "TYPE-5" 4 i.site [Ty.u64.text, mt.text]))
+
+/-- Whether the page selector `pages` follows a place of the type [TYPE-10]. -/
+def hasPages (inv : Inventory) (t : Ty) : Bool := (rowOf inv t).subscript.contains .page
+
+/-- Whether the steps end in the page selector, whose place alone of the
+places a field step selects is a run. -/
+def endsInPages (steps : List PStep) (t : Ty) : Bool :=
+  match steps.getLast?, t with
+  | some (.field "pages"), .run _ _ => true
+  | _, _ => false
+
+/-- The run a range step selects [REF-4]. A base with no range kind is
+refused where the reference forms. -/
+def rangeType (inv : Inventory) (t : Ty) : Ty := (rangeReference inv t).getD (.run false .unit)
 
 -- spec TYPE-2 b8996b0a79ecfaca
 -- spec TYPE-10 dc0d947c10de51f9
@@ -535,7 +549,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
             if windowParts.contains name && isWindow cx.inv t then
               emit .semantic (plainRej "TYPE-10" p.site [name, if writing then "write" else "read"])
               ok := false
-            else if name == "pages" then
+            else if name == "pages" && hasPages cx.inv t then
               match rest.head? with
               | some (.field "len") | some (.index _) => cur := { cur with mt := .owned (.run true (((elementType cx.inv t).getD .unit))) }
               | _ =>
@@ -582,10 +596,11 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
             | some r =>
               emit .semantic r
               ok := false
-            | none => cur := { cur with mt := .owned ((elementType cx.inv t).getD .unit) }
+            | none =>
+              cur := { cur with mt := .owned (subscriptType cx.inv (endsInPages (p.steps.take k) t) t) }
           | .range lo hi, .owned t =>
             match endpointFaults [lo, hi] x.2 with
-            | [] => cur := { cur with mt := .owned (.run false ((elementType cx.inv t).getD .unit)) }
+            | [] => cur := { cur with mt := .owned (rangeType cx.inv t) }
             | faults =>
               emitAll .semantic faults
               ok := false
@@ -598,11 +613,11 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
 
 /-! ## Atoms and expressions -/
 
-/-- Whether a place ends in a range step: a run selector, whose borrow forms
-a run reference [REF-4]. -/
-def Modules.PlaceW.endsInRange (p : PlaceW) : Bool :=
+/-- Whether a place of a run type is a run selector, whose borrow forms a run
+reference [REF-4]: a range, a segment or a page, the last two by an index. -/
+def Modules.PlaceW.selectsRun (p : PlaceW) : Bool :=
   match p.steps.getLast? with
-  | some (.range _ _) => true
+  | some (.range _ _) | some (.index _) => true
   | _ => false
 
 -- spec FN-2 7a64fd0d3c0c2b6e
@@ -611,7 +626,7 @@ def Modules.PlaceW.endsInRange (p : PlaceW) : Bool :=
 /-- An atom's mode and type: a literal carries its suffix, a generic numeric
 literal's being a type parameter, which must carry the integer or the float
 bound [FN-2]; a read or a move takes its place's; a borrow forms a reference
-to its place, a run reference where the place is a range step. A run
+to its place, a run reference where the place is a run selector. A run
 referent used other than as the base of an element subscript, a range step
 or its length measure, a borrow of the complete run included, is TYPE-7's
 condition 2. -/
@@ -652,7 +667,7 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
       | _ => pure ()
     match ← placeTy cx pt p false with
     | some { mt := .owned (.run pg e), .. } =>
-      if p.endsInRange then pure (some (.ref (.run pg e)))
+      if p.selectsRun then pure (some (.ref (.run pg e)))
       else
         emit .semantic (condRej "TYPE-7" 2 p.site [(Ty.run pg e).text, "a borrow of the complete run"])
         pure none

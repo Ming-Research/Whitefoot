@@ -124,20 +124,43 @@ theorem fieldOf_known {t : Ty} (h : Known key t) {name : String} {v : Option Str
   | _ => simp [fieldOf] at hf
 
 theorem offsetTypes_eq {t : Ty} (h : Known key t) : offsetTypes ia t = offsetTypes ib t := by
-  have base : subscriptBase ia t = subscriptBase ib t := by
-    simp only [subscriptBase, isCell, A.row t h]
-  have known : Known key (subscriptBase ib t) := by
-    unfold subscriptBase
-    split
-    · exact (known_named.mp h).2 _ List.mem_cons_self
-    · exact h
-  simp only [offsetTypes, base, A.row _ known]
+  simp only [offsetTypes, A.row t h]
 
 theorem subscriptFault_eq {t : Ty} (h : Known key t) (i : Modules.IndexW) (offset : Option MT) :
     subscriptFault ia t i offset = subscriptFault ib t i offset := by
-  have base : subscriptBase ia t = subscriptBase ib t := by
-    simp only [subscriptBase, isCell, A.row t h]
-  simp only [subscriptFault, offsetTypes_eq A h, base]
+  simp only [subscriptFault, offsetTypes_eq A h]
+
+theorem hasPages_eq {t : Ty} (h : Known key t) : hasPages ia t = hasPages ib t := by
+  simp only [hasPages, A.row t h]
+
+theorem subscriptType_eq {t : Ty} (h : Known key t) (page : Bool) :
+    subscriptType ia page t = subscriptType ib page t := by
+  simp only [subscriptType, A.row t h, A.element t h]
+
+theorem subscriptType_known {t : Ty} (h : Known key t) {page : Bool} :
+    Known key (subscriptType ib page t) := by
+  unfold subscriptType
+  dsimp only
+  split
+  · exact known_run.mpr (element_known h)
+  split
+  · split
+    · exact known_option (A.prelude "Option") ((known_named.mp h).2 _ List.mem_cons_self)
+    · exact known_unit
+  · exact element_known h
+
+theorem rangeType_eq {t : Ty} (h : Known key t) : rangeType ia t = rangeType ib t := by
+  simp only [rangeType, rangeReference, A.row t h]
+
+omit A in
+theorem rangeType_known {t : Ty} (h : Known key t) : Known key (rangeType ib t) := by
+  unfold rangeType rangeReference
+  split
+  · exact known_run.mpr ((known_named.mp h).2 _ List.mem_cons_self)
+  · exact known_run.mpr (known_run.mp h)
+  · exact known_run.mpr ((known_named.mp h).2 _ List.mem_cons_self)
+  · exact known_run.mpr (known_run.mp h)
+  · exact known_run.mpr known_unit
 
 theorem judgeMsr1Borrow_eq {t : Ty} (h : Known key t) (name : String) :
     judgeMsr1Borrow ia t name = judgeMsr1Borrow ib t name := by

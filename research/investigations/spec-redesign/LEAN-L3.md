@@ -8591,7 +8591,14 @@ The type model accepted the forms below. Each is a control in
   another type is OP-4's at the offset, and one that is a reference to such
   a type is TYPE-7's. A base without a subscript is OP-4's at the selector.
   The view gives a selector no site of its own, so the model reports that
-  case at the offset's site.
+  case at the offset's site. A cell is such a base: only its content,
+  `b.inner`, is subscripted.
+- **What a subscript selects.** A map's subscript was typed `unit`, and a
+  segment's, and a page's, as one element. `subscriptType` gives the entry
+  `Option<V>` and the run of the segment or page, and a borrow of that run
+  forms a run reference (REF-4). A range of paged storage forms `&Run<T>`
+  through `rangeReference`. `pages` is a selector only where the type's
+  Subscript cell holds `page`, and a field name elsewhere (TYPE-10).
 - **Range endpoints** take `u64`. The draft did not say so, and TYPE-5 now
   does.
 - **Undeclared offsets** are TYPE-5's at the offset's own site, also after a

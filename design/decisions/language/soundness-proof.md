@@ -239,6 +239,8 @@ L3 decides release work on substituted types and guarantees termination for appl
 
 ### decision l3-typing-reads-operation-results-from-the-table
 L3's typing takes an operation's result from the operation table at the program's inventory, and no L3 statement has a premise about operation results or prelude signatures.
+- replaced: operation results as an arbitrary parameter, with two conditions on it in the statements, was on main; an agent changed it, because the parameter can be any table, so the conditions cannot follow from a program's acceptance.
+- rejected: an agent proposed keeping the parameter and adding a check that it agrees with the table; an agent rejected it, because it gives the model a verdict that the specification does not have.
 - rejected: an agent proposed proving completion for arbitrary external type results; the architect rejected it for the owner, because missing arguments and unbound parameters would require a separate finiteness and readback proof.
 
 ### decision const-argument-sources-take-local-premises
