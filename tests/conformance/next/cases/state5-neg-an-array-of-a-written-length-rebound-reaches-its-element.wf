@@ -18,8 +18,10 @@ struct Shelf {
 }
 
 fn probe(n: u64) -> result: u64 pure {
-  let near = Near(cells: array_filled::<u64, 2>(value: 2_u64));
-  let far = Far(far: array_filled::<u64, size>(value: 2_u64));
+  let two = array_filled::<u64, 2>(value: 2_u64);
+  let same = array_filled::<u64, size>(value: 2_u64);
+  let near = Near(cells: two);
+  let far = Far(far: same);
   let under = Under(inner: far);
   let s = Shelf(near: near, under: under);
   let x = &s.near.cells;

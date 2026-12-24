@@ -1,4 +1,4 @@
-fn seal<T>(value: ConcurrentHashMap<T>) -> result: Frozen<ConcurrentHashMap<T>> pure {
+fn seal<T: drop>(value: ConcurrentHashMap<T>) -> result: Frozen<ConcurrentHashMap<T>> pure {
   return frozen_new::<ConcurrentHashMap<T>>(value: move value);
 }
 
