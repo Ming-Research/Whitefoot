@@ -174,7 +174,7 @@ and takes a parallel part's statement as a premise.
 | 4c, written values and the boundary statements (item 1611) | `Ownership.lean`, `Realizes.lean`, `SecondCaseBodies.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowOccupied.lean`, `OwnProofs/RowFormed.lean`, `OwnProofs/RowLastBinding.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, the fixtures | Event typing types the values an initialization, an assignment and a creation write (`srcTyped`), and realization checks that the code writes the source's value (`writesMatchSources`), an operation chapter 7 does not model (`Src.op`) a value of its result type; `EntryInnerFilled` speaks of reached parameters; the open statements below; `RowLastBinding.rowLastBinding_at` per access, with `FramesDistinct` proved | 4c's merged proofs |
 | 4c, entry occupancy (item 1636) | `OwnProofs/EntryOccupancy.lean` | `entryOccupancyKept` proves `EntryOccupancyKept`; `entryInnerFilled` gives the narrowed `EntryInnerFilled` at every event boundary of a row, from the same equality and the entry's fits ("Entry occupancy: the proof (#1636)" below) | none; it uses `rowsApartHeld` on entry, 5c4d's access facts and 5c4e's witnesses, all merged |
 | 4c, the shape at each boundary (item 1637) | `Realizes.lean`, `OwnProofs/FitEdit.lean`, `OwnProofs/RowWrites.lean`, `OwnProofs/RowReads.lean`, `OwnProofs/RowKeeps.lean`, `OwnProofs/RowShape.lean`, `OwnProofs/RowFormed.lean`, affected proofs and fixtures | `rowShapeStep` proves `RowShapeStep` (`BoundaryShaped`: live own-mode bindings, reached entry targets and the open state); `rowShapeStart_of_openState` proves `RowShapeStart` from `OpenStateShapedOnEntry`, which item 1708 proves; `entry_keys_kept` keeps the arguments' key sets held (`EntryKeySetsHeld`, item 766); realization compares every value a step writes with what its event gives it ("The shape at each event boundary (#1637)" below) | item 1611's statements, `BoundarySelected` and `BoundaryOccupied` at the boundary as premises, `openStateRootTyped` (#1620) |
-| 4c, existence at a formation (item 1638) | `OwnProofs/FormedFit.lean`, `OwnProofs/RowFormedStep.lean`, `OwnProofs/RowFormed.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipHeldFit.lean` | `rowFormedStep` proves `RowFormedStep`; the boundary clauses exempt the pending destination only after the node's last event ("Existence at a formation (#1638)" below) | item 1611's statements, `BoundaryShaped` and `BoundarySelected` at the event's start as premises, `openStateRootTyped` (#1620) |
+| 4c, existence at a formation (item 1638) | `OwnProofs/FormedFit.lean`, `OwnProofs/RowFormedStep.lean`, `OwnProofs/RowFormed.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipHeldFit.lean` | `rowFormedStep` proves `RowFormedStep`; the boundary clauses exempt the pending destination only after the node's last event ("Existence at a formation (#1638)" below) | item 1611's statements, `BoundaryShaped`, `BoundarySelected` and `BoundaryOccupied` at the event's start as premises, `openStateRootTyped` (#1620) |
 | 4c, the open state on entry (item 1708) | `OwnProofs/OpenStateShaped.lean`, `OwnProofs/Interface.lean` | `openStateShapedOnEntry` proves `OpenStateShapedOnEntry` and `rowShapeStart` `RowShapeStart` | `Realized.AgreedRun`, which the run's induction carries, `suspendedFramesAgree` (item 1144) and `bindersTyped_reached` (item 1620) |
 | 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
 | 4d, arguments (item 1572) | `OwnProofs/RowTailSelections.lean`, `Fixtures/TailSelections.lean`, `Fixtures/Lowering.lean` | `rowTailSelections` proves `RowTailSelections`, and the harness checks the statement at every self-tail call it reaches | 4d's corrections and merged prefix proofs |
@@ -346,7 +346,7 @@ corrections and merges first, and items 1136 (`RowSelectionKept`) and 1137
 `who-proves-words`, option 1, part 5 (item 922, since split: part 5b, item
 1139) proves the new clause of
 `RowAccess.Keeps`; `descriptor-words`, option 1, a reference to a
-descriptor word is outside the model.
+descriptor word was outside the model until [LEAN-L4/1897.md](LEAN-L4/1897.md).
 
 1. Every step of a place an event names is of the layout its base's type
    has (`layoutTyped`, a conjunct of `callsTyped`): a field step at a
@@ -387,7 +387,8 @@ descriptor word is outside the model.
    a statement of its own, `RowHeldFit`, the twelfth premise of
    `rowEventsAgree_of_obligations`, and the skeleton reads conjunct 8 from
    `RowSelected`'s typed position.
-5. A reference to a descriptor word is outside the model: `typeAtPath`
+5. (Replaced by [LEAN-L4/1897.md](LEAN-L4/1897.md).) A reference to a
+   descriptor word is outside the model: `typeAtPath`
    gives no type at a storage's descriptor words, so a typed position is a
    part, and `measuresKept` takes no reference argument through a measure,
    whatever the callee's row says of its parameter, as it takes no
@@ -1979,7 +1980,8 @@ the strand's frames, `stackRootTy`):
    state holds valid (a range's elements at its element type), is the part of
    the reference's type in the root it lies under, read through the root's
    declared type (`typeUnder`, `typeAtPath`), or is rooted at a named
-   constant (`refsTyped`, `typedAt`). Item 819 added it, the owner's answer
+   constant (`refsTyped`, `typedAt`), or is a descriptor word that the
+   reference may name and only reads (`wordTyped`; [LEAN-L4/1897.md](LEAN-L4/1897.md) gives the condition). Item 819 added it, the owner's answer
    to its question `typed-positions-fact` (option 1): a value of one type's
    shape may be of another's too (a window with no element is of every window
    type's shape), so conjuncts 4 and 6 do not give that a value of the
@@ -4334,8 +4336,9 @@ their callee runs.
 `OwnProofs/RowFormedStep.lean`, has the type `RowFormedStep` and takes no
 premise: `OpenStateRootTyped`, the one open statement its plan expected to
 take, is proved by #1620. `RowFormedPlacesPresent` follows
-where the boundary before each event is shaped and selected. #1575 proves
-both there (`RowBoundary.boundary_sound`) and composes them with this step;
+where the boundary before each event is shaped, selected and occupied. #1575
+proves all three there (`RowBoundary.boundary_sound`) and composes them with
+this step;
 since #1514 proves `RowSelectionKept`, `rowFormedPlacesPresent`
 (`OwnProofs/EntryKeySets.lean`) takes no premise.
 
@@ -6340,7 +6343,7 @@ above an index of depth two. The latter names the measure that [WIN-2]
 separates from the slot. `headSelection` now checks the two static
 verdicts independently. Both runs must keep the captured target and
 its trace validity while the location starts selecting another slot.
-The original rejections by `callsTyped` and `measuresKept` still apply.
+The original rejections by `callsTyped` and, until #1897, `measuresKept` still apply.
 
 **Two consumers on other branches.** At `07257298e` (#1136),
 `ReadsSame.step` in `OwnProofs/RowKept.lean` eliminates a segment by
@@ -9734,6 +9737,9 @@ of 235 s. `SyntaxProof.Select` took 109 s, `OwnershipCounterexamples`
 CPU model but different rebuild selections and budget rows.
 
 #### Descriptor references after the access corrections
+
+This is the record of that revision. [LEAN-L4/1897.md](LEAN-L4/1897.md) replaced
+`measuresKept`, and `ringLenArg` now meets every premise and agrees.
 
 Merge `4147406ab` brought in `4cd1c7b8f`. The event check
 `layoutTyped` and the specific argument and update checks both apply.
@@ -13248,10 +13254,10 @@ strand's own types.
 | `contentWrite` (removed) under a valuation that gives every symbol 0 at one machine | `FramesAgree` at node 4; `SuspendedFramesAgree` reads a waiting frame's valuation at two machines | `Realized.val` is any function of the machine and the frame, and the premises read it only at the node a running frame is at | corrected by item 817: `CapturesKept`, which keeps every symbol of a frame that waits, as block F needs; `heldIndex` is its section |
 | `shadowedEntry`: `f(p)` declares a reference variable named `entryName "p"` and binds it to its local | `FramesAgree`: `f`'s frame at node 2 and, by `argsHeld`, `main`'s | a body's names are any strings, and `rootSel` reads `.refParam p` from the binding of that name | corrected by item 819: `RealizesProgram`'s premise `namesFormed`, that no name a body declares or an event names begins with `$` or `%`, the machine's names; no premise that names are distinct and declared, since two probes showed no instance (below) |
 | `wrongRefVar` (removed): `r: &Box<u64>` bound to `&x` with `x: u64`, then `f(r^)`, which writes a box through `p^` | `FramesAgree`: `f`'s frame at its entry, then `main`'s | no premise typed a formation | corrected by item 820: `callsTyped` types a formation (`evTyped`), and `mistypedFormation` is its section |
-| `lenRef`: `f(&w.len)`, and `f` writes 1 through it | `FramesAgree`: `main`'s frame after the call | [TYPE-2]'s third condition, no place through a measure written as a target or passed where the callee's row writes it, is no premise | corrected by item 819: `RealizesProgram`'s premise `measuresKept`, over the resolved places of an assignment's target, an update's target, both operands of an exchange and a reference argument at a parameter the callee's row writes; a row's own path may name a descriptor word (`RowStep.measure`), which a window operation below it writes; item 923 takes every reference argument through a measure, whatever the callee's row says, since a descriptor word has no typed position (`lenRead`) |
+| `lenRef`: `f(&w.len)`, and `f` writes 1 through it | `FramesAgree`: `main`'s frame after the call | [TYPE-2]'s third condition, no place through a measure written as a target or passed where the callee's row writes it, is no premise | corrected by item 819: `RealizesProgram`'s premise `measuresKept`, over the resolved places of an assignment's target, an update's target, both operands of an exchange and a reference argument at a parameter the callee's row writes; a row's own path may name a descriptor word (`RowStep.measure`), which a window operation below it writes; item 923 takes every reference argument through a measure, whatever the callee's row says, since a descriptor word has no typed position (`lenRead`); since #1897 the judgment of chapter 7 refuses the write itself and `measuresKept` is gone |
 | `headWrite`: `r = &w[0]` on a full ring, then `w.head = 1` | `FramesAgree` at node 3, by block D's `RowEventsAgree` | as above | as above |
 | `headSwap`: as `headWrite`, with `swap(w.head, x)` [OP-11] | as `headWrite` | as above | as above |
-| `summarizedMeasure`: `s = &w[0]`, `r = &w.len`, a loop that binds `r = &w.head`, then `r^ = 1` | `FramesAgree` at node 8, by block D's `RowEventsAgree` | the loop head's description of `r` is a cover anchored at `w`, so the write through `r` resolves to no place through a measure; a summarized description keeps each readonly restriction crossed at formation [REF-1], and the analysis's cover does not | corrected by item 819, stricter than TYPE-2: `measuresKept` also takes no reference variable formed or selected at a place through a measure, which leaves out a program that forms a reference to a measure only to read through it; the correction that is not stricter keeps the restriction in the analysis's summary |
+| `summarizedMeasure`: `s = &w[0]`, `r = &w.len`, a loop that binds `r = &w.head`, then `r^ = 1` | `FramesAgree` at node 8, by block D's `RowEventsAgree` | the loop head's description of `r` is a cover anchored at `w`, so the write through `r` resolves to no place through a measure; a summarized description keeps each readonly restriction crossed at formation [REF-1], and the analysis's cover does not | corrected by item 819, stricter than TYPE-2: `measuresKept` also takes no reference variable formed or selected at a place through a measure, which leaves out a program that forms a reference to a measure only to read through it; the correction that is not stricter keeps the restriction in the analysis's summary, and #1897 made it: a cover says whether it crossed a measure, and the program is refused by TYPE-2 |
 | `vacantArg`: `f(&w[1])` on a window of length 1 and capacity 2 | `FramesAgree` at `f`'s entry, by `CallEntryAgrees` | [OP-4]'s bound of a subscript is no premise where a reference is formed, as an argument included | corrected by item 817: `locHolds` reads each subscript below its base's `len` (`Loc.boundedAt`), and `callArgsMatch` reads the call's arguments by it, so the call's step is the first not to realize its node; `pastLen` is the same bound at a formation |
 | `unreachedBelow`: `f(&e, &e.0[1])`, `f`'s row writes `p^` only, and `f` assigns `e`'s other variant | `FramesAgree`, by `argsHeld`, at `main`'s frame while `f` runs | `argsHeld` speaks of every reference parameter, and `fitsIn` of those the row reaches | corrected by item 819: the clause for waiting frames reads only the references the frames hold (`waitsHeld`, below), and no frame of the run fails to agree |
 | `updateUnderRef`: `s = &x`, then `set x = f(move x)` | `FramesAgree` and `StaticValidityIsRefValid`, by block D's `RowEventsAgree` at the update's node | the analysis keeps a reference at an update's target [OP-12], and the machine's step consumes the target, which ends the reference by the trace [REF-2] | OP-12 says the update's effect is a write of its target, with no program point between the old value's entry and the commit, and `programArgsApart` keeps every other argument apart from the target; so the reference is kept, and what departs is the record of a consumption of the target, or `refValid`'s reading of it |
@@ -13312,7 +13318,9 @@ the current store:
 3. Types. Each place a frame's reference selects is the part of its
    reference's type in the own-mode binding it is rooted at (`typedAt`,
    `typeAtPath`), or is rooted at a named constant, which no step writes
-   (`Access.admitted`) and whose fit the constants premise gives. `fitsIn` and block G's clause say the place holds a value of
+   (`Access.admitted`) and whose fit the constants premise gives, or is a
+   descriptor word that the reference may name and only reads (`wordTyped`,
+   [LEAN-L4/1897.md](LEAN-L4/1897.md)). What follows is of a part. `fitsIn` and block G's clause say the place holds a value of
    the reference's type, which a value of another type may also be (a window
    with no element is of every window type's shape), so they do not give that
    a value written there keeps the containing values of their types' shapes.
@@ -14516,8 +14524,8 @@ parameters, the bounds of each path in the store the row leaves, and a
 second argument for measure entries from the accesses of `pop`. None of
 this was proved here. It would be a statement that no write of a live
 call lands on a descriptor word, kept by an induction over every kind of
-step. Decision `lean-model-leaves-references-to-descriptor-words-out`
-records that form as refused for the frame invariant.
+step. Decision `l4-references-to-measures-are-only-read` records that
+form as refused for the frame invariant.
 
 The alternative is to state the cover against the store the calling row
 left. EFF-5 of the draft gives each index of a substituted path its value

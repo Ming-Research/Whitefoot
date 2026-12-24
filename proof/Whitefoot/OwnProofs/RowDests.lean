@@ -251,12 +251,13 @@ private theorem dest_held (respects : Respects d k) (hq : q ∈ d.ctl.pendingDes
 /-- An entry target lies under a place that has its type's shape when the row
 starts. -/
 private theorem target_shape (d : RowContext C P Ty) {a : Place} (mem : a ∈ rowHoles d.m.store d.b d.f.act [])
-    (typed : ∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d) w = some t) (root : w.root = a.root) :
+    (typed : ∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d) w = some t) (under : a.covers w = true) :
     ∃ x U, x.covers a = true ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d) x = some U ∧
       holdsFitExcept d.R.tc d.m.store U x [] = true := by
+  have root : w.root = a.root := (ov_covers_iff.mp under).1
+  obtain ⟨t, address⟩ := typed
   by_cases const : ∃ c, a.root = .constant c
   · obtain ⟨c, eq⟩ := const
-    obtain ⟨t, address⟩ := typed
     unfold RowEdit.addressTy at address
     rw [root, eq] at address
     obtain ⟨T, decl, _⟩ := Option.bind_eq_some_iff.mp address
@@ -264,7 +265,8 @@ private theorem target_shape (d : RowContext C P Ty) {a : Place} (mem : a ∈ ro
       by simp [RowEdit.addressTy, decl, RowEdit.route],
       constant_fit_of d (ConstantsKept.ConstsSame.refl _) decl⟩
   · obtain ⟨U, typedA, fit⟩ := EntryOccupancy.entry_fit d mem
-    exact ⟨a, U, ov_covers_refl a, CallFill.address_of_typed (fun c eq => const ⟨c, eq⟩) typedA, fit⟩
+    exact ⟨a, U, ov_covers_refl a, 
+      address_of_placed (fun c eq => const ⟨c, eq⟩) typedA address under, fit⟩
 
 /-- A place the row's control writes later is above no kept place, where it
 covers a typed address that is below it or has a type with parts. -/
@@ -274,11 +276,10 @@ theorem dest_above (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (out
     (plain : (d.R.tc.primitive T || d.R.tc.handle T) = false ∨ q.path.length < w.path.length) : False := by
   have notOwn : ∀ y, q ≠ Place.binding d.f.act y := fun y eq => outside.own y (congrArg Place.root eq)
   have held := (dest_held respects hq kept above lt).resolve_left fun ⟨y, eq⟩ => notOwn y eq
-  obtain ⟨e, he, _, r, hr, over⟩ := outside.entry (dest_origin d hq)
-  obtain ⟨a, mem, rfl, _⟩ := entry_hole d he hr []
+  obtain ⟨e, he, writes, r, hr, over⟩ := outside.entry (dest_origin d hq)
+  obtain ⟨a, mem, rfl, _⟩ := entry_hole d he writes hr []
   have top := ov_covers_trans (ov_covers_below a _) over
-  have rootA : w.root = a.root := (ov_covers_iff.mp cover).1.trans (ov_covers_iff.mp top).1
-  obtain ⟨x, U, coverA, addressX, fit⟩ := target_shape d mem ⟨T, address⟩ rootA
+  obtain ⟨x, U, coverA, addressX, fit⟩ := target_shape d mem ⟨T, address⟩ (ov_covers_trans top cover)
   have start := above_parts (lawful d.toRowRun) fit addressX (ov_covers_trans coverA top) address cover plain held
   obtain ⟨v, value, parts⟩ := (final_chain respects).sameHead kept above lt
     (Q := fun h => ∃ v, h = some (.owned v) ∧ slotsPart v = true) (fun same old => by
