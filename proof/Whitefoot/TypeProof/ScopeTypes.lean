@@ -108,22 +108,34 @@ theorem ArgumentType.element (h : ArgumentType inv ctx nc t) :
   · exact ArgumentType.run.mp h
   · exact ArgumentType.unit
 
-theorem ArgumentType.option (program : ProgramInventory inv) (h : ArgumentType inv ctx nc t) :
-    ArgumentType inv ctx nc (Ty.option t) := by
-  obtain ⟨own, eq⟩ := program
-  have found : (inv.find? (.prelude "Option")).map (fun d => (d.tparams.length, d.cparams, d.fparams)) =
-      some (1, 0, 0) := by
-    unfold Inventory.find?
-    rw [eq]
-    rfl
+/-- A prelude type of one type parameter and no other, at an argument type. -/
+private theorem ArgumentType.prelude {name : String}
+    (found : (inv.find? (.prelude name)).map (fun d => (d.tparams.length, d.cparams, d.fparams)) =
+      some (1, 0, 0)) (h : ArgumentType inv ctx nc t) :
+    ArgumentType inv ctx nc (.named (.prelude name) [t] [] []) := by
   obtain ⟨d, hd, e⟩ := Option.map_eq_some_iff.mp found
   obtain ⟨nt, rest⟩ := Prod.mk.inj e
   obtain ⟨nc', nf⟩ := Prod.mk.inj rest
-  show ArgumentType inv ctx nc (.named (.prelude "Option") [t] [] [])
   refine ArgumentType.named ⟨d, hd, nt.symm, .inl nc'.symm, nf.symm⟩ ?_ (by simp) (by simp)
   intro u hu
   obtain rfl := List.mem_singleton.mp hu
   exact h
+
+theorem ArgumentType.option (program : ProgramInventory inv) (h : ArgumentType inv ctx nc t) :
+    ArgumentType inv ctx nc (Ty.option t) := by
+  obtain ⟨own, eq⟩ := program
+  refine ArgumentType.prelude (name := "Option") ?_ h
+  unfold Inventory.find?
+  rw [eq]
+  rfl
+
+theorem ArgumentType.entries (program : ProgramInventory inv) (h : ArgumentType inv ctx nc t) :
+    ArgumentType inv ctx nc (Ty.entries t) := by
+  obtain ⟨own, eq⟩ := program
+  refine ArgumentType.prelude (name := "Entries") ?_ h
+  unfold Inventory.find?
+  rw [eq]
+  rfl
 
 namespace Scope
 
@@ -477,13 +489,14 @@ structure Rules (inv : Inventory) (P : Ty → Prop) : Prop where
   first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs) → P u
   run : ∀ {b t}, P (.run b t) → P t
   option : ∀ {t}, P t → P (Ty.option t)
+  entries : ∀ {t}, P t → P (Ty.entries t)
   field : ∀ {t name variant u ro owner}, P t →
     fieldOf inv t name variant = some (u, ro, owner) → P u
 
 private theorem domainRules (sc : NameScope) (decls : Declarations inv) :
     Rules inv (domain sc inv) := by
   refine ⟨ArgumentType.unit, ArgumentType.u64, ?_, fun h => ArgumentType.run.mp h,
-    fun h => ArgumentType.option decls.1 h,
+    fun h => ArgumentType.option decls.1 h, fun h => ArgumentType.entries decls.1 h,
     fun h get => field decls h get⟩
   intro id u ts cs fs h
   exact ⟨(applied_named.mp h.1).2.1 _ List.mem_cons_self, (scoped_named.mp h.2).1 _ List.mem_cons_self⟩
@@ -567,15 +580,17 @@ private theorem Rules.element (rules : Rules inv P) {t : Ty} (h : Target P t) :
   · exact h
   · exact rules.unit
 
-private theorem Rules.subscript (rules : Rules inv P) {t : Ty} {page : Bool} (h : Target P t) :
-    Target P (subscriptType inv page t) := by
+private theorem Rules.subscript (rules : Rules inv P) {t : Ty} {page keySet : Bool} (h : Target P t) :
+    Target P (subscriptType inv page keySet t) := by
   unfold subscriptType
   dsimp only
   split
   · exact rules.element h
   split
   · split
-    · exact rules.option (rules.first h)
+    · split
+      · exact rules.entries (rules.first h)
+      · exact rules.option (rules.first h)
     · exact rules.unit
   · exact rules.target (rules.element h)
 
@@ -593,9 +608,9 @@ private def placeOK (P : Ty → Prop) (acc : PlaceAcc) : Prop :=
   PlaceMode P acc.1.mt
 
 set_option maxHeartbeats 3000000 in
-private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
+private theorem place {p : PlaceW} {how : PlaceUse} (rules : Rules cx.inv P)
     (roots : Roots P cx.sc pt p) (locals : Valid P cx.locals) :
-    Returns (placeTy cx pt p writing) (WhenSome fun pl => PlaceMode P pl.mt) := by
+    Returns (placeTy cx pt p how) (WhenSome fun pl => PlaceMode P pl.mt) := by
   unfold placeTy
   dsimp only
   refine returnsAfter fun _ => ?_

@@ -198,12 +198,19 @@ theorem known_leaf {t : Ty} (h : t.namedIn = []) : Known rel t := by
 
 theorem known_param (j : Nat) : Known rel (.param j) := known_leaf rfl
 
-theorem known_option (opt : rel (.prelude "Option")) {v : Ty} (hv : Known rel v) :
-    Known rel (Ty.option v) := by
-  show Known rel (.named (.prelude "Option") [v] [] [])
-  refine known_named.mpr ⟨opt, fun t ht => ?_⟩
+theorem known_prelude {name : String} (id : rel (.prelude name)) {v : Ty} (hv : Known rel v) :
+    Known rel (.named (.prelude name) [v] [] []) := by
+  refine known_named.mpr ⟨id, fun t ht => ?_⟩
   rw [List.mem_singleton.mp ht]
   exact hv
+
+theorem known_option (opt : rel (.prelude "Option")) {v : Ty} (hv : Known rel v) :
+    Known rel (Ty.option v) :=
+  known_prelude opt hv
+
+theorem known_entries (entries : rel (.prelude "Entries")) {v : Ty} (hv : Known rel v) :
+    Known rel (Ty.entries v) :=
+  known_prelude entries hv
 
 theorem known_subst {σ : List Ty} {ρ : List CArg} {φ : List FnTy} (args : ∀ u ∈ σ, Known rel u) :
     ∀ t : Ty, Known rel t → Known rel (t.subst σ ρ φ) := by

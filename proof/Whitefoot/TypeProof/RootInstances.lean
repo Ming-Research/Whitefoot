@@ -395,7 +395,7 @@ theorem stepsEq (p : PlaceW) : typedSteps (withLocals cx L) pt p = typedSteps (w
       | ok found => simp only [baseEq same get]
   simp only [typedSteps, each]
 
-theorem placeEq (p : PlaceW) (w : Bool) :
+theorem placeEq (p : PlaceW) (w : PlaceUse) :
     placeTy (withLocals cx L) pt p w = placeTy (withLocals cx L') pt p w := by
   simp only [placeTy, wSc, wInv, stepsEq same, ↓boolBranch]
   cases get : lookup cx.sc (placeBaseUse p pt) with

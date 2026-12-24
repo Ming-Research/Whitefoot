@@ -638,7 +638,7 @@ def StorageCell.ownAllocations : StorageCell → Option Nat
 -- spec TYPE-12 e889ff152913657a
 -- spec TYPE-12 f95f898a8c4805b4
 -- spec TYPE-12 ef1a974d549aa7b7
--- spec TYPE-12 6d46eca21eb3bea9
+-- spec TYPE-12 06ef8ab1edc13465
 -- spec TYPE-12 565263f63c747a84
 /-- The slot a subscript at logical offset `i` selects: slot (`head` + i) mod
 `cap` of a window, `head` being zero where the row gives no `head` measure;

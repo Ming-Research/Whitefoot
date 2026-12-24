@@ -369,9 +369,9 @@ theorem missesEq {p : PlaceW} (R : Reads key a cx.sc ia cx.inv) :
   exact congrArg (List.filterMap · _) (funext each)
 
 set_option maxHeartbeats 3000000 in
-theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
+theorem placeKnown {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)
     (L : KnownLocals key cx.locals) :
-    Returns (placeTy cx pt p writing) (WhenSome fun pl => KnownMT key pl.mt) := by
+    Returns (placeTy cx pt p how) (WhenSome fun pl => KnownMT key pl.mt) := by
   have A := R.inv
   unfold placeTy
   dsimp only
@@ -398,9 +398,9 @@ theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.in
     · exact True.intro
 
 set_option maxHeartbeats 3000000 in
-theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
+theorem placeEq {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)
     (L : KnownLocals key cx.locals) :
-    placeTy (lift a ia cx) pt p writing = placeTy cx pt p writing := by
+    placeTy (lift a ia cx) pt p how = placeTy cx pt p how := by
   have A := R.inv
   unfold placeTy
   simp only [lift_sc, lift_inv, R.single (placeBaseUse p pt) rfl, missesEq R, stepsEq R,
@@ -523,17 +523,17 @@ theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals ke
   | read p => simp only [atomTy, placeEq R L]
   | move p => simp only [atomTy, placeEq R L]
   | borrow p =>
-    have known : ∀ (q : PlaceW) t r,
-        (Id.run ((placeTy cx pt q false).run {})).1 = some ⟨.owned t, r⟩ → Known key t := by
-      intro q t r h
-      have k := (placeKnown (pt := pt) (p := q) (writing := false) R L).run {}
-      change ((placeTy cx pt q false).run {}).1 = _ at h
+    have known : ∀ (q : PlaceW) (how : PlaceUse) t r,
+        (Id.run ((placeTy cx pt q how).run {})).1 = some ⟨.owned t, r⟩ → Known key t := by
+      intro q how t r h
+      have k := (placeKnown (pt := pt) (p := q) (how := how) R L).run {}
+      change ((placeTy cx pt q how).run {}).1 = _ at h
       rw [h] at k
       exact k
     simp only [atomTy, placeEq R L, lift_inv]
     repeat' first
       | with_reducible rfl
-      | rw [judgeMsr1Borrow_eq A (known _ _ _ ‹_›)]
+      | rw [judgeMsr1Borrow_eq A (known _ _ _ _ ‹_›)]
       | split
 
 /-! ## Congruences of runs -/

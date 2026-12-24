@@ -448,24 +448,48 @@ def offsetMT : Ty → MT
   | .run p e => .ref (.run p e)
   | t => .owned t
 
+/-- Whether an offset is a key-set place [SHARE-2]. -/
+def MT.isKeySet : MT → Bool
+  | .owned t => t == keySetTy
+  | _ => false
+
+/-- How a whole place is used: whether it is written, and the use that a
+subscript ending it has. -/
+structure PlaceUse where
+  writing : Bool := false
+  subscript : SubscriptUse := .other
+
+/-- How the place a step selects is used: by the steps after it, or, where it
+ends the place, as the whole place is. -/
+def useBefore (rest : List PStep) (whole : SubscriptUse) : SubscriptUse :=
+  match rest with
+  | [] => whole
+  | .index _ :: _ => .subscriptBase
+  | .field "len" :: _ => .lengthBase
+  | _ => .other
+
 -- spec OP-4 8a25a4d6f250f9db
 -- spec OP-4 21ab60044be41602
 -- spec OP-4 445ae202521628bf
-/-- OP-4's conditions on a subscript's types: a base whose cell admits no
-subscript, and an offset outside its cell's offset types, reported at the
-offset. A reference to a value the cell admits is TYPE-7's. The view gives a
-selector no site of its own, so the first of the two stands at the offset
-too. The bounds obligation, a run selector's use and the position of a
-key-set place are `judgeOp4`'s. An offset with no type has its own report. -/
-def subscriptFault (inv : Inventory) (t : Ty) (i : IndexW) (offset : Option MT) : Option Rejection :=
+/-- OP-4's conditions on a subscript's types and position: a base whose cell
+admits no subscript, a run selector or a key-set offset in a position
+`positionFault` refuses, and an offset outside its cell's offset types. A
+reference to a value the cell admits is TYPE-7's. The view gives a selector no
+site of its own, so a failure there stands at the offset. The bounds
+obligation is `judgeOp4`'s. An offset with no type has its own report. -/
+def subscriptFault (inv : Inventory) (page : Bool) (t : Ty) (use : SubscriptUse) (i : IndexW)
+    (offset : Option MT) : Option Rejection :=
   let op4 (at_ : String) (f : SubscriptFailure) : Option Rejection :=
     (Verdict.reject "OP-4" .semantic at_ (.subscript f) (some .given)).toRejection i.site
   match offsetTypes inv t with
   | none => op4 "selector" (.noSubscript t)
   | some types =>
-    offset.bind fun mt =>
-      if types.any fun u => (offsetMT u).agrees mt then none
-      else (referenceFault i.expr types.contains none mt).or (op4 "offset" (.offset types))
+    match positionFault types (subscriptSelectsRun inv page t) (offset.any MT.isKeySet) use with
+    | some (at_, f) => op4 at_ f
+    | none =>
+      offset.bind fun mt =>
+        if types.any fun u => (offsetMT u).agrees mt then none
+        else (referenceFault i.expr types.contains none mt).or (op4 "offset" (.offset types))
 
 -- spec TYPE-5 dc54966e6daff01b
 -- spec TYPE-5 3cf191879aa21a64
@@ -511,12 +535,13 @@ referent's type, and after a reference to a run the run, admitted only as
 the base of an element subscript, a range step or its length measure. A
 window part is a name rules read, never a place a program forms, and the
 page selector `pages` is admitted as the base of its length measure or of a
-page subscript. `writing` marks an assignment's target, where a step
-through a readonly field not ordinary there, or through a measure, is
-TYPE-2's condition 3. A step from a place whose declared type does not read
+page subscript. `how` says how the whole place is used: an assignment's
+target is written, and there a step through a readonly field not ordinary
+there, or through a measure, is TYPE-2's condition 3; the use of a subscript
+that ends the place is OP-4's. A step from a place whose declared type does not read
 selects a place with no type either, and so does an offset atom with no
 type, whose name `offsetMisses` reports or whose binding no statement typed. -/
-def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option PlaceTy) := do
+def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option PlaceTy) := do
   let use := placeBaseUse p pt
   emitAll .resolution (offsetMisses cx.sc pt p)
   let steps := typedSteps cx pt p
@@ -547,7 +572,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
             ok := false
           | .field name, .owned t =>
             if windowParts.contains name && isWindow cx.inv t then
-              emit .semantic (plainRej "TYPE-10" p.site [name, if writing then "write" else "read"])
+              emit .semantic (plainRej "TYPE-10" p.site [name, if how.writing then "write" else "read"])
               ok := false
             else if name == "pages" && hasPages cx.inv t then
               match rest.head? with
@@ -559,7 +584,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
               match fieldOf cx.inv t name with
               | some (ft, ro, owner) =>
                 note cx.sc owner (fun r => .field r name) p.site
-                if writing && ro && !readonlyOrdinary cx.sc.m owner then
+                if how.writing && ro && !readonlyOrdinary cx.sc.m owner then
                   emit .semantic (condRej "TYPE-2" 3 p.site [owner.text, name])
                   ok := false
                 else cur := { cur with mt := fieldMode cx.inv t name none ft }
@@ -567,7 +592,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                 match t with
                 | .run _ _ =>
                   if name == "len" then
-                    if writing then
+                    if how.writing then
                       emit .semantic (condRej "TYPE-2" 3 p.site [t.text, name])
                       ok := false
                     else cur := { cur with mt := .owned Ty.u64 }
@@ -576,7 +601,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                     ok := false
                 | _ =>
                   if (measuresOf cx.inv t).any (·.name == name) || name == "len" && rest.isEmpty && (measuresOf cx.inv t).any (·.name == "pages.len") then
-                    if writing then
+                    if how.writing then
                       emit .semantic (condRej "TYPE-2" 3 p.site [t.text, name])
                       ok := false
                     else cur := { cur with mt := .owned Ty.u64 }
@@ -592,12 +617,14 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
               emit .semantic (condRej "TYPE-5" 3 p.site [t.text, s!"{v}.{f}"])
               ok := false
           | .index i, .owned t =>
-            match subscriptFault cx.inv t i (x.2.headD none) with
+            let page := endsInPages (p.steps.take k) t
+            let offset := x.2.headD none
+            match subscriptFault cx.inv page t (useBefore rest how.subscript) i offset with
             | some r =>
               emit .semantic r
               ok := false
             | none =>
-              cur := { cur with mt := .owned (subscriptType cx.inv (endsInPages (p.steps.take k) t) t) }
+              cur := { cur with mt := .owned (subscriptType cx.inv page (offset.any MT.isKeySet) t) }
           | .range lo hi, .owned t =>
             match endpointFaults [lo, hi] x.2 with
             | [] => cur := { cur with mt := .owned (rangeType cx.inv t) }
@@ -644,7 +671,7 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
       | some ty => pure (some (.owned ty))
       | none => pure none
   | .read p | .move p => do
-    match ← placeTy cx pt p false with
+    match ← placeTy cx pt p {} with
     | some { mt := .owned (.run pg e), .. } =>
       emit .semantic (condRej "TYPE-7" 2 p.site [(Ty.run pg e).text])
       pure none
@@ -661,11 +688,12 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
       | _ => none
     if let some (steps, name) := measured then
       let base : PlaceW := { p with steps := steps }
-      match (Id.run ((placeTy cx pt base false).run {})).1 with
+      let use := useBefore (p.steps.drop steps.length) .other
+      match (Id.run ((placeTy cx pt base { subscript := use }).run {})).1 with
       | some { mt := .owned t, .. } =>
         if let some r := (judgeMsr1Borrow cx.inv t name).toRejection p.site then emit .semantic r
       | _ => pure ()
-    match ← placeTy cx pt p false with
+    match ← placeTy cx pt p { subscript := .borrowPlace } with
     | some { mt := .owned (.run pg e), .. } =>
       if p.selectsRun then pure (some (.ref (.run pg e)))
       else
@@ -873,7 +901,7 @@ def checkArgs (cx : TCtx) (pt : Point) (formals : List (String × MT)) (row : Li
     match a, fp.2 with
     | .borrow pl, .ref _ | .borrow pl, .unread true =>
       if rowWrites row fp.1 then
-        match ← placeTy cx pt pl true with
+        match ← placeTy cx pt pl { writing := true, subscript := .borrowPlace } with
         | some t =>
           if t.root == .constItem then modify fun s => { s with constWrites := s.constWrites ++ [(pl.base, pl.site)] }
           modify fun s => { s with writes := s.writes ++ [{ pt, place := pl }] }
@@ -1382,7 +1410,7 @@ def rootGiven (sc : NameScope) (pt : Point) (p : PlaceW) (borrowed : Bool) : Giv
 /-- The barrier the steps of a place cross themselves: the rejection its
 typing gives when it is written. -/
 def crossed (cx : TCtx) (pt : Point) (p : PlaceW) : List Barrier :=
-  ((Id.run ((placeTy cx pt p true).run {})).2.staged.filter (·.2.rule == "TYPE-2")).map (.through ·.2.payload)
+  ((Id.run ((placeTy cx pt p { writing := true }).run {})).2.staged.filter (·.2.rule == "TYPE-2")).map (.through ·.2.payload)
 
 /-- Whether an expression reads a place through a reference. -/
 def Modules.ExprW.throughReference : ExprW → Bool
@@ -1580,7 +1608,7 @@ can reject the target instead (`judgeWrites`). A reference variable
 whose declared type does not read has no pair to state in a report. -/
 def assignTy (cx : TCtx) (pt : Point) (target : PlaceW) (e : ExprW) (rootLive : Bool) : TM Unit := do
   let rhs ← exprTy cx pt e
-  match ← placeTy cx pt target true with
+  match ← placeTy cx pt target { writing := true } with
   | none => pure ()
   | some pl =>
     if pl.root == .constItem then
@@ -1735,7 +1763,7 @@ field type at the operand's arguments, with owned mode. -/
 def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.Path)
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
     TM (List ((String × Point × ScopeKey) × LocalTy)) := do
-  let operand ← placeTy cx (some i) src false
+  let operand ← placeTy cx (some i) src {}
   let use : NameUse := { path := q, domain := .constructor, admits := [.structCtor], role := "destructuring type name",
                          point := some i, site }
   match lookup cx.sc use with

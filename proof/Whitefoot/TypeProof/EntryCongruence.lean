@@ -368,8 +368,8 @@ private theorem stepsEq (pt : Point) (pl : PlaceW) :
     cases i <;> simp only [indexMT, cxScope, lookupEq, baseEq]
   simp only [typedSteps, each]
 
-private theorem placeEq (pt : Point) (pl : PlaceW) (writing : Bool) :
-    placeTy (inContext es cx) pt pl writing = placeTy cx pt pl writing := by
+private theorem placeEq (pt : Point) (pl : PlaceW) (how : PlaceUse) :
+    placeTy (inContext es cx) pt pl how = placeTy cx pt pl how := by
   simp only [placeTy, offsetMisses, cxScope, lookupEq, baseEq, stepsEq, cxInv, noteEq,
     scModule, ↓boolBranch]
 

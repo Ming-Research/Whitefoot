@@ -105,7 +105,7 @@ private theorem steps_append (more : Locals) (p : PlaceW) (pt : Point) :
 set_option maxHeartbeats 1200000 in
 /-- Only the lookups of the base and of the offsets read the table. Once each
 is known even the effects of the place's steps agree. -/
-private theorem place_append (more : Locals) (p : PlaceW) (pt : Point) (w : Bool) :
+private theorem place_append (more : Locals) (p : PlaceW) (pt : Point) (w : PlaceUse) :
     placeTy { cx with locals := cx.locals ++ more } pt p w = placeTy cx pt p w ∨
     Returns (placeTy cx pt p w) (· = none) := by
   rcases steps_append (cx := cx) more p pt with same | missing
@@ -160,13 +160,13 @@ theorem Extends.atom (h : Extends cx last) {a : AtomW} {t : Ty}
     cases empty
   | read p | move p =>
     rw [atomTy] at get ⊢
-    rcases place_append (cx := cx) more p pt false with same | empty
+    rcases place_append (cx := cx) more p pt {} with same | empty
     · rw [same]
       exact get
     · have gone : ∀ f : Option PlaceTy → TM (Option MT), f none = pure none →
-          ((placeTy cx pt p false >>= f).run {}).1 = none := by
+          ((placeTy cx pt p {} >>= f).run {}).1 = none := by
         intro f start
-        change ((f ((placeTy cx pt p false).run {}).1).run ((placeTy cx pt p false).run {}).2).1 = none
+        change ((f ((placeTy cx pt p {}).run {}).1).run ((placeTy cx pt p {}).run {}).2).1 = none
         rw [empty.run {}, start]
         rfl
       have bad := (gone _ (by rfl)).symm.trans get

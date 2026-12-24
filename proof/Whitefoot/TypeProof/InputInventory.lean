@@ -13,7 +13,7 @@ from `ModuleTables`' own lemmas over `Head`. -/
 
 namespace Kernel.L3.InputInventory
 
-open ModuleTables (Known Head known_named known_run known_leaf known_option known_element)
+open ModuleTables (Known Head known_named known_run known_leaf known_option known_entries known_element)
 
 variable {key : DeclId → Prop}
 
@@ -126,26 +126,34 @@ theorem fieldOf_known {t : Ty} (h : Known key t) {name : String} {v : Option Str
 theorem offsetTypes_eq {t : Ty} (h : Known key t) : offsetTypes ia t = offsetTypes ib t := by
   simp only [offsetTypes, A.row t h]
 
-theorem subscriptFault_eq {t : Ty} (h : Known key t) (i : Modules.IndexW) (offset : Option MT) :
-    subscriptFault ia t i offset = subscriptFault ib t i offset := by
-  simp only [subscriptFault, offsetTypes_eq A h]
+theorem subscriptSelectsRun_eq {t : Ty} (h : Known key t) (page : Bool) :
+    subscriptSelectsRun ia page t = subscriptSelectsRun ib page t := by
+  simp only [subscriptSelectsRun, A.row t h]
+
+theorem subscriptFault_eq {t : Ty} (h : Known key t) (page : Bool) (use : SubscriptUse)
+    (i : Modules.IndexW) (offset : Option MT) :
+    subscriptFault ia page t use i offset = subscriptFault ib page t use i offset := by
+  simp only [subscriptFault, offsetTypes_eq A h, subscriptSelectsRun_eq A h]
 
 theorem hasPages_eq {t : Ty} (h : Known key t) : hasPages ia t = hasPages ib t := by
   simp only [hasPages, A.row t h]
 
-theorem subscriptType_eq {t : Ty} (h : Known key t) (page : Bool) :
-    subscriptType ia page t = subscriptType ib page t := by
-  simp only [subscriptType, A.row t h, A.element t h]
+theorem subscriptType_eq {t : Ty} (h : Known key t) (page keySet : Bool) :
+    subscriptType ia page keySet t = subscriptType ib page keySet t := by
+  simp only [subscriptType, subscriptSelectsRun_eq A h, A.row t h, A.element t h]
 
-theorem subscriptType_known {t : Ty} (h : Known key t) {page : Bool} :
-    Known key (subscriptType ib page t) := by
+theorem subscriptType_known {t : Ty} (h : Known key t) {page keySet : Bool} :
+    Known key (subscriptType ib page keySet t) := by
   unfold subscriptType
   dsimp only
   split
   · exact known_run.mpr (element_known h)
   split
   · split
-    · exact known_option (A.prelude "Option") ((known_named.mp h).2 _ List.mem_cons_self)
+    · have value := (known_named.mp h).2 _ List.mem_cons_self
+      split
+      · exact known_entries (A.prelude "Entries") value
+      · exact known_option (A.prelude "Option") value
     · exact known_unit
   · exact element_known h
 
