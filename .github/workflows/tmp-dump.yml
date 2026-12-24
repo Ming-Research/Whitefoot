@@ -27,3 +27,7 @@ jobs:
           awk '/^#guard/{skip=1; next} skip && /^[ \t]/{next} {skip=0; print}' Fixtures/DerivedObligationsTesting.lean > "$RUNNER_TEMP/dump.lean"
           cat tmp-dump.lean.in >> "$RUNNER_TEMP/dump.lean"
           lake env lean "$RUNNER_TEMP/dump.lean" 2>&1 | cut -c1-900
+      - name: Build the proofs
+        working-directory: proof
+        run: |
+          perl ../.github/run-check.pl tmp-build lake build Whitefoot.ObligationProblem.DerivesProof > "$RUNNER_TEMP/log2" 2>&1 || { grep -A40 '^error\|^warning' "$RUNNER_TEMP/log2" | cut -c1-600 | head -n 300; exit 1; }

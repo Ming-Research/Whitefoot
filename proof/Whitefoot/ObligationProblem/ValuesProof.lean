@@ -361,10 +361,11 @@ theorem ranges_valued {τ : RelSetting} {f : RelFrame τ} {c : RangeClause}
   | k + 1, hk => by
     have hb := List.getElem?_eq_getElem hk
     have h1 := h k hk (ranges_valued h k (Nat.le_of_succ_le hk))
-    have h2 : ReadMapProof.Owed τ f { name := "", binders := c.binders.take k, guards := [],
-        concl := match c.binders[k]? with
-          | some b => [.cmp .le b.lo b.lo, .cmp .le b.hi b.hi]
-          | none => [] } := h1
+    have h2 : ReadMapProof.Owed τ f
+        { name := "", binders := c.binders.take k, guards := [],
+          concl := match c.binders[k]? with
+            | some b => [.cmp .le b.lo b.lo, .cmp .le b.hi b.hi]
+            | none => [] } := h1
     rw [hb] at h2
     rw [List.take_add_one, hb]
     refine each_snoc _ _ (ReadMapProof.eachTuple_mono (fun g hg => ?_) _ _ h2)

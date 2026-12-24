@@ -66,7 +66,7 @@ partial def ver (v : Nat) : String := match E.vers[v]? with
 partial def aff (e : Der.Affine) : String :=
   String.intercalate " + " ((if e.const == 0 then [] else [toString e.const]) ++ e.coeffs.map fun (a, c) => if c == 1 then at_ a else s!"{c}*{at_ a}")
 partial def path (p : List Der.Step) : String := String.join (p.map fun
-  | .sel n => "." ++ lab n
+  | .sel n => "." ++ lab E n
   | .sub e => s!"[{aff e}]")
 end
 partial def lit : Der.Lit → String
