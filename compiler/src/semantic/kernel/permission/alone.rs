@@ -29,11 +29,12 @@
 //! without, and a member whose obligations and accesses need no other member
 //! computes the same overlapped as in order.
 //!
-//! A copy holds no fact that the walk of the whole function in order does not,
-//! so where that walk found the facts not contradictory no walk of a member
-//! asks again, however many layers are around it. A function where few
-//! statements are inside several members is not walked for that first: each
-//! walk of a member then asks itself.
+//! What a copy holds is what the walk of the whole function in order does, or
+//! less, or the same of the values from before a layer. So where that walk
+//! found the facts not contradictory no walk of a member asks again, however
+//! many layers are around it: not to ask leaves a state weaker and never
+//! wrong. A function where few statements are inside several members is not
+//! walked for that first: each walk of a member then asks itself.
 //!
 //! An obligation of a member that cannot be judged is not proved, so its
 //! layer has no permission.
