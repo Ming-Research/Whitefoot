@@ -87,6 +87,25 @@ fn entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set() {
     }
 }
 
+/// [PAR-3] the first name of a certificate is the lower iteration, so a pair
+/// of accesses is judged twice, each access once in the lower one: the read of
+/// the next element meets the write only where the reader is the lower. The
+/// pair is met in both source orders, since either alone would be right by the
+/// place of the write in the body.
+#[test]
+fn a_certificate_judges_each_pair_with_either_access_in_the_lower_iteration() {
+    let (write, read) = ("    set v^[i] = i;\n", "    let next = v^[i + 1_u64];\n");
+    for body in [[write, read].concat(), [read, write].concat()] {
+        let source = format!(
+            "fn probe(v: &[u64], count: u64) -> r: unit writes(v) contract {{\n  requires count < v^.len;\n}} {{\n  for (\n    i in 0_u64..count,\n    apart(a, b) {{\n    }}\n  ) {{\n{body}  }}\n  return unit;\n}}\n"
+        );
+        let record = judged(&source, "probe");
+        let counted = certified(&record);
+        assert!(matches!(counted.apart, Some(Apart::Rejects { .. })), "{source}\n{}", report(&record));
+        assert!(!matches!(counted.verdict, Verdict::Granted), "{source}\n{}", report(&record));
+    }
+}
+
 /// Each round fills its own row of `words` elements with its own number, a
 /// width known only when the program runs.
 const ROWS: &str = "fn fill(out: &[u64], value: u64) -> r: unit writes(out) {
