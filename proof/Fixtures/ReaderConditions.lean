@@ -57,6 +57,10 @@ def listed : Callee → Callee
   | .exchange => .exchange
   | .object op => .object op
 
+theorem listed_text {c : Callee} {why : String} (h : listed c = .unresolved why) : why = "a call with no callee" := by
+  cases c <;> simp only [listed, Callee.unresolved.injEq, reduceCtorEq] at h
+  exact h.symm
+
 /-- The first overlap case's parameters, the operation table unchanged, with
 name resolution and the forwarding outcome giving listed reasons. -/
 def listedParams : RowParams := { overlapCaseParams with
@@ -72,8 +76,7 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
     · exact table_texts h
   callee := by
     intro path why h
-    have h : listed (overlapCaseParams.callee src path) = .unresolved why := h
-    cases overlapCaseParams.callee src path <;> cases h
+    rw [listed_text (c := overlapCaseParams.callee src path) h]
     decide +kernel
   outcome := by
     intro v why h
