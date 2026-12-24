@@ -14,7 +14,7 @@ In the draft, its Lean model and the new derivation, open items' cases are tried
 - rejected: an agent proposed trying every combination of cases while a problem has at most a fixed number of open items; the overseer rejected it for the owner, because measured problems have up to 55, and one unrelated fact more could refuse an accepted program.
 
 ### decision every-conditional-fact-is-tried
-Every instance whose condition is undecided is an open item under decision cases-are-tried-two-deep, a function result's `when` clause as well as a range fact's.
+Every conclusion of an instance that takes part and has an undecided premise is an open item under decision cases-are-tried-two-deep, a function result's `when` clause as well as a range fact's.
 - rejected: an agent proposed trying only range facts' instances, less checking work; the owner rejected it, because the rule would need a case of its own for them and a call provable in both ways would first need an `if`.
 
 ### decision an-exclusive-or-gives-its-parity
