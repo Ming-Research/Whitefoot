@@ -227,16 +227,16 @@ static inline wf_cmap_user *table_user(wf_cmap *map) { return wf_cmap_user_at(ma
 
 /* [WAIT-2] A statement's first take of a map is a wait like one of an
  * object, so it lets the driver's other contexts run when the monitor asks:
- * once, while the statement holds nothing and no take is under way. The two
- * takes below ask only whether the run's word has moved, and leave the rest
- * to a function of its own, which they end in: every statement on a map
- * passes there, and a call it returned from would have it save registers. */
+ * once, while the statement holds nothing and no take is under way. */
 static inline int first_passes(uint32_t flags, uint32_t stage, void *frame) {
     return (flags & WF_TABLE_FIRST) != 0 && stage == 0 && wf__context_pass(frame);
 }
 
-static inline void *table_take(wf_cmap *map, const unsigned char *key, uint64_t length, uint32_t flags,
-                               wf_table_entry *entry, void *frame) {
+void *wf__table_lock_entry(void *table, const unsigned char *key, uint64_t length, uint32_t flags,
+                           wf_table_entry *entry, void *frame) {
+    wf_cmap *map = (wf_cmap *)table;
+    if (first_passes(flags, entry->inner.stage, frame))
+        return NULL;
     wf_cmap_user *u = table_user(map);
     int held = wf_cmap_holds_whole(map);
     int stable_absence = (flags & WF_TABLE_STAYS_ABSENT) != 0;
@@ -246,22 +246,6 @@ static inline void *table_take(wf_cmap *map, const unsigned char *key, uint64_t 
     if ((flags & WF_TABLE_PRESENT_ONLY) != 0)
         return wf_cmap_lock_present_entry(u, key, length, held, stable_absence, &entry->inner, frame);
     return wf_cmap_lock_entry(u, key, length, held, &entry->inner, frame);
-}
-
-static __attribute__((noinline, cold)) void *table_take_asked(wf_cmap *map, const unsigned char *key,
-                                                              uint64_t length, uint32_t flags,
-                                                              wf_table_entry *entry, void *frame) {
-    if (first_passes(flags, entry->inner.stage, frame))
-        return NULL;
-    return table_take(map, key, length, flags, entry, frame);
-}
-
-void *wf__table_lock_entry(void *table, const unsigned char *key, uint64_t length, uint32_t flags,
-                           wf_table_entry *entry, void *frame) {
-    wf_cmap *map = (wf_cmap *)table;
-    if (__builtin_expect(wf__run_word_moved(), 0))
-        return table_take_asked(map, key, length, flags, entry, frame);
-    return table_take(map, key, length, flags, entry, frame);
 }
 
 /* Ends an entry's lock and answers whether it held a cell a write could
@@ -303,16 +287,10 @@ uint64_t wf__table_hold_keys(void *hold, const wf_key_set *set) {
 
 /* The user is the taking thread's, since a statement may suspend between
  * building its hold and taking it, and while it waits for it. */
-static __attribute__((noinline, cold)) int hold_take_asked(wf_cmap_holding *h, uint32_t flags, void *frame) {
-    if (first_passes(flags, h->stage, frame))
-        return 1;
-    return wf_cmap_hold_take(table_user(h->map), h, frame);
-}
-
 int wf__table_hold_take(void *hold, uint32_t flags, void *frame) {
     wf_cmap_holding *h = (wf_cmap_holding *)hold;
-    if (__builtin_expect(wf__run_word_moved(), 0))
-        return hold_take_asked(h, flags, frame);
+    if (first_passes(flags, h->stage, frame))
+        return 1;
     return wf_cmap_hold_take(table_user(h->map), h, frame);
 }
 

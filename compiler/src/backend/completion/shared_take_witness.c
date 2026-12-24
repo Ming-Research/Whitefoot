@@ -67,11 +67,11 @@ static void await_flag(_Atomic unsigned *flag) {
 }
 
 static void bind_executor(witness_executor *executor) {
-    wf__run_state.executor = executor->index;
+    wf_executor_index = executor->index;
     wf_driver_self = &executor->driver;
     wf_driver_service = &executor->driver;
     wf_context_current = &executor->context;
-    wf__run_state.departed = 0u;
+    wf_context_outside = 0u;
     wf_context_parked_away = 0;
 }
 

@@ -1916,7 +1916,8 @@ static unsigned wf_drivers_once;
  * service is reassigned. Map identity belongs to the physical executor. */
 static _Thread_local wf_driver *wf_driver_self;
 static _Thread_local wf_driver *wf_driver_service;
-_Thread_local wf_run_state wf__run_state;
+static _Thread_local unsigned wf_executor_index;
+static _Thread_local uint64_t wf_context_outside;
 static _Thread_local wf_context *wf_context_current;
 /* External registrations commit their gate after unwind. A fairness-only
  * suspension has no external waiter and publishes directly after unwind. */
@@ -1960,8 +1961,8 @@ _Static_assert(sizeof(wf_invocation_slot) == 64u, "one invocation slot per cache
 static wf_invocation_slot wf_invocations[WF_EXECUTOR_LIMIT];
 
 static void wf_invocation_begin(void) {
-    if (wf__run_state.executor >= WF_EXECUTOR_LIMIT) wf_bridge_fail("invalid physical executor");
-    wf_invocation_slot *slot = &wf_invocations[wf__run_state.executor];
+    if (wf_executor_index >= WF_EXECUTOR_LIMIT) wf_bridge_fail("invalid physical executor");
+    wf_invocation_slot *slot = &wf_invocations[wf_executor_index];
     uint64_t sequence = atomic_load_explicit(&slot->sequence, memory_order_relaxed);
     if ((sequence & 1u) || sequence >= UINT64_MAX - 1u)
         wf_bridge_fail("invocation sequence exhausted or already active");
@@ -1969,7 +1970,7 @@ static void wf_invocation_begin(void) {
 }
 
 static void wf_invocation_end(void) {
-    wf_invocation_slot *slot = &wf_invocations[wf__run_state.executor];
+    wf_invocation_slot *slot = &wf_invocations[wf_executor_index];
     uint64_t sequence = atomic_load_explicit(&slot->sequence, memory_order_relaxed);
     atomic_store_explicit(&slot->sequence, sequence + 1u, memory_order_seq_cst);
 }
@@ -2058,7 +2059,7 @@ static uint64_t wf_driver_next_epoch(uint64_t token, unsigned executor) {
 }
 
 static uint64_t wf_driver_leave_service(wf_driver *driver) {
-    driver->departure = wf_driver_next_epoch(driver->departure, wf__run_state.executor);
+    driver->departure = wf_driver_next_epoch(driver->departure, wf_executor_index);
     uint64_t outside = driver->departure | WF_DRIVER_OUTSIDE;
     wf_driver_service = NULL;
     atomic_store_explicit(&driver->service_token, outside, memory_order_release);
@@ -2235,9 +2236,8 @@ static int wf_context_pass(wf_context *self, void *frame) {
      * hold or compute offer. Even an immediately answered wait hands back a
      * displaced invocation. */
     uint64_t token = atomic_load_explicit(&driver->service_token, memory_order_acquire);
-    uint64_t departed = wf__run_state.departed;
-    if (token == departed) return 0;
-    if ((token & ~WF_DRIVER_PHASE_MASK) == (departed & ~WF_DRIVER_PHASE_MASK)
+    if (token == wf_context_outside) return 0;
+    if ((token & ~WF_DRIVER_PHASE_MASK) == (wf_context_outside & ~WF_DRIVER_PHASE_MASK)
         && (token & WF_DRIVER_PHASE_MASK) != WF_DRIVER_YIELD) return 0;
     self->resume = frame;
     wf_context_parked_away = WF_SUSPEND_FAIR;
@@ -3943,6 +3943,10 @@ _Static_assert(
     "every physical executor must number a user of a concurrent map"
 );
 
+unsigned wf__driver_index(void) {
+    return wf_executor_index;
+}
+
 void *wf__runtime_take(uint64_t bytes) {
     size_t granted;
     if (bytes > SIZE_MAX) {
@@ -5103,8 +5107,7 @@ static int wf_context_run(wf_driver *driver, wf_context *next) {
     wf_context_parked_away = WF_SUSPEND_NONE;
     wf_invocation_begin();
     uint64_t outside = wf_driver_leave_service(driver);
-    wf__run_state.word = (const uint64_t *)(const void *)&driver->service_token;
-    wf__run_state.departed = outside;
+    wf_context_outside = outside;
     wf__coro_resume(frame);
     wf_context_current = NULL;
     if (!wf_context_parked_away && wf__coro_done(next->root)
@@ -5376,7 +5379,7 @@ static void wf_driver_acquire_reserved(wf_driver *driver) {
     wf_quiescence_lock();
     uint64_t reserved = atomic_load_explicit(&driver->service_token, memory_order_acquire);
     if ((reserved & WF_DRIVER_PHASE_MASK) != WF_DRIVER_RESERVED
-        || ((reserved & WF_DRIVER_EXECUTOR_MASK) >> WF_DRIVER_EXECUTOR_SHIFT) != wf__run_state.executor
+        || ((reserved & WF_DRIVER_EXECUTOR_MASK) >> WF_DRIVER_EXECUTOR_SHIFT) != wf_executor_index
         || !atomic_compare_exchange_strong_explicit(&driver->service_token, &reserved,
             (reserved & ~WF_DRIVER_PHASE_MASK) | WF_DRIVER_SERVICE,
             memory_order_acquire, memory_order_relaxed))
@@ -5392,7 +5395,7 @@ static void wf_driver_acquire_reserved(wf_driver *driver) {
 /* A displaced launcher is also reusable, but only that physical thread may
  * leave this loop for root destruction and global teardown. */
 static void wf_executor_loop(wf_executor *executor, wf_driver *initial) {
-    wf__run_state.executor = executor->index;
+    wf_executor_index = executor->index;
     wf_driver *driver = initial;
     if (driver) wf_executor_bind(driver);
     for (;;) {

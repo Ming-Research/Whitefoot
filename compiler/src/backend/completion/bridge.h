@@ -366,22 +366,6 @@ int wf__context_wait(void *operation, void *frame);
  * context yields, because the runtime asked its run to or moved its driver
  * to another thread, and its frame suspends, and 0 when it continues. */
 int wf__context_pass(void *frame);
-/* What each statement on a map reads of the thread that runs it, in one
- * thread-local record it reaches without a call: the service word of the
- * driver whose role the thread departed with, NULL before a first departure,
- * what the word was then, and the number of the physical executor. */
-typedef struct wf_run_state {
-    const uint64_t *word;
-    uint64_t departed;
-    unsigned executor;
-} wf_run_state;
-extern _Thread_local wf_run_state wf__run_state;
-/* Whether the word has moved since, without which wf__context_pass answers
- * 0: a wait's ordinary path then makes no call. */
-static inline int wf__run_word_moved(void) {
-    const uint64_t *word = wf__run_state.word;
-    return word != (const uint64_t *)0 && __atomic_load_n(word, __ATOMIC_RELAXED) != wf__run_state.departed;
-}
 
 /* [WAIT-3] a context start: `wf__context_prepare` makes the context and
  * returns an argument block of `bytes` from its arena, and
@@ -792,7 +776,7 @@ int wf__resident_bytes(uint64_t *bytes);
  * map's users; blocks from the context pool, never from the program's
  * allocator [STOR-8]; a yield of the processor; and the end a frame no
  * memory can hold brings. */
-static inline unsigned wf__driver_index(void) { return wf__run_state.executor; }
+unsigned wf__driver_index(void);
 void *wf__runtime_take(uint64_t bytes);
 void wf__runtime_give(void *block, uint64_t bytes);
 /* The size the pool grants a request of `bytes`, as the heap reading counts
