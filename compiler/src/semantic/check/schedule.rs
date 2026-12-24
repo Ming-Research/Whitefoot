@@ -3,18 +3,20 @@
 //! components, level by level [FN-9, MOD-8].
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class};
+use super::taken_names::TakenNames;
 use super::{CheckStop, CheckedFunctionInventory, Checker};
-use crate::DeclarationId;
 use crate::semantic::SemanticCompilerFailure;
-use crate::semantic::tree::TreeView;
-use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
+use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, Taken, check_form};
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
     VerifiedPostconditionSummary, analyze_function, analyze_function_candidate,
     postcondition_schedule,
 };
+use crate::semantic::tree::TreeView;
+use crate::DeclarationId;
 
 impl Checker<'_, '_> {
     /// Opens the new checker's permission group of this inventory where a
@@ -168,6 +170,7 @@ impl Checker<'_, '_> {
                 let node = |path: &crate::NodePath| names.node(path);
                 #[cfg(test)]
                 let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
+                let taken = |id: crate::semantic::model::FunctionId| names.taken(id);
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
                 let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -188,6 +191,7 @@ impl Checker<'_, '_> {
                         node: &node,
                         #[cfg(test)]
                         location: &location,
+                        taken: &taken,
                         function: &function,
                         module: &module,
                         supplied: &supplied,
@@ -446,6 +450,7 @@ impl Checker<'_, '_> {
                     let node = |path: &crate::NodePath| names.node(path);
                     #[cfg(test)]
                     let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
+                    let taken = |id: crate::semantic::model::FunctionId| names.taken(id);
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -466,6 +471,7 @@ impl Checker<'_, '_> {
                             node: &node,
                             #[cfg(test)]
                             location: &location,
+                            taken: &taken,
                             function: &function,
                             module: &module,
                             supplied: &supplied,
@@ -696,6 +702,11 @@ struct CheckerNames<'t> {
     /// empty elsewhere; read before the analyses because the declaration
     /// inventory is not shared between the threads they run on.
     supplied: &'t [bool],
+    /// The unit's declarations, and their index by the names a restated
+    /// contract may not take, which the first rejection that asks for one
+    /// collects.
+    resolved: &'t crate::ResolvedSyntaxUnit,
+    taken: &'t OnceLock<TakenNames>,
 }
 
 impl<'t> CheckerNames<'t> {
@@ -714,11 +725,22 @@ impl<'t> CheckerNames<'t> {
                 .source_bundle(),
             functions,
             supplied,
+            resolved: types.declarations.resolved,
+            taken: &types.taken_names,
         }
     }
 
     fn node(&self, path: &crate::NodePath) -> Option<String> {
         self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
+    }
+
+    fn taken(&self, function: crate::semantic::model::FunctionId) -> Taken {
+        let Some(checked) = self.functions.get(function.0 as usize) else {
+            return Taken::default();
+        };
+        self.taken
+            .get_or_init(|| TakenNames::collect(self.resolved, self.tree))
+            .of(self.resolved, self.tree, &checked.function)
     }
 
     fn function(&self, function: crate::semantic::model::FunctionId) -> Option<String> {

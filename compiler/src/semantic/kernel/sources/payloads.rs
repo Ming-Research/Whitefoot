@@ -34,13 +34,19 @@ use crate::semantic::check::floats::float_value_spelling;
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep, Version,
+    Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep,
+    Version,
 };
 use crate::semantic::kernel::state::constants::ConstantStep;
 use crate::semantic::kernel::state::facts::{ClauseRoots, relation_keys};
 use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
-use crate::semantic::kernel::state::{Point, State, StateFailure, integer_range, truth_tag};
-use crate::semantic::model::{CheckedMode, CheckedType, CheckedValue, FloatType, FunctionId, IntegerType};
+use crate::semantic::kernel::state::{
+    Evaluated, Point, State, StateFailure, integer_range, truth_tag,
+};
+use crate::semantic::model::{
+    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, CheckedValue,
+    FloatType, FunctionId, IntegerType,
+};
 
 /// Where a value a read or an operation gave comes from.
 #[derive(Clone, Copy, Debug)]
@@ -372,26 +378,48 @@ fn range_routes(
         values.extend(state.read_root(*root, &[], &[])?);
     }
     let mut routes = Vec::new();
-    let written = !obligation.contains(DESCRIBED_OPEN);
+    let written = !obligation.contains(DESCRIBED_OPEN) && range_text::range_terms(obligation);
     let parameter = |name: &&str| walk.context.function.parameters.iter().any(|parameter| parameter.name == **name);
     let (contracts, function) = (walk.context.contracts, walk.context.function.id);
     let named = |contract: &super::contracts::Contract| {
         range_text::clause_name(&contract.spelling).is_some_and(|name| range_text::clause_name(obligation) == Some(name))
     };
     let states = |text: &str| {
-        range_text::free_names(text).iter().all(parameter)
+        range_text::range_terms(text)
+            && range_text::free_names(text).iter().all(parameter)
             && !range_text::bound_names(text).iter().any(parameter)
             && !contracts.requirements(function).iter().chain(contracts.postconditions(function)).any(named)
     };
     let called = formed.kind == RecordKind::CallRequirement;
     let entry_values = !values.is_empty() && values.iter().all(|value| entry_held(state, *value));
-    let requirement = if called && written && entry_values && states(obligation) {
+    // The goal as written serves only where each parameter it names still
+    // means what it meant at entry: a requirement's `n` is the entry's, not
+    // the value the body has since assigned, and its `v^` the referent `v`
+    // named then, not one the body has since set `v` to. A referent written in
+    // place is already not held from entry.
+    let mut named_at_entry = true;
+    if called && written && entry_values {
+        for name in range_text::free_names(obligation) {
+            let parameters = &walk.context.function.parameters;
+            let Some(parameter) = parameters.iter().find(|parameter| parameter.name == name) else {
+                continue;
+            };
+            named_at_entry &= if parameter.mode == CheckedMode::Own {
+                places_hold_entry(walk, state, point, parameter, obligation)?
+            } else {
+                state.names_entry_path(point, parameter.binding)
+            };
+        }
+    }
+    let requirement = if called && written && entry_values && named_at_entry && states(obligation) {
         Some(obligation.to_owned())
     } else {
         clause_at_entry(walk, state, formed, roots)?.filter(|text| states(text))
     };
     if let Some(requirement) = requirement {
         routes.push(words::add_requirement(&requirement));
+    } else if let Some((callee, declarations)) = restatement(walk, state, point, formed)? {
+        routes.push(words::restate_requirement(&callee, &declarations));
     }
     if written
         && called
@@ -419,6 +447,203 @@ fn range_routes(
     Ok(routes)
 }
 
+/// Whether `name` is a parameter whose value, a reference's referent, is at
+/// `point` the one held where the body was entered.
+fn holds_entry(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    name: &str,
+) -> Result<bool, StateFailure> {
+    let parameters = &walk.context.function.parameters;
+    let (Some(position), Some(entry)) = (
+        parameters
+            .iter()
+            .position(|parameter| parameter.name == name),
+        entry_point(state),
+    ) else {
+        return Ok(false);
+    };
+    let (Ok(ordinal), Some(mode)) = (
+        u32::try_from(position),
+        parameters.get(position).map(|held| held.mode),
+    ) else {
+        return Ok(false);
+    };
+    let steps = if mode == CheckedMode::Own {
+        Vec::new()
+    } else {
+        vec![ReadStep::Referent]
+    };
+    read_holds_entry(state, point, entry, ordinal, steps)
+}
+
+/// Whether the place the `steps` select from the parameter at `ordinal` holds
+/// at `point` the value it held at `entry`.
+fn read_holds_entry(
+    state: &mut State<'_>,
+    point: Point,
+    entry: Point,
+    ordinal: u32,
+    steps: Vec<ReadStep>,
+) -> Result<bool, StateFailure> {
+    let read = Read {
+        root: Root::Parameter(ordinal),
+        steps,
+        version: Version::AtPoint,
+        domain: DomainSide::HoldsWhereDefined,
+    };
+    let held = (Binder::Body {
+        at: entry,
+        results: None,
+    })
+    .resolve(state, &read)?;
+    Ok(held.is_some()
+        && held
+            == (Binder::Body {
+                at: point,
+                results: None,
+            })
+            .resolve(state, &read)?)
+}
+
+/// Whether each place `obligation` writes from the by-value `parameter` holds
+/// at `point` the value it held at entry: an assignment to a part it does not
+/// write leaves the requirement meaning the same.
+fn places_hold_entry(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    parameter: &CheckedParameter,
+    obligation: &str,
+) -> Result<bool, StateFailure> {
+    let parameters = &walk.context.function.parameters;
+    let position = parameters
+        .iter()
+        .position(|held| held.name == parameter.name);
+    let (Some(Ok(ordinal)), Some(entry)) = (position.map(u32::try_from), entry_point(state)) else {
+        return Ok(false);
+    };
+    for place in range_text::places_of(obligation, &parameter.name) {
+        let Some(steps) = place.and_then(|place| read_steps(state, parameter.ty, &place)) else {
+            return Ok(false);
+        };
+        if !read_holds_entry(state, point, entry, ordinal, steps)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The steps of a read that selects `members` of a value of `ty`, struct
+/// fields and measures; `None` for any other member.
+fn read_steps(state: &State<'_>, mut ty: CheckedType, members: &[&str]) -> Option<Vec<ReadStep>> {
+    let types = state.types();
+    let mut steps = Vec::new();
+    for &member in members {
+        let fields = match ty {
+            CheckedType::Nominal(id) => match &types.nominals.get(id.0 as usize)?.kind {
+                CheckedNominalKind::Struct { fields } => Some(fields),
+                _ => None,
+            },
+            _ => None,
+        };
+        let field =
+            fields.and_then(|fields| (0..).zip(fields).find(|(_, field)| field.name == member));
+        if let Some((ordinal, field)) = field {
+            ty = field.ty;
+            steps.push(ReadStep::Field(ordinal));
+        } else {
+            steps.push(ReadStep::Measure(match member {
+                "len" => CheckedMeasure::Length,
+                "cap" => CheckedMeasure::Capacity,
+                "bytes" => CheckedMeasure::Bytes,
+                _ => return None,
+            }));
+        }
+    }
+    Some(steps)
+}
+
+/// The callee whose range requirement `formed` is a goal of, and the
+/// declarations that restate it in this function's contract
+/// [`range_text::restated`], where its text names a definition instead of
+/// writing it out, so that no other route writes the clause. The restated
+/// clause takes no invariant name the function declares, and its bound
+/// variables and definitions no name of a value the function's contract sees,
+/// so that none redeclares another [TYPE-6].
+fn restatement(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    formed: &Formed,
+) -> Result<Option<(String, Vec<String>)>, StateFailure> {
+    let Some((contract, call, written)) = called_clause(walk, state, formed) else {
+        return Ok(None);
+    };
+    let Some(passed) = range_text::arguments(&written) else {
+        return Ok(None);
+    };
+    let clause = &contract.spelling;
+    if !range_text::at_call(clause, &contract.names, &passed).1 {
+        return Ok(None);
+    }
+    // The restatement goes into every declaration of the function [MOD-7],
+    // so none of them may declare a name it takes.
+    let Some(name) = range_text::clause_name(clause) else {
+        return Ok(None);
+    };
+    let Some(declared) = walk.context.taken else {
+        return Ok(None);
+    };
+    let declared = declared(walk.context.function.id);
+    let mut taken = walk
+        .context
+        .function
+        .parameters
+        .iter()
+        .map(|parameter| parameter.name.as_str())
+        .collect::<Vec<_>>();
+    taken.extend(declared.values.iter().map(String::as_str));
+    taken.extend(declared.module_values.iter().map(String::as_str));
+    if declared.invariants.iter().any(|held| held == name)
+        || range_text::bound_names(clause)
+            .iter()
+            .any(|bound| taken.contains(bound))
+    {
+        return Ok(None);
+    }
+    // [FN-9] a result's name and a route's binder differ from every
+    // definition, and [TYPE-6] a definition is live around the variables the
+    // contract's clauses bind. A variable the restated clause binds may have
+    // any of these.
+    taken.extend(declared.result_names.iter().map(String::as_str));
+    taken.extend(declared.clause_variables.iter().map(String::as_str));
+    // An argument states the same in this contract where it is a literal, or
+    // names a parameter whose value at the call is the one held at entry.
+    let mut restating = Vec::new();
+    for (label, argument) in &passed {
+        let place = argument
+            .strip_prefix('&')
+            .or_else(|| argument.strip_prefix("move "))
+            .unwrap_or(argument);
+        // [FORM-5] a negative literal carries its sign.
+        let literal = argument.strip_prefix('-').unwrap_or(argument);
+        if literal.starts_with(|first: char| first.is_ascii_digit() || first == '\'')
+            || (range_text::range_terms(place) && holds_entry(walk, state, point, place)?)
+        {
+            restating.push(*label);
+        }
+    }
+    let restated = range_text::restated(clause, &contract.names, &passed, &restating, &taken);
+    Ok(restated.and_then(|restated| {
+        Some((
+            walk.context.names.functions.get(&call.callee)?.clone(),
+            restated,
+        ))
+    }))
+}
+
 /// The text of a range clause's goal, or of `atom`, a condition of one of
 /// its endpoints: as the clause writes it, and at a call with the arguments
 /// in the place of the callee's parameters [REL-3].
@@ -430,7 +655,7 @@ fn clause_text(walk: &Walk<'_>, state: &State<'_>, formed: &Formed, atom: Option
         return text.to_owned();
     }
     let called = called_clause(walk, state, formed).and_then(|(contract, _, written)| {
-        Some(range_text::at_call(text, &contract.names, &range_text::arguments(&written)?))
+        Some(range_text::at_call(text, &contract.names, &range_text::arguments(&written)?).0)
     });
     called.unwrap_or_else(|| described("the callee's range clause"))
 }
@@ -527,7 +752,7 @@ fn clause_at_entry(
         .enumerate()
         .map(|(position, (name, _))| (*name, named.get(&position).unwrap_or(&unread).as_str()))
         .collect::<Vec<_>>();
-    let text = range_text::at_call(&contract.spelling, &contract.names, &arguments);
+    let text = range_text::at_call(&contract.spelling, &contract.names, &arguments).0;
     Ok((!text.contains(DESCRIBED_OPEN)).then_some(text))
 }
 
@@ -700,6 +925,8 @@ pub(crate) fn name_reads(
     point: Point,
     reads: &[(Read, String)],
 ) -> Result<(), StateFailure> {
+    // A value shared by several reads is evaluated once at each point.
+    let (mut at_point, mut at_entry) = (Evaluated::new(), Evaluated::new());
     for (read, text) in reads {
         // The text names the present state at each of the two points, where
         // a postcondition's read may be of another version.
@@ -708,8 +935,10 @@ pub(crate) fn name_reads(
             ..read.clone()
         };
         let entry = entry_point(state).filter(|_| named_at_entry(walk, &read));
-        for at in std::iter::once(point).chain(entry) {
-            if let Some(value) = (Binder::Body { at, results: None }).resolve(state, &read)? {
+        let entry = entry.map(|at| (at, &mut at_entry));
+        for (at, evaluated) in std::iter::once((point, &mut at_point)).chain(entry) {
+            let binder = Binder::Body { at, results: None };
+            if let Some(value) = binder.resolve_in(state, &read, evaluated)? {
                 walk.named.entry((value, at)).or_insert_with(|| text.clone());
             }
         }
@@ -745,13 +974,15 @@ fn name_called_reads(
         results: None,
     };
     let contracts = walk.context.contracts;
+    // A value shared by several reads is evaluated once.
+    let mut evaluated = Evaluated::new();
     for contract in contracts.requirements(call.callee) {
         for (read, text) in &contract.reads {
-            let text = range_text::at_call(text, &contract.names, &arguments);
+            let text = range_text::at_call(text, &contract.names, &arguments).0;
             if text.contains(DESCRIBED_OPEN) {
                 continue;
             }
-            if let Some(value) = binder.resolve(state, read)? {
+            if let Some(value) = binder.resolve_in(state, read, &mut evaluated)? {
                 walk.named.entry((value, point)).or_insert(text);
             }
         }

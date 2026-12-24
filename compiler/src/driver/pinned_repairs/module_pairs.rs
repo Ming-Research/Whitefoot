@@ -223,6 +223,7 @@ fn contradictions(case: &str, root: &Path, declared: &[String]) -> Vec<String> {
         &inputs,
         Some(graph.modules()),
         CompilerLimits::default(),
+        crate::VerdictScope::Composition,
         |checked, _| Ok(checked.contradictory_successes(declared)),
     )
     .unwrap_or_else(|failure| panic!("{case}: the accepted program is checked: {failure}"))
