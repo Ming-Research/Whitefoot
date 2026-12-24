@@ -1,0 +1,75 @@
+name: tmp-1944
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  T: conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path
+  CARGO: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline
+  WHITEFOOT_CHECK_TIMEOUT: 2300
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Probe
+        run: |
+          perl .github/run-check.pl conformance-run $CARGO --test corpus conformance::adapter::ledger::probe1944 -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|^  *-->|panicked' -A9 "$RUNNER_TEMP/out.txt" | head -120; tail -20 "$RUNNER_TEMP/out.txt"; }
+          grep '^PROBE' "$RUNNER_TEMP/out.txt" | cut -c1-300 || true
+      - name: Ready
+        run: grep '^READY' "$RUNNER_TEMP/out.txt" | sort | cut -c1-230 || true
+      - name: Bare
+        run: grep '^BARE' "$RUNNER_TEMP/out.txt" | sort | cut -c1-170 | sed 's/^BARE //' || true
+      - name: Ledger
+        run: |
+          perl .github/run-check.pl conformance-run $CARGO --test corpus conformance::adapter::ledger:: -- --nocapture --test-threads 1 > "$RUNNER_TEMP/ledger.txt" 2>&1 && echo passed || echo failed
+          grep -v 'destinations: ' "$RUNNER_TEMP/ledger.txt" | tail -150 | cut -c1-300
+          echo "mapped only: $(grep -c 'destinations: ' "$RUNNER_TEMP/ledger.txt")"
+          grep 'destinations: ' "$RUNNER_TEMP/ledger.txt" | grep -v 'destinations: 1)' | cut -c1-200 || true
+  nodes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Nodes
+        env:
+          PROBE1944: >-
+            const2-pos-whole-array-copy-patch const2-pos-whole-struct-copy ent2-pos-array-length-survives-root-replace
+            op4-pos-nested-run-places own1-pos-explicit-consumers own1-pos-structural-copy-aggregates
+            prov6-pos-copy-destructuring-nested-array ref4-pos-range-reference-and-reslice
+            set2-pos-a-run-element-is-a-replace-target type5-pos-measure-named-source-fields view2-pos-a-view-over-a-run
+            inv1-neg-operation-is-not-a-proof-name
+        run: |
+          perl .github/run-check.pl conformance-run $CARGO --lib driver::tests::redundancy_corpus::probe1944 -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|^  *-->|panicked' -A9 "$RUNNER_TEMP/out.txt" | head -80; tail -20 "$RUNNER_TEMP/out.txt"; }
+          grep -E '^(NODE|CERT)' "$RUNNER_TEMP/out.txt" | cut -c1-600 || true
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      WHITEFOOT_CONFORMANCE_CASES: >-
+        share1-neg-frozen-field-only share1-neg-frozen-signature-only share1-neg-frozen-content-still-completing
+        share1-pos-frozen-content-still-completing decision-cell-neg-guard-map-entry decision-cell-neg-guard-nested-helper
+        range1-neg-call-in-term range1-neg-variant-undeclared range1-neg-three-binders range1-neg-vacuous-two-variants
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: As it is
+        run: perl .github/run-check.pl conformance-run $CARGO --test corpus $T -- --exact --nocapture 2>&1 | grep -E 'case conformance|test result|^error' -A4 | cut -c1-300 || true
+      - name: The frozen instances are not judged
+        run: |
+          sed -i 's/            self.types.reject_frozen_part(site, referent)?;/            let _ = (site, referent);/' compiler/src/semantic/check/nominal_instances.rs
+          git diff --stat
+          perl .github/run-check.pl conformance-run $CARGO --test corpus $T -- --exact --nocapture 2>&1 | grep -E 'case conformance|test result|^error' -A4 | cut -c1-300 || true
+          git checkout compiler/src
+      - name: The walk stops at a map
+        run: |
+          sed -i 's/CheckedNominalKind::Shared { state, .. } => pending.push(\*state),/CheckedNominalKind::Shared { state, shape } => if matches!(shape, crate::semantic::model::CheckedShared::Object) { pending.push(*state); },/' compiler/src/semantic/check/decision_cell.rs
+          git diff --stat
+          perl .github/run-check.pl conformance-run $CARGO --test corpus $T -- --exact --nocapture 2>&1 | grep -E 'case conformance|test result|^error' -A4 | cut -c1-300 || true

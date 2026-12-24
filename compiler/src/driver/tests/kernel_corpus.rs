@@ -56,7 +56,7 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
 }
 
 /// One case checked with the new checker's recordings on.
-fn case_records(path: &Path) -> CaseRecords {
+pub(super) fn case_records(path: &Path) -> CaseRecords {
     let properties = Properties::start();
     let relations = Relations::start();
     let states = States::with_sources_and_forms();
@@ -1587,4 +1587,18 @@ mod json {
             }
         }
     }
+}
+
+pub(super) fn certificate_nodes(path: &Path) -> Vec<String> {
+    let relations = Relations::start();
+    let states = States::with_sources_and_forms();
+    let certificates = Certificates::start();
+    let refusal = check_case(path);
+    let _ = states.finish();
+    let _ = relations.finish();
+    let mut said = vec![format!("{refusal:?}")];
+    for written in &certificates.finish().certificates {
+        said.push(format!("{} {:?} steps {:?}", written.name, written.invariant, written.steps.iter().map(|step| step.node.clone()).collect::<Vec<_>>()));
+    }
+    said
 }

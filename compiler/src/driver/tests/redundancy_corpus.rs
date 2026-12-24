@@ -80,3 +80,20 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
     assert!(differing.is_empty(), "a second judgment differs:\n{}", differing.join("\n"));
     assert!(redundant > 0 && admitted > 0, "the corpus poses judgments: {redundant} redundant, {admitted} admitted");
 }
+
+#[test]
+#[ignore = "a probe"]
+fn probe1944() {
+    for id in std::env::var("PROBE1944").expect("the cases").split_whitespace() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf"));
+        let case = super::kernel_corpus::case_records(&path);
+        if let Ok(judged) = &case.redundancy {
+            for (function, found) in &judged.redundant {
+                println!("NODE {id} {function} {} {:?} {:?}", found.rule, found.decided, found.site);
+            }
+        }
+        for certificate in super::kernel_corpus::certificate_nodes(&path) {
+            println!("CERT {id} {certificate}");
+        }
+    }
+}

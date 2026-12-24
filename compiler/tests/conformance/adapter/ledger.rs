@@ -828,3 +828,68 @@ fn named_ledger_entries_are_judged_alone_and_said_by_name() {
     assert_eq!(report.failures.len(), 1, "{report:?}");
     assert_eq!(report.unsupported.len(), 1, "{report:?}");
 }
+
+#[test]
+#[ignore = "a probe"]
+fn probe1944() {
+    let root = repository().join("compiler/tests/conformance/probe1944");
+    let map = rule_map();
+    let said = |verdict: Result<(), CompilationFailure>| match verdict {
+        Ok(()) => "ACCEPT".to_owned(),
+        Err(failure) => match failure_verdict(&failure) {
+            Verdict::Reject(all) => format!(
+                "REJECT {}",
+                all.iter()
+                    .map(|one| format!(
+                        "{}@{}",
+                        one.rule.clone().unwrap_or_default(),
+                        one.coordinate.as_ref().map_or_else(String::new, |at| format!("{}:{}-{}", at.source_ordinal, at.byte_start, at.byte_end))
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+            Verdict::Unsupported(text) | Verdict::Stopped(text) => {
+                format!("UNSUPPORTED {}", text.replace('\n', " | ").chars().take(300).collect::<String>())
+            }
+            _ => "OTHER".to_owned(),
+        },
+    };
+    for path in files_with_extension(&root.join("cases"), "wf") {
+        let source = std::fs::read(&path).expect("a probe source");
+        for rules in [RuleSet::Active, RuleSet::Draft] {
+            let result = check_under(&[SourceInput::new("probe.wf", &source)], CompilerLimits::default(), rules);
+            println!("PROBE {:?} {rules:?} {}", path.file_stem().expect("a name"), said(result));
+        }
+    }
+    let ready = lines_of("ready");
+    let entries = lines_of("ledger");
+    let named = entries.iter().map(|entry| entry.id.clone()).collect::<BTreeSet<_>>();
+    let text = std::fs::read_to_string(corpus::corpus_directory().join("manifest.jsonl")).expect("the manifest");
+    let bare = text
+        .lines()
+        .filter(|line| line.starts_with('{'))
+        .map(|line| line[7..].split('"').next().expect("an id").to_owned())
+        .filter(|id| !named.contains(id))
+        .collect::<Vec<_>>();
+    let work = ready
+        .iter()
+        .map(|entry| ("READY", entry.id.clone(), entry.new_case))
+        .chain(bare.into_iter().map(|id| ("BARE", id, false)))
+        .collect::<Vec<_>>();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            std::thread::Builder::new()
+                .stack_size(256 << 20)
+                .spawn_scoped(scope, || {
+                    while let Some((kind, id, new_case)) = work.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                        let corpus = corpus::corpus_directory();
+                        let directory = if *new_case { corpus.join("next").join("cases") } else { corpus.join("cases") };
+                        println!("{kind} {id} {}", said(check_under_draft(&directory, id)));
+                    }
+                })
+                .expect("a worker");
+        }
+    });
+    println!("PROBE map {}", map.len());
+}
