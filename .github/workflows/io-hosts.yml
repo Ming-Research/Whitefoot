@@ -297,6 +297,11 @@ jobs:
     if: needs.scope.outputs.run == 'true' && needs.scope.outputs.needed == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
+    # Set where a compiler rejected the code, which a second run would reject
+    # again (.github/junit.py recurs): no other check of a merge compiles the
+    # Windows code. The job `Test results` marks the failure with it.
+    outputs:
+      recurs: ${{ steps.recurs.outputs.recurs }}
     env:
       # The C compiler for the runtime units and the test images: clang from
       # llvm-mingw, naming the target explicitly as every whitefootc clang
@@ -312,7 +317,7 @@ jobs:
         # to {0} and sets GITHUB_ACTION to the step's id, or to __run,
         # __run_2, ... for a step without one, so a step added without an id
         # or without a row in the table fails the final verdict for want of a
-        # budget. The three steps that say `shell: bash` below are not timed.
+        # budget. The steps that say `shell: bash` below are not timed.
         shell: bash -c 'exec perl .github/run-check.pl "$GITHUB_ACTION" bash --noprofile --norc -eo pipefail "$0"' {0}
     steps:
       - uses: actions/checkout@v7
@@ -387,9 +392,11 @@ jobs:
           fi
           make --version
           echo "Make workers: $NUMBER_OF_PROCESSORS"
+          mkdir -p "$RUNNER_TEMP/build-logs"
           make -C compiler -j"${NUMBER_OF_PROCESSORS:?}" completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
             WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
-            COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion"
+            COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion" \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/windows-test-images.log"
 
       # Both chains start after image construction and share this step's lock.
       # Each stage owns its command group and keeps its own status and timing.
@@ -402,9 +409,13 @@ jobs:
           stage_script() {
             cat > "$scratch/$1.sh"
           }
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          # Each stage's output is also kept, for the step that says whether a
+          # compiler rejected the code.
           stage() {
             WHITEFOOT_CHECK_STAGE_GROUP=1 \
-              perl .github/run-check.pl "$1" bash --noprofile --norc -eo pipefail "$scratch/$1.sh"
+              perl .github/run-check.pl "$1" bash --noprofile --norc -eo pipefail "$scratch/$1.sh" \
+              2>&1 | tee "$RUNNER_TEMP/build-logs/$1.log"
           }
 
           # A MinGW UCRT image imports the C runtime through api-ms-win-crt-* or
@@ -700,6 +711,13 @@ jobs:
           echo "native exit $native_status, programs exit $programs_status"
           if [ "$native_status" -ne 0 ]; then exit "$native_status"; fi
           exit "$programs_status"
+
+      - name: Say whether a compiler rejected the code
+        id: recurs
+        if: ${{ failure() && inputs.call && (steps.windows-test-images.outcome == 'failure' || steps.windows-checks.outcome == 'failure') }}
+        shell: bash
+        run: |
+          python -B .github/junit.py recurs --log "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log >> "$GITHUB_OUTPUT"
 
       # Collect records outside the owned group, which a deadline may stop
       # before the launcher can finish waiting. Judge each record with its own

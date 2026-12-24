@@ -976,6 +976,21 @@ class Tests(unittest.TestCase):
             suites = job_results("job", [self.log(lean)], False, [(outcome, "Build")], None)
             self.assertNotIn("recurs", suites[0], outcome)
 
+    def test_the_windows_io_job_says_whether_a_compiler_rejected_its_code(self):
+        # It compiles code no other check of a merge compiles.
+        with open(os.path.join(WORKFLOWS, "io-hosts.yml"), encoding="utf-8") as handle:
+            job = handle.read().split("\n  completion-windows:\n", 1)[1].split("\n  results:\n", 1)[0]
+        self.assertIn("\n      recurs: ${{ steps.recurs.outputs.recurs }}\n", job)
+        steps = re.split(r"\n(?=      - )", job)
+        [said] = [step for step in steps if "\n        id: recurs\n" in step]
+        for part in ("steps.windows-test-images.outcome == 'failure'",
+                     "steps.windows-checks.outcome == 'failure'",
+                     "junit.py recurs --log", "/build-logs/*.log"):
+            self.assertIn(part, said)
+        for compiling in ("windows-test-images", "windows-checks"):
+            [step] = [step for step in steps if "\n        id: %s\n" % compiling in step]
+            self.assertIn('| tee "$RUNNER_TEMP/build-logs/', step, compiling)
+
     def test_a_push_to_main_is_compared_with_its_previous_tip_by_every_check(self):
         with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
             lines = handle.read().split("\n")

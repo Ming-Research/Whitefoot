@@ -1,0 +1,81 @@
+name: tmp-w1673
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  broken:
+    name: a deliberate ${{ matrix.language }} error in the Windows job's step
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [c, rust]
+    env:
+      WINDOWS_CLANG: clang --target=x86_64-w64-windows-gnu
+      CARGO_PROFILE_GATE_LTO: 'off'
+    outputs:
+      # Only one leg's line survives in a matrix; both print theirs below.
+      recurs: ${{ steps.recurs.outputs.recurs }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned toolchains
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          root=$(bash .github/toolchain/fetch-llvm-mingw.sh .github/toolchain/llvm-assets.json \
+            "$RUNNER_TEMP/llvm-mingw-archives" "$RUNNER_TEMP/llvm-mingw" | tail -n 1)
+          cygpath -w "$root/bin" >> "$GITHUB_PATH"
+      - name: Take the two steps from the workflow
+        run: |
+          cat > "$RUNNER_TEMP/take.py" <<'PY'
+          import os, re, sys
+          sys.path.insert(0, '.github')
+          import junit
+          text = open('.github/workflows/io-hosts.yml', encoding='utf-8').read()
+          job = text.split('\n  completion-windows:\n', 1)[1].split('\n  results:\n', 1)[0]
+          for step in re.split(r'\n(?=      - )', job):
+              for name in ('windows-test-images', 'windows-checks'):
+                  if '\n        id: %s\n' % name in step:
+                      with open(os.path.join(sys.argv[1], name + '.sh'), 'w', newline='\n') as out:
+                          out.write(junit.step_run(step.split('\n')))
+          PY
+          python -B "$(cygpath -m "$RUNNER_TEMP/take.py")" "$(cygpath -m "$RUNNER_TEMP")"
+          wc -l "$RUNNER_TEMP"/windows-*.sh
+      - name: Break the C runtime
+        if: matrix.language == 'c'
+        run: echo 'int w1673_broken(void) { return w1673_undeclared; }' >> compiler/src/backend/heap.c
+      - name: Build the images
+        id: windows-test-images
+        run: bash --noprofile --norc -eo pipefail "$RUNNER_TEMP/windows-test-images.sh"
+      - name: Break the compiler
+        if: matrix.language == 'rust'
+        run: echo 'fn w1673_broken() -> u8 { w1673_undeclared }' >> compiler/src/lib.rs
+      - name: Run the checks
+        if: matrix.language == 'rust'
+        run: |
+          export WHITEFOOT_TIME_BUDGET_RECORD="$(cygpath -u "$RUNNER_TEMP")/record.txt"
+          bash --noprofile --norc -eo pipefail "$RUNNER_TEMP/windows-checks.sh"
+      - name: Say whether a compiler rejected the code
+        id: recurs
+        if: failure()
+        run: |
+          ls "$(cygpath -m "$RUNNER_TEMP")"/build-logs/
+          grep -h -m5 -E "error(\[E[0-9]+\])?:|^\s*-->" "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log || true
+          python -B .github/junit.py recurs --log "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log >> "$GITHUB_OUTPUT"
+          echo "written: $(cat -A "$GITHUB_OUTPUT")"
+  read:
+    name: what the next job reads
+    needs: broken
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: echo "$NEEDS"
