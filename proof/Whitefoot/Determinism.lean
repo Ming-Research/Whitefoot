@@ -375,20 +375,6 @@ theorem Strand.reach_redirect (st : Strand P) : st.reach.redirect = st.redirect 
   unfold Strand.reach
   split <;> rfl
 
-theorem places_of_accesses {evs : List RowEvent} {a : Access} (h : a ∈ RowEvent.accesses evs) :
-    a.place ∈ RowEvent.places evs := by
-  unfold RowEvent.accesses at h
-  obtain ⟨e, he, hea⟩ := List.mem_filterMap.mp h
-  unfold RowEvent.places
-  apply List.mem_flatMap.mpr
-  refine ⟨e, he, ?_⟩
-  cases e with
-  | access a' v =>
-    simp only [Option.some.injEq] at hea
-    subst hea
-    simp
-  | refBind _ _ _ => simp at hea
-
 /-- What a root of a store holds is an entry of its list of roots. -/
 theorem mem_roots_of_root? {s : Store} {r : Root} {v : Held} (h : s.root? r = some v) :
     (r, v) ∈ s.roots := by

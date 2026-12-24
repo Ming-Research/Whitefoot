@@ -394,6 +394,21 @@ def RowEvent.places (es : List RowEvent) : List Place :=
     | .access a _ => [a.place]
     | .refBind _ ts b => ts ++ b.places
 
+/-- The place of each access a row records is among them. -/
+theorem places_of_accesses {evs : List RowEvent} {a : Access} (h : a ∈ RowEvent.accesses evs) :
+    a.place ∈ RowEvent.places evs := by
+  unfold RowEvent.accesses at h
+  obtain ⟨e, he, hea⟩ := List.mem_filterMap.mp h
+  unfold RowEvent.places
+  apply List.mem_flatMap.mpr
+  refine ⟨e, he, ?_⟩
+  cases e with
+  | access a' v =>
+    simp only [Option.some.injEq] at hea
+    subst hea
+    simp
+  | refBind _ _ _ => simp at hea
+
 /-- The places a control names, as its row names them. -/
 def Control.places {P : Type} : Control P → List Place
   | .goto _ => []
