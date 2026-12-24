@@ -25,9 +25,7 @@ fn fill<fn push(values: &GrowVector<u64, 8>, value: u64) -> length: u64 writes(v
     index in 0_u64..half,
     invariant counted: values^.storage.inner.len == index + index
   ) {
-    invariant room: values^.storage.inner.len + 2_u64 <= count {
-      use (2_u64 * half <= count);
-    }
+    invariant room: values^.storage.inner.len + 2_u64 <= count;
     let first = push(values: values, value: index);
     let second = push(values: values, value: index);
   }

@@ -12,7 +12,7 @@ fn choose(p: u8, pc: u8, q: u8, qc: u8, r: u8, rc: u8) -> result: u64 pure contr
   requires q <= qc;
   requires r <= rc;
 } {
-  doc "The certificate publishes an affine relation over the operands, not an L0 fact over the compared bindings.";
+  doc "Three weighted bounds of the entering state decide the invariant, so its certificate is redundant.";
   let a = cvt::<u8, u64>(p);
   let ac = cvt::<u8, u64>(pc);
   let b = cvt::<u8, u64>(q);
@@ -22,23 +22,10 @@ fn choose(p: u8, pc: u8, q: u8, qc: u8, r: u8, rc: u8) -> result: u64 pure contr
   invariant ap: a <= ac;
   invariant bp: b <= bc;
   invariant cp: c <= cc;
-  let aa = a * 2_u64;
-  let bb = b * 3_u64;
-  let ccc = c * 4_u64;
-  let aac = ac * 2_u64;
-  let bbc = bc * 3_u64;
-  let cccc = cc * 4_u64;
-  let ab = aa + bb;
-  let abc = ab + ccc;
-  let capab = aac + bbc;
-  let capabc = capab + cccc;
   invariant total: 2_u64 * a + 3_u64 * b + 4_u64 * c <= 2_u64 * ac + 3_u64 * bc + 4_u64 * cc {
     use two times (a <= ac);
     use three times (b <= bc);
     use four times (c <= cc);
-  }
-  if abc <= capabc {
-    return 1_u64;
   }
   return 0_u64;
 }

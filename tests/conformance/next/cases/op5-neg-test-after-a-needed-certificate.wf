@@ -1,0 +1,22 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn probe(limits: &[u64], at: u64) -> result: u64 reads(limits) contract {
+  requires at < limits^.len;
+  requires forall low(k in 0_u64..limits^.len): limits^[k] <= 9_u64;
+} {
+  doc "The certificate's one step instantiates the requirement, its invariant is then a fact of the state, and the test of the same comparison is redundant.";
+  let limit = limits^[at];
+  invariant bounded: limit <= 9_u64 {
+    use low(at);
+  }
+  if limit <= 9_u64 {
+    return 1_u64;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "The checker judges every body.";
+  return exit_status(code: 0_u8);
+}
