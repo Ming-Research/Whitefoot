@@ -295,6 +295,37 @@ def siteBesideContext : Script := ⟨[
     fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
   addingContext 1, [ fun _ => .finish (.ret []) ], addingMember ]⟩
 
+/-- A mark of a cell that holds no value before the site. -/
+def vacantMark : Script := ⟨[
+  [ fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [])]
+      [{ cell := v a "C", family := .mark (u8 9) }] (0, 1)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .write p (.owned (u8 9)) (.finish (.ret []))
+      | _ => .outside "not a reference" ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- A member takes the cell's value out, reaches a site of its own and writes
+the value back with 1 added, so the inner launch finds the cell empty. -/
+def launchWhileTaken : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 5)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [])]
+      [{ cell := v a "C", family := addFamily }] (0, 2)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .consume p fun x => .write (v a "t") x (.finish (.goto (1, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (1, 2)),
+    fun a => .read (v a "t") fun t => .read (v a "c") fun c =>
+      match t, c with
+      | .owned w, .ref p _ => .write p (.owned (addCodes w (u8 1))) (.finish (.ret []))
+      | _, _ => .outside "not a value" ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
 /-! ## The parts on the scripts
 
 Each guard walks both sides of one script between two adjacent levels. The
@@ -334,6 +365,11 @@ each pair of every script. -/
 #guard partsHold twoSites takeAll 1 [.rows, .calls, .launch, .join, .others]
 #guard partsHold siteBesideContext takeAll 1 [.rows, .calls, .launch, .join, .others]
 #guard partsHold siteBesideContext takeAll 0 [.rows, .calls, .launch, .join, .others]
+-- A launch where a listed cell holds no value: before the site, and in a member
+-- that took the value out.
+#guard partsHold vacantMark takeAll 0 [.rows, .calls, .launch, .join]
+#guard partsHold launchWhileTaken takeAll 0 [.rows, .calls, .launch, .join]
+#guard partsHold launchWhileTaken takeAll 1 [.rows, .calls, .launch, .join]
 -- The first member never returns, so no join is taken.
 #guard partsHold stuckMember takeAll 0 [.rows, .launch]
 -- The walk refuses the member that names its copy and the member whose steps
