@@ -122,7 +122,7 @@ and nothing else.
 | `RowTakesActs` | a row executed is a symbolic run over the acts of its edge, each write apart from what another root reads (`PlaceApart`); a row that returns is at an end that names its value; a strand stuck for a reason of an operation's reached a site that is undefined (open) | #1911 |
 | `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`), and each reference the clauses of a header, in both batches, and of an invariant statement read through points where the state records (`ReadSources`) (open) | #1911 |
 | `AcceptedOperationsDefined` | acceptance excludes every site that is undefined (open) | #1911 |
-| `EntriesAndReturns` | an activation's first arrival is a run from its entry, and a return's, of a call that runs a body or of one made in place, a run from the call's continuation: `CallReturned`, with `writesAlike` and `shownAlike`, and the source of each referent the clauses read (`ReturnSelectionSource`); of a call made in place also `rowExecuted` and `rowAgrees` (open) | #1912 |
+| `EntriesAndReturns` | an activation's first arrival is a run from its entry, and a return's, of a call that runs a body or of one made in place, a run from the call's continuation: `CallReturned`, with `writesAlike` and `shownAlike`, and the source of each referent the clauses read (`ReturnSelectionSource`); of a call made in place also `rowExecuted` and `rowAgrees` (open). It takes `StepStaysCovered` and `AcceptedCodeFormed` as well. #1912 proves it from `ReferencesSelect` and its four parts, below | #1912 |
 | `JoinsAndHeaders` | the machine's record keeps the edge a join took, and a header is reached as its invariants' batches assume (open) | #1913 |
 | `OthersAndAtomic` | other sources leave what a state reads as it was, and an atomic statement's state gets a root of its own (open) | #1914 |
 | `ObjectStatesKept` | the state of an object no strand holds satisfies the invariants of its type (open). The induction of `piecesDescribe` carries it; it is no assumption | #1914 |
@@ -131,6 +131,21 @@ and nothing else.
 | `DescribePremises.base` | the trusted base | none: a hypothesis of SAFE-1 to SAFE-3 |
 | `DescribePremises.laws`, `.sound` | the first rows of the table above | #1880, #1205 |
 | `DescribePremises.ownership`, `.calls`, `.contexts`, `.rows` | the tables of chapters 7, 9 and 12 and of the other reasons | as in those tables |
+| `DescribePremises.callsRead` | `CallReading` (`StateCallsAgree.lean`): chapter 9's boundary of each function is the one its declaration writes, its contract reads those of the written clauses and of the invariants its parameters take. Without it EFF-5 accepts a call whose places are not apart (`Fixtures/CallViews.lean`). It is computable (`callReading`) | #762 |
+| `DescribePremises.compared` | `ComparedCallsApart`: at each step that passes a call's arguments, the places EFF-5 compares are apart in the store, where their subscripts, ranges and shapes stand, a write covers no place above one it is compared with, and each row position has the by-value argument passed for it. `comparedApart_of_apart` gives the states' comparison from it | #508, from `ArgumentsDoNotInterfere`; #1967 places it in the induction, since that takes the states' answers at the machine of the step |
+| `DescribePremises.lengths` | `LookupLengthsRead`, a limit: a function whose row or contract looks an element up through one reference parameter reads openly the length another parameter's row may write there. It leaves out a function with the row `reads(a[i]), writes(b.next), writes(b.len)`, whose calls EFF-5 accepts with one window for `a` and `b`. Only `ReturnsKeepStore` and `InPlaceCallsDescribed` rest on it | #1997 removes it; #762 gives it for a program only if one is given before that |
+
+`EntriesAndReturns` is proved from these (`entriesAndReturns`,
+`DescribeProof/Entries.lean`); [LEAN-L8/1912.md](LEAN-L8/1912.md) says how
+each part is to be proved.
+
+| Statement | What it says | Owner |
+| --- | --- | --- |
+| `EntriesDescribed` | an activation's first arrival meets what its function's entry asks (`EntryArrival`): typed parameters, valid references, arguments apart (`comparedApart`), the requirements and the invariants. The start of the program takes them from the trusted base (open) | #1992 |
+| `ReturnsKeepStore` | what a call that ran a body did to the caller's store: `CallReturned`, with `attributedWrite`, `writesAlike`, `shownAlike` and `PlaceApart`, and `ReturnSelectionSource`. It rests on the limit `LookupLengthsRead` (open) | #1993 |
+| `ReturnsGiveGuarantees` | the result, the postconditions and the invariants hold at a return, `ExitSources` among what its proof meets, and the acts that take the result write what they say (the part of `WriteGives` about a call); the same of a started call at its join (open) | #1994 |
+| `InPlaceCallsDescribed` | all of it for a call a row makes in place, `rowExecuted`, `rowAgrees` and `PlaceApart` included. It rests on the limit `LookupLengthsRead` (open) | #1995 |
+| `ReferencesSelect` | each reference the state reads through has one selected target, the place it holds; both `RowTakesActs` and `EntriesAndReturns` take it (open) | #1999 |
 
 `DescribedKind` also takes `RaceFreeRuns`, which the composition of SAFE-3
 derives (`ChapterTwelveRaceFree`).
@@ -160,9 +175,9 @@ needs. Each goes to the item whose statement or proof has what gives it.
 | Premise of #1205 | What gives it | Owner |
 | --- | --- | --- |
 | `ReadSources`, both batches of a header and an invariant statement | `ClauseReadsAvailable` concludes it | #1911 |
-| `ExitSources` | the callee's run to its end, where `EntriesAndReturns` derives the postconditions a return gives. No statement changes: its proof meets the premise | #1912 |
+| `ExitSources` | the callee's run to its end, where `ReturnsGiveGuarantees` derives the postconditions a return gives. No statement changes: its proof meets the premise | #1994 |
 | `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1880 |
-| `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, `EntriesAndReturns` for the acts about a call | #1911, #1912 |
+| `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, `ReturnsGiveGuarantees` and `InPlaceCallsDescribed` for the acts about a call | #1911, #1994, #1995 |
 | `TransfersFormed` | `Accepts.complete`, whose part `unformedSteps` asks it at every point of the order, with the order | #1910 |
 | `MeasuresTyped` | the types of the values a covered state names, along the induction that proves `StepStaysCovered`, whose every point ends with the measures its relations read | #1967 |
 
@@ -252,7 +267,9 @@ owners read their conclusions, and they take these.
 | #1881 | the statements of the five pieces and the proof that they give the order of the symbolic code's points, the description and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1914: the pieces; #1915: groups run in order; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
 | #1910 | `AcceptedCodeFormed`, which is the order of `srcCode`'s points (`SymCode.Ordered`), and `TransfersFormed` from it | none |
 | #1911 | `RowTakesActs`, `ClauseReadsAvailable`, `AcceptedOperationsDefined` | #1914: what it takes of other sources |
-| #1912 | `EntriesAndReturns`, with `ExitSources` in its proof | #1911, #1914: what it takes of rows, reads and other sources |
+| #1912 | the statements of `EntriesAndReturns`' four parts and the proof that they give it | #1911: the reading of places and the statements `CallsTake` and `ReferencesSelect` |
+| #1992, #1993, #1994, #1995 | the four parts: `EntriesDescribed`, `ReturnsKeepStore`, `ReturnsGiveGuarantees`, `InPlaceCallsDescribed` | #1911, #1912; #1993 and #1995 also #1997, which removes the limit they rest on |
+| #1997 | `PlaceApart` judged as WIN-2 does, in place of the limit `LookupLengthsRead` | #1911, #1912 |
 | #1913 | `JoinsAndHeaders` | #1910, #1911, #1914: what it takes of them |
 | #1914 | `OthersAndAtomic`, `ObjectStatesKept` | #1911: that a row takes its acts, for `ObjectStatesKept` |
 | #1915 | `StatePremises.inOrder` | #893: `overlapped` |
