@@ -1997,21 +1997,6 @@ fn require_module_verdicts(
         .iter()
         .map(|module| ModuleCheck::new(graph, inputs, *module, false))
         .collect::<Vec<_>>();
-    if std::env::var_os("TMP_GRAPH").is_some() {
-        for (module, check) in modules.iter().zip(&checks) {
-            let judged = module_syntax::prepare(graph, inputs, std::slice::from_ref(check), limits, front).and_then(|prepared| {
-                prepared.into_iter().try_for_each(|canonical| check.run_using(graph, limits, front, canonical).map(|_| ()))
-            });
-            println!(
-                "MODULE STUDY {module:?} {}",
-                match judged {
-                    Ok(()) => "accepted".to_owned(),
-                    Err(failure) => format!("{:?} {}", failure.kind(), failure.to_string().replace('\n', " | ")),
-                }
-            );
-        }
-        return Ok(());
-    }
     let prepared = module_syntax::prepare(graph, inputs, &checks, limits, front)?;
     for (check, canonical) in checks.iter().zip(prepared) {
         if let Some(cache) = cache
