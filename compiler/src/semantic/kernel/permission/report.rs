@@ -98,7 +98,7 @@ fn overlap(overlapping: &Overlapping, spell: &impl Fn(&NodePath) -> String) -> S
         match overlapping.disposition {
             Disposition::Refuted => "meet",
             Disposition::Open => "are not proved disjoint",
-            Disposition::OverCeiling => "reach a ceiling of the derivation",
+            Disposition::OverCeiling(_) => "reach a ceiling of the derivation",
         }
     )
 }

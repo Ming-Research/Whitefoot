@@ -1168,7 +1168,7 @@ There are two different dependencies for pieces 1, 2, 4, 5 and 9.
 
 | Read | Symbolic inputs | Evidence at an arrival |
 | --- | --- | --- |
-| Length | capture and its typed length value | formation or argument selection, `derefStep .len` |
+| Length | the reference value (`SVal.extent`), and for a formed run the fact that it is the difference of the captured endpoints | formation or argument selection, `derefStep .len` |
 | Slicing a capture | canonical parent and endpoints | `rangeAt` checks REF-2 validity and equality with the stored capture or, for an unstored temporary, with `rangeBinding` at the same root and history before `selectionAt` slices the ordered places |
 | Plain reference extent | `formationTarget`, then `measureRead` | `extentAt` uses the actual place. `referencePath`, `nodeKinds` and `readVer` align the protected read's type with the target. Outside protected paths `ActTaken` checks the typed `independentRead` |
 | Index and suffix | capture, rewritten index in its own scope, complete suffix, version or independent read | valid source cursor, `derefStep (.index i)`, agreement at the selected path or the fresh observation below, element typing and `parts` |
@@ -2036,7 +2036,7 @@ on `44c4ffb2e` passed with guards that record each failure.
 
 | Section | What failed | The correction |
 | --- | --- | --- |
-| `JoinedReference` | A reference that two arms of a branch gave has no one path, so the map gives its referent no value and the continuation adds no fact of the clause. The statement asked agreement of the read all the same. | `ReturnClauseAgrees` asks agreement only of a clause the map rewrites. |
+| `JoinedReference` | A reference that two arms of a branch gave has no one path, so the map gives its referent no value and the continuation adds no fact of the clause. The statement asked agreement of the read all the same. | `ReturnClauseAgrees` asks agreement only of a clause the map rewrites. Since then `hasAlternatives` also takes a target chosen by a join's condition, so the map gives this referent the taken arm's value and the clause is a fact; `MixedPaths` keeps the case with no value. |
 | `UnselectedRoute` | The map reads the referents of every return clause, with their types' facts, before a route is known. `CallReadSources` gave them a source only where the result selects the route. | `CallReadSources` speaks of every clause. |
 | `ConstantAtEntry` | The return's frame reads the store before the call as its entry store and the state's frame the activation's. Nothing said that they hold the same constants. | `CallReturned` takes `ConstantsKept` between the two. |
 | `RangeInvariantAtReturn` | The type invariant of what a written range parameter selects was bound to the range itself, over which the clause has no truth value, and the fact of a length did not hold. | `carriedPosts` puts the result, or the parameter's referent, in place of the binder. `InvariantsAtReturn` asks that clause of the return's frame, and the continuation adds it as it does a postcondition. |
@@ -2792,114 +2792,59 @@ binding.
 
 **Which target reaches the header.** Two read-only parameters can have
 the same address (EFF-5) and distinct roots (STATE-6). In `SameAddress`
-the incoming binding changes from `p^` to `q^` without moving. In
-`94b3b4ca6`, `withSummaries` reads `targetsOf` on the entering state or
-the actual back edge before replacing the previous inputs. `choiceName`
-identifies the holder, root, converted path, capture shape and projection.
-`HeaderInfo.enabled` checks the disjunction of the source conditions for
-that identity. `targets` publishes one copy. Only the incoming live
-target receives the capture at its choice name. All other choices are
-cleared, including a choice made on the preceding visit.
+the incoming binding changes from `p^` to `q^` without moving. So
+`withSummaries` reads `targetsOf` on the entering state or the actual back
+edge, before the header's own inputs change, and takes the root of the one
+selected target. A holder has one location for each root [REF-1], so
+`choiceName` names the header, the holder and the root. The choice of that
+root holds the reference the incoming state gives the holder. All other
+choices are cleared, a choice of the preceding visit included.
 
-`summaryAgreement` compares the published binding with the store. For
-a live binding it checks the unique enabled choice, typed indices and
-`targetAt`. An ordinary path must also produce the same address in the
-header version. For a range, `withSummaries` takes the saved base and
-ordered places from the input version. They must agree with the stored
-binding. `summaryRange` checks them against the formal's entry capture,
-`savedPage` for a page or `selectionAt` for other selectors. `RangeChoice`
-switches from `xs` to `ys`, reads 7 then 8 and writes 9 only to the selected
-root. Reversing the slots fails even at the same length.
+**Two forms of a target at a header.** `HeaderLoc` is what a header says of
+one root: a static shape, or a known prefix with every place at or below it
+(`cover`). Where the shape alone gives the place, the target is the path with
+the header's opaque subscripts. Everywhere else, for a cover, a run or a
+place below an element of a run, the target's capture is `Capture.saved`: its
+path is the known storage prefix, and the place or the run is that of the
+reference the choice holds. A part of a saved reference is an
+`element` capture below it, and a slice of a saved run an `interval` with it
+as the parent. The state so has no names for the endpoints, page index or
+parent of a rebound run. `ReboundRange`, `TerminalIndex`, `SelfSlice`,
+`GuardedSlice`, `NestedSlices` and `SharedParents`, whose findings above were
+about such names, now check the shapes and prefixes that the header settles
+and that the saved run is the holder's.
 
-**Range operands at a header.** In `ReboundRange` the body computes
-the upper endpoint of `xs[0..2]` after entering with `xs[0..1]`.
-Including operand names in `Capture.key` lost the match to the entering
-shape. In `0488cbca0`, `captureAt` follows `StepR.atHeader` (REF-1).
-It gives the two ends distinct positions and distinguishes a page from
-a segment. `TerminalIndex` changes each kind of index from 0 to 1.
-`headerBases` allocates numeric inputs and separate parent captures for
-subranges. `selectorValues` reads the selected operands from the incoming
-memo before replacing any input. Repeated uses of one position must agree.
+`summaryAgreement` compares the published binding with the store. For a live
+binding it checks that exactly one choice is enabled, that the choice holds
+the holder's content, the types of the indices, and `targetAt`: a plain path
+selects that same place, and a saved reference lies at or below the known
+path, a run with its slots in order and named once. The choice comes from
+the incoming state's own content and not from the store, so a rebinding
+formed wrongly on the edge into the header is not compared with itself.
+`RangeChoice` switches from `xs` to `ys`, reads 7 then 8 and writes 9 only to
+the selected root.
 
-**Slicing a range again.** In `SlicePositions`, `p = &xs[1..2]` and
-`&p^[0..1]` both select slot 1. Their final steps occur at different
-positions in `headerSteps` in `References.lean`. In `f50f34bd9`,
-`summaryTargets` uses `selectorPaths` to append each parent selector
-kind to the ordinary path in `pathKey`. At formation every source must
-resolve. On arrival only the selected parent paths supply operands.
-`RefTarget.parentSteps` retains the prefix when a header replaces the
-parent with a capture. A further slice through that header can therefore
-distinguish the two paths. Two slices at the same depth through different
-interval bindings share one pair. Across depths one to three the fixture
-checks six numeric inputs, with only the selected pair populated.
-
-**Repeated descent.** In `SelfSlice`, each back edge binds
-`r = &r^[0..0]`. The empty capture stays the same after the first
-cut. Requiring the full path to match an entering shape exhausts any
-finite list. REF-1's `contribute` in `References.lean` instead gives
-the holder a cover at the known prefix. In `3655fe2d7`, a header source
-with `coversSlices` represents that permission at a range anchor.
-`HeaderInfo.shapes` reserves one further position for the last slice
-under that anchor. `arriving` keeps enabled exact positions and folds
-further interval steps into that position only for the same backing
-path, projection, range mode and prefix. `rangeAnchor` stops at the
-first cover. A new edge supplies its own two endpoints and immediate
-parent before replacing the previous inputs. `summaryRange` checks the
-actual base and ordered slots against that slice, even when it is empty.
-The correspondence between the L4 cover and the marked source remains
-an assembly obligation. Per-element membership alone is vacuous on
-an empty range.
-
-**A join before a loop.** In `GuardedSlice`, arm 0 keeps the direct
-range `p = &xs[0..1]` in `r` and arm 1 sets `r = &p^[0..0]`. After
-`r = &r^[0..0]` on arm 0, the path has the shape of arm 1's static
-position, but `TookKept` preserves the choice of arm 0. On arm 1,
-both prefixes match a further slice. Only arm 1's cover is available.
-In `efba6c0f7`, `withSummaries` filters the entering descriptions by
-the incoming valuation before `arriving` compares exact positions or
-collects covers. `summaryTargets` applies the same predicate to each
-parent, so a join on the parent also restricts an unconditional child.
-`HeaderInfo.enabled` uses the same paths. Any satisfied condition for
-an exact position gives it priority. Allocation still reserves every
-position, including those used only on another arm.
-
-**A slice inside another loop.** In `NestedSlices`, three outer paths
-select the same `xs[1..2]`. The inner loop takes `&r^[0..1]` before
-entry and on each back edge. An inactive longer path could supply an
-exact position, and inactive shorter paths could supply competing covers.
-In `541b81ee6`, `withSummaries` resolves the entering sources and
-the incoming target with the same valuation and each state's own memo.
-`summaryGroups` applies `RefTarget.selected` to the source and each
-parent before `arriving` compares paths. `summaryAgreement` checks
-the entering selection again through `enabled`. Static allocation keeps
-three positions and three covers. Only the chosen position and its
-cover are eligible. Substituting another path's inner inputs must fail
-agreement even when the outer binding and ordered slots still match.
-
-**Shared parents.** In `SharedParents`, each arm takes a slice of
-the same parent and the next join uses the result. In the original
-`selectorPaths` each arm repeated the walk through every earlier join.
-The counts above are lengths of intermediate lists. In `74c6f4f0e`,
-`summaryGroups` builds one table for the batch when a source needs a
-parent. By `readsOlder`, the reverse walk of the nodes visits each
-dependency first. `State.targetInputs` identifies the same edges for full
-targets and for the table. A join combines the stored paths of its
-eligible inputs and keeps each distinct sequence once.
-
-For a state of N nodes, each path in this table starts at an explicit
-sequence from a target with saved steps or no parent. Only an interval
-can extend a parent (`Capture.parent?`), and it adds one `range` step.
-Thus each starting sequence gives at most N + 1 distinct sequences
-per node. `targetsVia` follows the taken join inputs on arrival.
-This bound concerns parent path resolution. A request for full
-`targetsOf` still retains the conditions of all its alternatives.
+**Why this agrees with REF-1.** REF-1 gives a rebound index, page index or
+range endpoint one opaque identity for each loop, holder, root, endpoint and
+sequence of step kinds: an unknown value, fixed within an iteration. The
+saved reference is one input for each header, holder and root, also unknown
+and fixed within an iteration, and it fixes the value of every such endpoint.
+Two uses of the holder in one iteration share it, as they share the
+endpoints. A binding rebound to a new reference no longer reads it, and an
+alias formed before keeps it. Equal inputs say no more than equal endpoints
+do: the state holds no fact about an endpoint of a rebound run, neither
+before nor now, and the run's length stays a value of its own at the header.
+What a program can ask of the endpoints themselves is OWN-7's comparison of
+two places, which part L4 judges with its own identities (`StepR.atHeader`),
+unchanged. No program is known that the two representations judge
+differently.
 
 **A page keeps its extent.** In `CapturedPage`, `place_back` fills the
 second slot of a page. Selecting the page anew yields two elements.
 The reference still covers just the first (REF-4, OP-10). The old
-check rejected that capture and accepted the enlarged one. `savedPage`
-uses the incoming capture's length and page index. It checks the base,
-page width, current bounds and ordered slot mapping. The mapped length
+check rejected that capture and accepted the enlarged one. The
+header's choice now holds the run the reference captured, and `targetAt`
+checks its base and that its slots are in order and named once. The length
 stays 1 and the projection contains only 3.
 
 **Reading after a join.** In `JoinedHolders` both holders have live
@@ -3334,7 +3279,7 @@ when that root is itself a formal referent.
 | `EntryCovered` | `EntryArrival` gives actual arguments and identical stores. Project each ordered slot once and restrict the snapshot to the signature's observations. | L3 element types, L4 placement and validity, L6 substituted paths. |
 | `WriteKeepsCovered`, `EdgeActsCovered` | `ActTaken` gives actual target, `WriteGives`, successful update and path separation. Use the same-root update and disjoint observation lemmas for a write, fresh placement for a declaration. Apply the layout argument above at each selecting prefix. | `StoreTyped` on actual paths, capture preservation and the earlier version for old facts. |
 | `CallContinuationCovered` | `CallReturned` frames physical observations outside substituted writes. Realize effect cases from the returned store within them. | Resolve each argument occurrence at the pre-call or returned version, with independent observations where needed (`callReadMapAgrees_of`). |
-| `JoinKeepsCovered`, `HeaderCoversEveryIteration` | `joinFormed` keeps shared formal descriptors fixed. Use the chosen input's agreement without unioning known paths. Apply `UnwrittenKept` outside header writes. `atArrival` projects the iteration's store through the original formal capture and `headerBases` overlays written paths. | `withSummaries` uses the input binding to distinguish formal roots even when they overlap. `SummaryInputs` witnesses ordinary indices. `selectorValues` reads range operands from the selected input. `SummaryFrom` keeps those operands and the choice, with no active path for an expired capture. Use input typing and REF-2 validity at use. |
+| `JoinKeepsCovered`, `HeaderCoversEveryIteration` | `joinFormed` keeps shared formal descriptors fixed. Use the chosen input's agreement without unioning known paths. Apply `UnwrittenKept` outside header writes. `atArrival` projects the iteration's store through the original formal capture and `headerBases` overlays written paths. | `withSummaries` uses the input binding to distinguish formal roots even when they overlap. `SummaryInputs` witnesses ordinary indices. The choice takes the holder's reference, a run with its slots included, from that input. `SummaryFrom` keeps the choice, with no active path for an expired capture. Use input typing and REF-2 validity at use. |
 | `ValuesForCovered`, `coversUnder_models` | Preserve the same comparison by old-node agreement. Copy it to the point frame. | Use the projection lemma on known occurrences, checking frozen dependencies with `positionsKept`, and the source observation on independent ones. |
 
 | Statement (block) | Places and choices are the arrival's | Chooses among each join's remaining inputs | Current agreement by root kind | Each content meets `typedHeld` | Entry content and `typedHeld` at each entry version | The facts the state had | The facts the transfer adds | `WellFormed` of the new state |
@@ -3346,7 +3291,7 @@ when that root is itself a formal referent.
 | `EntryCovered` (5) | the valuation the piece builds: the arrival's places and choices, the parameter values and projected referent snapshots (prem `EntryArrival`) | the entry state names no join (`addNode_joins`, `addFact_joins`; `ValuesForCovered` for its reads) | prem `EntryArrival` (placed parameters, exact captures and available selected contents) | prem `EntryArrival` (typed parameters and present referent projections) | prem `EntryArrival` (`a.entry = a.store`) | none: the entry state is the first | requirements: prem `EntryArrival` (they hold in `entryFrame` and `EntrySig.formed` supplies formation), `ReadMapMeans`, `ValuesForCovered`; REL-3's invariants: the same as the requirements, over the clause with its binder replaced (prem `InvariantsAtEntry` in `entryFrame`); type facts use `ValuesForCovered` with `HeldAt` from `EntryArrival` for parameters and actual selections; constants: prem `EntryArrival` (`ConstantsInStore`) | not concluded; `TransfersExtend` gives it to the composition |
 | `LocalInvariantHolds` (11) | prem `CoversUnder` | prem `CoversUnder`; `addFact_joins` | prem `CoversUnder`; `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addFact_tyOf` | prem `CoversUnder`; `content_sub` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | Use prem `out v` and `CoversUnder` to specialize `ReadsAvailable` to `v` for `ReadSources`. Use `DerivesSound`, `ReadsHeld`, `coversUnder_models` and `ReadMapMeans` for the invariant. The read's type facts use `ValuesForCovered` with `HeldAt` from `heldAt_of_readsHeld` for names distinct from constants | `TransfersExtend` |
 | `JoinKeepsCovered` (6) | prem: the input's covering valuation, `a.took j = some i` | the input's covering; law `theory_sound` (the basis leaves out no input whose facts hold, so `i` remains); prem `ConstantsInStore` (the theory step folds consts); prem `joinFormed` (no input names `j`; joins of one name in two inputs are one) | kept versions: the input's covering, `content_sub` under `TransfersExtend` (the join extends the input for the valuations that took it); joined versions: the input's covering, read through the version input `i` passes, prem `joinFormed` (one node to a name) | the input's covering; prem `joinFormed` (versions of one type) | the input's covering; `content_sub`; prem `joinFormed` (no other input brings a name of an entry version) | the input's covering, `holds_sub` under `TransfersExtend`; another input's facts hold under its own input's literal, which the valuation does not meet | bounds use `JoinBoundsHold` and law `theory_sound`. Joined values use `typeFacts_hold` and the chosen input's `CoversUnder` and `readPlain` for a content, for a binding and for a measure; prem `joinFormed` (measures have the type `u64`, a range formal's version has no whole read, no input has a name the join gives a bound) | `TransfersExtend` |
-| `HeaderCoversEveryIteration` (8) | prem `HeaderArrival` (`CoversUnder` of the entering state or next input, `UnwrittenKept`, `TookKept`, `KeepsInputs`) | the entering state's covering at the base arrival, prem `TookKept`; the header adds no join | `atArrival` supplies `overlayRoots` from the current store. `UnwrittenKept` preserves the other observations. Use the input state in `HeaderArrival` and prem `SummaryInputs`. `withSummaries` keeps every actual binding. For a live one use `enabled`, `headerBases`, `targetAt` and the symbolic walk or `summaryRange`. Use `targetInputs` and `selectorPaths` in `readsOlder` order for the selected parent chain. `parentSteps` retains the position through earlier headers (`SlicePositions`, `SharedParents`). Use `RefTarget.selected` on sources and parents. `TookKept` preserves earlier join inputs (`GuardedSlice`) and `KeepsInputs` preserves the contents of the entering state’s outer choice nodes (`NestedSlices`). Use `HeaderInfo.arriving` for the enabled static position or a marked range cover, retaining the last slice and its parent (`SelfSlice`). Check the input version's ordered capture using `selectorValues` and, for a page, `savedPage` with the captured length. For an expired one use the stored capture and empty selection. Preserve all `summaryInputNames` by freshness and `content_sub` to obtain `SummaryFrom`. The binder uses prem `BinderHolds` and `NextBinder` | prem `HeaderArrival` (`CoversUnder` of the input); prem `HeaderInfo.formedIn` (each next-header input gives each root its entering type) | prem `UnwrittenKept`; the base covering; `content_sub` | the base arrival's covering of the entering state, whose values keep their contents by `KeepsInputs` at each iteration and whose choices persist by `TookKept`; stable transport under `TransfersExtend` with old-node agreement and constants preserved from the base | the binder uses the valuation from `BinderHolds` and `NextBinder`. For invariants use prem `out v`, `HeaderArrival`’s input coverage, `KeepsInputs` and `SummaryFrom` to construct `FromHeader` before specializing `ReadsAvailable` at the covered header values (`InnerInvariant`). Apply prem `headerRejection … = none`, `DerivesSound`, `coversUnder_models` and `ReadMapMeans`. Endpoint and invariant type facts use `ValuesForCovered` with `HeaderArrival`'s `ReadsHeld`, `heldAt_of_readsHeld` and `HeaderInfo.formedIn` (same roots) | `TransfersExtend`, whose header clause also gives `headerSummaries` and `headerValues` well formed, each extending the one before, for `ValuesForCovered` at the endpoints and the invariants |
+| `HeaderCoversEveryIteration` (8) | prem `HeaderArrival` (`CoversUnder` of the entering state or next input, `UnwrittenKept`, `TookKept`, `KeepsInputs`) | the entering state's covering at the base arrival, prem `TookKept`; the header adds no join | `atArrival` supplies `overlayRoots` from the current store. `UnwrittenKept` preserves the other observations. Use the input state in `HeaderArrival` and prem `SummaryInputs`. `withSummaries` keeps every actual binding. For a live one use the selected incoming target, `headerBases` and `targetAt`: a plain shape gives the place by its path, and a saved reference is the holder's own content, at or below the known path. `TookKept` preserves earlier join inputs (`GuardedSlice`) and `KeepsInputs` preserves the contents of the entering state’s outer choice nodes (`NestedSlices`). For an expired one use the stored capture and empty selection. Preserve all `choiceNames` by freshness and `content_sub` to obtain `SummaryFrom`. The binder uses prem `BinderHolds` and `NextBinder` | prem `HeaderArrival` (`CoversUnder` of the input); prem `HeaderInfo.formedIn` (each next-header input gives each root its entering type) | prem `UnwrittenKept`; the base covering; `content_sub` | the base arrival's covering of the entering state, whose values keep their contents by `KeepsInputs` at each iteration and whose choices persist by `TookKept`; stable transport under `TransfersExtend` with old-node agreement and constants preserved from the base | the binder uses the valuation from `BinderHolds` and `NextBinder`. For invariants use prem `out v`, `HeaderArrival`’s input coverage, `KeepsInputs` and `SummaryFrom` to construct `FromHeader` before specializing `ReadsAvailable` at the covered header values (`InnerInvariant`). Apply prem `headerRejection … = none`, `DerivesSound`, `coversUnder_models` and `ReadMapMeans`. Endpoint and invariant type facts use `ValuesForCovered` with `HeaderArrival`'s `ReadsHeld`, `heldAt_of_readsHeld` and `HeaderInfo.formedIn` (same roots) | `TransfersExtend`, whose header clause also gives `headerSummaries` and `headerValues` well formed, each extending the one before, for `ValuesForCovered` at the endpoints and the invariants |
 | `CallContinuationCovered` (9) | prem `CallReturned` (`sameBut`), `CoversUnder` | prem `CoversUnder`; the continuation adds no join (`addNode_joins`, `addFact_joins`) | written paths use the return store and STATE-3 update cases with `RowRegion.typedAt` from `CallInfo.argumentsFormed`, the unique `RefTarget.selected` in `CallReturned`, `rowPlaces` and `applyRegion`. Other observations use `CallReturned` on disjoint places and `content_sub` under `TransfersExtend`; the result (the conclusion's last conjunct): the piece's valuation gives it `result.held`, prem `CallInfo.formedIn` (the result is new) | prem `CallReturned` (`StoreTyped`); `StateLaws.measure_inside` | prem `CallReturned` (`sameBut`), `CoversUnder`; `content_sub` | prem `CoversUnder`; stable transport under `TransfersExtend` with old-node agreement and constants preserved across the call | written postconditions: prem `CallInfo.clausesFormed`, `PostconditionsAtReturn`, `ReturnArgs`, `ResultEntry`, `ReadMapMeans` (the return frame against the frame of the continuation's values), the whole-clause guard `Fact.Selected` and comparison of the two selections in `RoutedBound` and `UnchangedBits`; REL-3's invariants, read as postconditions over the result or referent (`carriedPosts`): prem `InvariantsAtReturn`, `ReadMapMeans`; both read the map through `CallReadMapAgrees`; the result's type uses the valuation assigning `ResultEntry`'s content and `inTypeRange_of_typed`. Each occurrence uses the inputs in the read-map table below | `TransfersExtend` |
 | `ValuesForCovered` (4) | prem `CoversUnder` | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | prem `CoversUnder`, `nodeKinds` for every old root version, `content_sub`; the map (the conclusion's second conjunct): `State.WellFormed` (`readNamed` and the type checks in `nodeKinds`), `same_ty` for both `readVer` reuse cases, `content_sub` and projected lookup for known paths. `ReadSources` gives `SelectedSource` for mapped targets. Use `ReadMap.batch` for independent reads and ordinary or range alternatives. A formal's own whole selection reads its version at positions kept since entry (`Frozen.value_kept`), which needs `ConstantsKept` from `ReadSources` and law `slot_outside`. Use the singleton in `SelectedSource` for `activeChoice` on the full targets, including the arm conditions from `targetsOf`. Transport the guard across memo extension by `choiceHolds_congr` and `activeChoice_congr` | prem `CoversUnder`; `addFact_tyOf`, `alias_tyOf` | prem `CoversUnder`; `content_sub` | prem `CoversUnder`; `holds_sub` | the reads' types use prem `HeldAt` for contents, `CoversUnder` for `typedHeld` at the actual path, law `parts` and `typeFacts_hold` | none |
 
@@ -3365,7 +3310,7 @@ The statements with other conclusions:
 | `Call6RejectsContradictoryRoute` (proved) | the requirements are not contradictory, and the route's state is | `List.exists_of_findSome?_eq_some` over `call6Rejection` |
 | `TransfersExtend` (3) | the entry state is well formed | `EntrySig.formed` separates parameter and referent roots and checks range kinds against reference and element types. `entryRoots` installs both versions, adding the reference value before the parameter version that names it. Use `const_names`, `addNode_keeps`, `addValue_keeps`, `addFact_keeps`, `foldl_preserves` |
 | | an act extends its state and keeps it well formed | prem `Act.formedIn`, `State.WellFormed`. `setRoot` uses an installed version. For declarations and whole writes, `readsVal` checks the canonical value that `declare` or `canonWrite` supplies. `nodeKinds` gives `binderEdge` a typed value for each reused whole read. `Act.formedIn` checks a whole write against the root type. Use `pathTy` for fresh reads and `same_ty_refl` for identical types. `applyRow` stores canonical value names, and `nodeKinds` gives a branch these operands for old rows. `atomicInvariant?` checks each invariant before `addRead`. Use laws `row_facts_names`, `measure_facts_names`, `const_names`; `addNode_keeps`, `addValue_keeps`, `addFact_keeps`, `foldl_addFact_keeps`, the `setRoot_`, `addNode_`, `addValue_`, `alias_` lemmas; `extendsWhere_refl`, `extends_trans` |
-| | `valuesFor`, a header, a call's continuation, a local invariant: the same | prem `State.WellFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`; the same lemmas; `State.addRead`'s test of each clause. Preserve `nodeKinds` on old nodes and install each new version before assigning its root. For counted endpoints, `valuesFor` uses the same [whole-read argument](#whole-reads-at-counted-loops) as the edge. `mapLeg` checks the selected type before allocating a private snapshot read. `summaryGroups` shares the parent table across the sources. `HeaderInfo.formedIn` requires a nonempty group for each source, checks that each `coversSlices` source names a range, reserves a disjoint batch using `selectorNames` on `HeaderInfo.shapes` including the extra positions for covered slices, and checks the instantiated paths. `headerBases` installs the numeric selectors and parent captures before the choice inputs, summary values and versions. `SNode.reads` tracks each guard's choices and source. `SNode.namesJoin` tracks its conditions. `headerValues` adds the binder value before its version |
+| | `valuesFor`, a header, a call's continuation, a local invariant: the same | prem `State.WellFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`; the same lemmas; `State.addRead`'s test of each clause. Preserve `nodeKinds` on old nodes and install each new version before assigning its root. For counted endpoints, `valuesFor` uses the same [whole-read argument](#whole-reads-at-counted-loops) as the edge. `mapLeg` checks the selected type before allocating a private snapshot read. `HeaderInfo.formedIn` requires a location for each summarized holder, reserves a disjoint batch of the subscripts, choices, summary values and versions, and checks the instantiated paths. `headerBases` installs the opaque subscripts before the choice inputs, summary values and versions. `SNode.reads` tracks each guard's choices and source. `SNode.namesJoin` tracks its conditions. `headerValues` adds the binder value before its version |
 | | a join is well formed and extends each input the basis keeps | prem `joinFormed`, each input well formed. `nodeKinds` follows from agreement of shared nodes and the version selected or installed for each common root |
 | `ReadMapMeans` (4) | a clause holds in a frame of names exactly where its form over values holds in the frame of values | Prem `MapSource` from the map table: a formed clause, a formed postcondition under its route's binders, or a formed type invariant with its binder replaced by the value that carries it. `checkedValues` and `renameApart` preserve free occurrences. Apply `ReadMapAgrees` under each binder prefix, compare both versions of a paired selection with `Owned.same` or the two measures, and use each conclusion's own definedness |
 
@@ -3379,7 +3324,7 @@ of `SymRun` and its edge lists.
 | `ActsTaken` | The empty list passes the witness through. For a head act apply its premise to the compatible covering witness, obtaining a fresh batch. Use `coversUnder_supply` and `evalAll_supply`, then `WriteKeepsCovered` or `SourceFactsHold`. The resulting `ActOutput` supplies `FromAct`. The carried list is unchanged. Use `carriedHold_of_agreement` with old-node inclusion, freshness and constant preservation from `ActTaken`, then induct on the tail. |
 | Join | Apply the edge case to arm `i`. Use `evalAll_prepareConstants` for the earlier memo and carried forms and `coversUnder_prepareConstants` for the input. Retake the fresh join choice with `coversUnder_retook`. This constructs exactly `SValuation.atJoin` in the output predicate. For guarded reads, `SNode.namesJoin` excludes the fresh join from every target condition, so `holds_retook` and `activeChoice_congr` give the guarded case of `nodeContent_retook`. Use `foldMemo_retook` and `carriedHold_of_agreement` to preserve the forms. The inclusions follow from `joinFormed` as in `ForkEvidence`. Apply `JoinKeepsCovered` at that very valuation for both conclusions. |
 | Header entry | The entering edge supplies coverage and carried truth for `HeaderArrival.base`. Instantiate `SummaryInputs` with the entering state as both the descriptor source and the arriving state. Apply `HeaderCoversEveryIteration` with `HeadersAccepted`, the edge constraint `out`, the witness of `out v` and `SymRun.headerEnter`’s `ReadsAvailable` restricted by `FromHeader` to obtain coverage, old-node agreement, `SummaryFrom` and carried truth. This gives `FromHeader`. |
-| Header back edge | Retain the previous input and its header output from the stronger induction. The new edge gives the next input's compatible witness. Apply the back-edge premise to that witness and the previous output. Instantiate `SummaryInputs` with the original entering descriptors and this edge's input state, store and fresh selectors. Use `targetsVia` for the taken join inputs and the `selectorPaths` table for the selected parents. Use `summaryTargets` with the incoming valuation and each state's own memo. Filter the entering sources and their parents by both join inputs and outer choices before `arriving` matches a position or collects covers. Use the same selection for `enabled` in `summaryAgreement`. Read the active target, its selector operands and the input version's capture before replacing any earlier header inputs. Compose the two `KeepsInputs` equalities pointwise for `HeaderArrival.next`. Piece 8 transports the entering forms with `carriedHold_of_agreement` using `UnwrittenKept` for constants through each iteration. Use the same header conclusion as at entry with `SymRun.headerNext`’s `ReadsAvailable` and `FromHeader entering input h a out`, where `input` is the back edge’s state. |
+| Header back edge | Retain the previous input and its header output from the stronger induction. The new edge gives the next input's compatible witness. Apply the back-edge premise to that witness and the previous output. Instantiate `SummaryInputs` with the original entering descriptors and this edge's input state and store. Use `incomingTargets`, the incoming state's targets selected by both the taken join inputs and the outer choices, for the root whose choice is enabled. Read the active target, its subscripts and the holder's own content before replacing any earlier header inputs. Compose the two `KeepsInputs` equalities pointwise for `HeaderArrival.next`. Piece 8 transports the entering forms with `carriedHold_of_agreement` using `UnwrittenKept` for constants through each iteration. Use the same header conclusion as at entry with `SymRun.headerNext`’s `ReadsAvailable` and `FromHeader entering input h a out`, where `input` is the back edge’s state. |
 | Call | After the argument acts, specialize `CallReturned` and `ReturnArgs` to their output. Apply `CallContinuationCovered` using the actual return contract and invariants. Its old inputs and result give `FromCall`. Use `carriedHold_of_agreement` with `sameBut` and the unchanged carried list, then handle the remaining acts. |
 | Local invariant | The edge acts supply `out v` and `CoversUnder` for one valuation `v`. Apply `LocalInvariantHolds` with that predicate and witness and `SymRun.invariant`'s `ReadsAvailable … out`. Use `v` and the resulting `KeepsInputs` to build `FromInput` as in `LocalAfterHeader`. The stores and carried list are unchanged, so use `carriedHold_of_agreement` again. |
 
@@ -3710,9 +3655,10 @@ derived for that point covers each, a point with no state covering none.
 It and `arrivalsOf` read an execution's machines from its start through
 `fromStart`, `Execution` listing them newest first, take each activation's
 entry store and the edges its joins took from one pass over the machines,
-`arrivalRecords`, keyed by strand and activation, and place a root that
-stands for what a reference refers to where that reference points
-(`placesAt`). `ReadyArrivalsProof.lean` proves three closed statements,
+`arrivalRecords`, keyed by strand and activation, and place each root by
+`placesAt`: a reference parameter's referent where that reference pointed
+at the activation's entry, and what an atomic statement's binding refers to
+where the binding points at the arrival. `ReadyArrivalsProof.lean` proves three closed statements,
 listed with part L8: `ArrivalReady`, each arrival is a ready strand of its
 machine; `ReadySinceArrival`, each ready strand arrived at its frame at
 some step and its record has not changed since, a repeated arrival
@@ -4081,15 +4027,78 @@ path, or a subscript, whose offset is read first.
 A borrow of a run of elements, `&v[lo..hi]`, evaluates its base, then `lo`,
 then `hi`, and forms the reference with its length `hi - lo`
 (`Act.formRange`) [REF-4]. A part of another run, `&part^[lo..hi]`, names
-that run as its parent. The act states the root and the path the storage lies
-at, so the parent's must be known: a part of a run has no edge where the
-parent was bound by a delivery, where its reference is bound again, or where
-it lies below a subscript. An arrival lists each run its edge forms with the
+that run as its parent. `Act.formRange` states the root and the path the
+storage lies at. Where the parent was bound by a delivery, where its
+reference is bound again or where it lies below a subscript, the code does
+not know them, and `Act.slice` takes them from the parent's reference value,
+one target for each of its paths. An arrival lists each run its edge forms with the
 state that forms it (`Arrive.formed`), and its elements are computed from the
 base and the endpoints there (`Wit.withRuns`), so that the comparison with
-what the machine stored sees a wrong range. The reference to one element of a
-run held by a binding of the function, `&part^[i]`, forms no reference the
-state admits, as `refPart` asks for a reference to one place.
+what the machine stored sees a wrong range. The run's length is no value of
+the witness's: the state reads it off the reference (`extent`).
+
+### Lengths, elements of a run, unbound handles and parameters bound again (item 1843)
+
+**Measures.** `RowParams.measure` says how a place that ends in a measure is
+read [MSR-1, OP-15]: a constant of its type, the number of elements of a run,
+or a word below the place. The row reads only that word, or the reference to
+the run, and never the whole value. `Act.measureAt` reads a constant or a
+word along a place, `Act.measureThrough` one along what a reference value
+names, and `Act.lengthOf` the length of the run it names. Where a function's
+row names only the measure, as `reads(h.cells.len)` does, no read of the whole
+value is the version's, so both ask whether the measure is
+(`State.measureKnown`) and take it of a private value that no name of the
+program has. Below a reference this is asked at each place the reference may
+name; an element of a run still needs the run's own place known. A formation
+publishes that the run's length is `hi - lo`, so a state derives the length
+from its facts of the endpoints. Two reads of one measure in one version are
+one value.
+
+**An element of a run.** `&part^[i]` refers to one place, selected through
+the run `part` captured. `Capture.element parent below` keeps the parent's
+reference value and the path below it, whose first step is the offset. The
+target still states the root and path of the run's array, so a write through
+the reference reaches the array's version at the captured slot
+(`Capture.source`, `Capture.below`), as a write through the run does. The
+parent may also be a reference to one place that a header saved, and the path
+then begins with any step. Below a run it begins with the offset. A header
+that such a reference reaches keeps it as the holder's saved reference.
+
+**A range step outside a borrow.** In `v[lo..hi][i]` the step forms a run of
+its own, a reference value no name of the source stands for, and the
+subscript selects one of its elements [OP-4, REF-4]. A read, a write, a
+borrow and a length go through that run. A loop header counts a write of such
+an element as a write of the array at an element.
+
+**A handle no binding takes.** A whole statement `shared_new(...)` or
+`shared_share(...)` keeps its handle in a hidden slot and releases it at
+phase 15, the statement's end [STOR-3]. A result list that makes a handle
+evaluates its expressions one at a time from phase 20, in written order, each
+into a slot of its own, and phase 17 returns them.
+
+**A parameter bound again.** The root `a^` of a reference parameter stands
+for the place the caller passed [REF-1, STATE-6]. `placesAt` reads that place
+from the activation's entry store, so `set a = b;` leaves it where it was. An
+atomic statement's binding has no value at entry and is bound once, so its
+referent is placed by the store at the point.
+
+`Fixtures/MissingStepsTesting.lean` and `Fixtures/UnboundHandlesTesting.lean`
+run programs over each of these and compare them with their states. They
+also give each comparison a wrong input that it must report: a state without
+the fact of a run's formation, a run formed with a wrong endpoint, an element
+reference without its run, a parameter's referent placed by the current
+store, and a handle that is not released.
+
+**Open.**
+- A range step below an element, `&slot^[lo..hi]` where `slot` refers to an
+  element of a run, has no edge: a run's parent is a run, and the capture
+  has no form for a run of a part of a selected element.
+- A run of an array reached through a reference whose place the code does not
+  know, `&x^.cells[lo..hi]` where a loop binds `x` again, has no edge:
+  `runSource` needs the array's root and path, and only a slice of a run takes
+  them from a reference value.
+
+### Calls, references and scope ends
 
 A call of a declared function, a function of the source or one the rows
 carry out as an operation, such as `std::process::exit_status`, is a call
@@ -4101,9 +4110,8 @@ place of the same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
 function, and a statement whose expression refers to a part of a run whose
 place is not known, as above, have no edge, though the rows carry both out. A
-result list that holds a call has none either, nor has an element of a run no
-reference holds, `v[lo..hi][i]` [OP-4], and the rows end outside the model at
-both.
+result list that holds a call has none either, and the rows end outside the
+model there.
 
 `incompleteFlow` names each point a run may reach from which the code lacks a
 state or an edge its row takes, so it also finds what no run of a test
@@ -4118,14 +4126,77 @@ has the edges of its statement form, and a delivery binds the initializer's
 name on its edge to the point after the initializer [GIVE-1]. A destructuring
 reads each field it names and binds it.
 
-A loop that assigns another reference to a reference variable declared before
-it has its edges, but the state at its header gives that variable no path:
-`headerOf` leaves `HeaderInfo.summaries` empty. A write, read or call through
-the variable after the header is then not formed, whether it refers to a whole
-binding or to a part, so `StepStaysCovered` says nothing of such a program.
-REF-1 gives the variable a description at the header: the entering paths, or a
-known prefix with an unknown tail where the loop adds a path of the same root.
-`HeaderInfo.formedIn` admits such a tail only below a range.
+**References a loop binds again.** The source alone gives a header its
+holders, the reference variables that a path to its next header rebinds, and
+the changes on those paths (`OpenHeader`). What each holder may refer to
+comes from the states (`FnCode.settle`): each round computes the function's
+states under the summaries so far, reads the locations of each holder in
+the entering input and in each next-header input (`State.locations`), and
+joins them root by root as REF-1 says (`joinLoc`). All headers of a function
+grow in the same round, so a rebinding in an inner loop reaches the outer
+header, and the rounds end when none changes a header. `FnCode.settle` states
+the bound on their number and why it suffices. A function with no holder is
+built once, without states.
+
+A separate analysis of locations over the source would write the rules for
+joins, aliases and parts a second time, and the two could disagree. Part L4's
+analysis reads another description of the program, and nothing yet shows that
+the two descriptions agree. The places below a known prefix cannot be listed,
+since a recursive type has no greatest depth, so the header keeps the prefix.
+
+The rounds derive nothing from a state's facts, so they may keep a join input
+that the final states leave out as contradictory. The settled summary then
+describes at least what each input that is not contradictory brings in the
+final states. `summaryGaps` checks that inclusion for every program the
+fixtures compare and every case of the fragment, and that no function is
+among `SrcCode.unsettled`, those whose rounds reach the bound.
+
+A holder that some input gives no known place, or a place below a root that is not live
+at the loop, gets no summary, and a use of it before the loop's next
+rebinding is then not formed.
+
+A write or a call through a reference whose place the source does not give is
+listed at the header with the places the reference has where that statement
+stands (`HeaderLoc.changed`), and not with those the header gives the holder,
+which the iteration may have rebound before the write and bound back after it.
+Below a run the change is of the elements at any subscript and keeps the
+fields below them apart. Below a cover it is of the whole known prefix, even
+where the written part is a known field: STATE-5 would change only the places
+that field may have below the prefix. The header then gives a value of its
+own to more places than STATE-5 names, never to fewer.
+
+`Arrive.passes` gives the header an edge passes, the state that enters its
+loop and the state the edge brings there, each a point with its acts.
+`Wit.after` computes the values of the header's summaries, choices and
+subscripts from the state the edge brings by `HeaderInfo.withSummaries`, the
+definition the proofs use, before the header's own values change. STATE-1's
+check takes a holder's reference from the store. Each comparison of a run
+therefore also decides `Arrive.summariesHold` at every header passed: the
+reference the edge's own state gives is the stored one, at a place the header
+describes.
+
+`Fixtures/ReboundReferences.lean` and the groups `formedAgain` and
+`reboundInLoop` of `Fixtures/PartEdgesTesting.lean` compare runs of such
+programs with their states. They also alter a settled header and ask that it
+is reported: a root dropped, a prefix too long, a write left out, a write's
+places taken from the header, the previous iteration's reference given to the
+choice, and another place formed on the edge into the header.
+
+**A step that is not formed.** `State.placesKnown` asks that every path of a
+reference value ends in a place, and the acts that read, write or form through
+the value ask it, as does a call of its reference arguments. `unformedSteps`
+lists the points whose transfer is not formed. `Reader.Accepts` and
+`secondCaseChecks` ask that there is none, since nothing proves that such a
+point's state holds at an arrival. The theorems over accepted programs
+therefore say nothing of a program with a step these definitions cannot
+express, though the draft may accept it. In the kept cases the condition
+refuses only programs whose reference names a binding that has left scope.
+
+**A bound of an array's elements.** The read `counts[1_u64]` of an array that
+`array_filled` made of 2 derives no bound: the second case's setting publishes
+no element fact of `array_filled`, and its interval theory reads relations
+only. This holds with no reference and no loop, so it is no defect of the
+summaries.
 
 A `move` out of a field, a payload field or an element cannot read and
 consume the part alone: the root would hold a value with a part missing at
@@ -4164,7 +4235,8 @@ the prefix before checking `reads` and the suffix before checking
 `afterHeader`. With no header it sets the whole list before `reads`.
 A root that stands for what a reference refers to is named
 `x^` after the binding `x` that holds the reference, so `referentBinding`
-gives `arrivalsOf` the `referent` that `placesAt` reads.
+gives `arrivalsOf` the `referent` that `placesAt` reads, a parameter's in the
+entry store.
 
 ### The requirements of a call `spawn` starts (item 1837)
 
@@ -4216,7 +4288,8 @@ each header version's content in the current iteration for the values of
 their own, the content of each other version with no cases an edge it took
 made (`base`, which the first case's object state needs), and the input
 each join last took. A root that stands for what a reference refers to is
-placed where the reference points (`placesAt`), and the monitor reads the
+placed where the reference points, a parameter's where it pointed at entry
+(`placesAt`), and the monitor reads the
 state under any state setting, the fragment's or the first case's. STATE-1 says some valuation
 exists, so a failure may lie in the witness and not in the state. An
 arrival whose activation's roots hold the same contents as the last arrival
