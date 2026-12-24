@@ -16,15 +16,22 @@ is judged at its template only [FN-2].
 
 | Set | Both admit | Both decide | Only the new decides | Only the active decides | At a template |
 | --- | --- | --- | --- | --- | --- |
-| `tests/conformance/cases` | 3674 | 17 | 162 | 1 | 133 |
-| `tests/conformance/next/cases` | 1518 | 1 | 6 | 0 | 2 |
-| `tests/programs` | 3017 | 0 | 8 | 0 | 1229 |
+| `tests/conformance/cases` | 3642 | 17 | 202 | 1 | 133 |
+| `tests/conformance/next/cases` | 1549 | 1 | 20 | 0 | 2 |
+| `tests/programs` | 3010 | 0 | 15 | 0 | 1229 |
 | `lib/std`, every module | 197 | 0 | 0 | 0 | 40 |
 
-Run 51555301729, commit 1fc9b0e73. "At a template" is a condition of a
+Run 51590811196, commit 7e1a93db0. "At a template" is a condition of a
 concrete instance, which the new checker judges once, at the template.
 
-Twenty-two conditions are in no column (run 51558932260, commit 768253bdc):
+The commit holds #1825, by which a construction function's result has the value
+it was given. The new checker therefore decides 61 conditions more than in the
+run before it (51588056723, commit 902063164): 40 in the first set, 14 in the
+draft's cases and 7 in the programs. Twelve of the 14 are in seven cases that
+this item then rewrote so that their tests stay open; the table of differences
+leaves them out.
+
+Twenty-two conditions are in no column, the same in both runs:
 
 - 20 in the module `data` of `mod1-pos-ordered-graph-and-entries`,
   `mod4-pos-aliases`, `mod5-neg-missing-edge` and
@@ -44,13 +51,13 @@ new checker does not finish it within 3000 s
 ([checker-case-counts](../checker-case-counts/)).
 
 Downstream, at the commits `.github/measure-programs.pin` names (run
-51552435448, commit f43dbe522):
+51590811196, commit 7e1a93db0):
 
 | Program | Records both answered | Only the new decides | Only the active decides | Redundant certificates | Literals of the condition judgments, of all |
 | --- | --- | --- | --- | --- | --- |
-| Firn | 19,019 | 2 | 0 | 0 | 1,093,283 of 4,171,696 |
-| Halo | 11,168 | 0 | 0 | 0 | 529,009 of 1,613,881 |
-| Snowghost | 25,638 | 9 | 0 | 1 | 848,835 of 4,173,634 |
+| Firn | 19,019 | 2 | 0 | 0 | 1,092,732 of 4,171,700 |
+| Halo | 11,168 | 0 | 0 | 0 | 528,917 of 1,614,276 |
+| Snowghost | 25,638 | 9 | 0 | 1 | 848,911 of 4,179,950 |
 
 No function of the three went unjudged. The literals count the theory
 work [DER-3] of the new derivation; the conditions, their deciding facts
@@ -66,8 +73,8 @@ differ, with the condition, the facts that decide it as the rejection names
 them (cut where the run's log cut them), and one of three reasons:
 
 - `values`: no fact is needed. The state keeps the value a write, a copy, a
-  constant's element, a window operation or an arithmetic row gives, and the
-  tested values settle the condition. The active checker keeps no such value.
+  constant's element, a construction function, a window operation or an
+  arithmetic row gives, and the tested values settle the condition. The active checker keeps no such value.
 - `facts`: the facts listed settle it, over those values. The active checker
   either lacks one of them or does not relate it to the tested value.
 - `contradictory state`: only the active checker decides
@@ -116,7 +123,15 @@ A case whose draft verdict changes is an OP-5 rejection in
 `tests/conformance/next/ledger/`, with a pair that keeps the old verdict: the
 program without the test, or, where the test observes the run, the program
 with the tested value passed through a function that promises nothing of it.
-Every entry with a target, 3201 of them, reaches it (run 51555301729).
+The run above judged 3,269 entries with a target. All but 23 reached it, and
+those 23 are what #1825 decides anew: they are rewritten as this section says.
+Twelve manifest cases of the table have no ledger entry:
+`op5-pos-redundant-comparison-not-l0` (below), two `ent3-neg-bool-origin-*`,
+`ent5-neg-disjoint-range-endpoint-rebound-before-write`, three
+`ent5-pos-replacement-length-*`, `gram5-pos-exprs-places`,
+`liv2-pos-read-out-at-a-binding-a-field-and-a-deref`,
+`ref2-pos-disjoint-element-field-reference-after-place-front`,
+`set2-pos-box-descriptor-replace` and `stor2-pos-box-bool-read-run`.
 
 - Where a case also rejects under another rule at another node, DIAG-4 leaves
   open which rejection is reported first. The checker reports a goal it cannot
@@ -149,7 +164,8 @@ Every entry with a target, 3201 of them, reaches it (run 51555301729).
     `style::word_index`, `layout::atom_is`, `oracle/layout::mode_of` and
     `tools/html_entities::entity_before`; and the certificate `winners_within`
     of `match_all`.
-  - `tests/programs`: the eight conditions the table lists, in
-    `arena_workspace`, `memory_statistics` (two), `option_slots`, `run_queue`,
-    `run_views` (two) and `short_lived_windows`; and the certificate `room` in
+  - `tests/programs`: the fifteen conditions the table lists, in
+    `arena_workspace`, `indexed_calls`, `indexed_marks_fields` (three),
+    `memory_statistics` (three), `option_slots`, `run_queue`, `run_views` (two)
+    and `short_lived_windows` (three); and the certificate `room` in
     three functions of `byte_string`.

@@ -1,0 +1,20 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "A cell taken at the heap is released by a compiler-derived walk on every edge that leaves its owner scope, in reverse declaration order; both the early return and the final return carry that release, and it is explicit in the checked program.";
+  let b = box_new::<i32>(value: 9_i32);
+  let v = b.inner;
+  let tested = v == 9_i32;
+  let outcome = seen_at_run(value: tested);
+  if outcome {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  return exit_status(code: 0_u8);
+}

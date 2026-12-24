@@ -174,7 +174,9 @@ fn main() -> status: std::process::ExitStatus pure {
   if outcome_20 {
     return std::process::exit_status(code: 24_u8);
   }
-  if bytes == same_bytes {
+  let tested_29 = bytes == same_bytes;
+  let outcome_29 = seen_at_run(value: tested_29);
+  if outcome_29 {
   } else {
     return std::process::exit_status(code: 25_u8);
   }
@@ -183,7 +185,9 @@ fn main() -> status: std::process::ExitStatus pure {
   if outcome_21 {
     return std::process::exit_status(code: 26_u8);
   }
-  if bytes == changed_bytes {
+  let tested_30 = bytes == changed_bytes;
+  let outcome_30 = seen_at_run(value: tested_30);
+  if outcome_30 {
     return std::process::exit_status(code: 27_u8);
   }
   let tested_22 = bytes != changed_bytes;
@@ -192,7 +196,9 @@ fn main() -> status: std::process::ExitStatus pure {
   } else {
     return std::process::exit_status(code: 28_u8);
   }
-  if records == same_records {
+  let tested_31 = records == same_records;
+  let outcome_31 = seen_at_run(value: tested_31);
+  if outcome_31 {
   } else {
     return std::process::exit_status(code: 29_u8);
   }
@@ -201,7 +207,9 @@ fn main() -> status: std::process::ExitStatus pure {
   if outcome_23 {
     return std::process::exit_status(code: 30_u8);
   }
-  if records == changed_records {
+  let tested_32 = records == changed_records;
+  let outcome_32 = seen_at_run(value: tested_32);
+  if outcome_32 {
     return std::process::exit_status(code: 31_u8);
   }
   let tested_24 = records != changed_records;

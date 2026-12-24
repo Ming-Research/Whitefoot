@@ -5,12 +5,19 @@ nocopy struct Samples {
   values: Array<u32, 4>;
 }
 
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
 fn main() -> status: ExitStatus pure {
   doc "[ENT-2] the implicit len = N of an Array<T, N> place holds at every program point. An element read feeding a branch condition puts a join on the path, and the OP-11 swap of the nocopy owners' root bindings then kills every relation supported by their array fields [ENT-5]. The length equality is a function of the field's type rather than a fact that had to survive, so closure still discharges the later subscripts [ENT-4, OP-4]; the program observes the exchanged values and exits 0.";
   let initial = array_filled::<u32, 4>(value: 1_u32);
   let samples = Samples(values: initial);
   let before = samples.values[0_u64];
-  if before == 1_u32 {
+  let tested_1 = before == 1_u32;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
   } else {
     return exit_status(code: 1_u8);
   }
@@ -18,10 +25,18 @@ fn main() -> status: ExitStatus pure {
   let fresh = Samples(values: replacement);
   swap(first: &samples, second: &fresh);
   let after = samples.values[0_u64];
-  if after == 9_u32 {
+  let tested_2 = after == 9_u32;
+  let outcome_2 = seen_at_run(value: tested_2);
+  if outcome_2 {
   } else {
     return exit_status(code: 2_u8);
   }
   let restored = fresh.values[0_u64];
+  let tested_3 = restored == 1_u32;
+  let outcome_3 = seen_at_run(value: tested_3);
+  if outcome_3 {
+  } else {
+    return exit_status(code: 3_u8);
+  }
   return exit_status(code: 0_u8);
 }

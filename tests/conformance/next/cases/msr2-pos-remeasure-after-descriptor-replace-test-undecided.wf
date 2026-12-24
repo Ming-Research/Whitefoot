@@ -26,7 +26,8 @@ fn main() -> status: ExitStatus pure {
   }
   let sample = line[9_u64];
   let correct = sample == 7_u8;
-  if correct {
+  let outcome_2 = seen_at_run(value: correct);
+  if outcome_2 {
   } else {
     return exit_status(code: 1_u8);
   }

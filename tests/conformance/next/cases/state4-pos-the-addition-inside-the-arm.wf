@@ -4,10 +4,16 @@ fn g(v: u8) -> r: u8 pure contract {
   return v;
 }
 
+fn seen_at_run(value: u8) -> result: u8 pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   doc "The pair of the join case: the addition moves into the arm, where y0 < 255 holds, so its domain is derived.";
   let a = array_filled::<u8, 1>(value: 255_u8);
-  let y = a[0_u64];
+  let stored = a[0_u64];
+  let y = seen_at_run(value: stored);
   let y0 = y;
   if y < 255_u8 {
     set y = y + 1_u8;
