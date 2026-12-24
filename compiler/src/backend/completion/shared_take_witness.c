@@ -71,7 +71,7 @@ static void bind_executor(witness_executor *executor) {
     wf_driver_self = &executor->driver;
     wf_driver_service = &executor->driver;
     wf_context_current = &executor->context;
-    wf_context_outside = 0u;
+    wf__run_words.departed = 0u;
     wf_context_parked_away = 0;
 }
 

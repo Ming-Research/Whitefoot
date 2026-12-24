@@ -1917,7 +1917,7 @@ static unsigned wf_drivers_once;
 static _Thread_local wf_driver *wf_driver_self;
 static _Thread_local wf_driver *wf_driver_service;
 static _Thread_local unsigned wf_executor_index;
-static _Thread_local uint64_t wf_context_outside;
+_Thread_local wf_run_words wf__run_words;
 static _Thread_local wf_context *wf_context_current;
 /* External registrations commit their gate after unwind. A fairness-only
  * suspension has no external waiter and publishes directly after unwind. */
@@ -2236,8 +2236,9 @@ static int wf_context_pass(wf_context *self, void *frame) {
      * hold or compute offer. Even an immediately answered wait hands back a
      * displaced invocation. */
     uint64_t token = atomic_load_explicit(&driver->service_token, memory_order_acquire);
-    if (token == wf_context_outside) return 0;
-    if ((token & ~WF_DRIVER_PHASE_MASK) == (wf_context_outside & ~WF_DRIVER_PHASE_MASK)
+    uint64_t departed = wf__run_words.departed;
+    if (token == departed) return 0;
+    if ((token & ~WF_DRIVER_PHASE_MASK) == (departed & ~WF_DRIVER_PHASE_MASK)
         && (token & WF_DRIVER_PHASE_MASK) != WF_DRIVER_YIELD) return 0;
     self->resume = frame;
     wf_context_parked_away = WF_SUSPEND_FAIR;
@@ -5107,7 +5108,7 @@ static int wf_context_run(wf_driver *driver, wf_context *next) {
     wf_context_parked_away = WF_SUSPEND_NONE;
     wf_invocation_begin();
     uint64_t outside = wf_driver_leave_service(driver);
-    wf_context_outside = outside;
+    wf__run_words = (wf_run_words){(const uint64_t *)(const void *)&driver->service_token, outside};
     wf__coro_resume(frame);
     wf_context_current = NULL;
     if (!wf_context_parked_away && wf__coro_done(next->root)

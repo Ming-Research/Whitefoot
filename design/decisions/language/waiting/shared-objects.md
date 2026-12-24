@@ -28,6 +28,7 @@ A `DecisionCell` is an opaque owning handle that `decision_cell_share` shares, w
 Guard admission and optional overlap refuse a callable whose declared boundary, with its contained types and callable parameters, can reach a `DecisionCell`.
 - rejected: an agent proposed recognizing only direct prelude calls on a cell; the owner rejected it, because a helper could then hide a changing verdict from guard wake dependencies and from source-order preservation.
 - rejected: an agent proposed inferring the cell's effects from implementation bodies; the owner rejected it, because module checking cannot depend on another module's body.
+- replaced: letting a guard read the cell, each claim waking the statements that wait on it, in the draft, was on main; the owner changed it, because the compiler and runtime would need a new wake at every verdict, while a verdict to wait for can be kept in the shared object.
 
 ### decision atomic-statement-is-a-waiting-call
 An atomic statement counts as a waiting call, and its guard and block contain no call to a waiting function and no atomic statement.

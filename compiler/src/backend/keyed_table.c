@@ -229,7 +229,8 @@ static inline wf_cmap_user *table_user(wf_cmap *map) { return wf_cmap_user_at(ma
  * object, so it lets the driver's other contexts run when the monitor asks:
  * once, while the statement holds nothing and no take is under way. */
 static inline int first_passes(uint32_t flags, uint32_t stage, void *frame) {
-    return (flags & WF_TABLE_FIRST) != 0 && stage == 0 && wf__context_pass(frame);
+    return __builtin_expect(wf__run_word_moved(), 0) && (flags & WF_TABLE_FIRST) != 0 && stage == 0
+        && wf__context_pass(frame);
 }
 
 void *wf__table_lock_entry(void *table, const unsigned char *key, uint64_t length, uint32_t flags,
