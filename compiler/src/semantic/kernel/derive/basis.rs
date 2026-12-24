@@ -246,6 +246,9 @@ pub(crate) struct Basis {
     denied: HashMap<TermId, Vec<Literal>>,
     /// What each term judged rests on, `None` where it is not decided.
     answers: HashMap<TermId, Option<Tags>>,
+    /// The disjunctions whose negation the theory step found no contradiction
+    /// with; with fewer facts it finds none either.
+    open: HashSet<TermId>,
     contradictory: Option<Option<Tags>>,
     /// The facts left out.
     out: Tags,
@@ -330,6 +333,7 @@ impl Basis {
             given,
             denied,
             answers: HashMap::new(),
+            open: HashSet::new(),
             contradictory: None,
             out: Tags::default(),
             work: TheoryWork::default(),
@@ -363,15 +367,15 @@ impl Basis {
             let Some(rests) = self.decided(id, false) else {
                 return Ok(Vec::new());
             };
-            let before = rests
-                .contains(fact)
-                .then(|| (self.answers.clone(), self.constants.clone(), self.contradictory.clone(), self.out.clone()));
+            let before = rests.contains(fact).then(|| {
+                (self.answers.clone(), self.open.clone(), self.constants.clone(), self.contradictory.clone(), self.out.clone())
+            });
             self.leave_out(state, constants, fact)?;
-            if let Some((answers, holding, contradictory, out)) = before
+            if let Some((answers, open, holding, contradictory, out)) = before
                 && self.decided(id, false).is_none()
             {
                 needed.push(fact);
-                (self.answers, self.constants, self.contradictory, self.out) = (answers, holding, contradictory, out);
+                (self.answers, self.open, self.constants, self.contradictory, self.out) = (answers, open, holding, contradictory, out);
             }
         }
         Ok(needed)
@@ -432,8 +436,14 @@ impl Basis {
                 Some(rests)
             }
             Term::Any(members) => {
-                let refuted = if covered { None } else { self.refuted(id) };
-                refuted.or_else(|| members.into_iter().find_map(|member| self.decided(member, true)))
+                if !covered && !self.open.contains(&id) {
+                    let refuted = self.refuted(id);
+                    if refuted.is_some() {
+                        return refuted;
+                    }
+                }
+                self.open.insert(id);
+                members.into_iter().find_map(|member| self.decided(member, true))
             }
             Term::Atom(_) if covered => None,
             Term::Atom(_) => self.refuted(id),
