@@ -541,10 +541,11 @@ def siteCodeOf (base : SourceCodeK) : SiteCode :=
 def SiteCode.judges (c : SiteCode) : Judges SitePlace :=
   judgesOf (c.sites.flatMap fun s => (s.members c.base.params c.base.source).getD [])
 
-/-- The view of each site of a code, by the origin that reaches it and how
-many sites that origin reached before: the entry's first activation, the
-root context's, reaches the code's sites in their order; any other key has
-the view of a site with no member. -/
+/-- The view of each site of a code whose entry reaches the code's sites in
+their order, each once, and calls no function with a site: the first overlap
+case is one. The key, an origin and how many sites it reached before, names a
+site of no other code, so statements about any source read the view at the
+launch (`viewsAt`, `LaunchViews.lean`). -/
 def SiteCode.views (c : SiteCode) : Views SitePlace := fun o n =>
   if o.isEmpty then
     match c.sites[n]? with

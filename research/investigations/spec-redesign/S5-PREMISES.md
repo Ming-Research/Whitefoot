@@ -63,7 +63,7 @@ controls the relation does not admit are proved excluded.
 | `members` | `MembersRealized`: the rows' points inside a member and at its end. The witness reads both classes from a point of the source: `SourcePt.phase` is `memberReturnPhase` at a member's end, and a point where a member executes carries the caller its operands are read for (`SourcePt.caller`, set by `Site.entry`). The site alone does not tell: `SiteCode.siteAt` also gives it for the point that launches the run, which is no member's | #1225 for the rows, #762 for the classes |
 | `values`, `exact` | L3's typing of values; no statement of L3 speaks of a machine's values | #1879 |
 | `ReturnsLeaveNoReleaseWork`, `DestinationsExist` | the composition derives them from `OwnershipStepsProgress` | none of their own |
-| `ChildrenJoinedBeforeLeave` | the composition derives it from chapter 12's `stops` | none of its own |
+| `ChildrenJoinedBeforeLeave` | the composition derives it from chapter 12's `joins` | none of its own |
 | `SuppliedCodeConfined` | the composition derives it from the trusted base (`TrustedBase.supplied`) | none |
 
 ### Chapters 8, 10 and 11: `StatePremises`
@@ -85,16 +85,56 @@ controls the relation does not admit are proved excluded.
 
 ### Chapter 12: `ContextPremises`
 
+The parts are stated in `ContextParts.lean` and `RowReasons.lean`, each of the
+machines one step from a reached machine whose trace has no race. The view of
+a site is the reader's for the point the site is launched at, which the
+machine records (`Machine.launches`, `viewsAt`), and its places are read at a
+launch of the site on a way to the machine at hand whose trace has no race
+(`denotesAt`; `LaunchViews.launched_exists` gives one).
+
 | Premise | What gives it | Owner |
 | --- | --- | --- |
-| `separation` | `SeparationSound`: L9 for the derivation, L10 for a certificate's steps | #508 |
-| `faithful`, `covered` | `CoveredIn`: `EffectCover` (L4, proved) for the writes, the map between the views, and the read half | #1882, from #508's read half |
-| `faithful`, `sites` | `SitesFaithfulIn`: the rows of an overlapped run and their sites | #1882 |
-| `faithful`, `stayLocal` | `RowsStayLocalIn`: no row names a place its frame may not name | #1882 |
-| `faithful`, `counted` | `HandlesCountedIn` at each machine passed. `countHandles` (`OwnProofs/CountSteps.lean`, #1798) proves it for every realized program from the agreement of the machines its run reaches and from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | #1798, proved; #814: the agreement; #1225: the three premises on rows |
-| `faithful`, `firstFrame` | `FirstFrameTailsIn`: PAR-1 lets no member with a tail transfer overlap | #1882 |
-| `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
-| `stops`, every other reason of chapter 12's | that contexts are joined, that statements begin on live objects, and that no row gives one of these texts of its own | #1882 |
+| `separation` | `LaunchesSeparate`, that is `SeparationSound` at such a machine: L9 for the derivation, L10 for a certificate's steps. The guard is no loss: places are read only from stores with no race before them, and all members of a site from one store | #508 |
+| `covered` | `MemberAccessesCovered`: `EffectCover` (L4, proved) for the writes, the map between the views (#1877), the read half (#508), a part for the states of objects, which `EffectCover` leaves out, and the same up the call stack to the member's statement. The launch is one of any way to the machine, so the cover is to be proved of every way through it | #1920 |
+| `places` | `RowsNameTheirPlaces`: no row names a place its frame may not name | #1921 |
+| `waits` | `WaitsAreInTheView`: a member waits, and reaches a one-word cell of others, only where its view may wait | #1922 |
+| `counted` | `HandlesAreCounted`: `HandlesCountedIn` at each machine passed. `countHandles` (`OwnProofs/CountSteps.lean`, #1798) proves it for every realized program from the agreement of the machines its run reaches and from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | #1798, proved; #814: the agreement; #1225: the three premises on rows |
+| `sites` | `SitesFormed`: each site is of two or more call statements of a function of the source. Proved of the sites `sitesOf` derives (`sitesFormed_of_sitesOf`) | #762, for the sites its reader gives |
+| `views` | `ViewsHaveTheirMembers`: the view of a site's point has the site's members and accumulates no cell | #762 |
+| `joins` | `JoinsAreDefined`: contexts are joined before their activation leaves, and have a result for the binding that waits for one (WAIT-3) | #1923 |
+| `statements` | `StatementsAreDefined`: an atomic statement begins outside every other, on a live object (`HeldObjectsLive`, #827; SHARE-2) | #1923 |
+| `guards` | `GuardsAreDefined`: a guard only reads, and reads one-word cells only before the point (SHARE-3) | #1923 |
+
+The composition derives the rest of `StepsFaithful`: that each launch has its
+view's members and cells (`siteCode_launchesFit`, from `sites` and `views`),
+and that no member's first frame makes a self-tail transfer
+(`firstFramesMakeNoTail`, proved: no row makes one yet, and the item that writes
+that row gives it a premise). `StepsFaithful.of_parts`
+puts them together.
+
+`CopiesAreUnnamed`, that no row names a member's copy of a cell, is proved of
+every source's code (`siteCode_copiesUnnamed`) from one condition on the
+reader. `ContextPremises` takes the condition once `StepsFaithful` has the
+field `CopyNamesApart`, which #830 adds.
+
+| Condition on the reader | What it says | Owner |
+| --- | --- | --- |
+| `ReaderNames`, `source` | no name of the source is one the machine keeps for copies | #762 |
+| `ReaderNames`, `release` and `remaining` | the releases the reader gives for such names are of such places | #762 |
+| `RowPremises.texts` (`ReaderTexts`, below) | `operation`, `callee` and `outcome` of `RowParams` give no reason of chapter 12's | #762 |
+
+Each of the 25 reasons `stopTable` gives chapter 12 is excluded by one part.
+
+| Reason | What excludes it |
+| --- | --- |
+| a member whose step waits (`whyMemberHost`) | `MembersNeverWait` (L12, proved), from the trusted base's choice, `waits` and `places` |
+| "a strand with no activation" | `runningFrames`, proved of every code |
+| "a member's copy holds no value", "a reduced cell that holds no value" | proved (`siteCode_contextStops`): the sites of a source's code list no cell |
+| "a member entry without its site", "a site in no function of the source", "a member with no call of a function of the source", "a member that is no expression statement" | proved (`siteCode_contextStops`): a point the machine reaches inside a member is one its site's launch gave |
+| "no statement at a member's position", "a member with no call", "a member that moves a part of a binding", "a member that is no call of a function of the source" | proved (`siteCode_contextStops`), from `sites` |
+| `whyReturnUnjoined`, `whyTailUnjoined`, "a joined context of a binding statement left no result", "a join of a binding that no context this activation started writes", "a join point of no binding statement's starting call", "a join in a function that starts no whole statement" | `joins` |
+| "an atomic statement inside another", "an atomic statement on an object every handle of which has ended", "an atomic statement on no object", "an atomic statement's handle place that holds no handle" | `statements` |
+| "a guard's word read of a place that is no live one-word cell's word", "a guard's test reads a one-word cell at the point", "a guard that writes, consumes or claims" | `guards` |
 
 ### The other reasons a row gives: `RowPremises`
 
@@ -103,7 +143,7 @@ controls the relation does not admit are proved excluded.
 | `form` | L2's recognition and L13's names, for each row | #1879 |
 | `typing` | L3's typing of each operand | #1879 |
 | `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason: #1834, #1843, #1848 and #762, and #1872 for what #1848 leaves |
-| `named` | the texts of the operations and outcomes the reader supplies (`RowParams`) | #762 |
+| `texts` | `ReaderTexts`: the operation table, name resolution and forwarding outcome the reader supplies (`RowParams`) give only reasons that have an owner, and none of chapter 12's. Every other reason has an owner (`siteCode_stops`) | #762 |
 
 A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So
 every `stops` premise, `form` and `typing` also says that no row outside the
@@ -146,7 +186,10 @@ owners read their conclusions, and they take these.
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
-| #1882 | `covered`, `sites`, `stayLocal` and `firstFrame` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
+| #1920 | `MemberAccessesCovered` | #1877: the map between the views; #508: the reads |
+| #1921 | `RowsNameTheirPlaces` | #1225: that the rows meet chapter 7's realization |
+| #1922 | `WaitsAreInTheView` | #762: the views themselves |
+| #1923 | `JoinsAreDefined`, `StatementsAreDefined` and `GuardsAreDefined` | #827: live objects |
 
 No premise has two of these items as its owner. `CodeFormed`,
 `ValuesWellTyped` and `TypeValuesExact` were
