@@ -240,7 +240,7 @@ theorem settled (g : Premises) (t : Turn c env J V den m m' src) (live : m.liveA
     live).1 i e hi made h held
 
 /-- Two uses of one step are in order. -/
-theorem own_before (g : Premises) (t : Turn c env J V den m m' src) (low : m.trace.size ≤ l)
+theorem own_before (t : Turn c env J V den m m' src) (low : m.trace.size ≤ l)
     (hl : m'.trace[l]? = some d) (ul : d.kind.isUse = true) (hj : m'.trace[j]? = some e')
     (uj : e'.kind.isUse = true) (lt : l < j) : HappensBefore m'.trace l j :=
   before_strand hl hj lt ((own_use t.step low hl ul).1.trans
@@ -297,7 +297,7 @@ theorem select_before (g : Premises) (t : Turn c env J V den m m' src) {st : Str
     (hi : m.trace[i]? = some e) (made : e.kind = .create o) (hj : m'.trace[j]? = some e')
     (use : e'.kind.isUse = true) : HappensBefore m'.trace i j := by
   obtain ⟨l, d, low, less, hl, ul, order⟩ := select_then g t sel seen links live i e hi made
-  exact before_trans order (own_before g t low hl ul hj use less)
+  exact before_trans order (own_before t low hl ul hj use less)
 
 /-! ## The end of an object's life -/
 
@@ -495,7 +495,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
     obtain ⟨l, d, low', less, hd, dk⟩ := seen _ after
     obtain rfl := object_root root
     exact before_trans (create_life g t hi made low' hd dk)
-      (own_before g t low' hd (by rw [dk]; rfl) hj use less)
+      (own_before t low' hd (by rw [dk]; rfl) hj use less)
 
 /-- The creation of an object happens before a later end or close of one of
 its handles. -/
@@ -510,7 +510,7 @@ theorem create_end (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trac
     exact (before.longer t.pre).to (before_strand (at_longer t.pre hk) hj (Nat.lt_of_lt_of_le (inside hk) low)
       (strand.trans (own_use t.step low hj use).1.symm))
   · have w := settled g t live hi made held
-    refine before_trans ?_ (own_before g t low' hl (use_of_access dk) hj use less)
+    refine before_trans ?_ (own_before t low' hl (use_of_access dk) hj use less)
     have eq := covers_root cov
     have over : p.overlaps a.place = true := by simp [Place.overlaps, cov]
     have under {k : Nat} {e₂ : Event} {t' : ObjId} (hk : m.trace[k]? = some e₂) (made' : e₂.kind = .create t')
@@ -624,8 +624,8 @@ theorem order_next (g : Premises) (t : Turn c env J V den m m' src) : HandlesInO
     exact ⟨fun made uses => create_use g t hi' made low hj uses,
       fun uses ⟨_, ends⟩ => use_life g t hi' uses low hj ends⟩
   · have low' : m.trace.size ≤ i := Nat.le_of_not_lt first
-    exact ⟨fun made uses => own_before g t low' hi (by rw [made]; rfl) hj (use_of_object uses) lt,
-      fun uses ⟨_, ends⟩ => own_before g t low' hi (use_of_object uses) hj (by rw [ends]; rfl) lt⟩
+    exact ⟨fun made uses => own_before t low' hi (by rw [made]; rfl) hj (use_of_object uses) lt,
+      fun uses ⟨_, ends⟩ => own_before t low' hi (use_of_object uses) hj (by rw [ends]; rfl) lt⟩
 
 /-! ## The accesses to a frozen value or a word -/
 
