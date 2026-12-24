@@ -169,13 +169,17 @@ group_orphan() {
 # own stop line stays in the pipe, so the owner's log must still hold the line,
 # once, and the stop leaves no record behind.
 group_stop_report() {
+    # The reader writes its pid and then opens the ready fifo; the stage starts
+    # only after that, so the stage's 1 s limit never counts the reader's start.
+    # The owner's own limit fails the case if the handshake never completes.
     cat > "$dir/stop-report.sh" <<'SCRIPT'
-WHITEFOOT_CHECK_STAGE_GROUP=1 WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
-    perl "$1" stage sleep 30 2>&1 | sh -c 'echo $$ > "$1"; exec sleep 120' sh "$2"
+{ cat "$2" > /dev/null; WHITEFOOT_CHECK_STAGE_GROUP=1 WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
+    perl "$1" stage sleep 30; } 2>&1 | sh -c 'echo $$ > "$1"; echo > "$2"; exec sleep 120' sh "$3" "$2"
 SCRIPT
+    mkfifo "$dir/ready"
     status=0
-    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" owner sh "$dir/stop-report.sh" "$runner" "$dir/reader" \
-        > "$dir/stop-report.log" 2>&1 || status=$?
+    WHITEFOOT_CHECK_KILL_AFTER=0 WHITEFOOT_CHECK_TIMEOUT=60 perl "$runner" owner sh "$dir/stop-report.sh" \
+        "$runner" "$dir/ready" "$dir/reader" > "$dir/stop-report.log" 2>&1 || status=$?
     test "$status" -eq 143
     test "$(grep -c '^== STOP stage: deadline exceeded ==$' "$dir/stop-report.log")" -eq 1
     gone "$dir/reader"
