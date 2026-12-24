@@ -1791,6 +1791,16 @@ def atomicHeaderBy (info : PosLookup) (prm : RowParams) (src : Source) (pt : Sou
     | none => {}
   | none => {}
 
+-- spec SHARE-2 7154f885d295a0a3
+/-- [SHARE-2]: the header of a source's atomic statement names no one-word
+cell, so its guard is tested on its object's state alone and no claim of a
+word wakes it. -/
+theorem atomicHeaderBy_words (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) :
+    (atomicHeaderBy info prm src pt act).words = [] := by
+  unfold atomicHeaderBy
+  repeat' split
+  all_goals rfl
+
 /-- The lookup used by the code the kernel runs directly from a source. -/
 abbrev atomicHeaderAt := atomicHeaderBy posInfo
 

@@ -243,13 +243,14 @@ def firstCaseTypes : TypeTable where
 
 /-- What the views of the first case read of typing, parts L3 and L4 (#762):
 its type table; `u64` as the one type argument it writes; a `Shared` handle
-at both atomic statements; a guard that reaches the `u64` state; and a
-result type with the drop property, `unit`. -/
+at both atomic statements; a guard that reaches the `u64` state; no function
+whose declared boundary reaches a one-word cell; and a result type with the drop property, `unit`. -/
 def firstCaseTyping : SourceTyping where
   table := firstCaseTypes
   typeOf := fun t => if t == "u64" then 0 else 2
   handle := fun _ _ => .shared
   guardReaches := fun fn _ => if fn == "wait_until_set" then [0] else []
+  reachesCell := fun _ => false
   resultDrops := fun _ => true
 
 /-- The first case's code: the construct table's rows over its source, each

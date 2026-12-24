@@ -17,3 +17,7 @@ Both statements' paths and every member's obligations are read in the state befo
 ### decision an-unresolved-path-overlaps-all
 An overlap not proved disjoint denies permission, and a path the implementation cannot resolve overlaps every path.
 - rejected: an agent proposed defaulting an unclassified statement or an unresolved path to an empty footprint; the owner rejected it, because permission would then be granted by omission.
+
+### decision a-call-overlaps-by-its-declared-row
+A call's accesses are those its declared row states, and a row wider than its body's writes is judged as written.
+- rejected: an agent proposed judging a call by what its callee's body writes; the owner rejected it, because an edit inside a function would then silently change whether its callers run in parallel, and no downstream loop gains from it.
