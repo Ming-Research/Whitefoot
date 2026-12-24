@@ -76,12 +76,62 @@ those of controls the relation does not admit are proved excluded.
 | `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
 | `sound` | `DerivesSound`: L9's composition | #1205 |
-| `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed | #1881 |
-| `describes` | `Describes`: no statement. It needs `ReadUse.available`, `ReturnSelectionSource`, `writesAlike`, `shownAlike` and `PlaceApart` at each step | #1881, for executions that take no overlap permission; #893 for the others, once the owner has chosen what SAFE-2 says of them |
-| `stops` | the obligation of each applied row and subscript, derived in a covering state | #1881 |
+| `formed` | `CodeFormed`: `piecesDescribe` gives it from the statements below | #1881, from them |
+| `noMember`, `describes` and `stops` | for an execution that reaches no parallel group: every arrival is a symbolic run's, and no strand is stuck for a reason of an operation's, one waiting at the guard of an atomic statement among them. `piecesDescribe` gives both from the statements below | #1881, from them |
+| `inOrder` | the same for an execution that reaches a parallel group and runs its members in order on the strand that reached it. A member runs in an activation of its own at points the symbolic code does not name (`proof/Fixtures/OverlapStates.lean`) | #1915 |
+| `overlapped` | the same for an execution that takes a group's permission | #893, once the owner has chosen what SAFE-2 says of it |
 
 `DescribedRunsCovered` (L8, proved) then covers every ready strand, given
 `StepStaysCovered` (L8, open).
+
+### The pieces of `formed` and `noMember`
+
+`PiecesDescribe` (`proof/Whitefoot/DescribeStatements.lean`, proved as
+`piecesDescribe`) concludes `CodeFormed` and `DescribedKind NoMember`. It
+takes the nine statements and the fields of `DescribePremises` that follow,
+and nothing else.
+
+| Premise | What it says or what gives it | Owner |
+| --- | --- | --- |
+| `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, open) | #893 |
+| `AcceptedCodeFormed` | the symbolic code of an accepted program is formed (open) | #1910 |
+| `RowTakesActs` | a row executed is a symbolic run over the acts of its edge, each write apart from what another root reads (`PlaceApart`); a row that returns is at an end that names its value; a strand stuck for a reason of an operation's reached a site that is undefined (open) | #1911 |
+| `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`) (open) | #1911 |
+| `AcceptedOperationsDefined` | acceptance excludes every site that is undefined (open) | #1911 |
+| `EntriesAndReturns` | an activation's first arrival is a run from its entry, and a return's a run from the call's continuation: `CallReturned`, with `writesAlike` and `shownAlike`, and the source of each referent the clauses read (`ReturnSelectionSource`) (open) | #1912 |
+| `JoinsAndHeaders` | the machine's record keeps the edge a join took, and a header is reached as its invariants' batches assume (open) | #1913 |
+| `OthersAndAtomic` | other sources leave what a state reads as it was, and an atomic statement's state gets a root of its own (open) | #1914 |
+| `ObjectStatesKept` | the state of an object no strand holds satisfies the invariants of its type (open). The induction of `piecesDescribe` carries it; it is no assumption | #1914 |
+| `DescribePremises.accepts` | the program is accepted | none: a hypothesis of SAFE-1 to SAFE-3 |
+| `DescribePremises.reads` | the reading is true of the program's records (`Reader.Reads`, `StateReading.lean`) | #762 for every source; proved of the two whole programs (`StateReadingProof.lean`) |
+| `DescribePremises.base` | the trusted base | none: a hypothesis of SAFE-1 to SAFE-3 |
+| `DescribePremises.laws`, `.sound` | the first rows of the table above | #1880, #1205 |
+| `DescribePremises.ownership`, `.calls`, `.contexts`, `.rows` | the tables of chapters 7, 9 and 12 and of the other reasons | as in those tables |
+
+`DescribedKind` also takes `RaceFreeRuns`, which the composition of SAFE-3
+derives (`ChapterTwelveRaceFree`). No premise is circular: the four chapters'
+fields speak of ownership, calls, contexts and the reasons of a stop, and none
+of them takes `formed` or `noMember`.
+
+Three boundaries go with these statements.
+
+- **What acceptance judges of the states.** `Accepts.states` asks
+  `stateRejections` (`StateJudgments.lean`) to be empty: each operation's
+  Domain, each subscript, each run of elements, each end, each invariant
+  statement, each type invariant and the definedness of the reads of each
+  function's requirements. What a judgment cannot read it refuses. It does
+  not judge whether the reads of a type invariant's own clause are defined,
+  since the symbolic code reads no declaration of a type: #762.
+- **A join two edges from one point reach.** The record an arrival is read
+  from (`ArrivalRecord`) names a join's input by the point it comes from, so
+  it cannot tell two such edges apart, and would name the first for both. An
+  `if` whose block is empty has one. `Accepts.complete` asks that there is
+  none (`sharedInputs`), so such a program gets no verdict. The limit goes
+  away once the record names the edge: no item yet.
+- **An instance, not a proof.** `proof/Fixtures/StatementInstances.lean`
+  proves of each statement of the second whole program that a step of its run
+  is the symbolic step of its edge, under the valuation of its own arrival.
+  The pieces are about every valuation a run admits.
 
 ### Chapter 12: `ContextPremises`
 
@@ -145,7 +195,13 @@ owners read their conclusions, and they take these.
 | #1893, #1894, #1895 | `RowStopsExcluded`, `HandleStopsExcluded` and `ReleaseStopsExcluded`, which `OwnershipStepsProgress` follows from | #814: the statements of L4 they use; #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
-| #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
+| #1881 | the statements of the five pieces and the proof that they give `CodeFormed`, the description and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1914: the pieces; #1915: groups run in order; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
+| #1910 | `AcceptedCodeFormed` | none |
+| #1911 | `RowTakesActs`, `ClauseReadsAvailable`, `AcceptedOperationsDefined` | #1914: what it takes of other sources |
+| #1912 | `EntriesAndReturns` | #1911, #1914: what it takes of rows, reads and other sources |
+| #1913 | `JoinsAndHeaders` | #1910, #1911, #1914: what it takes of them |
+| #1914 | `OthersAndAtomic`, `ObjectStatesKept` | #1911: that a row takes its acts, for `ObjectStatesKept` |
+| #1915 | `StatePremises.inOrder` | #893: `overlapped` |
 | #1882 | `covered`, `sites`, `stayLocal` and `firstFrame` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
 
 No premise has two of these items as its owner. `CodeFormed`,

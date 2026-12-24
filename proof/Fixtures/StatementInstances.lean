@@ -493,9 +493,10 @@ theorem reach_sound (constants : ∀ x, σ.constant x = none) {c : SrcCode σ}
           split at h
           · rename_i cov'
             cases h
-            exact .call r q before after info st to_ y.1 z.1 { z.1 with store := store.getD z.1.store }
-              w.1 y.2 z.2 _ w.2 args result (reach_sound constants hy) into hst (takeActs_sound constants hz) rfl rfl rfl
-              (keepsB_sound keeps) hargs hres (sameHeld_eq res) (coversB_sound cov) (takeActs_sound constants hw) hto (coversB_sound cov')
+            exact .call r q before after info st to_ y.1 z.1 { z.1 with store := store.getD z.1.store } w.1 y.2 z.2 _
+              w.2 args result (reach_sound constants hy) into hst (takeActs_sound constants hz) rfl rfl rfl
+              (keepsB_sound keeps) hargs hres (sameHeld_eq res) (coversB_sound cov) (takeActs_sound constants hw) hto
+              (coversB_sound cov')
           · cases h
         · cases h
       · cases h

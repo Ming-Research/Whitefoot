@@ -1034,3 +1034,8 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 One Lean item lists what gives each premise of the safety composition and corrects the premise on overlapped members' ends; seven other parts prove the premises no chapter gives.
 - rejected: an agent proposed doing every part in one item in stages; the architect rejected it for the owner, because the parts would queue, and other items would start from the wrong premise until all of it merged.
 - rejected: an agent proposed two further items, one for ownership, calls, syntax and types and one for facts and concurrency; the architect rejected it for the owner, because unrelated parts would still queue within each and each review would be larger.
+
+### decision faithful-symbolic-execution-is-proved-in-six-items
+One Lean item states what gives a faithful symbolic execution and proves the composition; five others prove its pieces: formed code, rows, entries and returns, joins and headers, other strands.
+- rejected: an agent proposed proving all of it in one item; the architect rejected it for the owner, because REASON1.
+- rejected: an agent proposed one item for the statements and two for the proofs; the architect rejected it for the owner, because REASON2.
