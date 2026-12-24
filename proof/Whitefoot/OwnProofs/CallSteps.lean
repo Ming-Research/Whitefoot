@@ -391,6 +391,33 @@ private theorem callDests {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AS
   simp only [he, Bool.and_eq_true] at ctrl
   exact beq_iff_eq.mp ctrl.2.1.2
 
+/-- What the holders an ordinary call passes give at the boundary before its
+event: its destination is a binding of the caller, so no place outside the
+activation waits for the result. -/
+private theorem RowDone.callPassed (d : RowDone C P Ty) (selected : RowBoundarySelected) {fa : Nat}
+    {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {name : Option String} {G : TargetMap}
+    {entry resume : P} {args : List (String × Held)} {dests : List Place} {before : Store} {prior : List RowEvent}
+    (he : d.node.evs.getLast? = some (.call fa actuals ws name false))
+    (ctl : d.ctl = .call entry args dests resume)
+    (pend : d.ctl.pendingDest = (name.map (Place.binding d.f.act)).toList)
+    (cut : d.boundary d.node.evs.dropLast before prior)
+    (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
+    (same : ∀ r, (∀ y, r ≠ .binding d.f.act y) → d.store.root? r = before.root? r) :
+    PassedReady d.toRowContext (.call fa actuals ws name false) before G := by
+  have inside : ∀ t ∈ d.ctl.pendingDest, outsideAct d.f.act t = false := by
+    intro t ht
+    rw [pend] at ht
+    cases name with
+    | none => simp at ht
+    | some y =>
+      simp only [Option.map_some, Option.toList_some, List.mem_singleton] at ht
+      rw [ht]
+      simp [outsideAct, Place.binding]
+  exact d.passedReady selected cut facts ctl
+    (fun E hole out => d.entryTarget inside hole out (RowDone.callTypesKept (d := d) he rfl cut)
+      (same E.root (outside_root out)))
+    (fun H hH out => by rw [inside H hH] at out; cases out)
+
 /-- Block F, part 3, at an ordinary call: the callee's frame agrees on
 entry, the caller waits on it and every older frame keeps agreeing. The
 passed holders' selections come from `RowBoundarySelected` at the
@@ -433,25 +460,11 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
   have pend : ctx.ctl.pendingDest = (name.map (Place.binding ctx.f.act)).toList := callDests (R := R) he ctrl
   have initial : FirstOperand ctx before (.call fa actuals ws name false) := .call pend
-  have dests : ∀ t ∈ ctx.ctl.pendingDest, outsideAct ctx.f.act t = false := by
-    intro t ht
-    rw [pend] at ht
-    have inAct : ∃ y, t = Place.binding ctx.f.act y := by
-      cases hn : name with
-      | none => simp [hn] at ht
-      | some y =>
-        simp only [hn, Option.map_some, Option.toList_some, List.mem_singleton] at ht
-        exact ⟨y, ht⟩
-    obtain ⟨y, rfl⟩ := inAct
-    simp [outsideAct, Place.binding]
   have same : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = before.root? r :=
     fun r hr => call.writtenRoot (d := ctx) he hc (ctx.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1 r
       (fun y _ _ => hr y)
-  have passed : PassedReady ctx (.call fa actuals ws name false) before G :=
-    ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTarget dests hole out
-        (RowDone.callTypesKept (d := ctx) he hc cut) (same E.root (outside_root out)))
-      (fun H hH out => by rw [dests H hH] at out; cases out)
+  have passed : PassedReady ctx.toRowContext (.call fa actuals ws name false) before G :=
+    ctx.callPassed selected he rfl pend cut facts same
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
     (h.1.targetsBeforeLast hb hn ha) facts shared passed
   have values := CheckedCall.valuesAtCall (d := ctx) call selected he hc hcb cut good shared facts bind roots
@@ -542,7 +555,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have written := ctx.updateSource he pend
   have rows : rowsOnRefParams ctx.R.prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ctx.reached.1.2.1).2).1
-  have passed : PassedReady ctx (.update p fa actuals ws) before G := by
+  have passed : PassedReady ctx.toRowContext (.update p fa actuals ws) before G := by
     refine ctx.passedReady selected cut facts rfl
       (fun E hole out => ctx.entryTargetUpdate (RowDone.callTypesKept (d := ctx) he hc cut) pend read sameT
         fit posT posB nc written hole out) ?_
