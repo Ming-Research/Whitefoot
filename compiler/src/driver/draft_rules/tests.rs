@@ -15,6 +15,7 @@ mod contract_subscript_corners;
 mod corners;
 mod effect_order;
 mod expansion;
+mod given_and_ranged;
 mod join_part_places;
 mod join_parts;
 mod joined_references;

@@ -116,7 +116,7 @@ pub(crate) enum OwnedStep {
 fn owned_parts(owner: Owner, types: Types<'_>) -> Vec<(OwnedStep, Owner)> {
     let ty = match owner {
         Owner::Value(ty) => ty,
-        Owner::Segment(element) => return vec![(OwnedStep::Subscript, Owner::Value(element))],
+        Owner::Run(element) => return vec![(OwnedStep::Subscript, Owner::Value(element))],
     };
     match ty {
         CheckedType::Nominal(nominal) => match types.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind) {
@@ -152,7 +152,7 @@ fn owned_parts(owner: Owner, types: Types<'_>) -> Vec<(OwnedStep, Owner)> {
         }
         CheckedType::Segments { element } => types
             .element_type(element)
-            .map(|element| vec![(OwnedStep::Subscript, Owner::Segment(element))])
+            .map(|element| vec![(OwnedStep::Subscript, Owner::Run(element))])
             .unwrap_or_default(),
         _ => Vec::new(),
     }
@@ -171,10 +171,9 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
         Err(why) => return Err(why.clone()),
     };
     let subscripts = carried.subscripts();
-    let clause = subscripts > 0 || carried.through_payload();
-    let lifting = Lifting::of(carried, subject, clause);
+    let lifting = Lifting::of(carried, subject);
     let lifted = formed.map_keys(&mut |read| Linear::term(lifting.read(read)));
-    if !clause {
+    if !lifting.clause {
         return Ok(lifted);
     }
     let path_binders = (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
@@ -208,12 +207,19 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
 /// The read of the part `carried`'s path reaches below `subject`, holding
 /// where the path is defined.
 pub(crate) fn part(carried: &Carried, subject: &Subject) -> Read {
-    Lifting::of(carried, subject, true).read(&Read {
+    Lifting::of(carried, subject).read(&Read {
         root: Root::Parameter(0),
         steps: Vec::new(),
         version: Version::AtPoint,
         domain: DomainSide::HoldsWhereDefined,
     })
+}
+
+/// Each place `carried`'s invariant reads of its binder as written, read of
+/// `subject` through its path as [`lift`] reads it.
+pub(crate) fn carried_reads(carried: &Carried, subject: &Subject) -> Vec<Read> {
+    let lifting = Lifting::of(carried, subject);
+    carried.invariant.reads.iter().map(|(read, _)| lifting.read(read)).collect()
 }
 
 /// How one lift rewrites a read.
@@ -232,12 +238,13 @@ struct Lifting<'l> {
 }
 
 impl<'l> Lifting<'l> {
-    fn of(carried: &'l Carried, subject: &'l Subject, clause: bool) -> Self {
+    fn of(carried: &'l Carried, subject: &'l Subject) -> Self {
+        let subscripts = carried.subscripts();
         Self {
             subject,
             path: &carried.path,
-            shift: u32::try_from(carried.subscripts()).unwrap_or(u32::MAX),
-            clause,
+            shift: u32::try_from(subscripts).unwrap_or(u32::MAX),
+            clause: subscripts > 0 || carried.through_payload(),
             offsets: RefCell::default(),
             applications: RefCell::default(),
         }

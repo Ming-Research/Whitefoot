@@ -104,8 +104,8 @@ narrower set:
   conclusions of the facts with a condition, the instances, the cases of
   every definition and join choice opened, and the comparisons inside a
   combination.
-- **The unchanged atom.** Step 2's last sentence, "an unchanged atom is the
-  equality of the two versions' whole reads [MSR-3]", is the literal
+- **The unchanged atom.** Step 2's sentence "an `unchanged` atom is the one
+  equality of the two versions' whole reads [MSR-3]" is the literal
   `same v p v' p'`: the read of `v` along `p` and the read of `v'` along `p'`
   equal as whole values, every path below them reading the same content.
   The theory step makes a read below the one and a read below the other

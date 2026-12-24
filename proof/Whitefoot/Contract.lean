@@ -95,7 +95,7 @@ structure PlaceRow where
 
 -- spec REL-3 f1c8e3c6f5dfdac6
 -- spec REL-3 5f68437a7766dda9
--- spec REL-3 783f65730ccf48ce
+-- spec REL-3 258c2950cb8d4e3a
 -- spec REL-3 ba36446874e19d2a
 -- spec REL-3 938f98c118b7d77f
 -- spec MSR-3 dc1ae5fc8e19624a
@@ -739,13 +739,12 @@ def selectionFailure (contradictory : Bool) (exits : List ExitInfo) (variants : 
   else none
 
 -- spec REL-3 4a404f549b5621e9
--- spec REL-3 783f65730ccf48ce
+-- spec REL-3 258c2950cb8d4e3a
 /-- The type invariant positions at a function boundary, judged on the
 instance's types after substitution, each with the carried invariant it
 owes or gives [INV-2]: as requirements, each parameter whose type, or whose
-referent's type, carries an invariant; as postconditions, each result whose
-type carries one and each written reference whose referent's type carries
-one, unless the build supplies the definition, which owes the requirements
+referent, carries an invariant; as postconditions, each result whose type
+carries one and each written reference whose referent carries one, unless the build supplies the definition, which owes the requirements
 and gains none of these. The exchange owes no requirement either. They are in parameter or result order, then in the
 carried set's order. -/
 def invariantPositions (σ : RelSetting) (ctx : PlaceCtx σ) :

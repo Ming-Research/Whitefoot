@@ -2796,3 +2796,46 @@ fn a_loop_reads_the_key_sets_of_the_references_it_uses() {
     let (_, apart, shown) = certified_loop(&certified, "outer_set");
     assert_eq!(apart, Apart::Holds, "{shown}");
 }
+
+/// [DER-1 step 1, PAR-3] two iterations read one path below an element a
+/// callee keeps `unchanged`, at each one's own subscript, and each of the two
+/// reads equals the read along that path before the call. The element the
+/// callee writes has no such equality.
+#[test]
+fn two_iterations_each_read_below_an_unchanged_element() {
+    for (row, expected) in [(1, true), (0, false)] {
+        let items = format!(
+            "struct Row {{
+  cells: Array<u64, 8>;
+  spare: u64;
+}}
+
+fn keep(rows: &Array<Row, 4>, with: &Row) -> result: unit reads(with), writes(rows) contract {{
+  ensures forall kept(k in 0_u64..4_u64) when k != 0_u64: rows^[k] unchanged;
+}} {{
+  set rows^[0_u64] = with^;
+  return unit;
+}}
+
+fn over(rows: &Array<Row, 4>, with: &Row, out: &[u64]) -> result: unit reads(with), writes(rows), writes(out) contract {{
+  requires forall sorted(a in 0_u64..8_u64, b in 0_u64..8_u64) when a < b: rows^[{row}_u64].cells[a] < rows^[{row}_u64].cells[b];
+}} {{
+  keep(rows: rows, with: with);
+  for (
+    k in 0_u64..8_u64,
+    apart(i, j) {{
+    }}
+  ) {{
+    let at = rows^[{row}_u64].cells[k];
+    if at < out^.len {{
+      set out^[at] = k;
+    }}
+  }}
+  return unit;
+}}
+"
+        );
+        let (apart, said) = certified(&items, "over");
+        assert_eq!(apart == Some(Apart::Holds), expected, "row {row}: {apart:?}, {said}");
+    }
+}

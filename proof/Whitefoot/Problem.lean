@@ -333,7 +333,7 @@ structure Schema where
   reads : List Read := []
   family : Option Atom := none
 
--- spec DER-1 33452140039b5a24
+-- spec DER-1 4045d10b13a3dc51
 /-- A truth value that is the result of a comparison row, a domain query row
 or a truth row [OP-17], by its tag, with the numbers of the variants `True`
 and `False` and the relation the value states [STATE-2]. -/
