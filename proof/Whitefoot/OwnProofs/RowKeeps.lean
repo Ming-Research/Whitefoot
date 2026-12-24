@@ -350,7 +350,7 @@ theorem entry_keys_kept {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEven
 /-- The boundary after an event that is not the node's last is shaped where
 each binding live there fits or was whole before, and the event keeps the
 other places. -/
-theorem Here.shaped_of (H : Here d pre e post s prior) (next : Inner d (pre ++ [e])) {u : Store} {prior' : List RowEvent}
+theorem Here.shaped_of (H : Here d pre e post s prior) (next : InnerBoundary d (pre ++ [e])) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [e]) u prior') (names bound : List String)
     (live : ∀ n ∈ (evStep d.context (d.captures pre).input e).1.live, n ∈ bound ∨ n ∈ names)
     (sub : ∀ n ∈ names, n ∈ (d.captures pre).input.live)
@@ -428,7 +428,7 @@ theorem finish {u u' : Store} {prior' : List RowEvent} {L : List (SAccess Ty)}
 /-- An event whose last accesses write only the whole bindings `all`: those
 the body declares own-mode fit, and the event keeps the other places of
 `names` and the entry targets up to them. -/
-theorem Here.shaped_roots (H : Here d pre e post s prior) (next : Inner d (pre ++ [e])) {u u1 : Store}
+theorem Here.shaped_roots (H : Here d pre e post s prior) (next : InnerBoundary d (pre ++ [e])) {u u1 : Store}
     {prior' : List RowEvent} (cut' : d.boundary (pre ++ [e]) u prior') (names : List String)
     (sub : ∀ n ∈ names, n ∈ (d.captures pre).input.live) (keeps : Keeps d names s u1)
     (all : List String) (roots : ∀ R, (∀ n ∈ all, R ≠ .binding d.f.act n) → u.root? R = u1.root? R)
@@ -453,7 +453,7 @@ theorem Here.shaped_roots (H : Here d pre e post s prior) (next : Inner d (pre +
 
 /-- An event whose accesses after its operands write only the whole bindings
 `all`. -/
-theorem Here.shaped_binds (H : Here d pre e post s prior) (next : Inner d (pre ++ [e])) {u u1 : Store}
+theorem Here.shaped_binds (H : Here d pre e post s prior) (next : InnerBoundary d (pre ++ [e])) {u u1 : Store}
     {prior' : List RowEvent} (cut' : d.boundary (pre ++ [e]) u prior') {a : AState Ty} (M : Mid d pre s a u1)
     (all : List String) (roots : ∀ R, (∀ n ∈ all, R ≠ .binding d.f.act n) → u.root? R = u1.root? R)
     (live : ∀ n ∈ (evStep d.context (d.captures pre).input e).1.live, n ∈ all ∨ n ∈ a.live)
@@ -501,7 +501,7 @@ theorem Here.source_step (H : Here d pre e post s prior) (src : Src Ty) {right :
   exact FitEdit.source_fit typed gives len (fun i v h hl hv => (good i _ h hl hv).1 v rfl)
     (fun i l h t' hl hv ht => (good i l (some h) hl hv).2 h t' rfl ht)
 
-theorem Here.init {x : String} {src : Src Ty} (H : Here d pre (.init x src) post s prior) (next : Inner d (pre ++ [.init x src]))
+theorem Here.init {x : String} {src : Src Ty} (H : Here d pre (.init x src) post s prior) (next : InnerBoundary d (pre ++ [.init x src]))
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.init x src]) u prior') :
     BoundaryShaped d (pre ++ [.init x src]) u := by
   have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.init x src) =
@@ -535,7 +535,7 @@ theorem Here.init {x : String} {src : Src Ty} (H : Here d pre (.init x src) post
 
 /-- A selection's or a destructuring's binders. -/
 theorem Here.arm {l : Leaf Ty} {v : Option Nat} {bs : List (String × Nat)} {cov : List Nat} {operand : Option Held}
-    (H : Here d pre e post s prior) (next : Inner d (pre ++ [e]))
+    (H : Here d pre e post s prior) (next : InnerBoundary d (pre ++ [e]))
     (places : ∀ p m, l = .use p m → p ∈ e.places) (operands : e.operands = [l])
     (writes : e.valueWrites = bs.map Prod.fst)
     (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e =
@@ -624,7 +624,7 @@ theorem Here.arm {l : Leaf Ty} {v : Option Nat} {bs : List (String × Nat)} {cov
           exact FitEdit.fit_of_get (same.trans stored) fit'
 
 theorem Here.select {l : Leaf Ty} {v : Nat} {bs : List (String × Nat)} {cov : List Nat}
-    (H : Here d pre (.select l v bs cov) post s prior) (next : Inner d (pre ++ [.select l v bs cov]))
+    (H : Here d pre (.select l v bs cov) post s prior) (next : InnerBoundary d (pre ++ [.select l v bs cov]))
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.select l v bs cov]) u prior') :
     BoundaryShaped d (pre ++ [.select l v bs cov]) u := by
   refine H.arm (l := l) (v := some v) (bs := bs) (cov := cov) next ?_ rfl rfl ?_ rfl ?_
@@ -649,7 +649,7 @@ theorem Here.select {l : Leaf Ty} {v : Nat} {bs : List (String × Nat)} {cov : L
     | _ => simp at h
 
 theorem Here.destructure {l : Leaf Ty} {bs : List (String × Nat)} {cov : List Nat}
-    (H : Here d pre (.destructure l bs cov) post s prior) (next : Inner d (pre ++ [.destructure l bs cov]))
+    (H : Here d pre (.destructure l bs cov) post s prior) (next : InnerBoundary d (pre ++ [.destructure l bs cov]))
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.destructure l bs cov]) u prior') :
     BoundaryShaped d (pre ++ [.destructure l bs cov]) u := by
   refine H.arm (l := l) (v := none) (bs := bs) (cov := cov) next ?_ rfl rfl ?_ rfl ?_
@@ -664,7 +664,7 @@ theorem Here.destructure {l : Leaf Ty} {bs : List (String × Nat)} {cov : List N
       (simp only [evWrites, hc, Bool.false_eq_true, ↓reduceIte, List.map_nil] <;> rfl)
 
 /-- An event that reads, and binds only references. -/
-theorem Here.refs (H : Here d pre e post s prior) (next : Inner d (pre ++ [e])) {rs : List (SAccess Ty)} (ns : List String)
+theorem Here.refs (H : Here d pre e post s prior) (next : InnerBoundary d (pre ++ [e])) {rs : List (SAccess Ty)} (ns : List String)
     (reads : RowEditEvents.AllRead rs)
     (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = rs ++ (ns.map bindWrite ++ []))
     (len : (evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
@@ -691,7 +691,7 @@ theorem Here.refs (H : Here d pre e post s prior) (next : Inner d (pre ++ [e])) 
     cases hd'
 
 /-- A run of reads. -/
-theorem Here.reads (H : Here d pre e post s prior) (next : Inner d (pre ++ [e]))
+theorem Here.reads (H : Here d pre e post s prior) (next : InnerBoundary d (pre ++ [e]))
     (reads : RowEditEvents.AllRead (evAccesses d.widths d.context (d.captures pre).input pre.length e))
     (empty : evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
       (d.captures pre).accesses e = []) (writes : e.valueWrites = [])
@@ -699,7 +699,7 @@ theorem Here.reads (H : Here d pre e post s prior) (next : Inner d (pre ++ [e]))
     BoundaryShaped d (pre ++ [e]) u :=
   H.refs next [] reads (by simp) (by rw [empty]; rfl) writes (fun n hn => by cases hn) cut'
 
-theorem Here.formRef {r : String} {p : RPlace Ty} (H : Here d pre (.formRef r p) post s prior) (next : Inner d (pre ++ [.formRef r p]))
+theorem Here.formRef {r : String} {p : RPlace Ty} (H : Here d pre (.formRef r p) post s prior) (next : InnerBoundary d (pre ++ [.formRef r p]))
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.formRef r p]) u prior') :
     BoundaryShaped d (pre ++ [.formRef r p]) u := by
   refine H.refs next [r] (RowEditEvents.allRead_resolveAccesses d.context (d.captures pre).input p) rfl rfl rfl
@@ -713,7 +713,7 @@ theorem Here.formRef {r : String} {p : RPlace Ty} (H : Here d pre (.formRef r p)
   · cases h
 
 theorem Here.formEntries {r : String} {m ks : RPlace Ty} {i : Sym}
-    (H : Here d pre (.formEntries r m ks i) post s prior) (next : Inner d (pre ++ [.formEntries r m ks i])) {u : Store} {prior' : List RowEvent}
+    (H : Here d pre (.formEntries r m ks i) post s prior) (next : InnerBoundary d (pre ++ [.formEntries r m ks i])) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [.formEntries r m ks i]) u prior') :
     BoundaryShaped d (pre ++ [.formEntries r m ks i]) u := by
   have reads : RowEditEvents.AllRead (resolveAccesses d.widths d.context (d.captures pre).input m ++
@@ -732,7 +732,7 @@ theorem Here.formEntries {r : String} {m ks : RPlace Ty} {i : Sym}
     · cases h
 
 theorem Here.formRange {r : String} {b : RPlace Ty} {lo hi : Sym} (H : Here d pre (.formRange r b lo hi) post s prior)
-    (next : Inner d (pre ++ [.formRange r b lo hi])) {u : Store} {prior' : List RowEvent}
+    (next : InnerBoundary d (pre ++ [.formRange r b lo hi])) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [.formRange r b lo hi]) u prior') :
     BoundaryShaped d (pre ++ [.formRange r b lo hi]) u := by
   have h := H.typed
@@ -750,7 +750,7 @@ theorem Here.formRange {r : String} {b : RPlace Ty} {lo hi : Sym} (H : Here d pr
   · cases h
 
 theorem Here.selectRef {p : RPlace Ty} {v : Nat} {bs : List (String × Nat)}
-    (H : Here d pre (.selectRef p v bs) post s prior) (next : Inner d (pre ++ [.selectRef p v bs])) {u : Store} {prior' : List RowEvent}
+    (H : Here d pre (.selectRef p v bs) post s prior) (next : InnerBoundary d (pre ++ [.selectRef p v bs])) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [.selectRef p v bs]) u prior') : BoundaryShaped d (pre ++ [.selectRef p v bs]) u := by
   refine H.refs next (bs.map Prod.fst)
     (RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input p) ?_ ?_ rfl (fun n hn => ?_) cut'
@@ -771,7 +771,7 @@ theorem Here.selectRef {p : RPlace Ty} {v : Nat} {bs : List (String × Nat)}
       · cases h3
     · cases h2
 
-theorem Here.read {p : RPlace Ty} (H : Here d pre (.read p) post s prior) (next : Inner d (pre ++ [.read p])) {u : Store}
+theorem Here.read {p : RPlace Ty} (H : Here d pre (.read p) post s prior) (next : InnerBoundary d (pre ++ [.read p])) {u : Store}
     {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.read p]) u prior') :
     BoundaryShaped d (pre ++ [.read p]) u := by
   refine H.reads next (fun a ha => ?_) rfl rfl cut'
@@ -781,7 +781,7 @@ theorem Here.read {p : RPlace Ty} (H : Here d pre (.read p) post s prior) (next 
   · exact RowEditEvents.allRead_resolveAccesses _ _ p a h
   · rw [List.mem_singleton.mp h]
 
-theorem Here.storeRef {r : String} {p : RPlace Ty} (H : Here d pre (.storeRef r p) post s prior) (next : Inner d (pre ++ [.storeRef r p]))
+theorem Here.storeRef {r : String} {p : RPlace Ty} (H : Here d pre (.storeRef r p) post s prior) (next : InnerBoundary d (pre ++ [.storeRef r p]))
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.storeRef r p]) u prior') :
     BoundaryShaped d (pre ++ [.storeRef r p]) u :=
   H.reads next (fun a ha => by cases ha) rfl rfl cut'
@@ -806,7 +806,7 @@ theorem args_keep (c : Ctx Ty) : ∀ (args : List (Arg Ty)) (a : AState Ty) (rs 
     · exact .inr ⟨p, by simp only [ownOperands, List.filterMap_cons] at hp ⊢; exact hp, ho⟩
 
 theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String}
-    (H : Here d pre (.call fn args writes dest true) post s prior) (next : Inner d (pre ++ [.call fn args writes dest true])) {u : Store}
+    (H : Here d pre (.call fn args writes dest true) post s prior) (next : InnerBoundary d (pre ++ [.call fn args writes dest true])) {u : Store}
     {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.call fn args writes dest true]) u prior') :
     BoundaryShaped d (pre ++ [.call fn args writes dest true]) u := by
   have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true) =

@@ -42,7 +42,7 @@ def boundaryHoles (d : RowContext C P Ty) (pre : List (Ev Ty)) : List Place :=
 /-- The node goes on after the events `pre`: it has another event, and the row
 has no destination to write yet. It is so of every boundary but a completed
 row's last (`EndShaped`). -/
-def Inner (d : RowContext C P Ty) (pre : List (Ev Ty)) : Prop :=
+def InnerBoundary (d : RowContext C P Ty) (pre : List (Ev Ty)) : Prop :=
   boundaryHoles d pre = [] ∧ pre.length < d.whole.evs.length
 
 /-- The key sets a reference of the activation depends on are held in store
@@ -76,7 +76,7 @@ def BoundaryShaped (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Pr
 cut before the node's end, or the row's end is shaped, as where it completed
 (`RowShape.endShaped`). -/
 def EndShaped (d : RowContext C P Ty) : Prop :=
-  Inner d d.node.evs ∨ ∀ s prior, d.boundary d.node.evs s prior → BoundaryShaped d d.node.evs s
+  InnerBoundary d d.node.evs ∨ ∀ s prior, d.boundary d.node.evs s prior → BoundaryShaped d d.node.evs s
 
 /-- What the fit of a selection outside the activation leaves alone at the
 event boundary `pre`: the places `selectionHoles` exempts, the row's pending

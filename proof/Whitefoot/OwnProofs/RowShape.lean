@@ -15,7 +15,7 @@ a reference give (`Here.occupied_at`). An end take leaves its window without
 its last element and with the length one less (`FitEdit.take_fit`). The last boundary
 of a completed row is its end, which gives the shape itself (`endShaped`, from
 `rowLiveFit`, `rowEntryTargetsFit` and `openStateFit`). A row cut before its
-node ends has no such boundary: the node goes on after each (`Inner`).
+node ends has no such boundary: the node goes on after each (`InnerBoundary`).
 
 `rowShapeStart_of_openState` gives the first boundary its shape from the
 frame's agreement on entry and `OpenStateShapedOnEntry`, which
@@ -259,7 +259,7 @@ theorem whole_owner {p : RPlace Ty} {n : String} (h : n ∈ p.wholeBinding.toLis
 
 /-! ## An assignment -/
 
-theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p src) post s prior) (next : Inner d (pre ++ [.assign p src]))
+theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p src) post s prior) (next : InnerBoundary d (pre ++ [.assign p src]))
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.assign p src]) u prior') :
     BoundaryShaped d (pre ++ [.assign p src]) u := by
   have clean := (RowEditEvents.assign_shape d.context _ p src H.clean).1
@@ -432,7 +432,7 @@ theorem value_leaves {v : Held} {o h : Option Held} (found : o = some v)
   subst found
   simpa [Written.leaves] using w
 
-theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (next : Inner d (pre ++ [.swap p q]))
+theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (next : InnerBoundary d (pre ++ [.swap p q]))
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.swap p q]) u prior') :
     BoundaryShaped d (pre ++ [.swap p q]) u := by
   have both : swapOperandRejection d.context (d.captures pre).input p = none ∧
@@ -650,7 +650,7 @@ theorem part_window {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {t : Ty} (
   simp only [take, get, ty, Bool.and_eq_true] at h
   exact h.2.1
 
-theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) post s prior) (next : Inner d (pre ++ [.pop p dest]))
+theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) post s prior) (next : InnerBoundary d (pre ++ [.pop p dest]))
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.pop p dest]) u prior') :
     BoundaryShaped d (pre ++ [.pop p dest]) u := by
   have accept : accessRejection d.context (d.captures pre).input p = none := by
@@ -927,7 +927,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
 /-! ## Every event -/
 
 /-- An event the node goes on after does not end its step. -/
-theorem goes_on (split : d.node.evs = pre ++ e :: post) (next : Inner d (pre ++ [e])) : e.endsStep = false := by
+theorem goes_on (split : d.node.evs = pre ++ e :: post) (next : InnerBoundary d (pre ++ [e])) : e.endsStep = false := by
   have formed := nodeFormed_of_programFormed d.reached.1.2.1 d.nodeAtRow
   unfold nodeFormed at formed
   simp only [Bool.and_eq_true] at formed
@@ -944,7 +944,7 @@ theorem goes_on (split : d.node.evs = pre ++ e :: post) (next : Inner d (pre ++ 
   simpa using List.all_eq_true.mp ends e mem
 
 /-- A node that goes on after an event begins no statement. -/
-theorem no_begin (next : Inner d (pre ++ [e])) :
+theorem no_begin (next : InnerBoundary d (pre ++ [e])) :
     d.node.beginsAtomic = false := by
   cases h : d.node.beginsAtomic with
   | false => rfl
@@ -962,7 +962,7 @@ theorem no_begin (next : Inner d (pre ++ [e])) :
       omega
     | _ => simp at hm
 
-theorem Here.step (H : Here d pre e post s prior) (next : Inner d (pre ++ [e])) {u : Store} {prior' : List RowEvent}
+theorem Here.step (H : Here d pre e post s prior) (next : InnerBoundary d (pre ++ [e])) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [e]) u prior') : BoundaryShaped d (pre ++ [e]) u := by
   have goes := goes_on H.split next
   cases e with
@@ -1061,7 +1061,7 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeS
 /-- An event keeps the boundary shaped. -/
 theorem rowShapeStep : RowShapeStep := by
   intro C P Ty _ _ d pre e post s s' prior prior' last split cut cut' shaped selected occupied
-  have step (next : Inner d (pre ++ [e])) : BoundaryShaped d (pre ++ [e]) s' :=
+  have step (next : InnerBoundary d (pre ++ [e])) : BoundaryShaped d (pre ++ [e]) s' :=
     Here.step ⟨split, cut, RowFormedStep.before_at split cut (no_begin next) shaped, selected, occupied⟩ next cut'
   cases post with
   | nil =>
