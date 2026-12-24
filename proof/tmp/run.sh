@@ -21,6 +21,6 @@ case "$1" in
   facts) for m in $F.FactsPart0 $F.FactsPart1 $F.FactsPart2 $F.FactsClosure $F.DivisionPart0 $F.DivisionPart1 $F.DivisionPart2 $F.DivisionClosure; do one $m; done ;;
   walk) for m in $F.WalkPart0 $F.WalkPart1 $F.WalkPart2 $F.WalkPart3 Whitefoot.FirstCaseWalk Whitefoot.FirstCaseRealizes Whitefoot.WaitingChildKept Whitefoot.FirstCaseSafety Whitefoot.FirstCaseProgress; do one $m; done ;;
   overlap) for m in Whitefoot.OverlapCaseWalk $O.PremisesPart0 $O.PremisesPart1 Whitefoot.OverlapCasePremisesWalk Whitefoot.OverlapCaseTrees; do one $m; done ;;
-  rest) for m in Fixtures.FirstCaseCalls Whitefoot.OverlapStall Fixtures.TmpStall Fixtures.OverlapStall Whitefoot.SecondCaseWalk Whitefoot.FirstCaseDivisionWalk Fixtures.OwnershipAtomicRealizes; do one $m; done ;;
+  rest) for m in Fixtures.RowReleases Fixtures.FirstCaseCalls Whitefoot.OverlapStall Fixtures.TmpStall Fixtures.OverlapStall Whitefoot.SecondCaseWalk Whitefoot.FirstCaseDivisionWalk Fixtures.OwnershipAtomicRealizes; do one $m; done ;;
 esac
 exit $status
