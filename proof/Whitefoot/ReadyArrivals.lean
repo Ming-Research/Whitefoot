@@ -64,7 +64,7 @@ def readyArrivals {P : Type} [BEq P] (σ : StateSetting) (hist : Array Event →
 state the symbolic code `sym` derives at its point, `pointOf` naming the
 symbolic point of a machine point; a point with no state covers nothing
 [STATE-1]. -/
-def CoveredIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] (sym : C)
+def ArrivalsCoveredIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] (sym : C)
     (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : P' → Option String)
     (preds : P' → List P') (referent : String → Option String) (pointOf : P' → P) (ms : List (Machine P')) : Prop :=
   ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
@@ -75,11 +75,11 @@ def CoveredRuns {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] 
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
     (referent : String → Option String) (pointOf : P' → P) : Prop :=
-  ∀ ms, Execution code env ms → CoveredIn σ sym derives hist joinOf preds referent pointOf ms
+  ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds referent pointOf ms
 
 /-- Each ready strand of each machine of one execution `ms`, read as an
 arrival, is reached by a symbolic run at the point `pointOf` names. -/
-def DescribedIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] (sym : C)
+def ArrivalsDescribedIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] (sym : C)
     (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : P' → Option String)
     (preds : P' → List P') (referent : String → Option String) (pointOf : P' → P) (ms : List (Machine P')) : Prop :=
   ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
@@ -102,7 +102,7 @@ def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [C
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
     (referent : String → Option String) (pointOf : P' → P) : Prop :=
-  ∀ ms, Execution code env ms → DescribedIn σ sym derives hist joinOf preds referent pointOf ms
+  ∀ ms, Execution code env ms → ArrivalsDescribedIn σ sym derives hist joinOf preds referent pointOf ms
 
 /-- Each arrival of an execution is a ready strand of the machine it arrives
 in, at the frame it arrives in. -/
