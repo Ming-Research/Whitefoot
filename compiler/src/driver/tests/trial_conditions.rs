@@ -74,6 +74,9 @@ fn conditions_beside_the_active_checker() {
                                 Some(Some(true)) => "admits",
                                 Some(Some(false)) => "rejects",
                             };
+                            if matches!(old, "has no pair" | "gives no answer") && new != "judges at the template" || new == "does not reach" {
+                                println!("UNPAIRED {set}\t{}\t{}\t{:?}\t{new}\t{old}\t{}", path.display(), record.function, judged.sources.keys[index], refusal.as_deref().unwrap_or("accept").replace('\n', " | "));
+                            }
                             *counts.entry(format!("the new {new}, the active {old}")).or_default() += 1;
                         }
                     }

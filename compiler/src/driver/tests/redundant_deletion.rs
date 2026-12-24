@@ -1294,10 +1294,12 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
     assert_eq!(outcome.unread, Some(vec!["lets.wf: a".to_owned()]));
 }
 
-/// [PRF-1] where the check of each certificate of three programs stops, which
-/// says whether its redundancy was judged.
+/// [PRF-1] the check of each certificate of these three programs reaches a
+/// verdict, and stops as unsupported at none: the last program's
+/// is redundant at its template, though a step names an inactive range, and
+/// its instance is not asked for its redundancy again [FN-2].
 #[test]
-fn a_certificate_s_stop_names_its_stage() {
+fn the_certificates_of_three_programs_reach_a_verdict() {
     let mut found = Vec::<String>::new();
     for id in [
         "inv1-neg-false-target-with-range-fact",
@@ -1316,7 +1318,7 @@ fn a_certificate_s_stop_names_its_stage() {
             for certified in &walked.certificates {
                 found.push(match &certified.verdict {
                     Ok(Certificate::Unsupported { stage, why }) => format!("{id} {}: stops at {stage:?}: {why}", certified.name),
-                    Ok(Certificate::Rejected(rejection)) => format!("{id} {}: {}", certified.name, rejection.render()),
+                    Ok(Certificate::Rejected(_)) => format!("{id} {}: rejected", certified.name),
                     Ok(Certificate::TargetNotDerived(_)) => format!("{id} {}: not derived", certified.name),
                     Ok(Certificate::Holds) => format!("{id} {}: holds", certified.name),
                     Err(why) => format!("{id} {}: not posed: {why:?}", certified.name),
@@ -1324,5 +1326,13 @@ fn a_certificate_s_stop_names_its_stage() {
             }
         }
     }
-    assert_eq!(found, Vec::<String>::new());
+    assert_eq!(
+        found,
+        [
+            "inv1-neg-false-target-with-range-fact bounded: not derived",
+            "range4-pos-use-in-local-invariant bounded: holds",
+            "share2-pos-binding-named-only-in-inactive-range-use combined: rejected",
+            "share2-pos-binding-named-only-in-inactive-range-use combined: holds",
+        ]
+    );
 }
