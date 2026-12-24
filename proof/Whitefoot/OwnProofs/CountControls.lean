@@ -470,7 +470,7 @@ theorem scopeExit {es : List Root} {rs : List (Place × (Owned → List ObjId))}
     (fun _ h no => (no h).elim) ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h)
     (fun q _ owes => (owes.not_empty T.row.hpend0).elim) (fun x _ _ c => ?_) (fun i hi => ?_)
     (.none (by
-      refine (congrArg statesOf owes).trans (statesOf_none fun p hp => ?_)
+      refine (congrArg StrandCount.statesOf owes).trans (statesOf_none fun p hp => ?_)
       obtain ⟨⟨⟨r, path⟩, w⟩, hpw, rfl⟩ := List.mem_map.mp hp
       obtain ⟨x, root⟩ := places _ hpw
       have root : r = .binding f.act x := root

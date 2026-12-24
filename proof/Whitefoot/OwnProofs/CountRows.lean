@@ -386,7 +386,7 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
   have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
       ({ m with store := store } : Machine P) := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
-      (fun a x v ne _ root => (outside a x ne).symm.trans root) (fun a x v ne _ _ root => (outside a x ne).trans root)
+      (fun a x v ne _ root => (outside a x ne).symm.trans root) (fun a x v ne _ _ root => Eq.trans (outside a x ne) root)
       (fun o v root => ?_) (fun o away _ root => (congrArg Option.isSome (apart o away)).trans root)
       (fun r v root => ?_) (count.out mem still)
     · have eq := perm.count_eq o

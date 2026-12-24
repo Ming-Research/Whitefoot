@@ -180,7 +180,7 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live : m
       -- the walk visits what the place holds, and the place is the strand's to take
       have facts : (∀ w, v = .owned w → Visits (walk w) w) ∧
           ((∃ a x, q.root = .binding a x ∧ a.1 = st.id ∧ a ∈ m.store.acts) ∨ (∃ o ∈ st.holding, q.root = .state o) ∨
-            ((none : Option Held) = none ∧ ∃ o ∈ statesOf [.release q walk], q = ⟨.state o, []⟩)) ∧
+            ((none : Option Held) = none ∧ ∃ o ∈ StrandCount.statesOf [.release q walk], q = ⟨.state o, []⟩)) ∧
           StrandCount.Ready (Edged R m) st.id t rest ∧ ∀ o, q = ⟨.state o, []⟩ → t.root? (.state o) = none := by
         rcases item with ⟨a, x, root⟩ | ⟨o, rfl, spent, walk_⟩
         · obtain ⟨own, _, fit, next⟩ := ready.1 a x root
@@ -203,7 +203,7 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live : m
             rw [← set]
             exact Store.root?_setRoot_self _ _ _
       obtain ⟨visits, here, next, cleared⟩ := facts
-      have mv : Moves st.id st.holding (statesOf [.release q walk]) [] pend (fun _ => 0) (fun _ => 0) m
+      have mv : Moves st.id st.holding (StrandCount.statesOf [.release q walk]) [] pend (fun _ => 0) (fun _ => 0) m
           (m₃.setStrand { st with steps := st.steps + 1, pending := pend ++ rest }) := by
         refine Moves.gone ((((Moves.put unique put out here).trans (mid _ _)).trans (.ends ends)).trans
           (.setStrand _ _) |>.weaken (fun _ h => h) (fun _ h => by simpa using h) fun o => ?_)
@@ -292,9 +292,9 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live : m
           refine (life_emit _ _ _ o).trans ((life_set found _ o).trans ?_)
           simp
         have root := count.live o lives (count.free spent.2)
-        have mine : ∀ q ∈ statesOf rest, q ∈ releasing m.strands := fun q hq =>
+        have mine : ∀ q ∈ StrandCount.statesOf rest, q ∈ releasing m.strands := fun q hq =>
           List.mem_flatMap.mpr ⟨st, mem, by rw [due]; exact hq⟩
-        have after : statesOf ([.release ⟨.state o, []⟩ w] ++ rest) = o :: statesOf rest := rfl
+        have after : StrandCount.statesOf ([.release ⟨.state o, []⟩ w] ++ rest) = o :: StrandCount.statesOf rest := rfl
         refine ⟨fun _ h => by cases h, ?_, fun q hq => ?_⟩
         · rw [after]
           exact List.nodup_cons.mpr ⟨fun h => unowed (mine o h), once⟩
@@ -620,7 +620,7 @@ theorem step (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts 
           rw [← left] at moves
           refine CountControls.control exits ⟨reach, run, count, joins, running, res, row, moves, fun o ob h => ?_, ?_⟩ hss
             back
-          swap
+          rotate_left
           · obtain ⟨new, added, _⟩ := ExitSeparate.afterRow_new m st.id store evs (ExitHistory.recording reach)
             rw [left, added]
             simp

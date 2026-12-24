@@ -410,7 +410,7 @@ structure Passes (m m₂ : Machine P) (gone : List ObjId) (ps ps' : List Pending
     (o ∉ releasing m.strands ∧ life m₂ o = some false ∧ (m₂.store.root? (.state o)).isSome = true)
 
 theorem Passes.none {m m₂ : Machine P} {ps ps' : List Pending} (h : statesOf ps' = []) : Passes m m₂ [] ps ps' :=
-  ⟨fun _ h => nomatch h, by rw [h]; exact List.nodup_nil, fun o ho => by rw [h] at ho; cases ho⟩
+  ⟨fun _ g => (nomatch g), by rw [h]; exact List.nodup_nil, fun o ho => by rw [h] at ho; cases ho⟩
 
 theorem Passes.empty {m m₂ : Machine P} {ps ps' : List Pending} (h : ps' = []) : Passes m m₂ [] ps ps' :=
   .none (by rw [h]; rfl)
