@@ -10770,35 +10770,42 @@ termination [HOST-2] leaves every holder in place. `handlesHeld` uses
 `OwnershipCounterexamples.lean`, `checkStatusHandle` checks the same status in
 both cases.
 
-### The count and the objects statements hold (#1838)
+### The count and the objects statements hold (#1838, #1884)
 
-`RealizesProgram` has the conjunct `StatementObjectsLive`: at every machine
-the execution reaches, the objects its atomic statements hold live. Part
-L12's `HeldObjectsLive` gives that from `HandlesCountedIn`, and `countHandles`
-proves `HandlesCountedIn` under `RealizesProgram`. So the two have to be
-proved together, by one induction over the steps of the run. Read from the
-definitions, not built:
+The count at a machine reads that the objects atomic statements hold live
+there, and that they live at the next machine follows from the count
+(`HeldLive.All.step`): the statement is one of the handles counted, and no
+step ends the life of an object that has a handle. So neither is proved of a
+whole run before the other.
 
-- **What already fits.** `CountSteps.counted` is an induction over the run,
-  and its step (`CountSteps.step`) goes from the count at a machine to the
-  count at the next with facts of that machine and the ones before it.
-  `HeldObjectsLive` asks the count only of the machines passed up to the one
-  it speaks of. So from the count up to a machine follow the live objects up
-  to it, and from these the count at the next.
-- **What does not.** The step takes `Realized.Reached`, whose first part is
-  the whole `RealizesProgram`, so it asks for `StatementObjectsLive` at the
-  later machines too. No proof reads it there:
-  `statementObjectsLive_of_realizes` is used in four places
-  (`ConsumeKeeps.lean`, `EntryKeySets.lean`, `OpenStateShaped.lean`,
-  `ExitHolding.lean`), each at the machine its own `Reached` is given for.
-- **The change.** Take the conjunct out of `RealizesProgram` and have
-  `Realized.Reached m` say `statementsLive` of every machine passed on the way
-  to `m` (`PassesThrough`). The four places then read it from `Reached`. About
-  thirty places in more than twenty files of `OwnProofs/` build `Reached` of an
-  earlier machine from that of a later one and would restrict the new part to
-  the shorter run. The walks that prove `RealizesProgram` of a fixture, and
-  `OwnershipPremises.realizes` (`SafetyPremises.lean`), change with the
-  definition. The proofs of the count and of the end need no new argument.
+- **What a statement about a machine takes.** `Realized.Reached m` and
+  `RunPremises` have `StatementObjectsLiveTo`: every machine passed on the way
+  to `m`, by whatever path and `m` included, keeps these objects live.
+  `RealizesProgram` says nothing of them. Before #1884 it asked for them at
+  every machine the execution reaches, the later ones too, so a proof about
+  `m` had to assume what was still to be proved.
+- **Where it is read.** Five proofs read it, each at its own machine, by
+  `Realized.Reached.statementsLive` (`ConsumeKeeps.lean`, `EntryKeySets.lean`,
+  `OpenStateShaped.lean`, `ExitHolding.lean`, `WaitingValid.lean`).
+- **Earlier and later machines.** `Realized.Reached.earlier` gives `Reached`
+  of a machine passed, and `Realized.Reached.invariant` is the induction over
+  a run whose step has `Reached` of both its machines. A later machine needs
+  the fact of itself, so `Realized.StepFrom` carries it of the machine the
+  step leads to (`Realized.StepFrom.next_reached`), and
+  `HoldingChangesAreLabelled` takes `Reached` of that machine. A call's
+  history keeps `Reached` of the machine its row ran at (`CallHistory.lean`).
+- **The joint theorem.** `reached_of_realizes` (`CountedRuns.lean`) gives
+  `Reached`, the agreed run and the count at every machine a realized run
+  reaches, from the realization, `ProvesHolds`, the constants and the three
+  facts of the rows `countHandles` takes. `statementObjectsLive_of_realizes`
+  and `premises_of_realizes` follow, the latter where the trace has no race.
+  `ownershipStepsProgress_of` (`Stops.lean`) takes `RunPremises` from it.
+- **Why the induction is on a measure.** `StatementObjectsLiveTo` speaks of
+  every path to `m`, and an induction on one path covers only its own
+  machines. `Machine.taken` counts the steps the strands have taken, and one
+  more once the execution has ended. Every step of a realized run raises it
+  (`StrandSteps.taken_lt`; the exception, the host's production, does not
+  occur in one), so each machine passed has a smaller count.
 
 ### Handles at termination (#1039, #1798)
 
@@ -11497,44 +11504,45 @@ modified shared state. The count in [block H](#block-hs-parts) has these for
 every realized program, but `Realized.CountHandles`
 also needs `ReachableFrames`, the agreement this induction is to prove.
 L12's `HeldObjectsLive`, proved by #827, requires `HandlesCountedIn`
-throughout the prefix and concludes the chosen liveness. This is the way
-to discharge the premise for a lowering that is not walked. That lowering's
-handle count is not available here, so the premise is an input of
-`RealizesProgram`.
+throughout the prefix and concludes the chosen liveness. So the premise is
+a part of `Realized.Reached` and `RunPremises`, about the machines passed on
+the way to the one spoken of, and `reached_of_realizes` proves it together
+with the count and the agreement
+([the joint theorem](#the-count-and-the-objects-statements-hold-1838-1884)).
 For the first concurrent case the walk's test at each machine checks it.
 
 Another implementation of [EXEC-2] could refuse any ordinary end that
 would take a statement's handle. It would change the machine and its
 step and replay proofs. A check in every `endHandle` would also obstruct
 legitimate completion, since `completeStatement` ends the handle before
-the strand clears its holding. The realization premise leaves these
-transitions unchanged and makes the obligation explicit for each
-provider of a lowering. It only protects the objects of unfinished
+the strand clears its holding. The chosen premise leaves these
+transitions unchanged, and a provider of a lowering owes no separate proof
+of it: it follows from the realization, `ProvesHolds`, the constants and the
+three facts of the rows' handles. It only protects the objects of unfinished
 statements. The release and counting statements still need their own
 stronger inputs.
 
-### The premise in `RealizesProgram`
+### The premise on the objects of statements
 
-The chosen form is `StatementObjectsLive` in `proof/Whitefoot/Realizes.lean`.
-At every machine an execution reaches, ended ones included, each object `o`
-with `o ∈ st.holding ∨ st.mode.begun o = true` for a strand `st` has a live
-entry (`Machine.statementsLive`, `HeldObjectsLive`'s conclusion word for
-word). `statementObjectsLiveB` decides it at one machine
-(`statementObjectsLiveB_iff`). The premise is the second half of
-`RealizesProgram`'s 15th conjunct, paired with `CapturesKept`. The proofs
-that bind that position by pattern are `capturesKept_of_realizes` and the new
-`statementObjectsLive_of_realizes`, and those that read `LawfulCells` after
-it keep their patterns. `StepFrom` reaches it through `Reached`, so
-`OwedStepAgrees` keeps its statement. `Mode.begun` moved unchanged from
-`Concurrency.lean` to `Strand.lean`, which `Realizes.lean` reaches. The L12
-fixtures' `framesAndInvariants` reads the same Bool in place of its own
-`heldLiveB`.
+The fact is `Machine.statementsLive` (`proof/Whitefoot/Realizes.lean`): each
+object `o` with `o ∈ st.holding ∨ st.mode.begun o = true` for a strand `st`
+has a live entry, `HeldObjectsLive`'s conclusion word for word.
+`statementObjectsLiveB` decides it at one machine
+(`statementObjectsLiveB_iff`). `StatementObjectsLiveTo` says it of the
+machines passed on the way to one, and is a part of `Realized.Reached` and
+`RunPremises`; `StatementObjectsLive` says it of every machine an execution
+reaches, ended ones included. It was a conjunct of `RealizesProgram` until
+#1884 ([the count and the objects statements hold](#the-count-and-the-objects-statements-hold-1838-1884)).
+`StepFrom` reaches it through `Reached`, so `OwedStepAgrees` keeps its
+statement. `Mode.begun` is in `Strand.lean`, which `Realizes.lean` reaches.
+The L12 fixtures' `framesAndInvariants` reads the same Bool.
 
-A walk whose test at each machine includes the Bool gives the premise under
-every environment (`statementObjectsLive_of_walk` in `WalkRealizes.lean`).
+A walk whose test at each machine includes the Bool gives
+`StatementObjectsLive` under every environment
+(`statementObjectsLive_of_walk` in `WalkRealizes.lean`).
 The host's termination keeps the strands and the objects
-(`terminate_shape`, `terminate_objects`). `realizes_of_walk` takes that
-test. Both instances of `RealizesProgram` add it to their walks:
+(`terminate_shape`, `terminate_objects`). `runPremises_of_walk` takes that
+test. Both instances add it to their walks:
 `realizedTest`, which the kernel checks over the 102 subtrees of
 `firstAtomic`, and the second case's `node` in `SecondCaseWalk.lean`. The
 counterexamples fixture walks every interleaving with exactly the Bool as
@@ -12360,7 +12368,7 @@ consumes the object's root: it is outside these statements, and
   binding it is `WholeBindingReleaseHoldsNoRef`, proved by #1630.
 * `ReleaseOfObjectKeepsFrames` for the state of a shared object reads that no
   strand holds the object. That follows from `pendingObjectsEnded` and the
-  realization's `StatementObjectsLive` (a strand holding it keeps it alive).
+  liveness `Reached` carries (a strand holding it keeps it alive).
   For a frozen object's value and a one-word cell's word, no frame reads
   them: neither root is `accessible`.
 * The third case of `PendingHeadOrigin` (the discarded result) is not covered
@@ -16022,9 +16030,11 @@ an attempt is defined.
   call. `tailCallsTransfer` says the converse.
 - `programPlacesNamed`: a place an event names or its guard reads is rooted at
   a binding or a constant, and the binding a captured subscript is read from is
-  live, before the event and after the event's earlier accesses. The analysis
-  judges a place's own root and not a subscript's binding, and no place of a
-  guard, so without this the first access of a place, or a guard's read, can be of a dead binding (`guardSubscript` in
+  live, or is the valid reference a map's key is read through, before the event
+  and after the event's earlier accesses. The analysis
+  judges a place's own root and the reference a key is read through, a guard's
+  places included, and not a subscript's binding. Without this the first access
+  of a place, or a guard's read, can be of a dead binding (`guardSubscript` in
   `proof/Fixtures/OwnershipStuckRows.lean`). That no write is of a constant
   follows from `rowsCover` and is not asked again.
 
@@ -16196,3 +16206,77 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
 A fact these proofs may meet has its own owner: that a callee which can write a
 shared object's state has below it a call layer that opened the object with a
 writable handle is proved for #1895. A part that needs it takes it as a premise.
+
+## What the rows ask of part L4 for a measure (#1843)
+
+`RowParams.measure` is part L4's Measures cell [TYPE-12] as the rows read it.
+It takes the source and the step that names the measure, and says that the
+measure is a constant of the base's type, the number of elements of a run, or
+the word at a path below the place. For a window that word is one of the
+descriptor words the layout keeps before the slots, so the row reads the word
+alone, as the typed accesses of a measure do (`measureStepTyped`). The
+fixtures give `len` of an array and of a run, and stand a struct's first
+three words for a window's `len`, `cap` and `head`. The definition for every
+storage type, from the resolved types, is still to be given with the field
+steps.
+
+A whole statement or a result list that makes a handle holds it in a slot of
+the activation until it is released or returned. Those slots are `%result` and
+`%list` with the expression's number, and the statement's end releases the
+first [STOR-3].
+
+## The reads of a map's key (#1828)
+
+A map's subscript `table[k]` reads the reference `k` and each byte it names,
+in order [OP-4], and `Row.mapEntry` makes these reads. The static list
+`resolveAccesses` left them out, and left out the index a segment step
+reads, so no step that made them realized its node. The key set of an entries
+selection was already listed, by `evAccesses`.
+
+**Two lists from one function.** The number of a key's bytes is known only
+when the program runs, while an effect row is judged from the source. The
+functions that list accesses therefore take the number of reads of each key
+(`KeyWidths`).
+
+| Number of reads | Where | What it is for |
+| --- | --- | --- |
+| `oneRead`: one, also for a key that turns out empty | `rowsCover`, `structuralWritesCovered`, `noLocalState` | judging a row, which must declare the read of `k` |
+| `keyWidths val`: the bytes of the key whose code the valuation gives the symbol | the realization of a step, and every position counted in a step's accesses | comparing a step's accesses with the list, one to one |
+
+`nodeAccesses_listed` (`StaticAccesses.lean`) carries a judgment of kinds,
+locations and written places from the first list to the second.
+
+**The key read is the key selected.** The valuation gives a key's symbol the
+code of the entry selected, and nothing else ties it to the bytes read.
+`keyHeld` does. At the read of `k`, the range `k` names has as many places as
+that key has bytes. This read is made for an empty key too, so a step that
+reads no byte of a key that has some, and selects the empty key's entry, is
+refused. The read of byte `n` is at place `n` of the range and finds byte `n`
+of the key.
+
+**Two further conditions.** `keysTyped`, in the premise `callsTyped`, asks
+that a key step's symbol comes from a declared reference to a range of
+primitive elements, the operand OP-4 takes, in the places a guard reads too;
+without it a body could name no binding for the symbol and list no read. `keyRejection` refuses a key read
+through an invalid reference [REF-2]. An assignment applies it to every
+target, also one that starts at an own binding, whose other judgments of an
+access a reinitialization of a dead binding does not owe.
+
+**A guard's reads.** They are accesses of the atomic statement and not of the
+row that begins it, so `evAccesses` does not list them. `rowsCover` judges
+them apart (`Ev.guardAccesses`): a key's bytes, or another parameter's target,
+that a guard reads need a `reads` entry, and what it reads of its object's
+state needs none [SHARE-2].
+
+**Cases.** `proof/Fixtures/KeyReads.lean` runs a formation and an assignment
+under a key of two bytes and under an empty key, and an entry of a map and
+key passed as parameters. It refuses a byte left out, a byte too many, the
+bytes in another order, another key's entry, the empty key's entry with no
+byte read, a row that leaves `reads(k)` out, and a key whose reference a write
+ended. A key's symbol captured from no binding, or from a reference to
+anything but a range of primitive elements, misses `callsTyped` and no other
+premise; one captured from an own binding misses `rowsCover` as well. A
+formation of `&run[i]` that reads `i` once realizes its node; one that does
+not read `i`, reads it twice or takes another segment does not. No row of the
+construct table forms an entry or a segment yet, so these rows are the
+fixtures' own.
