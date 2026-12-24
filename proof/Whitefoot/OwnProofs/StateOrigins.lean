@@ -47,6 +47,26 @@ def selectsState (store : Store) (act : ActId) (name : String) (o : ObjId) : Pro
   ∃ held ts, store.root? (.binding act name) = some held ∧ held.targets = some ts ∧
     UsesState ts held.support o
 
+/-- The binding `name` of the activation holds a reference one of whose
+targets, or its range's base, lies in the state of object `o`. A key set the
+reference depends on is not one of these. -/
+def holdsState (store : Store) (act : ActId) (name : String) (o : ObjId) : Prop :=
+  ∃ held ts, store.root? (.binding act name) = some held ∧ held.targets = some ts ∧
+    ExitHistory.Selects ts held.support.base (.state o)
+
+theorem holdsState.uses {store : Store} {act : ActId} {name : String} {o : ObjId}
+    (h : holdsState store act name o) : selectsState store act name o :=
+  have ⟨held, ts, get, ht, sel⟩ := h
+  ⟨held, ts, get, ht, .inl sel⟩
+
+/-- The same, read from the binding's last record in the trace. A step that
+leaves an activation alone keeps the roots its references use and its last
+records, and the two together keep this. -/
+def selectsTarget (store : Store) (trace : History) (act : ActId) (name : String) (o : ObjId) : Prop :=
+  selectsState store act name o ∧
+    ∃ k ts base, lastBind trace (.binding act name) = some (k, ts, base) ∧
+      ExitHistory.Selects ts base.base (.state o)
+
 /-- The statement open at a node, read from the forward pass's label. A node
 the pass did not reach, and a node before any statement begins, have none. -/
 def labelAt {Ty : Type} (b : Body Ty) (j : Nat) : Option (Option String) :=
@@ -84,7 +104,10 @@ at the binding of the statement open at the node, and a valid holder of a
 statement's binding stands only where its statement is open, with a target
 rooted at that binding. The targets rooted at the binding are what let the
 end of a statement invalidate every holder reached through it, its own
-binding's holder included. -/
+binding's holder included. Where the state is one the reference selects and
+not only one a key set lies in, the target rooted at the binding is one of
+the holder's own targets, so an access checked at those targets is checked at
+the state (`WritableStates.lean`). -/
 def trackedAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) (act : ActId)
     (b : Body Ty) (j : Nat) (a : AState Ty) : Prop :=
   (∀ h ∈ a.holders, h.invalid = none → ∀ o, selectsState store act h.name o →
@@ -94,8 +117,11 @@ def trackedAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) 
           Joins.HasSet (fun l => l.root = .state x) h.dependencies)) ∧
   (∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) → ∀ o, selectsState store act (tempName "arg" i) o →
     stateOrigin held trace act b j o) ∧
-  ∀ x ∈ b.atomicBinders, ∀ h ∈ a.holders, h.name = x → h.invalid = none →
-    labelAt b j = some (some x) ∧ Joins.Has (fun l => l.root = .state x) h.targets
+  (∀ x ∈ b.atomicBinders, ∀ h ∈ a.holders, h.name = x → h.invalid = none →
+    labelAt b j = some (some x) ∧ Joins.Has (fun l => l.root = .state x) h.targets) ∧
+  ∀ h ∈ a.holders, h.invalid = none → ∀ o, selectsTarget store trace act h.name o →
+    entryRecords trace act b o ∨
+      ∃ x, labelAt b j = some (some x) ∧ o ∈ held ∧ Joins.Has (fun l => l.root = .state x) h.targets
 
 theorem originsAt_of_trackedAt {Ty : Type} {store : Store} {trace : History} {held : List ObjId}
     {act : ActId} {b : Body Ty} {j : Nat} {a : AState Ty}
@@ -279,9 +305,9 @@ theorem resolved_with {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
     (nd : .deref ∉ (writtenSteps c p).2)
     (res : resolvePlaceWith step c.body st act refs p = some sel) (u : ExitFacts.SelUses sel o) :
     (∃ r s, holderOf c p = some r ∧ refs.lookup r = some (some s) ∧ ExitFacts.SelUses s o) ∨
-    (∃ r, holderOf c p = some r ∧ refs.lookup r = none ∧ ExitFacts.selectsState st act r o) ∨
+    (∃ r, holderOf c p = some r ∧ refs.lookup r = none ∧ ExitFacts.holdsState st act r o) ∨
     (∃ x, holderOf c p = none ∧ p.root = .refParam x ∧
-      ExitFacts.selectsState st act (entryName x) o) ∨
+      ExitFacts.holdsState st act (entryName x) o) ∨
     (∃ x, holderOf c p = none ∧ p.root = .state x ∧
       ∃ ks, st.root? (.binding act x) = some (.ref ⟨.state o, []⟩ ks)) := by
   rw [resolve_split] at res
@@ -310,7 +336,7 @@ theorem resolved_with {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
         | some held =>
           simp only [hr, Option.bind_some] at hz
           obtain ⟨ts, ht, sl⟩ := held_uses hz uz
-          exact Or.inr (Or.inl ⟨r, hh, hl, held, ts, hr, ht, .inl sl⟩)
+          exact Or.inr (Or.inl ⟨r, hh, hl, held, ts, hr, ht, sl⟩)
     · simp only [hh] at hz
       obtain ⟨x, hr⟩ | ⟨x, hr⟩ | ⟨x, hr⟩ | ⟨x, hr⟩ :
           (∃ x, p.root = .binding x) ∨ (∃ x, p.root = .refParam x) ∨
@@ -328,7 +354,7 @@ theorem resolved_with {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
       · rw [hr] at hz
         obtain ⟨held, hg, sl⟩ := rootSel_ref_held hz
         obtain ⟨ts, ht, sel'⟩ := held_uses sl uz
-        exact Or.inr (Or.inr (Or.inl ⟨x, hh, hr, held, ts, hg, ht, .inl sel'⟩))
+        exact Or.inr (Or.inr (Or.inl ⟨x, hh, hr, held, ts, hg, ht, sel'⟩))
       · rw [hr] at hz
         simp only [rootSel, Option.some.injEq] at hz
         subst hz
@@ -343,9 +369,9 @@ theorem resolved_states {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId
     (nd : .deref ∉ (writtenSteps c p).2)
     (res : resolveFormation c val st act refs p = some sel) (u : ExitFacts.SelUses sel o) :
     (∃ r s, holderOf c p = some r ∧ refs.lookup r = some (some s) ∧ ExitFacts.SelUses s o) ∨
-    (∃ r, holderOf c p = some r ∧ refs.lookup r = none ∧ ExitFacts.selectsState st act r o) ∨
+    (∃ r, holderOf c p = some r ∧ refs.lookup r = none ∧ ExitFacts.holdsState st act r o) ∨
     (∃ x, holderOf c p = none ∧ p.root = .refParam x ∧
-      ExitFacts.selectsState st act (entryName x) o) ∨
+      ExitFacts.holdsState st act (entryName x) o) ∨
     (∃ x, holderOf c p = none ∧ p.root = .state x ∧
       ∃ ks, st.root? (.binding act x) = some (.ref ⟨.state o, []⟩ ks)) :=
   resolved_with (step := formationStep c.tc val st) (fun _ _ _ h => formation_sel h) nd res u

@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingKept
+import Whitefoot.OwnProofs.WritableStates
 
 /-!
 # The target an update saved, seen from its caller at the return (#1674)
@@ -59,22 +60,7 @@ theorem target_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : Lis
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  have entries : ∀ name, l.known.root = .refParam name →
-      rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
-    intro name root
-    obtain ⟨r, hr, _⟩ := rootCovers nd here
-    rw [root] at hr
-    cases held : d.store.root? (.binding d.f.act (entryName name)) with
-    | none =>
-      simp only [rootSel, held] at hr
-      exact absurd hr ov_mem_none
-    | some v =>
-      cases v with
-      | owned v =>
-        simp only [rootSel, held] at hr
-        exact absurd hr ov_mem_none
-      | ref x => simp only [rootSel, held, kept name _ _ held rfl]
-      | range x es => simp only [rootSel, held, kept name _ _ held rfl]
+  have entries := WritableStates.entry_selection d kept nd here
   rcases WriteSource.location_source d under here entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩

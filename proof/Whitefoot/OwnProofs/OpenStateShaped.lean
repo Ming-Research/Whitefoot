@@ -936,7 +936,7 @@ theorem joining_fit (reach : R.Reached m) (old : OpenFit R m) {ids : List Strand
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have hinv := hold_inv reach
   have same := joining_states reach hend hs hc hx hp hm hj h
-  obtain ⟨st', hstr, hid, _, hhold, hrun, hfr'⟩ := joining_out hend hs hc hx hp hm hfr h
+  obtain ⟨st', hstr, hid, _, hhold, hrun, hfr', _⟩ := joining_out hend hs hc hx hp hm hfr h
   obtain ⟨fn, j, b, node, hn1, hb, hnode, ⟨k, hn2, _⟩, _⟩ := hj
   refine set_fit_one old hstr hid (Strand.awaited_run hrun) (fun _ _ _ o _ => same o) ?_
   rw [hfr', hhold]
@@ -958,7 +958,7 @@ theorem atomic_fit (reach : R.Reached m) (old : OpenFit R m) {o : ObjId} {hd : A
   have hinv := hold_inv reach
   have store : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
   obtain ⟨st', hstr, hid, _, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
-  rcases hcase with ⟨hhold, hfr', _, waits⟩ | ⟨hhold, hrun, hfr', words, free⟩
+  rcases hcase with ⟨hhold, hfr', _, waits, _⟩ | ⟨hhold, hrun, hfr', words, free, _⟩
   · exact still_fit old mem hstr hid hfr' hhold (by simp [Strand.awaited, waits, hm])
       fun _ _ _ _ => .of_eq store
   refine set_fit_one old hstr hid (Strand.awaited_run hrun) (fun _ _ _ _ _ => .of_eq store) ?_

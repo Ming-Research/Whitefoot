@@ -684,7 +684,7 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
           have vals := HostCalls.supplied_counts (funext hM1c)
             (HostCalls.supplied_at reach.1 hrun hcomp hex)
           exact row_back reach inv hrun res rf hfr hM1s hM1c hM1t vals hss
-    · obtain ⟨st', h2, _, _, _, _, hfr'⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', h2, _, _, _, _, hfr', _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       obtain ⟨fn, j, b, node, hg, _, _, ⟨k, hn, _⟩, _⟩ := hjoin
       have pl := StackOrder.joining_store hend hs hcomp hexh hp hmode StackOrder.Plain.refl
         (StackOrder.result_plain reach) hss
