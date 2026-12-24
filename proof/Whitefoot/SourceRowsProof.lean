@@ -73,8 +73,8 @@ theorem run (rel : OperandRelation R) (sub? : Option Subscript) (base lo hi : He
     | (apply rel.read; intro)
     | split
 
-theorem count (rel : OperandRelation R) (k l : Held → Row P) (hk : ∀ h, R (k h) (l h)) (h : Held) :
-    R (withCount k h) (withCount l h) := by
+theorem count (rel : OperandRelation R) (k : Held → Row P) (l : Held → Row P')
+    (hk : ∀ h, R (k h) (l h)) (h : Held) : R (withCount k h) (withCount l h) := by
   simp only [withCount]
   split <;> first | exact hk _ | exact rel.outside _
 
