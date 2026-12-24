@@ -213,6 +213,7 @@ fn a_row_s_operand_is_the_value_the_body_computes() {
         ("a sum converted", "u8", [("sum", "i * 2_u8"), ("whole", "cvt::<u8, u64>(sum)")]),
         ("a sum of a sum", "u64", [("sum", "i + 1_u64"), ("whole", "sum + 1_u64")]),
         ("a difference of a multiple", "u64", [("sum", "i * 2_u64"), ("whole", "30_u64 - sum")]),
+        ("a product by a computed constant", "u64", [("sum", "1_u64 + 1_u64"), ("whole", "i * sum")]),
     ] {
         let with = |mask: &'static str| sum.iter().copied().chain([("at", mask)]).collect::<Vec<_>>();
         let bounds = "  requires at < rows^.len;\n  requires rows^[at].len == 1_u64;\n";

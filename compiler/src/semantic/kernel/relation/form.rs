@@ -445,7 +445,14 @@ struct Former<'env> {
     /// forming one records, the reads, names and subscripts it meets, is
     /// recorded once by the first use. Emptied where a range endpoint or a
     /// range relation begins, which record their own.
-    defined: HashMap<(NodeId, Vec<NodeId>), Value>,
+    /// An operand's value is another than a relation's, so each has its own.
+    defined: HashMap<(NodeId, Vec<NodeId>, bool), Value>,
+    /// Whether a row's operand is being formed: the value the program has
+    /// where it computes what is written, each `+`, `-`, `*` and conversion a
+    /// row of its own and each subscript below it such a value too, since two
+    /// applications of a row are one value where their operands are one
+    /// [STATE-3]. Elsewhere those are the integers of the relation [REL-2].
+    in_operand: bool,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
     /// Whether that is a conclusion.
@@ -478,6 +485,7 @@ impl<'env> Former<'env> {
             domain: env.domain_side(),
             defines: Vec::new(),
             defined: HashMap::new(),
+            in_operand: false,
             in_range_relation: false,
             in_conclusion: false,
             range_reads: Vec::new(),
@@ -1047,9 +1055,29 @@ impl Former<'_> {
             };
             let term = self.term(pair[1])?;
             let (term, _) = self.integer_value(pair[1], term)?;
-            sum.add_scaled(&term, &sign);
+            sum = self.added(sum, &term, &sign, ty);
         }
         Ok(Value::Integer(sum, ty))
+    }
+
+    /// `left + sign * right` at the type `ty`.
+    fn added(&self, mut left: Sum<Read>, right: &Sum<Read>, sign: &Num, ty: CheckedType) -> Sum<Read> {
+        if self.in_operand {
+            let family = if sign.is_negative() { "-" } else { "+" };
+            return applied_row(family, vec![ty], &[&left, right]);
+        }
+        left.add_scaled(right, sign);
+        left
+    }
+
+    /// `left * right` at the type `ty`, as [`product`] admits it; an
+    /// operand's was admitted when the relation's own value was formed, where
+    /// a constant a `define` computes is still one.
+    fn multiplied(&self, node: NodeId, left: &Sum<Read>, right: &Sum<Read>, ty: CheckedType) -> Formation<Sum<Read>> {
+        if self.in_operand {
+            return Ok(applied_row("*", vec![ty], &[left, right]));
+        }
+        product(node, left, right)
     }
 
     fn integer_value(
@@ -1074,7 +1102,7 @@ impl Former<'_> {
                 let (left, ty) = self.integer_value(node, left)?;
                 let right = self.factor(*right)?;
                 let (right, _) = self.integer_value(node, right)?;
-                Ok(Value::Integer(product(node, &left, &right)?, ty))
+                Ok(Value::Integer(self.multiplied(node, &left, &right, ty)?, ty))
             }
             _ => Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
         }
@@ -1142,6 +1170,7 @@ impl Former<'_> {
             .env
             .call(node, &types)
             .map_err(|answer| Failure::unanswered(node, answer))?;
+        let operands = self.row_operands(&form, &atoms, operands)?;
         self.applied(node, form, &atoms, operands)
     }
 
@@ -1159,7 +1188,30 @@ impl Former<'_> {
             .env
             .infix(operator, &types)
             .map_err(|answer| Failure::unanswered(node, answer))?;
+        let operands = self.row_operands(&form, written, operands)?;
         self.applied(node, form, written, operands)
+    }
+
+    /// The operands `form` takes: `operands`, or for a row's application
+    /// the values of the atoms `written` as operands. What their formation
+    /// owes and selects was recorded when `operands` were formed; only the
+    /// texts of their reads are kept again, an operand's being its own.
+    fn row_operands(&mut self, form: &CallForm, written: &[NodeId], operands: Vec<Value>) -> Formation<Vec<Value>> {
+        if self.in_operand || !matches!(form, CallForm::Apply { .. }) {
+            return Ok(operands);
+        }
+        let range_reads = std::mem::take(&mut self.range_reads);
+        let read_checks = std::mem::take(&mut self.read_checks);
+        let variants = std::mem::take(&mut self.variants);
+        let subscripts = std::mem::take(&mut self.subscripts);
+        self.in_operand = true;
+        let formed = written.iter().map(|atom| self.atom(*atom)).collect();
+        self.in_operand = false;
+        self.range_reads = range_reads;
+        self.read_checks = read_checks;
+        self.variants = variants;
+        self.subscripts = subscripts;
+        formed
     }
 
     /// The value `form` denotes over `operands`, written at `written`.
@@ -1172,6 +1224,9 @@ impl Former<'_> {
     ) -> Formation<Value> {
         match form {
             CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
+                Ok([Value::Integer(sum, from)]) if self.in_operand && from != ty => {
+                    Ok(Value::Integer(applied_row("cvt", vec![from, ty], &[&sum]), ty))
+                }
                 Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, ty)),
                 Ok([operand]) => Ok(operand),
                 Err(_) => Err(Failure::malformed(node)),
@@ -1314,7 +1369,7 @@ impl Former<'_> {
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
-                let named = (expression, suffixes);
+                let named = (expression, suffixes, self.in_operand);
                 if let Some(value) = self.defined.get(&named) {
                     return Ok(value.clone());
                 }
@@ -1456,12 +1511,8 @@ impl Former<'_> {
         let (left, ty) = self.integer_value(expression, left)?;
         let (right, _) = self.integer_value(expression, right)?;
         let sum = match sign {
-            Some(sign) => {
-                let mut sum = left;
-                sum.add_scaled(&right, &sign);
-                sum
-            }
-            None => product(expression, &left, &right)?,
+            Some(sign) => self.added(left, &right, &sign, ty),
+            None => self.multiplied(expression, &left, &right, ty)?,
         };
         Ok(Value::Integer(sum, ty))
     }
@@ -1666,6 +1717,16 @@ impl Former<'_> {
             self.range_reads.push(read.clone());
         }
     }
+}
+
+/// The result of the row `family` of `types` applied to `operands`.
+fn applied_row(family: &'static str, types: Vec<CheckedType>, operands: &[&Sum<Read>]) -> Sum<Read> {
+    #[cfg(test)]
+    tallies::add(Tally::Application);
+    Sum::term(computed(Root::Apply(Shared::new(Application {
+        row: SelectedRow { family, types },
+        operands: operands.iter().map(|operand| operand.linear()).collect(),
+    }))))
 }
 
 /// `left * right` at `node` [REL-2]: a factor that is a constant scales the
