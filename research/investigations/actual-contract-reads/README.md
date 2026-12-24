@@ -72,7 +72,7 @@ A function that calls `act` by name can hide the place from its own callers.
 `q` by their two roots, and contracts add nothing to `outer`'s row [EFF-2], so
 no caller of `outer` learns of the read.
 
-Measured on 2026-12-24 at main 96b61c460 plus temporary probes: the programs
+Measured on 2026-12-23 at main 96b61c460 plus temporary probes: the programs
 and the counter at commit 419aaf636 (run 51505707489), the corrected probes and
 the Lean change at commit 47fb4bb3d (runs 51507532357 and 51507533311).
 
