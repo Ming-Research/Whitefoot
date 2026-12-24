@@ -15,13 +15,13 @@ program (a corpus case, or `firn`, `halo`, `snowghost` at the commits
 `.github/measure-programs.pin` names), its file where it has several, the
 function, the difference, the line of each statement (of a run, its first) and
 the cause. Rows equal in all of these are other instances or other places on one
-line. The counts below are of CI runs 51569850179 (corpus) and 51569850013 (the
-three programs) with main at `434aab346`; the rows leave out a corpus judgment
+line. The counts below are of CI runs 51589615590 (corpus) and 51589615683 (the
+three programs) with main at `36f5d16e3`; the rows leave out a corpus judgment
 repeated for another instance, so the corpus counts are a little larger.
 
 | | Both grant | Only the active | Only the new |
 |---|---:|---:|---:|
-| Corpus, pairs | 3,617 | 45 | 396 |
+| Corpus, pairs | 3,629 | 45 | 396 |
 | Corpus, loops | 192 | 3 | 38 |
 | Firn, pairs | 6,399 | 11 | 711 |
 | Firn, loops | 43 | 0 | 24 |
@@ -34,7 +34,7 @@ A run is counted where it is not inside one run of the other checker:
 
 | | Active's runs inside | Active's not inside | New's inside | New's not inside |
 |---|---:|---:|---:|---:|
-| Corpus | 2,495 | 78 | 2,468 | 359 |
+| Corpus | 2,500 | 78 | 2,473 | 359 |
 | Firn | 3,924 | 44 | 3,827 | 592 |
 | Halo | 1,805 | 10 | 1,752 | 262 |
 | Snowghost | 6,879 | 133 | 6,686 | 1,020 |
@@ -96,25 +96,25 @@ it has no permission to compare (136 rows).
 ## Work
 
 The derivation's calls of the theory and the literals it is given over the
-judgment of the whole corpus, 11,329 functions. Before is main 434aab346 with the
+judgment of the whole corpus, 11,366 functions. Before is main 36f5d16e3 with the
 former permission, after is this permission with that main merged, both over one
-corpus (runs 51563757788 and 51571184672):
+corpus (runs 51589614703 and 51589615413):
 
 | | Calls before | Calls after | Literals before | Literals after |
 |---|---:|---:|---:|---:|
-| The kernel's judgment of the functions, permission left out | 418,758 | 418,758 | 9,947,727 | 9,947,727 |
-| The permission | 5,193 | 94,006 | 176,696 | 3,670,459 |
-| Together | 423,951 | 512,764 | 10,124,423 | 13,618,186 |
-| Ratio of the two together | | 1.21 | | 1.35 |
-| Asked again by the tests | 27,811 | 143,832 | 750,720 | 5,082,197 |
-| Ratio with those | | 1.45 | | 1.72 |
+| The kernel's judgment of the functions, permission left out | 414,162 | 414,162 | 9,071,850 | 9,071,850 |
+| The permission | 5,123 | 91,364 | 171,550 | 3,261,277 |
+| Together | 419,285 | 505,526 | 9,243,400 | 12,333,127 |
+| Ratio of the two together | | 1.21 | | 1.33 |
+| Asked again by the tests | 27,849 | 141,258 | 745,740 | 4,670,091 |
+| Ratio with those | | 1.45 | | 1.70 |
 
 The permission step alone asks 18 times as often as the former one, which ran no
-fact source, and hands over 21 times the literals. What is asked again is the second judgment of each function's
+fact source, and hands over 19 times the literals. What is asked again is the second judgment of each function's
 permission, which only the tests make, to compare the two, and the questions a
 debug build asks again after a shortcut answered them.
 
-What doubling a program's size does (run 51569850179; depth 16 of nested
+What doubling a program's size does (run 51589615590; depth 16 of nested
 loops with a crossing pair in each, run 51555655935). Each test of `kernel_permission/alone.rs` that
 ends in `_double` or `_doubles` allows five-fold for every column, but for the
 literals of that shape, which it allows eight-fold:
@@ -133,9 +133,9 @@ literals of that shape, which it allows eight-fold:
 | Pairs, by nesting depth | 4 | 548 | 158 | 172 | 2,796 |
 | | 8 | 1,890 | 778 | 248 | 2,732 |
 | | 16 | 6,114 | 3,458 | 760 | 9,852 |
-| Loops, by nesting depth | 2 | 342 | 136 | 134 | 1,584 |
-| | 4 | 1,220 | 536 | 396 | 5,646 |
-| | 8 | 3,764 | 2,056 | 1,188 | 25,054 |
+| Loops, by nesting depth | 2 | 342 | 128 | 134 | 1,584 |
+| | 4 | 1,220 | 482 | 396 | 5,646 |
+| | 8 | 3,764 | 1,790 | 1,188 | 25,054 |
 | Nested, tried one by one | 2 | 1,112 | 644 | 400 | 7,426 |
 | | 4 | 2,364 | 1,928 | 796 | 18,938 |
 | | 8 | 6,396 | 8,080 | 864 | 8,966 |
