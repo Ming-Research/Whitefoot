@@ -88,10 +88,10 @@ fn fetch(received: Shared<u64>, boxes: Shared<ConcurrentHashMap<u64>>, at: u64) 
 fn rewrite(clock: Clock, target: Shared<u64>) -> result: unit pure waits {
   doc "Reads the object, computes and writes back what it read, ten times: a statement that took effect meanwhile would be lost.";
   for @again (turn in 0_u64..10_u64) {
-    atomic held = &target {
-      let before = held^;
+    atomic target_value = &target {
+      let before = target_value^;
       compute(clock: &clock);
-      set held^ = before;
+      set target_value^ = before;
     }
   }
   return unit;
@@ -133,10 +133,10 @@ fn wait_ready(closed: Shared<u64>, boxes: Shared<ConcurrentHashMap<u64>>, waited
 fn close(clock: Clock, closed: Shared<u64>, boxes: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
   doc "Holds the closed flag for a millisecond at a time, then fills the last box and closes, in two statements.";
   for @again (turn in 0_u64..10_u64) {
-    atomic held = &closed {
-      let before = held^;
+    atomic target_value = &closed {
+      let before = target_value^;
       compute(clock: &clock);
-      set held^ = before;
+      set target_value^ = before;
     }
   }
   let key = &names[3_u64..4_u64];
@@ -164,9 +164,9 @@ fn exchange(clock: &Clock, boxes: &Shared<ConcurrentHashMap<u64>>, closed: &Shar
     spawn rewrite(clock: move rewrite_clock, target: move rewritten);
     let count_clock = std::time::clock_share(clock: clock);
     let counted = shared_share::<ConcurrentHashMap<u64>>(shared: boxes);
-    let held = shared_share::<u64>(shared: received);
+    let total = shared_share::<u64>(shared: received);
     let fault = shared_share::<u64>(shared: faults);
-    spawn count_boxes(clock: move count_clock, boxes: move counted, received: move held, faults: move fault);
+    spawn count_boxes(clock: move count_clock, boxes: move counted, received: move total, faults: move fault);
     let watching = shared_share::<ConcurrentHashMap<u64>>(shared: boxes);
     let stopping = shared_share::<u64>(shared: closed);
     let counting = shared_share::<u64>(shared: waited);

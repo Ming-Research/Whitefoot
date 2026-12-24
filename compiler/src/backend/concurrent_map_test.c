@@ -5830,7 +5830,8 @@ enum { MOVER_IDLE, MOVER_TAKING, MOVER_INSIDE };
 
 typedef struct {
     test_context context;
-    int busy, phase, kind;
+    _Atomic int busy; /* a worker runs it, and alone reads the rest */
+    int phase, kind;
     unsigned left, steps, began_on;
     uint64_t random;
     uint64_t keys[MOVING_SET];
