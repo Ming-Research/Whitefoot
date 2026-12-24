@@ -1232,8 +1232,9 @@ theorem reached_paths {w t : RPlace Ty} (facts : Facts c.tc c.proves val entry n
       (cover : entryCovers c.tc c.proves name b p e = true) :
       (e.path.place (Ty := Ty)).root = p.root ∧ (e.path.place (Ty := Ty)).steps <+: p.steps := by
     obtain ⟨path, _⟩ := covered_prefix cover
+    have root := congrArg RPlace.root path
     have steps := congrArg RPlace.steps path
-    refine ⟨congrArg RPlace.root path, ?_⟩
+    refine ⟨root, ?_⟩
     rw [steps]
     exact List.take_prefix _ _
   have cutX : Cut c.tc val now act e.path.place x :=

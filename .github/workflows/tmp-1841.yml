@@ -24,7 +24,7 @@ jobs:
           "$wf" --emit-llvm -o "$ll" tests/conformance/cases/ref2-pos-reference-below-an-unnamed-path-outlives-a-write.wf || exit 1
           sed -i 's/^attributes #\([0-9]*\) = {/attributes #\1 = { sanitize_address/' "$ll"
           grep -c 'sanitize_address' "$ll"
-          printf '#include <stdlib.h>\nvoid *wf__heap_take(long n){return malloc(n);}\nvoid wf__heap_give(void*p,long n){free(p);}\n' > "$RUNNER_TEMP/h.c"
+          printf '#include <stdlib.h>\nvoid *wf__heap_take(long n){return malloc(n);}\nvoid wf__heap_give(void*p,long n){free(p);}\nvoid status(unsigned char*r,unsigned char c) __asm__("wf_std.process.exit_status");\nvoid status(unsigned char*r,unsigned char c){r[0]=c;}\nunsigned char wf__ordinary_exit_code(unsigned char*r){return r[0];}\n' > "$RUNNER_TEMP/h.c"
           /usr/bin/clang -fsanitize=address -O0 -c -o "$RUNNER_TEMP/s.o" -x ir "$ll" &&
           /usr/bin/clang -fsanitize=address -O0 -no-pie -Wl,--unresolved-symbols=ignore-all -o "$RUNNER_TEMP/s" "$RUNNER_TEMP/s.o" "$RUNNER_TEMP/h.c" || exit 1
           nm "$RUNNER_TEMP/s.o" | grep ' U '

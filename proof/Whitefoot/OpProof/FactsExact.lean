@@ -677,12 +677,13 @@ that are one, in either order, are one value. -/
 theorem mul_apply_comm (targs : List Ty) (x y : Owned) :
     Op.apply .mul targs [y, x] = Op.apply .mul targs [x, y] := by
   rw [Op.apply_single rows_mul, Op.apply_single rows_mul]
-  show (match int2? [y, x] with
-    | some d => if exactDomain .mul d.1 d.2.1 d.2.2 then some (d.1.val (exactValue .mul d.2.1 d.2.2)) else none
-    | none => none) = (match int2? [x, y] with
-    | some d => if exactDomain .mul d.1 d.2.1 d.2.2 then some (d.1.val (exactValue .mul d.2.1 d.2.2)) else none
-    | none => none)
-  rw [int2_swap x y]
+  have form (a b : Owned) : rowMul.eval .mul targs [a, b] = (int2? [a, b]).bind fun d =>
+      if d.1.mem (d.2.1 * d.2.2) then some (d.1.val (d.2.1 * d.2.2)) else none := by
+    have decoded : rowMul.decode .mul targs [a, b] = int2? [a, b] := rfl
+    unfold ScalarRow.eval
+    rw [decoded]
+    cases int2? [a, b] <;> rfl
+  rw [form, form, int2_swap x y]
   cases int2? [x, y] with
   | none => rfl
   | some d =>

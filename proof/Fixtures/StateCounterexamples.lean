@@ -5920,11 +5920,6 @@ gives there. -/
 
 namespace ReturnReads
 
-/-- A referent read the map gives no value agrees with nothing. -/
-theorem unmapped_disagrees {σ : StateSetting} {m : ReadMap} {f g : RelFrame σ.toRelSetting} {u : ReadUse}
-    {atEntry : Bool} (hs : u.selection = some atEntry) (hm : u.mapped m = none) : ¬ u.Agrees σ m f g := by
-  simp [ReadUse.Agrees, hs, hm]
-
 /-- A clause with a read the map leaves without a value is not rewritten. -/
 theorem unread_unchecked {σ : StateSetting} {m : ReadMap} {s : Stated} {avoid : List String}
     (h : (s.readUses.all fun u => (u.mapped m).isSome ||
@@ -5945,10 +5940,12 @@ def look (ref : String) (ty : T) (posts : List Ensures) (resultTy : T := u64) : 
 
 /-! ### A reference two arms of a branch gave
 
-`r` names `s` or `t` by the arm taken, so the state has no one path for it and
-the map gives `q^` no value. The continuation adds no fact of the clause, and
-the statement asked agreement of its read all the same. It now asks it only
-of a clause the map rewrites (`clauses_agree`). -/
+`r` names `s` or `t` by the arm taken, each path under the condition of its
+input. The first statement asked agreement of the read of `q^` where the map
+gave it no value; it now asks it only of a clause the map rewrites. The map
+gives this read a value since a join's paths are alternatives as a header's
+are (`hasAlternatives`), so the continuation keeps the clause, and the clause
+is true at the arrival and false of a pair the callee did not see. -/
 
 namespace JoinedReference
 
@@ -5970,20 +5967,14 @@ def frame : RelFrame stSetting.toRelSetting :=
 #guard (before.targetsOf before.nodes.length "vr").length == 2
 #guard info.contract.ensures.all fun e => decideStated stSetting.toRelSetting frame e.body
 #guard (usesOf info).any fun u =>
-  u.selection == some false && (u.mapped (callReadMap stSetting before info).2).isNone
-#guard covered (callContinuation stSetting before info) a (v [("answer", o 0)])
-
-/-- What the statement asks of the call's clauses holds here, whatever the
-frame of the state's values. -/
-theorem clauses_agree (g : RelFrame stSetting.toRelSetting) : ∀ c ∈ info.returnClauses,
-    ReturnClauseAgrees stSetting (callReadMap stSetting before info).2 frame g "out" c := by
-  intro c hc
-  have hc' : c ∈ [(clause, (none : Option String))] := hc
-  obtain rfl := List.mem_singleton.mp hc'
-  intro _ avoid body hb
-  have hn : clause.checkedValues stSetting (callReadMap stSetting before info).2 avoid = none :=
-    unread_unchecked (by decide +kernel)
-  exact nomatch hn.symm.trans hb
+  u.selection == some false && (u.mapped (callReadMap stSetting before info).2).isSome
+def after : St := callContinuation stSetting before info
+/-- The valuation of the state after the call where the pair read has `lo`. -/
+def valued (lo : Int) : SValuation :=
+  { v with own := fun x => (after.tyOf x).map fun ty =>
+      if stSetting.sameTy ty T.pair then .owned (pairV lo 0 0) else o 0 }
+#guard covered after a (valued 1)
+#guard !covered after a (valued 2)
 
 end JoinedReference
 
@@ -6249,6 +6240,19 @@ def frame : RelFrame cx.toRelSetting :=
 #guard
   let t := callContinuation cx before info
   !t.facts.any (·.id == "look postcondition 0") && covers t a (val a [] [("r", range), ("c2", range), ("answer", o 0)])
+
+/-- What the statement asks of the call's clauses holds here, whatever the
+frame of the state's values: the map leaves the read of `q^` without a value,
+so it does not rewrite the clause. -/
+theorem clauses_agree (g : RelFrame cx.toRelSetting) : ∀ c ∈ info.returnClauses,
+    ReturnClauseAgrees cx (callReadMap cx before info).2 frame g "out" c := by
+  intro c hc
+  have hc' : c ∈ [((.rel (.cmp .le (.index (deref "q") (lit 0)) (lit 9)) : Stated), (none : Option String))] := hc
+  obtain rfl := List.mem_singleton.mp hc'
+  intro _ avoid body hb
+  have hn := unread_unchecked (σ := cx) (m := (callReadMap cx before info).2) (avoid := avoid)
+    (s := .rel (.cmp .le (.index (deref "q") (lit 0)) (lit 9))) (by decide +kernel)
+  exact nomatch hn.symm.trans hb
 
 end MixedPaths
 
