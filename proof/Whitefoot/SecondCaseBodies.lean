@@ -187,7 +187,6 @@ def secondCaseReading {P : Type} : ArrivalReading secondCaseStateSetting P where
   joinOf _ := none
   preds _ := []
   referent := referentBinding
-  binding := id
 
 /-- The state on entry to the node. Every return follows a separate
 scope exit in this transcription. Remove its ended source roots while
@@ -205,7 +204,7 @@ def secondCaseStateIn (states : List (SPt × State secondCaseStateSetting)) (fn 
     let [.scopeExit scopes] := prev.evs | none
     let ends := scopes.flatten
     return st.roots.foldl (fun acc e =>
-      if ends.contains (e.1) then acc.leave e.1 else acc) st
+      if ends.contains e.1 then acc.leave e.1 else acc) st
   | _ => return st
 
 /-- Every point's state of the program's symbolic code. -/

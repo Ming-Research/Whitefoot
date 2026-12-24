@@ -1733,8 +1733,16 @@ def discardPhase : Nat := 3
 /-- The binding a statement's value comes through where a call returns it or
 an object operation makes it: in scope at the statement's phase 1. -/
 def takenNames (prm : RowParams) (src : Source) (s : Tree) (pos : SPos) : List String :=
-  if (rowExprs s).head?.any fun e => (callOf prm src e).isSome || (objectOf prm src e).isSome then [hiddenName "result" pos]
-  else []
+  match rowExprs s with
+  | [e] => if (callOf prm src e).isSome || (objectOf prm src e).isSome then [hiddenName "result" pos] else []
+  | _ => []
+
+/-- What of `takenNames` leaves scope on a return from a phase of the
+statement `s` of the function body `body`: the binding itself at phase 1, and
+at phase 9 after a join of whole-statement starts, which ends no scope. A
+return out of an atomic block has ended it on the way to phase 12. -/
+def takenAt (prm : RowParams) (src : Source) (body : List Tree) (s : Tree) (pos : SPos) (phase : Nat) : List String :=
+  if phase == 1 || (phase == 9 && (atomicAround body pos).isNone) then takenNames prm src s pos else []
 
 /-- Take a value back out of the binding that holds it: by a read where the
 value's type has copy and by consuming it where it has not [OWN-16]. -/
@@ -2006,7 +2014,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     Place.binding act (hiddenName s!"ret{i}" pt.pos)
   let takeKept : (List Held → Row Q) → Row Q :=
     takeHeld ((kept.zip (List.range f.results.length)).map fun (p, i) => (p, prm.copyResult f i))
-  let ending : List String := returnScope info f s pt.pos pt.phase (if pt.phase == 1 then taken else [])
+  let ending : List String := returnScope info f s pt.pos pt.phase (takenAt prm src f.body s pt.pos pt.phase)
   let owed := prm.release pt act ending
   let leave : Row Q := .finish (.scopeExit (ending.map (Root.binding act)) owed (mk { pt with phase := 4 } []))
   let giveBack : List Held → Row Q := fun hs =>

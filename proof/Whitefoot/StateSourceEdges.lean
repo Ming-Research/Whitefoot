@@ -288,7 +288,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   -- the way: at phase 4 each binding in scope whose value the return releases
   -- is consumed [STOR-3].
   let returned : List (Arrival × List (Act σ)) :=
-    (leavesVia prm f s pt (if pt.phase == 1 then taken else [])).toList.map fun p =>
+    (leavesVia prm f s pt (takenAt prm src f.body s pt.pos pt.phase)).toList.map fun p =>
       (((pt.pos, p), []),
         if p == 4 then (releasedRoots prm pt (returnScope posInfo f s pt.pos pt.phase [])).map fun r =>
           .write r [] .consumed (nm s!"{r} released")

@@ -668,7 +668,7 @@ SHARE-3], then joins the calls the activation started (phase 14) where the
 function starts a call as a whole statement [WAIT-3], and returns from phase 9.
 Elsewhere the row joins those calls itself, on its way to phase 9. The return
 goes to phase 4 where it releases a value [STOR-3], one of the bindings
-`taken` the row's own value came through among them (`takenNames`). It is
+`taken` the row's own value came through among them (`takenAt`). It is
 none where the row returns at once. -/
 def leavesVia (prm : RowParams) (f : SourceFn) (s : Tree) (pt : SourcePt) (taken : List String) : Option Nat :=
   let released : Option Nat :=

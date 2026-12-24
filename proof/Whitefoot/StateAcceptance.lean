@@ -54,7 +54,7 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
         let own := if p.phase == afterPartMove then 0 else p.phase
         let ends := p.phase == 0 && (partMove? scope stmt).isSome
         let goesOn := (leavesVia prm f stmt { p with phase := own }
-          (if own == 1 then takenNames prm src stmt p.pos else [])).isSome
+          (takenAt prm src f.body stmt p.pos own)).isSome
         let outcomes : Option (List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
           | _, 4 => some []
           | _, 9 => some (if goesOn then [0] else [])

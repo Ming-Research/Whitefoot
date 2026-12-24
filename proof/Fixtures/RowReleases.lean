@@ -131,6 +131,37 @@ def discardText : String := textOf <| sevenLines ++ mainLines ["  for (i in 0_u6
       [exit, exit] ++
     problem (endsWith (runText discardText prm) 0) (shown (runText discardText prm))
 
+/-- A function that starts a call as a whole statement and returns what a call
+returned, from its own block or from an atomic one, and `main`'s call of it. -/
+def joinedReturn (param arg : String) (make last : List String) : String := textOf <|
+  sevenLines ++ ["fn quiet() -> r: unit pure {", "  return unit;", "}", "",
+    "fn f(" ++ param ++ ") -> r: u64 pure waits {", "  spawn quiet();"] ++ last ++ ["}", ""] ++
+    mainLines (make ++ ["  let v = f(" ++ arg ++ ");"])
+
+-- The value a return's call gave stays in its binding where its type has copy.
+-- A join ends no scope, so the edge after it ends the binding [STOR-3].
+#eval expectNone "a return of a call's result after a join" <|
+  let r := hiddenName "result" [1]
+  let text := joinedReturn "" "" [] ["  return seven();"]
+  let prm := owning [(("f", r), "u64"), (("main", binderName "v" [0]), "u64")]
+  same "the edge after the join ends the call's binding" (controlsAt text prm (sp "f" [1] 9)).eraseDups
+      [s!"ends {[r]} releasing {[r]} to {[1]} 4"] ++
+    same "the value is returned" (controlsAt text prm (sp "f" [1] 4)) ["returns 1"] ++
+    problem (endsWith (runText text prm) 0) (shown (runText text prm))
+
+-- Out of an atomic block the edge to the statement's completion ends it, and
+-- the edge after the join does not end it again.
+#eval expectNone "a return of a call's result out of an atomic block, after a join" <|
+  let r := hiddenName "result" [1, 0, 0]
+  let text := joinedReturn "cell: Shared<u64>" "cell: move cell" ["  let cell = shared_new::<u64>(value: 0_u64);"]
+    ["  atomic value = &cell {", "    return seven();", "  }"]
+  let prm := owning [(("f", r), "u64"), (("f", "cell"), "Shared<u64>"), (("main", binderName "v" [1]), "u64")]
+  same "the edge out of the block ends it" (controlsAt text prm (sp "f" [1, 0, 0] 1))
+      [s!"ends {[r]} releasing {[r]} to {[1, 0, 0]} 12"] ++
+    same "the edge after the join" (controlsAt text prm (sp "f" [1, 0, 0] 9)).eraseDups
+      [s!"ends {["cell"]} releasing {["cell"]} to {[1, 0, 0]} 4"] ++
+    problem (endsWith (runText text prm) 0) (shown (runText text prm))
+
 /-- A call statement in `main` whose result is a handle. -/
 def discardHandle : String := textOf <|
   ["fn make() -> r: Shared<u64> pure waits {", "  let h = shared_new::<u64>(value: 5_u64);", "  return move h;", "}", ""] ++
