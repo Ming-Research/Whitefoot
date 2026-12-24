@@ -2704,6 +2704,25 @@ Each part keeps what no other uses: #1862 a member's last return, where the
 next member takes over; #1864 the new site; #1866 the host's termination;
 #1867 that a step below of a strand outside the open sites is one above.
 
+**The launch (#1864).** A strand that reaches an overlap site is one of three.
+
+1. It is outside every open site and the two levels treat its site alike: the
+   origin is not of length `L`, or `env` does not take the site. This is
+   `outsideStepLowers`.
+2. It is outside every open site and only the level above takes its site. The
+   launch in order from the same machine above, `q`, is compared twice. The
+   step below matches it by the same row (`Mover.rowBelow`), and the new site
+   put back on its starter's stack gives it (`newSite_lower`, in
+   `SerialLaunchSite.lean`): no member has completed, so the reduction writes
+   back what each cell holds, a value or nothing. The sites already open stay
+   as they are, and the new one is beside them (`Began.related`). A site with
+   no member is included.
+3. It is the member that runs in an open site, whose origin is longer than
+   `L`, so neither level takes its site. The starter's row below is #1965's.
+
+`serialLaunch_outside` proves the first two from no open statement. The third is
+not proved, so the row `SerialLaunch` is open.
+
 **The five parts of #1031.** Item #917 corrects the premises of section 4,
 keeps the five instances and both further checks, states the four component propositions in
 `ConcurrencyLemmas.lean` and proves their composition. The other four
