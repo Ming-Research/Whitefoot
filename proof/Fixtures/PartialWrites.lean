@@ -233,7 +233,7 @@ def content (places : List ChangedPlace) (before own : Option Owned) : Option Ow
 
 def inner (sel : SRowSelection) : List ChangedPlace :=
   (RowRegion.changed [.field "inner"] { path := [], selection := sel }).toList
-def placed : List ChangedPlace := inner (.window "next") ++ inner (.measure "len")
+def placed : List ChangedPlace := inner (.measure "len") ++ inner (.window "next")
 
 def before : Owned := two (some (win [7, 8] 4)) 5
 def wordOf (o : Option Owned) (q : Path) : Option Int :=
