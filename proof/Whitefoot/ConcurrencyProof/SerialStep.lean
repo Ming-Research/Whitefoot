@@ -84,7 +84,7 @@ theorem closes {hs : List ObjId} {p d : Place} {y : StrandId} {r : Machine P × 
   · cases ok
   · cases ok
 
-theorem quietOne (n : Machine P) (act : ActId) : ∀ k ∈ activationEnd n act, StepCounts.hostKind k = false := by
+theorem quietOne (n : Machine P) (act : ActId) : ∀ k ∈ activationEnd n act, SerialJoins.hostKind k = false := by
   intro k hk
   obtain ⟨_, rfl⟩ := activationEnd_scope hk
   rfl
@@ -567,7 +567,7 @@ theorem joined {ids : List StrandId} {cells : List Cell} {next : P} {n₁ n₂ :
           (ids.map fun i => (i, 0))).setStrand (Strand.goto { a with mode := .run } next))
         (((n₂.emit b.id ((ids.map fun i => (i, 0)).flatMap (activationEnd n₂))).dropActivations
           (ids.map fun i => (i, 0))).setStrand (Strand.goto { b with mode := .run } next)) := by
-  have joins : ∀ k ∈ ids.map EvKind.join, StepCounts.hostKind k = false := by
+  have joins : ∀ k ∈ ids.map EvKind.join, SerialJoins.hostKind k = false := by
     intro k hk
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
     rfl

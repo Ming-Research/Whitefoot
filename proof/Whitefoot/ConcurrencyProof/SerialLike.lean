@@ -16,7 +16,7 @@ not admitted is defined in neither machine.
 
 namespace Kernel.SerialLike
 
-open StepCounts (hostKind)
+open SerialJoins (hostKind)
 open FrameReads (Reads reads_of_root written writeAlike)
 
 variable {P : Type}

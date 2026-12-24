@@ -277,17 +277,23 @@ theorem outside_keeps (all : Everywhere (P := P) c env J T) (path : SerialReache
     exact ⟨x, (members z hz).trans hx⟩
   · intro z later first
     rw [split_same members] at first
-    obtain ⟨rest, ⟨k, starts, pos⟩, copies, r, cs, red, hold, alone, record, trace⟩ := site.running z later first
+    obtain ⟨rest, ⟨k, starts, pos⟩, copies, r, cs, red, hold, alone, record, trace, fits⟩ := site.running z later first
     obtain ⟨mem, hz⟩ := split_mem (o := o) (n := n) (x := z) (.inr (by rw [first]; exact List.mem_cons_self))
     have recorded := (all.preserves reach live).recorded site.launch site.launch.2.2.2.2.2.2.2.2 (.refl _) starts
     obtain ⟨_, _, facts⟩ := all n reach
     obtain ⟨_, known⟩ := known all reach site
     obtain ⟨r', red', keep, _⟩ := known.reduced_same same red
-    refine ⟨rest, ⟨k, starts, ?_⟩, copies, r', cs, red', fun i cl hc => ?_, alone, record, trace⟩
+    refine ⟨rest, ⟨k, starts, ?_⟩, copies, r', cs, red', fun i cl hc => ?_, alone, record, trace,
+      fun i cl hc => ?_⟩
     · exact (memberKept reach (facts.faithful.counted n ⟨reach, .refl _⟩) (all.state reach live) step
         look ly recorded starts.2.2.1 (Ne.symm (away z.id mem)) hz).2 _ _ pos
     · rw [hold i cl hc]
       exact (keep.get? _ (region_targets ⟨cl, List.mem_of_getElem? hc, rfl⟩)).symm
+    · obtain ⟨s, put⟩ := Option.isSome_iff_exists.mp (fits i cl hc)
+      obtain ⟨_, _, put'⟩ := SerialJoins.put_like
+        (keep.root _ (region_targets ⟨cl, List.mem_of_getElem? hc, rfl⟩)) put
+      rw [put']
+      rfl
 
 end
 

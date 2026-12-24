@@ -31,18 +31,18 @@ theorem cleanupPremises_of (hRace : ChapterTwelveRaceFree) {Q : Type} {J : Judge
     {T : Place → Owned → Prop} (facts : ChoiceFaithful (P := P) c env J T)
     (handles : HandlesFaithful (P := P) c env) : CleanupPremises (P := P) c env := by
   have quiet : NoExhaustion env := by
-    obtain ⟨_, _, h⟩ := facts env (Machine.start c) (.refl env) (.refl _)
+    obtain ⟨⟨_, _, h⟩, _⟩ := facts env (Machine.start c) (.refl env) (.refl _)
     exact h.inexhaustible
   have within : env.unordered.Within env := Env.Within.unordered quiet
   have counted : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → HandlesCountedIn m := by
     intro m r
-    obtain ⟨_, _, h⟩ := facts _ m within r
+    obtain ⟨⟨_, _, h⟩, _⟩ := facts _ m within r
     exact h.faithful.counted m ⟨r, .refl _⟩
   refine ⟨fun m r => ?_, counted, fun m r => ?_, fun m r => (handles _ m within r).frozen,
     fun m r => (handles _ m within r).owed⟩
-  · obtain ⟨V, den, h⟩ := facts _ m within r
+  · obtain ⟨⟨V, den, h⟩, _⟩ := facts _ m within r
     exact hRace C P Q c _ J V den m h.separation h.permitted h.values r h.faithful
-  · obtain ⟨_, _, h⟩ := facts _ m within r
+  · obtain ⟨⟨_, _, h⟩, _⟩ := facts _ m within r
     exact h.faithful.stayLocal
 
 end Kernel

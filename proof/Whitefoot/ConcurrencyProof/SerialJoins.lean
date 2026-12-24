@@ -696,9 +696,13 @@ theorem Changed.trans {W : Root → Prop} (a : Changed W m n) (b : Changed W n u
 theorem Changed.mono {W W' : Root → Prop} (a : Changed W m n) (sub : ∀ x, W x → W' x) : Changed W' m n :=
   ⟨a.rest, a.history, a.acts, fun x h => a.roots x fun w => h (sub x w)⟩
 
+/-- Whether an event of this kind is the host's: its strand and origin do not
+matter. -/
+def hostKind (k : EvKind) : Bool := Event.host { strand := [], kind := k, origin := [] }
+
 /-- Events that are not the host's leave the history. -/
 theorem changed_emit (W : Root → Prop) (m : Machine P) (y : StrandId)
-    (quiet : ∀ k ∈ ks, StepCounts.hostKind k = false) : Changed W m (m.emit y ks) := by
+    (quiet : ∀ k ∈ ks, hostKind k = false) : Changed W m (m.emit y ks) := by
   have store := FrameStep.emit_store m y ks
   refine ⟨?_, ?_, by rw [store], fun _ _ => by rw [store]⟩
   · unfold Machine.emit
@@ -711,13 +715,13 @@ theorem changed_emit (W : Root → Prop) (m : Machine P) (y : StrandId)
         intro e he
         obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
         have q := quiet k hk
-        simp only [StepCounts.hostKind, Event.host] at q ⊢
+        simp only [hostKind, Event.host] at q ⊢
         simp [q]
       simp only [Kernel.history, FrameStep.trace_toList_append, List.filter_append, none, List.append_nil]
     · rfl
 
 theorem quiet_write (a : Access) (p : Place) (v : Held) :
-    ∀ k ∈ EvKind.ofWrite a p v, StepCounts.hostKind k = false := by
+    ∀ k ∈ EvKind.ofWrite a p v, hostKind k = false := by
   intro k hk
   obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
   cases e <;> rfl
@@ -736,7 +740,7 @@ theorem changed_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWr
 
 theorem quiet_reads (acts : List ActId) (i : Nat) :
     ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
-      StepCounts.hostKind k = false := by
+      hostKind k = false := by
   intro k hk
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
   rfl

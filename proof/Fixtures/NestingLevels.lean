@@ -62,9 +62,16 @@ def positionB (n u : Machine P) (z : Strand P) : Bool :=
       n.origins.all fun (o, k) => !z.id.isPrefixOf o || Probe.Determinism.countsSame k (u.counts o)
   | none => false
 
+/-- Whether each copy of member `z` in the run `v` holds what can be put into
+its cell in the reduced machine `r`. -/
+def copiesFit (site : MemberSite P) (r v : Machine P) (z : StrandId) : Bool :=
+  ((List.range site.cells.length).zip site.cells).all fun (i, cl) =>
+    (r.store.put (site.starter.reached cl.cell) (v.store.get? (copyPlace (z, 0) i))).isSome
+
 /-- The records `LevelSite.Open` admits for a launch whose starter still
-waits at its join in `n`: one for each position of the running member. -/
-def openAt (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite P) :=
+waits at its join in `n`: one for each position of the running member. With
+`fits` false they need not meet the clause on what the copies hold. -/
+def openAt (fits : Bool) (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite P) :=
   let site := l.1
   let base : LevelSite P := { site, ids := l.2, actual := site.start, varied := site.start }
   match (base.split n).2, base.reduced n with
@@ -77,7 +84,7 @@ def openAt (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite 
     if later.all fun x => strandOptSame (site.start.strand? x.id) (some x) then
       (us.zip vs).filterMap fun (u, v) =>
         if positionB n u z && strandOptSame (v.strand? z.id) (u.strand? z.id) &&
-            v.trace.toList == u.trace.toList then
+            v.trace.toList == u.trace.toList && (!fits || copiesFit site r v z.id) then
           some { base with actual := u, varied := v }
         else none
     else []
@@ -90,7 +97,7 @@ def openChoices (c : C) (env : Env) (n : Machine P) (ls : List (Launch P)) : Lis
     match st.mode with
     | .joining ids _ next => ids == l.2 && next == l.1.next
     | _ => false).foldl (fun acc l =>
-      (openAt c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
+      (openAt true c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
 
 /-- `Machine.LevelShared` decided. An object's walk is a function the code
 fixes: only whether there is one is compared. -/
@@ -523,5 +530,25 @@ def contributed (c : Script) (x : Owned) : Option (List Event × Bool × Option 
 -- `ChoiceFaithful` does not hold of it.
 #guard neverStuck takenCell takeAll && neverStuck takenCell {}
 #guard neverStuck refInCell takeAll && !neverStuck refInCell {}
+
+/-- The machines the serial executions of `c` reach from those given, each
+with its launches by origins of length 0. -/
+def withLaunches (c : Script) : Nat → List (Machine Pt × List (Launch Pt)) → List (Machine Pt × List (Launch Pt))
+  | 0, ms => ms
+  | k + 1, ms =>
+    if ms.isEmpty then [] else
+    ms ++ withLaunches c k (ms.flatMap fun (n, ls) =>
+      (serialFrom c takeAll n).map fun (s, n') => (n', withLaunch c 0 ls n n' s))
+
+/-- Whether some machine of `c` has a site that is open but for what a copy
+holds, which cannot be put into its cell. -/
+def copyMisfits (c : Script) : Bool :=
+  (withLaunches c 30 [(Machine.start c, [])]).any fun (n, ls) => ls.any fun l =>
+    (openAt true c takeAll n l).isEmpty && !(openAt false c takeAll n l).isEmpty
+
+-- While the copy of `refInCell` holds the reference its site is not open. An
+-- empty copy fits the cell of `takenCell`.
+#guard copyMisfits refInCell
+#guard !copyMisfits takenCell
 
 end Probe.NestingLevels

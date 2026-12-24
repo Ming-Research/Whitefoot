@@ -163,7 +163,9 @@ variable [Code C P]
 starter waits at its join. The member that takes the steps is at the position
 `actual` of its run alone from the launch, and `varied` is the same position
 of its run from copies that hold what the reduced cells hold: the pair of
-runs `MemberSite.Contributions` compares. -/
+runs `MemberSite.Contributions` compares. What each copy holds there, nothing
+included, can be put into its cell: a copy is a whole binding and may hold a
+reference, while a cell may be a part of a value, which holds none. -/
 structure LevelSite.Open (c : C) (env : Env) (T : Place → Owned → Prop) (o : LevelSite P)
     (n : Machine P) : Prop where
   launch : o.site.Occurs c env n
@@ -178,7 +180,9 @@ structure LevelSite.Open (c : C) (env : Env) (T : Place → Owned → Prop) (o :
       (∀ i cl, o.site.cells[i]? = some cl →
         copies.get? (copyPlace (z.id, 0) i) = r.store.get? (o.site.starter.reached cl.cell)) ∧
       StepsAlone c env.solo z.id (fun _ => True) { o.site.start with store := copies } o.varied ∧
-      o.varied.strand? z.id = o.actual.strand? z.id ∧ o.varied.trace = o.actual.trace
+      o.varied.strand? z.id = o.actual.strand? z.id ∧ o.varied.trace = o.actual.trace ∧
+      ∀ i cl, o.site.cells[i]? = some cl →
+        (r.store.put (o.site.starter.reached cl.cell) (o.varied.store.get? (copyPlace (z.id, 0) i))).isSome = true
 
 /-- `m`, at the level `L`, is `n`, at the level above, with the differing
 sites that have members and whose starters still wait put back on their
