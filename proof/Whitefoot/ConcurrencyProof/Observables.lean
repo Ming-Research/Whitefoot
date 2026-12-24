@@ -34,7 +34,7 @@ private theorem takenFaithful (hRace : ChapterTwelveRaceFree) {c : C} {env : Env
 /-- Where no origin is late, the serial part is the whole rearrangement. -/
 private theorem LateAside.eq_of_none {c : C} {env : Env} {last m₁ m₂ : Machine P}
     (hno : ∀ x, ¬ AfterIncomplete last x) (h : LateAside c env last m₁ m₂) : m₂ = m₁ := by
-  rcases h with h | ⟨u₁, u₂, s, h, h₁, h₂, _, _⟩
+  rcases h with h | ⟨u₁, u₂, s, _, h, h₁, h₂, _, _, _⟩
   · exact h.eq_of_none hno
   · have e := h.eq_of_none hno
     subst e

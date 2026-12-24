@@ -113,7 +113,7 @@ def Sol.params (s : Sol) (as : List Atom) : List Atom :=
 def Affine.divExact (p : Affine) (g : Int) : Affine :=
   ⟨Int.ediv p.const g, p.coeffs.map (fun t => (t.1, Int.ediv t.2 g))⟩
 
--- spec DER-1 abb7458329a6b5b5
+-- spec DER-1 5e8acc99c4cddf36
 /-- Solves one equality `e == 0`, written over the parameters, over the
 integers: none when it has no integer solution. With its coefficients
 divided by their greatest common divisor, which must divide its constant, an
@@ -228,7 +228,7 @@ not one value yet. -/
 def Link.ready (sol : Sol) (l : Link) : Bool :=
   l.diffs.all (fun d => sol.apply d == 0) && !(sol.apply l.eq == 0)
 
--- spec DER-1 abb7458329a6b5b5
+-- spec DER-1 5e8acc99c4cddf36
 /-- Solves the equalities and makes the reads of each ready link one value,
 an equality solved with the others, one at a time in the order `ch` picks
 among the equalities left and the links ready, until none is left; none when
@@ -275,7 +275,7 @@ def solve (ch : TheoryChoice) (reads : List Read) (ls : List Lit) : Option Sol :
 
 /-! ## Fourier-Motzkin elimination -/
 
--- spec DER-1 abb7458329a6b5b5
+-- spec DER-1 5e8acc99c4cddf36
 /-- An inequality `e <= 0` tightened over the integers: its coefficients
 divided by their greatest common divisor `g` and its bound rounded down,
 `Σ (c/g)·x <= ⌊-const/g⌋`. -/
@@ -309,7 +309,7 @@ def apartFrom (sol : Sol) (ls : List Lit) : List Affine :=
     | .excl e s => s.map (fun m => sol.apply e - Affine.ofConst m)
     | _ => [])
 
--- spec DER-1 abb7458329a6b5b5
+-- spec DER-1 5e8acc99c4cddf36
 /-- A tightened bound `r <= 0` made strict, as `r + 1 <= 0`, for as long as
 one of `ns`, none of which is zero, is a multiple of `r`. One that made it
 strict once is no multiple of a later bound, so each is taken at most
@@ -320,7 +320,7 @@ def strictEnd (ns : List Affine) (r : Affine) : Affine :=
   | some (_, ⟨rest, _h⟩) => strictEnd rest (r.up 1)
 termination_by ns.length
 
--- spec DER-1 abb7458329a6b5b5
+-- spec DER-1 5e8acc99c4cddf36
 /-- The row of a bound `e <= 0`: written over the parameters, tightened, and
 made strict where the value it ends at is excluded. -/
 def strictRow (sol : Sol) (ls : List Lit) (e : Affine) : Affine :=
@@ -337,7 +337,7 @@ def elimRows (x : Atom) (rows : List Affine) : List Affine :=
   dedup (rest ++ pos.foldl (fun acc p =>
     acc ++ negs.map (fun n => Affine.scale (-(n.coeff x)) p + Affine.scale (p.coeff x) n)) [])
 
--- spec DER-1 abb7458329a6b5b5
+-- spec DER-1 5e8acc99c4cddf36
 /-- Whether the rows `e <= 0` have no rational solution: each atom of `vars`
 eliminated in the order `ch` picks, until a row says `c <= 0` with `c > 0`
 or no atom is left. -/
@@ -384,7 +384,7 @@ def sameClash (sol : Sol) (ls : List Lit) : Bool :=
         | _ => false)
     | _ => false)
 
--- spec DER-1 abb7458329a6b5b5
+-- spec DER-1 5e8acc99c4cddf36
 /-- DER-1 step 3: whether the literals are contradictory, given the reads
 of the problem. They are when the equalities and the reads made one value
 have no integer solution, the two sides of a disequality agree at every

@@ -29,6 +29,10 @@ A reference target of unknown depth has a subtree cover for interference and its
 Every release action is derived from the value's type and runs no user code, and no declaration, attribute or binding attaches a finalizer to an edge that leaves a scope.
 - rejected: an agent proposed destructors or native finalizers chosen by a value's origin; the owner rejected it, because a user-defined release would hide code and effects on every scope exit, and with one heap the derived release needs no store, provider or capability.
 
+### decision an-assignment-releases-every-droppable-old-value
+In the draft `spec/next/`, an assignment over a live owned place releases the old value whenever its type has drop, copy types included.
+- replaced: Exempting a copy type's old value from that release was on main; the overseer changed it for the owner, because one rule then holds without a case by type, and the Lean model and its proofs already follow it.
+
 ### decision no-global-mutable-state
 There is no global mutable state, only immutable const items; state that several contexts share is a shared object each reaches by a handle and changes only in atomic statements.
 - rejected: an agent proposed a shared mutable static with an access discipline of its own; the owner rejected it, because a function that reached a global could not be pure, and every proof that rests on purity, the permission for statements to overlap first, would collapse.

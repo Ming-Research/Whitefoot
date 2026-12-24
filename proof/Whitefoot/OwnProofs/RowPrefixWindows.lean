@@ -675,7 +675,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     obtain ⟨wStore, wPrior⟩ := w.path.same_cut d.f.point (k.path.step k.advance) count
     obtain ⟨sel, _, mem, fresh, _⟩ := wFacts.2.2.2 (p.extend [.measure Layout.len]) rfl
     rw [wStore, wPrior, refs, kRefs] at fresh
-    have law : LawfulCells d.R.tc := typed.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    have law : LawfulCells d.R.tc := typed.2.2.2.2.2.2.2.2.2.2.2.2.2.2
     unfold RowEdit.fresh at fresh
     have before := resolved_before (p := p.extend [.measure Layout.len]) law clear fresh
     rw [kStore] at before
@@ -700,7 +700,7 @@ theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
       d.m.store d.f.act p q = true := by
   have allSteps := d.reached.1
   unfold RealizesProgram at allSteps
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
   obtain ⟨fn, j, point, _, _, ground⟩ := step d.m d.strand d.st d.f d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)

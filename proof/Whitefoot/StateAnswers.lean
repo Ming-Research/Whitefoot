@@ -170,25 +170,6 @@ def placeTerm (b : Body T) (j : Nat) (st : State σ) (p : RPlace T) : Option (Te
       else none
     | _, _ => stepsTerm b j st (t, ty) p.steps
 
-/-- The name `fixedLen` reads a type's `len` under, which no source name
-spells. -/
-def lenProbe : String := "%len"
-
-/-- The `len` every value of a type has, where the type's Measures cell
-states that `len` equals one literal [TYPE-12]. The cell's facts hold of
-every value of the type (`StateLaws.measures`), and this one names no value,
-so the length it fixes does not depend on the value; no value is passed to
-read it. -/
-def fixedLen (σ : StateSetting) (ty : σ.Ty) (base : Term) : Option Term :=
-  (σ.measureFacts ty "len" base (.name lenProbe)).findSome? fun
-    | .cmp .eq (.name y) (.lit bits signed z) => if y == lenProbe then some (.lit bits signed z) else none
-    | _ => none
-
-/-- The `len` of a base of a type [WIN-1]: the literal its type fixes
-(`fixedLen`), and otherwise the base's measure. -/
-def lenTerm (σ : StateSetting) (ty : σ.Ty) (base : Term) : Term :=
-  (fixedLen σ ty base).getD (.measure base "len")
-
 /-- The obligation that two terms compare. -/
 def cmpObligation (op : Cmp) : Option Term → Option Term → Option Obligation
   | some a, some c => some (.entails [] (.rel (.cmp op a c)))

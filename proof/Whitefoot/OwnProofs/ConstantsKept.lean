@@ -516,7 +516,7 @@ theorem release_keeps {m n : Machine P} {walk : Owned → List ObjId} {y : Stran
       · have e := endHandles_keeps ok
         exact ⟨base.trans e.1, e.2⟩
       · have e := endHandles_keeps ok
-        exact ⟨(base.trans (Keeps.one _ _ (.free v.allocations) rfl)).trans e.1, e.2⟩
+        exact ⟨(base.trans (Keeps.emit _ _ _ (spares_one (k := .free v.allocations) True.intro))).trans e.1, e.2⟩
     | _ =>
       cases ok
       exact ⟨base, fun _ he => by cases he⟩
