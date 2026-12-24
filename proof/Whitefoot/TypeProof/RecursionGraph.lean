@@ -5,15 +5,15 @@ import Whitefoot.TypeProof.ExpansionSteps
 
 A dependency, request, supply and template of the written graph holds
 the scope it was written in. Reading every template's scope in another
-program (`ModuleInput.onto`) reads every such scope there too, as long as
+program (`EntryChange.reading`) reads every such scope there too, as long as
 each template's written edges and calls through formals stay the same
 (`Same`). FN-6's reports read a scope only through its module and its
 expanded header, so they stay the same when the headers do. -/
 
 namespace Kernel.L3.WrittenGraph
 
+open EntryChange (reading)
 open Modules (ModId DeclRef Site)
-open ModuleInput (onto)
 
 section Lists
 variable {α β γ δ : Type}
@@ -70,18 +70,18 @@ end Lists
 variable (q : Modules.Program)
 
 /-- A template read in program `q`. -/
-abbrev ontoT (t : Template) : Template := (t.1, onto q t.2)
+abbrev ontoT (t : Template) : Template := (t.1, reading q t.2)
 
 abbrev ontoW (w : WrittenUse) : WrittenUse := (ontoT q w.1, w.2)
 
-abbrev ontoSup (s : Supplier) : Supplier := (onto q s.1, s.2)
+abbrev ontoSup (s : Supplier) : Supplier := (reading q s.1, s.2)
 
 abbrev ontoS (x : Slot × Supplier) : Slot × Supplier := (x.1, ontoSup q x.2)
 
-abbrev ontoR (r : Request) : Request := { r with owner := onto q r.owner }
+abbrev ontoR (r : Request) : Request := { r with owner := reading q r.owner }
 
 abbrev ontoD (e : Dependency) : Dependency :=
-  { e with scope := onto q e.scope, receiver := onto q e.receiver }
+  { e with scope := reading q e.scope, receiver := reading q e.receiver }
 
 /-- Each template writes the same edges and calls the same formals when
 read in `q`. -/
@@ -92,7 +92,7 @@ def Same (ts : List Template) : Prop :=
 variable {q}
 
 theorem atKey_ontoT (ts : List Template) (k : DeclRef) :
-    atKey (ts.map (ontoT q)) k = (atKey ts k).map (onto q) := by
+    atKey (ts.map (ontoT q)) k = (atKey ts k).map (reading q) := by
   unfold atKey
   refine fmap_map fun t _ => ?_
   obtain ⟨r, sc⟩ := t
@@ -180,20 +180,20 @@ theorem build_onto {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {
   refine fm_map fun e _ => ?_
   rw [atKey_ontoT, List.map_map, List.map_map] <;> rfl
 
-theorem changes_onto {e : Dependency} (hs : header (onto q e.scope) = header e.scope)
-    (hr : header (onto q e.receiver) = header e.receiver) : changes (ontoD q e) = changes e := by
+theorem changes_onto {e : Dependency} (hs : header (reading q e.scope) = header e.scope)
+    (hr : header (reading q e.receiver) = header e.receiver) : changes (ontoD q e) = changes e := by
   unfold changes
   simp only [hs, hr]
 
 theorem candidates_onto {m : ModId} :
-    ∀ {es : List Dependency}, (∀ e ∈ es, header (onto q e.scope) = header e.scope ∧
-      header (onto q e.receiver) = header e.receiver) →
+    ∀ {es : List Dependency}, (∀ e ∈ es, header (reading q e.scope) = header e.scope ∧
+      header (reading q e.receiver) = header e.receiver) →
     candidates (es.map (ontoD q)) m = (candidates es m).map fun x => (ontoD q x.1, x.2) := by
   intro es h
   unfold candidates
   refine fm_map fun e he => ?_
   have hc := changes_onto (h e he).1 (h e he).2
-  simp only [ontoD, ModuleInput.onto_m] at hc ⊢
+  simp only [ontoD, ModuleInput.readingM] at hc ⊢
   rw [hc]
   by_cases hm : e.scope.m = m
   · simp only [hm, ↓reduceIte, List.map_map] <;> rfl
@@ -201,8 +201,8 @@ theorem candidates_onto {m : ModId} :
 
 /-- FN-6's reports read a scope only through its module and header. -/
 theorem faults_onto {es : List Dependency} {m : ModId}
-    (h : ∀ e ∈ es, header (onto q e.scope) = header e.scope ∧
-      header (onto q e.receiver) = header e.receiver) :
+    (h : ∀ e ∈ es, header (reading q e.scope) = header e.scope ∧
+      header (reading q e.receiver) = header e.receiver) :
     faults (es.map (ontoD q)) m = faults es m := by
   unfold faults
   rw [candidates_onto h]
@@ -219,8 +219,8 @@ theorem faults_onto {es : List Dependency} {m : ModId}
 theorem restricted_faults {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
     (ht : templates pr l3 q [m] = (templates pr l3 p [m]).map (ontoT q))
     (hs : Same q (templates pr l3 p [m]))
-    (hh : ∀ e ∈ build pr l3 p [m], header (onto q e.scope) = header e.scope ∧
-      header (onto q e.receiver) = header e.receiver) :
+    (hh : ∀ e ∈ build pr l3 p [m], header (reading q e.scope) = header e.scope ∧
+      header (reading q e.receiver) = header e.receiver) :
     faults (build pr l3 q [m]) m = faults (build pr l3 p [m]) m := by
   rw [build_onto ht hs]
   exact faults_onto hh

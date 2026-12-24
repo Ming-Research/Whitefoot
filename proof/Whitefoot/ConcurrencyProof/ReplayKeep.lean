@@ -988,15 +988,15 @@ theorem Stage.row (S : Stage b z v q current u w u w) {s s₂ : StrandId} {store
     (accesses : RowEvent.accesses evs₂ = (RowEvent.accesses evs).map (onto (b.onStack z)))
     (words : ∀ x ∈ RowEvent.accesses evs, ∀ o, (b.onStack z x.place).root = .word o ↔
       x.place.root = .word o) :
-    Stage b z v q current u w (ReplaySteps.rowMachine u s store evs)
-      (ReplaySteps.rowMachine w s₂ store₂ evs₂) := by
+    Stage b z v q current u w (u.afterRow s store evs)
+      (w.afterRow s₂ store₂ evs₂) := by
   refine ⟨?_, ⟨(evs.map RowEvent.toEvKind).map fun k =>
     ({ strand := s, kind := k, origin := ({ u with store } : Machine P).originOf s } : Event),
     RowEvent.accesses evs, ?_, ?_, ?_⟩, ?_⟩
-  · unfold ReplaySteps.rowMachine
+  · unfold Machine.afterRow
     rw [Machine.noteClaims_record, Machine.emit_record]
     exact S.record
-  · unfold ReplaySteps.rowMachine
+  · unfold Machine.afterRow
     rw [SelfTransfer.TransferRow.trace_note]
     exact PlaceFrame.emit_trace ({ u with store } : Machine P) s (evs.map RowEvent.toEvKind) S.record
   · intro x
@@ -1007,10 +1007,10 @@ theorem Stage.row (S : Stage b z v q current u w u w) {s s₂ : StrandId} {store
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
       rw [← show k = .access x from kind]
       exact hk
-  · rw [ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_store]
+  · rw [Machine.afterRow_store, Machine.afterRow_store]
     exact stores
   · intro k hk
-    unfold ReplaySteps.rowMachine
+    unfold Machine.afterRow
     rw [accesses]
     constructor
     · refine claims_same (Z := fun k => z <+: k.1) _ _ _ ?_ words k hk
@@ -1023,10 +1023,10 @@ theorem Stage.row (S : Stage b z v q current u w u w) {s s₂ : StrandId} {store
 
 /-- A row ends no object's life. -/
 theorem row_life (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    OtherStep.Life x (ReplaySteps.rowMachine x s store evs) := by
+    OtherStep.Life x (x.afterRow s store evs) := by
   intro k
   refine progress_of ?_
-  unfold ReplaySteps.rowMachine
+  unfold Machine.afterRow
   rw [claims_life, HeldLive.obj?_emit]
   rfl
 

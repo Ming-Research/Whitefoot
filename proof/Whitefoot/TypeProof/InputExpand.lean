@@ -91,28 +91,20 @@ end
 
 /-! ## Bindings read in retained scopes -/
 
-/-- A scope of the original program. -/
-def Base (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (sc : NameScope) : Prop :=
-  sc.pr = pr ∧ sc.l3 = l3 ∧ sc.p = p
-
 /-- A binding whose source scope, if any, is retained. -/
 def GoodKey (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (r : DeclRef)
     (b : DeclView) : Prop :=
   ∀ src, (declSource p r b).map (fun x => NameScope.of pr l3 p x.1 x.2 b) = some src →
-    Good pr l3 p m src
+    Kept pr l3 p m src
 
-theorem scope_eq {sc : NameScope} (hb : Base pr l3 p sc) (r : DeclRef) (b : DeclView) :
+theorem scope_eq {sc : NameScope} (hb : InProgram pr l3 p sc) (r : DeclRef) (b : DeclView) :
     scopeOf sc r b = (declSource p r b).map (fun x => NameScope.of pr l3 p x.1 x.2 b) := by
   obtain ⟨e1, e2, e3⟩ := hb
   unfold scopeOf
   rw [e1, e2, e3]
 
-theorem good_base {sc : NameScope} (G : Good pr l3 p m sc) : Base pr l3 p sc := by
-  obtain ⟨n, f, d, _, rfl⟩ := G
-  exact ⟨rfl, rfl, rfl⟩
-
-theorem scope_base {sc src : NameScope} (hb : Base pr l3 p sc) {r : DeclRef} {b : DeclView}
-    (hs : scopeOf sc r b = some src) : Base pr l3 p src := by
+theorem scope_base {sc src : NameScope} (hb : InProgram pr l3 p sc) {r : DeclRef} {b : DeclView}
+    (hs : scopeOf sc r b = some src) : InProgram pr l3 p src := by
   rw [scope_eq hb] at hs
   cases h : declSource p r b with
   | none => rw [h] at hs; cases hs
@@ -248,32 +240,32 @@ theorem keeps_read {r : DeclRef} {b : DeclView} {read : Unit → StateM BindingM
 
 def BAOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (K : List XArg → Prop) (n : Nat) : Prop :=
-  ∀ sc, Base pr l3 p sc → ∀ r b, KeepsAll pr l3 p m K (bindingArgsAt n sc r b) (BindsOK pr l3 p m K r b)
+  ∀ sc, InProgram pr l3 p sc → ∀ r b, KeepsAll pr l3 p m K (bindingArgsAt n sc r b) (BindsOK pr l3 p m K r b)
 
 /-- An item's expansion in a retained scope: `K` holds of it when its tokens
 are covered and `K` holds of its elaborations. -/
 def ItemOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (K : List XArg → Prop) (sc : NameScope)
     (pt : Point) (site : Site) (t : TyW) (res : Except (Option Modules.Rejection) (List XArg)) : Prop :=
-  Good pr l3 p m sc → (∀ tok ∈ t, Covered sc tok) →
+  Kept pr l3 p m sc → (∀ tok ∈ t, Covered sc tok) →
     (∀ ty, elabTy sc pt site t = .ok ty → K [.ty ty]) → ∀ xs, res = .ok xs → K xs
 
 def EIOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (K : List XArg → Prop) (n : Nat) : Prop :=
-  ∀ sc, Base pr l3 p sc → ∀ pt site t,
+  ∀ sc, InProgram pr l3 p sc → ∀ pt site t,
     KeepsAll pr l3 p m K (expandItemAt n sc pt site t) (ItemOK pr l3 p m K sc pt site t)
 
 def ListOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (K : List XArg → Prop) (sc : NameScope)
     (pt : Point) (site : Site) (items : List TyW) (res : Option (List XArg) × List Modules.Rejection) :
     Prop :=
-  Good pr l3 p m sc → (∀ t ∈ items, ∀ tok ∈ t, Covered sc tok) →
+  Kept pr l3 p m sc → (∀ t ∈ items, ∀ tok ∈ t, Covered sc tok) →
     (∀ t ∈ items, ∀ ty, elabTy sc pt site t = .ok ty → K [.ty ty]) →
     ∀ xs, res.1 = some xs → K xs
 
 def EAOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (K : List XArg → Prop) (n : Nat) : Prop :=
-  ∀ sc, Base pr l3 p sc → ∀ pt site items,
+  ∀ sc, InProgram pr l3 p sc → ∀ pt site items,
     KeepsAll pr l3 p m K (expandArgsAt n sc pt site items) (ListOK pr l3 p m K sc pt site items)
 
 /-- The raw functions of an expanded list are covered uses of the scope. -/
@@ -284,11 +276,11 @@ def RawCov (sc : NameScope) (xs : List XArg) : Prop :=
 def ResOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (K : List XArg → Prop) (sc : NameScope)
     (xs : List XArg) (res : Option (List XArg)) : Prop :=
-  Good pr l3 p m sc → RawCov sc xs → K xs → ∀ ys, res = some ys → K ys
+  Kept pr l3 p m sc → RawCov sc xs → K xs → ∀ ys, res = some ys → K ys
 
 def RFOK (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (K : List XArg → Prop) (n : Nat) : Prop :=
-  ∀ sc, Base pr l3 p sc → ∀ pt site fuel xs,
+  ∀ sc, InProgram pr l3 p sc → ∀ pt site fuel xs,
     KeepsAll pr l3 p m K (resolveFnsAt n sc pt site fuel xs) (ResOK pr l3 p m K sc xs)
 
 variable {u0 : Modules.BoundUnit}
@@ -305,11 +297,11 @@ structure Carried (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
   forwarded : ∀ (sc : NameScope) (gi : Nat) (g : Modules.Generic), K (forwardedArgs sc gi g)
   marked : ∀ (r : DeclRef) (es : List XArg), K es → K (markEntries r es)
   /-- The application arguments of a binding read in a retained scope. -/
-  applied : ∀ (sc : NameScope) (app : List XArg), Good pr l3 p m sc →
+  applied : ∀ (sc : NameScope) (app : List XArg), Kept pr l3 p m sc →
     bindingApplication sc sc.d = some app → K app
   /-- The ordinary function a covered raw function names. -/
   source : ∀ (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) (target : FnArgTarget)
-    (r : DeclRef), Good pr l3 p m sc →
+    (r : DeclRef), Kept pr l3 p m sc →
     SourceRecord.roleCovered sc.f (sc.p.view sc.f) (fnArgNameUse q none default) = true →
     fnArgTarget sc q pt site = .ok target → target.ordinaryRef = some r →
     ∀ args, K [.entry r args none]
@@ -419,7 +411,7 @@ theorem member_mem {b : DeclView} {j : Nat} {xs : List XArg} {x : XArg}
 /-- A member target of a covered raw function in a retained scope names a
 binding read in a retained scope. -/
 theorem member_good (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {sc : NameScope}
-    (G : Good pr l3 p m sc) {q : Modules.Path} {pt : Point} {site : Site} {r : DeclRef} {b : DeclView}
+    (G : Kept pr l3 p m sc) {q : Modules.Path} {pt : Point} {site : Site} {r : DeclRef} {b : DeclView}
     {j : Nat} (ht : fnArgTarget sc q pt site = .ok (.member r b j))
     (cov : SourceRecord.roleCovered sc.f (sc.p.view sc.f) (fnArgNameUse q none default) = true) :
     GoodKey pr l3 p m r b := by
@@ -437,7 +429,7 @@ theorem member_good (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {sc : NameS
       simp only [fnArgNameUse, hq] at cov
       exact cov
     intro src hs
-    rw [← scope_eq (good_base G)] at hs
+    rw [← scope_eq (Kept.prog G)] at hs
     exact bind_good C L G cov' hg' hs
 
 /-- An element kept as it is. -/
@@ -455,7 +447,7 @@ theorem plain (F : Carried pr l3 p m K) {sc : NameScope} {x : XArg} {rest : List
 theorem raw_tail (F : Carried pr l3 p m K) {sc : NameScope} {q : Modules.Path}
     {items : List Modules.TyW} {rest : List XArg} {a : XArg} {more : List XArg}
     (hmore : ResOK pr l3 p m K sc rest (some more))
-    (ha : Good pr l3 p m sc → RawCov sc (.raw q items :: rest) → K [a]) :
+    (ha : Kept pr l3 p m sc → RawCov sc (.raw q items :: rest) → K [a]) :
     ResOK pr l3 p m K sc (.raw q items :: rest) (some (a :: more)) := by
   intro G cov kn ys hy
   cases hy
@@ -535,7 +527,7 @@ theorem resolve_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) (L : Looku
                 | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
                 | some args =>
                   refine keeps_bind (keeps_pure (R := fun a => ∀ x, a = some x →
-                      Good pr l3 p m sc → RawCov sc (.raw q items :: rest) → K [x])
+                      Kept pr l3 p m sc → RawCov sc (.raw q items :: rest) → K [x])
                     fun x hx G cov => by
                       cases hx
                       exact F.source sc q pt site _ _ G (cov q items List.mem_cons_self) ht rfl args)
@@ -608,10 +600,10 @@ theorem entries_ok {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : De
     obtain ⟨_, _, ok⟩ := hrs _ (BindingProjection.mapM_toOption hgs g hg)
     exact ok g rfl x hxg
 
-theorem entries_cov (C : Checked pr l3 p u0) {sc : NameScope} (G : Good pr l3 p m sc)
+theorem entries_cov (C : Checked pr l3 p u0) {sc : NameScope} (G : Kept pr l3 p m sc)
     {xs : List XArg} (h : EntryShape sc.d xs) : RawCov sc xs := by
   obtain ⟨hd, _⟩ := good_decl G
-  have hp : sc.p = p := (good_base G).2.2
+  have hp : sc.p = p := G.p_eq
   have all := C.source.paths sc.f sc.d hd
   simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at all
   intro q items hx
@@ -644,7 +636,7 @@ theorem bind_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) {d : Nat}
   split
   · exact keeps_pure fun _ xs hx => by cases hx
   · rename_i bsc hs
-    have bb : Base pr l3 p bsc := scope_base hb hs
+    have bb : InProgram pr l3 p bsc := scope_base hb hs
     split
     · split
       case h_2 => exact keeps_pure fun _ ys hy => by cases hy
@@ -658,7 +650,7 @@ theorem bind_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) {d : Nat}
         split
         · refine keeps_pure fun good ys hy => ?_
           cases hy
-          have G : Good pr l3 p m bsc := good bsc ((scope_eq hb r b).symm.trans hs)
+          have G : Kept pr l3 p m bsc := good bsc ((scope_eq hb r b).symm.trans hs)
           have shape : EntryShape bsc.d xs := by
             rw [FullArguments.scopeOf_decl hs]
             exact hout xs (by first | rfl | assumption)
@@ -715,8 +707,8 @@ theorem covered_item_keeps (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n :
     {t : TyW} (cov : ∀ tok ∈ t, Covered (NameScope.of pr l3 p n f d) tok) :
     Keeps pr l3 p m (expandItemAt depth (NameScope.of pr l3 p n f d) pt site t)
       (fun res => ∀ xs, res = .ok xs → XKnown (key p m) xs) := by
-  have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
-  exact keeps_weaken (item_ok (known_carried C L) C L (expand_ok C L depth).1 _ (good_base G) pt site t)
+  have G : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
+  exact keeps_weaken (item_ok (known_carried C L) C L (expand_ok C L depth).1 _ (Kept.prog G) pt site t)
     fun _ ok => ok G cov fun _ e => XKnown.single (covered_written_known C L h cov e)
 
 /-- A list's expansion from covered tokens of a retained declaration's
@@ -727,8 +719,8 @@ theorem covered_args_keeps (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n :
     {items : List TyW} (cov : ∀ t ∈ items, ∀ tok ∈ t, Covered (NameScope.of pr l3 p n f d) tok) :
     Keeps pr l3 p m (expandArgsAt depth (NameScope.of pr l3 p n f d) pt site items)
       (fun res => ∀ xs, res.1 = some xs → XKnown (key p m) xs) := by
-  have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
-  exact keeps_weaken ((expand_ok C L depth).2.1 _ (good_base G) pt site items)
+  have G : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
+  exact keeps_weaken ((expand_ok C L depth).2.1 _ (Kept.prog G) pt site items)
     fun _ ok => ok G cov fun t ht _ e =>
       XKnown.single (covered_written_known C L h (cov t ht) e)
 

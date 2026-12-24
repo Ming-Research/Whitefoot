@@ -175,9 +175,4 @@ theorem pendingHeadOrigin : PendingHeadOrigin := by
   intro C P Ty _ _ R m st reach live mem due
   exact ExitHistory.aligned_pending reach live mem due
 
-theorem Machine.afterRow_strand? {P : Type} (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
-    (t : StrandId) : (m.afterRow s store evs).strand? t = m.strand? t := by
-  unfold Machine.strand?
-  rw [Machine.afterRow_strands]
-
 end Kernel

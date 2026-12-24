@@ -26,13 +26,6 @@ theorem Same.child {i : Nat} (notContext : ¬ IsContext m (y ++ [i])) :
     · exact h
     · exact (notContext ctx).elim
 
-/-- Every edge on an existing origin's path has already been counted. -/
-def Known (u : Machine P) (y : StrandId) : Prop :=
-  ∀ x i, x ++ [i] <+: y → i < (u.counts x).started
-
-def Active (u : Machine P) (y : StrandId) : Prop :=
-  ∃ t, u.strand? y = some t ∧ t.completed = false
-
 def Compatible (m u : Machine P) : Prop :=
   ∀ y k, (y, k) ∈ u.members → ¬ IsContext m y
 
@@ -80,9 +73,9 @@ structure Parent (m : Machine P) (child parent : Strand P) : Prop where
 
 structure Index (u : Machine P) : Prop where
   lookup : ∀ st ∈ u.strands, u.strand? st.id = some st
-  ids : ∀ st ∈ u.strands, Known u st.id
-  frames : ∀ st ∈ u.strands, ∀ f ∈ st.frames, Known u f.origin
-  members : ∀ y k, (y, k) ∈ u.members → Known u y
+  ids : ∀ st ∈ u.strands, Lineage.Reserved u st.id
+  frames : ∀ st ∈ u.strands, ∀ f ∈ st.frames, Lineage.Reserved u f.origin
+  members : ∀ y k, (y, k) ∈ u.members → Lineage.Reserved u y
   apart : Compatible u u
   objects : ∀ o, u.obj? o ≠ none → o.2 < (u.counts o.1).creations
 
@@ -97,7 +90,7 @@ structure State (m u : Machine P) : Prop where
   exclusive : ∀ a ∈ u.strands, ∀ b ∈ u.strands, ∀ o, o ∈ a.holding → o ∈ b.holding → a.id = b.id
 
 theorem State.initial (m : Machine P) (c : C) : State m (Machine.start c) := by
-  have empty : Known (Machine.start c) [] := by
+  have empty : Lineage.Reserved (Machine.start c) [] := by
     intro x i h
     have := h.length_le
     simp at this
@@ -190,7 +183,7 @@ theorem State.point (h : State m u) (alive : HeldLive.All u) (ctx : ∀ x, IsCon
 A start or join changes a child's initial activation. At that instant
 there cannot be an unfinished strand at the child's identity. -/
 def Changes (u : Machine P) (origin : StrandId) (act : ActId) : Prop :=
-  act.1 = origin ∨ (∃ i, act.1 = origin ++ [i]) ∧ ¬ Active u act.1
+  act.1 = origin ∨ (∃ i, act.1 = origin ++ [i]) ∧ ¬ Lineage.Active u act.1
 
 theorem Changes.above {act : ActId} (h : Changes u s act) : s <+: act.1 := by
   rcases h with eq | ⟨⟨i, eq⟩, _⟩ <;> rw [eq]

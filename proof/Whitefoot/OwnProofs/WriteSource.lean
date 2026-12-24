@@ -80,12 +80,12 @@ private theorem Rooted.map {α : Type} {xs : List α} {f : α → SAccess Ty}
   exact h a ha
 
 omit [DecidableEq Ty] in
-private theorem Rooted.reads {xs : List (SAccess Ty)} (h : AllReads xs) : Rooted allow xs :=
+private theorem Rooted.reads {xs : List (SAccess Ty)} (h : AllRead xs) : Rooted allow xs :=
   fun sa mem nonread => absurd (h sa mem) nonread
 
 omit [DecidableEq Ty] in
 private theorem rooted_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
-    Rooted allow (resolveAccesses kw c a p) := .reads (allReads_resolve c a p)
+    Rooted allow (resolveAccesses kw c a p) := .reads (allRead_resolveAccesses c a p)
 
 omit [DecidableEq Ty] in
 private theorem rooted_leaf {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allow a) {l : Leaf Ty}
@@ -641,7 +641,7 @@ private theorem taken_other {a : AState Ty} {ls : List (Leaf Ty)} {sa : SAccess 
 omit [DecidableEq Ty] in
 private theorem taken_resolve (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : RPlace Ty) :
     RowShares.AllOf (Taken a ls) (resolveAccesses kw c st p) :=
-  .reads (fun _ h => taken_other (by rw [h]; decide)) (RowEditEvents.allRead_resolveAccesses c st p)
+  .reads (fun _ h => taken_other (by rw [h]; decide)) (allRead_resolveAccesses c st p)
 
 omit [DecidableEq Ty] in
 private theorem taken_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l : Leaf Ty} (mem : l ∈ ls) :
@@ -804,7 +804,7 @@ theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind 
       simp only [evAccesses, type, Option.map_some, List.mem_append, List.mem_cons, List.not_mem_nil,
         or_false] at mem
       rcases mem with mem | rfl | rfl | rfl | rfl | rfl | rfl
-      · have read := RowEditEvents.allRead_resolveAccesses _ _ _ sa mem
+      · have read := allRead_resolveAccesses _ _ _ sa mem
         rw [← kind'] at read
         cases read
       all_goals first | (simp [wordRead] at kind'; done) | (simp at none; done)

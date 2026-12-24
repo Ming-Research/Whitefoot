@@ -57,12 +57,6 @@ theorem admitted_ordinary {p : Place} {hs : List ObjId}
   cases hr : p.root <;> simp [OrdinaryRoot]
   all_goals simp [hr] at h
 
-theorem afterRow_strand? (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    (m.afterRow s store evs).strand? = m.strand? := by
-  funext y
-  unfold Machine.strand? Machine.afterRow
-  rw [Machine.noteClaims_strands, Machine.emit_strands]
-
 theorem lastOf_set {m : Machine P} {st : Strand P} {e : List Effect} (s : StrandId) :
     lastOf (commit (m.setStrand st) e) s = lastOf m s := rfl
 
@@ -507,7 +501,7 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row
     have kept : ∀ t', (x.afterRow t.id store evs).strand? t.id = some t' → t'.pending = [] := by
       intro t' ht'
-      rw [afterRow_strand?, tid, found] at ht'
+      rw [Machine.afterRow_strand?, tid, found] at ht'
       cases ht'
       exact hp
     have plain := controlQueue calm notEnd (t := { t with steps := t.steps + 1 }) hp kept control

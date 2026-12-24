@@ -259,7 +259,7 @@ theorem written_place (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) {sa : S
     (mem : sa ∈ evAccesses kw c a k e) (popOnly : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
     (nonread : sa.kind ≠ .read) {p : RPlace Ty} (hp : sa.place = some p) : p ∈ e.places := by
   have reads {st : AState Ty} {q : RPlace Ty} (h : sa ∈ resolveAccesses kw c st q) : False :=
-    nonread (RowEditEvents.allRead_resolveAccesses c st q sa h)
+    nonread (allRead_resolveAccesses c st q sa h)
   have leaf {ls : List (Leaf Ty)} {l : Leaf Ty} (hl : l ∈ ls) (h : sa ∈ leafAccesses kw c a l) :
       Leaf.use p .move ∈ ls := moved_leaf c a hl sa h nonread p hp
   by_cases ha : ∃ q s, e = .assign q s

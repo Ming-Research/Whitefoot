@@ -474,8 +474,8 @@ theorem noted : ∀ (accs : List Access) (m : Machine P), (m.noteClaims accs).tr
 /-- The accesses of a row and the claims it counts. -/
 theorem rowLog {q : Bool} {m : Machine P} {r : StrandReach} {row : Row P} {t : Store} {evs : List RowEvent}
     {ctl : Control P} (y : StrandId) (run : execRow r row m.store [] = .ok t evs ctl) :
-    Log q m (ReplaySteps.rowMachine m y t evs) := by
-  unfold ReplaySteps.rowMachine
+    Log q m (m.afterRow y t evs) := by
+  unfold Machine.afterRow
   obtain ⟨ht, hr, hst, count⟩ := noted (RowEvent.accesses evs)
     (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
   have base : Log q m (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)) :=

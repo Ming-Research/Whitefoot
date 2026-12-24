@@ -15,29 +15,6 @@ open Modules (Site TyW WTok BindEntry DeclView DeclRef)
 variable {sc src : NameScope} {pt : Point} {site : Site} {w : TyW} {ws : List TyW}
   {xs : List Argument} {a : Argument} {id : DeclId} {path : List Nat}
 
-/-- Two scopes of one program under the same parameters. -/
-abbrev SameProgram (a b : NameScope) : Prop :=
-  a.pr = b.pr ∧ a.l3 = b.l3 ∧ a.p = b.p
-
-theorem SameProgram.trans {a b c : NameScope} (h : SameProgram a b) (k : SameProgram b c) :
-    SameProgram a c :=
-  ⟨h.1.trans k.1, h.2.1.trans k.2.1, h.2.2.trans k.2.2⟩
-
-theorem SameProgram.scope {x y : NameScope} {r : Modules.DeclRef} {b : DeclView}
-    (h : scopeOf x r b = some y) : SameProgram y x := by
-  obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
-  exact ⟨rfl, rfl, rfl⟩
-
-theorem SameProgram.group {x y : NameScope} {r : Modules.DeclRef} {g : Modules.Generic}
-    (h : groupScope x g = some (r, y)) : SameProgram y x := by
-  unfold groupScope at h
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  obtain ⟨dst, scope, eq⟩ := Option.map_eq_some_iff.mp h
-  cases eq
-  exact SameProgram.scope scope
-
 /-- The supplying token also lies in a declaration of the unit, of the
 same program as the position the trace started from. -/
 def Origin (o : ArgumentPosition) (s : Site) (items : List TyW) (j : Nat)

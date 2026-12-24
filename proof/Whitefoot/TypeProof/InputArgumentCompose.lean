@@ -12,6 +12,7 @@ list. -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading readingD)
 open Modules (ModId FileId DeclView)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
@@ -26,7 +27,7 @@ theorem argumentReports_onto (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d
   have k2 := applicationFaults_onto P h
   have k3 := applicationBoundFaults_onto P h
   have k4 : (NameScope.of pr l3 p n f d).d.entries.flatMap
-        (entryArgumentFaults (onto (read p m).program (NameScope.of pr l3 p n f d))
+        (entryArgumentFaults (reading (read p m).program (NameScope.of pr l3 p n f d))
           ((read p m).inventory pr l3)) =
       (NameScope.of pr l3 p n f d).d.entries.flatMap (entryArgumentFaults (NameScope.of pr l3 p n f d)
         (Inventory.ofProgram pr l3 p)) :=
@@ -38,11 +39,11 @@ theorem argumentReports_onto (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d
   have k9 := writtenType8Faults_onto P h
   have k10 := constResolution_eq P ret
   have e : NameScope.of pr l3 (read p m).program n f d =
-      onto (read p m).program (NameScope.of pr l3 p n f d) := rfl
+      reading (read p m).program (NameScope.of pr l3 p n f d) := rfl
   rw [e] at k1 k10 ⊢
   unfold argumentReports
   dsimp only
-  simp only [onto_d] at k1 ⊢
+  simp only [readingD] at k1 ⊢
   rw [k1, k2, k3, k4, k5, k6, k7, k8, k9, k10]
 
 end Kernel.L3.ModuleInput

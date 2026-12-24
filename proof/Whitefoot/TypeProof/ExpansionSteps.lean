@@ -4,7 +4,7 @@ import Whitefoot.TypeProof.ModuleLookups
 /-! # The declaration readers on a module's restricted input
 
 A scope of the restricted program differs from the original's only in its
-program (`onto`). At a declaration the input keeps (`Kept`), the shared
+program (`EntryChange.reading`). At a declaration the input keeps (`Kept`), the shared
 lookup statement (`Lookups`) makes every lookup the readers make agree, and
 every declaration such a lookup finds is again kept (`Reached`). Each reader
 below then reads the same in both programs at one depth; the depths the
@@ -13,10 +13,8 @@ changes nothing past the program's bound. -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading readingD readingF readingM readingP readingPr)
 open Modules (ModId FileId DeclRef DeclView Generic)
-
-/-- A scope read in another program. -/
-def onto (q : Modules.Program) (sc : NameScope) : NameScope := { sc with p := q }
 
 theorem flatMap_map_ext {α β γ : Type} (f : α → β) (g : β → List γ) (g' : α → List γ) (l : List α)
     (h : ∀ x ∈ l, g (f x) = g' x) : (l.map f).flatMap g = l.flatMap g' := by
@@ -25,16 +23,6 @@ theorem flatMap_map_ext {α β γ : Type} (f : α → β) (g : β → List γ) (
   | cons x xs ih =>
     simp only [List.map_cons, List.flatMap_cons]
     rw [h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
-section Fields
-variable (q : Modules.Program) (sc : NameScope)
-theorem onto_pr : (onto q sc).pr = sc.pr := rfl
-theorem onto_l3 : (onto q sc).l3 = sc.l3 := rfl
-theorem onto_p : (onto q sc).p = q := rfl
-theorem onto_m : (onto q sc).m = sc.m := rfl
-theorem onto_f : (onto q sc).f = sc.f := rfl
-theorem onto_d : (onto q sc).d = sc.d := rfl
-end Fields
 
 /-! ## The restricted program's metadata -/
 
@@ -59,30 +47,11 @@ theorem depthEq (p : Modules.Program) (m : ModId) :
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
-/-- A scope of the original program at a declaration the input keeps. -/
-def Kept (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
-    (sc : NameScope) : Prop :=
-  ∃ n f d, retained p m n f d ∧ sc = NameScope.of pr l3 p n f d
-
-/-- A scope that reads the original program. -/
-def InProgram (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (sc : NameScope) : Prop :=
-  sc.pr = pr ∧ sc.l3 = l3 ∧ sc.p = p
-
 /-- A declaration the restricted program finds in the same record as the
 original, a record the input keeps. -/
 def Reached (p : Modules.Program) (m : ModId) (r : DeclRef) (d : DeclView) : Prop :=
   declSource (read p m).program r d = declSource p r d ∧
   ∀ n f, declSource p r d = some (n, f) → retained p m n f d
-
-section KeptFields
-variable {sc : NameScope} (h : Kept pr l3 p m sc)
-include h
-theorem Kept.pr_eq : sc.pr = pr := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
-theorem Kept.l3_eq : sc.l3 = l3 := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
-theorem Kept.p_eq : sc.p = p := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
-theorem Kept.ret : retained p m sc.m sc.f sc.d := by obtain ⟨_, _, _, r, rfl⟩ := h; exact r
-theorem Kept.prog : InProgram pr l3 p sc := ⟨h.pr_eq, h.l3_eq, h.p_eq⟩
-end KeptFields
 
 /-- A module program's interface record comes first among its records. -/
 theorem interface_first {n : ModId} {f : FileId} (nb : p.isBundleModule n = false)
@@ -151,7 +120,7 @@ theorem start_reached {n f} {d : DeclView} (h : retained p m n f d) : Reached p 
 
 theorem lookup_onto {sc : NameScope} (h : Kept pr l3 p m sc) {u : NameUse}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) u = true) :
-    Kernel.lookup (onto (read p m).program sc) u = Kernel.lookup sc u := by
+    Kernel.lookup (reading (read p m).program sc) u = Kernel.lookup sc u := by
   obtain ⟨n, f, d, ret, rfl⟩ := h
   exact (look.names n f d ret).2.2.2.2 u cov
 
@@ -163,9 +132,9 @@ theorem target_reached {sc : NameScope} (h : Kept pr l3 p m sc) {u : NameUse}
 
 omit look in
 theorem scopeOf_onto {sc : NameScope} (hp : sc.p = p) {r : DeclRef} {d : DeclView} (h : Reached p m r d) :
-    Kernel.scopeOf (onto (read p m).program sc) r d =
-      (Kernel.scopeOf sc r d).map (onto (read p m).program) := by
-  have e : declSource (onto (read p m).program sc).p r d = declSource sc.p r d := by
+    Kernel.scopeOf (reading (read p m).program sc) r d =
+      (Kernel.scopeOf sc r d).map (reading (read p m).program) := by
+  have e : declSource (reading (read p m).program sc).p r d = declSource sc.p r d := by
     rw [hp]
     exact h.1
   unfold Kernel.scopeOf
@@ -215,7 +184,7 @@ private theorem group_found {sc : NameScope} {pt : Point} {site : Modules.Site} 
 
 theorem groupTarget_onto {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point} {site : Modules.Site}
     {q : Modules.Path} (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (groupUse q pt site) = true) :
-    groupTarget (onto (read p m).program sc) pt site q = groupTarget sc pt site q := by
+    groupTarget (reading (read p m).program sc) pt site q = groupTarget sc pt site q := by
   simp only [groupTarget, lookup_onto look h cov]
 
 theorem groupTarget_binding {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point} {site : Modules.Site}
@@ -237,8 +206,8 @@ theorem groupTarget_iface {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point} 
 /-- A group introduction finds the same interface, in a kept scope. -/
 theorem groupScope_onto {sc : NameScope} (h : Kept pr l3 p m sc) {g : Generic}
     (hg : g ∈ sc.d.header.generics) :
-    groupScope (onto (read p m).program sc) g =
-      (groupScope sc g).map fun a => (a.1, onto (read p m).program a.2) := by
+    groupScope (reading (read p m).program sc) g =
+      (groupScope sc g).map fun a => (a.1, reading (read p m).program a.2) := by
   have ret := h.ret
   unfold groupScope
   cases hgr : g.group with
@@ -246,7 +215,7 @@ theorem groupScope_onto {sc : NameScope} (h : Kept pr l3 p m sc) {g : Generic}
   | some path =>
     obtain ⟨same, found⟩ := look.paths sc.m sc.f sc.d ret g hg path hgr
     dsimp only
-    rw [onto_pr, onto_p, onto_m, onto_f, h.pr_eq, h.p_eq, same]
+    rw [readingPr, readingP, readingM, readingF, h.pr_eq, h.p_eq, same]
     cases hr : Modules.resolvePath pr p sc.m sc.f .typeName path with
     | none => rfl
     | some t =>
@@ -286,23 +255,23 @@ theorem groupScope_kept {sc : NameScope} (h : Kept pr l3 p m sc) {g : Generic}
       | _ => intro found; cases found
 
 theorem introductions_onto {sc : NameScope} (h : Kept pr l3 p m sc) (r : DeclRef) :
-    introductions (onto (read p m).program sc) r = introductions sc r := by
+    introductions (reading (read p m).program sc) r = introductions sc r := by
   unfold introductions
-  rw [onto_d]
+  rw [readingD]
   apply List.filter_congr
   intro x hx
   obtain ⟨k, g⟩ := x
   simp only [groupScope_onto look h (BindingProjection.mem_of_indexed hx), Option.map_map, Function.comp_def]
 
 theorem introductionOf_onto {sc : NameScope} (h : Kept pr l3 p m sc) (r : DeclRef) (items : List Modules.TyW) :
-    introductionOf (onto (read p m).program sc) r items = introductionOf sc r items := by
+    introductionOf (reading (read p m).program sc) r items = introductionOf sc r items := by
   simp only [introductionOf, introductions_onto look h]
 
 /-! ## Named consts -/
 
 theorem constValue_onto {sc : NameScope} (hp : InProgram pr l3 p sc) :
     ∀ n r d, Reached p m r d →
-      namedConstValue (onto (read p m).program sc) n r d = namedConstValue sc n r d := by
+      namedConstValue (reading (read p m).program sc) n r d = namedConstValue sc n r d := by
   intro n
   induction n with
   | zero => intro r d _; rfl
@@ -347,9 +316,9 @@ theorem constValue_onto {sc : NameScope} (hp : InProgram pr l3 p sc) :
 the two programs give the reader different depths. -/
 theorem constInt_onto {sc : NameScope} (hp : InProgram pr l3 p sc) {r : DeclRef} {d : DeclView}
     (h : Reached p m r d) :
-    namedConstInt (onto (read p m).program sc) r d = namedConstInt sc r d := by
+    namedConstInt (reading (read p m).program sc) r d = namedConstInt sc r d := by
   unfold namedConstInt
-  have a := ExpansionFuel.const_settled (onto (read p m).program sc)
+  have a := ExpansionFuel.const_settled (reading (read p m).program sc)
     (n := max (FullArguments.bound (read p m).program) (FullArguments.bound p) + 1)
     (Nat.lt_succ_of_le (Nat.le_max_left _ _)) r d
   have b := ExpansionFuel.const_settled sc
@@ -358,7 +327,7 @@ theorem constInt_onto {sc : NameScope} (hp : InProgram pr l3 p sc) {r : DeclRef}
   rw [← a, ← b, constValue_onto look hp _ r d h]
 
 theorem cTerm_onto {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site) (c : Modules.CTerm) :
-    elabCTerm (onto (read p m).program sc) pt site c = elabCTerm sc pt site c := by
+    elabCTerm (reading (read p m).program sc) pt site c = elabCTerm sc pt site c := by
   cases c with
   | num => rfl
   | name s =>
@@ -376,7 +345,7 @@ theorem cTerm_onto {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) (site :
         | _ => rfl
 
 theorem const_onto {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site) (c : Modules.ConstW) :
-    elabConst (onto (read p m).program sc) pt site c = elabConst sc pt site c := by
+    elabConst (reading (read p m).program sc) pt site c = elabConst sc pt site c := by
   simp only [elabConst, cTerm_onto look h]
 
 /-- The first conjunct of `Expansions.scopes`. -/
@@ -449,7 +418,7 @@ def headName : ParamHead → Option String
 names. -/
 theorem heads_onto {sc : NameScope} (h : Kept pr l3 p m sc) {gs : List Generic}
     (sub : ∀ g ∈ gs, g ∈ sc.d.header.generics) :
-    (paramHeads (onto (read p m).program sc) gs).map headName = (paramHeads sc gs).map headName := by
+    (paramHeads (reading (read p m).program sc) gs).map headName = (paramHeads sc gs).map headName := by
   unfold paramHeads
   have mem : ∀ x ∈ Modules.indexed gs, x.2 ∈ sc.d.header.generics := fun x hx => sub _ (BindingProjection.mem_of_indexed hx)
   generalize Modules.indexed gs = xs at mem ⊢
@@ -473,7 +442,7 @@ theorem heads_onto {sc : NameScope} (h : Kept pr l3 p m sc) {gs : List Generic}
         apply List.map_congr_left
         intro y _
         obtain ⟨j, b⟩ := y
-        simp only [Function.comp_apply, onto_d]
+        simp only [Function.comp_apply, readingD]
         cases isc.d.header.generics[j]? with
         | none => rfl
         | some hdr => cases Modules.isTypeId b <;> rfl
@@ -494,12 +463,12 @@ private theorem filterMap_names {g : ParamHead → Option String} (hg : ∀ x, g
   | _ :: _, [], e => by cases e
 
 theorem fnBinders_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
-    fnBinders (onto (read p m).program sc) = fnBinders sc := by
+    fnBinders (reading (read p m).program sc) = fnBinders sc := by
   unfold fnBinders
   exact filterMap_names (fun x => by cases x <;> rfl) (heads_onto look h (fun _ hg => hg))
 
 theorem forwardedArgs_onto {sc : NameScope} (h : Kept pr l3 p m sc) (gi : Nat) (g : Generic) :
-    forwardedArgs (onto (read p m).program sc) gi g = forwardedArgs sc gi g := by
+    forwardedArgs (reading (read p m).program sc) gi g = forwardedArgs sc gi g := by
   unfold forwardedArgs
   rw [fnBinders_onto look h]
   rfl
@@ -508,7 +477,7 @@ theorem forwardedArgs_onto {sc : NameScope} (h : Kept pr l3 p m sc) (gi : Nat) (
 both programs. -/
 theorem nominalParams_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {pt : Point}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (groupUse q none default) = true) :
-    (nominalParams (onto (read p m).program sc) q pt).length = (nominalParams sc q pt).length := by
+    (nominalParams (reading (read p m).program sc) q pt).length = (nominalParams sc q pt).length := by
   have cov' : SourceRecord.roleCovered sc.f (p.view sc.f)
       { typeNameUse q pt default with admits := .interface :: (typeNameUse q pt default).admits } = true :=
     nominal_covered rfl rfl rfl cov
@@ -543,13 +512,13 @@ theorem nominalParams_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules
 omit look in
 /-- A const step with its binding's scope moved to another program. -/
 def stepOnto (q : Modules.Program) : ConstStep → ConstStep
-  | .binding t src k => .binding t (onto q src) k
+  | .binding t src k => .binding t (reading q src) k
   | s => s
 
 theorem itemSteps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc)
     {it : Modules.TyW} (cov : SourceRecord.tokensCovered sc.f (p.view sc.f) it = true)
     (pt : Point) (tok : Nat) :
-    Kernel.constItemSteps (onto (read p m).program sc) pt tok it =
+    Kernel.constItemSteps (reading (read p m).program sc) pt tok it =
       (Kernel.constItemSteps sc pt tok it).map (stepOnto (read p m).program) := by
   cases it with
   | nil => rfl
@@ -655,7 +624,7 @@ declaration's top-level items. -/
 theorem constSteps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) :
     ∀ (items : List Modules.TyW) (start : Nat),
       (∀ w ∈ items, SourceRecord.tokensCovered sc.f (p.view sc.f) w = true) →
-      Kernel.constSteps (onto (read p m).program sc) pt start items =
+      Kernel.constSteps (reading (read p m).program sc) pt start items =
         (Kernel.constSteps sc pt start items).map (stepOnto (read p m).program)
   | [], _, _ => rfl
   | it :: rest, start, cov => by
@@ -678,15 +647,15 @@ theorem constSteps_kept {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point} {s
 scope reads the same chain in both programs. -/
 theorem position_onto (fmt : SourceFormat p) : ∀ (n : Nat) (seen : List FullArguments.Key)
     {src : NameScope} (j : Nat), Kept pr l3 p m src →
-    bindingConstFrom n seen (onto (read p m).program src) j =
-      (bindingConstFrom n seen src j).map fun x => (onto (read p m).program x.1, x.2) := by
+    bindingConstFrom n seen (reading (read p m).program src) j =
+      (bindingConstFrom n seen src j).map fun x => (reading (read p m).program x.1, x.2) := by
   intro n
   induction n with
   | zero => intro seen src j _; rfl
   | succ n ih =>
     intro seen src j h
-    have same : FullArguments.key (onto (read p m).program src) = FullArguments.key src := rfl
-    simp only [bindingConstFrom, same, onto_d]
+    have same : FullArguments.key (reading (read p m).program src) = FullArguments.key src := rfl
+    simp only [bindingConstFrom, same, readingD]
     by_cases old : FullArguments.key src ∈ seen
     · simp only [old, ↓reduceIte, Option.map_none]
     · simp only [old, ↓reduceIte]
@@ -742,7 +711,7 @@ theorem position_program : ∀ (n : Nat) (seen : List FullArguments.Key) (src : 
 omit look in
 private theorem home_map {q : Modules.Program} {o : Option (NameScope × Nat × Modules.ConstW)}
     (hp : ∀ s k c, o = some (s, k, c) → s.p = p) :
-    (o.map fun x => (onto q x.1, x.2)).map (fun (sc, k, x) => ({ sc with p := p }, k, x)) = o := by
+    (o.map fun x => (reading q x.1, x.2)).map (fun (sc, k, x) => ({ sc with p := p }, k, x)) = o := by
   cases o with
   | none => rfl
   | some x =>

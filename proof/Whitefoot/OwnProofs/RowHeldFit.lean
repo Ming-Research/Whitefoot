@@ -57,26 +57,13 @@ theorem root_path (c : Place) : (⟨c.root, []⟩ : Place).below c.path = c := b
   cases c
   simp [Place.below]
 
-theorem prefix_snoc {l c : List Nat} {i : Nat} (h : l <+: c ++ [i]) : l <+: c ∨ l = c ++ [i] := by
-  obtain ⟨t, ht⟩ := h
-  rcases List.append_eq_append_iff.mp ht with ⟨a', hc, _⟩ | ⟨c', hl, hi⟩
-  · exact .inl ⟨a', hc.symm⟩
-  · cases c' with
-    | nil => exact .inl ⟨[], by simp [hl]⟩
-    | cons a c'' =>
-      simp only [List.cons_append, List.cons.injEq] at hi
-      obtain ⟨rfl, hnil⟩ := hi
-      have : c'' = [] := (List.append_eq_nil_iff.mp hnil.symm).1
-      subst this
-      exact .inr hl
-
 /-- A place that covers a child of `c` covers `c` or is that child. -/
 theorem covers_snoc {l c : Place} {i : Nat} (h : l.covers (c.below [i]) = true) :
     l.covers c = true ∨ l = c.below [i] := by
   obtain ⟨hr, hp⟩ := ov_covers_iff.mp h
   have hr' : c.root = l.root := hr
   have hp' : l.path <+: c.path ++ [i] := hp
-  rcases prefix_snoc hp' with h' | h'
+  rcases (Carry.prefix_snoc hp').symm with h' | h'
   · exact .inl (ov_covers_iff.mpr ⟨hr', h'⟩)
   · right
     obtain ⟨lr, lp⟩ := l

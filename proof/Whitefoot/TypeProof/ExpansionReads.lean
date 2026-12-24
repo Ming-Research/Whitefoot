@@ -13,6 +13,7 @@ of both programs agree from every memo (`Alike`). -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading readingD readingP)
 open Modules (ModId FileId DeclRef DeclView Generic)
 open BindingProjection (Reader)
 
@@ -96,7 +97,7 @@ theorem member_path_reads (fmt : SourceFormat p) {n : ModId} {f : FileId} {q g :
 its record covers it or not. -/
 theorem member_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h : Kept pr l3 p m sc)
     {u : NameUse} {g : Modules.Path} (hg : u.path.memberQualifier? = some g) :
-    Kernel.lookup (onto (read p m).program sc) u = Kernel.lookup sc u := by
+    Kernel.lookup (reading (read p m).program sc) u = Kernel.lookup sc u := by
   obtain ⟨n, f, d, ret, rfl⟩ := h
   exact EntryChange.RecordReads.lookupEq (NameScope.of pr l3 p n f d) (retained_path_reads fmt sp ret)
     (member_path_reads fmt hg _)
@@ -268,8 +269,8 @@ theorem raw_token_covered (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l
   exact fnArg_tok (kept_items fmt h pt0 w s0 hw _ (rawIn_mem hin))
 
 theorem namedTy_onto {sc : NameScope} (hp : sc.p = p) (found : Found) (xs : List TArg) :
-    namedTy found xs (onto (read p m).program sc) = namedTy found xs sc := by
-  simp only [namedTy, onto_d, onto_p, PartTypes.stdRoot_read, hp]
+    namedTy found xs (reading (read p m).program sc) = namedTy found xs sc := by
+  simp only [namedTy, readingD, readingP, PartTypes.stdRoot_read, hp]
 
 /-! ## Elaborated streams and binding applications -/
 
@@ -285,7 +286,7 @@ theorem elab_onto {ra rb : Reader} {sc : NameScope} (h : Kept pr l3 p m sc)
     (pt : Point) (s : Modules.Site) :
     ∀ (fuel : Nat) (inside : Bool) (n : Nat) (w : Modules.TyW), (∀ t ∈ w, TokCov sc.f (p.view sc.f) t) →
       Alike (fun res : List TArg × Modules.TyW => ∀ t ∈ res.2, t ∈ w)
-        (shapeItems ra (onto (read p m).program sc) pt s inside fuel n w)
+        (shapeItems ra (reading (read p m).program sc) pt s inside fuel n w)
         (shapeItems rb sc pt s inside fuel n w) := by
   intro fuel
   induction fuel with
@@ -389,7 +390,7 @@ theorem elab_onto {ra rb : Reader} {sc : NameScope} (h : Kept pr l3 p m sc)
 
 theorem supplies_one {sc : NameScope} (h : Kept pr l3 p m sc) {w : Modules.TyW}
     (cov : SourceRecord.tokensCovered sc.f (p.view sc.f) w = true) :
-    suppliesFunction (onto (read p m).program sc) w = suppliesFunction sc w := by
+    suppliesFunction (reading (read p m).program sc) w = suppliesFunction sc w := by
   cases w with
   | nil => rfl
   | cons t rest =>
@@ -397,12 +398,12 @@ theorem supplies_one {sc : NameScope} (h : Kept pr l3 p m sc) {w : Modules.TyW}
     | name q k =>
       have gc : SourceRecord.roleCovered sc.f (p.view sc.f) (groupUse q none sc.d.site) = true :=
         head_covered cov none sc.d.site
-      simp only [suppliesFunction, onto_d, groupTarget_onto look h gc]
+      simp only [suppliesFunction, readingD, groupTarget_onto look h gc]
     | _ => rfl
 
 theorem supplies_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
     ∀ (args : List Modules.TyW), (∀ w ∈ args, SourceRecord.tokensCovered sc.f (p.view sc.f) w = true) →
-      args.any (suppliesFunction (onto (read p m).program sc)) = args.any (suppliesFunction sc)
+      args.any (suppliesFunction (reading (read p m).program sc)) = args.any (suppliesFunction sc)
   | [], _ => rfl
   | w :: ws, cov => by
     simp only [List.any_cons]
@@ -413,9 +414,9 @@ theorem supplies_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
 once the bindings it reads do. -/
 theorem step_onto (fmt : SourceFormat p) {n : Nat}
     (ih : ∀ {sc : NameScope}, Kept pr l3 p m sc → ∀ r d, Reached p m r d →
-      Alike (fun _ => True) (bindingShapes n (onto (read p m).program sc) r d) (bindingShapes n sc r d))
+      Alike (fun _ => True) (bindingShapes n (reading (read p m).program sc) r d) (bindingShapes n sc r d))
     {sc : NameScope} (h : Kept pr l3 p m sc) {r : DeclRef} {d : DeclView} (reach : Reached p m r d) :
-    Alike (fun _ => True) (bindingShapeStep (bindingShapes n) (onto (read p m).program sc) r d)
+    Alike (fun _ => True) (bindingShapeStep (bindingShapes n) (reading (read p m).program sc) r d)
       (bindingShapeStep (bindingShapes n) sc r d) := by
   unfold bindingShapeStep
   rw [scopeOf_onto h.p_eq reach]
@@ -446,7 +447,7 @@ theorem step_onto (fmt : SourceFormat p) {n : Nat}
         | iface ir i =>
           dsimp only
           have ireach := groupTarget_iface look sk gc hg
-          have none_eq : (Option.map (onto (read p m).program) (Kernel.scopeOf src ir i)).isNone =
+          have none_eq : (Option.map (reading (read p m).program) (Kernel.scopeOf src ir i)).isNone =
               (Kernel.scopeOf src ir i).isNone := by
             cases Kernel.scopeOf src ir i <;> rfl
           rw [scopeOf_onto sk.p_eq ireach, none_eq, supplies_onto look sk args tcov]
@@ -461,7 +462,7 @@ theorem step_onto (fmt : SourceFormat p) {n : Nat}
 one depth. -/
 theorem items_onto (fmt : SourceFormat p) : ∀ (n : Nat) {sc : NameScope}, Kept pr l3 p m sc →
     ∀ r d, Reached p m r d →
-      Alike (fun _ => True) (bindingShapes n (onto (read p m).program sc) r d) (bindingShapes n sc r d) := by
+      Alike (fun _ => True) (bindingShapes n (reading (read p m).program sc) r d) (bindingShapes n sc r d) := by
   intro n
   induction n with
   | zero => intro sc _ r d _; exact Alike.of_eq fun _ => rfl
@@ -477,12 +478,12 @@ theorem items_onto (fmt : SourceFormat p) : ∀ (n : Nat) {sc : NameScope}, Kept
 its own bound. -/
 theorem items_bound (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {r : DeclRef}
     {d : DeclView} (reach : Reached p m r d) :
-    (bindingShapes (FullArguments.bound (onto (read p m).program sc).p) (onto (read p m).program sc) r d).run [] =
+    (bindingShapes (FullArguments.bound (reading (read p m).program sc).p) (reading (read p m).program sc) r d).run [] =
       (bindingShapes (FullArguments.bound sc.p) sc r d).run [] := by
   have a : (bindingShapes (max (FullArguments.bound (read p m).program) (FullArguments.bound p))
-      (onto (read p m).program sc) r d).run [] =
-      (bindingShapes (FullArguments.bound (onto (read p m).program sc).p) (onto (read p m).program sc) r d).run [] :=
-    ExpansionFuel.items_settle (sc := onto (read p m).program sc) (Nat.le_max_left _ _) r d
+      (reading (read p m).program sc) r d).run [] =
+      (bindingShapes (FullArguments.bound (reading (read p m).program sc).p) (reading (read p m).program sc) r d).run [] :=
+    ExpansionFuel.items_settle (sc := reading (read p m).program sc) (Nat.le_max_left _ _) r d
       (BindingProjection.empty _)
   have b : (bindingShapes (max (FullArguments.bound (read p m).program) (FullArguments.bound p)) sc r d).run [] =
       (bindingShapes (FullArguments.bound sc.p) sc r d).run [] :=
@@ -496,8 +497,8 @@ its own bound. -/
 theorem args_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
     (s : Modules.Site) (inside : Bool) (k : Nat) {ts : Modules.TyW}
     (cov : ∀ t ∈ ts, TokCov sc.f (p.view sc.f) t) :
-    shapeArgs (onto (read p m).program sc) pt s inside k ts = shapeArgs sc pt s inside k ts := by
-  have a := ExpansionFuel.args_settled (onto (read p m).program sc)
+    shapeArgs (reading (read p m).program sc) pt s inside k ts = shapeArgs sc pt s inside k ts := by
+  have a := ExpansionFuel.args_settled (reading (read p m).program sc)
     (n := max (FullArguments.bound (read p m).program) (FullArguments.bound p)) (Nat.le_max_left _ _)
     pt s inside k ts
   have b := ExpansionFuel.args_settled sc
@@ -511,7 +512,7 @@ theorem args_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
 
 theorem shape_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
     (s : Modules.Site) {t : Modules.TyW} (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
-    shapeTy (onto (read p m).program sc) pt s t = shapeTy sc pt s t := by
+    shapeTy (reading (read p m).program sc) pt s t = shapeTy sc pt s t := by
   unfold shapeTy
   rw [args_onto look fmt h pt s false 1 cov]
 
@@ -530,7 +531,7 @@ theorem scopes_items (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : DeclVi
 theorem fnArgGroup_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse q none default) = true)
     (pt : Point) (s : Modules.Site) :
-    fnArgGroup (onto (read p m).program sc) q pt s = fnArgGroup sc q pt s := by
+    fnArgGroup (reading (read p m).program sc) q pt s = fnArgGroup sc q pt s := by
   unfold fnArgGroup
   cases hq : q.memberQualifier? with
   | none => rfl
@@ -549,7 +550,7 @@ theorem fnArgGroup_reached {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules
 
 theorem declared_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {r : DeclRef}
     {b : DeclView} (reach : Reached p m r b) :
-    declaredBindingInterface (onto (read p m).program sc) r b = declaredBindingInterface sc r b := by
+    declaredBindingInterface (reading (read p m).program sc) r b = declaredBindingInterface sc r b := by
   unfold declaredBindingInterface
   rw [scopeOf_onto h.p_eq reach]
   cases hs : Kernel.scopeOf sc r b with
@@ -569,7 +570,7 @@ theorem declared_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p 
 
 theorem interface_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {r : DeclRef}
     {b : DeclView} (reach : Reached p m r b) :
-    bindingInterface (onto (read p m).program sc) r b = bindingInterface sc r b := by
+    bindingInterface (reading (read p m).program sc) r b = bindingInterface sc r b := by
   unfold bindingInterface
   rw [declared_onto look fmt h reach, items_bound look fmt h reach]
 
@@ -580,8 +581,8 @@ theorem fnArgTarget_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScop
     (h : Kept pr l3 p m sc) {q : Modules.Path}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse q none default) = true)
     (pt : Point) (s : Modules.Site) (qualifier : List Modules.TyW) :
-    fnArgTarget (onto (read p m).program sc) q pt s qualifier = fnArgTarget sc q pt s qualifier := by
-  have ord : ordinaryFnArgTarget (onto (read p m).program sc) q pt s = ordinaryFnArgTarget sc q pt s := by
+    fnArgTarget (reading (read p m).program sc) q pt s qualifier = fnArgTarget sc q pt s qualifier := by
+  have ord : ordinaryFnArgTarget (reading (read p m).program sc) q pt s = ordinaryFnArgTarget sc q pt s := by
     unfold ordinaryFnArgTarget
     rw [fnBinders_onto look h]
     cases hq : q.memberQualifier? with
@@ -606,7 +607,7 @@ theorem fnArgTarget_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScop
 theorem memberDep_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse q none default) = true)
     (pt : Point) (s : Modules.Site) :
-    bindingMemberDependency (onto (read p m).program sc) pt s q = bindingMemberDependency sc pt s q := by
+    bindingMemberDependency (reading (read p m).program sc) pt s q = bindingMemberDependency sc pt s q := by
   unfold bindingMemberDependency
   rw [fnArgGroup_onto look h cov]
   cases hg : fnArgGroup sc q pt s with
@@ -620,7 +621,7 @@ theorem memberDep_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p
 
 /-- The bindings a kept binding depends on are the same in both programs. -/
 theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    bindingDeps (onto (read p m).program sc) sc.d = bindingDeps sc sc.d := by
+    bindingDeps (reading (read p m).program sc) sc.d = bindingDeps sc sc.d := by
   have hp := kept_paths fmt h
   unfold SourceRecord.paths at hp
   simp only [Bool.and_eq_true] at hp
@@ -711,7 +712,7 @@ private theorem faults_triples (q : Modules.Program) :
 /-- A module's rows read the same triples in a program `q` whose rows and
 binding dependencies agree with the original's. -/
 private theorem triples_of {q : Modules.Program} (own : moduleDecls q m = moduleDecls p m)
-    (deps : ∀ x ∈ moduleDecls p m, bindingDeps (onto q (NameScope.of pr l3 p m x.1 x.2)) x.2 =
+    (deps : ∀ x ∈ moduleDecls p m, bindingDeps (reading q (NameScope.of pr l3 p m x.1 x.2)) x.2 =
       bindingDeps (NameScope.of pr l3 p m x.1 x.2) x.2) :
     ((moduleDecls q m).map fun x => triple (NameScope.of pr l3 q m x.1 x.2, x.2)) =
       (moduleDecls p m).map fun x => triple (NameScope.of pr l3 p m x.1 x.2, x.2) :=
@@ -723,7 +724,7 @@ of `Expansions`. -/
 theorem cycles_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) :
     bindingCycleFaults pr l3 (read p m).program m = bindingCycleFaults pr l3 p m := by
   have deps : ∀ x ∈ moduleDecls p m,
-      bindingDeps (onto (read p m).program (NameScope.of pr l3 p m x.1 x.2)) x.2 =
+      bindingDeps (reading (read p m).program (NameScope.of pr l3 p m x.1 x.2)) x.2 =
         bindingDeps (NameScope.of pr l3 p m x.1 x.2) x.2 := fun x hx =>
     deps_onto look fmt (sc := NameScope.of pr l3 p m x.1 x.2) ⟨m, x.1, x.2, .inl ⟨rfl, hx⟩, rfl⟩
   exact (faults_triples _).trans ((congrArg cyclesOf (triples_of look.own deps)).trans (faults_triples _).symm)

@@ -20,6 +20,7 @@ expansion reaches (`Twin`). -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading)
 open Modules (ModId FileId DeclRef DeclView Generic)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
@@ -279,25 +280,25 @@ theorem init_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc)
 stack in both programs. -/
 def BindRuns (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (dQ d : Nat) : Prop :=
   ∀ (S : List BindingKey) (sc : NameScope), Kept pr l3 p m sc →
-    ExpansionMemo.Path (onto (read p m).program sc) S dQ → ExpansionMemo.Path sc S d →
+    ExpansionMemo.Path (reading (read p m).program sc) S dQ → ExpansionMemo.Path sc S d →
     ∀ r b, Reached p m r b →
-      Twin S Out (bindingArgsAt dQ (onto (read p m).program sc) r b) (bindingArgsAt d sc r b)
+      Twin S Out (bindingArgsAt dQ (reading (read p m).program sc) r b) (bindingArgsAt d sc r b)
 
 /-- `expandArgsAt` agrees on covered lists, under the same conditions. -/
 def ArgRuns (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (dQ d : Nat) : Prop :=
   ∀ (S : List BindingKey) (sc : NameScope), Kept pr l3 p m sc →
-    ExpansionMemo.Path (onto (read p m).program sc) S dQ → ExpansionMemo.Path sc S d →
+    ExpansionMemo.Path (reading (read p m).program sc) S dQ → ExpansionMemo.Path sc S d →
     ∀ pt site (items : List Modules.TyW), (∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) →
-      Twin S (ArgsOut p sc) (expandArgsAt dQ (onto (read p m).program sc) pt site items)
+      Twin S (ArgsOut p sc) (expandArgsAt dQ (reading (read p m).program sc) pt site items)
         (expandArgsAt d sc pt site items)
 
 /-- `resolveFnsAt` agrees on lists with covered raw arguments, under the
 same conditions. -/
 def FnRuns (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (dQ d : Nat) : Prop :=
   ∀ (S : List BindingKey) (sc : NameScope), Kept pr l3 p m sc →
-    ExpansionMemo.Path (onto (read p m).program sc) S dQ → ExpansionMemo.Path sc S d →
+    ExpansionMemo.Path (reading (read p m).program sc) S dQ → ExpansionMemo.Path sc S d →
     ∀ pt site fuel (xs : List XArg), RawsCovered p sc xs →
-      Twin S Out (resolveFnsAt dQ (onto (read p m).program sc) pt site fuel xs)
+      Twin S Out (resolveFnsAt dQ (reading (read p m).program sc) pt site fuel xs)
         (resolveFnsAt d sc pt site fuel xs)
 
 section Runs
@@ -306,7 +307,7 @@ theorem ty_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
     (h : Kept pr l3 p m sc) (pt : Point)
     (site : Modules.Site) {t : Modules.TyW} (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
     Twin S (ItemOut p sc)
-      (Pure.pure ((elabTy (onto (read p m).program sc) pt site t).map fun a => [XArg.ty a]))
+      (Pure.pure ((elabTy (reading (read p m).program sc) pt site t).map fun a => [XArg.ty a]))
       (Pure.pure ((elabTy sc pt site t).map fun a => [XArg.ty a])) := by
   rw [ty_onto look fmt sp h pt site cov]
   refine Twin.ret _ fun xs e => ?_
@@ -321,10 +322,10 @@ theorem ty_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
 /-- One written argument expands alike once the bindings it can name do. -/
 theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {dQ d : Nat}
     (A : BindRuns pr l3 p m dQ d) {S : List BindingKey} {sc : NameScope}
-    (h : Kept pr l3 p m sc) (hQ : ExpansionMemo.Path (onto (read p m).program sc) S dQ)
+    (h : Kept pr l3 p m sc) (hQ : ExpansionMemo.Path (reading (read p m).program sc) S dQ)
     (hP : ExpansionMemo.Path sc S d) (pt : Point) (site : Modules.Site) :
     ∀ (t : Modules.TyW), (∀ x ∈ t, TokCov sc.f (p.view sc.f) x) →
-      Twin S (ItemOut p sc) (expandItemAt dQ (onto (read p m).program sc) pt site t)
+      Twin S (ItemOut p sc) (expandItemAt dQ (reading (read p m).program sc) pt site t)
         (expandItemAt d sc pt site t)
   | [], cov => by
     unfold expandItemAt
@@ -585,13 +586,13 @@ theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
   rw [items_bound look fmt h reach]
   cases loc : Kernel.scopeOf sc r b with
   | none =>
-    have locQ : Kernel.scopeOf (onto (read p m).program sc) r b = none := by
+    have locQ : Kernel.scopeOf (reading (read p m).program sc) r b = none := by
       rw [scopeOf_onto h.p_eq reach, loc]
       try rfl
     rw [locQ]
     exact Twin.ret _ fun _ e => by cases e
   | some bsc =>
-    have locQ : Kernel.scopeOf (onto (read p m).program sc) r b = some (onto (read p m).program bsc) := by
+    have locQ : Kernel.scopeOf (reading (read p m).program sc) r b = some (reading (read p m).program bsc) := by
       rw [scopeOf_onto h.p_eq reach, loc]
       try rfl
     rw [locQ]
@@ -648,20 +649,20 @@ theorem runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m)
 theorem argumentKinds_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope}
     (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site)
     {items : List Modules.TyW} (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    argumentKinds (onto (read p m).program sc) pt site items = argumentKinds sc pt site items := by
-  have pQ : ExpansionMemo.Path (onto (read p m).program sc) []
-      (FullArguments.bound (onto (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
+    argumentKinds (reading (read p m).program sc) pt site items = argumentKinds sc pt site items := by
+  have pQ : ExpansionMemo.Path (reading (read p m).program sc) []
+      (FullArguments.bound (reading (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
   have pP : ExpansionMemo.Path sc [] (FullArguments.bound sc.p + 1) := ExpansionMemo.Path.start _
   have A := (runs look fmt sp (FullArguments.bound sc.p + 1)
-    (FullArguments.bound (onto (read p m).program sc).p + 1)).1
+    (FullArguments.bound (reading (read p m).program sc).p + 1)).1
   have twin := Twin.each (S := []) (P := fun _ => True)
-    (f := fun w => itemKinds (onto (read p m).program sc) pt site w <$>
-      expandItemAt (FullArguments.bound (onto (read p m).program sc).p + 1) (onto (read p m).program sc) pt site w)
+    (f := fun w => itemKinds (reading (read p m).program sc) pt site w <$>
+      expandItemAt (FullArguments.bound (reading (read p m).program sc).p + 1) (reading (read p m).program sc) pt site w)
     (g := fun w => itemKinds sc pt site w <$> expandItemAt (FullArguments.bound sc.p + 1) sc pt site w)
     items fun w hw => by
       simp only [map_eq_pure_bind]
       refine Twin.next (item_twin look fmt sp A h pQ pP pt site w (cov w hw)) fun e _ => ?_
-      have same : itemKinds (onto (read p m).program sc) pt site w e = itemKinds sc pt site w e := by
+      have same : itemKinds (reading (read p m).program sc) pt site w e = itemKinds sc pt site w e := by
         cases e with
         | ok => rfl
         | error => simp only [itemKinds, shape_onto look fmt h pt site (cov w hw)]
@@ -674,12 +675,12 @@ theorem argumentKinds_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp
 theorem expandArgs_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope}
     (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site)
     {items : List Modules.TyW} (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    expandArgs (onto (read p m).program sc) pt site items = expandArgs sc pt site items := by
-  have pQ : ExpansionMemo.Path (onto (read p m).program sc) []
-      (FullArguments.bound (onto (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
+    expandArgs (reading (read p m).program sc) pt site items = expandArgs sc pt site items := by
+  have pQ : ExpansionMemo.Path (reading (read p m).program sc) []
+      (FullArguments.bound (reading (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
   have pP : ExpansionMemo.Path sc [] (FullArguments.bound sc.p + 1) := ExpansionMemo.Path.start _
   obtain ⟨_, C, _⟩ := runs look fmt sp (FullArguments.bound sc.p + 1)
-    (FullArguments.bound (onto (read p m).program sc).p + 1)
+    (FullArguments.bound (reading (read p m).program sc).p + 1)
   unfold expandArgs
   exact congrArg (fun r => r.1) (C [] sc h pQ pP pt site items cov [] Holds.empty).1
 
@@ -688,8 +689,8 @@ kept scope. -/
 theorem judgedArgs_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope}
     (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site)
     {items : List Modules.TyW} (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    judgedArgs (onto (read p m).program sc) pt site items = judgedArgs sc pt site items := by
-  have each : items.map (judgedItem (onto (read p m).program sc) pt site) =
+    judgedArgs (reading (read p m).program sc) pt site items = judgedArgs sc pt site items := by
+  have each : items.map (judgedItem (reading (read p m).program sc) pt site) =
       items.map (judgedItem sc pt site) := by
     refine List.map_congr_left fun w hw => ?_
     have one : ∀ x ∈ [w], ∀ t ∈ x, TokCov sc.f (p.view sc.f) t := fun x hx t ht => by
@@ -703,18 +704,18 @@ its own bound. -/
 theorem args_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope}
     (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site)
     {items : List Modules.TyW} (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    argumentsAgree (onto (read p m).program sc) sc pt site items := by
-  have pQ : ExpansionMemo.Path (onto (read p m).program sc) []
-      (FullArguments.bound (onto (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
+    argumentsAgree (reading (read p m).program sc) sc pt site items := by
+  have pQ : ExpansionMemo.Path (reading (read p m).program sc) []
+      (FullArguments.bound (reading (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
   have pP : ExpansionMemo.Path sc [] (FullArguments.bound sc.p + 1) := ExpansionMemo.Path.start _
   obtain ⟨_, C, D⟩ := runs look fmt sp (FullArguments.bound sc.p + 1)
-    (FullArguments.bound (onto (read p m).program sc).p + 1)
+    (FullArguments.bound (reading (read p m).program sc).p + 1)
   have expand := C [] sc h pQ pP pt site items cov
   refine And.intro ?_ (And.intro ?_
     (And.intro (read_onto look fmt sp h cov)
       (And.intro (argumentKinds_onto look fmt sp h pt site cov) (judgedArgs_onto look fmt sp h pt site cov))))
   · exact expandArgs_onto look fmt sp h pt site cov
-  · have twin : Twin [] Out (resolveFns (onto (read p m).program sc) pt site items)
+  · have twin : Twin [] Out (resolveFns (reading (read p m).program sc) pt site items)
         (resolveFns sc pt site items) := by
       unfold resolveFns
       refine Twin.next expand fun x hx => ?_
@@ -730,8 +731,8 @@ theorem scopes_args (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supp
       (.decl n d.name) d).run [] =
     (bindingArgsAt (FullArguments.bound p + 1) (NameScope.of pr l3 p n f d) (.decl n d.name) d).run [] := by
   have kb : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
-  have pQ : ExpansionMemo.Path (onto (read p m).program (NameScope.of pr l3 p n f d)) []
-      (FullArguments.bound (onto (read p m).program (NameScope.of pr l3 p n f d)).p + 1) :=
+  have pQ : ExpansionMemo.Path (reading (read p m).program (NameScope.of pr l3 p n f d)) []
+      (FullArguments.bound (reading (read p m).program (NameScope.of pr l3 p n f d)).p + 1) :=
     ExpansionMemo.Path.start _
   have pP : ExpansionMemo.Path (NameScope.of pr l3 p n f d) []
       (FullArguments.bound (NameScope.of pr l3 p n f d).p + 1) := ExpansionMemo.Path.start _

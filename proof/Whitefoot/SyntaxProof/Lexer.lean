@@ -1027,30 +1027,11 @@ private theorem recognizeSame (choose : Array (List Nat) → Nat → Nat → Opt
 private abbrev Loop :=
   Array Tok → Array (List Nat) → Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)
 
-/- Abstract the loop in the stored definition, retaining its exact matcher.
-Only the loop's result matters to the test for a complete parse. -/
-open Lean Meta Elab Tactic in
-private noncomputable def deriveUsing : Loop → String → List Tok → Except SyntaxFailure Tree := by
-  run_tac
-    let some body := (← getConstInfo ``derive).value? | throwError "derive has no body"
-    withLocalDeclD `loop (← getConstInfo ``recognize).type fun loop => do
-      let value ← mkLambdaFVars #[loop] (body.replace fun e =>
-        if e.isConstOf ``recognize then some loop else none)
-      (← getMainGoal).assign value
-      replaceMainGoal []
-
-section
-attribute [local irreducible] recognize
-
-private theorem deriveUsing_eq : derive = deriveUsing recognize := rfl
-
-end
-
 private theorem deriveResult (run : Loop) (start : String) (ts : List Tok) :
-    (deriveUsing run start ts).toBool =
+    (deriveWith run start ts).toBool =
       accepted ts.length (run ts.toArray (ts.map tokSats).toArray ((ts.length + 1) * 4096)
         [.sym (.n (ntIndex start))] 0 []) := by
-  simp only [deriveUsing, List.map_toArray, List.size_toArray]
+  simp only [deriveWith, List.map_toArray, List.size_toArray]
   cases run ts.toArray (ts.map tokSats).toArray ((ts.length + 1) * 4096)
       [.sym (.n (ntIndex start))] 0 [] with
   | error => rfl
@@ -1068,7 +1049,7 @@ private theorem satsShift (d : Nat) (t : Tok) : tokSats (shiftTok d t) = tokSats
 
 private theorem deriveShift (start : String) (d : Nat) (ts : List Tok) :
     (derive start (ts.map (shiftTok d))).toBool = (derive start ts).toBool := by
-  rw [deriveUsing_eq, deriveResult, deriveResult, List.length_map, List.map_map]
+  rw [derive_eq_with, deriveResult, deriveResult, List.length_map, List.map_map]
   have e : tokSats ∘ shiftTok d = tokSats := funext (satsShift d)
   rw [e, recognizeBy_eq, recognizeBy_eq]
   exact recognizeSame _ _ _ _ _ _ _ (.sym .nil) rfl

@@ -12,6 +12,7 @@ only nominals the two inventories agree on. -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading)
 open Modules (ModId FileId DeclView Site)
 open ModuleTables (Known)
 
@@ -48,7 +49,7 @@ theorem expand_shared (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m �
     ∀ xs, ((expandArgsAt (FullArguments.bound (NameScope.of pr l3 p n f d).p + 1) (NameScope.of pr l3 p n f d) pt site
         items).run memo).1.1 = some xs → XKnown (key p m) xs := by
   have K : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
-  have pQ : ExpansionMemo.Path (onto (read p m).program (NameScope.of pr l3 p n f d)) []
+  have pQ : ExpansionMemo.Path (reading (read p m).program (NameScope.of pr l3 p n f d)) []
       (FullArguments.bound (read p m).program + 1) := ExpansionMemo.Path.start _
   have pP : ExpansionMemo.Path (NameScope.of pr l3 p n f d) [] (FullArguments.bound p + 1) :=
     ExpansionMemo.Path.start _

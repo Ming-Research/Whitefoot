@@ -79,6 +79,12 @@ theorem Machine.afterRow_strands (m : Machine P) (s : StrandId) (store : Store) 
     (m.afterRow s store evs).strands = m.strands := by
   simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
 
+/-- The machine just after a row finds the strands it found before. -/
+theorem Machine.afterRow_strand? (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (t : StrandId) : (m.afterRow s store evs).strand? t = m.strand? t := by
+  unfold Machine.strand?
+  rw [Machine.afterRow_strands]
+
 /-- The machine just after a row keeps whether it records its events. -/
 theorem Machine.afterRow_record (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
     (m.afterRow s store evs).record = m.record := by

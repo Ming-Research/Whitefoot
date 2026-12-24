@@ -15,6 +15,7 @@ token a kept declaration writes is covered in its record. -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading readingD readingL3)
 open Modules (ModId FileId DeclRef DeclView Generic Site TyW WTok CallW)
 open InputTyping (calleeUse typeNamed)
 open TypingState (Returns returnsPure returnsAfter)
@@ -306,13 +307,13 @@ theorem lexical_callee (cx : TCtx) (pt : Point) (c : CallW) (hf : typeNamed c = 
     | split
 
 theorem std_onto {o : NameScope} (ko : Kept pr l3 p m o) :
-    (onto (read p m).program o).p.stdRoot = o.p.stdRoot := by
+    (reading (read p m).program o).p.stdRoot = o.p.stdRoot := by
   rw [ko.p_eq]
   exact PartTypes.stdRoot_read p m
 
 theorem calleeW_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) {o : NameScope}
     (ko : Kept pr l3 p m o) {j : Nat} {c : CallW} (hc : (j, c) ∈ o.d.writtenCalls) :
-    Discovery.callee (onto (read p m).program o) (some j) c = Discovery.callee o (some j) c := by
+    Discovery.callee (reading (read p m).program o) (some j) c = Discovery.callee o (some j) c := by
   have cc := call_cov fmt (mem_moduleDecls (retained_decl ko.ret)).2 hc
   refine callee_eq rfl rfl (std_onto ko) (fun ht => lookup_onto look ko (type_cov (cc.1 ht)))
     (fun hf => lookup_onto look ko (cc.2 hf)) ?_
@@ -325,8 +326,8 @@ theorem calleeW_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) {o : Name
 /-- An initializer's callee is read alike, or is a construction in neither. -/
 theorem calleeI_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) {o : NameScope}
     (ko : Kept pr l3 p m o) {c : CallW} (hc : c ∈ o.d.initializerCalls) :
-    Discovery.callee (onto (read p m).program o) none c = Discovery.callee o none c ∨
-      ((∀ d v, Discovery.callee (onto (read p m).program o) none c ≠ some (.construct d v)) ∧
+    Discovery.callee (reading (read p m).program o) none c = Discovery.callee o none c ∨
+      ((∀ d v, Discovery.callee (reading (read p m).program o) none c ≠ some (.construct d v)) ∧
         ∀ d v, Discovery.callee o none c ≠ some (.construct d v)) := by
   cases ht : typeNamed c with
   | true =>
@@ -345,11 +346,11 @@ theorem calleeI_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) {o : Name
 
 theorem memberApp_onto (look : Lookups pr l3 p m) {o : NameScope} (ko : Kept pr l3 p m o)
     (r : DeclRef) (c : CallW) (pt : Point) :
-    memberApp (onto (read p m).program o) r c pt = memberApp o r c pt := by
-  simp only [memberApp, introductionOf_onto look ko, introductions_onto look ko, onto_d]
+    memberApp (reading (read p m).program o) r c pt = memberApp o r c pt := by
+  simp only [memberApp, introductionOf_onto look ko, introductions_onto look ko, readingD]
 
 theorem binders_onto (look : Lookups pr l3 p m) {o : NameScope} (ko : Kept pr l3 p m o) (name : String) :
-    Discovery.binders (onto (read p m).program o) name = Discovery.binders o name := by
+    Discovery.binders (reading (read p m).program o) name = Discovery.binders o name := by
   simp only [Discovery.binders, fnBinders_onto look ko]
 
 /-! ## The discovery of written uses -/
@@ -405,28 +406,28 @@ theorem referent_sub (sc : NameScope) (pt : Point) (s : Site) :
     exact ht
 
 theorem written_items_onto {pt : Point} {s : Site} {w : TyW} (cov : ∀ t ∈ w, TokCov o.f (p.view o.f) t) :
-    Discovery.items FullArguments.read (onto (read p m).program o) pt s w =
+    Discovery.items FullArguments.read (reading (read p m).program o) pt s w =
       Discovery.items FullArguments.read o pt s w := by
   unfold Discovery.items
   rw [referentItems_onto look ko pt s cov,
     read_onto look fmt sp ko (fun v hv t ht => cov t (referent_sub o pt s w v hv t ht))]
 
 theorem targets_onto {i : Nat} {c : CallW} (hc : (i, c) ∈ o.d.writtenCalls) :
-    Discovery.targets FullArguments.read (onto (read p m).program o) i c =
+    Discovery.targets FullArguments.read (reading (read p m).program o) i c =
       Discovery.targets FullArguments.read o i c := by
   have cov := written_call_cov fmt ko hc
-  have hr : FullArguments.read (onto (read p m).program o) (some i) c.site c.targs =
+  have hr : FullArguments.read (reading (read p m).program o) (some i) c.site c.targs =
       FullArguments.read o (some i) c.site c.targs :=
     read_onto look fmt sp ko (fun w hw => cov w (List.mem_append_right _ hw))
   unfold Discovery.targets
   rw [calleeW_onto look fmt ko hc, hr]
-  simp only [binders_onto look ko, memberApp_onto look ko, onto_l3] <;> rfl
+  simp only [binders_onto look ko, memberApp_onto look ko, readingL3] <;> rfl
 
 theorem calls_onto :
-    Discovery.calls FullArguments.read (onto (read p m).program o) =
+    Discovery.calls FullArguments.read (reading (read p m).program o) =
       Discovery.calls FullArguments.read o := by
   unfold Discovery.calls
-  rw [onto_d]
+  rw [readingD]
   apply EntryChange.flatMap_agree
   intro ic hic
   obtain ⟨i, c⟩ := ic
@@ -434,10 +435,10 @@ theorem calls_onto :
   rw [targets_onto look fmt sp ko hic]
 
 theorem written_onto :
-    Discovery.written FullArguments.read (onto (read p m).program o) =
+    Discovery.written FullArguments.read (reading (read p m).program o) =
       Discovery.written FullArguments.read o := by
   unfold Discovery.written
-  simp only [onto_d]
+  simp only [readingD]
   apply EntryChange.flatMap_agree
   intro x hx
   have cov : ∀ t ∈ x.2.1, TokCov o.f (p.view o.f) t := by
@@ -455,14 +456,14 @@ theorem written_onto :
 omit fmt sp in
 theorem groupScope_some {g : Generic} (hg : g ∈ o.d.header.generics) {a : DeclRef × NameScope}
     (hs : groupScope o g = some a) :
-    groupScope (onto (read p m).program o) g = some (a.1, onto (read p m).program a.2) := by
+    groupScope (reading (read p m).program o) g = some (a.1, reading (read p m).program a.2) := by
   rw [groupScope_onto look ko hg, hs] <;> rfl
 
 theorem memberInputs_onto :
-    Discovery.memberInputs FullArguments.read (onto (read p m).program o) =
+    Discovery.memberInputs FullArguments.read (reading (read p m).program o) =
       Discovery.memberInputs FullArguments.read o := by
   unfold Discovery.memberInputs
-  simp only [onto_d]
+  simp only [readingD]
   apply EntryChange.flatMap_agree
   intro mem hmem
   apply EntryChange.flatMap_agree
@@ -470,10 +471,10 @@ theorem memberInputs_onto :
   exact written_items_onto look fmt sp ko (RawW.cov fmt ko (raw_member hmem hw))
 
 theorem members_onto :
-    Discovery.members FullArguments.read (onto (read p m).program o) =
+    Discovery.members FullArguments.read (reading (read p m).program o) =
       Discovery.members FullArguments.read o := by
   unfold Discovery.members
-  simp only [onto_d]
+  simp only [readingD]
   apply positions_eq
   intro gi g hg
   have mem : g ∈ o.d.header.generics := List.mem_of_getElem? hg
@@ -507,10 +508,10 @@ theorem constructs_eq {x y : NameScope} {pt : Point} {c : CallW}
   · rw [constructs_nil nx, constructs_nil ny]
 
 theorem constructions_onto :
-    Discovery.constructions FullArguments.read (onto (read p m).program o) =
+    Discovery.constructions FullArguments.read (reading (read p m).program o) =
       Discovery.constructions FullArguments.read o := by
   unfold Discovery.constructions Discovery.constructionSites
-  simp only [onto_d]
+  simp only [readingD]
   apply EntryChange.flatMap_agree
   intro x hx
   rcases List.mem_append.mp hx with hx | hx
@@ -523,10 +524,10 @@ theorem constructions_onto :
     rw [constructs_eq (calleeI_onto look fmt ko hc) (read_onto look fmt sp ko (init_cov fmt ko hc))]
 
 theorem uses_onto :
-    Discovery.uses FullArguments.read (onto (read p m).program o) =
+    Discovery.uses FullArguments.read (reading (read p m).program o) =
       Discovery.uses FullArguments.read o := by
   simp only [Discovery.uses, calls_onto look fmt sp ko, members_onto look fmt sp ko,
-    written_onto look fmt sp ko, constructions_onto look fmt sp ko, onto_d]
+    written_onto look fmt sp ko, constructions_onto look fmt sp ko, readingD]
 
 end Discovery
 
@@ -563,7 +564,7 @@ include look fmt sp ko
 theorem tokenPlaces_onto {root : Nat} {pt : Point} {s : Site} {tok : Nat} {suffix : TyW}
     (cov : (tok ≠ 0 ∨ (o.d.isTypeRoot root = true ∧ (root ≠ 0 ∨ o.d.bindsTo = none))) →
       ∀ t ∈ suffix, TokCov o.f (p.view o.f) t) :
-    WrittenGraph.tokenPlaces (onto (read p m).program o) root pt s tok suffix =
+    WrittenGraph.tokenPlaces (reading (read p m).program o) root pt s tok suffix =
       WrittenGraph.tokenPlaces o root pt s tok suffix := by
   match suffix, cov with
   | .name q n :: rest, cov =>
@@ -584,10 +585,10 @@ theorem tokenPlaces_onto {root : Nat} {pt : Point} {s : Site} {tok : Nat} {suffi
   | .fnArg _ _ _ :: _, _ => rfl
 
 theorem rootPlaces_onto :
-    WrittenGraph.rootPlaces (onto (read p m).program o) = WrittenGraph.rootPlaces o := by
+    WrittenGraph.rootPlaces (reading (read p m).program o) = WrittenGraph.rootPlaces o := by
   funext root
   unfold WrittenGraph.rootPlaces
-  simp only [onto_d]
+  simp only [readingD]
   -- Reduce by the equations: `rfl` makes the kernel compare both sides'
   -- unreduced readers before it reduces `through`.
   cases hr : o.d.constRoots[root]? with
@@ -600,9 +601,9 @@ theorem rootPlaces_onto :
     exact tokenPlaces_onto look fmt sp ko (root_cov fmt ko hr)
 
 theorem memberPlaces_onto :
-    WrittenGraph.memberPlaces (onto (read p m).program o) = WrittenGraph.memberPlaces o := by
+    WrittenGraph.memberPlaces (reading (read p m).program o) = WrittenGraph.memberPlaces o := by
   unfold WrittenGraph.memberPlaces
-  simp only [onto_d]
+  simp only [readingD]
   apply positions_eq
   intro gi g hg
   have mem : g ∈ o.d.header.generics := List.mem_of_getElem? hg
@@ -611,15 +612,15 @@ theorem memberPlaces_onto :
   | none => simp only [groupScope_onto look ko mem, hs, Option.map, Discovery.through]
   | some a =>
     rw [groupScope_some look ko mem hs]
-    simp only [Discovery.through, onto_d, rootPlaces_onto look fmt sp (groupScope_kept look ko mem hs)]
+    simp only [Discovery.through, readingD, rootPlaces_onto look fmt sp (groupScope_kept look ko mem hs)]
 
 theorem places_onto :
-    WrittenGraph.places (onto (read p m).program o) = WrittenGraph.places o := by
-  simp only [WrittenGraph.places, onto_d, rootPlaces_onto look fmt sp ko,
+    WrittenGraph.places (reading (read p m).program o) = WrittenGraph.places o := by
+  simp only [WrittenGraph.places, readingD, rootPlaces_onto look fmt sp ko,
     memberPlaces_onto look fmt sp ko, calls_onto look fmt sp ko, constructions_onto look fmt sp ko]
 
 theorem edgesOf_onto :
-    WrittenGraph.edgesOf (onto (read p m).program o) = WrittenGraph.edgesOf o := by
+    WrittenGraph.edgesOf (reading (read p m).program o) = WrittenGraph.edgesOf o := by
   simp only [WrittenGraph.edgesOf, places_onto look fmt sp ko, uses_onto look fmt sp ko]
 
 end Places
@@ -628,7 +629,7 @@ end Places
 
 theorem kinds_onto (look : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc)
     {gs : List Generic} (sub : ∀ g ∈ gs, g ∈ sc.d.header.generics) :
-    (paramHeads (onto (read p m).program sc) gs).map ParamHead.kind = (paramHeads sc gs).map ParamHead.kind := by
+    (paramHeads (reading (read p m).program sc) gs).map ParamHead.kind = (paramHeads sc gs).map ParamHead.kind := by
   unfold paramHeads
   have mem : ∀ x ∈ Modules.indexed gs, x.2 ∈ sc.d.header.generics :=
     fun x hx => sub _ (List.of_mem_zip hx).2
@@ -653,7 +654,7 @@ theorem kinds_onto (look : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p
         apply List.map_congr_left
         intro y _
         obtain ⟨j, b⟩ := y
-        simp only [Function.comp_apply, onto_d]
+        simp only [Function.comp_apply, readingD]
         cases isc.d.header.generics[j]? with
         | none => rfl
         | some hdr => cases Modules.isTypeId b <;> rfl
@@ -664,9 +665,9 @@ theorem kinds_onto (look : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p
       · simp only [hc, Bool.false_eq_true, ↓reduceIte]
 
 theorem header_onto (look : Lookups pr l3 p m) {o : NameScope} (ko : Kept pr l3 p m o) :
-    header (onto (read p m).program o) = header o := by
+    header (reading (read p m).program o) = header o := by
   unfold header
-  rw [onto_d]
+  rw [readingD]
   exact kinds_onto look ko (fun _ hg => hg)
 
 end Kernel.L3.ModuleInput

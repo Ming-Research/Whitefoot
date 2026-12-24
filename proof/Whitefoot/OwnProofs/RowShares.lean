@@ -593,7 +593,7 @@ theorem AllOf.map {f : SAccess Ty → Prop} {α : Type} {xs : List α} {g : α �
 
 omit [DecidableEq Ty] in
 theorem AllOf.reads {f : SAccess Ty → Prop} (hf : ∀ sa : SAccess Ty, sa.kind = .read → f sa)
-    {xs : List (SAccess Ty)} (h : RowEditEvents.AllRead xs) : AllOf f xs :=
+    {xs : List (SAccess Ty)} (h : AllRead xs) : AllOf f xs :=
   fun sa mem => hf sa (h sa mem)
 
 omit [DecidableEq Ty] in
@@ -619,12 +619,12 @@ theorem moved_none {ls : List (Leaf Ty)} {k : AccessKind} {locs : List (Loc Ty)}
 omit [DecidableEq Ty] in
 theorem placed_resolve (c : Ctx Ty) (a st : AState Ty) (p : RPlace Ty) :
     AllOf (Placed a) (resolveAccesses kw c st p) :=
-  AllOf.reads (fun _ h => placed_read h) (RowEditEvents.allRead_resolveAccesses c st p)
+  AllOf.reads (fun _ h => placed_read h) (allRead_resolveAccesses c st p)
 
 omit [DecidableEq Ty] in
 theorem moved_resolve (c : Ctx Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : RPlace Ty) :
     AllOf (MovedFrom ls) (resolveAccesses kw c st p) :=
-  AllOf.reads (fun _ h => moved_read h) (RowEditEvents.allRead_resolveAccesses c st p)
+  AllOf.reads (fun _ h => moved_read h) (allRead_resolveAccesses c st p)
 
 omit [DecidableEq Ty] in
 theorem placed_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) : AllOf (Placed a) (leafAccesses kw c a l) := by
@@ -865,13 +865,13 @@ theorem refWrites_of_cover (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty)
   | formRef r p =>
     simp only [evAccesses, List.mem_append, List.mem_singleton] at mem
     rcases mem with m | rfl
-    · exact (nonread (RowEditEvents.allRead_resolveAccesses c st p sa m)).elim
+    · exact (nonread (allRead_resolveAccesses c st p sa m)).elim
     · exact (path r rfl).elim
   | formEntries r m ks i =>
     simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with (m' | m') | rfl | rfl
-    · exact (nonread (RowEditEvents.allRead_resolveAccesses c st m sa m')).elim
-    · exact (nonread (RowEditEvents.allRead_resolveAccesses c st ks sa m')).elim
+    · exact (nonread (allRead_resolveAccesses c st m sa m')).elim
+    · exact (nonread (allRead_resolveAccesses c st ks sa m')).elim
     · exact (nonread rfl).elim
     · exact (path r rfl).elim
   | formRange r b lo hi =>
@@ -879,18 +879,18 @@ theorem refWrites_of_cover (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty)
     split at mem
     · simp only [List.mem_append, List.mem_singleton] at mem
       rcases mem with m | rfl
-      · exact (nonread (RowEditEvents.allRead_resolveAccesses c st _ sa m)).elim
+      · exact (nonread (allRead_resolveAccesses c st _ sa m)).elim
       · exact (path r rfl).elim
     · simp at mem
   | selectRef p v bs =>
     simp only [evAccesses, List.mem_append, List.mem_map] at mem
     rcases mem with m | ⟨⟨x, _⟩, _, rfl⟩
-    · exact (nonread (RowEditEvents.allRead_resolveAccesses c st p sa m)).elim
+    · exact (nonread (allRead_resolveAccesses c st p sa m)).elim
     · exact (path x rfl).elim
   | atomicBegin x p g =>
     simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with m | rfl | rfl
-    · exact (nonread (RowEditEvents.allRead_resolveAccesses c st p sa m)).elim
+    · exact (nonread (allRead_resolveAccesses c st p sa m)).elim
     · exact (nonread rfl).elim
     · exact (path x rfl).elim
   | _ => simp [refWrites, Ev.boundRefs]
@@ -1664,7 +1664,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
       · rcases List.mem_append.mp mem with mem | mem
         · obtain ⟨l, hl, m⟩ := List.mem_flatMap.mp mem
           exact unmoved (moved_leaf d.context _ hl sa m nonread q0 hp)
-        · exact nonread (RowEditEvents.allRead_resolveAccesses _ _ _ sa mem)
+        · exact nonread (allRead_resolveAccesses _ _ _ sa mem)
       · split at mem
         · simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
           rcases mem with rfl | rfl
@@ -1686,7 +1686,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
           · intro l' hl' _
             exact RowEditAccess.Answers.of_passed passed
               (RowEditEvents.leaves_cert d.context _ .join s.leaves evsU infoU y hy l' hl')
-          · exact answers_read (RowEditEvents.allRead_resolveAccesses _ _ _ y hy)
+          · exact answers_read (allRead_resolveAccesses _ _ _ y hy)
         · split at hy
           · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
             rcases hy with rfl | rfl
@@ -1703,7 +1703,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
   · obtain ⟨p, f, args, ws, rfl⟩ := hu
     simp only [evAccesses, List.append_assoc, List.singleton_append] at inside
     rcases split_or inside.symm with mem | ⟨c', hl, hy⟩
-    · exact (nonread (RowEditEvents.allRead_resolveAccesses _ _ _ sa mem)).elim
+    · exact (nonread (allRead_resolveAccesses _ _ _ sa mem)).elim
     · rcases c' with _ | ⟨c1, c'⟩
       · simp only [List.nil_append, List.cons.injEq] at hy
         obtain ⟨rfl, _⟩ := hy
@@ -1713,7 +1713,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
           (by simp [refWrites, Ev.boundRefs]) (fun _ _ he => by cases he) ?_⟩
         intro y hy
         rw [hl, List.append_nil] at hy
-        exact answers_read (RowEditEvents.allRead_resolveAccesses _ _ _ y hy)
+        exact answers_read (allRead_resolveAccesses _ _ _ y hy)
       · simp only [List.cons_append, List.cons.injEq] at hy
         have inArgs : sa ∈ c' ++ sa :: right := by simp
         rw [← hy.2] at inArgs
@@ -1723,13 +1723,13 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         | own l =>
           have hl : l ∈ ownOperands args := List.mem_filterMap.mpr ⟨.own l, harg, rfl⟩
           exact unmoved (moved_leaf (ls := (Ev.update p f args ws).operands) d.context _ hl sa m nonread q0 hp)
-        | ref q => exact nonread (RowEditEvents.allRead_resolveAccesses _ _ _ sa m)
+        | ref q => exact nonread (allRead_resolveAccesses _ _ _ sa m)
   by_cases hs : ∃ p q, e = .swap p q
   · obtain ⟨p, q, rfl⟩ := hs
     simp only [evAccesses] at inside
     rcases split_or inside.symm with mem | ⟨c', hl, hy⟩
     · rcases List.mem_append.mp mem with m | m <;>
-        exact (nonread (RowEditEvents.allRead_resolveAccesses _ _ _ sa m)).elim
+        exact (nonread (allRead_resolveAccesses _ _ _ sa m)).elim
     · rcases c' with _ | ⟨c1, _ | ⟨c2, _ | ⟨c3, _ | ⟨c4, c'⟩⟩⟩⟩
       · simp only [List.nil_append, List.cons.injEq] at hy
         exact (nonread (by rw [← hy.1])).elim
@@ -1745,7 +1745,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         rw [hl] at hy
         rcases List.mem_append.mp hy with hy | hy
         · rcases List.mem_append.mp hy with hy | hy <;>
-            exact answers_read (RowEditEvents.allRead_resolveAccesses _ _ _ y hy)
+            exact answers_read (allRead_resolveAccesses _ _ _ y hy)
         · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
           rcases hy with rfl | rfl <;> exact answers_read rfl
       · simp only [List.cons_append, List.nil_append, List.cons.injEq] at hy
@@ -1761,7 +1761,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         rcases before_last hy with hy | rfl | rfl | ⟨rfl, rfl⟩
         · refine answers_read ?_ l' hl' _
           rcases List.mem_append.mp hy with hy | hy <;>
-            exact RowEditEvents.allRead_resolveAccesses _ _ _ y hy
+            exact allRead_resolveAccesses _ _ _ y hy
         · exact answers_read rfl l' hl' _
         · exact answers_read rfl l' hl' _
         · refine ⟨fun _ => .inr (.inl ⟨steps, ?_, fun l mem => ?_⟩), fun w => by simp at w⟩

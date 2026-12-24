@@ -17,7 +17,6 @@ holds (`Mover.state`), and the strands it joins (`Mover.joins`). The parts of
 namespace Kernel.SerialLower
 
 open SerialSites SerialLike SerialStep
-open FrameSample (afterRow afterRow_strand afterRow_counts)
 
 /-! ## Steps from their parts -/
 
@@ -27,7 +26,7 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {m m₁ m₂ : Machine P} {
 theorem rowStep_of {f : Frame P} {fs : List (Frame P)} {t : Store} {evs : List RowEvent} {ctl : Control P}
     (frames : st.frames = f :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl) :
-    rowStep c env m st = applyControl env (afterRow m st.id t evs) st f fs ctl (RowEvent.accesses evs)
+    rowStep c env m st = applyControl env (m.afterRow st.id t evs) st f fs ctl (RowEvent.accesses evs)
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
   unfold rowStep
   rw [frames]
@@ -412,8 +411,8 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
       have loc := Ordinary.RowLocal.ofSources
         (after.faithful.stayLocal.1 n x f fs store evs ctl ⟨b.reach, n', whole, .refl _⟩ h.mem mode owed frames row)
         b.ordinary.refs own h.ok.copies
-      have start : Like (Off os) (Kept L n os) (n.levelMember L) L x.id (afterRow m x.id below evs)
-          (afterRow n x.id store evs) := by
+      have start : Like (Off os) (Kept L n os) (n.levelMember L) L x.id (m.afterRow x.id below evs)
+          (n.afterRow x.id store evs) := by
         refine ((h.like.store roots fun r z => ?_).emit h.kept _).noteClaims _
         have old := h.like.live r z
         cases r with
@@ -422,19 +421,19 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
           rw [acts.1, acts.2]
           exact old
         | _ => rfl
-      have use : Uses (Off os) (n.levelMember L) L (afterRow m x.id below evs) (afterRow n x.id store evs)
+      have use : Uses (Off os) (n.levelMember L) L (m.afterRow x.id below evs) (n.afterRow x.id store evs)
           { x with steps := x.steps + 1 } f ctl := by
         refine ⟨fun p hp => h.admits (loc.control p hp), fun p hp => h.admits (frame.dests p hp),
           fun name => h.binding own name, fun i hi => ?_, fun j le => ?_, fun kind => ?_, ?_⟩
-        · rw [afterRow_strand, afterRow_strand]
+        · rw [Machine.afterRow_strand?, Machine.afterRow_strand?]
           exact h.children hf i hi
-        · rw [afterRow_counts] at le
+        · rw [Machine.afterRow_counts] at le
           exact h.fresh _ j le
         · rw [← origin]
           refine level (Eq.trans ?_ kind)
           simp only [serialKind, h.look, owed, mode, frames, row, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true,
             ↓reduceIte]
-        · unfold afterRow
+        · unfold Machine.afterRow
           rw [Machine.noteClaims_store, Machine.emit_store]
           exact (Reachability.Clean.row _ (Reachability.reached h.pair.inside.reaches).1 rowM).1
       obtain ⟨m₁, run, like⟩ := SerialStep.control (a := { y with steps := y.steps + 1 })
@@ -442,8 +441,8 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
       refine ⟨m₁, ?_, like⟩
       rw [stepStrand_row h.endM hy ly room oweM modeM]
       refine (rowStep_of (st := { y with steps := y.steps + 1 }) (framesM.trans frames) rowM).trans ?_
-      have same : afterRow m ({ y with steps := y.steps + 1 } : Strand P).id below evs = afterRow m x.id below evs :=
-        congrArg (fun i => afterRow m i below evs) (idSame bare)
+      have same : m.afterRow ({ y with steps := y.steps + 1 } : Strand P).id below evs = m.afterRow x.id below evs :=
+        congrArg (fun i => m.afterRow i below evs) (idSame bare)
       rw [same]
       exact run
     | joining ids cells next =>

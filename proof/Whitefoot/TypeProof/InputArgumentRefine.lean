@@ -14,6 +14,7 @@ keep that property, because it is one `InputExpand` carries (`fns_carried`). -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading readingD readingL3 readingP readingPr)
 open Modules (ModId FileId DeclView DeclRef Site WTok TyW)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
@@ -110,7 +111,7 @@ theorem found_fn_retained {k : ModId} {n : String} (h : RetainedFn p m k n) {x :
 theorem sigMTs_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (ps rs : List Modules.Param) (σ : List Ty) (ρ : List CArg) (φ : List FnTy)
     (mem : ∀ x ∈ ps ++ rs, ∃ s, ((none : Point), x.ty, s) ∈ rawItems sc.d) :
-    sigMTs (onto (read p m).program sc) ps rs σ ρ φ = sigMTs sc ps rs σ ρ φ := by
+    sigMTs (reading (read p m).program sc) ps rs σ ρ φ = sigMTs sc ps rs σ ρ φ := by
   obtain ⟨n, f, d, ret, rfl⟩ := h
   show sigMTs (NameScope.of pr l3 (read p m).program n f d) ps rs σ ρ φ =
     sigMTs (NameScope.of pr l3 p n f d) ps rs σ ρ φ
@@ -126,7 +127,7 @@ theorem sigMTs_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
 theorem instantiate_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (ps rs : List Modules.Param) (row : List Modules.STok) (waits : Bool) (ts : List Ty)
     (cs : List CArg) (fs : List FnTy) (mem : ∀ x ∈ ps ++ rs, ∃ s, ((none : Point), x.ty, s) ∈ rawItems sc.d) :
-    instantiateSignature (onto (read p m).program sc) ps rs row waits ts cs fs =
+    instantiateSignature (reading (read p m).program sc) ps rs row waits ts cs fs =
       instantiateSignature sc ps rs row waits ts cs fs := by
   unfold instantiateSignature
   rw [sigMTs_onto P h ps rs ts cs fs mem]
@@ -165,10 +166,10 @@ theorem fnFormalSignature_shape (sc : NameScope) (k : Nat) (args : List XArg) :
 
 theorem formalSlots_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
-    formalSlots (onto (read p m).program sc) ts cs fs =
-      (formalSlots sc ts cs fs).map fun x => (onto (read p m).program x.1, x.2) := by
+    formalSlots (reading (read p m).program sc) ts cs fs =
+      (formalSlots sc ts cs fs).map fun x => (reading (read p m).program x.1, x.2) := by
   unfold formalSlots
-  rw [onto_d, List.map_flatMap]
+  rw [readingD, List.map_flatMap]
   refine EntryChange.flatMap_agree fun g hg => ?_
   by_cases hk : (g.kind == "fn") = true
   · simp only [ite_eq_left hk, List.map_cons, List.map_nil]
@@ -181,7 +182,7 @@ theorem formalSlots_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
       simp only [Option.map_some]
       by_cases hi : (g.kind != "interface") = true
       · simp only [ite_eq_left hi, List.map_nil]
-      · simp only [ite_eq_right hi, onto_d, List.map_map, Function.comp_def]
+      · simp only [ite_eq_right hi, readingD, List.map_map, Function.comp_def]
 
 /-- Each slot's scope is kept, and the parameters of its signature are raw
 items of that scope's declaration. -/
@@ -213,7 +214,7 @@ theorem formalSlots_kept (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
 
 theorem fnFormalSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (k : Nat) (args : List XArg) :
-    fnFormalSignature (onto (read p m).program sc) k args = fnFormalSignature sc k args := by
+    fnFormalSignature (reading (read p m).program sc) k args = fnFormalSignature sc k args := by
   rw [fnFormalSignature_shape, fnFormalSignature_shape, formalSlots_onto P h, List.getElem?_map]
   cases hx : (formalSlots sc (XArg.types args) (XArg.consts args) (XArg.fns args))[k]? with
   | none => rfl
@@ -228,7 +229,7 @@ theorem fnFormalSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kep
 
 theorem formalAt_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (k : Nat) (args : List XArg) :
-    formalAt (onto (read p m).program sc) k args = formalAt sc k args := by
+    formalAt (reading (read p m).program sc) k args = formalAt sc k args := by
   simp only [formalAt, fnFormalSignature_onto P h]
 
 /-! ## A supplied function's signature -/
@@ -244,7 +245,7 @@ theorem actualSignature_decl (sc : NameScope) (k : ModId) (n : String) (args : L
 
 theorem actualSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (a : XArg) (good : ∀ k n args o, a = .entry (.decl k n) args o → RetainedFn p m k n) :
-    actualSignature (onto (read p m).program sc) a = actualSignature sc a := by
+    actualSignature (reading (read p m).program sc) a = actualSignature sc a := by
   cases a with
   | ty t => simp only [actualSignature]
   | c a => simp only [actualSignature]
@@ -255,7 +256,7 @@ theorem actualSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
     | prel n => simp only [actualSignature]
     | decl k n =>
       have ref := good k n args o rfl
-      rw [actualSignature_decl, actualSignature_decl, onto_pr, onto_l3, onto_p, h.p_eq,
+      rw [actualSignature_decl, actualSignature_decl, readingPr, readingL3, readingP, h.p_eq,
         find_fn_eq P.L ref]
       cases hf : (Modules.inventory p k).find? (fun x => x.2.name == n && x.2.kind == .func) with
       | none => simp only [Option.bind_none]
@@ -271,10 +272,10 @@ theorem actualSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
 theorem refineActual_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (site : Site) (name : String) (formal : InstantiatedSignature) (a : XArg)
     (good : ∀ k n args o, a = .entry (.decl k n) args o → RetainedFn p m k n) :
-    refineActual (onto (read p m).program sc) site name formal a =
+    refineActual (reading (read p m).program sc) site name formal a =
       refineActual sc site name formal a := by
   unfold refineActual
-  simp only [actualSignature_onto P h a good, onto_l3]
+  simp only [actualSignature_onto P h a good, readingL3]
 
 /-! ## The function a function argument selects -/
 
@@ -378,7 +379,7 @@ theorem fns_carried (P : Prem pr l3 p m u0) : Carried pr l3 p m (Fns p m) where
     | source r' d =>
       have hr : r' = r := Option.some.inj hr
       subst hr
-      rw [(good_base G).2.2] at cov
+      rw [G.p_eq] at cov
       cases e
       exact fn_ref P G cov ht k n rfl
     | prelude nm =>
@@ -415,7 +416,7 @@ abbrev rawCalleeUse (i : Nat) (c : Modules.CallW) : NameUse :=
 
 theorem callee_lookup (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {i : Nat}
     {c : Modules.CallW} (hc : (i, c) ∈ sc.d.writtenCalls) :
-    lookup (onto (read p m).program sc) (rawCalleeUse i c) = lookup sc (rawCalleeUse i c) := by
+    lookup (reading (read p m).program sc) (rawCalleeUse i c) = lookup sc (rawCalleeUse i c) := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have hd : sc.d ∈ (p.view sc.f).decls := (mem_moduleDecls (retained_decl h.ret)).2
@@ -524,13 +525,13 @@ theorem mem_mapM_id {α : Type} : ∀ {rs : List (Option α)} {xs : List α}, rs
         · exact List.mem_cons_of_mem _ (mem_mapM_id h' x hx)
 
 theorem expandWritten_twin (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
-    {dQ d : Nat} (hQ : ExpansionMemo.Path (onto (read p m).program sc) [] dQ)
+    {dQ d : Nat} (hQ : ExpansionMemo.Path (reading (read p m).program sc) [] dQ)
     (hP : ExpansionMemo.Path sc [] d) (A : BindRuns pr l3 p m dQ d) (pt : Point)
     (written : List (Modules.TyW × Site))
     (cov : ∀ x ∈ written, ∀ t ∈ x.1, TokCov sc.f (p.view sc.f) t) :
     Twin [] (fun o => ∀ expanded memo, o = some (expanded, memo) →
         Holds [] memo ∧ ∀ y ∈ expanded, RawsCovered p sc [y.1])
-      (expandWritten dQ (onto (read p m).program sc) pt written) (expandWritten d sc pt written) := by
+      (expandWritten dQ (reading (read p m).program sc) pt written) (expandWritten d sc pt written) := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   unfold expandWritten
@@ -562,7 +563,7 @@ theorem expandWritten_fns (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
     (cov : ∀ x ∈ written, ∀ t ∈ x.1, TokCov sc.f (p.view sc.f) t) :
     KeepsAll pr l3 p m (Fns p m) (expandWritten d sc pt written) (fun o => ∀ expanded memo, o = some (expanded, memo) →
       MemoCarries pr l3 p m (Fns p m) memo ∧ ∀ y ∈ expanded, Fns p m [y.1]) := by
-  have hb : Base pr l3 p sc := good_base h
+  have hb : InProgram pr l3 p sc := Kept.prog h
   have cv : ∀ x ∈ written, ∀ t ∈ x.1, Covered sc t := fun x hx t ht =>
     tokCov_covered h.p_eq (cov x hx t ht)
   unfold expandWritten
@@ -592,11 +593,11 @@ theorem expandWritten_fns (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
 
 theorem refineOne_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr l3 p m sc)
     (hc : Kept pr l3 p m csc) (pt : Point) {dQ d : Nat}
-    (hQ : ExpansionMemo.Path (onto (read p m).program sc) [] dQ) (hP : ExpansionMemo.Path sc [] d)
+    (hQ : ExpansionMemo.Path (reading (read p m).program sc) [] dQ) (hP : ExpansionMemo.Path sc [] d)
     (F : FnRuns pr l3 p m dQ d) (xs : List XArg) {memo : BindingMemo} (holds : Holds [] memo)
     (fns : MemoCarries pr l3 p m (Fns p m) memo) (x : Nat × XArg × Site × Modules.TyW)
     (raws : RawsCovered p sc [x.2.1]) (refs : Fns p m [x.2.1]) :
-    refineOne dQ (onto (read p m).program sc) (onto (read p m).program csc) pt xs memo x =
+    refineOne dQ (reading (read p m).program sc) (reading (read p m).program csc) pt xs memo x =
       refineOne d sc csc pt xs memo x := by
   obtain ⟨k, t, site, w⟩ := x
   unfold refineOne
@@ -619,10 +620,10 @@ theorem refineOne_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr
           simp only [Option.bind_some]
           generalize (Modules.WTok.fnArg q n a :: rest).length + 1 = fuel
           have twin := F [] sc h hQ hP pt site fuel [t] raws memo holds
-          have e : (resolveFnsAt dQ (onto (read p m).program sc) pt site fuel [t]).run' memo =
+          have e : (resolveFnsAt dQ (reading (read p m).program sc) pt site fuel [t]).run' memo =
               (resolveFnsAt d sc pt site fuel [t]).run' memo := run'_congr twin.1
           rw [e]
-          have safe := ((carried_ok (fns_carried P) P.C P.L d).2.2 sc (good_base h) pt site fuel [t] memo fns).2
+          have safe := ((carried_ok (fns_carried P) P.C P.L d).2.2 sc (Kept.prog h) pt site fuel [t] memo fns).2
           have rawcov : RawCov sc [t] := fun q' items' mem => by
             rw [h.p_eq]
             exact (raws q' items' mem).1
@@ -644,24 +645,24 @@ theorem refineOne_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr
 theorem refineArguments_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr l3 p m sc)
     (hc : Kept pr l3 p m csc) (pt : Point) (written : List (Modules.TyW × Site))
     (cov : ∀ x ∈ written, ∀ t ∈ x.1, TokCov sc.f (p.view sc.f) t) :
-    refineArguments (onto (read p m).program sc) (onto (read p m).program csc) pt written =
+    refineArguments (reading (read p m).program sc) (reading (read p m).program csc) pt written =
       refineArguments sc csc pt written := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
-  have hQ : ExpansionMemo.Path (onto (read p m).program sc) []
-      (L3.FullArguments.bound (onto (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
+  have hQ : ExpansionMemo.Path (reading (read p m).program sc) []
+      (L3.FullArguments.bound (reading (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
   have hP : ExpansionMemo.Path sc [] (L3.FullArguments.bound sc.p + 1) := ExpansionMemo.Path.start _
   obtain ⟨A, _, F⟩ := runs P.L fmt sp (L3.FullArguments.bound sc.p + 1)
-    (L3.FullArguments.bound (onto (read p m).program sc).p + 1)
+    (L3.FullArguments.bound (reading (read p m).program sc).p + 1)
   rw [refineArguments_shape, refineArguments_shape]
   refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
   have twin := expandWritten_twin P h hQ hP A pt written cov
   have safe := expandWritten_fns P h (L3.FullArguments.bound sc.p + 1) pt written cov
-  have e : (expandWritten (L3.FullArguments.bound (onto (read p m).program sc).p + 1)
-        (onto (read p m).program sc) pt written).run' [] =
+  have e : (expandWritten (L3.FullArguments.bound (reading (read p m).program sc).p + 1)
+        (reading (read p m).program sc) pt written).run' [] =
       (expandWritten (L3.FullArguments.bound sc.p + 1) sc pt written).run' [] :=
     run'_congr (twin [] Holds.empty).1
-  have params : expandParams (onto (read p m).program csc) (onto (read p m).program csc).d.header.generics =
+  have params : expandParams (reading (read p m).program csc) (reading (read p m).program csc).d.header.generics =
       expandParams csc csc.d.header.generics := expandParams_onto P hc
   rw [e, params]
   cases hr : (expandWritten (L3.FullArguments.bound sc.p + 1) sc pt written).run' [] with
@@ -672,14 +673,14 @@ theorem refineArguments_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : K
     have fns := (safe [] (fun _ _ _ h => nomatch h)).2 expanded memo hr
     dsimp only
     refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
-    have full : expanded.map (resolvedArgument (L3.FullArguments.bound (onto (read p m).program sc).p + 1)
-          (onto (read p m).program sc) pt memo) =
+    have full : expanded.map (resolvedArgument (L3.FullArguments.bound (reading (read p m).program sc).p + 1)
+          (reading (read p m).program sc) pt memo) =
         expanded.map (resolvedArgument (L3.FullArguments.bound sc.p + 1) sc pt memo) := by
       refine List.map_congr_left fun y hy => ?_
       have raws := facts.2 y hy
       obtain ⟨t, site, w⟩ := y
-      have same : (resolveFnsAt (L3.FullArguments.bound (onto (read p m).program sc).p + 1)
-            (onto (read p m).program sc) pt site (w.length + 1) [t]).run' memo =
+      have same : (resolveFnsAt (L3.FullArguments.bound (reading (read p m).program sc).p + 1)
+            (reading (read p m).program sc) pt site (w.length + 1) [t]).run' memo =
           (resolveFnsAt (L3.FullArguments.bound sc.p + 1) sc pt site (w.length + 1) [t]).run' memo :=
         run'_congr (F [] sc h hQ hP pt site (w.length + 1) [t] raws memo facts.1).1
       simp only [resolvedArgument, same]
@@ -747,7 +748,7 @@ theorem rawArgRefinement_shape (sc : NameScope) (i : Nat) (c : Modules.CallW) :
 
 theorem rawArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {i : Nat} {c : Modules.CallW} (hc : (i, c) ∈ sc.d.writtenCalls) :
-    rawArgRefinement (onto (read p m).program sc) i c = rawArgRefinement sc i c := by
+    rawArgRefinement (reading (read p m).program sc) i c = rawArgRefinement sc i c := by
   have fmt := P.C.source
   rw [rawArgRefinement_shape, rawArgRefinement_shape, callee_lookup P h hc]
   cases hl : lookup sc (rawCalleeUse i c) with
@@ -765,7 +766,7 @@ theorem rawArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept
         | none => simp only [Option.map_none]
         | some csc =>
           have kc := Reached.kept h.prog reach hs
-          simp only [Option.map_some, onto_d]
+          simp only [Option.map_some, readingD]
           exact refineArguments_onto P h kc (some i) _ (fun y hy t ht =>
             written_call_cov fmt h hc y.1 (List.mem_append_right _ (callArguments_mem hy)) t ht)
       | _ => simp only
@@ -773,7 +774,7 @@ theorem rawArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept
 theorem nestedArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {pt : Point} (ordinal : Nat) {site : Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
     (hx : (pt, site, q, k, a, rest) ∈ rawTokens sc.d) :
-    nestedArgRefinement (onto (read p m).program sc) pt ordinal site q k a rest =
+    nestedArgRefinement (reading (read p m).program sc) pt ordinal site q k a rest =
       nestedArgRefinement sc pt ordinal site q k a rest := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
@@ -801,13 +802,13 @@ theorem nestedArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
         | none => rfl
         | some csc =>
           have kc := Reached.kept h.prog reach hs
-          simp only [Option.map_some, onto_d]
+          simp only [Option.map_some, readingD]
           exact refineArguments_onto P h kc pt _ (fun y hy t ht =>
             restcov t (fnArgument_sub hf y.1 (located_mem _ _ _ _ _ _ y hy) t ht))
       | _ => rfl
 
 theorem rawArgsOf_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    rawArgsOf (onto (read p m).program sc) ((read p m).inventory pr l3) sc.d =
+    rawArgsOf (reading (read p m).program sc) ((read p m).inventory pr l3) sc.d =
       rawArgsOf sc (Inventory.ofProgram pr l3 p) sc.d := by
   unfold rawArgsOf
   refine EntryChange.append_agree (EntryChange.flatMap_agree fun x hx => ?_) (EntryChange.flatMap_agree fun y hy => ?_)
@@ -848,7 +849,7 @@ theorem resolved_fns (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p 
       have shape : EntryShape sc.d xs := hout xs rfl
       have raw : RawCov sc xs := entries_cov P.C h shape
       dsimp only
-      refine keeps_weaken ((carried_ok (fns_carried P) P.C P.L _).2.2 sc (good_base h) none e.site _ xs)
+      refine keeps_weaken ((carried_ok (fns_carried P) P.C P.L _).2.2 sc (Kept.prog h) none e.site _ xs)
         fun res hres ys hy => ?_
       exact hres h raw (entries_hold (fns_carried P) shape) ys hy
   exact (safe [] (fun _ _ _ h => nomatch h)).2
@@ -856,14 +857,14 @@ theorem resolved_fns (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p 
 theorem entryOne_onto (P : Prem pr l3 p m u0) {sc isc : NameScope} (h : Kept pr l3 p m sc)
     (kb : Kept pr l3 p m isc) {i : DeclView} (bsd : isc.d = i) (app : List XArg)
     {e : Modules.BindEntry} (he : e ∈ sc.d.entries) :
-    entryOne (onto (read p m).program sc) (onto (read p m).program isc) i app e =
+    entryOne (reading (read p m).program sc) (reading (read p m).program isc) i app e =
       entryOne sc isc i app e := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have ecov : ∀ w ∈ [entryItem e], ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := fun w hw => by
     obtain rfl := List.mem_singleton.mp hw
     exact entry_cov fmt h _ (List.mem_map.mpr ⟨e, he, rfl⟩)
-  have res : (resolveFns (onto (read p m).program sc) none e.site [entryItem e]).run' [] =
+  have res : (resolveFns (reading (read p m).program sc) none e.site [entryItem e]).run' [] =
       (resolveFns sc none e.site [entryItem e]).run' [] :=
     run'_congr (args_agree P.L fmt sp h none e.site ecov).2.1
   unfold entryOne
@@ -890,7 +891,7 @@ theorem entryOne_onto (P : Prem pr l3 p m u0) {sc isc : NameScope} (h : Kept pr 
               (fun k n args o e' => fa k n args o (e' ▸ List.mem_cons_self))]
 
 theorem entryFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    entryFaults (onto (read p m).program sc) sc.d = entryFaults sc sc.d := by
+    entryFaults (reading (read p m).program sc) sc.d = entryFaults sc sc.d := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   unfold entryFaults
@@ -903,7 +904,7 @@ theorem entryFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
     have bcov : SourceRecord.roleCovered sc.f (p.view sc.f) (bindUse q sc.d.site) = true :=
       nominal_covered rfl rfl rfl gcov
     have flat : ∀ w ∈ args, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := fun w hw => tokCov_of (tcov w hw)
-    have hx : (expandArgs (onto (read p m).program sc) none sc.d.site args).1 =
+    have hx : (expandArgs (reading (read p m).program sc) none sc.d.site args).1 =
         (expandArgs sc none sc.d.site args).1 :=
       congrArg Prod.fst (args_agree P.L fmt sp h none _ flat).1
     rw [lookup_onto P.L h bcov]

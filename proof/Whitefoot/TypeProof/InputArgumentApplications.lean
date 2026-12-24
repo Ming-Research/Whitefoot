@@ -11,6 +11,7 @@ or a header the lookups' key identities share. -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading)
 open Modules (ModId FileId DeclView DeclRef Site WTok)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
@@ -77,15 +78,15 @@ theorem named_agree (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
     (dom : u.domain.moduleDomains = [.typeName]) {found : Found}
     (hl : lookup sc u = .ok found) {id : DeclId} {ts : List Ty} {cs : List CArg}
     {fs : List FnTy} (e : namedTy found [] sc = .named id ts cs fs) :
-    L3.nominalHeader (onto (read p m).program sc) id = L3.nominalHeader sc id ∧
-      L3.nominalParamsOf (onto (read p m).program sc) id = L3.nominalParamsOf sc id := by
+    L3.nominalHeader (reading (read p m).program sc) id = L3.nominalHeader sc id ∧
+      L3.nominalParamsOf (reading (read p m).program sc) id = L3.nominalParamsOf sc id := by
   have hk := named_key P h cov dom hl e
   obtain ⟨n, f, d, ret, rfl⟩ := h
   cases id with
   | program k nm =>
     refine ⟨?_, paramsOf_agree P.C P.L P.E P.hm hk n f d⟩
     unfold L3.nominalHeader
-    rw [show L3.constructionHeader (onto (read p m).program (NameScope.of pr l3 p n f d)) (.program k nm) =
+    rw [show L3.constructionHeader (reading (read p m).program (NameScope.of pr l3 p n f d)) (.program k nm) =
       L3.constructionHeader (NameScope.of pr l3 p n f d) (.program k nm) from
         header_any P.C P.L P.E P.hm hk n f d]
   | _ => exact ⟨rfl, rfl⟩
@@ -114,7 +115,7 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
     {pt : Point} {site : Site} {q : Modules.Path} {k : Nat} {items : List Modules.TyW}
     (cq : TokCov sc.f (p.view sc.f) (.name q k))
     (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    typeApplicationFault (onto (read p m).program sc) pt site q items =
+    typeApplicationFault (reading (read p m).program sc) pt site q items =
       typeApplicationFault sc pt site q items := by
   have cu := name_covered cq pt site
   have cg := group_tok cq none default
@@ -141,7 +142,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
     {pt : Point} {site : Site} {q : Modules.Path} {k : Nat} {items : List Modules.TyW}
     (cq : TokCov sc.f (p.view sc.f) (.name q k))
     (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    typeApplicationBounds (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) pt site q items =
+    typeApplicationBounds (boundCx (reading (read p m).program sc) ((read p m).inventory pr l3)) pt site q items =
       typeApplicationBounds (boundCx sc (Inventory.ofProgram pr l3 p)) pt site q items := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
@@ -149,11 +150,11 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
   have cg := group_tok cq none default
   have hx := judgedArgs_onto P.L fmt sp h pt site cov
   have hpe : sc.p = p := h.p_eq
-  have R : InputTyping.Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
+  have R : InputTyping.Reads (key p m) (reading (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
-  have hb : boundsOf (onto (read p m).program sc) (onto (read p m).program sc).d = boundsOf sc sc.d :=
+  have hb : boundsOf (reading (read p m).program sc) (reading (read p m).program sc).d = boundsOf sc sc.d :=
     R.bounds
   unfold typeApplicationBounds boundCx
   dsimp only
@@ -175,11 +176,11 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
           obtain ⟨n, f, d, ret, rfl⟩ := h
           exact judged_known P.C P.L ret
             (fun w hw tok ht => tokCov_covered hpe (cov w hw tok ht)) xs hxs
-        have bf : ∀ ps, boundFaults (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) site ps xs =
+        have bf : ∀ ps, boundFaults (boundCx (reading (read p m).program sc) ((read p m).inventory pr l3)) site ps xs =
             boundFaults (boundCx sc (Inventory.ofProgram pr l3 p)) site ps xs := by
           intro ps
-          have e : boundCx (onto (read p m).program sc) ((read p m).inventory pr l3) =
-              InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
+          have e : boundCx (reading (read p m).program sc) ((read p m).inventory pr l3) =
+              InputTyping.lift (reading (read p m).program sc) ((read p m).inventory pr l3)
                 (boundCx sc (Inventory.ofProgram pr l3 p)) := by
             simp only [boundCx, InputTyping.lift, hb]
           rw [e]
@@ -191,7 +192,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
 
 /-- FN-3 and FN-2 condition 1 at every head of every root agree in a kept scope. -/
 theorem applicationFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    applicationFaults (onto (read p m).program sc) sc.d = applicationFaults sc sc.d := by
+    applicationFaults (reading (read p m).program sc) sc.d = applicationFaults sc sc.d := by
   have fmt := P.C.source
   have rc := roots_cov P h
   unfold applicationFaults
@@ -232,7 +233,7 @@ theorem applicationFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kep
 
 /-- FN-2 condition 2 at every head of every root agrees in a kept scope. -/
 theorem applicationBoundFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    applicationBoundFaults (onto (read p m).program sc) ((read p m).inventory pr l3) sc.d =
+    applicationBoundFaults (reading (read p m).program sc) ((read p m).inventory pr l3) sc.d =
       applicationBoundFaults sc (Inventory.ofProgram pr l3 p) sc.d := by
   have fmt := P.C.source
   have rc := roots_cov P h

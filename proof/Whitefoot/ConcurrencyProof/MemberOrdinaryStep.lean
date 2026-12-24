@@ -41,7 +41,7 @@ theorem replacement (hd : d ∈ (v.setStrand b).strands) :
     exact .inr ⟨hx, by simpa using different⟩
 
 theorem Index.replace (idx : Index v) (ha : a ∈ v.strands) (id : b.id = a.id)
-    (member : b.member = a.member) (frames : ∀ f ∈ b.frames, Known v f.origin) :
+    (member : b.member = a.member) (frames : ∀ f ∈ b.frames, Lineage.Reserved v f.origin) :
     Index (v.setStrand b) := by
   have unchanged (d : Strand P) (mem : d ∈ (v.setStrand b).strands) :
       ∃ e ∈ v.strands, d.id = e.id ∧ d.member = e.member := by
@@ -107,7 +107,7 @@ structure Resume (m u : Machine P) (a : Strand P) (v : Machine P) (b : Strand P)
   id : b.id = a.id
   member : b.member = a.member
   within : b.within = a.within
-  frames : ∀ f ∈ b.frames, Known v f.origin
+  frames : ∀ f ∈ b.frames, Lineage.Reserved v f.origin
   ok : StrandOK m b
   pending : ∀ p ∈ b.pending, Owed m v b p
   exclusive : ∀ d ∈ u.strands, ∀ o, o ∈ b.holding → o ∈ d.holding → b.id = d.id
@@ -198,10 +198,6 @@ theorem Current.finish (cur : Current m u a) (stage : Stage m u a v)
         resume.member.trans plain⟩
     · exact ⟨d, idx.lookup _ (untouched (stage.keep d mem) eq), plain⟩
 
-theorem Known.later (known : Known u x)
-    (later : ∀ y, (u.counts y).started ≤ (v.counts y).started) : Known v x :=
-  fun y i pre => Nat.lt_of_lt_of_le (known y i pre) (later y)
-
 theorem Index.data (idx : Index u) (strands : v.strands = u.strands)
     (members : v.members = u.members)
     (later : ∀ y, (u.counts y).started ≤ (v.counts y).started)
@@ -209,11 +205,11 @@ theorem Index.data (idx : Index u) (strands : v.strands = u.strands)
   refine ⟨?_, ?_, ?_, ?_, ?_, objects⟩
   · simpa only [Machine.strand?, strands] using idx.lookup
   · rw [strands]
-    exact fun a ha => (idx.ids a ha).later later
+    exact fun a ha => FrameStep.reservedGrow (idx.ids a ha) later
   · rw [strands]
-    exact fun a ha f hf => (idx.frames a ha f hf).later later
+    exact fun a ha f hf => FrameStep.reservedGrow (idx.frames a ha f hf) later
   · rw [members]
-    exact fun y k mem => (idx.members y k mem).later later
+    exact fun y k mem => FrameStep.reservedGrow (idx.members y k mem) later
   · simpa only [Compatible, IsContext, Machine.strand?, strands, members] using idx.apart
 
 theorem Built.counts {new : Option ObjId} (h : Built m u a v new) (x : StrandId) :

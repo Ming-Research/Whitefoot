@@ -93,29 +93,9 @@ theorem noHost (xs : List Access) : (xs.map fun _ => Effect.shared).count .host 
 
 /-! ## The step of a strand that runs a row -/
 
-/-- The machine after a row's accesses, before its control. -/
-def afterRow (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) : Machine P :=
-  (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)
-
-theorem afterRow_strands (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) :
-    (afterRow m y t evs).strands = m.strands := by
-  unfold afterRow
-  rw [Machine.noteClaims_strands, Machine.emit_strands]
-
-theorem afterRow_strand (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (x : StrandId) :
-    (afterRow m y t evs).strand? x = m.strand? x := by
-  unfold Machine.strand?
-  rw [afterRow_strands]
-
-theorem afterRow_counts (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (o : StrandId) :
-    (afterRow m y t evs).counts o = m.counts o := by
-  unfold afterRow
-  rw [Strands.noteClaims_counts, Machine.emit_counts]
-  rfl
-
 theorem afterRow_members (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) :
-    (afterRow m y t evs).members = m.members := by
-  unfold afterRow
+    (m.afterRow y t evs).members = m.members := by
+  unfold Machine.afterRow
   obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
     (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
   rw [e]
@@ -141,8 +121,8 @@ theorem noteClaims_handles : ∀ (xs : List Access) (m : Machine P) (o : ObjId),
            · simp only [obj?_setObj_other m _ e])
 
 theorem afterRow_handles (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (o : ObjId) :
-    ((afterRow m y t evs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0) := by
-  unfold afterRow
+    ((m.afterRow y t evs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0) := by
+  unfold Machine.afterRow
   rw [noteClaims_handles, HeldLive.obj?_emit]
   rfl
 
@@ -157,14 +137,15 @@ theorem stepRow (going : m.ended = none) (hs : m.strand? st.id = some st) (activ
     (owes : st.pending = []) (mode : st.mode = .run) (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl) :
     stepStrand c env.unordered m st.id =
-      applyControl env.unordered (afterRow m st.id t evs) { st with steps := st.steps + 1 } f callers ctl
+      applyControl env.unordered (m.afterRow st.id t evs) { st with steps := st.steps + 1 } f callers ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
   cases st
   dsimp only at hs active owes mode top
   subst active owes mode top
   simp only [Strand.reach] at row
   unfold stepStrand
-  simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte, rowStep, Strand.reach, row, afterRow]
+  simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte, rowStep, Strand.reach, row,
+    Machine.afterRow]
 
 theorem stepAt_next {env : Env} (h : stepAt c env m (.strand s) = some m') :
     ∃ m₁ e, stepStrand c env m s = .next m₁ e ∧ stepInTurn env m s e = true ∧ m' = commit m₁ e := by
@@ -318,7 +299,7 @@ theorem row (h : Pair Z A T o m n [] m n) (hy : T y) {r : StrandReach} {code : R
     {evs : List RowEvent} {ctl : Control P} (run : execRow r code m.store [] = .ok t evs ctl)
     (named : ∀ x ∈ RowEvent.accesses evs, Z x.place) :
     ∃ u, execRow r code n.store [] = .ok u evs ctl ∧
-      Pair Z A T o m n (evs.map RowEvent.toEvKind) (afterRow m y t evs) (afterRow n y u evs) := by
+      Pair Z A T o m n (evs.map RowEvent.toEvKind) (m.afterRow y t evs) (n.afterRow y u evs) := by
   obtain ⟨u, run', ta, ua, keep⟩ := rowAlike code run fun z hz => h.agree.places _ (named z hz)
   have p := (h.silent (h.agree.stores ta ua keep) rfl rfl).emit hy (evs.map RowEvent.toEvKind)
   exact ⟨u, run', p.silent (p.agree.noteClaims (RowEvent.accesses evs)) (SelfTransfer.TransferRow.trace_note _ _)
@@ -454,18 +435,18 @@ theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowE
   obtain rfl : st.id = s := Machine.strand?_id hs
   have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
-  have hn : StrandStep.next (FrameSample.called (afterRow m st.id t evs) { st with steps := st.steps + 1 } f callers
-      ((afterRow m st.id t evs).counts f.origin) entry args dests resume)
+  have hn : StrandStep.next (FrameSample.called (m.afterRow st.id t evs) { st with steps := st.steps + 1 } f callers
+      ((m.afterRow st.id t evs).counts f.origin) entry args dests resume)
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next m₁ e := hn
   obtain ⟨rfl, rfl⟩ := StrandStep.next.inj hn
-  have here : ((afterRow m st.id t evs).strand? st.id).isSome = true := by
-    rw [afterRow_strand, hs]
+  have here : ((m.afterRow st.id t evs).strand? st.id).isSome = true := by
+    rw [Machine.afterRow_strand?, hs]
     rfl
   obtain ⟨t', run, left⟩ := (Pair.self im.record (· = st.id) f.origin).row (y := st.id) rfl row
     fun _ _ => trivial
   obtain rfl : t = t' := (RowResult.ok.inj (row.symm.trans run)).1
   have kinds := (left.called (st := { st with steps := st.steps + 1 }) (callers := callers)
-    (k := (afterRow m st.id t evs).counts f.origin) (entry := entry) (args := args) (dests := dests)
+    (k := (m.afterRow st.id t evs).counts f.origin) (entry := entry) (args := args) (dests := dests)
     (resume := resume) here trivial).kinds
   have p := Pair.start im inn ag
   rw [ho] at p
@@ -473,15 +454,15 @@ theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowE
     named_of kinds (List.mem_append_left _ (FrameReads.access_kind hx))
   have same := p.agree.counts
   have q := p.called (st := { st with steps := st.steps + 1 }) (callers := callers)
-    (k := (afterRow m st.id t evs).counts f.origin) (entry := entry) (args := args) (dests := dests)
+    (k := (m.afterRow st.id t evs).counts f.origin) (entry := entry) (args := args) (dests := dests)
     (resume := resume) here (born
-      (by rw [afterRow_counts]; exact (FrameStep.Rel.refl (s := st.id) im).freshCall f.origin)
-      (called_mem (m := afterRow m st.id t evs) (st := { st with steps := st.steps + 1 }) (callers := callers)
+      (by rw [Machine.afterRow_counts]; exact (FrameStep.Rel.refl (s := st.id) im).freshCall f.origin)
+      (called_mem (m := m.afterRow st.id t evs) (st := { st with steps := st.steps + 1 }) (callers := callers)
         (entry := entry) (args := args) (dests := dests) (resume := resume)))
   refine q.repeats (added := []) rfl ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
   · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
-    show StrandStep.next (FrameSample.called (afterRow n st.id u evs) { st with steps := st.steps + 1 } f callers
-      ((afterRow n st.id u evs).counts f.origin) entry args dests resume) _ = _
+    show StrandStep.next (FrameSample.called (n.afterRow st.id u evs) { st with steps := st.steps + 1 } f callers
+      ((n.afterRow st.id u evs).counts f.origin) entry args dests resume) _ = _
     rw [← same]
   · rw [noHost] at hi
     exact absurd hi (Nat.not_lt_zero _)
@@ -569,8 +550,8 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
   rw [stepRow going hs active owes mode top row] at hn
   have hn : sharedStep { st with steps := st.steps + 1 } f callers next
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
-      (share (afterRow m st.id t evs) st.id st.writes x (st.reached dest)) = .next m₁ e := hn
-  cases ok : share (afterRow m st.id t evs) st.id st.writes x (st.reached dest) with
+      (share (m.afterRow st.id t evs) st.id st.writes x (st.reached dest)) = .next m₁ e := hn
+  cases ok : share (m.afterRow st.id t evs) st.id st.writes x (st.reached dest) with
   | error w =>
     rw [ok] at hn
     cases hn
@@ -597,7 +578,7 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
       ok (by rw [afterRow_handles, afterRow_handles]; exact handles)
     have q := p.setStrand { st with steps := st.steps + 1, frames := { f with point := next } :: callers } rfl (by
       show (m₂.strands.find? (·.id == st.id)).isSome = true
-      rw [strands, afterRow_strands]
+      rw [strands, Machine.afterRow_strands]
       show (m.strand? st.id).isSome = true
       rw [hs]
       rfl)
@@ -613,7 +594,7 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
     refine q.repeats (added := []) rfl ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
     · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
       show sharedStep { st with steps := st.steps + 1 } f callers next _
-        (share (afterRow n st.id u evs) st.id st.writes x (st.reached dest)) = _
+        (share (n.afterRow st.id u evs) st.id st.writes x (st.reached dest)) = _
       rw [okn]
       rfl
     · rw [noHost] at hi
@@ -723,20 +704,20 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
   obtain rfl : st.id = s := Machine.strand?_id hs
   have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
-  have hn : StrandStep.next (FrameSample.launched (afterRow m st.id t evs) { st with steps := st.steps + 1 } f
-      callers ((afterRow m st.id t evs).counts f.origin)
-      (f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) entry args dest next walk)
+  have hn : StrandStep.next (FrameSample.launched (m.afterRow st.id t evs) { st with steps := st.steps + 1 } f
+      callers ((m.afterRow st.id t evs).counts f.origin)
+      (f.origin ++ [((m.afterRow st.id t evs).counts f.origin).started]) entry args dest next walk)
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next m₁ e := hn
   obtain ⟨rfl, rfl⟩ := StrandStep.next.inj hn
-  have here : ((afterRow m st.id t evs).strand? st.id).isSome = true := by
-    rw [afterRow_strand, hs]
+  have here : ((m.afterRow st.id t evs).strand? st.id).isSome = true := by
+    rw [Machine.afterRow_strand?, hs]
     rfl
   obtain ⟨t', run, left⟩ := (Pair.self im.record (· = st.id) f.origin).row (y := st.id) rfl row
     fun _ _ => trivial
   obtain rfl : t = t' := (RowResult.ok.inj (row.symm.trans run)).1
   have kinds := (left.launched (st := { st with steps := st.steps + 1 }) (callers := callers)
-    (k := (afterRow m st.id t evs).counts f.origin)
-    (child := f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) (entry := entry) (args := args)
+    (k := (m.afterRow st.id t evs).counts f.origin)
+    (child := f.origin ++ [((m.afterRow st.id t evs).counts f.origin).started]) (entry := entry) (args := args)
     (dest := dest) (next := next) (walk := walk) here trivial).kinds
   have p := Pair.start im inn ag
   rw [ho] at p
@@ -744,34 +725,34 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
     named_of kinds (List.mem_append_left _ (FrameReads.access_kind hx))
   have same := p.agree.counts
   have q := p.launched (st := { st with steps := st.steps + 1 }) (callers := callers)
-    (k := (afterRow m st.id t evs).counts f.origin)
-    (child := f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) (entry := entry) (args := args)
+    (k := (m.afterRow st.id t evs).counts f.origin)
+    (child := f.origin ++ [((m.afterRow st.id t evs).counts f.origin).started]) (entry := entry) (args := args)
     (dest := dest) (next := next) (walk := walk) here (born
-      (by rw [afterRow_counts]; exact (FrameStep.Rel.refl (s := st.id) im).freshChild f.origin)
-      (launched_mem (m := afterRow m st.id t evs) (st := { st with steps := st.steps + 1 }) (f := f)
-        (callers := callers) (k := (afterRow m st.id t evs).counts f.origin) (entry := entry) (args := args)
+      (by rw [Machine.afterRow_counts]; exact (FrameStep.Rel.refl (s := st.id) im).freshChild f.origin)
+      (launched_mem (m := m.afterRow st.id t evs) (st := { st with steps := st.steps + 1 }) (f := f)
+        (callers := callers) (k := (m.afterRow st.id t evs).counts f.origin) (entry := entry) (args := args)
         (dest := dest) (next := next) (walk := walk)))
   have counts : m.counts f.origin = n.counts f.origin := by
-    rw [afterRow_counts, afterRow_counts] at same
+    rw [Machine.afterRow_counts, Machine.afterRow_counts] at same
     exact same
-  have noL : (afterRow m st.id t evs).strand?
-      (f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) = none := by
-    rw [afterRow_strand, afterRow_counts]
+  have noL : (m.afterRow st.id t evs).strand?
+      (f.origin ++ [((m.afterRow st.id t evs).counts f.origin).started]) = none := by
+    rw [Machine.afterRow_strand?, Machine.afterRow_counts]
     exact freshStrand im _ (Nat.le_refl _)
-  have noR : (afterRow n st.id u evs).strand?
-      (f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) = none := by
-    rw [afterRow_strand, afterRow_counts, counts]
+  have noR : (n.afterRow st.id u evs).strand?
+      (f.origin ++ [((m.afterRow st.id t evs).counts f.origin).started]) = none := by
+    rw [Machine.afterRow_strand?, Machine.afterRow_counts, counts]
     exact freshStrand inn _ (Nat.le_refl _)
-  have ne : f.origin ++ [((afterRow m st.id t evs).counts f.origin).started] ≠ st.id := by
+  have ne : f.origin ++ [((m.afterRow st.id t evs).counts f.origin).started] ≠ st.id := by
     intro eq
     rw [eq] at noL
     rw [noL] at here
     cases here
   refine q.repeats (added := []) rfl ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
   · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
-    show StrandStep.next (FrameSample.launched (afterRow n st.id u evs) { st with steps := st.steps + 1 } f
-      callers ((afterRow n st.id u evs).counts f.origin)
-      (f.origin ++ [((afterRow n st.id u evs).counts f.origin).started]) entry args dest next walk) _ = _
+    show StrandStep.next (FrameSample.launched (n.afterRow st.id u evs) { st with steps := st.steps + 1 } f
+      callers ((n.afterRow st.id u evs).counts f.origin)
+      (f.origin ++ [((n.afterRow st.id u evs).counts f.origin).started]) entry args dest next walk) _ = _
     rw [← same]
   · rw [noHost] at hi
     exact absurd hi (Nat.not_lt_zero _)

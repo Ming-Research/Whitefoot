@@ -228,10 +228,10 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
       obtain ⟨now, _, _, notEnd⟩ := rows t f fs store evs ctl look mode hp hf row
       have plain := ReplaySteps.checkedControl (names t f fs store evs ctl look mode hp hf row)
       have found : ∀ X : Strand P,
-          m₂.strands = Strands.setL (ReplaySteps.rowMachine x t.id store evs).strands X → X.id = t.id →
+          m₂.strands = Strands.setL (x.afterRow t.id store evs).strands X → X.id = t.id →
           (commit m₂ e).strand? z = some X := by
         intro X eq id
-        rw [ReplaySteps.rowMachine_strands] at eq
+        rw [Machine.afterRow_strands] at eq
         exact ReplaySteps.found look (id.trans tid) eq
       have dests := D.plain
       have bottom := D.bottom
@@ -240,13 +240,13 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
       · obtain ⟨r, rfl⟩ := isRet
         rcases ReplaySteps.ret_member (st := { t with steps := t.steps + 1 }) ok.member move with
             same | ⟨_, res, eq⟩ | ⟨g, rest, eqc, eq⟩
-        · rw [ReplaySteps.rowMachine_strands] at same
+        · rw [Machine.afterRow_strands] at same
           exact ⟨t, (strand?_congr same z).trans look, D⟩
         · exact ⟨_, found _ eq rfl, ⟨fun g hg => (by cases hg), trivial⟩⟩
         · subst eqc
           exact ⟨_, found _ eq rfl, ⟨fun g' hg => dests g' (List.mem_cons_of_mem _ hg), bottom⟩⟩
       · obtain ⟨E, hE⟩ := ReplayEffects.controlEffect_some f
-          ((ReplaySteps.rowMachine x t.id store evs).counts f.origin) now notEnd
+          ((x.afterRow t.id store evs).counts f.origin) now notEnd
           (fun r h => isRet ⟨r, h⟩)
         obtain ⟨strands, _⟩ := ReplayEffects.local_moves (env := env.solo) (fun _ _ => rfl) hE move
         obtain ⟨pre, h, top, last, named⟩ := effect_dests hE plain

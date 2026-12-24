@@ -222,6 +222,26 @@ def retained (p : Modules.Program) (m n : ModId) (f : FileId) (d : DeclView) : P
   (n = m ∧ (f, d) ∈ moduleDecls p m) ∨
   (n ∈ (read p m).interfaces ∧ (f, d) ∈ interfaceDecls p n)
 
+/-- A scope of the original program at a declaration the input keeps. -/
+def Kept (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (sc : NameScope) : Prop :=
+  ∃ n f d, retained p m n f d ∧ sc = NameScope.of pr l3 p n f d
+
+/-- A scope that reads the original program. -/
+def InProgram (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (sc : NameScope) : Prop :=
+  sc.pr = pr ∧ sc.l3 = l3 ∧ sc.p = p
+
+section KeptFields
+variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {sc : NameScope}
+  (h : Kept pr l3 p m sc)
+include h
+theorem Kept.pr_eq : sc.pr = pr := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
+theorem Kept.l3_eq : sc.l3 = l3 := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
+theorem Kept.p_eq : sc.p = p := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
+theorem Kept.ret : retained p m sc.m sc.f sc.d := by obtain ⟨_, _, _, r, rfl⟩ := h; exact r
+theorem Kept.prog : InProgram pr l3 p sc := ⟨h.pr_eq, h.l3_eq, h.p_eq⟩
+end KeptFields
+
 /-- Compare scopes by the module, declaring file and declaration. A
 function with a separate body still resolves to its interface header. -/
 structure Lookups (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where

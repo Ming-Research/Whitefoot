@@ -18,6 +18,7 @@ the record and a request's interface (`PathReads`). -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading)
 open Modules (ModId FileId DeclRef DeclView Generic)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {u0 : Modules.BoundUnit}
@@ -104,7 +105,7 @@ theorem member_no_target (fmt : SourceFormat p) {sc : NameScope} (hp : sc.p = p)
 /-- A function argument's callee: its lookup in the function role agrees in
 both programs, and what it finds is kept. -/
 def FnHead (p : Modules.Program) (m : ModId) (sc : NameScope) (q : Modules.Path) : Prop :=
-  ∀ pt s, Kernel.lookup (onto (read p m).program sc) (fnArgUse q pt s) = Kernel.lookup sc (fnArgUse q pt s) ∧
+  ∀ pt s, Kernel.lookup (reading (read p m).program sc) (fnArgUse q pt s) = Kernel.lookup sc (fnArgUse q pt s) ∧
     ∀ r cd cls, Kernel.lookup sc (fnArgUse q pt s) = .ok (.target (.decl r cd) cls) → Reached p m r cd
 
 theorem fnHead_cov (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path}
@@ -359,7 +360,7 @@ theorem constRoots_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m �
 theorem expand_at (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     {sc : NameScope} (h : Kept pr l3 p m sc) {r : DeclRef} {cd : DeclView} (reach : Reached p m r cd)
     {csc : NameScope} (loc : Kernel.scopeOf sc r cd = some csc) :
-    expandParams (onto (read p m).program csc) cd.header.generics = expandParams csc cd.header.generics := by
+    expandParams (reading (read p m).program csc) cd.header.generics = expandParams csc cd.header.generics := by
   have nd : csc.d = cd := (FullArguments.source_key loc).1
   have nk := reach.kept h.prog loc
   obtain ⟨n', f', d', ret', rfl⟩ := nk
@@ -370,7 +371,7 @@ theorem expand_at (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
 theorem nominalParams_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {pt : Point}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (groupUse q none default) = true) :
-    nominalParams (onto (read p m).program sc) q pt = nominalParams sc q pt := by
+    nominalParams (reading (read p m).program sc) q pt = nominalParams sc q pt := by
   have cov' : SourceRecord.roleCovered sc.f (p.view sc.f)
       { typeNameUse q pt default with admits := .interface :: (typeNameUse q pt default).admits } = true :=
     nominal_covered rfl rfl rfl cov
@@ -396,7 +397,7 @@ theorem nominalParams_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : E
 theorem functionParams_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} (hd : FnHead p m sc q)
     (pt : Point) (s : Modules.Site) :
-    functionParams (onto (read p m).program sc) (fnArgUse q pt s) = functionParams sc (fnArgUse q pt s) := by
+    functionParams (reading (read p m).program sc) (fnArgUse q pt s) = functionParams sc (fnArgUse q pt s) := by
   obtain ⟨hl, hr⟩ := hd pt s
   unfold functionParams
   rw [hl]
@@ -420,8 +421,8 @@ theorem functionParams_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : 
 
 theorem position_bound (L : Lookups pr l3 p m) (fmt : SourceFormat p) {sc : NameScope}
     (h : Kept pr l3 p m sc) (j : Nat) :
-    bindingConst (FullArguments.bound (read p m).program) (onto (read p m).program sc) j =
-      (bindingConst (FullArguments.bound p) sc j).map fun x => (onto (read p m).program x.1, x.2) := by
+    bindingConst (FullArguments.bound (read p m).program) (reading (read p m).program sc) j =
+      (bindingConst (FullArguments.bound p) sc j).map fun x => (reading (read p m).program x.1, x.2) := by
   obtain ⟨n, f, d, ret, rfl⟩ := h
   have kb : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, ret, rfl⟩
   obtain ⟨hf, hd⟩ := mem_moduleDecls (retained_decl ret)
@@ -476,7 +477,7 @@ theorem position_kept (L : Lookups pr l3 p m) (fmt : SourceFormat p) :
 /-! ## Slots -/
 
 /-- A slot read in another program. -/
-def ontoSlot (q : Modules.Program) (s : ConstSlot) : ConstSlot := { s with source := onto q s.source }
+def ontoSlot (q : Modules.Program) (s : ConstSlot) : ConstSlot := { s with source := reading q s.source }
 
 /-- The restricted program's slots are the original's read in it, each from a
 kept scope. -/
@@ -510,15 +511,15 @@ theorem zip_map_right' {α β : Type} (g : α → β) :
 theorem stepSlot_onto (L : Lookups pr l3 p m) (fmt : SourceFormat p) {sc : NameScope}
     (h : Kept pr l3 p m sc) (pt : Point) (parent : Modules.Site) (root head : Nat) (ps : List XParam)
     (j : Nat) {step : ConstStep} (hk : ∀ t src k, step = .binding t src k → Kept pr l3 p m src) :
-    stepSlot (onto (read p m).program sc) pt parent root head ps j (stepOnto (read p m).program step) =
+    stepSlot (reading (read p m).program sc) pt parent root head ps j (stepOnto (read p m).program step) =
       (stepSlot sc pt parent root head ps j step).map (ontoSlot (read p m).program) := by
   cases step with
   | direct tok c => rfl
   | other => rfl
   | binding tok src k =>
     have hs := hk tok src k rfl
-    have e : bindingConst (FullArguments.bound (onto (read p m).program sc).p) (onto (read p m).program src) k =
-        (bindingConst (FullArguments.bound sc.p) src k).map fun x => (onto (read p m).program x.1, x.2) := by
+    have e : bindingConst (FullArguments.bound (reading (read p m).program sc).p) (reading (read p m).program src) k =
+        (bindingConst (FullArguments.bound sc.p) src k).map fun x => (reading (read p m).program x.1, x.2) := by
       rw [h.p_eq]
       exact position_bound L fmt hs k
     simp only [stepOnto, stepSlot, e]
@@ -549,7 +550,7 @@ theorem applicationSlots_ok (L : Lookups pr l3 p m) (fmt : SourceFormat p) {sc :
     (h : Kept pr l3 p m sc) (pt : Point) (parent : Modules.Site) (root head : Nat) (ps : List XParam)
     (items : List Modules.TyW)
     (cov : ∀ w ∈ items, SourceRecord.tokensCovered sc.f (p.view sc.f) w = true) :
-    SlotsOf pr l3 p m (applicationSlots (onto (read p m).program sc) pt parent root head ps items)
+    SlotsOf pr l3 p m (applicationSlots (reading (read p m).program sc) pt parent root head ps items)
       (applicationSlots sc pt parent root head ps items) := by
   have kept : ∀ (j : Nat) (step : ConstStep),
       (j, step) ∈ Modules.indexed (Kernel.constSteps sc pt (head + 1) items) →
@@ -600,7 +601,7 @@ theorem slotsAt_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
     {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site) (root head : Nat)
     {tok : Modules.WTok} {rest : Modules.TyW} (ho : TokOK p m sc tok)
     (hc : ∀ t ∈ rest, TokCov sc.f (p.view sc.f) t) :
-    SlotsOf pr l3 p m (slotsAt (onto (read p m).program sc) pt site root head tok rest)
+    SlotsOf pr l3 p m (slotsAt (reading (read p m).program sc) pt site root head tok rest)
       (slotsAt sc pt site root head tok rest) := by
   have items_cov : ∀ k items r, takeItems (rest.length + 1) k rest = some (items, r) →
       ∀ w ∈ items, SourceRecord.tokensCovered sc.f (p.view sc.f) w = true := by
@@ -652,16 +653,16 @@ theorem slotsIn_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
     (site : Modules.Site) (root : Nat) :
     ∀ (rest : Modules.TyW) (tok : Modules.WTok) (head : Nat), TokOK p m sc tok →
       (∀ t ∈ rest, TokCov sc.f (p.view sc.f) t) →
-      SlotsOf pr l3 p m (slotsIn (onto (read p m).program sc) pt site root head (tok :: rest))
+      SlotsOf pr l3 p m (slotsIn (reading (read p m).program sc) pt site root head (tok :: rest))
         (slotsIn sc pt site root head (tok :: rest))
   | [], tok, head, ho, hc => by
-    show SlotsOf pr l3 p m (slotsAt (onto (read p m).program sc) pt site root head tok [] ++ [])
+    show SlotsOf pr l3 p m (slotsAt (reading (read p m).program sc) pt site root head tok [] ++ [])
       (slotsAt sc pt site root head tok [] ++ [])
     exact SlotsOf.append (slotsAt_ok C L E h pt site root head ho hc) SlotsOf.nil
   | x :: rest, tok, head, ho, hc => by
     show SlotsOf pr l3 p m
-      (slotsAt (onto (read p m).program sc) pt site root head tok (x :: rest) ++
-        slotsIn (onto (read p m).program sc) pt site root (head + 1) (x :: rest))
+      (slotsAt (reading (read p m).program sc) pt site root head tok (x :: rest) ++
+        slotsIn (reading (read p m).program sc) pt site root (head + 1) (x :: rest))
       (slotsAt sc pt site root head tok (x :: rest) ++ slotsIn sc pt site root (head + 1) (x :: rest))
     exact SlotsOf.append (slotsAt_ok C L E h pt site root head ho hc)
       (slotsIn_ok C L E hm h pt site root rest x (head + 1)
@@ -672,7 +673,7 @@ theorem slotsIn_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
 read there. -/
 theorem constSlots_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     (hm : m ∈ p.unitModules) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    SlotsOf pr l3 p m (sc.d.constSlots (onto (read p m).program sc)) (sc.d.constSlots sc) := by
+    SlotsOf pr l3 p m (sc.d.constSlots (reading (read p m).program sc)) (sc.d.constSlots sc) := by
   have rows := constRoots_ok C L hm h
   unfold Modules.DeclView.constSlots
   refine SlotsOf.flatMap _ _ _ fun x hx => ?_
@@ -688,7 +689,7 @@ theorem constSlots_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expa
 
 theorem ctermSymbolic_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc)
     (pt : Point) (site : Modules.Site) (t : Modules.CTerm) :
-    ctermSymbolic (onto (read p m).program sc) pt site t = ctermSymbolic sc pt site t := by
+    ctermSymbolic (reading (read p m).program sc) pt site t = ctermSymbolic sc pt site t := by
   cases t with
   | num _ => rfl
   | name s =>
@@ -698,7 +699,7 @@ theorem ctermSymbolic_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr
 
 theorem constNameInt_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc)
     (pt : Point) (site : Modules.Site) :
-    constNameInt (onto (read p m).program sc) pt site = constNameInt sc pt site := by
+    constNameInt (reading (read p m).program sc) pt site = constNameInt sc pt site := by
   funext s
   have cov : SourceRecord.roleCovered sc.f (p.view sc.f) (constNameUse s pt site) = true :=
     PartTypes.single_covered _ _ _ rfl
@@ -716,14 +717,14 @@ theorem constNameInt_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr 
 
 theorem const4Fault_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc)
     (pt : Point) (site : Modules.Site) (ty : Option Ty) (c : Modules.ConstW) (a : CArg) :
-    const4Fault (onto (read p m).program sc) pt site ty c a = const4Fault sc pt site ty c a := by
+    const4Fault (reading (read p m).program sc) pt site ty c a = const4Fault sc pt site ty c a := by
   unfold const4Fault
   rw [constNameInt_onto L h pt site]
 
 theorem constTermFault_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc)
     (pt : Point) (site : Modules.Site) (c : Modules.ConstW) :
-    constTermFault (onto (read p m).program sc) pt site c = constTermFault sc pt site c := by
-  have term : ctermFault (onto (read p m).program sc) pt site = ctermFault sc pt site := by
+    constTermFault (reading (read p m).program sc) pt site c = constTermFault sc pt site c := by
+  have term : ctermFault (reading (read p m).program sc) pt site = ctermFault sc pt site := by
     funext t
     cases t with
     | num _ => rfl
@@ -743,7 +744,7 @@ theorem constParamTy_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : 
 theorem ctermTy_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     (hm : m ∈ p.unitModules) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
     (site : Modules.Site) (t : Modules.CTerm) :
-    ctermTy (onto (read p m).program sc) pt site t = ctermTy sc pt site t := by
+    ctermTy (reading (read p m).program sc) pt site t = ctermTy sc pt site t := by
   cases t with
   | num _ => rfl
   | name s =>
@@ -770,15 +771,15 @@ theorem ctermTy_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
 theorem constSemantics_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     (hm : m ∈ p.unitModules) {sc : NameScope} (h : Kept pr l3 p m sc) (c : Modules.ConstW)
     (ty : Option Ty) (pt : Point) (sites : Modules.ArgumentSites) :
-    constSemantics (onto (read p m).program sc) c ty pt sites = constSemantics sc c ty pt sites := by
-  have tyEq : ∀ site t, ctermTy (onto (read p m).program sc) pt site t = ctermTy sc pt site t :=
+    constSemantics (reading (read p m).program sc) c ty pt sites = constSemantics sc c ty pt sites := by
+  have tyEq : ∀ site t, ctermTy (reading (read p m).program sc) pt site t = ctermTy sc pt site t :=
     fun site t => ctermTy_onto C L E hm h pt site t
-  have symEq : ∀ site t, ctermSymbolic (onto (read p m).program sc) pt site t = ctermSymbolic sc pt site t :=
+  have symEq : ∀ site t, ctermSymbolic (reading (read p m).program sc) pt site t = ctermSymbolic sc pt site t :=
     fun site t => ctermSymbolic_onto L h pt site t
   have faultEq : ∀ site (ty' : Option Ty) (a : CArg),
-      const4Fault (onto (read p m).program sc) pt site ty' c a = const4Fault sc pt site ty' c a :=
+      const4Fault (reading (read p m).program sc) pt site ty' c a = const4Fault sc pt site ty' c a :=
     fun site ty' a => const4Fault_onto L h pt site ty' c a
-  have symFn : ∀ site, ctermSymbolic (onto (read p m).program sc) pt site = ctermSymbolic sc pt site :=
+  have symFn : ∀ site, ctermSymbolic (reading (read p m).program sc) pt site = ctermSymbolic sc pt site :=
     fun site => funext (symEq site)
   simp only [constSemantics, tyEq, symFn, const_onto L h, faultEq, constTermFault_onto L h]
 

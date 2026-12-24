@@ -394,7 +394,7 @@ theorem near_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
       rw [here, eq]
       have more (v : Held) (y : StrandId) (ks : List EvKind)
           (quiet : ∀ k ∈ ks, Lineage.Kind f.origin [] k) : Trace f.origin [] u
-            (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks) :=
+            (({ u.afterRow st.id store evs with ended := some v } : Machine P).emit y ks) :=
         (row.trans (.same rfl)).trans (Quiet.emit _ y ks quiet).trace
       rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
       · have empty : st.id = [] := id.trans root
@@ -411,7 +411,7 @@ theorem near_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
         · cases control
         · cases control
           obtain ⟨es, grown, fine⟩ := more status st.id
-            [.hostCall fn args ((ReplaySteps.rowMachine u st.id store evs).counts f.origin).hostCalls, .ended]
+            [.hostCall fn args ((u.afterRow st.id store evs).counts f.origin).hostCalls, .ended]
             (fun k hk => by
               rcases List.mem_cons.mp hk with rfl | hk
               · trivial

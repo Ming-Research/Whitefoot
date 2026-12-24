@@ -484,7 +484,7 @@ theorem outer_steps (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : Covers
     {l : List (String × Int)} (hb : ∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) :
     ∀ e : Term, st.positionsKept d req u e = true →
       StepsLe (e.observation (posR (argFrame st a.entry (evalAll σ v st) d.params) (u.keepPosition σ d req)))
-        (e.observation (posE (envAt st v a l)))
+        (e.observation (posOf (envAt st v a l)))
   | .deref _, _ => .nil
   | .field b f, h => stepsLe_append (outer_steps hl hw hc hkept hb b h) (.field f .nil)
   | .payload b w f, h => stepsLe_append (outer_steps hl hw hc hkept hb b h) (.payload w f .nil)
@@ -493,8 +493,8 @@ theorem outer_steps (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : Covers
     obtain ⟨h1, h2⟩ := kept_index h
     refine stepsLe_append (outer_steps hl hw hc hkept hb b h1) ?_
     show StepsLe [posR (argFrame st a.entry (evalAll σ v st) d.params) (u.keepPosition σ d req) i]
-      [posE (envAt st v a l) i]
-    unfold posE
+      [posOf (envAt st v a l) i]
+    unfold posOf
     cases hz : evalInt σ.toRelSetting (envAt st v a l) i with
     | none => exact .missing
     | some z =>
@@ -530,7 +530,7 @@ theorem use_same (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
     {idx : String → Option Int} {ty : σ.Ty} {w w' : Option Owned} {projected : Bool}
     (hobs : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
       Listed σ idx o [] ty w w' projected) :
-    Same σ (u.term.observation (posE (envAt st v a l))) [] ty w w' projected := by
+    Same σ (u.term.observation (posOf (envAt st v a l))) [] ty w w' projected := by
   obtain ⟨h1, h2, _⟩ := same_parts hs
   have h := hobs _ (region_mem hb (h1.symm.trans hsel))
   rw [region_eq, ← h2, ← keep_same hs] at h
@@ -807,7 +807,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
   -- Each read the clauses ask for finds in the version what the store holds.
   have hsame : ∀ u ∈ reqs us x false, ∀ l : List (String × Int),
       (∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) →
-      Same σ (u.term.observation (posE (envAt st v a l))) [] baseTy
+      Same σ (u.term.observation (posOf (envAt st v a l))) [] baseTy
         (captureContents a.store h) (contentValue (evalAll σ v s) tv) d.mode.isSome := by
     intro u hu l hlk
     obtain ⟨req, b, hb', hs, hk⟩ := hlisted u hu
@@ -818,7 +818,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
   have observe : ∀ {W' : Owned} {projected : Bool}, target = baseTy →
       (∀ u ∈ reqs us x false, ∀ l : List (String × Int),
         (∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) →
-        Same σ (u.term.observation (posE (envAt st v a l))) [] baseTy (some W) (some W') projected) →
+        Same σ (u.term.observation (posOf (envAt st v a l))) [] baseTy (some W) (some W') projected) →
       ∀ u ∈ reqs us x false, u.sameObservation σ target (pointFrame σ st v a) W W' projected := by
     rintro W' projected rfl hall u hu
     unfold ReadUse.sameObservation
@@ -889,7 +889,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
     · have hW1' : W1 = projectRange a.store es := (Option.some.inj hW1).symm
       subst hW1'
       refine ⟨observe htb (fun u hu l hlk => ?_) u hu, fun b' es' ks' he => ?_⟩
-      · exact same_shell (obs_steps _ (posE_term (E := envAt st v a l)) _) hcount (hsame u hu l hlk)
+      · exact same_shell (obs_steps _ (posOf_step (envAt st v a l)) _) hcount (hsame u hu l hlk)
       · cases he
         exact ⟨_, rfl, shell_length V _⟩
     · rw [hv, C.projectionOf, hproj, Option.bind_some, hcapture, hcap]

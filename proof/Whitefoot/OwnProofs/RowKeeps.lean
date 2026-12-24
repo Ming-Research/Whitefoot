@@ -668,7 +668,7 @@ theorem Here.destructure {l : Leaf Ty} {bs : List (String × Nat)} {cov : List N
 
 /-- An event that reads, and binds only references. -/
 theorem Here.refs (H : Here d pre e post s prior) (next : post ≠ []) {rs : List (SAccess Ty)} (ns : List String)
-    (reads : RowEditEvents.AllRead rs)
+    (reads : AllRead rs)
     (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = rs ++ (ns.map bindWrite ++ []))
     (len : (evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
       (d.captures pre).accesses e).length = ns.length)
@@ -695,7 +695,7 @@ theorem Here.refs (H : Here d pre e post s prior) (next : post ≠ []) {rs : Lis
 
 /-- A run of reads. -/
 theorem Here.reads (H : Here d pre e post s prior) (next : post ≠ [])
-    (reads : RowEditEvents.AllRead (evAccesses d.widths d.context (d.captures pre).input pre.length e))
+    (reads : AllRead (evAccesses d.widths d.context (d.captures pre).input pre.length e))
     (empty : evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
       (d.captures pre).accesses e = []) (writes : e.valueWrites = [])
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [e]) u prior') :
@@ -705,7 +705,7 @@ theorem Here.reads (H : Here d pre e post s prior) (next : post ≠ [])
 theorem Here.formRef {r : String} {p : RPlace Ty} (H : Here d pre (.formRef r p) post s prior) (next : post ≠ [])
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.formRef r p]) u prior') :
     BoundaryShaped d (pre ++ [.formRef r p]) u := by
-  refine H.refs next [r] (RowEditEvents.allRead_resolveAccesses d.context (d.captures pre).input p) rfl rfl rfl
+  refine H.refs next [r] (allRead_resolveAccesses d.context (d.captures pre).input p) rfl rfl rfl
     (fun n hn => ?_) cut'
   obtain rfl := List.mem_singleton.mp hn
   have h := H.typed
@@ -719,10 +719,10 @@ theorem Here.formEntries {r : String} {m ks : RPlace Ty} {i : Sym}
     (H : Here d pre (.formEntries r m ks i) post s prior) (next : post ≠ []) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [.formEntries r m ks i]) u prior') :
     BoundaryShaped d (pre ++ [.formEntries r m ks i]) u := by
-  have reads : RowEditEvents.AllRead (resolveAccesses d.widths d.context (d.captures pre).input m ++
+  have reads : AllRead (resolveAccesses d.widths d.context (d.captures pre).input m ++
       resolveAccesses d.widths d.context (d.captures pre).input ks ++
       [(⟨.read, resolve (d.captures pre).input ks, false, some ks, none⟩ : SAccess Ty)]) :=
-    .append (.append (RowEditEvents.allRead_resolveAccesses _ _ m) (RowEditEvents.allRead_resolveAccesses _ _ ks))
+    .append (.append (allRead_resolveAccesses _ _ m) (allRead_resolveAccesses _ _ ks))
       fun a ha => by rw [List.mem_singleton.mp ha]
   refine H.refs next [r] reads ?_ rfl rfl (fun n hn => ?_) cut'
   · simp [evAccesses, bindWrite]
@@ -743,7 +743,7 @@ theorem Here.formRange {r : String} {b : RPlace Ty} {lo hi : Sym} (H : Here d pr
   split at h
   · rename_i t tb hd ht
     have ht' : d.context.body.placeTy d.context.tc b = some tb := ht
-    refine H.refs next [r] (RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input
+    refine H.refs next [r] (allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input
       (b.extend [.range tb lo hi])) ?_ ?_ rfl (fun n hn => ?_) cut'
     · simp only [evAccesses, ht']
       rfl
@@ -756,7 +756,7 @@ theorem Here.selectRef {p : RPlace Ty} {v : Nat} {bs : List (String × Nat)}
     (H : Here d pre (.selectRef p v bs) post s prior) (next : post ≠ []) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [.selectRef p v bs]) u prior') : BoundaryShaped d (pre ++ [.selectRef p v bs]) u := by
   refine H.refs next (bs.map Prod.fst)
-    (RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input p) ?_ ?_ rfl (fun n hn => ?_) cut'
+    (allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input p) ?_ ?_ rfl (fun n hn => ?_) cut'
   · simp only [evAccesses, List.append_nil, List.map_map]
     rfl
   · simp [evWrites]
@@ -781,7 +781,7 @@ theorem Here.read {p : RPlace Ty} (H : Here d pre (.read p) post s prior) (next 
   have ha' : a ∈ resolveAccesses d.widths d.context (d.captures pre).input p ++
       [⟨.read, resolve (d.captures pre).input p, false, some p, none⟩] := ha
   rcases List.mem_append.mp ha' with h | h
-  · exact RowEditEvents.allRead_resolveAccesses _ _ p a h
+  · exact allRead_resolveAccesses _ _ p a h
   · rw [List.mem_singleton.mp h]
 
 theorem Here.storeRef {r : String} {p : RPlace Ty} (H : Here d pre (.storeRef r p) post s prior) (next : post ≠ [])

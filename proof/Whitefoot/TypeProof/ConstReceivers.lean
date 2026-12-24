@@ -883,15 +883,6 @@ def PlacedIn (d : DeclView) (pt : Point) (s : Site) (w : TyW) : Prop :=
       takeItems ((rest ++ extra).length + 1) items.length (rest ++ extra) = some (items, tail) →
       Slice d pt s (tok :: items.flatten) ∧ ∀ v ∈ items, SourceRecord.arguments 1 v = true
 
-theorem replayed {tail suffix : TyW} {items : List TyW}
-    (each : ∀ w ∈ ws, SourceRecord.arguments 1 w = true) (len : ws.length = items.length)
-    (cut : takeItems ((ws.flatten ++ suffix).length + 1) items.length
-      (ws.flatten ++ suffix) = some (items, tail)) : ws = items := by
-  have back := ArgumentExpansion.Prefix.replay (fuel := (ws.flatten ++ suffix).length + 1) each
-    (by rw [List.length_append]; omega) suffix
-  rw [len, cut] at back
-  exact (congrArg Prod.fst (Option.some.inj back)).symm
-
 theorem placed_slice (src : Slice d pt s w) (complete : SourceRecord.arguments 1 w = true) :
     PlacedIn d pt s w := by
   rintro before tok items after count rfl extra tail cut
@@ -901,7 +892,7 @@ theorem placed_slice (src : Slice d pt s w) (complete : SourceRecord.arguments 1
     ArgumentExpansion.Prefix.split (m := m) (n := items.length) ok (Nat.lt_succ_self after.length)
   have part := Selection.partition_items take
   rw [← part, List.append_assoc] at cut
-  have eq := replayed each size cut
+  have eq := ArgumentExpansion.replay_at each size cut
   subst eq
   rw [← part] at src
   exact ⟨src.sub (before := before) (after := later), each⟩
@@ -950,7 +941,8 @@ theorem stored_place {tok : WTok} (each : ∀ w ∈ ws, SourceRecord.arguments 1
   cases pre with
   | nil =>
     obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-    have same := replayed (suffix := []) (tail := tail) each (own.symm.trans count) (by simpa using cut)
+    have same := ArgumentExpansion.replay_at (suffix := []) (tail := tail) each (own.symm.trans count)
+      (by simpa using cut)
     subst same
     exact top
   | cons x pre =>

@@ -1,4 +1,3 @@
-import Lean
 import Whitefoot.SyntaxProof.Shared
 
 /-!
@@ -189,19 +188,7 @@ theorem arms_mem {a : Nat} {x : List ISym × Array Nat} (h : x ∈ arms.getD a [
 
 `chooseArmWith` lets the membership proof inspect the choice without
 evaluating the grammar's table. The recognizer uses its specialization at
-`arms`. Further below, `with_param%` makes the recognizer a parameter of
-the stored definition of `derive` for the same kind of reasoning about
-`derive`'s result. -/
-
-open Lean Elab Term Meta in
-/-- The value of the definition `f` with each occurrence of the constant `c`
-replaced by a new first parameter of `c`'s type. -/
-elab "with_param% " f:ident c:ident : term => do
-  let fName ← realizeGlobalConstNoOverloadWithInfo f
-  let cName ← realizeGlobalConstNoOverloadWithInfo c
-  let some v := (← getConstInfo fName).value? | throwError "with_param%: {fName} has no value"
-  withLocalDeclD `x (← getConstInfo cName).type fun x =>
-    mkLambdaFVars #[x] (v.replace fun e => if e.isConstOf cName then some x else none)
+`arms`. -/
 
 section
 attribute [local irreducible] arms
@@ -672,15 +659,8 @@ theorem extract_all (T : List Tok) : ∀ n, ∀ m ≤ n, ExtractSym T m := by
 
 /-! ## `derive`
 
-`deriveWith` is `derive` with the recognizer a parameter (`derive_eq_with`),
-and `finish` the match on the run with the run a parameter, equated with
+`finish` is the match on the run with the run a parameter, equated with
 `deriveWith` where the recognizer is a variable (`deriveWith_eq_finish`). -/
-
-/-- `derive` with the recognizer a parameter. -/
-noncomputable def deriveWith :
-    (Array Tok → Array (List Nat) → Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)) →
-      String → List Tok → Except SyntaxFailure Tree :=
-  with_param% derive recognize
 
 /-- What `derive` makes of a run of the recognizer. -/
 def finish (arr : Array Tok) (r : Except SyntaxFailure (List Tree × Nat)) : Except SyntaxFailure Tree :=
@@ -689,15 +669,6 @@ def finish (arr : Array Tok) (r : Except SyntaxFailure (List Tree × Nat)) : Exc
     if p == arr.size then .ok n else .error (deriveFailure arr p "a token after the derivation")
   | .ok _ => .error (deriveFailure arr 0 "no tree")
   | .error e => .error e
-
-section
-attribute [local irreducible] recognize
-
-/-- `derive` is `deriveWith` at `recognize`. -/
-theorem derive_eq_with : derive = deriveWith recognize :=
-  rfl
-
-end
 
 /-- `deriveWith` is `finish` of its run. -/
 theorem deriveWith_eq_finish

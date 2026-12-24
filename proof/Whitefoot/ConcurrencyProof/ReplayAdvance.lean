@@ -57,16 +57,16 @@ theorem owedStrands {m n : Machine P} {st : Strand P} {p : Pending} {e : List Ef
 /-- The record a row's control sets, found after its commit. -/
 theorem foundRow {x n : Machine P} {s id : StrandId} {old new : Strand P} {store : Store}
     {evs : List RowEvent} (e : List Effect)
-    (h : n.strands = setL (ReplaySteps.rowMachine x id store evs).strands new)
+    (h : n.strands = setL (x.afterRow id store evs).strands new)
     (look : x.strand? s = some old) (same : new.id = old.id) : (commit n e).strand? s = some new :=
-  ReplaySteps.foundAt e h ((strand?_congr (ReplaySteps.rowMachine_strands x id store evs) s).trans look)
+  ReplaySteps.foundAt e h ((strand?_congr (Machine.afterRow_strands x id store evs) s).trans look)
     same
 
 /-- A row keeps the activations. -/
 theorem rowActs {x : Machine P} {s : StrandId} {r : StrandReach} {row : Row P} {store : Store}
     {evs : List RowEvent} {ctl : Control P} (ok : execRow r row x.store [] = .ok store evs ctl) :
-    (ReplaySteps.rowMachine x s store evs).store.acts = x.store.acts := by
-  rw [ReplaySteps.rowMachine_store]
+    (x.afterRow s store evs).store.acts = x.store.acts := by
+  rw [Machine.afterRow_store]
   exact (PlaceFrame.rowFrame ok).1
 
 section
@@ -431,7 +431,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
           · exact .inr (.inr ⟨f₀, later, x, hx, eqa⟩)
       · intro o
         show m₂'.counts o = if z.isPrefixOf o then m₂.counts o else q.counts o
-        rw [countsW o, countsU o, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+        rw [countsW o, countsU o, Machine.afterRow_counts, Machine.afterRow_counts]
         exact pos₁.counts o
     | nil =>
       -- The child's last return, and the starter's return to the suffix.
@@ -511,18 +511,18 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         ⟨_, lookX, fun d => (notDone d rfl).elim, fun _ => ⟨returned, firstOnly⟩⟩ ?_ storage'
       intro o
       show m₂'.counts o = if z.isPrefixOf o then m₂.counts o else q.counts o
-      rw [countsW o, countsU o, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+      rw [countsW o, countsU o, Machine.afterRow_counts, Machine.afterRow_counts]
       exact pos₁.counts o
   · -- A control with an effect.
     have notRet : ∀ r, ctl ≠ .ret r := fun r h => isRet ⟨r, h⟩
     obtain ⟨E, hE⟩ := ReplayEffects.controlEffect_some f (u.counts f.origin) now notEnd notRet
     have shapeU : ReplayEffects.controlEffect f
-        ((ReplaySteps.rowMachine u t.id store evs).counts f.origin) ctl = some E := by
-      rw [ReplaySteps.rowMachine_counts]
+        ((u.afterRow t.id store evs).counts f.origin) ctl = some E := by
+      rw [Machine.afterRow_counts]
       exact hE
     have shapeW : ReplayEffects.controlEffect f
-        ((ReplaySteps.rowMachine w₁ s₁.id store' evs').counts f.origin) ctl = some E := by
-      rw [ReplaySteps.rowMachine_counts, sameCount]
+        ((w₁.afterRow s₁.id store' evs').counts f.origin) ctl = some E := by
+      rw [Machine.afterRow_counts, sameCount]
       exact hE
     obtain ⟨strandsU, countsU, actsU, _, childrenU⟩ :=
       ReplayEffects.local_moves (env := env.solo) (fun _ _ => rfl) shapeU ctlStep
@@ -601,7 +601,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       rw [countsW o, countsU o]
       by_cases ho : o = f.origin
       · rw [ite_eq_left ho, ite_eq_left ho, ho, ite_eq_left pre]
-      · rw [ite_eq_right ho, ite_eq_right ho, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+      · rw [ite_eq_right ho, ite_eq_right ho, Machine.afterRow_counts, Machine.afterRow_counts]
         exact pos₁.counts o
 
 end

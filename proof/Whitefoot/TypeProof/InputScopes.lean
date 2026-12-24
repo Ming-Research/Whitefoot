@@ -74,11 +74,7 @@ theorem source_retained {k : ModId} {name : String}
       rw [e]
       exact h0
 
-/-! ## Good scopes -/
-
-/-- The scope of a retained declaration. -/
-def Good (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (sc : NameScope) : Prop :=
-  ∃ n f d, retained p m n f d ∧ sc = NameScope.of pr l3 p n f d
+/-! ## Kept scopes -/
 
 theorem group_lookup {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Path} {r : DeclRef}
     {b : DeclView} (h : groupTarget sc pt site q = some (.binding r b)) :
@@ -97,12 +93,12 @@ theorem group_covered {f : FileId} {rv : Modules.RecordView} {q : Modules.Path} 
     SourceRecord.roleCovered f rv (groupUse q pt site) =
       SourceRecord.roleCovered f rv (typeNameUse q none default) := rfl
 
-/-- A covered binding group of a good scope is read in a good scope. -/
+/-- A covered binding group of a kept scope is read in a kept scope. -/
 theorem bind_good {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
-    {sc : NameScope} (G : Good pr l3 p m sc) {q : Modules.Path} {k : Nat}
+    {sc : NameScope} (G : Kept pr l3 p m sc) {q : Modules.Path} {k : Nat}
     (cov : Covered sc (.name q k)) {pt : Point} {site : Site} {r : DeclRef} {b : DeclView}
     (h : groupTarget sc pt site q = some (.binding r b)) {src : NameScope}
-    (hs : scopeOf sc r b = some src) : Good pr l3 p m src := by
+    (hs : scopeOf sc r b = some src) : Kept pr l3 p m src := by
   obtain ⟨n, f, d, hret, rfl⟩ := G
   obtain ⟨c, hl⟩ := group_lookup h
   cases r with
@@ -137,7 +133,7 @@ theorem raw_covered (S : SourceFormat p) {n : ModId} {f : FileId} {d : DeclView}
   simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at all
   exact tokens_covered (List.all_eq_true.mp all.1 (pt, w, s) hw)
 
-theorem good_decl {sc : NameScope} (G : Good pr l3 p m sc) :
+theorem good_decl {sc : NameScope} (G : Kept pr l3 p m sc) :
     sc.d ∈ (p.view sc.f).decls ∧ sc = NameScope.of pr l3 p sc.m sc.f sc.d := by
   obtain ⟨n, f, d, hret, rfl⟩ := G
   exact ⟨(mem_moduleDecls (retained_decl hret)).2, rfl⟩
@@ -158,10 +154,10 @@ theorem step_known {K : DeclId → Prop} {read : NameScope → DeclRef → DeclV
 /-- A binding read from good scopes expands to known arguments. -/
 theorem binding_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     (prel : ∀ n, key p m (.prelude n)) :
-    ∀ depth sc r b, (∀ src, scopeOf sc r b = some src → Good pr l3 p m src) →
+    ∀ depth sc r b, (∀ src, scopeOf sc r b = some src → Kept pr l3 p m src) →
       ∀ memo, MemoOK (key p m) memo → ∀ xs memo', (bindingShapes depth sc r b).run memo = .ok (xs, memo') →
         ArgsKnown (key p m) xs ∧ MemoOK (key p m) memo' :=
-  binding_hold (Q := Known (key p m)) (G := Good pr l3 p m) (Cov := Covered)
+  binding_hold (Q := Known (key p m)) (G := Kept pr l3 p m) (Cov := Covered)
     (fun src G => leaves_known prel fun q k cov r d c hl => by
       obtain ⟨n0, f0, d0, hret, rfl⟩ := G
       exact found_key C L hret (u := typeNameUse q none d0.site) cov rfl hl rfl)
@@ -211,7 +207,7 @@ theorem covered_items_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L
           (NameScope.of pr l3 p n f d) pt s inArgs fuel k w).run memo = .ok ((xs, rest), memo') →
         ArgsKnown (key p m) xs ∧ MemoOK (key p m) memo' := by
   intro fuel inArgs k w cov memo hm xs rest memo' run
-  have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
+  have G : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
   obtain ⟨ka, _, km⟩ := items_known (key := key p m) key_prelude (sc := NameScope.of pr l3 p n f d)
     (Cov := Covered (NameScope.of pr l3 p n f d))
     (pt := pt) (site := s)
@@ -248,7 +244,7 @@ theorem covered_written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) 
 /-- The types a kept binding's interface application gives name only
 identities in `key`. -/
 theorem application_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
-    {sc : NameScope} (G : Good pr l3 p m sc) {app : List XArg}
+    {sc : NameScope} (G : Kept pr l3 p m sc) {app : List XArg}
     (h : bindingApplication sc sc.d = some app) : ∀ t, XArg.ty t ∈ app → Known (key p m) t := by
   unfold bindingApplication at h
   obtain ⟨⟨target, ws⟩, written, h⟩ := Option.bind_eq_some_iff.mp h

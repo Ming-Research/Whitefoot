@@ -17,7 +17,7 @@ namespace L3.ExpansionLimit
 
 open Modules (ModId DeclRef Params Program isInterface closureScope)
 open WrittenGraph (Template templates edgesOf ontoT)
-open ModuleInput (read onto Kept Supply)
+open ModuleInput (read Kept Supply)
 open WrittenCycles (Along)
 
 variable {pr : Params} {l3 : L3Params} {p : Program} {m n k : ModId}

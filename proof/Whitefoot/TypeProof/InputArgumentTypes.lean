@@ -11,6 +11,7 @@ read is one the declaration's record covers. -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading readingD)
 open Modules (ModId FileId DeclView DeclRef Site WTok)
 open InputTyping (Reads CallReads CalleeOK)
 
@@ -33,7 +34,7 @@ theorem init_name_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p 
 /-- The reads of a constructor call a `cvalue` writes. -/
 theorem init_reads (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {c : Modules.CallW}
     (hc : c ∈ sc.d.initializerCalls) :
-    CallReads (key p m) (onto (read p m).program sc) sc none c := by
+    CallReads (key p m) (reading (read p m).program sc) sc none c := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have tk := init_name_cov fmt h hc
@@ -88,11 +89,11 @@ theorem init_reads (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m 
       (fun w hw tok ht => tokCov_covered rfl (icov w hw tok ht)) xs hx
 
 theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    initializerArgumentFaults (onto (read p m).program sc) ((read p m).inventory pr l3) =
+    initializerArgumentFaults (reading (read p m).program sc) ((read p m).inventory pr l3) =
       initializerArgumentFaults sc (Inventory.ofProgram pr l3 p) := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
-  have R : Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
+  have R : Reads (key p m) (reading (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
@@ -102,12 +103,12 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
   intro c hc
   have CR := init_reads P h hc
   have bareAgree := argumentKinds_onto P.L fmt sp h none c.site (init_cov fmt h hc)
-  have e1 : resolveCallee (TCtx.of (onto (read p m).program sc) ((read p m).inventory pr l3)) none c =
-      resolveCallee (InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
+  have e1 : resolveCallee (TCtx.of (reading (read p m).program sc) ((read p m).inventory pr l3)) none c =
+      resolveCallee (InputTyping.lift (reading (read p m).program sc) ((read p m).inventory pr l3)
         (TCtx.of sc (Inventory.ofProgram pr l3 p))) none c := by
     first | rfl | (simp only [resolveCallee, TCtx.of, InputTyping.lift]; rfl)
   have e2 := InputTyping.resolveEq (cx := TCtx.of sc (Inventory.ofProgram pr l3 p)) R CR
-  have ok : CalleeOK (key p m) (onto (read p m).program sc) sc
+  have ok : CalleeOK (key p m) (reading (read p m).program sc) sc
       (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram pr l3 p)) none c).run {})).1 :=
     (InputTyping.resolveOK (cx := TCtx.of sc (Inventory.ofProgram pr l3 p)) CR).run {}
   rw [e1, e2]
@@ -128,7 +129,7 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
 
 theorem form_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) (s : Site)
     {w : Modules.TyW} (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    formTy (onto (read p m).program sc) pt s w = formTy sc pt s w := by
+    formTy (reading (read p m).program sc) pt s w = formTy sc pt s w := by
   simp only [formTy, ty_onto P.L P.C.source (supply P.C.source P.hm) h pt s cov,
     shape_onto P.L P.C.source h pt s cov]
 
@@ -168,10 +169,10 @@ theorem covered_args_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n :
 theorem judge8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (position : Option String) {pt : Point} {w : Modules.TyW} {site : Site}
     (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    judge8 (onto (read p m).program sc) ((read p m).inventory pr l3) position (pt, w, site) =
+    judge8 (reading (read p m).program sc) ((read p m).inventory pr l3) position (pt, w, site) =
       judge8 sc (Inventory.ofProgram pr l3 p) position (pt, w, site) := by
   have fmt := P.C.source
-  have R : Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
+  have R : Reads (key p m) (reading (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
@@ -191,7 +192,7 @@ theorem judge8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
 theorem judges_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (position : Option String) (items : List (Point × Modules.TyW × Site))
     (cov : ∀ x ∈ items, ∀ t ∈ x.2.1, TokCov sc.f (p.view sc.f) t) :
-    items.flatMap (judge8 (onto (read p m).program sc) ((read p m).inventory pr l3) position) =
+    items.flatMap (judge8 (reading (read p m).program sc) ((read p m).inventory pr l3) position) =
       items.flatMap (judge8 sc (Inventory.ofProgram pr l3 p) position) :=
   EntryChange.flatMap_agree fun x hx => by
     obtain ⟨pt, w, s⟩ := x
@@ -203,13 +204,13 @@ theorem judges_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
 theorem signatureType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (root : Nat) (parent : Site) (position : Option String) {w : Modules.TyW}
     (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    signatureType8Faults (onto (read p m).program sc) ((read p m).inventory pr l3) root parent position w =
+    signatureType8Faults (reading (read p m).program sc) ((read p m).inventory pr l3) root parent position w =
       signatureType8Faults sc (Inventory.ofProgram pr l3 p) root parent position w := by
-  have R : Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
+  have R : Reads (key p m) (reading (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
-  have shapes : argumentShapes (onto (read p m).program sc) parent w = argumentShapes sc parent w := by
+  have shapes : argumentShapes (reading (read p m).program sc) parent w = argumentShapes sc parent w := by
     unfold argumentShapes
     exact EntryChange.filterMap_agree fun j _ => by
       rw [args_onto P.L P.C.source h none parent false 1 fun t ht => cov t (List.mem_of_mem_drop ht)]
@@ -223,17 +224,17 @@ theorem signatureType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
     have known : ModuleTables.Known (key p m) t := by
       obtain ⟨n, f, d, ret, rfl⟩ := h
       exact covered_form_known P.C P.L ret (fun tok ht => tokCov_covered rfl (cov tok ht)) he
-    simp only [headerType8Faults, onto_d, shapes, InputInventory.type8Fault_eq R.inv known,
+    simp only [headerType8Faults, readingD, shapes, InputInventory.type8Fault_eq R.inv known,
       InputInventory.argumentForms_eq R.inv known]
 
 /-! ## Const parameters' types -/
 
 theorem constType8At_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (tok : Nat)
     (site : Site) {w : Modules.TyW} (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    constType8At (onto (read p m).program sc) ((read p m).inventory pr l3) tok site w =
+    constType8At (reading (read p m).program sc) ((read p m).inventory pr l3) tok site w =
       constType8At sc (Inventory.ofProgram pr l3 p) tok site w := by
   have fmt := P.C.source
-  have R : Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
+  have R : Reads (key p m) (reading (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
@@ -265,7 +266,7 @@ theorem constVisit_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3
     (root rawStart : Nat) :
     ∀ (w : Modules.TyW) (tok : Nat) (spans : List (Nat × Nat × Site)) (seen : ConstType8),
       (∀ t ∈ w, TokCov sc.f (p.view sc.f) t) →
-      constType8Faults.visit (onto (read p m).program sc) ((read p m).inventory pr l3) root rawStart
+      constType8Faults.visit (reading (read p m).program sc) ((read p m).inventory pr l3) root rawStart
           tok spans seen w =
         constType8Faults.visit sc (Inventory.ofProgram pr l3 p) root rawStart tok spans seen w := by
   intro w
@@ -276,17 +277,17 @@ theorem constVisit_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3
     have covr : ∀ t ∈ rest, TokCov sc.f (p.view sc.f) t := fun t ht => cov t (List.mem_cons_of_mem _ ht)
     cases head
     case fnArg q k a =>
-      simp only [constType8Faults.visit, onto_d]
+      simp only [constType8Faults.visit, readingD]
       exact ih _ _ _ covr
     all_goals
-      simp only [constType8Faults.visit, onto_d]
+      simp only [constType8Faults.visit, readingD]
       rw [constType8At_onto P h _ _ cov]
       exact ih _ _ _ covr
 
 theorem constType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (root rawStart : Nat) {w : Modules.TyW} (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t)
     (acc : ConstType8) :
-    constType8Faults (onto (read p m).program sc) ((read p m).inventory pr l3) root rawStart w acc =
+    constType8Faults (reading (read p m).program sc) ((read p m).inventory pr l3) root rawStart w acc =
       constType8Faults sc (Inventory.ofProgram pr l3 p) root rawStart w acc := by
   unfold constType8Faults
   exact constVisit_onto P h root rawStart w 0 [] acc cov
@@ -299,7 +300,7 @@ def checked8 (sc : NameScope) (inv : Inventory) (cs rs : Nat) (formals : List Mo
 theorem checked8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (cs rs : Nat)
     {formals : List Modules.Generic}
     (cov : ∀ g ∈ formals, ∀ t ∈ g.ty, TokCov sc.f (p.view sc.f) t) :
-    checked8 (onto (read p m).program sc) ((read p m).inventory pr l3) cs rs formals =
+    checked8 (reading (read p m).program sc) ((read p m).inventory pr l3) cs rs formals =
       checked8 sc (Inventory.ofProgram pr l3 p) cs rs formals := by
   unfold checked8
   refine PartTypes.foldl_congr_mem _ _ fun acc x hx => ?_
@@ -352,7 +353,7 @@ theorem writtenType8_shape (sc : NameScope) (inv : Inventory) :
 theorem rawJudge_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (tokens : List (Point × Site × Modules.Path × Nat × Nat × Modules.TyW))
     (sub : ∀ x ∈ tokens, x ∈ L3.rawTokens sc.d) :
-    rawJudge (onto (read p m).program sc) ((read p m).inventory pr l3) tokens =
+    rawJudge (reading (read p m).program sc) ((read p m).inventory pr l3) tokens =
       rawJudge sc (Inventory.ofProgram pr l3 p) tokens := by
   have fmt := P.C.source
   unfold rawJudge
@@ -395,11 +396,11 @@ theorem signature_root_item {d : DeclView} {site : Site} {par : Modules.Param} {
     exact ⟨_, InputTyping.memberMem hmm (inSig _ _ hm)⟩
 
 theorem sigFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (start : Nat) :
-    sigFaults (onto (read p m).program sc) ((read p m).inventory pr l3) start =
+    sigFaults (reading (read p m).program sc) ((read p m).inventory pr l3) start =
       sigFaults sc (Inventory.ofProgram pr l3 p) start := by
   have fmt := P.C.source
   unfold sigFaults
-  rw [onto_d]
+  rw [readingD]
   refine EntryChange.flatMap_agree fun x hx => ?_
   obtain ⟨i, site, par, isResult⟩ := x
   obtain ⟨s, mem⟩ := signature_root_item (List.of_mem_zip hx).2
@@ -407,7 +408,7 @@ theorem sigFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 
   rw [signatureType8Faults_onto P h _ _ _ (kept_items fmt h _ _ _ mem)]
 
 theorem writtenType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    writtenType8Faults (onto (read p m).program sc) ((read p m).inventory pr l3) =
+    writtenType8Faults (reading (read p m).program sc) ((read p m).inventory pr l3) =
       writtenType8Faults sc (Inventory.ofProgram pr l3 p) := by
   have fmt := P.C.source
   have wcov : ∀ x ∈ wholeItems sc.d, ∀ t ∈ x.2.1, TokCov sc.f (p.view sc.f) t := by
@@ -457,7 +458,7 @@ theorem writtenType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Ke
       simp [ne]
     exact kept_items fmt h _ _ _ (InputTyping.writtenMem listed)
   rw [writtenType8_shape, writtenType8_shape]
-  dsimp only [onto_d]
+  dsimp only [readingD]
   simp only [checked8_onto P h _ _ fcov]
   refine EntryChange.append_agree (EntryChange.append_agree (EntryChange.append_agree (EntryChange.append_agree (EntryChange.append_agree (EntryChange.append_agree ?_ ?_) rfl) ?_) ?_) rfl) ?_
   · exact judges_onto P h _ _ wcov

@@ -337,6 +337,33 @@ structure ApplicationReports (sc : NameScope) : Prop where
   staged : ∀ bad ∈ argumentFaults sc, bad ∈ moduleStaged sc.pr sc.l3 sc.p sc.m
   nominal : NominalReports sc
 
+namespace ApplicationReports
+
+/-- Two scopes of one program under the same parameters. -/
+abbrev SameProgram (a b : NameScope) : Prop :=
+  a.pr = b.pr ∧ a.l3 = b.l3 ∧ a.p = b.p
+
+theorem SameProgram.trans {a b c : NameScope} (h : SameProgram a b) (k : SameProgram b c) :
+    SameProgram a c :=
+  ⟨h.1.trans k.1, h.2.1.trans k.2.1, h.2.2.trans k.2.2⟩
+
+theorem SameProgram.scope {x y : NameScope} {r : DeclRef} {b : Modules.DeclView}
+    (h : scopeOf x r b = some y) : SameProgram y x := by
+  obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem SameProgram.group {x y : NameScope} {r : DeclRef} {g : Modules.Generic}
+    (h : groupScope x g = some (r, y)) : SameProgram y x := by
+  unfold groupScope at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  obtain ⟨dst, scope, eq⟩ := Option.map_eq_some_iff.mp h
+  cases eq
+  exact SameProgram.scope scope
+
+end ApplicationReports
+
 namespace ArgumentExpansion
 open Modules (TyW WTok)
 

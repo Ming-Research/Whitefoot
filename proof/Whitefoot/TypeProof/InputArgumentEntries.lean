@@ -10,6 +10,7 @@ path's own lookup agrees and finds a kept declaration. -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading readingD)
 open Modules (ModId FileId DeclView DeclRef Site WTok)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
@@ -21,7 +22,7 @@ theorem functionParams_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept p
     {q : Modules.Path}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse q none default) = true)
     (pt : Point) (s : Site) :
-    functionParams (onto (read p m).program sc) (fnArgUse q pt s) = functionParams sc (fnArgUse q pt s) :=
+    functionParams (reading (read p m).program sc) (fnArgUse q pt s) = functionParams sc (fnArgUse q pt s) :=
   functionParams_eq P.C P.L P.E h (fnHead_name P.C P.L P.hm h cov) pt s
 
 /-! ## Reports of a function argument's name -/
@@ -36,7 +37,7 @@ theorem fnArgNameFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
     {q : Modules.Path}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse q none default) = true)
     (pt : Point) (site qualifierSite : Site) (qualifier : List Modules.TyW) (miss : Miss) :
-    fnArgNameFaults (onto (read p m).program sc) q pt site qualifierSite qualifier miss =
+    fnArgNameFaults (reading (read p m).program sc) q pt site qualifierSite qualifier miss =
       fnArgNameFaults sc q pt site qualifierSite qualifier miss := by
   have fmt := P.C.source
   unfold fnArgNameFaults
@@ -53,7 +54,7 @@ theorem fnArgNameFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
       rw [declared_onto P.L fmt h (fnArgGroup_reached P.L h cov hg)]
     | iface r i =>
       dsimp only
-      have e : fnArgIntroduction (onto (read p m).program sc) r qualifier = fnArgIntroduction sc r qualifier := by
+      have e : fnArgIntroduction (reading (read p m).program sc) r qualifier = fnArgIntroduction sc r qualifier := by
         simp only [fnArgIntroduction, introductions_onto P.L h, introductionOf_onto P.L h]
       rw [e]
 
@@ -63,18 +64,18 @@ theorem fnArgNameFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
 the inventory each program is judged with. -/
 theorem actualBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (target : FnArgTarget) (s : Site) (ps : List XParam) {xs : List XArg} (known : XKnown (key p m) xs) :
-    actualBounds (onto (read p m).program sc) ((read p m).inventory pr l3) target s ps xs =
+    actualBounds (reading (read p m).program sc) ((read p m).inventory pr l3) target s ps xs =
       actualBounds sc (Inventory.ofProgram pr l3 p) target s ps xs := by
-  have R : InputTyping.Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
+  have R : InputTyping.Reads (key p m) (reading (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
-  have hb : boundsOf (onto (read p m).program sc) (onto (read p m).program sc).d = boundsOf sc sc.d :=
+  have hb : boundsOf (reading (read p m).program sc) (reading (read p m).program sc).d = boundsOf sc sc.d :=
     R.bounds
-  have bf : boundFaults (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) s ps xs =
+  have bf : boundFaults (boundCx (reading (read p m).program sc) ((read p m).inventory pr l3)) s ps xs =
       boundFaults (boundCx sc (Inventory.ofProgram pr l3 p)) s ps xs := by
-    have e : boundCx (onto (read p m).program sc) ((read p m).inventory pr l3) =
-        InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
+    have e : boundCx (reading (read p m).program sc) ((read p m).inventory pr l3) =
+        InputTyping.lift (reading (read p m).program sc) ((read p m).inventory pr l3)
           (boundCx sc (Inventory.ofProgram pr l3 p)) := by
       simp only [boundCx, InputTyping.lift, hb]
     rw [e]
@@ -88,7 +89,7 @@ kept scope. -/
 theorem writtenActualBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (target : FnArgTarget) (pt : Point) (s : Site) (ps : List XParam) {items : List Modules.TyW}
     (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    writtenActualBounds (onto (read p m).program sc) ((read p m).inventory pr l3) target pt s ps items =
+    writtenActualBounds (reading (read p m).program sc) ((read p m).inventory pr l3) target pt s ps items =
       writtenActualBounds sc (Inventory.ofProgram pr l3 p) target pt s ps items := by
   unfold writtenActualBounds
   rw [judgedArgs_onto P.L P.C.source (supply P.C.source P.hm) h pt s cov]
@@ -122,7 +123,7 @@ theorem entry_items_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 
 
 theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {e : Modules.BindEntry} (he : e ∈ sc.d.entries) :
-    entryArgumentFaults (onto (read p m).program sc) ((read p m).inventory pr l3) e =
+    entryArgumentFaults (reading (read p m).program sc) ((read p m).inventory pr l3) e =
       entryArgumentFaults sc (Inventory.ofProgram pr l3 p) e := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
@@ -146,7 +147,7 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
 theorem rawArgFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
     {site : Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
     (hx : (pt, site, q, k, a, rest) ∈ rawTokens sc.d) (qs : Option Site) :
-    rawArgFaults (onto (read p m).program sc) ((read p m).inventory pr l3) pt site q k a rest qs =
+    rawArgFaults (reading (read p m).program sc) ((read p m).inventory pr l3) pt site q k a rest qs =
       rawArgFaults sc (Inventory.ofProgram pr l3 p) pt site q k a rest qs := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
@@ -173,7 +174,7 @@ theorem rawArgFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
     refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
     exact fnArgNameFaults_onto P h cov pt site (qs.getD site) qualifier miss
   | ok target =>
-    simp only [extraFnArgs, takes_onto, functionParams_onto P h cov pt site, onto_d,
+    simp only [extraFnArgs, takes_onto, functionParams_onto P h cov pt site, readingD,
       writtenActualBounds_onto P h _ pt site _ items_cov]
     all_goals rfl
 

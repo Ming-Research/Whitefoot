@@ -621,12 +621,6 @@ def hasPart (s : Store) (p : Place) (i : Nat) : Bool :=
   | some (.owned (.keyed _)) => true
   | _ => false
 
-theorem snoc_inj {l l' : Path} {i j : Nat} (e : l ++ [i] = l' ++ [j]) : l = l' ∧ i = j := by
-  have h1 := congrArg List.dropLast e
-  have h2 := congrArg List.getLast? e
-  simp at h1 h2
-  exact ⟨h1, h2⟩
-
 /-- A path one step below a place holds a value only where the place holds an
 aggregate with that part. -/
 theorem holds_snoc {s : Store} {r : Root} {l : Path} {i : Nat}
@@ -681,7 +675,7 @@ theorem exists_iff (s : Store) (p : Place) :
     have dl : (l ++ [j]).dropLast = l := by simp
     change hasPart s ⟨r, (l ++ [j]).dropLast⟩ j = true ↔ _
     rw [dl]
-    exact ⟨fun h l' j' e => by obtain ⟨rfl, rfl⟩ := snoc_inj e; exact h, fun h => h l j rfl⟩
+    exact ⟨fun h l' j' e => by obtain ⟨rfl, rfl⟩ := Lineage.sameEdge e; exact h, fun h => h l j rfl⟩
 
 /-- The place one step below another exists where that one exists and holds
 an aggregate with the part. -/
@@ -710,7 +704,7 @@ theorem exists_snoc (s : Store) (r : Root) (l : Path) (i : Nat) :
         subst this
         rw [tl]
         exact holds_of_hasPart part
-    · obtain ⟨rfl, rfl⟩ := snoc_inj e
+    · obtain ⟨rfl, rfl⟩ := Lineage.sameEdge e
       exact part
 
 /-- Existence under a place, from its existence and the values under it. -/

@@ -364,25 +364,6 @@ end
 
 /-! ## A step taken whole -/
 
-/-- The machine a row leaves before its control. -/
-def rowMachine (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) : Machine P :=
-  (({ x with store } : Machine P).emit s (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)
-
-theorem rowMachine_store (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    (rowMachine x s store evs).store = store := by
-  unfold rowMachine
-  (rw [Machine.noteClaims_store, Machine.emit_store]) <;> rfl
-
-theorem rowMachine_counts (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
-    (o : StrandId) : (rowMachine x s store evs).counts o = x.counts o := by
-  unfold rowMachine
-  (rw [Strands.noteClaims_counts, Machine.emit_counts]) <;> rfl
-
-theorem rowMachine_strands (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    (rowMachine x s store evs).strands = x.strands := by
-  unfold rowMachine
-  (rw [Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
-
 /-- A step is its strand's step, committed. -/
 theorem commitOf [Code C P] {c : C} {env : Env} {x x' n : Machine P} {s : StrandId} {e : List Effect}
     (step : stepBy c env x s = some x') (raw : stepStrand c env x s = .next n e) : x' = commit n e := by
@@ -398,7 +379,7 @@ theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId}
     (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = f :: fs) :
     ∃ store evs ctl m₂ e, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
-      applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+      applyControl env (x.afterRow st.id store evs) { st with steps := st.steps + 1 } f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m₂ e ∧ x' = commit m₂ e := by
   obtain ⟨n', e, raw⟩ := stepBy_next step
@@ -425,7 +406,7 @@ theorem rowNextOf [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandI
     (step : stepBy c env x s = some x') (look : x.strand? s = some st) (empty : st.pending = [])
     (mode : st.mode = .run) (frames : st.frames = f :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl) :
-    ∃ m₂ e, applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+    ∃ m₂ e, applyControl env (x.afterRow st.id store evs) { st with steps := st.steps + 1 } f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m₂ e ∧ x' = commit m₂ e := by
   obtain ⟨store', evs', ctl', m₂, e, row', ctlStep, done⟩ := rowNext step look empty mode frames

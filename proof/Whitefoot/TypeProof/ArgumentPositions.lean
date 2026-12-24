@@ -27,7 +27,7 @@ def LocatedIn (d : DeclView) (pt : Point) (s : Site) (w : TyW) : Prop :=
       takeItems ((rest ++ extra).length + 1) items.length (rest ++ extra) = some (items, tail) →
       Located d pt s q items
 
-private theorem replay_at {tail : TyW} {items : List TyW}
+theorem replay_at {tail : TyW} {items : List TyW}
     (each : ∀ w ∈ ws, arguments 1 w = true) (len : ws.length = items.length)
     (cut : takeItems ((ws.flatten ++ suffix).length + 1) items.length
       (ws.flatten ++ suffix) = some (items, tail)) : ws = items := by

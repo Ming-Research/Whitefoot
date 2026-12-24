@@ -31,17 +31,6 @@ private theorem emitCounts (m : Machine P) (s : StrandId) (es : List EvKind) :
 private def writeArg (a : ActId) (t : Store) (arg : String × Held) :=
   t.setRoot (.binding a arg.1) (some arg.2)
 
-private theorem bindActs (t : Store) (a : ActId) (args : Args) :
-    (bindArgs t a args).acts = a :: t.acts := by
-  suffices ∀ v : Store, (args.foldl (writeArg a) v).acts = v.acts from
-    this (t.beginActivation a)
-  induction args with
-  | nil => intro v; rfl
-  | cons arg args ih =>
-    intro v
-    rw [List.foldl_cons, ih]
-    rfl
-
 private theorem foldOther (t : Store) (a : ActId) (r : Root) (args : Args)
     (apart : ∀ arg ∈ args, r ≠ .binding a arg.1) :
     (args.foldl (writeArg a) t).root? r = t.root? r := by
@@ -180,7 +169,7 @@ private theorem Batch.cons {e : P × Args}
   · rw [tail.members, members, count, List.length_cons, records, List.append_assoc]
     rfl
   · intro a
-    rw [tail.acts, store, bindActs, List.mem_cons, List.length_cons]
+    rw [tail.acts, store, bindArgs_acts, List.mem_cons, List.length_cons]
     constructor
     · rintro ((rfl | h) | ⟨j, hj, rfl⟩)
       · exact .inr ⟨0, Nat.zero_lt_succ _, rfl⟩
@@ -864,7 +853,7 @@ private theorem Keeps.call (h : Valid m) {o : StrandId} (used : Used m o) (i : N
     (args : Args) : Keeps m {m with store := bindArgs m.store (o, i) args} := by
   apply (Keeps.refl h).store _ (h.roots.bind _ _)
   intro a ha
-  rw [bindActs] at ha
+  rw [bindArgs_acts] at ha
   rcases List.mem_cons.mp ha with rfl | old
   · exact used
   · exact h.acts _ old
@@ -894,7 +883,7 @@ private theorem spawn (h : Valid m) (o : StrandId) (entry : P) (args : Args) (de
   refine ⟨⟨h.record, h.roots.bind _ _, ?_, ?_⟩, up, rfl, rfl, ⟨[], List.append_nil _⟩⟩
   · intro a ha
     change a ∈ (bindArgs m.store (z, 0) args).acts at ha
-    rw [bindActs] at ha
+    rw [bindArgs_acts] at ha
     rcases List.mem_cons.mp ha with rfl | old
     · exact issued
     · exact up _ (h.acts _ old)

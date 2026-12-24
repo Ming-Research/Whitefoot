@@ -11,12 +11,13 @@ writes and its bindings' applications then read alike too. -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading readingD)
 open Modules (ModId FileId DeclRef DeclView Generic Site TyW WTok CallW)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
 theorem takes_onto (q : Modules.Program) (sc : NameScope) (t : FnArgTarget) :
-    t.takesArguments (onto q sc) = t.takesArguments sc := by
+    t.takesArguments (reading q sc) = t.takesArguments sc := by
   cases t <;> rfl
 
 /-- The function argument a written stream holds after its head names
@@ -61,7 +62,7 @@ theorem entry_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
 /-! ## A scope and its reading in the restricted program -/
 
 /-- `z` is `o` or `o` read in program `q`. -/
-def Near (q : Modules.Program) (o z : NameScope) : Prop := z = o ∨ z = onto q o
+def Near (q : Modules.Program) (o z : NameScope) : Prop := z = o ∨ z = reading q o
 
 section Near
 variable {q : Modules.Program} {o z : NameScope}
@@ -69,7 +70,7 @@ variable {q : Modules.Program} {o z : NameScope}
 theorem Near.d (h : Near q o z) : z.d = o.d := by rcases h with rfl | rfl <;> rfl
 theorem Near.f (h : Near q o z) : z.f = o.f := by rcases h with rfl | rfl <;> rfl
 
-theorem Near.eq {α : Type} (F : NameScope → α) (h : Near q o z) (hF : F (onto q o) = F o) :
+theorem Near.eq {α : Type} (F : NameScope → α) (h : Near q o z) (hF : F (reading q o) = F o) :
     F z = F o := by
   rcases h with rfl | rfl
   · rfl
@@ -110,7 +111,7 @@ theorem Near.scopeTo (ko : Kept pr l3 p m o) (h : Near (read p m).program o z) {
     ∃ bz, Kernel.scopeOf z r b = some bz ∧ Near (read p m).program bo bz := by
   rcases h with rfl | rfl
   · exact ⟨bo, ho, .inl rfl⟩
-  · refine ⟨onto (read p m).program bo, ?_, .inr rfl⟩
+  · refine ⟨reading (read p m).program bo, ?_, .inr rfl⟩
     simp [scopeOf_onto ko.p_eq reach, ho]
 
 variable (look : Lookups pr l3 p m)
@@ -127,8 +128,8 @@ theorem near_intro (ko : Kept pr l3 p m o) (h : Near (read p m).program o z) {r 
   h.eq (fun s => introductionOf s r items) (introductionOf_onto look ko r items)
 
 theorem forwards_onto (ko : Kept pr l3 p m o) (gi : Nat) (g : Generic) :
-    forwards (onto (read p m).program o) gi g = forwards o gi g := by
-  simp only [forwards, fnBinders_onto look ko, onto_d]
+    forwards (reading (read p m).program o) gi g = forwards o gi g := by
+  simp only [forwards, fnBinders_onto look ko, readingD]
 
 theorem near_fwd (ko : Kept pr l3 p m o) (h : Near (read p m).program o z) (gi : Nat) (g : Generic) :
     forwards z gi g = forwards o gi g :=
@@ -351,7 +352,7 @@ theorem read_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
 theorem read_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {o : NameScope}
     (ko : Kept pr l3 p m o) {pt : Point} {site : Site} {ws : List TyW}
     (cov : ∀ w ∈ ws, ∀ t ∈ w, TokCov o.f (p.view o.f) t) :
-    FullArguments.read (onto (read p m).program o) pt site ws = FullArguments.read o pt site ws :=
+    FullArguments.read (reading (read p m).program o) pt site ws = FullArguments.read o pt site ws :=
   read_twin look fmt sp ⟨o, ko, .inr rfl, .inl rfl⟩ cov
 
 /-! ## Written types and binding applications -/
@@ -362,7 +363,7 @@ include look
 
 theorem referentItems_onto {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) (s : Site)
     {t : TyW} (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
-    referentItems (onto (read p m).program sc) pt s t = referentItems sc pt s t := by
+    referentItems (reading (read p m).program sc) pt s t = referentItems sc pt s t := by
   cases t with
   | nil => rfl
   | cons tok rest =>
@@ -399,7 +400,7 @@ theorem referentItems_cov {sc : NameScope} {pt : Point} {s : Site} {t : TyW}
 
 theorem readTy_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h : Kept pr l3 p m sc)
     (pt : Point) (s : Site) {t : TyW} (shape : Ty) (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
-    readTy (onto (read p m).program sc) pt s t shape = readTy sc pt s t shape := by
+    readTy (reading (read p m).program sc) pt s t shape = readTy sc pt s t shape := by
   refine readTy_congr (fun w => ∀ x ∈ w, TokCov sc.f (p.view sc.f) x)
     (fun _ c x hx => c x (List.mem_cons_of_mem _ hx)) (fun w c => ?_) (fun w c => ?_) t shape cov
   · exact read_onto look fmt sp h (by intro v hv; rw [List.mem_singleton.mp hv]; exact c)
@@ -408,18 +409,18 @@ theorem readTy_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h
 
 theorem ty_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
     (s : Modules.Site) {t : Modules.TyW} (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
-    elabTy (onto (read p m).program sc) pt s t = elabTy sc pt s t := by
+    elabTy (reading (read p m).program sc) pt s t = elabTy sc pt s t := by
   simp only [elabTy, shape_onto look fmt h pt s cov, readTy_onto look fmt sp h pt s _ cov]
 
 theorem tyOr_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
     {t : Modules.TyW} (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
-    elabTy! (onto (read p m).program sc) pt t = elabTy! sc pt t := by
+    elabTy! (reading (read p m).program sc) pt t = elabTy! sc pt t := by
   unfold elabTy!
   rw [ty_onto look fmt sp h pt default cov]
 
 /-- A kept binding's interface application. -/
 theorem application_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    bindingApplication (onto (read p m).program sc) sc.d = bindingApplication sc sc.d := by
+    bindingApplication (reading (read p m).program sc) sc.d = bindingApplication sc sc.d := by
   unfold bindingApplication
   cases hb : sc.d.bindsTo with
   | none => simp only [Option.bind_eq_bind, Option.bind_none]

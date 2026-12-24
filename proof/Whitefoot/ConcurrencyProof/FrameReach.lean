@@ -1782,21 +1782,21 @@ theorem steps (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
         · cases raw
         · rename_i t evs ctl run
           have rowActs := (FrameStep.execRow_frame _ _ _ _ _ _ run inv.bound).2.1
-          have ready : Ready m (ReplaySteps.rowMachine m x.id t evs) x f fs :=
+          have ready : Ready m (m.afterRow x.id t evs) x f fs :=
             { inv, nd, mem, live, pending := hp, mode := hm, frames := frames'
               org := org x mem f (by rw [frames']; exact List.mem_cons_self)
-              strands := ReplaySteps.rowMachine_strands _ _ _ _
-              counts := ReplaySteps.rowMachine_counts _ _ _ _
-              acts := by rw [ReplaySteps.rowMachine_store]; exact rowActs }
+              strands := Machine.afterRow_strands _ _ _ _
+              counts := Machine.afterRow_counts _ _ _ _
+              acts := by rw [Machine.afterRow_store]; exact rowActs }
           obtain ⟨X, new, gone, B, moved, host, refs⟩ := ready.control raw
           refine ⟨X, new, gone, B, moved, fun src => ⟨fun r h found ne => ?_, host⟩⟩
           obtain ⟨value, valid, _, _, localAt⟩ := src.row f fs t evs ctl frames' hm hp run
           rw [Strand.reach_redirect] at localAt
-          have value' : ctl.receivesValue env (ReplaySteps.rowMachine m x.id t evs) f.origin = true := by
-            cases ctl <;> simp only [Control.receivesValue, ReplaySteps.rowMachine_counts] at value ⊢ <;>
+          have value' : ctl.receivesValue env (m.afterRow x.id t evs) f.origin = true := by
+            cases ctl <;> simp only [Control.receivesValue, Machine.afterRow_counts] at value ⊢ <;>
               exact value
           rcases refs value' r h found ne with old | ⟨⟨v, hv, same⟩, b, n'', er, new'⟩
-          · rw [ReplaySteps.rowMachine_store] at old
+          · rw [Machine.afterRow_store] at old
             rcases (row_refs valid run).2 r h old ne with was | ⟨n'', er, places⟩
             · exact .inl was
             · refine .inr ⟨f.act, f.children, fs.map key, f.act, n'', ready.keyed, hp, er, .inl rfl, .inl ?_⟩

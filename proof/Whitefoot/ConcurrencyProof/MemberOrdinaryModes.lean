@@ -14,7 +14,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {m u v t : Machine P} {a b : Strand P} {s : StrandId}
   {eff : List Effect} {ids : List StrandId} {next : P}
 
-theorem notActive (ready : waitingAtJoin u ids = none) (child : s ∈ ids) : ¬ Active u s := by
+theorem notActive (ready : waitingAtJoin u ids = none) (child : s ∈ ids) : ¬ Lineage.Active u s := by
   rintro ⟨d, found, active⟩
   have no := List.find?_eq_none.mp ready s child
   simp [found, active] at no
@@ -43,7 +43,7 @@ theorem Added.none (eq : v.strands = u.strands) : Added m u v b :=
   fun _ mem => .inl (eq ▸ mem)
 
 theorem Current.known (cur : Current m u a) (stage : Stage m u a v) :
-    ∀ f ∈ a.frames, Known v f.origin :=
+    ∀ f ∈ a.frames, Lineage.Reserved v f.origin :=
   stage.index.frames a (stage.keep _ cur.mem)
 
 theorem Current.reached (cur : Current m u a) {p : Place} (localRoot : Local m a.id p) :
@@ -57,7 +57,7 @@ theorem copyTransfer (ok : Copies m a.id a.reach) (id : b.id = a.id)
   exact ok e he
 
 theorem Current.noChange (cur : Current m u a)
-    (frame : ∀ f ∈ b.frames, Known v f.origin) (ok : StrandOK m b)
+    (frame : ∀ f ∈ b.frames, Lineage.Reserved v f.origin) (ok : StrandOK m b)
     (owed : ∀ p ∈ b.pending, Owed m v b p)
     (id : b.id = a.id) (member : b.member = a.member) (within : b.within = a.within)
     (holding : b.holding = a.holding) :
@@ -269,7 +269,7 @@ theorem FrameOK.point {f : Frame P} (ok : FrameOK m s f) (next : P) :
   ⟨ok.act, ok.above, ok.same, ok.dests, ok.children⟩
 
 def Stack (m v : Machine P) (s : StrandId) (fs : List (Frame P)) : Prop :=
-  ∀ f ∈ fs, Known v f.origin ∧ FrameOK m s f
+  ∀ f ∈ fs, Lineage.Reserved v f.origin ∧ FrameOK m s f
 
 theorem Current.stack (cur : Current m u a) (stage : Stage m u a v) :
     Stack m v a.id a.frames := fun f hf => ⟨cur.known stage f hf, cur.ok.frames f hf⟩

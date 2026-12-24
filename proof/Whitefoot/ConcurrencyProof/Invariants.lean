@@ -222,8 +222,8 @@ theorem endKeeps {src : StepSource} (step : stepAt c env u src = some m) (runnin
       have stored : m.store = store := by rw [eq]; exact kept.2
       refine ⟨by rw [eq]; exact kept.1, .inr ⟨st, f, fs, evs, ctl, by rw [id], by rw [id]; exact step,
         by rw [id]; exact look, pending, mode, frames, by rw [stored]; exact exec⟩⟩
-    have strands := ReplaySteps.rowMachine_strands u st.id store evs
-    have stores := ReplaySteps.rowMachine_store u st.id store evs
+    have strands := Machine.afterRow_strands u st.id store evs
+    have stores := Machine.afterRow_store u st.id store evs
     rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
     · have empty : st.id = [] := id.trans root
       simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
@@ -295,7 +295,7 @@ theorem endEvents {src : StepSource} {r : Machine P} (before : Reaches c env (Ma
         have none := (events d new).2.2
         rw [kind] at none
         exact False.elim none
-    have fromRow : ∀ d ∈ (ReplaySteps.rowMachine u st.id store evs).trace.toList,
+    have fromRow : ∀ d ∈ (u.afterRow st.id store evs).trace.toList,
         d ∈ u.trace.toList ∨ ∀ a, d.kind = .access a → Ordinary.Local r d.strand a.place := by
       have mem := List.mem_of_find?_eq_some look
       have ok := state.strands st mem
@@ -306,7 +306,7 @@ theorem endEvents {src : StepSource} {r : Machine P} (before : Reaches c env (Ma
         (by rw [frame.act]; exact frame.same) ok.copies
       obtain ⟨more, eq, events⟩ := (Ordinary.Built.row state.refs named exec).log
       intro d hd
-      have grown : (ReplaySteps.rowMachine u st.id store evs).trace.toList =
+      have grown : (u.afterRow st.id store evs).trace.toList =
         u.trace.toList ++ more := eq
       rw [grown] at hd
       rcases List.mem_append.mp hd with old | new
@@ -407,7 +407,7 @@ theorem referencesStayInContext : ReferencesStayInContext := by
         (by rw [frame.act]; exact frame.same) ok.copies
       have built := (Ordinary.Built.row state.refs named exec).refs
       rwa [show (u.afterRow st.id m.store evs).store = m.store from
-        ReplaySteps.rowMachine_store u st.id m.store evs] at built
+        Machine.afterRow_store u st.id m.store evs] at built
 
 /-- Where the handles are counted at every machine passed through, an object a
 strand's atomic statement holds or has begun on lives [EXEC-2]. -/

@@ -997,7 +997,7 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
   rcases List.mem_append.mp mem with op | tmp
   · obtain ⟨arg, hargs, hin⟩ := List.mem_flatMap.mp op
     cases arg with
-    | ref q => exact .inl (kind.trans (RowEditEvents.allRead_resolveAccesses _ _ _ _ hin))
+    | ref q => exact .inl (kind.trans (allRead_resolveAccesses _ _ _ _ hin))
     | own l =>
       cases l with
       | lit w => simp [argAccesses, leafAccesses] at hin
@@ -1006,13 +1006,13 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
         | bare =>
           simp only [argAccesses, leafAccesses, List.mem_append, List.mem_singleton] at hin
           rcases hin with hin | hin
-          · exact .inl (kind.trans (RowEditEvents.allRead_resolveAccesses _ _ _ _ hin))
+          · exact .inl (kind.trans (allRead_resolveAccesses _ _ _ _ hin))
           · rw [hin] at kind
             exact .inl kind
         | move =>
           simp only [argAccesses, leafAccesses, List.mem_append, List.mem_singleton] at hin
           rcases hin with hin | hsa
-          · exact .inl (kind.trans (RowEditEvents.allRead_resolveAccesses _ _ _ _ hin))
+          · exact .inl (kind.trans (allRead_resolveAccesses _ _ _ _ hin))
           · right
             obtain ⟨sel, resolved, placed, _⟩ := operand q (by rw [hsa])
             obtain ⟨y, owner⟩ := moved_owner d hsplit hargs

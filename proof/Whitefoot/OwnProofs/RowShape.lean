@@ -255,7 +255,7 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
             [⟨.write, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p, none⟩]) := by
       simp [evAccesses, hj]
     obtain ⟨u1, M1, at1, good⟩ := H.source_step src (fun q hq => List.mem_cons_of_mem _ hq) inside clean
-    have at2 := H.reads_keep _ _ _ (RowEditEvents.allRead_resolveAccesses _ _ p) inside at1
+    have at2 := H.reads_keep _ _ _ (allRead_resolveAccesses _ _ p) inside at1
     have inside' : evAccesses d.widths d.context (d.captures pre).input pre.length (.assign p src) =
         (src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++
           resolveAccesses d.widths d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p) ++
@@ -303,7 +303,7 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
               [⟨.write, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p, none⟩]))) := by
       simp [evAccesses, hj, bindWrite]
     obtain ⟨u1, M1, at1, good⟩ := H.source_step src (fun q hq => List.mem_cons_of_mem _ hq) inside clean
-    have at2 := H.reads_keep _ _ _ (RowEditEvents.allRead_resolveAccesses _ _ p) inside at1
+    have at2 := H.reads_keep _ _ _ (allRead_resolveAccesses _ _ p) inside at1
     generalize hL : src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++
       resolveAccesses d.widths d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p = L at at2 quiet
     have inside2 := inside.trans (List.append_assoc ..).symm
@@ -418,9 +418,9 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
   have locsP := H.locs_at H.mid readyP
   have locsQ := H.locs_at H.mid readyQ
   have places := d.toRowRun.swap_positions pre p q post H.split
-  have readsPQ : RowEditEvents.AllRead (resolveAccesses d.widths d.context (d.captures pre).input p ++
+  have readsPQ : AllRead (resolveAccesses d.widths d.context (d.captures pre).input p ++
       resolveAccesses d.widths d.context (d.captures pre).input q) :=
-    .append (RowEditEvents.allRead_resolveAccesses _ _ p) (RowEditEvents.allRead_resolveAccesses _ _ q)
+    .append (allRead_resolveAccesses _ _ p) (allRead_resolveAccesses _ _ q)
   have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.swap p q) =
       (resolveAccesses d.widths d.context (d.captures pre).input p ++ resolveAccesses d.widths d.context (d.captures pre).input q) ++
         (⟨.read, resolve (d.captures pre).input p, false, some p, none⟩ ::
@@ -751,10 +751,10 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
       omega
     rw [← e2, ← e1]
     rfl
-  have at0 := H.reads_keep _ [] _ (RowEditEvents.allRead_resolveAccesses _ _ p) inside (by simpa using H.start)
+  have at0 := H.reads_keep _ [] _ (allRead_resolveAccesses _ _ p) inside (by simpa using H.start)
   rw [List.nil_append] at at0
   have quiet := RowOwners.noWrites_resolve (kw := d.widths) d.context (d.captures pre).input p
-  have reads := RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input p
+  have reads := allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input p
   have held := H.held
   rw [entries, inside, RowWrites.held_skip quiet] at held
   generalize resolveAccesses d.widths d.context (d.captures pre).input p = L at inside at0 nth held quiet reads
@@ -821,7 +821,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
           [wordRead (resolve (d.captures pre).input p) p Layout.cap]).length := by
         simp only [List.length_append, List.length_cons, List.length_nil]
         omega
-      have rd : RowEditEvents.AllRead (((L ++ [wordRead (resolve (d.captures pre).input p) p Layout.len]) ++
+      have rd : AllRead (((L ++ [wordRead (resolve (d.captures pre).input p) p Layout.len]) ++
           [wordRead (resolve (d.captures pre).input p) p Layout.head]) ++
           [wordRead (resolve (d.captures pre).input p) p Layout.cap]) := by
         intro z hz

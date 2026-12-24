@@ -70,6 +70,20 @@ theorem leafAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (l : 
   | lit => exact .refl _
   | use p m => cases m <;> exact .append (resolveAccesses_listed c st p) (.refl _)
 
+/-- A list of accesses that are all reads. -/
+def AllRead (l : List (SAccess Ty)) : Prop := ∀ sa ∈ l, sa.kind = .read
+
+theorem AllRead.nil : AllRead ([] : List (SAccess Ty)) := fun sa h => by simp at h
+
+theorem AllRead.append {l m : List (SAccess Ty)} (a : AllRead l) (b : AllRead m) : AllRead (l ++ m) :=
+  fun sa h => (List.mem_append.mp h).elim (a sa) (b sa)
+
+theorem AllRead.single {sa : SAccess Ty} (h : sa.kind = .read) : AllRead [sa] :=
+  fun x hx => by rw [List.mem_singleton.mp hx]; exact h
+
+theorem allRead_resolveAccesses {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    AllRead (resolveAccesses kw c st p) := fun _ h => resolveAccesses_read h
+
 variable [DecidableEq Ty]
 
 theorem evAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :

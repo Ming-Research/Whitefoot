@@ -15,13 +15,13 @@ variable {P : Type} {m u v w : Machine P} {a b : Strand P} {o : StrandId}
 
 def childId (v : Machine P) (o : StrandId) := o ++ [(v.counts o).started]
 
-theorem Known.fresh (v : Machine P) (o : StrandId) : ¬ Known v (childId v o) :=
+theorem notReserved (v : Machine P) (o : StrandId) : ¬ Lineage.Reserved v (childId v o) :=
   fun h => Nat.lt_irrefl _ (h o _ (Lineage.self _))
 
-theorem Known.child (ok : Known v o)
+theorem reservedChild (ok : Lineage.Reserved v o)
     (counts : ∀ y, w.counts y =
       if y = o then { v.counts o with started := (v.counts o).started + 1 } else v.counts y) :
-    Known w (childId v o) := by
+    Lineage.Reserved w (childId v o) := by
   intro x i pre
   rw [counts]
   rcases Lineage.lastChild pre with old | eq
@@ -33,7 +33,7 @@ theorem Known.child (ok : Known v o)
   · obtain ⟨rfl, rfl⟩ := Lineage.sameEdge eq
     simp
 
-private theorem extendIndex (idx : Index v) (origin : Known v o)
+private theorem extendIndex (idx : Index v) (origin : Lineage.Reserved v o)
     (d : Option (Strand P)) (key : Option MemberKey)
     (strands : w.strands = v.strands ++ d.toList)
     (members : w.members = v.members ++ key.toList.map (fun k => (childId v o, k)))
@@ -57,8 +57,8 @@ private theorem extendIndex (idx : Index v) (origin : Known v o)
       exact Nat.le_succ _
     · exact Nat.le_refl _
   have fresh (x : Strand P) (hx : x ∈ v.strands) : x.id ≠ childId v o :=
-    fun eq => Known.fresh v o (eq ▸ idx.ids x hx)
-  have known := origin.child counts
+    fun eq => notReserved v o (eq ▸ idx.ids x hx)
+  have known := reservedChild origin counts
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro x hx
     apply lookupOfUnique _ hx
@@ -71,17 +71,17 @@ private theorem extendIndex (idx : Index v) (origin : Known v o)
     · exact Option.some.inj (left.symm.trans right)
   · intro x hx
     rcases (splitStrands x).mp hx with old | born
-    · exact (idx.ids x old).later later
+    · exact FrameStep.reservedGrow (idx.ids x old) later
     · rw [(child x born).1]
       exact known
   · intro x hx f hf
     rcases (splitStrands x).mp hx with old | born
-    · exact (idx.frames x old f hf).later later
+    · exact FrameStep.reservedGrow (idx.frames x old f hf) later
     · rw [(child x born).2.1 f hf, (child x born).1]
       exact known
   · intro y k mem
     rcases (splitKeys y k).mp mem with old | ⟨eq, _⟩
-    · exact (idx.members _ _ old).later later
+    · exact FrameStep.reservedGrow (idx.members _ _ old) later
     · rw [eq]
       exact known
   · rintro y k mem ⟨x, look, plain⟩
@@ -95,7 +95,7 @@ private theorem extendIndex (idx : Index v) (origin : Known v o)
       rcases (splitKeys y k).mp mem with prior | ⟨_, added⟩
       · have used := idx.members _ _ prior
         rw [← id, eq] at used
-        exact Known.fresh v o used
+        exact notReserved v o used
       · rw [noKey plain] at added
         cases added
   · intro q present
@@ -110,7 +110,7 @@ private theorem extendIndex (idx : Index v) (origin : Known v o)
 
 /-- Presentations of the three updates as one birth. The list equalities
 allow the unchanged table to be used directly when no record is added. -/
-theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (known : Known v o)
+theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (known : Lineage.Reserved v o)
     (d : Option (Strand P)) (key : Option MemberKey)
     (strands : w.strands = v.strands ++ d.toList)
     (members : w.members = v.members ++ key.toList.map (fun k => (childId v o, k)))
@@ -146,7 +146,7 @@ theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (know
       rintro ⟨x, found, _⟩
       have used := stage.index.ids x (stage.keep x (List.mem_of_find?_eq_some found))
       rw [Machine.strand?_id found] at used
-      exact Known.fresh v o used
+      exact notReserved v o used
     · exact stage.acts act (by simpa [eq] using changed)
 
 theorem bindChecks (W : Access → Prop) (act : ActId) (args : List (String × Held)) :
@@ -164,7 +164,7 @@ theorem startChecks (W : Access → Prop) (x : StrandId) (args : List (String ×
   · exact bindChecks _ _ _ _ mem
 
 theorem Current.stageOrigin (cur : Current m u a) (stage : Stage m u a v) :
-    Known v (u.originOf a.id) ∧ Same m a.id (u.originOf a.id) ∧ a.id <+: u.originOf a.id := by
+    Lineage.Reserved v (u.originOf a.id) ∧ Same m a.id (u.originOf a.id) ∧ a.id <+: u.originOf a.id := by
   have present := stage.keep a cur.mem
   have same : u.originOf a.id = a.origin := by
     rw [Machine.originOf, cur.state.index.lookup a cur.mem]
@@ -383,7 +383,7 @@ theorem Current.inOrder (cur : Current m u a) (origin : u.originOf a.id = o) (si
     (run : inOrderMembers v o site k entries = (w, fs)) :
     w.strands = v.strands ∧ (∀ x ∈ v.members, x ∈ w.members) ∧
     (Compatible m w → Stage m u a v → Passes m a.id entries →
-      Stage m u a w ∧ ∀ f ∈ fs, Known w f.origin ∧ FrameOK m a.id f) := by
+      Stage m u a w ∧ ∀ f ∈ fs, Lineage.Reserved w f.origin ∧ FrameOK m a.id f) := by
   induction entries generalizing v w fs k with
   | nil =>
     cases run

@@ -1,3 +1,4 @@
+import Lean
 import Whitefoot.SyntaxStatements
 
 /-!
@@ -386,5 +387,35 @@ theorem tokSats_complete {t : Tok} {i : Nat} (hi : i < eofIndex)
     rw [hts, hidx, ite_eq_left hi]
     exact List.mem_singleton_self i
   all_goals exact Or.inr (ext_mem hm (by simp) hs hidx)
+
+/-! ## `derive` with the recognizer a parameter
+
+`with_param%` makes a constant a parameter of a stored definition, so that a
+proof about `derive`'s result need not evaluate the recognizer. -/
+
+open Lean Elab Term Meta in
+/-- The value of the definition `f` with each occurrence of the constant `c`
+replaced by a new first parameter of `c`'s type. -/
+elab "with_param% " f:ident c:ident : term => do
+  let fName ← realizeGlobalConstNoOverloadWithInfo f
+  let cName ← realizeGlobalConstNoOverloadWithInfo c
+  let some v := (← getConstInfo fName).value? | throwError "with_param%: {fName} has no value"
+  withLocalDeclD `x (← getConstInfo cName).type fun x =>
+    mkLambdaFVars #[x] (v.replace fun e => if e.isConstOf cName then some x else none)
+
+/-- `derive` with the recognizer a parameter. -/
+noncomputable def deriveWith :
+    (Array Tok → Array (List Nat) → Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)) →
+      String → List Tok → Except SyntaxFailure Tree :=
+  with_param% derive recognize
+
+section
+attribute [local irreducible] recognize
+
+/-- `derive` is `deriveWith` at `recognize`. -/
+theorem derive_eq_with : derive = deriveWith recognize :=
+  rfl
+
+end
 
 end Kernel

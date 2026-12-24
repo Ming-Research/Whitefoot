@@ -159,20 +159,6 @@ private theorem prelude_header {cx : TCtx} {c : CallW} {n : String}
   have lex := lexical rfl rfl found
   exact prelude_known (prelude_row lex.1 lex.2.1)
 
-private theorem group_fields {g : Modules.Generic} (h : groupScope sc g = some (r, src)) :
-    src.pr = sc.pr ∧ src.l3 = sc.l3 ∧ src.p = sc.p := by
-  unfold groupScope at h
-  split at h
-  · split at h
-    · split at h
-      · obtain ⟨_, scope, eq⟩ := Option.map_eq_some_iff.mp h
-        cases eq
-        obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp scope
-        exact ⟨rfl, rfl, rfl⟩
-      · contradiction
-    · contradiction
-  · contradiction
-
 private theorem call_headers (v : InUnit u sc) (call : Call sc s a) : FunctionHeaders sc a := by
   obtain ⟨i, c, hc, _, ht⟩ := call
   have hw := (Selection.written_call hc).2
@@ -213,7 +199,7 @@ theorem use_headers (v : InUnit u sc) (use : Use sc s a) : FunctionHeaders sc a 
     rcases GeneratedProof.origin (d := .function r) (ys := ys) sub rfl he with
       ⟨x, hx, old⟩ | ⟨zs, part, _⟩
     · exact (ApplicationReports.forwards_free _ hx _ _ old).elim
-    · rw [← header_same (group_fields hs)]
+    · rw [← header_same (ApplicationReports.SameProgram.group hs)]
       exact inside r zs part
   · refine expansion_headers he v (Selection.Written.referent ?_ sc pt s) a ha
     rcases written with hr | ⟨_, e, bound, _, rfl⟩

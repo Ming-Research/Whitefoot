@@ -96,15 +96,9 @@ theorem wholeIn_empty {k : AccessKind} {u : Bool} :
 
 /-! ## Accesses that only read -/
 
-def AllReads (xs : List (SAccess Ty)) : Prop := ∀ sa ∈ xs, sa.kind = .read
-
 omit [DecidableEq Ty] in
-theorem AllWhole.of_reads {xs : List (SAccess Ty)} (h : AllReads xs) : AllWhole ns xs :=
+theorem AllWhole.of_reads {xs : List (SAccess Ty)} (h : AllRead xs) : AllWhole ns xs :=
   fun sa hsa _ hk => absurd (h sa hsa) hk
-
-omit [DecidableEq Ty] in
-theorem allReads_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    AllReads (resolveAccesses kw c st p) := fun _ h => resolveAccesses_read h
 
 omit [DecidableEq Ty] in
 theorem allWhole_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
@@ -113,7 +107,7 @@ theorem allWhole_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
   | lit => exact .nil
   | use p mode =>
     cases mode <;> simp only [leafAccesses] <;>
-      exact .append (.of_reads (allReads_resolve c st p)) (.cons wholeIn_placed .nil)
+      exact .append (.of_reads (allRead_resolveAccesses c st p)) (.cons wholeIn_placed .nil)
 
 omit [DecidableEq Ty] in
 theorem allWhole_leaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) :
@@ -142,45 +136,45 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
       (.cons (wholeIn_binding (Or.inl (by simp [Ev.valueWrites]))) .nil)
   | assign p s =>
     simp only [evAccesses]
-    refine .append (.append (.append (allWhole_leaves _ _ _) (.of_reads (allReads_resolve _ _ _))) ?_)
+    refine .append (.append (.append (allWhole_leaves _ _ _) (.of_reads (allRead_resolveAccesses _ _ _))) ?_)
       (.cons wholeIn_placed .nil)
     split
     · exact .cons wholeIn_placed (.cons (wholeIn_binding (machine _ (machineName_tempName _ _))) .nil)
     · exact .nil
   | update p f args ws =>
     simp only [evAccesses]
-    refine .append (.append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil))
+    refine .append (.append (.of_reads (allRead_resolveAccesses _ _ _)) (.cons wholeIn_placed .nil))
       (.flatMap fun a _ => ?_)
     cases a with
     | own l => exact allWhole_leaf _ _ l
-    | ref q => exact .of_reads (allReads_resolve _ _ _)
+    | ref q => exact .of_reads (allRead_resolveAccesses _ _ _)
   | swap p q =>
     simp only [evAccesses]
-    exact .append (.append (.of_reads (allReads_resolve _ _ _)) (.of_reads (allReads_resolve _ _ _)))
+    exact .append (.append (.of_reads (allRead_resolveAccesses _ _ _)) (.of_reads (allRead_resolveAccesses _ _ _)))
       (.cons wholeIn_placed (.cons wholeIn_placed (.cons wholeIn_placed (.cons wholeIn_placed .nil))))
   | read p =>
     simp only [evAccesses]
-    exact .append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil)
+    exact .append (.of_reads (allRead_resolveAccesses _ _ _)) (.cons wholeIn_placed .nil)
   | formRef r p =>
     simp only [evAccesses]
-    exact .append (.of_reads (allReads_resolve _ _ _))
+    exact .append (.of_reads (allRead_resolveAccesses _ _ _))
       (.cons (wholeIn_binding (Or.inr (Or.inl (by simp [Ev.boundRefs])))) .nil)
   | formEntries r m ks i =>
     simp only [evAccesses]
-    exact .append (.append (.of_reads (allReads_resolve _ _ _)) (.of_reads (allReads_resolve _ _ _)))
+    exact .append (.append (.of_reads (allRead_resolveAccesses _ _ _)) (.of_reads (allRead_resolveAccesses _ _ _)))
       (.cons wholeIn_read (.cons (wholeIn_binding (Or.inr (Or.inl (by simp [Ev.boundRefs])))) .nil))
   | formRange r b lo hi =>
     simp only [evAccesses]
     split
-    · exact .append (.of_reads (allReads_resolve _ _ _))
+    · exact .append (.of_reads (allRead_resolveAccesses _ _ _))
         (.cons (wholeIn_binding (Or.inr (Or.inl (by simp [Ev.boundRefs])))) .nil)
     · exact .nil
   | test p v =>
     simp only [evAccesses]
-    exact .append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil)
+    exact .append (.of_reads (allRead_resolveAccesses _ _ _)) (.cons wholeIn_placed .nil)
   | selectRef p v bs =>
     simp only [evAccesses]
-    refine .append (.of_reads (allReads_resolve _ _ _)) (.map ?_)
+    refine .append (.of_reads (allRead_resolveAccesses _ _ _)) (.map ?_)
     rintro ⟨x, i⟩ hm
     refine wholeIn_binding (Or.inr (Or.inl ?_))
     simp only [Ev.boundRefs]
@@ -210,7 +204,7 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     refine .append (.flatMap fun a _ => ?_) ?_
     · cases a with
       | own l => exact allWhole_leaf _ _ l
-      | ref q => exact .of_reads (allReads_resolve _ _ _)
+      | ref q => exact .of_reads (allRead_resolveAccesses _ _ _)
     · split
       · exact .map fun i _ => wholeIn_binding (machine _ (machineName_tempName _ _))
       · exact .nil
@@ -223,7 +217,7 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
   | pop b x =>
     simp only [evAccesses]
     generalize c.body.placeTy c.tc b = t
-    refine .append (.of_reads (allReads_resolve _ _ _)) ?_
+    refine .append (.of_reads (allRead_resolveAccesses _ _ _)) ?_
     refine .cons (wholeIn_word _ _ _) (.cons (wholeIn_word _ _ _) (.cons (wholeIn_word _ _ _)
       (.cons ?_ (.cons wholeIn_placed (.cons (wholeIn_binding (Or.inl (by simp [Ev.valueWrites]))) .nil)))))
     cases t with
@@ -237,7 +231,7 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     exact .nil
   | branch p =>
     simp only [evAccesses]
-    exact .append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil)
+    exact .append (.of_reads (allRead_resolveAccesses _ _ _)) (.cons wholeIn_placed .nil)
   | transfer f n =>
     simp only [evAccesses]
     refine .flatMap fun i _ => ?_
@@ -262,10 +256,10 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     exact .nil
   | handle x h =>
     simp only [evAccesses]
-    exact .append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil)
+    exact .append (.of_reads (allRead_resolveAccesses _ _ _)) (.cons wholeIn_placed .nil)
   | atomicBegin x h g =>
     simp only [evAccesses]
-    exact .append (.of_reads (allReads_resolve _ _ _))
+    exact .append (.of_reads (allRead_resolveAccesses _ _ _))
       (.cons wholeIn_placed (.cons (wholeIn_binding (Or.inr (Or.inr (Or.inl ⟨h, g, rfl⟩)))) .nil))
   | atomicEnd x =>
     simp only [evAccesses]

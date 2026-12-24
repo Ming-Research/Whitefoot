@@ -658,8 +658,8 @@ theorem endingEvent (reach : Reaches c env (Machine.start c) m) (step : stepAt c
       ReplaySteps.rowNext (show stepBy c env m s = some n from step) look pending mode frames
     rw [exec] at exec'
     cases exec'
-    have rowEnds : (ReplaySteps.rowMachine m st.id store evs).ends = m.ends := by
-      unfold ReplaySteps.rowMachine
+    have rowEnds : (m.afterRow st.id store evs).ends = m.ends := by
+      unfold Machine.afterRow
       obtain ⟨os, e⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs)
         (({ m with store := store } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
       rw [e]

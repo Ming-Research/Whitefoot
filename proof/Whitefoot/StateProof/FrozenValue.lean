@@ -494,10 +494,6 @@ def NameGood (x : String) : Prop :=
       ∃ (e : RootEntry σ.toRelSetting) (r : Root),
         E.lookup x = some e ∧ F.lookup x = some { name := x, root := r, held := e.held, ty := e.ty })
 
-/-- A position's integer at the point. -/
-def posE (t : Term) : ObservationStep :=
-  ((evalInt σ.toRelSetting E t).map ObservationStep.index).getD .missing
-
 /-- A position of a formal's region: the integer it was fixed to, or every
 offset. -/
 def posR (k : Term → Bool) (t : Term) : ObservationStep :=
@@ -521,10 +517,6 @@ def Good (bs : List Binder) (w t : Term) : Prop :=
     ∀ u ∈ Term.usesIn bs w t, u.selection = some false → RefGood E F u
 
 variable {E F}
-
-theorem posE_term (t : Term) : TermStep (posE E t) = true := by
-  unfold posE
-  cases evalInt σ.toRelSetting E t <;> rfl
 
 theorem posR_plain (k : Term → Bool) (t : Term) : Plain (posR F k t) = true := by
   unfold posR
@@ -813,7 +805,7 @@ theorem Good.index {bs : List Binder} {w t i : Term} (h : Good E F bs w (.index 
 of it. -/
 theorem steps_le {bs : List Binder} {n : Nat} (H : Kept E F bs n) (k : Term → Bool) (w : Term) :
     ∀ t : Term, sizeOf t ≤ n → Good E F bs w t →
-      StepsLe (t.observation (posR F k)) (t.observation (posE E))
+      StepsLe (t.observation (posR F k)) (t.observation (posOf E))
   | .deref _, _, _ => .nil
   | .field t f, hs, hg =>
     stepsLe_append (steps_le H k w t (by simp only [Term.field.sizeOf_spec] at hs; omega) hg) (.field f .nil)
@@ -825,8 +817,8 @@ theorem steps_le {bs : List Binder} {n : Nat} (H : Kept E F bs n) (k : Term → 
   | .index t i, hs, hg => by
     simp only [Term.index.sizeOf_spec] at hs
     refine stepsLe_append (steps_le H k w t (by omega) hg.index.1) ?_
-    show StepsLe [posR F k i] [posE E i]
-    unfold posE
+    show StepsLe [posR F k i] [posOf E i]
+    unfold posOf
     cases hz : evalInt σ.toRelSetting E i with
     | none => exact .missing
     | some z =>
@@ -848,7 +840,7 @@ the arguments, where `rest` is the rest of the read it begins. -/
 theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : Nat} (H : Kept E F bs n)
     {w : Term} (hw : sizeOf w ≤ n) (hgw : Good E F bs w w) :
     ∀ (t : Term) (rest : ObservationPath), sizeOf t ≤ n → Good E F bs w t →
-      w.observation (posE E) = t.observation (posE E) ++ rest →
+      w.observation (posOf E) = t.observation (posOf E) ++ rest →
       Rl rest (readAt σ.toRelSetting E false t) (rd F false t)
   | .name x, rest, _, hg, _ => Or.inr (Or.inl (name_rel S false (hg.2.1 x List.mem_cons_self)))
   | .entry t, rest, _, hg, _ => by
@@ -862,11 +854,11 @@ theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : 
     · rw [h1, h2]
       exact Or.inr (Or.inl (Or.inr ⟨c1, c2, ty, true, true, rfl, rfl, h3⟩))
   | .field t f, rest, hs, hg, he => by
-    have he' : w.observation (posE E) = t.observation (posE E) ++ (.field f :: rest) := by
+    have he' : w.observation (posOf E) = t.observation (posOf E) ++ (.field f :: rest) := by
       rw [he]
       simp only [Term.observation, List.append_assoc, List.singleton_append]
     have hT : ∀ s ∈ rest, TermStep s = true := fun s hs' =>
-      obs_steps (posE E) posE_term w s (by rw [he]; exact List.mem_append_right _ hs')
+      obs_steps (posOf E) (posOf_step E) w s (by rw [he]; exact List.mem_append_right _ hs')
     have ih := read_rel laws S H hw hgw t (.field f :: rest)
       (by simp only [Term.field.sizeOf_spec] at hs; omega) hg he'
     have hF : rd F false (.field t f) = (rd F false t).bind (stepField σ.toRelSetting f) :=
@@ -876,7 +868,7 @@ theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : 
     rw [rel_readAt_field, hF]
     exact rl_field hT ih
   | .payload t v f, rest, hs, hg, he => by
-    have he' : w.observation (posE E) = t.observation (posE E) ++ (.payload v f :: rest) := by
+    have he' : w.observation (posOf E) = t.observation (posOf E) ++ (.payload v f :: rest) := by
       rw [he]
       simp only [Term.observation, List.append_assoc, List.singleton_append]
     have ih := read_rel laws S H hw hgw t (.payload v f :: rest)
@@ -895,11 +887,11 @@ theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : 
       exact Or.inl gone_none
     | some z =>
       have hzF : evalInt (frz σ) F i = some z := int_kept H (by omega) hg.index.2 hz
-      have hp : posE E i = .index z := by
-        unfold posE
+      have hp : posOf E i = .index z := by
+        unfold posOf
         rw [hz]
         rfl
-      have he' : w.observation (posE E) = t.observation (posE E) ++ (.index z :: rest) := by
+      have he' : w.observation (posOf E) = t.observation (posOf E) ++ (.index z :: rest) := by
         rw [he]
         simp only [Term.observation, List.append_assoc, List.singleton_append, hp]
       have ih := read_rel laws S H hw hgw t (.index z :: rest) (by omega) hg.index.1 he'
@@ -910,7 +902,7 @@ theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : 
       rw [rel_readAt_index_some σ.toRelSetting E hz, hF]
       exact rl_index ih
   | .deref t, rest, hs, hg, he => by
-    have he' : w.observation (posE E) = rest := he
+    have he' : w.observation (posOf E) = rest := he
     cases t with
     | name y =>
       have hu : (⟨bs, y, w, some false⟩ : ReadUse) ∈ Term.usesIn bs w (.deref (.name y)) := List.mem_cons_self
@@ -1123,7 +1115,7 @@ theorem value_kept (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {t 
 /-- Every read's steps at the point lie within the steps of a formal's region
 of it. -/
 theorem steps_all (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} (k : Term → Bool) {t : Term}
-    (hg : Good E F bs t t) : StepsLe (t.observation (posR F k)) (t.observation (posE E)) :=
+    (hg : Good E F bs t t) : StepsLe (t.observation (posR F k)) (t.observation (posOf E)) :=
   steps_le (kept_all laws S bs _) k t t (Nat.le_refl _) hg
 
 end Frames

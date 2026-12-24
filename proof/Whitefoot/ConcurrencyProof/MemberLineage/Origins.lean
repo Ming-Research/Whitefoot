@@ -68,6 +68,7 @@ theorem sameEdge {j : Nat} (eq : x ++ [i] = y ++ [j]) : x = y ∧ i = j := by
 def Present (m : Machine P) (x : StrandId) : Prop :=
   ∃ st, m.strand? x = some st
 
+/-- Every edge on an existing origin's path has already been counted. -/
 def Reserved (m : Machine P) (x : StrandId) : Prop :=
   ∀ o i, o ++ [i] <+: x → i < (m.counts o).started
 

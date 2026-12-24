@@ -10,6 +10,7 @@ kept scopes. -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading)
 open Modules (ModId FileId DeclView DeclRef Site)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
@@ -17,7 +18,7 @@ variable {u0 : Modules.BoundUnit}
 
 /-- A kept scope's expanded parameters agree in both programs. -/
 theorem expandParams_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    expandParams (onto (read p m).program sc) sc.d.header.generics =
+    expandParams (reading (read p m).program sc) sc.d.header.generics =
       expandParams sc sc.d.header.generics := by
   obtain ⟨n, f, d, ret, rfl⟩ := h
   exact params_eq P.C P.L P.E ret
@@ -26,7 +27,7 @@ theorem expandParams_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
 read in. -/
 theorem found_params (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {r : DeclRef}
     {i : DeclView} (reach : Reached p m r i) :
-    ((scopeOf (onto (read p m).program sc) r i).map fun dst => expandParams dst i.header.generics).getD [] =
+    ((scopeOf (reading (read p m).program sc) r i).map fun dst => expandParams dst i.header.generics).getD [] =
       ((scopeOf sc r i).map fun dst => expandParams dst i.header.generics).getD [] := by
   rw [scopeOf_onto h.p_eq reach]
   cases hs : scopeOf sc r i with
@@ -38,7 +39,7 @@ theorem found_params (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p 
     simpa using key
 
 theorem bindingFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    bindingFaults (onto (read p m).program sc) sc.d = bindingFaults sc sc.d := by
+    bindingFaults (reading (read p m).program sc) sc.d = bindingFaults sc sc.d := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   unfold bindingFaults

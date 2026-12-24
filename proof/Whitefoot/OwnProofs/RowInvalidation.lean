@@ -147,16 +147,16 @@ theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : 
     (nonempty : evAccesses kw c st k e ≠ []) :
     ∃ lead, evAccesses kw c st k e = lead ++ e.boundRefs.map bindWrite ∧ ∀ y ∈ lead, y.kind = .read := by
   cases e with
-  | formRef r q => exact ⟨_, rfl, RowEditEvents.allRead_resolveAccesses c st q⟩
+  | formRef r q => exact ⟨_, rfl, allRead_resolveAccesses c st q⟩
   | formRange r b lo hi =>
     cases ht : c.body.placeTy c.tc b with
     | none => exact (nonempty (by simp [evAccesses, ht])).elim
     | some t =>
       exact ⟨_, by simp [evAccesses, ht, Ev.boundRefs, bindWrite],
-        RowEditEvents.allRead_resolveAccesses (kw := kw) c st (b.extend [.range t lo hi])⟩
+        allRead_resolveAccesses (kw := kw) c st (b.extend [.range t lo hi])⟩
   | selectRef q v bs =>
     exact ⟨_, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindWrite],
-      RowEditEvents.allRead_resolveAccesses (kw := kw) c st q⟩
+      allRead_resolveAccesses (kw := kw) c st q⟩
   | formEntries r m keys i =>
     refine ⟨resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
         [⟨.read, resolve st keys, false, some keys, none⟩],
@@ -164,8 +164,8 @@ theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : 
     intro y hy
     simp only [List.mem_append, List.mem_singleton] at hy
     rcases hy with (hy | hy) | rfl
-    · exact RowEditEvents.allRead_resolveAccesses c st m y hy
-    · exact RowEditEvents.allRead_resolveAccesses c st keys y hy
+    · exact allRead_resolveAccesses c st m y hy
+    · exact allRead_resolveAccesses c st keys y hy
     · rfl
   | _ => exact (bound rfl).elim
 

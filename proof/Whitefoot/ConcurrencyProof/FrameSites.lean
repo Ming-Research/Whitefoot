@@ -465,7 +465,7 @@ variable [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers :
 /-- What a row's control gives, from the machine after the row's accesses. -/
 abbrev control (env : Env) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P))
     (ctl : Control P) (evs : List RowEvent) (t : Store) : StrandStep P :=
-  applyControl env.unordered (afterRow m st.id t evs) { st with steps := st.steps + 1 } f callers ctl
+  applyControl env.unordered (m.afterRow st.id t evs) { st with steps := st.steps + 1 } f callers ctl
     (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
 
 /-- A row whose control makes no host effect is taken alike where its control
@@ -478,11 +478,11 @@ theorem repeats_control
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl)
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s)
     (grow : ∀ m₁ e, control env m st f callers ctl evs t = .next m₁ e →
-      (afterRow m st.id t evs).trace.toList <+: m₁.trace.toList)
+      (m.afterRow st.id t evs).trace.toList <+: m₁.trace.toList)
     (go : ∀ {Z : Place → Prop} {A : ActId → Prop} (u : Store) (m₁ : Machine P) (e : List Effect),
       control env m st f callers ctl evs t = .next m₁ e →
-      Pair Z A (· = st.id) f.origin m n (evs.map RowEvent.toEvKind) (afterRow m st.id t evs)
-        (afterRow n st.id u evs) →
+      Pair Z A (· = st.id) f.origin m n (evs.map RowEvent.toEvKind) (m.afterRow st.id t evs)
+        (n.afterRow st.id u evs) →
       (∀ act, act ∉ m.store.acts → act ∈ m₁.store.acts → A act) →
       ∃ (n₁ : Machine P) (ks : List EvKind) (T : StrandId → Prop) (added : List (StrandId × MemberKey)),
         control env n st f callers ctl evs u = .next n₁ e ∧ Pair Z A T f.origin m n ks m₁ n₁ ∧ T st.id ∧
@@ -514,13 +514,13 @@ theorem repeats_control
 /-- A control that sets the strand's record alone. -/
 theorem goRecord {Z : Place → Prop} {A : ActId → Prop} {u : Store} (hs : m.strand? st.id = some st)
     {x : Strand P} (hx : x.id = st.id)
-    (h : Pair Z A (· = st.id) f.origin m n (evs.map RowEvent.toEvKind) (afterRow m st.id t evs)
-      (afterRow n st.id u evs)) :
-    Pair Z A (· = st.id) f.origin m n (evs.map RowEvent.toEvKind) ((afterRow m st.id t evs).setStrand x)
-        ((afterRow n st.id u evs).setStrand x) ∧
-      ((afterRow m st.id t evs).setStrand x).members = m.members ++ [] ∧
-      ((afterRow n st.id u evs).setStrand x).members = n.members ++ [] :=
-  ⟨h.setStrand x hx (by rw [hx, afterRow_strand, hs]; rfl),
+    (h : Pair Z A (· = st.id) f.origin m n (evs.map RowEvent.toEvKind) (m.afterRow st.id t evs)
+      (n.afterRow st.id u evs)) :
+    Pair Z A (· = st.id) f.origin m n (evs.map RowEvent.toEvKind) ((m.afterRow st.id t evs).setStrand x)
+        ((n.afterRow st.id u evs).setStrand x) ∧
+      ((m.afterRow st.id t evs).setStrand x).members = m.members ++ [] ∧
+      ((n.afterRow st.id u evs).setStrand x).members = n.members ++ [] :=
+  ⟨h.setStrand x hx (by rw [hx, Machine.afterRow_strand?, hs]; rfl),
     (afterRow_members m st.id t evs).trans (List.append_nil _).symm,
     (afterRow_members n st.id u evs).trans (List.append_nil _).symm⟩
 
@@ -564,8 +564,8 @@ theorem childOf_alike {dest : Place}
   · dsimp only
     exact congrArg (· == some dest) (Option.some.inj e).symm
 
-theorem childOf_row {u : Store} {dest : Place} : childOf (afterRow m st.id u evs) f dest = childOf m f dest :=
-  StateProof.listFind?_congr _ fun i _ => by rw [afterRow_strand]
+theorem childOf_row {u : Store} {dest : Place} : childOf (m.afterRow st.id u evs) f dest = childOf m f dest :=
+  StateProof.listFind?_congr _ fun i _ => by rw [Machine.afterRow_strand?]
 
 theorem joinOne_shape {accs : List Access} {eff : List Effect} {dest : Place} {next : P} :
     applyControl env m st f callers (.joinOne dest next) accs eff =
@@ -865,37 +865,38 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
   obtain rfl : st.id = s := Machine.strand?_id hs
   have im := inv_reaches rm (inv_start c)
   have inn := inv_reaches rn (inv_start c)
-  have countM : ∀ v, (afterRow m st.id v evs).counts f.origin = m.counts f.origin :=
-    fun v => afterRow_counts _ _ _ _ _
-  have here : ((atSite (afterRow m st.id t evs) f.origin).strand? st.id).isSome = true := by
-    show ((afterRow m st.id t evs).strand? st.id).isSome = true
-    rw [afterRow_strand, hs]
+  have countM : ∀ v, (m.afterRow st.id v evs).counts f.origin = m.counts f.origin :=
+    fun v => Machine.afterRow_counts _ _ _ _ _
+  have here : ((atSite (m.afterRow st.id t evs) f.origin).strand? st.id).isSome = true := by
+    show ((m.afterRow st.id t evs).strand? st.id).isSome = true
+    rw [Machine.afterRow_strand?, hs]
     rfl
   have low : (m.counts f.origin).started ≤
-      ((atSite (afterRow m st.id t evs) f.origin).counts f.origin).started := by
+      ((atSite (m.afterRow st.id t evs) f.origin).counts f.origin).started := by
     unfold atSite
     rw [StepWalk.counts_setCounts, countM]
     exact Nat.le_refl _
-  have record : (atSite (afterRow m st.id t evs) f.origin).record = true := by
+  have record : (atSite (m.afterRow st.id t evs) f.origin).record = true := by
     obtain ⟨_, _, w⟩ := (Pair.self im.record (· = st.id) f.origin).row (y := st.id) rfl row fun _ _ => trivial
     exact w.agree.recordL
   have site : ∀ {Z : Place → Prop} {A : ActId → Prop} {u : Store},
-      Pair Z A (· = st.id) f.origin m n (evs.map RowEvent.toEvKind) (afterRow m st.id t evs)
-        (afterRow n st.id u evs) →
+      Pair Z A (· = st.id) f.origin m n (evs.map RowEvent.toEvKind) (m.afterRow st.id t evs)
+        (n.afterRow st.id u evs) →
       m.counts f.origin = n.counts f.origin ∧
         Pair Z A (fun z => z = st.id ∨ Fresh f.origin (m.counts f.origin).started z) f.origin m n
-          (evs.map RowEvent.toEvKind) (atSite (afterRow m st.id t evs) f.origin)
-          (atSite (afterRow n st.id u evs) f.origin) := by
+          (evs.map RowEvent.toEvKind) (atSite (m.afterRow st.id t evs) f.origin)
+          (atSite (n.afterRow st.id u evs) f.origin) := by
     intro Z A u h
     have same : m.counts f.origin = n.counts f.origin := by
       have e := h.agree.counts
-      rw [afterRow_counts, afterRow_counts] at e
+      rw [Machine.afterRow_counts, Machine.afterRow_counts] at e
       exact e
     refine ⟨same, ?_⟩
     have p : Pair Z A (fun z => z = st.id ∨ Fresh f.origin (m.counts f.origin).started z) f.origin m n
-        (evs.map RowEvent.toEvKind) (afterRow m st.id t evs) (afterRow n st.id u evs) :=
+        (evs.map RowEvent.toEvKind) (m.afterRow st.id t evs) (n.afterRow st.id u evs) :=
       pair_strands h fun z hz => hz.elim (h.agree.strands z) fun hz => by
-        rw [afterRow_strand, afterRow_strand, (fresh_absent im hz).1, (fresh_absent inn (same ▸ hz)).1]
+        rw [Machine.afterRow_strand?, Machine.afterRow_strand?, (fresh_absent im hz).1,
+          (fresh_absent inn (same ▸ hz)).1]
     unfold atSite
     rw [← p.agree.counts]
     exact p.silent (p.agree.setCounts _) rfl rfl
@@ -903,7 +904,8 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
   · refine repeats_control rm rn hs owes mode top row step ag (fun m₁ e ok => ?_) fun u m₁ e ok h fresh => ?_
     · rw [control, taken_shape (by rw [countM]; exact taken)] at ok
       cases ok
-      obtain ⟨_, _, p, _⟩ := startsAlike (y := st.id) (low := 0) (site := ((afterRow m st.id t evs).counts f.origin).sites)
+      obtain ⟨_, _, p, _⟩ := startsAlike (y := st.id) (low := 0)
+        (site := ((m.afterRow st.id t evs).counts f.origin).sites)
         (cells := cells) (r := st.reach) members (k := 0) (Pair.self record (fun _ => True) f.origin) trivial
         (Nat.zero_le _) (fun _ _ => trivial) (fun _ _ _ => trivial)
       exact p.preL
@@ -911,15 +913,15 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
       rw [control, taken_shape (by rw [countM]; exact taken)] at ok
       cases ok
       obtain ⟨new, added, q, ids, ml, mr, made, begun⟩ := startsAlike (y := st.id)
-        (low := (m.counts f.origin).started) (site := ((afterRow m st.id t evs).counts f.origin).sites)
+        (low := (m.counts f.origin).started) (site := ((m.afterRow st.id t evs).counts f.origin).sites)
         (cells := cells) (r := st.reach) members (k := 0) p (.inl rfl) low (fun _ hz => .inr hz)
         (fun z hz mem => fresh _ (fresh_absent im hz).2 mem)
       refine ⟨_, _, _, added, ?_, q.setStrand { st with
           steps := st.steps + 1
-          mode := .joining (startMembers (atSite (afterRow m st.id t evs) f.origin) st.id f.origin
-            ((afterRow m st.id t evs).counts f.origin).sites cells st.reach 0 members).2 cells next } (.inl rfl)
+          mode := .joining (startMembers (atSite (m.afterRow st.id t evs) f.origin) st.id f.origin
+            ((m.afterRow st.id t evs).counts f.origin).sites cells st.reach 0 members).2 cells next } (.inl rfl)
           ((starts_keep members _ 0).2 _ here), .inl rfl, noHost _, ?_, ?_, ?_, ?_⟩
-      · rw [control, taken_shape (by rw [afterRow_counts, ← same]; exact taken), ← h.agree.counts]
+      · rw [control, taken_shape (by rw [Machine.afterRow_counts, ← same]; exact taken), ← h.agree.counts]
         exact congrArg (fun z => StrandStep.next (Machine.setStrand _ { st with
           steps := st.steps + 1, mode := .joining z cells next }) _) ids.symm
       · exact ml.trans (congrArg (· ++ added) (afterRow_members m st.id t evs))
@@ -931,26 +933,27 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
   · refine repeats_control rm rn hs owes mode top row step ag (fun m₁ e ok => ?_) fun u m₁ e ok h fresh => ?_
     · rw [control, inOrder_shape (by rw [countM]; exact taken)] at ok
       cases ok
-      obtain ⟨_, p, _⟩ := inOrderAlike (low := 0) (site := ((afterRow m st.id t evs).counts f.origin).sites)
+      obtain ⟨_, p, _⟩ := inOrderAlike (low := 0) (site := ((m.afterRow st.id t evs).counts f.origin).sites)
         members (k := 0) (Pair.self record (fun _ => True) f.origin) (Nat.zero_le _) (fun _ _ _ => trivial)
       exact p.preL.trans (emit_grows p.agree.recordL st.id _)
     · obtain ⟨same, p⟩ := site h
       rw [control, inOrder_shape (by rw [countM]; exact taken)] at ok
       cases ok
       obtain ⟨added, q, frames, ml, mr⟩ := inOrderAlike
-        (low := (m.counts f.origin).started) (site := ((afterRow m st.id t evs).counts f.origin).sites)
+        (low := (m.counts f.origin).started) (site := ((m.afterRow st.id t evs).counts f.origin).sites)
         members (k := 0) p low (fun z hz mem => fresh _ (fresh_absent im hz).2 (by
           show (z, 0) ∈ ((inOrderMembers _ _ _ _ _).1.emit st.id _).store.acts
           rw [Machine.emit_store]
           exact mem))
-      have q := q.emit (y := st.id) (.inl rfl) (bindings (inOrderMembers (atSite (afterRow m st.id t evs) f.origin)
-        f.origin ((afterRow m st.id t evs).counts f.origin).sites 0 members).2 members)
+      have q := q.emit (y := st.id) (.inl rfl) (bindings (inOrderMembers (atSite (m.afterRow st.id t evs) f.origin)
+        f.origin ((m.afterRow st.id t evs).counts f.origin).sites 0 members).2 members)
       refine ⟨_, _, _, added, ?_, q.setStrand { st with
           steps := st.steps + 1
-          frames := (inOrderMembers (atSite (afterRow m st.id t evs) f.origin) f.origin
-            ((afterRow m st.id t evs).counts f.origin).sites 0 members).2 ++ { f with point := next } :: callers }
+          frames := (inOrderMembers (atSite (m.afterRow st.id t evs) f.origin) f.origin
+            ((m.afterRow st.id t evs).counts f.origin).sites 0 members).2 ++ { f with point := next } :: callers }
           (.inl rfl) ?_, .inl rfl, noHost _, ?_, ?_, ?_, ?_⟩
-      · rw [control, inOrder_shape (by rw [afterRow_counts, ← same]; exact taken), ← h.agree.counts, ← frames]
+      · rw [control, inOrder_shape (by rw [Machine.afterRow_counts, ← same]; exact taken), ← h.agree.counts,
+          ← frames]
       · show ((Machine.emit _ st.id _).strands.find? (·.id == st.id)).isSome = true
         rw [Machine.emit_strands, OwnStep.inOrderMembers_strands]
         exact here

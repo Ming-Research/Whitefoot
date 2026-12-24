@@ -15,6 +15,7 @@ programs taking the same depth (`depthEq`). -/
 
 namespace Kernel.L3.ModuleInput
 
+open EntryChange (reading readingD)
 open Modules (ModId FileId DeclRef DeclView CVTok)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
@@ -254,7 +255,7 @@ include look fmt sp
 function arguments and its expansion. -/
 theorem head_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {args : List Modules.TyW}
     {member : Option String} {fields : List String} (mem : CVTok.construct q args member fields ∈ sc.d.cvalue) :
-    initializerHead (onto (read p m).program sc) q args member = initializerHead sc q args member := by
+    initializerHead (reading (read p m).program sc) q args member = initializerHead sc q args member := by
   obtain ⟨c, hc, hq, ha, _⟩ := ctor_call mem
   have argCov : ∀ w ∈ args, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := by
     rw [← ha]
@@ -272,19 +273,19 @@ theorem head_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {a
   have useCov : SourceRecord.roleCovered sc.f (p.view sc.f) (typeCalleeUse q none member sc.d.site) = true := by
     have g := group_tok headCov none default
     cases member <;> exact g
-  have tc : typeCallee (onto (read p m).program sc) none q member sc.d.site =
+  have tc : typeCallee (reading (read p m).program sc) none q member sc.d.site =
       typeCallee sc none q member sc.d.site := by
-    have hs : (onto (read p m).program sc).p.stdRoot = sc.p.stdRoot := by
+    have hs : (reading (read p m).program sc).p.stdRoot = sc.p.stdRoot := by
       rw [h.p_eq]
       exact PartTypes.stdRoot_read p m
     unfold typeCallee
     rw [lookup_onto look h useCov, hs]
-  have ex : expandArgs (onto (read p m).program sc) none sc.d.site args = expandArgs sc none sc.d.site args :=
+  have ex : expandArgs (reading (read p m).program sc) none sc.d.site args = expandArgs sc none sc.d.site args :=
     (args_agree look fmt sp h none sc.d.site argCov).1
-  have fr : initializerFunctionsResolved (onto (read p m).program sc) args =
+  have fr : initializerFunctionsResolved (reading (read p m).program sc) args =
       initializerFunctionsResolved sc args := by
     unfold initializerFunctionsResolved
-    rw [onto_d]
+    rw [readingD]
     apply all_mem
     intro x hx
     obtain ⟨pt, s, q', k, a, rest⟩ := x
@@ -299,16 +300,16 @@ theorem head_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {a
       dsimp only
       rw [fnArgTarget_onto look fmt sp h (fnArg_tok (flatCov _ tok)) pt s qual,
         (args_agree look fmt sp h pt s icov).1]
-  have rd : writtenFns (onto (read p m).program sc) none sc.d.site args = writtenFns sc none sc.d.site args := by
+  have rd : writtenFns (reading (read p m).program sc) none sc.d.site args = writtenFns sc none sc.d.site args := by
     simp only [writtenFns, read_onto look fmt sp h argCov]
   unfold initializerHead
-  rw [onto_d, tc, fr, ex]
+  rw [readingD, tc, fr, ex]
   simp only [rd]
 
 /-- A kept const's written value reads alike. -/
 theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
     ∀ (fuel : Nat) (ts : List CVTok), (∀ t ∈ ts, t ∈ sc.d.cvalue) →
-      cvalueOf (onto (read p m).program sc) ts fuel = cvalueOf sc ts fuel
+      cvalueOf (reading (read p m).program sc) ts fuel = cvalueOf sc ts fuel
   | 0, ts, _ => by cases ts <;> simp [cvalueOf]
   | _ + 1, [], _ => by simp [cvalueOf]
   | fuel + 1, tok :: rest, sub => by
@@ -317,7 +318,7 @@ theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
       cases e
       exact fun t ht => sub t (List.mem_cons_of_mem _ ht)
     have step : ∀ (a : Option (List CValue × List CVTok)), StreamWithin sc.d.cvalue a →
-        (a.bind fun (vs, r) => (cvalueOf (onto (read p m).program sc) r fuel).map fun (v, r') => (vs ++ [v], r')) =
+        (a.bind fun (vs, r) => (cvalueOf (reading (read p m).program sc) r fuel).map fun (v, r') => (vs ++ [v], r')) =
           (a.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) := by
       intro a ha
       cases a with
@@ -345,7 +346,7 @@ theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
       exact foldl_inv (StreamWithin sc.d.cvalue) (fun a _ ha => step a ha) (fun a _ ha => stays a ha) _ _ start
     | construct q targs variant fields =>
       have mem : CVTok.construct q targs variant fields ∈ sc.d.cvalue := sub _ List.mem_cons_self
-      have ic : initializerConstruction (onto (read p m).program sc) q targs variant fields =
+      have ic : initializerConstruction (reading (read p m).program sc) q targs variant fields =
           initializerConstruction sc q targs variant fields := by
         funext vs
         unfold initializerConstruction
@@ -433,7 +434,7 @@ theorem seen_eq {n : ModId} {o1 o2 : ModId → ConstEnv} (e : String × String �
       · rfl
 
 theorem scope_onto (q : Modules.Program) (n : ModId) (f : FileId) (d : DeclView) :
-    NameScope.of pr l3 q n f d = onto q (NameScope.of pr l3 p n f d) := rfl
+    NameScope.of pr l3 q n f d = reading q (NameScope.of pr l3 p n f d) := rfl
 
 /-- A const's declared type is covered in its record. -/
 theorem const_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) :

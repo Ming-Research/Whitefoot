@@ -435,24 +435,6 @@ theorem callStep_steps (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) (writ
 
 /-! ## The certificate of an event's accesses -/
 
-/-- A list of accesses that are all reads. -/
-def AllRead (l : List (SAccess Ty)) : Prop := ∀ sa ∈ l, sa.kind = .read
-
-omit [DecidableEq Ty] in
-theorem AllRead.nil : AllRead ([] : List (SAccess Ty)) := fun sa h => by simp at h
-
-omit [DecidableEq Ty] in
-theorem AllRead.append {l m : List (SAccess Ty)} (a : AllRead l) (b : AllRead m) : AllRead (l ++ m) :=
-  fun sa h => (List.mem_append.mp h).elim (a sa) (b sa)
-
-omit [DecidableEq Ty] in
-theorem AllRead.single {sa : SAccess Ty} (h : sa.kind = .read) : AllRead [sa] :=
-  fun x hx => by rw [List.mem_singleton.mp hx]; exact h
-
-omit [DecidableEq Ty] in
-theorem allRead_resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    AllRead (resolveAccesses kw c st p) := fun _ h => resolveAccesses_read h
-
 /-- What can supply the destination of a whole-binding write. -/
 def BindingWrite (b : Body Ty) (e : Ev Ty) (y : String) : Prop :=
   y ∈ e.boundRefs ∨ (∃ p guard, e = .atomicBegin y p guard) ∨

@@ -401,7 +401,7 @@ theorem kind_eq {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEvent pre
 
 /-- Reads leave the store as it is. -/
 theorem Here.reads_keep (H : Here d pre e post s prior) {u : Store} :
-    ∀ (rs left right : List (SAccess Ty)), RowEditEvents.AllRead rs →
+    ∀ (rs left right : List (SAccess Ty)), AllRead rs →
       evAccesses d.widths d.context (d.captures pre).input pre.length e = left ++ (rs ++ right) →
       d.snapshot ((d.captures pre).accesses + left.length) = some u →
       d.snapshot ((d.captures pre).accesses + (left ++ rs).length) = some u
@@ -744,7 +744,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       | false => rfl
       | true => simp [accessRejection, placeRejection, h] at accept
     rw [eq] at inside
-    have at1 := H.reads_keep _ left (sa :: right) (RowEditEvents.allRead_resolveAccesses _ _ p)
+    have at1 := H.reads_keep _ left (sa :: right) (allRead_resolveAccesses _ _ p)
       (by simpa using inside) at'
     obtain ⟨x, count, ev⟩ := H.access
       (left := left ++ resolveAccesses d.widths d.context (d.captures pre).input p) (right := right) (sa := sa)
@@ -899,7 +899,7 @@ theorem Here.args_step (H : Here d pre e post s prior) :
   | .ref p :: args, a, u, M, left, right, rs, places, inside, at', clean => by
     rw [RowEditEvents.argsFrom_ref] at clean ⊢
     have at1 := H.reads_keep _ left (args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input) ++ right)
-      (RowEditEvents.allRead_resolveAccesses _ _ p) (by simpa [RowTail.argAccesses] using inside) at'
+      (allRead_resolveAccesses _ _ p) (by simpa [RowTail.argAccesses] using inside) at'
     obtain ⟨u2, M2, at2⟩ := H.args_step args M
       (left := left ++ resolveAccesses d.widths d.context (d.captures pre).input p) (right := right)
       (fun z hz => places z (List.mem_cons_of_mem _ hz)) (by simpa [RowTail.argAccesses] using inside) at1 clean
