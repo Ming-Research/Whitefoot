@@ -4117,9 +4117,10 @@ each with the other's value [OP-11]. A loop's header lists both, and a third
 place of the same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
 function, and a statement whose expression refers to a part of a run whose
-place is not known, as above, have no edge, though the rows carry both out. A
-result list that holds a call has none either, and the rows end outside the
-model there.
+place is not known, as above, have no edge, though the rows carry both out. Nor
+has a call in a result list, or a call of a supplied or host function that
+the rows make through its instance (`RowParams.target`), though the rows
+carry these out too.
 
 `incompleteFlow` names each point a run may reach from which the code lacks a
 state or an edge its row takes, so it also finds what no run of a test
