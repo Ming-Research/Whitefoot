@@ -709,7 +709,30 @@ pub(super) fn compare_permissions(groups: &[GroupRecord]) -> Named {
                     named.lines.push(format!("pair: active {old}, new {new}\t{}\t{}\t{denial}\t{}", key.module, key.function, shown_pair(pair)));
                 }
             }
+            let executes = |node: &NodePath| !function.spell(node).starts_with("`invariant ");
+            for run in &permissions.runs {
+                let members = run.iter().filter(|node| executes(node)).count();
+                if members > 1 {
+                    named.count("TRIAL runs with two executed statements".to_owned());
+                }
+                for _ in 1..members {
+                    named.count("TRIAL adjacent executed statements in one run".to_owned());
+                }
+            }
+            if let Some(old_runs) = &function.old_runs {
+                for run in old_runs {
+                    for _ in 1..run.iter().filter(|node| executes(node)).count() {
+                        named.count("TRIAL adjacent executed statements in one active run".to_owned());
+                    }
+                }
+            }
             for counted in &permissions.loops {
+                if counted.verdict == Verdict::Granted {
+                    named.count("TRIAL loops granted".to_owned());
+                }
+                if let Some(apart) = &counted.apart {
+                    named.lines.push(format!("TRIAL certificate\t{}\t{apart:?}", function.function));
+                }
                 let key = function.key(&counted.node, "PAR-2");
                 let ((old, denial), new) = (active(&key), new(&counted.verdict));
                 named.count(format!("loops: active {old}, new {new}"));

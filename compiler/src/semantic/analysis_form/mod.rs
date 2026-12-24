@@ -116,6 +116,41 @@ pub(crate) struct DraftRun {
     /// checker's: where the function keeps the active verdict, nothing else
     /// judged them.
     pub(crate) unrecorded: Vec<super::kernel::invariant::positions::Unrecorded>,
+    /// TRIAL: each separation certificate's verdict.
+    pub(crate) apart: Vec<(NodePath, super::kernel::permission::Apart)>,
+}
+
+/// TRIAL: the separation certificates of `function`, judged.
+fn certificates(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Vec<(NodePath, super::kernel::permission::Apart)> {
+    use super::kernel::permission::{Apart, Body, Program, Sourced, layers, trial};
+    let Some(first) = function.range_facts.loops.values().find_map(|entry| entry.apart.as_ref()) else {
+        return Vec::new();
+    };
+    if !trial('a') {
+        return Vec::new();
+    }
+    let body = Body {
+        function: function.clone(),
+        form: form.clone(),
+        sourced: Sourced {
+            contracts: std::sync::Arc::new(inputs.contracts.clone()),
+            names: super::kernel::sources::Names::of(function, form, inputs),
+        },
+    };
+    let bodies = std::collections::BTreeMap::new();
+    let program = Program {
+        callees: inputs.callees,
+        types: super::kernel::state::Types {
+            nominals: inputs.nominals,
+            elements: inputs.elements,
+            derived_consts: inputs.derived_consts,
+            constants: inputs.constants,
+        },
+        bodies: &bodies,
+        boundaries: &[],
+        handles: &[],
+    };
+    layers::certificates(&program, &body).unwrap_or_else(|failure| vec![(first.node.clone(), Apart::Gap(failure.0))])
 }
 
 /// Why the new checker formed no fact sources of a function.
@@ -158,6 +193,7 @@ pub(crate) fn check_form(
             return DraftRun {
                 sources: Err(DraftStop::OverLimit(Box::new(over))),
                 unrecorded: Vec::new(),
+                apart: Vec::new(),
             };
         }
         let judged =
@@ -165,6 +201,7 @@ pub(crate) fn check_form(
         DraftRun {
             sources: judged.map(|(sources, _)| sources).map_err(|_| DraftStop::State),
             unrecorded: super::kernel::invariant::positions::unrecorded(function, &form, inputs),
+            apart: certificates(function, &form, inputs),
         }
     }))
 }

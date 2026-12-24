@@ -1,0 +1,75 @@
+# Temporary (#1972): counts the permissions each option for local invariants
+# gives, and judges every separation certificate under the draft's rules.
+name: tmp-par-trial
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  WHITEFOOT_CHECK_TIMEOUT: 1700
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Build
+        run: perl .github/run-check.pl trial-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
+      - name: Certificates under both rule sets
+        run: |
+          for letters in '' a; do
+            echo "== letters [$letters]"
+            WHITEFOOT_PAR_TRIAL=$letters perl .github/run-check.pl trial-apart cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib apart_trial -- --ignored --nocapture 2>&1 | grep -v '^\s*Compiling' || true
+          done
+      - name: Permissions of the corpus
+        run: |
+          for letters in '' m n mf nf p; do
+            echo "== letters [$letters]"
+            WHITEFOOT_PAR_TRIAL=$letters perl .github/run-check.pl trial-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new -- --exact --nocapture > "$RUNNER_TEMP/out" 2>&1 || true
+            grep -E 'the old and the new permission|active granted, new refused|test result|panicked|seconds' "$RUNNER_TEMP/out" | cut -c1-1500 || true
+            sort "$RUNNER_TEMP/out" > "$RUNNER_TEMP/corpus-$letters"
+            [ -z "$letters" ] || { echo "-- lines that changed"; diff "$RUNNER_TEMP/corpus-" "$RUNNER_TEMP/corpus-$letters" | cut -c1-500 | grep -vE 'finished in|seconds' | head -80; } || true
+          done
+      - name: Tests of the permission with the option and the cell fix on
+        run: |
+          WHITEFOOT_PAR_TRIAL=nfp perl .github/run-check.pl trial-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib semantic::tests::kernel_permission 2>&1 | tail -150
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {program: firn, pin: firn-test}
+          - {program: halo, pin: halo-e2e}
+          - {program: snowghost, pin: snowghost}
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare the pinned source
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source "${{ matrix.pin }}")
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      - name: Build
+        run: perl .github/run-check.pl trial-build cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib --no-run
+      - name: Permissions of the program
+        env:
+          WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
+          WHITEFOOT_SHORTCUT_MODE: permission
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/loops.tsv
+        run: |
+          for letters in '' m n mf nf p; do
+            echo "== letters [$letters]"
+            WHITEFOOT_PAR_TRIAL=$letters perl .github/run-check.pl trial-program cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/out" 2>&1 || true
+            grep -E 'TRIAL|pairs:|runs:|loops:|active granted, new refused|test result|panicked|seconds' "$RUNNER_TEMP/out" | cut -c1-700 || true
+            sort "$RUNNER_TEMP/out" > "$RUNNER_TEMP/program-$letters"
+            [ -z "$letters" ] || { echo "-- lines that changed"; diff "$RUNNER_TEMP/program-" "$RUNNER_TEMP/program-$letters" | cut -c1-400 | grep -vE 'finished in|seconds' | head -60; } || true
+          done

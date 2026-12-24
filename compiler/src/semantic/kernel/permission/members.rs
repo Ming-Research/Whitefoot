@@ -297,6 +297,13 @@ impl<'f> Tree<'f> {
         leaves.then_some(Exclusion::Leaves)
     }
 
+    /// TRIAL: whether the statement is a local invariant.
+    pub(super) fn proof(&self, region: IrRegionId) -> bool {
+        self.node(region)
+            .and_then(|node| self.statements.get(&node))
+            .is_some_and(|statement| matches!(statement, CheckedStatement::Proof(_)))
+    }
+
     /// The regions of a counted loop's body statements.
     pub(crate) fn body(&self, region: IrRegionId) -> &[IrRegionId] {
         &self.children[region.index()]

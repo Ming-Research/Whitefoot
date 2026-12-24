@@ -428,6 +428,11 @@ impl State<'_> {
         }
     }
 
+    /// TRIAL: the facts added at `indices` of `block`.
+    pub(crate) fn added_within(&self, block: usize, indices: std::ops::Range<usize>) -> Vec<Fact> {
+        self.added.get(block).into_iter().flatten().filter(|(index, _)| indices.contains(index)).map(|(_, fact)| fact.clone()).collect()
+    }
+
     /// Adds a fact that holds from `point` on, as a later fact source does.
     /// The block's own entry does not read it, so only the entries of the
     /// blocks after it are formed again.

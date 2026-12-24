@@ -346,6 +346,7 @@ impl<'f> Alone<'_, 'f> {
                     withheld.append(&mut walk.sources.underived);
                     continue 'again;
                 }
+                self.flow(&mut state, start, *statement);
                 if position == 0 {
                     continue;
                 }
@@ -363,6 +364,26 @@ impl<'f> Alone<'_, 'f> {
                 }
             }
             return Ok((statements.len(), withheld));
+        }
+    }
+
+    /// TRIAL: whether the statement is a local invariant.
+    pub(super) fn proof_only(&self, statement: IrRegionId) -> bool {
+        self.tree.proof(statement)
+    }
+
+    /// TRIAL: `f`, the relation of a local invariant derived from the state
+    /// before the run is a fact of that state for the statements after it.
+    fn flow(&self, state: &mut State<'f>, start: Point, statement: IrRegionId) {
+        if !super::trial('f') || !self.proof_only(statement) {
+            return;
+        }
+        if let Some(extent) = self.tree.extent(state, &[statement]) {
+            for part in &extent.parts {
+                for fact in state.added_within(part.block, part.indices.start + 1..part.indices.end + 1) {
+                    state.add(start, fact);
+                }
+            }
         }
     }
 
@@ -438,6 +459,17 @@ impl<'f> Alone<'_, 'f> {
                 continue;
             }
             let kind = obligations::kind(function, record);
+            // TRIAL: `m`, a statement that is a local invariant owes nothing;
+            // `n`, no local invariant is an obligation at any depth.
+            let of_invariant = matches!(
+                kind,
+                RecordKind::LocalInvariant
+                    | RecordKind::CertificateBounds
+                    | RecordKind::RelationBounds(crate::semantic::RelationPlace::LocalInvariant)
+            );
+            if of_invariant && (super::trial('n') || (super::trial('m') && statements.iter().all(|one| self.proof_only(*one)))) {
+                continue;
+            }
             if kind.separation() {
                 if let Some(resting) = self.paths_apart(walk, &origins, record)? {
                     return Ok(Some(resting));
