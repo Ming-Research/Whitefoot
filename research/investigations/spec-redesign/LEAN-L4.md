@@ -15946,7 +15946,7 @@ same store at the roots it reads and the same record, and
 `StackLocal.lean` carries the invariant over. The proof has no case for one
 kind of control, so starts, joins and atomic steps read it too.
 
-**The call history.** `Realized.Reached.stack` (`CallHistory.lean`) gives, of
+**The call history.** `Realized.ReachedWith.stack` (`CallHistory.lean`) gives, of
 each strand of a machine that has not ended, the call that began each frame:
 its destinations and the point where its caller waits come from one execution
 of the caller's row, and each reference an entry binding of the caller holds
