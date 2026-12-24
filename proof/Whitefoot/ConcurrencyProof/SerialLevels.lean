@@ -76,9 +76,7 @@ activations are those of `varied`. -/
 def LevelSite.inPlace (o : LevelSite P) (z : Strand P) (s : Store) : Store :=
   let cells := (List.range o.site.cells.length).zip o.site.cells
   let s := cells.foldl (fun s (i, cl) =>
-    match o.varied.store.get? (copyPlace (z.id, 0) i) with
-    | some h => (s.put (o.site.starter.reached cl.cell) (some h)).getD s
-    | none => s) s
+    (s.put (o.site.starter.reached cl.cell) (o.varied.store.get? (copyPlace (z.id, 0) i))).getD s) s
   let isCopy : Root → Bool
     | .binding (y, 0) name => o.ids.contains y && name.startsWith copyPrefix
     | _ => false

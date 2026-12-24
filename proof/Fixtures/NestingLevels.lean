@@ -366,8 +366,8 @@ def contributed (c : Script) (x : Owned) : Option (List String × Bool × Option
 #guard (finals takenCell {}).map (·.ended) == [some (renderHeld (status 6))]
 #guard (finals refInCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
 #guard (finals refInCell {}).map (·.ended) == [none]
--- `SerialRows` fails of both.
-#guard (match levelReport takenCell takeAll 0 with | .error e => (e.splitOn "rows not matched").length == 2 | _ => false)
+-- The parts hold of the first; `SerialRows` fails of the second.
+#guard partsHold takenCell takeAll 0 [.rows, .calls, .launch, .join]
 #guard (match levelReport refInCell takeAll 0 with | .error e => (e.splitOn "rows not matched").length == 2 | _ => false)
 #eval levelReport takenCell takeAll 0 |>.toOption |>.map (·.map reprStr)
 #eval (match levelReport takenCell takeAll 0 with | .error e => e | .ok _ => "ok")
