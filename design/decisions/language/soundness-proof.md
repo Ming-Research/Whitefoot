@@ -555,6 +555,10 @@ Part L12 has one statement of what a step reads and one file of the lemmas its t
 L12's statements that overlap keeps the in-order result take the members' facts of every execution taking no more sites, in any order; race freedom takes only the execution at hand.
 - rejected: an agent proposed asking the facts of the execution at hand alone and proving that they survive reordering; the architect rejected it for the owner, because moving a member's whole run alone to another start would take thousands more lines, by a guess, and delay the reordering proof.
 
+### decision lean-result-comparisons-assume-no-stuck-strand
+L12's statements that overlap keeps the in-order result assume that no strand is stuck in any execution they compare, which the safety theorem concludes.
+- rejected: an agent proposed asking only that a member's copy hold nothing or what its cell can hold; the architect rejected it for the owner, because the typing proof would get a new obligation and it might exclude legitimate programs.
+
 ### decision lean-serial-comparison-removes-one-nesting-level-at-a-time
 L12 compares a serial overlapped execution with the in-order one through choices that each overlap one level of nesting less.
 - rejected: an agent proposed relating every overlapped site to none at once, the facts asked only of the same choice; the architect rejected it for the owner, because the relation would follow a chain of nested starters, five parts would handle nesting and an error would be likelier.
@@ -563,14 +567,30 @@ L12 compares a serial overlapped execution with the in-order one through choices
 L12's `SerialMatchesInOrder` follows from seven statements: rows, calls and returns, owed releases, launches, joins, the host's and contexts' steps, and the way back with the ends.
 - rejected: an agent proposed the corrected statements and every proof in one item; the architect rejected it for the owner, because the corrections would wait for eight to fifteen thousand lines, by a guess, while the reordering proof was written against false statements.
 
+### decision lean-serial-comparison-parts-share-lemmas-from-two-items
+The seven parts of L12's serial comparison share lemmas from two items: one with the corrections and the steps outside the open sites, one for the running member's step.
+- rejected: an agent proposed that one part write the shared lemmas with its own proof; the architect rejected it for the owner, because the other parts would wait longer, the corrections would reach main later and the review would be long.
+- rejected: an agent proposed that each part write the shared lemmas it needs; the architect rejected it for the owner, because the same proof would be written three times, unified at the merge and changed in three places later.
+- rejected: an agent proposed one item for all the shared lemmas; the architect rejected it for the owner, because every part would wait for the remaining proofs, 2,000 lines or more by a guess, and the review would be longer.
+
 ### decision race-freedom-proof-has-three-parts
-L12's `ChapterTwelveRaceFree` follows from orders one step establishes, stated together and proved in three items: strands and bindings, shared states, and handles with frozen values and words.
+L12's `ChapterTwelveRaceFree` follows from orders one step establishes, stated together and proved in three parts: strands and bindings, shared states, and handles with frozen values and words.
 - rejected: an agent proposed the statements and every proof in one item; the architect rejected it for the owner, because an error in a statement would be found late and, in a proof two to three times the first estimate, by a guess, one part that is held up would hold up the others.
+
+### decision race-freedom-handle-part-has-three-items
+L12's orders on handles, frozen values and words follow from how handles move, how order follows them and the order of uses in atomic statements, each stated with its proof left to its own item.
+- rejected: an agent proposed proving the handle part in one item, in order; the architect rejected it for the owner, because an error in a statement would show late, while with the statements tried on small programs first, the two proofs can be written at once.
+- rejected: an agent proposed proving the order of every use in two atomic statements inside the handle part; the architect rejected it for the owner, because the shared-state item proves the same order anyway, and the one argument would be written twice.
 
 ### decision simulation-frees-the-end-order-of-frozen-and-word-handles
 In L12's rearrangement a frozen or word object's handles end in any order and machines compare after its cleanup, whoever did it; a shared object's keep their order but for members' exchanges.
 - replaced: keeping the order in which each object's handles end was on main; the architect changed it for the owner, because the member that cleans an object up when overlapped need not be the one that does in order.
 - rejected: an agent proposed making an object's cleanup a machine step of its own instead of the last holder's; the architect rejected it for the owner, because the machine's match to the specification and the merged frame, counting and determinism proofs would be partly redone.
+
+### decision moved-cleanup-proof-has-four-parts
+L12's `CleanupTransfers` follows from four parts joined by shared statements: cleanups alone, a cleanup beside a step, steps of equivalent machines, and two steps with their cleanup.
+- replaced: one block for the whole proof was on main; the architect changed it for the owner, because corrected statements would wait for 5,000 to 7,000 lines, by a guess, while the reordering proof was written against false ones.
+- rejected: an agent proposed the corrected statements in one item and the four proofs in turn in another; the architect rejected it for the owner, because one part held up would hold up the rest and one review would cover all of them.
 
 ### decision taken-member-steps-defined-is-open-beside-the-amended-permission
 `TakenMemberStepsDefined` takes `ObligationsSound` in `MemberFacts` and its row is open, while the compiler already refuses the overlaps the amended PAR-1 and PAR-2 refuse.

@@ -206,6 +206,7 @@ mod tests {
             body_disposition: CheckedBodyDisposition::Inhabited,
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations,
