@@ -2412,8 +2412,8 @@ is not the outside strand. A taken member takes no waiting step
 (`MembersNeverWait`, proved). So it begins no atomic statement, closes no handle,
 starts and joins no context and does not end the execution. Each condition of
 `StepLabel.Independent`, or what `MayExchange` puts in its place, then follows
-from the statement named (inferred, no proof written; `serialByExchanges`
-decides the whole on the scripts). `ConcurrencyProof/MemberSteps.lean` states
+from the statement named (proved for the rows of `MemberStepsSpare`, inferred
+for the others; `serialByExchanges` decides the whole on the scripts). `ConcurrencyProof/MemberSteps.lean` states
 this of a `MemberPair`: both steps from one machine, or one after the other with
 only the second strand's own cleanup between. `MemberStepsApart` holds the first
 four rows, with `Machine.LeavesShared` for two steps of one machine, and
@@ -2435,6 +2435,24 @@ cleanup stands between the steps, since its end of life may be what orders them.
 | Neither names a binding of an activation the other began, ended, left, dropped or joined | A step names places of its own frame or reached by references it holds (`RowsStayLocalIn`). References stay in their context (`ReferencesStayInContext`), and a member's reach the activations of its own and of the waiting strands above it, which no adjacent step changes |
 | Neither begins a new lifetime of a binding whose scope the other ends | The same |
 | No guard read a binding of an activation in the other's `acts` | The test's reads are of its own frame (`RowsStayLocalIn`), and no other strand's step begins, ends, leaves, drops or joins that frame's activation (`FrameReach.kept`) |
+
+`MemberStepsSpare` is proved (#1959) and takes no open statement as a premise.
+`MemberScopes.lean` proves the rows on names: a step names, but at an access,
+only activations of the origin its strand runs in and of that origin's
+children, so the names of the two steps stand on two sides of the member's id;
+an activation above the site that the member's accesses reach belongs to a
+strand that waits, or to a context apart. `MemberGuards.lean` proves the row on
+the outside strand's guard. `MemberSpares.lean` puts the two steps where a
+`MemberPair` lets them stand; a strand that owes cleanup tests no guard, so an
+outside step that tests one follows the member's at once.
+
+The statement was false while a scope exit of the machine listed roots: a
+member could end the scope of its starter's binding, reached through a
+reference, while a sibling wrote that binding. No access shows a scope's end,
+so every premise held. A scope exit now names bindings of the running
+activation, as every row the construct table makes does, and the premises stay as
+they were.
+`endsOwnScope` keeps the script with the member's own binding in its place.
 
 The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
 the third row needed. For the second row there is no such script.
@@ -2553,7 +2571,7 @@ names and leaves `X` open (section 8).
 | M2a3 | 1963 | a file of its own, and the frame proofs whose premise it widens | `DrainedStepsRespect` | `CleanupsSettle`, the frame statements, the invariants, `ReachableWellFormed`; starts after F1 and F2 | yes (inferred) |
 | M2a4 | 1964 | a file of its own | `DrainedStepsExchange`, `DrainedStepsPass` | the statements of M2a1 to M2a3, the exchange statements, the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | M2b1 | 1958 | a file of its own; states in `MemberSteps.lean` | `MemberStepsApart` | `StartedStrandIsolated`, `PermissionSeparates`, `ChapterTwelveRaceFree`, `AtomicExclusive`, `TakenMemberStepsDefined`, the invariants | no (inferred) |
-| M2b2 | 1959 | a file of its own; states in `MemberSteps.lean` | `MemberStepsSpare` | `StartedStrandIsolated`, `AtomicExclusive`, the invariants, `MembersNeverWait` | no (inferred) |
+| M2b2 | 1959 | `ConcurrencyProof/MemberScopes.lean`, `MemberGuards.lean`, `MemberSpares.lean`; states in `MemberSteps.lean` | `MemberStepsSpare`, proved | nothing; it uses `StartedStrandIsolated`, the lineage and the invariants | yes, in `StepEvents.lean` for what an event tells of its strand's record, in `StepKeeps.lean` for a guard's reads, and in `StrandOrder.lean` for a step that ends the execution |
 | M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of` | `CleanupTransfers`, `MemberStepsApart`, `MemberStepsSpare`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
 | M2c | 1871 | a file of its own | `LateStepsLeave` (piece 3) | the frame statements, the invariants | no (inferred) |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statement of reads by `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and the five parts of #1031 below, with their premises proved by then | no |
@@ -4856,7 +4874,7 @@ include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
 `memberOtherSteps` and `memberPlacesStable`, which composes five proved
 statements.
 The rows of `TakenReordersToSerial`, `LateStepsLeave`, `CleanupTransfers`, its
-clauses and parts, `MemberStepsApart` and `MemberStepsSpare` are open;
+clauses and parts, and `MemberStepsApart` are open;
 `drainedExchanges_of`, `cleanupPremises_of`, `cleanupTransfers_of` and
 `MemberPair.mayPass` are conditional and fill none.
 Block A groups the rows of part L12 by block under comment lines that
