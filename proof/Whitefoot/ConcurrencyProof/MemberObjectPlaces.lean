@@ -915,7 +915,7 @@ private theorem rowAccNone {acc new : List RowEvent} {a : Access}
 
 /-- A row whose store holds nothing at an object's root makes no access at it: a read, a
 consumption and a claim need a value there, and a plain write is not admitted. -/
-private theorem rowNone (target : RootTarget o r) (reach : StrandReach)
+theorem rowNone (target : RootTarget o r) (reach : StrandReach)
     (away : Away r reach.writeHolding) (row : Row P)
     {a b : Store} {acc evs : List RowEvent} {ctl : Control P}
     (run : execRow reach row a acc = .ok b evs ctl) (empty : a.root? r = none)

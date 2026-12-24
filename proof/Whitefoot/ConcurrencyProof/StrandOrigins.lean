@@ -1340,19 +1340,23 @@ theorem StrandAt.origin (inv : Inv a) (w : StrandAt a s x) (hs : a.strand? s = s
     rw [e, ← w.homed f (by rw [hf]; exact List.mem_cons_self)]
     exact w.owner f.act (by rw [hf]; exact List.mem_append_left _ List.mem_cons_self)
 
+/-- A step keeps each strand and each number an origin has used. -/
+theorem Moved.growth (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (hs : m.strand? s = some x) :
+    Growth m n := by
+  refine ⟨fun y => (rel.grow y).1, fun y => (rel.grow y).2, mv.present, ?_⟩
+  intro t res ht
+  by_cases e : t = s
+  · exact ⟨x, by rw [e]; exact hs⟩
+  · obtain ⟨z, hz⟩ := ht
+    rcases mv.others t z e hz with old | ⟨_, j, le, rfl⟩
+    · exact ⟨z, old⟩
+    · have := res _ j (List.prefix_refl _)
+      omega
+
 theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all : Everyone m)
     (hs : m.strand? s = some x) : Everyone n := by
   have w := all s x hs
-  have growth : Growth m n := by
-    refine ⟨fun y => (rel.grow y).1, fun y => (rel.grow y).2, mv.present, ?_⟩
-    intro t res ht
-    by_cases e : t = s
-    · exact ⟨x, by rw [e]; exact hs⟩
-    · obtain ⟨z, hz⟩ := ht
-      rcases mv.others t z e hz with old | ⟨_, j, le, rfl⟩
-      · exact ⟨z, old⟩
-      · have := res _ j (List.prefix_refl _)
-        omega
+  have growth := mv.growth rel hs
   intro t z hz
   by_cases e : t = s
   · subst e

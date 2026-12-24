@@ -13,6 +13,8 @@ group's reasons never arise in an execution of any code: an owed end of life
 is of an object that is recorded, live and has a walk. The unadmitted ones
 never arise in a realized run: `controlMatches` admits no close and no tail
 control, and no step owes an end of life to a receiver or reduces a cell.
+`HandleStops.lean` proves the handles and takes the composition from the rows
+and the releases alone.
 -/
 
 namespace Kernel
@@ -316,7 +318,9 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
       cases hsite
       cases hgroup
 
-/-- Chapter 7 excludes its reasons once its three open groups and the host's do. -/
+/-- Chapter 7 excludes its reasons once the rows, the handles, the releases and
+the host's values exclude theirs. `ownershipStepsProgress_of_open`
+(`HandleStops.lean`) gives it the handles and the host's values. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) (handles : HandleStopsExcluded)
     (releases : ReleaseStopsExcluded) (hosts : HostStopsExcluded) : OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep quiet walks
@@ -329,7 +333,7 @@ theorem ownershipStepsProgress_of (rows : RowStopsExcluded) (handles : HandleSto
     ⟨step, owned, site, hsite, hg⟩
   cases hg : siteGroup site why with
   | rows => exact rows C P Ty R m s why premises attempt headers transfers named states (stop _ hg)
-  | handles => exact handles C P Ty R m s why premises attempt keep quiet walks starts (stop _ hg)
+  | handles => exact handles C P Ty R m s why premises keep quiet walks starts (stop _ hg)
   | releases =>
     exact releases C P Ty R m s why premises attempt headers states results keep quiet walks starts edges owners
       (stop _ hg)
