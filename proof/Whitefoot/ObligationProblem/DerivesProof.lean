@@ -1,3 +1,4 @@
+import Whitefoot.ObligationProblem.HeldProof
 import Whitefoot.ObligationProblem.ValuesProof
 import Whitefoot.ObligationProblem.Derives
 import Whitefoot.StateProof.ReadMap
@@ -435,6 +436,62 @@ theorem rangeReferent_held {st : State σ} {t : Term} (h : rangeReferent st t = 
     exact List.mem_append_right (Term.formedReads (.entry (.name x))) (List.mem_singleton.2 rfl)
   · cases h
 
+/-! ## Clauses with what is known of reads through a reference parameter -/
+
+/-- `derivesStated_sound` with relations that hold among the premises. -/
+theorem derivesFrom_sound (laws : StateLaws σ) {st : State σ} {us : List ReadUse} {ps : List Stated} {ks : List Rel}
+    {g : Stated} (h : derivesFrom st us ps ks g = true) {f : RelFrame σ.toRelSetting} {v : SValuation}
+    (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) (hfold : ConstantsInStore σ.toRelSetting f)
+    (hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ us) (hgu : ∀ u ∈ g.readUses, FrameSources σ st v f [u])
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) (hks : ∀ k ∈ ks, evalRel σ.toRelSetting f k = some true) :
+    StatedOwed σ.toRelSetting f g := by
+  unfold derivesFrom at h
+  rw [Bool.and_eq_true] at h
+  refine derivesStated_sound laws h.2 hm ⟨hsrc.1, fun u hu => ?_⟩ hfold fun p hp => ?_
+  · obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
+    rcases List.mem_append.1 hs with hs | hs
+    · rcases List.mem_append.1 hs with hs | hs
+      · obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hs
+        have hu' : u ∈ ks.flatMap (Rel.readUses []) := List.mem_flatMap.2 ⟨k, hk, hu⟩
+        exact (sourced_ok hm hsrc (List.all_eq_true.1 h.1 u hu')).2 u (List.mem_singleton.2 rfl)
+      · exact hsrc.2 u (hpu u (List.mem_flatMap.2 ⟨s, hs, hu⟩))
+    · rw [List.mem_singleton.1 hs] at hu
+      exact (hgu u hu).2 u (List.mem_singleton.2 rfl)
+  · rcases List.mem_append.1 hp with hp | hp
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hp
+      exact hks k hk
+    · exact hps p hp
+
+theorem asks_sound (laws : StateLaws σ) {st : State σ} {us : List ReadUse} {ps : List Stated}
+    {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
+    (hfold : ConstantsInStore σ.toRelSetting f) (hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ us)
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : AskSound f (asks st us ps) := by
+  intro ks r hks h
+  unfold asks at h
+  rw [Bool.and_eq_true] at h
+  exact derivesFrom_sound laws h.2 hm hsrc hfold hpu
+    (fun u hu => sourced_ok hm hsrc (List.all_eq_true.1 h.1 u hu)) hps hks
+
+theorem derivesHeld_sound (laws : StateLaws σ) {st : State σ} {ps : List Stated} {g : Stated}
+    (h : derivesHeld st ps g = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
+    (hsrc : FrameSources σ st v f ((ps ++ [g]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : StatedOwed σ.toRelSetting f g := by
+  unfold derivesHeld at h
+  rw [Bool.or_eq_true] at h
+  rcases h with h | h
+  · exact derivesStated_sound laws h hm hsrc hfold hps
+  · dsimp only at h
+    rw [Bool.and_eq_true] at h
+    have hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ (ps ++ [g]).flatMap Stated.readUses := by
+      intro u hu
+      rw [List.flatMap_append]
+      exact List.mem_append_left _ hu
+    refine derivesFrom_sound laws h.2 hm hsrc hfold hpu (fun u hu => ⟨hsrc.1, fun u' hu' => ?_⟩) hps fun k hk => ?_
+    · rw [List.mem_singleton.1 hu']
+      exact hsrc.2 u (List.mem_flatMap.2 ⟨g, List.mem_append_right _ (List.mem_singleton.2 rfl), hu⟩)
+    · obtain ⟨t, _, hk⟩ := List.mem_flatMap.1 hk
+      exact heldFacts_true laws hm hsrc (asks_sound laws hm hsrc hfold hpu hps) t k hk
+
 /-- **The one derivation of an obligation in a state is sound.** -/
 theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
   intro st o f v h hm hheld hsrc hfold
@@ -442,26 +499,27 @@ theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
     fun hsub => ⟨hsrc.1, fun u hu => hsrc.2 u (hsub u hu)⟩
   cases o with
   | holds p i s cert =>
-    refine (derivesStated_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h).holds
+    refine (derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h).holds
     obtain ⟨s', hs, hu⟩ := List.mem_flatMap.1 hu
     rw [List.mem_singleton.1 hs] at hu
     exact hu
   | routed i w s =>
-    refine (derivesStated_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h).holds
+    refine (derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h).holds
     obtain ⟨s', hs, hu⟩ := List.mem_flatMap.1 hu
     rw [List.mem_singleton.1 hs] at hu
     exact hu
   | entails ps g =>
     intro hps
-    refine (derivesStated_sound laws h hm (sources fun u hu => ?_) hfold hps).holds
+    refine (derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold hps).holds
     rw [List.flatMap_append, List.mem_append] at hu
     refine List.mem_append.2 (hu.imp id fun hu => ?_)
     simpa using hu
   | defined p i t =>
     show t.definedIn σ.toRelSetting f = true
-    have h1 : (!t.hasStep || rangeReferent st t || derivesStated st [] (.rel (.paired t t))) = true := h
-    rw [Bool.or_eq_true, Bool.or_eq_true] at h1
-    rcases h1 with (h1 | h1) | h1
+    have h1 : (!t.hasStep || rangeReferent st t || derivesStated st [] (.rel (.paired t t)) ||
+        heldValue st (t.readUses []) (asks st (t.readUses []) []) t) = true := h
+    rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h1
+    rcases h1 with ((h1 | h1) | h1) | h1
     · exact RelSubst.definedIn_noStep f t (by simpa using h1)
     · obtain ⟨h2, h3, h4⟩ := rangeReferent_held h1
       exact definedIn_held h2 h3 (List.all_eq_true.1 hheld t h4)
@@ -470,6 +528,10 @@ theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
       obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
       rw [List.mem_singleton.1 hs] at hu
       exact (List.mem_append.1 (show u ∈ t.readUses [] ++ t.readUses [] from hu)).elim id id
+    · have hs := sources (us := t.readUses []) fun u hu => hu
+      obtain ⟨x, hx⟩ := heldValue_val laws hm hs
+        (asks_sound laws hm hs hfold (fun u hu => by cases hu) fun p hp => by cases hp) h1
+      exact defined_of_val hx
   | scopedDefined p i bs t =>
     have h1 := derivesStated_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h
     · refine definedFrom_of bs f (eachTuple_mono (fun g hg => ?_) bs f h1)

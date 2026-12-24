@@ -336,4 +336,37 @@ def st (bounded : Bool) : St := stateAtEntry stSetting (sig [("xs", .arr u64, fa
 
 end Undefined
 
+/-! ## A read through a reference parameter
+
+`p: &[u64]`. The state's version of `p^` agrees with the store at the parts the
+requirements read alone [STATE-6], so that `p^[i]` has a value comes from the
+reference, which leads to a value of its type, and from the bound of `i`. In
+`asked` the second requirement gives the version its reads and states nothing. -/
+
+namespace ThroughParameter
+
+def readAt_ : Term := .index (deref "p") (n "i")
+def known (first : Rel) : St :=
+  stateAtEntry stSetting (sig [("p", T.ref (.arr u64), true), ("i", u64, false)] [.rel first, .rel (le readAt_ (lit 5))])
+def asked (first : Rel) : St :=
+  let st := known first
+  { st with facts := st.facts.filter fun k => k.id != "entry requirement 1" }
+
+#guard (asked (lt (n "i") (len (deref "p")))).facts.length + 1 == (known (lt (n "i") (len (deref "p")))).facts.length
+#guard ObligationProblem.derives (asked (lt (n "i") (len (deref "p")))) (.defined .localInvariant 0 readAt_)
+#guard !ObligationProblem.derives (asked (le (n "i") (len (deref "p")))) (.defined .localInvariant 0 readAt_)
+#guard derived (asked (lt (n "i") (len (deref "p")))) (ge readAt_ (lit 0))
+#guard !derived (asked (lt (n "i") (len (deref "p")))) (le readAt_ (lit 5))
+-- Where no clause of the function makes the read, the bound alone defines it.
+#guard ObligationProblem.derives (stateAtEntry stSetting (sig [("p", T.ref (.arr u64), true), ("i", u64, false)]
+  [.rel (lt (n "i") (len (deref "p")))])) (.defined .localInvariant 0 readAt_)
+#guard !ObligationProblem.derives (stateAtEntry stSetting (sig [("p", T.ref (.arr u64), true), ("i", u64, false)]
+  [.rel (le (n "i") (len (deref "p")))])) (.defined .localInvariant 0 readAt_)
+-- A requirement that holds has values for its reads.
+#guard derived (known (lt (n "i") (len (deref "p")))) (le readAt_ (lit 5))
+#guard !derived (known (lt (n "i") (len (deref "p")))) (le readAt_ (lit 4))
+#guard derived (known (le (n "i") (len (deref "p")))) (le readAt_ (lit 5))
+
+end ThroughParameter
+
 end DerivedObligations

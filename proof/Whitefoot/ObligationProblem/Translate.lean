@@ -517,6 +517,87 @@ def madeOf (E : Env σ) : Term → List Lit
   | .add a b | .sub a b | .mul a b => madeOf E a ++ madeOf E b
   | _ => []
 
+/-- What a reader knows of a value beside that a term has it: nothing, that it
+is an integer, or that it holds a variant. -/
+inductive MadeAs where
+  | value | int | tag
+  deriving DecidableEq
+
+/-- That a part that has a value is present: at once where every value lies in
+its type's range, and otherwise where the integer or the tag it is known to be
+does. -/
+def partMade (E : Env σ) (C : Ctx) (k : MadeAs) (v : Nat) (p : List Der.Step) (ty : σ.Ty) : Tr σ (List Lit) := do
+  let a ← E.endAt C v p .present
+  match σ.range ty with
+  | some (lo, hi) =>
+    if k = .int then do
+      let x ← E.readAt C v p
+      return [under [.le (Affine.ofConst lo - Affine.var x), .le (Affine.var x - Affine.ofConst hi)] (isOne a)]
+    else return []
+  | none =>
+    match σ.variants ty with
+    | some (_ :: vs) =>
+      if k = .tag then do
+        let x ← E.endAt C v p .tag
+        return [under [.le (Affine.var x - Affine.ofConst (vs.length : Int))] (isOne a)]
+      else return []
+    | _ => return [isOne a]
+
+/-- `partMade` of the part a translated term reads. Of a version known to hold
+a value of its type the parts' own facts say it. -/
+def lastMade (E : Env σ) (C : Ctx) (k : MadeAs) (r : Res σ) : Tr σ (List Lit) :=
+  if r.typed then .ok []
+  else match r.shape with
+    | .num _ => .ok []
+    | .at v p ty => partMade E C k v p ty
+
+/-- What holds wherever a term has a value: that its name does, and that each
+part along it is present or measured. It is what the term's needs ask where
+its version is not known to hold a value of its type. -/
+def madeTr (E : Env σ) (C : Ctx) : MadeAs → Term → Tr σ (List Lit)
+  | _, .name x =>
+    match C.bound.lookup x with
+    | some _ => .ok []
+    | none =>
+      match E.nameAt C x with
+      | some (_, ty, typed) => nameNeed E C x ty typed
+      | none => .ok []
+  | k, .field t f => do
+    let r ← termTr E C (.field t f)
+    let x ← madeTr E C .value t
+    let y ← lastMade E C k r
+    return x ++ y
+  | k, .payload t vn f => do
+    let r ← termTr E C (.payload t vn f)
+    let x ← madeTr E C .tag t
+    let y ← lastMade E C k r
+    return x ++ y
+  | k, .index t i => do
+    let r ← termTr E C (.index t i)
+    let x ← madeTr E C .value t
+    let z ← madeTr E C .int i
+    let y ← lastMade E C k r
+    return x ++ (z ++ y)
+  | _, .measure t m => do
+    let r ← termTr E C t
+    match r.shape with
+    | .at v p _ => do
+      let x ← madeTr E C .value t
+      if r.typed then return x
+      else do
+        let b ← E.endAt C v p (.measured m)
+        return x ++ [isOne b]
+    | .num _ => return []
+  | _, .lit .. | _, .entry _ | _, .deref _ | _, .row .. | _, .add .. | _, .sub .. | _, .mul .. => .ok []
+
+/-- `madeTr` where the problem has every atom it names. A goal needs what it
+says and states none of it. -/
+def madeHere (E : Env σ) (C : Ctx) (k : MadeAs) (t : Term) : List Lit :=
+  if C.needs then []
+  else match madeTr E { C with needs := true } k t with
+    | .ok ls => ls
+    | .error _ => []
+
 /-- The translation of a relation over the state's values. -/
 def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
   | .truth1 .bnot a => do
@@ -535,10 +616,11 @@ def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
       let e ← x.num E C
       let e' ← y.num E C
       return ⟨cmpLit op e e', x.needs y, x.facts ++ y.facts,
-        if C.bound.isEmpty then madeOf E a ++ madeOf E b else []⟩
+        (if C.bound.isEmpty then madeOf E a ++ madeOf E b else []) ++
+          (madeHere E C .int a ++ madeHere E C .int b)⟩
   | .paired a b => do
     let x ← termTr E C a
-    if a.beq b then return ⟨Lit.top, x.need, x.facts, []⟩
+    if a.beq b then return ⟨Lit.top, x.need, x.facts, madeHere E C .value a⟩
     else do
       let y ← termTr E C b
       if !(x.sure && y.sure) then .error .none
@@ -553,7 +635,7 @@ def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
       match (σ.variants ty).bind (indexIn vn), σ.range ty with
       | some n, none => do
         let a ← E.endAt C v p .tag
-        return ⟨Der.variantLit a n (!neg), if C.needs then r.need else none, r.facts, []⟩
+        return ⟨Der.variantLit a n (!neg), if C.needs then r.need else none, r.facts, madeHere E C .tag t⟩
       | _, _ => .error .none
     | _ => .error .none
   | .defined q a b =>

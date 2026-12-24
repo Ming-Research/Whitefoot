@@ -798,6 +798,7 @@ import Whitefoot.ObligationProblem.FactProof
 import Whitefoot.ObligationProblem.ClauseProof
 import Whitefoot.ObligationProblem.ValuesProof
 import Whitefoot.ObligationProblem.Derives
+import Whitefoot.ObligationProblem.HeldProof
 import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.HeaderIdentities
 import Whitefoot.StateProof.Identities

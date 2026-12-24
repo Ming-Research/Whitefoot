@@ -94,13 +94,112 @@ def rangeReferent (st : State σ) (t : Term) : Bool :=
   | .deref (.entry (.name x)) => made x ReadMap.entryDeref
   | _ => false
 
+/-! ## Reads through a reference parameter
+
+The version of a parameter's referent agrees with the store at the parts the
+function's clauses read and at no other [STATE-6], so the state does not say
+that it holds a whole value of its type. The frame an obligation is asked in
+does: a valid reference to one place leads to a value of its type there. So a
+read below it has a value where its subscripts lie inside the lengths. -/
+
+/-- The type of the referent of a reference that leads to one place in a
+parameter's referent, where some read of the clauses goes through it. -/
+def plainReferent (st : State σ) (us : List ReadUse) (x : String) (a : Bool) : Option σ.Ty :=
+  if st.selectsFormal x && us.any (fun u => u.root == x && u.selection == some a) then
+    match (st.names.lookup x).bind st.rootVer with
+    | some ver =>
+      if st.readsTarget ver && (st.targetsOf st.nodes.length ver).all (fun t => !t.capture.isRun) then
+        (st.tyOf ver).bind σ.referent
+      else none
+    | none => none
+  else none
+
+/-- Whether a read is one the clauses make, or measures what such a reference
+leads to. -/
+def sourced (st : State σ) (us : List ReadUse) (u : ReadUse) : Bool :=
+  u.scope.isEmpty && (us.any u.same ||
+    match u.term, u.selection with
+    | .measure _ _, some a => (plainReferent st us u.root a).isSome
+    | _, _ => false)
+
+/-- What a term that has a value of a type states of it. Of a value that holds
+a variant it states nothing. -/
+def heldRels (σ : StateSetting) (ty : σ.Ty) (t : Term) : List Rel :=
+  match σ.range ty, σ.variants ty with
+  | some (lo, hi), _ => [.cmp .le (.lit 64 true lo) t, .cmp .le t (.lit 64 true hi)]
+  | none, some _ => []
+  | none, none => [.paired t t]
+
+/-- A name no source name spells. -/
+def baseProbe : String := "%base"
+
+/-- The length of a value of a type: the literal the type fixes, or the value's
+measure, with that it has one. -/
+def lenBelow (σ : StateSetting) (ty : σ.Ty) (t : Term) : List Rel × Term :=
+  match fixedLen σ ty (.name baseProbe) with
+  | some l => ([], l)
+  | none => ([.paired (.measure t "len") (.measure t "len")], .measure t "len")
+
+/-- The type of a read below such a referent that has a value. `ask` says
+whether a relation is derived, from others that hold. -/
+def heldType (st : State σ) (us : List ReadUse) (ask : List Rel → Rel → Bool) : Term → Option σ.Ty
+  | .deref t =>
+    match t with
+    | .name x => plainReferent st us x false
+    | .entry (.name x) => plainReferent st us x true
+    | _ => none
+  | .field t f => (heldType st us ask t).bind fun ty => (σ.field ty f).map (·.2)
+  | .index t i =>
+    (heldType st us ask t).bind fun ty => (σ.element ty).bind fun el =>
+      let ks := ((heldType st us ask i).map fun e => heldRels σ e i).getD []
+      let len := lenBelow σ ty t
+      if ask ks (.cmp .le (.lit 64 false 0) i) && ask (len.1 ++ ks) (.cmp .lt i len.2) then some el else none
+  | _ => none
+
+/-- Whether such a read, or a measure of one, has a value. -/
+def heldValue (st : State σ) (us : List ReadUse) (ask : List Rel → Rel → Bool) (t : Term) : Bool :=
+  (heldType st us ask t).isSome ||
+    match t with
+    | .measure u m => (heldType st us ask u).any fun ty => σ.hasMeasure ty m
+    | _ => false
+
+/-- What is known of such a read. -/
+def heldFacts (st : State σ) (us : List ReadUse) (ask : List Rel → Rel → Bool) (t : Term) : List Rel :=
+  match heldType st us ask t with
+  | some ty => heldRels σ ty t
+  | none => if heldValue st us ask t then [.paired t t] else []
+
+/-- Whether a clause is derived from premises and relations that hold, where
+each read of the relations and of the clause is sourced. -/
+def derivesFrom (st : State σ) (us : List ReadUse) (ps : List Stated) (ks : List Rel) (g : Stated) : Bool :=
+  (ks.flatMap (Rel.readUses [])).all (sourced st us) && derivesStated st (ks.map Stated.rel ++ ps) g
+
+/-- `derivesFrom` of a relation of its own. -/
+def asks (st : State σ) (us : List ReadUse) (ps : List Stated) (ks : List Rel) (r : Rel) : Bool :=
+  (r.readUses []).all (sourced st us) && derivesFrom st us ps ks (.rel r)
+
+/-- The terms read outside a binder, each once. -/
+def distinctTerms (us : List ReadUse) : List Term :=
+  us.foldl (fun ts u => if u.scope.isEmpty && !ts.any (·.beq u.term) then ts ++ [u.term] else ts) []
+
+/-- Whether a clause is derived from premises, with what is known of its reads
+through a reference parameter. -/
+def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
+  derivesStated st ps g ||
+    let us := (ps ++ [g]).flatMap Stated.readUses
+    let ks := (distinctTerms us).flatMap (heldFacts st us (asks st us ps))
+    !ks.isEmpty && derivesFrom st us ps ks g
+
 /-- The one derivation of an obligation in a state. A read is defined where it
-has a value, which the comparison of it with itself asks, and a range where
+has a value, which the comparison of it with itself asks, or which the
+reference parameter it goes through gives (`heldValue`), and a range where
 its reference is one (`rangeReferent`). -/
 def derives (st : State σ) : Obligation → Bool
-  | .holds _ _ s _ | .routed _ _ s => derivesStated st [] s
-  | .entails ps g => derivesStated st ps g
-  | .defined _ _ t => !t.hasStep || rangeReferent st t || derivesStated st [] (.rel (.paired t t))
+  | .holds _ _ s _ | .routed _ _ s => derivesHeld st [] s
+  | .entails ps g => derivesHeld st ps g
+  | .defined _ _ t =>
+    !t.hasStep || rangeReferent st t || derivesStated st [] (.rel (.paired t t)) ||
+      heldValue st (t.readUses []) (asks st (t.readUses []) []) t
   | .scopedDefined _ _ bs t =>
     derivesStated st [] (.range { name := "", binders := bs, guards := [], concl := [.paired t t] })
 

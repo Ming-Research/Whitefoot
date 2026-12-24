@@ -514,12 +514,16 @@ theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Te
               cases ht
               refine ⟨by rw [cmpLit_iff, p2 m rfl, p4 n rfl], fun l hl => ?_⟩
               dsimp only at hl
-              split at hl
-              · next hb =>
-                rcases List.mem_append.1 hl with hl | hl
-                · exact madeOf_hold R (List.isEmpty_iff.1 hb) a m h1 l hl
-                · exact madeOf_hold R (List.isEmpty_iff.1 hb) b n h2 l hl
-              · cases hl
+              rcases List.mem_append.1 hl with hl | hl
+              · split at hl
+                · next hb =>
+                  rcases List.mem_append.1 hl with hl | hl
+                  · exact madeOf_hold R (List.isEmpty_iff.1 hb) a m h1 l hl
+                  · exact madeOf_hold R (List.isEmpty_iff.1 hb) b n h2 l hl
+                · cases hl
+              · rcases List.mem_append.1 hl with hl | hl
+                · exact madeHere_holds laws R h1 (MadeAs.of_int _ _) l hl
+                · exact madeHere_holds laws R h2 (MadeAs.of_int _ _) l hl
             | other _ => simp [h1, h2] at ht
           | other o =>
             cases w with
@@ -576,13 +580,13 @@ theorem paired_den (laws : StateLaws σ) (R : Reading E C f I) {a b : Term} {x :
       cases v with
       | int z => simp [evalRel, hv]
       | other w => simp [evalRel, hv, same_refl w]
-    refine ⟨fun t htr => ⟨?_, fun l hl => by cases hl⟩, fun hn ds hds hh => ?_, Dy.2⟩
+    refine ⟨fun t htr => ?_, fun hn ds hds hh => ?_, Dy.2⟩
     · cases h1 : evalVal σ.toRelSetting f a with
       | none => simp [evalRel, h1] at htr
       | some v =>
         rw [hv v h1] at htr
         cases htr
-        exact ⟨fun _ => rfl, fun _ => ht⟩
+        exact ⟨⟨fun _ => rfl, fun _ => ht⟩, madeHere_holds laws R h1 (MadeAs.of_value _ _)⟩
     · obtain ⟨v, h1⟩ := Dy.valued hn hds hh
       exact ⟨true, hv v h1⟩
   · obtain ⟨z, hz, h⟩ := bind_ok h
@@ -631,7 +635,7 @@ theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bo
       obtain ⟨a, ha, h⟩ := bind_ok h
       cases pure_ok h
       obtain ⟨vs, hvs, hn⟩ := rel_bind_some hi
-      refine ⟨fun b hb => ⟨?_, fun l hl => by cases hl⟩, fun hns ds hds hh => ?_, D.2⟩
+      refine ⟨fun b hb => ⟨?_, ?_⟩, fun hns ds hds hh => ?_, D.2⟩
       · simp only [evalRel] at hb
         cases h1 : readAt σ.toRelSetting f false t with
         | none => simp [h1] at hb
@@ -655,6 +659,26 @@ theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bo
                 simp only [Der.variantLit, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Lit.holds,
                   Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var, Der.Affine.eval_ofConst, h5',
                   beq_iff_eq, bne_iff_ne, ne_eq] <;> omega
+      · simp only [evalRel] at hb
+        cases h1 : readAt σ.toRelSetting f false t with
+        | none => simp [h1] at hb
+        | some r =>
+          obtain ⟨c, ty0, e⟩ := r
+          have hty := (A.read c ty0 e h1).2.1
+          simp only [h1, hty, hvs] at hb
+          cases h3 : c.value? with
+          | none => simp [h3] at hb
+          | some w =>
+            simp only [h3, hn] at hb
+            refine madeHere_holds laws R (x := Val.ofOwned w) (by rw [A.val, h1]; exact valueOf_of h3)
+              ⟨fun h => (by cases h), fun _ c1 ty1 e1 w1 j1 j2 => ?_⟩
+            rw [h1] at j1
+            cases j1
+            rw [h3] at j2
+            cases j2
+            cases h4 : w.tag? with
+            | none => simp [h4] at hb
+            | some _ => rfl
       · simp only [hns, ↓reduceIte] at hds
         obtain ⟨c, e, w, h1, h2, h3⟩ := A.need hns ds hds hh
         unfold inTypeRange at h3

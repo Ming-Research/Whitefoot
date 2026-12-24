@@ -352,6 +352,8 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
   here : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
     typed = true ∨ (defaultHeld σ ty).isSome = true ∨ x ∈ C.read ∨
       (∃ a, E.exAt x = .ok a ∧ 1 ≤ I.val a) → ∃ e w, f.lookup x = some e ∧ e.held = .owned w
+  ex : ∀ {x k ty typed a}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) → defaultHeld σ ty = none →
+    E.exAt x = .ok a → ∀ e w, f.lookup x = some e → e.held = .owned w → 1 ≤ I.val a
   const : ∀ {x t z}, C.bound.lookup x = none → E.nameAt C x = none → σ.constant x = some (t, some z) →
     evalVal σ.toRelSetting f (.name x) = some (.int z)
 
@@ -1174,5 +1176,349 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     exact ⟨N, fun l hl => by cases hl⟩
   | .entry _, _, h => by unfold termTr at h; cases h
   | .deref _, _, h => by unfold termTr at h; cases h
+
+/-! ## What a term's value says of its parts -/
+
+/-- A reading in a context that also asks what terms need. -/
+theorem Reading.needed (R : Reading E C f I) : Reading E { C with needs := true } f I where
+  read := fun h => R.read h
+  bound := R.bound
+  term := fun h hb => R.term h hb
+  made := fun h hb => R.made h hb
+  name := fun hb hn => R.name hb hn
+  here := fun hb hn => R.here hb hn
+  ex := fun hb hn => R.ex hb hn
+  const := fun hb hn => R.const hb hn
+
+/-- What a value read is, as a reader knows it. -/
+def MadeAs.Fits (k : MadeAs) (w : Owned) : Prop :=
+  (k = .int → ∃ b s z, w = .int b s z) ∧ (k = .tag → w.tag?.isSome = true)
+
+theorem last_holds (R : Reading E C f I) {k : MadeAs} {r : Res σ} {t : Term} {ls : List Lit}
+    (D : Den E C f I r t) (h : lastMade E C k r = .ok ls) {c : Cursor} {ty0 : σ.Ty} {e : Bool} {w : Owned}
+    (h1 : readAt σ.toRelSetting f false t = some (c, ty0, e)) (h2 : c.value? = some w) (hk : k.Fits w) :
+    ∀ l ∈ ls, l.holds I := by
+  unfold lastMade at h
+  split at h
+  · cases h
+    intro l hl
+    cases hl
+  · cases hs : r.shape with
+    | num _ =>
+      rw [hs] at h
+      cases h
+      intro l hl
+      cases hl
+    | «at» v p ty =>
+      rw [hs] at h
+      dsimp only at h
+      have hsub := (((D.part hs).read _ _ _ h1).2.2 w h2).1
+      unfold partMade at h
+      obtain ⟨a, ha, h⟩ := bind_ok h
+      have hp := R.present ha hsub
+      cases hr : σ.range ty with
+      | some q =>
+        obtain ⟨lo, up⟩ := q
+        rw [hr] at h
+        dsimp only at h
+        split at h
+        · next hi =>
+          obtain ⟨x, hx, h⟩ := bind_ok h
+          cases pure_ok h
+          intro l hl
+          rw [List.mem_singleton.1 hl, holds_under]
+          intro hh
+          obtain ⟨b, s, z, rfl⟩ := hk.1 hi
+          have h6 := hsub []
+          rw [List.append_nil] at h6
+          have h3 : I.val x = z := by
+            rw [R.read hx, h6]
+            rfl
+          have l1 := hh _ List.mem_cons_self
+          have l2 := hh _ (List.mem_cons_of_mem _ List.mem_cons_self)
+          simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
+            Der.Affine.eval_ofConst, h3] at l1 l2
+          have h7 : inTypeRange σ (.owned (.int b s z)) ty = true := by
+            simp only [inTypeRange, hr, Bool.and_eq_true, decide_eq_true_eq]
+            omega
+          rw [holds_isOne, hp, h7]
+          rfl
+        · cases pure_ok h
+          intro l hl
+          cases hl
+      | none =>
+        rw [hr] at h
+        dsimp only at h
+        have whole : inTypeRange σ (.owned w) ty = true → ls = [isOne a] → ∀ l ∈ ls, l.holds I := by
+          intro h7 he l hl
+          rw [he] at hl
+          rw [List.mem_singleton.1 hl, holds_isOne, hp, h7]
+          rfl
+        cases hv : σ.variants ty with
+        | none =>
+          rw [hv] at h
+          dsimp only at h
+          exact whole (by simp only [inTypeRange, hr, hv]) (pure_ok h).symm
+        | some vs =>
+          cases vs with
+          | nil =>
+            rw [hv] at h
+            dsimp only at h
+            exact whole (by simp only [inTypeRange, hr, hv]) (pure_ok h).symm
+          | cons v0 vs =>
+            rw [hv] at h
+            dsimp only at h
+            split at h
+            · next ht =>
+              obtain ⟨x, hx, h⟩ := bind_ok h
+              cases pure_ok h
+              intro l hl
+              rw [List.mem_singleton.1 hl, holds_under]
+              intro hh
+              have h5 := R.tag hx hsub
+              have h6 := hk.2 ht
+              cases w with
+              | agg hp' tg ps =>
+                have h5' : I.val x = (tg : Int) := h5
+                have l1 := hh _ List.mem_cons_self
+                simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
+                  Der.Affine.eval_ofConst, h5'] at l1
+                have h7 : inTypeRange σ (.owned (.agg hp' tg ps)) ty = true := by
+                  simp only [inTypeRange, hr, hv, decide_eq_true_eq]
+                  omega
+                rw [holds_isOne, hp, h7]
+                rfl
+              | _ => cases h6
+            · cases pure_ok h
+              intro l hl
+              cases hl
+
+/-- The value a selection's base has. -/
+theorem base_value {r : Res σ} {t : Term} {v : Nat} {p : List Der.Step} {ty ty' : σ.Ty} {o : ObservationStep}
+    {c : Cursor} {e : Bool} (D : Den E C f I r t) (hs : r.shape = .at v p ty)
+    (h : (readAt σ.toRelSetting f false t).bind (stepObs σ.toRelSetting o) = some (c, ty', e)) :
+    ∃ w c0 e0 pt, readAt σ.toRelSetting f false t = some (c0, ty, e0) ∧ c0.value? = some w ∧
+      evalVal σ.toRelSetting f t = some (Val.ofOwned w) ∧ o.part σ w ty = some (pt, ty') := by
+  have A := D.part hs
+  obtain ⟨⟨c0, t0, e0⟩, h1, h2⟩ := rel_bind_some h
+  obtain ⟨hpl, hty, _⟩ := A.read _ _ _ h1
+  subst hty
+  obtain ⟨w, w', pt, h3, _, h5, _⟩ := step_some hpl h2
+  exact ⟨w, c0, e0, pt, h1, h3, by rw [A.val, h1]; exact valueOf_of h3, h5⟩
+
+theorem part_tagged {w : Owned} {ty : σ.Ty} {vn fl : String} {q : Path × σ.Ty}
+    (h : (ObservationStep.payload vn fl).part σ w ty = some q) : w.tag?.isSome = true := by
+  simp only [ObservationStep.part] at h
+  split at h
+  · split at h
+    · next ht => exact (Bool.and_eq_true_iff.1 ht).1
+    · cases h
+  · cases h
+
+/-- What a reader knows of the value a term has. -/
+def MadeAs.Of (k : MadeAs) (f : RelFrame σ.toRelSetting) (t : Term) (x : Val) : Prop :=
+  (k = .int → ∃ z, x = .int z) ∧
+    (k = .tag → ∀ c ty e w, readAt σ.toRelSetting f false t = some (c, ty, e) → c.value? = some w →
+      w.tag?.isSome = true)
+
+theorem MadeAs.Of.fits {k : MadeAs} {t : Term} {w : Owned} {c : Cursor} {ty : σ.Ty} {e : Bool}
+    (h : k.Of f t (Val.ofOwned w)) (h1 : readAt σ.toRelSetting f false t = some (c, ty, e))
+    (h2 : c.value? = some w) : k.Fits w := by
+  refine ⟨fun hk => ?_, fun hk => h.2 hk _ _ _ _ h1 h2⟩
+  obtain ⟨z, hz⟩ := h.1 hk
+  obtain ⟨b, s, hw⟩ := rel_ofOwned_int hz
+  exact ⟨b, s, z, hw⟩
+
+theorem MadeAs.of_value (t : Term) (x : Val) : MadeAs.value.Of f t x :=
+  ⟨fun h => (by cases h), fun h => (by cases h)⟩
+
+theorem MadeAs.of_int (t : Term) (z : Int) : MadeAs.int.Of f t (.int z) :=
+  ⟨fun _ => ⟨z, rfl⟩, fun h => (by cases h)⟩
+
+/-- Where a term has a value, so do the parts along it. -/
+theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
+    ∀ (t : Term) (k : MadeAs) (ls : List Lit), madeTr E C k t = .ok ls →
+      ∀ x, evalVal σ.toRelSetting f t = some x → k.Of f t x → ∀ l ∈ ls, l.holds I
+  | .name x, _, ls, h, v, hv, _ => by
+    unfold madeTr at h
+    cases hb : C.bound.lookup x with
+    | some a =>
+      rw [hb] at h
+      cases h
+      intro l hl
+      cases hl
+    | none =>
+      rw [hb] at h
+      dsimp only at h
+      cases hn : E.nameAt C x with
+      | none =>
+        rw [hn] at h
+        cases h
+        intro l hl
+        cases hl
+      | some q =>
+        obtain ⟨vk, ty, typed⟩ := q
+        rw [hn] at h
+        dsimp only at h
+        unfold nameNeed at h
+        split at h
+        · cases h
+          intro l hl
+          cases hl
+        · next hc =>
+          obtain ⟨a, ha, rfl⟩ := map_ok h
+          intro l hl
+          rw [List.mem_singleton.1 hl, holds_exists]
+          have hd : defaultHeld σ ty = none := by
+            cases hd : defaultHeld σ ty with
+            | none => rfl
+            | some _ => exact absurd (by simp [hd]) hc
+          obtain ⟨hcon, _⟩ := R.name hb hn
+          have hf : f.bound.lookup x = none := by rw [R.bound, hb]; rfl
+          simp only [evalVal, hf] at hv
+          cases hl' : f.lookup x with
+          | none => simp [hl', constRead, hcon] at hv
+          | some e =>
+            cases hh : e.held with
+            | owned w => exact R.ex hb hn hd ha e w hl' hh
+            | ref _ _ => simp [hl', hh] at hv
+            | range _ _ _ => simp [hl', hh] at hv
+  | .field t fl, k, ls, h, v, hv, hk => by
+    unfold madeTr at h
+    obtain ⟨r, hr, h⟩ := bind_ok h
+    obtain ⟨l1, h1, h⟩ := bind_ok h
+    obtain ⟨l2, h2, h⟩ := bind_ok h
+    cases pure_ok h
+    rw [rel_evalVal_field] at hv
+    obtain ⟨c, ty, e, w, hrd, hw, rfl⟩ := valueOf_some hv
+    have hr' := hr
+    unfold termTr at hr'
+    obtain ⟨r0, hr0, hr'⟩ := bind_ok hr'
+    cases hs : r0.shape with
+    | num _ => rw [hs] at hr'; cases hr'
+    | «at» u p ty0 =>
+      obtain ⟨w0, _, _, _, _, _, g3, _⟩ := base_value (o := .field fl) (termTr_den laws R t r0 hr0) hs
+        (by rw [← hrd, rel_readAt_field]; rfl)
+      intro l hl
+      rcases List.mem_append.1 hl with hl | hl
+      · exact madeTr_holds laws R t .value l1 h1 _ g3 (MadeAs.of_value _ _) l hl
+      · exact last_holds R (termTr_den laws R _ r hr) h2 hrd hw (hk.fits hrd hw) l hl
+  | .payload t vn fl, k, ls, h, v, hv, hk => by
+    unfold madeTr at h
+    obtain ⟨r, hr, h⟩ := bind_ok h
+    obtain ⟨l1, h1, h⟩ := bind_ok h
+    obtain ⟨l2, h2, h⟩ := bind_ok h
+    cases pure_ok h
+    rw [rel_evalVal_payload] at hv
+    obtain ⟨c, ty, e, w, hrd, hw, rfl⟩ := valueOf_some hv
+    have hr' := hr
+    unfold termTr at hr'
+    obtain ⟨r0, hr0, hr'⟩ := bind_ok hr'
+    cases hs : r0.shape with
+    | num _ => rw [hs] at hr'; cases hr'
+    | «at» u p ty0 =>
+      obtain ⟨w0, c0, e0, pt, g1, g2, g3, g4⟩ := base_value (o := .payload vn fl) (termTr_den laws R t r0 hr0) hs
+        (by rw [← hrd, rel_readAt_payload]; rfl)
+      intro l hl
+      rcases List.mem_append.1 hl with hl | hl
+      · refine madeTr_holds laws R t .tag l1 h1 _ g3 ⟨fun h => (by cases h), fun _ c1 ty1 e1 w1 j1 j2 => ?_⟩ l hl
+        rw [g1] at j1
+        cases j1
+        rw [g2] at j2
+        cases j2
+        exact part_tagged g4
+      · exact last_holds R (termTr_den laws R _ r hr) h2 hrd hw (hk.fits hrd hw) l hl
+  | .index t i, k, ls, h, v, hv, hk => by
+    unfold madeTr at h
+    obtain ⟨r, hr, h⟩ := bind_ok h
+    obtain ⟨l1, h1, h⟩ := bind_ok h
+    obtain ⟨l3, h3, h⟩ := bind_ok h
+    obtain ⟨l2, h2, h⟩ := bind_ok h
+    cases pure_ok h
+    rw [rel_evalVal_index] at hv
+    obtain ⟨c, ty, e, w, hrd, hw, rfl⟩ := valueOf_some hv
+    have hr' := hr
+    unfold termTr at hr'
+    obtain ⟨r0, hr0, hr'⟩ := bind_ok hr'
+    obtain ⟨ri, _, hr'⟩ := bind_ok hr'
+    cases hs : r0.shape with
+    | num _ => rw [hs] at hr'; cases hr'
+    | «at» u p ty0 =>
+      cases hz : (evalVal σ.toRelSetting f i).bind Val.asInt with
+      | none =>
+        rw [rel_readAt_index_none _ _ hz] at hrd
+        cases hrd
+      | some z =>
+        obtain ⟨w0, _, _, _, _, _, g3, _⟩ := base_value (o := .index z) (termTr_den laws R t r0 hr0) hs
+          (by rw [← hrd, rel_readAt_index_some _ _ hz]; rfl)
+        obtain ⟨u, hu, hu'⟩ := rel_bind_some hz
+        intro l hl
+        rcases List.mem_append.1 hl with hl | hl
+        · exact madeTr_holds laws R t .value l1 h1 _ g3 (MadeAs.of_value _ _) l hl
+        · rcases List.mem_append.1 hl with hl | hl
+          · cases u with
+            | int j => exact madeTr_holds laws R i .int l3 h3 _ hu (MadeAs.of_int _ _) l hl
+            | other _ => cases hu'
+          · exact last_holds R (termTr_den laws R _ r hr) h2 hrd hw (hk.fits hrd hw) l hl
+  | .measure t m, _, ls, h, v, hv, _ => by
+    unfold madeTr at h
+    obtain ⟨r, hr, h⟩ := bind_ok h
+    have D := termTr_den laws R t r hr
+    cases hs : r.shape with
+    | num _ =>
+      rw [hs] at h
+      cases pure_ok h
+      intro l hl
+      cases hl
+    | «at» u p ty =>
+      rw [hs] at h
+      dsimp only at h
+      obtain ⟨l1, h1, h⟩ := bind_ok h
+      have A := D.part hs
+      cases hrd : readAt σ.toRelSetting f false t with
+      | none => simp [evalVal, hrd] at hv
+      | some q =>
+        obtain ⟨c, ty0, e⟩ := q
+        obtain ⟨hpl, hty, hw⟩ := A.read _ _ _ hrd
+        rw [hty] at hrd
+        have hv' : (c.value?.bind (σ.measure ty m)).map Val.int = some v := by
+          simp only [evalVal, hrd] at hv
+          rcases hpl with ⟨rt, hd, rfl⟩ | ⟨u, rfl⟩
+          · exact hv
+          · exact hv
+        obtain ⟨z, hz, _⟩ := rel_map_some hv'
+        obtain ⟨w, h2, h3⟩ := rel_bind_some hz
+        have g3 : evalVal σ.toRelSetting f t = some (Val.ofOwned w) := by
+          rw [A.val, hrd]
+          exact valueOf_of h2
+        have base := madeTr_holds laws R t .value l1 h1 _ g3 (MadeAs.of_value _ _)
+        split at h
+        · cases pure_ok h
+          exact base
+        · obtain ⟨b, hb, h⟩ := bind_ok h
+          cases pure_ok h
+          intro l hl
+          rcases List.mem_append.1 hl with hl | hl
+          · exact base l hl
+          · rw [List.mem_singleton.1 hl, holds_isOne, R.measured hb (hw w h2).1, h3]
+            rfl
+  | .lit .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
+  | .entry _, _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
+  | .deref _, _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
+  | .row .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
+  | .add .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
+  | .sub .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
+  | .mul .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
+
+theorem madeHere_holds (laws : StateLaws σ) (R : Reading E C f I) {k : MadeAs} {t : Term} {x : Val}
+    (hx : evalVal σ.toRelSetting f t = some x) (hk : k.Of f t x) : ∀ l ∈ madeHere E C k t, l.holds I := by
+  unfold madeHere
+  split
+  · intro l hl
+    cases hl
+  · split
+    · next ls h => exact madeTr_holds laws R.needed t k ls h x hx hk
+    · intro l hl
+      cases hl
 
 end Kernel.ObligationProblem

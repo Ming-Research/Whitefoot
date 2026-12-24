@@ -695,6 +695,23 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       cases hw : contentValue (evalAll σ v E.st) n.name with
       | none => rw [hw] at h2; exact absurd h2 (by decide)
       | some w => exact give w (content w hw)
+  ex := by
+    intro x k ty typed a hx h hd ha e w he hw
+    obtain ⟨n, sv, hn, rfl, hk, rfl, _, _⟩ := nameAt_ok h
+    rw [lookup_bound U.frame, B.frame_node hn hk] at he
+    obtain ⟨h0, hh, rfl⟩ := rel_map_some he
+    dsimp only at hw
+    subst hw
+    have hc : contentValue (evalAll σ v E.st) n.name = some w := by
+      unfold frameHeld at hh
+      split at hh
+      · next h' hc =>
+        cases hh
+        exact Growing.contentValue_of hc
+      · rw [hd] at hh
+        cases hh
+    rw [B.ex_val U.toBelow ha, hc]
+    decide
   const := by
     intro x t z hx h hc
     have h1 := B.frame_other (nameAt_none h)
