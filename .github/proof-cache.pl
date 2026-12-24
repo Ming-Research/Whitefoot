@@ -123,7 +123,7 @@ my $removed = 0;
 for my $source (keys %artifacts) {
     next if regular_file($source);
     for my $file (@{$artifacts{$source}}) {
-        unlink $file or die "remove $file: $!\n";
+        # unlink omitted for the trial
         ++$removed;
     }
 }
