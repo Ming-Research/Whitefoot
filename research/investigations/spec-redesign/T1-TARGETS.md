@@ -36,7 +36,7 @@ all are back.
 | Conclusion section 6 kind | Class used here | Cases |
 | --- | --- | --- |
 | reject to accept: a value moved, copied, exchanged, passed or returned keeps its facts | `transfer-keeps-facts` | 16 existing cases (15 with a target of accept; `ent1-neg-generic-transitive-callee-postconditions` stays a rejection, at REL-6) and 6 new ones (class `new-case`), all ready lines (section 4) |
-| reject to accept: a form the old rules could not write | `relation-shape-widened` | the 3 counted-endpoint cases, ready lines; the new `rel2-pos-*` cases (clause constants beyond `i128`) |
+| reject to accept: a form the old rules could not write | `relation-shape-widened` | the 3 counted-endpoint cases, in `t1.jsonl` since #1855; the new `rel2-pos-*` cases (clause constants beyond `i128`) |
 | reject to accept: a stronger derivation | `derivation-stronger` | 3 cases, ready lines |
 | accept to reject: a test or certificate that is now provable (kind 1) | `now-redundant` | 2 accept cases and 3 reject cases whose rejection moves to PRF-1, ready lines; 5 accepting pairs |
 | accept to reject: over the ceiling N (kind 2) | none | there is no N (`research/investigations/derivation-ceiling/DESIGN.md`, "What the owner chose") |
@@ -122,7 +122,6 @@ table names the block whose merge makes the draft compiler reach the line.
 | Block | Class | Existing cases | New cases |
 | --- | --- | --- | --- |
 | C4 | `transfer-keeps-facts` | `ent1-neg-generic-transitive-callee-postconditions`<br>`ent2-neg-placement-entries-writable-payload-field` | none |
-| C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
 | C8 | `now-redundant` | `msr4-pos-shift-quotient-digit-stored-as-byte` | none |
 | C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact` |
 | C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |

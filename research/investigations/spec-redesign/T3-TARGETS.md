@@ -195,7 +195,7 @@ product or a difference, and the controls of each are there too.
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 
-### 4.2 New cases (65)
+### 4.2 New cases (63)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -269,7 +269,8 @@ The three branches are far behind main and are not merged; their sources were re
 PR #484 adds 102 manifest ids that main lacks and PR #540 adds 65 (167 together, `run-syspath-dotdot-preserved` in both). Each is redone on the
 redesigned rules: a source in `tests/conformance/next/cases/` with a `new-case` entry (in the ledger where the draft
 reaches its target, as a ready line otherwise), and none is handed to another T item: TYPE-11 is gone into chapter 10, so
-a case about a type invariant starts at REL-3, REL-5, REL-6 or INV-2.
+a case about a type invariant starts at REL-3, REL-5, REL-6 or INV-2. The table counts them as this item left them; ready
+lines have moved into the ledger since (section 4).
 
 | Branch | Cases new to main | Same id, in the ledger | Same id, ready line | Renamed (the verdict flips to accept), in the ledger | Renamed, ready line | Dropped |
 | --- | --- | --- | --- | --- | --- | --- |
