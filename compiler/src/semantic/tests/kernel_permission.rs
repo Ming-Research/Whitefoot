@@ -34,12 +34,15 @@ use crate::semantic::kernel::state::recording::Recording as States;
 
 use super::with_semantics;
 
+mod alone;
 mod endless;
 mod enumerated;
 mod key_sets;
+mod layered;
 mod lengths;
 mod rebound;
 mod resting;
+mod segments;
 mod shared;
 mod shared_handles;
 
@@ -1709,13 +1712,17 @@ fn a_paged_loop_is_apart_until_it_reads_the_next_element() {
 /// Each separation certificate's verdict in the conformance case `id`, by the
 /// function that carries it, over every inventory.
 fn case_certificates(id: &str) -> Vec<(String, Apart)> {
+    source_certificates(&case_source(id))
+}
+
+/// The source of the conformance case `id`.
+fn case_source(id: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
         .join("tests/conformance/cases")
         .join(format!("{id}.wf"));
-    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
-    source_certificates(&source)
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
 }
 
 fn source_certificates(source: &str) -> Vec<(String, Apart)> {

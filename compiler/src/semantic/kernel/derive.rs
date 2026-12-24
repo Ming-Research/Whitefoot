@@ -532,7 +532,7 @@ fn decide_formed(
         work = add(work, more);
         if proved {
             work.shortcut += 1;
-            if cfg!(debug_assertions) && !negation.contradictory().0 {
+            if cfg!(debug_assertions) && !contradictory_again(&negation) {
                 return Err(StateFailure(format!(
                     "the shortcut proves {}, and the whole problem is not contradictory",
                     goal()
@@ -565,6 +565,17 @@ fn decide_formed(
     ))
 }
 
+/// Whether the whole of a problem the shortcut proved is contradictory, asked
+/// by a build with debug assertions alone: no work of the derivation.
+fn contradictory_again(negation: &Problem) -> bool {
+    #[cfg(test)]
+    let before = theory::counted::take();
+    let contradictory = negation.contradictory().0;
+    #[cfg(test)]
+    theory::counted::put(before);
+    contradictory
+}
+
 /// Whether two steps that meet where `condition` holds are apart [OWN-7,
 /// PAR-1, PAR-2]: `Proved` where the one derivation finds the condition
 /// contradictory with the facts, so the steps are apart; `Refuted` where it
@@ -584,6 +595,37 @@ pub(crate) fn meeting(
     condition: &(Condition, (u8, u8)),
 ) -> Result<(Outcome, Work), StateFailure> {
     meeting_with(state, point, iterations, reached, &[], condition)
+}
+
+/// Whether two steps surely meet where `condition` holds, as [`meeting`]
+/// answers `Refuted`, asked first of the part of the problem connected to the
+/// condition: where that part does not derive the condition the answer is no,
+/// though the whole problem might. So a condition most problems leave open
+/// costs no search of the facts that do not name its operands.
+pub(crate) fn surely_meeting(
+    state: &mut State<'_>,
+    point: Point,
+    iterations: Option<&CountedLoop>,
+    reached: &[(u8, Point)],
+    condition: &(Condition, (u8, u8)),
+) -> Result<bool, StateFailure> {
+    let (point, mut former) = meeting_former(state, point, iterations, reached, &[])?;
+    let (all, failing) = meeting_sides(&mut former, condition)?;
+    let formed = close(former, Closing::Sides((all, failing.clone())))?
+        .ok_or_else(|| StateFailure("a permission problem has an unsupported range clause".to_owned()))?;
+    let Formed::Problems(problems) = &formed else {
+        return Ok(false);
+    };
+    let Some(affirmed) = &problems.affirmed else {
+        return Ok(false);
+    };
+    if matches!(shortcut::decide(affirmed, &failing), Some((false, _))) {
+        return Ok(false);
+    }
+    // Contradictory facts derive the condition and its negation, and then the
+    // steps are apart.
+    let goal = || format!("the meeting of {condition:?} at {point:?}");
+    Ok(decide_formed(formed, true, goal)?.0 == Outcome::Refuted)
 }
 
 /// The iterations' range and distinctness [PAR-2]: each iteration's binder

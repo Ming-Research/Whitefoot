@@ -75,6 +75,9 @@ structure TypeDecls where
   that place where the entry ends in one. An entry that steps through anything
   else is taken as a read of the whole referent [EFF-1]. -/
   reads : List (String × List (String × List String × Option String)) := []
+  /-- Each type that carries an invariant [INV-2], with the clause over its
+  binder. A tree declares none here: a fixture that needs one gives it. -/
+  invariants : List (Whitefoot.Ty × String × Stated) := []
 
 /-- A field's index among declared fields, with its type. -/
 def fieldAmong (fs : List (String × Whitefoot.Ty)) (f : String) : Option (Nat × Whitefoot.Ty) :=
@@ -192,8 +195,8 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
   rowQuery _ := false
   rowValue _ _ _ _ := none
   constant _ := none
-  Carried := Unit
-  carries _ := []
+  Carried := Nat
+  carries ty := (List.range d.invariants.length).filter fun k => (d.invariants[k]?).any (·.1 == ty)
 
 /-- The setting of the fragment's cases, which declare no struct or enum. -/
 abbrev fragmentSetting : RelSetting := fragmentSettingOf {}

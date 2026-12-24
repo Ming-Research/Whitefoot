@@ -54,18 +54,19 @@ theorem Same.refl (x : Strand P) : Same x x := ⟨rfl, rfl, rfl, rfl, rfl, rfl�
 /-- What the record `X` that a strand's step sets keeps of its record `x` at
 the machine `u` the step is taken from: what it was started with, and an
 object it holds or has begun on is one the old record held or had begun on,
-or one that had a handle at `u`. -/
+or one that had a handle at `u`; one it holds is one of the first two. -/
 structure Follows (u : Machine P) (x X : Strand P) : Prop where
   same : Same x X
   holds : ∀ o, Holds X o → Holds x o ∨ Counted u o
+  held : ∀ o ∈ X.holding, Holds x o
 
 theorem Follows.refl (u : Machine P) (x : Strand P) : Follows u x x :=
-  ⟨.refl x, fun _ h => Or.inl h⟩
+  ⟨.refl x, fun _ h => Or.inl h, fun _ h => Or.inl h⟩
 
 theorem Follows.of {u : Machine P} {x X : Strand P} (w : Same x X)
     (held : ∀ o ∈ X.holding, Holds x o) (begun : ∀ o, X.mode.begun o = true → Holds x o ∨ Counted u o) :
     Follows u x X :=
-  ⟨w, fun o h => Or.elim h (fun m => Or.inl (held o m)) (begun o)⟩
+  ⟨w, fun o h => Or.elim h (fun m => Or.inl (held o m)) (begun o), held⟩
 
 /-- A record that holds the same objects and begins on none the old one had
 not begun on. -/
@@ -84,6 +85,7 @@ had the record `x` and has `X` after it. -/
 structure Born (x X y : Strand P) : Prop where
   holding : y.holding = []
   mode : y.mode = .run
+  pending : y.pending = []
   child : ∃ n, y.id = x.origin ++ [n]
   outer : y.member = false → y.within = []
   starter : y.member = true → y.starter = X.id ∧ X.completed = false ∧ X.pending = [] ∧
@@ -196,7 +198,7 @@ theorem launch_born (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
       ∀ y ∈ (startMembers m s o site cells r i entries).1.strands, y ∈ m.strands ∨
         (y.id ∈ (startMembers m s o site cells r i entries).2 ∧ y.holding = [] ∧ y.mode = .run ∧
-          (∃ n, y.id = o ++ [n]) ∧ y.member = true ∧ y.starter = s ∧ y.within = r.holding ∧
+          y.pending = [] ∧ (∃ n, y.id = o ++ [n]) ∧ y.member = true ∧ y.starter = s ∧ y.within = r.holding ∧
           y.withinReadOnly = r.readOnly ∧ r.redirect <:+ y.redirect ∧
           ∀ e ∈ y.redirect, e ∈ r.redirect ∨ ∃ i, e.2 = copyPlace (y.id, 0) i)
   | [], _, _, _, h => .inl h
@@ -206,13 +208,13 @@ theorem launch_born (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
         (o ++ [(m.counts o).started]) ::
           (startMembers (startNext m s o site cells r i entry args) s o site cells r (i + 1) rest).2 := rfl
     have next : ∃ z : Strand P, (startNext m s o site cells r i entry args).strands = m.strands ++ [z] ∧
-        z.id = o ++ [(m.counts o).started] ∧ z.holding = [] ∧ z.mode = .run ∧ z.member = true ∧
-        z.starter = s ∧ z.within = r.holding ∧ z.withinReadOnly = r.readOnly ∧
+        z.id = o ++ [(m.counts o).started] ∧ z.holding = [] ∧ z.mode = .run ∧ z.pending = [] ∧
+        z.member = true ∧ z.starter = s ∧ z.within = r.holding ∧ z.withinReadOnly = r.readOnly ∧
         r.redirect <:+ z.redirect ∧
         ∀ e ∈ z.redirect, e ∈ r.redirect ∨ ∃ i, e.2 = copyPlace (z.id, 0) i := by
       unfold startNext
       rw [Machine.emit_strands]
-      refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ⟨_, rfl⟩, fun e he => ?_⟩
+      refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ⟨_, rfl⟩, fun e he => ?_⟩
       rcases List.mem_append.mp he with new | old
       · obtain ⟨⟨i, cl⟩, _, rfl⟩ := List.mem_map.mp new
         exact .inr ⟨i, rfl⟩
@@ -223,8 +225,8 @@ theorem launch_born (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
       rcases List.mem_append.mp old with was | new
       · exact .inl was
       · cases List.mem_singleton.mp new
-        obtain ⟨h1, h2, h3⟩ := more
-        exact .inr ⟨by rw [ids, id]; exact List.mem_cons_self, h1, h2, ⟨_, id⟩, h3⟩
+        obtain ⟨h1, h2, h3, h4⟩ := more
+        exact .inr ⟨by rw [ids, id]; exact List.mem_cons_self, h1, h2, h3, ⟨_, id⟩, h4⟩
     · exact .inr ⟨by rw [ids]; exact List.mem_cons_of_mem _ mem, more⟩
 
 /-! ## The events of a launch -/
@@ -582,7 +584,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             rcases List.mem_append.mp hy with old | new
             · exact .inl (by rw [← hM1s]; exact old)
             · cases List.mem_singleton.mp new
-              refine .inr ⟨⟨rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => (by cases h),
+              refine .inr ⟨⟨rfl, rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => (by cases h),
                 fun _ h => absurd h List.not_mem_nil⟩, fun rec => ?_⟩
               obtain ⟨here, before, prior⟩ := hM1t rec
               exact start_log rfl (by exact here) (by exact prior) (fun _ hk => (bind_quiet hk).1) rfl rec
@@ -603,9 +605,9 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                     rw [Strands.setCounts_strands, hM1s]
                     exact look)) (Follows.idle ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ => rfl)) ?_
                 intro y hy
-                rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+                rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h0, h3, h4, h5, h6, h7, h8, h9⟩
                 · exact .inl (by rw [← hM1s]; exact old)
-                · refine .inr ⟨⟨h1, h2, by rw [origin]; exact h3, fun h => ?_, fun _ =>
+                · refine .inr ⟨⟨h1, h2, h0, by rw [origin]; exact h3, fun h => ?_, fun _ =>
                     ⟨h5, active, hp, ?_, h6, h7, h8⟩, h9⟩, fun rec => ?_⟩
                   · rw [h4] at h
                     cases h

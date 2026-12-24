@@ -1190,15 +1190,12 @@ of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
 `writes` entries (`writesFromRows`), written entries kept apart from another
 parameter's (`refArgsApart`), distinct call bindings and no machine name
-declared or named (`namesFormed`), no descriptor word written by an assignment, an
-update or an exchange, nor bound to a reference variable or passed as a reference
-argument (`measuresKept`), and the named constants held
+declared or named (`namesFormed`), and the named constants held
 by the store the execution starts with (`constantsHeld`). -/
 def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) : List (String × Bool) :=
   [("callsTyped", callsTyped cells L.prog), ("tailArgsFromParams", tailArgsFromParams cells L.pr L.prog),
    ("rowsCover", rowsCover cells L.pr L.prog), ("writesFromRows", writesFromRows L.prog),
    ("refArgsApart", refArgsApart cells L.pr L.prog), ("namesFormed", namesFormed L.prog),
-   ("measuresKept", measuresKept cells L.pr L.prog),
    ("constantsHeld", constantsHeld cells L.prog (Machine.start L).store)]
 
 /-- The premises of `dischargedPremises` program `L` misses. -/

@@ -348,6 +348,68 @@ private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
 #guard invalidAfter (wholeOf "keys")
 #guard !invalidAfter (wholeOf "other")
 
+/-! ### The two measures the statements of part L4 leave out
+
+A reference to a storage's `len`, `cap` or `head` is covered
+(`Fixtures/MeasureReferences.lean`). Two measures are
+not; #1916 owns both.
+
+`keySetMeasuresOutside`: a key set's `len` and `bytes`, borrowed or read by
+value. The program premise on typed places admits a measure only at a type with
+elements (`measureStepTyped`), and a key set's keys are no elements, so
+`callsTyped` refuses the program and nothing else does.
+
+`entriesLengthOutside`: the length of a captured selection of entries,
+`&entries^.len`. The machine holds a selection as its base and its places, so
+its length has no place of its own: every program premise holds, and the
+step that forms the reference does not realize its node, for the resolution of
+the source selects nothing (`resolveFormation`). -/
+
+/-- The conjuncts of `RealizesProgram` on the program alone that `prog`
+misses, by name. -/
+private def missedBy (prog : OwnProgram Ty) : List String :=
+  let pr := fun (_ _ : Nat) (_ : Query Ty) => false
+  ([("accepted", accepted tc pr prog), ("programFormed", programFormed tc pr prog),
+    ("programArgsApart", programArgsApart tc pr prog), ("callsTyped", callsTyped tc prog),
+    ("tailArgsFromParams", tailArgsFromParams tc pr prog), ("rowsCover", rowsCover tc pr prog),
+    ("writesFromRows", writesFromRows prog), ("refArgsApart", refArgsApart tc pr prog),
+    ("namesFormed", namesFormed prog)] : List (String × Bool)).filterMap
+      fun (n, ok) => if ok then none else some n
+
+/-- A function of a value `keys` of type `t` that runs `evs`. -/
+private def measureUse (t : Ty) (evs : List (Ev Ty)) : OwnProgram Ty :=
+  [{ params := [("keys", t, .own)], locals := [("n", Ty.u64, .ref)],
+     nodes := [{ evs, succ := [1] }, { evs := [.scopeExit [["n"], ["keys"]]], succ := [2] },
+       { evs := [.ret none none], succ := [] }] }]
+
+private def measureOf (i : Nat) : RPlace Ty := ⟨.binding "keys", [.measure i]⟩
+private def borrowed (i : Nat) : List (Ev Ty) := [.formRef "n" (measureOf i), .read ⟨.binding "n", [.deref]⟩]
+
+/-- `keySetMeasuresOutside`: word 0 is `len` and word 1 is `bytes`. -/
+private def keySetMeasuresMissed : List (List String) :=
+  [borrowed 0, [.read (measureOf 0)], borrowed 1, [.read (measureOf 1)]].map
+    fun evs => missedBy (measureUse keySetTy evs)
+
+#guard keySetMeasuresMissed == List.replicate 4 ["callsTyped"]
+-- The control: the same uses of a storage's `len` and `cap`.
+#guard [borrowed 0, [.read (measureOf 0)], borrowed 1, [.read (measureOf 1)]].all fun evs =>
+  missedBy (measureUse (Ty.prelude "Ring" [Ty.u8]) evs) == []
+
+/-- `entriesLengthOutside`: whether the formation `&picked^.len` is typed, and
+what its source selects once the machine holds the selection of two keys. -/
+private def entriesLength : RPlace Ty := ⟨.binding "picked", [.deref, .measure Layout.len]⟩
+private def entriesBody : Body Ty :=
+  { selectionBody with locals := selectionBody.locals ++ [("n", Ty.u64, .ref)] }
+#guard evTyped tc [] 0 entriesBody (.formRef "n" entriesLength)
+#guard layoutTyped tc entriesBody entriesLength
+private def heldSelection : Store :=
+  { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0)),
+      ((Place.binding act "picked").root, .range localMap [localMap.entry [], localMap.entry [0, 255]] [first])] }
+#guard (resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act [] entriesLength).isNone
+-- The control: an entry of the same selection is selected.
+#guard (resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act []
+  ⟨.binding "picked", [.deref, .index viewTy 0]⟩).isSome
+
 -- A captured byte key has a place even when capacity and support are zero.
 #guard match resolveFormation selectionCtx (fun _ => Sparse.index [97])
     { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0))] } act []
