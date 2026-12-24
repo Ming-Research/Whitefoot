@@ -109,11 +109,6 @@ pub(crate) struct TheoryWork {
 impl TheoryWork {
     /// One more call, handed `literals`.
     fn count(&mut self, literals: usize) {
-        #[cfg(test)]
-        {
-            TOTAL[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            TOTAL[1].fetch_add(literals, std::sync::atomic::Ordering::Relaxed);
-        }
         self.calls += 1;
         self.literals += literals;
         #[cfg(test)]
@@ -768,7 +763,3 @@ pub(crate) mod counted {
         WORK.with(|counted| counted.set(work));
     }
 }
-
-/// Temporary.
-#[cfg(test)]
-pub(crate) static TOTAL: [std::sync::atomic::AtomicUsize; 2] = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];

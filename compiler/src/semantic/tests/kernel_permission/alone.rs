@@ -476,7 +476,7 @@ fn proved_before() -> String {
 fn in_runs(source: &str) -> String {
     let apart = replaced(source, "        let mark = before;\n", "");
     let apart = replaced(&apart, "set mark = 0_u64;", "let idle = 0_u64;");
-    replaced(&apart, "if mark < 4_u64 {", "if flag {")
+    replaced(&apart, "if mark < 4_u64 {", "if count < last {")
 }
 
 /// [PAR-1] an invariant of a loop inside the second statement holds after it
@@ -894,16 +894,18 @@ fn a_crossing_pair_s_work_grows_at_most_five_fold_when_the_loops_inside_it_doubl
 
 /// `depth` loops one inside the other, each in the second statement of a
 /// crossing pair, with `innermost` in the innermost. `head` is the function up
-/// to its body, with no `limit`.
+/// to its body. Each loop has a limit of its own: with one for all of them the
+/// program itself relates each goal to the facts of every level.
 fn nested_crossing(depth: usize, head: &str, innermost: &str) -> String {
-    let head = replaced(head, "alone(", &format!("alone({}limit: u64, ", each(depth, |at| format!("y{at}: Bool, "))));
+    let head = replaced(head, "alone(", &format!("alone({}", each(depth, |at| format!("y{at}: Bool, limit{at}: u64, "))));
+    let limits = each(depth, |at| format!("  requires limit{at} <= 9_u64;\n"));
     let opened = each(depth, |at| {
         let within = "  ".repeat(2 * at - 1);
-        format!("{within}let a{at} = limit;\n{within}let b{at} = limit;\n{within}if y{at} {{\n{within}  for (\n{within}    k{at} in 0_u64..16_u64,\n{within}    invariant bounded{at}: limit <= 9_u64\n{within}  ) {{\n{within}    let own{at} = a{at};\n")
+        format!("{within}let a{at} = limit{at};\n{within}let b{at} = limit{at};\n{within}if y{at} {{\n{within}  for (\n{within}    k{at} in 0_u64..16_u64,\n{within}    invariant bounded{at}: limit{at} <= 9_u64\n{within}  ) {{\n{within}    let own{at} = a{at};\n")
     });
     let within = "  ".repeat(2 * depth);
     let innermost = innermost.lines().map(|line| format!("{within}{line}\n")).collect::<String>();
-    format!("{head}  requires limit <= 9_u64;\n}} {{\n{opened}{innermost}{}  return unit;\n}}\n", closed(2 * depth))
+    format!("{head}{limits}}} {{\n{opened}{innermost}{}  return unit;\n}}\n", closed(2 * depth))
 }
 
 /// [PAR-1, PAR-2] as above, with such a pair in each loop.

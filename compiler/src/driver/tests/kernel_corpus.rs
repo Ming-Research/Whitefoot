@@ -1183,7 +1183,6 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
             }
         }
     }
-    eprintln!("permission over: KERNEL WORK {:?}", crate::semantic::kernel::derive::theory::TOTAL);
     failures.sort();
     eprintln!(
         "permission over the corpus: {functions} functions, adjacent pairs {pairs:?}, counted loops {loops:?} with {cells} accumulated cells, separation certificates {certificates:?}\ncertificates not held or rejected at their target:\n{}",
