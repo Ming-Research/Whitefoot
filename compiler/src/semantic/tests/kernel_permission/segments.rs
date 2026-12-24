@@ -2,7 +2,7 @@
 //! formation beside a statement that replaces the whole or writes a segment.
 
 use super::super::segment_references::{FUNCTIONS, corners};
-use super::{concrete, grants, kind, only_loop, report};
+use super::{Apart, concrete, grants, kind, only_loop, report};
 
 #[test]
 fn a_segment_reference_reads_the_length_it_captures() {
@@ -38,4 +38,80 @@ fn the_corners_of_a_segments_length_read_are_judged_alike() {
     let loops = corners::LOOPS.map(|(name, _)| (name, kind(&only_loop(&functions, name).verdict) == "granted"));
     let reports = corners::LOOPS.map(|(name, _)| report(&functions, name)).join("\n");
     assert_eq!((pairs, loops), (corners::PAIRS, corners::LOOPS), "{reports}");
+}
+
+/// Rows below which a loop forms references or reads lengths.
+const ROWS: &str = r#"const widths: Array<u64, 2> =[1_u64, 2_u64];
+
+struct Row {
+  cells: Box<Segments<u64>>;
+  book: Box<Paged<u64>>;
+  stamp: u64;
+}
+
+fn row() -> result: Row pure {
+  let cells = box_segments_filled::<u64>(lengths: &widths[0_u64..2_u64], value: 7_u64);
+  let book = box_paged_new::<u64>(capacity: 1_u64);
+  return Row(cells: move cells, book: move book, stamp: 0_u64);
+}
+
+fn ignore(run: &[u64]) -> result: unit pure {
+  return unit;
+}
+"#;
+
+/// A loop whose iteration k reads and writes `out` by `body`, where `e` is an
+/// element that the certificate's inverse keeps apart from every other
+/// iteration's.
+fn certified_rows(out: &str, requires: &str, body: &str) -> String {
+    format!(
+        "{ROWS}\nfn scatter(left: Bool, order: &Slots<u64, 8>, pos: &Slots<u64, 8>, out: &{out}) -> result: unit reads(order), writes(out) contract {{\n  requires pos^.len == out^.len;\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n{requires}}} {{\n  let count = order^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let e = order^[k];\n{body}  }}\n  return unit;\n}}\n{}",
+        super::MAIN
+    )
+}
+
+/// [RANGE-5, PAR-3, REF-4] a certificate compares the length that forming a
+/// segment, `all` or page reference below an element reads, as it compares a
+/// length written out. The active checker compares outermost elements, so a
+/// write of a sibling field of the element read overlaps there; under the
+/// draft's complete paths the two places are disjoint.
+#[test]
+fn a_certificate_compares_the_length_a_formation_reads() {
+    let slots = "Slots<Row, 8>";
+    let paged = "Paged<Row>";
+    let replace = "    if e < out^.len {\n      set out^[e] = row();\n    }\n";
+    let stamp = "    if e < out^.len {\n      set out^[e].stamp = k;\n    }\n";
+    let joined = |read: &str| {
+        format!("    if 1_u64 < out^.len {{\n      let r = &out^[0_u64];\n      if left {{\n        set r = &out^[1_u64];\n      }}\n      {read}\n    }}\n{replace}")
+    };
+    let paged_base = |read: &str| {
+        format!("    let page = &out^.pages[0_u64];\n    if 0_u64 < page^.len {{\n      {read}\n    }}\n{replace}")
+    };
+    let first = "  requires 0_u64 < out^.len;\n";
+    let one = format!("{first}  requires 0_u64 < out^[0_u64].cells.inner.len;\n");
+    let page = format!("{first}  requires 0_u64 < out^[0_u64].book.inner.pages.len;\n");
+    let some_page = "  requires 0_u64 < out^.pages.len;\n";
+    let shapes = [
+        ("all of a fixed element", certified_rows(slots, "", &format!("    if 0_u64 < out^.len {{\n      ignore(run: &out^[0_u64].cells.inner.all);\n    }}\n{replace}")), false, false),
+        ("all through a joined reference", certified_rows(slots, "", &joined("ignore(run: &r^.cells.inner.all);")), false, false),
+        ("a length through a joined reference", certified_rows(slots, "", &joined("let seen = r^.cells.inner.len;")), false, false),
+        ("all below a page's element", certified_rows(paged, some_page, &paged_base("ignore(run: &page^[0_u64].cells.inner.all);")), false, false),
+        ("a length below a page's element", certified_rows(paged, some_page, &paged_base("let seen = page^[0_u64].cells.inner.len;")), false, false),
+        ("one segment beside a sibling field", certified_rows(slots, &one, &format!("    ignore(run: &out^[0_u64].cells.inner[0_u64]);\n{stamp}")), false, true),
+        ("a page beside a sibling field", certified_rows(slots, &page, &format!("    ignore(run: &out^[0_u64].book.inner.pages[0_u64]);\n{stamp}")), false, true),
+        ("every form below its own element", certified_rows(slots, "", "    if e < out^.len {\n      set out^[e] = row();\n      ignore(run: &out^[e].cells.inner.all);\n      if 0_u64 < out^[e].cells.inner.len {\n        ignore(run: &out^[e].cells.inner[0_u64]);\n      }\n      if 0_u64 < out^[e].book.inner.pages.len {\n        ignore(run: &out^[e].book.inner.pages[0_u64]);\n      }\n    }\n"), true, true),
+    ];
+    let mut wrong = Vec::new();
+    for (name, source, active, new) in shapes {
+        let (outcome, _) = super::judged(&source);
+        let certificates = super::source_certificates(&source);
+        let active_holds = outcome == "accepted";
+        let judged = active_holds || outcome.contains("rule: Range5");
+        let new_holds = certificates.iter().all(|(_, apart)| *apart == Apart::Holds);
+        let refused = certificates.iter().all(|(_, apart)| matches!(apart, Apart::Rejects { .. }));
+        if !judged || active_holds != active || certificates.is_empty() || new_holds != new || refused == new {
+            wrong.push(format!("{name}: active {outcome}\nnew {certificates:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
