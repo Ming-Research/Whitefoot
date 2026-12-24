@@ -14,7 +14,10 @@ fn exchange_at<T>(part: &[T], left: u64, right: u64) -> result: unit writes(part
 
 fn mix<T>(part: &[T]) -> result: unit writes(part) {
   let n = part^.len;
-  for (i in 0_u64..n, invariant kept: part^.len == n) {
+  for (
+    i in 0_u64..n,
+    invariant kept: part^.len == n
+  ) {
     exchange_at::<T>(part: part, left: 0_u64, right: i);
   }
   return unit;
