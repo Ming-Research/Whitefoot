@@ -90,12 +90,12 @@ theorem origin (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
       (∀ (l : Nat) (d : Event), m.trace.size ≤ l → l < j → m'.trace[l]? = some d → d.kind ∈ before) ∧
       ∀ pre k, before = pre ++ [k] → ∃ (l : Nat) (d : Event), j = l + 1 ∧ m.trace.size ≤ l ∧
         m'.trace[l]? = some d ∧ d.kind = k := by
-  rcases sources reach step with ⟨s, x, eq, look, path⟩ | ⟨es, tr, each⟩
+  rcases sources reach step with ⟨s, x, eq, look, path⟩ | ⟨_, _, es, tr, each⟩
   · obtain ⟨before, here, rest⟩ := eventAt path low hj
     exact ⟨s, x, before, eq, look, here, rest⟩
   · have mem := mem_events low hj
     rw [StepCounts.stepEvents_append tr] at mem
-    have := each e mem o
+    have := (each e mem).1 o
     rw [uses] at this
     cases this
 
@@ -147,7 +147,7 @@ theorem leading_cases (reach : Reaches c env (Machine.start c) m) (step : stepAt
     obtain rfl : o' = o := by simpa [EvKind.usesObject, EvKind.objectUse] using uses
     exact .inr (.inl eq)
   · rcases here.tidy with idle | clean | ⟨o', kind, pre, eq, _, eq'⟩
-    · rw [idle.1 o] at uses
+    · rw [idle o] at uses
       cases uses
     · exact .inl ⟨low, e, hj, use_of_object uses, fun o' eq => ends ⟨o', eq⟩,
         fun l d low' less hd o' kind => clean o' (kind ▸ all l d low' less hd)⟩
@@ -167,7 +167,7 @@ theorem life_new (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
   rw [ends] at from'
   cases from' with
   | idle h =>
-    have := h.1 o
+    have := h o
     rw [life_uses] at this
     cases this
   | life owes found live => exact ⟨s, x, _, _, _, eq, look, owes, found, live⟩
@@ -448,7 +448,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
   rw [kind] at from' uses
   cases from' with
   | idle h =>
-    rw [h.1 o] at uses
+    rw [h o] at uses
     cases uses
   | row ran split all =>
     have sources := (t.faithful.stayLocal.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
@@ -571,7 +571,7 @@ theorem create_use (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trac
     · simpa [h] using uses
   cases from' with
   | idle h =>
-    rw [h.1 o] at uses
+    rw [h o] at uses
     cases uses
   | row | made | word | test | release | emptied => exact absurd ⟨_, rfl⟩ acc
   | share ran counted all =>
@@ -716,7 +716,7 @@ theorem classify (reach : Reaches c env (Machine.start c) m)
   rw [kind] at from' uses
   cases from' with
   | idle h =>
-    rw [h.1 o] at uses
+    rw [h o] at uses
     cases uses
   | row ran split all =>
     have sources := (faith.1 m₀ x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
