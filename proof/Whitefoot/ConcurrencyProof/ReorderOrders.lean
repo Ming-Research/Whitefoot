@@ -113,7 +113,7 @@ theorem Names.split {l ord : List StrandId} (h : Names l ord) (long : l.length �
 variable {C P Q : Type} [Code C P] {c : C} {env E : Env} {l m n u v : Machine P} {s t : StrandId}
   {src : StepSource} {x : Effect} {o : ObjId} {e : Event} {w w' : List Item}
 
-theorem named_of_turn (h : Counted m) (live : m.ended = none) (hx : x ≠ .inner)
+theorem named_of_turn (h : StepOrders.Counted m) (live : m.ended = none) (hx : x ≠ .inner)
     (there : ∀ o, x = .handleEnd o → m.obj? o ≠ none) {k : Nat} (turn : inTurn E m s k x = true) :
     namesNext (m.originOf s) ((order E.inputs x)[m.trace.toList.countP (ordered x) + k]?) = true := by
   cases x with
@@ -136,7 +136,7 @@ theorem named_of_turn (h : Counted m) (live : m.ended = none) (hx : x ≠ .inner
     rw [← h.ends live]
     exact turn
 
-theorem turn_of_named (h : Counted m) (live : m.ended = none) {k : Nat} (hx : x ≠ .inner)
+theorem turn_of_named (h : StepOrders.Counted m) (live : m.ended = none) {k : Nat} (hx : x ≠ .inner)
     (named : namesNext (m.originOf s) ((order E.inputs x)[m.trace.toList.countP (ordered x) + k]?) = true)
     (room : x = .host → terminatesBy E (m.hostDone + k) = false) : inTurn E m s k x = true := by
   cases x with
@@ -286,7 +286,7 @@ theorem splits (hp : CleanupPremises c env) (reach : Reaches c env (Machine.star
 
 /-- A step with every order open is one under inputs whose orders name its
 origin at each place its effects take, before the host's termination. -/
-theorem stepAt_named (quiet : NoExhaustion env) (counted : Counted m)
+theorem stepAt_named (quiet : NoExhaustion env) (counted : StepOrders.Counted m)
     (step : stepAt c env.unordered m src = some n) (no : src ≠ .terminate)
     (named : ∀ x k, x ≠ .inner → k < (stepEvents m n).countP (ordered x) →
       namesNext (m.originOf src.concerns)

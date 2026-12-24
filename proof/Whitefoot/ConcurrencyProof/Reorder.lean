@@ -134,7 +134,7 @@ theorem rearrangedOf {w w₁ w₂ : List Item} {late : List Event} (hp : Cleanup
   have orders : ∀ x, Relevant m x →
       Swaps (Exchangeable m) (order env.inputs x) (order (reordered env m m₁ late).inputs x) := by
     intro x rel
-    rw [splits hp reach going cover rel.1, reordered, order_readBack rel.1]
+    rw [ReorderOrders.splits hp reach going cover rel.1, reordered, order_readBack rel.1]
     refine Swaps.append ?_ _
     unfold origins
     rw [is x rel, is₁ x rel]
@@ -251,7 +251,8 @@ theorem noStep {w sl tl : List Item} {k : Machine P} {late : List Event} (G : Gi
           · cases stepE
         · cases stepE
       · cases stepE
-    · have step : stepAt c env.unordered u src = some f := openOrdersAllowEveryStep C P c _ u f src stepE
+    · have opened := openOrdersAllowEveryStep C P c (reordered env m u late) u f src stepE
+      have step : stepAt c env.unordered u src = some f := opened
       have reachE : Reaches c (reordered env m u late) (Machine.start c) u := by
         unfold reordered
         rw [StepOrders.readBack_append]
@@ -268,7 +269,7 @@ theorem noStep {w sl tl : List Item} {k : Machine P} {late : List Event} (G : Gi
             namesNext (u.originOf src.concerns)
               ((order env.inputs x)[m.trace.toList.countP (ordered x) + i]?) = true := by
         intro x hx some
-        have names := stepNames hp rfl reachE stepE no hx
+        have names := stepNames (E := reordered env m u late) hp rfl reachE stepE no hx
         have left : (order (reordered env m u late).inputs x).drop (u.trace.toList.countP (ordered x)) =
             origins x late ++ (order env.inputs x).drop (m.trace.toList.countP (ordered x)) := by
           rw [reordered, order_readBack hx, origins_append, List.append_assoc, ← origins_length,
@@ -541,9 +542,23 @@ theorem stopped (G : Given c env J T u) (reach : Reaches c env (Machine.start c)
         rw [List.mem_singleton.mp hj]
         exact up _ _ (apart i hi)
     simpa using move
+  have within : Reaches c (reordered env m m₁ late) (Machine.start c) a := by
+    unfold reordered
+    rw [trace_step ex.reach₁ step₁, List.append_assoc, StepOrders.readBack_append]
+    exact (serialBack G.quiet serial (.refl _) _).reaches
+  have last₁ : stepAt c (reordered env m m₁ late) a src = some m₁ := by
+    unfold reordered
+    rw [StepOrders.readBack_append]
+    exact StepOrders.stepAt_readBack G.quiet (ReorderItems.counted ex.reach₁) step₁ _
+  have alikeEvents : EventsAlike (stepEvents v m₂) (stepEvents a m₁) := by
+    have alike := label₂.1.2.1.trans ex.label.1.2.1.symm
+    rw [events₂, ex.events] at alike
+    exact alike
+  have aside : LateAside c (reordered env m m₁ late) m m₁ m₂ :=
+    .inr ⟨a, v, src, within, lateUp lateUp' A.late, last₁, step₂, some₁, like.ended.trans end₁.symm, alikeEvents⟩
   refine ⟨reordered env m m₁ late, m₁, m₂, rearrangedOf (w := w ++ [y]) (w₁ := sl ++ ([y] ++ tl))
     (w₂ := (sl ++ tl) ++ [y]) hp G.quiet (reach.tail stepE) going cover reach₂ like ?_ ?_ ?_ ?_ swaps₁ swaps₂ serial₁
-    (.inr ⟨a, v, src, ?_, lateUp lateUp' A.late, ?_, step₂, some₁, like.ended.trans end₁.symm, ?_⟩) ?_,
+    aside ?_,
     fun _ _ s _ => endedTakesNoStep C P c _ m₁ s some₁⟩
   · intro i hi
     rcases List.mem_append.mp hi with hi | hi
@@ -567,15 +582,6 @@ theorem stopped (G : Given c env J T u) (reach : Reaches c env (Machine.start c)
   · intro x rel
     rw [trace_step A.reach step₂, List.filter_append, A.follows x (relU rel), isA x rel, same₂ x]
     simp only [effects, List.flatMap_append]
-  · unfold reordered
-    rw [trace_step ex.reach₁ step₁, List.append_assoc, StepOrders.readBack_append]
-    exact (serialBack G.quiet serial (.refl _) _).reaches
-  · unfold reordered
-    rw [StepOrders.readBack_append]
-    exact StepOrders.stepAt_readBack G.quiet (ReorderItems.counted ex.reach₁) step₁ _
-  · have alike := label₂.1.2.1.trans ex.label.1.2.1.symm
-    rw [events₂, ex.events] at alike
-    exact alike
   · intro calm
     have calmV := A.calm fun st h => calm st (by rw [strands]; exact h)
     have strands₂ := (Invariants.endKeeps step₂ liveV (by rw [like.ended]; exact ended)).1
