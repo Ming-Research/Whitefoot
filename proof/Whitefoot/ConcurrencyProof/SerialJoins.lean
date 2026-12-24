@@ -185,11 +185,11 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
     cases hm : x.mode with
     | joining ids cells next =>
       exact quiet _ _ (ReplaySteps.joining_strands hend look active room hp hm raw) look
-        ((StepWalk.goto_id _ _).trans hid) (goes _ _)
+        ((Strand.goto_id _ _).trans hid) (goes _ _)
         (fun _ _ _ => by rw [HeldLive.goto_mode]; simp)
     | host k dest writes next produced =>
       exact quiet _ _ (ReplaySteps.resume_strands hend look active room hp hm raw) look
-        ((StepWalk.goto_id _ _).trans hid) (goes _ _)
+        ((Strand.goto_id _ _).trans hid) (goes _ _)
         (fun _ _ _ => by rw [HeldLive.goto_mode]; simp)
     | atomic o hd seen next =>
       simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
@@ -206,7 +206,7 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
           · cases raw
           · cases raw
             exact quiet _ _ (Strands.setStrand_strands _ _) (by rw [Machine.emit_strands]; exact look)
-              ((StepWalk.goto_id _ _).trans hid) (goes _ _)
+              ((Strand.goto_id _ _).trans hid) (goes _ _)
               (fun _ _ _ => by rw [HeldLive.goto_mode]; simp)
           · split at raw
             · cases raw
@@ -289,7 +289,7 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
                 have h := sets _ _ (Strands.setStrand_strands _ _)
                   (HeldLive.launch_keeps _ _ _ _ _ _ _ _ (by
                     unfold Machine.strand?
-                    rw [Strands.setCounts_strands]
+                    rw [OwnStep.setCounts_strands]
                     exact here)) hid
                 refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_,
               .inr (congrArg Strand.steps h :)⟩
@@ -334,7 +334,7 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
               · cases raw
               · cases raw
                 exact quiet _ _ (Strands.setStrand_strands _ _)
-                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid ⟨rfl, rfl⟩
+                  (by rw [Machine.emit_strands, OwnStep.setCounts_strands]; exact here) hid ⟨rfl, rfl⟩
                   (fun _ _ _ => by simp)
           | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid ⟨rfl, rfl⟩ still
           | endExecution fn args status =>
@@ -342,7 +342,7 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
             split at raw
             · cases raw
             · cases raw
-              refine stay (by simp only [Strands.setCounts_strands, Machine.emit_strands]) ?_
+              refine stay (by simp only [OwnStep.setCounts_strands, Machine.emit_strands]) ?_
               simp [Machine.setCounts, Machine.emit_ended]
 
 /-- A strand's own step keeps the binding its result goes to, and leaves it
@@ -407,7 +407,7 @@ theorem along {I : Machine P → Prop}
   | refl => exact fun _ h _ => h
   | step m m' m'' src first rest ih =>
     exact fun before h after =>
-      ih (before.tail first) (step m m' src before first (Lineage.append rest after) h) after
+      ih (before.tail first) (step m m' src before first (Reaches.append rest after) h) after
 
 theorem start_strand (look : (Machine.start c : Machine P).strand? s = some st) :
     st.mode = .run ∧ st.resultTo = none := by
@@ -595,7 +595,7 @@ theorem joining_not_late (facts : MemberFacts c env J V den T n) (unended : n.en
     | refl => exact fun _ _ h => h
     | step m m' m'' src serial first rest ih =>
       intro before after old
-      have after' := Lineage.append rest.reaches after
+      have after' := Reaches.append rest.reaches after
       refine ih (before.tail first) after ?_
       intro s st ids cells next look live mode late
       have here := memberFactsRestrict C P Q c env J V den T n facts m ⟨before, .step _ _ _ src first after'⟩
@@ -667,7 +667,7 @@ def hostKind (k : EvKind) : Bool := Event.host { strand := [], kind := k, origin
 /-- Events that are not the host's leave the history. -/
 theorem changed_emit (W : Root → Prop) (m : Machine P) (y : StrandId)
     (quiet : ∀ k ∈ ks, hostKind k = false) : Changed W m (m.emit y ks) := by
-  have store := FrameStep.emit_store m y ks
+  have store := Machine.emit_store m y ks
   refine ⟨?_, ?_, by rw [store], fun _ _ => by rw [store]⟩
   · unfold Machine.emit
     split <;> rfl
@@ -808,7 +808,7 @@ theorem same_write {Z : Root → Prop} (same : SameOn Z m.store m'.store) {hs : 
     refine ⟨({ m' with store := m'.store.setRoot p.root h } : Machine P).emit y'
       (EvKind.ofWrite { kind := .write, place := p } p v), ?_, ?_⟩
     · simp only [lifecycleWrite, defined', put']
-    · rw [FrameStep.emit_store, FrameStep.emit_store]
+    · rw [Machine.emit_store, Machine.emit_store]
       exact same_setRoot same _ h
   · cases ok
 
@@ -830,7 +830,7 @@ theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {i : Na
     fun a ha => same.get? (r := .binding a (copyName i)) [] (copies a ha)
   have emits : ∀ ks ks', SameOn Z (m.emit y ks).store (m'.emit y' ks').store := by
     intro ks ks'
-    rw [FrameStep.emit_store, FrameStep.emit_store]
+    rw [Machine.emit_store, Machine.emit_store]
     exact same
   obtain ⟨p, family⟩ := cl
   cases family with

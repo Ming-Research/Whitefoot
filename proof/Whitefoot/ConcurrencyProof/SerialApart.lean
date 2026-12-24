@@ -203,7 +203,7 @@ def placed (o : LevelSite P) (s : Store) : List (Strand P) → Store
   | z :: _ => o.inPlace z s
 
 theorem stacked_id (o : LevelSite P) (st : Strand P) (l : List (Strand P)) : (stacked o st l).id = st.id := by
-  have e : (Strand.goto { st with mode := .run } o.site.next).id = st.id := StepWalk.goto_id _ _
+  have e : (Strand.goto { st with mode := .run } o.site.next).id = st.id := Strand.goto_id _ _
   cases l <;> exact e
 
 /-- The members that completed and their first activations. -/
@@ -536,7 +536,7 @@ theorem before_end (reach : Reaches c env (Machine.start c) a) (path : Reaches c
     rcases path.last with rfl | ⟨u, src, before, last⟩
     · rw [live] at ended
       cases ended
-    · obtain ⟨running, stands⟩ := last_stands (Lineage.append reach before) last
+    · obtain ⟨running, stands⟩ := last_stands (Reaches.append reach before) last
         (by rw [ended]; exact Option.some_ne_none v)
       exact ⟨u, before, running, stands⟩
 
@@ -596,9 +596,9 @@ theorem since_launch (all : Everywhere (P := P) c env J T) (occ : b.Occurs c env
   obtain ⟨live, begun⟩ := launch_open occ
   obtain ⟨reach, here, mode, idle, frames, row, chosen, step, rest⟩ := occ
   have onward : Reaches c env b.before b.start := .step _ _ _ (.strand b.starter.id) step (.refl _)
-  obtain ⟨u, path, running, stands⟩ := before_end (Lineage.append reach onward) rest begun
-  have whole := Lineage.append onward path
-  have steps := all.preserves (Lineage.append reach whole) running
+  obtain ⟨u, path, running, stands⟩ := before_end (Reaches.append reach onward) rest begun
+  have whole := Reaches.append onward path
+  have steps := all.preserves (Reaches.append reach whole) running
   have start := steps.state ⟨reach, whole⟩
   obtain ⟨finish, span⟩ := steps.interval reach start whole (.refl _)
   exact ⟨u, path, running, stands, ⟨reach, here, mode, idle, frames, row, chosen, step, path⟩, steps, start,
@@ -713,7 +713,7 @@ theorem fork (steps : Lineage.Preserves c env u) (h : Lineage.State c env u u)
     have above : Lineage.SameContext u p.id y.id := by
       intro z hz
       rw [← same z hz]
-      refine ⟨fun pre => Lineage.chain pre sub, fun pre => ?_⟩
+      refine ⟨fun pre => List.IsPrefix.trans pre sub, fun pre => ?_⟩
       obtain ⟨d, found, ctx⟩ := hz
       rcases (wait.edge ok).parent ok.owner ⟨_, found⟩ pre with pre | eq
       · exact pre
@@ -731,7 +731,7 @@ theorem fork (steps : Lineage.Preserves c env u) (h : Lineage.State c env u u)
       exact ⟨b, t.id, w, k, l, occ, reached, first, second, Lineage.siblings first second ne,
         steps.recorded occ reached (.refl _) first, steps.recorded occ reached (.refl _) second,
         Lineage.self _, branch⟩
-    · exact (ih above pre fun back => right (Lineage.chain back sub)).extend sub
+    · exact (ih above pre fun back => right (List.IsPrefix.trans back sub)).extend sub
 
 /-- Of two such strands the one for the later member is late. -/
 theorem fork_late (h : Lineage.State c env u u) (gx : u.strand? x.id = some x) (lx : x.completed = false)
@@ -743,9 +743,9 @@ theorem fork_late (h : Lineage.State c env u u) (gx : u.strand? x.id = some x) (
   obtain ⟨zt, _, _, _, hz, unz, _⟩ := h.ancestor gx lx ⟨mem, first.2.2.1⟩ subz
   obtain ⟨wt, _, _, _, hw, unw, _⟩ := h.ancestor gy ly ⟨mem', second.2.2.1⟩ subw
   rcases Nat.lt_or_gt_of_ne ne with lt | lt
-  · exact .inr ⟨l, ⟨w, Lineage.chain subw (h.get gy).owner.under, mem'⟩, second.2.2.1, z, k, zt, mem,
+  · exact .inr ⟨l, ⟨w, List.IsPrefix.trans subw (h.get gy).owner.under, mem'⟩, second.2.2.1, z, k, zt, mem,
       first.2.2.1, origin, site, lt, hz, unz⟩
-  · exact .inl ⟨k, ⟨z, Lineage.chain subz (h.get gx).owner.under, mem⟩, first.2.2.1, w, l, wt, mem',
+  · exact .inl ⟨k, ⟨z, List.IsPrefix.trans subz (h.get gx).owner.under, mem⟩, first.2.2.1, w, l, wt, mem',
       second.2.2.1, origin.symm, site.symm, lt, hw, unw⟩
 
 theorem Waiter.above {L : Nat} (h : Lineage.State c env u u) (w : Waiter L o u x) (v : Waiter L p u y)
@@ -753,7 +753,7 @@ theorem Waiter.above {L : Nat} (h : Lineage.State c env u u) (w : Waiter L o u x
   intro pre
   obtain ⟨z, hz, sub⟩ := h.below w.look w.mode v.look v.live pre ne fun z hz s => (same z hz).mpr s
   obtain ⟨i, rfl⟩ := w.members z hz
-  have long := Lineage.lengthLe (Lineage.chain sub (h.get v.look).owner.under)
+  have long := Lineage.lengthLe (List.IsPrefix.trans sub (h.get v.look).owner.under)
   rw [v.level] at long
   simp only [List.length_append, List.length_cons, List.length_nil, w.level] at long
   omega
@@ -800,7 +800,7 @@ theorem holder (h : Lineage.State c env u u) (gx : u.strand? x.id = some x) (lx 
     rw [wait.holding] at hi
     obtain ⟨w, hw, held, pre, above⟩ := ih i hi
     have ok := h.get wait.lookup
-    refine ⟨w, hw, held, Lineage.chain pre (wait.above ok).1, fun z hz sub => above z hz ?_⟩
+    refine ⟨w, hw, held, List.IsPrefix.trans pre (wait.above ok).1, fun z hz sub => above z hz ?_⟩
     obtain ⟨d, found, ctx⟩ := hz
     rcases (wait.edge ok).parent ok.owner ⟨_, found⟩ sub with pre | eq
     · exact pre
@@ -863,7 +863,7 @@ theorem Waiter.side (h : Lineage.State c env u u) (ord : Ordinary.State u u) {L 
     obtain ⟨x, hx, member⟩ := w.present y hy
     constructor
     · intro pre
-      refine Lineage.chain (Lineage.chain (Lineage.chain pre owner.under) ⟨[i], edge.symm⟩) sub
+      refine List.IsPrefix.trans (List.IsPrefix.trans (List.IsPrefix.trans pre owner.under) ⟨[i], edge.symm⟩) sub
     · intro pre
       obtain ⟨t, ht, free⟩ := _root_.id ctx
       have low : z <+: y := by
@@ -912,8 +912,8 @@ theorem regions_apart (all : Everywhere (P := P) c env J T) (reach : Reaches c e
     obtain ⟨t, ht, has, sub, above⟩ := holder h w.look w.live i held
     obtain ⟨t', ht', has', sub', above'⟩ := holder h v.look v.live i held'
     have one := ord.exclusive t ht t' ht' i has has'
-    exact apart ⟨fun pre => Lineage.chain (by rw [← one]; exact above z ctx pre) sub',
-      fun pre => Lineage.chain (by rw [one]; exact above' z ctx pre) sub⟩
+    exact apart ⟨fun pre => List.IsPrefix.trans (by rw [← one]; exact above z ctx pre) sub',
+      fun pre => List.IsPrefix.trans (by rw [one]; exact above' z ctx pre) sub⟩
   cases r with
   | binding a name => exact acts a left right
   | state _ => exact cells left right fun _ _ e => by cases e

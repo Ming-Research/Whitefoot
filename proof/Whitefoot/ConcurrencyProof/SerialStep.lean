@@ -529,7 +529,7 @@ theorem atomic {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} 
       | true =>
         simp only at ok ⊢
         cases ok
-        exact ⟨_, rfl, (h.emit k _).setStrand (gotoSame (alike same) next) (StepWalk.goto_id _ _) k⟩
+        exact ⟨_, rfl, (h.emit k _).setStrand (gotoSame (alike same) next) (Strand.goto_id _ _) k⟩
       | false =>
         simp only [h.objects] at ok ⊢
         split at ok
@@ -547,7 +547,7 @@ theorem resumed {dest : Place} {next : P} {v : Held} {j : Nat} (h : Like Z K G L
       Like Z K G L b.id (m'.setStrand (Strand.goto { a with mode := .run } next))
         (n'.setStrand (Strand.goto { b with mode := .run } next)) := by
   obtain ⟨u, ok', like⟩ := ((h.emit k [.hostResume j]).write (y := b.id) at_ v).lower ok
-  exact ⟨u, ok', like.setStrand (gotoSame (alike same) next) (StepWalk.goto_id _ _) k⟩
+  exact ⟨u, ok', like.setStrand (gotoSame (alike same) next) (Strand.goto_id _ _) k⟩
 
 /-- A join is taken alike where it waits for no member of an open site. -/
 theorem joined {ids : List StrandId} {cells : List Cell} {next : P} {n₁ n₂ : Machine P}
@@ -589,6 +589,6 @@ theorem joined {ids : List StrandId} {cells : List Cell} {next : P} {n₁ n₂ :
     rw [strand?_congr strands] at look
     exact dests i hi x d look to)).lower results
   exact ⟨m₁, m₂, run₁, run₂, ((like₂.quiet b.id (quiet_end m₂ _) (quiet_end n₂ _)).drops _).setStrand
-    (gotoSame (alike same) next) (StepWalk.goto_id _ _) k⟩
+    (gotoSame (alike same) next) (Strand.goto_id _ _) k⟩
 
 end Kernel.SerialStep

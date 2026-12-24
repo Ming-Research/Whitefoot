@@ -70,7 +70,7 @@ theorem waits_above (h : Lineage.State c env u u) (gy : u.strand? y.id = some y)
       cases hp
       exact ⟨js, _, _, wait.mode, wait.pending, fun clear => clear t.id wait.listed ⟨t, ht, live⟩⟩
     · rcases (wait.edge ok).parent ok.owner ⟨y, gy⟩ pre with sub | eq
-      · exact ih sub here fun z hz up => contexts z hz (Lineage.chain up (wait.above ok).1)
+      · exact ih sub here fun z hz up => contexts z hz (List.IsPrefix.trans up (wait.above ok).1)
       · exact absurd eq ne
 
 /-- A strand outside an open site that is not late and does not wait for a

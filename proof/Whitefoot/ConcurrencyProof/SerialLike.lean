@@ -218,12 +218,12 @@ theorem put {p : Place} {v : Option Held} {t : Store} (z : Z p.root) (ok : n.sto
 
 theorem bind (act : ActId) (args : List (String × Held)) :
     Like Z K G L S { m with store := bindArgs m.store act args } { n with store := bindArgs n.store act args } := by
-  refine h.store (fun x z => FrameSample.bindArgs_same act args (h.roots x z)) fun x z => ?_
+  refine h.store (fun x z => ReplaySides.bindArgs_root (h.roots x z)) fun x z => ?_
   by_cases mine : ∃ name, x = .binding act name
   · obtain ⟨name, rfl⟩ := mine
     rw [MemberEdits.bindArgs_exists_self, MemberEdits.bindArgs_exists_self]
   · have other : ∀ name, x ≠ .binding act name := fun name e => mine ⟨name, e⟩
-    rw [MemberEdits.bindArgs_exists_other _ _ _ other, MemberEdits.bindArgs_exists_other _ _ _ other]
+    rw [ReplayEdits.bindArgs_exists_other _ _ _ other, ReplayEdits.bindArgs_exists_other _ _ _ other]
     exact h.live x z
 
 theorem drop (act : ActId) : Like Z K G L S (m.dropActivation act) (n.dropActivation act) := by

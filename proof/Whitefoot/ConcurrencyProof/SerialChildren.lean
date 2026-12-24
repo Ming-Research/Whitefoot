@@ -94,10 +94,10 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
     cases hm : x.mode with
     | joining ids cells next =>
       exact quiet _ _ (ReplaySteps.joining_strands hend look active room hp hm raw) look
-        ((StepWalk.goto_id _ _).trans hid) (goes _ _ rfl)
+        ((Strand.goto_id _ _).trans hid) (goes _ _ rfl)
     | host k dest writes next produced =>
       exact quiet _ _ (ReplaySteps.resume_strands hend look active room hp hm raw) look
-        ((StepWalk.goto_id _ _).trans hid) (goes _ _ rfl)
+        ((Strand.goto_id _ _).trans hid) (goes _ _ rfl)
     | atomic o hd seen next =>
       simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
       simp only [atomicStep] at raw
@@ -112,7 +112,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
           · cases raw
           · cases raw
             exact quiet _ _ (Strands.setStrand_strands _ _) (by rw [Machine.emit_strands]; exact look)
-              ((StepWalk.goto_id _ _).trans hid) (goes _ _ rfl)
+              ((Strand.goto_id _ _).trans hid) (goes _ _ rfl)
           · split at raw
             · cases raw
               exact quiet _ _ (Strands.setStrand_strands _ _) look hid .refl
@@ -197,7 +197,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
                 exact quiet _ _ (Strands.setStrand_strands _ _)
                   (HeldLive.launch_keeps _ _ _ _ _ _ _ _ (by
                     unfold Machine.strand?
-                    rw [Strands.setCounts_strands]
+                    rw [OwnStep.setCounts_strands]
                     exact here)) hid .refl
               · contradiction
             · refine quiet _ _ (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr chosen) raw) here hid ?_
@@ -228,7 +228,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
               · cases raw
               · cases raw
                 exact quiet _ _ (Strands.setStrand_strands _ _)
-                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid .refl
+                  (by rw [Machine.emit_strands, OwnStep.setCounts_strands]; exact here) hid .refl
           | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid (goto p)
           | endExecution fn args status =>
             apply stay
@@ -236,7 +236,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
             split at raw
             · cases raw
             · cases raw
-              simp only [Strands.setCounts_strands, Machine.emit_strands]
+              simp only [OwnStep.setCounts_strands, Machine.emit_strands]
 
 end own
 

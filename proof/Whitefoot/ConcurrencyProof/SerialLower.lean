@@ -233,7 +233,7 @@ theorem state {i : ObjId} (alone : n.strands.any (fun y => y.id != x.id && y.hol
       · rw [← eq]
         exact above z ctx sub
       · rw [← eq] at sub
-        exact Lineage.chain sub pre
+        exact List.IsPrefix.trans sub pre
     exact List.any_eq_false.mp alone t mem (by simp [ne, holds])
 
 /-! ## What the machines share at the start -/
