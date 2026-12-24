@@ -514,7 +514,7 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
           refine List.any_eq_false.mp alone w (List.mem_of_find?_eq_some hw) ?_
           rw [← hold, Lineage.foundId hw]
           exact test) (fun t reads alone none test r hr => by
-          obtain ⟨some', le, _⟩ := Guards.fine_reaches b.reach x h.mem o hd seen next mode
+          obtain ⟨some', le, _⟩ := (Guards.fine_reaches b.reach x h.mem).waits o hd seen next mode
           have len : seen.length = hd.words.length := Nat.le_antisymm le (List.getElem?_eq_none_iff.mp none)
           obtain ⟨f, fs, frames⟩ := List.exists_cons_of_ne_nil some'
           have frame := h.ok.frames f (by rw [frames]; exact List.mem_cons_self)

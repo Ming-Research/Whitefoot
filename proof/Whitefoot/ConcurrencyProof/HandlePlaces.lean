@@ -154,7 +154,7 @@ theorem same_handle {s t : Store} {q : Place} (h : (s.get? q).map Held.shape = (
   | some x =>
     rw [there] at h
     have e : (Held.owned (.handle o)).shape = x.shape := Option.some.inj h
-    rw [PlaceFrame.held_of_shape e (by simp) (by simp)]
+    exact congrArg some (PlaceFrame.held_of_shape e (by simp) (by simp)).symm
 
 /-- Under a place left with no value nothing stands. -/
 theorem nothing_below {s t : Store} {q q' : Place} (put : s.put q none = some t) (cv : q.covers q' = true) :
