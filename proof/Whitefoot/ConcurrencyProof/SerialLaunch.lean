@@ -108,6 +108,15 @@ theorem settled_order :
     simp only [inOrderMembers]
     exact (settled_order es (k + 1) _).trans ⟨rfl, rfl, rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl⟩
 
+/-- The launch in order and the taken one share what `Settled` names. -/
+theorem settled_launch (m : Machine P) {es : List (P × List (String × Held))} {ks : List EvKind}
+    (quiet : ∀ k ∈ ks, SerialJoins.hostKind k = false) {o' : StrandId} {site' : Nat} {cells : List Cell}
+    {r : StrandReach} {st st' : Strand P} :
+    Settled (((inOrderMembers m o site 0 es).1.emit y ks).setStrand st)
+      ((startMembers m y o' site' cells r 0 es).1.setStrand st') :=
+  ((Settled.setStrand _ _).trans ((Settled.emit _ y quiet).trans (settled_order es 0 m))).trans
+    ((Settled.setStrand _ _).trans (settled_start es 0 m)).symm
+
 theorem quiet_bindings (fs : List (Frame P)) (es : List (P × List (String × Held))) :
     ∀ k ∈ FrameSites.bindings fs es, SerialJoins.hostKind k = false := by
   intro k hk
@@ -384,15 +393,12 @@ theorem launch_differs (h : Mover c env J T L m n os x) {f : Frame P} {store : S
     (by rw [Env.below_below (Nat.le_succ L)]; exact ordered)
   rw [Env.below_below (Nat.le_refl L)] at run
   have stepM := FrameSample.stepAt_of run ((turnM _).trans turn)
-  have settled := ((Settled.setStrand _ _).trans ((Settled.emit _ x.id (quiet_bindings _ _)).trans
-    (settled_order es 0 (FrameSites.atSite (FrameSample.afterRow n x.id store evs) f.origin)))).trans
-      ((Settled.setStrand _ _).trans (settled_start es 0 _)).symm
   subst done
   let site : MemberSite P := ⟨n, x, f, es, cells, next, store, _⟩
   have occurs : site.Occurs c (env.below (L + 1)) site.start :=
     ⟨b.reach, h.look, mode, owed, ⟨fs, frames⟩, ⟨evs, row⟩, yes, step, .refl _⟩
   obtain ⟨_, _, w⟩ := began (h.faithful.within (env.below_within (L + 1))) occurs
-  exact ⟨_, stepM, w.related (b := site) h level stepQ earlyM stepM (like.commit _) (settled.commit _)⟩
+  exact ⟨_, stepM, w.related (b := site) h level stepQ earlyM stepM (like.commit _) ((settled_launch _ (quiet_bindings _ _)).commit _)⟩
 
 /-- The launch of a strand that is no member of a site that differs, as
 `SerialLaunch` asks for it. -/
@@ -414,6 +420,7 @@ theorem serialLaunch_outside (faithful : ChoiceFaithful (P := P) c env J T) (pai
     cases eq
   obtain ⟨x, look, active, idle⟩ := stepping all pair.outside.reaches step host
   obtain rfl : x.id = z := Lineage.foundId look
+  replace look : n.strand? x.id = some x := look
   have origin : n.originOf x.id = x.origin := by rw [Machine.originOf, look]
   have b : Between c env J T L m n n os := ⟨all, pair.outside, live, .refl n, pair.outside.reaches, sites, holds⟩
   -- The row that reaches the site.
@@ -465,7 +472,7 @@ theorem serialLaunch_outside (faithful : ChoiceFaithful (P := P) c env J T) (pai
         by_cases level : f.origin.length = L
         · exact .inr (Bool.eq_false_iff.mpr fun yes => differs ⟨level, yes⟩)
         · exact .inl level) step
-    exact ⟨m', stepM, related_of ⟨faithful, serial_next pair.outside early step⟩ shared sites' holds'⟩
+    exact ⟨m', stepM, related_of ⟨faithful, serial_next (s := .strand x.id) pair.outside early step⟩ shared sites' holds'⟩
 
 end
 
