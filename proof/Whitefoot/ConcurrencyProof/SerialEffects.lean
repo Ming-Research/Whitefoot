@@ -80,8 +80,8 @@ def ofOwed (s : Store) : Pending → List Effect
     | _ => []
   | _ => []
 
-theorem owed_same {s t : Store} {p : Place} {walk : Owned → List ObjId} (same : s.get? p = t.get? p) :
-    ofOwed s (.release p walk) = ofOwed t (.release p walk) := by
+theorem owed_same {s t : Store} {p q : Place} {walk : Owned → List ObjId} (same : s.get? p = t.get? q) :
+    ofOwed s (.release p walk) = ofOwed t (.release q walk) := by
   simp only [ofOwed, same]
 
 theorem effects_owed {q : Pending} (h : pendingStep m st q = .next n e) : e = ofOwed m.store q := by
