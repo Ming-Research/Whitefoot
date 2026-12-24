@@ -111,51 +111,51 @@ section Defined
 
 variable {τ : RelSetting} {f : RelFrame τ}
 
-theorem read_of_value {o : Option (ReadSoFar τ)} {x : Val} (h : relValueOf o = some x) : o.isSome = true := by
+theorem isSome_of_value {o : Option (ReadSoFar τ)} {x : Val} (h : relValueOf o = some x) : o.isSome = true := by
   cases o with
   | none => cases h
   | some _ => rfl
 
-theorem readAt_entry (t : Term) : readAt τ f false (.entry t) = readAt τ f true t := by
-  first | rfl | simp only [readAt]
+theorem readAt_entry (b : Bool) (t : Term) :
+    (readAt τ f b (.entry t)).isSome = (readAt τ f true t).isSome := by
+  simp only [readAt, Option.isSome_map]
 
 theorem read_of_val : ∀ (t : Term) (x : Val), evalVal τ f t = some x → t.hasStep = true →
     t.endsInMeasure = false → (readAt τ f false t).isSome = true
   | .field t fl, x, h, _, _ => by
     rw [rel_evalVal_field] at h
-    exact read_of_value h
+    exact isSome_of_value h
   | .payload t w fl, x, h, _, _ => by
     rw [rel_evalVal_payload] at h
-    exact read_of_value h
+    exact isSome_of_value h
   | .deref t, x, h, _, _ => by
     rw [rel_evalVal_deref] at h
-    exact read_of_value h
+    exact isSome_of_value h
   | .index t i, x, h, _, _ => by
     rw [rel_evalVal_index] at h
-    exact read_of_value h
+    exact isSome_of_value h
   | .entry (.entry t), x, h, hs, hm => by
     rw [rel_evalVal_entry_entry] at h
     have h1 := read_of_val (.entry t) x h hs hm
     rw [readAt_entry] at h1 ⊢
-    have h2 : readAt τ f true (.entry t) = readAt τ f true t := by first | rfl | simp only [readAt]
-    rw [h2]
+    rw [readAt_entry]
     exact h1
   | .entry (.field t fl), x, h, _, _ => by
     rw [rel_evalVal_entry_field] at h
     rw [readAt_entry]
-    exact read_of_value h
+    exact isSome_of_value h
   | .entry (.payload t w fl), x, h, _, _ => by
     rw [rel_evalVal_entry_payload] at h
     rw [readAt_entry]
-    exact read_of_value h
+    exact isSome_of_value h
   | .entry (.deref t), x, h, _, _ => by
     rw [rel_evalVal_entry_deref] at h
     rw [readAt_entry]
-    exact read_of_value h
+    exact isSome_of_value h
   | .entry (.index t i), x, h, _, _ => by
     rw [rel_evalVal_entry_index] at h
     rw [readAt_entry]
-    exact read_of_value h
+    exact isSome_of_value h
   | .measure .., _, _, _, hm => by cases hm
   | .entry (.measure ..), _, _, _, hm => by cases hm
   | .lit .., _, _, hs, _ => by cases hs
@@ -204,23 +204,21 @@ theorem entryVersion_ok (laws : StateLaws σ) (st : State σ) : EntryVers st (en
   intro r ver h
   unfold entryVersion at h
   dsimp only at h
-  split at h
-  · next hc =>
-    cases h
-    rw [Bool.and_eq_true] at hc
-    refine ⟨rfl, hc.1, fun cur hcur => ?_⟩
-    have h1 := hc.2
-    rw [hcur] at h1
-    dsimp only at h1
-    cases ha : st.tyOf (entryVerName r) with
-    | none => rw [ha] at h1; cases h1
-    | some a =>
-      cases hb : st.tyOf cur with
-      | none => rw [ha, hb] at h1; cases h1
-      | some b =>
-        rw [ha, hb] at h1
-        rw [laws.same_ty _ _ h1]
-  · cases h
+  obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.1 h
+  obtain rfl := Option.some.inj h
+  rw [Bool.and_eq_true] at hc
+  refine ⟨rfl, hc.1, fun cur hcur => ?_⟩
+  have h1 := hc.2
+  rw [hcur] at h1
+  dsimp only at h1
+  cases ha : st.tyOf (entryVerName r) with
+  | none => rw [ha] at h1; cases h1
+  | some a =>
+    cases hb : st.tyOf cur with
+    | none => rw [ha, hb] at h1; cases h1
+    | some b =>
+      rw [ha, hb] at h1
+      rw [laws.same_ty _ _ h1]
 
 theorem constantsKept_of_fold {τ : RelSetting} {f : RelFrame τ} (h : ConstantsInStore τ f) :
     ConstantsKept τ f.entry f.now := fun x ty k hx => (h x ty k hx).1
@@ -271,7 +269,11 @@ theorem root_present {f : RelFrame σ.toRelSetting} (hb : f.bound = []) {u : Rea
     | none =>
       have h2 : readAt σ.toRelSetting f false (.name u.root) = none := by
         simp only [readAt, hb, List.lookup_nil, hl, constRead, hc]
+      have h3 : evalVal σ.toRelSetting f (.name u.root) = none := by
+        simp only [evalVal, hb, List.lookup_nil, hl, constRead, hc, Option.bind_none, Option.map_none]
       rw [h2] at h1
+      dsimp only at h1
+      rw [h3] at h1
       cases h1
   · obtain ⟨e, _, _, h1, _⟩ := h
     exact ⟨e, h1⟩
@@ -425,10 +427,14 @@ theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
   cases o with
   | holds p i s cert =>
     refine (derivesStated_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h).holds
-    simpa using hu
+    obtain ⟨s', hs, hu⟩ := List.mem_flatMap.1 hu
+    rw [List.mem_singleton.1 hs] at hu
+    exact hu
   | routed i w s =>
     refine (derivesStated_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h).holds
-    simpa using hu
+    obtain ⟨s', hs, hu⟩ := List.mem_flatMap.1 hu
+    rw [List.mem_singleton.1 hs] at hu
+    exact hu
   | entails ps g =>
     intro hps
     refine (derivesStated_sound laws h hm (sources fun u hu => ?_) hfold hps).holds

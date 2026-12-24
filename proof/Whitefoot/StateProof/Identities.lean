@@ -355,54 +355,63 @@ theorem guard_true [Decidable True] : (guard True : Option Unit) = some () := if
 
 theorem guard_false [Decidable False] : (guard False : Option Unit) = none := if_neg id
 
+/-- What an operand of a selector gives, as `selectionAt` reads it. -/
+theorem offset_some {x : String} {k : Nat} (h : (match get x with
+      | some (.owned (.int _ _ z)) => (guard (0 ≤ z) : Option Unit).bind fun _ => some z.toNat
+      | _ => none) = some k) : ∃ b1 s1 z, get x = some (.owned (.int b1 s1 z)) ∧ k = z.toNat := by
+  split at h
+  · next b1 s1 z hx =>
+    refine ⟨b1, s1, z, hx, ?_⟩
+    obtain ⟨_, _, h2⟩ := Option.bind_eq_some_iff.1 h
+    exact (Option.some.inj h2).symm
+  · cases h
+
+theorem guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
+  by_cases hp : p
+  · exact hp
+  · simp [guard, hp] at h
+
 theorem selectionAt_interval {mode : RangeMode} {lo hi : String}
     (h : selectionAt tc s b ty get (.interval mode lo hi none) = some held) :
     ∃ b1 s1 z1 b2 s2 z2 n hd c, get lo = some (.owned (.int b1 s1 z1)) ∧ get hi = some (.owned (.int b2 s2 z2)) ∧
       descriptor s b = some (n, hd, c) ∧ z1.toNat ≤ z2.toNat ∧ z2.toNat ≤ n ∧
       held = .range b (slotPlaces (tc.subscript ty) b hd c (offsets z1.toNat z2.toNat)) [] := by
   unfold selectionAt at h
-  dsimp only at h
-  rcases hlo : get lo with _ | (⟨b1, s1, z1⟩ | _) | _ | _ <;> try (simp [guard_true, guard_false, hlo] at h; done)
-  rcases hhi : get hi with _ | (⟨b2, s2, z2⟩ | _) | _ | _ <;> try (simp [guard_true, guard_false, hlo, hhi] at h; done)
-  rcases hd : descriptor s b with _ | ⟨n, hd', c⟩
-  · simp [guard_true, guard_false, hlo, hhi, hd] at h
-  · by_cases h0 : 0 ≤ z1
-    · by_cases h1 : 0 ≤ z2
-      · by_cases hr : tc.rangeKind ty = some mode
-        · by_cases h2 : z1.toNat ≤ z2.toNat
-          · by_cases h3 : z2.toNat ≤ n
-            · simp [guard_true, guard_false, hlo, hhi, hd, h0, h1, hr, h2, h3, selStep, sym_one] at h
-              exact ⟨b1, s1, z1, b2, s2, z2, n, hd', c, rfl, rfl, rfl, h2, h3, h.symm⟩
-            · simp [guard_true, guard_false, hlo, hhi, hd, h0, h1, hr, h2, h3] at h
-          · simp [guard_true, guard_false, hlo, hhi, hd, h0, h1, hr, h2] at h
-        · simp [guard_true, guard_false, hlo, hhi, hd, h0, h1, hr] at h
-      · simp [guard_true, guard_false, hlo, hhi, h0, h1] at h
-    · simp [guard_true, guard_false, hlo, h0] at h
+  dsimp only [bind, pure] at h
+  obtain ⟨sel, hsel, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨l, hl, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨k, hk, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨⟨src, n⟩, hsrc, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨_, _, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
+  obtain ⟨⟨n', hd, c⟩, hdesc, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
+  cases hsrc
+  obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨h1, h2⟩ := guard_some hg
+  obtain ⟨b1, s1, z1, hz1, rfl⟩ := offset_some hl
+  obtain ⟨b2, s2, z2, hz2, rfl⟩ := offset_some hk
+  simp only [selStep, hdesc, Option.map_some] at hsel
+  obtain rfl := Option.some.inj hsel
+  refine ⟨b1, s1, z1, b2, s2, z2, n, hd, c, hz1, hz2, hdesc, h1, h2, ?_⟩
+  exact (Option.some.inj h).symm
 
 theorem selectionAt_segment {k : String} (h : selectionAt tc s b ty get (.segment k) = some held) :
     ∃ b1 s1 z es, get k = some (.owned (.int b1 s1 z)) ∧
       selStep tc (fun _ => z.toNat) s (.one b) (.segment ty 0) = some (.elems b es) ∧ held = .range b es [] := by
   unfold selectionAt at h
-  dsimp only at h
-  by_cases hg : tc.segmented ty = true
-  · rcases hk : get k with _ | (⟨b1, s1, z⟩ | _) | _ | _ <;> try (simp [guard_true, guard_false, hg, hk] at h; done)
-    by_cases h0 : 0 ≤ z
-    · have hsel : ∀ sel, selStep tc (fun _ => z.toNat) s (.one b) (.segment ty 0) = some sel →
-          ∃ es, sel = .elems b es := by
-        intro sel hs
-        simp only [selStep] at hs
-        split at hs
-        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hs
-          exact ⟨_, rfl⟩
-        · cases hs
-      cases hs : selStep tc (fun _ => z.toNat) s (.one b) (.segment ty 0) with
-      | none => simp [guard_true, guard_false, hg, hk, h0, hs] at h
-      | some sel =>
-        obtain ⟨es, rfl⟩ := hsel sel hs
-        simp [guard_true, guard_false, hg, hk, h0, hs] at h
-        exact ⟨b1, s1, z, es, rfl, rfl, h.symm⟩
-    · simp [guard_true, guard_false, hg, hk, h0] at h
-  · simp [guard_true, guard_false, hg] at h
+  dsimp only [bind, pure] at h
+  obtain ⟨sel, hsel, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨i, hi, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨b1, s1, z, hz, rfl⟩ := offset_some hi
+  have hform : ∃ es, sel = .elems b es := by
+    have hs := hsel
+    simp only [selStep] at hs
+    split at hs
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hs
+      exact ⟨_, rfl⟩
+    · cases hs
+  obtain ⟨es, rfl⟩ := hform
+  exact ⟨b1, s1, z, es, hz, hsel, (Option.some.inj h).symm⟩
 
 theorem selectionAt_all (h : selectionAt tc s b ty get .all = some held) :
     ∃ n hd c, descriptor s b = some (n, hd, c) ∧
