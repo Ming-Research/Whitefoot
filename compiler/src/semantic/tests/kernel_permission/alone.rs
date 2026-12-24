@@ -384,6 +384,31 @@ fn a_pair_across_two_runs_gives_way_to_the_permission_around_it() {
     }
 }
 
+/// [PAR-1] a loop inside the second statement has completed where what follows
+/// it begins, so its invariant bounds a subscript there whether or not the first
+/// statement is in a run already; one that the first statement proves does not.
+#[test]
+fn an_invariant_holds_after_its_loop_in_the_second_statement_of_a_crossing_pair() {
+    let source = |before: &str, first: &str, element: &str| {
+        format!(
+            "{SETTLED}fn alone(flag: Bool, value: u64, cells: &[u64], order: &[u64], d: &u64) -> result: unit writes(cells), writes(order), writes(d) contract {{\n  requires cells^.len == 4_u64;\n  requires order^.len == 4_u64;\n}} {{\n{before}  {first}\n  if flag {{\n    for (i in 0_u64..4_u64, invariant forall small(x in 0_u64..i): order^[x] < 4_u64) {{\n      set order^[i] = {element};\n    }}\n    let at = order^[0_u64];\n    set cells^[at] = 3_u64;\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    let conflicting = "  set cells^[0_u64] = 1_u64;\n";
+    for before in ["", conflicting] {
+        let own = source(before, "set d^ = 2_u64;", "0_u64");
+        assert_pair(&own, ("set d^", "if flag"), true);
+        let functions = concrete(&own);
+        let (_, permissions) = function(&functions, "alone");
+        assert_eq!(kind(&permissions.loops[0].verdict), "granted", "{}", report(&functions, "alone"));
+        assert_pair(&source(before, "let two = settled(value: value);", "value"), ("let two", "if flag"), false);
+    }
+    // The statement before does conflict, so the pair is no run of its own.
+    let own = source(conflicting, "set d^ = 2_u64;", "0_u64");
+    let functions = concrete(&own);
+    assert_eq!(runs(&functions, "alone"), [2], "{}", report(&functions, "alone"));
+}
+
 /// [PAR-1] a loop is a second member as any other statement is.
 #[test]
 fn a_loop_whose_bound_the_statement_before_proves_is_not_overlapped() {

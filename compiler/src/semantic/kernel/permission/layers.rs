@@ -479,10 +479,16 @@ impl<'a, 'f> Layers<'a, 'f> {
             })
             .cloned()
             .collect::<Vec<_>>();
-        // The pair may take away what an invariant after its loop rests on.
+        // The pair by itself is permitted only where the second statement
+        // derives every invariant of the loops inside it without the first, so
+        // each holds again after its loop, one with no layer around it but the
+        // pair included.
+        let withheld = outermost.map_or(&[][..], |outer| outer.withheld);
         for cut in &mut cuts {
-            if self.cut_inside(&later, cut) {
-                cut.kept_after.clear();
+            if let Layer::Loop(counted) = &cut.layer
+                && self.cut_inside(&later, cut)
+            {
+                *cut = self.loop_cut((counted.region, counted.id), counted.certified, Some(withheld));
             }
         }
         cuts.push(own.clone());
@@ -506,7 +512,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             .collect::<Vec<_>>();
         let over = outermost.map_or_else(|| own.layer.statements(), |outer| outer.cut.layer.statements());
         let cut = cuts.iter().collect::<Vec<_>>();
-        let walked = Walked { start, around: &[], cuts: &cut, withheld: outermost.map_or(&[], |outer| outer.withheld) };
+        let walked = Walked { start, around: &[], cuts: &cut, withheld };
         let (rests, _) = alone.view(walked, over, |judged| {
             for layer in &resting {
                 if let Some(rests) = self.separation(judged, layer, summaries)? {
