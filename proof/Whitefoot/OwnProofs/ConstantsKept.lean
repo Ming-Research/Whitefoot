@@ -692,13 +692,14 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
           (Keeps.dropActivation _ _))).install tail
   row := by
     intro a r code t evs ctl y h ok
-    refine ⟨h.consts.trans ?_, h.before, ?_, fun s => Spares.claims (Spares.emit ?_ (h.clean s)) _⟩
+    refine ⟨h.consts.trans ?_, h.before, ?_, fun s => ?_⟩
     · intro x
       simp only [Machine.noteClaims_store, Machine.emit_store]
       exact execRow_consts r code ok x
     · refine PendingApart.of_strands ?_ h.now
       simp only [Machine.noteClaims_strands, Machine.emit_strands]
-    · intro k hk
+    · refine Spares.claims (Spares.emit (m := { a with store := t }) ?_ (h.clean s)) _
+      intro k hk
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
       exact execRow_spares r code ok (fun _ h => absurd h List.not_mem_nil) e he
   set := by
