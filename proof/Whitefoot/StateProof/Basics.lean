@@ -277,17 +277,23 @@ theorem address_congr {idx idx' : String → Option Int} (src : RangeSource)
     (version : Option Owned) (path : SPath) (h : ∀ x ∈ path.subscripts, idx x = idx' x) :
     src.address σ idx b parent cap ty version path =
     src.address σ idx' b parent cap ty version path := by
-  cases path with
-  | nil => rfl
-  | cons step rest =>
-    cases step with
-    | index x =>
-      change ∀ y ∈ x :: SPath.subscripts rest, idx y = idx' y at h
-      have hx := h x List.mem_cons_self
-      have hw : ∀ w t, walkPath σ idx w t rest = walkPath σ idx' w t rest :=
-        fun w t => walkPath_congr w t rest (fun y hy => h y (List.mem_cons_of_mem _ hy))
-      simp only [RangeSource.address, hx, hw]
-    | _ => rfl
+  have whole : ∀ w t, walkPath σ idx w t path = walkPath σ idx' w t path := fun w t => walkPath_congr w t path h
+  rcases cap with _ | c
+  on_goal 2 => cases c
+  case some.ref p ks => simp only [RangeSource.address, whole]
+  all_goals
+    clear whole
+    cases path with
+    | nil => rfl
+    | cons step rest =>
+      cases step with
+      | index x =>
+        change ∀ y ∈ x :: SPath.subscripts rest, idx y = idx' y at h
+        have hx := h x List.mem_cons_self
+        have hw : ∀ w t, walkPath σ idx w t rest = walkPath σ idx' w t rest :=
+          fun w t => walkPath_congr w t rest (fun y hy => h y (List.mem_cons_of_mem _ hy))
+        simp only [RangeSource.address, hx, hw]
+      | _ => rfl
 
 /-- A range's address and the part its version's path ends at. -/
 theorem rangeAddress_spec {st : State σ} {v : SValuation} {src : RangeSource} {path : SPath} {p : Place} {q : Path}
@@ -663,7 +669,8 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       cases wk with
       | value x =>
         have h4 := hv x (Or.inr (Or.inr (Or.inr List.mem_cons_self)))
-        simp only [nodeContent, h1, h2, h3, h4, hp, ha]
+        have h5 := hm x (Or.inr (Or.inr (Or.inr List.mem_cons_self)))
+        simp only [nodeContent, h1, h2, h3, h4, h5, hp, ha]
       | effect | consumed => simp only [nodeContent, h1, h2, h3, hp, ha]
     | region old before src row =>
       simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv hi

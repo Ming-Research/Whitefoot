@@ -265,7 +265,7 @@ private def stmtWrites (prm : RowParams) (src : Source) (f : SourceFn) (pos : SP
 /-- What a step on a path to a loop's next header changes: a place known from
 the source, the row's place below what a reference value refers to in the
 state after the acts from a point, or a place the code does not know. -/
-inductive Written (σ : StateSetting) where
+inductive HeaderWrite (σ : StateSetting) where
   | known (root : String) (place : ChangedPlace)
   | through (input : SPt × List (Act σ)) (ref : String) (row : RowRegion)
   | anywhere
@@ -273,9 +273,9 @@ inductive Written (σ : StateSetting) where
 /-- The writes an edge's own acts make through reference values, each with
 the state that has the value: the one after the edge's acts, or the one after
 its call. -/
-private def SymEdge.throughs {σ : StateSetting} (e : SymEdge σ) : List (Written σ) :=
+private def SymEdge.throughs {σ : StateSetting} (e : SymEdge σ) : List (HeaderWrite σ) :=
   let of := fun (input : SPt × List (Act σ)) (acts : List (Act σ)) => acts.filterMap fun
-    | .through ref place _ _ => some (Written.through input ref { path := place })
+    | .through ref place _ _ => some (HeaderWrite.through input ref { path := place })
     | _ => none
   of (SPt.of e.src, e.acts) e.acts ++ e.call.toList.flatMap fun c => of (e.callPoint, []) c.after
 
@@ -287,7 +287,7 @@ symbolic code has no edge for, such as one inside a `match` that has an arm
 it gives no edge, has no path to follow, so it is taken to write at the
 header. A call with no edge is one `missingCalls` reports. -/
 private def writesIn {σ : StateSetting} (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) (head : SourcePt)
-    (edges : List (SymEdge σ)) : List (Written σ) :=
+    (edges : List (SymEdge σ)) : List (HeaderWrite σ) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   let (body, back) := headerReach q head edges
   match blockAt f.body (q ++ [0]) with
@@ -305,7 +305,7 @@ private def writesIn {σ : StateSetting} (prm : RowParams) (src : Source) (f : S
 STATE-5]. Follow the reachable body's edges backwards from the header,
 including the counted update. -/
 private def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
-    (edges : List (SymEdge σ)) : List (Written σ) :=
+    (edges : List (SymEdge σ)) : List (HeaderWrite σ) :=
   let (body, back) := headerReach q head edges
   (body.filter fun e => back.contains e.dst).flatMap fun e =>
     (e.changes f).map fun ((ref, row), place) =>
@@ -330,7 +330,7 @@ the places a change of an unknown place may be to. -/
 structure OpenHeader (σ : StateSetting) where
   info : HeaderInfo
   holders : List String
-  written : List (Written σ)
+  written : List (HeaderWrite σ)
   scope : List String
   anywhere : List (String × ChangedPlace)
 
