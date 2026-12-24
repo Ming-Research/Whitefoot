@@ -7,7 +7,7 @@ The new checker's state maps places to values over the IR's analysis phase and k
 - rejected: the owner proposed keeping facts on place names and carrying them at each transfer of a value; the owner rejected it, because 7 of 27 fixed soundness defects were missed invalidations and 4 conflated two things (data: `research/investigations/specification-studies/checker-soundness.md`).
 
 ### decision subscript-only-overlap-reads
-A read differing from a written path only in integer element subscripts holds the written value where a condition on them holds, else its old value; a key or page subscript renews it.
+A read differing from a written path only in element or page subscripts keeps its old value where they differ; where they agree it holds the written value, or a new one past a page; a key renews it.
 - rejected: the owner proposed renewing every path a write may overlap, a read at another subscript included; the owner rejected it, because one element write would lose every other element's facts, and the new checker would refuse programs the active one accepts.
 - rejected: an agent proposed asking the derivation at the write whether the subscripts differ, keeping the old value only where it proves so; the owner rejected it, because the table would wait on the derivation, and every subscripted write would need a proof even when no read uses the element.
 
@@ -20,7 +20,7 @@ In the new checker, a write or read through a reference that may name several pl
 - replaced: renewing every place such a reference may name, and giving a read through it no value, was on main; the architect changed it for the owner, because the draft makes such a write conditional on each place, and a program it accepts was refused.
 
 ### decision loop-reference-places-computed-in-the-state
-The new checker computes by the draft's own rule which places a reference may name at a loop's header; whether a reference is valid is still the active checker's judgment.
+The new checker computes by the draft's own rule which places a reference may name at a loop's header; it judges a reference's validity only where the active checker leaves that to a proof.
 - rejected: an agent proposed converting the summaries the active checker computes for its loops; the architect rejected it for the owner, because the new checker would rest on the active one's internal result, and each unknown position would need a conversion to a value.
 
 ### decision reads-through-references-stop-at-the-atoms-ceiling

@@ -2,16 +2,17 @@
 //! this block's kinds answered, a postcondition's once per exit, a
 //! subscript's a postcondition reads at its own exit and a loop header
 //! invariant's at least at its base input, or, except for a postcondition's
-//! subscript, listed as an unsupported stop; no goal with no record outside
+//! subscript, listed as an unsupported stop; no judgment of places and no
+//! goal with no record outside
 //! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
 //! values the state interned, comparing only integers.
 
 use std::collections::{HashMap, HashSet};
 
 use super::obligations::{self, DRAFT_ONLY_KINDS, DraftKind, ExitRecords, ObligationKey, RecordKind};
+use super::separations;
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
 use crate::NodePath;
-use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::kernel::invariant::boundary;
 use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
 use crate::semantic::kernel::state::facts::{Fact, Instance};
@@ -33,6 +34,8 @@ pub(crate) struct Audit {
     /// How many of them were invariant records: a loop header's, a local
     /// one's, or a type invariant's at a call, an exit or a formation.
     pub(crate) invariants: usize,
+    /// How many of them were questions about places [EFF-5, REF-2, OP-11].
+    pub(crate) separations: usize,
     /// How many draft-only goals were carried invariants'.
     pub(crate) carried: usize,
     /// How many draft-only goals the walk formed.
@@ -56,10 +59,10 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
         let kind = obligations::kind(function, record);
         let answered = match (kind, sources.answers.get(index)) {
-            // The conditions [OP-5] and the separations of a call, an
-            // exchange, an atomic statement and a reference are answered by
-            // no fact source.
-            (RecordKind::Other, Some(Slot::Other)) if elsewhere(&record.subject) => continue,
+            // No fact source answers a condition [OP-5].
+            (RecordKind::Condition, Some(Slot::Other)) if matches!(record.subject, ObligationSubject::Condition) => {
+                continue;
+            }
             (
                 RecordKind::Postcondition
                 | RecordKind::CarriedPostcondition
@@ -78,7 +81,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             (RecordKind::CertificateBounds, Some(Slot::Certified)) => true,
             // [REL-3, OP-11] the draft's rules do not owe it.
             (RecordKind::CarriedRequirement, Some(Slot::Unowed)) => continue,
-            (RecordKind::Other | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
+            (RecordKind::Condition | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
             | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
                 audit
                     .defects
@@ -101,6 +104,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             ) {
                 audit.invariants += 1;
             }
+            audit.separations += usize::from(kind.separation());
         } else if let Some(why) = listed.get(&number)
             && kind != RecordKind::RelationBounds(RelationPlace::Postcondition)
         {
@@ -110,6 +114,12 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                 .defects
                 .push(format!("record {index} of kind {kind:?} is not answered: {:?}", listed.get(&number)));
         }
+    }
+    for judgment in separations::unrecorded(function) {
+        let site = &function.separations[judgment as usize].site;
+        audit
+            .defects
+            .push(format!("the judgment {judgment} of places at {site:?} has no record"));
     }
     for drafted in &sources.unrecorded {
         audit.defects.push(format!(
@@ -174,22 +184,6 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         }
     }
     Ok(audit)
-}
-
-/// Whether a record of `subject` is answered outside the fact sources: an
-/// `if`'s condition, or a separation.
-const fn elsewhere(subject: &ObligationSubject) -> bool {
-    matches!(
-        subject,
-        ObligationSubject::Condition
-            | ObligationSubject::Source {
-                family: ObligationFamily::CallSeparation(_)
-                    | ObligationFamily::ExchangeSeparation(_)
-                    | ObligationFamily::AtomicTargetSeparation(_)
-                    | ObligationFamily::ReferencePreservation(_),
-                ..
-            }
-    )
 }
 
 /// Each record of a type's invariant that no goal of the carried set answers
@@ -311,6 +305,7 @@ fn check_claim(state: &State<'_>, claim: &Claim, defects: &mut Vec<String>) {
         Claim::Clause { clause, at, .. } | Claim::Instance(Instance { clause, at, .. }) => {
             check_clause(state, clause, *at, defects);
         }
+        Claim::Separation(_) => {}
     }
 }
 
