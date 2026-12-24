@@ -40,9 +40,11 @@ def Body.labelStep (b : Body Ty) (acc : List (Option (Option String))) (j : Nat)
     List (Option (Option String)) :=
   acc ++ [b.labelInto acc j]
 
+omit [DecidableEq Ty] in
 theorem Body.opensOnEntry_eq (b : Body Ty) :
     b.opensOnEntry = (List.range b.nodes.length).foldl b.labelStep [] := rfl
 
+omit [DecidableEq Ty] in
 theorem Body.labelsUpTo_length (b : Body Ty) (n : Nat) :
     ((List.range n).foldl b.labelStep []).length = n := by
   induction n with
@@ -51,6 +53,7 @@ theorem Body.labelsUpTo_length (b : Body Ty) (n : Nat) :
     rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
     simp only [Body.labelStep, List.length_append, ih, List.length_singleton]
 
+omit [DecidableEq Ty] in
 theorem Body.labelsUpTo_getElem? (b : Body Ty) (n : Nat) :
     ∀ i, i < n → ((List.range n).foldl b.labelStep [])[i]? =
       some (b.labelInto ((List.range i).foldl b.labelStep []) i) := by
@@ -80,6 +83,7 @@ theorem filterMap_congr_mem {α β : Type} {f g : α → Option β} :
     have h2 := filterMap_congr_mem l fun x hx => h x (List.mem_cons_of_mem _ hx)
     simp only [List.filterMap_cons, h1, h2]
 
+omit [DecidableEq Ty] in
 /-- The label of node `j`, in terms of the labels of the nodes before it and
 their outputs. -/
 theorem Body.label_eq (b : Body Ty) {j : Nat} (hj : j < b.nodes.length) :
@@ -105,12 +109,14 @@ theorem Body.label_eq (b : Body Ty) {j : Nat} (hj : j < b.nodes.length) :
     have hlt : i < j := List.mem_range.mp (List.mem_filter.mp hi).1
     simp only [Body.predOut, hacc i hlt]
 
+omit [DecidableEq Ty] in
 /-- Node `0` is closed on entry. -/
 theorem Body.label_zero (b : Body Ty) (h : 0 < b.nodes.length) :
     (b.opensOnEntry[0]?).bind id = some none := by
   rw [Body.label_eq b h]
   simp
 
+omit [DecidableEq Ty] in
 /-- A successor of a labelled node is labelled with the node's output. -/
 theorem Body.label_forward {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String}
     (closed : b.atomicsClosed = true) (formed : b.edgesFormed = true)
@@ -168,6 +174,7 @@ theorem Body.label_forward {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Optio
 
 /-! ## What the events of a node do to the label -/
 
+omit [DecidableEq Ty] in
 theorem Ev.openAfter_plain {e : Ev Ty} {o o' : Option String}
     (hb : ∀ x h g, e ≠ Ev.atomicBegin x h g) (he : ∀ x, e ≠ Ev.atomicEnd x)
     (h : Ev.openAfter o e = some o') : o' = o := by
@@ -179,6 +186,7 @@ theorem Ev.openAfter_plain {e : Ev Ty} {o o' : Option String}
        · cases o <;> simp_all
        · cases h)
 
+omit [DecidableEq Ty] in
 theorem foldlM_openAfter_plain : ∀ (es : List (Ev Ty)) (o out : Option String),
     (∀ e ∈ es, (∀ x h g, e ≠ Ev.atomicBegin x h g) ∧ ∀ x, e ≠ Ev.atomicEnd x) →
     es.foldlM (fun o e => Ev.openAfter o e) o = some out → out = o
@@ -196,6 +204,7 @@ theorem foldlM_openAfter_plain : ∀ (es : List (Ev Ty)) (o out : Option String)
       have h2 := foldlM_openAfter_plain es o' out (fun e' he' => hp e' (List.mem_cons_of_mem _ he')) h'
       rw [h2, h1]
 
+omit [DecidableEq Ty] in
 /-- A node with no event that begins or ends a statement leaves the open
 statement as it was. -/
 theorem Node.openAfter_plain {node : Node Ty} {o out : Option String}
@@ -205,6 +214,7 @@ theorem Node.openAfter_plain {node : Node Ty} {o out : Option String}
   unfold Node.openAfter at h
   exact foldlM_openAfter_plain node.evs o out (fun e hm => ⟨hb e hm, he e hm⟩) h
 
+omit [DecidableEq Ty] in
 /-- A node whose one event begins a statement opens it where none is open. -/
 theorem Node.openAfter_begin {node : Node Ty} {o out : Option String} {x : String}
     {h : RPlace Ty} {g : List (RPlace Ty)}
@@ -223,6 +233,7 @@ theorem Node.openAfter_begin {node : Node Ty} {o out : Option String} {x : Strin
   · rw [ite_eq_right hn] at hout
     cases hout
 
+omit [DecidableEq Ty] in
 /-- A node whose one event ends a statement closes the open one, which the
 event names. -/
 theorem Node.openAfter_end {node : Node Ty} {o out : Option String} {x : String}

@@ -26,11 +26,13 @@ def LastPlain (node : Node Ty) : Prop :=
   (∀ x h g, node.evs.getLast? ≠ some (Ev.atomicBegin x h g)) ∧
     ∀ x, node.evs.getLast? ≠ some (Ev.atomicEnd x)
 
+omit [DecidableEq Ty] in
 theorem LastPlain.of_eq {node : Node Ty} {e : Option (Ev Ty)} (hl : node.evs.getLast? = e)
     (hb : ∀ x h g, e ≠ some (Ev.atomicBegin x h g)) (he : ∀ x, e ≠ some (Ev.atomicEnd x)) :
     LastPlain node :=
   ⟨fun x h g h' => hb x h g (hl ▸ h'), fun x h' => he x (hl ▸ h')⟩
 
+omit [DecidableEq Ty] in
 theorem LastPlain.of_goesOn {node : Node Ty}
     (h : (node.evs.getLast?.all Ev.goesOn) = true) : LastPlain node := by
   refine ⟨fun x hh g h' => ?_, fun x h' => ?_⟩
@@ -67,6 +69,7 @@ def ControlEdge (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty)
   | .atomicEnd n => EdgeTo nodeOf fn node n ∧ ∃ x, node.evs.getLast? = some (Ev.atomicEnd x)
   | _ => False
 
+omit [DecidableEq Ty] in
 theorem edgeTo_of_next {nodeOf : P → Option (Nat × Nat)} {fn : Nat} {node : Node Ty} {n : P}
     {f' k : Nat} (hn : nodeOf n = some (f', k)) (h1 : f' = fn)
     (h2 : (node.succ.contains k || node.back == some k) = true) :

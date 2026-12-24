@@ -308,6 +308,7 @@ theorem rootTy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
     (Q := fun u => d.R.rootTy d.st.frames u z.root = d.R.rootTy d.st.frames d.m.store z.root) rfl
     (fun a before => (rootTy_step d a row saved hz).trans before) cut
 
+omit [DecidableEq Ty] in
 /-- In a frame whose entries are apart where one writes (`rowsApartHeld`), a
 place under one a `writes` entry selects replaces no proper ancestor of an
 entry target. -/

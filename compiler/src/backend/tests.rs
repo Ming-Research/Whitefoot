@@ -40,6 +40,8 @@ mod integer_absolute;
 mod integer_conversion;
 mod integer_extended;
 mod integer_negation;
+mod large_value_semantics;
+mod large_values;
 mod layout_transfers;
 mod loop_split;
 mod match_dispatch;
@@ -88,6 +90,7 @@ mod system;
 mod tail_calls;
 mod target_frame;
 mod test_clock;
+mod unused_references;
 /// [TYPE-9]'s storage shapes and the cell as the backend emits them: their
 /// construction [OP-13], target qualification [STOR-6, OP-9] and
 /// compiler-derived release [STOR-3, WIN-3].
@@ -893,7 +896,7 @@ fn build_linked_executable_inner(
 ///
 /// The bytes are passed as raw `OsStr`s so a test can hand the program an
 /// argument that is not valid text [HOST-1].
-fn compile_and_run_with(llvm: &str, arguments: &[&[u8]]) -> std::process::Output {
+pub(crate) fn compile_and_run_with(llvm: &str, arguments: &[&[u8]]) -> std::process::Output {
     compile_link_and_run(llvm, None, arguments)
 }
 

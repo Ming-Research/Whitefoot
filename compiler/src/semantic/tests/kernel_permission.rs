@@ -30,6 +30,7 @@ use crate::semantic::kernel::state::recording::Recording as States;
 use super::with_semantics;
 
 mod enumerated;
+mod key_sets;
 mod shared;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -2082,6 +2083,61 @@ fn an_inner_invariant_resting_on_the_loops_header_separates_no_iterations() {
     }
 }
 
+/// Each iteration writes at `k` plus the difference of two products that are
+/// one value only where the join between them keeps `k`: at 7 and above the
+/// branch calls a function whose postconditions contradict its argument.
+const NEVER_RETURNS: &str = "fn stop(x: u64) -> r: u64 pure contract {\n  ensures r > x;\n  ensures r <= 7_u64;\n} {\n  if x < 7_u64 {\n    return 7_u64;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn spread(count: u64, w: u64, out: &[u64]) -> result: unit writes(out) contract {\n  requires count <= 1000_u64;\n} {\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n    }\n  ) {\n    let before = k *wrap w;\n    let y = k;\n    if k >= 7_u64 {\n      set y = stop(x: k);\n    }\n    let after = y *wrap w;\n    let gap = before - after;\n    let at = k + gap;\n    if at < out^.len {\n      set out^[at] = k;\n    }\n  }\n  return unit;\n}\n";
+
+/// [PRF-1, STATE-4, DER-3] a certificate's judgment leaves out the input of a
+/// join in the body that the basis finds contradictory, as the function's own
+/// does. Without the callee's bound on its result the branch may return, and
+/// the iterations are not separated.
+#[test]
+fn a_certificate_leaves_out_a_join_input_the_basis_finds_contradictory() {
+    assert_holds(NEVER_RETURNS, "spread");
+    let returning = NEVER_RETURNS.replace("  ensures r <= 7_u64;\n", "");
+    assert_ne!(returning, NEVER_RETURNS);
+    assert_overlaps(&returning, "spread");
+}
+
+/// `TRAILING_GUARDED` with the write after the branch, at `k` or, where `y` is
+/// above 0, at `order[k]`.
+const TRAILING_JOINED: &str = "fn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done\n    ) {\n      let at = k;\n      if 0_u64 < y {\n        set at = order^[k];\n      }\n      if at < out^.len {\n        set out^[at] = k;\n      }\n      set y = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+
+/// `NEVER_RETURNS` inside a loop of the iteration, its call contradictory only
+/// with `y <= k`. A pass keeps that through `u <= done` and the header's
+/// `done == k`, so an iteration by itself does not.
+const TRAILING_NEVER: &str = "fn pick(low: u64, high: u64) -> r: u64 pure contract {\n  ensures r > low;\n  ensures r <= high;\n} {\n  if low < high {\n    return high;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn trail(count: u64, w: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    let u = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: u <= done,\n      invariant within: y <= k\n    ) {\n      let before = k *wrap w;\n      let z = k;\n      if order^[k] > 5_u64 {\n        set z = pick(low: k, high: y);\n      }\n      let after = z *wrap w;\n      let at = k;\n      if before != after {\n        set at = order^[k];\n      }\n      if at < out^.len {\n        set out^[at] = k;\n      }\n      set y = u;\n      set u = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+
+/// [PAR-1, PAR-2, STATE-4] a join leaves no input out on the word of an
+/// invariant that rests on earlier iterations. Judged alone an iteration has
+/// `done` at its entered value 0, where `y <= done` would contradict the
+/// branch and leave every write at `k`; with `order` `[0, 7, 7]` the
+/// iterations at 1 and 2 both write `out[7]`. Where the inner loop keeps `y`
+/// at 0 the invariant holds alone, and no write meets another. In
+/// `TRAILING_NEVER` the function's own state leaves the call's branch out, and
+/// the certificate's keeps it; it is left out there too where the invariant is
+/// of the iteration's own values.
+#[test]
+fn a_certificate_keeps_a_join_input_that_only_a_withheld_invariant_contradicts() {
+    let plain = TRAILING_JOINED.replace("    invariant counted: done == k,\n    apart(i, j) {\n    }\n", "    invariant counted: done == k\n");
+    assert_ne!(plain, TRAILING_JOINED);
+    let (outcome, _) = judged(&format!("{plain}{MAIN}"));
+    assert_eq!(outcome, "accepted", "the invariants hold in order: {plain}");
+    assert_overlaps(TRAILING_JOINED, "trail");
+    let alone = TRAILING_JOINED.replace("      set y = k;\n", "      set y = 0_u64;\n");
+    assert_ne!(alone, TRAILING_JOINED);
+    assert_holds(&alone, "trail");
+    let plain = TRAILING_NEVER.replace("    invariant counted: done == k,\n    apart(i, j) {\n    }\n", "    invariant counted: done == k\n");
+    assert_ne!(plain, TRAILING_NEVER);
+    let (outcome, _) = judged(&format!("{plain}{MAIN}"));
+    assert_eq!(outcome, "accepted", "the invariants hold in order: {plain}");
+    assert_overlaps(TRAILING_NEVER, "trail");
+    let alone = TRAILING_NEVER.replace("invariant behind: u <= done,", "invariant behind: u <= k,");
+    assert_ne!(alone, TRAILING_NEVER);
+    assert_holds(&alone, "trail");
+}
+
 /// `TRAILING_GUARDED` with a loop inside the inner one that copies `y` to `w`
 /// and writes once `w` is above 0: `under` is preserved by `behind` alone, so
 /// it is no fact of an iteration either once `behind` is none.
@@ -2416,4 +2472,42 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     let (_, apart, shown) = certified_loop(&source("k"), "stall");
     assert_eq!(apart, Apart::Holds, "{shown}");
     assert_overlaps(&source("twice"), "stall");
+}
+
+/// [PAR-1, SHARE-2] a statement reads the key sets the references it names
+/// depend on and the bytes of a map key it evaluates, so a neighbour that
+/// writes them is not apart from it; readers of one set and a writer of
+/// another set are.
+#[test]
+fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
+    let functions = concrete(super::permission::KEY_SET_STATEMENTS);
+    let verdicts = super::permission::KEY_SET_PAIRS.map(|(name, first, second, ..)| {
+        let (record, permissions) = function(&functions, name);
+        let pair = permissions
+            .pairs
+            .iter()
+            .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
+            .unwrap_or_else(|| panic!("{name}: the two calls are a pair: {}", report(&functions, name)));
+        (name, kind(&pair.verdict) == "granted")
+    });
+    let expected = super::permission::KEY_SET_PAIRS.map(|(name, .., granted)| (name, granted));
+    assert_eq!(verdicts, expected);
+}
+
+/// [PAR-2, SHARE-2] the key set of a reference formed before the loop is
+/// another element than each iteration writes, and one formed in an iteration
+/// is that iteration's own.
+#[test]
+fn a_loop_reads_the_key_sets_of_the_references_it_uses() {
+    let functions = concrete(super::loop_permission::key_sets::ENTRIES_LOOPS);
+    for name in ["outer_set", "own_set_formed"] {
+        let verdict = kind(&only_loop(&functions, name).verdict);
+        assert_eq!(verdict, "granted", "{}", report(&functions, name));
+    }
+    let certified = super::loop_permission::key_sets::ENTRIES_LOOPS.replace(
+        "for (at in 0_u64..last)",
+        "for (\n    at in 0_u64..last,\n    apart(i, j) {\n    }\n  )",
+    );
+    let (_, apart, shown) = certified_loop(&certified, "outer_set");
+    assert_eq!(apart, Apart::Holds, "{shown}");
 }

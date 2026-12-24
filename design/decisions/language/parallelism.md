@@ -13,6 +13,16 @@ The draft judges two accesses disjoint under the facts before the first member a
 - replaced: judging both accesses only in the state before the first member, in the draft, was on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
 - rejected: an agent proposed using the branch conditions only for loops that carry `apart`; the overseer rejected it for the owner, because the same loop would be proved with `apart` and not run in parallel without it, two judgments of one thing.
 
+### decision nested-layers-share-no-earlier-fact
+Overlapped layers that lie in one another rest on no fact an earlier member of any of them establishes, and where two cannot both overlap the outer one does.
+- rejected: an agent proposed keeping the inner layer's permission in such a conflict; the owner rejected it, because the outer loop would then not run in parallel, and the inner work would be handed out again in each of its iterations.
+- rejected: an agent proposed that an outer certificate never use a fact of a layer inside it; the owner rejected it, because it refuses programs that are correct in source order.
+- replaced: Denying a loop whose invariant separates two overlapped statements of its body was on main; the owner changed it, because the outer loop would then not run in parallel, and the inner work would be handed out again in each of its iterations.
+
+### decision statements-read-their-references-key-sets
+A statement that forms or names a reference reads each key set the reference depends on, in the overlap judgment of statements and of loop iterations.
+- rejected: an agent proposed copying a set's keys when a reference is formed, so that its uses never read the set; the owner rejected it, because every such reference would allocate and copy all keys, in programs that run nothing in parallel too.
+
 ### decision spawn-starts-a-concurrent-context
 A `spawn` of a waiting call starts a context that runs concurrently with its starter, and a call that is not spawned runs in order in its caller's context.
 - replaced: A sequential meaning under which an implementation could run any permitted waiting call as a context was on main; the owner changed it, because concurrent I/O has programs with no sequential schedule, and which calls ran concurrently followed an analysis the writer could not see.

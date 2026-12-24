@@ -350,8 +350,8 @@ theorem Reading.resultNoRun (reading : Reading pr l3 p sc)
   obtain ⟨j, get⟩ := List.mem_iff_getElem?.mp mem
   have test := List.flatMap_eq_nil_iff.mp clean.1.1.2 _ (Scope.indexedMem get)
   have form := form_of_elab ok
-  cases b <;> simp [signatureType8Faults, form, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at test
-  all_goals split at test <;> cases test
+  cases b <;> simp [signatureType8Faults, form, headerType8Faults, type8Fault, rowOf, Rows.runSlice,
+    Rows.runPaged] at test
 
 /-- A header type names only function parameters of its header. -/
 theorem Reading.headerFns (reading : Reading pr l3 p sc)

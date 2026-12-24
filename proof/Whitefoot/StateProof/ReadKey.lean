@@ -254,7 +254,7 @@ theorem readKey_read {t s : State σ} (hw : s.WellFormed = true) (h0 : Grow t s)
 /-! ## The content of a whole read -/
 
 theorem whole_content {s : State σ} (hw : s.WellFormed = true) {v : SValuation} {ver : String}
-    {n : SNode σ} (hn : n ∈ s.nodes) (hk : ∃ sv, n.kind = .val sv) (h : HoldsRead s ver [] n) {x : Held}
+    {n : SNode σ} (hn : n ∈ s.nodes) (_hk : ∃ sv, n.kind = .val sv) (h : HoldsRead s ver [] n) {x : Held}
     (hc : contentIn (evalAll σ v s) ver = some x) (hr : inTypeRange σ x n.ty = true) :
     contentIn (evalAll σ v s) n.name = some x := by
   rcases h with h | ⟨_, m, hm, hname, hmk⟩
