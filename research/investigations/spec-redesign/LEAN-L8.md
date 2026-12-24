@@ -4420,7 +4420,7 @@ relation stated of the value (`State.readMeasures`). A join can then bound it
 as it bounds a measure a step read [STATE-4]. The bounds of the parts of a
 joined value (`verParts`) read a measure a relation names too, but only what
 the input's facts state: where one input bounds a capacity through the cell of
-its length alone, the join bounds it only with this reading (`Capacity` in
+its length alone, the join records a bound only with this reading (`Capacity` in
 `Fixtures/DerivedObligations.lean`). `MeasuresCover` proves that this
 keeps the state well formed and each covered arrival covered, where each
 value measured has its type (`MeasuresTyped`). That premise is owed to #1838,

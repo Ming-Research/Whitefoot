@@ -70,7 +70,9 @@ def derived (st : State capSetting) (r : Rel) : Bool :=
 
 /-! `requires 9 <= xs.len, 5 <= ys.cap`, then `if small { xs = ys }`. One input
 bounds the capacity of its `xs` only through the cell of the length, so the
-join records `5 <= xs.cap` where the state reads its relations' measures. -/
+join records a bound of `xs.cap` only where the state reads its relations'
+measures. The derivation reaches `5 <= xs.cap` either way, by the join's two
+cases. -/
 
 def entry : State capSetting :=
   (stateAtEntry capSetting
@@ -83,9 +85,18 @@ def joinOf (fork : State capSetting) : State capSetting :=
     [fork.applyAll [.branch "small" true "then", .read "vys" "ys" [], .write "xs" [] (.value "vys") "xs1"],
      fork.applyAll [.branch "small" false "else"]]
 
+/-- Whether a fact a join recorded reads the capacity of a value it joined. -/
+def boundsCap (st : State capSetting) : Bool :=
+  st.facts.any fun f => f.source == .join &&
+    (f.stated.names.contains "J xs value.cap" ||
+      match f.stated with
+      | .rel r => r.valueMeasures.any fun m => m.2 == "cap"
+      | _ => false)
+
+#guard boundsCap (joinOf entry.readMeasures)
+#guard !boundsCap (joinOf entry)
 #guard derived (joinOf entry.readMeasures) (ge (.measure (n "xs") "cap") (lit 5))
 #guard !derived (joinOf entry.readMeasures) (ge (.measure (n "xs") "cap") (lit 6))
-#guard !derived (joinOf entry) (ge (.measure (n "xs") "cap") (lit 5))
 
 end Capacity
 
