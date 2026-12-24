@@ -307,6 +307,12 @@ import Whitefoot.ConcurrencyProof.CleanupMachines
 import Whitefoot.ConcurrencyProof.HandleCounts
 import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.ConcurrencyProof.HandleRoom
+import Whitefoot.ConcurrencyProof.CleanupOrder
+import Whitefoot.ConcurrencyProof.CleanupReached
+import Whitefoot.ConcurrencyProof.CleanupSettle
+import Whitefoot.ConcurrencyProof.MoreHandles
+import Whitefoot.ConcurrencyProof.OwedEnds
+import Whitefoot.ConcurrencyProof.CleanupBeside
 import Whitefoot.ConcurrencyProof.MemberSteps
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
