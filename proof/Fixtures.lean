@@ -53,6 +53,7 @@ import Fixtures.States
 import Fixtures.SourceStates
 import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
+import Fixtures.DerivedObligationsTesting
 import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
