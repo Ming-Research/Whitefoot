@@ -186,9 +186,6 @@ pub(crate) struct State<'f> {
     added: Vec<Vec<(usize, Fact)>>,
     /// The facts later sources added on each edge.
     edge_added: HashMap<EdgeId, Vec<Fact>>,
-    /// The binder content of a counted loop no backedge returns to, which
-    /// this state names as one iteration's value [`State::free_binder`].
-    freed_binder: Option<IrValueId>,
     /// The names of the two iterations of the counted loop last asked for
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
@@ -272,7 +269,6 @@ impl<'f> State<'f> {
             cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),
-            freed_binder: None,
             iteration_names: None,
             left_out: HashMap::new(),
             selected: HashSet::new(),

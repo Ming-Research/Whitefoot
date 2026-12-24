@@ -465,15 +465,15 @@ impl State<'_> {
             content,
             path: path.to_vec(),
         });
-        // A freed binder is one iteration's value [PAR-2].
-        let freed = self.freed_binder == Some(content);
+        // A counted loop's binder at its header is one iteration's value [STATE-5].
+        let binder = self.graph.binders.contains(&content);
         let (block, index) = match self
             .graph
             .defs
             .get(content.index())
             .copied()
             .flatten()
-            .filter(|_| !freed)
+            .filter(|_| !binder)
         {
             None => return Ok(Said::Named(self.values.intern(own))),
             Some(Def::Parameter { block, slot }) => {
