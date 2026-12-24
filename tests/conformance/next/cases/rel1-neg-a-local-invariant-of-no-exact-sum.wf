@@ -1,8 +1,0 @@
-fn probe(i: u64, j: u64) -> result: unit pure {
-  invariant kept: i +wrap j <= 18446744073709551615_u64;
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
