@@ -27,6 +27,8 @@ cases state it; "same" is the verdict before.
 | the same with `10_u64 - i` and no bound on `i` | accept | reject REL-6 | same | reject REL-6 |
 | with `n: u8` and `define wide = cvt::<u8, u64>(n);`, `define at = wide * 300_u64;`, `1000_u64 - wide` or `wide + 1000_u64`, each with `source^[at].len`: constants no `u8` holds | not run | unsupported, the new checker forming no value | accept; reject REL-6 with no bound on `at` | accept [REL-2] |
 | the element at `wide * 2_u64` or `10_u64 - wide`, required in the contract and read by a body that computes the same sum | not run | reject REL-6, the body's element being another value | accept | accept [REL-2] |
+| `define at = i + 1_u64; define low = iand(rows^[at].len, 7_u64); requires low == 1_u64;`, with a body that computes the same `low` and needs it to be 1; the same with `at` as `i * 2_u64` or a converted sum | not run | unsupported at `[at]` | accept; reject REL-6 where the body reads another element or uses another mask | accept [STATE-3] |
+| `define sum = i * 2_u8; define whole = cvt::<u8, u64>(sum); define at = iand(whole, 7_u64);` with `rows^[at].len`, and a body that computes the same `at` | not run | unsupported at `[at]` | accept; reject REL-6 with another mask | accept [REL-2, STATE-3] |
 | `define at = i * j;` with `source^[at].len` | unsupported | reject REL-5 | same | reject REL-5 |
 | an interface member with `requires 5_u64 <= x; ensures r <= 3_u64; ensures x <= r;` | accept | accept | reject CALL-6 | reject CALL-6 |
 | an interface member with `ensures r < x; ensures x <= r;` | reject CALL-6 | reject CALL-6 | same | reject CALL-6 |
@@ -66,8 +68,14 @@ The two rows on a converted `u8` are of runs 51489394462, on the item's
 branch before a subscript was read as the exact integer, and 51489394977,
 after it. A subscript is a relation's integer whatever the types below it
 [REL-2], so it is no result of a row at one type. An operand of a row is a
-program's value: each term is converted to the operand's type first, and so
+program's value: each `+`, `-`, `*` and conversion written in it is a row of
+its own, and each subscript below it such a value too, and so
 `iand(wide * 300_u64, 7_u64)` is the body's own value [STATE-3].
+
+The two rows on operands are of `a_row_s_operand_is_the_value_the_body_computes`:
+run 51508343595 on main at `d35a0122a`, 51508338950 on the item's branch
+before an operand kept what is written, where 11 of its 28 programs missed
+their verdict, and 51508336856 after it, where none does.
 
 The ledger's `fn9-neg-indexed-entry-measures-distinct-selectors` has its
 target at CALL-6: its two postconditions equate one result with two lengths
