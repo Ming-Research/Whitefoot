@@ -57,6 +57,7 @@ fn verdict(verdict: &Verdict, spell: &impl Fn(&NodePath) -> String) -> String {
             match exclusion {
                 Exclusion::MayWait => "a member may wait",
                 Exclusion::OneWordCell => "a call's declared boundary reaches a one-word cell",
+                Exclusion::SharedHandle => "a member writes or consumes an outside place that holds a shared handle",
                 Exclusion::Leaves => "a member has an edge that leaves it",
             }
         ),

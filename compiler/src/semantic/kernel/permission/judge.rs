@@ -40,7 +40,7 @@ use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::layers::Layers;
 use super::members::Tree;
 use super::{
-    AccessSite, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Resting, Verdict,
+    AccessSite, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Resting, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, Position};
@@ -68,9 +68,14 @@ pub(crate) fn permissions(
                 first.0, second.0
             )));
         };
-        let excluded = [first, second]
+        let mut excluded = [first, second]
             .into_iter()
             .find_map(|region| tree.exclusion(program, &body.function, tree.statement(region), &[region], None));
+        for region in [first, second] {
+            if excluded.is_none() && ends_handles(program, &mut state, tree.statement(region))? {
+                excluded = Some(Exclusion::SharedHandle);
+            }
+        }
         let settled = match excluded {
             Some(exclusion) => Some(Verdict::Excluded(exclusion)),
             // A member with nothing to do is apart from any other.
@@ -91,8 +96,12 @@ pub(crate) fn permissions(
         let Some((verdict, cells)) = iterations(&tree, &mut state, region, summaries)? else {
             continue;
         };
-        let exclusion = tree.exclusion(program, &body.function, &tree.iteration(region), tree.body(region), Some(id));
-        let settled = exclusion.map(Verdict::Excluded).or_else(|| refuted(verdict));
+        let points = tree.iteration(region);
+        let excluded = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
+            Some(exclusion) => Some(exclusion),
+            None => ends_handles(program, &mut state, &points)?.then_some(Exclusion::SharedHandle),
+        };
+        let settled = excluded.map(Verdict::Excluded).or_else(|| refuted(verdict));
         layers.counted((region, id), settled.is_none());
         permissions.loops.push(LoopPermission {
             node,
@@ -147,12 +156,12 @@ pub(super) fn statements(
     facts: Facts,
 ) -> Result<Verdict, StateFailure> {
     let (first_points, second_points) = (tree.statement(first).to_vec(), tree.statement(second).to_vec());
+    let members = [mets(state, &first_points)?, mets(state, &second_points)?];
     // Every access is an instruction's, so a first member with none has no
     // pair to judge; otherwise the pairs are judged before its first one.
     let Some(at) = first_points.first().copied() else {
         return Ok(Verdict::Granted);
     };
-    let members = [mets(state, &first_points)?, mets(state, &second_points)?];
     let tags = accumulating(
         state,
         &[
@@ -183,6 +192,55 @@ pub(super) fn mets(state: &mut State<'_>, points: &[Point]) -> Result<Vec<Met>, 
         }
     }
     Ok(mets)
+}
+
+/// Whether the member of `points` may end a handle of a shared object it does
+/// not own [PAR-1]: it writes or consumes a place outside the roots it
+/// creates, its own for this exclusion alone, whose type is or holds one. A
+/// place moved out of consumes its whole owner [WIN-3]. Rebinding a reference
+/// variable stores no value of its referent's type [REF-1]. A place that is
+/// not typed may hold one.
+fn ends_handles(
+    program: &Program<'_>,
+    state: &mut State<'_>,
+    points: &[Point],
+) -> Result<bool, StateFailure> {
+    let member = mets(state, points)?;
+    let own = iteration_roots(state, points);
+    let form = state.form();
+    let of_root = |root: IrRootId| {
+        form.analysis
+            .roots
+            .get(root.index())
+            .and_then(|root| form.analysis.types.get(root.ty.index()))
+            .is_none_or(|ty| program.holds_handle(*ty))
+    };
+    for met in &member {
+        if !met.access.kind.writes() {
+            continue;
+        }
+        let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
+        if matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Rebind { .. })) {
+            continue;
+        }
+        let holds = match &met.access.place {
+            Accessed::Places { roots, .. } if roots.iter().all(|root| own.contains(root)) => false,
+            Accessed::Places { node, .. } => match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Take { place, .. }) => {
+                    of_root(form.analysis.places[place.index()].base)
+                }
+                _ => state.accessed_type(*node)?.is_none_or(|ty| program.holds_handle(ty)),
+            },
+            Accessed::Unresolved { within: Some(within) } => {
+                within.iter().any(|root| !own.contains(root) && of_root(*root))
+            }
+            Accessed::Unresolved { within: None } => true,
+        };
+        if holds {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The roots an iteration creates: those its statements declare, each
