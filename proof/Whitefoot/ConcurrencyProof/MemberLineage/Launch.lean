@@ -122,13 +122,15 @@ def New (s : StrandId) (cells : List Cell) (r : StrandReach) (st : Strand P) : P
 def Inputs (o : StrandId) (entries : List (P × List (String × Held))) : Prop :=
   ∀ e ∈ entries, Args o e.2
 
-theorem bindKinds (a : ActId) (args : List (String × Held)) :
+theorem bindKinds (a : ActId) (args : List (String × Held)) (near : a.1 = o ∨ ∃ i, a.1 = o ++ [i]) :
     ∀ k ∈ bindEvents a args, Kind o [] k := by
   intro k hk
   obtain ⟨⟨name, v⟩, _, eq⟩ := List.mem_filterMap.mp hk
   simp only [Option.map_eq_some_iff] at eq
   obtain ⟨_, _, rfl⟩ := eq
-  trivial
+  intro b other eq
+  cases eq
+  exact near
 
 def Children (o : StrandId) (base len : Nat) (s : StrandId) (cells : List Cell)
     (r : StrandReach) (m n : Machine P) (ids : List StrandId) : Prop :=
@@ -189,8 +191,9 @@ theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
         refine .emit _ _ _ ?_
         intro k hk
         rcases List.mem_cons.mp hk with rfl | tail
-        · trivial
-        · exact bindKinds _ _ k tail
+        · show ∃ i, x = o ++ [i]
+          exact ⟨_, rfl⟩
+        · exact bindKinds _ _ (.inr ⟨_, rfl⟩) k tail
       obtain ⟨alloc, mem, extra, eq, all, present⟩ :=
         ih (k := k+1) (q.store initStore.1).1
           (fun e he => args e (List.mem_cons_of_mem _ he)) next

@@ -39,7 +39,12 @@ theorem Executing.exit {ends : List String} {rel : List (Place × (Owned → Lis
     unfold w
     split
     · exact .refl _
-    · exact .emit _ _ _ (by simp [Kind])
+    · refine .emit _ _ _ ?_
+      intro k hk
+      obtain rfl := List.mem_singleton.mp hk
+      intro root mem
+      obtain ⟨name, _, eq⟩ := List.mem_map.mp mem
+      exact ⟨f.act, name, eq.symm, .inl (r.stack.head.origin.trans r.origin.symm)⟩
   simp only [applyControl] at run
   split at run
   · exact r.turn.quiet (r.quiet.trans q) (.go r.turn.ok r.frames pt safe) run

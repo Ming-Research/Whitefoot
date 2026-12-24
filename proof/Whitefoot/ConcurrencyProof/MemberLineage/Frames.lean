@@ -65,7 +65,8 @@ theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
   let top : Frame P := { point := entry, act := a, dests, origin := o }
   let t := { resumeWith st (top :: rest) with pending := ps }
   change n = commit ((w.setCounts o { counts with acts := counts.acts + 1 }).setStrand t) eff at run
-  have q : Quiet st.origin [] v w := .emit _ _ _ (bindKinds _ _)
+  have q : Quiet st.origin [] v w :=
+    .emit _ _ _ (bindKinds _ _ (.inl r.origin.symm))
   have pre := r.quiet.store r.turn.state.roots
   have init := bind (a := a) pre.1 argsOk
   have post := q.store init.1
@@ -193,7 +194,7 @@ theorem Executing.pop {g : Frame P} {w : Machine P}
     Advance c env last m n st.id := by
   let v := u.emit st.id (activationEnd u f.act)
   have first : Quiet st.origin [] m v :=
-    r.quiet.trans (.emit _ _ _ (scopeKinds _ _))
+    r.quiet.trans (.emit _ _ _ (scopeKinds _ _ (.inl (r.stack.head.origin.trans r.origin.symm))))
   have pre := first.store r.turn.state.roots
   have post := q.store (pre.1.drop f.act)
   have upd : Update m n (resumeWith st (g :: fs)) [] := by
@@ -262,7 +263,7 @@ theorem Executing.lastRet {res : Option Held}
   rw [dropped] at eq
   let v := u.emit st.id (activationEnd u f.act)
   have first : Quiet st.origin [] m v :=
-    r.quiet.trans (.emit _ _ _ (scopeKinds _ _))
+    r.quiet.trans (.emit _ _ _ (scopeKinds _ _ (.inl (r.stack.head.origin.trans r.origin.symm))))
   have pre := first.store r.turn.state.roots
   have post := pre.1.drop f.act
   have upd : Update m n { running st with completed := true, frames := [], result := res } [] := by

@@ -183,9 +183,9 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
         pending := ps
         completed := st.completed || (st.frames.isEmpty && ps.isEmpty) }
       change n = commit ((b.dropActivation act).setStrand t) [] at run
-      have q : Quiet st.origin [] m b := .emit _ _ _ (scopeKinds _ _)
-      have pre := q.store d.state.roots
       obtain ⟨origin, gone⟩ : act.1 = st.origin ∧ act ∉ st.frames.map Frame.act := head
+      have q : Quiet st.origin [] m b := .emit _ _ _ (scopeKinds _ _ (.inl origin))
+      have pre := q.store d.state.roots
       have upd : Update m n t [] := by
         refine ⟨?_, d.present, by simp⟩
         rw [run]
