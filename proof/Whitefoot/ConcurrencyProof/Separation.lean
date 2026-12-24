@@ -84,7 +84,6 @@ theorem permissionSeparates : PermissionSeparates := by
       obtain ⟨s', _, o', h'⟩ := e'
       cases kind'
       simp only [conflict, he, he']
-      split <;> simp_all
   | _ =>
     obtain ⟨s, _, o, h⟩ := e
     cases kind

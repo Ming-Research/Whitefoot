@@ -1131,8 +1131,8 @@ ReadOnlyNeverWrites L12 open
 AtomicExclusive L12 open
 
 # #830 ConcurrencyProof/Separation.lean
-StartedStrandIsolated L12 open
-PermissionSeparates L12 open
+StartedStrandIsolated L12 proved startedStrandIsolated
+PermissionSeparates L12 proved permissionSeparates
 
 # #831 ConcurrencyProof/RaceFree.lean
 ChapterTwelveRaceFree L12 open
