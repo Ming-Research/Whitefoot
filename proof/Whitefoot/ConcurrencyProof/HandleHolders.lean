@@ -1,5 +1,7 @@
 import Whitefoot.ConcurrencyProof.HandleStores
-import Whitefoot.ConcurrencyProof.ReplayRelease
+import Whitefoot.ConcurrencyProof.HandlePlaces
+import Whitefoot.ConcurrencyProof.StorePut
+import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.StrandCount
 
 /-! # Comparing how many handles two machines hold (#1949)
@@ -148,30 +150,29 @@ theorem put_unique {w : Option Held} (unique : Unique t) (put : t.put q w = some
 /-- A store that holds a handle at each place another does counts as many, and
 more where it holds one at a further place. -/
 theorem stores : ∀ (k : Nat) (a b : Store), (storeHandles a).count o = k → Unique a → Unique b →
-    FrameStep.Bound a → FrameStep.Bound b → (∀ p, In a p o → In b p o) →
+    (∀ p, In a p o → In b p o) →
       k ≤ (storeHandles b).count o ∧ ((∃ p, In b p o ∧ ¬ In a p o) → k < (storeHandles b).count o)
-  | 0, _, _, _, _, _, _, _, _ => ⟨Nat.zero_le _, fun ⟨_, h, _⟩ => in_pos h⟩
-  | k + 1, a, b, count, ua, ub, ba, bb, sub => by
+  | 0, _, _, _, _, _, _ => ⟨Nat.zero_le _, fun ⟨_, h, _⟩ => in_pos h⟩
+  | k + 1, a, b, count, ua, ub, sub => by
     obtain ⟨p, h⟩ := in_of_count (o := o) ua (by omega)
     have h' := sub p h
+    have ga : a.get? p = some (.owned (.handle o)) := h
+    have gb : b.get? p = some (.owned (.handle o)) := h'
     obtain ⟨a', pa⟩ : ∃ s, a.put p none = some s :=
-      StorePut.putDefined (x := none) (ReplayRelease.existsOfGet ba h) fun _ e => by cases e
+      FirstAccess.put_none (by simp [Store.holds, ga])
     obtain ⟨b', pb⟩ : ∃ s, b.put p none = some s :=
-      StorePut.putDefined (x := none) (ReplayRelease.existsOfGet bb h') fun _ e => by cases e
+      FirstAccess.put_none (by simp [Store.holds, gb])
     have one : heldCount o (some (.owned (.handle o))) = 1 := by
       simp [heldCount, Held.handleList, Owned.handles]
     have ca := put_count ua pa o
     have cb := put_count ub pb o
-    have ga : a.get? p = some (.owned (.handle o)) := h
-    have gb : b.get? p = some (.owned (.handle o)) := h'
     rw [ga, one] at ca
     rw [gb, one] at cb
     have zero : heldCount o none = 0 := rfl
     rw [zero] at ca cb
     have none' := StateProof.get?_put_self pa
     have away : ∀ q, In a' q o → p.covers q ≠ true := fun q i c => Edit.none_under none' c i
-    obtain ⟨le, lt⟩ := stores k a' b' (by omega) (put_unique ua pa) (put_unique ub pb)
-      (put_bound pa ba (.inl rfl)) (put_bound pb bb (.inl rfl)) fun q i =>
+    obtain ⟨le, lt⟩ := stores k a' b' (by omega) (put_unique ua pa) (put_unique ub pb) fun q i =>
         (Edit.apart pb (away q i)).mpr (sub q ((Edit.apart pa (away q i)).mp i))
     refine ⟨by omega, ?_⟩
     rintro ⟨q, i, no⟩
@@ -217,7 +218,6 @@ theorem mark_le : mark y o ≤ 1 := by
 /-- What the counts of a machine rest on. -/
 structure Countable (m : Machine P) : Prop where
   unique : Unique m.store
-  bound : FrameStep.Bound m.store
   ids : (m.strands.map (·.id)).Nodup
 
 /-- Each holder of a handle to `o` in `a`, none being the status `a` ended
@@ -353,7 +353,7 @@ theorem fewer (h : Kept o a b) (ca : Countable a) (cb : Countable b) :
     have := status_held.mp r
     rw [h.status] at this
     cases this
-  obtain ⟨le, lt⟩ := stores _ a.store b.store rfl ca.unique cb.unique ca.bound cb.bound
+  obtain ⟨le, lt⟩ := stores _ a.store b.store rfl ca.unique cb.unique
     fun p i => of_decide_eq_true (h.places p (decide_eq_true i))
   obtain ⟨le', lt'⟩ := h.strands ca
   refine ⟨by omega, ?_⟩

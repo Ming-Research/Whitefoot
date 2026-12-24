@@ -31,8 +31,7 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : St
 /-! ## Counts of a step -/
 
 theorem countable (reach : Reaches c env (Machine.start c) m) : Countable m :=
-  ⟨FrameReads.roots_nodup reach, (FrameStep.inv_reaches reach (FrameStep.inv_start c)).bound,
-    strandIds_nodup reach⟩
+  ⟨FrameReads.roots_nodup reach, strandIds_nodup reach⟩
 
 theorem step_running (step : stepAt c env m src = some n) : m.ended = none := by
   cases h : m.ended with
