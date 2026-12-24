@@ -15,8 +15,8 @@ program (a corpus case, or `firn`, `halo`, `snowghost` at the commits
 `.github/measure-programs.pin` names), its file where it has several, the
 function, the difference, the line of each statement (of a run, its first) and
 the cause. Rows equal in all of these are other instances or other places on one
-line. The counts below are of CI runs 51550840067 (corpus) and 51550840260 (the
-three programs) with main at `3570f06ce`; the rows leave out a corpus judgment
+line. The counts below are of CI runs 51569850179 (corpus) and 51569850013 (the
+three programs) with main at `434aab346`; the rows leave out a corpus judgment
 repeated for another instance, so the corpus counts are a little larger.
 
 | | Both grant | Only the active | Only the new |
@@ -114,8 +114,8 @@ fact source. What is asked again is the second judgment of each function's
 permission, which only the tests make, to compare the two, and the questions a
 debug build asks again after a shortcut answered them.
 
-What doubling a program's size does (run 51559100933; depth 16 of the last
-shape but one, run 51555655935). Each test of `kernel_permission/alone.rs` that
+What doubling a program's size does (run 51569850179; depth 16 of nested
+loops with a crossing pair in each, run 51555655935). Each test of `kernel_permission/alone.rs` that
 ends in `_double` or `_doubles` allows five-fold for every column, but for the
 literals of that shape, which it allows eight-fold:
 
@@ -136,9 +136,9 @@ literals of that shape, which it allows eight-fold:
 | Loops, by nesting depth | 2 | 342 | 136 | 134 | 1,584 |
 | | 4 | 1,220 | 536 | 396 | 5,646 |
 | | 8 | 3,764 | 2,056 | 1,188 | 25,054 |
-| Nested, tried one by one | 2 | 1,032 | 604 | 362 | 6,698 |
-| | 4 | 2,248 | 1,868 | 746 | 17,794 |
-| | 8 | 6,208 | 7,980 | 830 | 8,374 |
+| Nested, tried one by one | 2 | 1,112 | 644 | 400 | 7,426 |
+| | 4 | 2,364 | 1,928 | 796 | 18,938 |
+| | 8 | 6,396 | 8,080 | 864 | 8,966 |
 | Loops nested in a crossing pair, by depth | 2 | 748 | 200 | 318 | 3,768 |
 | | 4 | 1,740 | 432 | 632 | 8,490 |
 | | 8 | 4,344 | 1,136 | 1,708 | 32,122 |
@@ -149,6 +149,12 @@ literals of that shape, which it allows eight-fold:
 | The same, the innermost pair refused | 1 | 6,078 | 3,318 | 4,954 | 190,560 |
 | | 2 | 11,744 | 6,568 | 8,566 | 378,396 |
 | | 4 | 25,212 | 14,886 | 15,964 | 888,762 |
+| Crossing pairs with no loop between, by depth | 4 | 1,308 | 810 | 434 | 8,294 |
+| | 8 | 3,992 | 2,942 | 588 | 10,676 |
+| | 16 | 12,616 | 10,950 | 1,708 | 40,852 |
+| The same, the innermost pair refused | 4 | 2,460 | 1,496 | 828 | 13,950 |
+| | 8 | 9,544 | 7,070 | 1,252 | 15,410 |
+| | 16 | 37,558 | 31,540 | 4,542 | 60,694 |
 
 A crossing pair is two statements that are apart but join no run, for the second
 conflicts with one before the first.
