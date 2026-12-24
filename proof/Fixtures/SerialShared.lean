@@ -587,7 +587,9 @@ def readsOwn (waits : Bool) : List (Member Path') :=
 
 /-- The root holds an object while the members of a site add to `C`. A member
 that reads other than 0 from `C` ends its row in the end of an atomic statement,
-which it did not begin, and one that reads 0 goes on. -/
+which it did not begin, and one that reads 0 goes on. The script does not meet
+`MemberSite.Contributions`: from the cell's value the member's row ends in
+`.atomicEnd`. -/
 def endsStarters : Script := ⟨[
   [ fun a => .write (v a "C") (.owned (u8 7)) (.finish (.goto (0, 1))),
     fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
@@ -605,14 +607,20 @@ def endsStarters : Script := ⟨[
     fun _ => .finish (.ret []) ]
 ]⟩
 
--- The premises a machine decides hold of it, and the member's runs alone from
--- the identity and from the cell's value compare: a strand that holds no object
--- ends none, so the two controls leave one record and one trace. Below, the
--- starter ends its own handle, which the member does not.
+-- The premises `choiceHoldsB` decides hold of it, and the member's runs alone
+-- from the identity and from the cell's value leave one record and one trace: a
+-- strand that holds no object ends none. Below, the starter ends its own handle,
+-- which the member does not. So the comparison of the runs does not refuse the
+-- script, and the clause on the controls does (`EndsNoStatement`): the member's
+-- first row from 0 goes on, and from 7 it ends a statement.
 #guard choiceHoldsB addJudges (oneSite [accumulatorView, accumulatorView]) endsStarters takeAll
 #guard (contributed endsStarters (u8 0) 5).map (·.2) == some (true, some (renderHeld (.owned (u8 3)))) &&
   (contributed endsStarters (u8 7) 5).map (·.2) == some (true, some (renderHeld (.owned (u8 10)))) &&
   (contributed endsStarters (u8 0) 5).map (·.1) == (contributed endsStarters (u8 7) 5).map (·.1)
+#guard [(u8 0, false), (u8 7, true)].all fun (held, ends) =>
+  ((afterSteps endsStarters takeAll (List.replicate 5 [])).bind fun m => (m.strand? [0]).bind fun x =>
+    rowOf endsStarters x (m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned held)))).any fun (_, _, ctl) =>
+      (match ctl with | .atomicEnd _ => true | _ => false) == ends
 #guard match levelReport endsStarters takeAll 0 with
   | .ok _ => false
   | .error e => e.startsWith "ordered effects"

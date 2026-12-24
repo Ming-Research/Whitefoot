@@ -101,11 +101,11 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
   have ne := solo.nonroot
   obtain ⟨v₁, stepV, tw, access, invV, names⟩ := twin_step h first step
   have lookV : o.varied.strand? x.id = some t := h.twin.strand.trans lookA
-  obtain ⟨_, _, _, _, _, rowA', ctlTA, doneA, seenA⟩ := row_events solo.frame step lookA active emptyT modeT framesT
+  obtain ⟨_, _, _, mA, eA, rowA', ctlTA, doneA, seenA⟩ := row_events solo.frame step lookA active emptyT modeT framesT
   rw [rowA] at rowA'
   injection rowA' with eqS eqE eqC
   subst eqS eqE eqC
-  obtain ⟨storeV, evsV, ctlV, _, _, rowV, ctlTV, doneV, seenV⟩ :=
+  obtain ⟨storeV, evsV, ctlV, mV, eV, rowV, ctlTV, doneV, seenV⟩ :=
     row_events invV stepV lookV active emptyT modeT framesT
   have checkedV := names t f fs storeV evsV ctlV lookV modeT emptyT framesT rowV
   have checkedA := solo.names t f fs storeA evsA ctlA lookA modeT emptyT framesT rowA
@@ -140,10 +140,12 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
   have named : t.id.isEmpty = false := by
     rw [ReplaySteps.foundId lookA]
     exact List.isEmpty_eq_false_iff.mpr ne
-  have after := tw.trace
-  rw [doneV, doneA] at after
-  have effects := SerialEffects.same_rows ctlTA ctlTV solo.frame.record invV.record h.twin.trace after memberT named
-    quiet stays
+  have after : mV.trace = mA.trace := by
+    have eq := tw.trace
+    rw [doneV, doneA] at eq
+    exact eq
+  have effects := SerialEffects.same_rows (st := { t with steps := t.steps + 1 }) (w := mA) (w' := mV) ctlTA ctlTV
+    solo.frame.record invV.record h.twin.trace after memberT named quiet stays
   rw [ctlN, evsN] at effects
   rw [ctlN] at quiet stays
   refine ⟨t, storeV, evsV, ctlV, lookV, emptyT, framesE.symm, reach.symm, rowV, checkedV, ?_, effects,

@@ -261,7 +261,7 @@ theorem twin_next (sound : b.Contributions c env T) (occ : b.Occurs c env n) (st
   have lookW : w.strand? z = some t' := tw.strand.trans look'
   have names : CopyNamesApart c v z := by
     obtain ⟨_, own, pairs⟩ := sound z k starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
-    exact (pairs copies b.start.store legal own v alone).1
+    exact (pairs copies b.start.store legal own v alone).1.1
   rcases ReplaySides.soloComparable alone pathW with ahead | behind
   · cases ahead with
     | refl =>

@@ -151,6 +151,7 @@ owners read their conclusions, and they take these.
 | `LocalDerivationSound` | `DerivesSound`, at the frames of the run | #1205 |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1877 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
+| `MemberSite.Contributions`, that no row of a member ends an atomic statement (`EndsNoStatement`), whatever its copies hold at the launch | a static fact of the source: an atomic statement begins and ends in one body. `SoloRow`'s last clause says it of the run from the launch alone. No statement gives it yet | #1923 |
 
 ## What each item owns
 
@@ -165,6 +166,7 @@ owners read their conclusions, and they take these.
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
 | #1882 | `covered`, `sites`, `stayLocal`, `firstFrame` and `names` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
+| #1923 | that no row of a member ends an atomic statement, whatever its copies hold (`EndsNoStatement` in `MemberSite.Contributions`) | none |
 
 No premise has two of these items as its owner. `CodeFormed`,
 `ValuesWellTyped` and `TypeValuesExact` were

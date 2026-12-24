@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.SerialMemberOwed
+import Whitefoot.ConcurrencyProof.SerialBelow
 
 /-!
 # The ordered effects of the running member and of its starter below
@@ -15,15 +16,18 @@ namespace Kernel.SerialMemberEffect
 
 open SerialSites SerialMember SerialMemberStart SerialMemberStep SerialMemberOwed SerialEffects
 
-/-- The row strand `y` of `m` runs next, where it owes nothing, ends no atomic
-statement. -/
-def EndsNoStatement {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId) : Prop :=
-  ∀ st f fs store evs ctl, m.strand? y = some st → st.mode = .run → st.pending = [] → st.frames = f :: fs →
-    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl → ∀ next, ctl ≠ .atomicEnd next
-
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
   {m n n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey} {e : List Effect}
+
+/-- The run `varied` ends no atomic statement: a member's runs from any copies
+do not. -/
+theorem ends_none (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :: later) :
+    EndsNoStatement c o.varied x.id := by
+  obtain ⟨_, ⟨k', starts, _⟩, copies, _, legal, _, _, alone, _⟩ := h.site.running x later first
+  obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
+  obtain ⟨_, own, pairs⟩ := (mf.sites o.site h.site.launch).2 x.id k' starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
+  exact (pairs copies o.site.start.store legal own o.varied alone).1.2
 
 theorem unshared {a : Access} (off : ∀ w, a.place.root ≠ .word w) : a.shared = false := by
   unfold Access.shared
@@ -61,7 +65,7 @@ theorem ofRow_below (h : Runner c env J T L n os o x st k) (mem : o ∈ os) : �
 
 /-- The effects of a row of the member are those of the starter's below. -/
 theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
-    (ends : EndsNoStatement c o.varied x.id) (empty : x.pending = [])
+    (empty : x.pending = [])
     (raw : stepStrand c (env.below (L + 1)) n x.id = .next n' e) :
     ∃ m', stepStrand c (env.below L) m o.site.starter.id = .next m' e := by
   obtain ⟨st, k, h⟩ := runner faithful run
@@ -92,7 +96,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
   have modeV : v.mode = .run := by
     rw [Option.some.inj (lookV.symm.trans (h.twin.strand.trans lookA))]
     exact modeT
-  have stays' := ends v f fs _ _ _ lookV modeV emptyV (framesV.trans frames) rowV
+  have stays' := ends_none h run.first v f fs _ _ _ lookV modeV emptyV (framesV.trans frames) rowV
   obtain ⟨keeps, goes, effects⟩ := same stays'
   have named : (x.id.isEmpty && fs.isEmpty) = false := by
     rw [List.isEmpty_eq_false_iff.mpr (member_nonroot h.starts)]
@@ -185,3 +189,35 @@ theorem of_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running 
   exact ⟨m', by rw [below, next, effects_owed next, effects_owed raw, same]⟩
 
 end Kernel.SerialMemberEffect
+
+namespace Kernel
+
+open SerialSites SerialMemberEffect in
+theorem memberEffect : MemberEffect := by
+  intro C P Q _ c env J T L m n n' z e faithful pair member early raw
+  obtain ⟨_, os, distinct, opens, cover, defined, together⟩ := pair.related
+  have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
+  have holds : m.LevelAt L n os :=
+    (relatedByRegion C P Q c env J T L m n os ⟨faithful, pair.outside⟩ sites).mp ⟨defined, together⟩
+  obtain ⟨hend, ⟨x, look, live⟩, _⟩ := stepStrand_next_shape raw
+  obtain rfl : x.id = z := Lineage.foundId look
+  have b : Between c env J T L m n n os :=
+    ⟨everywhere faithful _, pair.outside, hend, .refl n, pair.outside.reaches, sites, holds⟩
+  obtain ⟨k, taken, level⟩ := level_member.mp member
+  have origin : n.originOf x.id = x.origin := by rw [Machine.originOf, look]
+  rw [origin] at early
+  obtain ⟨o, ho, listed, _, t, look', _, starter⟩ := b.under look live taken level (b.state.get look).owner.under
+  obtain rfl : x = t := Option.some.inj (look.symm.trans look')
+  obtain ⟨later, first, _⟩ := b.first ho listed look live early
+  obtain ⟨st, w, known⟩ := b.waiter ho
+  obtain ⟨y, hy, _⟩ := b.starter ho w known
+  have run : m.Running c env T L n os o x later y :=
+    ⟨pair, sites, holds, ho, hend, first, by rw [← w.id]; exact hy⟩
+  have goes : (StepSource.under L n (.strand x.id)).concerns = o.site.starter.id := by
+    simp [StepSource.under, StepSource.concerns, member, look, starter]
+  rw [goes]
+  cases owes : x.pending with
+  | nil => exact of_row faithful run owes raw
+  | cons q rest => exact of_owed faithful run owes raw
+
+end Kernel

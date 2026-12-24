@@ -253,7 +253,7 @@ theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env 
     rw [through] at eq
     rw [eq] at copy ⊢
     exact copy_under h layer plain copy
-  obtain ⟨_, _, hstepV, doneV⟩ : ∃ nv ev, pendingStep o.varied
+  obtain ⟨nV, _, hstepV, doneV⟩ : ∃ nv ev, pendingStep o.varied
       { t with steps := t.steps + 1, pending := ts } (.release p walk) = .next nv ev ∧ v₁ = commit nv ev := by
     obtain ⟨nv, ev, raw, done⟩ := ReplayControl.soloStepBy stepV
     obtain ⟨hend, _, room⟩ := stepStrand_next_shape raw
@@ -271,8 +271,10 @@ theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env 
     rw [root] at storage
     rw [control.2.2.1]
     exact storage
-  · have after := tw.trace
-    rw [doneV] at after
+  · have after : nV.trace = nn.trace := by
+      have eq := tw.trace
+      rw [doneV] at eq
+      exact eq
     have same := SerialEffects.same_effects (StepCounts.owed F.frame.record hstep)
       (StepCounts.owed invV.record hstepV) h.twin.trace after
     rw [SerialEffects.effects_owed hstep, SerialEffects.effects_owed hstepV] at same
