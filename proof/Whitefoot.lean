@@ -326,6 +326,7 @@ import Whitefoot.ConcurrencyProof.MemberStepsApart
 import Whitefoot.ConcurrencyProof.OwedReceivers
 import Whitefoot.ConcurrencyProof.MemberWords
 import Whitefoot.ConcurrencyProof.Reorder
+import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
