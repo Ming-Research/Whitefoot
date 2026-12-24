@@ -83,7 +83,7 @@ rows() {
     local lost='Assertion violation: atomic_load(&a->woken)'
     echo "faults map map-drain-late -DCASE=4 rc11 300 $lost"
     echo "faults map map-exit-unordered -DCASE=4 rc11 300 $lost"
-    echo "faults map map-active-flag -DCASE=12 rc11 300 $race"
+    echo "faults map map-active-flag -DCASE=12 rc11 300 Assertion violation: inside_k == 0"
     echo "faults map map-door-early -DCASE=14 rc11 300 Assertion violation: atomic_load_explicit(&map->gate, memory_order_relaxed) == 0"
     echo "faults map map-block-dropped -DCASE=13 rc11 300 Assertion violation: cells_of(G, &value) == 1"
     echo "faults shared shared-relaxed-unlock -DCASE=1,-DDUE=0 rc11 300 $race"

@@ -236,25 +236,54 @@ static int both(agent *a, const uint64_t *first, const uint64_t *second) {
     return 0;
 }
 
+/* The statements of the case. GenMC inlines every call of a statement and
+ * steps through its locals, so a case holds the code of no other. */
+#define DOES(what) (1u << (what))
+#if CASE == 1 || CASE == 2
+enum { CASE_DOES = DOES(INSERT_G) | DOES(INSERT_K) | DOES(REMOVE_G) };
+#elif CASE == 3
+enum { CASE_DOES = DOES(INSERT_K) | DOES(REMOVE_K) };
+#elif CASE == 4 || CASE == 14
+enum { CASE_DOES = DOES(INSERT_K) | DOES(WHOLE) };
+#elif CASE == 5
+enum { CASE_DOES = DOES(INSERT_K) | DOES(REMOVE_K) | DOES(READ_K) };
+#elif CASE == 6
+enum { CASE_DOES = DOES(INSERT_G) | DOES(INSERT_K) };
+#elif CASE == 7
+enum { CASE_DOES = DOES(BOTH_KG) | DOES(BOTH_GK) };
+#elif CASE == 8
+enum { CASE_DOES = DOES(BOTH_KG) | DOES(INSERT_K) };
+#elif CASE == 9
+enum { CASE_DOES = DOES(INSERT_G) | DOES(INSERT_K) | DOES(INSERT_H) };
+#elif CASE == 10
+enum { CASE_DOES = DOES(INSERT_K) | DOES(UPDATE_K) };
+#elif CASE == 11
+enum { CASE_DOES = DOES(INSERT_K) | DOES(REMOVE_K) | DOES(UPDATE_K) };
+#elif CASE == 12
+enum { CASE_DOES = DOES(TAKE_K) | DOES(INSERT_G) | DOES(GIVE_K) | DOES(WHOLE) };
+#elif CASE == 13
+enum { CASE_DOES = DOES(INSERT_H) | DOES(TAKE_G) | DOES(INSERT_K) | DOES(GIVE_G) | DOES(WHOLE) };
+#endif
+
 static int perform(agent *a, int what) {
-    switch (what) {
-    case INSERT_K: return statement(a, &K, 1);
-    case REMOVE_K: return statement(a, &K, 0);
-    case INSERT_G: return statement(a, &G, 1);
-    case REMOVE_G: return statement(a, &G, 0);
-    case INSERT_H: return statement(a, &H, 1);
-    case WHOLE: return whole(a);
-    case READ_K: return read_k(a);
-    case UPDATE_K: return update_k(a);
-    case BOTH_KG: return both(a, &K, &G);
-    case BOTH_GK: return both(a, &G, &K);
-    case TAKE_K: return take_key(a, &a->other, &K, 1);
-    case TAKE_G: return take_key(a, &a->other, &G, 0);
+#define STATEMENT(name, ...) if ((CASE_DOES & DOES(name)) != 0 && what == name) { __VA_ARGS__; }
+    STATEMENT(INSERT_K, return statement(a, &K, 1))
+    STATEMENT(REMOVE_K, return statement(a, &K, 0))
+    STATEMENT(INSERT_G, return statement(a, &G, 1))
+    STATEMENT(REMOVE_G, return statement(a, &G, 0))
+    STATEMENT(INSERT_H, return statement(a, &H, 1))
+    STATEMENT(WHOLE, return whole(a))
+    STATEMENT(READ_K, return read_k(a))
+    STATEMENT(UPDATE_K, return update_k(a))
+    STATEMENT(BOTH_KG, return both(a, &K, &G))
+    STATEMENT(BOTH_GK, return both(a, &G, &K))
+    STATEMENT(TAKE_K, return take_key(a, &a->other, &K, 1))
+    STATEMENT(TAKE_G, return take_key(a, &a->other, &G, 0))
     /* The rest of a suspended statement runs on another thread, as the last
      * user. */
-    case GIVE_K: a->user = WF_CMAP_MAX_USERS - 1; give_key(a, &a->other, 1, 1); return 0;
-    case GIVE_G: a->user = WF_CMAP_MAX_USERS - 1; give_key(a, &a->other, 1, 0); return 0;
-    }
+    STATEMENT(GIVE_K, a->user = WF_CMAP_MAX_USERS - 1; give_key(a, &a->other, 1, 1); return 0)
+    STATEMENT(GIVE_G, a->user = WF_CMAP_MAX_USERS - 1; give_key(a, &a->other, 1, 0); return 0)
+    assert(0 && "a statement the case does not list");
     return 0;
 }
 

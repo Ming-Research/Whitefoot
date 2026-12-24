@@ -5872,6 +5872,16 @@ int main(int argc, char **argv) {
         puts("concurrent-map-test: exclusive step checks passed");
         return 0;
     }
+    if (argc == 2 && strcmp(argv[1], "hot-key") == 0) {
+        entries_bounded();
+        puts("concurrent-map-test: hot key checks passed");
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "unfinished-moves") == 0) {
+        moves_left_unfinished();
+        puts("concurrent-map-test: unfinished move checks passed");
+        return 0;
+    }
     if (argc != 1) return 2;
     entries_noninserting();
     if (ENTRY_TESTS) {

@@ -24,8 +24,7 @@ jobs:
             echo "RESULT $label: exit $status"
           }
           change() { # FILE FROM TO
-            [ "$(grep -cF -- "$2" "compiler/src/backend/$1")" = 1 ] || { echo "NO MATCH: $2"; exit 1; }
-            FROM=$2 TO=$3 perl -pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "compiler/src/backend/$1"
+            FROM=$2 TO=$3 perl -0pi -e '$n = s/\Q$ENV{FROM}\E/$ENV{TO}/g; $n == 1 or die "NO MATCH: $ENV{FROM}\n"' "compiler/src/backend/$1" || exit 1
           }
           restore() { git checkout -q -- compiler/src; touch compiler/src/backend/concurrent_map.c compiler/src/backend/completion/bridge.c; }
           run "unchanged: objects" shared-take-witness
@@ -35,13 +34,24 @@ jobs:
           restore
           change completion/bridge.c 'if (wf_shared_claims(shared) != NULL && shared->take_turn != 0u) {' 'if (0) {'
           run "claims have no turn after a hand-off, order" shared-take-witness order
-          run "claims have no turn after a hand-off, contended" shared-take-witness contended
+          restore
+          change completion/bridge.c '    if (wf_shared_claims(shared) != NULL) {
+                  return 0;' '    if (0) {
+                  return 0;'
+          change completion/bridge.c 'if (wf_shared_claims(shared) != NULL && shared->take_turn != 0u) {' 'if (0) {'
+          change completion/bridge.c '        if (atomic_load_explicit(&shared->holders, memory_order_relaxed) == 0u) {
+                      woken = wf_ready_join' '        if (shared->waiting_tail == NULL && atomic_load_explicit(&shared->holders, memory_order_relaxed) == 0u) {
+                      woken = wf_ready_join'
+          run "newcomers pass a waiting claim, contended" shared-take-witness contended
+          restore
+          change concurrent_map.c '    if (a->waited <= a->patience)' '    if (1)'
+          run "a keyed statement never queues, hot key" concurrent-map-test-copy-out hot-key
           restore
           change concurrent_map.c 'if (__builtin_expect(atomic_load_explicit(&map->gate, memory_order_seq_cst) == 0, 1)) {' 'if (1) {'
-          run "newcomers pass a closed gate" concurrent-map-test-copy-out
+          run "newcomers pass a closed gate, hot key" concurrent-map-test-copy-out hot-key
           restore
-          change concurrent_map.c 'if (move_block(map, t, nt, block, index))' 'if (1)'
-          run "a listed block is dropped" concurrent-map-test-copy-out
+          change concurrent_map.c 'if (move_block(map, t, nt, block, index))' 'if ((void)block, (void)index, 1)'
+          run "a listed block is dropped" concurrent-map-test-copy-out unfinished-moves
           restore
           change concurrent_map.c 'if (map->slot_size != 0 && waited > WF_CMAP_MOVE_PATIENCE) {' 'if (0) {'
-          run "a release waits for a held cell" concurrent-map-test-copy-out
+          run "a release waits for a held cell" concurrent-map-test-copy-out unfinished-moves
