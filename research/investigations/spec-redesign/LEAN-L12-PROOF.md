@@ -134,7 +134,8 @@ statements then took, and section 3 gives the corrections.
 step reads, so `FrameRepeats` was false, and `StepLabel.Independent` admitted
 two steps that do not exchange. The three frame blocks (#824, #825, #826) and
 block X (#832) each met one of the faults. `proof/Fixtures/FrameReads.lean`
-and `proof/Fixtures/ExchangeCounterexamples.lean` hold the instances. There a
+and `proof/Fixtures/ExchangeCounterexamples.lean` hold the instances, and
+`proof/Fixtures/ExchangeUnsafe.lean` holds `wordParts`. There a
 `#guard` states that the first form admits the pair and the corrected form
 does not (`leftOut`, `mistaken`), and that the two exchange forms hold where
 they failed.
@@ -151,6 +152,7 @@ they failed.
 | `thirdScopeEnd` | One strand ends the scope of the root's binding and another writes it whole. The two orders leave machines that differ only in which bindings have left scope, which the fixtures' decider of `Machine.Alike` did not compare | #825 |
 | `writeBesideTest` | A write of a place a false test reads. In safe code the two steps do exchange, since the write cannot change the test's result without a race with the effect's reads. The label still orders them, because `ReadsAgree` compares the places a test reads | #825 |
 | `returnBesideTest` | A return ends an activation whose binding another strand's false test reads. The reread makes no event and the return makes no access, so only the guard of one label and the activations of the other show it. The code is not safe, since the test is not defined after the return. The label orders the steps for the same reason | the review of #825 |
+| `wordParts` | One strand's guard reads a part of a word while another claims another part of it. The places do not overlap, but the read records the count of claims of the whole word, which the claim raises, so the two orders leave the guard with different counts. No execution of the script is stuck or has a race within the fixture's bound | #832, in the proof of the exchange |
 
 `entryApart` needs code that gives one place two types. A typed program has
 none, but the frame statements take any code, and a premise on types would
@@ -396,6 +398,12 @@ follows from what the step function reads:
   test reads no binding of an activation another strand's step begins, ends,
   leaves, drops or joins. `RowsStayLocalIn` keeps a test's reads local to its
   strand's frame, which should give it (inferred, no proof written).
+- `StepLabel.Independent` also asks (#832) that where one step claims a word,
+  the other accesses no part of that word. The clause compares the cell and not
+  the places, as `GuardReads.Keeps` does for the words of a guard, because the
+  count of claims is the cell's [SHARE-3]. Without it both exchange statements
+  are false (`wordParts`). It asks nothing more of code whose accesses are of
+  whole words, since two of those at one word overlap.
 
 `repeatsWithin` checks `FrameRepeats` at every two states of small scripts for
 each class, with a number of pairs of different states that is not zero.
@@ -404,8 +412,9 @@ step: a site taken together, a site in order, a start, a join, the join of one
 strand and the step of a joining strand.
 `exchangesHold` checks that each of two independent steps leaves what the other
 reads in agreement (`readsKeptAt`). These are enumerations within a bound and
-no proof of `FrameRepeats` or of the exchange statements. Section 7 says which
-parts of `FrameRepeats` are proved.
+no proof. `IndependentReads.independentReads` proves the last for every
+execution (section 6), and section 7 says which parts of `FrameRepeats` are
+proved.
 
 Item #832 asked for seven changes before block X could be proved:
 
@@ -2054,8 +2063,9 @@ two of their accesses overlap with a write or consumption, neither starts or
 joins the other's strand or ends the execution, they name no object both
 unless each only adds a handle, neither changes what the other's guard read or
 names a binding of an activation in the other's `acts`, and neither begins a new
-lifetime of a binding whose scope the other ends, and no guard read a binding
-of an activation in the other's `acts` (section 3). The equivalence is `Machine.Alike`: the same value at each
+lifetime of a binding whose scope the other ends, no guard read a binding
+of an activation in the other's `acts`, and where one claims a word the other
+accesses no part of it (section 3). The equivalence is `Machine.Alike`: the same value at each
 root, the same activations, bindings out of scope, objects, walks, strands, counts and members, the
 same end and counts of ordered effects, and each strand's events alike
 (`EventsAlike`: the same events, the roots a scope's end names in any order,
@@ -2073,7 +2083,7 @@ reads the code's other executions. `Fixtures/ExchangeUnsafe.lean` decides
 them at every state of eight scripts that have an execution with a stuck
 strand or a race. Six of the eight have independent steps. `stuckMember` and
 `lateRelease` have none, so they are no evidence for the exchange. These are
-enumerations within a bound and no proof.
+enumerations within a bound; the proof below reads no other execution either.
 
 The first form also asks that the host's termination has come at none of the
 places of the order of host effects that the two steps together take. Each
@@ -2106,6 +2116,38 @@ rests on four facts of the machine:
   of an array of which each step writes one element follows from the values
   `FrameRepeats` gives under each written place, and needs no other
   conclusion.
+
+That each of two independent steps reads alike after the other is
+`IndependentReads.independentReads` (#832), with no premise but that the first
+machine is reached. It compares the machines before and after one step, and
+the other may be taken from either. So it serves both forms: for the second,
+the later step is compared from the machine after the first step back to the
+machine before it, `FrameRepeats` then takes it there, and the first form
+closes the square. Most fields of `ReadsAgree` follow from what a step's
+events change (`FrameWrites`, `FrameRecords`, `FrameFromEvents`). The events
+do not show the rest, which are facts of a reached machine:
+
+- No strand is to be joined by two strands (`StepKeeps.kidsApart`), so two
+  steps compare no activation both (`IndependentReads.actsApart`), and a strand
+  one step joins has no record the other changes. A child keeps where its
+  result goes (`StepKeeps.resultKept`).
+- Whether a strand holds an object changes only in a step with the event of a
+  statement that takes effect or completes (`StepKeeps.holders`), and the words
+  a guard has read are of objects that exist (`StepKeeps.readExists`).
+- A step after which the execution has ended has an event that ends it
+  (`StepKeeps.endingEvent`), and a join has the event of each strand it joins
+  (`StepKeeps.joinEvents`).
+- A step reads no part of a word that holds nothing where it starts
+  (`WordAccess.accesses`), so a step that creates a word is dependent on each
+  step that accesses it.
+- The host's termination has not come at the place a step's host effect takes
+  (`IndependentReads.hostOpen`), which is why the second form needs no premise
+  on it.
+
+`OrdersReadBack` is proved apart from these (`StepOrders.readsBack`), with no
+premise: a step takes its turn for exactly the ordered effects its events
+name, an end of an object's handle among them, each in the origin of its event.
+So the orders read from the trace give every step its turn.
 
 `StepsCommute` does not follow from the first form alone. Beyond it, it needs
 (inferred, no proof written): that two steps of different strands both allowed
@@ -2243,7 +2285,7 @@ names and leaves `X` open (section 8).
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` and `FrozenNeverChanges` are proved | no (inferred) |
 | E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), of which F3 uses the start and the lemmas on two steps side by side, and the last of F1 to F3 deletes what none of them uses | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
-| X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `OrdersReadBack` | the frame statements, `FrameFromEvents` among them, `EventsStayWithTheirStrand`; the theorems of E | no (inferred) |
+| X | 832 | `ConcurrencyProof/Exchange.lean`, `IndependentReads.lean`, `StepKeeps.lean`, `WordAccess.lean`, `StepOrders.lean`, `StepCounts.lean` | `OrdersReadBack`, proved; `StepsExchange` and `StepsExchangeDiamond` as `stepsExchange_of` and `stepsExchangeDiamond_of`; the clause of `StepLabel.Independent` on the words a step claims | for the two exchanges alone, `FrameRepeats` and `EventsStayWithTheirStrand`; it uses the theorems of E, I and W and `FrameFromEvents` | yes, in `StepKeeps.lean` for what a strand's record keeps, in `WordAccess.lean` for the accesses at an empty word, and in `StepCounts.lean` for the ordered effects, the split E shares |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
 | M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`) | the seven statements, `TakenMemberStepsDefined` | only where a step reads the choice |
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |

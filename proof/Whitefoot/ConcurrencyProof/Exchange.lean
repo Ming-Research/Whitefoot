@@ -21,12 +21,12 @@ after the first back to the machine before it, so `StepsExchange` follows from
 `OrdersReadBack` takes no premise: `StepOrders.lean` proves it from the
 ordered effects each step takes and the events that name them.
 
-The facts of one step that these proofs rest on are split by what they compare,
-because each needs its own case split of the step function: `StepActs.lean`
-the activations, `StepCounts.lean` the counters and the events that count,
-`StepOrders.lean` the effects a step takes its turn for, `StepKeeps.lean` what
-a strand's record keeps, and `WordAccess.lean` the accesses at a word that
-holds nothing.
+The facts of one step that these proofs rest on need three case splits of the
+step function, one for each thing a split must carry through it:
+`StepCounts.lean` pairs the ordered effects a step takes with its events, from
+which `StepOrders.lean` reads the orders back; `StepKeeps.lean` compares the
+record of the strand that steps before and after; and `WordAccess.lean` follows
+a word that holds nothing. The walks of `StepWalk.lean` carry none of these.
 -/
 
 namespace Kernel
