@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.StorePut
+import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.Overlap
 
@@ -95,12 +96,12 @@ theorem stored (has : o ∈ storeHandles s) (unique : Unique s) : ∃ p, Leaf s 
           | cons x xs ih =>
             intro nodup a b
             simp only [List.map_cons, List.nodup_cons] at nodup
-            rcases List.mem_cons.mp a with rfl | a <;> rcases List.mem_cons.mp b with b | b
-            · exact b.symm
-            · exact (nodup.1 (List.mem_map.mpr ⟨_, b, key.symm⟩)).elim
-            · subst b
-              exact (nodup.1 (List.mem_map.mpr ⟨_, a, key⟩)).elim
-            · exact ih nodup.2 a b
+            rcases List.mem_cons.mp a with rfl | a' <;> rcases List.mem_cons.mp b with b' | b'
+            · exact b'.symm
+            · exact (nodup.1 (List.mem_map.mpr ⟨_, b', key.symm⟩)).elim
+            · subst b'
+              exact (nodup.1 (List.mem_map.mpr ⟨_, a', key⟩)).elim
+            · exact ih nodup.2 a' b'
         exact all _ unique there mem
       rw [eq]
       rfl
@@ -125,7 +126,7 @@ theorem Leaf.bottom (h : Leaf s o p) {v : Held} (get : s.get? r = some v)
   cases d with
   | nil => rw [List.append_nil]
   | cons i d =>
-    have under := StorePut.get?_append s ⟨pr, pp⟩ (i :: d)
+    have under := StorePut.get?_append s ⟨rr, pp⟩ (i :: d)
     rw [h] at under
     simp only [StorePut.descend, Owned.at?, Option.map_none] at under
     rw [under] at get
@@ -151,8 +152,7 @@ theorem above {w : Option Held} (put : s.put p w = some t) (h : Leaf t q r)
     rw [h] at holds
     cases Option.some.inj holds
     cases x <;> simp only [Owned.setAt] at inner <;> try contradiction
-    all_goals (repesub' split at inner) <;>
-      simp [Sparse.set?] at inner
+    all_goals (repeat' split at inner) <;> simp [Sparse.set?] at inner
 
 /-- Taking a handle out of its place succeeds and leaves every other place
 that is a handle. -/
@@ -204,7 +204,7 @@ theorem Leaf.take (h : Leaf s o p) (unique : Unique s) :
             rw [root, path]
           rw [same, leafT] at gone
           cases d <;> cases gone
-        · exact (above put leafT up ne).elim
+        · exact (ne (above put leafT up)).elim
       · intro leafS
         rcases over with down | up
         · exact (ne (h.bottom leafS down)).elim

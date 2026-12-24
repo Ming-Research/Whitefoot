@@ -730,10 +730,16 @@ private theorem Traced.launch (h : Traced a m) (s y : StrandId) (site : Nat)
     rw [startMembers_cons]
     obtain ⟨z, strands, none_⟩ : ∃ z : Strand P,
         (startNext m s y site cells reach i pt args).strands = m.strands ++ [z] ∧ z.pending = [] := by
-      refine ⟨_, ?_, ?_⟩
-      · unfold startNext
-        exact Machine.emit_strands _ _ _
-      · rfl
+      refine ⟨{ id := y ++ [(m.counts y).started],
+                frames := [{ point := pt, act := (y ++ [(m.counts y).started], 0),
+                             origin := y ++ [(m.counts y).started] }],
+                member := true, starter := s,
+                redirect := (((List.range cells.length).zip cells).map fun (i, cl) =>
+                  (cl.cell, copyPlace (y ++ [(m.counts y).started], 0) i)) ++ reach.redirect,
+                within := reach.holding, withinReadOnly := reach.readOnly }, ?_, rfl⟩
+      unfold startNext
+      rw [Machine.emit_strands]
+      rfl
     exact ih (h.more (h.rel.launch s y site cells reach i [(pt, args)]) strands none_) _
 
 /-- Ends of life of objects that had a handle. -/
@@ -967,7 +973,7 @@ it. -/
 theorem Inv.queued {c : C} {env : Env} {src : StepSource} (h : Inv m)
     (step : stepAt c env m src = some n) : ∀ t ∈ n.strands, Queued m t :=
   ((tracedWalk c env src.concerns).source (tracedHost src.concerns)
-    ⟨h.rel, fun t ht q hq => .inl ⟨t, ht, rfl, hq⟩⟩ step).queued
+    ⟨h.rel, fun t ht _ hq => .inl ⟨t, ht, rfl, hq⟩⟩ step).queued
 
 theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : Inv n := by
   induction path with
