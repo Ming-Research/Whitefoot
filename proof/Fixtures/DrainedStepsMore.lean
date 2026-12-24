@@ -174,11 +174,53 @@ def besideCleanup (c : Script) (env : Env) (s : StepSource) : Bool :=
 #guard exchangesBeyondIndependent bothEnd waitsForHost {}
 #guard besideCleanup waitsForHost {} (.host [0])
 
--- The termination may come at every step of a cleanup, which the drained
--- machine has behind it: the ends and their events agree (`CleanupProjects`).
+-- The termination may come at every step of a cleanup. It is no drained step,
+-- and the other steps of the same machines meet the clauses.
 #guard [flatRelease, nestedRelease].all fun c =>
   besideCleanup c (terminatedAfter 0) .terminate && cleanupTransfersHold c (terminatedAfter 0)
 #guard besideCleanup waitsForHost (terminatedAfter 1) .terminate &&
   cleanupTransfersHold waitsForHost (terminatedAfter 1)
+
+/-! ## Steps that end the execution, and steps that stay available -/
+
+/-- `ok` at every state of `c` that has not ended. -/
+def everyOpen (ok : Env → Machine Pt → Bool) (c : Script) (env : Env) : Bool :=
+  (openStates c env).all fun m => m.ended.isSome || ok env.unordered m
+
+/-- At some state of `c` a strand's step ends the execution where a strand
+owes the cleanup of a frozen object. -/
+def endsOwing (c : Script) (env : Env) : Bool :=
+  (openStates c env).any fun m => m.strands.any (fun st => st.pending.any m.cleanupEntry) &&
+    (stepsFrom c env.unordered m).any fun (s, m') => s != .terminate && m'.ended.isSome
+
+-- `cleanupTransfersHold` reads these steps, and finds the expansion wrong
+-- where the cleanup is dropped and not done.
+#guard endsOwing cutInCleanup takeAll
+#guard (openStates cutInCleanup takeAll).any fun m =>
+  let ends := (stepsFrom cutInCleanup takeAll.unordered m).any fun (s, m') => s != .terminate && m'.ended.isSome
+  m.ended.isNone && ends &&
+    !expandsAt forgets cutInCleanup takeAll.unordered m
+
+/-- `DrainedStepsRespect` between the drained forms of any two states of `c`
+that are equivalent and are not equivalent before the drain, where one such
+pair has a step that ends the execution. -/
+def respectsAcross (c : Script) (env : Env) : Bool :=
+  let ms := (openStates c env).filter (·.ended.isNone)
+  let pairs := ms.flatMap fun m => (ms.filter fun n =>
+    !alikeButCleanupB m n && alikeButCleanupB m.drain n.drain).map fun n => (m.drain, n.drain)
+  pairs.all (fun (d, e) => drainedRespectsAt c env.unordered d e) &&
+    pairs.any fun (d, _) => (drainedSteps c env.unordered d).any (·.2.ended.isSome)
+
+#guard respectsAcross cutInCleanup takeAll
+
+-- Two steps of one machine that each end a handle of a shared object which has
+-- two: neither is the last there, and the one taken second is.
+#guard !everyOpen (fun u m => passesAt closesSee u m (shared := false)) closesSee takeAll
+-- The host may terminate after a host effect and not before it.
+#guard !everyOpen (fun u m => passesAt waitsForHost u m (host := true)) waitsForHost (terminatedAfter 1)
+-- The label of a termination names the root's running activation where the
+-- root owes nothing, so it differs at a machine that owes a cleanup.
+#guard !everyOpen (fun u m => projectsAt Machine.drain waitsForHost u m (host := true)) waitsForHost
+  (terminatedAfter 1)
 
 end Probe.DrainedStepsMore
