@@ -61,6 +61,16 @@ def main_ (body : List String) (decls : String := "") : String := program decls 
 else is wrong with it. -/
 def diverges (what : String) : List String := [s!"{what}: the run does not end with status 0"]
 
+/-- A run that does not end walks all of `machines`' 900 steps. One that
+stops because no strand has a step gives the report of `diverges` too, so the
+two are told apart here. -/
+def stops (what text : String) : List String :=
+  match treeOf text with
+  | none => [s!"{what}: the source does not parse"]
+  | some tree =>
+    let ms := machines { source := readSource tree, params := DeclaredPlaces.params }
+    if ms.length == 901 then [] else [s!"{what}: the run stops after {ms.length} machines"]
+
 /-! ## Conditionals, taken and not taken -/
 
 def ifTaken := main_ ["  let a = 1_u64;", "  if a == 1_u64 {", "    loop {", "    }", "  }"]
@@ -112,10 +122,13 @@ def structural : List (String × String) :=
     ("initializer taken", initializerTaken), ("match arm", inMatch), ("counted body", inFor),
     ("header invariant", headed), ("nested headers", headedNested), ("called function", called),
     ("loop with a statement", withStatement)].map
-      (fun (what, text) => (what, problems what text, diverges what)) ++
+      (fun (what, text) => (what, problems what text ++ stops what text, diverges what)) ++
   [("if skipped", ifSkipped), ("initializer", initializer), ("counted body not run", forSkipped),
     ("empty counted loop", forEmpty)].map
     (fun (what, text) => (what, problems what text, [])))
+
+-- The control of `stops`: a run that ends takes fewer steps.
+#guard !(stops "if skipped" ifSkipped).isEmpty
 
 /-! ## In an atomic block -/
 
