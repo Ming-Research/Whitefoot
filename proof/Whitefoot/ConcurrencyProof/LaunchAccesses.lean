@@ -57,7 +57,7 @@ theorem Record.ofGood {u : Machine P} {t : Strand P} (good : JoinWrites.Good Nev
 
 theorem Record.idle {u : Machine P} {t : Strand P} (h : Record b z u t) (empty : t.pending = []) :
     JoinWrites.Good Never z t :=
-  ⟨h.good.dests, h.good.mode, fun q hq => by rw [empty] at hq; cases hq, h.good.result,
+  ⟨h.good.dests, h.good.mode, fun q hq => (by rw [empty] at hq; cases hq), h.good.result,
     h.good.member, h.good.holding⟩
 
 theorem lastOf_keep {u v : Machine P} {es : List Event} {y : StrandId}
@@ -261,14 +261,12 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
       rw [hob] at hob'
       cases hob'
       exact zero
-    have tr' : (commit (w'.setStrand { t with
-        steps := t.steps + 1,
-        pending := [Pending.release ⟨ob.kind.root o, []⟩ walk] ++ rest }) ef).trace.toList =
-          u.trace.toList ++ [({ strand := t.id, kind := .endOfLife o false,
-            origin := u.originOf t.id } : Event)] := tr
-    refine ⟨own { t with
-        steps := t.steps + 1,
-        pending := [Pending.release ⟨ob.kind.root o, []⟩ walk] ++ rest } tid ?_
+    let X : Strand P := { t with
+      steps := t.steps + 1
+      pending := Pending.release ⟨ob.kind.root o, []⟩ walk :: rest }
+    have tr' : (commit (w'.setStrand X) ef).trace.toList = u.trace.toList ++
+        [(⟨t.id, .endOfLife o false, u.originOf t.id, false⟩ : Event)] := tr
+    refine ⟨own X tid ?_
       ⟨⟨record.good.dests, record.good.mode, fun q' hq => dues q' hq, record.good.result,
         record.good.member, record.good.holding⟩, ?_, record.maps⟩, ?_⟩
     · rw [Strands.setStrand_strands, same]
@@ -569,6 +567,7 @@ private theorem siteCounted {n : Machine P} (launch : b.Occurs c env n) :
         b.frame.origin := by
     unfold Machine.counts
     rw [data.2.2.2]
+    rfl
   rw [same]
   omega
 
