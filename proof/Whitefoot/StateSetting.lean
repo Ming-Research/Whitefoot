@@ -511,13 +511,15 @@ structure StateSetting extends RelSetting where
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)
-  /-- The operation table row a function is the record of, where it is one
-  [OP-17] (L5). -/
+  /-- The operation table row a function is the record of, where it is one, or
+  the construction it is, with its type arguments, where that gives what its
+  result holds [OP-17, OP-13] (L5). -/
   rowOp : String → Option String := fun _ => none
   /-- What an operation table row gives at its operands, a reference operand
   being the window it names: each such window's content after the row, in
   operand order, and the row's result; none where the cells give none
-  [OP-17] (L5). -/
+  [OP-17] (L5). A construction gives no window, and its result as
+  `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/

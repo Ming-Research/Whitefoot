@@ -177,16 +177,13 @@ Each of these cases had a target the redesigned rules do not give. The entry's `
 | `type11-neg-swap-below-level-becomes-cover` | reject REL-6 | accept | the exchange owes no type invariant [OP-11, REL-3], and the value is repaired before it is handed on |
 | `type11-pos-release-broken` | accept | reject REL-6 | `release` is a supplied function called by the ordinary call row, which owes its parameter's invariants [REL-3] |
 | `type11-neg-generic-storage-result` | reject REL-6 | accept | at the instance, the value handed out is an element the window held, whose invariant holds from the entry on [OP-17, INV-2] |
-| `range2-pos-helper-append-boundary` | accept | reject REL-6 today | DER-1 opens no `unchanged` atom into the reads below it; the line with target accept waits for item 1825 |
+| `type11-pos-loop-reference-restored` | run 3 | reject OP-17 | the loop writes through a rebound reference, whose header keeps of the value it names only what its own invariants state [STATE-5], so nothing bounds `cursor^.v` before the next `+ 1`; the ground of the container element above |
 
 ### Lines about a type invariant that wait
 
-With the 37 above, these are all the lines of T3 and T4 about a type invariant:
+These lines of T3 and T4 about a type invariant wait:
 
 - `type11-neg-shared-close-function-actual`: a function formal's contract stops as unsupported; the switch;
-- `type11-neg-range-parameter-element-broken`: a range reference carries nothing [INV-2, TYPE-12]; item 1825;
-- `type11-pos-loop-reference-restored` and `type11-pos-shared-close-state-own-invariant`: the result of `box_new` or of
-  closing a shared object gives no fact of its content; item 1825;
 - `type11-neg-payload-field-check-redundant`: no check outside a certificate is judged redundant yet [OP-5]; C8;
 - the three arena lines of stage III's table: the active front end refuses the form; the switch.
 
@@ -231,7 +228,24 @@ fn reader(f: &Frozen<Sealed>) -> result: unit pure {
 The new checker rejects the call of `look` at REL-6 and the active one at FN-8, and both do so for a parameter
 `f: Frozen<Sealed>` too. `f^.inner.value` as a subscript of an `Array<u8, 31>` is rejected at OP-4 (run 51528532928).
 The program is safe: `frozen_new` owes its argument's invariants (a value broken before it is rejected in the same run),
-and nothing writes the value afterwards [SHARE-1]. Item 1825 leaves this gap open.
+and nothing writes the value afterwards [SHARE-1]. Item 1825 leaves this gap open. It gives the function that creates
+the object what `frozen_new` was given [OP-13] and no function that receives it.
+
+### Range references, results of constructions and closes
+
+Item 1825 closed three gaps that stage II had left, each of which refused a safe program:
+
+- The run a `&[T]` or a `&Run<T>` names carries its elements' invariants [INV-2, REL-3]. A callee may use them, and
+  owes them again at its exit once it writes the run. So a function that leaves an element of its range broken now
+  rejects (`type11-neg-range-parameter-element-broken`), as does a call that hands a range with a broken element on.
+- A construction's result holds what it was given [OP-13]: the content of a box or a frozen object, each element of a
+  conversion at its index, the value at every index of a filled array or run.
+- A close of a shared object gives the invariants of the state it hands back, where the result holds `Some` [STATE-2].
+
+A generic function that writes elements in a loop gains nothing. A header keeps nothing of a written place but what the
+loop's own invariants state [STATE-5], and a generic function cannot state its type argument's invariant. Over a
+`&Slots<T, 4>` it rejected at REL-6 before. Over a `&[T]` it was accepted while the range carried nothing (run
+51526459668), and now rejects at its own return (`inv2-neg-a-generic-loop-over-a-range`).
 
 ## Stage III: range clauses
 
@@ -264,16 +278,16 @@ of these runs showed one target that the redesigned rules do not give:
 `P unchanged` is the equality of the two versions' reads [MSR-3, STATE-3]. It is accepted, and
 `msr3-pos-an-element-written-and-given-back-is-unchanged` is the same for one element. A field that is written and
 given back below the selected element is not derived, though the claim is true: the later version's read of the whole
-element is a value of its own there, and DER-1 opens no unchanged atom into parts. A rule that did so would have to hold
+element is a value of its own there, and DER-1 opens no unchanged atom that is to be derived into parts. A rule that did so would have to hold
 for a type parameter and for parts with no `==`, and no target of this item needs it.
 `msr3-neg-an-element-whose-field-is-written-and-given-back` rejects at REL-6, and the claim written for each field is
-accepted (`msr3-pos-the-fields-of-an-element-are-unchanged-after-one-is-given-back`; run 51259629840). The same missing
-step costs a caller more: after a callee ensures `cell^[k] unchanged`, a caller keeps no fact about a field of the element,
-which the active checker gives it (O6120; decision `caller-expands-unchanged-lazily`). Four written forms of a caller of a
-generic append reject at REL-6 (run 51288147749), and `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element` is the
-smallest. Opening the equality at the reads a problem already names is a change of DER-1, the derivation and its Lean
-proofs, and is left to item 1825. `range2-pos-helper-append-boundary` is rejected at REL-6 for the same reason since type invariants
-are judged (stage II). The lines that wait, with the cause that run 51323403677 printed on this item's code:
+accepted (`msr3-pos-the-fields-of-an-element-are-unchanged-after-one-is-given-back`; run 51259629840).
+
+A caller does get the fields (O6120; decision `caller-expands-unchanged-lazily`). A fact that states `cell^[k] unchanged`
+has an instance at each path below the element that a read of the problem takes, and that instance is the equality of the
+two versions' reads along it [DER-1]. An atom to be derived is not opened so, which keeps the rejection above. With it
+`der1-pos-a-caller-keeps-a-field-of-an-unchanged-element` and `range2-pos-helper-append-boundary`, both rejected at REL-6
+before item 1825 (run 51525747808), are accepted. The lines that wait, with the cause that run 51323403677 printed on this item's code:
 
 | Lines | Stopped by | Waits for |
 | --- | --- | --- |
@@ -283,7 +297,6 @@ are judged (stage II). The lines that wait, with the cause that run 51323403677 
 | `par3-pos-certificate-over-ordered-runs` and `share2-pos-binding-named-only-in-*-apart-use-one-object` (2) of T7, `range5-neg-order-changed-old-inverse` of T2 group F | the active rules judge `apart` | C9 |
 | `range1-neg-unchanged-*` of T8, `msr3-neg-entry-range-type-invariant` of T1 | the active formation refuses the relation at RANGE-1 or MSR-3 | the switch |
 | `gram9-neg-range-binder-call` and `range1-neg-bool-guard-*` (4) of LEAN-L2.md | the active grammar refuses the form at GRAM-9 or GRAM-5 | the switch |
-| `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element`, `range2-pos-helper-append-boundary` | DER-1 opens no unchanged atom into the reads below it: REL-6 | item 1825 |
 | `range5-pos-children-fresh-values` and `der1-pos-a-guarded-range-fact-after-one-arm-writes` of T2 group G | DER-1 step 4 has no case for an undecided guard: REL-6 | item 1749 |
 
 The checks behind it: O375's argument forms (a whole array, a slice, a slice of a slice, each named or formed in the
