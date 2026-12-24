@@ -271,8 +271,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 is read-only exactly where the statement's handle is [SHARE-2], and each read
 its guard attempts there, completed or stuck, is the next one the statement's
 guard makes (`guardRealizes`). A guard is evaluated once its strand owes
-nothing, has read the guard's one-word cells, and no other statement holds the
-object (`atomicStep`); every step of the block comes after it.
+nothing, has read the one-word cells its header lists (a source's statement
+lists none), and no other statement holds the object (`atomicStep`); every step of the block comes after it.
 `controlMatches` does not read the header a begin carries, so
 `RealizesProgram` compares neither; part L2's construct table owes this. -/
 def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
