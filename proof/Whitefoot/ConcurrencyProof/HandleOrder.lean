@@ -392,9 +392,9 @@ theorem guard_then (own : EventsOwn) (strands : StrandsOrdered) (isolated : Star
         | some _ => rfl
         | none =>
           have none := FrameStep.get?_of_root?_none (q := p) (by rw [root]; exact there)
-          unfold Machine.heldAt at held
-          rw [none] at held
-          simp at held
+          have value : m₀.store.get? p = some (.owned (.handle o)) := of_decide_eq_true held
+          rw [none] at value
+          cases value
       have same (context : IsContext m₀ x) : x <+: f.origin ↔ x <+: act.1 := by
         rw [← home]
         exact (referencesStayInContext C P c env m₀ t.values on.before rows x ne context).1 f.act name' v stored
