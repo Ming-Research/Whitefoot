@@ -37,6 +37,7 @@ use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, IntegerType
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod binders;
 mod clauses;
 mod constants;
 mod edges;

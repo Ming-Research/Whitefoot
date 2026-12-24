@@ -110,6 +110,13 @@ impl<'f> Tree<'f> {
         points
     }
 
+    /// Whether `region` lies inside `outer`, another region.
+    pub(crate) fn within(&self, region: IrRegionId, outer: IrRegionId) -> bool {
+        let regions = &self.form.analysis.regions;
+        std::iter::successors(regions[region.index()].parent, |parent| regions[parent.index()].parent)
+            .any(|parent| parent == outer)
+    }
+
     /// A region's source node.
     pub(crate) fn node(&self, region: IrRegionId) -> Option<NodePath> {
         let node = self.form.analysis.regions.get(region.index())?.node?;

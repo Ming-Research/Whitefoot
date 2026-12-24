@@ -42,6 +42,11 @@ pub(crate) struct CheckedCallSeparation {
     /// Whether one reference argument supplies both paths [EFF-5], so that
     /// passing only one of them is no repair [DIAG-1].
     pub(crate) one_argument: bool,
+    /// Whether each path is an entry of the callee's declared row [EFF-5],
+    /// supplied by a reference argument the other's is not: the accesses the
+    /// call itself makes hold both. A contract's read, a key set an argument
+    /// depends on and a value passed are none.
+    pub(crate) declared_entries: bool,
 }
 
 /// Which judgment asks a [`CheckedCallSeparation`].

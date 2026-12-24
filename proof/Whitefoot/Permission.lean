@@ -132,24 +132,26 @@ inductive BNode where
   | callable (f : Nat)
   deriving DecidableEq, Repr
 
--- spec PAR-1 30bd25c0c84f5be6
--- spec PAR-2 1eb801dd524b6e67
+-- spec PAR-1 6fac68b2e90805a0
+-- spec PAR-2 63c840f4e717d6bf
 /-- One access of a member's footprint: its use, and its place, `none` when
 the place is not resolved, which overlaps every place. `own` marks storage
-the member creates, which is its own [PAR-2]. -/
+the member creates, and a reference variable it declares, which are its own
+[PAR-2]. -/
 structure FootAccess (Q : Type) where
   use : Use
   place : Option Q
   own : Bool := false
 
--- spec PAR-1 30bd25c0c84f5be6
+-- spec PAR-1 6fac68b2e90805a0
 -- spec PAR-1 5b667647bb999256
 /-- A member as the judgment reads it: one statement of a block or one
 iteration of a counted loop, with its accesses, the construct-table rows'
 parallel-footprint column with its operand evaluations, each call's
 declared effect row with the actual paths substituted and a read of each key
 set a reference it forms or names depends on, a consumption counting as a
-write; whether it may wait [WAIT-1]; the boundaries of its calls; and
+write, and the variable of a reference as a place of its own, written where an
+assignment rebinds it and read at each use of its name; whether it may wait [WAIT-1]; the boundaries of its calls; and
 whether a construct-table row in it has, in its control column, an edge that
 leaves the member other than by its normal continuation [GRAM-13]. -/
 structure Member (Q : Type) where
@@ -374,7 +376,7 @@ def Judges.runPermits (J : Judges Q) (ms : List (Member Q)) : Bool :=
       | _, _ => true
 
 -- spec PAR-2 96b59661abdcc396
--- spec PAR-2 1eb801dd524b6e67
+-- spec PAR-2 63c840f4e717d6bf
 -- spec PAR-2 b7b614ec11dd2541
 -- spec PAR-2 002efe7ba637d7e3
 /-- Whether the iterations of a counted loop may be executed overlapped: the

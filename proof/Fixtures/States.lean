@@ -106,7 +106,9 @@ def stSetting : StateSetting :=
     component := fun f => [f]
     carriedClause := tCarried
     theoryContra := IntervalTheory.contra RelProbe.setting
-    theorySup := IntervalTheory.sup RelProbe.setting }
+    theorySup := IntervalTheory.sup RelProbe.setting
+    partSteps := tPartSteps
+    partDepth := 1 }
 
 abbrev St := State stSetting
 

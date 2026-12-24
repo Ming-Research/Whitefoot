@@ -362,8 +362,10 @@ def sparesB (y x : StepLabel) : Bool :=
       | some r => !ended.contains r
       | none => true
 
-/-- `StepLabel.Independent` decided. -/
-def independentB (x y : StepLabel) : Bool :=
+/-- `StepLabel.Independent` without its last clause, on the accesses of one
+word, decided: two parts of a word are then two places (`wordParts`,
+`Fixtures/ExchangeUnsafe.lean`). -/
+def placesIndependentB (x y : StepLabel) : Bool :=
   x.source.concerns != y.source.concerns &&
   x.events.all (fun e => y.events.all fun e' =>
     match e.kind, e'.kind with
@@ -374,6 +376,16 @@ def independentB (x y : StepLabel) : Bool :=
     | some (o, b), some (o', b') => o != o' || (b && b')
     | _, _ => true) &&
   sparesB y x && sparesB x y
+
+/-- `StepLabel.Independent` decided. -/
+def independentB (x y : StepLabel) : Bool :=
+  placesIndependentB x y && x.events.all fun e => y.events.all fun e' =>
+    match e.kind, e'.kind with
+    | .access a, .access b =>
+      match a.place.root with
+      | .word w => b.place.root != .word w || (!a.claim && !b.claim)
+      | _ => true
+    | _, _ => true
 
 /-- `StepLabel.Alike` decided. -/
 def labelAlikeB (x y : StepLabel) : Bool :=

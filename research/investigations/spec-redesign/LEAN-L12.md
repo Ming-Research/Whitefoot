@@ -344,23 +344,24 @@ when taken, so the two choices' histories would otherwise differ where the
 host observes nothing (`hostAccumulate`). Read on the taken execution, a pair
 of accumulations of one cell is no conflict, as PAR-1 counts it.
 
-## Two readings
+## One reading
 
-- PAR-1 line 5 and WAIT-3 line 2 say that a member or a starting call's
+- PAR-1 line 7 and WAIT-3 line 2 say that a member or a starting call's
   callee "may wait", which no rule defines. The model reads it as WAIT-1's
   declared kind: a member has no permission when it contains a waiting call
   or an atomic statement, and a starting call's callee is a waiting function.
   The conformance cases agree (`wait3-neg-callee-does-not-wait`).
-- PAR-2 line 5 says that after an iteration that does not reach its
-  continuation the overlapped execution has no observable, while HOST-1 line
-  3 lets an independent member produce host effects while an earlier one
-  never completes. The model reads PAR-2's observables as the state's, which
-  the join publishes and which a starter that never passes its join never
-  publishes, and host effects as HOST-1 orders them
-  (`NonCompletingIteration`: the same end and the same shared objects' states
-  as an in-order execution, and its history merged with `late` host effects of
-  the site's later members; `HostEffectsFollowSharedState` states the same
-  merge for every execution, final or not).
+
+## An iteration that does not complete
+
+PAR-2 line 6 gives the overlapped execution only the state-place observables
+the in-order one has before that point, and leaves the other iterations' host
+effects to HOST-1, whose line 3 lets an independent member produce them while
+an earlier one never completes. `NonCompletingIteration` states both: the same
+end and the same shared objects' states as an in-order execution, and its
+history merged with `late` host effects of the site's later members.
+`HostEffectsFollowSharedState` states the same merge for every execution,
+final or not.
 
 ## The lead block of "Overlap permission"
 
