@@ -66,8 +66,10 @@ theorem stepsExchangeDiamond_of (frame : FrameRepeats) (stay : EventsStayWithThe
       i < ((stepEvents m ma).filter Event.host).length + ((stepEvents m mb).filter Event.host).length →
       terminatesBy env.unordered (m.hostDone + i) = false := turn
   refine StepSquare.commute frame stay reach ha hb ind
-    (IndependentReads.independentReads (.of_independent reach hb (.inl ⟨rfl, rfl⟩) ha ind) ind.2.2.1 fun i hi => ?_)
-    (IndependentReads.independentReads (.of_independent reach ha (.inl ⟨rfl, rfl⟩) hb ind.symm) ind.symm.2.2.1 fun i hi => ?_)
+    (IndependentReads.independentReads (.of_independent reach hb (.inl ⟨rfl, rfl⟩) ha ind) ind.2.2.1
+      fun i hi => ?_)
+    (IndependentReads.independentReads (.of_independent reach ha (.inl ⟨rfl, rfl⟩) hb ind.symm) ind.symm.2.2.1
+      fun i hi => ?_)
   · rw [turn i (by omega), db, Nat.add_assoc,
       turn (((stepEvents m mb).filter Event.host).length + i) (by omega)]
   · rw [turn i (by omega), da, Nat.add_assoc,
