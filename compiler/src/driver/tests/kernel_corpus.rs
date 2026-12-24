@@ -505,8 +505,8 @@ fn separations_of(label: &str, states: &[StateRecord], turned: bool, found: &mut
 
 /// Holds `found` to the comparison's claims: no judgment the
 /// active checker proves is lost, none but those of `gained` is proved by
-/// the new checker alone, and only a question the draft has no rule for, or
-/// one at no reachable point, is unanswered.
+/// the new checker alone, and only a question the draft has no rule for is
+/// unanswered: one no reachable point answers is a judgment lost.
 fn hold_separations(found: &Separations, gained: &[(&str, &str, &str)]) {
     eprintln!(
         "separations of the conformance cases: {} functions, compared {:?}, unanswered {:?}, gained {:?}",
@@ -527,7 +527,7 @@ fn hold_separations(found: &Separations, gained: &[(&str, &str, &str)]) {
     let unanswered = found
         .unanswered
         .iter()
-        .filter(|(why, _)| !["HeldSeparation", "AtomicTargets", "Unreached"].contains(&why.as_str()))
+        .filter(|(why, _)| !["HeldSeparation", "AtomicTargets"].contains(&why.as_str()))
         .collect::<Vec<_>>();
     assert!(unanswered.is_empty(), "judgments with no answer: {unanswered:?}");
 }
