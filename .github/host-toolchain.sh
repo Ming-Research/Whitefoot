@@ -366,6 +366,26 @@ EOF
             cat "$work/out" >&2
             exit 1
         }
+
+        # A release that appears only after 600 polls is late, not broken,
+        # so the wait for it must still succeed.
+        mkdir -p "$work/late" || exit 1
+        late_polls=0
+        late_sleep() {
+            late_polls=$((late_polls + 1))
+            [ "$late_polls" -lt 600 ] || : > "$work/late/release"
+        }
+        late_code=0
+        (
+            set -- "$work/late/release"
+            TOOLCHAIN_TEST_NATIVE_SLEEP=late_sleep
+            export TOOLCHAIN_TEST_NATIVE_SLEEP
+            . "$work/timing/await-file"
+        ) || late_code=$?
+        [ "$late_code" -eq 0 ] || {
+            echo 'self-test: a release published after 600 polls was not waited for' >&2
+            exit 1
+        }
     ) || return 1
     # run_case NAME EXPECT RUNNER_OS INSTALL CHECK LIMIT [MODE] starts then waits.
     # EXPECT is ok or fail, and the output is in $work/out.
