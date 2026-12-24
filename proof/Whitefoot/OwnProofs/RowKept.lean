@@ -209,6 +209,10 @@ theorem protect {p q : Place} (h : p.covers q = true → q.path.length ≤ p.pat
   have len := (ov_covers_iff.mp he).2.length_le
   exact (Nat.not_lt_of_ge (h (ov_covers_trans he hr))) (Nat.lt_of_le_of_lt len lt)
 
+theorem Protected.no_shorter {p z : Place} (h : Protected p z) (above : p.covers z = true) :
+    z.path.length ≤ p.path.length :=
+  Nat.le_of_not_lt fun lt => h p above lt (ov_covers_refl p)
+
 theorem SameHead.present {x y : Option Held} (h : SameHead x y) : x.isSome = y.isSome := by
   cases h <;> rfl
 

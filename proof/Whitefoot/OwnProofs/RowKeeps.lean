@@ -76,7 +76,7 @@ theorem base_safe (x : RowAccess d.toRowRun) (wr : x.access.writes = true)
     rcases List.mem_append.mp hz with hE | hO
     · obtain ⟨p, u, v, _, row, saved, ht⟩ := EntryOccupancy.entry_parts d hE
       obtain ⟨ty, typed⟩ := EntryOccupancy.entry_typed d hE
-      exact Protected.no_shorter (EntriesTyped.protected_write d row saved ht typed x wr nc)
+      exact RowKept.Protected.no_shorter (EntriesTyped.protected_write d row saved ht typed x wr nc)
     · cases hopen : d.b.openState d.j d.m.store d.f.act with
       | none => simp [hopen] at hO
       | some z =>

@@ -391,7 +391,7 @@ theorem Here.swap_apart {p q : RPlace Ty} (H : Here d pre (.swap p q) post s pri
   rw [← named, known.1] at hx
   have targets := (RowFormedStep.held_parts (held := w.held) hx).1
   have eq : w.targets = x0.places := Option.some.inj (known.2.1.symm.trans targets)
-  exact Protected.no_shorter (RowKept.protected_targets keeps.1 wr (by rw [eq]; exact hz)) cov
+  exact RowKept.Protected.no_shorter (RowKept.protected_targets keeps.1 wr (by rw [eq]; exact hz)) cov
 
 theorem value_leaves {v : Held} {o h : Option Held} (found : o = some v)
     (w : (Written.value o : Written Ty).leaves d.R.tc h = true) : h = some v := by

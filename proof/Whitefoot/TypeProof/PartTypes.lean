@@ -985,8 +985,11 @@ theorem foldl_congr_mem {γ β : Type} {f g : γ → β → γ} :
     rw [List.foldl_cons, List.foldl_cons, h a b List.mem_cons_self]
     exact foldl_congr_mem l _ fun a' b' hb => h a' b' (List.mem_cons_of_mem _ hb)
 
-theorem stdRoot_read (p : Modules.Program) (m : ModId) : (read p m).program.stdRoot = p.stdRoot :=
-  EntryChange.stdEq p []
+theorem stdRoot_read (p : Modules.Program) (m : ModId) :
+    (ModuleInput.read p m).program.stdRoot = p.stdRoot := by
+  show (Modules.withEntries p []).stdRoot = p.stdRoot
+  unfold Modules.withEntries
+  split <;> rfl
 
 /-- A name written alone is covered in every record. -/
 theorem single_covered (f : FileId) (r : Modules.RecordView) (u : NameUse)
