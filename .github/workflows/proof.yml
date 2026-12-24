@@ -365,7 +365,7 @@ jobs:
   # reach it stalls the job to its time limit with no other job failed.
   results:
     name: Test results
-    needs: [scope, proof, cache]
+    needs: [scope, proof]
     if: ${{ !cancelled() && inputs.call }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
