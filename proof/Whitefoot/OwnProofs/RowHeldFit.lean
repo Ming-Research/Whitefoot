@@ -1237,12 +1237,11 @@ theorem word_slots {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {c 
 
 /-- What a storage whose value fits holds at each of its words, which no hole
 can empty: a value of the word's type. -/
-theorem word_value (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {z : Place} {t : Ty} {L : List Place}
-    {i : Nat} (base : RowEdit.storageAt tc s rt z = some t) (lt : i < Layout.slots)
+theorem word_value_of (law : LawfulCells tc) {s : Store} {z : Place} {t e : Ty} {L : List Place}
+    {i : Nat} (plain : (tc.primitive t || tc.handle t) = false) (el : tc.elem t = some e) (lt : i < Layout.slots)
     (fit : holdsFitExcept tc s t z L = true) (no : (exemptUnder z L).contains [] = false) :
     ∃ hp tag ps w, s.get? z = some (.owned (.agg hp tag ps)) ∧ i < ps.length ∧
       s.get? (z.below [i]) = some (.owned w) ∧ ∀ holes, fitsF tc 1 tc.word w holes = true := by
-  obtain ⟨_, plain, e, el⟩ := RowEdit.storage_facts base
   obtain ⟨np, nh⟩ := Bool.or_eq_false_iff.mp plain
   have prim : tc.primitive tc.word = true := law.word_primitive
   obtain ⟨v, value, fits⟩ := holdsFit_get fit no
@@ -1272,6 +1271,15 @@ theorem word_value (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} 
       rcases three with rfl | rfl | rfl <;>
         refine ⟨_, _, _, _, value, ?_, (ov_get_path value _).trans rfl, fun holes => ?_⟩ <;>
           simp [Parts.length, fitsF, prim]
+
+/-- `word_value_of` at a storage's address. -/
+theorem word_value (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {z : Place} {t : Ty} {L : List Place}
+    {i : Nat} (base : RowEdit.storageAt tc s rt z = some t) (lt : i < Layout.slots)
+    (fit : holdsFitExcept tc s t z L = true) (no : (exemptUnder z L).contains [] = false) :
+    ∃ hp tag ps w, s.get? z = some (.owned (.agg hp tag ps)) ∧ i < ps.length ∧
+      s.get? (z.below [i]) = some (.owned w) ∧ ∀ holes, fitsF tc 1 tc.word w holes = true := by
+  obtain ⟨_, plain, _, el⟩ := RowEdit.storage_facts base
+  exact word_value_of law plain el lt fit no
 
 /-- A word of a storage that fits but at the holes `L` fits but at `L`. -/
 theorem word_fit (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {z : Place} {t : Ty} {L : List Place}
@@ -1945,7 +1953,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
           · have none := word_covers_none word (CallFill.address_of_typed nc part)
             rw [ov_covers_refl] at none
             cases none
-          · obtain ⟨_, _, _, _, _, eq, _⟩ := wordTyped_iff.mp isWord
+          · obtain ⟨_, _, _, _, _, _, eq, _⟩ := wordTyped_iff.mp isWord
             rw [eq] at fx
             exact toH fx
       · obtain ⟨tx, o, rfl, hT, fx⟩ := open_target d openTyped heO

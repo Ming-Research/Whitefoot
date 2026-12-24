@@ -276,7 +276,7 @@ theorem placeAt_of_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
     RowFormedStep.PlaceAt tc s rt t q := by
   rcases Bool.or_eq_true_iff.mp h with typed | word
   · exact .inl (CallFill.address_of_typed nc typed)
-  · obtain ⟨_, _, _, _, _, eq, _⟩ := wordTyped_iff.mp word
+  · obtain ⟨_, _, _, _, _, _, eq, _⟩ := wordTyped_iff.mp word
     exact .inr ⟨eq, wordPos_of_typed nc word⟩
 
 variable {d : RowContext C P Ty}

@@ -449,7 +449,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
       (fun y _ _ => hr y)
   have passed : PassedReady ctx (.call fa actuals ws name false) before G :=
     ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTarget row dests hole out
+      (fun E hole out => ctx.entryTarget dests hole out
         (RowContext.callTypesKept (d := ctx) he hc cut) (same E.root (outside_root out)))
       (fun H hH out => by rw [dests H hH] at out; cases out)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
@@ -544,7 +544,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ctx.reached.1.2.1).2).1
   have passed : PassedReady ctx (.update p fa actuals ws) before G := by
     refine ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTargetUpdate row (RowContext.callTypesKept (d := ctx) he hc cut) pend read sameT
+      (fun E hole out => ctx.entryTargetUpdate (RowContext.callTypesKept (d := ctx) he hc cut) pend read sameT
         fit posT posB nc written hole out) ?_
     intro H hH out
     rw [pend, List.mem_singleton] at hH

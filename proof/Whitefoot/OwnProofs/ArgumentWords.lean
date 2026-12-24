@@ -59,6 +59,30 @@ theorem Passes.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args
       have here := clean.2 i idx
       simp [actual, body, param, written, through] at here
 
+/-- A location at a reference parameter that a row covers for a write is at a
+parameter the row writes. -/
+theorem writesParam_of_under {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty} {l : Loc Ty} {y : String}
+    (under : underRow tc pr b.row true l = true) (root : l.root = .refParam y) : b.writesParam y = true := by
+  unfold underRow at under
+  have under := (Bool.and_eq_true_iff.mp under).2
+  rw [root] at under
+  obtain ⟨f, hf, covers⟩ := List.any_eq_true.mp under
+  simp only [entryCovers, Bool.and_eq_true, beq_iff_eq, Bool.not_true, Bool.false_or] at covers
+  exact List.any_eq_true.mpr ⟨f, hf, by simp [covers.1.1.1, covers.1.1.2]⟩
+
+/-- A written location that crosses no measure is no descriptor word. -/
+theorem plain_of_under {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty} {l : Loc Ty}
+    (under : underRow tc pr b.row true l = true) (through : l.throughMeasure = false) :
+    l.mayWord b = false := by
+  refine Bool.eq_false_iff.mpr fun mark => ?_
+  simp only [Loc.mayWord, through, Bool.false_or] at mark
+  cases root : l.known.root with
+  | refParam y =>
+    simp only [root] at mark
+    rw [writesParam_of_under under ((RowKept.root_known l).trans root)] at mark
+    cases mark
+  | _ => simp [root] at mark
+
 /-- No location of an argument for a parameter the callee's row writes may
 be a descriptor word. -/
 theorem RowContext.argument_plain (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {cb : Body Ty}
@@ -103,15 +127,8 @@ theorem RowContext.argument_plain (d : RowContext C P Ty) {pre post : List (Ev T
       exact List.all_eq_true.mp called _ sub
     rw [RowComparison.resolve_row_subst] at cover
     have under := List.all_eq_true.mp cover _ (List.mem_map_of_mem hl)
-    unfold underRow at under
-    have under := (Bool.and_eq_true_iff.mp under).2
-    rw [show (l.extend (r.path.steps.map RowStep.toStepR)).root = .refParam y from
-      (LiveTargets.root_extend l _).trans ((RowKept.root_known l).trans root)] at under
-    obtain ⟨f, hf, covers⟩ := List.any_eq_true.mp under
-    simp only [entryCovers, Bool.and_eq_true, beq_iff_eq, Bool.not_true, Bool.false_or] at covers
-    have writes : d.b.writesParam y = true :=
-      List.any_eq_true.mpr ⟨f, hf, by simp [covers.1.1.1, covers.1.1.2]⟩
-    rw [writes] at mark
+    rw [writesParam_of_under under
+      ((LiveTargets.root_extend l _).trans ((RowKept.root_known l).trans root))] at mark
     cases mark
   | _ => simp [root] at mark
 
@@ -125,7 +142,8 @@ theorem wordPos_root {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty}
 
 /-- An argument for a written parameter selects no descriptor word: its steps
 are checked in the store `now`, and in the store `s` at the start of its event,
-where the frame's references share their targets, it selects the same place. -/
+where the frame's references share their targets, it selects the same place,
+which is a word there if it is one in `now`. -/
 theorem RowContext.argument_strict (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {cb : Body Ty}
     {args : List (Arg Ty)} {off i : Nat} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
     {s now : Store} {prior : List RowEvent} {n : Nat} {q : Place}
@@ -138,12 +156,11 @@ theorem RowContext.argument_strict (d : RowContext C P Ty) {pre post : List (Ev 
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now) d.f.act
       (d.captures pre).refs p = some (.one q))
     (formed : resolveFormation d.context (d.R.val d.m d.f) s d.f.act [] p = some (.one q))
-    (same : s.root? q.root = now.root? q.root) (types : d.R.rootTy d.st.frames s = d.R.rootTy d.st.frames now) :
+    (back : RowEdit.wordPos d.R.tc now (d.R.rootTy d.st.frames now) q = true →
+      RowEdit.wordPos d.R.tc s (d.R.rootTy d.st.frames s) q = true) :
     RowEdit.wordPos d.R.tc now (d.R.rootTy d.st.frames now) q = false := by
   refine Bool.eq_false_iff.mpr fun word => ?_
-  have here : RowEdit.wordPos d.R.tc s (d.R.rootTy d.st.frames s) q = true := by
-    rw [types, wordPos_root same]
-    exact word
+  have here := back word
   have mem : e ∈ d.node.evs := by rw [split]; simp
   have place : p ∈ e.places := by
     have arg : Arg.ref p ∈ args := List.mem_of_getElem? actual
@@ -235,7 +252,9 @@ theorem RowContext.tailArgumentPlaced (d : RowContext C P Ty) {pre post : List (
       have away : ∀ y, q.root ≠ .binding d.f.act y :=
         RowTail.anchor_outside (x := .one q) outside stored held
       have strict := d.argument_strict split (.inl ⟨d.fn, writes, dest, true, rfl, rfl, d.body⟩) actual param
-        written cut valid bound atNow fresh formed (early _ fun y _ => away y) (RowTail.rootTy_agree d early)
+        written cut valid bound atNow fresh formed fun word => by
+          rw [RowTail.rootTy_agree d early, wordPos_root (early _ fun y _ => away y)]
+          exact word
       rw [RowTail.rootTy_agree d late, wordPos_root (late _ fun y _ => away y)] at strict
       rw [strict] at word
       cases word
