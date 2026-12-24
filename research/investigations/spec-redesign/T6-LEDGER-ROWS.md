@@ -146,17 +146,14 @@ it has no entry and is not rewritten.
 
 ## Rows the draft rules cannot judge yet
 
-A row here is a complete ledger line. The ledger test judges each entry of `t6.jsonl` under the draft rules and
-fails an entry whose target they do not reach, so these two are held here, and the block named beside each moves
-it into `t6.jsonl` when its checker merges and the row's target holds.
+The ledger test judges each entry of `t6.jsonl` under the draft rules and fails an entry whose target they do not
+reach, so these two are ready lines in `tests/conformance/next/ready/t6.jsonl` (`spec/next/README.md`), and move into
+`t6.jsonl` when the ledger test lists them as reached.
 
 | Row | What the draft rules reach today | Moved by |
 | --- | --- | --- |
 | `eff1-pos-entries-indexed-payload-row` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10, the shared-state checker with a map a field of a state |
 | `share-neg-map-entries-as-a-range` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10 |
-
-```jsonl
-```
 
 Both rows read the target as SHARE-2's rejection at the handle, from the rule map's note on SHARE-2 and the text of
 SHARE-2; if C10 or T7 settles another rule or location for an entry target, the row changes before it moves.

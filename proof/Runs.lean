@@ -110,7 +110,7 @@ transcribed cases of chapters 12 and 7 (parts L12 and L4).
   expected rule is lexical, grammatical or canonical, are outside.
 - Section C checks each probe of `Fixtures/Probes.lean` against the manifest
   as the draft reads it: `check-spec-next.py --overlay` writes each case's
-  expectation through the ledger and the rule maps, `Overlay.lean` reads it,
+  expectation through the ledger, the ready lines and the rule maps, `Overlay.lean` reads it,
   and this program keeps no map or ledger logic of its own. A probe's case
   must be in the table, which a case the ledger removes is not; its kind must
   be its case's, and a rejecting probe's rule the rule its case's rule maps

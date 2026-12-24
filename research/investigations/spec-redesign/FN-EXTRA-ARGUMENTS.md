@@ -152,7 +152,7 @@ intended spans. Those eleven entries are in
 The other twelve probes reached these verdicts. The source for the
 qualified formal is in the active corpus. The other source records are
 under `tests/conformance/next/cases/`. The intended diagnostics are the
-ready lines below. FN-2 condition 4 and FN-3 condition 9 are semantic.
+ready lines in `tests/conformance/next/ready/t3-extra-arguments.jsonl`. FN-2 condition 4 and FN-3 condition 9 are semantic.
 FN-3 condition 6 is the incomplete generic actual. FN-3 condition 1 is
 resolution in the two missing-target cases.
 
@@ -170,6 +170,3 @@ resolution in the two missing-target cases.
 | `fn3-neg-suffixed-formal-actual` | FN-2 at 260–270 |
 | `fn3-neg-suffixed-ordinary-actual` | FN-2 at 279–289 |
 | `fn3-neg-unresolved-actual-with-suffix` | FN-3 at 234–241 (target name) |
-
-```jsonl
-```

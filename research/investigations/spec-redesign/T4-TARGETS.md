@@ -79,7 +79,7 @@ the eight, snapshot and `held`) do not occur here.
 
 ## 4. The lines the draft front end does not reach
 
-Sixteen lines are in `T4-READY-LINES.jsonl`, the same form as a ledger entry, each one a case whose target the ledger
+Sixteen lines are in `tests/conformance/next/ready/t4.jsonl`, the same form as a ledger entry, each one a case whose target the ledger
 test does not hold today. They were placed by running them: one file held the eighteen lines the item first wrote and the
 release-cell case, and the ledger test printed the verdict the draft front end reached for each (run 47944561169);
 three held (`const2-neg-enum-const-with-a-window-payload`, `type9-neg-map-box-content`, `type9-neg-map-field`) and the
@@ -96,7 +96,7 @@ change a verdict.
 | `const2-pos-enum-const-with-payload` | run 7 | reject CONST-2 at the type | C11 |
 | `const2-pos-prelude-enum-consts` | run 9 | reject CONST-2 at `Bool` | C11 |
 | `const2-neg-enum-const-with-a-window-payload` | reject CONST-2 | reject CONST-2 at the type, whatever the payload: the draft refuses every enum const | C11 (the payload's Placement cell is then the only refusal) |
-| `inv1-neg-expired-operation-proof-name` | reject PRF-2 | reject INV-1 at the name in `use 3 times cvt;`; INV-1's destinations do not include PRF-2 | C8 redundancy and certificate steps (the PRF-2 lookup), with T3's `inv1-neg-loop-range-invariant-name-after-loop` |
+| `inv1-neg-expired-operation-proof-name` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | reject INV-1 at the name in `use 3 times cvt;` | the PRF-2 lookup, which lets the replacement enter the ledger |
 | `share-pos-map-handle-in-an-entry` | run 18 | reject OP-1: the draft's prelude has no `shared_map_new` | C10 concurrency; the source is respelled with `map_new` and `shared_new` as PR 523's code does |
 | `shared-read-run-map-selections` | run 0 | reject OP-1, as above | C10 |
 | `type11-neg-enum-payload-struct-field` | accept | reject FN-8 | C7 invariants: INV-2 lifts a part's invariants through a payload, with C5 |
@@ -122,13 +122,9 @@ the payload field `Slots<u64, 2>` is the only thing that can refuse it once the 
 refuses every enum const, whatever its payload, so the case would hold for the wrong reason; its line waits for C11 with
 the three accepted enum cases.
 
-`inv1-neg-expired-operation-proof-name` is the one case where this record and `T3-TARGETS.md` (section 9) disagree.
-T3 reads the case as writing a retired step spelling, so that T4 removes it with
-`inv1-neg-loop-range-invariant-name-after-loop` as its replacement. The draft front end parses the case and rejects
-it at INV-1 at the name `cvt` of its `use 3 times cvt;` step, so the case still asks its question (an expired header name
-cannot be cited) and stays, retargeted to PRF-2, which owns that lookup [PRF-2]; the new case of T3 asks the same
-question of a range invariant. If C8 finds `use 3 times cvt;` no longer parses, the line becomes a removed entry with
-that replacement, class `tightened`.
+`inv1-neg-expired-operation-proof-name` writes `use 3 times cvt;`, a decimal multiplicity of a bare name, which the
+draft's `proof_use` does not derive [GRAM-4]. Its question, that a name whose loop has ended cannot be cited, is asked by
+`inv1-neg-loop-range-invariant-name-after-loop`, which replaces it, as `T3-TARGETS.md` (section 9) says.
 
 ## 5. #259 item 8: the partial consume has one owner
 

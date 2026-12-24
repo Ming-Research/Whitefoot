@@ -109,8 +109,8 @@ this reading and not by a run.
 
 ## 4. Ready lines: targets the draft compiler cannot reach
 
-A ready line is written as the ledger would hold it. It moves into `tests/conformance/next/ledger/t1.jsonl` when the
-block named in the table merges and its change makes the ledger test judge it; the new cases' sources are already in
+The ready lines are in `tests/conformance/next/ready/t1.jsonl` (`spec/next/README.md`), each with what it waits for. A line moves into
+`tests/conformance/next/ledger/t1.jsonl` when the ledger test lists it as reached; the new cases' sources are already in
 `tests/conformance/next/cases/`. The ledger test is not changed. The lines #796 moved are no longer listed here, and
 what it found for the others of C3 and C4 is in "What #796 found" below.
 
@@ -124,7 +124,6 @@ table names the block whose merge makes the draft compiler reach the line.
 | C4 | `transfer-keeps-facts` | `ent1-neg-generic-transitive-callee-postconditions`<br>`ent2-neg-placement-entries-writable-payload-field` | none |
 | C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
 | item 1103 (type invariants with a range clause) | `renumbered` | `ent5-neg-grow-then-element-write-invariant` | none |
-| C8 | `now-redundant` | `msr4-pos-shift-quotient-digit-stored-as-byte` | none |
 | C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact` |
 | C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |
 
@@ -183,8 +182,7 @@ target. Each of the lines below is one of those cases with `is True` written, an
 verdict. The active grammar has no `is` in these clauses, so the draft front end reaches them at the switch (C13,
 #480); the last line belongs in `t8.jsonl`.
 
-```jsonl
-```
+They are in `tests/conformance/next/ready/t1.jsonl` and `tests/conformance/next/ready/t8.jsonl`.
 
 What each block gives: C4 states that a value keeps its facts when it moves ([STATE-3], [STATE-4]) and the
 state's fact sources ([STATE-2], [STATE-5], [STATE-6]); C3 is the one derivation ([DER-1]); C5 is the relation
@@ -192,16 +190,6 @@ language ([REL-2], [REL-4], [REL-6]), which also moves the eight existing reject
 and the new `rel2-pos-*` cases; C8 is the redundancy rule ([PRF-1], [DER-3]). The five `*-certificate-deleted`
 accepting pairs wait for C3 and C4: they are accepted only when the state derives the consumer invariant from the
 joined values.
-
-The existing-case lines that wait (12):
-
-```jsonl
-```
-
-The new-case line that the draft compiler does not reach:
-
-```jsonl
-```
 
 The controls of the new accept cases are in `t1.jsonl` and are reached today: `state3-neg-*` (four),
 `state4-neg-an-arms-value-is-no-fact-at-the-join`, `call6-neg-a-returned-call-carries-only-the-callee-s-bound`,

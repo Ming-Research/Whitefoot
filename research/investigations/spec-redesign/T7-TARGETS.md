@@ -2,7 +2,7 @@
 
 Item 487. This record serves the checker blocks named below, and the reviewers of the other T items; it is
 removed when its rows are in a ledger file. It holds three things the ledger `tests/conformance/next/ledger/t7.jsonl`
-does not: the ledger lines whose target the draft front end ([`RuleSet::Draft`]) cannot reach, the written forms of
+does not: why the draft front end ([`RuleSet::Draft`]) cannot reach each ready line of `tests/conformance/next/ready/t7.jsonl`, the written forms of
 PAR-2 and the case that holds each, and the cases of other families that the one-object rules change.
 
 ## Which cases are T7's
@@ -47,8 +47,8 @@ another verdict, and the permission a loop gets is not observable in a verdict.
 
 ## Ledger lines not yet reachable
 
-Each line is a ledger line that is correct once the block named reaches it, and the block moves it into
-`ledger/t7.jsonl`. Their sources are in `tests/conformance/next/cases/`, but for `share1-neg-frozen-range-type-invariant`, a
+The lines are in `tests/conformance/next/ready/t7.jsonl` (`spec/next/README.md`) and move into `ledger/t7.jsonl` when
+the ledger test lists them as reached. Their sources are in `tests/conformance/next/cases/`, but for `share1-neg-frozen-range-type-invariant`, a
 manifest case.
 
 | Case | Reached by |
@@ -61,9 +61,6 @@ manifest case.
 | `share1-neg-frozen-range-type-invariant` | the new checker deciding a function that owes a type invariant with a range clause (item 1103) |
 | `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. Its ledger entry is replaced then |
 | `share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. The active range judgment forgets every location at an atomic statement (RANGE-2), so it refuses the write's subscript at OP-4; the redesigned rules keep each fact about its version [STATE-3]. The new checker also names no value yet for `t^.len`, a read of the object the atomic statement holds; with a constant as that step's argument its certificate holds, and it needs both steps on `inv` (the test `the_share2_apart_case_needs_its_written_instances`) |
-
-```jsonl
-```
 
 `par3-pos-certificate-over-ordered-runs` is the natural spelling of Snowghost's form 1 (commit `a3e80b9` of
 Snowghost-wf, `research/investigations/layout/par-forms/`), copied as it stands, and
@@ -182,6 +179,3 @@ TYPE-11. Their lines in the branch's manifest give the lead; the draft front end
 TYPE-11) on both, which the rule map names REL-6 (a type invariant not derived at an exit). T4 takes the lines as they
 stand or chooses otherwise; their sources are the branch's, `git show
 origin/one-object-core:tests/conformance/cases/<id>.wf`.
-
-```jsonl
-```

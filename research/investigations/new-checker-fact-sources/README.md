@@ -75,7 +75,7 @@ so the targets are REL-6 and both lines are in `t5.jsonl`.
 
 ## The ready lines
 
-Of the 182 lines of `T3-READY-LINES.jsonl` and `T4-READY-LINES.jsonl`, 16 with a
+Of the 182 lines of `tests/conformance/next/ready/t3.jsonl` and `tests/conformance/next/ready/t4.jsonl`, 16 with a
 target reach it and 10 have none: `call4-pos-indexed-writable-set-result`,
 `call4-pos-result-field-stored-in-array-element`,
 `fn10-neg-reference-requires`, `fn10-neg-release-requires`,

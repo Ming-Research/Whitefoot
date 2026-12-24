@@ -162,8 +162,8 @@ Each class `lake exe syntax` found, on the overlay of the day:
 | a std::snapshot capture rejected by HOLD-1, which retires whole | 4 | the ledger: removed, `capability-retired`, as T8-HANDOFFS proposed; `t3.jsonl` of the T3 ledger (PR661) holds these four, and this work's 19 rows of the held clauses (the owner's answer retired-syntax-ledger) beside them, as its record `T3-TARGETS.md` section 8 expects |
 | a contract definition `a *wrap 3_u64`, which no relation derives | 1 | the ledger: `x-base64-rfc-vectors-run` is replaced by a copy writing the exact product, which the draft front end accepts |
 | a contract definition `x / 2_u64`, which no relation derives, while the T3 ledger (PR661) targeted REL-5 | 1 | the ledger: `fn8-neg-requires-partial-op` targets REL-1, a destination of the FN-8 it cites |
-| a reserved name as a binder or field, TYPE-6's under OP-7 | 3 | ready lines below |
-| a bare value as a range guard, or a call as a range endpoint, REL-5's | 5 | ready lines below |
+| a reserved name as a binder or field, TYPE-6's under OP-7 | 3 | ready lines |
+| a bare value as a range guard, or a call as a range endpoint, REL-5's | 5 | ready lines |
 | a certificate step chapter 11 retires (a decimal multiplicity, a bare name or a multiplied name), which `proof_use` does not derive | 30 | waiting for the switch: `CHAPTER-11.md` lists them among the sources that change with it |
 
 Six further cases write a retired step and already expect a rejection whose
@@ -175,37 +175,11 @@ The reserved-name and REL-5 classes are rejections the draft's text moves
 from a syntactic rule to a later stage, which the draft front end does not
 reach yet: the ledger test reached FORM-3, GRAM-5 and GRAM-9 on them (fast run 47814223214).
 The ledger holds an entry only where the draft front end reaches its target,
-so their lines wait here, and `proof/Whitefoot/waiting.txt` lists the cases
-with the rule the draft's text cites, which `lake exe syntax` compares them
-with. The retired steps' cases are listed there with GRAM-4, the rule of
-`proof_use`, until their sources change at the switch: 21 of them, since the
-T3 ledger (PR661) removed nine `prf1-*` cases, each replaced by a case that
-writes the comparison step, which the draft front end derives.
-
-### Ready lines
-
-Each moves into the ledger file named when the draft front end judges the
-named rule as the draft's text does, and its line in
-`proof/Whitefoot/waiting.txt` goes with it.
-
-In `tests/conformance/next/ledger/t5.jsonl`, replacing the entries there,
-when the draft front end judges reserved names in TYPE-6's inventory [OP-7]:
-
-```
-```
-
-In `tests/conformance/next/ledger/t8.jsonl`, replacing the entry there, at
-the same time:
-
-```
-```
-
-In `tests/conformance/next/ledger/t8.jsonl`, the first replacing the entry
-there, when the draft front end derives relations by chapter 10's grammar and
-judges REL-5:
-
-```
-```
+so their targets wait as ready lines in `tests/conformance/next/ready/`
+(`spec/next/README.md`), and the overlay gives each its ready target, which is
+what `lake exe syntax` compares it with. The retired steps' cases have GRAM-4,
+the rule of `proof_use`, or are removed for a case in the new spelling
+(`T3-TARGETS.md`, section 9).
 
 ## What exercises each construct row
 

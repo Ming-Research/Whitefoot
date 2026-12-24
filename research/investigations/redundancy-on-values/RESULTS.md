@@ -179,7 +179,7 @@ and it is reported to the state's owner. It is not a ready line.
 
 ### Ready lines of class `now-redundant`
 
-[READY-LINES.jsonl](READY-LINES.jsonl) has 31 lines:
+`tests/conformance/next/ready/` has 31 lines:
 
 - 15 cases that the active checker accepts and the new checker rejects at a
   decided test [OP-5, DER-3], each with its pair

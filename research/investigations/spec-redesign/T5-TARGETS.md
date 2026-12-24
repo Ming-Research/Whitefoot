@@ -146,10 +146,10 @@ they rest on a reading of the draft in section 4.
 
 ## 4. Ledger lines the draft compiler does not reach
 
-A ready line is written as the ledger would hold it. It moves into
-`tests/conformance/next/ledger/t5.jsonl` when the block named in its last
-column merges, and the case moves with it: the new cases' sources are already
-in `tests/conformance/next/cases/`. The ledger test is not changed.
+The ready lines are in `tests/conformance/next/ready/t5.jsonl`
+(`spec/next/README.md`), each with what it waits for. A line moves into
+`tests/conformance/next/ledger/t5.jsonl` when the ledger test lists it as
+reached; the new cases' sources are already in `tests/conformance/next/cases/`. The ledger test is not changed.
 
 ### Ready lines
 
@@ -168,9 +168,6 @@ by the full derivation; conditions by the bounds alone), and [OP-17]'s row for
 the table-class lines. The first column names the block whose merge makes the
 draft compiler reach the line.
 
-```jsonl
-```
-
 | Line | Block that moves it | Section 6 kind |
 | --- | --- | --- |
 | `op5-pos-redundant-explicit-use-needed` | C8 (redundancy), on C3's derivation | accept to reject: now redundant |
@@ -187,16 +184,13 @@ cases of [OP-5] (`op5-pos-redundant-no-origin`, `-call-unknown`, `-join-unknown`
 `-loop-carried-flag`, `-generic-instance`) are unchanged and keep the
 rule's accept coverage.
 
-### Pending lines (no target yet)
+### The four lines that had no target
 
-These cases have no entry in the ledger. A target is written when the named
-text exists; both candidate targets are given.
-
-| Case | Today | Candidate targets | Waits for |
-| --- | --- | --- | --- |
-| `op2-neg-runtime-division-product-domain`, `op2-neg-branch-runtime-quotient-images` | reject at OP-2 | accept, since the `/` row (unsigned) publishes that the value of `*` at (r, b) is at most a, which bounds `quotient * divisor` above before the multiplication, and a row's own result facts are not used for its domain (1173); the lower bound `0 <= q * d` needs a sign rule for a product that [OP-17] does not state; otherwise reject at [OP-17] as today | chapter 11's theory step (C3) |
-| `op5-pos-redundant-comparison-transport` | accept | the owner's bounds-alone rule leaves `m <= n` undecided (accept); the draft's [OP-5] text with [OP-17]'s one value per row at equal operands (1168) decides it true (reject, now-redundant; the pair is `op5-pos-redundant-same-value-test-deleted`) | chapter 11 states which question [OP-5] asks (the draft's 1251 is wider than `redundancy-basis`) |
-| `op5-pos-redundant-comparison-not-l0` | accept | reject; both rules fire, the redundant certificate [PRF-1] at the invariant `total` and the decided test [OP-5], and the case cites one | chapter 13's order of rejections |
+| Case | Target | Ground |
+| --- | --- | --- |
+| `op2-neg-runtime-division-product-domain`, `op2-neg-branch-runtime-quotient-images` | accept, `derivation-stronger` | the `/` row (unsigned) publishes that the value of `*` at (r, b) is at most a, which bounds `quotient * divisor` above [OP-17] |
+| `op5-pos-redundant-comparison-transport` | reject OP-5, `now-redundant` | the draft's [OP-5] asks the basis, and one row at equal operands gives one value [OP-17], so `m <= n` is decided true; the pair is `op5-pos-redundant-same-value-test-deleted` |
+| `op5-pos-redundant-comparison-not-l0` | removed, replaced by `prf1-neg-certificate-redundant-by-weighted-bounds` | it writes a retired step; the basis decides the invariant `total`, and the redundant certificate [PRF-1] is before the test |
 
 The disagreements between the prototype and the draft text, where the
 entries of this ledger follow the text: `op5-neg-redundant-origin-transport`

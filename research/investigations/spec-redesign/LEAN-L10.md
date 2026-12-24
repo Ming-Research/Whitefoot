@@ -223,7 +223,7 @@ REL-3's type sites; the lookup reads none of them.
 conformance case whose T3 line cites PRF-1 or PRF-2, and of each PRF-first
 case that writes the draft's step forms, over a toy derivation and setting.
 Its target is the T3 ledger's (`tests/conformance/next/ledger/t3.jsonl`), the
-ready line's (`T3-READY-LINES.jsonl`), or, for a case with no T3 line, the
+ready line's (`tests/conformance/next/ready/t3.jsonl`), or, for a case with no T3 line, the
 verdict of the PRF sentence named. Group (i) cases are decided by PRF-1's
 and PRF-2's own conditions. Group (ii) cases rest on the derivation (DER-1,
 DER-3): the toy's derived relations, basis and products are taken from what

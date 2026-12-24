@@ -25,7 +25,7 @@ ids were never ambiguous (`prf1-neg-duplicate-use`, `-duplicate-named-and-relati
 `prf1-pos-binder-multiplicity`), so they were never owed.
 
 Which cases have an entry now is in the ledger, `tests/conformance/next/ledger/`, and the lines still waiting for the
-checker are in `T3-READY-LINES.jsonl` (section 4). `python3 -I .github/check-spec-next.py` counts the manifest cases
+checker are in `tests/conformance/next/ready/t3.jsonl` (section 4). `python3 -I .github/check-spec-next.py` counts the manifest cases
 that still owe an entry.
 
 ## 2. What the ledger holds
@@ -81,10 +81,8 @@ is the active one. All four were moved here, with the removed entries of `inv1-n
 
 ## 4. Ready lines: the ledger lines that are correct once the block named reaches them
 
-Each line is a ledger line; the block named moves it into `ledger/t3.jsonl`. They are in
-`research/investigations/spec-redesign/T3-READY-LINES.jsonl`, one per line in the ledger's own form, sorted by case.
-`cat T3-READY-LINES.jsonl >> tests/conformance/next/ledger/t3.jsonl` moves all of them; a block moves the lines it
-reaches. Their sources are in `tests/conformance/next/cases/` (the cases new to the redesigned language) or in
+They are in `tests/conformance/next/ready/t3.jsonl` (`spec/next/README.md`), each with what it waits for. A line moves
+into `ledger/t3.jsonl` when the ledger test lists it as reached. Their sources are in `tests/conformance/next/cases/` (the cases new to the redesigned language) or in
 `tests/conformance/cases/` (the cases of the manifest).
 
 #796 answered C4's sources by C3's one derivation and let the new checker decide, under the draft's rules, each
@@ -402,23 +400,21 @@ Of the 22, 20 are (a), two are (b), and the one partly (c) is `prf1-neg-mismatch
 PRF-1 rejects of the ledger pass under the draft because the active checker also rejects them at PRF-1 (by its own
 reason), so their ground is read from chapter 11 and is inferred.
 
-Twelve more cases of other families write a retired step. They are not this item's, and no entry here replaces theirs.
-The same standard, and what the other item's ledger says:
+Fourteen more cases of other families write a retired step; item 1944 gave them their lines by the same standard:
 
-| Case | Other ledger | What it asks | Reading and handling |
+| Case | Line | What it asks | Reading and handling |
 | --- | --- | --- | --- |
-| `inv1-neg-operation-is-not-a-proof-name` | t5: `renumbered`, reject REL-6 | an operation family name is not a proof name | (a): no step names a local invariant now; the question is PRF-2's lookups finding nothing, which `inv1-neg-arena-invariant-step-names-no-first-value` and this item's `inv1-neg-loop-range-invariant-name-*` ask. t5's entry is a disagreement: the source stops at GRAM-4 before REL-6, and a GRAM-4 entry alone would lose the question |
-| `inv1-neg-expired-operation-proof-name` | none | an expired header name cannot be cited | (a): `inv1-neg-loop-range-invariant-name-after-loop` asks it; its owner (T4, first rule TYPE-6) removes the case with it as `replaced_by` |
-| `inv1-neg-proof-names-redundant-after-l0-header` | t5: `renumbered`, reject PRF-1 | a certificate the header and the exhaustion decide | (a): `prf1-neg-certificate-redundant-after-header-bound` and `-after-exhaustion` ask it; t5's entry is a disagreement (the source stops at GRAM-4) |
-| `inv1-pos-scaled-operation-and-mode-proof-names` | t5: `renumbered`, run 0 | proof-only names `cvt` and `checked` beside a `cvt` call, with scaled certificates | (c): the scaled targets are linear (certificate-free they are accepted), and I found no rule of the new specification that reserves an operation name against an invariant's label (REL-5 asks only that names in one header be distinct), so the question may not survive; T5 decides. t5's entry is a disagreement |
-| `op5-neg-redundant-explicit-use-published` | t5: `renumbered`, reject OP-5 | the test after a certificate that states its comparison is redundant | (a): the target, once derived, is a fact [STATE-2] that decides the test [OP-5]; the case wants named multiplicities (`const two: u8 = 2_u8;`, `use two times (...)`) in the new spelling. t5's entry is a disagreement |
-| `op5-pos-redundant-comparison-not-l0` | none (T5-TARGETS.md, "Pending lines") | a certificate whose target is nonlinear through definitions does not decide the later test | (a): the basis has no definitions, so the test is not decided and the accept stands; the case wants its steps respelled |
-| `mod6-pos-grow-vector-boundary` | t8: `renumbered`, run 17 | the boundary of a generic push through a supplied function, run to 17 | (a): in `fill`, `use counted;` and `use 2 times (index < half);` restate the header's facts, which the basis already has; the step that matters is `use (2_u64 * half <= count);`, because the `/` row's facts are not in the basis. t8's entry is a disagreement (the source stops at GRAM-4) |
-| `msr4-neg-shift-quotient-amount-replaced`, `-multiplier-not-one`, `-other-amount`, `msr4-neg-wrapping-shift-quotient-bound`, `msr4-pos-shift-quotient-digit-stored-as-byte` | none | MSR-4's shift quotient and the power atom; the step `use 10 times remainder_bound` is incidental | (a): the certificate's target is proved by the one derivation from the definitions, so the question stands with the block replaced by `;`; the T1 and T4 items decide whether each OP-6 reject keeps its ground |
+| `inv1-neg-operation-is-not-a-proof-name` | t5: reject REL-6, the verdict reached today, with an obligation pair; ready t5: removed | an operation family name is not a proof name | (a): no step names a local invariant now; the question is PRF-2's lookups finding nothing, which `inv1-neg-arena-invariant-step-names-no-first-value` and this item's `inv1-neg-loop-range-invariant-name-*` ask, so the ready line removes the case with `inv1-neg-loop-range-invariant-name-after-loop` as `replaced_by`; the entry goes when that PRF-2 case is reached |
+| `inv1-neg-expired-operation-proof-name` | ready t4: removed | an expired header name cannot be cited | (a): `inv1-neg-loop-range-invariant-name-after-loop` asks it and is its `replaced_by` |
+| `inv1-neg-proof-names-redundant-after-l0-header` | t5: removed | a certificate the header and the exhaustion decide | (a): `prf1-neg-certificate-redundant-after-header-bound` and `-after-exhaustion` ask it and replace it |
+| `inv1-pos-scaled-operation-and-mode-proof-names` | t5: removed | proof-only names `cvt` and `checked` beside a `cvt` call, with scaled certificates | (c): the scaled targets are linear (certificate-free they are accepted), and I found no rule of the new specification that reserves an operation name against an invariant's label (REL-5 asks only that names in one header be distinct), so no name is at stake in the new spelling; what stands is that the scaled bounds hold beside the `cvt` call, which `inv1-pos-scaled-operation-and-mode-proof-names-without-steps` asks (run 0) |
+| `op5-neg-redundant-explicit-use-published` | t5: removed | the test after a certificate that states its comparison is redundant | (a): the target, once derived, is a fact [STATE-2] that decides the test [OP-5]; the case's own target is linear in facts the state holds, so the basis decides it and its steps in the new spelling would be redundant [PRF-1] before the test is judged. `op5-neg-test-after-a-needed-certificate` asks the question with a target the basis does not decide (reject OP-5) |
+| `op5-pos-redundant-comparison-not-l0` | t5: removed | a certificate the old automatic layer did not decide, and a later test of its target | (a): the target is a weighted sum of bounds the state holds, so the basis decides it [DER-3] and the certificate is redundant: `prf1-neg-certificate-redundant-by-weighted-bounds` (reject PRF-1) |
+| `mod6-pos-grow-vector-boundary` | t8: removed | the boundary of a generic push through a supplied function, run to 17 | (a): in `fill`, `use counted;` and `use 2 times (index < half);` restate the header's facts, which the basis already has; and `use (2_u64 * half <= count);` restates what the `/` row gives when `half` is bound [OP-17, STATE-2], a fact of the state too. So the certificate is redundant whole, and `mod6-pos-grow-vector-boundary-no-steps` states the invariant without steps (run 17) |
+| `msr4-neg-shift-quotient-amount-replaced`, `-multiplier-not-one`, `-other-amount`, `msr4-neg-wrapping-shift-quotient-bound`, `msr4-pos-shift-quotient-digit-stored-as-byte` | t1: removed | MSR-4's shift quotient and the power atom; the step `use 10 times remainder_bound` is incidental | (a): the certificate's target is proved by the one derivation from the definitions, so the question stands with the block replaced by `;`: four `*-without-steps` cases reject at the conversion's domain [OP-17], and `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` runs |
+| `wait3-neg-joined-target-before-step` | t8: removed | the target forms before a step is judged | (a): `wait3-neg-joined-target-before-step-comparison-step` writes `use (a >= 0_u8);` (reject PRF-1) |
+| `wait3-neg-pending-target-before-step` | t8: removed | the same, at a pending read | (a): `wait3-neg-pending-target-before-step-comparison-step` (reject REL-5) |
 | `gram4-neg-multiplied-use-relation-bare`, `gram4-neg-typed-multiplicity` | none | the retired spellings themselves | they already reject at GRAM-4; the kept id is the rule's |
-
-The four t5 entries and the t8 entry disagree with this reading: each keeps the old verdict for a source that no longer
-parses, with no replacement, and each also goes to the return's observations.
 
 ## 10. Other cases of other families that these rules change
 

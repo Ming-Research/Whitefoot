@@ -52,7 +52,7 @@ and then replaces the entry. Every other id is in exactly one set:
 | Set | Cases | Where |
 | --- | --- | --- |
 | entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 188 | the ledger |
-| ready line in section 5, a target the draft compiler does not reach | 17 | this record |
+| ready line, a target the draft compiler does not reach | 17 | `tests/conformance/next/ready/t2.jsonl` |
 | pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 25 | neither |
 
@@ -284,10 +284,10 @@ RANGE-3; the reject side rests on the bounds above. The grids are not kept.
 
 ## 5. Ledger lines the draft compiler does not reach
 
-A ready line is written as the ledger would hold it. It moves into
-`tests/conformance/next/ledger/t2.jsonl` when the block named in its last
-column of the table below merges, and the case moves with it: the new cases'
-sources are already in `tests/conformance/next/cases/`. The ledger test is not
+The ready lines are in `tests/conformance/next/ready/t2.jsonl`
+(`spec/next/README.md`), each with what it waits for. A line moves into
+`tests/conformance/next/ledger/t2.jsonl` when the ledger test lists it as
+reached; the new cases' sources are already in `tests/conformance/next/cases/`. The ledger test is not
 changed. Ground of every line: the line's `why`.
 
 The new checker judges range clauses since item 1664. What is left waits as
@@ -302,34 +302,11 @@ follows; each line's verdict and cause are those of run 51188427275.
 | F, certificates the new rules hold | 2 | the active front end judges `apart` | the wiring of C9 (the overlap permission) into the draft front end; the ledger entry of each is replaced, not added |
 | G, a derivation DER-1 does not give | 2 | an instance of a range fact whose guard no literal settles asserts nothing, and DER-1 step 4 does not try its cases | item 1749, which replaces the full case split of that step by bounded probing; its ledger entry is replaced, not added |
 
-### Group A: reject at [REL-6] (3)
-
-```jsonl
-```
-
-### Group B: reject at [REL-5] (5)
-
-```jsonl
-```
-
-### Group C: verdict changes (6)
-
-```jsonl
-```
-
-### Group E: new cases (2)
-
-```jsonl
-```
-
 ### Group F: certificates the new rules hold (2)
 
 Each case's ledger entry stays until the wiring, with the reached rejection and a
-[PAR-3] obligation pair that records the two checkers' verdicts; this line then
-replaces it.
-
-```jsonl
-```
+[PAR-3] obligation pair that records the two checkers' verdicts; its ready line
+then replaces it.
 
 ### Group G: a derivation DER-1 does not give (2)
 
@@ -344,17 +321,15 @@ of such instances. The case's ledger entry holds the reached [REL-6] until item
 `der1-pos-a-guarded-range-fact-after-one-arm-writes`
 is the same gap in one call, a new case; its control is in the ledger.
 
-```jsonl
-```
+## 6. `range4-neg-own-loop-invariant`
 
-## 6. Pending lines (no target yet)
-
-This case is not in the ledger and is owed. A target is written when the named
-text exists; both candidates are given.
-
-| Case | Today | Candidate targets | Waits for |
-| --- | --- | --- | --- |
-| `range4-neg-own-loop-invariant` | reject RANGE-4 | reject PRF-2 as today (the name is found by neither lookup, because [PRF-2]'s lexical lookup finds the invariants of the loops that enclose the step, and the certified loop's own invariant is not one); or the lexical lookup finds the loop's own invariant, `done(i)` then reads the loop's own binder `k` before the loop and the relation is not derived (reject [PRF-1] or [REL-6]) | chapter 11 states whether 'each loop whose header encloses the step' includes the loop whose header holds the step; the sentence can be read both ways (observation of this item) |
+The case names, in a loop's `apart` certificate, that loop's own range
+invariant, which the active RANGE-4 excludes: it admits "a range invariant of a
+loop enclosing the certificate's loop". [PRF-2]'s lexical lookup reads "the
+range invariants of each loop whose header encloses the step", which can also be
+read to include the loop whose header holds the certificate. No decision of the
+redesign changes what a certificate may name, so the entry in `t2.jsonl` keeps
+the rejection, at PRF-2 as the name neither lookup finds.
 
 ## 7. The #211 red line
 

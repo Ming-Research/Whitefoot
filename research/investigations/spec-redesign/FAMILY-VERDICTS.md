@@ -30,7 +30,7 @@ range clauses are not. HOLD-1 is retired in the draft: the 26 HOLD cases are `re
 Each trial commit replaces the selection with a staged one (`TRIAL_STAGE`). It prints one line per function ("decides"
 before, "decided"/"kept" after, the first failure) and appends lines to the ledger files:
 
-- every ready line of the family's records (`T3-READY-LINES.jsonl`, `T4-READY-LINES.jsonl`, the ready lines in
+- every ready line of the family's records (`tests/conformance/next/ready/t3.jsonl`, `tests/conformance/next/ready/t4.jsonl`, the ready lines in
   `T1-TARGETS.md`);
 - the pending lines, entries then out of the ledger because the new checker did not reach them;
 - one line for each implicit manifest case of the family's rules, at its manifest verdict;
@@ -121,7 +121,7 @@ capacity only where the argument is written. Fixed; the entries stay.
 
 ### Lines that moved into the ledger (52)
 
-From `T3-READY-LINES.jsonl` (39): the 26 lines this stage reaches (`inv1-neg-l0-*`, `prf1-*`), and 13 that #796's
+From `tests/conformance/next/ready/t3.jsonl` (39): the 26 lines this stage reaches (`inv1-neg-l0-*`, `prf1-*`), and 13 that #796's
 later merges had already brought within reach (`call4-pos-*`, `fn10-neg-*`, `fn8-neg-*`, `fn9-neg-return-*`,
 `rel1-*`, four `type11-*`). On a commit with the lines but without the selection change the 26 fail and the others pass
 (run 50807671339). Item 891 moved two more of the latter, `fn8-neg-guard-through-rebound-local-holder` and
@@ -226,7 +226,7 @@ rejects.
 ## Witness programs
 
 Each witness is a new case under `tests/conformance/next/cases/` with its control. Where the head reaches it, it is a
-`t3.jsonl` entry; otherwise it is a ready line in `T3-READY-LINES.jsonl`, whose row in `T3-TARGETS.md` says what it
+`t3.jsonl` entry; otherwise it is a ready line in `tests/conformance/next/ready/t3.jsonl`, whose row in `T3-TARGETS.md` says what it
 waits for. A negative case that reaches its rule only through an earlier refusal of its form waits with its positive
 case.
 
