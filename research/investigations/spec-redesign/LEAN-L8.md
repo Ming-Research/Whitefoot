@@ -87,6 +87,7 @@ needs one takes `StateLaws` whole.
 | `layout_stable` | Preserving the tag, part count and each descriptor at its old path preserves the support paths and lookup result, including failure, for a slot, group or measure. | L3, with L6's selector interpretation |
 | `layout_apart` | In one value, two parts that single steps select are one part of one type or lie apart, and neither holds a word a slot, group or measure lookup reads; and a type with elements has neither fields nor payload fields (`layoutApart`). | L3 |
 | `slots_apart` | No slot a row's selector names (`rowSlots`) holds a word a slot, group or measure lookup reads (`slotsApart`). A row may name a slot no subscript selects, as `next` of a window, of which `layout_apart` says nothing. | L3 |
+| `steps_fields`, `steps_payloads` | Every field and every payload field of a type is among the steps to its parts (`partSteps`), so a header's walk over the values below an unknown tail misses none. | L3 |
 | `measure_inside` | A measure is stored in a word inside its value, never as the whole value (`measurePath` is not `[]`), so a call that writes only a measure leaves the value one of its type's range. | L3 |
 | `projection_row_slots` | The elements a row's selector names on the private projection depend only on its length and supplied arguments. | L3 and L6 |
 | `projection_slots` | The private type keeps the element type, has no range or variants and uses logical offsets within the projection. | L3 |
@@ -2554,7 +2555,9 @@ restriction, and the definition would still differ from STATE-5.
 `HeaderVersionReads` states this for every valuation, with the listed parts
 tied to the changed places by a predicate of their own
 (`ChangedPlace.Names`), and `ChangedPlaceCoversRow` that a changed place covers
-every part its entry selects. `StateProof/Header/Places.lean` proves both.
+every part its entry selects. `ChangedPlaceCoversTail` says the same of a write
+below a known prefix, for every path between the two.
+`StateProof/Header/Places.lean` proves all three.
 `Fixtures/PartialWrites.lean` runs `tests/programs/heap_run.wf`, the contents
 one side lacks, every storage row and loops that write through runs. On the
 definitions before this change it fails in each of these parts
