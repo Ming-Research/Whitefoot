@@ -13,7 +13,8 @@
 //! Where statements are judged as overlapped [PAR-1], what one of them
 //! establishes does not hold in the next: a [`Bridge`] at the point where the
 //! next begins gives it the facts from before the first, and one where the
-//! last ends gives what follows the facts each of them ends with.
+//! last ends gives what follows the facts each of them ends with. Nor does a
+//! value one of them writes stand in the next (`State::resume`).
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -367,6 +368,19 @@ impl State<'_> {
         });
         self.bridges[begins.block.index()].sort_by_key(|bridge| bridge.index);
         number
+    }
+
+    /// Gives the member of overlapped statements that begins at `begins` and
+    /// has instructions in `blocks` the values places have at `start`, where
+    /// the first of them begins [PAR-1, STATE-3]. A variable the ones before
+    /// it declare has a value nothing is known of; a reference they declare
+    /// keeps its place, since every use of its name is an access, which
+    /// conflicts with the declaration. Only where nothing after the members is
+    /// read, and before the walk goes over this one.
+    pub(crate) fn resume(&mut self, start: Point, begins: Point, blocks: &HashSet<usize>) {
+        let form = self.form;
+        let storage = |root: IrRootId| matches!(form.analysis.roots[root.index()].key, IrRootKey::Storage(_));
+        self.graph.resume(form, (start, begins), blocks, storage);
     }
 
     /// Gives what follows overlapped statements at `after` the facts each of

@@ -19,6 +19,16 @@
 //! of what is around it stands there, so nothing a member before establishes
 //! was ever a fact of the copy, nor chose a value in it.
 //!
+//! The values a statement of a run writes are not those the next one has
+//! either: an obligation may read a place without an access, a length to
+//! bound a subscript or what a callee requires, so no conflict refuses it.
+//! Where the walk ends with a layer's members each begins with the values from
+//! before the first. Where it goes on after them, for a separation a layer
+//! around them rests on, what follows reads what each of them wrote, so there
+//! they have the values they have in order; their obligations were judged
+//! without, and a member whose obligations and accesses need no other member
+//! computes the same overlapped as in order.
+//!
 //! A copy holds no fact that the walk of the whole function in order does not,
 //! so where that walk found the facts not contradictory no walk of a member
 //! asks again, however many layers are around it. A function where few
@@ -191,8 +201,10 @@ impl<'f> Alone<'_, 'f> {
         }
     }
 
-    /// Gives `state` the facts the members of `cut` begin and end with.
-    fn cut(&self, state: &mut State<'f>, cut: &Cut) -> Result<(), StateFailure> {
+    /// Gives `state` the facts the members of `cut` begin and end with, and
+    /// the values they begin with where `over`, the statements to be walked,
+    /// are those members and no more.
+    fn cut(&self, state: &mut State<'f>, cut: &Cut, over: Option<&[IrRegionId]>) -> Result<(), StateFailure> {
         let Layer::Run(members) = &cut.layer else {
             return Ok(());
         };
@@ -206,6 +218,11 @@ impl<'f> Alone<'_, 'f> {
         for member in &members[1..] {
             let at = begins(member)?;
             bridges.push((at.block, state.withhold(start, at)));
+            if over == Some(members.as_slice())
+                && let Some(extent) = self.tree.extent(state, &[*member])
+            {
+                state.resume(start, at, &extent.blocks());
+            }
         }
         if let Some(after) = self.tree.extent(state, members).and_then(|extent| extent.after) {
             state.rejoin(&bridges, after);
@@ -231,7 +248,7 @@ impl<'f> Alone<'_, 'f> {
         loop {
             let mut state = copied(&walked.start.state);
             for cut in walked.cuts {
-                self.cut(&mut state, cut)?;
+                self.cut(&mut state, cut, Some(over))?;
             }
             let Some(extent) = self.tree.extent(&state, over) else {
                 return Err(StateFailure("members with nothing to walk are judged alone".to_owned()));
@@ -268,7 +285,7 @@ impl<'f> Alone<'_, 'f> {
     ) -> Result<(), StateFailure> {
         let mut state = copied(&walked.start.state);
         for cut in walked.cuts {
-            self.cut(&mut state, cut)?;
+            self.cut(&mut state, cut, over)?;
         }
         let extent = match over {
             Some(over) => self.tree.extent(&state, over),
@@ -290,8 +307,9 @@ impl<'f> Alone<'_, 'f> {
         })
     }
 
-    /// Statements walked one after another, each from the facts before the
-    /// first, for as long as `judge` accepts one: how many were accepted.
+    /// Statements walked one after another, each from the facts and values
+    /// before the first, for as long as `judge` accepts one: how many were
+    /// accepted.
     /// `judge` is asked of each once it was walked, with those before it.
     pub(super) fn run(
         &self,
@@ -320,6 +338,7 @@ impl<'f> Alone<'_, 'f> {
                 };
                 if position > 0 {
                     state.withhold(start, begins);
+                    state.resume(start, begins, &extent.blocks());
                 }
                 blocks.extend(extent.blocks());
                 state.form_within(blocks.clone());
