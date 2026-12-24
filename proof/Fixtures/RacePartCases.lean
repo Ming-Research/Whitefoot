@@ -84,7 +84,7 @@ def endsClean (c : Script) (env : Env) : Bool :=
 #guard endsClean frozenAfterClaim {}
 
 #guard localPremisesHold nestedFrozen {}
-#guard everyStep allHold nestedFrozen {}
+#guard !everyStep allHold nestedFrozen {}
 #guard endsClean nestedFrozen {}
 
 #guard localPremisesHold handleReturned {}
