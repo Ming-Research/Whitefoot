@@ -1181,6 +1181,22 @@ AlikeRespectsSteps L12 open
 # #833 ConcurrencyProof/Serial.lean
 SerialMatchesInOrder L12 open
 
+# What the seven share, ConcurrencyProof/SerialShared.lean
+LowerLocal L12 proved lowerLocal
+SitesApart L12 proved sitesApart
+RelatedByRegion L12 proved relatedByRegion
+OutsideKeepsOpen L12 proved outsideKeepsOpen
+OutsideKeepsBelow L12 proved outsideKeepsBelow
+OutsideRow L12 proved outsideRow
+OutsideStepLowers L12 proved outsideStepLowers
+SerialTurnKept L12 proved serialTurnKept
+MemberStands L12 proved memberStands
+MemberRowLowers L12 open
+MemberPendingLowers L12 open
+MemberCleanupLowers L12 open
+MemberRunsExtend L12 open
+MemberEffect L12 open
+
 # The seven parts of `SerialMatchesInOrder` between two adjacent levels of
 # nesting (`ConcurrencyProof/SerialLevels.lean`), one in each file
 # ConcurrencyProof/SerialRows.lean

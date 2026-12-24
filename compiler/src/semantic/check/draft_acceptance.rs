@@ -2,7 +2,8 @@
 //! answers may decide a function. These cover subscript bounds [OP-4],
 //! in the body or in a requirement, a postcondition or an invariant of the
 //! function [REL-6] or a step of its certificates [PRF-1], operation and
-//! conversion domains [OP-17], range formation [REF-4],
+//! conversion domains [OP-17], range formation [REF-4], places that may
+//! overlap [EFF-5, OP-11, REF-2],
 //! written call requirements and postconditions, and loop header and local
 //! invariants, a local invariant's certificate included [REL-6, PRF-1,
 //! PRF-2], and the clauses among them without a record, the range clauses
@@ -48,9 +49,11 @@
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
+use super::references::{self, InvalidationEvent};
 use super::{CheckStop, TypeContext, repairs};
 use crate::{NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;
+use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
@@ -58,8 +61,8 @@ use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
-use crate::semantic::kernel::sources::{Answer, Drafted, ExitAnswer, OwedBy, Slot, Sources};
-use crate::semantic::model::CheckedFunction;
+use crate::semantic::kernel::sources::{Answer, Claim, Drafted, ExitAnswer, OwedBy, Slot, Sources, separations};
+use crate::semantic::model::{CheckedFunction, CheckedSeparationJudgment};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::range_judgment::{RangeJudgment, for_each_call};
 use crate::semantic::{
@@ -158,6 +161,20 @@ impl TypeContext<'_> {
                 Err(stop) => stop,
             }));
         }
+        // The rules give every place such a judgment compares, so one the new
+        // checker's state does not name leaves no verdict to give: the active
+        // checker answers other questions.
+        if let Some(Ok(sources)) = run.map(|run| &run.sources)
+            && let Some(site) = separations::unresolved(sources)
+        {
+            return Some(Err(match self.declarations.node_location(site) {
+                Ok(node) => CheckStop::Unsupported(SemanticUnsupported {
+                    feature: UnsupportedSemanticFeature::UnresolvedPlace,
+                    node,
+                }),
+                Err(stop) => stop,
+            }));
+        }
         // [REL-3, INV-2] the active checker formed a record of a type's
         // invariant that the carried set does not owe at the record's site:
         // one of the two is wrong, so no verdict is given.
@@ -196,7 +213,9 @@ impl TypeContext<'_> {
                 );
             }
         };
-        if !sources.unrecorded.is_empty() || sources.answers.len() != function.obligations.len() {
+        if !sources.unrecorded.is_empty()
+            || !separations::unrecorded(function).is_empty()
+            || sources.answers.len() != function.obligations.len() {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
         }
         let Some(failure) = first_failure(function, sources) else {
@@ -209,7 +228,7 @@ impl TypeContext<'_> {
         }
         Some(match failure {
             None => Ok(()),
-            Some(failure) => match self.draft_issue(function, &failure) {
+            Some(failure) => match self.draft_issue(function, sources, &failure) {
                 Ok(issue) => Err(CheckStop::source_issue(issue)),
                 Err(stop) => Err(stop),
             },
@@ -350,7 +369,14 @@ impl TypeContext<'_> {
         let Ok(sources) = &self.draft_runs.get(&function.id).ok_or(Kept::NoRun)?.sources else {
             return Err(Kept::StateFailure);
         };
-        if let Some((record, _)) = sources.unanswered.first() {
+        // A question the draft has no rule for waits on the active checker's
+        // answer alone.
+        if let Some((record, _)) = sources.unanswered.iter().find(|(record, _)| {
+            function
+                .obligations
+                .get(*record as usize)
+                .is_none_or(|entry| !undrafted(obligations::kind(function, entry)))
+        }) {
             return Err(Kept::Unanswered(*record));
         }
         if !sources.unformed.is_empty() {
@@ -387,7 +413,7 @@ impl TypeContext<'_> {
         for (index, record) in function.obligations.iter().enumerate() {
             match obligations::kind(function, record) {
                 kind if decides(kind) => continue,
-                RecordKind::Other => {}
+                kind if undrafted(kind) => {}
                 _ => return Err(Kept::NotJudged(index)),
             }
             match &record.subject {
@@ -430,9 +456,12 @@ impl TypeContext<'_> {
 
     /// The rejection of one goal the new checker does not prove, at the
     /// construct that owes it, with its payload and repair.
-    fn draft_issue(&self, function: &CheckedFunction, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
+    fn draft_issue(&self, function: &CheckedFunction, sources: &Sources, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
         if let Some(rejection) = failure.certificate {
             return self.certificate_issue(rejection);
+        }
+        if failure.kind.separation() {
+            return self.separation_issue(function, sources, failure);
         }
         let payload = failure
             .answer
@@ -466,7 +495,13 @@ impl TypeContext<'_> {
             | RecordKind::AtomicExit => {
                 return self.undischarged_relation(function, failure, payload, location, disposition, mechanical_fix);
             }
-            RecordKind::CertificateBounds | RecordKind::Other => return Err(SemanticCompilerFailure::ObligationContract.into()),
+            RecordKind::CertificateBounds
+            | RecordKind::CallSeparation
+            | RecordKind::ExchangeSeparation
+            | RecordKind::ReferencePreservation
+            | RecordKind::HeldSeparation
+            | RecordKind::AtomicTargets
+            | RecordKind::Condition => return Err(SemanticCompilerFailure::ObligationContract.into()),
         };
         Ok(SemanticIssue {
             rule,
@@ -476,6 +511,64 @@ impl TypeContext<'_> {
                 disposition: Some(disposition),
                 mechanical_fix,
             },
+            request: None,
+        })
+    }
+
+    /// The rejection of a judgment of places the new checker does not prove
+    /// [EFF-5, OP-11, REF-2], by the pair of them it kept as open.
+    fn separation_issue(
+        &self,
+        function: &CheckedFunction,
+        sources: &Sources,
+        failure: &Failure<'_>,
+    ) -> Result<SemanticIssue, CheckStop> {
+        let missing = SemanticCompilerFailure::ObligationContract;
+        let (Owed::Record(record), Claim::Separation(number)) = (failure.owed, &failure.answer.goal.claim) else {
+            return Err(missing.into());
+        };
+        let judgment = function.separations.get(*number as usize).ok_or(missing)?;
+        let open = match sources.separations.get(*number as usize) {
+            Some(Some(Ok(settled))) => settled.open.as_ref().ok_or(missing)?,
+            _ => return Err(missing.into()),
+        };
+        let kind = match &judgment.judgment {
+            CheckedSeparationJudgment::Call { exchange, names, .. } => SemanticIssueKind::UndischargedCallSeparation {
+                residual: open
+                    .form
+                    .render(&self.render_open_place(&open.left, names)?, &self.render_open_place(&open.right, names)?),
+                mechanical_fix: if *exchange {
+                    repairs::EXCHANGE_SEPARATION
+                } else {
+                    repairs::call_separation(open.form, open.one_argument)
+                }
+                .to_owned(),
+            },
+            CheckedSeparationJudgment::Preserved { happened, .. } => {
+                let ObligationSubject::Source {
+                    family: ObligationFamily::ReferencePreservation(query),
+                    ..
+                } = record.subject
+                else {
+                    return Err(missing.into());
+                };
+                let used = function
+                    .call_separations
+                    .get(query as usize)
+                    .and_then(|question| question.reference_use.as_ref())
+                    .ok_or(missing)?;
+                SemanticIssueKind::InvalidReferenceUse {
+                    binder: used.binder.clone(),
+                    event: if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened },
+                    mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
+                }
+            }
+            CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => return Err(missing.into()),
+        };
+        Ok(SemanticIssue {
+            rule: record.rule,
+            location: self.declarations.node_location(&record.site)?,
+            kind,
             request: None,
         })
     }
@@ -693,7 +786,8 @@ fn relation_of(record: &ObligationRecord) -> Option<(RelationPlace, NodePath)> {
 /// the draft's rules: an operation's domain, a subscript's bounds in the
 /// body, in a requirement, a postcondition or an invariant of the function
 /// or in a certificate's step, whose certificate answers it [PRF-1], a range
-/// formation, a call's written requirement, a written postcondition, a loop
+/// formation, two places that may overlap [EFF-5, OP-11, REF-2], a call's
+/// written requirement, a written postcondition, a loop
 /// header's invariant [STATE-5], a local invariant with its certificate
 /// [PRF-1] and an invariant a type carries [INV-2], whose member of the
 /// walk's list answers its record.
@@ -715,12 +809,28 @@ const fn decides(kind: RecordKind) -> bool {
         | RecordKind::Postcondition
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
+        | RecordKind::CallSeparation
+        | RecordKind::ExchangeSeparation
+        | RecordKind::ReferencePreservation
         | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
         | RecordKind::AtomicExit => true,
-        RecordKind::RelationBounds(RelationPlace::TypeInvariant) | RecordKind::Other => false,
+        RecordKind::RelationBounds(RelationPlace::TypeInvariant)
+        | RecordKind::HeldSeparation
+        | RecordKind::AtomicTargets
+        | RecordKind::Condition => false,
     }
+}
+
+/// Whether the active checker alone answers a record of `kind`, which the new
+/// checker's verdict then rests on: a condition, or a question about places
+/// no rule of the draft asks [HOLD-1, SHARE-2].
+const fn undrafted(kind: RecordKind) -> bool {
+    matches!(
+        kind,
+        RecordKind::Condition | RecordKind::HeldSeparation | RecordKind::AtomicTargets
+    )
 }
 
 /// The disposition a payload states.
@@ -812,7 +922,8 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
     }
     // [REL-3, REL-6] a call owes its requirements in written order, though the
     // walk judges the ones without a record after the others: they stand where
-    // the first of them was judged, by their clauses.
+    // the first of them was judged, by their clauses. The records of one
+    // judgment of places share its answer and its order, and stay as listed.
     let mut calls: HashMap<&NodePath, usize> = HashMap::new();
     for failure in &body {
         if let Some((site, _)) = failure.called() {
