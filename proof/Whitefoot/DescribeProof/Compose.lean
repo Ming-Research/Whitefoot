@@ -313,7 +313,7 @@ theorem piecesDescribe : PiecesDescribe := by
       rows := rows others R w permits src env h free m prior so
       objects := objects others rows R w permits src env h free m prior so
       reads := reads R w permits src env h free m prior so
-      enters := enters others rows reads R w permits src env h free m prior so
+      enters := enters covered formed others rows reads R w permits src env h free m prior so
       joins := joins formed others rows R w permits src env h free m prior so }
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_

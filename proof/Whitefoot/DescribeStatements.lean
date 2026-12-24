@@ -1,5 +1,5 @@
 import Whitefoot.SafetyPremises
-import Whitefoot.StateReading
+import Whitefoot.StateCallsAgree
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -387,7 +387,12 @@ variable {R : Reader}
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
-derivation; and what the other chapters' statements take. -/
+derivation; and what the other chapters' statements take. `callsRead` says that
+chapter 9's boundaries are those of the source, one map giving each of its
+types the setting's: without it EFF-5's judgment says nothing of the calls the
+symbolic code compares. `lengths` is the limit on lookups beside a length
+(`LookupLengthsRead`), which #1997 removes; only the proofs of
+`ReturnsKeepStore` and `InPlaceCallsDescribed` may use it. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
@@ -398,6 +403,9 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   calls : CallPremises w src env
   contexts : ContextPremises w src env
   rows : RowPremises (R := R) src env
+  callsRead : ∃ tyOf : R.CallTy → (R.setting src).Ty,
+    CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
+  lengths : LookupLengthsRead (R.source src) (R.functions src) = true
 
 /-- What a piece takes of one execution that reaches no parallel group: every
 machine before the newest is described. -/
@@ -606,9 +614,12 @@ structure EntersAndReturns (R : Reader) (src : SourceProgram) (env : Env) (m : M
 
 /-- Entries and returns, where a callee's row reaches its ends as `RowTakesActs`
 says, other sources keep what a state reads, and the clauses' reads are
-available. -/
+available. The requirements hold at an entry because the caller's state, which
+derives them, covers the call, and the postconditions at a return because the
+callee's covers its end: so a run is covered (`StepStaysCovered`) by code that
+is formed (`AcceptedCodeFormed`). -/
 def EntriesAndReturns : Prop :=
-  OthersAndAtomic → RowTakesActs → ClauseReadsAvailable → EveryDescribed EntersAndReturns
+  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs → ClauseReadsAvailable → EveryDescribed EntersAndReturns
 
 /-! ## Piece 4: joins and headers (#1913) -/
 
