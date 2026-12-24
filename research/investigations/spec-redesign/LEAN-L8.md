@@ -3573,9 +3573,10 @@ derived for that point covers each, a point with no state covering none.
 It and `arrivalsOf` read an execution's machines from its start through
 `fromStart`, `Execution` listing them newest first, take each activation's
 entry store and the edges its joins took from one pass over the machines,
-`arrivalRecords`, keyed by strand and activation, and place a root that
-stands for what a reference refers to where that reference points
-(`placesAt`). `ReadyArrivalsProof.lean` proves three closed statements,
+`arrivalRecords`, keyed by strand and activation, and place each root by
+`placesAt`: a reference parameter's referent where that reference pointed
+at the activation's entry, and what an atomic statement's binding refers to
+where the binding points at the arrival. `ReadyArrivalsProof.lean` proves three closed statements,
 listed with part L8: `ArrivalReady`, each arrival is a ready strand of its
 machine; `ReadySinceArrival`, each ready strand arrived at its frame at
 some step and its record has not changed since, a repeated arrival
@@ -3954,8 +3955,13 @@ the witness's: the state reads it off the reference (`extent`).
 read [MSR-1, OP-15]: a constant of its type, the number of elements of a run,
 or a word below the place. The row reads only that word, or the reference to
 the run, and never the whole value. `Act.measureAt` reads a constant or a
-word along a place, `Act.lengthOf` the length of the run a reference value
-names, and `Act.measure` a measure of a value already read. A formation
+word along a place, `Act.measureThrough` one along what a reference value
+names, and `Act.lengthOf` the length of the run it names. Where a function's
+row names only the measure, as `reads(h.cells.len)` does, no read of the whole
+value is the version's, so both ask whether the measure is
+(`State.measureKnown`) and take it of a private value that no name of the
+program has. Below a reference this is asked at each place the reference may
+name; an element of a run still needs the run's own place known. A formation
 publishes that the run's length is `hi - lo`, so a state derives the length
 from its facts of the endpoints. Two reads of one measure in one version are
 one value.
@@ -4003,9 +4009,6 @@ store, and a handle that is not released.
   know, `&x^.cells[lo..hi]` where a loop binds `x` again, has no edge:
   `runSource` needs the array's root and path, and only a slice of a run takes
   them from a reference value.
-- `h^.len` in a function whose row names only the length of what `h` was
-  first bound to is not formed once `h` is bound to another parameter: the
-  code then reads the whole value the reference names.
 
 ### Calls, references and scope ends
 

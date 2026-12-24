@@ -69,9 +69,11 @@ structure TypeDecls where
   steps through anything else is taken as a write of the whole referent
   [EFF-1]. -/
   writes : List (String × List (String × List String)) := []
-  /-- Each function with the reference parameters its effect row reads below,
-  each taken as a read of the whole referent [EFF-1]. -/
-  reads : List (String × List String) := []
+  /-- Each function with what its effect row reads: a reference parameter, the
+  fields' names on the way to the place below its referent, and the measure of
+  that place where the entry ends in one. An entry that steps through anything
+  else is taken as a read of the whole referent [EFF-1]. -/
+  reads : List (String × List (String × List String × Option String)) := []
 
 /-- A field's index among declared fields, with its type. -/
 def fieldAmong (fs : List (String × Whitefoot.Ty)) (f : String) : Option (Nat × Whitefoot.Ty) :=
@@ -240,11 +242,20 @@ def typeDeclsOf (tree : Tree) : TypeDecls :=
     | [")"] => some []
     | "." :: f :: rest => if structs.any (·.2.any (·.1 == f)) then (fieldSteps rest).map (f :: ·) else none
     | _ => none
+  let whole := fun (rest : List String) => (fieldSteps rest).getD []
+  -- `len`, where no field has that name, is the measure of the place before it.
+  let measured := fun (rest : List String) =>
+    let before := rest.take (rest.length - 3)
+    if rest.drop before.length == [".", "len", ")"] && !structs.any (·.2.any (·.1 == "len")) then
+      match fieldSteps (before ++ [")"]) with
+      | some fs => (fs, some "len")
+      | none => ([], none)
+    else (whole rest, none)
   let effects := fun (kind : String) => (decls.filter (·.prod == "fn_decl")).map fun f =>
     ((readFn f).name, (((f.kids.find? (·.prod == "effects")).toList.flatMap Tree.kids).filterMap fun e =>
       match e.prod, e.tokens.map (·.text) with
-      | "effect", k :: _ :: x :: rest => if k == kind then some (x, (fieldSteps rest).getD []) else none
-      | _, _ => none).eraseDups)
+      | "effect", k :: _ :: x :: rest => if k == kind then some (x, rest) else none
+      | _, _ => none))
   { structs := structs ++ (decls.filter (·.prod == "fn_decl")).filterMap fun f =>
       match resultTys f with
       | fs@(_ :: _ :: _) => some (s!"({(readFn f).name})", fs)
@@ -254,8 +265,8 @@ def typeDeclsOf (tree : Tree) : TypeDecls :=
         (typeName v.kids, match v.kids.find? (·.prod == "vfield_list") with
           | some fl => fields fl.kids "vfield"
           | none => [])),
-    writes := effects "writes",
-    reads := (effects "reads").map fun (f, es) => (f, (es.map (·.1)).eraseDups) }
+    writes := (effects "writes").map fun (f, es) => (f, (es.map fun (x, rest) => (x, whole rest)).eraseDups),
+    reads := (effects "reads").map fun (f, es) => (f, (es.map fun (x, rest) => (x, measured rest)).eraseDups) }
 
 /-- The parameters a `fn_decl` node declares, with their types; a reference
 to a run of integers by the run's type, and one to a type `refTy` has no

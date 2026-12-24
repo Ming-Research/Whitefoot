@@ -1317,11 +1317,11 @@ def sigM : EntrySig cxI :=
 
 def base : CxI := stateAtEntry cxI sigM
 def two : CxI :=
-  (base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1",
-    .measure "lenA" "A" "len"]).addFact "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
+  ((base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1"]).measureOf
+    "lenA" "A" "len").addFact "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
 def three : CxI :=
-  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2",
-    .measure "lenB" "B" "len"]).addFact "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
+  ((base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2"]).measureOf
+    "lenB" "B" "len").addFact "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
 def joined : CxI := join cxI "J" base [two, three]
 
 /-- The names of a state's measure values. -/
@@ -1358,12 +1358,12 @@ def sigP : EntrySig cxI :=
 
 def base : CxI := (stateAtEntry cxI sigP).applyAll [.lit "zero" (u 0) u64]
 def two : CxI :=
-  (base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "rows" [.index "zero"] (.value "A") "rows1",
-    .read "rowA" "rows" [.index "zero"], .measure "lenA" "rowA" "len"]).addFact
+  ((base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "rows" [.index "zero"] (.value "A") "rows1",
+    .read "rowA" "rows" [.index "zero"]]).measureOf "lenA" "rowA" "len").addFact
     "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
 def three : CxI :=
-  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "rows" [.index "zero"] (.value "B") "rows2",
-    .read "rowB" "rows" [.index "zero"], .measure "lenB" "rowB" "len"]).addFact
+  ((base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "rows" [.index "zero"] (.value "B") "rows2",
+    .read "rowB" "rows" [.index "zero"]]).measureOf "lenB" "rowB" "len").addFact
     "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
 def joined : CxI := join cxI "J" base [two, three]
 
@@ -1402,7 +1402,7 @@ def sigQ : EntrySig cxI :=
     contract := { params := ["xs", "i"], result := "result", requires := [], ensures := [] }, ctx := {} }
 
 def atFork : CxI :=
-  (stateAtEntry cxI sigQ).applyAll [.read "vi" "i" [], .read "vxs" "xs" [], .measure "len0" "vxs" "len"]
+  ((stateAtEntry cxI sigQ).applyAll [.read "vi" "i" [], .read "vxs" "xs" []]).measureOf "len0" "vxs" "len"
 def base : CxI :=
   ((atFork.addFact "low" [] (.rel (.cmp .le (n "vi") (lit 4))) .branch).addFact
     "cap" [] (.rel (.cmp .le (n "len0") (lit 6))) .branch).addFact
@@ -1410,8 +1410,8 @@ def base : CxI :=
 def shrink : CxI :=
   base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1"]
 def reset : CxI :=
-  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2",
-    .measure "lenB" "B" "len", .own "z" u64, .write "i" [] (.value "z") "i1"]).addFact
+  (((base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2"]).measureOf
+    "lenB" "B" "len").applyAll [.own "z" u64, .write "i" [] (.value "z") "i1"]).addFact
     "small" [] (.rel (.cmp .le (n "z") (lit 2))) .branch
 def joined : CxI := join cxI "J" base [shrink, reset]
 
@@ -1426,7 +1426,7 @@ def joined : CxI := join cxI "J" base [shrink, reset]
 
 /-- The first input with the `len` of the array it wrote read too: every
 input reads the measure, so it is a place with a joined value. -/
-def shrinkRead : CxI := shrink.applyAll [.measure "lenA" "A" "len"]
+def shrinkRead : CxI := shrink.measureOf "lenA" "A" "len"
 def joinedRead : CxI := join cxI "J" base [shrinkRead, reset]
 
 #guard (measures joinedRead).contains "J xs value.len"
@@ -3200,10 +3200,10 @@ def rowsB : Owned := .fullArray [arrV [1, 2, 3]]
 
 def base : CxI := (stateAtEntry cxI sigU).applyAll [.read "vi" "i" []]
 def wroteA : CxI := base.applyAll [.lit "A" rowsA (T.arr (T.arr u64)), .write "rows" [] (.value "A") "rows1"]
-def readA : CxI := wroteA.applyAll [.read "rowA" "rows" [.index "vi"], .measure "lenA" "rowA" "len"]
+def readA : CxI := (wroteA.applyAll [.read "rowA" "rows" [.index "vi"]]).measureOf "lenA" "rowA" "len"
 def afterK : CxI := join cxI "K" wroteA [readA, wroteA]
 def wroteB : CxI := base.applyAll [.lit "B" rowsB (T.arr (T.arr u64)), .write "rows" [] (.value "B") "rows2"]
-def readB : CxI := wroteB.applyAll [.read "rowB" "rows" [.index "vi"], .measure "lenB" "rowB" "len"]
+def readB : CxI := (wroteB.applyAll [.read "rowB" "rows" [.index "vi"]]).measureOf "lenB" "rowB" "len"
 def afterL : CxI := join cxI "L" wroteB [readB, wroteB]
 def joined : CxI := join cxI "J" base [afterK, afterL]
 
@@ -7306,6 +7306,37 @@ def content (x : String) := contentIn (evalAll setting v st) (st.canon x)
 def later := st.applyAll [.lit "new" window T.wordStorage, .write "xs" [] (.value "new") "xs1", .measureAt "l" "xs" [] "len"]
 #guard later.WellFormed && later.canon "l" != later.canon "n"
 
+/-! Where a function's row names only one measure of what its parameter `p`
+refers to, that measure is read through a reference value, and neither the
+whole value nor another measure is [EFF-1, STATE-6]. -/
+
+def named (path : SPath) : StateSetting :=
+  { setting with
+    rowPaths := fun _ x => if x == "p" then [{ path, selection := .measure "len" }] else []
+    payloadField := fun (t : T) v f => if t == T.insn && v == "Branch" && f == "t" then some (0, T.wordStorage) else tPayloadField t v f }
+def entered (path : SPath) (ty : T) : State (named path) :=
+  stateAtEntry (named path) { fn := "f", params := [("p", T.ref ty, true)], ctx := {}
+                              contract := { params := ["p"], result := "result", requires := [], ensures := [] } }
+def ofLen {path : SPath} (ref m : String) : Act (named path) := .measureThrough "n" ref [] m
+def held {path : SPath} (st : State (named path)) (w : Owned) (x : String) : Option Held :=
+  contentIn (evalAll (named path) { v with base := fun y => if y == entryVerName "p^" then some w else none } st) (st.canon x)
+
+def whole := entered [] T.wordStorage
+#guard whole.WellFormed && (ofLen "&p" "len").formedIn whole && !(ofLen "&p" "cap").formedIn whole
+#guard !(Act.readThrough "w" "&p" []).formedIn whole
+#guard (whole.perform (ofLen "&p" "len")).WellFormed && sameHeld (held (whole.perform (ofLen "&p" "len")) window "n") (some (o 2))
+-- The same length read twice is one value, and one read after a write another.
+def twice := whole.applyAll [ofLen "&p" "len", .measureThrough "again" "&p" [] "len", .lit "new" window T.wordStorage,
+  .write "p^" [] (.value "new") "p1", .measureThrough "after" "&p" [] "len"]
+#guard twice.WellFormed && twice.canon "again" == twice.canon "n" && twice.canon "after" != twice.canon "n"
+
+-- A payload binder's reference to a stored part, of which only the length is known.
+def payloadPath : SPath := [.payload "Branch" "t"]
+def bound := (entered payloadPath T.insn).perform (.refPart "c" "&p" payloadPath (T.ref T.wordStorage))
+#guard bound.WellFormed && (ofLen "c" "len").formedIn bound && !(ofLen "c" "cap").formedIn bound
+#guard !(Act.readThrough "w" "c" []).formedIn bound && (bound.perform (ofLen "c" "len")).WellFormed
+#guard sameHeld (held (bound.perform (ofLen "c" "len")) (.agg true 1 (Parts.ofList [some window, some (u 6)])) "n") (some (o 2))
+
 end StoredMeasures
 
 /-! ## A root name without a version, and a value used as a version -/
@@ -8006,14 +8037,14 @@ open EqualExtents
 def layer (st : Cx) (j : String) : Cx × Bool :=
   let p := j ++ "p"
   let size := j ++ "size"
-  let reads : List (Act cx) := [.read p "r" [], .measure size p "len"]
-  let base := st.applyAll reads
+  let reads : List (Act cx) := [.read p "r" []]
+  let base := (st.applyAll reads).measureOf size p "len"
   let cuts : List (List (Act cx)) := ["i0", size].map fun hi =>
     let x := j ++ hi
     [Act.formRange x (x ++ "len") "xs" [] refTy (slice "i0" hi (some p)) (n hi),
      .write "r" [] (.value x) (x ++ "ver")]
   let arms := cuts.map base.applyAll
-  (join cx j base arms, st.actsFormed reads && cuts.all base.actsFormed && joinFormed j base arms)
+  (join cx j base arms, st.actsFormed reads && base.WellFormed && cuts.all base.actsFormed && joinFormed j base arms)
 
 def a1 := layer ReboundRange.seed "A"
 def a2 := layer a1.1 "B"
