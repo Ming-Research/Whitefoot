@@ -1,8 +1,9 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.ChildQueue
 import Whitefoot.ConcurrencyProof.HeldApart
+import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.ConcurrencyProof.JoinChildWalk
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.ObjectRoots
 import Whitefoot.ConcurrencyProof.ReplaySteps
@@ -247,7 +248,7 @@ theorem lifeStep {o : ObjId} {r : Option Place} (h : endOfLife m s o r = .ok (n,
   have dead : ∀ (ob : Obj) (ks : List EvKind), m.obj? o = some ob →
       ((m.setObj o { ob with live := false }).emit s ks).obj? o = some { ob with live := false } := by
     intro ob ks found
-    rw [ChildWalk.obj?_emit, ChildWalk.obj?_setObj_self, found]
+    rw [HeldLive.obj?_emit, HeldLive.obj?_setObj_self, found]
     rfl
   unfold endOfLife at h
   split at h
@@ -274,7 +275,7 @@ theorem lifeStep {o : ObjId} {r : Option Place} (h : endOfLife m s o r = .ok (n,
             · cases h
             · cases h
               refine ⟨?_, by simp, fun W root receiver => ?_⟩
-              · rw [ChildWalk.obj?_emit, kept]
+              · rw [HeldLive.obj?_emit, kept]
                 exact dead ob _ found
               · refine Log.trans (Log.emit (m := m.setObj o { ob with live := false }) (by rfl) s
                   [.endOfLife o true] (quiet (by simp))) (Log.emit (by rfl) _ _ ?_)
@@ -356,8 +357,8 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
           fun good o d hq => ?_
         change _ ∈ more ++ st.pending at hq
         rcases List.mem_append.mp hq with new | old
-        · have none : some d = none := ChildWalk.releaseOwes (r := x.reach) hr _ new
-          cases none
+        · obtain ⟨_, e⟩ := ChildEvents.release_pending hr _ new
+          cases e
         · exact rest good o d old
     | endOfLife o rcv =>
       cases hr : endOfLife a st.id o rcv with
