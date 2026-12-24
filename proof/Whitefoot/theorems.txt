@@ -1196,6 +1196,7 @@ MemberRowLowers L12 open
 MemberPendingLowers L12 open
 MemberCleanupLowers L12 open
 MemberRunsExtend L12 open
+MemberLevelRebuilt L12 open
 MemberEffect L12 open
 
 # The seven parts of `SerialMatchesInOrder` between two adjacent levels of

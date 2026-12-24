@@ -7,7 +7,7 @@ import Fixtures.SerialOwed
 `Whitefoot/ConcurrencyProof/SerialShared.lean` states what the seven parts use
 of a site put back on its starter's stack. `sharedReport` walks the pairs of
 machines `levelReport` walks and asks each statement at every pair and at every
-serial step from it. It gives how often each was asked, so a guard also says
+serial step from it. It gives what each was asked of, so a guard also says
 that a statement was not met for want of a case, or the first failure. The last
 guards make one input of the member's comparisons wrong and ask for the failure.
 -/
@@ -18,6 +18,8 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyC
   Probe.ConcurrencyLemmas Probe.MemberSteps Probe.NestingLevels
 
 variable {C P : Type} [Code C P] [BEq P]
+
+deriving instance DecidableEq for Kernel.HeldShape
 
 /-! ## Regions -/
 
@@ -108,7 +110,50 @@ def outsideRowB (c : C) (m n : Machine P) (os : List (LevelSite P)) (x : Strand 
         os.all fun o => storesAt (regionB o) (actRegionB o) n.store above &&
           storesAt (regionB o) (actRegionB o) m.store below
 
-/-- `Machine.Placed` decided. -/
+/-! ### Two stores beside each other -/
+
+/-- The paths of a value: each part, a vacant one included. -/
+partial def pathsOf : Owned → List Path
+  | .agg _ _ ps => [] :: ps.toList.zipIdx.flatMap fun (w, i) => under i w
+  | .keyed s => [] :: (s.cells 0).flatMap fun (i, _) => under i (s.get i)
+  | _ => [[]]
+where
+  under (i : Nat) : Option Owned → List Path
+    | some w => (pathsOf w).map (i :: ·)
+    | none => [[i]]
+
+/-- The places under the roots of a store. -/
+def placesOf (s : Store) : List Place :=
+  s.roots.flatMap fun (r, h) => match h with
+    | .owned w => (pathsOf w).map (Place.mk r)
+    | _ => [⟨r, []⟩]
+
+/-- `PlaceProjects` decided. -/
+def projectsB (s : Store) (p : Place) (t : Store) (q : Place) : Bool :=
+  s.placeExists p == t.placeExists q && Probe.ConcurrencyLemmas.heldSame (s.get? p) (t.get? q)
+
+/-- `MemberSite.Beside` decided. -/
+def besideB (b : MemberSite P) (z : StrandId) (base : Store) (acts : List ActId) (log : List Access)
+    (freed : Option Root) (below alone : Store) : Bool :=
+  let copyOf : Root → Bool
+    | .binding a name => a == (z, 0) && name.startsWith copyPrefix
+    | _ => false
+  let own : Root → Bool
+    | .binding a _ => acts.contains a
+    | _ => false
+  (((List.range b.cells.length).zip b.cells).all fun (i, cl) =>
+      projectsB below (b.starter.reached cl.cell) alone (copyPlace (z, 0) i)) &&
+    storesAt (fun r => own r && !copyOf r) acts.contains below alone &&
+    below.roots.all (fun (r, _) => !copyOf r) &&
+    log.all (fun x => projectsB below (b.onStack z x.place) alone x.place) &&
+    (placesOf below ++ placesOf base).all (fun p => own p.root || freed == some p.root ||
+      (log.any fun x => x.writes && (b.onStack z x.place).covers p) || below.observe p == base.observe p) &&
+    storesAt (fun _ => false) (!acts.contains ·) below base
+
+/-- The relation of a site put back between whole stores: `below` is what the
+site put back leaves where `n` holds `above` and the run `varied` holds
+`alone`, and what `m` holds at the other sites. A row's stores need not be so
+related before its control. -/
 def placedB (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P)
     (above alone below : Store) : Bool :=
   let others := os.filter (·.site.starter.id != o.site.starter.id)
@@ -132,7 +177,10 @@ def standsB (n : Machine P) (o : LevelSite P) (x : Strand P) (later : List (Stra
 
 /-- What a statement was asked of: a step above or below of a source outside an
 open site, two sites open at once, or a running member's next step, a row, a
-program release or a drop, or the cleanup of an object. -/
+program release or a drop, or the cleanup of an object; and the site put back
+after a member's whole step, a row that calls, one that returns to a caller or
+another, a release, a drop or a cleanup the runs do not owe, and after which the
+runs have done a cleanup that the member still owes (`ahead`). -/
 inductive Asked where
   | outsideStep
   | outsideBelow
@@ -140,21 +188,52 @@ inductive Asked where
   | row
   | owed
   | cleanup
+  | afterRow
+  | afterCall
+  | afterReturn
+  | afterRelease
+  | afterDrop
+  | afterCleanup
+  | ahead
   deriving DecidableEq, Repr
+
+/-- A change of what a member's step of these kinds is compared with. It shows
+that a wrong one is refused. -/
+structure Bend (P : Type) where
+  /-- The site and the machine below that the step starts from. -/
+  start : List Asked → LevelSite P → Machine P → LevelSite P × Machine P := fun _ o m => (o, m)
+  /-- The store the starter's step leaves. -/
+  below : List Asked → Store → Store := fun _ s => s
+  /-- The run compared with the starter after a whole step, from the one beside
+  the step and the one after the cleanup it does. -/
+  beside : Machine P → Machine P → Machine P := fun v _ => v
+  /-- The site whose relation is asked for after a whole step. -/
+  after : LevelSite P → LevelSite P := id
+  /-- Whether a row's stores are compared whole, as of a site put back. -/
+  whole : Bool := false
+
+/-- The accesses of the step from `u` to `v`. -/
+def accessesOf (u v : Machine P) : List Access :=
+  (stepEvents u v).filterMap fun e => match e.kind with
+    | .access a => some a
+    | _ => none
 
 /-- The statement about the running member's next step, and whether it
 holds. -/
-def memberB (c : C) (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x y v : Strand P) :
-    List Asked × Bool :=
+def memberB (c : C) (bend : Bend P) (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P)
+    (x y v : Strand P) : List Asked × Bool :=
   match x.pending with
   | [] =>
     match rowOf c x n.store with
     | none => ([], true)
     | some (above, _, ctl) =>
       ([.row], match rowOf c v o.varied.store, rowOf c y m.store with
-        | some (alone, evs', ctl'), some (below, evs, ctl'') =>
+        | some (alone, evs', ctl'), some (left, evs, ctl'') =>
+          let below := bend.below [.row] left
           sameEvents evs (evs'.map (RowEvent.onStack o.site x.id)) && controlSameB ctl' ctl'' &&
-            ctl'.serialKind == ctl.serialKind && placedB m n os o x above alone below
+            ctl'.serialKind == ctl.serialKind &&
+              if bend.whole then placedB m n os o x above alone below
+              else besideB o.site x.id m.store x.activations (RowEvent.accesses evs') none below alone
         | _, _ => false)
   | q :: _ =>
     if q.programPlace n then
@@ -164,10 +243,10 @@ def memberB (c : C) (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P
           let p' := o.site.onStack x.id p
           (m.cleanupObject? p').isNone &&
             Probe.ConcurrencyLemmas.heldSame (m.store.get? p') (o.varied.store.get? p) &&
-            match n.store.put p none, o.varied.store.put p none, m.store.put p' none with
-            | some above, some alone, some below => placedB m n os o x above alone below
-            | none, _, _ => true
-            | _, _, _ => false
+            match o.varied.store.put p none, m.store.put p' none with
+            | some alone, some below => besideB o.site x.id m.store x.activations
+                [{ kind := .consume, place := p }] none (bend.below [.owed] below) alone
+            | _, _ => false
         | .drop a =>
           storesAt (fun
             | .binding a' name => a' == a && !name.startsWith copyPrefix
@@ -182,12 +261,76 @@ def memberB (c : C) (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P
         m.obj? d == n.obj? d && [Root.state d, .frozen d, .word d].all fun r =>
           !os.any (regionB · r) && Probe.ConcurrencyLemmas.heldSame (m.store.root? r) (n.store.root? r))
 
-/-- A change of what a member's step of these kinds is compared with, the site
-or the machine below. It shows that a wrong one is refused. -/
-abbrev Bend (P : Type) := List Asked → LevelSite P → Machine P → LevelSite P × Machine P
+/-- Whether strand `z` of `u` owes a step of an object's cleanup next. -/
+def owesCleanupB (u : Machine P) (z : StrandId) : Bool :=
+  (u.strand? z).any fun t => t.pending.head?.any fun q => !q.programPlace u
+
+/-- `u` after the cleanup steps strand `z` owes in its run alone. -/
+def cleaned (c : C) (env : Env) (z : StrandId) : Nat → Machine P → Machine P
+  | 0, u => u
+  | k + 1, u => if owesCleanupB u z then ((stepBy c env.solo u z).map (cleaned c env z k)).getD u else u
+
+/-- The kind of the site put back after a step of the member with record `x`. -/
+def afterKind (c : C) (n : Machine P) (x : Strand P) : Asked :=
+  match x.pending with
+  | [] => match rowOf c x n.store with
+    | some (_, _, .call _ _ _ _) => .afterCall
+    | some (_, _, .ret _) => .afterReturn
+    | _ => .afterRow
+  | q :: _ => if !q.programPlace n then .afterCleanup else match q with
+    | .drop _ => .afterDrop
+    | _ => .afterRelease
+
+/-- `MemberLevelRebuilt` decided at the step of the member with record `x`,
+which `memberB` asked about: its kinds, whether its premises hold with the runs
+`MemberRunsExtend` describes, and whether its conclusion does. A step after
+which the member has completed is not asked of. -/
+def rebuiltB (c : C) (env : Env) (L : Nat) (bend : Bend P) (m n : Machine P) (os : List (LevelSite P))
+    (o : LevelSite P) (x : Strand P) (later : List (Strand P)) (y : Strand P) :
+    Option (List Asked × Bool × Bool) := do
+  let n' ← stepBy c (env.below (L + 1)) n x.id
+  let x' ← n'.strand? x.id
+  guard (!x'.completed)
+  let stay := owesCleanupB n x.id
+  let ran := fun (u : Machine P) => if stay then u else (stepBy c env.solo u x.id).getD u
+  let varied₁ := ran o.varied
+  let actual := cleaned c env x.id 9 (ran o.actual)
+  let varied := cleaned c env x.id 9 varied₁
+  let kinds := afterKind c n x :: if owesCleanupB varied₁ x.id then [.ahead] else []
+  let s := o.site.starter.id
+  let left ← stepBy c (env.below L) m s
+  let m' := { left with store := bend.below kinds left.store }
+  let y' ← m'.strand? s
+  let freed := match x.pending with
+    | .release p _ :: _ => (n.cleanupObject? p).map fun _ => p.root
+    | _ => none
+  let stacked := { y with
+    frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
+    pending := x'.pending.map (Pending.onStack o.site x.id) }
+  let members := n'.members.map fun (w, k) => (w, { k with taken := k.taken && k.origin.length != L })
+  let premises := varied.trace.toList == actual.trace.toList &&
+    strandOptSame (varied.strand? x.id) (actual.strand? x.id) &&
+    besideB o.site x.id m.store (x.activations ++ x'.activations) (accessesOf o.varied varied₁) freed
+      m'.store (bend.beside varied₁ varied).store &&
+    freed.all (fun r => !os.any (regionB · r) &&
+      Probe.ConcurrencyLemmas.heldSame (m'.store.root? r) (n'.store.root? r)) &&
+    strandOptSame (some y'.bare) (some stacked.bare) &&
+    (m'.strands ++ m.strands).all (fun t => t.id == s || strandOptSame (m'.strand? t.id) (m.strand? t.id)) &&
+    m'.members.all members.contains && members.all m'.members.contains
+  let os' := os.map fun q => if q.site.starter.id == s then bend.after { o with actual, varied } else q
+  let conclusion := positionB n' actual x' && levelAtB L m' n' os' && os'.all fun q =>
+    match (q.split n').2, q.reduced n' with
+    | z :: _, some r => copiesFit q.site r q.varied z.id
+    | [], some _ => true
+    | _, none => false
+  return (kinds, premises, conclusion)
 
 /-- The failure of a member's step of kinds `what`. -/
 def memberFails (what : List Asked) : String := s!"the member's {repr what}"
+
+/-- The failure of the site put back after a step of kinds `what`, whose
+premises hold. -/
+def rebuiltFails (what : List Asked) : String := s!"the site after {repr what}"
 
 /-- What was asked at a pair, or the name of a statement that fails there. -/
 def pairShared (c : C) (env : Env) (L : Nat) (bend : Bend P) (p : Pair P) : Except String (List Asked) := do
@@ -219,10 +362,15 @@ def pairShared (c : C) (env : Env) (L : Nat) (bend : Bend P) (p : Pair P) : Exce
       | x :: later, some y =>
         let some v := o.varied.strand? x.id | throw "no run"
         unless standsB n o x later y v do throw "MemberStands"
-        let what := (memberB c m n os o x y v).1
-        let (o', m') := bend what o m
+        let what := (memberB c bend m n os o x y v).1
+        let (o', m') := bend.start what o m
         asked := what ++ asked
-        unless (memberB c m' n os o' x y v).2 do throw (memberFails what)
+        unless (memberB c bend m' n os o' x y v).2 do throw (memberFails what)
+        if serialOk n (.strand x.id) then
+          if let some (kinds, premises, conclusion) := rebuiltB c env L bend m n os o x later y then
+            asked := kinds ++ asked
+            unless premises do throw (memberFails kinds)
+            unless conclusion do throw (rebuiltFails kinds)
       | _, _ => pure ()
   return asked.eraseDups
 
@@ -241,7 +389,7 @@ def sharedPairs (c : C) (env : Env) (L : Nat) (bend : Bend P) : Nat → List (Pa
       then acc else acc ++ [p]) []
     sharedPairs c env L bend k ps' met
 
-def sharedReport (c : C) (env : Env) (L : Nat) (bend : Bend P := fun _ o m => (o, m)) (fuel : Nat := 60) :
+def sharedReport (c : C) (env : Env) (L : Nat) (bend : Bend P := {}) (fuel : Nat := 60) :
     Except String (List Asked) :=
   sharedPairs c env L bend fuel [{ low := Machine.start c, high := Machine.start c, launches := [] }] []
 
@@ -273,6 +421,11 @@ def sharedHolds (c : C) (env : Env) (L : Nat) (kinds : List Asked) : Bool :=
 #guard sharedHolds SerialOwed.markRelease takeAll 0 [.row, .owed]
 #guard sharedHolds SerialOwed.releaseKept takeAll 0 [.row, .owed]
 #guard sharedHolds SerialOwed.tailRelease takeAll 0 [.owed, .cleanup]
+-- The site put back after each kind of step: a call and a return to a caller,
+-- the releases and drops above, and a cleanup the runs do not owe.
+#guard sharedHolds carriedRead takeAll 0 [.afterRow, .afterCall, .afterReturn]
+#guard sharedHolds SerialOwed.releaseKept takeAll 0 [.afterRow, .afterRelease]
+#guard sharedHolds SerialOwed.tailRelease takeAll 0 [.afterCall, .afterRelease, .afterDrop, .afterCleanup]
 #guard sharedHolds tailMarkNested takeAll 0 [.row, .owed]
 #guard sharedHolds CleanupTransfer.nestedRelease takeAll 0 [.owed, .cleanup]
 #guard sharedHolds (SerialOwed.besideContext .frozen) takeAll 0 [.outsideStep, .outsideBelow, .owed, .cleanup]
@@ -285,20 +438,29 @@ def sharedHolds (c : C) (env : Env) (L : Nat) (kinds : List Asked) : Bool :=
 Each script below passes above. One input of the comparison of one kind of
 step is made wrong, and the walk has to fail at that kind. -/
 
-/-- Whether the walk with `bend` fails at a member's step of kind `kind`. -/
-def refusedAt (bend : Bend P) (c : C) (L : Nat) (kind : Asked) : Bool :=
+/-- Whether the walk with `bend` fails with `failure`. -/
+def failsWith (bend : Bend P) (c : C) (L : Nat) (failure : String) : Bool :=
   match sharedReport c takeAll L bend with
   | .ok _ => false
-  | .error e => e == memberFails [kind]
+  | .error e => e == failure
+
+/-- Whether the walk with `bend` fails at a member's step of kind `kind`. -/
+def refusedAt (bend : Bend P) (c : C) (L : Nat) (kind : Asked) : Bool :=
+  failsWith bend c L (memberFails [kind])
 
 /-- At steps of kind `kind`, the member's actual run, whose copies start at the
 launch, in place of the one that starts from the values in order. -/
-def actualRun (kind : Asked) : Bend P := fun what o m =>
-  if what == [kind] then ({ o with varied := o.actual }, m) else (o, m)
+def actualRun (kind : Asked) : Bend P :=
+  { start := fun what o m => if what == [kind] then ({ o with varied := o.actual }, m) else (o, m) }
 
 /-- One handle too many of each object below. -/
-def moreHandles : Bend P := fun _ o m =>
-  (o, { m with objects := m.objects.map fun (i, ob) => (i, { ob with handles := ob.handles + 1 }) })
+def moreHandles : Bend P :=
+  { start := fun _ o m =>
+      (o, { m with objects := m.objects.map fun (i, ob) => (i, { ob with handles := ob.handles + 1 }) }) }
+
+/-- After steps of kind `kind`, `x` at place `p` of the starter's store. -/
+def otherBelow (kind : Asked) (p : Place) (x : Owned) : Bend P :=
+  { below := fun what s => if what == [kind] then (s.put p (some (.owned x))).getD s else s }
 
 -- The value a row takes from the cell, and the one a release ends, are those
 -- of the run in order.
@@ -337,8 +499,78 @@ def carriedOver : Script := ⟨[
   (contributed carriedOver (u8 7)).map (·.2) == some (true, some (renderHeld (.owned (u8 10)))) &&
   (contributed carriedOver (u8 0)).map (·.1) == (contributed carriedOver (u8 7)).map (·.1)
 #guard partsHold carriedOver takeAll 0 [.rows, .calls, .launch, .join]
--- The last clause of `MemberRowLowers`, which relates the whole stores between
--- the row and its control by `Machine.Placed`, does not hold of it.
-#guard refusedAt (fun _ o m => (o, m)) carriedOver 0 .row
+-- After the row and before its control the stores are not those of a site put
+-- back, which another script's are. They are beside each other, and after the
+-- whole step the site put back holds.
+#guard refusedAt { whole := true } carriedOver 0 .row
+#guard (sharedReport takenCell takeAll 0 { whole := true }).toOption.isSome
+#guard sharedHolds carriedOver takeAll 0 [.row, .afterRow]
+-- A place no write covers is as it was: the part of `A` that the other member
+-- writes.
+#guard refusedAt (otherBelow .row (at' ([], 0) "A" 1) (u8 5)) carriedOver 0 .row
+#guard refusedAt (otherBelow .afterRow (at' ([], 0) "A" 1) (u8 5)) carriedOver 0 .afterRow
+-- After the step the site is put back with the run from the values in order.
+#guard failsWith { after := fun o => { o with varied := o.actual } } takenCell 0 (rebuiltFails [.afterRow])
+
+/-! ## A cell beside what its member writes -/
+
+/-- The cell is the first part of `C`. The first member adds to it and writes
+the second part in one row. -/
+def besideOwnCell : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (pair 5 1)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (at' a "C" 0)), ("r", .ref (at' a "C" 1))]), ((2, 0), [("c", .ref (at' a "C" 0))])]
+      [{ cell := at' a "C" 0, family := addFamily }] (0, 2)),
+    fun a => exitWith (at' a "C" 0) ],
+  [ fun a => .read (v a "c") fun c => .read (v a "r") fun r =>
+      match c, r with
+      | .ref p _, .ref q _ => .write q (.owned (u8 9)) (.read p (writeCombined addCodes p (u8 3) (.goto (1, 1))))
+      | _, _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .read p (writeCombined addCodes p (u8 4) (.goto (2, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+#guard choiceHoldsB addJudges
+  (oneSite [{ accesses := partView.accesses ++ [wr ["C", "1"]] }, partView]) besideOwnCell takeAll
+#guard sharedHolds besideOwnCell takeAll 0 [.row, .afterRow]
+-- The other part of `C`.
+#guard refusedAt (otherBelow .afterRow (at' ([], 0) "C" 1) (u8 2)) besideOwnCell 0 .afterRow
+
+/-! ## A run that cleans up an object before the member does -/
+
+/-- One member creates an object of kind `kind` and `body` goes on from it, with
+its handle in `h`. -/
+def ownObject (kind : ObjKind) (body : List (ActId → Row Pt)) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  (fun a => .finish (.create kind Owned.handles (u8 7) (v a "h") (1, 1))) :: body,
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The member releases the last handle. -/
+def releaseOwn (kind : ObjKind) : Script := ownObject kind
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
+    fun _ => .finish (.ret []) ]
+
+/-- One row of the member reads the object's value and closes its last handle. -/
+def readAndClose : Script := ownObject .frozen
+  [ fun a => .read (v a "h") (handleOf fun o => .read ⟨.frozen o, []⟩ fun _ =>
+      .finish (.close (v a "h") (v a "x") (1, 2))),
+    fun _ => .finish (.ret []) ]
+
+#guard [ObjKind.frozen, .word, .shared].all fun kind =>
+  choiceHoldsB pathJudges (oneSite CleanupTransfer.noAccess) (releaseOwn kind) takeAll &&
+    sharedHolds (releaseOwn kind) takeAll 0 [.afterRelease, .ahead, .cleanup, .afterCleanup]
+#guard choiceHoldsB pathJudges (oneSite CleanupTransfer.noAccess) readAndClose takeAll
+#guard sharedHolds readAndClose takeAll 0 [.row, .afterRow, .ahead, .afterCleanup]
+-- The run is compared where the member's row left it. After its cleanup the
+-- object's root is empty, and below it is not.
+#guard failsWith { beside := fun _ v => v } readAndClose 0 (memberFails [.afterRow, .ahead])
+-- The root of an object cleaned up is empty in both machines.
+#guard refusedAt (otherBelow .afterCleanup ⟨.frozen ([0], 0), []⟩ (u8 7)) readAndClose 0 .afterCleanup
 
 end Probe.SerialShared
