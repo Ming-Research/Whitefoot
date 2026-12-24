@@ -1,0 +1,12 @@
+fn is_open(cells: &ConcurrentHashMap<DecisionCell>) -> result: Bool reads(cells) {
+  let count = map_count::<DecisionCell>(map: cells);
+  return count > 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let cells = shared_map_new::<DecisionCell>(capacity: 1_u64);
+  atomic held = &cells when is_open(cells: held) {
+    let count = map_count::<DecisionCell>(map: held);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
