@@ -4292,14 +4292,32 @@ header counts this note gave before the merge, 505 and 234 from the
 branch's monitor, were already 498 and 232 in main's list, so that
 difference is main's monitor's and not this item's.
 
+Item 1205 replaced the interval theory these runs used with part L9's
+derivation and theory step, and three totals changed. Run 51489070518
+compared the facts of every state with main's, and with the branch under the
+interval theory's derivation alone and its theory step alone. Two cases
+account for the whole change.
+
+- `inv1-pos-ordinary-break-free-inner-return` evaluates 4 more facts of a
+  value's type and 2 more of a loop header. The new derivation proves the
+  header's `x == 0`, which the interval theory did not, so the invariant and
+  the facts of the value it reads enter. The change is absent with the
+  interval theory's derivation.
+- `inv1-pos-guarded-variable-step` evaluates 1 fact of a join, the bound
+  `cursor <= limit` over the arms that left the loop. It goes with the theory
+  step, which bounds a difference of two values where the interval theory
+  gave only what their ranges give.
+
+The cases, the arrivals and the contents did not change.
+
 Why each zero is zero:
 - **Write through a reference, a reference's formation.** The fragment has
   no references.
 - **A selection's arm.** The fragment has no `match`.
 - **A read of a constant.** The fragment has no named consts.
 - **A read of a measure.** No case of the fragment reads a measure.
-- **A join.** The revised join records no bound that these runs read, as
-  above.
+- **A join**, zero until item 1205: the revised join recorded no bound that
+  these runs read, as above.
 - **A local invariant.** Of the six run and accept cases with an invariant
   statement, five hold it in a function or at a statement no run reaches.
   The sixth, `op2-pos-runtime-division-aliases`, states
@@ -4399,7 +4417,11 @@ its facts in every state, and the relation reads the measure as a step does.
 Each point's rule therefore ends by making such a measure a value of the
 state, with its facts, those of the measures these name in turn, and the
 relation stated of the value (`State.readMeasures`). A join can then bound it
-as it bounds a measure a step read [STATE-4]. `MeasuresCover` proves that this
+as it bounds a measure a step read [STATE-4]. The bounds of the parts of a
+joined value (`verParts`) read a measure a relation names too, but only what
+the input's facts state: where one input bounds a capacity through the cell of
+its length alone, the join bounds it only with this reading (`Capacity` in
+`Fixtures/DerivedObligations.lean`). `MeasuresCover` proves that this
 keeps the state well formed and each covered arrival covered, where each
 value measured has its type (`MeasuresTyped`). That premise is owed to #1838,
 which composes the runs.

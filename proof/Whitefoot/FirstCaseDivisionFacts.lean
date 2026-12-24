@@ -40,9 +40,8 @@ stopped because the row's Domain fails.
   variant. The guarded variant's cover is the facts closure's (part L8), so
   the statement is proved with it.
 
-The states are those of the first case's setting, whose theory step is
-empty (`firstCaseStateSetting`), so no state of the variants is found
-contradictory there.
+The states are those of the first case's setting, whose theory step is the
+one derivation's (`firstCaseStateSetting`).
 -/
 
 namespace Kernel

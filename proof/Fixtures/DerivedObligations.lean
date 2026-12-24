@@ -68,12 +68,32 @@ def derived (st : State capSetting) (r : Rel) : Bool :=
 #guard derived st.readMeasures (lt (n "i") (.measure (n "xs") "cap"))
 #guard !derived st.readMeasures (lt (.add (n "i") (lit 1)) (len (n "xs")))
 
+/-! `requires 9 <= xs.len, 5 <= ys.cap`, then `if small { xs = ys }`. One input
+bounds the capacity of its `xs` only through the cell of the length, so the
+join records `5 <= xs.cap` where the state reads its relations' measures. -/
+
+def entry : State capSetting :=
+  (stateAtEntry capSetting
+    { fn := "f", params := [("xs", .arr u64, false), ("ys", .arr u64, false), ("m", u64, false)], ctx := {},
+      contract := { params := ["xs", "ys", "m"], result := "result", ensures := [],
+                    requires := [.rel (le (lit 9) (len (n "xs"))), .rel (le (lit 5) (.measure (n "ys") "cap"))] } }).applyAll
+    [.read "vm" "m" [], .lit "ten" (u 10) u64, .row "small" "<" ["vm", "ten"] T.bool]
+def joinOf (fork : State capSetting) : State capSetting :=
+  join capSetting "J" fork
+    [fork.applyAll [.branch "small" true "then", .read "vys" "ys" [], .write "xs" [] (.value "vys") "xs1"],
+     fork.applyAll [.branch "small" false "else"]]
+
+#guard derived (joinOf entry.readMeasures) (ge (.measure (n "xs") "cap") (lit 5))
+#guard !derived (joinOf entry.readMeasures) (ge (.measure (n "xs") "cap") (lit 6))
+#guard !derived (joinOf entry) (ge (.measure (n "xs") "cap") (lit 5))
+
 end Capacity
 
 /-! ## A length only a requirement reads, over a join
 
 `requires xs.len <= 8, ys.len <= 3`, then `if small { xs = ys }`. The fork's
-relation reads the length of `xs`, so the join bounds it. -/
+relation reads the length of `xs`, so the join bounds it, and names it as a
+value of the state where the state reads its relations' measures. -/
 
 namespace JoinedLength
 
