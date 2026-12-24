@@ -336,7 +336,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
     exact hL
 
 /-- What a step at a begun atomic statement leaves of the record. -/
-theorem statements {env : Env} {k : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
+theorem statements {k : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     {es : List Effect} (look : u.strand? s = some x) (fx : Fit x) (record : u.record = true)
     (hp : x.pending = []) (hm : x.mode = .atomic k hd seen next)
     (ok : atomicStep u { x with steps := x.steps + 1 } k hd seen next = .next m₂ es) : Kept u m₂ s := by
@@ -424,7 +424,7 @@ theorem own [Code C P] {c : C} {env : Env} {es : List Effect} (record : u.record
       exact .set look (L := u.strands) look (ReplaySteps.resume_strands hend look active room hp hm raw)
         (StepWalk.goto_id _ _) (.resumes _ rfl rfl rfl rfl)
     | atomic k hd seen next =>
-      refine statements (env := env) look fx record hp hm (es := es) ?_
+      refine statements look fx record hp hm (es := es) ?_
       rw [← raw]
       simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte]
     | run =>

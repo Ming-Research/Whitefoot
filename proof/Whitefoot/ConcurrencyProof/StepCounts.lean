@@ -972,7 +972,8 @@ theorem produceTally {env : Env} {s : StrandId} (hr : a.record = true) (ok : pro
     cases made
     cases ok
     exact ⟨_, rfl, (markTally
-      (Tally.writes (emitTally (es := [.host]) (by exact hr) s (by exact rfl) (by simp) fun _ => rfl) hpairs)).setStrand _⟩
+      (Tally.writes (emitTally (es := [.host]) (by exact hr) s (by exact rfl) (by simp) fun _ => rfl)
+        hpairs)).setStrand _⟩
 
 /-- The host's termination makes one event, a host effect and an end. -/
 theorem terminated {env : Env} (hr : a.record = true) (ok : terminateStep env a = some n) :
