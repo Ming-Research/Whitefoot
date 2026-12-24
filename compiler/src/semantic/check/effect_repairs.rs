@@ -226,6 +226,7 @@ impl Checker<'_, '_> {
                 if validated {
                     validated = super::check_semantics_attempt(
                         self.types.declarations.resolved,
+                        self.types.verdict_scope,
                         true,
                         None,
                         RepairMode::Validate(rows.clone()),

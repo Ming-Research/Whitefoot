@@ -526,15 +526,6 @@ impl<'program> IrBuilder<'program> {
     }
 }
 
-/// Removes capture-only forwarding from an outlined chunk. Every ordinary
-/// instruction stays: its operands are runtime roots even when its result is
-/// unused. Only the entry prefix generated to reconstruct captured Box slots
-/// is removable. Cleanup subjects and returns are roots too; a jump argument
-/// is needed exactly when its destination block parameter is needed.
-///
-/// The worklist visits each needed value once. Cyclic loop-carried forwarding
-/// therefore terminates without mistaking an unobserved phi cycle for a read.
-/// Value IDs stay stable for source-call, overlap and counted-range metadata.
 /// Today's splitter of a split whose chunk is physical function `chunk`,
 /// as [`IrBuilder::build_splitter`] builds it for a function named
 /// `function_name`.
@@ -559,7 +550,10 @@ pub(in crate::lowering) fn splitter<'program>(
     )
 }
 
-pub(in crate::lowering) fn prune_capture_parameters(
+/// Removes what `function`, a chunk, does not use, and says which of its
+/// captures it does: `retained` are captures its caller uses, and its entry's
+/// first `reconstruction_count` instructions rebuild captures.
+pub(in crate::lowering) fn used_captures(
     function: &mut IrFunction,
     reconstruction_count: usize,
     retained: &[IrValueId],
@@ -570,17 +564,32 @@ pub(in crate::lowering) fn prune_capture_parameters(
         .collect::<Vec<_>>();
     roots.extend_from_slice(retained);
     let needed = super::parameters::prune_block_parameters(function, reconstruction_count, &roots)?;
-    let captures = function.parameters[3..]
+    Ok(function.parameters[3..]
         .iter()
         .map(|(value, _)| needed[value.index()])
-        .collect();
-    function
-        .parameters
-        .retain(|(value, _)| needed[value.index()]);
-    function
-        .readonly_reference_parameters
-        .retain(|value| needed[value.index()]);
-    Ok(captures)
+        .collect())
+}
+
+/// Leaves only the captures `used` marks in the interface of `function`, a
+/// chunk that uses no other.
+pub(in crate::lowering) fn keep_captures(
+    function: &mut IrFunction,
+    used: &[bool],
+) -> Result<(), LoweringFailure> {
+    let captures = function.parameters.split_off(3);
+    if captures.len() != used.len() {
+        return Err(LoweringFailure::InvalidCheckedProgram);
+    }
+    for ((value, ty), used) in captures.into_iter().zip(used) {
+        if *used {
+            function.parameters.push((value, ty));
+        } else {
+            function
+                .readonly_reference_parameters
+                .retain(|readonly| *readonly != value);
+        }
+    }
+    Ok(())
 }
 
 /// The emitted operation of one admitted combine, as either half of the IR's
@@ -926,7 +935,7 @@ pub(crate) type SynthesisCell = RefCell<Synthesis>;
 
 #[cfg(test)]
 mod tests {
-    use super::{LoopCombine, U64, identity, operation, prune_capture_parameters};
+    use super::{LoopCombine, U64, identity, keep_captures, operation, used_captures};
     use crate::lowering::{IrBlockId, IrValueId};
     use crate::{
         IrAddressed, IrBlock, IrBooleanOperation, IrConstant, IrDrop, IrDropSubject, IrEnumType,
@@ -961,6 +970,7 @@ mod tests {
             whole_read_reference_parameters: Vec::new(),
             whole_write_reference_parameters: Vec::new(),
             box_keeping_reference_parameters: Vec::new(),
+            unnamed_reference_parameters: Vec::new(),
             source_signature: None,
             source_calls: Vec::new(),
             lock_ledger: Vec::new(),
@@ -1071,7 +1081,9 @@ mod tests {
                 },
             ],
         };
-        let needed = prune_capture_parameters(&mut function, 2, &[]).expect("valid chunk graph");
+        let needed = used_captures(&mut function, 2, &[]).expect("valid chunk graph");
+        assert_eq!(function.parameters.len(), 9, "the interface stays until captures are dropped");
+        keep_captures(&mut function, &needed).expect("one mark for each capture");
         assert_eq!(needed, [true, true, true, false, true, false]);
         assert_eq!(function.readonly_reference_parameters, [value(3)]);
         assert_eq!(

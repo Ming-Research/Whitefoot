@@ -304,6 +304,12 @@ ExpansionInterfacesAgree L3 proved expansionInterfacesAgree
 # types, which WrittenUsesFinite makes finite.
 ExpansionCoversInstances L3 proved expansionCoversInstances
 ExpansionBoundsPrelude L3 proved expansionBoundsPrelude
+# TypeProof/ExpansionPasses.lean. The limit is a judgment of each module's
+# check, so ModulesPass gives both premises above. PassingModulesBounded
+# still takes argumentsFit, which waits for ArgumentKindsAndScope (open), and
+# bounds one module's input, not an entry's closure.
+ExpansionLimitPasses L3 proved expansionLimitPasses
+PassingModulesBounded L3 proved passingModulesBounded
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 # #1063 TypeProof/ModuleInputCompose.lean.
@@ -1078,7 +1084,7 @@ FrameRepeatsRows L12 open
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
-FrameRepeatsSites L12 open
+FrameRepeatsSites L12 proved frameRepeatsSites
 
 # #825 ConcurrencyProof/FrameReads.lean, the part of a step's machine its events say
 FrameFromEvents L12 proved frameFromEvents
@@ -1105,8 +1111,8 @@ HeldObjectsLive L12 proved heldObjectsLive
 SoloHeldObjectsLive L12 proved soloHeldObjectsLive
 
 # #828 ConcurrencyProof/Guards.lean
-GuardHoldsAtEffect L12 open
-GuardChangesOnlyByWrites L12 open
+GuardHoldsAtEffect L12 proved guardHoldsAtEffect
+GuardChangesOnlyByWrites L12 proved guardChangesOnlyByWrites
 
 # #829 ConcurrencyProof/Holding.lean
 ReadOnlyNeverWrites L12 open

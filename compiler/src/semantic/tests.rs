@@ -49,6 +49,8 @@ mod entailment;
 mod entailment_sources;
 mod entry_form;
 mod exclusive_contracts;
+mod first_iteration_corners;
+mod first_iteration_only;
 mod float_conversion;
 mod floating;
 mod frozen;
@@ -326,8 +328,9 @@ fn run_resolved_semantics(
     let ResolutionOutcome::Complete(resolved) = outcome else {
         panic!("semantic test source must resolve: {outcome:?}");
     };
-    let checked =
-        crate::native_test_support::timed("semantic-check", || check_semantics(&resolved));
+    let checked = crate::native_test_support::timed("semantic-check", || {
+        check_semantics(&resolved, crate::VerdictScope::BUNDLE)
+    });
     crate::native_test_support::timed("semantic-test-assertions", || run(&resolved, checked))
 }
 
