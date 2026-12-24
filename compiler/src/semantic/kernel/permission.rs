@@ -64,6 +64,28 @@ pub(crate) struct Program<'p> {
     pub(crate) bodies: &'p BTreeMap<u32, Body>,
     /// Each function's boundary, by function id.
     pub(crate) boundaries: &'p [Boundary],
+    /// Whether a value of each nominal type is or holds a handle of a shared
+    /// object, by nominal id, as the type property table answers it [TYPE-12]:
+    /// a type it cannot answer holds one.
+    pub(crate) handles: &'p [bool],
+}
+
+impl Program<'_> {
+    /// Whether a value of `ty` is or holds a handle of a shared object
+    /// [PAR-1]; a type parameter's may.
+    pub(crate) fn holds_handle(&self, mut ty: CheckedType) -> bool {
+        while let Some(element) = ty.storage_element() {
+            match self.types.element_type(element) {
+                Some(element) => ty = element,
+                None => return true,
+            }
+        }
+        match ty {
+            CheckedType::Nominal(id) => self.handles.get(id.0 as usize).copied().unwrap_or(true),
+            CheckedType::Generic(_) => true,
+            _ => false,
+        }
+    }
 }
 
 /// One function's checked form and analysis phase.
@@ -210,6 +232,9 @@ pub(crate) enum Exclusion {
     MayWait,
     /// The declared boundary of a call in it reaches a one-word cell.
     OneWordCell,
+    /// It writes or consumes a place outside the storage it creates whose
+    /// type is or holds a handle of a shared object.
+    SharedHandle,
     /// A construct in it has an edge that leaves the member other than by
     /// its normal continuation.
     Leaves,

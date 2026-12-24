@@ -1113,12 +1113,13 @@ structure Rearranged [Code C P] (c : C) (env env' : Env) (m m₁ m₂ : Machine 
 
 /-- What an execution of a permitted choice under `env` that reached `m`
 gives the pieces that rearrange it: the premises the three simulation
-statements take (`ChoiceFaithful`), the host's termination absent among them
+statements take (`ChoiceFaithful`, `HandlesFaithful`), the host's termination absent among them
 (`HostTerminated`), and no race in its trace, which `ChapterTwelveRaceFree`
 gives of them. -/
 structure TakenFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P) : Prop where
   facts : ChoiceFaithful (P := P) c env J T
+  handles : HandlesFaithful (P := P) c env
   reached : Reaches c env (Machine.start c) m
   covered : OrdersCover env m
   notTerminated : ¬ HostTerminated m
@@ -1152,19 +1153,21 @@ def SerialMatchesInOrder : Prop :=
             m'.store.root? (.state o) = m₁.store.root? (.state o)) ∧
           (m₁.Settled → SameStore m₁.store m'.store)))
 
-/-- Piece 2 (block M2). A faithful execution of the permitted choice is
+/-- Piece 2 (block M2b). A faithful execution of the permitted choice is
 rearranged, by exchanging steps that do not depend on each other, into a
-serial execution followed by late steps; where the execution is final, no
-strand that is not late at the serial part's last machine has a step left
-there. -/
+serial execution followed by late steps; where the execution is final and
+ended or left no strand owing a step, no strand that is not late at the serial
+part's last machine has a step left there. An order of handle ends may stop a
+strand in a cleanup that in serial order another strand owes; the first then
+goes on (`Fixtures/CleanupCutByOrder.lean`). -/
 def TakenReordersToSerial : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (m : Machine P),
     TakenFaithful c env J T m →
     ∃ (env' : Env) (m₁ m₂ : Machine P), Rearranged c env env' m m₁ m₂ ∧
-      (Final c env m → NoSerialStep c env' m₁ m₁)
+      (Final c env m → (m.ended = none → m.OwesNothing) → NoSerialStep c env' m₁ m₁)
 
-/-- Piece 3 (block M2). The late steps of a rearrangement change nothing the
+/-- Piece 3 (block M2c). The late steps of a rearrangement change nothing the
 three statements compare: not the end; not the state of an object that no
 strand holds, that no late origin created and none of whose handles a late
 origin ended (`UntouchedLate`); not which objects a statement holds; and they

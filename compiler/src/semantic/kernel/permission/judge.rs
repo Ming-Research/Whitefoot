@@ -44,7 +44,7 @@ use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::alone::{self, Loop};
 use super::members::Tree;
 use super::{
-    AccessSite, Apart, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
+    AccessSite, Apart, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, Position};
@@ -91,6 +91,7 @@ pub(crate) fn permissions(
         // asks for [PAR-3], so the loop's pairs are not judged again.
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
+            None if ends_handles(program, &state, &member, &own)? => Verdict::Excluded(Exclusion::SharedHandle),
             None if apart == Some(Apart::Holds) => Verdict::Granted,
             None => pairs(&mut state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
@@ -128,12 +129,19 @@ fn statements(
             return Ok(Verdict::Excluded(exclusion));
         }
     }
+    let members = [mets(state, &first_points)?, mets(state, &second_points)?];
+    for (points, member) in [(&first_points, &members[0]), (&second_points, &members[1])] {
+        // The roots a statement declares are its own for this exclusion
+        // alone: another statement's access of one still meets it.
+        if ends_handles(program, state, member, &iteration_roots(state, points))? {
+            return Ok(Verdict::Excluded(Exclusion::SharedHandle));
+        }
+    }
     // Every access is an instruction's, so a first member with none has no
     // pair to judge; otherwise the pairs are judged before its first one.
     let Some(at) = first_points.first().copied() else {
         return Ok(Verdict::Granted);
     };
-    let members = [mets(state, &first_points)?, mets(state, &second_points)?];
     let tags = accumulating(
         state,
         &[
@@ -163,6 +171,53 @@ pub(super) fn mets(state: &mut State<'_>, points: &[Point]) -> Result<Vec<Met>, 
         }
     }
     Ok(mets)
+}
+
+/// Whether a member may end a handle of a shared object it does not own
+/// [PAR-1]: it writes or consumes a place outside `own`, the roots it
+/// creates, whose type is or holds one. A place moved out of consumes its
+/// whole owner [WIN-3]. Rebinding a reference variable stores no value of its
+/// referent's type [REF-1]. A place that is not typed may hold one.
+fn ends_handles(
+    program: &Program<'_>,
+    state: &State<'_>,
+    member: &[Met],
+    own: &HashSet<IrRootId>,
+) -> Result<bool, StateFailure> {
+    let form = state.form();
+    let of_root = |root: IrRootId| {
+        form.analysis
+            .roots
+            .get(root.index())
+            .and_then(|root| form.analysis.types.get(root.ty.index()))
+            .is_none_or(|ty| program.holds_handle(*ty))
+    };
+    for met in member {
+        if !met.access.kind.writes() {
+            continue;
+        }
+        let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
+        if matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Rebind { .. })) {
+            continue;
+        }
+        let holds = match &met.access.place {
+            Accessed::Places { roots, .. } if roots.iter().all(|root| own.contains(root)) => false,
+            Accessed::Places { node, .. } => match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Take { place, .. }) => {
+                    of_root(form.analysis.places[place.index()].base)
+                }
+                _ => state.accessed_type(*node)?.is_none_or(|ty| program.holds_handle(ty)),
+            },
+            Accessed::Unresolved { within: Some(within) } => {
+                within.iter().any(|root| !own.contains(root) && of_root(*root))
+            }
+            Accessed::Unresolved { within: None } => true,
+        };
+        if holds {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The roots an iteration creates: those its statements declare, each

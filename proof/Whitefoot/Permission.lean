@@ -124,7 +124,7 @@ inductive Serves where
   | certificate
   deriving DecidableEq, Repr
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 41e386ac7b082bfe
 /-- A node of a call's declared boundary, judged at the call's concrete
 substitution: a type, or a callable's boundary. -/
 inductive BNode where
@@ -133,18 +133,24 @@ inductive BNode where
   deriving DecidableEq, Repr
 
 -- spec PAR-1 6fac68b2e90805a0
+-- spec PAR-1 5e3fb12b579fe0be
 -- spec PAR-2 63c840f4e717d6bf
 /-- One access of a member's footprint: its use, and its place, `none` when
 the place is not resolved, which overlaps every place. `own` marks storage
 the member creates, and a reference variable it declares, which are its own
-[PAR-2]. -/
+[PAR-2]. `defines` marks the write of a binding the member defines, which the
+condition on shared handles alone takes as storage the member creates: the
+write stays an access in every pair [PAR-1]. A consumption out of a field is
+an access of the whole owner [WIN-3], and the place a rebinding writes is the
+reference variable, which holds no value of its referent's type [REF-1]. -/
 structure FootAccess (Q : Type) where
   use : Use
   place : Option Q
   own : Bool := false
+  defines : Bool := false
 
 -- spec PAR-1 6fac68b2e90805a0
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 41e386ac7b082bfe
 /-- A member as the judgment reads it: one statement of a block or one
 iteration of a counted loop, with its accesses, the construct-table rows'
 parallel-footprint column with its operand evaluations, each call's
@@ -217,7 +223,12 @@ built yet.
 * `next`, `oneWord` and `nodes`: the boundary graph of declared boundaries,
   each node's parameter and result types, function-kind parameters and their
   boundaries, and interface members' boundaries; whether a type's
-  shared-access cell is one-word cell [TYPE-12] (part L3); and every node. -/
+  shared-access cell is one-word cell [TYPE-12] (part L3); and every node.
+* `holdsHandle p`: whether the type of an access's place `p`, or of an element
+  or entry it selects, has an owned part [OWN-15] whose shared-access cell is
+  shared handle [TYPE-12] (part L3). It is asked also of a place that is not
+  resolved, `none`, and is true of it unless no place the access may reach
+  holds one. -/
 structure Judges (Q : Type) where
   separate : Q → Q → Derived
   obligations : Member Q → Derived
@@ -230,10 +241,11 @@ structure Judges (Q : Type) where
   next : BNode → List BNode
   oneWord : Nat → Bool
   nodes : List BNode
+  holdsHandle : Option Q → Bool
 
 variable {Q : Type}
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 41e386ac7b082bfe
 /-- The nodes a list of boundaries reaches, each visited once: every round
 adds the nodes the ones found so far reach next, and no chain of new nodes is
 longer than the graph has nodes. No implementation body is read. -/
@@ -249,14 +261,27 @@ def Judges.reachesWord (J : Judges Q) (calls : List BNode) : Bool :=
     | .type t => J.oneWord t
     | .callable _ => false
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 5e3fb12b579fe0be
+/-- Whether a member writes or consumes a place outside the storage it creates
+that holds a shared handle, which such an access may end: the last handle to
+end selects the close that receives the object's state [SHARE-1]. The
+condition is on the member alone: a sibling that accesses nothing, and so has
+no pair with this member, may still not complete, and another context would see
+the handle end early. So a write whose place is not resolved counts too, unless
+`holdsHandle` says it can reach no handle. -/
+def Judges.writesHandle (J : Judges Q) (m : Member Q) : Bool :=
+  m.accesses.any fun a => a.use.writes && !a.own && !a.defines && J.holdsHandle a.place
+
+-- spec PAR-1 41e386ac7b082bfe
 -- spec PAR-1 7c89a09ef20c9fc2
 /-- Whether a member has no permission at all: it may wait, a call's boundary
 reaches a one-word cell, a row leaves it other than by its normal
-continuation, or one of its obligations is not derived with no fact a member
-before it establishes. -/
+continuation, it writes or consumes an outside place that holds a shared
+handle, or one of its obligations is not derived with no fact a member before
+it establishes. -/
 def Member.barred (J : Judges Q) (m : Member Q) : Bool :=
-  m.mayWait || J.reachesWord m.calls || m.leaves || J.obligations m != .proved
+  m.mayWait || J.reachesWord m.calls || m.leaves || J.writesHandle m || J.obligations m != .proved
 
 -- spec PAR-4 1f1578d67fbb5441
 /-- The ways a callee's body writes a reference parameter's referent, along
