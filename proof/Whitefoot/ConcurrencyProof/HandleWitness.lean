@@ -50,9 +50,6 @@ theorem before_longer {t t' : Array Event} (pre : t.toList <+: t'.toList) (h : H
 theorem _root_.Kernel.AtOrBefore.longer {t t' : Array Event} (pre : t.toList <+: t'.toList) (h : AtOrBefore t i j) :
     AtOrBefore t' i j := h.imp id (before_longer pre)
 
-theorem at_longer {t t' : Array Event} (pre : t.toList <+: t'.toList) (h : t[i]? = some e) :
-    t'[i]? = some e := (getElem?_of_prefix pre (inside h)).trans h
-
 theorem use_of_access (h : e.kind = .access a) : e.kind.isUse = true := by rw [h]; rfl
 
 /-! ## Places -/

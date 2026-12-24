@@ -323,21 +323,6 @@ theorem handlesHeld_map {x y : Machine P} {f : Strand P → Strand P} (o : ObjId
   unfold handlesHeld
   rw [store, results, holders, ended, host]
 
-theorem sameId {L : List (Strand P)} (nd : (L.map (·.id)).Nodup) {a b : Strand P} (ha : a ∈ L)
-    (hb : b ∈ L) (e : a.id = b.id) : a = b := by
-  induction L with
-  | nil => cases ha
-  | cons c L ih =>
-    rw [List.map_cons, List.nodup_cons] at nd
-    have notIn : ∀ t ∈ L, t.id ≠ c.id := fun t ht he => nd.1 (List.mem_map.mpr ⟨t, ht, he⟩)
-    rcases List.mem_cons.mp ha with h1 | ha' <;> rcases List.mem_cons.mp hb with h2 | hb'
-    · rw [h1, h2]
-    · subst h1
-      exact absurd e.symm (notIn b hb')
-    · subst h2
-      exact absurd e (notIn a ha')
-    · exact ih nd.2 ha' hb'
-
 /-- The release of a whole root by a strand ends no handle of an object the
 root's value does not hold, where the machine counts every live object's
 handles before and after the step: the store loses only that value's
@@ -412,7 +397,7 @@ theorem walkApart {x n : Machine P} {s : StrandId} {st : Strand P} {r : Root}
               rfl
             · intro t ht
               by_cases eq : t.id = st.id
-              · have tst : t = st := sameId ids ht (List.mem_of_find?_eq_some look) eq
+              · have tst : t = st := OwnStep.sameId ids ht (List.mem_of_find?_eq_some look) eq
                 subst tst
                 simp
               · simp [eq]

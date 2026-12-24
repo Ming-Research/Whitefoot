@@ -2063,7 +2063,7 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
           rw [h.strands]
         · intro t ht
           by_cases e : t.id = st.id
-          · have same : t = st := ReplayOwed.sameId g.distinct.strands ht f.mem e
+          · have same : t = st := OwnStep.sameId g.distinct.strands ht f.mem e
             subst same
             rw [hnew]
             simp

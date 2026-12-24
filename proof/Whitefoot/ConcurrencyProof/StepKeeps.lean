@@ -303,7 +303,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
           have ev : stepEvents u (m'.setStrand { ({ x with steps := x.steps + 1 } : Strand P) with
               holding := [], readOnly := false, frames := { f with point := next } :: callers,
               pending := pend ++ x.pending }) = old ++ new :=
-            ObjectPlaces.newEvents (by rw [← List.append_assoc, ← tr']; exact tr)
+            stepEvents_append (by rw [← List.append_assoc, ← tr']; exact tr)
           exact .inr ⟨e, by rw [ev]; exact List.mem_append_right _ he, .inr kind⟩
         · exact .inl ⟨fun h => (by cases h), fun h => absurd h hk⟩
       · exact .inl h
@@ -721,7 +721,7 @@ theorem joinEvents (reach : Reaches c env (Machine.start c) m) (step : stepAt c 
     obtain ⟨more, tr⟩ := rel.trace
     rw [PlaceFrame.emit_trace m s _ inv.record, List.append_assoc] at tr
     refine ⟨{ strand := s, kind := .join i, origin := m.originOf s }, ?_, rfl⟩
-    have ev := ObjectPlaces.newEvents (m := m) (n := (m₄.emit s
+    have ev := stepEvents_append (m := m) (n := (m₄.emit s
       ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₄)))) tr.symm
     show _ ∈ stepEvents m (m₄.emit s ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₄)))
     rw [ev]

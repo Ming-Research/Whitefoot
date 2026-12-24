@@ -765,10 +765,6 @@ section
 variable {m : Machine P} {x X : Strand P} {L : List (Strand P)} {t : Store} {new gone : List ActId}
   {B : List (Strand P)}
 
-theorem found_unique (nd : (m.strands.map (·.id)).Nodup) {y z : Strand P} (hy : y ∈ m.strands)
-    (hz : z ∈ m.strands) (e : y.id = z.id) : y = z :=
-  Option.some.inj ((strand?_of_nodup nd hy).symm.trans (e ▸ strand?_of_nodup nd hz))
-
 /-- The step sets one record over the strands and those it starts. -/
 theorem Moved.set (inv : FrameStep.Inv m) (mem : x ∈ m.strands)
     (hL : L = setL (m.strands ++ B) X) (born : ∀ z ∈ B, ¬ Reserved m z.id)
@@ -815,7 +811,7 @@ theorem Moved.idle (nd : (m.strands.map (·.id)).Nodup) (mem : x ∈ m.strands) 
   · rw [live] at h
     cases h
   · by_cases e : y.id = x.id
-    · exact .inl (found_unique nd hy mem e)
+    · exact .inl (OwnStep.sameId nd hy mem e)
     · exact .inr (.inl ⟨hy, e⟩)
 
 end
@@ -2071,7 +2067,7 @@ theorem ended (w : Struct m) (hx : x ∈ m.strands) (h : Moved m L t x X new gon
     · exact notX ha
     · exact ne ((w.apart p hm x hx a ha).1 a inX rfl)
   · obtain ⟨y, hy, rfl⟩ := w.kids x hx i (.inl joins)
-    have e : q = y := found_unique w.nd hq hy ((w.apart q hq y hy _ own).2 rfl)
+    have e : q = y := OwnStep.sameId w.nd hq hy ((w.apart q hq y hy _ own).2 rfl)
     subst e
     rw [w.done q hy (complete q (strand?_of_nodup w.nd hy))] at own
     cases own
@@ -2790,7 +2786,7 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
       rcases own with rfl | fresh
       · have e : y.id = x.id := (w.apart y hy x mem b owns).1 b
           (List.mem_append_left _ (by rw [top]; exact List.mem_cons_self)) rfl
-        cases found_unique w.nd hy mem e
+        cases OwnStep.sameId w.nd hy mem e
         have eu : u = src.concerns := (Machine.strand?_id found).symm.trans idx
         subst eu
         have keysNd : ((keys x).map (·.1)).Nodup := (List.nodup_append.mp (w.once x mem)).1

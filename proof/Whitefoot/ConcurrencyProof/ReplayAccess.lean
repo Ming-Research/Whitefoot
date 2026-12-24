@@ -52,7 +52,7 @@ theorem rowSeen {u d : Machine P} {s : StrandId} {store : Store} {evs : List Row
     rw [← Array.getElem?_toList, tr, ← Array.length_toList, List.getElem?_append_right (Nat.le_add_right _ _),
       Nat.add_sub_cancel_left, List.getElem?_map, hj]
     rfl
-  exact ⟨_, _, Nat.le_add_right _ _, trace_prefix later found, rfl⟩
+  exact ⟨_, _, Nat.le_add_right _ _, at_longer later found, rfl⟩
 
 end ReplayAccess
 

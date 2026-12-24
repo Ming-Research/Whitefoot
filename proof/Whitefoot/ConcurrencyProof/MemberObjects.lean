@@ -161,7 +161,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
       obtain ⟨s', x', r, rest, ob, eq, look', owes, found, live⟩ := life_new reach step low' hd dk
       cases eq
       exact .over ⟨_, x', rfl, look', .life owes found live⟩ ⟨_, kind', k⟩
-  · rw [ObjectPlaces.newEvents tr] at he
+  · rw [stepEvents_append tr] at he
     obtain ⟨x, look, mem⟩ := owner o ((each e he).2.1 a kind o root)
     exact .held look (ChildWrites.writeHolding_sub mem)
 

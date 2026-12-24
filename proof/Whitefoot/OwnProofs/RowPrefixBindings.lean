@@ -1741,6 +1741,17 @@ theorem entry_ne_argument (name : String) (i : Nat) : entryName name ≠ tempNam
     show "$arg".toList = ['$', 'a', 'r', 'g'] by decide] at c
   cases c
 
+/-- A statement's binding is no machine name. -/
+theorem RowRun.binder_user (d : RowRun C P Ty) {y : String} {q : RPlace Ty} {g : List (RPlace Ty)}
+    (he : Ev.atomicBegin y q g ∈ d.node.evs) : machineName y = false := by
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
+  have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
+  have named := (Bool.and_eq_true_iff.mp body).2
+  have src : y ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
+    List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode,
+      List.mem_flatMap.mpr ⟨_, he, by simp [Ev.names]⟩⟩
+  simpa using List.all_eq_true.mp named y (List.mem_append.mpr (.inr src))
+
 private theorem RowRun.no_entry_binding (d : RowRun C P Ty) {source : String}
     (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (name : String) (ts : List Place) (base : RefSupport) :
     RowEvent.refBind (.binding d.f.act (entryName name)) ts base ∉ d.events := by

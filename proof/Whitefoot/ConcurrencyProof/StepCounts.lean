@@ -923,7 +923,7 @@ theorem Tally.committed (h : Tally y m n es) :
       (commit n es).hostDone = m.hostDone + (stepEvents m (commit n es)).countP Event.host ∧
       (commit n es).ends = m.ends + (stepEvents m (commit n es)).countP Event.ending := by
   obtain ⟨new, tr, f, _⟩ := h.events
-  have ev : stepEvents m (commit n es) = new := ObjectPlaces.newEvents tr
+  have ev : stepEvents m (commit n es) = new := stepEvents_append tr
   have own : Effect.inner ∉ new.flatMap fun e => effectsOf e.kind := by
     rw [f]
     exact h.own
@@ -1011,7 +1011,7 @@ theorem stepCountsFromEvents : StepCountsFromEvents := by
     simp only [stepAt] at step
     split at step
     · obtain ⟨_, tr, shared, host, ends, _⟩ := terminated hr step
-      rw [ObjectPlaces.newEvents tr]
+      rw [stepEvents_append tr]
       exact ⟨shared, host, ends⟩
     · cases step
 

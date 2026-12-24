@@ -719,9 +719,10 @@ theorem stepsAppendToTheTrace : StepsAppendToTheTrace := by
 
 open MemberRestriction in
 /-- The trace of a machine an execution reaches is a prefix of the trace of
-every machine reached from it, by steps of strands and of the host. -/
-theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
-    (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
+every machine reached from it, by steps of strands and of the host under any
+inputs. -/
+theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env env' : Env} {m n : Machine P}
+    (start : Reaches c env (Machine.start c) m) (path : Reaches c env' m n) :
     m.trace.toList <+: n.trace.toList :=
   (((initial c).path start).current.path path).trace
 

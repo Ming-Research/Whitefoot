@@ -200,6 +200,22 @@ theorem fresh_child {m : Machine P} (inv : Inv m) (o : StrandId) :
   have lt := inv.ids y hy o (m.counts o).started (by rw [e]; exact List.prefix_refl _)
   exact Nat.lt_irrefl _ lt
 
+/-- Two strands of `l` with one id are one, where the ids are distinct. -/
+theorem sameId {L : List (Strand P)} (nd : (L.map (·.id)).Nodup) {a b : Strand P} (ha : a ∈ L)
+    (hb : b ∈ L) (e : a.id = b.id) : a = b := by
+  induction L with
+  | nil => cases ha
+  | cons c L ih =>
+    rw [List.map_cons, List.nodup_cons] at nd
+    have notIn : ∀ t ∈ L, t.id ≠ c.id := fun t ht he => nd.1 (List.mem_map.mpr ⟨t, ht, he⟩)
+    rcases List.mem_cons.mp ha with h1 | ha' <;> rcases List.mem_cons.mp hb with h2 | hb'
+    · rw [h1, h2]
+    · subst h1
+      exact absurd e.symm (notIn b hb')
+    · subst h2
+      exact absurd e (notIn a ha')
+    · exact ih nd.2 ha' hb'
+
 /-- The strand of `l` an id finds is the one that has it, where the ids are
 distinct. -/
 theorem find?_of_nodup : ∀ {l : List (Strand P)} {y : Strand P}, (l.map (·.id)).Nodup → y ∈ l →

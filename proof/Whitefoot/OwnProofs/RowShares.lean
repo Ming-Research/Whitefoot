@@ -2294,17 +2294,6 @@ theorem begin_holder (c : Ctx Ty) (a : AState Ty) (n : String) (p : RPlace Ty) (
   · simp [named] at other
   · rfl
 
-/-- An atomic begin's binder is a name the program declares. -/
-theorem binder_user {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
-    (only : d.node.evs = [.atomicBegin n p guard]) : machineName n = false := by
-  obtain ⟨h, member, named⟩ := (begin_holder d.context d.input n p guard).2
-  have out : d.output = (evStep d.context d.input (.atomicBegin n p guard)).1 := by
-    rw [d.output_after, only]
-    rfl
-  rw [← out] at member
-  rw [← named]
-  exact d.output_user member
-
 /-- An atomic binder of the running frame has no root type. -/
 theorem binder_untyped {d : RowRun C P Ty} {n : String} (hn : n ∈ d.b.atomicBinders) (s : Store) :
     d.R.rootTy d.st.frames s (.binding d.f.act n) = none := by
@@ -2464,7 +2453,8 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
     have paths := good.holders.paths h member w.loc hw.1.2.2.1
     have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 [] _ sa atEvent
     have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
-    have user := binder_user (d := d.toRowRun) only
+    have user := d.toRowRun.binder_user (y := n) (q := p) (g := guard)
+      (by rw [show d.toRowRun.node.evs = _ from only]; exact List.mem_singleton_self _)
     have binders := binder_mem (d := d.toRowRun) only
     refine ⟨w, witness_moved hw paths.known paths.suffix wf ?_ ?_ ?_ (binder_untyped binders x.after) ?_ ?_⟩
     · intro q hq o

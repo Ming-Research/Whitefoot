@@ -64,7 +64,7 @@ theorem memberEnds (I : Inner c env.unordered J R z k u n src) (ends : 0 < ended
           rw [after]
           exact Makes.set (releaseMakes rel) _
         obtain ⟨_, new, trace, each⟩ := makes (FrameStep.inv_reaches I.reach (FrameStep.inv_start c)).record
-        rw [eq, ObjectPlaces.newEvents (n := commit b es) trace]
+        rw [eq, stepEvents_append (n := commit b es) trace]
         exact (each _).mpr (List.mem_singleton.mpr rfl)
     · exfalso
       have raw' : stepStrand c env.unordered u x.id = .next b es := by

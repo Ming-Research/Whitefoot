@@ -1489,18 +1489,12 @@ private def Ready (m : Machine P) (y : StrandId) : Prop :=
   ∀ t, m.strand? y = some t → t.mode = .run ∧
     ((∀ p ∈ t.pending.head?, p.programPlace m = true) → Clear m.trace.toList y)
 
-private theorem cleanEvents {ks : List EvKind} {y z : StrandId}
-    (trace : n.trace.toList = m.trace.toList ++ stamped y z ks) :
-    stepEvents m n = stamped y z ks := by
-  unfold stepEvents
-  rw [trace, show m.trace.size = m.trace.toList.length by simp, List.drop_left]
-
 private theorem accessIndex {ks : List EvKind} {y z : StrandId} {e : Event} {a : Access}
     (trace : n.trace.toList = m.trace.toList ++ stamped y z ks)
     (clean : Clean ks) (clear : Clear m.trace.toList y)
     (mem : e ∈ stepEvents m n) (kind : e.kind = .access a) :
     e.origin = z ∧ ∃ i, n.trace[i]? = some e ∧ n.objectReleaseAt i = false := by
-  rw [cleanEvents trace] at mem
+  rw [stepEvents_append trace] at mem
   obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
   change k = .access a at kind
   subst k
@@ -2607,7 +2601,7 @@ private theorem sourceRow {start next : Machine P} {k : MemberKey} {st t : Stran
   have loc (p) (mem : p ∈ RowEvent.places evs ++ control.places) :
       LocalTo [m.store] f.act t.reach.redirect p :=
     moveLocal bind ctl.1 stack (src.2.2.2.2 _ (List.mem_append_left _ mem))
-  have events := cleanEvents trace
+  have events := stepEvents_append trace
   have inTrace (k : EvKind) (hk : k ∈ evs.map RowEvent.toEvKind ++ ks) :
       ∃ e ∈ stepEvents n next, e.kind = k := by
     rw [events]
@@ -2707,7 +2701,7 @@ private theorem nextSources {start next : Machine P} {k : MemberKey} {st t : Str
           change ev ∈ stepEvents n u at he
           obtain ⟨origin, i, hi, no⟩ := accessIndex trace clean clear he kind
           refine ⟨⟨i, hi, by rw [origin]; exact prefixOrigin, no⟩, Or.inr ?_⟩
-          rw [cleanEvents trace] at he
+          rw [stepEvents_append trace] at he
           obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
           change k = .access a at kind
           subst k
@@ -2729,7 +2723,7 @@ private theorem nextSources {start next : Machine P} {k : MemberKey} {st t : Str
       · intro ev he a kind
         exfalso
         change ev ∈ stepEvents n (n.emit t.id (activationEnd n act)) at he
-        rw [cleanEvents (part.trace inv.record)] at he
+        rw [stepEvents_append (part.trace inv.record)] at he
         obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
         change k = .access a at kind
         subst k

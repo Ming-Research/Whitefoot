@@ -373,43 +373,6 @@ theorem namesJoin_of_join {st : State σ} {e : Cond × String × List Nat} (he :
     | true => rfl
     | false => exact absurd rfl (condNamesJoin_of_mem ((namesJoin_parts hn).1 e he).2 t ht)
 
-/-- What a fact that holds in a state states holds in a larger one: the
-converse of `factsHold_of_extends`, for one fact. -/
-theorem fact_of_sub {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
-    (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {v : SValuation} {entry now : Store} {history : σ.History}
-    (h : FactsHold σ st v entry now history) {fact : Fact} (hm : fact ∈ st.facts)
-    (hc : v.holds fact.cond = true) :
-    (fact.Selected (frameOf σ st' (evalAll σ v st') entry now history) →
-      Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') entry now history) fact.stated) ∧
-    (fact.source = .type → ∀ x ∈ fact.stated.names, st'.isVal x = true →
-      (contentIn (evalAll σ v st') x).isSome = true) := by
-  obtain ⟨h1, h2⟩ := h fact hm hc
-  have hfs := (wf_parts hw).2.2.2 fact hm
-  refine ⟨fun hsel => (holds_sub v hw hw' hsub entry now history fact.stated hfs.1 hfs.2).1 (h1 ?_),
-    fun hty x hx hval => ?_⟩
-  · have hr : st.routeReads fact.route = true := by
-      simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
-      exact (hw.2.1.2 fact hm).1
-    unfold Fact.Selected at hsel ⊢
-    cases he : fact.route with
-    | none => trivial
-    | some p =>
-      obtain ⟨x, tag⟩ := p
-      rw [he] at hsel hr
-      simp only [State.routeReads, Bool.and_eq_true] at hr
-      exact (holds_sub v hw hw' hsub entry now history (routeTest x tag) hr.2 rfl).2 hsel
-  · rcases fact_name_cases hw' hfs.1 x hx with hh | hh
-    · obtain ⟨n, hn, rfl⟩ := node_of_has hh
-      have hv : st.isVal n.name = true := by
-        unfold State.isVal at hval ⊢
-        rw [node?_of_mem (wf_parts hw').1 (hsub n hn)] at hval
-        rw [node?_of_mem (wf_parts hw).1 hn]
-        exact hval
-      rw [content_sub v hw hw' hsub n hn]
-      exact h2 hty n.name hx hv
-    · rw [has_of_isVal hval] at hh
-      cases hh
-
 /-! ## A summary under a larger valuation -/
 
 /-- `summaryAgreement` reads of a valuation its places, the joins' inputs, the
@@ -608,7 +571,7 @@ theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterat
     | false => exact hkept σ entering h nexts input a v w ha hinputs r hr hs
   · intro fact hm hc
     by_cases ho : fact ∈ entering.facts
-    · exact fact_of_sub hw hw' hx.1.1 hold ho hc
+    · exact Growing.fact_grow _ hw hw' hx.1.1 hold ho hc
     · exact hnew fact hm ho hc
 
 /-- STATE-5's arbitrary iteration, from the statements of its parts. -/

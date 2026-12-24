@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ReadCongruence
 import Whitefoot.WrittenArguments
 
 /-! # Correctness of computations on shared argument lists -/
@@ -219,13 +220,6 @@ private theorem map_substitute (env cs : List Argument) (f : Argument → Option
   | cons a cs ih =>
     rw [List.mapM_cons, substituteList, h a List.mem_cons_self, ih (fun b hb => h b (List.mem_cons_of_mem a hb))]
 
-private theorem filter_same {xs : List Argument} {f g : Argument → Option Argument}
-    (h : ∀ a ∈ xs, f a = g a) : xs.filterMap f = xs.filterMap g := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    simp only [List.filterMap_cons, h a List.mem_cons_self, ih (fun b hb => h b (List.mem_cons_of_mem a hb))]
-
 theorem rename_lookup (env xs : List Argument) (a : Argument) (ha : a ∈ xs) :
     get none (compute none (renameStep env) (order xs)) a = substitute env a := by
   have h := order_ready xs
@@ -247,7 +241,7 @@ theorem rename_lookup (env xs : List Argument) (a : Argument) (ha : a ∈ xs) :
 theorem renamed_eq (env xs : List Argument) :
     (renamed env xs).1 = xs.filterMap (substitute env) := by
   change xs.filterMap (get none (compute none (renameStep env) (order xs))) = _
-  exact filter_same (rename_lookup env xs)
+  exact EntryChange.filterMap_agree (rename_lookup env xs)
 
 end Discovery
 end Kernel.L3

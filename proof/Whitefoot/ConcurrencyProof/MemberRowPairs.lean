@@ -21,7 +21,6 @@ the site's permission separates the accesses (`rowsApart`).
 namespace Kernel
 namespace MemberRowPairs
 
-
 variable {P : Type} {m n u v : Machine P} {y : StrandId} {hs : List ObjId}
   {ws ws' : List Access}
 
@@ -314,7 +313,7 @@ theorem rowAccesses {store : Store} {evs : List RowEvent} (record : m.record = t
   have second := controlMakes (st := { st with steps := st.steps + 1 }) member named to now notEnd done
   rw [Machine.afterRow_counts] at second
   obtain ⟨_, es, trace, each⟩ := (first.trans second) record
-  have events : stepEvents m (commit m₂ e) = es := ObjectPlaces.newEvents trace
+  have events : stepEvents m (commit m₂ e) = es := stepEvents_append trace
   rw [events]
   exact each a
 

@@ -349,74 +349,75 @@ theorem step_group (sel : SRowSelection) (o : ObservationPath) (base : Path) (ty
            simp only [positionWords, positionsOf, selectedParts, storedParts, absentPart]
            rfl))
 
-end Steps
+theorem layoutWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned) (q : LayoutQuery) :
+    ∀ p ∈ layoutWords σ projected base ty w q, base <+: p.path := by
+  intro p hp
+  cases w with
+  | none => cases hp
+  | some a =>
+    cases projected with
+    | true => cases hp
+    | false =>
+      obtain ⟨r, _, he⟩ := List.mem_map.1 hp
+      rw [← he]
+      exact List.prefix_append base r
+
+theorem positionWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
+    (sel : SRowSelection) : ∀ p ∈ positionWords σ projected base ty w sel, base <+: p.path := by
+  cases sel with
+  | interval => exact fun _ h => nomatch h
+  | _ => exact layoutWords_below projected base ty w _
 
 /-- An observation begins at or below the place it starts from. -/
-theorem follows_head {idx i : String → Option Int} {o : ObservationPath} {path : SPath}
-    (h : Follows idx o path) : ∀ (base : Path) (ty : σ.Ty) (w : Option Owned),
-      ∃ part rest, observePath σ i o base ty w false = part :: rest ∧ base <+: part.path := by
-  induction h with
-  | whole path =>
+theorem observe_first : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned),
+    ∃ p rest, observePath σ idx o base ty w false = p :: rest ∧ base <+: p.path := by
+  have words : ∀ (base : Path) (D U : List ObservedPart) (m : ObservedPart), (∀ p ∈ D, base <+: p.path) →
+      base <+: m.path → ∃ p rest, D ++ m :: U = p :: rest ∧ base <+: p.path := by
+    intro base D U m hD hm
+    cases D with
+    | nil => exact ⟨m, U, rfl, hm⟩
+    | cons d D => exact ⟨d, _, rfl, hD d List.mem_cons_self⟩
+  intro o
+  induction o with
+  | nil =>
     intro base ty w
-    exact ⟨_, _, observe_nil i base ty w, List.prefix_refl _⟩
-  | field f _ ih =>
+    exact ⟨_, _, observe_nil idx base ty w, List.prefix_refl _⟩
+  | cons s o ih =>
     intro base ty w
-    cases hf : σ.field ty f with
-    | none =>
-      refine ⟨absentPart base, [], ?_, List.prefix_refl _⟩
-      rw [observePath]
-      simp only [hf]
-      rfl
-    | some r =>
-      obtain ⟨k, el⟩ := r
-      rw [step_field i f _ base ty el k w false hf]
-      split
-      · obtain ⟨part, rest, he, hp⟩ := ih (base ++ [k]) el (w.bind fun x => x.at? [k])
-        exact ⟨part, rest, he, (List.prefix_append base [k]).trans hp⟩
-      · exact ⟨_, _, rfl, List.prefix_refl _⟩
-  | payload u f _ ih =>
-    intro base ty w
-    cases hv : σ.variants ty with
-    | none =>
-      refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat }, [], ?_, List.prefix_refl base⟩
-      rw [observePath]
-      simp only [hv]
-      rfl
-    | some vs =>
-      cases hf : σ.payloadField ty u f with
-      | none =>
-        refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat }, [], ?_,
-          List.prefix_refl base⟩
-        rw [observePath]
-        simp only [hv, hf]
-        rfl
+    cases s with
+    | field f =>
+      cases hf : σ.field ty f with
+      | none => exact ⟨_, _, step_field_none idx f o base ty w false hf, List.prefix_refl _⟩
       | some r =>
         obtain ⟨k, el⟩ := r
-        exact ⟨_, _, payload_form i u f _ base ty el k vs w false hv hf, List.prefix_refl _⟩
-  | index hz _ ih =>
-    intro base ty w
-    cases w with
-    | none => exact ⟨_, _, observe_index_none i _ _ base ty false, List.prefix_refl _⟩
-    | some a =>
+        rw [step_field idx f o base ty el k w false hf]
+        split
+        · obtain ⟨p, rest, he, hp⟩ := ih (base ++ [k]) el (w.bind fun a => a.at? [k])
+          exact ⟨p, rest, he, (List.prefix_append base [k]).trans hp⟩
+        · exact ⟨_, _, rfl, List.prefix_refl _⟩
+    | payload u f => exact ⟨_, _, step_payload idx u f o base ty w false, List.prefix_refl base⟩
+    | index z =>
       cases he : σ.element ty with
-      | none =>
-        refine ⟨absentPart base, [], ?_, List.prefix_refl _⟩
-        rw [observePath]
-        simp only [he]
-        rfl
+      | none => exact ⟨_, _, step_index_none idx z o base ty w false he, List.prefix_refl _⟩
       | some el =>
-        rw [observe_index i _ _ base ty el a he]
-        unfold slotWords
-        cases layoutPaths σ ty a (.slot _) with
-        | cons p ps => exact ⟨_, _, rfl, List.prefix_append _ _⟩
-        | nil =>
-          rw [List.map_nil, List.nil_append]
-          split
-          · exact ⟨_, _, rfl, List.prefix_refl _⟩
-          · exact ⟨_, _, rfl, List.prefix_refl _⟩
-  | missing =>
-    intro base ty w
-    exact ⟨_, _, observe_missing i _ base ty w false, List.prefix_refl _⟩
+        rw [step_index idx z o base ty el w false he]
+        cases slotOf σ false ty w z with
+        | none => exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_refl _)
+        | some k => exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_refl _)
+    | every =>
+      rw [step_every]
+      exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_refl _)
+    | group sel =>
+      rw [step_group]
+      cases positionsOf σ idx false ty w sel with
+      | none => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
+      | some ks => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
+    | measure m =>
+      rw [step_measure]
+      exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_append _ _)
+    | missing => exact ⟨_, _, observe_missing idx o base ty w false, List.prefix_refl _⟩
+
+end Steps
 
 /-- Two lists of layout words, each followed by a mark that is none, agree
 only where the marks and what follows them do. -/
@@ -504,7 +505,7 @@ theorem follows_walk {idx i : String → Option Int} {o : ObservationPath} {path
         cases W' with
         | none =>
           simp only [Option.isSome_none, Bool.false_eq_true, ite_false] at heq
-          obtain ⟨part, rest, hh, hp⟩ := follows_head (σ := σ) (i := i) ‹Follows idx o path› (base ++ [k]) el (some w1)
+          obtain ⟨part, rest, hh, hp⟩ := observe_first (σ := σ) i o (base ++ [k]) el (some w1)
           rw [hh] at heq
           rw [(List.cons.inj heq).1] at hp
           exact absurd hp (not_below base k [])
@@ -2014,7 +2015,6 @@ theorem placeAddress_of {src : RangeSource} {idx : String → Option Int} {base 
     exact placeAddress_whole hk ht hc
   | cons t rest =>
     simp [RangeSource.placeAddress, hk, ht, hc, hw]
-
 
 /-! ### States that only grow
 

@@ -209,15 +209,11 @@ theorem tokenAt (ts : List Terminal) (i : Nat) :
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getD_eq_getElem?_getD]
   cases ts[i]? <;> rfl
 
-theorem arrayTerm (ts : List Terminal) (i : Nat) :
-    ts.toArray.getD i default = ts.getD i default := by
-  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getD_eq_getElem?_getD]
-
 theorem overlap_eq : laOverlap =
     laOverlapWith termsArray eofIndex reservedWords (grammarTerms.map atomToken) := by
   funext i j
   unfold laOverlap laOverlapWith
-  simp only [termsArray, arrayTerm, tokenAt]
+  simp only [termsArray, TablesProof.getD_toArray, tokenAt]
   cases grammarTerms.getD i default <;> cases grammarTerms.getD j default <;>
     simp only [atomSat] <;> rfl
 

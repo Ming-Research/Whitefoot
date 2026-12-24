@@ -381,17 +381,6 @@ theorem last_append (r : Root) (s a : StrandId) :
       simp [ne]
     all_goals rfl
 
-/-- A statement's binding is no machine name. -/
-theorem binder_user (d : RowRun C P Ty) {y : String} {q : RPlace Ty} {g : List (RPlace Ty)}
-    (he : Ev.atomicBegin y q g ∈ d.node.evs) : machineName y = false := by
-  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-  have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
-  have named := (Bool.and_eq_true_iff.mp body).2
-  have src : y ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
-    List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode,
-      List.mem_flatMap.mpr ⟨_, he, by simp [Ev.names]⟩⟩
-  simpa using List.all_eq_true.mp named y (List.mem_append.mpr (.inr src))
-
 /-- A holder of the state on entry to the node is a declared reference
 variable, so its name is no machine name. -/
 theorem input_user (d : RowRun C P Ty) {g : Holder Ty} (mem : g ∈ d.input.holders) :
@@ -418,7 +407,7 @@ theorem no_entry_bind (d : RowRun C P Ty) (x : String) (ts : List Place) (base :
       contradiction
     · obtain ⟨y, q, g, last, eq⟩ := atomicBindMatches_root atomic
       have nameEq := (Root.binding.inj eq).2
-      have user := binder_user d (Ev.mem_of_getLast? last)
+      have user := d.binder_user (Ev.mem_of_getLast? last)
       rw [← nameEq, Creation.entry_machine] at user
       contradiction
 
@@ -1572,7 +1561,6 @@ theorem store_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
     exact tin.1 g prev valid o points
 
 end Kept
-
 
 /-! ## The edges out of the node -/
 

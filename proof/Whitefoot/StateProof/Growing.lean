@@ -213,15 +213,16 @@ def FactTrue (st : State σ) (a : ArrivalAt σ) (v : SValuation) (fact : Fact) :
 one: it reads the same contents there. -/
 theorem fact_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
     (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
-    {a : ArrivalAt σ} (hf : FactsHold σ st v a.entry a.store a.history) {fact : Fact} (hold : fact ∈ st.facts)
+    {entry now : Store} {history : σ.History} (hf : FactsHold σ st v entry now history) {fact : Fact}
+    (hold : fact ∈ st.facts)
     (hc : v.holds fact.cond = true) :
-    (fact.Selected (frameOf σ st' (evalAll σ v st') a.entry a.store a.history) →
-      Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') a.entry a.store a.history) fact.stated) ∧
+    (fact.Selected (frameOf σ st' (evalAll σ v st') entry now history) →
+      Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') entry now history) fact.stated) ∧
     (fact.source = .type → ∀ x ∈ fact.stated.names, st'.isVal x = true →
       (contentIn (evalAll σ v st') x).isSome = true) := by
   obtain ⟨h1, h2⟩ := hf fact hold hc
   have hfs := (wf_parts hw).2.2.2 fact hold
-  refine ⟨fun hsel => (holds_sub v hw hw' hsub a.entry a.store a.history fact.stated hfs.1 hfs.2).1 (h1 ?_), ?_⟩
+  refine ⟨fun hsel => (holds_sub v hw hw' hsub entry now history fact.stated hfs.1 hfs.2).1 (h1 ?_), ?_⟩
   · have hr : st.routeReads fact.route = true := by
       simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
       exact (hw.2.1.2 fact hold).1
@@ -232,7 +233,7 @@ theorem fact_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = tru
       obtain ⟨x, tag⟩ := p
       rw [he] at hsel hr
       simp only [State.routeReads, Bool.and_eq_true] at hr
-      exact (holds_sub v hw hw' hsub a.entry a.store a.history (routeTest x tag) hr.2 rfl).2 hsel
+      exact (holds_sub v hw hw' hsub entry now history (routeTest x tag) hr.2 rfl).2 hsel
   · intro hty x hxn hval
     have hhas : st.has x = true := by
       rcases fact_name_cases hw' hfs.1 x hxn with h | h

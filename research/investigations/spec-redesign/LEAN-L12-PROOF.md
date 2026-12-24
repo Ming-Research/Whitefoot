@@ -3722,7 +3722,7 @@ statements are unchanged.
   object is dead (`Log` and `Quiet` carry that lifetime as a parameter); a row
   only reads a frozen root (`rowReads`, from the admission rule); the creation
   step says its events write the whole root (`Creates`, in `Action.tail`).
-- `tracePrefix` (`Change.extension`): the trace of a machine is a prefix of
+- `prefix_of_reaches` in `MemberRestrict.lean`: the trace of a machine is a prefix of
   the trace of every machine reached from it, under either inputs.
 
 **What #1601 proved.** `joinFrozenAgree` proves `JoinFrozenAgree` in

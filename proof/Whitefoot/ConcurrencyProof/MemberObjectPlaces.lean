@@ -1027,7 +1027,6 @@ private theorem noted (accs : List Access) :
       · exact ih
     · exact ih
 
-
 /-! ## Creation and cleanup
 
 A control or a pending step can change the protected root only at
@@ -1762,11 +1761,6 @@ private theorem joined {t : Strand P} {ids : List StrandId} {cells : List Cell}
     (Thread.goto (t := {t with mode := .run})
       ⟨good.1, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩ next)
 
-theorem newEvents {es : List Event} (trace : n.trace.toList = m.trace.toList ++ es) :
-    stepEvents m n = es := by
-  unfold stepEvents
-  rw [trace, show m.trace.size = m.trace.toList.length by simp, List.drop_left]
-
 private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) m n) :
     ChangeAny c o r m n s := by
   refine ⟨⟨a.members, a.stays, a.dead, a.born, fun diff => ?_, ?_, a.empty, ?_, ?_, ?_, ?_, ?_⟩,
@@ -1775,11 +1769,11 @@ private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) 
   · rintro t lookup mode b ⟨ev, mem, kind⟩ root write
     obtain ⟨es, trace, ⟨born, _⟩ | safe⟩ := a.tail
     · exact .inl born
-    · rw [newEvents trace] at mem
+    · rw [stepEvents_append trace] at mem
       exact ((safe ev mem b kind root).1 write).elim
   · intro absent present
     obtain ⟨es, trace, e, mem, kind⟩ := a.made absent present
-    exact ⟨e, by rw [newEvents trace]; exact mem, kind⟩
+    exact ⟨e, by rw [stepEvents_append trace]; exact mem, kind⟩
   · intro _ diff present notdead
     rcases a.changed diff with ⟨absent, _⟩ | dead
     · exact (present absent).elim
@@ -1788,7 +1782,7 @@ private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) 
     exact ⟨es, trace⟩
   · rintro _ b ⟨ev, mem, kind⟩ root notRead
     obtain ⟨es, trace, tail⟩ := a.tail
-    rw [newEvents trace] at mem
+    rw [stepEvents_append trace] at mem
     rcases tail with ⟨born, cr⟩ | quiet
     · rcases cr ev mem b kind root with rd | ⟨wr, path⟩ | ⟨cs, dead⟩
       · exact (notRead rd).elim
@@ -1801,7 +1795,7 @@ private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) 
       | consume => exact .inr ⟨rfl, cons hk⟩
   · rintro _ _ b ⟨ev, mem, kind⟩ root notRead
     obtain ⟨es, trace, tail⟩ := a.tail
-    rw [newEvents trace] at mem
+    rw [stepEvents_append trace] at mem
     rcases tail with ⟨born, cr⟩ | quiet
     · rcases cr ev mem b kind root with rd | ⟨wr, path⟩ | ⟨cs, dead⟩
       · exact (notRead rd).elim
@@ -1900,7 +1894,7 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
   unfold u at a
   obtain ⟨es, extension, safe⟩ := a.tail
   rw [trace, List.append_assoc] at extension
-  have added := newEvents extension
+  have added := stepEvents_append extension
   have use : ∀ b ∈ RowEvent.accesses evs, b.place.root = r → RowUse c m n t.id r := by
     intro b mem atRoot
     refine ⟨t, f, fs, store, evs, ctl, b, lookup, run, empty, frames, row, mem, atRoot, ?_⟩
@@ -1935,7 +1929,7 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
   · intro absent present
     obtain ⟨es2, ext2, e, mem, kind⟩ := a.made (by rw [live]; exact absent) present
     rw [trace, List.append_assoc] at ext2
-    exact ⟨e, by rw [newEvents ext2]; exact List.mem_append_right _ mem, kind⟩
+    exact ⟨e, by rw [stepEvents_append ext2]; exact List.mem_append_right _ mem, kind⟩
   · intro _ diff present notdead
     by_cases same : m.store.root? r = store.root? r
     · rcases a.changed (fun eq => diff (same.trans (root.symm.trans eq))) with

@@ -84,7 +84,7 @@ theorem stepWord (law : StepLaw (P := P) c) {env' : Env} {m n : Machine P} {src 
   · exact (law ok h).word rfl empty
   · rintro b ⟨ev, mem, kind⟩ root notRead
     obtain ⟨es, eq, safe⟩ := q.log
-    rw [newEvents eq] at mem
+    rw [stepEvents_append eq] at mem
     obtain ⟨no, cons⟩ := safe ev mem b kind root
     cases hk : b.kind with
     | read => exact (notRead hk).elim

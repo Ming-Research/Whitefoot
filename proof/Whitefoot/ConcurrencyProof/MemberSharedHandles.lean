@@ -260,7 +260,7 @@ theorem traced_step (live : src ≠ .terminate) (traced : Traced u z)
     rw [← eq] at hd
     rcases List.mem_append.mp hd with old | made
     · exact traced d old under b kind i root
-    · exact new d (by rw [ObjectPlaces.newEvents eq.symm]; exact made) under b kind i root
+    · exact new d (by rw [stepEvents_append eq.symm]; exact made) under b kind i root
   refine here.imp id fun ⟨st, look, within⟩ => ?_
   obtain ⟨st', look', same, _⟩ := keeps.records _ _ look
   exact ⟨st', look', by rw [same.within]; exact within⟩
@@ -792,7 +792,7 @@ theorem atBirth (L : Law (P := P) c env J R) (reach : Reaches c env (Machine.sta
     rw [← eq] at hd
     rcases List.mem_append.mp hd with old | made
     · exact past old no under
-    · rcases StepEvents.source step (by rw [ObjectPlaces.newEvents eq.symm]; exact made) with
+    · rcases StepEvents.source step (by rw [stepEvents_append eq.symm]; exact made) with
         ⟨_, eo, _⟩ | ⟨_, v, other⟩
       · rw [eo] at under
         exact out under

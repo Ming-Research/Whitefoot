@@ -3129,6 +3129,12 @@ theorem Reaches.append {C P : Type} [Code C P] {c : C} {env : Env} {a b d : Mach
   | refl => exact bd
   | step _ _ _ _ h _ ih => exact .step _ _ _ _ h (ih bd)
 
+/-- The events a step added are those its trace has beyond the first. -/
+theorem stepEvents_append {m n : Machine P} {es : List Event}
+    (trace : n.trace.toList = m.trace.toList ++ es) : stepEvents m n = es := by
+  unfold stepEvents
+  rw [trace, show m.trace.size = m.trace.toList.length by simp, List.drop_left]
+
 theorem Store.put_acts {a b : Store} {p : Place} {v : Option Held}
     (h : a.put p v = some b) : b.acts = a.acts := by
   unfold Store.put at h

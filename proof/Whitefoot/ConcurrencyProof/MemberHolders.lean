@@ -228,7 +228,7 @@ theorem joined (state : Lineage.State c env u u) (reach : Reaches c env (Machine
         rw [origin]
         exact ((state.get look).joining _ _ _ mode).1 w mem
       | _ => simp [mode, Mode.joins] at joins
-  · rw [ObjectPlaces.newEvents tr] at he
+  · rw [stepEvents_append tr] at he
     exact absurd kind ((each e he).2.2 w)
 
 /-! ## Strands under a member -/

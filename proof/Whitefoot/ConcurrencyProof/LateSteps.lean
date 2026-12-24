@@ -674,7 +674,7 @@ theorem stateKept (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (
     rcases frameWrites C P c E u v (.strand s) ⟨.state o, []⟩ reach step same with
       ⟨e, he, a, ke, writes, over⟩ | ⟨act, name, root, _⟩
     · obtain ⟨l, tr, each⟩ := (memberStep all reach step look mem (owing all reach s x look mem)).1
-      rw [ObjectPlaces.newEvents tr] at he
+      rw [stepEvents_append tr] at he
       refine each e he a o ke writes ?_
       unfold Place.overlaps at over
       rcases Bool.or_eq_true_iff.mp over with h | h
@@ -840,7 +840,7 @@ theorem lateLeaves (all : ChoiceFaithful (P := P) c E J T) (late : LateReaches c
       refine ⟨l ++ new, by rw [tr, tr', List.append_assoc], fun e he host => ?_⟩
       rcases List.mem_append.mp he with now | later
       · have origin := (StepOrders.orderedOrigins reach run (by simp)
-          (by rw [ObjectPlaces.newEvents tr']; exact now) (x := .host) (by simp) host).2
+          (by rw [stepEvents_append tr']; exact now) (x := .host) (by simp) host).2
         rw [origin]
         exact after
       · exact each e later host
@@ -970,7 +970,7 @@ theorem lateStepsLeave : LateStepsLeave := by
     · obtain ⟨new₁, tr₁⟩ := prefixStep reach₁ open₁
       obtain ⟨new₂, tr₂⟩ := pre₂
       have hosts := alike.hosts
-      rw [ObjectPlaces.newEvents tr₂.symm, ObjectPlaces.newEvents tr₁.symm] at hosts
+      rw [stepEvents_append tr₂.symm, stepEvents_append tr₁.symm] at hosts
       unfold history
       rw [← tr₂, ← tr₁, tr, List.filter_append, List.filter_append, List.filter_append, hosts]
       exact ((Merge.left_only _).more _).moreLeft _

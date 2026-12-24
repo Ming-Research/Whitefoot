@@ -442,30 +442,11 @@ theorem layoutWords_descriptor (projected : Bool) (base : Path) (ty : σ.Ty) (w 
       obtain ⟨_, _, he⟩ := List.mem_map.1 hp
       rw [← he]
 
-theorem layoutWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned) (q : LayoutQuery) :
-    ∀ p ∈ layoutWords σ projected base ty w q, base <+: p.path := by
-  intro p hp
-  cases w with
-  | none => cases hp
-  | some a =>
-    cases projected with
-    | true => cases hp
-    | false =>
-      obtain ⟨r, _, he⟩ := List.mem_map.1 hp
-      rw [← he]
-      exact List.prefix_append base r
-
 theorem positionWords_descriptor (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
     (sel : SRowSelection) : ∀ p ∈ positionWords σ projected base ty w sel, p.descriptor = true := by
   cases sel with
   | interval => exact fun _ h => nomatch h
   | _ => exact layoutWords_descriptor projected base ty w _
-
-theorem positionWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (sel : SRowSelection) : ∀ p ∈ positionWords σ projected base ty w sel, base <+: p.path := by
-  cases sel with
-  | interval => exact fun _ h => nomatch h
-  | _ => exact layoutWords_below projected base ty w _
 
 theorem slotTail_divide {base : Path} {D D' R R' : List ObservedPart} {s s' : Option Nat}
     {c c' : Nat → List ObservedPart} (hD : ∀ p ∈ D, p.descriptor = true) (hD' : ∀ p ∈ D', p.descriptor = true)
@@ -493,55 +474,6 @@ theorem slotTail_divide {base : Path} {D D' R R' : List ObservedPart} {s s' : Op
       refine ⟨h1, rfl, fun j hj => ?_⟩
       cases hj
       exact h3
-
-/-- An observation begins at or below the place it starts from. -/
-theorem observe_first : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned),
-    ∃ p rest, observePath σ idx o base ty w false = p :: rest ∧ base <+: p.path := by
-  have words : ∀ (base : Path) (D U : List ObservedPart) (m : ObservedPart), (∀ p ∈ D, base <+: p.path) →
-      base <+: m.path → ∃ p rest, D ++ m :: U = p :: rest ∧ base <+: p.path := by
-    intro base D U m hD hm
-    cases D with
-    | nil => exact ⟨m, U, rfl, hm⟩
-    | cons d D => exact ⟨d, _, rfl, hD d List.mem_cons_self⟩
-  intro o
-  induction o with
-  | nil =>
-    intro base ty w
-    exact ⟨_, _, observe_nil idx base ty w, List.prefix_refl _⟩
-  | cons s o ih =>
-    intro base ty w
-    cases s with
-    | field f =>
-      cases hf : σ.field ty f with
-      | none => exact ⟨_, _, step_field_none idx f o base ty w false hf, List.prefix_refl _⟩
-      | some r =>
-        obtain ⟨k, el⟩ := r
-        rw [step_field idx f o base ty el k w false hf]
-        split
-        · obtain ⟨p, rest, he, hp⟩ := ih (base ++ [k]) el (w.bind fun a => a.at? [k])
-          exact ⟨p, rest, he, (List.prefix_append base [k]).trans hp⟩
-        · exact ⟨_, _, rfl, List.prefix_refl _⟩
-    | payload u f => exact ⟨_, _, step_payload idx u f o base ty w false, List.prefix_refl base⟩
-    | index z =>
-      cases he : σ.element ty with
-      | none => exact ⟨_, _, step_index_none idx z o base ty w false he, List.prefix_refl _⟩
-      | some el =>
-        rw [step_index idx z o base ty el w false he]
-        cases slotOf σ false ty w z with
-        | none => exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_refl _)
-        | some k => exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_refl _)
-    | every =>
-      rw [step_every]
-      exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_refl _)
-    | group sel =>
-      rw [step_group]
-      cases positionsOf σ idx false ty w sel with
-      | none => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
-      | some ks => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
-    | measure m =>
-      rw [step_measure]
-      exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_append _ _)
-    | missing => exact ⟨_, _, observe_missing idx o base ty w false, List.prefix_refl _⟩
 
 /-- A path with no group. -/
 def NoGroup (o : ObservationPath) : Prop :=

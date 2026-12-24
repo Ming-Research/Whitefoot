@@ -301,7 +301,8 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   obtain rfl := Option.some.inj state
   have ranges := ranges_at (Realized.StepFrom.live hfrom) hfrom.2.1 hfrom.2.2.1 top
   have paths := WaitingKept.state_paths reach at'.body at'.state
-  have user := binder_user (d := d.toRowRun) only
+  have user := d.toRowRun.binder_user (y := x) (q := p) (g := guard)
+    (by rw [show d.toRowRun.node.evs = _ from only]; exact List.mem_singleton_self _)
   have binders := binder_mem (d := d.toRowRun) only
   refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_)
     (stayed_lands hfrom hfr own rfl rfl rfl wf ⟨⟨fn, j, b, a, G, at'.point, at'.body, at'.state, ?_⟩, ?_⟩ fun g hg => ?_)

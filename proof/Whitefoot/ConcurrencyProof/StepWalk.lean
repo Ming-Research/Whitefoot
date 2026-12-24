@@ -157,6 +157,14 @@ def inOrderNext (m : Machine P) (o : StrandId) (site i : Nat) (args : List (Stri
               [(o ++ [(m.counts o).started], { origin := o, site, index := i, taken := false })] } :
       Machine P).setCounts o { m.counts o with started := (m.counts o).started + 1 }
 
+/-- An event of a trace stays at its index in a longer one. -/
+theorem at_longer {t t' : Array Event} (pre : t.toList <+: t'.toList) {i : Nat} {e : Event}
+    (h : t[i]? = some e) : t'[i]? = some e := by
+  obtain ⟨es, eq⟩ := pre
+  rw [← Array.getElem?_toList] at h ⊢
+  rw [← eq, List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]
+  exact h
+
 theorem inOrderMembers_cons (m : Machine P) (o : StrandId) (site i : Nat) (entry : P)
     (args : List (String × Held)) (rest : List (P × List (String × Held))) :
     inOrderMembers m o site i ((entry, args) :: rest) =

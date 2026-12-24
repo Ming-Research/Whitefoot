@@ -13,7 +13,7 @@ paths from them under any inputs:
   no creation count.
 * `frozenEvents`: while an object is not dead, the only access that is not a
   read at its frozen root is the write of the whole root that creates it.
-* `tracePrefix`: a machine's trace is a prefix of the trace of every machine
+* `tracePrefixFrom`: a machine's trace is a prefix of the trace of every machine
   reached from it.
 -/
 
@@ -90,15 +90,6 @@ theorem tracePrefixFrom (law : StepLaw c) (ok : Valid o r m) (path : Reaches c e
   | step u w x s step rest ih =>
     exact (stepPrefix law ok step).trans (ih (validStep law ok step))
 
-/-- #1640. The trace of a machine an execution reaches is a prefix of the
-trace of every machine reached from it, under any inputs. -/
-theorem tracePrefix (reach : Reaches c env (Machine.start c) m) (path : Reaches c env' m n) :
-    m.trace.toList <+: n.trace.toList := by
-  have law : StepLaw (P := P) c := stepLaw c
-  have ok := (along law (initial (P := P) c (o := ([], 0)) (r := .frozen ([], 0))
-    (Or.inl rfl)) reach).1
-  exact tracePrefixFrom law ok path
-
 theorem eventsAppend {m n v : Machine P} (h1 : m.trace.toList <+: n.trace.toList)
     (h2 : n.trace.toList <+: v.trace.toList) :
     stepEvents m v = stepEvents m n ++ stepEvents n v := by
@@ -133,7 +124,7 @@ theorem stepFrozen (law : StepLaw c) {src : StepSource} (ok : Valid o (.frozen o
     · exact .inr ⟨cs, dead⟩
   · rintro b ⟨ev, mem, kind⟩ root notRead
     obtain ⟨es, eq, safe⟩ := q.log
-    rw [newEvents eq] at mem
+    rw [stepEvents_append eq] at mem
     obtain ⟨no, cons⟩ := safe ev mem b kind root
     cases hk : b.kind with
     | read => exact (notRead hk).elim

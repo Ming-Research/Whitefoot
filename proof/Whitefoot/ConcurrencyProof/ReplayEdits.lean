@@ -70,10 +70,8 @@ theorem observe_of_root {s t : Store} {p : Place} (h : s.root? p.root = t.root? 
 
 /-- An event of a trace stays at its index in a longer one. -/
 theorem trace_old {u u' : Machine P} {es : List Event} (trace : u'.trace.toList = u.trace.toList ++ es)
-    {i : Nat} {e : Event} (h : u.trace[i]? = some e) : u'.trace[i]? = some e := by
-  rw [← Array.getElem?_toList] at h ⊢
-  rw [trace, List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]
-  exact h
+    {i : Nat} {e : Event} (h : u.trace[i]? = some e) : u'.trace[i]? = some e :=
+  at_longer ⟨es, trace.symm⟩ h
 
 theorem rootExists_acts {s t : Store} (h : s.acts = t.acts) (r : Root) :
     s.rootExists r = t.rootExists r := by

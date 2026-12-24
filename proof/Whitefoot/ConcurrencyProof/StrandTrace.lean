@@ -479,7 +479,7 @@ theorem Log.step (reach : Reaches c env (Machine.start c) u)
         e = { strand := [], kind := .hostTermination status, origin := [], byHost := true } := by
       intro i e new hi
       have mem := mem_events new hi
-      rw [ObjectPlaces.newEvents trace] at mem
+      rw [stepEvents_append trace] at mem
       exact List.mem_singleton.mp mem
     have adds : Adds u n (fun _ => False) :=
       { trace := rel.trace

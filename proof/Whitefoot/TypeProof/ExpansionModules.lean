@@ -180,12 +180,9 @@ theorem moduleTemplates_onto (hs : SourceFormat p) (hm : m ∈ p.unitModules) :
   rw [List.map_append, ModuleInput.templates_onto look,
     interface_onto sp look _ fun _ h => h]
 
-private theorem onto_flat {α : Type} {f : Template → Template} {F : Template → List α} :
-    ∀ {l : List Template}, (∀ t ∈ l, F (f t) = F t) → (l.map f).flatMap F = l.flatMap F
-  | [], _ => rfl
-  | t :: l, h => by
-    rw [List.map_cons, List.flatMap_cons, List.flatMap_cons, h t List.mem_cons_self,
-      onto_flat fun u hu => h u (List.mem_cons_of_mem _ hu)]
+private theorem onto_flat {α : Type} {f : Template → Template} {F : Template → List α} {l : List Template}
+    (h : ∀ t ∈ l, F (f t) = F t) : (l.map f).flatMap F = l.flatMap F :=
+  ModuleInput.flatMap_map_ext f F F l h
 
 theorem applications_onto (hs : SourceFormat p) (hm : m ∈ p.unitModules) {ts : List Template}
     (kept : ∀ t ∈ ts, Kept pr l3 p m t.2) :

@@ -133,7 +133,7 @@ theorem reservedEvents {u : Machine P} (reach : Reaches c env (Machine.start c) 
       Nat.lt_of_lt_of_le (used y j pre) (rel.grow y).2
     rcases traceAt tr.symm found with ⟨_, old⟩ | ⟨_, mem⟩
     · exact wider _ (ih i e a old kind)
-    · rcases StepEvents.source step (by rw [ObjectPlaces.newEvents tr.symm]; exact mem) with
+    · rcases StepEvents.source step (by rw [stepEvents_append tr.symm]; exact mem) with
         ⟨_, org, x, here⟩ | ⟨_, _, term⟩
       · rw [org]
         exact wider _ (inv.origin here)
@@ -386,7 +386,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     obtain ⟨es, tr⟩ := rel.trace
     rcases traceAt tr.symm found with ⟨lt, _⟩ | ⟨_, inside⟩
     · omega
-    · exact .inl (each e (by rw [ObjectPlaces.newEvents tr.symm]; exact inside) a kind)
+    · exact .inl (each e (by rw [stepEvents_append tr.symm]; exact inside) a kind)
 
 /-- A step of a strand not below the member adds nothing below it: a strand
 it starts below the member would be the member itself or run in an origin of
@@ -424,7 +424,7 @@ theorem outsideNews {u v : Machine P} {src : StepSource}
     obtain ⟨es, tr⟩ := rel.trace
     rcases traceAt tr.symm found with ⟨lt, _⟩ | ⟨_, inside⟩
     · omega
-    rcases StepEvents.source step (by rw [ObjectPlaces.newEvents tr.symm]; exact inside) with
+    rcases StepEvents.source step (by rw [stepEvents_append tr.symm]; exact inside) with
       ⟨_, org, x, get⟩ | ⟨_, _, term⟩
     · rw [org] at below
       exact away x get below
@@ -478,7 +478,7 @@ theorem Kept.step {u v : Machine P} {src : StepSource}
     rcases news.records y t found below with ⟨old, ne⟩ | now
     · refine (kept.records y t old below).keep life tr.symm fun e he same => ?_
       rw [Machine.strand?_id old] at same
-      rcases StepEvents.source step (by rw [ObjectPlaces.newEvents tr.symm]; exact he) with
+      rcases StepEvents.source step (by rw [stepEvents_append tr.symm]; exact he) with
         ⟨mine, _⟩ | ⟨host, _⟩
       · exact ne (same.symm.trans mine)
       · rw [← same, host] at below
@@ -521,7 +521,7 @@ theorem Kept.start (launch : b.Occurs c env m) (starts : b.Starts z k) : Kept b 
     obtain ⟨es, tr⟩ := (FrameStep.stepAt_rel inv step).trace
     rcases traceAt tr.symm found with ⟨_, old⟩ | ⟨_, inside⟩
     · exact fresh _ (reservedEvents launch.1 i e a old kind) below
-    · rcases StepEvents.source step (by rw [ObjectPlaces.newEvents tr.symm]; exact inside) with
+    · rcases StepEvents.source step (by rw [stepEvents_append tr.symm]; exact inside) with
         ⟨_, org, x, get⟩ | ⟨_, _, term⟩
       · rw [org] at below
         exact fresh _ (inv.origin get) below

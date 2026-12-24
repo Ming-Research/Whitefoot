@@ -340,7 +340,7 @@ theorem near_of_trace {src : StepSource} {ids : List StrandId}
 theorem mem_old_or_new (pre : u.trace.toList <+: n.trace.toList) (h : e ∈ n.trace.toList) :
     e ∈ u.trace.toList ∨ e ∈ stepEvents u n := by
   obtain ⟨es, eq⟩ := pre
-  rw [ObjectPlaces.newEvents eq.symm]
+  rw [stepEvents_append eq.symm]
   rw [← eq] at h
   exact List.mem_append.mp h
 

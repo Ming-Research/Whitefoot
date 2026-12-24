@@ -134,12 +134,6 @@ theorem word_shared {x : Access} {hs : List ObjId} (adm : x.admitted hs = true) 
   simp only [root, Bool.or_eq_true, Bool.and_eq_true] at adm ⊢
   exact adm.imp id And.right
 
-/-- Two machines, one of whose traces extends the other's. -/
-theorem trace_prefix {a d : Machine P} (h : a.trace.toList <+: d.trace.toList) {i : Nat} {e : Event}
-    (found : a.trace[i]? = some e) : d.trace[i]? = some e := by
-  obtain ⟨es, eq⟩ := h
-  exact trace_old eq.symm found
-
 /-! ## The destinations of a strand's frames -/
 
 /-- The bottom frame has no destination. -/
@@ -550,7 +544,7 @@ theorem rowMatched (frk : FrozenRootKept)
       v.trace[i]? = some e ∧ e.kind = .access x ∧ v.objectReleaseAt i = false := by
     intro x mem
     obtain ⟨i, e, le, found, kind⟩ := seen x mem
-    have foundV := trace_prefix later found
+    have foundV := at_longer later found
     refine ⟨i, e, le, found, foundV, kind,
       ReplayRelease.noRelease foundV kind (Classical.or_iff_not_imp_left.mpr fun other => ?_)⟩
     have consumed := Classical.not_not.mp other
