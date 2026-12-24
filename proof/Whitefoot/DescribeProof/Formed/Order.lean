@@ -204,8 +204,12 @@ theorem topo_spec (table : List (SPt × Into σ SPt)) (nodup : (table.map (·.1)
       have one := find_entry table nodup e.1 e.2 he
       have two := find_entry table nodup e'.1 e'.2 (sub e' he')
       rw [same, one] at two
-      have entry : e' = e := (Option.some.inj two).symm ▸ by
-        cases e'; cases e; simp_all
+      have entry : e' = e := by
+        have h := Option.some.inj two
+        obtain ⟨a, b⟩ := e'
+        obtain ⟨x, y⟩ := e
+        simp only [Prod.mk.injEq] at h same ⊢
+        exact ⟨same, h.2⟩
       refine absurd (fun d hd => ?_) (blocked e' he')
       rw [entry] at hd
       have := deps d hd

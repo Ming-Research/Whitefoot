@@ -38,6 +38,11 @@ def clean : List Nat := [0, 0, 0, 0, 0, 0, 0]
 
 def ordered : Bool × Bool × List Nat := (false, true, clean)
 
+#eval probe ["  for (i in 0_u64..1_u64) {", "  }",
+  "  return std::process::exit_status(code: 0_u8);"]
+#eval probe ["  for (i in 0_u64..1_u64) {", "  }"]
+#eval probe ["  for (i in 0_u64..1_u64) {", "    let a = 1_u64;", "  }"]
+
 -- A body with a statement, and a counted loop with an empty one.
 #guard probe ["  loop {", "    let a = 1_u64;", "  }"] == ordered
 #guard probe ["  for (i in 0_u64..1_u64) {", "  }",
