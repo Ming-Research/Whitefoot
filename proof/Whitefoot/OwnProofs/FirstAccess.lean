@@ -1042,7 +1042,7 @@ structure Ready (d : RowPart C P Ty) (a : AState Ty) : Prop where
   active : d.f.act ∈ d.store.acts
   live : liveFit d.R.tc d.store d.b d.f.act [] a = true
   own : ∀ x ∈ a.live, d.b.isOwn x = true
-  held : ∀ h ∈ a.holders, h.invalid = none → (d.store.root? (.binding d.f.act h.name)).isSome = true
+  held : ∀ x, FirstEvent.Valid a.holders x → (d.store.root? (.binding d.f.act x)).isSome = true
 
 /-- A running frame's activation exists at every cut of its row. -/
 theorem active (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true) :
@@ -1058,9 +1058,10 @@ theorem Boundary.ready {pre : List (Ev Ty)} (h : d.Boundary pre)
   active := d.active transfers
   live := h.live
   own := (d.inv ordinary inside).own
-  held := fun g mem valid => by
-    obtain ⟨w, selected, _⟩ := h.held g mem valid
-    rw [(selectedIn_iff.mp selected).1]
+  held := fun x ⟨g, found, valid⟩ => by
+    obtain ⟨w, selected, _⟩ := h.held g (List.mem_of_find?_eq_some found) valid
+    have name : g.name = x := by simpa using List.find?_some found
+    rw [← name, (selectedIn_iff.mp selected).1]
     rfl
 
 /-- An access of a whole binding goes on where the activation exists and the
@@ -1092,7 +1093,8 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
     intro i hi x hx
     have := captured i hi
     rw [hx] at this
-    simpa using this
+    simp at this
+    exact this
   refine ⟨fun p hp => ⟨typed.2.1 p hp, ?_, ?_⟩, live⟩
   · have := roots p (List.mem_append_left _ hp)
     split at this
@@ -1174,11 +1176,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
       · cases held
     | @held x valid =>
       refine bound (at_binding matched rfl) (fun _ => ?_)
-      obtain ⟨g, found, ok⟩ := valid
-      have root := ready.held g (List.mem_of_find?_eq_some found) ok
-      have name : g.name = x := by simpa using List.find?_some found
-      rw [name] at root
-      obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp root
+      obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (ready.held x valid)
       simp [Store.holds, Store.get?, Place.binding, root]
     | live alive => exact bound (at_binding matched rfl) (fun _ => live_holds alive)
     | @at_ kind' locs mark p nw through parts owner root =>
@@ -1221,6 +1219,15 @@ theorem first_at_boundary (transfers : transfersFollowTailCalls d.R.prog = true)
   refine first_defined named split at_ ?_ some_ (boundary.ready transfers ordinary at_.1)
   unfold Node.transfers at ordinary
   simpa using List.any_eq_false.mp ordinary e (by rw [split]; simp)
+
+/-- A reference variable valid on entry to the node holds a reference in the
+store the row starts from. -/
+theorem holder_at_start (d : RowPart C P Ty) {x : String} (valid : FirstEvent.Valid d.input.holders x) :
+    ∃ v, d.m.store.root? (.binding d.f.act x) = some v := by
+  obtain ⟨g, found, ok⟩ := valid
+  obtain ⟨v, _, root, _⟩ := holder_of_frameAgrees d.agrees (List.mem_of_find?_eq_some found) ok
+  have name : g.name = x := by simpa using List.find?_some found
+  exact ⟨v, name ▸ root⟩
 
 /-- A row that has made no access goes on. -/
 theorem start_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true)
@@ -1285,8 +1292,8 @@ theorem start_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCalls
           active := start.1 ▸ prepared.1
           live := start.1 ▸ live.1.1.1.1.1
           own := fun x hx => List.all_eq_true.mp owned x hx
-          held := fun g hg ok => by
-            obtain ⟨v, _, root, _⟩ := holder_of_frameAgrees agree hg ok
+          held := fun x valid => by
+            obtain ⟨v, root⟩ := d.holder_at_start valid
             rw [← start.1, root]
             rfl }
 
