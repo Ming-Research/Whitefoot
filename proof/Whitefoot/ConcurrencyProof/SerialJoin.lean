@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.SerialLower
+import Whitefoot.OwnProofs.ExitExclusive
 
 /-!
 # Joins between two adjacent levels
@@ -174,8 +175,8 @@ theorem ready_step (facts : MemberFacts c env J V den T n) (unended : n.ended = 
     intro z hz x hx
     obtain ⟨k, taken⟩ := members z hz
     exact noResult facts unended z k taken x ((StrandOrigins.strand?_same strands z).symm.trans hx)
-  have step := FrameSample.stepAt_of (SerialLower.stepJoin unended look live room idle mode done run none)
-    (by simp [stepInTurn])
+  have step := FrameSample.stepAt_of (c := c) (env := env)
+    (SerialLower.stepJoin (c := c) (env := env) unended look live room idle mode done run none) (by simp [stepInTurn])
   rw [commit_none] at step
   have last : Changed (fun _ => True) u
       (u.emit s ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd u))) :=
@@ -341,7 +342,8 @@ theorem join_closes (above : LevelAbove c env J T L n) (shared : m.LevelShared n
       (∀ p, p ∈ rest ↔ p ∈ os ∧ p.site.starter.id ≠ o.site.starter.id) ∧
         (rest.map (·.site.starter.id)).Nodup :=
     ⟨os.filter fun p => p.site.starter.id != o.site.starter.id, fun p => by simp [List.mem_filter],
-      List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) sites.distinct⟩
+      List.Pairwise.sublist (List.Sublist.map (fun p : LevelSite P => p.site.starter.id) List.filter_sublist)
+        sites.distinct⟩
   have keeps : ∀ p ∈ rest, p.OpenAt c env T L v ∧ p.SameAt n v ∧
       ∀ r, p.lower n = some r → ∃ r', p.lower v = some r' ∧ p.SameLowered r r' := by
     intro p hp
@@ -359,7 +361,8 @@ theorem join_closes (above : LevelAbove c env J T L n) (shared : m.LevelShared n
     refine ⟨distinct, fun p hp => (keeps p hp).1, fun y hy z member waits => ?_⟩
     rw [level] at member
     rw [strands] at hy
-    rcases Strands.mem_setL (xs := n.strands) hy with ⟨rfl, _⟩ | ⟨old, ne⟩
+    rcases Strands.mem_setL (xs := n.strands) (st := Strand.goto { st with steps := st.steps + 1, mode := .run } _)
+        hy with ⟨rfl, _⟩ | ⟨old, ne⟩
     · rw [HeldLive.goto_mode] at waits
       cases waits
     · obtain ⟨p, hp, id⟩ := sites.covers y old z member waits
