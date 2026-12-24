@@ -304,6 +304,9 @@ import Whitefoot.ConcurrencyProof.SerialBack
 import Whitefoot.ConcurrencyProof.Serial
 import Whitefoot.ConcurrencyProof.CleanupSteps
 import Whitefoot.ConcurrencyProof.CleanupMachines
+import Whitefoot.ConcurrencyProof.CleanupOrder
+import Whitefoot.ConcurrencyProof.CleanupReached
+import Whitefoot.ConcurrencyProof.CleanupSettle
 import Whitefoot.ConcurrencyProof.MemberSteps
 import Whitefoot.ConcurrencyProof.MemberBeside
 import Whitefoot.ConcurrencyProof.MemberCleanup
