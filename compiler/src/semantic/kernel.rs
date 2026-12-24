@@ -29,10 +29,14 @@ pub(crate) mod property;
 )]
 pub(crate) mod redundancy;
 pub(crate) mod relation;
+#[cfg(test)]
+mod sharing_tests;
 pub(crate) mod sources;
 #[cfg(test)]
 pub(crate) mod stand_in;
 pub(crate) mod state;
+#[cfg(test)]
+pub(crate) mod tallies;
 pub(crate) mod truth;
 #[cfg(test)]
 pub(crate) mod wait_restoration;
@@ -46,6 +50,7 @@ pub(crate) struct Recordings {
     property: Option<property::recording::Sink>,
     relation: Option<relation::recording::Sink>,
     state: Option<state::recording::Sink>,
+    tallies: Option<tallies::Sink>,
 }
 
 /// This thread's recordings.
@@ -57,6 +62,7 @@ pub(crate) fn recordings() -> Recordings {
         property: property::recording::current(),
         relation: relation::recording::current(),
         state: state::recording::current(),
+        tallies: tallies::current(),
     }
 }
 
@@ -69,4 +75,5 @@ pub(crate) fn join(recordings: Recordings) {
     property::recording::join(recordings.property);
     relation::recording::join(recordings.relation);
     state::recording::join(recordings.state);
+    tallies::join(recordings.tallies);
 }

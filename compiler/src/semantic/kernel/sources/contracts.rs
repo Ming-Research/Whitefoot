@@ -16,26 +16,35 @@ use std::sync::Arc;
 use super::obligations::{DraftKind, Formed, RecordKind};
 use super::range_text::at_entry;
 use super::{Claim, Goal, Unsupported, Walk};
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof};
 use crate::ir::IrValueId;
-use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets};
-use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
-use crate::semantic::kernel::certificate::recording::{Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate};
-use crate::{DeclarationId, NodePath};
-use crate::semantic::kernel::relation::{
-    Bound, Formed as FormedRelation, Linear, Meaning, RangeClause, Read, Relation, Root, Step as ReadStep, Subscript, Sum,
-    Version, Written, compare,
-};
-use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::state::facts::{ClauseRoot, ClauseRoots, Fact, Selected, relation_keys};
-use crate::semantic::kernel::state::values::{Node, Step, ValueId};
-use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure, Types};
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof};
 use crate::semantic::RelationPlace;
+use crate::semantic::kernel::certificate::recording::{
+    Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate,
+};
+use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
+use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets};
+use crate::semantic::kernel::number::Num;
+use crate::semantic::kernel::relation::{
+    Bound, Formed as FormedRelation, Linear, Meaning, RangeClause, Read, Relation, Root,
+    Step as ReadStep, Subscript, Sum, Version, Written, compare,
+};
+use crate::semantic::kernel::state::facts::{
+    ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
+};
+use crate::semantic::kernel::state::values::{Node, Step, ValueId};
+use crate::semantic::kernel::state::{
+    Below, Evaluated, Point, ReadBase, State, StateFailure, Types,
+};
+#[cfg(test)]
+use crate::semantic::kernel::tallies::{self, Tally};
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMeasure, CheckedType, FunctionId, IntegerType, MeasureCell, NominalId,
+    BindingId, CheckedFunction, CheckedMeasure, CheckedType, FunctionId, IntegerType, MeasureCell,
+    NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::postcondition::PayloadRoute;
+use crate::{DeclarationId, NodePath};
 
 use super::derivation::Derivation;
 use crate::semantic::kernel::derive::Outcome;
@@ -448,15 +457,37 @@ impl Binder<'_> {
 
     /// The value `read` names under the binder.
     pub(crate) fn resolve(&self, state: &mut State<'_>, read: &Read) -> Result<Option<ValueId>, StateFailure> {
+        self.resolve_in(state, read, &mut Evaluated::new())
+    }
+
+    /// [`Self::resolve`], within the resolution that has `evaluated`.
+    pub(super) fn resolve_in(
+        &self,
+        state: &mut State<'_>,
+        read: &Read,
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
         match (&read.root, self) {
             (Root::Local(id), Self::Next { binder, value, .. }) if id == binder => Ok(Some(*value)),
             (Root::Parameter(_) | Root::Local(_), Self::Next { at, .. }) => {
-                let Some(subscripts) = self.subscripts(state, read)? else { return Ok(None) };
+                let Some(subscripts) = self.subscripts(state, read, evaluated)? else {
+                    return Ok(None);
+                };
                 state.read_binding(*at, read, &subscripts)
             }
-            (Root::Parameter(_) | Root::Local(_), Self::Body { at, .. }) => state.value_of(*at, read),
-            (Root::Parameter(position), Self::Call { call, before, after, .. }) => {
-                let Some(subscripts) = self.subscripts(state, read)? else {
+            (Root::Parameter(_) | Root::Local(_), Self::Body { at, .. }) => {
+                state.value_in(*at, read, evaluated)
+            }
+            (
+                Root::Parameter(position),
+                Self::Call {
+                    call,
+                    before,
+                    after,
+                    ..
+                },
+            ) => {
+                let Some(subscripts) = self.subscripts(state, read, evaluated)? else {
                     return Ok(None);
                 };
                 let position = *position as usize;
@@ -490,25 +521,37 @@ impl Binder<'_> {
                 let Some(results) = self.results() else {
                     return Ok(None);
                 };
-                let (Some(datum), Some(subscripts)) = (results.datum(state, *ordinal)?, self.subscripts(state, read)?)
+                let datum = results.datum(state, *ordinal)?;
+                let (Some(datum), Some(subscripts)) =
+                    (datum, self.subscripts(state, read, evaluated)?)
                 else {
                     return Ok(None);
                 };
                 state.read_from(ReadBase::Value(datum), &read.steps, &subscripts)
             }
             (Root::Apply(application), _) => {
-                let mut operands = Vec::with_capacity(application.operands.len());
-                for (position, operand) in application.operands.iter().enumerate() {
-                    let ty = super::operations::operand_type(&application.row, position);
-                    let Some(value) = self.linear(state, operand, ty)? else {
-                        return Ok(None);
-                    };
-                    operands.push(value);
-                }
-                let Some(applied) = super::operations::application(state, &application.row, operands)? else {
+                let key = (application.address(), Below::Binder);
+                let applied = match evaluated.get(&key) {
+                    Some(value) => *value,
+                    None => {
+                        let mut operands = Vec::with_capacity(application.operands.len());
+                        for (position, operand) in application.operands.iter().enumerate() {
+                            let ty = super::operations::operand_type(&application.row, position);
+                            let Some(value) = self.linear(state, operand, ty, evaluated)? else {
+                                return Ok(None);
+                            };
+                            operands.push(value);
+                        }
+                        let applied =
+                            super::operations::application(state, &application.row, operands)?;
+                        evaluated.insert(key, applied);
+                        applied
+                    }
+                };
+                let Some(applied) = applied else {
                     return Ok(None);
                 };
-                let Some(subscripts) = self.subscripts(state, read)? else {
+                let Some(subscripts) = self.subscripts(state, read, evaluated)? else {
                     return Ok(None);
                 };
                 state.read_from(ReadBase::Value(applied), &read.steps, &subscripts)
@@ -516,7 +559,7 @@ impl Binder<'_> {
             // [CONST-2] a named const's own integers are formed as constants;
             // every other read of it is one of the version it holds.
             (Root::Const(declaration), _) => {
-                let Some(subscripts) = self.subscripts(state, read)? else {
+                let Some(subscripts) = self.subscripts(state, read, evaluated)? else {
                     return Ok(None);
                 };
                 let version = state.declared_constant(*declaration)?;
@@ -527,11 +570,26 @@ impl Binder<'_> {
     }
 
     /// The value of each subscript of `read`, in order.
-    fn subscripts(&self, state: &mut State<'_>, read: &Read) -> Result<Option<Vec<ValueId>>, StateFailure> {
+    fn subscripts(
+        &self,
+        state: &mut State<'_>,
+        read: &Read,
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<Vec<ValueId>>, StateFailure> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(value) = self.linear(state, offset, Some(IntegerType::U64))? else {
+                let key = (offset.address(), Below::Binder);
+                let value = match evaluated.get(&key) {
+                    Some(value) => *value,
+                    None => {
+                        let value =
+                            self.linear(state, offset, Some(IntegerType::U64), evaluated)?;
+                        evaluated.insert(key, value);
+                        value
+                    }
+                };
+                let Some(value) = value else {
                     return Ok(None);
                 };
                 subscripts.push(value);
@@ -546,10 +604,13 @@ impl Binder<'_> {
         state: &mut State<'_>,
         linear: &Linear<Read>,
         ty: Option<IntegerType>,
+        evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
-            let Some(value) = self.resolve(state, read)? else {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
+            let Some(value) = self.resolve_in(state, read, evaluated)? else {
                 return Ok(None);
             };
             terms.push((value, coefficient.clone()));
@@ -1065,7 +1126,7 @@ fn selects_through(read: &Read, subscript: &Subscript) -> bool {
     read.root == *root
         && read.version == *version
         && read.steps.starts_with(steps)
-        && matches!(read.steps.get(steps.len()), Some(ReadStep::Index(offset)) if *offset == subscript.offset)
+        && matches!(read.steps.get(steps.len()), Some(ReadStep::Index(offset)) if **offset == subscript.offset)
 }
 
 /// The first of the function's requirements that reads the subscript at
@@ -1410,25 +1471,39 @@ pub(crate) fn clause_roots(
 }
 
 /// Each read `linear` names, the reads of its subscripts and operands after
-/// it.
+/// it, those below a shared value the first time it is met.
 fn linear_reads(linear: &Linear<Read>, reads: &mut Vec<Read>) {
-    for (read, _) in &linear.terms {
-        read_reads(read, reads);
-    }
+    linear_reads_in(linear, reads, &mut HashSet::new());
 }
 
 /// `read`, then each read one of its subscripts or its root's operands
-/// names.
+/// names, those below a shared value the first time it is met.
 pub(crate) fn read_reads(read: &Read, reads: &mut Vec<Read>) {
+    read_reads_in(read, reads, &mut HashSet::new());
+}
+
+fn linear_reads_in(linear: &Linear<Read>, reads: &mut Vec<Read>, walked: &mut HashSet<usize>) {
+    for (read, _) in &linear.terms {
+        #[cfg(test)]
+        tallies::add(Tally::Walk);
+        read_reads_in(read, reads, walked);
+    }
+}
+
+fn read_reads_in(read: &Read, reads: &mut Vec<Read>, walked: &mut HashSet<usize>) {
     reads.push(read.clone());
-    if let Root::Apply(application) = &read.root {
+    if let Root::Apply(application) = &read.root
+        && walked.insert(application.address())
+    {
         for operand in &application.operands {
-            linear_reads(operand, reads);
+            linear_reads_in(operand, reads, walked);
         }
     }
     for step in &read.steps {
-        if let ReadStep::Index(offset) = step {
-            linear_reads(offset, reads);
+        if let ReadStep::Index(offset) = step
+            && walked.insert(offset.address())
+        {
+            linear_reads_in(offset, reads, walked);
         }
     }
 }

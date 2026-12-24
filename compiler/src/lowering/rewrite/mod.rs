@@ -31,7 +31,9 @@ pub(crate) use represent::represent;
 pub(crate) use storage::Storages;
 
 use super::builder::{ProgramSetup, function_overlap, lower_program_with};
-use crate::ir::validate::{IrViolation, validate_function, validate_rewritten};
+use crate::ir::validate::{
+    IrViolation, validate_function, validate_rewritten, validate_unnamed_parameters,
+};
 use crate::semantic::{
     CheckedBodyDisposition, CheckedProgram, FunctionId, ProgramAnalysis, SemanticCompilerFailure,
 };
@@ -250,6 +252,20 @@ pub(crate) fn validated(function: &IrFunction) -> Result<(), RewriteFailure> {
         validate_function(function)
     };
     result.map_err(|violation| {
+        RewriteFailure::Stop(RewriteStop::Invalid {
+            phase: function.phase,
+            violation,
+        })
+    })
+}
+
+/// Checks that a completed function uses no reference parameter its declared
+/// effects leave out, in a build with debug assertions.
+pub(crate) fn validated_uses(function: &IrFunction) -> Result<(), RewriteFailure> {
+    if !cfg!(debug_assertions) {
+        return Ok(());
+    }
+    validate_unnamed_parameters(function).map_err(|violation| {
         RewriteFailure::Stop(RewriteStop::Invalid {
             phase: function.phase,
             violation,

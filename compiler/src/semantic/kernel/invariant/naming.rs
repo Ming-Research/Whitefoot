@@ -154,7 +154,7 @@ pub(super) fn instance(
     // A holder's `^` names the value the part holds, as an argument's `&`
     // gives the referent.
     let part = format!("&{part}");
-    let relation = range_text::at_call(&invariant.spelling, &invariant.names, &[(binder, &part)]);
+    let relation = range_text::at_call(&invariant.spelling, &invariant.names, &[(binder, &part)]).0;
     Some(match range {
         Some(range) => format!("forall each({range}): {relation}"),
         None => relation,

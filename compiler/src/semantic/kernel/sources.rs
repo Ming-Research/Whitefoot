@@ -43,7 +43,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrTerminator,
     IrValueId,
 };
-use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames};
+use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, Taken};
 use crate::semantic::RelationPlace;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
@@ -354,6 +354,9 @@ pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
     pub(crate) contracts: &'c ContractTable,
     pub(crate) names: &'c Names,
+    /// What a contract restated into a function may not take. A walk whose
+    /// rejections reach no one has none, and offers no restatement.
+    pub(crate) taken: Option<&'c (dyn Fn(FunctionId) -> Taken + Sync)>,
     pub(crate) vacuity: Vacuity,
     /// The loop two of whose iterations are judged alone [PAR-3].
     pub(crate) alone: Option<Alone>,
@@ -437,6 +440,7 @@ pub(crate) fn judged<'f>(
         function,
         contracts: inputs.contracts,
         names: &names,
+        taken: Some(inputs.names.taken),
         vacuity,
         alone: None,
     };

@@ -41,6 +41,7 @@ mod spawn;
 mod summary_repairs;
 mod support;
 mod tail_calls;
+mod taken_names;
 mod text_literals;
 mod type_invariants;
 mod type_regions;
@@ -52,6 +53,8 @@ mod write_admission;
 #[cfg(test)]
 pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
 
+#[cfg(test)]
+pub(crate) use generics::take_expansion_work;
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
 #[cfg(test)]
@@ -68,7 +71,7 @@ use crate::syntax::NodeId;
 use crate::{
     DeclarationId, DeclarationRole, NodePath, Production, ResolvedSyntaxUnit,
     SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation, SemanticOutcome,
-    SemanticRule,
+    SemanticRule, VerdictScope,
 };
 
 use super::entailment::{EntailmentCallee, collect_statement_calls, finalize_function_entailment};
@@ -568,6 +571,8 @@ struct DeclarationInventory<'unit> {
 /// extend this context directly; checking phases select ordered views of it.
 struct TypeContext<'unit> {
     declarations: &'unit DeclarationInventory<'unit>,
+    /// Whose verdict this check is, which its replays keep [FN-12].
+    verdict_scope: VerdictScope,
     /// Exact source text for diagnostic-only captured-value occurrences.
     source_spellings: HashMap<NodeId, String>,
     postcondition_clauses:
@@ -648,6 +653,8 @@ struct TypeContext<'unit> {
     /// where it forms them: under the draft's rules, or while a test records
     /// (`relation_shadow`). The new checker's sources read them.
     contracts: std::sync::Mutex<super::kernel::sources::contracts::ContractTable>,
+    /// The names a restated contract may not take, once a rejection asked.
+    taken_names: std::sync::OnceLock<taken_names::TakenNames>,
     /// Under the draft's rules, what the new checker gave of each function
     /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
     draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
@@ -809,9 +816,10 @@ struct Checker<'check, 'unit> {
 ///
 /// Unsupported language families remain explicit compiler capability results;
 /// only a proved numbered-rule violation becomes [`SemanticOutcome::SourceIssue`].
+/// `scope` says whose verdict the check is.
 #[must_use]
-pub fn check_semantics(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
-    check_semantics_with(resolved, true, None)
+pub fn check_semantics(resolved: &ResolvedSyntaxUnit, scope: VerdictScope) -> SemanticOutcome {
+    check_semantics_with(resolved, scope, true, None)
 }
 
 /// [`check_semantics`] with proof receipts [MOD-8]: a function whose
@@ -826,9 +834,10 @@ pub fn check_semantics(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
 #[must_use]
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
+    scope: VerdictScope,
     receipts: &dyn receipts::ProofReceipts,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, true, Some(receipts))
+    check_semantics_with(resolved, scope, true, Some(receipts))
 }
 
 /// [`check_semantics`] with entailment rejection disabled, so unit tests can
@@ -839,7 +848,7 @@ pub(crate) fn check_semantics_with_receipts(
 #[cfg(test)]
 #[must_use]
 pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
-    check_semantics_with(resolved, false, None)
+    check_semantics_with(resolved, VerdictScope::BUNDLE, false, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -849,7 +858,7 @@ pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOut
 pub(crate) fn check_semantics_arithmetic_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, true, None)
+    check_semantics_with(resolved, VerdictScope::BUNDLE, true, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -859,16 +868,18 @@ pub(crate) fn check_semantics_arithmetic_obligations(
 pub(crate) fn check_semantics_division_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, true, None)
+    check_semantics_with(resolved, VerdictScope::BUNDLE, true, None)
 }
 
 fn check_semantics_with(
     resolved: &ResolvedSyntaxUnit,
+    scope: VerdictScope,
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
 ) -> SemanticOutcome {
     let result = check_semantics_attempt(
         resolved,
+        scope,
         reject_entailment,
         receipts,
         effect_repairs::RepairMode::Ordinary,
@@ -889,6 +900,7 @@ fn check_semantics_with(
             // In that case keep the established rejection, without an unvalidated row.
             match check_semantics_attempt(
                 resolved,
+                scope,
                 reject_entailment,
                 None,
                 effect_repairs::RepairMode::Capture(HashMap::new()),
@@ -934,13 +946,14 @@ fn check_semantics_with(
 /// proposed component rows before any call is checked.
 fn check_semantics_attempt(
     resolved: &ResolvedSyntaxUnit,
+    scope: VerdictScope,
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
 ) -> Result<CheckedProgramData, CheckStop> {
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
-        let mut types = TypeContext::new(&declarations);
+        let mut types = TypeContext::new(&declarations, scope);
         types.effect_repairs = repair_mode;
         if !resolved.postconditions().is_empty() {
             let mut body = BodyChecker::default();
@@ -1339,7 +1352,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let items = self.types.declarations.item_declarations()?;
         self.types.collect_behavior_groups(check_context, &items)?;
         self.types
-            .reject_instantiation_cycles(check_context, &items)?;
+            .reject_unbounded_expansion(check_context, &items)?;
         self.types.declare_nominals(check_context, &items)?;
         self.collect_constants(check_context, &items)?;
         self.complete_nominals(check_context)?;
@@ -3640,9 +3653,10 @@ impl<'unit> TypeContext<'unit> {
         }
     }
 
-    fn new(declarations: &'unit DeclarationInventory<'unit>) -> Self {
+    fn new(declarations: &'unit DeclarationInventory<'unit>, verdict_scope: VerdictScope) -> Self {
         Self {
             declarations,
+            verdict_scope,
             source_spellings: HashMap::new(),
             postcondition_clauses: HashMap::new(),
             postcondition_sources: HashMap::new(),
@@ -3679,6 +3693,7 @@ impl<'unit> TypeContext<'unit> {
             effect_graph: Default::default(),
             effect_repairs: effect_repairs::RepairMode::Ordinary,
             contracts: Default::default(),
+            taken_names: Default::default(),
             draft_runs: Default::default(),
             #[cfg(test)]
             draft_contradictions: Default::default(),

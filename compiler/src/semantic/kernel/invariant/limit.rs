@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::super::relation::{Linear, Step};
+use super::super::relation::{Linear, Shared, Step};
 use super::super::sources::contracts::ContractTable;
 use super::super::state::Types;
 use super::{BOUND_VARIABLES, Carried, OwnedStep, bound, own_bound_variables, owned_parts};
@@ -373,7 +373,7 @@ impl Graph {
                 OwnedStep::Payload { variant, field } => Step::Payload { variant, field },
                 OwnedStep::Subscript => {
                     subscripts += 1;
-                    Step::Index(Linear::term(bound(subscripts - 1)))
+                    Step::Index(Shared::new(Linear::term(bound(subscripts - 1))))
                 }
             });
         }
