@@ -658,8 +658,8 @@ RowLastBinding L4 proved rowLastBinding
 # The places a source binding records exist at its access, and the key sets it
 # records are held outside the variable's own binding. It follows from
 # RowFormedStep (OwnProofs/RowFormed.lean), which is proved, and
-# the boundary before each event shaped and selected. #1575's
-# OwnProofs/RowBoundary.lean gives both there (RowBoundary.boundary_sound),
+# the boundary before each event shaped, selected and occupied. #1575's
+# OwnProofs/RowBoundary.lean gives all three there (RowBoundary.boundary_sound),
 # and OwnProofs/EntryKeySets.lean the statement.
 RowFormedPlacesPresent L4 proved rowFormedPlacesPresent
 # #1611 OwnProofs/RowFormed.lean states the steps the boundary induction
@@ -679,7 +679,9 @@ RowShapeStart L4 proved rowShapeStart
 RowShapeStep L4 proved RowShape.rowShapeStep
 # #1638 OwnProofs/RowFormedStep.lean, with the walk of a formation's steps in
 # OwnProofs/FormedFit.lean: the formed places' conclusion at each access of an
-# event whose boundary is shaped and whose valid references are selected
+# event whose boundary is shaped, whose valid references are selected and
+# whose selected slots are filled (RowOccupied.BoundaryOccupied, which a word of
+# a storage a reference selects needs to exist, #1897)
 # (BoundarySelected, whose fit outside the activation exempts the reached entry
 # targets and the open state, and the pending destination only after the node's
 # last event). formed_present gives the fit without the pending destination.

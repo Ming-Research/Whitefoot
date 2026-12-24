@@ -43,7 +43,8 @@ def writesParam : Body T :=
 /-! ## Read only -/
 
 /-- `r = &w.len`, read before and after an end take of `w`, which writes the
-length: the reference still names the word. -/
+length: the reference still names the word. The end take is the one node event
+that writes a descriptor word; the model has none for an append. -/
 def acrossTake : Lowered :=
   { prog := [{
       locals := [("w", "Slots<u64>", .own), ("r", "u64", .ref), ("y", "u64", .own)],

@@ -170,7 +170,7 @@ and takes a parallel part's statement as a premise.
 | 4c, written values and the boundary statements (item 1611) | `Ownership.lean`, `Realizes.lean`, `SecondCaseBodies.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowOccupied.lean`, `OwnProofs/RowFormed.lean`, `OwnProofs/RowLastBinding.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, the fixtures | Event typing types the values an initialization, an assignment and a creation write (`srcTyped`), and realization checks that the code writes the source's value (`writesMatchSources`), an operation chapter 7 does not model (`Src.op`) a value of its result type; `EntryInnerFilled` speaks of reached parameters; the open statements below; `RowLastBinding.rowLastBinding_at` per access, with `FramesDistinct` proved | 4c's merged proofs |
 | 4c, entry occupancy (item 1636) | `OwnProofs/EntryOccupancy.lean` | `entryOccupancyKept` proves `EntryOccupancyKept`; `entryInnerFilled` gives the narrowed `EntryInnerFilled` at every event boundary of a row, from the same equality and the entry's fits ("Entry occupancy: the proof (#1636)" below) | none; it uses `rowsApartHeld` on entry, 5c4d's access facts and 5c4e's witnesses, all merged |
 | 4c, the shape at each boundary (item 1637) | `Realizes.lean`, `OwnProofs/FitEdit.lean`, `OwnProofs/RowWrites.lean`, `OwnProofs/RowReads.lean`, `OwnProofs/RowKeeps.lean`, `OwnProofs/RowShape.lean`, `OwnProofs/RowFormed.lean`, affected proofs and fixtures | `rowShapeStep` proves `RowShapeStep` (`BoundaryShaped`: live own-mode bindings, reached entry targets and the open state); `rowShapeStart_of_openState` proves `RowShapeStart` from `OpenStateShapedOnEntry`, which item 1708 proves; `entry_keys_kept` keeps the arguments' key sets held (`EntryKeySetsHeld`, item 766); realization compares every value a step writes with what its event gives it ("The shape at each event boundary (#1637)" below) | item 1611's statements, `BoundarySelected` and `BoundaryOccupied` at the boundary as premises, `openStateRootTyped` (#1620) |
-| 4c, existence at a formation (item 1638) | `OwnProofs/FormedFit.lean`, `OwnProofs/RowFormedStep.lean`, `OwnProofs/RowFormed.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipHeldFit.lean` | `rowFormedStep` proves `RowFormedStep`; the boundary clauses exempt the pending destination only after the node's last event ("Existence at a formation (#1638)" below) | item 1611's statements, `BoundaryShaped` and `BoundarySelected` at the event's start as premises, `openStateRootTyped` (#1620) |
+| 4c, existence at a formation (item 1638) | `OwnProofs/FormedFit.lean`, `OwnProofs/RowFormedStep.lean`, `OwnProofs/RowFormed.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipHeldFit.lean` | `rowFormedStep` proves `RowFormedStep`; the boundary clauses exempt the pending destination only after the node's last event ("Existence at a formation (#1638)" below) | item 1611's statements, `BoundaryShaped`, `BoundarySelected` and `BoundaryOccupied` at the event's start as premises, `openStateRootTyped` (#1620) |
 | 4c, the open state on entry (item 1708) | `OwnProofs/OpenStateShaped.lean`, `OwnProofs/Interface.lean` | `openStateShapedOnEntry` proves `OpenStateShapedOnEntry` and `rowShapeStart` `RowShapeStart` | `Realized.AgreedRun`, which the run's induction carries, `suspendedFramesAgree` (item 1144) and `bindersTyped_reached` (item 1620) |
 | 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
 | 4d, arguments (item 1572) | `OwnProofs/RowTailSelections.lean`, `Fixtures/TailSelections.lean`, `Fixtures/Lowering.lean` | `rowTailSelections` proves `RowTailSelections`, and the harness checks the statement at every self-tail call it reaches | 4d's corrections and merged prefix proofs |
@@ -4331,8 +4331,9 @@ their callee runs.
 `OwnProofs/RowFormedStep.lean`, has the type `RowFormedStep` and takes no
 premise: `OpenStateRootTyped`, the one open statement its plan expected to
 take, is proved by #1620. `RowFormedPlacesPresent` follows
-where the boundary before each event is shaped and selected. #1575 proves
-both there (`RowBoundary.boundary_sound`) and composes them with this step;
+where the boundary before each event is shaped, selected and occupied. #1575
+proves all three there (`RowBoundary.boundary_sound`) and composes them with
+this step;
 since #1514 proves `RowSelectionKept`, `rowFormedPlacesPresent`
 (`OwnProofs/EntryKeySets.lean`) takes no premise.
 
@@ -16189,7 +16190,11 @@ or `head` and read through it; TYPE-2 refuses only the write. The premise
 - **The proofs.** What keeps a storage keeps its words: an access that ends a
   reference to a storage ends the references to its words, and no other access
   replaces a word but the window operations, which change its value and not its
-  type. So the word cases follow from the lemmas at the storage.
+  type. So the word cases follow from the lemmas at the storage. A formation
+  at a word of a slot needs the slot filled, so the internal step
+  `RowFormedStep` also takes `RowOccupied.BoundaryOccupied`, which
+  `RowBoundary.boundary_sound` proves at every boundary;
+  `rowFormedPlacesPresent` takes no premise, as before.
 
 `proof/Fixtures/MeasureReferences.lean` holds the programs that only read such
 a reference, those that write through one, and the controls.

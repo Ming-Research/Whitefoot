@@ -24,7 +24,9 @@ and the steps keep that where every place they read fits its type
 * outside the activation, a start fits but at the reached entry targets and
   the open statement's state (`BoundarySelected`, or as such a target itself),
   and at or under one of these the step reads the target's own fit
-  (`restart_outside`). `openStateRootTyped` gives the type the stack has for
+  (`restart_outside`). A descriptor word exists only in a storage that is
+  there, so a slot the formation starts at must be filled
+  (`RowOccupied.BoundaryOccupied`). `openStateRootTyped` gives the type the stack has for
   the open state's object at the row's end, and a row that forms a reference
   keeps that type from each of its boundaries to its end.
 
