@@ -8,7 +8,8 @@ of the library `Whitefoot`: `StateSetting.lean`, `State.lean`,
 `StateStatements.lean`, and the symbolic code of a source,
 `StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`.
 `StateAcceptance.lean` and `StateJudgments.lean` judge a program by these
-states, `StateReading.lean` says when the source is read truly, and
+states, `StateReading.lean` and `StateTypes.lean` say when the source is read
+truly, and
 `DescribeStatements.lean` states that the symbolic code describes the
 machine. Its
 proofs are in `proof/Whitefoot/StateProof/`: `Basics.lean` holds the lemmas
@@ -2262,9 +2263,10 @@ the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
 every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
-`RowTakesActs` (#1911) states it of a call the row makes in place, and
-`EntriesAndReturns` (#1912) of a call that runs a body; both are open. The
-composition (item 893) takes the `SymRun` as given. The arguments below are
+`EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
+runs a body, and one a row makes in place, of an operation table's row for
+one. Each has a `.continuation` point, and `RowTakesActs` (#1911) speaks
+only of the points that make no call. The composition (item 893) takes the `SymRun` as given. The arguments below are
 not proved.
 
 For `writesAlike` and `shownAlike` the argument carries one invariant along the

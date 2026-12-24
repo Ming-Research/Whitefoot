@@ -1,4 +1,5 @@
 import Whitefoot.StateReading
+import Whitefoot.StateTypesProof
 import Whitefoot.TypeProof.Storage
 import Whitefoot.FirstCaseState
 import Whitefoot.SecondCaseState
@@ -11,9 +12,9 @@ import Whitefoot.SecondCaseProof.Parses
 `FirstCaseState.lean` and `SecondCaseState.lean` read each whole program's
 types, declarations, contracts and operation table from its derivation tree.
 `firstCaseReading` and `secondCaseReadingTrue` prove `StateReading` of them,
-the condition a proof about a program's states takes of its reading. Neither
-program writes an invariant or a named constant, so those conjuncts say that
-the readings give none.
+the condition a proof about a program's states takes of its reading. The types
+are `StateTypesProof.lean`'s. Neither program writes an invariant or a named
+constant, so those conjuncts say that the readings give none.
 -/
 
 namespace Kernel
@@ -90,10 +91,6 @@ def literalRead (sp : SourceStateParams σ) (t : Tok) : Bool :=
   | .ok v => (sp.litTy v).all fun ty => σ.typed v ty
   | .error _ => true
 
-/-- Whether an expression has the type its declarations fix. -/
-def typeRead (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (x : SPos × Tree) : Bool :=
-  (writtenType prm sp src f x.1 x.2).all fun ty => decide (sp.exprTy f x.1 x.2 = ty)
-
 /-- What the kernel decides of a source that writes no invariant and its
 reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -102,7 +99,6 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   entries : (src.fns.all (entryRead sp)) = true
   calls : (src.fns.all (declaredRead sp)) = true
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
-  types : (src.fns.all fun f => (expressionsOf f).all (typeRead prm sp src f)) = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
   noLocal : (src.fns.all fun f => (statementsOf f).all fun x => x.2.stmt.prod != "invariant_stmt") = true
@@ -113,6 +109,8 @@ value and type, make a reading that is true of a source without invariants. -/
 theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (facts : ReadingFacts (readSource tree) prm sp)
     (parses : ∃ (kind : RecordKind) (bs : Bytes) (toks : List Tok), judgeRecord kind bs = .derived tree toks)
+    (table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
+      OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws)
     (operation : ∀ (r : String) (ws : List Owned),
       σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption)
     (occurrence : ∃ ownTy : σ.Ty → Option Ty,
@@ -128,11 +126,13 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       (sp.entry (readFn d)).map (·.contract) = writtenContract d ∧ (writtenContract d).isSome = true)
     (called : ∀ f ∈ (readSource tree).fns, ∀ d sig, sp.declared f.name = some d → sp.entry f = some sig →
       d.params = f.params → d.contract = sig.contract)
+    (types : TypesRead (readSource tree) prm sp)
     (references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t)
     (states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o)
     (carries : ∀ t : σ.Ty, σ.carries t = []) (headers : ∀ f pos, sp.headerInvariants f pos = [])
     (locals : ∀ f pos, sp.localInvariant f pos = none) (constants : ∀ x, σ.constant x = none) :
     StateReading (readSource tree) prm sp bound where
+  table := table
   operation := operation
   occurrence := occurrence
   always := always
@@ -170,13 +170,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [hv] at h
     simp only [hty, Option.all_some] at h
     exact h
-  types := by
-    intro f hf x hx ty hty
-    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.types f hf) x hx
-    unfold typeRead at h
-    rw [hty] at h
-    simp only [Option.all_some, decide_eq_true_eq] at h
-    exact h
+  types := types
   references := references
   states := states
   carried := by
@@ -207,34 +201,6 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
 end Facts
 
 /-! ## The two settings' types -/
-
-attribute [local instance] Ty.decEq
-deriving instance DecidableEq for RefKind
-deriving instance DecidableEq for MT
-instance : DecidableEq firstCaseStateSetting.Ty := inferInstanceAs (DecidableEq MT)
-instance : DecidableEq secondCaseStateSetting.Ty := inferInstanceAs (DecidableEq MT)
-
-/-- A value of an integer type is an integer of its width and signedness. -/
-theorem mtTyped_int {w : Owned} {bits : Nat} {signed : Bool} (h : mtTyped w (.owned (.int bits signed)) = true) :
-    ∃ z, w = .int bits signed z := by
-  unfold mtTyped at h
-  split at h
-  · rename_i b s z t u heq
-    cases heq
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨rfl, rfl⟩, _⟩ := h
-    exact ⟨z, rfl⟩
-  · rename_i k t heq
-    cases heq
-    exact absurd h (by simp [show (Ty.int bits signed == Ty.bool) = false from rfl])
-  · rename_i heq
-    cases heq
-  · rename_i heq
-    cases heq
-  · rename_i t heq
-    cases heq
-    exact absurd h (by simp [show (Ty.int bits signed == exitStatusTy) = false from rfl])
-  · exact absurd h (by simp)
 
 /-- A value of a `Shared` type is a handle. -/
 theorem mtTyped_shared {w : Owned} {t : List Ty} {c : List CArg} {f : List FnTy}
@@ -306,7 +272,6 @@ theorem firstCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
-  types := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noCarried := by decide +kernel
@@ -324,7 +289,8 @@ private theorem firstCase_noHostName : ∀ f ∈ firstCaseSource.fns, f.name ≠
 /-- The reading of the first case is true of it. -/
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
-  refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ (fun _ _ => rfl) ?_ ?_ ?_ ?_ ?_ ?_
+  refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
+    ?_ ?_ ?_ ?_ firstCaseTypes_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
@@ -373,7 +339,6 @@ theorem secondCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
-  types := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noCarried := by decide +kernel
@@ -400,7 +365,8 @@ private theorem secondCase_entryContract (f : SourceFn) :
 /-- The reading of the second case is true of it. -/
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
-  refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ (fun _ _ => rfl) ?_ ?_ ?_ ?_ ?_ ?_
+  refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
+    (fun _ _ => rfl) ?_ ?_ ?_ ?_ secondCaseTypes_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩

@@ -1,4 +1,4 @@
-import Whitefoot.StateSource
+import Whitefoot.StateTypes
 import Whitefoot.DeclaredInvariants
 import Whitefoot.Front
 
@@ -42,55 +42,9 @@ def bindingRoots (f : SourceFn) : List String :=
         (if s.stmt.prod == "for_stmt" then countedCaptures pos else [])
     | none => []
 
-/-- The statements of a function by their positions. -/
-def statementsOf (f : SourceFn) : List (SPos × Tree) :=
-  (fnPositions f).filterMap fun pos => (stmtAt f.body pos).map (pos, ·)
-
-/-- The expressions a function writes, each at the position of its
-statement. -/
-def expressionsOf (f : SourceFn) : List (SPos × Tree) :=
-  (statementsOf f).flatMap fun (pos, s) => (s.own.filter (·.prod == "expr")).map (pos, ·)
-
-/-- The expression an ordinary `let` gives the root `b`, with its position. -/
-def initializerOf (f : SourceFn) (b : String) : Option (SPos × Tree) :=
-  (statementsOf f).findSome? fun (pos, s0) =>
-    let s := s0.stmt
-    match s.prod == "let_stmt", s.kids, s.kids.find? (·.prod == "ordinary_let_rhs") with
-    | true, _ :: .leaf x :: _, some rhs =>
-      if binderName x.text pos == b then (rhs.kids.find? (·.prod == "expr")).map (pos, ·) else none
-    | _, _, _ => none
-
 section Types
 
 variable {σ : StateSetting}
-
-/-- The type the declarations and TYPE-5 give an expression at a position,
-where one of them fixes it: a comparison's and a truth row's is `Bool`; any
-other infix row's its left operand's [OP-17]; a call's its callee's declared
-result [CALL-6]; a literal's its spelling's; and a read of a whole binding's
-the parameter's declared type or its initializer's. -/
-def writtenType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) :
-    Option (Option σ.Ty) :=
-  match e.kids with
-  | [a, .node "infix_tail" (op :: _)] =>
-    if op.prod == "compare_op" then some (some σ.truth) else some (sp.exprTy f pos (.node "expr" [a]))
-  | [.node "truth_apply" _] => some (some σ.truth)
-  | [.node "call" ck] =>
-    match resolveCall prm src (.node "call" ck) with
-    | .function g | .operation g => (sp.declared g).map fun d => some d.resultTy
-    | _ => none
-  | [.node "atom" [.leaf t]] =>
-    match literalValue t with
-    | .ok v => some (sp.litTy v)
-    | .error _ => none
-  | [.node "atom" [.node "place" [.node "pbase" [.leaf x]]]] => do
-    let b ← (scopeAt f pos).lookup x.text
-    match (sp.entry f).bind fun sig => sig.params.find? (·.1 == b) with
-    | some (_, ty, _) => return some ty
-    | none =>
-      let (q, e') ← initializerOf f b
-      return sp.exprTy f q e'
-  | _ => none
 
 /-- A header invariant with each last step that names a measure read as one
 (`Rel.measures`). -/
@@ -114,7 +68,8 @@ def LocalInvariant.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) (
 source and the operation table the rows run. `bound` is what the store's
 named constants hold at the start of an execution.
 
-- `operation`: the setting applies a row as the rows do [OP-17].
+- `table`, `operation`: at each value row of the operation table the rows run
+  the table, and the setting applies a row as the rows do [OP-17].
 - `occurrence`, `always`: what `rowReading` says of an act is the table's
   occurrence at the operands' types, or a row that has a result at every value
   of the operands' types.
@@ -123,10 +78,12 @@ named constants hold at the start of an execution.
   reading, and no two functions and no two bindings of one function have one
   key.
 - `entry`, `contract`, `declared`: each function is entered with its declared
-  parameters and written contract, and a call of it reads the same
-  [FN-1, REL-3, CALL-6].
-- `literals`, `types`: a literal is a value of the type it is given, and an
-  expression has the type its declarations fix.
+  parameters, by value or by reference, and its written contract, and a call
+  of it reads the same [FN-1, REL-3, CALL-6].
+- `literals`: a literal is a value of the type it is given.
+- `types`: the types of the parameters, the results, the bindings, the
+  expressions and the objects' states are those the source writes
+  (`TypesRead`, `StateTypes.lean`).
 - `references`, `states`: a reference to a type refers to that type, and the
   type of an object's state is given of a handle's type alone [SHARE-1].
 - `carried`: the types carry an invariant only where a struct declares one,
@@ -138,6 +95,8 @@ named constants hold at the start of an execution.
   [CONST-2]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
+  table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
+    OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws
   operation : ∀ (r : String) (ws : List Owned),
     σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
   occurrence : ∃ ownTy : σ.Ty → Option Ty,
@@ -163,8 +122,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     d.ctx.params = sig.params.map (fun (x, ty, _) => (x, ty)) ∧ d.ctx.results.map (·.2) = [d.resultTy]
   literals : ∀ d ∈ src.decls, ∀ t ∈ d.tokens, ∀ (v : Owned) (ty : σ.Ty),
     literalValue t = .ok v → sp.litTy v = some ty → σ.typed v ty = true
-  types : ∀ f ∈ src.fns, ∀ x ∈ expressionsOf f, ∀ ty,
-    writtenType prm sp src f x.1 x.2 = some ty → sp.exprTy f x.1 x.2 = ty
+  types : TypesRead src prm sp
   references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o
   carried : (∀ d ∈ src.decls, (writtenInvariants d).isSome = true) ∧
