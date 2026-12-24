@@ -32,8 +32,10 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::derive::instances::Ceiling;
 use super::super::derive::{self, Outcome};
-use super::super::state::compare::{Answer, position, stored};
+use super::super::meeting::Answers;
+use super::super::state::compare::{Answer, FormedUnder, position, stored};
 use super::super::state::loops::{CountedLoop, Iterations};
+use super::super::state::sides::{Pages, Through};
 use super::super::state::values::{Condition, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::Accessed;
@@ -45,7 +47,7 @@ use super::{
     AccessSite, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Resting, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
-use crate::semantic::place_graph::{self, Judge, PlaceGraph, Position};
+use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
 
 /// The permissions of one function of `program`.
 ///
@@ -297,10 +299,6 @@ pub(super) enum Facts {
 /// inside a statement.
 type Seen = HashMap<Option<IrBlockId>, HashMap<ValueId, bool>>;
 
-/// A condition with the iterations its operand groups are of, and the points
-/// of the two iterations' accesses.
-type Posed = ((Condition, (u8, u8)), Vec<(u8, Point)>);
-
 /// What the pairs of two members read, and what they have found.
 struct Pairing<'s, 'f, 'a> {
     state: &'s mut State<'f>,
@@ -314,9 +312,8 @@ struct Pairing<'s, 'f, 'a> {
     /// of, 0 for a statement; none where only the facts before both hold.
     reached: Vec<(u8, Point)>,
     /// What each condition posed so far comes to, over the iterations its
-    /// two operand groups are of, at the two iterations' accesses, with the
-    /// ceiling a problem over one exceeds.
-    answers: HashMap<Posed, (Answer, Option<Ceiling>)>,
+    /// two operand groups are of, at the two iterations' accesses.
+    answers: Answers,
     /// The ceiling a problem of the pair being compared exceeds, the atoms'
     /// where problems of it exceed both [DER-2].
     ceiling: Option<Ceiling>,
@@ -371,7 +368,7 @@ pub(super) fn pairs(
         decide,
         seen: Seen::new(),
         reached: Vec::new(),
-        answers: HashMap::new(),
+        answers: Answers::default(),
         ceiling: None,
     };
     for (position, one) in first.iter().enumerate() {
@@ -451,7 +448,18 @@ impl Pairing<'_, '_, '_> {
             && one.access.argument == other.access.argument
             && one.access.kind == other.access.kind;
         let either_order = one_argument && matches!(self.members, Members::Iterations(_));
-        let stands = place_graph::stands(&mut Walked { pairing: self, either_order }, left, right)?;
+        let points = [one.point, other.point];
+        let pages = [
+            self.pages(left, right, one.access.through)?,
+            self.pages(right, left, other.access.through)?,
+        ];
+        let walked = &mut Walked {
+            pairing: self,
+            points,
+            pages,
+            either_order,
+        };
+        let stands = place_graph::stands(walked, left, right)?;
         Ok(if !stands.overlap {
             None
         } else if stands.surely {
@@ -463,10 +471,31 @@ impl Pairing<'_, '_, '_> {
         })
     }
 
-    /// The values two steps at one position name that may be another in each
-    /// member.
-    fn varying(&mut self, left: Step, right: Step) -> HashSet<ValueId> {
-        let (left, right) = (left.values(), right.values());
+    /// What the pages of the access of `node` through `through` were formed
+    /// under, where a window part of `other` may lie beside one.
+    fn pages(&mut self, node: PlaceId, other: PlaceId, through: Through) -> Result<Pages, StateFailure> {
+        let places = self.state.places();
+        let meets = |node, step: fn(&Step) -> bool| {
+            places
+                .along(node)
+                .into_iter()
+                .any(|node| places.last(node).is_some_and(|(_, last)| step(&last)))
+        };
+        if meets(node, |step| matches!(step, Step::Page(_))) && meets(other, |step| matches!(step, Step::Part { .. })) {
+            self.state.pages(through)
+        } else {
+            Ok(Pages::default())
+        }
+    }
+
+    /// The values two steps at one position name, or were formed under, that
+    /// may be another in each member.
+    fn varying(&mut self, steps: [Step; 2], formed: [FormedUnder<'_>; 2]) -> HashSet<ValueId> {
+        let [left, right] = [0, 1].map(|side: usize| {
+            let mut values = steps[side].values();
+            values.extend(formed[side].unwrap_or_default());
+            values
+        });
         let state = &*self.state;
         let mut varying = HashSet::new();
         match self.members {
@@ -512,40 +541,27 @@ impl Pairing<'_, '_, '_> {
     /// What the derivation finds of `condition` with its operand groups of
     /// the iterations `copies`, posed once.
     fn decided(&mut self, condition: Condition, copies: (u8, u8)) -> Result<Answer, StateFailure> {
-        // The groups of these two relations trade places, so each is one
-        // problem in both orders.
-        let posed = match (condition, copies) {
-            (Condition::Equal(left, right), (2, 1)) => (Condition::Equal(right, left), (1, 2)),
-            (Condition::RangesMeet { left, right }, (2, 1)) => (Condition::RangesMeet { left: right, right: left }, (1, 2)),
-            posed => posed,
-        };
-        let key = (posed, self.reached.clone());
-        if let Some(&(answer, ceiling)) = self.answers.get(&key) {
-            self.exceeded(ceiling);
-            return Ok(answer);
-        }
-        let (posed, reached) = &key;
-        #[cfg(test)]
-        place_graph::counted::add(0, 1);
-        let counted = match self.members {
+        let Self {
+            state,
+            at,
+            members,
+            decide,
+            reached,
+            answers,
+            ..
+        } = self;
+        let counted = match *members {
             Members::Iterations(counted) => Some(counted),
             Members::Statements { .. } => None,
         };
-        let outcome = match self.decide {
-            Decide::Standard => Some(derive::meeting(self.state, self.at, counted, reached, posed)?.0),
-            Decide::Surely => {
-                derive::surely_meeting(self.state, self.at, counted, reached, posed)?.then_some(Outcome::Refuted)
-            }
-            Decide::WithSteps(steps) => Some(derive::meeting_with(self.state, self.at, counted, reached, steps, posed)?.0),
-            Decide::Basis => derive::meeting_basis(self.state, self.at, counted, reached, posed)?.then_some(Outcome::Proved),
-        };
-        let (answer, ceiling) = match outcome {
-            Some(Outcome::Proved) => (Answer::Fails, None),
-            Some(Outcome::Refuted) => (Answer::Holds, None),
-            Some(Outcome::OverCeiling(ceiling)) => (Answer::OverCeiling, Some(ceiling)),
-            Some(Outcome::Open { .. }) | None => (Answer::Open, None),
-        };
-        self.answers.insert(key, (answer, ceiling));
+        let (answer, ceiling) = answers.get((condition, copies), reached, |(posed, reached)| {
+            Ok(match *decide {
+                Decide::Standard => Some(derive::meeting(state, *at, counted, reached, posed)?.0),
+                Decide::Surely => derive::surely_meeting(state, *at, counted, reached, posed)?.then_some(Outcome::Refuted),
+                Decide::WithSteps(steps) => Some(derive::meeting_with(state, *at, counted, reached, steps, posed)?.0),
+                Decide::Basis => derive::meeting_basis(state, *at, counted, reached, posed)?.then_some(Outcome::Proved),
+            })
+        })?;
         self.exceeded(ceiling);
         Ok(answer)
     }
@@ -561,6 +577,10 @@ impl Pairing<'_, '_, '_> {
 /// One comparison of two accesses.
 struct Walked<'p, 's, 'f, 'a> {
     pairing: &'p mut Pairing<'s, 'f, 'a>,
+    /// The points of the left and of the right access.
+    points: [Point; 2],
+    /// What the pages of the left and of the right places were formed under.
+    pages: [Pages; 2],
     /// Whether the two are accesses of one kind that one instruction makes in
     /// two iterations through one argument, or both through none: an access
     /// with itself, or two entries of the argument's row. Which iteration
@@ -583,56 +603,43 @@ impl Judge for Walked<'_, '_, '_, '_> {
     }
 
     fn position(&mut self, left: Step, right: Step) -> Result<Position, StateFailure> {
-        let varying = self.pairing.varying(left, right);
-        position(left, right, &|value| !varying.contains(&value), |condition, left_first| {
+        self.steps([left, right], [None, None])
+    }
+
+    /// A window part begins at the length its window has where its access is
+    /// made [WIN-2].
+    fn at(&mut self, (left, one): (PlaceId, Step), (right, other): (PlaceId, Step)) -> Result<Position, StateFailure> {
+        let state = &mut *self.pairing.state;
+        let above = [left, right].map(|node| state.places().last(node).map(|(above, _)| above));
+        let one = state.part_at(one, above, self.points[0])?;
+        let other = state.part_at(other, [above[1], above[0]], self.points[1])?;
+        self.steps([one, other], [Some(left), Some(right)])
+    }
+}
+
+impl Walked<'_, '_, '_, '_> {
+    /// How two steps at one position stand, each the last of its node.
+    fn steps(&mut self, steps: [Step; 2], nodes: [Option<PlaceId>; 2]) -> Result<Position, StateFailure> {
+        let Self {
+            pairing,
+            pages,
+            either_order,
+            ..
+        } = self;
+        let formed = [0, 1].map(|side: usize| nodes[side].and_then(|node| pages[side].formed(node)));
+        let varying = pairing.varying(steps, formed);
+        position(steps[0], steps[1], formed, &|value| !varying.contains(&value), |condition, left_first| {
             // A problem at one point names a value once, so it does not
             // decide a condition on a value that is another in each
             // statement.
-            if matches!(self.pairing.members, Members::Statements { .. })
+            if matches!(pairing.members, Members::Statements { .. })
                 && condition.operands().iter().any(|value| varying.contains(value))
             {
                 return Ok(Answer::Open);
             }
-            self.pairing.answer(condition, left_first, self.either_order)
+            pairing.answer(condition, left_first, *either_order)
         })
     }
-}
-
-/// Whether the accesses each call of `calls` makes through different arguments
-/// are apart where one of them writes, in the state before the call [EFF-5,
-/// OWN-7]. A call that makes none through two of them is not judged.
-pub(super) fn arguments_apart(state: &mut State<'_>, calls: &HashSet<Point>) -> Result<bool, StateFailure> {
-    let own = HashSet::new();
-    for call in calls {
-        let accesses = mets(state, &[*call])?;
-        let mut pairing = Pairing {
-            state: &mut *state,
-            at: *call,
-            members: Members::Statements { loops: &[], facts: Facts::BeforeFirst },
-            own: &own,
-            decide: Decide::Standard,
-            seen: Seen::new(),
-            reached: Vec::new(),
-            answers: HashMap::new(),
-            ceiling: None,
-        };
-        let mut compared = false;
-        for (position, one) in accesses.iter().enumerate() {
-            for other in &accesses[position + 1..] {
-                if one.access.argument == other.access.argument || !(one.access.kind.writes() || other.access.kind.writes()) {
-                    continue;
-                }
-                compared = true;
-                if pairing.disposition(one, other)?.is_some() {
-                    return Ok(false);
-                }
-            }
-        }
-        if !compared {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 /// The cells `member` accumulates, by the first write of each [PAR-4]; a

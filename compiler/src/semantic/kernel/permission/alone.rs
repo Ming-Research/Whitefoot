@@ -48,14 +48,12 @@ use super::super::sources::derivation::One;
 use super::super::sources::obligations::{self, DraftKind, RecordKind};
 use super::super::sources::{self, Context, Slot, Unsupported, Vacuity, Walk};
 use super::super::state::{Contradicted, Point, State, StateFailure};
-use super::judge;
 use super::members::{Extent, Tree};
 use super::{Body, Program, Resting, Sourced};
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrRegionId};
-use crate::semantic::entailment::ObligationFamily;
-use crate::semantic::model::{CheckedLoopId, CheckedSeparationOccasion};
-use crate::semantic::obligations::ObligationSubject;
+use crate::semantic::model::CheckedLoopId;
+use crate::semantic::obligations::ObligationRecord;
 
 /// A counted loop of the function.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -405,8 +403,9 @@ impl<'f> Alone<'_, 'f> {
     /// The first obligation of the member whose statements are `statements`
     /// that `judged` does not derive, its certificates apart: each record's,
     /// each goal posed with no record, and each invariant of a loop inside it
-    /// that was withheld; those at `settled` are judged elsewhere. A fact that a source could not form leaves the
-    /// state weaker, so what is derived without it stands.
+    /// that was withheld; those at `settled` are judged elsewhere. A fact that
+    /// a source could not form leaves the state weaker, so what is derived
+    /// without it stands.
     pub(super) fn obligation(
         &self,
         judged: &mut Judged<'_, '_, 'f>,
@@ -440,6 +439,12 @@ impl<'f> Alone<'_, 'f> {
                 continue;
             }
             let kind = obligations::kind(function, record);
+            if kind.separation() {
+                if let Some(resting) = self.paths_apart(walk, &origins, record)? {
+                    return Ok(Some(resting));
+                }
+                continue;
+            }
             let stopped = walk.unanswered(number);
             let proved = match &walk.sources.answers[number] {
                 Slot::One(answer) => answer.outcome == Outcome::Proved,
@@ -457,12 +462,9 @@ impl<'f> Alone<'_, 'f> {
                     Some(_) => false,
                 },
                 Slot::Exits(_) => false,
-                Slot::Other => {
-                    if let Some(resting) = self.paths_apart(judged.state, &origins, &record.site, &record.subject)? {
-                        return Ok(Some(resting));
-                    }
-                    true
-                }
+                // [OP-5] whether a condition is redundant is no obligation of
+                // the execution.
+                Slot::Other => true,
             };
             if !proved {
                 return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind) }));
@@ -507,59 +509,28 @@ impl<'f> Alone<'_, 'f> {
         self.body.form.blocks[point.block.index()].instructions.get(point.index)
     }
 
-    /// What the separation `subject` asks at `site` rests on, none where it
-    /// asks nothing no path of `origins` reaches or where `state` derives
-    /// it. The accesses of a call hold each declared entry of its callee's row
-    /// by the argument that supplies it, so two arguments' are compared there
-    /// [OWN-7, EFF-5]; any other separation is not judged by the state yet.
+    /// What the separation `record` asks rests on: none where no path of
+    /// `origins` reaches its event, or where `walk`, which judges the member,
+    /// proves it [EFF-5, REF-2, OP-11].
     fn paths_apart(
         &self,
-        state: &mut State<'f>,
+        walk: &Walk<'_>,
         origins: &[(Point, NodePath)],
-        site: &NodePath,
-        subject: &ObligationSubject,
+        record: &ObligationRecord,
     ) -> Result<Option<Resting>, StateFailure> {
-        let ObligationSubject::Source { family, .. } = subject else {
-            // [OP-5] whether a condition is redundant is no obligation of the
-            // execution.
-            return Ok(None);
+        let Some(separation) = sources::separations::question(&self.body.function, record) else {
+            return Err(StateFailure(format!("the separation at {:?} is not the function's", record.site)));
         };
-        let (ObligationFamily::CallSeparation(query)
-        | ObligationFamily::ExchangeSeparation(query)
-        | ObligationFamily::AtomicTargetSeparation(query)
-        | ObligationFamily::ReferencePreservation(query)) = family
-        else {
+        if !origins.iter().any(|(_, origin)| origin.components().starts_with(separation.site.components()))
+            || sources::separations::proved(walk, record)
+        {
             return Ok(None);
-        };
-        let Some(separation) = self.body.function.call_separations.get(*query as usize) else {
-            return Err(StateFailure(format!("separation {query} is not the function's")));
-        };
-        if !origins.iter().any(|(_, origin)| origin.components().starts_with(separation.site.components())) {
-            return Ok(None);
-        }
-        let called = matches!(separation.occasion, CheckedSeparationOccasion::Call | CheckedSeparationOccasion::Exchange);
-        if called && separation.declared_entries {
-            let calls = origins
-                .iter()
-                .filter(|(point, origin)| *origin == separation.site && self.is_call(*point))
-                .map(|(point, _)| *point)
-                .collect::<HashSet<_>>();
-            if !calls.is_empty() && judge::arguments_apart(state, &calls)? {
-                return Ok(None);
-            }
         }
         Ok(Some(Resting::Paths {
-            at: site.clone(),
+            at: record.site.clone(),
             first: separation.left_spelling.clone(),
             second: separation.right_spelling.clone(),
         }))
-    }
-
-    fn is_call(&self, point: Point) -> bool {
-        matches!(
-            self.instruction(point),
-            Some(IrInstruction::Analysis(IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. }))
-        )
     }
 }
 
@@ -620,7 +591,12 @@ const fn record_name(kind: RecordKind) -> &'static str {
         RecordKind::Construction | RecordKind::AtomicExit => "an invariant of a type",
         RecordKind::HeaderInvariant => "an invariant of an inner loop",
         RecordKind::LocalInvariant => "a local invariant",
-        RecordKind::Other => "a separation",
+        RecordKind::CallSeparation
+        | RecordKind::ExchangeSeparation
+        | RecordKind::ReferencePreservation
+        | RecordKind::HeldSeparation
+        | RecordKind::AtomicTargets => "a separation",
+        RecordKind::Condition => "a condition",
     }
 }
 

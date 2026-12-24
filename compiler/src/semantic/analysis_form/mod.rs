@@ -317,6 +317,9 @@ struct Builder<'a> {
     initializers: Vec<Vec<Edge>>,
     /// Obligation records not yet placed, by site.
     sites: HashMap<&'a NodePath, Vec<u32>>,
+    /// The judgments of places not yet placed, by site: those answered
+    /// before their call or write, and those answered after their call.
+    separations: [HashMap<&'a NodePath, Vec<u32>>; 2],
     /// The postcondition records, owed at every return.
     postconditions: Vec<u32>,
     /// Where in the entry block records with no body site are placed.
@@ -352,6 +355,7 @@ impl<'a> Builder<'a> {
             loops: Vec::new(),
             initializers: Vec::new(),
             sites,
+            separations: proof::separation_sites(function),
             postconditions,
             entry_records: 0,
             targets: HashMap::new(),

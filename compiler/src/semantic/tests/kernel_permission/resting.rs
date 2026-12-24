@@ -579,6 +579,28 @@ fn a_call_whose_arguments_are_apart_by_the_header_invariant_alone_is_not_granted
     }
 }
 
+/// [PAR-1, REF-2] so is a reference kept through a write in the iteration:
+/// the walk that judges the iteration answers every question about places,
+/// not a call's two arguments alone.
+#[test]
+fn a_reference_kept_through_a_write_by_the_header_invariant_alone_is_not_granted() {
+    let kept = replaced(
+        &replaced(
+            &replaced(
+                ALIAS,
+                "    let pair = box_array_filled::<u64>(count: 2_u64, value: 0_u64);\n",
+                "    let empty = Item(value: 0_u64);\n    let pair = array_filled::<Item, 2>(value: empty);\n",
+            ),
+            "        both(a: &pair.inner[at], b: &pair.inner[1_u64]);\n",
+            "        let kept = &pair[at].value;\n        put(items: &pair, at: 1_u64);\n        let read = kept^;\n",
+        ),
+        "fn trail(",
+        "struct Item {\n  value: u64;\n}\n\nfn put(items: &Array<Item, 2>, at: u64) -> result: unit writes(items[at]) contract {\n  requires at < 2_u64;\n} {\n  set items^[at] = Item(value: 3_u64);\n  return unit;\n}\n\nfn trail(",
+    );
+    assert_rests(&kept, "trail", "are not proved apart");
+    assert_granted(&replaced(&kept, "if at < 2_u64 {", "if at < 1_u64 {"), "trail", &[true]);
+}
+
 /// [PAR-1, STATE-5] in order the only iteration that runs is at the lower
 /// endpoint, as `first` says, so the bound is proved; overlapped, the
 /// iteration at 1 reads outside `data`.
