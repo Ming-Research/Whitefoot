@@ -751,4 +751,18 @@ theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Ma
     (source bound e).added y k mem new taken
   exact ⟨st, lookup, member, pending, frame⟩
 
+open Birth in
+/-- A taken member that a step of a reachable machine adds had no strand
+before it. -/
+theorem Birth.bornAbsent {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    m.strand? y = none := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  exact absent ((source bound e).added y k mem new taken).1
+
 end Kernel
