@@ -141,6 +141,29 @@ private def create : String := "shared_new::<u8>(value: 4_u8)"
     byReference "a creation, then a share" "made: Shared<u8>, handle: Shared<u8>" s!"{create}, {share}" "fresh, more"
       ["more", "fresh"] (fun ms => problem (made ms == [false, true]) s!"made {made ms}")
 
+/-- A list that holds a call of a source function and an operation that makes a
+handle: `main` ends with what the call gave, and the handle ends with its
+binding. The symbolic code has no edge for a call in a list, so `pair` is
+reported there and not compared. -/
+private def besideCall (what binds list bound : String) : List String :=
+  let text := mainOf (before := ["fn next(x: u8) -> r: u8 pure {", "  return x +wrap 1_u8;", "}", ""] ++
+      pairOf binds [s!"  return {list};"])
+    [s!"  let ({bound}) = pair(cell: &cell);", "  return std::process::exit_status(code: count);"]
+  match codedOf text (cellOf [("main", binderName "more" [1])]) with
+  | none => [s!"{what}: the text derives no tree"]
+  | some c =>
+    let o := Kernel.run c.code {} 4000
+    let ms := picked c.code {} 4000 (Machine.start c.code)
+    let ended := ((traceOf ms).filterMap handleEnded).length
+    (problem (endsWith (some o) 7) (shown (some o)) ++
+      problem (ended == 2 && made ms == [true]) s!"{ended} handles ended, made {made ms}" ++
+      problem (((ms.getLast?.map (·.objects.filter (·.2.live))).getD []).isEmpty) "an object is live at the end of the run" ++
+      problem ((stopsShort c c.sym).any (·.fn == "pair")) "no point of the list is reported").map (s!"{what}: " ++ ·)
+
+#eval expectNone "a handle beside a call in a result list" <|
+  besideCall "a share, then a call" "handle: Shared<u8>, count: u8" s!"{share}, next(x: 6_u8)" "more, count" ++
+    besideCall "a call, then a share" "count: u8, handle: Shared<u8>" s!"next(x: 6_u8), {share}" "count, more"
+
 /-- `main` gives `pair` a handle of its own, which `pair` releases. -/
 private def byValue (what : String) (before body : List String) (handles : List (String × String) := []) : List String :=
   runProblems what

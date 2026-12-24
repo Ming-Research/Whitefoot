@@ -704,7 +704,7 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     let rd : ActReads σ :=
       { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos,
         measure := measured? prm src }
-    if let some (es, i, second) := listStage? prm src s pt.phase then
+    if let some (es, i, second) := listStage? prm src f.name s pt.phase then
       listEdges prm sp src f pt rd fuel es i second
     else
     match partMove? scope s with
