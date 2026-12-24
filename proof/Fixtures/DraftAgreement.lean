@@ -961,7 +961,7 @@ private def leaveAt (k : StmtKind) (scope : List Nat) : StmtW := stmt k (cat 135
 
 /-- `f(x: &Item, o: Item)`, its row writing `x` or pure, outside the module that declares
 `struct Item { readonly size: u64; readonly status: Status; readonly part: Part; readonly bytes: Array<u64, 4>; free: Status;
-readonly rows: Segments<u64>; lines: Segments<u64>; }`. -/
+readonly rows: Box<Segments<u64>>; lines: Box<Segments<u64>>; }`. -/
 private def itemBody (row : List STok) (body : List StmtW) : String :=
   let at' (a b : Nat) : Site := ⟨dataIface, a, b⟩
   let field (name : String) (ty : TyW) (a : Nat) (readonly := true) : FieldView :=
@@ -973,7 +973,7 @@ private def itemBody (row : List STok) (body : List StmtW) : String :=
     .decl { kind := .struct, name := "Item", isPublic := true, site := at' 40 44,
             fields := [field "size" (tyP "u64") 45, field "status" (tyN "Status") 48, field "part" (tyN "Part") 51,
               field "bytes" (tyN "Array" [tyP "u64", cTerm (.num 4)]) 54, field "free" (tyN "Status") 57 false,
-              field "rows" (tyN "Segments" [tyP "u64"]) 60, field "lines" (tyN "Segments" [tyP "u64"]) 63 false] }]
+              field "rows" (tyN "Box" [tyN "Segments" [tyP "u64"]]) 60, field "lines" (tyN "Box" [tyN "Segments" [tyP "u64"]]) 63 false] }]
   let f := unitDecl "f" [] 100 (stmt (.letE "own" (.atom (one64 (cat 112 113)))) (cat 111 114) :: body)
     [{ name := "x", kind := "&", ty := tyN "Item" }, { name := "o", ty := tyN "Item" }]
   let partCallee := unitDecl "p" [] 380 [] [{ name := "n", kind := "&", ty := tyN "Part" }]
@@ -1000,9 +1000,9 @@ private def below (steps : List PStep) : StmtW := fieldRef "x" (.referent :: ste
   ("an element", itemBody (writes "x") [below [.field "bytes", first64], store "r" rValue], "TYPE-2 140..142"),
   ("an element of a range", itemBody (writes "x") [below [.field "bytes", range12], store "r" [.referent, .index
     (number 0 "u64" (cat 141 142))]], "TYPE-2 140..142"),
-  ("an element of every segment", itemBody (writes "x") [below [.field "rows", .field "all"], store "r" [.referent, .index
+  ("an element of every segment", itemBody (writes "x") [below [.field "rows", .field "inner", .field "all"], store "r" [.referent, .index
     (number 0 "u64" (cat 141 142))]], "TYPE-2 140..142"),
-  ("an element of every segment, an ordinary field", itemBody (writes "x") [below [.field "lines", .field "all"],
+  ("an element of every segment, an ordinary field", itemBody (writes "x") [below [.field "lines", .field "inner", .field "all"],
     store "r" [.referent, .index (number 0 "u64" (cat 141 142))]], ""),
   ("a selection through a binding", itemBody (writes "x") [below [.field "status"], ready (rd "r" (cat 120 125) rValue),
     store "c" rValue [0]], "TYPE-2 140..142"),
