@@ -198,6 +198,8 @@ import Fixtures.CallValues
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting
+import Fixtures.PartialWrites
+import Fixtures.PartialWritesTesting
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
 import Fixtures.RunReferencesTesting
@@ -206,6 +208,7 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners
