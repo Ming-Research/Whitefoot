@@ -17,8 +17,9 @@ use crate::driver::{FormatGrammar, canonical_format};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, judge};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::redundancy::{self, Instance};
+use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::relation::{Relation, Sum, Written, compare};
-use crate::semantic::kernel::state::StateFailure;
+use crate::semantic::kernel::state::{StateFailure, truth_tag};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::tests::kernel_derive::redundancy::instance;
@@ -57,7 +58,7 @@ fn untaken(kept: &KeptForm) -> Result<Vec<(redundancy::Condition, bool)>, StateF
         let held = state.class(condition.scrutinee)?;
         let tag = state.tag(held)?;
         for truth in [true, false] {
-            let other = Sum::constant(Num::from(i128::from(!truth)));
+            let other = Sum::constant(Num::from(i128::from(truth_tag(!truth))));
             let goal: Relation<ValueId> = compare(&Sum::term(tag), Written::Equal, &other);
             if judge(&mut state, point, &goal)?.outcome == Outcome::Proved {
                 found.push((condition.clone(), truth));
@@ -73,7 +74,9 @@ fn untaken(kept: &KeptForm) -> Result<Vec<(redundancy::Condition, bool)>, StateF
 fn untaken_edges(source: &[u8]) -> Result<Vec<Untaken>, StateFailure> {
     let inputs = [SourceInput::new("case.wf", source)];
     let recording = Recording::keeping_all();
+    let relations = Relations::start();
     let accepted = check(&inputs, CompilerLimits::default());
+    relations.finish();
     let (_, kept) = recording.finish();
     accepted.expect("the active checker accepts the program");
     let unit = checker_unit(&inputs);
@@ -202,25 +205,22 @@ fn case(id: &str) -> Vec<u8> {
 /// `else` alike.
 #[test]
 fn a_run_that_takes_a_marked_edge_ends_there() {
-    let source = b"fn main() -> status: std::process::ExitStatus pure {\n  doc \"Takes the true edge of one condition and the false edge of the next.\";\n  let values = box_slots_new::<u64>(capacity: 2_u64);\n  if values.inner.len == 0_u64 {\n    place_back(window: &values.inner, value: 7_u64);\n  }\n  if values.inner.len == 0_u64 {\n    return std::process::exit_status(code: 1_u8);\n  }\n  return std::process::exit_status(code: 0_u8);\n}\n";
-    let ends_of = |from: usize, truth: bool| {
-        let condition = "values.inner.len == 0_u64";
+    let source = b"fn same(value: u64) -> result: u64 pure {\n  doc \"Return the value, promising nothing of it.\";\n  return value;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  doc \"Take the true edge of the first condition and the false edge of the second.\";\n  let held = same(value: 3_u64);\n  let code = 1_u8;\n  if held == 3_u64 {\n    set code = 0_u8;\n  }\n  let next = same(value: 4_u64);\n  if next == 3_u64 {\n    set code = 2_u8;\n  }\n  return std::process::exit_status(code: code);\n}\n";
+    let ends_of = |condition: &str, truth: bool| {
         let text = std::str::from_utf8(source).expect("UTF-8");
-        let end = from + text[from..].find(condition).expect("the condition") + condition.len();
         let edge = Untaken {
             function: "main".to_owned(),
             condition: condition.to_owned(),
-            end,
+            end: text.find(condition).expect("the condition") + condition.len(),
             truth,
         };
-        (ends(&marked(source, &[edge]).source), end)
+        ends(&marked(source, &[edge]).source)
     };
     assert_eq!(ends(source), Some(0));
-    let (taken, first) = ends_of(0, true);
-    assert_eq!(taken, None, "the first condition holds");
-    assert_eq!(ends_of(0, false).0, Some(0));
-    assert_eq!(ends_of(first, false).0, None, "the second does not");
-    assert_eq!(ends_of(first, true).0, Some(0));
+    assert_eq!(ends_of("held == 3_u64", true), None, "the first condition holds");
+    assert_eq!(ends_of("held == 3_u64", false), Some(0));
+    assert_eq!(ends_of("next == 3_u64", false), None, "the second does not");
+    assert_eq!(ends_of("next == 3_u64", true), Some(0));
 }
 
 /// [REF-4, STATE-2] a page's length after an append through its window is
@@ -228,7 +228,7 @@ fn a_run_that_takes_a_marked_edge_ends_there() {
 #[test]
 fn a_page_length_after_an_append_is_the_runs() {
     let edges = holds_in_the_run("op4-pos-paged-page-place", &case("op4-pos-paged-page-place"));
-    eprintln!("{edges:#?}");
+    println!("{edges:#?}");
 }
 
 /// [REF-4, STATE-2] a segment's length and that of a reference to it after
@@ -239,5 +239,133 @@ fn a_segment_length_after_an_element_write_is_the_runs() {
         "op4-pos-segment-place-measure-and-element",
         &case("op4-pos-segment-place-measure-and-element"),
     );
-    eprintln!("{edges:#?}");
+    println!("{edges:#?}");
+}
+
+/// [STATE-1, STATE-4] a value only one earlier branch computed, or read
+/// from a payload, is named at a later fork by conditional facts alone. A
+/// later join whose arms compare it bounds it over both arms, and the run
+/// that computed it on neither, where `a - b` has no result and the payload
+/// is absent, agrees with every condition the checker decides after it.
+#[test]
+fn bounds_over_a_value_only_a_conditional_fact_names_agree_with_the_run() {
+    let source = br#"enum Held {
+  Empty();
+  Full(amount: u64);
+}
+
+fn gaps(a: u64, b: u64, first: Bool, second: Bool) -> code: u8 pure {
+  doc "Compare one difference in two branches, where the later run may compute it in neither.";
+  let low = 0_u64;
+  if first {
+    if a >= b {
+      let gap = a - b;
+      if gap <= 5_u64 {
+        set low = gap;
+      }
+    }
+  }
+  let high = 0_u64;
+  if second {
+    if a >= b {
+      let gap = a - b;
+      if gap <= 7_u64 {
+        set high = gap;
+      }
+    }
+  } else {
+    if a >= b {
+      let gap = a - b;
+      if gap <= 9_u64 {
+        set high = gap +wrap 1_u64;
+      }
+    }
+  }
+  if a < b {
+    return 1_u8;
+  }
+  if low == high {
+    return 2_u8;
+  }
+  return 3_u8;
+}
+
+fn amounts(held: &Held, first: Bool, second: Bool) -> code: u8 reads(held) {
+  doc "Compare one payload in two branches, where the later run may hold no payload.";
+  let low = 0_u64;
+  if first {
+    match held^ {
+      Empty() => {
+        set low = 1_u64;
+      }
+      Full(amount: n) => {
+        if n <= 5_u64 {
+          set low = n;
+        }
+      }
+    }
+  }
+  let high = 0_u64;
+  match held^ {
+    Empty() => {
+      set high = 20_u64;
+    }
+    Full(amount: n) => {
+      if second {
+        if n <= 7_u64 {
+          set high = n;
+        }
+      } else {
+        if n <= 9_u64 {
+          set high = n +wrap 1_u64;
+        }
+      }
+    }
+  }
+  if high == 20_u64 {
+    return 1_u8;
+  }
+  if low == high {
+    return 2_u8;
+  }
+  return 3_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Take each path, those that compute the shared value and those that do not.";
+  let result_1 = gaps(a: 1_u64, b: 3_u64, first: True(), second: True());
+  if result_1 != 1_u8 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let result_2 = gaps(a: 1_u64, b: 3_u64, first: False(), second: False());
+  if result_2 != 1_u8 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let result_3 = gaps(a: 7_u64, b: 3_u64, first: True(), second: True());
+  if result_3 != 2_u8 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  let result_4 = gaps(a: 7_u64, b: 3_u64, first: True(), second: False());
+  if result_4 != 3_u8 {
+    return std::process::exit_status(code: 4_u8);
+  }
+  let empty = Held::Empty();
+  let full = Held::Full(amount: 4_u64);
+  let result_5 = amounts(held: &empty, first: True(), second: True());
+  if result_5 != 1_u8 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  let result_6 = amounts(held: &full, first: True(), second: True());
+  if result_6 != 2_u8 {
+    return std::process::exit_status(code: 6_u8);
+  }
+  let result_7 = amounts(held: &full, first: False(), second: False());
+  if result_7 != 3_u8 {
+    return std::process::exit_status(code: 7_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    let edges = holds_in_the_run("a value one branch computed", source);
+    println!("{edges:#?}");
 }
