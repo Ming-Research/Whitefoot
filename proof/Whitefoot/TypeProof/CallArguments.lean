@@ -65,7 +65,8 @@ private theorem header_declared (found : (functionHeader sc r).isSome = true)
       rw [functionHeader, boundaryScope] at found
       simp [inventoryScope, hit] at found
     | some x =>
-      obtain ⟨name, kind⟩ := Bool.and_eq_true_iff.mp (List.find?_some hit)
+      have matched := List.find?_some hit
+      obtain ⟨name, kind⟩ := Bool.and_eq_true_iff.mp matched
       exact ⟨x, List.mem_of_find?_eq_some hit, GeneratedProof.func_of_beq kind, eq_of_beq name⟩
 
 /-- Filling a record keeps each declaration's name and kind, and the typed
