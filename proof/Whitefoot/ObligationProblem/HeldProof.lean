@@ -270,7 +270,7 @@ theorem place_part {s : Store} {q : Place} {w w' : Owned} {pre : Path} {k : Nat}
   refine ⟨?_, h⟩
   show (if (s.get? ⟨q.root, q.path ++ (pre ++ [k])⟩).isSome = true then
     some (Cursor.place s ⟨q.root, q.path ++ (pre ++ [k])⟩) else none) = _
-  exact if_pos (Frozen.get_of_owned h)
+  exact ite_eq_left (Frozen.get_of_owned h)
 
 /-- The literal a type fixes for `len` is the length of each value of it. -/
 theorem fixedLen_val (laws : StateLaws σ) {ty : σ.Ty} {l : Term} (h : fixedLen σ ty (.name baseProbe) = some l)
