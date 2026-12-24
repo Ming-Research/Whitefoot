@@ -1,0 +1,626 @@
+//! What a program knows of a construction's result [OP-13, STATE-3], of the
+//! state a close hands back [STATE-2], of the run a range reference names
+//! [INV-2, REL-3, REF-4] and of an element a callee keeps `unchanged`
+//! [DER-1], away from the shapes the conformance cases have: ranges that start
+//! past 0, values that change after they are given, and constructions behind
+//! joins, loops and other constructions. Each verdict expected here is read
+//! from the draft's rules its test names, never from what the checker gave.
+
+use super::{MAIN, judge};
+use crate::RuleSet;
+
+const TYPES: &str = "struct Index {
+  value: u64;
+  spare: u64;
+  invariant bounded(it): it.value < 16_u64;
+}
+
+struct Mark {
+  value: u64;
+  spare: u64;
+  weight: f64;
+}
+
+struct Zeroes {
+  cells: Array<u64, 2>;
+  invariant(it): forall zero(k in 0_u64..2_u64): it^.cells[k] == 0_u64;
+}
+
+fn look(part: &[Index]) -> result: unit pure {
+  return unit;
+}
+
+fn edit(part: &[Index]) -> result: unit writes(part) contract {
+  requires 0_u64 < part^.len;
+} {
+  set part^[0_u64].value = 1_u64;
+  return unit;
+}
+
+";
+
+/// A program's name, its functions after [`TYPES`], and the rule that rejects
+/// it, or `None` where the draft accepts it.
+type Program<'a> = (&'a str, String, Option<&'a str>);
+
+/// Lists every program whose verdict under the draft is not the one wanted.
+fn each(programs: &[Program<'_>]) {
+    let mut wrong = Vec::new();
+    for (name, functions, want) in programs {
+        let verdict = judge(&format!("{TYPES}{functions}{MAIN}"), RuleSet::Draft);
+        let right = match (&verdict, want) {
+            (Ok(()), None) => true,
+            (Err(failure), Some(rule)) => failure.rule_id() == Some(*rule),
+            _ => false,
+        };
+        if !right {
+            let got = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
+            wrong.push(format!("{name}: wanted {want:?}, got {got}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), programs.len(), wrong.join("\n"));
+}
+
+/// A function over a window of four elements that does `body`.
+fn over_four(body: &str) -> String {
+    format!(
+        "fn over(w: &Slots<Index, 4>) -> result: unit writes(w) contract {{
+  requires w^.len == 4_u64;
+}} {{
+{body}  return unit;
+}}
+"
+    )
+}
+
+/// A function that knows `m.value < 16` and does `body`, which reads `table`.
+fn over_mark(body: &str) -> String {
+    format!(
+        "fn over(m: Mark, n: Mark, i: u64, j: u64, table: &Array<u64, 16>) -> result: u64 reads(table) contract {{
+  requires m.value < 16_u64;
+  requires i < 4_u64;
+  requires j < 4_u64;
+}} {{
+{body}}}
+"
+    )
+}
+
+/// [INV-2, REL-3, REF-4] A call owes and gives the invariants of the elements
+/// between the ends of the range it is handed, and of no other.
+#[test]
+fn a_range_carries_the_invariants_of_its_own_elements_only() {
+    let broken = |at: u64, call: &str| over_four(&format!("  set w^[{at}_u64].value = 31_u64;\n  {call}\n  set w^[{at}_u64].value = 1_u64;\n"));
+    let stays = |at: u64, call: &str| over_four(&format!("  set w^[{at}_u64].value = 31_u64;\n  {call}\n"));
+    let split = |requires: &str| {
+        format!(
+            "fn over(w: &Slots<Index, 4>, mid: u64) -> result: unit writes(w) contract {{
+  requires mid {requires} w^.len;
+}} {{
+  let n = w^.len;
+  if mid < n {{
+    edit(part: &w^[mid..n]);
+  }}
+  return unit;
+}}
+"
+        )
+    };
+    let within = |at: u64| {
+        format!(
+            "fn over(part: &[Index]) -> result: unit writes(part) contract {{
+  requires part^.len == 4_u64;
+}} {{
+  set part^[{at}_u64].value = 31_u64;
+  look(part: &part^[1_u64..3_u64]);
+  set part^[{at}_u64].value = 1_u64;
+  return unit;
+}}
+"
+        )
+    };
+    each(&[
+        ("the element before the range is broken", broken(0, "look(part: &w^[1_u64..4_u64]);"), None),
+        ("the element after the range is broken", broken(3, "look(part: &w^[1_u64..3_u64]);"), None),
+        ("the first element of the range is broken", broken(1, "look(part: &w^[1_u64..3_u64]);"), Some("REL-6")),
+        ("the last element of the range is broken", broken(2, "look(part: &w^[1_u64..3_u64]);"), Some("REL-6")),
+        ("an empty range at a broken element", broken(1, "look(part: &w^[1_u64..1_u64]);"), None),
+        ("a call that writes a range beside a broken element", stays(0, "edit(part: &w^[1_u64..4_u64]);"), Some("REL-6")),
+        ("a call that writes a range past 0", over_four("  edit(part: &w^[2_u64..4_u64]);\n"), None),
+        ("a call that writes a range from a value on", split("<="), None),
+        ("an element of a range outside a range of it is broken", within(0), None),
+        ("an element of a range of a range is broken", within(1), Some("REL-6")),
+    ]);
+}
+
+/// [INV-2, REL-3] What a function does with its own run: recursion, two runs,
+/// loops, an exchange, and an element type that is generic.
+#[test]
+fn a_function_owes_its_run_at_its_exit() {
+    let looped = |header: &str, body: &str| {
+        format!(
+            "fn over(part: &[Index]) -> result: unit writes(part) {{
+  let n = part^.len;
+  for (
+    i in 0_u64..n{header}
+  ) {{
+    {body}
+  }}
+  return unit;
+}}
+"
+        )
+    };
+    let copied = |before: &str| {
+        format!(
+            "fn copy_first(from: &[Index], to: &[Index]) -> result: unit reads(from), writes(to) contract {{
+  requires 0_u64 < from^.len;
+  requires 0_u64 < to^.len;
+}} {{
+  set to^[0_u64] = from^[0_u64];
+  return unit;
+}}
+
+{}",
+            over_four(&format!("{before}  copy_first(from: &w^[0_u64..2_u64], to: &w^[2_u64..4_u64]);\n  set w^[0_u64].value = 1_u64;\n"))
+        )
+    };
+    let kept = ",\n    invariant forall kept(k in 0_u64..n): part^[k].value < 16_u64";
+    each(&[
+        (
+            "a function that calls itself on the rest",
+            "fn over(part: &[Index]) -> result: unit writes(part) {
+  let n = part^.len;
+  if 0_u64 < n {
+    set part^[0_u64].value = 2_u64;
+    over(part: &part^[1_u64..n]);
+  }
+  return unit;
+}
+"
+            .to_owned(),
+            None,
+        ),
+        ("a copy between two runs", copied(""), None),
+        ("a copy from a broken element", copied("  set w^[0_u64].value = 31_u64;\n"), Some("REL-6")),
+        ("a loop that writes a field no invariant reads", looped("", "set part^[i].spare = i;"), None),
+        ("a loop that breaks the elements", looped("", "set part^[i].value = i;"), Some("REL-6")),
+        ("a loop that states the invariant", looped(kept, "set part^[i].value = 3_u64;"), None),
+        (
+            "a generic exchange in a run",
+            "fn turn<T>(part: &[T], left: u64, right: u64) -> result: unit writes(part) contract {
+  requires left < part^.len;
+  requires right < part^.len;
+} {
+  swap(first: &part^[left], second: &part^[right]);
+  return unit;
+}
+
+fn over(w: &Slots<Index, 4>) -> result: unit writes(w) contract {
+  requires w^.len == 4_u64;
+} {
+  turn::<Index>(part: &w^[1_u64..4_u64], left: 0_u64, right: 2_u64);
+  return unit;
+}
+"
+            .to_owned(),
+            None,
+        ),
+    ]);
+}
+
+/// [INV-2] The elements of a run carry what their own type carries: a payload's
+/// invariant, one below another subscript, and a range invariant, up to two
+/// bound variables; and a run is one wherever it is formed.
+#[test]
+fn a_run_carries_what_its_elements_carry() {
+    let zeroes = |ty: &str, element: &str, slot: &str| {
+        format!(
+            "fn need(part: &[{element}]) -> result: unit pure {{
+  return unit;
+}}
+
+fn over(w: &{ty}) -> result: unit writes(w) {{
+  set w^{slot}.cells[0_u64] = 1_u64;
+  need(part: &w^[0_u64..2_u64]);
+  set w^{slot}.cells[0_u64] = 0_u64;
+  return unit;
+}}
+"
+        )
+    };
+    let page = |call: &str, row: &str, guard: &str| {
+        format!(
+            "fn over(p: &Paged<Index>, k: u64) -> result: unit {row} contract {{
+  requires k < p^.pages.len;
+}} {{
+  let page = &p^.pages[k];
+  if {guard} page^.len {{
+    {call}(part: page);
+  }}
+  return unit;
+}}
+"
+        )
+    };
+    let segment = |spoil: &str, want: Option<&'static str>, name: &'static str| -> Program<'static> {
+        (
+            name,
+            format!(
+                "fn over(s: &Box<Segments<Index>>) -> result: unit writes(s) contract {{
+  requires 1_u64 < s^.inner.len;
+}} {{
+  let n = s^.inner[1_u64].len;
+  if 2_u64 < n {{
+    set s^.inner[1_u64][{spoil}].value = 31_u64;
+    look(part: &s^.inner[1_u64][1_u64..n]);
+    set s^.inner[1_u64][{spoil}].value = 1_u64;
+  }}
+  return unit;
+}}
+"
+            ),
+            want,
+        )
+    };
+    each(&[
+        (
+            "a payload of an element",
+            "fn over(part: &[Option<Index>], table: &Array<u64, 16>) -> result: u64 reads(part), reads(table) {
+  if 0_u64 < part^.len {
+    let first = part^[0_u64];
+    match first {
+      Some(value: it) => {
+        return table^[it.value];
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+"
+            .to_owned(),
+            None,
+        ),
+        (
+            "an element of an element is broken",
+            "fn need(part: &[Array<Index, 2>]) -> result: unit pure {
+  return unit;
+}
+
+fn over(w: &Array<Array<Index, 2>, 2>) -> result: unit writes(w) {
+  set w^[1_u64][1_u64].value = 31_u64;
+  need(part: &w^[0_u64..2_u64]);
+  set w^[1_u64][1_u64].value = 1_u64;
+  return unit;
+}
+"
+            .to_owned(),
+            Some("REL-6"),
+        ),
+        ("a range invariant of an element is broken", zeroes("Array<Zeroes, 2>", "Zeroes", "[1_u64]"), Some("REL-6")),
+        (
+            "a range invariant past two bound variables",
+            zeroes("Array<Array<Zeroes, 2>, 2>", "Array<Zeroes, 2>", "[1_u64][1_u64]"),
+            None,
+        ),
+        ("a page handed on", page("look", "reads(p.len)", "0_u64 <="), None),
+        ("a page written by a call", page("edit", "reads(p.len), writes(p.pages[k])", "0_u64 <"), None),
+        segment("0_u64", None, "an element of a segment before the range is broken"),
+        segment("2_u64", Some("REL-6"), "an element of a segment in the range is broken"),
+        (
+            "a range of a frozen array",
+            "fn over(values: Array<Index, 2>) -> result: unit pure {
+  let f = frozen_new::<Array<Index, 2>>(value: values);
+  look(part: &f.inner[0_u64..2_u64]);
+  return unit;
+}
+"
+            .to_owned(),
+            None,
+        ),
+    ]);
+}
+
+/// [EFF-5, INV-2] A callee's contract-read footprint has the type invariants
+/// its parameters take, those of a run's elements among them, so another
+/// argument that may write a field one reads is refused, and one that writes a
+/// field none reads, or an element outside the run, is not.
+#[test]
+fn a_runs_invariants_are_contract_reads_of_a_call() {
+    let program = |parameter: &str, argument: &str, written: &str, at: u64| {
+        format!(
+            "fn helper(part: &{parameter}, other: &Index) -> result: unit writes(other.{written}) {{
+  set other^.{written} = 1_u64;
+  return unit;
+}}
+
+{}",
+            over_four(&format!("  helper(part: {argument}, other: &w^[{at}_u64]);\n"))
+        )
+    };
+    let run = "&w^[0_u64..2_u64]";
+    each(&[
+        ("the other argument is in the run", program("[Index]", run, "value", 1), Some("EFF-5")),
+        ("the other argument is outside the run", program("[Index]", run, "value", 2), None),
+        ("the field written is read by no invariant", program("[Index]", run, "spare", 1), None),
+        ("a whole window beside its element", program("Slots<Index, 4>", "w", "value", 1), Some("EFF-5")),
+    ]);
+}
+
+/// [OP-13, STATE-3] A construction holds the value it is given as it is at the
+/// call: what is known of it then stays known, and nothing learned or written
+/// of the argument later is known of the result.
+#[test]
+fn a_construction_holds_the_value_of_its_call() {
+    let boxed = "  let b = box_new::<Mark>(value: m);\n";
+    let array = "  let a = array_filled::<Mark, 4>(value: m);\n";
+    let read = |place: &str| format!("  let at = {place}.value;\n  return table^[at];\n");
+    each(&[
+        ("the argument is written afterwards", over_mark(&format!("  let x = m;\n  let b = box_new::<Mark>(value: x);\n  set x.value = 99_u64;\n{}", read("b.inner"))), None),
+        (
+            "the argument is bounded by a later write",
+            over_mark(&format!("  let x = n;\n  let b = box_new::<Mark>(value: x);\n  set x.value = 3_u64;\n{}", read("b.inner"))),
+            Some("OP-4"),
+        ),
+        (
+            "the argument was bounded before an earlier write",
+            over_mark(&format!("  let x = m;\n  set x.value = 99_u64;\n  let b = box_new::<Mark>(value: x);\n{}", read("b.inner"))),
+            Some("OP-4"),
+        ),
+        ("another field of the content is written", over_mark(&format!("{boxed}  set b.inner.spare = 99_u64;\n{}", read("b.inner"))), None),
+        ("the field of the content is written", over_mark(&format!("{boxed}  set b.inner.value = 99_u64;\n{}", read("b.inner"))), Some("OP-4")),
+        ("a reference to the content", over_mark(&format!("{boxed}  let r = &b.inner;\n{}", read("r^"))), None),
+        ("another element of a filled array is written", over_mark(&format!("{array}  set a[1_u64].value = 99_u64;\n{}", read("a[0_u64]"))), None),
+        ("the element of a filled array is written", over_mark(&format!("{array}  set a[1_u64].value = 99_u64;\n{}", read("a[1_u64]"))), Some("OP-4")),
+        ("an element that may be the one written", over_mark(&format!("{array}  set a[i].value = 99_u64;\n{}", read("a[j]"))), Some("OP-4")),
+        ("an element that is not the one written", over_mark(&format!("{array}  set a[i].value = 99_u64;\n  if i != j {{\n  {}  }}\n  return 0_u64;\n", read("a[j]"))), None),
+        ("a field the construct writes", over_mark(&format!("  let x = Mark(value: 3_u64, spare: 99_u64, weight: 9_f64);\n  let b = box_new::<Mark>(value: x);\n{}", read("b.inner"))), None),
+        ("another field the construct writes", over_mark("  let x = Mark(value: 3_u64, spare: 99_u64, weight: 9_f64);\n  let b = box_new::<Mark>(value: x);\n  let at = b.inner.spare;\n  return table^[at];\n"), Some("OP-4")),
+    ]);
+}
+
+/// [OP-13, STATE-3, STATE-4, STATE-5] A construction's result keeps what it
+/// holds through another construction, a join and a loop.
+#[test]
+fn a_constructions_content_is_known_through_other_steps() {
+    let read = |place: &str| format!("  let at = {place}.value;\n  return table^[at];\n");
+    let joined = |second: &str| {
+        over_mark(&format!(
+            "  let b = box_new::<Mark>(value: m);\n  if i < j {{\n    set b = box_new::<Mark>(value: {second});\n  }}\n{}",
+            read("b.inner")
+        ))
+    };
+    let looped = |next: &str| {
+        over_mark(&format!(
+            "  let b = box_new::<Mark>(value: m);
+  let sum = 0_u64;
+  for (
+    k in 0_u64..4_u64,
+    invariant b.inner.value < 16_u64
+  ) {{
+    let at = b.inner.value;
+    set sum = table^[at];
+    set b = box_new::<Mark>(value: {next});
+  }}
+  return sum;
+"
+        ))
+    };
+    let window = |place: &str| {
+        format!(
+            "fn over(values: Array<Mark, 2>, table: &Array<u64, 16>) -> result: u64 reads(table) contract {{
+  requires values[1_u64].value < 16_u64;
+}} {{
+  let w = slots_from_array::<Mark, 2>(values: values);
+  set w[0_u64].value = 99_u64;
+  let a = slots_into_array::<Mark, 2>(values: move w);
+{}}}
+",
+            read(place)
+        )
+    };
+    let nested = |inner: u64| {
+        format!(
+            "fn over(values: Array<Mark, 2>, count: u64, i: u64, table: &Array<u64, 16>) -> result: u64 reads(table) contract {{
+  requires values[1_u64].value < 16_u64;
+  requires i < count;
+}} {{
+  let b = box_array_filled::<Array<Mark, 2>>(count: count, value: values);
+{}}}
+",
+            read(&format!("b.inner[i][{inner}_u64]"))
+        )
+    };
+    let measured = |at: u64| {
+        format!(
+            "fn over(w: Slots<u64, 4>) -> result: u64 pure contract {{
+  requires w.len == 2_u64;
+}} {{
+  let b = box_new::<Slots<u64, 4>>(value: move w);
+  return b.inner[{at}_u64];
+}}
+"
+        )
+    };
+    each(&[
+        (
+            "a box in a box",
+            over_mark(&format!(
+                "  let inner = box_new::<Mark>(value: m);\n  let outer = box_new::<Box<Mark>>(value: move inner);\n{}",
+                read("outer.inner.inner")
+            )),
+            None,
+        ),
+        ("both arms give a known value", joined("m"), None),
+        ("one arm gives another value", joined("n"), Some("OP-4")),
+        ("a loop that puts a known value back", looped("m"), None),
+        ("a loop that puts another value in", looped("n"), Some("REL-6")),
+        ("the element kept through two conversions", window("a[1_u64]"), None),
+        ("the element written between two conversions", window("a[0_u64]"), Some("OP-4")),
+        ("the known element of every filled element", nested(1), None),
+        ("the other element of a filled element", nested(0), Some("OP-4")),
+        ("a window's length in a box", measured(1), None),
+        ("past a window's length in a box", measured(2), Some("OP-4")),
+        (
+            "the last element of a window made from an array",
+            format!(
+                "fn over(values: Array<Mark, 2>, table: &Array<u64, 16>) -> result: u64 reads(table) contract {{
+  requires values[1_u64].value < 16_u64;
+}} {{
+  let w = slots_from_array::<Mark, 2>(values: values);
+  let last = take_back(window: &w);
+{}}}
+",
+                read("last")
+            ),
+            None,
+        ),
+        (
+            "a payload in a box",
+            over_mark(
+                "  let some = Some<Mark>(value: m);
+  let b = box_new::<Option<Mark>>(value: some);
+  let held = b.inner;
+  match held {
+    Some(value: it) => {
+      let at = it.value;
+      return table^[at];
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+",
+            ),
+            None,
+        ),
+        (
+            "a generic function's box",
+            "fn wrap<T>(value: T) -> result: Box<T> pure {
+  let made = box_new::<T>(value: move value);
+  return made;
+}
+
+fn over(it: Index, table: &Array<u64, 16>) -> result: u64 reads(table) {
+  let b = wrap::<Index>(value: it);
+  let at = b.inner.value;
+  return table^[at];
+}
+"
+            .to_owned(),
+            None,
+        ),
+    ]);
+}
+
+/// [STATE-2, INV-2] The state a close hands back carries its type's
+/// invariants, a part's among them, wherever its `Some` is selected, and
+/// nothing else is known of it.
+#[test]
+fn a_closed_state_carries_what_its_type_carries() {
+    let closed = |state: &str, place: &str| {
+        format!(
+            "fn over(cell: Shared<{state}>, table: &Array<u64, 16>) -> result: u64 reads(table) waits {{
+  let ended = shared_close::<{state}>(shared: move cell);
+  match ended {{
+    Some(value: it) => {{
+      let at = {place};
+      return table^[at];
+    }}
+    None() => {{
+      return 0_u64;
+    }}
+  }}
+}}
+"
+        )
+    };
+    each(&[
+        ("a field an invariant bounds", closed("Index", "it.value"), None),
+        ("a field no invariant reads", closed("Index", "it.spare"), Some("OP-4")),
+        ("an element of the state", closed("Array<Index, 2>", "it[1_u64].value"), None),
+        ("a range invariant of the state", closed("Zeroes", "it.cells[1_u64]"), None),
+        (
+            "a close in a generic function",
+            "fn finish<T>(cell: Shared<T>) -> result: Option<T> pure waits {
+  let ended = shared_close::<T>(shared: move cell);
+  return ended;
+}
+
+fn over(cell: Shared<Index>, table: &Array<u64, 16>) -> result: u64 reads(table) waits {
+  match finish::<Index>(cell: move cell) {
+    Some(value: it) => {
+      let at = it.value;
+      return table^[at];
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+"
+            .to_owned(),
+            None,
+        ),
+    ]);
+}
+
+/// [DER-1 steps 1 and 2] A caller reads below an element its callee keeps
+/// `unchanged`: another subscript, a measure, a payload where its variant is
+/// known; and nothing of the element the callee does not keep.
+#[test]
+fn a_caller_reads_below_an_unchanged_element() {
+    let kept = |element: &str, write: &str, clause: &str| {
+        format!(
+            "struct Cell {{
+  slot: u64;
+  held: Option<u64>;
+  cells: Array<u64, 2>;
+}}
+
+fn keep(w: &Array<{element}, 4>, i: u64, with: &{element}) -> result: unit reads(with), writes(w) contract {{
+  requires i < 4_u64;
+  ensures forall kept(k in 0_u64..4_u64) when k != i: w^[k] unchanged;
+}} {{
+  set w^[i]{write};
+  return unit;
+}}
+
+fn over(w: &Array<{element}, 4>, with: &{element}) -> result: unit reads(with), writes(w) contract {{
+  requires {clause};
+  ensures {clause};
+}} {{
+  keep(w: w, i: 0_u64, with: with);
+  return unit;
+}}
+"
+        )
+    };
+    let whole = " = with^";
+    each(&[
+        (
+            "an element below the element",
+            kept("Cell", whole, "forall low(k in 1_u64..4_u64, q in 0_u64..2_u64): w^[k].cells[q] < 16_u64"),
+            None,
+        ),
+        (
+            "an element below the one written",
+            kept("Cell", whole, "forall low(k in 0_u64..4_u64, q in 0_u64..2_u64): w^[k].cells[q] < 16_u64"),
+            Some("REL-6"),
+        ),
+        ("one written index below the element", kept("Cell", whole, "forall low(k in 1_u64..4_u64): w^[k].cells[1_u64] < w^[k].slot"), None),
+        (
+            "a payload under its variant",
+            kept("Cell", whole, "forall low(k in 1_u64..4_u64) when w^[k].held is Some: w^[k].held.Some.value < 16_u64"),
+            None,
+        ),
+        (
+            "a payload of the one written",
+            kept("Cell", whole, "forall low(k in 0_u64..4_u64) when w^[k].held is Some: w^[k].held.Some.value < 16_u64"),
+            Some("REL-6"),
+        ),
+    ]);
+}
