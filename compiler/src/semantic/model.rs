@@ -3581,6 +3581,8 @@ pub(crate) struct CheckedContractFrame {
 /// The authoritative contract surface of one bound call [FN-5].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedCallContract {
+    /// The key of the instantiated formal in the contract table.
+    pub(crate) boundary: FunctionId,
     pub(crate) requirements: Vec<super::goal::CheckedRequirement>,
     pub(crate) held_parameters: Vec<u32>,
     /// One accepted formal-requires => actual-requires implication for every

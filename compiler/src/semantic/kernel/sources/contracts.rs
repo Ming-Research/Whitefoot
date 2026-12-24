@@ -126,9 +126,16 @@ pub(crate) struct ContractTable {
     certificates: HashMap<FunctionId, Vec<WrittenCertificate>>,
     /// Each type invariant's name, by the struct that declares it [PRF-2].
     invariant_names: Vec<TypeInvariantName>,
+    boundaries: u32,
 }
 
 impl ContractTable {
+    /// Trial (#1955): a key no function has.
+    pub(crate) fn fresh_boundary(&mut self) -> FunctionId {
+        self.boundaries += 1;
+        FunctionId(u32::MAX - self.boundaries)
+    }
+
     /// Adds the relation the formation formed for one clause or invariant
     /// of `function`, unless it has one already: the first formation of a
     /// relation is kept, each function's in source order.
@@ -806,7 +813,6 @@ pub(crate) fn requirement_goal(
     record: &ObligationRecord,
 ) -> Result<Result<Formed, Unsupported>, StateFailure> {
     let ObligationSubject::CallRequirement {
-        callee,
         requires_clause,
         ..
     } = &record.subject
@@ -816,7 +822,7 @@ pub(crate) fn requirement_goal(
     let Some((index, _, call)) = next_call(state, point) else {
         return Ok(Err(Unsupported::NoInstruction));
     };
-    let Some(contract) = walk.context.contracts.requirement(*callee, requires_clause) else {
+    let Some(contract) = walk.context.contracts.requirement(call.boundary(), requires_clause) else {
         return Ok(Err(Unsupported::NoContract));
     };
     let binder = Binder::Call {
@@ -1190,12 +1196,6 @@ pub(crate) fn launch(
     point: Point,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
-    if call.formal_effects.is_some() {
-        // A function-kind formal's contract is the formal's, which the
-        // contract table does not hold.
-        walk.open(point, Unsupported::FormalContract);
-        return Ok(());
-    }
     let after = Point {
         block: point.block,
         index: point.index + 1,
@@ -1212,7 +1212,7 @@ pub(crate) fn launch(
     // known, so it is listed as unformed.
     let recorded = !walk.guarded(point, RecordKind::CallRequirement).is_empty();
     let listed = walk.sources.unformed.len();
-    for contract in contracts.requirements(call.callee) {
+    for contract in contracts.requirements(call.boundary()) {
         let range = matches!(contract.formed, Ok(FormedRelation::Forall(_)));
         if recorded && !contract.moved && matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
             continue;
@@ -1268,7 +1268,7 @@ fn requirements_derived(
         results: None,
     };
     let (mut goals, mut unjudged) = (Vec::new(), None);
-    for contract in walk.context.contracts.requirements(call.callee) {
+    for contract in walk.context.contracts.requirements(call.boundary()) {
         let listed = walk.sources.unformed.len();
         match call_requirement(walk, state, &binder, contract, None)? {
             Ok(formed) => {
@@ -1315,11 +1315,8 @@ pub(crate) fn deliver(
     result: IrValueId,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
-    if call.formal_effects.is_some() {
-        return Ok(());
-    }
     if walk.context.judged_alone(state, point.block)
-        && (!walk.context.contracts.postconditions(call.callee).is_empty()
+        && (!walk.context.contracts.postconditions(call.boundary()).is_empty()
             || crate::semantic::kernel::invariant::boundary::guarantees(walk, state, call, result)?)
     {
         match requirements_derived(walk, state, derivation, before, call)? {
@@ -1336,7 +1333,7 @@ pub(crate) fn deliver(
     let contracts = walk.context.contracts;
     let value = state.class(result)?;
     let mut facts = super::measures::stored(state, call, (before, after))?;
-    for contract in contracts.postconditions(call.callee) {
+    for contract in contracts.postconditions(call.boundary()) {
         let results = Results::of(contract, value);
         let binder = binder_at(Some(results));
         let fact = match &contract.formed {

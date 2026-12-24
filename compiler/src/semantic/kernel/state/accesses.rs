@@ -338,7 +338,7 @@ impl State<'_> {
         let callee = callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        let known = call.formal_effects.is_none() && call.arguments.len() == callee.parameter_declarations.len();
+        let known = call.arguments.len() == callee.parameter_declarations.len();
         for (position, argument) in call.arguments.iter().enumerate() {
             let Some(reference) = &argument.reference else {
                 continue;
@@ -358,11 +358,10 @@ impl State<'_> {
                 }
                 continue;
             }
-            match &callee.parameter_reads {
-                Some(reads) => {
-                    let entries = reads.get(position).map_or(&[][..], Vec::as_slice);
+            match call.row(callee, position, false) {
+                Some(entries) => {
                     if !entries.is_empty() {
-                        self.row_accesses(AccessKind::Read, call, position, entries, subscripts, accesses)?;
+                        self.row_accesses(AccessKind::Read, call, position, &entries, subscripts, accesses)?;
                     }
                 }
                 None => accesses.push(unknown(AccessKind::Read)),
@@ -370,8 +369,8 @@ impl State<'_> {
             if !reference.written {
                 continue;
             }
-            let entries = callee.parameter_writes.get(position).map_or(&[][..], Vec::as_slice);
-            let reached = self.row_accesses(AccessKind::Write, call, position, entries, subscripts, accesses)?;
+            let entries = call.row(callee, position, true).unwrap_or_default();
+            let reached = self.row_accesses(AccessKind::Write, call, position, &entries, subscripts, accesses)?;
             for root in &reference.roots {
                 if !reached.contains(root) {
                     accesses.push(Access {
@@ -489,10 +488,9 @@ impl State<'_> {
             .callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        Ok(callee
-            .parameter_writes
-            .get(position)
-            .map_or(&[][..], Vec::as_slice)
+        Ok(call
+            .row(callee, position, true)
+            .unwrap_or_default()
             .iter()
             .map(|entry| substitute(call, &callee.parameter_declarations, entry))
             .collect())
