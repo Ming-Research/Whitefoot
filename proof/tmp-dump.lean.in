@@ -28,6 +28,21 @@ def sta : Stated → String
   | .rel r => rl r
   | .range c => s!"forall {c.binders.map fun b => s!"{b.var} in {tm b.lo}..{tm b.hi}"} when {c.guards.map rl}: {c.concl.map rl}"
 
+def tg (t : RefTarget) : String := s!"[{reprStr (t.cond.map fun t => (t.join, t.input))} {t.root}@{t.ver} path {t.path.key} cap {reprStr t.capture} proj {t.projection} choice {t.choice}]"
+def rr (r : RefRead) : String := s!"[{tg r.target} ver {r.version} path {r.path.key} src {r.source.isSome}]"
+def wk : WriteKind → String | .value x => s!"value {x}" | .effect => "effect" | .consumed => "consumed"
+def sv : SVal → String
+  | .own => "own" | .lit v => match v with | .int _ _ z => s!"lit {z}" | _ => "lit"
+  | .row r as => s!"row {r} {as}" | .construct t fs => s!"construct {t} {fs.map fun f => (f.1.key, f.2)}"
+  | .read y p => s!"read {y} {p.key}" | .refRead rs s => s!"refRead {rs.map rr} joins {s.joins.map (·.1)}"
+  | .slot y _ p => s!"slot {y} {p.key}" | .projection y _ => s!"projection {y}" | .extent r => s!"extent {r}"
+  | .measure x m => s!"measure {x} {m}" | .ref ts => s!"ref {ts.map tg}" | .summary ts => s!"summary {ts.map tg}"
+  | .guarded ts s => s!"guarded {ts.map tg} {s}" | .handed c => s!"handed {c.op}"
+def vr : Ver → String
+  | .base => "base" | .value y => s!"value {y}" | .write o p w => s!"write {o} {p.key} {wk w}"
+  | .slots o _ p w => s!"slots {o} {p.key} {wk w}" | .region .. => "region" | .stored .. => "stored" | .header .. => "header" | _ => "join"
+def nk : NodeKind → String | .val x => sv x | .ver x => "VER " ++ vr x
+
 variable (E : Env stSetting)
 def lab (n : Nat) : String := match E.labels[n]? with
   | some l => ((reprStr l).splitOn "Label.").getLastD "?"
@@ -86,9 +101,9 @@ def dump (what : String) (st : State stSetting) (g : Stated) : IO Unit := do
   let us := g.readUses
   let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
   for n in t.nodes.reverse do
-    IO.println s!"node {n.name}: {(reprStr n.kind).replace "Kernel." "" |>.replace "\n" " "}"
+    IO.println s!"node {n.name}: {nk n.kind}"
   for f in t.facts do
-    IO.println s!"stfact {reprStr f.source} {reprStr (f.cond.map fun t => (t.join, t.input))} {reprStr f.route} {sta f.stated}"
+    IO.println s!"stfact {f.source.text} {reprStr (f.cond.map fun t => (t.join, t.input))} {reprStr f.route} {sta f.stated}"
   match g.checkedValues stSetting m [] with
   | none => IO.println "no values"
   | some g' =>
