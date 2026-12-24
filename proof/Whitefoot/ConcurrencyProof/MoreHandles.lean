@@ -726,16 +726,16 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
           omega
         · show xe + 1 = y.ended + 1 + g.less o
           omega
-      by_cases none : g.less o = 0
-      · have hz : y.handles = xh := by rw [l₃, none]; rfl
+      by_cases same : g.less o = 0
+      · have hz : y.handles = xh := by rw [l₃, same]; rfl
         simp only [hz] at next
         simp only [hz]
         split <;> exact .ok ⟨next, rfl⟩
       · have kind : (y.kind == .shared) = false := by
           cases e : y.kind == .shared with
           | false => rfl
-          | true => exact absurd (l₆ (eq_of_beq e)).1 none
-        have hidden : g.entry (.endOfLife o none) = true := h.kinds o (fun plain => none plain.1) _
+          | true => exact absurd (l₆ (eq_of_beq e)).1 same
+        have hidden : g.entry (.endOfLife o none) = true := h.kinds o (fun plain => same plain.1) _
         simp only [kind, Bool.false_eq_true, ↓reduceIte]
         split <;> split <;> exact .ok ⟨next, by simp [hidden]⟩
 
