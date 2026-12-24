@@ -19,7 +19,7 @@ use super::values::{Step, ValueId};
 use super::{EdgeId, Point, State, StateFailure};
 use crate::ir::{IrBlockId, IrParameterOf, IrRootId, IrRootKey, IrValueId};
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedMeasure, CheckedType};
+use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
 
 /// What each root a range clause reads stands for, by the version it is read
 /// at [CALL-6].
@@ -575,6 +575,15 @@ impl State<'_> {
             .filter(|(_, root)| matches!(root.key, IrRootKey::Storage(CheckedPlaceRoot::Binding(_))))
             .filter_map(|(index, _)| u32::try_from(index).ok().map(IrRootId))
             .collect()
+    }
+
+    /// The binding `root` is the storage or the reference of, `None` for a
+    /// constant. A binding's number is its place among the declarations.
+    pub(crate) fn root_binding(&self, root: IrRootId) -> Option<BindingId> {
+        match self.form.analysis.roots.get(root.index())?.key {
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) | IrRootKey::Holder(binding) => Some(binding),
+            IrRootKey::Storage(CheckedPlaceRoot::Constant(_)) => None,
+        }
     }
 
     /// Of `measures`, those the storage `root` names has [MSR-1]: a value's
