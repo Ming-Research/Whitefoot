@@ -101,7 +101,7 @@ theorem chainOf_edge (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : 
 
 /-- The tags of the points of the chain of the edge numbered `k`. -/
 def ChainTag (k : Nat) (t : String) : Prop :=
-  t = s!"call {k}" ∨ ∃ i, t = s!"{s!"edge {k}"} invariant {i}"
+  t = s!"call {k}" ∨ ∃ i : Nat, t = s!"{s!"edge {k}"} invariant {i}"
 
 theorem chainTag_same {k k' : Nat} {t : String} (h : ChainTag k t) (h' : ChainTag k' t) : k = k' := by
   rcases h with rfl | ⟨i, rfl⟩
@@ -134,7 +134,6 @@ theorem chain_facts (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : S
         (e, passChain f inv (SPt.of e.src) s!"edge {e.k}" (SPt.of e.src, e.acts) e.passed 0 []) := by
       unfold chainOf
       rw [called]
-      rfl
     obtain ⟨new, list, keys, nodup, head, fed⟩ :=
       passChain_facts f inv (SPt.of e.src) s!"edge {e.k}" e.passed (SPt.of e.src, e.acts) 0 []
     rw [shape]
@@ -142,12 +141,12 @@ theorem chain_facts (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : S
     rw [list]
     refine ⟨fun x hx => ?_, nodup, head, fed⟩
     obtain ⟨i, _, eq⟩ := keys x hx
-    exact ⟨_, eq, .inr ⟨i, rfl⟩⟩
+    exact ⟨_, eq, Or.inr ⟨i, rfl⟩⟩
   | some c =>
     obtain ⟨leaves, after, shape⟩ : ∃ leaves after, chainOf f inv e =
         (e, passChain f inv (SPt.of e.src) s!"edge {e.k}" (e.callPoint, leaves) e.passed 0
           [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info after)]) :=
-      ⟨_, _, by unfold chainOf; rw [called]; rfl⟩
+      ⟨_, _, by unfold chainOf; rw [called]⟩
     obtain ⟨new, list, keys, nodup, head, fed⟩ :=
       passChain_facts f inv (SPt.of e.src) s!"edge {e.k}" e.passed (e.callPoint, leaves) 0
         [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info after)]
@@ -157,9 +156,9 @@ theorem chain_facts (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : S
     · rcases List.mem_append.1 hx with hx | hx
       · rw [List.mem_singleton] at hx
         subst hx
-        exact ⟨_, rfl, .inl rfl⟩
+        exact ⟨_, rfl, Or.inl rfl⟩
       · obtain ⟨i, _, eq⟩ := keys x hx
-        exact ⟨_, eq, .inr ⟨i, rfl⟩⟩
+        exact ⟨_, eq, Or.inr ⟨i, rfl⟩⟩
     · rw [List.map_append, List.nodup_append]
       refine ⟨by simp, nodup, fun a ha b hb same => ?_⟩
       simp only [List.map_cons, List.map_nil, List.mem_singleton] at ha
@@ -233,7 +232,9 @@ theorem entry_dead (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
         obtain ⟨_, found, _⟩ := first_before f.body 0 s t at' (by rw [spawnBinding_prod spawn]; decide)
         rw [none'] at found
         cases found
-    simp [blockAt, no_later_runnable none', joins]
+    have later : firstRunnable f.body.tail 1 = none := by
+      simpa [List.drop_one] using no_later_runnable none' 1
+    simp [blockAt, later, joins]
   rw [shape]
   unfold symEdgesOf
   simp only
@@ -280,10 +281,11 @@ theorem edge_at (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f 
   obtain ⟨pt, mem, he⟩ := List.mem_flatMap.1 h
   have leaves := (symEdges_fine (f := f) (pt := pt) prm sp src).2 e he
   have same : e.src = pt := leaves.1
+  rw [← same] at he leaves
   obtain ⟨pos, _, at'⟩ := List.mem_flatMap.1 mem
-  obtain ⟨phase, _, rfl⟩ := List.mem_map.1 at'
-  subst same
-  exact ⟨he, by rw [leaves.1], by rw [leaves.1], leaves⟩
+  obtain ⟨phase, _, at'⟩ := List.mem_map.1 at'
+  rw [← same] at at'
+  exact ⟨he, by rw [← at'], by rw [← at'], leaves⟩
 
 theorem edges_apart (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
     (((fnPoints f).flatMap (symEdgesOf prm sp src f)).map fun e => (e.src, e.k)).Nodup := by
@@ -419,7 +421,7 @@ theorem headerPart_facts (prm : RowParams) (sp : SourceStateParams σ) (src : So
     rw [shape] at headed
     simp only [Bool.and_eq_true, beq_iff_eq] at is
     refine ⟨e0, he, by rw [← headed]; exact is.2, rest, ?_⟩
-    cases o : headerOf prm sp src f q e0.dst (liveEdges prm sp src f) with
+    cases o : Kernel.headerOf prm sp src f q e0.dst (liveEdges prm sp src f) with
     | none => rw [o] at h; cases h
     | some opened =>
       rw [o] at h
@@ -496,6 +498,7 @@ theorem entry_point (f : SourceFn) : (entryOf f).fn = f.name ∧ (entryOf f).cal
   rw [eq]
   refine ⟨rfl, rfl, ?_⟩
   simp [entryLoop, emptyBodyPhase, isLoopBody]
+  split <;> rfl
 
 theorem of_inj {a b : SourcePt} (ha : a.caller = none) (hb : b.caller = none) (fn : a.fn = b.fn)
     (h : SPt.of a = SPt.of b) : a = b := by
@@ -505,6 +508,12 @@ theorem of_inj {a b : SourcePt} (ha : a.caller = none) (hb : b.caller = none) (f
   simp_all
 
 /-! ## No point is listed twice -/
+
+theorem filterMap_then {α β γ : Type} (g : α → Option β) (h : β → List γ) : ∀ l : List α,
+    (l.filterMap g).flatMap h = l.flatMap fun a => (g a).toList.flatMap h
+  | [] => rfl
+  | a :: rest => by
+    cases found : g a <;> simp [found, filterMap_then g h rest]
 
 theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
@@ -550,28 +559,20 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
   let K5 : List SPt := (exitEdges prm sp src f).flatMap fun e =>
     e.exitPoints.toList.flatMap fun r => r.1.map (·.1)
   have keys : (buildFn prm sp src f settled).table.map (·.1) = K1 ++ K2 ++ K3 ++ K4 ++ K5 := by
-    rw [buildFn_table prm sp src f settled entry]
-    simp only [K1, K2, K3, K4, K5, List.map_append, List.map_cons, List.map_nil]
-    congr 1
-    congr 1
-    congr 1
-    congr 1
-    · unfold fnChains
+    have chains : ((fnChains prm sp src f).flatMap fun (_, vs, _, _) => vs).map (·.1) = K2 := by
+      unfold fnChains
       rw [List.flatMap_map, List.map_flatMap]
-    · rw [List.map_flatMap]
-      generalize fnLoops prm sp src f = loops
-      induction loops with
-      | nil => rfl
-      | cons q rest ih =>
-        cases h : fnHeaderPart prm sp src f settled q <;> simp [h, ih]
-    · rw [List.map_map]
+    have heads : (((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).flatMap (·.1)).map (·.1)
+        = K3 := by
+      rw [List.map_flatMap, filterMap_then]
+    have joins : ((fnJoined prm sp src f).map (·.1)).map (·.1) = K4 := by
+      rw [List.map_map]
       rfl
-    · rw [List.map_flatMap]
-      generalize exitEdges prm sp src f = exits
-      induction exits with
-      | nil => rfl
-      | cons e rest ih =>
-        cases h : e.exitPoints <;> simp [h, ih]
+    have exits : (((exitEdges prm sp src f).filterMap SymEdge.exitPoints).flatMap (·.1)).map (·.1) = K5 := by
+      rw [List.map_flatMap, filterMap_then]
+    rw [buildFn_table prm sp src f settled entry]
+    rw [List.map_append, List.map_append, List.map_append, List.map_append, chains, heads, joins, exits]
+    rfl
   obtain ⟨entryNew, entryList, entryKeys, entryNodup, _, _⟩ :=
     passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := [], tag := "entry" } "entry"
       (entryWith f).2 ({ fn := f.name, pos := [], tag := "entry" }, []) 0 []
@@ -1217,6 +1218,12 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
     match transfer (R.setting src) derives (fun q => acc.lookup q) (SymCode.into c p) with
     | some st => (p, st) :: acc
     | none => acc
+  have unfolded : statesOf c derives = (SymCode.order c).foldl next [] := by
+    unfold statesOf
+    congr 1
+    funext acc p
+    simp only [next]
+    cases transfer (R.setting src) derives (fun q => acc.lookup q) (SymCode.into c p) <;> rfl
   -- Later points do not change what an earlier one looks up.
   have keeps : ∀ (post : List SPt) (acc : List (SPt × State (R.setting src))) (d : SPt), d ∉ post →
       (post.foldl next acc).lookup d = acc.lookup d := by
@@ -1271,7 +1278,7 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
               rw [split, List.nodup_append] at this
               exact this.2.2 d earlier d h rfl
             have final : statesOf c derives = (q :: rest).foldl next states := by
-              change (SymCode.order c).foldl next [] = _
+              rw [unfolded]
               rw [split, List.foldl_append, acc]
             change _ = (statesOf c derives).lookup d
             rw [final, keeps _ _ d later]
@@ -1405,8 +1412,8 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
               exact result ▸ (invariantWF _ inv site reached).2
   intro p st h
   change (statesOf c derives).lookup p = some st at h
-  have := all (SymCode.order c) [] rfl (by simp) p st
-  exact this h
+  rw [unfolded] at h
+  exact all (SymCode.order c) [] rfl (by simp) p st h
 
 end DescribeProof.Formed
 
