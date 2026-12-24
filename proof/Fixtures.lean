@@ -162,6 +162,9 @@ import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
+import Fixtures.DrainedSteps
+import Fixtures.DrainedStepsMore
+import Fixtures.CleanupCutByOrder
 import Fixtures.FrameReads
 import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
