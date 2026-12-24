@@ -164,6 +164,23 @@ group_orphan() {
     gone "$dir/orphan"
 }
 
+# A stage that reaches its deadline while nothing reads its output: the stage's
+# own stop line stays in the pipe, so the owner's log must still hold the line,
+# once, and the stop leaves no record behind.
+group_stop_report() {
+    cat > "$dir/stop-report.sh" <<'SCRIPT'
+WHITEFOOT_CHECK_STAGE_GROUP=1 WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
+    perl "$1" stage sleep 30 2>&1 | sh -c 'echo $$ > "$1"; exec sleep 120' sh "$2"
+SCRIPT
+    status=0
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" owner sh "$dir/stop-report.sh" "$runner" "$dir/reader" \
+        > "$dir/stop-report.log" 2>&1 || status=$?
+    test "$status" -eq 143
+    test "$(grep -c '^== STOP stage: deadline exceeded ==$' "$dir/stop-report.log")" -eq 1
+    gone "$dir/reader"
+    test ! -e "$dir/lock"
+}
+
 # Emulate the platform seen by the wrapper, so every CI host checks Linux,
 # macOS and Windows budget policy without changing the real command's host.
 # An external command, not a shell function: a POSIX shell may keep the
@@ -1375,7 +1392,7 @@ group_scale() {
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
-for group in timeout grace cancelled signal orphan status exclusion parallelism \
+for group in timeout grace cancelled signal orphan stop_report status exclusion parallelism \
     comparison_interpreter comparison_firn \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale \
