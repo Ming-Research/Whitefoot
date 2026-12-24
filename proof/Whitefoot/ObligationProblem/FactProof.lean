@@ -288,7 +288,9 @@ theorem Base.opened (B : Base E v entry now hist) {c : Cond} (hv : v.holds c = t
       (show ((args.mapM (contentValue (evalAll σ v E.st))).bind (σ.apply r)).map Held.owned = some h0 from h4)
     obtain ⟨ws, h7, h8⟩ := rel_bind_some h5
     have hargs : args.all E.st.isVal = true := by
-      have hk := wf_kinds B.wf
+      have hw' := B.wf
+      simp only [State.WellFormed, Bool.and_eq_true] at hw'
+      have hk := hw'.2.1.1.1
       unfold State.nodeKinds at hk
       have h := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hk).2 _ hn
       exact (Bool.and_eq_true_iff.1 h).1
