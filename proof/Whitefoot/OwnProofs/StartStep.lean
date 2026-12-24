@@ -485,7 +485,8 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     have record : m'.record = true := ExitHistory.recording next
     have made := (given.bindings fresh).agree (rt := d.R.rootTy [started d entry] m'.store)
       (rt' := d.R.rootTy [started d entry] m'.store) (tc := d.R.tc) unborn
-      ⟨fun _ _ hp => given.passes hp, fun _ _ hp => given.no_ref hp, fun _ _ hp => given.no_ref hp⟩
+      ⟨fun _ _ hp => given.passes hp, fun _ _ hp => given.no_ref hp, fun _ _ hp => given.no_ref hp,
+        fun _ _ hp => given.no_ref hp⟩
       (fun _ _ hp => given.no_ref hp) ranges (fun _ _ => rfl)
       (by unfold rowsApartHeld; rw [given.no_row]; rfl) m' d.strand record (d.R.val m' (started d entry))
     have still : (m'.emit d.strand []).trace = m'.trace := by

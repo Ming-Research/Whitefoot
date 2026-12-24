@@ -1,5 +1,10 @@
 # Part L2 of the Lean model: the lexical structure, the grammar and the construct table
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L2/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 490 (L2) models chapters 3 and 4 of `spec/next/kernel-spec.md` and the
 worked example EX-1 in the library `Whitefoot` (`proof/`, namespace
 `Kernel`), and states part L2's statements. This note records the gaps of the

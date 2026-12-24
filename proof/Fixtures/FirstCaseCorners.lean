@@ -1204,6 +1204,9 @@ def atomicNaming (rhs : String) : String := textOf [
   "  return std::process::exit_status(code: seen);",
   "}"]
 
+/-- The program of `atomicNaming "value^"` whose function does not wait [WAIT-1]. -/
+def atomicWithoutWaits : String := (atomicNaming "value^").replace " waits " " "
+
 /-- A program whose atomic statement's guard calls `is_set` on the state's
 value. -/
 def guardCalling : String := textOf [
@@ -1258,6 +1261,7 @@ def viewCases : List (String × String × SourceTyping × List String) := [
     { viewTyping with reachesCell := (· == ["is_set"]) }, ["SHARE-2"]),
   ("an atomic block that names its binding", atomicNaming "value^", viewTyping, []),
   ("an atomic block that names no binding of its statement", atomicNaming "1_u8", viewTyping, ["SHARE-2"]),
+  ("an atomic statement in a function that does not wait", atomicWithoutWaits, viewTyping, ["WAIT-1"]),
   ("a starting call assigned by set", spawnInSet, viewTyping, ["WAIT-3"]),
   ("a starting call delivered by give", spawnInGive, viewTyping, ["WAIT-3"])]
 

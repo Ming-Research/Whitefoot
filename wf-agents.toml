@@ -407,7 +407,7 @@ delete_branch = false
 # `publish_runs` of [ci.full] to false. If the engine cannot write the record
 # (for example, the GitHub App lacks Checks write permission), no lot merges.
 # Fix publication or have the owner merge the rollback outside the engine.
-lot_most = 2
+lot_most = 4
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the

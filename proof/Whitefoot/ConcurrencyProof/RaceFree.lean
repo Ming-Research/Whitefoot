@@ -26,7 +26,7 @@ that no chain of premises leads back to its start:
 | `HandlesOrdered` | #1931, `HandleOrder.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
 | `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` |
 
-Every proved statement of `theorems.txt` may be used as well,
+Every statement the theorem check reports as proved may be used as well,
 `StartedStrandIsolated` and `PermissionSeparates` (`Separation.lean`) among
 them. What each statement gives the others' arguments is in
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7.

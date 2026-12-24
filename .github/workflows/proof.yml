@@ -5,8 +5,9 @@
 # draft has no entry in its list; the build fails when a proof does not check,
 # when any declaration of either model depends on an axiom beyond Lean's
 # standard three, or when a `#guard` of the scripts that drive the draft's
-# machine fails; the theorem table check fails when the draft model's
-# statements and `proof/Whitefoot/theorems.txt` disagree; the conformance
+# machine fails; the theorem check fails when a statement of
+# the draft model is neither proved nor listed under `proof/Whitefoot/open/`,
+# or is both; the conformance
 # comparison fails when the active model disagrees with a conformance case
 # written in its fragment; the run of the draft's machine fails when it does
 # not take a case of that fragment to its expected exit or takes an accepted
@@ -248,7 +249,7 @@ jobs:
           echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
-      # the proofs, the draft model's theorem table, the conformance comparison,
+      # the proofs, the draft model's theorem check, the conformance comparison,
       # the run of the draft's machine and the draft's syntax check. Each runs
       # under run-check.pl with its own label, a failed one does not stop the
       # others, and the step ends with a summary of the failures. The fast

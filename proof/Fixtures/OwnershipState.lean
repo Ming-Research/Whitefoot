@@ -51,7 +51,7 @@ def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
   let selected := fun ps => h.targets.any fun l =>
     selectedIn cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
-      (Held.ref q).qualified cells x.after (rt x.after) c.body h.name &&
+      (Held.ref q).qualified cells x.after (rt x.after) c.body h &&
       l.knownTyped cells Sym.own x.after (rt x.after) f.act
   return (heldFits cells x.after holes c.body h.name (.ref q), selected holes, selected [q])
 
@@ -139,7 +139,7 @@ private def stateShape (L : Lowered) (j : Nat) (take : Bool) : Option (Bool × B
   let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
   let selected := fun ps => h.targets.any fun l =>
     selectedIn cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
-      (Held.ref q).qualified cells x.after (rt x.after) c.body h.name &&
+      (Held.ref q).qualified cells x.after (rt x.after) c.body h &&
       l.knownTyped cells Sym.own x.after (rt x.after) f.act
   return (selected [], selected [q], holdsFitExcept cells s t q [])
 
@@ -521,7 +521,7 @@ private def slotInputs : Option (List Bool) := do
   let view : Body T := { locals := [("r", "Range<u64>", .ref)] }
   guard (s.holds a && s.holds z && empty.targets == some [] && rt q.root == some "Slots<u64>")
   return [slotFilled cells s rt a, slotFilled cells s rt z, inBlock a, inBlock z, atBegin z,
-    empty.qualified cells s rt view "r", empty.qualified cells s (fun _ => some "Slots<u8>") view "r"]
+    empty.qualified cells s rt view { name := "r", targets := [] }, empty.qualified cells s (fun _ => some "Slots<u8>") view { name := "r", targets := [] }]
 
 #eval expectEq "open state slot, waiting begin and empty range base" slotInputs
   (some [true, false, true, false, true, true, false])
@@ -702,7 +702,7 @@ private def inheritedCover (len : Nat) : List Bool :=
   let after := before.setRoot (.binding act "r2") (some (.ref slot))
   let b : Body T := {}
   let f : Frame Pt := { point := (0, 1), act := act, origin := [] }
-  let cover : Loc T := .cover (B "w") (0, "cur") []
+  let cover : Loc T := .cover (B "w") (0, "cur") [] false
   let path : Loc T := .path (at_ "w" [.index "Slots<u64>" 1])
   [bindingSlotOk cells before b f before rt slot,
    locHolds cells Sym.own after act cover [slot] none,

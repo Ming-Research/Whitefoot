@@ -178,21 +178,50 @@ fn ends(source: &[u8]) -> Option<i32> {
     crate::backend::tests::compile_and_run_with(module.as_str(), &[]).status.code()
 }
 
+/// What the derivation decides of a source's conditions, held against its
+/// run.
+struct Held {
+    /// The edges it proves are never taken.
+    edges: Vec<Untaken>,
+    /// Those of them with no block to mark.
+    unmarked: usize,
+    /// Those of them the run takes.
+    taken: Vec<Untaken>,
+}
+
+/// Holds what the derivation decides of `source`'s conditions against its
+/// run, which exits with `exit`.
+fn held(source: &[u8], exit: i32) -> Result<Held, StateFailure> {
+    let edges = untaken_edges(source)?;
+    let whole = marked(source, &edges);
+    let mut taken = Vec::new();
+    if edges.len() > whole.unmarked.len() && ends(&whole.source) != Some(exit) {
+        taken = edges
+            .iter()
+            .filter(|edge| ends(&marked(source, std::slice::from_ref(*edge)).source) != Some(exit))
+            .cloned()
+            .collect();
+        assert!(!taken.is_empty(), "the marked program ends otherwise, and no one edge does it");
+    }
+    Ok(Held {
+        unmarked: whole.unmarked.len(),
+        edges,
+        taken,
+    })
+}
+
 /// Holds what the derivation decides of `source`'s conditions against its
 /// run, which exits with 0, and gives the edges it proves are never taken.
 fn holds_in_the_run(name: &str, source: &[u8]) -> Vec<Untaken> {
-    let edges = untaken_edges(source).unwrap_or_else(|stop| panic!("{name}: {}", stop.0));
-    let whole = marked(source, &edges);
-    assert!(whole.unmarked.is_empty(), "{name}: edges with no block: {:?}", whole.unmarked);
+    let held = held(source, 0).unwrap_or_else(|stop| panic!("{name}: {}", stop.0));
+    assert_eq!(held.unmarked, 0, "{name}: edges with no block: {:?}", held.edges);
     assert_eq!(ends(source), Some(0), "{name} runs to its success");
-    if ends(&whole.source) != Some(0) {
-        let taken = edges
-            .iter()
-            .filter(|edge| ends(&marked(source, std::slice::from_ref(*edge)).source) != Some(0))
-            .collect::<Vec<_>>();
-        panic!("{name}: the run takes edges the new checker proves are never taken: {taken:#?}");
-    }
-    edges
+    assert!(
+        held.taken.is_empty(),
+        "{name}: the run takes edges the new checker proves are never taken: {:#?}",
+        held.taken
+    );
+    held.edges
 }
 
 /// Whether `edges` has the edge of `condition` at `truth`.
@@ -321,4 +350,58 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let edges = holds_in_the_run("a sum one branch computed", source);
     assert!(decides(&edges, "sum > 200_u64", true), "{edges:#?}");
+}
+
+/// The manifest's cases that run one file with no arrangement of the host,
+/// each with its exit status.
+fn run_cases() -> Vec<(String, i32)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance");
+    let manifest = std::fs::read_to_string(root.join("manifest.jsonl")).expect("the manifest reads");
+    manifest
+        .lines()
+        .filter(|line| !line.contains("\"arrange\":"))
+        .filter_map(|line| {
+            let id = line.split_once("\"id\":\"")?.1.split_once('"')?.0;
+            // The object's keys stand in either order.
+            let expect = line.split_once("\"expect\":{")?.1.split_once('}')?.0;
+            if !expect.contains("\"kind\":\"run\"") {
+                return None;
+            }
+            let exit = expect.split_once("\"exit\":")?.1.split(',').next()?.trim().parse();
+            root.join(format!("cases/{id}.wf"))
+                .is_file()
+                .then(|| (id.to_owned(), exit.unwrap_or_else(|_| panic!("{id} has an exit status"))))
+        })
+        .collect()
+}
+
+/// [STATE-1] no condition the new checker decides in a conformance case is
+/// decided against the case's run, whether or not the active checker owes
+/// anything there.
+#[test]
+fn no_condition_the_new_checker_decides_is_contradicted_by_a_run() {
+    let cases = run_cases();
+    assert!(cases.len() > 500, "the manifest is read: {} cases", cases.len());
+    let results = crate::in_parallel(&cases, |(id, exit)| held(&case(id), *exit));
+    let (mut deciding, mut edges, mut unmarked) = (0, 0, 0);
+    let mut wrong = Vec::new();
+    for ((id, _), result) in cases.iter().zip(results) {
+        match result {
+            Ok(held) => {
+                deciding += usize::from(!held.edges.is_empty());
+                edges += held.edges.len();
+                unmarked += held.unmarked;
+                if !held.taken.is_empty() {
+                    wrong.push(format!("{id}: {:?}", held.taken));
+                }
+            }
+            Err(stop) => wrong.push(format!("{id}: {}", stop.0)),
+        }
+    }
+    println!(
+        "{} cases, {deciding} with decided conditions, {edges} edges never taken, {unmarked} of them with no block to mark",
+        cases.len()
+    );
+    assert!(deciding > 0, "the corpus has decided conditions");
+    assert!(wrong.is_empty(), "a run takes an edge the new checker proves is never taken:\n{}", wrong.join("\n"));
 }

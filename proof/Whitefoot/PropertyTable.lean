@@ -31,6 +31,7 @@ inductive PartsCell where
 /-- The values of the column Copy; `na` is `-`. -/
 inductive CopyCell where
   | yes
+  | no
   | byParts
   | byBound
   | na
@@ -235,10 +236,10 @@ def arrayConst : TypeRow :=
     release := .parts, changes := .no, shared := .noAccess, layout := .elementsRepeated,
     origin := .range }
 
--- spec TYPE-12 be4d16660473f92c
+-- spec TYPE-12 26cdba9e434d2314
 def arrayRuntime : TypeRow :=
   { arrayConst with
-    form := "`Array<T>`", eq := .no, placement := .cellContent,
+    form := "`Array<T>`", copy := .no, eq := .no, placement := .cellContent,
     storage := [.inACell, .staticAtZero], measures := [.lenExact], layout := .pair 16 8 }
 
 -- spec TYPE-12 9aed58ec241f14b7
@@ -250,7 +251,7 @@ def slotsConst : TypeRow :=
 -- spec TYPE-12 74dbed286909ea83
 def slotsRuntime : TypeRow :=
   { arrayRuntime with
-    form := "`Slots<T>`", measures := [.lenExact, .capExact],
+    form := "`Slots<T>`", copy := .byParts, measures := [.lenExact, .capExact],
     layout := .pair 24 8 }
 
 -- spec TYPE-12 4353291fd070f05c
@@ -269,14 +270,14 @@ def ringRuntime : TypeRow :=
 -- spec TYPE-12 92e95a4d197753b5
 def segments : TypeRow :=
   { arrayRuntime with
-    form := "`Segments<T>`", storage := [.inACell],
+    form := "`Segments<T>`", copy := .byParts, storage := [.inACell],
     subscript := [.segmentOffset, .injective, .contiguous], measures := [.lenExact],
     origin := .noOrigin }
 
 -- spec TYPE-12 2b38a31018e8edf9
 def paged : TypeRow :=
   { arrayRuntime with
-    form := "`Paged<T>`", storage := [.inACellWithPages, .staticAtZero],
+    form := "`Paged<T>`", copy := .byParts, storage := [.inACellWithPages, .staticAtZero],
     subscript := [.offset, .injective, .page], measures := [.lenExact, .capExact, .pageCount],
     release := .partsThenPages, layout := .pair 32 8, origin := .run }
 
@@ -525,7 +526,9 @@ def boundOf (ctx : List Bound) (k : Nat) : Bound := ctx.getD k .none
 -- spec TYPE-12 ecb6b9d99a70efbf
 -- spec TYPE-12 31821f84c1a95054
 -- spec TYPE-12 f27c3c90c2e0fc79
-/-- Whether a type has copy as far as its own row decides it: `yes`; `by
+-- spec TYPE-12 aa449762f8522415
+/-- Whether a type has copy as far as its own row decides it: `yes`; never
+for `no`, whatever its owned parts and its declaration's modifier; `by
 parts` when its declaration carries neither `nocopy` nor `nodrop`, its proper
 owned parts being judged each by its own row (`HasCopy`); `by bound` when the
 parameter's bound grants copy; never where the column does not apply. -/
@@ -872,9 +875,9 @@ def PartsCell.all : List PartsCell :=
     .stateReached, .valueReached, .entriesReached, .elementsReached, .byArgument]
 
 def CopyCell.text : CopyCell → String
-  | .yes => "yes" | .byParts => "by parts" | .byBound => "by bound" | .na => "-"
+  | .yes => "yes" | .no => "no" | .byParts => "by parts" | .byBound => "by bound" | .na => "-"
 
-def CopyCell.all : List CopyCell := [.yes, .byParts, .byBound, .na]
+def CopyCell.all : List CopyCell := [.yes, .no, .byParts, .byBound, .na]
 
 def DropCell.text : DropCell → String
   | .yes => "yes" | .byParts => "by parts" | .asState => "as state" | .byBound => "by bound"

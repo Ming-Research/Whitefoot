@@ -72,20 +72,20 @@ theorem cellsCommuteWithSubstitution : CellsCommuteWithSubstitution := by
 /-- Only Shared can make Drop follow an extra edge to the state. -/
 private theorem nominal_cells (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
     let r := rowOf inv (.named id ts cs fs)
-    r.copy = .byParts ∧ (r.eq = .byParts ∨ r.eq = .no) ∧
-      (r.drop = .byParts ∨ id = .prelude "Shared") := by
+    (r.copy = .byParts ∨ (r.copy = .no ∧ r.eq = .no ∧ id = .prelude "Array")) ∧
+      (r.eq = .byParts ∨ r.eq = .no) ∧ (r.drop = .byParts ∨ id = .prelude "Shared") := by
   simp only [rowOf]
   split
   · rename_i r hr
     unfold namedRow at hr
     split at hr <;> try split at hr
-    all_goals cases hr <;> refine ⟨rfl, by decide, ?_⟩
+    all_goals cases hr <;> refine ⟨by first | exact .inl rfl | exact .inr ⟨rfl, rfl, rfl⟩, by decide, ?_⟩
     all_goals first | exact Or.inl rfl | exact Or.inr rfl
   · split
     · unfold classRow
       repeat' split
-      all_goals exact ⟨rfl, .inl rfl, .inl rfl⟩
-    · exact ⟨rfl, .inl rfl, .inl rfl⟩
+      all_goals exact ⟨.inl rfl, .inl rfl, .inl rfl⟩
+    · exact ⟨.inl rfl, .inl rfl, .inl rfl⟩
 
 private theorem local_capabilities (inv : Inventory) (ctx : List Bound) (t : Ty)
     (program : L3.ProgramInventory inv) :
@@ -111,7 +111,9 @@ private theorem local_capabilities (inv : Inventory) (ctx : List Bound) (t : Ty)
     have h := grants (boundOf ctx k)
     exact ⟨h.1, fun cp => ⟨h.2 cp, rfl⟩⟩
   | named id ts cs fs =>
-    obtain ⟨copy, eq, drop⟩ := nominal_cells inv id ts cs fs
+    obtain ⟨copy | ⟨copy, noEq, _⟩, eq, drop⟩ := nominal_cells inv id ts cs fs
+    rotate_left
+    · exact ⟨fun h => by simp [eqLocal, noEq] at h, fun h => by simp [copyLocal, copy] at h⟩
     constructor
     · rcases eq with eq | eq <;> simp [eqLocal, copyLocal, copy, eq]
     · intro cp
@@ -144,7 +146,7 @@ theorem modifierRemovesCapability : ModifierRemovesCapability := by
   have cells := nominal_cells inv (.program m n)
     ((List.range d.tparams.length).map Ty.param) ((List.range d.cparams).map CArg.param)
     ((List.range d.fparams).map FnTy.param)
-  have copy : (rowOf inv t).copy = .byParts := cells.1
+  have copy : (rowOf inv t).copy = .byParts := cells.1.resolve_right (by intro h; cases h.2.2)
   have drop : (rowOf inv t).drop = .byParts := cells.2.2.resolve_right (by intro h; cases h)
   have modifier : inv.modifierOf t = d.modifier := by
     simp [Inventory.modifierOf, t, ownInstance, Inventory.declOf, found]

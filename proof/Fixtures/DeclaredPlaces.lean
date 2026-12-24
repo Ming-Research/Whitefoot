@@ -329,6 +329,10 @@ def pathText (p : SPath) : List String := p.map fun
   | .payload v f => s!".{v}.{f}"
   | .index i => s!"[{i}]"
 
+/-- A changed place as text, `**` standing for an unknown tail. -/
+def placeText (c : ChangedPlace) : List String :=
+  (c.above.map fun R => pathText R ++ ["**"]).getD [] ++ pathText c.path ++ c.word.toList
+
 /-- The places the edge into a point reads, by root and path. -/
 private def readsInto (text : String) (pos : SPos) : List (String × List String) :=
   match treeOf text with
@@ -412,7 +416,7 @@ private def borrowOf (place : String) : Option (List String × String × List St
 def headerWrites (text : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn := "main", pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p.path ++ p.word.toList))
+    | .header _ _ h => some (h.writes.map fun (r, p) => (r, placeText p))
     | _ => none
 
 -- An element below a field is written at any subscript [STATE-5].

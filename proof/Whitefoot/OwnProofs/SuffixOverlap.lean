@@ -324,7 +324,7 @@ theorem ov_no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
 /-- The overlap and both REF-2 prefix comparisons of two covers of one
 identity protect the selected places and the base of a captured range. -/
 theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
-  intro Ty _ tc pr val entry st act sel x y a b id s t cells hwf hf start hs ht hx hy
+  intro Ty _ tc pr val entry st act sel x y a b id s t _ _ cells hwf hf start hs ht hx hy
   have init : SibsO (some sel) ∧ NodupO (some sel) := by
     cases sel with
     | one => exact ⟨trivial, trivial⟩

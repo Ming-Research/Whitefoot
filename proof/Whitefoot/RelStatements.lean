@@ -6,9 +6,8 @@ import Whitefoot.Contract
 The sentences of chapter 10 that state a consequence rather than a
 definition, each a closed `Prop` that quantifies over every setting of what
 other chapters give (`RelSetting`) and every derivation (`Derivation`), so
-that the parts that define them later make each an instance. `theorems.txt`
-lists each with its part and whether it is proved; `lake exe theorems` checks
-the list against this library.
+that the parts that define them later make each an instance. `lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel

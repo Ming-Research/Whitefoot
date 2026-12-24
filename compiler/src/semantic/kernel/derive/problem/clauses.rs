@@ -15,6 +15,11 @@
 //! within its length, the constant the length's cell fixes where it fixes one
 //! [MSR-1], and each payload read where its variant is held.
 //!
+//! An `unchanged` conclusion reads two versions of one place whole. A read of
+//! the problem below the place, in either version, selects the clause's
+//! tuples as a read of the place itself does, and the instance gives the
+//! equality of the two versions' reads along that read's path [DER-1].
+//!
 //! A clause one of whose reads the state names no value for, or whose
 //! relation is no conjunction of comparisons, stops the judgment as
 //! unsupported. Leaving a clause out would also leave its instances out of
@@ -34,11 +39,12 @@ use super::super::super::state::{Point, StateFailure};
 #[cfg(test)]
 use super::super::super::tallies::{self, Tally};
 use super::super::instances::{
-    Clause, Conclusion, Key, Reads, SelectionKey, Template, TemplateLiteral,
+    Clause, Conclusion, Key, PathBelow, Reads, SelectionKey, Template, TemplateLiteral,
 };
-use super::super::literal::{Lin, Literal, Rel};
+use super::super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::search::Problem;
-use super::{AtomKey, Former, Guards};
+use super::super::theory::AtomKind;
+use super::{AtomKey, Base, Former, Guards};
 use crate::semantic::model::{CheckedMeasure, MeasureCell};
 
 /// The clauses step 1 instantiates, and the instances the facts state at
@@ -64,7 +70,18 @@ pub(super) struct ClauseRead {
     /// by cases: a read of its version along its path then is one of its
     /// reads.
     direct: bool,
+    /// Whether an `unchanged` conclusion reads it whole, so that a read of
+    /// the problem below it selects its subscripts too.
+    whole: bool,
     forms: Vec<ReadForm>,
+}
+
+/// A read of a version among the problem's atoms.
+#[derive(Clone, Debug)]
+pub(super) struct VersionRead {
+    atom: AtomId,
+    copy: u8,
+    path: Vec<Step>,
 }
 
 /// One read a clause's read comes down to, and, for each subscript of the
@@ -218,7 +235,7 @@ impl Former<'_, '_> {
         let Some(literal) = self.read_condition(at, roots, &check.selection, position, check.condition)? else {
             return Ok(None);
         };
-        goal.conclusions.push(Conclusion { literal, defined: Vec::new() });
+        goal.conclusions.push(Conclusion { literal, defined: Vec::new(), unchanged: false });
         Ok(Some(goal))
     }
 
@@ -281,6 +298,7 @@ impl Former<'_, '_> {
                 formed.conclusions.push(Conclusion {
                     literal,
                     defined: defined.clone(),
+                    unchanged: states_unchanged(conclusion),
                 });
             }
         }
@@ -534,8 +552,9 @@ impl Former<'_, '_> {
         }
         // A whole selection is the value it selects [MSR-3], whatever its
         // type.
+        let whole = read.steps.last() == Some(&ReadStep::WholeSelection);
         let mut selection;
-        let read = if read.steps.last() == Some(&ReadStep::WholeSelection) {
+        let read = if whole {
             selection = read.clone();
             selection.steps.pop();
             &selection
@@ -578,6 +597,7 @@ impl Former<'_, '_> {
                 }
             },
         };
+        self.clause_reads[base].whole |= whole;
         let base = u32::try_from(base).map_err(|_| StateFailure("too many clause reads".to_owned()))?;
         Ok(Some(Template::key(Key::Read { base, subscripts })))
     }
@@ -658,8 +678,92 @@ impl Former<'_, '_> {
             value,
             copy: self.copy_of(self.copy, AtomKey::Value(value)),
             direct,
+            whole: false,
             forms,
         }))
+    }
+
+    /// The numbers of the bases whose reads lie below those of the base
+    /// `form`, with how many steps the latter takes.
+    fn bases_below(&self, form: u32) -> (HashSet<u32>, usize) {
+        let Some((above, _)) = self.bases.iter().find(|(_, id)| **id == form) else {
+            return (HashSet::new(), 0);
+        };
+        let below = |base: &Base| {
+            base.copy == above.copy
+                && base.version == above.version
+                && base.path.len() > above.path.len()
+                && base.path.starts_with(&above.path)
+        };
+        let below = self.bases.iter().filter(|(base, _)| below(base)).map(|(_, id)| *id).collect();
+        (below, above.path.len())
+    }
+
+    /// The values `value` may be by its definition by cases, `value` itself
+    /// where it has none.
+    fn cases_of(&self, value: ValueId) -> Vec<ValueId> {
+        let mut cases = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut pending = vec![value];
+        while let Some(value) = pending.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            match self.state.node(value) {
+                Node::Cond { then, otherwise, .. } => pending.extend([*otherwise, *then]),
+                Node::Select { arms, .. } => pending.extend(arms.iter().rev()),
+                Node::ReadBack { written, .. } => pending.push(*written),
+                _ => cases.push(value),
+            }
+        }
+        cases
+    }
+
+    /// The paths below the whole value of `atom` that the surveyed reads
+    /// take, each with the iteration it is taken in. A value defined by
+    /// cases is read along the paths its cases are, where the problem names
+    /// its own read there.
+    fn paths_below(&mut self, atom: AtomId) -> Result<Vec<(u8, Vec<Step>)>, StateFailure> {
+        let Some((copy, AtomKey::Value(value))) = self.atom_keys.get(atom as usize).copied() else {
+            return Ok(Vec::new());
+        };
+        let mut paths = Vec::new();
+        for case in self.cases_of(value) {
+            let Some((version, above)) = self.version_path(case)? else {
+                continue;
+            };
+            let mut subscripts = Vec::new();
+            for step in &above {
+                if let Step::Index(index) = step {
+                    subscripts.push(self.lin_at(copy, AtomKey::Value(*index))?);
+                }
+            }
+            let Some(reads) = self.version_reads.get(&version) else {
+                continue;
+            };
+            let mut found = Vec::new();
+            for read in reads {
+                if (copy == 0 || read.copy == 0 || copy == read.copy)
+                    && read.path.len() > above.len()
+                    && begins_with(&read.path, self.problem.atoms.get(read.atom as usize), &above, &subscripts)
+                {
+                    found.push((copy.max(read.copy), read.path[above.len()..].to_vec()));
+                }
+            }
+            for (within, path) in found {
+                if case != value {
+                    let key = AtomKey::Value(self.state.sub(value, path.clone())?);
+                    let named = (self.copy_of(within, key), key);
+                    if !self.keys.get(&named).is_some_and(|atom| (*atom as usize) < self.surveyed) {
+                        continue;
+                    }
+                }
+                if !paths.contains(&(within, path.clone())) {
+                    paths.push((within, path));
+                }
+            }
+        }
+        Ok(paths)
     }
 
     /// Whether a subscript of `path` is one of `places`, or a fixed distance
@@ -732,10 +836,11 @@ impl Reads for Former<'_, '_> {
             if form.own[position].is_none() {
                 continue;
             }
+            let (below, above) = if place.whole { self.bases_below(form.base) } else { (HashSet::new(), 0) };
             for index in 0..self.named_reads.len() {
                 let (base, (copy, key)) = self.named_reads[index];
                 let AtomKey::Value(value) = key else { continue };
-                if base != form.base {
+                if base != form.base && !below.contains(&base) {
                     continue;
                 }
                 let Some((_, indexes)) = self.read_base(copy, value)? else {
@@ -758,9 +863,14 @@ impl Reads for Former<'_, '_> {
                     let Some(own) = own.into_iter().collect::<Option<Vec<_>>>() else {
                         continue;
                     };
-                    let Some(whole) = self.state.clause_read(place.at, &place.roots, &place.read, &own)? else {
+                    let Some(mut whole) = self.state.clause_read(place.at, &place.roots, &place.read, &own)? else {
                         continue;
                     };
+                    if base != form.base
+                        && let Some((_, path)) = self.version_path(value)?
+                    {
+                        whole = self.state.sub(whole, path[above..].to_vec())?;
+                    }
                     let key = AtomKey::Value(whole);
                     let named = (self.copy_of(read_in, key), key);
                     if !self.keys.contains_key(&named) {
@@ -785,9 +895,81 @@ impl Reads for Former<'_, '_> {
         })
     }
 
+    fn survey(&mut self) -> Result<(), StateFailure> {
+        while self.surveyed < self.atom_keys.len() {
+            let atom = AtomId::try_from(self.surveyed).unwrap_or(AtomId::MAX);
+            let (copy, key) = self.atom_keys[self.surveyed];
+            self.surveyed += 1;
+            if let AtomKey::Value(value) = key
+                && let Some((version, path)) = self.version_path(value)?
+            {
+                self.version_reads.entry(version).or_default().push(VersionRead { atom, copy, path });
+            }
+        }
+        Ok(())
+    }
+
+    fn below(&mut self, literal: &Literal, formed: &mut HashSet<PathBelow>) -> Result<Vec<Literal>, StateFailure> {
+        // The two versions are one value where the literal names no two.
+        let [(left, _), (right, _)] = literal.lin.terms.as_slice() else {
+            return Ok(Vec::new());
+        };
+        let (Some((first, AtomKey::Value(one))), Some((second, AtomKey::Value(other)))) =
+            (self.atom_keys.get(*left as usize).copied(), self.atom_keys.get(*right as usize).copied())
+        else {
+            return Ok(Vec::new());
+        };
+        let mut paths = self.paths_below(*left)?;
+        paths.extend(self.paths_below(*right)?);
+        let mut equalities = Vec::new();
+        for (within, path) in paths {
+            // The instance is of one iteration's values, so it says nothing
+            // of a read in the other.
+            if within != 0 && [first, second].iter().any(|own| *own != 0 && *own != within) {
+                continue;
+            }
+            let one = AtomKey::Value(self.state.sub(one, path.clone())?);
+            let other = AtomKey::Value(self.state.sub(other, path.clone())?);
+            let copies = [self.copy_of(first.max(within), one), self.copy_of(second.max(within), other)];
+            if !formed.insert((copies, path)) {
+                continue;
+            }
+            let (one, other) = (self.lin_at(copies[0], one)?, self.lin_at(copies[1], other)?);
+            equalities.push(Literal::equal(&one, &other));
+        }
+        Ok(equalities)
+    }
+
     fn define(&mut self) -> Result<(), StateFailure> {
         self.open_values()
     }
+}
+
+/// Whether `relation` is an `unchanged` atom, the equality of two reads of
+/// whole selections [MSR-3].
+fn states_unchanged(relation: &Relation<Read>) -> bool {
+    let Relation::Atom(Atom::Compare(atom)) = relation else {
+        return false;
+    };
+    atom.op() == CompareOp::Eq && atom.terms().iter().any(|(read, _)| read.steps.last() == Some(&ReadStep::WholeSelection))
+}
+
+/// Whether `path`, the path of the read `kind`, begins with `above`, whose
+/// subscripts over the problem's atoms are `subscripts`.
+fn begins_with(path: &[Step], kind: Option<&AtomKind>, above: &[Step], subscripts: &[Lin]) -> bool {
+    let own = match kind {
+        Some(AtomKind::Read { subscripts, .. }) => subscripts.as_slice(),
+        _ => &[],
+    };
+    let mut position = 0;
+    path.iter().zip(above).all(|(step, above)| match (step, above) {
+        (Step::Index(_), Step::Index(_)) => {
+            let equal = own.get(position).is_some_and(|own| subscripts.get(position) == Some(own));
+            position += 1;
+            equal
+        }
+        _ => step == above,
+    })
 }
 
 /// `template += factor * other`.

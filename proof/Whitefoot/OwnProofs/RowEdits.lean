@@ -62,12 +62,12 @@ def TargetsTyped (d : RowContext C P Ty) (s : Store) : Prop :=
   ∀ a ∈ rowHoles d.m.store d.b d.f.act [], ∀ ty,
     typedAt d.R.tc d.m.store (startTy d) ty a = true → typedAt d.R.tc s (startTy d) ty a = true
 
-/-- A place with an address type when the row starts, or the slots of a
-storage or of a key set [PRE-1]. A key set is named through its slots, so
+/-- A place with an address type when the row starts, or a component of a
+storage, its slots or a descriptor word, or the slots of a key set [PRE-1]. A key set is named through its slots, so
 that a write of the whole set does not keep it. -/
 def Shaped (d : RowContext C P Ty) (z : Place) : Prop :=
   (∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d) z = some t) ∨
-    (∃ b t, z = b.below [Layout.slots] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d) b = some t) ∨
+    (∃ b i t, z = b.below [i] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d) b = some t) ∨
     ∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d) y = some t ∧
       d.R.tc.keySet t = true
 
@@ -87,7 +87,7 @@ theorem targets_step (x : RowAccess d.toRowRun) (typed : TargetsTyped d x.before
   rcases edit_of_advance x.advance with same | ⟨wr, edit, nc⟩
   · rw [← same]
     exact typed a mem ty start
-  · exact edit.typed (EntriesTyped.protected_write d row saved hz start x wr nc) (typed a mem ty start)
+  · exact edit.typed (EntriesTyped.protected_write d row saved hz (placeTyped_of_typed start) x wr nc) (typed a mem ty start)
 
 /-- A place with an origin among the structural entries covers no proper
 ancestor of a kept place. -/
@@ -121,19 +121,19 @@ private theorem address_protected (respects : Respects d k)
       rcases respects.kept z kept with all | ⟨shape, _⟩
       · exact all p (outside.entry origin) nc
       refine protect fun cover => Nat.le_of_not_lt fun lt => ?_
-      rcases shape with ⟨tz, start⟩ | ⟨b, tb, rfl, start⟩ | ⟨y, ty, rfl, start, key⟩
+      rcases shape with ⟨tz, start⟩ | ⟨b, _, tb, rfl, start⟩ | ⟨y, ty, rfl, start, key⟩
       · have no := RowEditAccess.primitive_no_proper prim address ((chain.address kept).trans start)
         rw [RowEditClass.proper_of_prefix root lt (ov_covers_iff.mp cover).2] at no
         cases no
       · have no := RowEditAccess.primitive_no_cover prim address ((chain.storage (l := []) kept).trans start)
-        rcases EntryOccupancy.cover_one cover with above | same
+        rcases cover_one cover with above | same
         · rw [no] at above
           cases above
         · rw [same] at lt
           exact Nat.lt_irrefl _ lt
       · have no := RowEditClass.primitive_no_keySet (RowEditAccess.lawful d) prim address
           ((chain.part (l := []) kept).trans start) key
-        rcases EntryOccupancy.cover_one cover with above | same
+        rcases cover_one cover with above | same
         · rw [no] at above
           cases above
         · rw [same] at lt
@@ -168,8 +168,8 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     have outside : Outside d x.access.place.root := by
       rw [root]
       exact respects.outside z (.inl kept)
-    obtain ⟨e, he, _, r, hr, cover⟩ := outside.entry origin
-    obtain ⟨a, mem, rfl, ty, start⟩ := entry_hole d he hr []
+    obtain ⟨e, he, writes, r, hr, cover⟩ := outside.entry origin
+    obtain ⟨a, mem, rfl, ty, start⟩ := entry_hole d he writes hr []
     exact ⟨a, respects.under a mem, ov_covers_trans (ov_covers_below _ _) cover, ty, typed a mem ty start⟩
   have clear : ∀ z, k.apart z → x.access.place.overlaps z = false := by
     intro z apart

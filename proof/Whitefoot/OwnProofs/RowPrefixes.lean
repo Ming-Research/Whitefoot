@@ -56,7 +56,7 @@ theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
       RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store now d.f.act ∧
         ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     refine ⟨?_, roots⟩
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact ⟨law, held, d.reached.2.1 _ _ _ _ _ _ d.running d.point _ (KeyVals.refl _), fun _ _ _ _ ha hx hy =>
       RowComparison.compared compared ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
   obtain ⟨⟨tail, ht⟩, count, _, path, _⟩ := cut

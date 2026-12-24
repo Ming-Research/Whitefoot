@@ -236,7 +236,7 @@ theorem RootTracks.transfer {k : Nat} {rb : List String} (h : RootTracks u act o
   rw [Holder.atHeader_name] at eq
   rw [Holder.atHeader_invalid] at good
   have stable : ∀ t : Nat × String, Joins.StableAt t (fun l : Loc Ty => RootOK act l.root r) := by
-    intro t loc path ok prefixRoot _
+    intro t loc path _ ok prefixRoot _ _
     show RootOK act path.root r
     rw [prefixRoot, Joins.known_root]
     exact ok

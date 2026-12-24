@@ -52,7 +52,7 @@ private def Loop.text (l : Loop) : String :=
 private def listed (text fn : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn, pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p.path ++ p.word.toList))
+    | .header _ _ h => some (h.writes.map fun (r, p) => (r, placeText p))
     | _ => none
 
 private def sameLists (got : Option (List (String × List String))) (want : List (String × List String)) : Bool :=
@@ -252,7 +252,7 @@ private def changedThrough (lines : List String) (x : String) (pos : SPos) : Opt
   let f ← (readSource tree).fn? "main"
   let place ← referentPlaceAt f pos (binderName x pos)
   let c ← place.changed { path := [] }
-  return (place.root, pathText c.path ++ c.word.toList)
+  return (place.root, placeText c)
 
 private def inW (path : List String) : Option (String × List String) := some (binderName "w" [0], path)
 private def run := "  let r = &w[0_u64..4_u64];"

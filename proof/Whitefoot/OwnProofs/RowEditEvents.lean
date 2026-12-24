@@ -681,7 +681,7 @@ theorem through_of_last {a : AState Ty} {p : RPlace Ty} {i : Nat}
             simp only [Loc.extend, Loc.throughMeasure, RPlace.extend, List.any_append]
             rw [any_measure_of_last hr]
             simp
-          | cover q id suf =>
+          | cover q id suf _ =>
             simp only [Loc.extend, Loc.throughMeasure, List.any_append]
             rw [any_measure_of_last hr]
             simp

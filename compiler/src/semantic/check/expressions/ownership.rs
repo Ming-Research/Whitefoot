@@ -46,6 +46,25 @@ impl Checker<'_, '_> {
                 reason,
             })
         } else {
+            let repair = match ty {
+                // [TYPE-9] the content never leaves its cell, so no `move`
+                // is the repair, whatever place reaches it.
+                CheckedType::Buffer { element } if reference.is_none() => {
+                    let element = self.types.element_type(element)?;
+                    let rebuilt = self.types.is_copy_type(check_context, element)?;
+                    Some(super::super::repairs::writer_ownership::boxed_content(
+                        &binding, rebuilt,
+                    ))
+                }
+                CheckedType::Segments { .. } | CheckedType::Window { capacity: None, .. }
+                    if reference.is_none() =>
+                {
+                    Some(super::super::repairs::writer_ownership::boxed_content(
+                        &binding, false,
+                    ))
+                }
+                _ => repair,
+            };
             Ok(SemanticIssueKind::BareAffineUse {
                 mechanical_fix: repair.unwrap_or_else(|| {
                     super::super::repairs::writer_ownership::consume(&binding)

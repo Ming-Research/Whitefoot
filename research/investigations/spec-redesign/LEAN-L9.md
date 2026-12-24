@@ -1,5 +1,10 @@
 # Part L9 of the Lean model: the one derivation
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L9/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 497 (L9) models the one derivation of chapter 11 of
 `spec/next/kernel-spec.md`, DER-1 to DER-3, in the library `Whitefoot` in
 `proof/`: `Whitefoot/Problem.lean` (the problem and its meaning),

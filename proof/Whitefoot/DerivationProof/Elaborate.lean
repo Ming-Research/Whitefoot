@@ -1180,10 +1180,10 @@ theorem Good.addChoiceSeen {st : St} {J : Interp} (h : Good st J) (c : Choice) (
 /-- Adding instances whose atoms lie below the next atom and that hold keeps
 the state fresh and true. -/
 theorem Good.addInsts {st : St} {J : Interp} (h : Good st J) (new : List Impl)
-    (formed : List (Nat × List Affine))
+    (formed : List (Nat × List Affine)) (below : List (Nat × Impl × List Step))
     (hb : ∀ i ∈ new, LB st.next i.prem ∧ ∀ a ∈ i.concl.atoms, a < st.next)
     (hh : ∀ i ∈ new, (∀ q ∈ i.prem, q.holds J) → i.concl.holds J) :
-    Good { st with insts := st.insts ++ new, formed := formed } J := by
+    Good { st with insts := st.insts ++ new, formed := formed, below := below } J := by
   obtain ⟨⟨br, bl, bi, bd, bc⟩, ⟨hr, hl, hi, hd, hc⟩⟩ := h
   refine ⟨⟨br, bl, ?_, bd, bc⟩, ⟨hr, hl, ?_, hd, hc⟩⟩
   · intro i hi'
@@ -2280,27 +2280,57 @@ theorem triggerValues_atoms {P : Atom → Prop} {s : Schema} {x : Atom} {reads :
       · exact hacc2 c hc
     · exact hacc2 c hc
 
+/-- The values the reads select through the places of a fact's unchanged
+atoms name only the atoms of the reads' subscripts. -/
+theorem sideValues_atoms {P : Atom → Prop} {s : Schema} {x : Atom} {reads : List Read}
+    (hrd : ∀ r ∈ reads, ∀ a ∈ pathAtoms r.path, P a) :
+    ∀ t ∈ sideValues s x reads, ∀ b ∈ t.atoms, P b := by
+  intro t ht
+  unfold sideValues at ht
+  obtain ⟨side, _, ht⟩ := List.mem_flatMap.mp ht
+  obtain ⟨k, _, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  · split at ht
+    · obtain ⟨r, hr, hm⟩ := List.mem_filterMap.mp ht
+      refine matchAt_atoms hm (fun a ha => ?_)
+      rw [pathAtoms_eq] at ha
+      obtain ⟨step, hs, has⟩ := List.mem_flatMap.mp ha
+      exact hrd r hr a (mem_pathAtoms (List.mem_of_mem_take hs) has)
+    · simp at ht
+  · simp at ht
+
+/-- An implication that names atoms below `n` and holds at `J`. -/
+def Asserts (n : Nat) (J : Interp) (i : Impl) : Prop :=
+  (LB n i.prem ∧ ∀ a ∈ i.concl.atoms, a < n) ∧ ((∀ q ∈ i.prem, q.holds J) → i.concl.holds J)
+
+theorem Asserts.ext {n m : Nat} {J J' : Interp} {i : Impl} (h : Asserts n J i) (hA : Agree n J J')
+    (hm : n ≤ m) : Asserts m J' i := by
+  obtain ⟨⟨hp, hc⟩, hh⟩ := h
+  refine ⟨⟨hp.mono hm, fun a ha => Nat.lt_of_lt_of_le (hc a ha) hm⟩, fun hq => ?_⟩
+  exact (holds_agree hA hc).mpr (hh (fun q hqm => (holds_agree hA (hp q hqm)).mp (hq q hqm)))
+
 /-- A round of instances keeps the state fresh and true at an extended
-valuation, and the instances it forms name atoms below the next atom. -/
+valuation, and each instance it forms names atoms below the next atom and
+holds there. -/
 theorem instRound_ext {p : Problem} {I : Interp} {schemas : List Schema}
     (hok : ∀ s ∈ schemas, SchemaOK p I s) {st : St} {J : Interp} (h : Inv p I st J)
     {reads : List Read} (hrd : ∀ r ∈ reads, ∀ a ∈ pathAtoms r.path, a < st.next)
-    {ls : List Lit} (hls : LB st.next ls) {st' : St} {new : List Impl}
+    {ls : List Lit} (hls : LB st.next ls) {st' : St} {new : List (Nat × Impl)}
     (hround : instRound schemas st reads ls = (st', new)) :
-    ∃ J', Ext st J st' J' ∧ ∀ i ∈ new, LB st'.next i.prem ∧ ∀ a ∈ i.concl.atoms, a < st'.next := by
-  have key : (fun acc : St × List Impl => ∃ J', Ext st J acc.1 J' ∧
-      ∀ i ∈ acc.2, LB acc.1.next i.prem ∧ ∀ a ∈ i.concl.atoms, a < acc.1.next)
+    ∃ J', Ext st J st' J' ∧ ∀ i ∈ new, Asserts st'.next J' i.2 := by
+  have key : (fun acc : St × List (Nat × Impl) => ∃ J', Ext st J acc.1 J' ∧
+      ∀ i ∈ acc.2, Asserts acc.1.next J' i.2)
       (instRound schemas st reads ls) := by
     unfold instRound
-    refine foldl_inv (Q := fun acc : St × List Impl => ∃ J', Ext st J acc.1 J' ∧
-        ∀ i ∈ acc.2, LB acc.1.next i.prem ∧ ∀ a ∈ i.concl.atoms, a < acc.1.next)
+    refine foldl_inv (Q := fun acc : St × List (Nat × Impl) => ∃ J', Ext st J acc.1 J' ∧
+        ∀ i ∈ acc.2, Asserts acc.1.next J' i.2)
       (R := fun ix : Nat × Schema => ix.2 ∈ schemas) ?_ _
       (fun ix hix => (mem_of_mem_zip _ _ hix).2) _ ⟨J, Ext.refl h.good, fun i hi => by simp at hi⟩
     intro acc ix hix hacc
     try dsimp only
     obtain ⟨hs, hsb, _⟩ := hok ix.2 hix
-    refine foldl_inv (Q := fun acc : St × List Impl => ∃ J', Ext st J acc.1 J' ∧
-        ∀ i ∈ acc.2, LB acc.1.next i.prem ∧ ∀ a ∈ i.concl.atoms, a < acc.1.next)
+    refine foldl_inv (Q := fun acc : St × List (Nat × Impl) => ∃ J', Ext st J acc.1 J' ∧
+        ∀ i ∈ acc.2, Asserts acc.1.next J' i.2)
       (R := fun ts : List Affine => ts.length = ix.2.vars.length ∧ ∀ t ∈ ts, ∀ a ∈ t.atoms, a < st.next)
       ?_ _ ?_ _ hacc
     · intro acc' ts hts hacc'
@@ -2312,13 +2342,13 @@ theorem instRound_ext {p : Problem} {I : Interp} {schemas : List Schema}
         try dsimp only
         obtain ⟨J2, hE2, hnew⟩ := instantiate_ext (hok ix.2 hix) (h.ext hE1) hts.1
           (fun t ht a ha => Nat.lt_of_lt_of_le (hts.2 t ht a ha) hE1.le) hin
-        refine ⟨J2, hE1.trans (hE2.trans (Ext.same (Good.addInsts hE2.good new _
+        refine ⟨J2, hE1.trans (hE2.trans (Ext.same (Good.addInsts hE2.good new _ _
           (fun i hi => (hnew i hi).1) (fun i hi => (hnew i hi).2)) rfl)), ?_⟩
         intro i hi
         rcases List.mem_append.mp hi with hi | hi
-        · obtain ⟨h1, h2⟩ := hb1 i hi
-          exact ⟨h1.mono hE2.le, fun a ha => Nat.lt_of_lt_of_le (h2 a ha) hE2.le⟩
-        · exact (hnew i hi).1
+        · exact (hb1 i hi).ext hE2.agree hE2.le
+        · obtain ⟨i', hi', rfl⟩ := List.mem_map.mp hi
+          exact hnew i' hi'
     · intro ts hts
       obtain ⟨hl, hm⟩ := mem_tuples _ ts hts
       refine ⟨by rw [hl, List.length_map], fun t ht => ?_⟩
@@ -2332,9 +2362,127 @@ theorem instRound_ext {p : Problem} {I : Interp} {schemas : List Schema}
           (Nat.lt_of_lt_of_le (hsb.family a hf) h.le) hls t htv'
       | none =>
         rw [hf] at htv'
-        exact triggerValues_atoms (P := (· < st.next)) hrd t htv'
+        rcases List.mem_append.mp htv' with htv' | htv'
+        · exact triggerValues_atoms (P := (· < st.next)) hrd t htv'
+        · exact sideValues_atoms (P := (· < st.next)) hrd t htv'
   rw [hround] at key
   exact key
+
+/-! ## Step 1: the instances below an unchanged atom -/
+
+theorem restBelow_atoms {P : Atom → Prop} {side : Nat × List Step} {r : Read} {q : List Step}
+    (h : restBelow side r = some q) (hr : ∀ a ∈ pathAtoms r.path, P a) :
+    ∀ a ∈ pathAtoms q, P a := by
+  unfold restBelow at h
+  split at h
+  · simp only [Option.some.injEq] at h
+    subst h
+    exact pathAtoms_drop _ hr
+  · simp at h
+
+/-- The two versions' reads along a path below an unchanged atom that holds
+are one value, so the instance there holds. -/
+theorem belowStep_ext {st : St} {J : Interp} {reads : List Read}
+    (hrd : ∀ r ∈ reads, ∀ a ∈ pathAtoms r.path, a < st.next) {f : Nat × Impl}
+    (hf : Asserts st.next J f.2) (acc : St × List (Nat × Impl))
+    (hacc : ∃ J', Ext st J acc.1 J' ∧ ∀ i ∈ acc.2, Asserts acc.1.next J' i.2) :
+    ∃ J', Ext st J (belowStep reads acc f).1 J' ∧
+      ∀ i ∈ (belowStep reads acc f).2, Asserts (belowStep reads acc f).1.next J' i.2 := by
+  unfold belowStep
+  split
+  · next v p v' p' hc =>
+    refine foldl_inv (Q := fun acc : St × List (Nat × Impl) => ∃ J', Ext st J acc.1 J' ∧
+        ∀ i ∈ acc.2, Asserts acc.1.next J' i.2)
+      (R := fun q : List Step => ∀ a ∈ pathAtoms q, a < st.next) ?_ _ ?_ _ hacc
+    · intro acc' q hq hacc'
+      obtain ⟨J1, hE1, hb1⟩ := hacc'
+      try dsimp only
+      split
+      · exact ⟨J1, hE1, hb1⟩
+      · have hatoms : ∀ a ∈ pathAtoms p ++ pathAtoms p', a < st.next := by
+          have h := hf.1.2
+          rw [hc] at h
+          exact h
+        have hpq : ∀ a ∈ pathAtoms (p ++ q), a < st.next := by
+          rw [pathAtoms_append]
+          intro a ha
+          rcases List.mem_append.mp ha with ha | ha
+          · exact hatoms a (List.mem_append_left _ ha)
+          · exact hq a ha
+        have hpq' : ∀ a ∈ pathAtoms (p' ++ q), a < st.next := by
+          rw [pathAtoms_append]
+          intro a ha
+          rcases List.mem_append.mp ha with ha | ha
+          · exact hatoms a (List.mem_append_right _ ha)
+          · exact hq a ha
+        rcases hr1 : acc'.1.register v (p ++ q) with ⟨a, st1⟩
+        try dsimp only
+        rcases hr2 : st1.register v' (p' ++ q) with ⟨b, st2⟩
+        try dsimp only
+        obtain ⟨J2, hE2, ha, hJa⟩ := register_ext hE1.good
+          (fun x hx => Nat.lt_of_lt_of_le (hpq x hx) hE1.le) hr1
+        have hE12 := hE1.trans hE2
+        obtain ⟨J3, hE3, hb, hJb⟩ := register_ext hE2.good
+          (fun x hx => Nat.lt_of_lt_of_le (hpq' x hx) hE12.le) hr2
+        have hE123 := hE12.trans hE3
+        have hf3 := hf.ext hE123.agree hE123.le
+        have hval : J3.val a = J3.mem v ((p ++ q).map (Step.val J3.val)) := by
+          rw [hE3.agree.val a ha, hJa, hE3.agree.mem,
+            path_agree hE3.agree (fun x hx => Nat.lt_of_lt_of_le (hpq x hx) hE12.le)]
+        have hnew : Asserts st2.next J3 ⟨f.2.prem, .eq (Affine.var a - Affine.var b)⟩ := by
+          refine ⟨⟨hf3.1.1, ap_sub (P := (· < st2.next))
+            (ap_var (Nat.lt_of_lt_of_le ha hE3.le)) (ap_var hb)⟩, fun hprem => ?_⟩
+          have hs := hf3.2 hprem
+          rw [hc] at hs
+          have hq' := hs.mpr rfl (q.map (Step.val J3.val))
+          show (Affine.var a - Affine.var b).eval J3.val = 0
+          rw [eval_var_sub_var, hval, hJb, List.map_append, List.map_append, hq']
+          omega
+        refine ⟨J3, hE123.trans (Ext.same (Good.addInsts hE3.good
+          [⟨f.2.prem, .eq (Affine.var a - Affine.var b)⟩] _ _
+          (fun i hi => by rw [List.mem_singleton] at hi; subst hi; exact hnew.1)
+          (fun i hi => by rw [List.mem_singleton] at hi; subst hi; exact hnew.2)) rfl), ?_⟩
+        intro i hi
+        rcases List.mem_append.mp hi with hi | hi
+        · exact ((hb1 i hi).ext hE2.agree hE2.le).ext hE3.agree hE3.le
+        · rw [List.mem_singleton] at hi
+          subst hi
+          exact hnew
+    · intro q hq
+      rcases List.mem_append.mp (mem_dedup hq) with hq | hq
+      · obtain ⟨r, hr, hrq⟩ := List.mem_filterMap.mp hq
+        exact restBelow_atoms (P := (· < st.next)) hrq (hrd r hr)
+      · obtain ⟨r, hr, hrq⟩ := List.mem_filterMap.mp hq
+        exact restBelow_atoms (P := (· < st.next)) hrq (hrd r hr)
+  · exact hacc
+
+/-- A round of the instances below unchanged atoms that hold keeps the state
+fresh and true at an extended valuation. -/
+theorem belowRound_ext {froms : List (Nat × Impl)} {st : St} {J : Interp} (h : Good st J)
+    (hf : ∀ f ∈ froms, Asserts st.next J f.2) {reads : List Read}
+    (hrd : ∀ r ∈ reads, ∀ a ∈ pathAtoms r.path, a < st.next) {st' : St} {new : List (Nat × Impl)}
+    (hround : belowRound froms st reads = (st', new)) :
+    ∃ J', Ext st J st' J' ∧ ∀ i ∈ new, Asserts st'.next J' i.2 := by
+  have key : (fun acc : St × List (Nat × Impl) => ∃ J', Ext st J acc.1 J' ∧
+      ∀ i ∈ acc.2, Asserts acc.1.next J' i.2) (belowRound froms st reads) := by
+    unfold belowRound
+    exact foldl_inv (Q := fun acc : St × List (Nat × Impl) => ∃ J', Ext st J acc.1 J' ∧
+        ∀ i ∈ acc.2, Asserts acc.1.next J' i.2)
+      (R := fun f : Nat × Impl => Asserts st.next J f.2)
+      (fun acc f hfa hacc => belowStep_ext hrd hfa acc hacc) froms hf _
+      ⟨J, Ext.refl h, fun i hi => by simp at hi⟩
+  rw [hround] at key
+  exact key
+
+/-- The problem's own facts hold at every valuation that extends one that
+makes the problem true. -/
+theorem statedImpls_hold {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
+    (n : Nat) : ∀ f ∈ statedImpls p n, Asserts p.next I f.2 := by
+  intro f hf
+  unfold statedImpls at hf
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
+  have hg' := (mem_of_mem_zip _ _ hg).2
+  exact ⟨⟨facts_cond_lt hW hg', facts_concl_lt hW hg'⟩, hM.facts g.2 hg'⟩
 
 /-! ## The obligation's negation -/
 
@@ -2767,19 +2915,52 @@ theorem elaborate_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (
     (allLits_lb h1.good.bnd) h2
   have h2' := h1.ext hE2
   try dsimp only
-  obtain ⟨J3, hE3⟩ := openAll_ext' hW hM h2'
-  have h3 := h2'.ext hE3
-  rcases h4 : instRound schemas (openAll p st2)
-    ((openAll p st2).reads.filter (fun r => (implAtoms inst1).contains r.atom)) (implLits inst1)
-    with ⟨st4, x⟩
-  obtain ⟨J4, hE4, _⟩ := instRound_ext hok h3
+  have hstated := statedImpls_hold hW hM schemas.length
+  rcases h2b : belowRound (statedImpls p schemas.length ++ inst1) st2 (openAll p st0).reads
+    with ⟨st2b, below1⟩
+  obtain ⟨J2b, hE2b, hb2b⟩ := belowRound_ext h2'.good (fun f hf => by
+      rcases List.mem_append.mp hf with hf | hf
+      · exact (hstated f hf).ext h2'.agree h2'.le
+      · exact hb2 f hf)
+    (fun r hr a ha => Nat.lt_of_lt_of_le ((h1.good.bnd.reads r hr).2 a ha) hE2.le) h2b
+  have h2b' := h2'.ext hE2b
+  try dsimp only
+  obtain ⟨J3, hE3⟩ := openAll_ext' hW hM h2b'
+  have h3 := h2b'.ext hE3
+  have hE23 := hE2b.trans hE3
+  have hfirst : ∀ i ∈ (inst1 ++ below1).map (·.2), Asserts (openAll p st2b).next J3 i := by
+    intro i hi
+    obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hi
+    rcases List.mem_append.mp hf with hf | hf
+    · exact (hb2 f hf).ext hE23.agree hE23.le
+    · exact (hb2b f hf).ext hE3.agree hE3.le
+  rcases h4 : instRound schemas (openAll p st2b)
+    ((openAll p st2b).reads.filter
+      (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
+    (implLits ((inst1 ++ below1).map (·.2)))
+    with ⟨st4, inst2⟩
+  obtain ⟨J4, hE4, hb4⟩ := instRound_ext hok h3
     (fun r hr => (h3.good.bnd.reads r (List.mem_filter.mp hr).1).2)
-    (implLits_lb (fun i hi => ⟨(hb2 i hi).1.mono hE3.le,
-      fun a ha => Nat.lt_of_lt_of_le ((hb2 i hi).2 a ha) hE3.le⟩)) h4
+    (implLits_lb (fun i hi => (hfirst i hi).1)) h4
   have h4' := h3.ext hE4
   try dsimp only
-  obtain ⟨J5, hE5⟩ := openAll_ext' hW hM h4'
-  exact ⟨J5, hE5.good, (h4'.ext hE5).agree⟩
+  have hE24 := hE23.trans hE4
+  rcases h4b : belowRound (statedImpls p schemas.length ++ inst1 ++ inst2) st4
+    ((openAll p st2b).reads.filter
+      (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
+    with ⟨st4b, x⟩
+  obtain ⟨J4b, hE4b, _⟩ := belowRound_ext h4'.good (fun f hf => by
+      rcases List.mem_append.mp hf with hf | hf
+      · rcases List.mem_append.mp hf with hf | hf
+        · exact (hstated f hf).ext h4'.agree h4'.le
+        · exact (hb2 f hf).ext hE24.agree hE24.le
+      · exact hb4 f hf)
+    (fun r hr a ha => Nat.lt_of_lt_of_le
+      ((h3.good.bnd.reads r (List.mem_filter.mp hr).1).2 a ha) hE4.le) h4b
+  have h4b' := h4'.ext hE4b
+  simp only [h4, h4b]
+  obtain ⟨J5, hE5⟩ := openAll_ext' hW hM h4b'
+  exact ⟨J5, hE5.good, (h4b'.ext hE5).agree⟩
 
 end Kernel.Der.Elaborate
 

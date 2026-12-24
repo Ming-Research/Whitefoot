@@ -6,8 +6,8 @@ import Whitefoot.TypeProof.Execution
 The consequences chapter 6 of the draft states of its name resolution,
 declarations, generics, typing and assignment, and the agreement of each
 computed judgment with its definition, each written as a closed `Prop`.
-`theorems.txt` lists each with its part, L3, and whether it is proved;
-`lake exe theorems` checks the list against this library.
+`lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel

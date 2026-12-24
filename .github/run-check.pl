@@ -4,7 +4,7 @@
 use strict;
 use warnings;
 use Cwd qw(getcwd);
-use Errno qw(ENOENT);
+use Errno qw(EEXIST ENOENT);
 use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
 use File::Basename qw(dirname);
 use POSIX qw(WNOHANG setpgid);
@@ -58,7 +58,7 @@ END {
         if ($owns_lock) {
             rmdir "$stage_groups/$_" for registered_stage_groups();
             rmdir $stage_groups;
-            unlink "$lock/pid", "$lock/command";
+            unlink "$lock/pid", "$lock/command", "$lock/stop";
             rmdir $lock;
         }
     }
@@ -68,6 +68,17 @@ sub registered_stage_groups {
     my @groups = grep { /^[1-9][0-9]*$/ } readdir $groups;
     closedir $groups;
     return @groups;
+}
+# The first stage that reaches its deadline leaves its label for the owner; a
+# later one finds the record and leaves it, since the owner stops only once.
+sub record_stage_deadline {
+    my ($label) = @_;
+    if (sysopen my $stop, "$lock/stop", O_CREAT | O_EXCL | O_WRONLY, 0600) {
+        print {$stop} "$label\n";
+        close $stop or warn "close $lock/stop: $!\n";
+    } elsif (!$!{EEXIST}) {
+        warn "record the stage's deadline in $lock/stop: $!\n";
+    }
 }
 my $owns_group = $owns_lock || $stage_group;
 $ENV{WHITEFOOT_CHECK_LOCK_DIR} = $lock;
@@ -186,11 +197,21 @@ while (1) {
     $cancelled //= 124 if $now - $started >= $limit;
     if (defined $cancelled && !defined $stopping) {
         $stopping = $now;
+        if ($owns_lock) {
+            # A stage that reached its deadline left its label in the lock. Its
+            # own stop line goes through its output pipe, which this stop may
+            # cut, so the owner prints the line on its own output.
+            chomp(my $stage = read_file("$lock/stop"));
+            warn "== STOP $stage: deadline exceeded ==\n" if length $stage;
+        }
         warn "== STOP $label: ", ($cancelled == 124 ? 'deadline exceeded' : 'interrupted'), " ==\n";
         # Deadlines and external interrupts stop the entire owned command.
         # A parallel stage's leftover children fail only that stage.
         $SIG{TERM} = 'IGNORE';
-        kill 'TERM', $ENV{WHITEFOOT_CHECK_OWNER} if !$owns_lock && !$left_children;
+        if (!$owns_lock && !$left_children) {
+            record_stage_deadline($label) if $cancelled == 124;
+            kill 'TERM', $ENV{WHITEFOOT_CHECK_OWNER};
+        }
         signal_group('TERM');
     }
     if (defined $stopping && $now - $stopping >= $kill_after) {

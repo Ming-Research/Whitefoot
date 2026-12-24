@@ -130,7 +130,7 @@ draft or the expectations.
 The exhaustive results (`explore` over every interleaving) rest on no
 premise beyond the transcription. Only the order tables' claim to cover
 every execution rests on `InputsDetermineContexts`, which
-[`theorems.txt`](../../../proof/Whitefoot/theorems.txt) lists as open. The
+is open. The
 tables do not need that claim to show that some orders are barred.
 
 ## Findings

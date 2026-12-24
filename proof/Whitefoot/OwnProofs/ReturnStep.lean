@@ -108,6 +108,7 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       keys := fun _ _ _ _ _ _ _ => trivial
       valid := fun _ _ _ ref => ref
       fit := fun _ _ _ _ fits => fits
+      word := fun _ _ _ _ fits => fits
       temps := fun _ _ _ fits => fits
       quiet := fun _ mem _ root _ value => hole_owned old mem root value }
   exact carries.agrees old

@@ -62,6 +62,10 @@ The map type is `ConcurrentHashMap<V>`, the key set `KeySet`, and the entries a 
 - replaced: Refusing `map_clear` and clearing by a swap with a fresh map was on main; the owner changed it, because a nonwaiting callee that holds the map through a reference, such as a script's command executor, cannot take the second map a swap needs.
 - rejected: an agent proposed clearing by a scan that writes `None` under every key; the owner rejected it, because it copies every key and releases every value under the hold.
 
+### decision map-values-are-released-in-an-input-order
+Releasing a map and `map_clear` release every value the entries hold, one after another in an order that is an input of the execution [PRE-1].
+- rejected: an agent proposed the order of the keys' bytes, as a scan step gives; the overseer rejected it for the owner, because sorting costs time and memory at each release, while a program can hardly see that order, unlike a scan's.
+
 ### decision key-set-read-key-copies-a-prefix
 `key_set_read_key` copies as many first bytes of a key set's key at an index as a range holds, and returns the key's length.
 - rejected: an agent proposed appending the key to a `Box<Slots<u8>>`; the owner rejected it, because that would fix a growth policy in the prelude.

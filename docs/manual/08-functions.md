@@ -208,7 +208,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## 契约里读到的地方，也算这个参数读了一次
 
-`requires` 和 `ensures` 是擦掉的证明，不进行里，但比较实参时，契约读到的地方照样算一次读，要和别的实参的写错开。
+`requires` 和 `ensures` 是擦掉的证明，不进行里，但比较实参时，契约读到的地方照样算一次读，要和别的实参的写错开。`swap` 不受这一条限制。
 
 能过：
 

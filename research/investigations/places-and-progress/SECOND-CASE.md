@@ -824,7 +824,7 @@ remains with #1225.
    - W in the corpus;
    - the three readings;
    - the bridge and the state table's acceptance over a source;
-   - every statement as an open row of `theorems.txt` with a native run;
+   - every statement registered as open, with a native run;
    - the stand-ins listed.
 2. **Acceptance.** The kernel evaluates:
    - the parse and GIVE-1;

@@ -974,7 +974,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre) (move : e.isTransfer = false)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (ready : d.Ready (d.after pre)) :
     d.row.StartsDefined d.st.reach d.store := by
-  have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have live := ready.live
   unfold Row.StartsDefined
   cases starts : d.row.attempt d.st.reach with
@@ -1058,9 +1058,8 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             obtain rfl : Sel.one (Place.binding d.f.act x) = z := Option.some.inj start
             intro q hq
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, fun u hu => ?_⟩
-            have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := by
-              simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route, Place.binding] using hu
+            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := ty
             obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
             rw [stack] at ty
             have decl := decl_of_type d.point d.body ty
@@ -1076,9 +1075,8 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             obtain rfl : Sel.one ⟨.constant x, []⟩ = z := Option.some.inj start
             intro q hq
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, fun u hu => ?_⟩
-            have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := by
-              simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route] using hu
+            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := ty
             exact ⟨rfl, d.constant_fit ty⟩
       · cases held
 

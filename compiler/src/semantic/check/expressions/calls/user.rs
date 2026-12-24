@@ -587,7 +587,13 @@ impl<'unit> Checker<'_, 'unit> {
         // [EFF-5] would otherwise report against that row.
         let atomic_target =
             self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
-        let contract_reads = self.contract_read_footprint(check_context, signature)?;
+        // [OP-11] an exchange's two arguments may name one place and it has no
+        // body that relies on what its contract reads, so it compares none.
+        let contract_reads = if Checker::is_swap_row(signature) {
+            Vec::new()
+        } else {
+            self.contract_read_footprint(check_context, signature)?
+        };
         let mut compared = substituted.clone();
         let origin_start = substituted
             .iter()

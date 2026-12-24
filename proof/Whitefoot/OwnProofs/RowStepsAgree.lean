@@ -156,7 +156,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
         toTransferRow := SelfTransfer.TransferRow.ofStep R s j real hfrom.2.1.1 hb transfers event hres
           checked leaves
         rt := R.rootTy st.frames m.store, roots, cells := ?_, rows := ?_, oldLive := live, before, fit }
-      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := real
+      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := real
         exact cells
       · intro e' hmemb
         have hrow := List.all_eq_true.mp wf.2.1 b (List.mem_of_getElem? hb)

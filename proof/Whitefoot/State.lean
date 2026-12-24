@@ -1,7 +1,11 @@
 import Whitefoot.StateSetting
+import Whitefoot.Places
 
 /-!
 # The state and its meaning (STATE-1, STATE-3)
+
+The states and what they describe fill part L7's `Derivation`
+(`stateDerivation`).
 
 A state at a program point names its values and versions as nodes, gives
 each root a version, says which root each name in scope reads, and holds
@@ -389,7 +393,11 @@ def slotsBelow (σ : StateSetting) (projected : Bool) (ty : σ.Ty) : Path :=
 
 /-- The parts of a content that a path names, with their types. A subscript, a
 constant one included, stands for any offset, so it names every slot, and no
-fact is used to tell two of them apart [STATE-5]. -/
+fact is used to tell two of them apart [STATE-5]. A payload step names a part
+only where the content holds the step's variant: a write through one variant
+does not change what is read through another, for the enum holds the written
+one when it is made, and a change of the variant is a changed place of its
+own. -/
 def wildParts (σ : StateSetting) : Bool → Option Owned → σ.Ty → SPath → List (Path × σ.Ty)
   | _, _, ty, [] => [([], ty)]
   | _, o, ty, .field f :: rest =>
@@ -397,19 +405,46 @@ def wildParts (σ : StateSetting) : Bool → Option Owned → σ.Ty → SPath �
     | some (i, el) => (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
     | none => []
   | _, o, ty, .payload vn f :: rest =>
-    match σ.payloadField ty vn f with
-    | some (i, el) => (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
-    | none => []
+    match σ.variants ty, σ.payloadField ty vn f with
+    | some vs, some (i, el) =>
+      if (o.bind Owned.tag?).isSome && indexIn vn vs == o.bind Owned.tag? then
+        (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
+      else []
+    | _, _ => []
   | projected, o, ty, .index _ :: rest =>
     match σ.element ty, o.bind (·.at? (slotsBelow σ projected ty)) with
     | some el, some slots => slots.partNumbers.flatMap fun k =>
         (wildParts σ false (slots.at? [k]) el rest).map fun x => (slotsBelow σ projected ty ++ k :: x.1, x.2)
     | _, _ => []
 
-/-- The parts of `o` a changed place names: the whole slot sequence where the
-place ends at a subscript, the word where it is a measure, and else the parts
-its path names. -/
-def ChangedPlace.partsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+/-- What `f` gives for each of the parts of `o` that holds a value, each path
+from `o`. -/
+def underParts {τ β : Type} (o : Owned) (parts : List (Path × τ)) (f : Path → Owned → τ → List (Path × β)) :
+    List (Path × β) :=
+  parts.flatMap fun x =>
+    match o.at? x.1 with
+    | some w => (f x.1 w x.2).map fun y => (x.1 ++ y.1, y.2)
+    | none => []
+
+/-- The values at and below `o`, at any depth, with their types: what an
+unknown tail may lead to [REF-1, STATE-5]. The steps are those of the types,
+the walk is over the value, so a recursive type needs no bound on the depth.
+`n` steps suffice where `n` is the size of `o`. -/
+def tailValues (σ : StateSetting) : Nat → Bool → Owned → σ.Ty → List (Path × Owned × σ.Ty)
+  | 0, _, o, ty => [([], o, ty)]
+  | n + 1, projected, o, ty =>
+    ([], o, ty) :: ((σ.partSteps ty).map Prod.fst ++ [SStep.index "*"]).flatMap fun s =>
+      underParts o (wildParts σ projected (some o) ty [s]) fun _ w t => tailValues σ n false w t
+
+/-- The values at and below the parts of `o` that the path `R` names. -/
+def valuesBelow (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (R : SPath) :
+    List (Path × Owned × σ.Ty) :=
+  underParts o (wildParts σ projected (some o) ty R) fun q w t => tailValues σ w.size (projected && q.isEmpty) w t
+
+/-- The parts of `o` a changed place's own path names from `o`: the whole slot
+sequence where the place ends at a subscript, the word where it is a measure,
+and else the parts its path names. -/
+def ChangedPlace.partsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
   match c.word, c.path.getLast? with
   | some m, _ => (wildParts σ projected (some o) ty c.path).flatMap fun x =>
       (((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map (x.1 ++ ·)).toList
@@ -417,9 +452,28 @@ def ChangedPlace.partsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty 
       (σ.element x.2).map fun _ => x.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) x.2
   | none, _ => (wildParts σ projected (some o) ty c.path).map (·.1)
 
+/-- The slot sequences of the windows whose measure a changed place's own path
+names from `o`. -/
+def ChangedPlace.roomsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
+    List Path :=
+  if c.word.isSome then (wildParts σ projected (some o) ty c.path).map fun x => x.1 ++ σ.slotsPath x.2 else []
+
+/-- What `f` gives of `o`, or, below an unknown tail, of each value the tail
+may lead to. -/
+def ChangedPlace.fromEach (σ : StateSetting) (f : Bool → Owned → σ.Ty → List Path) (projected : Bool) (o : Owned)
+    (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+  match c.above with
+  | none => f projected o ty
+  | some R => (valuesBelow σ projected o ty R).flatMap fun y =>
+      (f (projected && y.1.isEmpty) y.2.1 y.2.2).map (y.1 ++ ·)
+
+/-- The parts of `o` a changed place names. -/
+def ChangedPlace.partsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+  c.fromEach σ (fun projected o ty => c.partsFrom σ projected o ty) projected o ty
+
 /-- The slot sequences of the windows whose measure a changed place is. -/
 def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
-  if c.word.isSome then (wildParts σ projected (some o) ty c.path).map fun x => x.1 ++ σ.slotsPath x.2 else []
+  c.fromEach σ (fun projected o ty => c.roomsFrom σ projected o ty) projected o ty
 
 /-- The content `w` with its slot sequence at `q` as long as `h`'s there, the
 slots behind its own holding no value, as a growth leaves them. The number of
@@ -1621,7 +1675,7 @@ def targetsKnown (st : State σ) : Nat → String → Bool
 def placesKnown (st : State σ) (ref : String) : Bool :=
   st.targetsKnown st.nodes.length ref
 
--- spec STATE-3 74b4aaf5481d107f
+-- spec STATE-3 8c36281e39a12048
 /-- STATE-3's first bullet: two values are one without a proof exactly when
 they are one name, the results of one row at operands that are one, the
 reads of one version along one path whose subscripts are one, or the value

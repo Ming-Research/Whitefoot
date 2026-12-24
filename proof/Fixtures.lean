@@ -124,6 +124,8 @@ import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
+import Fixtures.MeasureReferences
+import Fixtures.MeasureReferencesTesting
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
@@ -206,6 +208,7 @@ import Fixtures.DeclaredPlacesTesting
 import Fixtures.DraftAgreement
 import Fixtures.DraftAgreementTesting
 import Fixtures.HeaderChanges
+import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting

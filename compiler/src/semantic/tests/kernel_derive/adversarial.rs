@@ -72,7 +72,7 @@ fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>)
 }
 
 /// Whether a fact holds under the valuation; `None` as for [`holds`].
-fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+pub(super) fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
     match fact {
         Fact::Relation(relation) | Fact::Bound { relation, .. } => holds(relation, value),
         Fact::Selection {
@@ -89,7 +89,7 @@ fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) -> Option<b
 
 /// Whether a carried form holds under the valuation; `None` where it names
 /// a value the valuation does not give.
-fn carried_holds(carried: &Carried, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+pub(super) fn carried_holds(carried: &Carried, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
     let small = |number: &Num| match number {
         Num::Small(number) => Some(*number),
         Num::Big(_) => None,

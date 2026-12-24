@@ -58,7 +58,7 @@ def statics (tc : TypeCells T) (L : Lowered) : Bool :=
 def staticsBesideTyping (tc : TypeCells T) (L : Lowered) : Bool :=
   accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
     tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
-    refArgsApart tc L.pr L.prog && namesFormed L.prog && measuresKept tc L.pr L.prog &&
+    refArgsApart tc L.pr L.prog && namesFormed L.prog &&
     entryTakesNothing L.prog && noReboundHolders tc L.pr L.prog &&
     constantsHeld tc L.prog (Machine.start L : Machine Pt).store && L.insAgree
 

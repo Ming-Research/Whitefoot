@@ -763,8 +763,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
           simp
         · simp [locHolds, locSelects, concretize, rootSel, saved, Sel.matchesCapture, Held.base, Loc.boundedAt,
             boundedIn, shapedAlong, Loc.known]
-        · rw [named]
-          simp [Held.qualified, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
+        · simp [Held.qualified, named, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
         · simp [Loc.knownTyped, basesTyped, Loc.known]
         · simp [Loc.typedBelow, Loc.readsBelow]
         · rw [named, saved] at now

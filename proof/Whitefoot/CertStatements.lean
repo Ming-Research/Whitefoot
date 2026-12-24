@@ -5,7 +5,7 @@ import Whitefoot.RelStatements
 # The statements of part L10
 
 What chapter 11's certificates promise, stated over the model's own
-definitions. Each closed statement is listed in `theorems.txt`. The
+definitions. The
 hypotheses below are what the parts that define the state and the
 derivation (L8, L9) and the types (L3) owe part L10; each says which.
 -/

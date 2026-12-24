@@ -407,8 +407,17 @@ def versionsOf (j : String) (fork : State σ) (inputs : List (State σ)) (first 
 
 /-- What the join has made once its places are done. -/
 def placesOf (j : String) (fork : State σ) (inputs : List (State σ)) (first : State σ) : JoinPlaced σ :=
-  joinPlaces j fork (joinRemaining σ inputs) (joinedRoots (liveInputs σ inputs) first)
+  joinPlaces j fork (joinRemaining σ inputs) (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
     (versionsOf j fork inputs first)
+
+/-- Ordering roots by their declarations keeps them. -/
+theorem mem_declaredOrder {st : State σ} {rs : List (String × String)} {q : String × String} :
+    q ∈ declaredOrder st rs ↔ q ∈ rs :=
+  List.mem_mergeSort
+
+theorem declaredOrder_nodup {st : State σ} {rs : List (String × String)} (h : (rs.map (·.1)).Nodup) :
+    ((declaredOrder st rs).map (·.1)).Nodup :=
+  ((List.mergeSort_perm rs _).map _).nodup_iff.2 h
 
 /-- A join of some inputs, by its stages over the first input it is made
 from. -/
@@ -751,7 +760,8 @@ theorem join_grows {j : String} {fork : State σ} {inputs : List (State σ)} (hn
       ∀ f ∈ (joinWhole σ j fork inputs).facts, f ∈ (placesOf j fork inputs first).1.facts ∨
         (f.source = .join ∧ Prefixed j f.id) := by
   obtain ⟨k, first, hm, he⟩ := join_stages (j := j) (fork := fork) hne
-  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs) (joinedRoots (liveInputs σ inputs) first)
+  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs)
+    (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
     (versionsOf j fork inputs first)
   refine ⟨k, first, hm, ?_⟩
   rw [he]

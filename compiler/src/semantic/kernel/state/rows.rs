@@ -1,6 +1,7 @@
 //! The prelude storage rows [OP-10, OP-11, OP-13]: the callees whose Result
 //! value cell says more of the values a call leaves than its declared row
-//! does, and the one place a callee is known as one by its name.
+//! does; the callees of whose result the draft says more than its contract;
+//! and the one place a callee is known as either by its name.
 
 use super::values::{Step, ValueId};
 use crate::semantic::model::CheckedMeasure;
@@ -167,5 +168,88 @@ impl StorageRow {
     /// The new checker reads [`Self::changes`] instead.
     pub(crate) const fn relocates(self) -> bool {
         matches!(self, Self::Grow | Self::GrowPaged)
+    }
+}
+
+/// What the draft says of the result of a prelude callee beyond its declared
+/// contract: what a construction given a value or elements holds [OP-13,
+/// STATE-3], and that the state a close hands back carries its type's
+/// invariants [STATE-2].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum GivenResult {
+    /// A box or a frozen object: its content is the first argument.
+    Content,
+    /// A window made from an array or an array made from a window: the element
+    /// at each index is the first argument's there.
+    Elements,
+    /// The element at every index is the argument of this position. Its
+    /// storage is a box's content where `boxed`, and an element of segments
+    /// takes two subscripts.
+    Filled { argument: usize, boxed: bool, segments: bool },
+    /// The `Some` a close of a shared object returns holds the object's state.
+    ClosedState,
+}
+
+impl GivenResult {
+    /// What the callee named `name` gives, where it is the prelude's own
+    /// declaration of that name; `is_prelude` is asked only for such a name.
+    pub(crate) fn of<Failure>(
+        name: &str,
+        is_prelude: impl FnOnce() -> Result<bool, Failure>,
+    ) -> Result<Option<Self>, Failure> {
+        let given = match name {
+            "box_new" | "frozen_new" => Self::Content,
+            "slots_from_array" | "slots_into_array" => Self::Elements,
+            "array_filled" => Self::Filled {
+                argument: 0,
+                boxed: false,
+                segments: false,
+            },
+            "box_array_filled" => Self::Filled {
+                argument: 1,
+                boxed: true,
+                segments: false,
+            },
+            "box_segments_filled" => Self::Filled {
+                argument: 1,
+                boxed: true,
+                segments: true,
+            },
+            "shared_close" => Self::ClosedState,
+            _ => return Ok(None),
+        };
+        Ok(is_prelude()?.then_some(given))
+    }
+
+    /// The position of the argument the result holds, where it holds one.
+    pub(super) const fn argument(self) -> Option<usize> {
+        match self {
+            Self::Content | Self::Elements => Some(0),
+            Self::Filled { argument, .. } => Some(argument),
+            Self::ClosedState => None,
+        }
+    }
+
+    /// The path below that argument where `path`, its slices' elements named
+    /// by their slots, leads below the result; `None` where it reads what is
+    /// the result's own, such as a measure.
+    pub(super) fn below(self, path: &[Step]) -> Option<&[Step]> {
+        match (self, path) {
+            (Self::Content, [Step::Deref, rest @ ..]) => Some(rest),
+            (Self::Elements, [Step::Index(_), ..]) => Some(path),
+            (Self::Filled { boxed, segments, .. }, _) => {
+                let path = match path {
+                    [Step::Deref, rest @ ..] if boxed => rest,
+                    _ if boxed => return None,
+                    _ => path,
+                };
+                match path {
+                    [Step::Index(_) | Step::All, Step::Index(_), rest @ ..] if segments => Some(rest),
+                    [Step::Index(_), rest @ ..] if !segments => Some(rest),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 }

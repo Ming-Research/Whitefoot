@@ -8,9 +8,9 @@ draft's rules and the construct table, not against the model's own output.
 
 - A program that meets the relation's decidable premises (`accepted`,
   `programFormed`, `callsTyped`) has a walk with no finding that ends with
-  status 0 on every interleaving, the property the open rows
-  `AtomicBeginStepAgrees` and `AtomicEndStepAgrees` and their invariant's rows
-  state for every reached machine (`premisesWalkClean`). Two programs, each
+  status 0 on every interleaving, the property the statements
+  `AtomicBeginStepAgrees` and `AtomicEndStepAgrees` and their invariant's
+  statements state for every reached machine (`premisesWalkClean`). Two programs, each
   accepted and typed, have walks that are not clean, and the form refuses
   them because a path does not close the statement it begins
   (`Body.atomicsClosed`, `refusedByClosing`):

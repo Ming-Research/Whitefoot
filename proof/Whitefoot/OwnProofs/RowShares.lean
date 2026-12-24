@@ -472,7 +472,7 @@ private theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Sto
     refine ⟨resolved, holdsOld, ?_⟩
     cases l with
     | path => trivial
-    | cover anchor id ss =>
+    | cover anchor id ss _ =>
       simp only [Loc.readsBelow] at reads
       cases hg : G id with
       | none => simp [hg] at reads
@@ -901,8 +901,8 @@ the events that do are reads of their operands followed by writes of whole
 bindings, at path locations. -/
 theorem refWrites_of_cover (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty)
     {left right : List (SAccess Ty)} {sa : SAccess Ty} (inside : evAccesses kw c st k e = left ++ sa :: right)
-    (nonread : sa.kind ≠ .read) {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)}
-    (cover : Loc.cover a t suf ∈ sa.locs) : refWrites e = [] := by
+    (nonread : sa.kind ≠ .read) {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} {crossed : Bool}
+    (cover : Loc.cover a t suf crossed ∈ sa.locs) : refWrites e = [] := by
   have mem : sa ∈ evAccesses kw c st k e := by rw [inside]; simp
   have path : ∀ x : String, sa.locs = [bindingLoc x] → False := by
     intro x hx
@@ -1000,9 +1000,10 @@ theorem static_at {d : RowRun C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {lef
 at, so it has a cover location. -/
 theorem cover_static {d : RowRun C P Ty} {x : RowAccess d} {h : Holder Ty} {pre : List (Ev Ty)}
     {e : Ev Ty} {sa : SAccess Ty} (atEvent : x.atEvent pre e sa) (cover : x.SharesCover h) :
-    ∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)), Loc.cover a t suf ∈ sa.locs := by
+    ∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (crossed : Bool),
+      Loc.cover a t suf crossed ∈ sa.locs := by
   obtain ⟨post, left, right, events, inside, count⟩ := atEvent
-  obtain ⟨pre1, e1, post1, left1, sa1, right1, events1, inside1, count1, a, _, t, suf, _, mem, _⟩ := cover
+  obtain ⟨pre1, e1, post1, left1, sa1, right1, events1, inside1, count1, a, _, t, suf, _, crossed, _, mem, _⟩ := cover
   have inside1' : evAccesses d.widths d.context (d.captures pre1).input pre1.length e1 = left1 ++ sa1 :: right1 := by
     rw [(d.capturePositions pre1).2.2.1]
     exact inside1
@@ -1015,7 +1016,7 @@ theorem cover_static {d : RowRun C P Ty} {x : RowAccess d} {h : Holder Ty} {pre 
   have there := static_at events1 inside1'
   rw [index, static_at events inside] at there
   cases Option.some.inj there
-  exact ⟨a, t, suf, mem⟩
+  exact ⟨a, t, suf, crossed, mem⟩
 
 /-- The records an access adds count one access. -/
 theorem added_count {d : RowRun C P Ty} (v : RowAccess d) :
@@ -1215,27 +1216,43 @@ theorem selectionTyped_rt {z : Sel} (agree : rt' (selRoot z) = rt (selRoot z)) (
   | one q => simp only [RowEdit.selectionTyped, address_rt (tc := tc) (s := s) (q := q) agree]
   | elems b es => simp only [RowEdit.selectionTyped, storage_rt (tc := tc) (s := s) (q := b) agree]
 
-/-- A declared reference's typed position depends only on the selection's
-typing. -/
-theorem qualified_congr {b : Body Ty} {name : String} {held : Held}
+omit [DecidableEq Ty] in
+theorem word_rt {q : Place} (agree : rt' q.root = rt q.root) :
+    RowEdit.wordPos tc s rt' q = RowEdit.wordPos tc s rt q := by
+  simp only [RowEdit.wordPos,
+    storage_rt (tc := tc) (s := s) (rt := rt) (rt' := rt') (q := ⟨q.root, q.path.dropLast⟩) agree]
+
+theorem selectionPlaced_rt {z : Sel} (agree : rt' (selRoot z) = rt (selRoot z)) (want : Ty) :
+    RowEdit.selectionPlaced tc s rt' want z = RowEdit.selectionPlaced tc s rt want z := by
+  unfold RowEdit.selectionPlaced
+  rw [selectionTyped_rt (tc := tc) (s := s) agree want]
+  cases z with
+  | one q => simp only [word_rt (tc := tc) (s := s) (q := q) agree]
+  | elems => rfl
+
+/-- A declared reference's position depends only on where the selection
+lies. -/
+theorem qualified_congr {b : Body Ty} {h : Holder Ty} {held : Held}
     (eq : ∀ t z, held.sel? = some z →
-      RowEdit.selectionTyped tc u rt' t z = RowEdit.selectionTyped tc s rt t z) :
-    held.qualified tc u rt' b name = held.qualified tc s rt b name := by
+      RowEdit.selectionTyped tc u rt' t z = RowEdit.selectionTyped tc s rt t z ∧
+        RowEdit.selectionPlaced tc u rt' t z = RowEdit.selectionPlaced tc s rt t z) :
+    held.qualified tc u rt' b h = held.qualified tc s rt b h := by
   unfold Held.qualified
   cases hs : held.sel? with
   | none =>
-    cases hd : b.decl? name with
+    cases hd : b.decl? h.name with
     | none => rfl
     | some p =>
       obtain ⟨t, mode⟩ := p
       cases mode <;> rfl
   | some z =>
-    cases hd : b.decl? name with
+    cases hd : b.decl? h.name with
     | none => rfl
     | some p =>
       obtain ⟨t, mode⟩ := p
       cases mode
-      all_goals first | rfl | exact eq t z hs
+      · rfl
+      · simp only [(eq t z hs).1, (eq t z hs).2]
 
 /-- A resolved location that selects a place starts under that place's root. -/
 theorem known_start {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
@@ -1300,7 +1317,7 @@ theorem typedBelow_root {G : TargetMap} {l : Loc Ty} {held : Held} (suffix : l.s
     (tb : l.typedBelow tc val s rt G held = true) : l.typedBelow tc val s rt' G held = true := by
   cases l with
   | path p => simp [Loc.typedBelow, Loc.readsBelow]
-  | cover a t suf =>
+  | cover a t suf _ =>
     have sfx : .deref ∉ suf := suffix
     unfold Loc.typedBelow Loc.readsBelow at tb ⊢
     cases hg : G t with
@@ -1356,7 +1373,8 @@ theorem witness_root {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty}
       exact agree b' (.inr (by rw [hh]; rfl))
   refine ⟨⟨stored, targets, member, holds, ?_, ?_⟩,
     typedBelow_root suffix (by rw [targets]; exact hq0) (agree q0 hq0) below⟩
-  · rw [qualified_congr (u := s) (rt' := rt') (rt := rt) (fun t z hz => selectionTyped_rt (chosen z hz) t)]
+  · rw [qualified_congr (u := s) (rt' := rt') (rt := rt) (fun t z hz =>
+      ⟨selectionTyped_rt (chosen z hz) t, selectionPlaced_rt (chosen z hz) t⟩)]
     exact qualified
   · rw [knownTyped_root nd rooted holds hq0 (agree q0 hq0)]
     exact known
@@ -1368,7 +1386,7 @@ theorem typedBelow_store {G : TargetMap} {l : Loc Ty} {held : Held}
     (tb : l.typedBelow tc val s rt G held = true) : l.typedBelow tc val u rt G held = true := by
   cases l with
   | path p => simp [Loc.typedBelow, Loc.readsBelow]
-  | cover a t suf =>
+  | cover a t suf _ =>
     have sfx : .deref ∉ suf := suffix
     unfold Loc.typedBelow Loc.readsBelow at tb ⊢
     cases hg : G t with
@@ -1414,7 +1432,7 @@ theorem witness_store {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty
   obtain ⟨known', holds'⟩ := RowBinding.known_eq same root nd known holds
   refine ⟨⟨by rw [stored]; exact st, targets, member, holds', ?_, known'⟩, typedBelow_store same suffix below⟩
   rw [qualified_congr (u := u) (s := s) (rt' := rt) (rt := rt)
-    (fun t z _ => RowBinding.selection_type_eq same z t)]
+    (fun t z _ => ⟨RowBinding.selection_type_eq same z t, RowBinding.placed_type_eq same z t⟩)]
   exact qualified
 
 /-- A witness in a store, and under root types, that agree at the roots of what
@@ -1467,8 +1485,9 @@ theorem known_moved {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelectio
   refine ⟨by rw [own]; exact stored, targets, member, holds', ?_, known'⟩
   rw [qualified_congr (u := u) (s := s) (rt' := rt') (rt := rt) fun t z hz => ?_]
   · exact qualified
-  · rw [RowBinding.selection_type_eq same z t]
-    refine selectionTyped_rt ?_ t
+  · rw [RowBinding.selection_type_eq same z t, RowBinding.placed_type_eq same z t]
+    refine (fun agree => ⟨selectionTyped_rt agree t, selectionPlaced_rt agree t⟩ :
+      rt' (selRoot z) = rt (selRoot z) → _) ?_
     cases hh : w.held with
     | owned v => rw [hh] at hz; cases hz
     | ref p =>
@@ -2274,7 +2293,8 @@ location, and that no record after the access rebinds, is carried by the
 access's event: that event writes no reference (`refWrites_of_cover`). -/
 theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (atEvent : x.atEvent pre e sa) (nonread : sa.kind ≠ .read)
-    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} (cover : Loc.cover a t suf ∈ sa.locs)
+    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} {crossed : Bool}
+    (cover : Loc.cover a t suf crossed ∈ sa.locs)
     {h : Holder Ty} (survives : x.SurvivesTo h) : Carried d pre e h := by
   obtain ⟨_, _, _, _, inside, _⟩ := id atEvent
   exact carried_of_unwritten atEvent (refWrites_of_cover d.context _ _ e inside nonread cover) survives
@@ -2293,7 +2313,7 @@ theorem coversApart_of (ob : Obligations d G)
   by_cases read : x.access.kind = .read
   · exact tests_of_read read _ _ w
   obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).1
-  obtain ⟨a, t, suf, hcover⟩ := cover_static atEvent cover
+  obtain ⟨a, t, suf, _, hcover⟩ := cover_static atEvent cover
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
   have nonread : sa.kind ≠ .read := by
     obtain ⟨_, hm, _⟩ := facts
@@ -2491,7 +2511,7 @@ theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {g
     unfold beginCapture
     rw [d.running.2.2.2.1, d.running.2.2.2.2.1, frames]
     simp only [r, hctl]
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := d.reached.1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := d.reached.1
   obtain ⟨walks, typed⟩ := (states d.m d.running.1 d.running.2.1 d.st stMem).2 d.f d.store o capture
   obtain ⟨⟨o', walk⟩, mem, named⟩ := List.any_eq_true.mp walks
   have same : o' = o := by simpa using named
@@ -2581,8 +2601,7 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
       simp
     · simp [locHolds, locSelects, concretize, rootSel, stored, Sel.matchesCapture, Held.base, Loc.boundedAt,
         boundedIn, shapedAlong, Loc.known]
-    · rw [named]
-      simp [Held.qualified, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
+    · simp [Held.qualified, named, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
     · simp [Loc.knownTyped, basesTyped, Loc.known]
     · simp [Loc.typedBelow, Loc.readsBelow]
 

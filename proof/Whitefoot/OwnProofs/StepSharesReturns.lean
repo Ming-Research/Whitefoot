@@ -402,7 +402,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         cases ref
       refine ⟨put_ranges wf put, fun h hh => ?_⟩
       have law : LawfulCells R.tc := by
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
         exact law
       obtain ⟨⟨i, k, c, x, _, point, body, state, _⟩, _⟩ := keeps h hh
       refine (keeps h hh).put reach law wf put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_ (idle h hh)

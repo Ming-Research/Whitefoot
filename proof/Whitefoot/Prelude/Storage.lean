@@ -78,6 +78,21 @@ def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List C
     return fun _ => constructed (some (u64V n))
   | _ => none
 
+-- spec OP-13 c1ed7db850e6c267
+/-- The result of a construction from the values it is given, as the step that
+runs it hands it back: a box holds the value as its content, a filled array
+holds it at every index, and a conversion holds each element at the index it
+was given at. None where the step returns no value for these operands. The
+lengths of segments are a range and no value, and a frozen object's content
+is no part of its handle, so this gives neither; their steps are
+`construction`'s and `objectOp`'s. -/
+def constructionResult (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List CArg)
+    (result : Ty) (args : List Owned) : Option Owned := do
+  let row ← construction (P := Unit) tc name ts cs result
+  match row (args.map Held.owned) with
+  | .finish (.ret [x]) => some x
+  | _ => none
+
 /-- All operands are fetched before either window of a two-window
 operation is written. Keep the window places in operand order. -/
 def operands : List Held → (List Owned → List (Place × Owned) → Row P) → Row P

@@ -7,10 +7,9 @@ import Whitefoot.Concurrency
 # The statements of part L6
 
 The sentences of chapter 9 and of HOST-2 and HOST-3 that state a consequence
-rather than a definition, each written as a closed `Prop` and listed in
-`theorems.txt`. A statement about executions takes `RealizesCalls` and the
-premises other parts owe (`Realize.lean`), each by its name, and holds for
-every input.
+rather than a definition, each written as a closed `Prop`. A statement
+about executions takes `RealizesCalls` and the premises other parts owe
+(`Realize.lean`), each by its name, and holds for every input.
 -/
 
 namespace Kernel

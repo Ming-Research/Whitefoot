@@ -59,21 +59,6 @@ theorem value_of_name {A B : Type} : ∀ {l : List (A × B)}, (l.map (·.1)).Nod
     · exact absurd (List.mem_map.2 ⟨(x, a), ha, (Prod.mk.inj hb).1⟩) hn.1
     · exact value_of_name hn.2 ha hb
 
-/-- What the type at a position carries is in its carried set, and the type is
-no run. -/
-theorem at_position {base : RelSetting} {inp : CarryInputs base} {T : base.Ty} {c : Lifted base.Ty}
-    (h : c ∈ carriedAtPosition base inp T) : inp.isRun T = false ∧ c ∈ carried base inp T := by
-  unfold carriedAtPosition at h
-  split at h
-  · cases h
-  · next hr => exact ⟨Bool.eq_false_iff.2 hr, h⟩
-
-/-- A boundary type that is no run is a position whose limit is judged. -/
-theorem limit_position {base : RelSetting} {inp : CarryInputs base} {ctx : PlaceCtx inp.setting}
-    {x : String} {T : base.Ty} (h : (x, T) ∈ boundaryTypes inp.setting ctx) (hr : inp.isRun T = false) :
-    (x, T) ∈ limitPositions inp ctx :=
-  List.mem_filter.2 ⟨h, by simp [hr]⟩
-
 /-- Where an entry of REL-3's type invariant row comes from: a parameter's own
 type, for a requirement, a parameter's referent, or a result's type. -/
 theorem position_type {σ : RelSetting} {ctx : PlaceCtx σ} {x : String} {c : σ.Carried} {k : PlaceKind}
@@ -169,17 +154,12 @@ theorem carryLimitRejectionDecides : CarryLimitRejectionDecides := by
 theorem boundaryTypesCarry : BoundaryTypesCarry := by
   intro base inp ctx x c k h
   rcases position_type h with ⟨ty, hy, hc | ⟨U, hU, hc⟩⟩ | ⟨hs, ty, hy, hc⟩
-  · obtain ⟨hr, hc⟩ := at_position (inp := inp) (T := ty) hc
-    exact ⟨ty, limit_position
-      (List.mem_append.2 (Or.inl (List.mem_flatMap.2 ⟨(x, ty), hy, List.mem_cons_self⟩))) hr, hc⟩
-  · obtain ⟨hr, hc⟩ := at_position (inp := inp) (T := U) hc
-    refine ⟨U, limit_position
-      (List.mem_append.2 (Or.inl (List.mem_flatMap.2 ⟨(x, ty), hy, List.mem_cons_of_mem _ ?_⟩))) hr, hc⟩
+  · exact ⟨ty, List.mem_append.2 (Or.inl (List.mem_flatMap.2 ⟨(x, ty), hy, List.mem_cons_self⟩)), hc⟩
+  · refine ⟨U, List.mem_append.2 (Or.inl (List.mem_flatMap.2 ⟨(x, ty), hy, List.mem_cons_of_mem _ ?_⟩)), hc⟩
     show (x, U) ∈ ((inp.setting.referent ty).map fun U => (x, U)).toList
     rw [hU]
     exact List.mem_singleton.2 rfl
-  · obtain ⟨hr, hc⟩ := at_position (inp := inp) (T := ty) hc
-    refine ⟨ty, limit_position (List.mem_append.2 (Or.inr ?_)) hr, hc⟩
+  · refine ⟨ty, List.mem_append.2 (Or.inr ?_), hc⟩
     rw [hs]
     exact hy
 
@@ -197,21 +177,21 @@ theorem carriedPositionsDistinct : CarriedPositionsDistinct := by
     · have ht : ty = tz := value_of_name hp hy hz
       subst ht
       rcases hc with hc | ⟨U, hU, hc⟩ <;> rcases hd with hd | ⟨V, hV, hd⟩
-      · exact ⟨ty, (at_position (inp := inp) (T := ty) hc).2, (at_position (inp := inp) (T := ty) hd).2⟩
-      · have he : c ∈ carried base inp ty := (at_position (inp := inp) (T := ty) hc).2
+      · exact ⟨ty, hc, hd⟩
+      · have he : c ∈ carried base inp ty := hc
         rw [href (x, ty) hy V hV] at he
         cases he
-      · have he : d ∈ carried base inp ty := (at_position (inp := inp) (T := ty) hd).2
+      · have he : d ∈ carried base inp ty := hd
         rw [href (x, ty) hy U hU] at he
         cases he
       · have hUV : U = V := Option.some.inj (hU.symm.trans hV)
         subst hUV
-        exact ⟨U, (at_position (inp := inp) (T := U) hc).2, (at_position (inp := inp) (T := U) hd).2⟩
+        exact ⟨U, hc, hd⟩
     · exact absurd (hname hz) (hpr x (hname hy))
     · exact absurd (hname hy) (hpr x (hname hz))
     · have ht : ty = tz := value_of_name hr hy hz
       subst ht
-      exact ⟨ty, (at_position (inp := inp) (T := ty) hc).2, (at_position (inp := inp) (T := ty) hd).2⟩
+      exact ⟨ty, hc, hd⟩
   obtain ⟨T, hc, hd⟩ := hT
   rw [carried_key hc hd h3 h4]
 

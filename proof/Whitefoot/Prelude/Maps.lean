@@ -168,6 +168,10 @@ the identity of a map nor a scan's limit or count is an argument. -/
 structure MapInputs where
   position : MapKey → Fin (2^64) := fun _ => 0
   cost : KeySet → List MapKey → StorageCost := fun _ _ => {}
+  /-- The order in which a release of a map, and a clear, take the values of
+  the entries it holds. Two releases of equal entries, which name the same
+  objects under the same keys, take one order here. -/
+  releases : EntryOrder := {}
 
 inductive ScanStep where
   | next (cursor : Nat)

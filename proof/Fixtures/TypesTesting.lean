@@ -311,6 +311,9 @@ def eqBoundDecls : List (String × Decl) := [("S", { tparams := [.eq], fields :=
 -- An `Array` of constant capacity is `by parts`, a runtime one `no`.
 #guard decideEq (Inventory.of []) [] (sized "Array" u8 4)
 #guard !decideEq (Inventory.of []) [] (Ty.prelude "Array" [u8])
+#guard decideCopy (Inventory.of []) [] (sized "Array" u8 4)
+#guard !decideCopy (Inventory.of []) [] (Ty.prelude "Array" [u8])
+#guard decideDrop (Inventory.of []) [] (Ty.prelude "Array" [u8])
 -- The repair names the first payload field type that is not an equality type.
 #guard match eqVerdict (Inventory.of []) [] (Ty.option f64) with
   | .reject "OP-7" .semantic "operator" _ (some (.eqPart p)) => p == f64

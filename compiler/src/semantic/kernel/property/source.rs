@@ -48,6 +48,7 @@ const COLUMNS: &[Column] = &[
         "Capability",
         &[
             ("yes", "Yes"),
+            ("no", "No"),
             ("by parts", "ByParts"),
             ("by bound", "ByBound"),
             ("-", "NotApplicable"),

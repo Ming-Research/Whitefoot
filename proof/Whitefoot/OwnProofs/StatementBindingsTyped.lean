@@ -562,7 +562,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       unfold beginCapture
       rw [run.2.2.2.1, run.2.2.2.2.1, hfr]
       simp only [hex]
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
     obtain ⟨walks, typed⟩ := (states m reach.2.2.1 run.2.1 st hmem).2 f u ob capture
     have pick : ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m ob t ∧
         ∀ d', BinderNames R m ob d' → d' = some (t, .ref) := by

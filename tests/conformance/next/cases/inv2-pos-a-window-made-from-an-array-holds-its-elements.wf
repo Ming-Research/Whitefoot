@@ -1,0 +1,14 @@
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn whole(w: &Slots<Sealed, 2>) -> result: unit pure {
+  return unit;
+}
+
+fn make(values: Array<Sealed, 2>) -> result: unit pure {
+  let w = slots_from_array::<Sealed, 2>(values: values);
+  whole(w: &w);
+  return unit;
+}

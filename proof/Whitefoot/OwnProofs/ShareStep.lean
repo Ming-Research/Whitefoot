@@ -62,7 +62,7 @@ theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (
       ∀ (val : Valuation) (u : Store), WholeTargets d.R.tc val u d.f.act d.output name := by
   have real := d.reached.1
   have lawful : LawfulCells d.R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
     exact law
   have np : d.R.tc.primitive ty = false := by
     cases eq : d.R.tc.primitive ty with

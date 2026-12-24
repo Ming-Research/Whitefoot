@@ -921,8 +921,9 @@ def rowEstablishedFindings (cells : TypeCells T) (L : Lowered) (st : Strand Pt) 
 selects, for each reference parameter, what `RowTailSelections` states: no
 pending destination; a reference argument, with no referent step among its
 written steps and its holder valid before the call; and one selection, the
-temporary's in the store the row leaves `store`, typed there, that the
-argument resolves to at the event's boundary, freshly at its operand with the
+temporary's in the store the row leaves `store`, a part of the parameter's
+type there or a descriptor word (`RowEdit.selectionPlaced`), that the argument
+resolves to at the event's boundary, freshly at its operand with the
 node's earlier bindings, and after the operands, where the temporary is
 written with the value it keeps. The analysis's state on entry is `input`. -/
 def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m : Machine Pt) (st : Strand Pt)
@@ -950,7 +951,7 @@ def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m 
           | some (.ref p), some v, some s, some now, some source, some prepared =>
             (match v.sel? with
              | some x =>
-               RowEdit.selectionTyped cells store (rt store) t x &&
+               RowEdit.selectionPlaced cells store (rt store) t x &&
                  (resolveFormation c val s f.act [] p).any v.selects &&
                  (RowEdit.fresh c val m.store now (rt now) f.act a.refs p).any v.selects &&
                  (resolveFormation c val source f.act [] p).any v.selects
@@ -1177,7 +1178,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let here := s!"function {fn} node {j}"
       let selected := fun (h : Holder T) (s : Store) (es : List RowEvent) (w : RowSelection T) =>
         selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act (holes h.name) h w &&
-          w.held.qualified cells s (rootTy s) b h.name && w.loc.knownTyped cells val s (rootTy s) f.act
+          w.held.qualified cells s (rootTy s) b h && w.loc.knownTyped cells val s (rootTy s) f.act
       let selections := fun (h : Holder T) (s : Store) (es : List RowEvent) =>
         match s.root? (Root.binding f.act h.name) with
         | some held =>

@@ -1,5 +1,10 @@
 # Part L12 of the Lean model: concurrency and overlap permission
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 500 (L12) models chapter 12 of `spec/next/kernel-spec.md` in the
 library `Whitefoot` of `proof/`: the overlap permission (PAR-1 to PAR-4), the
 order of host effects (HOST-1), starting calls (WAIT-3) and shared objects
@@ -348,11 +353,13 @@ of accumulations of one cell is no conflict, as PAR-1 counts it.
 
 ## One reading
 
-- PAR-1 line 7 and WAIT-3 line 2 say that a member or a starting call's
-  callee "may wait", which no rule defines. The model reads it as WAIT-1's
-  declared kind: a member has no permission when it contains a waiting call
-  or an atomic statement, and a starting call's callee is a waiting function.
-  The conformance cases agree (`wait3-neg-callee-does-not-wait`).
+- PAR-1 line 7 and WAIT-3 line 2 said that a member or a starting call's
+  callee "may wait", which no rule defined. The model read it as WAIT-1's
+  declared kind, and item 1781 wrote that reading into WAIT-1: a member has no
+  permission when it contains a waiting step, which is a waiting call, an
+  atomic statement or a join of a started strand, and a starting call is a
+  waiting call. The conformance cases agree
+  (`wait3-neg-callee-does-not-wait`).
 
 ## An iteration that does not complete
 

@@ -1606,6 +1606,13 @@ structure StateLaws (σ : StateSetting) : Prop where
   (`slotsApart`). -/
   slots_apart : ∀ (a : Owned) (ty : σ.Ty) (sel : SRowSelection) (idx : String → Option Int) (q : LayoutQuery),
     slotsApart σ a ty sel idx q = true
+  /-- L3 lists every field and every payload field of a type among the steps
+  to its parts, so a walk by those steps misses no part a write below an
+  unknown tail may change [STATE-5]. -/
+  steps_fields : ∀ (ty : σ.Ty) (f : String) (i : Nat) (el : σ.Ty), σ.field ty f = some (i, el) →
+    (.field f, el) ∈ σ.partSteps ty
+  steps_payloads : ∀ (ty : σ.Ty) (vn f : String) (i : Nat) (el : σ.Ty), σ.payloadField ty vn f = some (i, el) →
+    (.payload vn f, el) ∈ σ.partSteps ty
   /-- L3 stores a measure in a word inside its value and never as the whole
   value, so a call that writes only a measure leaves the value one of its
   type's range. -/

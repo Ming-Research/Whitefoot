@@ -12,7 +12,8 @@ The walk checks each machine and accumulates the problems of every ready
 frame. A leaf has status 0, only root-strand events and no problems.
 Race freedom follows for prefixes because steps append to the trace.
 For coverage, follow each execution from the start, keeping the walk's
-arrival records equal to the execution's at the same index.
+arrival records equal to the execution's at the same index. The walk
+carries the call results along with those records.
 -/
 
 namespace Kernel

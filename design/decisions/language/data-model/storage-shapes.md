@@ -37,7 +37,9 @@ An operation that moves a boxed window's boundary takes `&b.inner`, while growth
 - rejected: an agent proposed a built-in growth operation for `Ring`; the owner rejected it, because allocation, ordinary window transfers and consuming the emptied backing already express a rebase that keeps the order.
 
 ### decision heap-window-content-stays-in-its-cell
-The content of a cell holding a runtime-capacity form, a `Segments` or a `Paged` is never moved out; the cell's release, or `free_empty` once it is proved empty, reclaims it.
+The content of a cell holding a runtime-capacity form, a `Segments` or a `Paged` is never moved or copied out; the cell's release, or `free_empty` once it is proved empty, reclaims it.
+- rejected: an agent proposed a copy of one cell's content over another's that replaces the target's storage; the overseer rejected it for the owner, because an assignment would then allocate and release storage that nothing in the source shows.
+- rejected: an agent proposed admitting that copy under a proof that the two lengths are equal; the overseer rejected it for the owner, because it adds a proof obligation to one assignment, while copying element by element is already written with ordinary rules.
 - rejected: an agent proposed allowing the unbox of such a content; the owner rejected it, because such a window exists only as a cell's content, so the moved value would need a home that no placement gives, for a capacity not known until it is built.
 
 ### decision a-subscript-reaches-the-shapes

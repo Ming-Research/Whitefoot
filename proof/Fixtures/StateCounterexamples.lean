@@ -52,6 +52,9 @@ new binding, and `WriteGaps` what `WriteKeepsCovered` takes: the parameters
 of the referents still roots, a layout whose parts lie apart, a declared
 write of contents, and captured elements that lie apart; and that a range's
 written version has the part and the content the store has.
+
+A new group of instances goes in a new file under `Fixtures/`, imported by
+`Fixtures.lean`, not at the end of this one.
 -/
 
 namespace StateCounter
@@ -1971,7 +1974,8 @@ hold their elements in one slot sequence. -/
 theorem hi_parts {σ : StateSetting} {arrTy el fieldTy : σ.Ty} (o : Owned) (hsl : σ.slotsPath arrTy = [Layout.slots])
     (hel : σ.element arrTy = some el) (hf : σ.field el "hi" = some (1, fieldTy)) :
     ChangedPlace.partsIn σ false o arrTy { path := [.index "i", .field "hi"] } = (slotNumbers o).map hiAt := by
-  rw [StateProof.HeaderPlaces.partsIn_path (c := { path := [.index "i", .field "hi"] }) rfl
+  show ChangedPlace.partsFrom σ false o arrTy { path := [.index "i", .field "hi"] } = _
+  rw [StateProof.HeaderPlaces.partsFrom_path (c := { path := [.index "i", .field "hi"] }) rfl
     fun x hx => SStep.noConfusion (Option.some.inj hx)]
   have field : ∀ w : Option Owned, wildParts σ false w el [.field "hi"] = [([1], fieldTy)] := by
     intro w
@@ -10868,4 +10872,5 @@ end WholeMeasure
 
 end CallWriteGaps
 
+-- A new group of instances goes in a new file under `Fixtures/`, not here.
 end StateCounter

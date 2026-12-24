@@ -22,6 +22,7 @@ marked or listed outside with its reason; the pass refuses a block left out
 as a whole or put off (`skip`, `pending`). `Whitefoot.lean` imports every
 source file under `Whitefoot/`, and `Fixtures.lean` every one under
 `Fixtures/`.
+`Whitefoot.lean` holds only its import lines and its short header.
 `Whitefoot/coverage.txt` gives that list's format.
 
 `lake exe coverage --show <ID>` prints each line of a rule of the active
@@ -108,6 +109,18 @@ def unimported (rootFile root : String) (files : Array System.FilePath) (why : S
       some s!"{file} is not imported by {rootFile}, {why}"
     else
       none
+
+/-- A problem where `Whitefoot.lean` holds more lines than its header beside
+its imports. The root merges by union, which keeps both sides' lines without
+a conflict, so a branch that edited a long description removed from the root
+would bring all of it back. -/
+def rootProse (root : String) : Array String :=
+  let other := (root.splitOn "\n").filter fun line =>
+    !(words line).isEmpty && (words line).head? != some "import"
+  if other.length ≤ 7 then #[]
+  else #[s!"Whitefoot.lean holds {other.length} lines other than imports, over the 7 of its header: " ++
+    "it only imports its modules (#1802). A merge by union brings back a description " ++
+    "removed from it: restore the header and put your text in the named module's header"]
 
 /-- Why a model's root imports every module in its inventory: the build
 and the axiom check both reach the model through that root. -/
@@ -382,6 +395,7 @@ def main (args : List String) : IO UInt32 := do
         modelUnimported ++
       check rules entries ++ nextListProblems ++
       unimported "Whitefoot.lean" (← IO.FS.readFile "Whitefoot.lean") nextFiles modelUnimported ++
+      rootProse (← IO.FS.readFile "Whitefoot.lean") ++
       unimported "Fixtures.lean" (← IO.FS.readFile "Fixtures.lean") fixtureFiles
         fixtureUnimported ++
       checkNext blocks nextEntries

@@ -139,6 +139,14 @@ _check-unit:
 	@$(MAKE) -C compiler test-unit SHARD="$(SHARD)"
 
 .PHONY: _check-corpus
+# Local ThinLTO costs each hosted Linux part more build than it saves in tests
+# (research/investigations/test-economy/unit-and-receipt-job-costs.md,
+# "ThinLTO off for the corpus parts").
+ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
+ifneq ($(SHARD),all)
+_check-corpus: export CARGO_PROFILE_GATE_LTO := off
+endif
+endif
 _check-corpus:
 	@$(MAKE) -C compiler test-build-corpus
 	@$(TOOLCHAIN_READY)
