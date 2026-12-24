@@ -95,11 +95,10 @@ theorem elements_untyped (i : String → Option Int) (base : Path) (ty : σ.Ty) 
   cases w with
   | none => exact observe_elements_none i base ty
   | some a =>
-    rw [observePath]
-    · rfl
-    · intro el b he _
-      rw [h] at he
-      cases he
+    first
+      | simp [observePath, h]
+      | (unfold observePath; simp [h])
+      | (unfold observePath; split <;> simp_all)
 
 /-- Each word an observation lists is one of the layout of a value it passes,
 and it has another part at that value or below it. -/
@@ -423,13 +422,13 @@ theorem compared_write {parts : List ComparedPart} (hs : ComparedPart.separated 
   rcases separated_pair hs he hf hne with h | h
   · unfold ComparedPart.compatible at h
     simp only [hw, hed, hes, hfd, hne', Bool.not_true, Bool.false_and, Bool.or_self, Bool.false_eq_true,
-      if_false] at h
+      ite_false] at h
     refine ⟨fun hs => ?_, fun hs => ?_⟩
     · simpa [hs] using h
     · simpa [hs] using h
   · unfold ComparedPart.compatible at h
     simp only [hw, hed, hes, hfd, hne'', Bool.not_true, Bool.and_false, Bool.false_and, Bool.or_self,
-      Bool.false_eq_true, if_false] at h
+      Bool.false_eq_true, ite_false] at h
     refine ⟨fun hs => ?_, fun hs => ?_⟩
     · simpa [hs] using h
     · rw [overlaps_comm]
@@ -453,7 +452,7 @@ def stillCompared (st : State σ) (a : ArrivalAt σ) (parts : List ComparedPart)
 parameter `d` passes, it lies in a part of that value. The place a step
 writes is named by a path of fields, payload fields and subscripts, each of
 which names a part (`PartAt`), and a measure is none of these. -/
-def InsideAPart (st : State σ) (a : ArrivalAt σ) (d : FormalReads) (ty : σ.Ty) (h : Held) (p : Place) : Prop :=
+def InsideAPart (a : ArrivalAt σ) (d : FormalReads) (ty : σ.Ty) (h : Held) (p : Place) : Prop :=
   ∀ r b u (at_ : ObservedPart) base, Passes σ d.mode.isSome (captureContents a.store h) ty r b u → at_.path = r →
     physicalObservation h at_ = some base → base.covers p = true → p ≠ base →
     ∃ s el, PartAt σ b u s el ∧ (base.below s).covers p = true
@@ -468,7 +467,7 @@ theorem ownWrite_words (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} 
     {writer : String} {d : FormalReads} {ty : σ.Ty} {h : Held} {p q : Place}
     (hsep : ComparedPart.separated parts = true) (hne : writer ≠ d.parameter)
     (hstill : stillCompared st a parts writer q d ty h = true) (hq : q.covers p = true)
-    (hmode : heldRange h = d.mode.isSome) (hin : InsideAPart st a d ty h p) :
+    (hmode : heldRange h = d.mode.isSome) (hin : InsideAPart a d ty h p) :
     ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h), part.descriptor = true →
       ∀ z, physicalObservation h part = some z → z.overlaps p = false := by
   intro part hpart hd z hz
