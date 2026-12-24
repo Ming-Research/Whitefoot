@@ -114,7 +114,7 @@ theorem trace_eq (c : C) :
   have origin : (prepared c : Machine P).originOf [] = [] := by
     simp [prepared, Machine.originOf, Machine.strand?, Machine.start, Machine.startAt, Strand.origin]
   have record : (prepared c : Machine P).record = true := rfl
-  rw [Machine.emit, if_pos record]
+  rw [Machine.emit, ite_eq_left record]
   show ((startEvents (Code.entryStart c)).map _).toArray = _
   simp only [origin, startEvents, List.map_append, prepared]
   simp

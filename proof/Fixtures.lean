@@ -159,6 +159,9 @@ import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
+import Fixtures.DrainedSteps
+import Fixtures.DrainedStepsMore
+import Fixtures.CleanupCutByOrder
 import Fixtures.FrameReads
 import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
@@ -208,6 +211,7 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.EntryArguments
 import Fixtures.EntryStartTesting

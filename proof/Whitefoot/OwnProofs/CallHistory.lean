@@ -437,7 +437,7 @@ theorem pendingPosition_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : 
           obtain ⟨w, hw⟩ := List.exists_mem_of_ne_nil frames some_
           have newer : a ≠ ([], 0) := fun eq =>
             hd (show a.2 < n by rw [eq]; exact Nat.zero_lt_of_lt (hf w hw))
-          exact if_neg newer
+          exact ite_eq_right newer
         simp [Realized.rootTy, stackRootTy, hn, none_]
       simp only [pendingPosition, typedAt, hnone, Bool.false_and]
     | _ => exact absurd trivial hd
@@ -786,6 +786,7 @@ private def EntriesRecorded (u : Store) (t : History) (s : Store) (a : ActId) : 
     ExitHistory.RootPoints u a (entryName x) r →
     ∃ w, s.root? (.binding a (entryName x)) = some w ∧ w.targets = some ts ∧ w.support = support
 
+omit [DecidableEq Ty] in
 private theorem CalledBy.mono {p q : Store → ActId → Prop} {k l : Prop} {fn : Option Nat} {dests : List Place}
     {rest : List (Frame P)} (h : CalledBy R p k fn dests rest) (weaken : ∀ g ∈ rest, ∀ s, p s g.act → q s g.act)
     (first : rest = [] → k → l) : CalledBy R q l fn dests rest := by
@@ -948,6 +949,7 @@ private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : Running
   simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at typed
   exact typed.1
 
+omit [DecidableEq Ty] in
 private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : Control P} {fn j : Nat}
     {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
     (stays : Strands.ControlStays R.nodeOf fn node ctl)
@@ -1187,6 +1189,7 @@ def StackBelow (R : Realized C P Ty) (now : Store) : Nat → List (Frame P) → 
       (WritesLent R now f.act ((R.nodeOf f.point).map Prod.fst)) ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧
     StackBelow R now f.act.2 fs
 
+omit [DecidableEq Ty] in
 theorem StackBelow.lt {now : Store} {n : Nat} {fs : List (Frame P)} (h : StackBelow R now n fs) :
     ∀ f ∈ fs, f.act.2 < n := by
   induction fs generalizing n with
@@ -1198,6 +1201,7 @@ theorem StackBelow.lt {now : Store} {n : Nat} {fs : List (Frame P)} (h : StackBe
     · exact h.2.1
     · exact Nat.lt_trans (ih h.2.2.2 f hf) h.2.1
 
+omit [DecidableEq Ty] in
 private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
     fs.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) → (∀ g ∈ fs, g.origin = g.act.1) →
     (∀ g ∈ fs, g.act.2 < n) → Calls R now fs → StackBelow R now n fs := by
@@ -1245,6 +1249,7 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent}
 
+omit [DecidableEq Ty] in
 /-- The activations of a stack's frames decrease. -/
 private theorem StackBelow.order : ∀ {now : Store} {n : Nat} {frames : List (Frame P)}, StackBelow R now n frames →
     frames.Pairwise (fun f g => g.act.2 < f.act.2)

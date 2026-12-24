@@ -771,7 +771,7 @@ theorem carriedType_byte {ty : MT} {s : String} (h : carriedType ty = some s) : 
       · simp at byte
         obtain ⟨rfl, rfl⟩ := byte
         rfl
-      · rw [if_neg byte] at h
+      · rw [ite_eq_right byte] at h
         cases h
     | _ => cases h
 

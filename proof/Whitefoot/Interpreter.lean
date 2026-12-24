@@ -1054,7 +1054,7 @@ theorem Machine.start_obj?_none [Code C P] {c : C} {record : Bool} {o : ObjId} :
   dsimp only
   by_cases hs : s = []
   · subst hs
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
     show _ ↔ (Code.entryStart c).objects.length ≤ i
     constructor
     · intro none
@@ -1070,7 +1070,7 @@ theorem Machine.start_obj?_none [Code C P] {c : C} {record : Bool} {o : ObjId} :
         obtain rfl : i = j := (Prod.mk.inj e).2
         rw [List.getElem?_eq_none le] at get
         cases get
-  · rw [if_neg hs]
+  · rw [ite_eq_right hs]
     refine ⟨fun _ => Nat.zero_le _, fun _ => ?_⟩
     cases h : (Machine.start c record : Machine P).obj? (s, i) with
     | none => rfl
@@ -1098,7 +1098,7 @@ theorem Machine.start_objects_mem [Code C P] {c : C} {record : Bool} {o : ObjId}
   cases e
   have get := List.mk_mem_zipIdx_iff_getElem?.mp hx
   refine ⟨i, x, rfl, get, rfl, ?_⟩
-  rw [Machine.start_counts, if_pos rfl]
+  rw [Machine.start_counts, ite_eq_left rfl]
   exact (List.getElem?_eq_some_iff.mp get).1
 
 theorem Machine.start_objects_nodup [Code C P] (c : C) (record : Bool := true) :
@@ -1115,7 +1115,7 @@ theorem Machine.start_acts [Code C P] {c : C} {record : Bool} {a : ActId}
     a.1 = [] ∧ a.2 < ((Machine.start c record : Machine P).counts a.1).acts := by
   obtain ⟨root, le⟩ := EntryStart.of_mem_acts (s := Code.entryStart c) h
   refine ⟨root, ?_⟩
-  rw [Machine.start_counts, if_pos root]
+  rw [Machine.start_counts, ite_eq_left root]
   exact Nat.lt_succ_of_le le
 
 theorem Machine.start_acts_pos [Code C P] (c : C) (record : Bool := true) (o : StrandId) :

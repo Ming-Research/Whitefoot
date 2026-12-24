@@ -72,7 +72,7 @@ theorem origin_reserved {src : StepSource} (inv : FrameStep.Inv a) (step : stepA
 theorem Entered.start (c : C) : Entered (Machine.start c : Machine P) where
   inv := FrameStep.inv_start c
   blank := fun x h => by
-    rw [Machine.start_counts, if_neg]
+    rw [Machine.start_counts, ite_eq_right]
     rintro rfl
     exact h (FrameStep.reservedNil _)
   walks := fun x h => by

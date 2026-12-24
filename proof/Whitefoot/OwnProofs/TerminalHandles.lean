@@ -637,7 +637,7 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       have some_ := List.count_pos_iff.mpr ho
       rw [Machine.start_handles] at some_
       obtain ⟨i, rfl, lt⟩ := (Code.entryStart_formed (P := P) R.code).known o (List.count_pos_iff.mp some_)
-      rw [Machine.start_counts, if_pos rfl]
+      rw [Machine.start_counts, ite_eq_left rfl]
       exact lt
   · intro x y src pathx inv step
     have here : R.Reached x := ⟨reach.1, reach.2.1, pathx, reach.2.2.2⟩

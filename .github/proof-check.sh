@@ -60,6 +60,14 @@
 # than 300 s past its budget: a build that is slow is reported by its budget
 # before it is stopped, however large the rebuild.
 #
+# The build stage is `lake build --wfail`: a warning of any module fails it,
+# a module not rebuilt included, since Lake replays the log it kept for one.
+# No linter is turned off for it.
+#
+# A build with nothing restored and no estimate may take as long as a whole
+# model takes, so its stage is given at least 2400 s whatever the workflow's
+# limit (research/investigations/test-economy/ci-check-reporting.md).
+#
 # The build stage's label, and the row of the budget table it is held to,
 # follow what the build starts from; how much of the model a restored build
 # rebuilds sets its budget and a class, `narrow` or `wide`, that LOGDIR/build-class
@@ -187,6 +195,8 @@ sources=$here/proof-sources.pl
 build_label=proof-build
 build_class=cold
 build_estimate=
+# The least seconds the build stage is given, where the start has one.
+build_floor=
 if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     pruner=$here/proof-cache.pl
     [ -f "$pruner" ] || pruner=$PWD/.github/proof-cache.pl
@@ -216,6 +226,7 @@ else
     [ "$cold" = unknown ] || read -r _ _ _ _ cold_estimate <<< "${cold%%$'\n'*}"
     if [ "$cold_estimate" = - ]; then
         build_label=proof-build-unestimated
+        build_floor=2400
         echo "proof-check: nothing restored and no usable module timings kept; the build runs as $build_label"
         [ "$cold" = unknown ] || echo "proof-check: ${cold#*$'\n'}"
     else
@@ -227,7 +238,7 @@ fi
 echo "$build_class" > "$logs/build-class"
 stages=(
     "proof-coverage lake exe coverage"
-    "$build_label lake build"
+    "$build_label lake build --wfail"
     "proof-theorems lake exe theorems"
     "proof-conformance lake exe conformance"
     "proof-runs lake exe runs"
@@ -251,8 +262,11 @@ for stage in "${stages[@]}"; do
     if [ "$label" = "$build_label" ]; then
         build_start=$(perl -MTime::HiRes=time -e 'printf "%.6f", time')
         limit_option=(env WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET=300)
-        [ -z "${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}" ] \
-            || limit_option+=("WHITEFOOT_CHECK_TIMEOUT=$WHITEFOOT_PROOF_BUILD_TIMEOUT")
+        build_limit=${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}
+        if [ -n "$build_floor" ]; then
+            [ "${build_limit:-${WHITEFOOT_CHECK_TIMEOUT:-1800}}" -ge "$build_floor" ] || build_limit=$build_floor
+        fi
+        [ -z "$build_limit" ] || limit_option+=("WHITEFOOT_CHECK_TIMEOUT=$build_limit")
     fi
     [ -z "$no_build" ] || unbuilt_stages="$unbuilt_stages $label"
     # The build's estimate scales the budget of a scaled row (run-check.pl).
