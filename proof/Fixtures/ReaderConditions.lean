@@ -144,6 +144,13 @@ theorem acc_none {Q : Type} (J : Judges Q) (serves : Serves) (i : Nat) {uses : L
     simp only [List.foldl_cons, other, ↓reduceIte]
     exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
 
+theorem run_acc_none {Q : Type} (J : Judges Q) {ms : List (Member Q)}
+    (h : ∀ m ∈ ms, ∀ a ∈ m.accesses, a.use.cell? = none) (i : Nat) : (SiteView.run ms).acc J i = none := by
+  refine acc_none J .statements i (uses := ms.flatMap fun m => m.accesses.map (·.use)) fun u hu => ?_
+  obtain ⟨m, hm, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hu
+  exact h m hm a ha
+
 /-- The first overlap case's site. -/
 theorem case_site {s : SourceSite} {pt : SourcePt} (h : overlapCaseCode.siteAt pt = some s) :
     s = { fn := "main", first := [2], count := 2 } :=
@@ -158,7 +165,7 @@ theorem case_views : ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.judge
     simp only [pointViews, here]
   refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_⟩
   rw [view]
-  exact acc_none _ _ i (by decide +kernel)
+  exact run_acc_none _ (by decide +kernel) i
 
 /-- The same views, each without its first member. -/
 def shortViews (pt : SourcePt) : SiteView SitePlace :=
