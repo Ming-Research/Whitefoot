@@ -62,6 +62,11 @@ which the two differ, and those of a contradictory state.
    51516758077, 15.9 of 16 GB used in the second); with one set of literals
    and no split Firn finished (51518430451). 23 conditions of the corpus were
    decided only by such a split; the active checker admits all 23.
+   They are in four cases: `op16-pos-struct-enum-array-run`,
+   `const2-pos-whole-value-operands`, `x-nominal-bool-ops-run` and
+   `ent3-neg-bool-origin-band-member-written`. Halo and Snowghost have none
+   (runs 51515338919 and 51516758077, which split); Firn did not finish with
+   the split, so it has no count.
 
 With the three changes, the trial's own for the first, the 1114 tests of the new checker and the draft's
 rules pass, and all 3017 entries of the verdict ledger reach their targets
@@ -73,3 +78,22 @@ The ledger's conditions are still answered by the active checker. Once the
 new judgment answers them, 44 entries whose target is accept or run hold a
 condition the basis decides; 11 of these have a ready line in
 [READY-LINES.jsonl](READY-LINES.jsonl).
+
+## A combination whose parts are all known
+
+With no split, the basis admits a combination that the active checker
+rejects as decided. Run 51523717048, commit 5de823bc0, judged six programs
+under both:
+
+| Condition | What is known | Active checker | New basis |
+| --- | --- | --- | --- |
+| `band(p, q)` | `p` and `q` true | decided true | admits |
+| `band(a, b)`, `a` and `b` comparisons | requirements that give both | decided true | admits |
+| `bor(p, q)` | `p` and `q` false | decided false | admits |
+| `band(p, q)` | inside `if band(p, q)` | decided true | admits |
+| `both`, bound to `band(p, q)` | inside `if both` | decided true | admits |
+| `band(p, q)` | `p` false | decided false | decided false |
+
+None of the first five forms showed among the conditions the comparison
+above paired, where the active checker decides one condition the new one
+admits, and that one for a contradictory state.
