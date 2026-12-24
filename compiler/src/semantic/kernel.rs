@@ -34,6 +34,8 @@ mod sharing_tests;
 pub(crate) mod sources;
 #[cfg(test)]
 pub(crate) mod stand_in;
+#[cfg(test)]
+pub(crate) mod trial_conditions;
 pub(crate) mod state;
 #[cfg(test)]
 pub(crate) mod tallies;

@@ -25,6 +25,7 @@ mod rejection_texts;
 mod relation_formation;
 mod restated_requirement;
 mod shortcut_study;
+mod trial_conditions;
 mod split_advice;
 mod split_advice_corners;
 mod wait_sites;

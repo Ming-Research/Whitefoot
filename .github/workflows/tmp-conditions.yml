@@ -1,0 +1,51 @@
+# A trial of the condition judgment beside the active checker; removed before the merge.
+name: tmp-conditions
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  WHITEFOOT_CHECK_TIMEOUT: 2400
+
+jobs:
+  trial:
+    name: Conditions over ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [cases, firn, halo, snowghost]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare the pinned source
+        if: matrix.target != 'cases'
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+        run: |
+          case "${{ matrix.target }}" in
+            firn) pin=firn-test ;;
+            halo) pin=halo-e2e ;;
+            *) pin=snowghost ;;
+          esac
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source "$pin")" >> "$GITHUB_ENV"
+      - name: Judge the conditions
+        run: |
+          targets="${{ matrix.target }}"
+          if [ "$targets" = cases ]; then targets='conformance next programs'; fi
+          failed=0
+          for target in $targets; do
+            WHITEFOOT_TRIAL_TARGET=$target perl .github/run-check.pl "trial-$target" cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::trial_conditions::conditions_beside_the_active_checker -- --exact --ignored --nocapture || failed=1
+          done
+          exit $failed
