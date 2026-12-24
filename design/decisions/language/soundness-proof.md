@@ -349,6 +349,10 @@ The Lean model's loop-header summary of part L4 holds only what the header's bac
 L12's statements that overlap keeps the in-order result take the members' facts of every execution taking no more sites, in any order; race freedom takes only the execution at hand.
 - rejected: an agent proposed asking the facts of the execution at hand alone and proving that they survive reordering; the architect rejected it for the owner, because moving a member's whole run alone to another start would take thousands more lines, by a guess, and delay the reordering proof.
 
+### decision lean-result-comparisons-assume-no-stuck-strand
+L12's statements that overlap keeps the in-order result assume that no strand is stuck in any execution they compare, which the safety theorem concludes.
+- rejected: an agent proposed asking only that a member's copy hold nothing or what its cell can hold; the architect rejected it for the owner, because the typing proof would get a new obligation and it might exclude legitimate programs.
+
 ### decision lean-serial-comparison-removes-one-nesting-level-at-a-time
 L12 compares a serial overlapped execution with the in-order one through choices that each overlap one level of nesting less.
 - rejected: an agent proposed relating every overlapped site to none at once, the facts asked only of the same choice; the architect rejected it for the owner, because the relation would follow a chain of nested starters, five parts would handle nesting and an error would be likelier.
