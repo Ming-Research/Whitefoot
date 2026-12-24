@@ -152,7 +152,7 @@ value of each of realization's fit clauses, by name. -/
 def writesAndFits (L : Lowered) (pt : Pt) : Option (Bool × List (String × Bool)) := do
   let (m, f, .ok store es ctl) ← stepAt L pt | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
-  return (writesMatchSources c (stepStoreBefore L m) (RowEvent.accesses es) a node.evs ctl,
+  return (writesMatchSources (keyWidths Sym.own) c (stepStoreBefore L m) (RowEvent.accesses es) a node.evs ctl,
     [("fitsAfter", fitsAfter c store f.act a node.evs ctl.pendingDest),
      ("pendingFit", pendingFit c store a node.evs ctl.pendingDest),
      ("retFits", retFits c ctl), ("openStateFit", openStateFit c m.store store f.act node ctl)])
@@ -6824,7 +6824,7 @@ def updateAccessChecks : Option (List Bool × List Bool) := do
   let (m, f, .ok _ evs ctl) ← stepAt updateRuns.low (0, 2) | none
   let some (c, st, node) := nodeAt? cells updateRuns.low.prog updateRuns.low.pr 0 2 | none
   let [a, b] := RowEvent.accesses evs | none
-  let expected := nodeAccesses c st node.evs
+  let expected := nodeAccesses (keyWidths (valOf [] f.act)) c st node.evs
   let [_, second] := expected | none
   guard (a.kind == .consume && a.updateTarget && b.kind == .consume && !b.updateTarget &&
     a.place != b.place && ctl.pendingDest == [a.place])
@@ -8600,7 +8600,7 @@ def coverWriteCheck (L : Lowered) : Option (Bool × Bool) := do
     refValid (m.afterRow st.id before pre).trace r &&
     h.targets.any fun l => locHolds cells v before f.act l [q] none)
   guard (accessesMatch cells v m.store (stepStoreBefore L m) f.act ctl.pendingDest (RowEvent.accesses evs)
-    (nodeAccesses c input node.evs))
+    (nodeAccesses (keyWidths v) c input node.evs))
   return (w.place == x, refValid (m.afterRow st.id store evs).trace r)
 
 #guard premisesHold writeThroughCover && entryTakesNothing writeThroughCover.prog

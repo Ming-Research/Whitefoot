@@ -244,71 +244,18 @@ private def bumpDecl := fnText "bump(slot: &u64) -> made: u64 writes(slot)" ["se
 /-! ## An element of a run a loop carries to its next header
 
 The reference comes to the header from before the loop and from its body, each
-time as an element of a run formed there. The header's summary, which
-`headerOf` leaves out for a reference the loop binds again, is given here from
-the paths before the loop [REF-1]; at each arrival the run and the offset it
-names are the ones the reference was bound with [STATE-5]. -/
+time as an element of a run formed there, so the header knows it as the
+reference it brings, below the array both runs are of [REF-1]. -/
 
 private def carried := program "" (["let v = array_filled::<u64, 3>(value: 1_u64);", part, "let slot = &part^[0_u64];", "for (i in 0_u64..2_u64) {",
   "  set slot^ = 9_u64;", "  let other = &v[0_u64..2_u64];", "  set slot = &other^[0_u64];", "}", "let a = v[1_u64];", "let b = v[0_u64];",
   "let c = v[2_u64];", "let d = c;"].map ("  " ++ ·))
 
-private def carriedSlot := binderName "slot" [2]
-
-/-- `carried`'s code with the summary, and the inputs its header reads: the
-offsets, the runs, and the reference itself. -/
-private def summarized (tree : Tree) :
-    SrcCode (sourceStateSettingOf (typeDeclsOf tree)) × List (List String × List String × List String) :=
-  let c := symOf tree
-  let states := Kernel.statesOf c srcDerives
-  let found := c.table.map fun (q, i) => match i with
-    | .header e acts h =>
-      match states.lookup e with
-      | some (before : State (sourceStateSettingOf (typeDeclsOf tree))) =>
-        let st := before.applyAll acts
-        let ts := ((st.rootVer carriedSlot).map (st.targetsOf st.nodes.length)).getD []
-        let h := { h with summaries := [(carriedSlot, ts)] }
-        let names := h.selectorNames st carriedSlot ts
-        ((q, Into.header e acts h), [(names.1, names.2, h.summaryName carriedSlot :: h.choiceNames st carriedSlot ts)])
-      | none => ((q, i), [])
-    | i => ((q, i), [])
-  ({ c with table := found.map (·.1) }, found.flatMap (·.2))
-
-/-- What fails along the run, each arrival at the header given the run
-`runs` names in the store before it. -/
-private def carriedProblems (runs : Bool → String) : List String :=
-  match treeOf carried with
-  | none => ["not parsed"]
-  | some tree =>
-    let (c, inputs) := summarized tree
-    let src := readSource tree
-    let code : SourceCode := { source := src, params }
-    let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
-      { src, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
-    let supplied := fun (k : FactsCarry) (m : Machine SourcePt) =>
-      k.wits.map fun (act, w) =>
-        let at_ := (stepArrivals k.prev m).any fun a => a.frame.act == act && a.frame.point.pos == [3] && a.frame.point.phase == 2
-        if !at_ then (act, w) else
-        let get := fun x => m.store.get? (Place.binding ([], 0) x)
-        let was := fun x => k.prev.store.get? (Place.binding ([], 0) x)
-        let own := inputs.flatMap fun ((offsets, parents, slots) : List String × List String × List String) =>
-          offsets.map (·, some (.owned (.int 64 false 0))) ++ parents.map (·, was (runs (w.last.phase == 3))) ++ slots.map (·, get carriedSlot)
-        (act, { w with own := (own.filterMap fun (x, h) => h.map (x, ·)) ++ w.own.filter fun p => own.all (·.1 != p.1) })
-    let ended := match machines code with
-      | [] => ["no start"]
-      | m :: rest => (rest.foldl (init := factsStart F m) fun k next =>
-          factsFrom F k.records (supplied k next) k.problems (stepArrivals k.prev next) next).problems.map
-            fun (p : FactsProblem) => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
-    problem (inputs.length == 1) "no header" ++ ended.take 3 ++ codeProblems params src c srcDerives
-
-private def runBefore (next : Bool) : String := if next then binderName "other" [3, 0, 1] else binderName "part" [1]
-
-#eval (do
-  let bad := ranTo carried ++ carriedProblems runBefore
-  unless bad.isEmpty do throw (IO.userError ("a carried element:\n" ++ "\n".intercalate bad)) : IO Unit)
-#guard endHolds carried "a" [4] 9 && endHolds carried "b" [5] 9 && endHolds carried "c" [6] 1
--- With the run of the first arrival kept at the next, the state is not the run's.
-#guard !(carriedProblems fun _ => runBefore false).isEmpty
+#eval report "a carried element" [
+  { what := "written in the loop", text := carried, holds := [("a", [4], 9), ("b", [5], 9), ("c", [6], 1)] }]
+-- The state after the loop does not hold the old value of an element a visit
+-- may have written.
+#guard (derivedValues carried [5] "a" [1]).isEmpty && (derivedValues carried [6] "b" [1]).isEmpty
 
 /-! ## An element of a range step -/
 
