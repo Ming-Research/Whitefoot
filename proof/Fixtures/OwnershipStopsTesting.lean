@@ -191,6 +191,19 @@ def assignsAtSubscript (moved : String) : Lowered :=
           nd [.scopeExit [["a", "i", "j"]]] [5],
           nd [retStatus 0] []] }] }
 
+/-- An owned selection of variant 0 of an `Either`, whose field it binds as
+the window `w`, and a read of `w.len` in the same node. The value `v` that `e`
+holds may be of the other variant, whose field is a word. -/
+def selectsThenReads (v : Owned) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("e", "Either", .own), ("w", "Slots<u8>", .own)],
+        nodes := [
+          nd [.init "e" (.leaf (lit v))] [1],
+          nd [.select (mv (B "e")) 0 [("w", 0)] [], .read (at_ "w" [.measure Layout.len]), .scopeExit []] [2],
+          nd [.scopeExit [["e", "w"]]] [3],
+          nd [retStatus 0] []] }] }
+
 def suspects : List (String × Lowered) :=
   [("a read-only header, a block that assigns the state", assignsState true),
    ("a read-only header, a block that updates the state", updatesState true),
@@ -204,7 +217,8 @@ def suspects : List (String × Lowered) :=
    ("a read-only handle, a write through another reference", writesThrough true "SharedRead"),
    ("a read-only header, a block that consumes the state", consumesState true),
    ("an update of the binding an argument's subscript reads", updatesSubscript "i"),
-   ("an assignment that moves its own subscript's binding", assignsAtSubscript "i")]
+   ("an assignment that moves its own subscript's binding", assignsAtSubscript "i"),
+   ("a selection of a variant the value does not hold", selectsThenReads (.agg false 1 (Parts.ofList [some (u 7)])))]
 
 /-- The same programs without the fault. -/
 def sound : List (String × Lowered) :=
@@ -212,7 +226,8 @@ def sound : List (String × Lowered) :=
    ("result received", callsForBox true (some "x")), ("start", startsForBox true),
    ("read-only handle", readsState), ("callee writes", passesState false), ("writes through", writesThrough false),
    ("consumes", consumesState false), ("updates another", updatesSubscript "j"),
-   ("assigns another", assignsAtSubscript "j")]
+   ("assigns another", assignsAtSubscript "j"),
+   ("selects the variant held", selectsThenReads (.agg false 0 (Parts.ofList [some (storage 0 0 0 [])])))]
 
 /-- The codes stuck for a reason of chapter 7's that miss no premise. -/
 def stuckWithPremises (codes : List (String × Lowered)) : List String :=
@@ -227,7 +242,7 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
 -- The faultless programs meet every premise and stop nowhere, so a suspect
 -- fails for its fault alone.
 #eval expectEq "the faultless programs" (sound.map fun (_, L) => ((OwnStops.stop L).map (·.1), missed L))
-  (List.replicate 11 (none, []))
+  (List.replicate 12 (none, []))
 
 -- Each suspect is stuck where its fault says.
 #eval expectEq "the suspects' stops" (suspects.map fun (_, L) => (OwnStops.stop L).map fun (why, site) =>
@@ -238,7 +253,7 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
    some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
    some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.row),
    some (noConsumption, reprStr StopSite.row), some (noRead, reprStr StopSite.row),
-   some (noRead, reprStr StopSite.row)]
+   some (noRead, reprStr StopSite.row), some (noRead, reprStr StopSite.row)]
 
 -- One premise alone refuses each suspect, so without it the suspect is a
 -- counterexample.
@@ -246,7 +261,7 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
   [["HeadersMatchTheirStatements"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"], ["resultsReceived"],
    ["resultsReceived"], ["resultsReceived"], ["readOnlyStatesKept"], ["readOnlyStatesKept"],
    ["readOnlyStatesKept"], ["readOnlyStatesKept"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"],
-   ["programPlacesNamed"]]
+   ["programPlacesNamed"], ["RowsAttemptTheirNode"]]
 
 -- A code a premise refuses is stuck and not listed.
 #eval expectNone "a refused code listed" (stuckWithPremises [("reads a missing binding", readsMissing)])
