@@ -318,6 +318,7 @@ import Whitefoot.ConcurrencyProof.MemberHolders
 import Whitefoot.ConcurrencyProof.MemberInTurn
 import Whitefoot.ConcurrencyProof.MemberOutside
 import Whitefoot.ConcurrencyProof.MemberSharedHandles
+import Whitefoot.ConcurrencyProof.MemberLastEnds
 import Whitefoot.ConcurrencyProof.MemberWords
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
