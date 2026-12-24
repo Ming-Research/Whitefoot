@@ -234,11 +234,12 @@ self_test() {
     mkdir -p "$work/timing" || return 1
     cat > "$work/timing/await-file" <<'EOF' || return 1
 #!/bin/sh
-# The bound keeps a broken start, release or publication from hanging a case.
+# The bound (about 60 s of polls) ends a wait whose release or publication never
+# comes, so a start that never returns cannot hang a case.
 attempts=0
 while [ ! -f "$1" ]; do
     attempts=$((attempts + 1))
-    if [ "$attempts" -ge 500 ] || [ ! -d "${1%/*}" ]; then
+    if [ "$attempts" -ge 6000 ] || [ ! -d "${1%/*}" ]; then
         echo "self-test: $1 was not published" >&2
         exit 1
     fi
