@@ -261,6 +261,9 @@ def anyStepHolds (c : Script) (env : Env) : Bool :=
 #guard [frozenLastHandle, closeDuringStatement, twoHandlesInOne, twoClaims, guardOnWord true, waitsForHost,
   discardsResult, tailReleases, statementEndsState, wordInFrozen, claimsOtherPart].all (anyStepHolds · {})
 #guard anyStepHolds waitsForHost (terminatedAfter 1)
+-- The host's termination may come between an object's end of life and the
+-- release of its root.
+#guard [flatRelease, nestedRelease].all (anyStepHolds · (terminatedAfter 0))
 
 -- A strand ends the execution where another owes a cleanup.
 #guard (openStates cutInCleanup takeAll).any fun m =>
