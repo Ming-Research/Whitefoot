@@ -626,7 +626,7 @@ namespace ControlWalk
 
 open StepWalk (noLife_of_nil admitted_of_nil found_id goto_pending goto_id goto_resultRelease
   counts_emit lifecycleWrite_counts fixedArgs fixedExit fixedExits stillArgs stillExit
-  stillExits testReads_claim)
+  stillExits testReads_claim evalTest_reads)
 
 variable [Code C P] {c : C} {env : Env} {s : StrandId} {R : Machine P → Machine P → Prop}
   {a m n : Machine P} {st x : Strand P} {es : List Effect}
