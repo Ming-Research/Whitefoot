@@ -680,9 +680,9 @@ inductive WindowChange where
 /-- Whether a call keeps a reference at `t` into the window at `x` whose
 filled slots it may change as `k` says. A window row that removes elements,
 applied itself (`Body.rowCalls`), ends every reference, whatever bound still
-holds after it; the call of a function whose row may remove them keeps the
-references whose bound the state after the call proves, as `insert_at`'s and
-a function's insertion do. A reference with no bound here (`windowBounds`)
+holds after it; a split and the call of a function whose row may remove them
+keep the references whose bound the state after them proves, as `insert_at`'s
+and a function's insertion do. A reference with no bound here (`windowBounds`)
 ends. -/
 def callKeeps (c : Ctx Ty) (st : AState Ty) (k : WindowChange) (x t : Loc Ty) : Bool :=
   let bounds := windowBounds st x t
@@ -717,7 +717,7 @@ def windowChanges (c : Ctx Ty) (writes : List (RPlace Ty)) : List (RPlace Ty × 
       | _, _ => none
     | _ => none
 
--- spec OP-10 ce795b73b8f021ca
+-- spec OP-10 ed74d12699b464b8
 -- spec REF-1 19eaeb6f1ea9abc7
 /-- A call's events: its owned operands are used in order and its reference
 arguments are resolved and checked, a bare reference variable passing that
@@ -730,12 +730,12 @@ directly or through a reference to it, is [OWN-11]'s rejection. Where the row
 may remove elements of a window or insert them among its filled slots
 (`windowChanges`), a reference into the window stays valid only where the
 state the call leaves proves the bound it was formed under, its
-postconditions included, as `insert_at`'s result facts do; where the call
-applies a window row itself that removes elements, every reference into the
-window ends, as at an end take (`popStep`); a row that only places elements at
-the end keeps it [OP-10]. `callKeeps` decides this for a reference that may
-lie in the window's slots (`intoWindow`). The result binds `dest`, a write of
-the whole binding. -/
+postconditions or a split's result facts included, as `insert_at`'s are; where
+the call applies another window row itself that removes elements, every
+reference into the window ends, as at an end take (`popStep`); a row that only
+places elements at the end keeps it [OP-10]. `callKeeps` decides this for a
+reference that may lie in the window's slots (`intoWindow`). The result binds
+`dest`, a write of the whole binding. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
     (dest : Option String) : AState Ty × List OwnRejection :=
   let (st, rs) := args.foldl (fun (s, rs) a =>

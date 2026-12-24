@@ -668,23 +668,38 @@ namespace TypeRange
 def u8 : T := .int 8 false
 def l8 (z : Int) : Term := .lit 8 false z
 
-def fork : St :=
-  (stateAtEntry stSetting (sig [("x", u8, false), ("y", u64, false), ("z", u64, false)])).applyAll
+/-- The stand-in's least bound of a form, or a smaller one a relation states
+of the form itself: the stand-in reads single values' intervals alone, and
+here the margin rests on `result - x <= 0`. -/
+def least (fs : List Rel) (F : Term) : Option Int :=
+  (IntervalTheory.sup RelProbe.setting fs F).map fun c =>
+    (fs.flatMap (Rel.asBounds RelProbe.setting)).foldl (fun c l =>
+      if (Term.lin RelProbe.setting F).any (·.sameAtoms l) then min c (-l.k) else c) c
+
+def withLeast : StateSetting := { stSetting with theorySup := least }
+abbrev Sl := State withLeast
+
+def entrySig : EntrySig withLeast :=
+  { fn := "f", params := ([("x", u8, false), ("y", u64, false), ("z", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "y", "z"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def fork : Sl :=
+  (stateAtEntry withLeast entrySig).applyAll
     [.read "vx" "x" [], .read "vy" "y" [], .read "vz" "z" [], .row "c" "<" ["vy", "vz"] T.bool]
 
 /-- `x = most(x)`, whose result is at most `bound` and at most its argument. -/
-def arm (truth : Bool) (bound : Int) (result : String) : St :=
+def arm (truth : Bool) (bound : Int) (result : String) : Sl :=
   let taken := fork.applyAll [.branch "c" truth result]
-  let call : CallInfo stSetting :=
+  let call : CallInfo withLeast :=
     { callee := "most",
       contract := { params := ["a"], result := "result", requires := [],
                     ensures := [{ route := none, body := .rel (.cmp .le (n "result") (n "a")) },
                                 { route := none, body := .rel (.cmp .le (n "result") (l8 bound)) }] },
       ctx := { params := [("a", u8)] }, values := [("a", "vx")], result, resultTy := u8, site := "call " ++ result }
-  (callContinuation stSetting taken call).applyAll [.write "x" [] (.value result) (result ++ " x")]
+  (callContinuation withLeast taken call).applyAll [.write "x" [] (.value result) (result ++ " x")]
 
-def joined : St := join stSetting "J" fork [arm true 5 "r1", arm false 7 "r2"]
-def atMost (z : Int) : Bool := derives joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (l8 z))) none)
+def joined : Sl := join withLeast "J" fork [arm true 5 "r1", arm false 7 "r2"]
+def atMost (z : Int) : Bool := IntervalTheory.derives withLeast joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (l8 z))) none)
 
 #guard fork.WellFormed && joined.WellFormed && joinFormed "J" fork [arm true 5 "r1", arm false 7 "r2"]
 #guard fork.facts.any fun f => f.source == .type && f.stated.names.contains "vx"
@@ -693,7 +708,7 @@ def atMost (z : Int) : Bool := derives joined (.holds .localInvariant 0 (.rel (.
 above also takes the arms one by one, so it does not show the record. -/
 def records (z : Int) : Bool :=
   joined.facts.any fun f => f.source == .join && match f.stated with
-    | .rel r => (r.asBounds stSetting.toRelSetting).any fun l =>
+    | .rel r => (r.asBounds RelProbe.setting).any fun l =>
         l.k == -z && match l.terms with
           | [(.name _, 1)] => true
           | _ => false

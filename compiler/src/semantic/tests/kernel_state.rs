@@ -2787,22 +2787,43 @@ fn a_fixed_measure_below_a_value_is_its_constant() {
     });
 }
 
-/// [STATE-2] a window's length, wherever it is read, has the window's
-/// capacity at the same version beside it, which bounds it; a runtime
-/// array's length has none.
+/// [STATE-2, TYPE-12] a measure wherever it is read has beside it, at the same
+/// version, the measure of the same value that bounds it: a window's length
+/// and head the capacity, a page count the length. A runtime array's length
+/// has none.
 #[test]
-fn a_length_has_a_capacity_beside_it_only_in_a_window() {
+fn a_measure_has_the_measure_that_bounds_it_beside_it() {
     let items = "fn filled(row: &Slots<u64, 4>, cells: &Box<Array<u64>>) -> r: u64 reads(row), reads(cells) {\n  let n = row^.len;\n  let m = cells^.inner.len;\n  return n;\n}\n";
     with_state_of(items, "filled", |kept, state| {
         let n = bound(kept, state, 0);
         let m = bound(kept, state, 1);
-        let capacity = state.capacity_beside(n).expect("a value");
+        let capacity = state.bound_beside(n).expect("a value");
         assert_eq!(
-            capacity.map(|capacity| state.node(capacity).clone()),
-            Some(Node::Constant(4)),
+            capacity.map(|(measure, capacity)| (measure, state.node(capacity).clone())),
+            Some((CheckedMeasure::Length, Node::Constant(4))),
             "row^.cap beside row^.len"
         );
-        assert_eq!(state.capacity_beside(m).expect("a value"), None, "cells^.inner.len");
+        assert_eq!(state.bound_beside(m).expect("a value"), None, "cells^.inner.len");
+    });
+    let items = "fn counted(ring: &Ring<u64>, paged: &Paged<u64>) -> r: u64 reads(ring), reads(paged) {\n  let head = ring^.head;\n  let cap = ring^.cap;\n  let pages = paged^.pages.len;\n  let len = paged^.len;\n  return head;\n}\n";
+    with_state_of(items, "counted", |kept, state| {
+        let [head, cap, pages, len] = [0, 1, 2, 3].map(|at| bound(kept, state, at));
+        assert_eq!(
+            state.bound_beside(head).expect("a value"),
+            Some((CheckedMeasure::Head, cap)),
+            "ring^.cap beside ring^.head"
+        );
+        assert_eq!(state.bound_beside(cap).expect("a value"), None, "ring^.cap");
+        assert_eq!(
+            state.bound_beside(pages).expect("a value"),
+            Some((CheckedMeasure::Pages, len)),
+            "paged^.len beside paged^.pages.len"
+        );
+        let capacity = state.bound_beside(len).expect("a value");
+        assert!(
+            matches!(capacity, Some((CheckedMeasure::Length, _))),
+            "paged^.cap beside paged^.len: {capacity:?}"
+        );
     });
 }
 

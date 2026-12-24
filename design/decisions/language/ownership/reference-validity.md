@@ -35,6 +35,10 @@ A call of `take_back` or `remove_at` ends every reference into its window formed
 - rejected: an agent proposed keeping a reference across `take_back` where its index is proved below the new length; the overseer rejected it for the owner, because each use asks one more proof, while forming the reference again costs nothing at run time.
 - rejected: an agent proposed also keeping the references below the index `remove_at` removes; the overseer rejected it for the owner, because the call moves the later elements, so the rule and its proof grow.
 
+### decision a-split-keeps-the-references-before-it
+A `split_off` keeps each reference into its source whose bound is proved in the state after it, as a user call does, and ends every other.
+- rejected: an agent proposed ending every reference into the source, as `take_back` does; the owner rejected it, because the elements before the split do not move, and an accepted program would have to form its reference again.
+
 ### decision call-protects-only-own-target
 A reference passed to a call is protected only from content writes at or below its own target, and another argument's destructive write to an ancestor still invalidates it.
 - rejected: an agent proposed exempting every reference passed to a call from invalidation after the call; the owner rejected it, because one argument can replace an ancestor while another, unused argument names its destroyed descendant.
