@@ -211,7 +211,7 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : 
   have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, Kept r.writeHolding k := by
     intro k hk
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
-    exact ⟨fun _ => rfl, by rintro _ ⟨⟩ o root; cases root, fun _ e => nomatch e⟩
+    exact ⟨fun _ => rfl, (by rintro _ ⟨⟩ o root; cases root), fun _ e => nomatch e⟩
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -887,7 +887,7 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
         simp only [List.nil_append, List.cons_append, List.cons.injEq] at split
         obtain ⟨rfl, rfl, rfl, _⟩ := split
         have idle : Idle (.access { kind := .write, place := r }) := idle_access away.1 away.2
-        exact ⟨.idle idle (by rintro _ ⟨⟩ o _; exact .inr ⟨_, _, owes⟩) fun _ e => nomatch e, .inl idle⟩
+        exact ⟨.idle idle (by rintro _ ⟨⟩ o _; exact .inr ⟨_, _, owes⟩) (fun _ e => nomatch e), .inl idle⟩
       | d :: d' :: d'' :: pre, split => simp at split
   | drop act =>
     simp only [pendingStep] at raw
