@@ -10,7 +10,7 @@ import Whitefoot.Reachability
 A step gives a handle only by a creation, a share or the beginning of an
 atomic statement (`HandlesNotMade`). `Standing K` says that every handle a
 machine's store or a result still to be joined holds satisfies `K`, and that
-no outcome the host has delivered holds one. `standing_step` carries it over
+no outcome the host has delivered holds one. `Standing.step` carries it over
 one step, for any `K` that holds of the objects with a handle before the step
 and of the objects alive after it: a row leaves only handles the store held,
 and what the machine's own part of the step moves, a return's results and a
@@ -116,6 +116,21 @@ theorem Only.bind (h : Only K s) (a : ActId) {args : List (String × Held)}
         exact fine x List.mem_cons_self)
 
 /-! ## The operations a step composes -/
+
+theorem Only.emit (h : Only K m.store) (y : StrandId) (ks : List EvKind) : Only K (m.emit y ks).store := by
+  rw [Machine.emit_store]
+  exact h
+
+theorem Only.last (h : Only K m.store) (y : StrandId) (a : ActId) : Only K (m.lastReturn y a).store := by
+  rw [Machine.lastReturn_store]
+  split
+  · exact h
+  · exact h.drop a
+
+theorem Only.begun {y : StrandId} {o : ObjId} (h : Only K m.store) (ok : beginStatement m y o = .ok n) :
+    Only K n.store := by
+  rw [StackOrder.begin_store ok]
+  exact h
 
 theorem write_store {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) : m.store.put p (some v) = some n.store := by
@@ -267,7 +282,7 @@ theorem Only.create {y : StrandId} {hs : List ObjId} {o : ObjId} {kind : ObjKind
   simp only [Kernel.create] at ok
   refine Only.write ?_ ok fun q mem => ?_
   · rw [Machine.emit_store]
-    exact h.set (kind.root o) fun w e => by
+    exact h.set (kind.root o) (w := some (.owned v)) fun w e => by
       cases e
       exact fine
   · cases List.mem_singleton.mp mem
@@ -673,48 +688,31 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
       obtain ⟨v, hv, eq⟩ := List.mem_map.mp (List.of_mem_zip hx).2
       rw [← eq]
       exact result v hv
-    simp only [applyControl] at ok
-    split at ok
-    · cases ok
-    split at ok
-    · cases ok
-      rw [Machine.emit_store]
-      exact h
-    split at ok
-    · cases ok
-    split at ok
-    · cases ok
-    split at ok
-    · split at ok
-      · cases ok
-      · split at ok
-        · cases ok
-        · split at ok
-          · split at ok
-            · split at ok
-              · rename_i write
-                cases ok
-                exact h.write write (packed result)
-              · cases ok
-            · cases ok
-          · cases ok
-    · split at ok
-      · split at ok
-        · rename_i write
-          cases ok
-          refine Only.pairs ?_ write fun x hx => ?_
-          · rw [Machine.dropActivation_store, Machine.emit_store]
-            exact h.drop _
-          · split at hx
-            · exact pairs x hx
-            · cases hx
-        · cases ok
-      · cases ok
-        show Only K (Machine.lastReturn M _ _).store
-        rw [Machine.lastReturn_store]
-        split
-        · exact h
-        · exact h.drop _
+    cases callers with
+    | nil =>
+      simp only [applyControl] at ok
+      repeat' split at ok
+      all_goals first
+        | (cases ok; done)
+        | (cases ok; rw [Machine.emit_store]; exact h)
+        | (rename_i write; cases ok; have next := h.write write (packed result); exact next)
+        | (cases ok; have next := h.last st.id f.act; exact next)
+    | cons g rest =>
+      simp only [applyControl] at ok
+      repeat' split at ok
+      all_goals first
+        | (cases ok; done)
+        | (cases ok; rw [Machine.emit_store]; exact h)
+        | (rename_i write
+           cases ok
+           have next := Only.pairs (K := K)
+             (by rw [Machine.dropActivation_store, Machine.emit_store]; exact h.drop _) write
+             (fun x hx => by
+               first
+                 | exact pairs x hx
+                 | (cases hx; done)
+                 | (split at hx <;> first | exact pairs x hx | cases hx))
+           exact next)
   | tail entry args rel =>
     simp only [applyControl] at ok
     split at ok
@@ -757,22 +755,25 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
     split at ok
     · rename_i made
       cases ok
-      exact h.create made (fun o has => carried o (List.mem_append_right _ has))
-        (born _ (create_alive sup.fresh made))
+      have alive := create_alive sup.fresh made
+      have next := h.create made (fun o has => carried o (List.mem_append_right _ has)) (born _ alive)
+      exact next
     · cases ok
   | share o dest next =>
     simp only [applyControl] at ok
     split at ok
     · rename_i given
       cases ok
-      exact h.share given (counted o (share_counted given))
+      have next := h.share given (counted o (share_counted given))
+      exact next
     · cases ok
   | close handle dest next =>
     simp only [applyControl] at ok
     split at ok
     · rename_i closed
       cases ok
-      exact h.close closed
+      have next := h.close closed
+      exact next
     · cases ok
   | scopeExit ends rel next =>
     simp only [applyControl] at ok
@@ -791,16 +792,16 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
     · split at ok
       · rename_i begun
         cases ok
-        show Only K (Machine.store _)
-        rw [StackOrder.begin_store begun]
-        exact h
+        have next := h.begun begun
+        exact next
       · cases ok
   | atomicEnd next =>
     simp only [applyControl] at ok
     split at ok
     · rename_i done
       cases ok
-      exact h.complete done
+      have next := h.complete done
+      exact next
     · cases ok
   | host fn args waits dest writes next =>
     cases waits with
@@ -821,18 +822,18 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
         split at ok
         · rename_i second
           cases ok
-          refine Only.write (Only.pairs ?_ first fun x hx => ?_) second (Fine.none_ outcome)
-          · rw [Machine.emit_store]
-            exact h
-          · obtain ⟨p, mem⟩ := zipped hx
-            exact Fine.none_ (written _ mem)
+          have next := Only.write (K := K) (Only.pairs (h.emit _ _) first fun x hx => by
+            obtain ⟨p, mem⟩ := zipped hx
+            exact Fine.none_ (written (p, x.2) mem)) second (Fine.none_ outcome)
+          exact next
         · cases ok
   | input dest next =>
     simp only [applyControl] at ok
     split at ok
     · rename_i write
       cases ok
-      exact h.write write (Fine.none_ sup.delivers)
+      have next := h.write write (Fine.none_ sup.delivers)
+      exact next
     · cases ok
   | endExecution fn args status =>
     simp only [applyControl] at ok
@@ -939,9 +940,7 @@ theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈
             rw [StepWalk.counts_setCounts, counts] at eq
             rw [eq]
             exact unstarted inv
-          · refine .inl (.inr ?_)
-            rw [frames]
-            exact children_moved named
+          · exact .inl (.inr named)
       · contradiction
     · refine plain (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr ord) ok)
         (.row frames mode rfl rfl rfl fun i named => ?_)
@@ -976,8 +975,11 @@ theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈
       split at ok
       · cases ok
       · cases ok
-        refine plain (by rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands])
-          (.of rfl rfl rfl fun i w => .inl ?_)
+        refine h.set (X := { x with
+            steps := x.steps + 1
+            mode := .host (M.counts f.origin).hostCalls dest writes next none })
+          store mem ?_ strands (.of rfl rfl rfl fun i w => .inl ?_)
+        · (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl
         rcases w with j | named
         · cases j
         · exact .inr named
@@ -1032,12 +1034,9 @@ theorem atomic_carries {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {ne
   repeat' split at ok
   all_goals first
     | (cases ok; done)
-    | (cases ok
-       exact ⟨_, by rw [Strands.setStrand_strands, Machine.emit_strands], waits⟩)
-    | (cases ok
-       exact ⟨_, Strands.setStrand_strands _ _, waits⟩)
-    | (cases ok
-       exact ⟨_, by rw [Strands.setStrand_strands, Machine.emit_strands], .resume rfl rfl rfl rfl⟩)
+    | (cases ok; exact Strands.pick (Machine.emit_strands _ _ _) waits)
+    | (cases ok; exact Strands.pick rfl waits)
+    | (cases ok; exact Strands.pick (Machine.emit_strands _ _ _) (.resume rfl rfl rfl rfl))
 
 /-! ## One step -/
 
@@ -1073,14 +1072,16 @@ theorem Standing.own (made : HandlesNotMade c env m) (reach : Reaches c env (Mac
         split at raw
         · rename_i ok
           cases raw
-          exact h.store.release ok
+          have next := h.store.release ok
+          exact next
         · cases raw
       | endOfLife o r =>
         simp only [pendingStep] at raw
         split at raw
         · rename_i ok
           cases raw
-          exact h.store.life ok
+          have next := h.store.life ok
+          exact next
         · cases raw
       | drop a =>
         simp only [pendingStep] at raw
@@ -1132,16 +1133,16 @@ theorem Standing.own (made : HandlesNotMade c env m) (reach : Reaches c env (Mac
         · split at raw
           · rename_i write
             cases raw
-            refine Only.write (by rw [Machine.emit_store]; exact h.store) write (Fine.none_ ?_)
             have none_ := h.outcomes x mem
             rw [hm] at none_
-            exact none_
+            have next := Only.write (h.store.emit _ _) write (Fine.none_ none_)
+            exact next
           · cases raw
       exact h.set store mem hs rfl (.resume rfl rfl rfl rfl)
     | atomic o hd seen next =>
       simp only [stepStrand, live, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
       have raw : atomicStep u { x with steps := x.steps + 1 } o hd seen next = .next n e := by
-        simpa only [hp, hm] using raw
+        simpa only [hp, hm, active] using raw
       obtain ⟨X, hs, car⟩ := atomic_carries (K := K) hm raw
       exact h.set (by rw [atomic_store raw]; exact h.store) mem hs rfl car
     | run =>
@@ -1218,7 +1219,7 @@ theorem Standing.step {src : StepSource} (made : HandlesNotMade c env m)
       have store : Only K w.store := by
         refine Only.pairs (by rw [Machine.emit_store]; exact h.store) hpairs fun x hx => ?_
         obtain ⟨p, mem⟩ := zipped hx
-        exact Fine.none_ (written _ mem)
+        exact Fine.none_ (written (p, x.2) mem)
       have strands : w.strands = u.strands := by
         rw [writePairs_strands hpairs, Machine.emit_strands]
       refine h.set (X := { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) })
