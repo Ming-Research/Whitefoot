@@ -104,6 +104,30 @@ theorem measure_ty {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Nat} {
   exact (Option.some.inj e).symm
 
 omit [DecidableEq Ty] in
+/-- A stored word a typed place names is a descriptor word [TYPE-12]. -/
+theorem measure_bound {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Nat} {T : Ty}
+    (last : p.steps.getLast? = some (.measure i)) (h : b.placeTy tc p = some T)
+    (lay : layoutTyped tc b p = true) : i < Layout.slots := by
+  obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp last
+  obtain ⟨root, steps⟩ := p
+  dsimp only at hys
+  subst hys
+  obtain ⟨t, base⟩ : ∃ t, b.placeTy tc ⟨root, ys⟩ = some t := by
+    unfold Body.placeTy at h ⊢
+    obtain ⟨t0, root0, ht⟩ := Option.bind_eq_some_iff.mp h
+    unfold stepsTy at ht
+    rw [List.foldl_append] at ht
+    simp only [List.foldl_cons, List.foldl_nil] at ht
+    obtain ⟨t, before, _⟩ := Option.bind_eq_some_iff.mp ht
+    exact ⟨t, Option.bind_eq_some_iff.mpr ⟨t0, root0, before⟩⟩
+  have at_ := List.all_eq_true.mp lay ys.length (List.mem_range.mpr (by simp))
+  have cut : (RPlace.mk root (ys ++ [StepR.measure i])).take ys.length = ⟨root, ys⟩ := by
+    simp [RPlace.take]
+  simp only [cut, base, List.getElem?_concat_length, measureStepTyped, Bool.and_eq_true,
+    decide_eq_true_eq] at at_
+  exact at_.1.2
+
+omit [DecidableEq Ty] in
 /-- A last step that names a stored word is written below the reference
 variable the place goes through, if any. -/
 theorem measure_written {c : Ctx Ty} {p : RPlace Ty} {i : Nat} (last : p.steps.getLast? = some (.measure i)) :
@@ -124,7 +148,7 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {i : Nat} {W : Place}
     (last : p.steps.getLast? = some (.measure i))
     (fresh : RowEdit.fresh c val entry now rt act refs p = some sel) (mem : W ∈ sel.places) :
-    ∃ q S, W = q.below [i] ∧ RowEdit.storageAt c.tc now rt q = some S ∧ i < Layout.slots := by
+    ∃ q S, W = q.below [i] ∧ RowEdit.storageAt c.tc now rt q = some S := by
   unfold RowEdit.fresh at fresh
   rw [RowTail.resolve_split] at fresh
   obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp (measure_written (c := c) last)
@@ -138,11 +162,10 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     split at hz
     · cases z with
       | one q =>
-        simp only [RowEdit.parentFits, Bool.and_eq_true, decide_eq_true_eq] at parent
-        obtain ⟨S, hS⟩ := Option.isSome_iff_exists.mp parent.1
+        obtain ⟨S, hS, _⟩ := any_witness parent
         simp only [selStep, Option.some.injEq] at hz
         subst hz
-        exact ⟨q, S, List.mem_singleton.mp mem, hS, parent.2⟩
+        exact ⟨q, S, List.mem_singleton.mp mem, hS⟩
       | elems b es => simp [selStep] at hz
     · cases hz
   · cases hz
@@ -406,6 +429,11 @@ theorem Here.start (H : Here d pre e post s prior) : d.snapshot (d.captures pre)
   (d.toRowRun.position_of_boundary pre s prior H.cut).2.2.2.1
 
 theorem Here.mem (H : Here d pre e post s prior) : e ∈ d.node.evs := by simp [H.split]
+
+/-- Each step of the event's operands agrees with its base type's layout. -/
+theorem Here.layout (H : Here d pre e post s prior) {p : RPlace Ty} (hp : p ∈ e.places) :
+    layoutTyped d.R.tc d.b p = true :=
+  (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole H.mem)).2.2 p hp
 
 theorem Here.access (H : Here d pre e post s prior) {left right : List (SAccess Ty)} {sa : SAccess Ty}
     (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = left ++ sa :: right) :
@@ -806,6 +834,7 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     (noState : ∀ z, p.root ≠ .state z)
     (locs : ∀ l ∈ sa.locs, ((∃ r, holderOf d.context p = some r) ∧ LiveTargets.LiveRoot a.live l.root ∧ RowBinding.StateRoot d.b l.root) ∨
       (holderOf d.context p = none ∧ l = .path p))
+    (lay : layoutTyped d.R.tc d.b p = true)
     {t : Ty} (ty : d.b.placeTy d.R.tc p = some t) {v : Held} (hv : u.get? x.access.place = some v) :
     ∃ w m, v = .owned w ∧ fitsF d.R.tc m t w [] = true := by
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
@@ -838,7 +867,8 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     exact ⟨w, k, rfl, hk⟩
   by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
   · obtain ⟨i, last⟩ := last
-    obtain ⟨q, S, eq, st, hi⟩ := fresh_measure last fresh mem
+    obtain ⟨q, S, eq, st⟩ := fresh_measure last fresh mem
+    have hi := measure_bound last ty lay
     rw [measure_ty last ty]
     exact atWord eq st hi
   · rcases edit_placed edit (fun i h => last ⟨i, h⟩) ty with addr | ⟨eq, word⟩
@@ -929,7 +959,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       exact x.found
     have good : LeafGood d (.use p m) (u.get? x.access.place) := by
       refine ⟨fun v h => (by cases h), fun w t hw typed => ?_⟩
-      exact H.value_at M bef ev hplace ready noPart noState locs (by simpa [leafTyped] using typed) hw
+      exact H.value_at M bef ev hplace ready noPart noState locs (H.layout (places p m rfl)) (by simpa [leafTyped] using typed) hw
     have next := after_eq count
     rw [found]
     refine ⟨x.after, ?_, by rw [eq]; simpa [Nat.add_assoc] using next, good⟩

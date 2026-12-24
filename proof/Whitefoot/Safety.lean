@@ -1,4 +1,4 @@
-import Whitefoot.StateAcceptance
+import Whitefoot.StateJudgments
 import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
@@ -109,15 +109,13 @@ structure Reader where
   views : SourceProgram → Views OverlapPlace
   certified : SourceProgram → List (CertifiedLoop OverlapPlace)
   /-- Chapters 8, 10 and 11: the setting of the states, what the symbolic
-  code reads of typing, calls and relations, the one derivation, the history
-  a reference's validity reads, and the rejections the states give of an
-  operation's domain, a subscript, an exit and a local invariant. -/
+  code and the judgments of its states read of typing, calls, relations and
+  the operation table, the one derivation, and the history a reference's
+  validity reads. -/
   setting : SourceProgram → StateSetting
   stateParams : (p : SourceProgram) → SourceStateParams (setting p)
   derives : (p : SourceProgram) → State (setting p) → Obligation → Bool
   history : (p : SourceProgram) → Array Event → (setting p).History
-  stateRejections : (p : SourceProgram) → (SPt → Option (State (setting p))) →
-    List PermissionRejection
   /-- Chapter 7: the type cells, the ownership bodies and the derivation's
   answers at each function's nodes. -/
   OwnTy : Type
@@ -179,13 +177,15 @@ delivers its values where GIVE-1 asks; the modules' check, which holds the
 judgments of chapters 3 to 6 and 10 on the records, accepts; and each judgment
 that reads a view of the bodies rejects nothing. An obligation the
 derivation does not derive is among the rejections, so nothing is accepted
-unproved. A projection that leaves out a reachable point or a call, or has a
-step its states do not follow, gives no verdict, so it accepts nothing
-(`complete`); the theorems over accepted programs then say nothing of a
-program whose steps these definitions cannot yet express, though the draft
-may accept it. A call that `spawn` starts owes
+unproved. A projection that leaves out a reachable point or a call, has a
+step its states do not follow, or does not tell a join's inputs apart, gives
+no verdict, so it accepts nothing (`complete`); the theorems over accepted
+programs then say nothing of a program whose steps these definitions cannot
+yet express, though the draft may accept it. A call that `spawn` starts owes
 its callee's requirements at its start, as every other call does where it is
-made (`requirements`). An obligation of a function, an operation, a bound, a reference or
+made (`requirements`). Every other obligation the states decide, of an
+operation, a subscript, a run, an end, an invariant and an entry, is derived
+or refused, and one that cannot be read is refused (`states`). An obligation of a function, an operation, a bound, a reference or
 a separation is one of these judgments' [ERR-4]; an expected failure is a
 value of its operation and enters none. A program is accepted only when every
 one succeeds, so nothing holds of a program part of which is judged [DIAG-4].
@@ -205,10 +205,11 @@ structure Accepts (src : SourceProgram) : Prop where
       (statesOf (R.symbolic src) (R.derives src)) = [] ∧
     missingCalls (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) = [] ∧
     unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
-    unformedSteps (R.symbolic src) (R.derives src) (statesOf (R.symbolic src) (R.derives src)) = []
+    unformedSteps (R.symbolic src) (R.derives src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
+    sharedInputs (R.symbolic src) = []
   headers : HeadersAccepted (R.setting src) (R.symbolic src) (R.derives src)
   requirements : callRejections (R.symbolic src) (R.derives src) = []
-  states : R.stateRejections src (R.stateAt src) = []
+  states : stateRejections (R.stateParams src) (R.source src) (R.symbolic src) (R.derives src) = []
   contexts : sourceRejections (R.params src) (R.source src) (R.typing src) = []
   certificates : ∀ l ∈ R.certified src, (R.judges src).certificate l = none
 

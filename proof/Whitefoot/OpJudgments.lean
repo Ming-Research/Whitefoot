@@ -402,7 +402,8 @@ def keyOffsetAdmitted (s : SubscriptSite) : Bool :=
 -- spec OP-4 1dc188f6a7405639
 -- spec OP-4 8a72aca0541d9ae8
 -- spec OP-4 7e48e39d79f30bd8
--- spec OP-4 7edcf0623f014c2a
+-- spec OP-4 e76b1d35fbf6bcd0
+-- spec OP-4 df12ec22157d6592
 -- spec OP-4 338848a7866c96ea
 -- spec OP-4 072ad8df9353bf66
 -- spec OP-4 c8813c9266860483

@@ -316,8 +316,7 @@ theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (non
       dsimp only at steps
       subst steps
       obtain ⟨q, fits, rfl⟩ := RowKept.fresh_measure fresh
-      simp only [RowEdit.parentFits, Bool.and_eq_true] at fits
-      obtain ⟨u, base⟩ := Option.isSome_iff_exists.mp fits.1
+      obtain ⟨u, base, _⟩ := any_witness fits
       obtain ⟨at0, _, _, elem⟩ := RowEdit.storage_facts base
       have eq : x.access.place = q.below [i] := by simpa [Sel.places] using member
       rw [eq] at address

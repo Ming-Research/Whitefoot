@@ -544,8 +544,10 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
   simp only [evTyped, tyP, tyQ] at typed
   obtain rfl := beq_iff_eq.mp typed
   rw [bef3] at addrP
-  obtain ⟨o1, m1, rfl, fit1⟩ := H.value_at H.mid bef1 ev1 rfl readyP noPartP noStateP locsP tyP hv1
-  obtain ⟨o2, m2, rfl, fit2⟩ := H.value_at H.mid bef2 ev2 rfl readyQ noPartQ noStateQ locsQ tyQ hv2
+  obtain ⟨o1, m1, rfl, fit1⟩ := H.value_at H.mid bef1 ev1 rfl readyP noPartP noStateP locsP
+    (H.layout (List.mem_cons_self ..)) tyP hv1
+  obtain ⟨o2, m2, rfl, fit2⟩ := H.value_at H.mid bef2 ev2 rfl readyQ noPartQ noStateQ locsQ
+    (H.layout (List.mem_cons_of_mem _ (List.mem_cons_self ..))) tyQ hv2
   have occP := H.occupied_at H.mid bef3 ev3 rfl readyP noPartP noStateP locsP addrP
   have first := put_keeps x3 (d.captures pre).input.live k3 (by rw [bef3]; exact addrP)
     (by rw [bef3]; exact occP) left3 fit2
