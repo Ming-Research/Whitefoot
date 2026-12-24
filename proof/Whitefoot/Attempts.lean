@@ -141,6 +141,19 @@ def rowSourcesTo (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (entry : 
     else eventSources c prog val entry rt act before s e &&
       rowSourcesTo c prog val entry rt act before n (captureEvent c val act before s e) es
 
+/-- `variantHeld` of the selections whose operand is read among the accesses
+`accs` made so far, for a row that may end early: an event's accesses are
+counted from index `n`, and a selection's operand is taken by its first ones.
+A selection whose operand is still to be read is not judged. -/
+def variantsHeldTo (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+    Nat → Nat → AState Ty → List (Ev Ty) → Bool
+  | _, _, _, [] => true
+  | k, n, st, e :: es =>
+    ((match e with
+      | .select l _ _ _ => decide (accs.length < n + (leafAccesses c st l).length)
+      | _ => true) || variantHeld c st before accs n e) &&
+      variantsHeldTo c before accs (k + 1) (n + (evAccesses c st k e).length) (evStep c st e).1 es
+
 /-- Whether what a row does next, after the records `acc`, is its node's next
 access. The records so far are the node's, their bound references
 (`recordsFollow`) and the sources of those (`rowSourcesTo`) included. The
@@ -148,7 +161,11 @@ access is at a place one of the static access's locations selects
 (`accessMatches`), its written place as the step resolves it then
 (`accessHeld`), and a write stores what the node's event gives it
 (`nodeWriteAt`): its value, or a reference where the event writes one
-(`Written.stores`). It is no claim: no event of a node is one. An update's first
+(`Written.stores`). Each owned selection whose operand is read by then took a
+value of the variant its event names (`variantsHeldTo`), as the branch that
+enters the arm tested: without it the fields the selection binds would hold
+values of another variant's, and a read of a part of one could be stuck. The
+access is no claim: no event of a node is one. An update's first
 argument is compared with the control's destination only once the row ends
 with a control, so here its own place stands for that. A reason the row gives
 itself is not one of chapter 7's.
@@ -163,6 +180,7 @@ def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P �
   let rt := stackRootTy prog nodeOf frames
   recordsFollow c.tc val entry act (nodeCaptures c val act before st0 node.evs) acc &&
     rowSourcesTo c prog val entry rt act before accs.length ⟨st0, 0, 0, []⟩ node.evs &&
+    variantsHeldTo c before accs 0 0 st0 node.evs &&
     match row.attempt r with
     | .finish => true
     | .outside why => stuckOwner why != some .ownership
