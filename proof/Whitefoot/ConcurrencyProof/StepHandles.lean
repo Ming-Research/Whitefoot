@@ -527,7 +527,7 @@ theorem owedLeaf {st : Strand P} {p : Pending} {es : List Effect} {q : Place}
         have old := put_none_leaf cut was
         rw [Machine.emit_store] at old
         exact old
-      · exact .inr ⟨i, d, rfl, (ov_covers_iff.mp down).1⟩
+      · exact .inr ⟨i, d, rfl, (ov_covers_iff.mp down).1.symm⟩
   | drop act =>
     refine .inl ?_
     simp only [pendingStep] at ok
