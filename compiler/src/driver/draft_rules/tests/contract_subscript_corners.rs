@@ -464,8 +464,8 @@ fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
     let page = "p^.pages[b^[0_u64].len].len";
     let source = |kept: bool, bound: &str, body: &str| {
         let (head, writes, apart) = if kept { ("out: &[u64], ", "writes(out)", APART) } else { ("", "", "") };
-        let read = if body.contains("place_back") { "reads(p), writes(b)" } else { "" };
-        let row = [read, writes].into_iter().filter(|row| !row.is_empty()).collect::<Vec<_>>().join(", ");
+        let (read, grown) = if body.contains("place_back") { ("reads(p)", "writes(b)") } else { ("", "") };
+        let row = [read, writes, grown].into_iter().filter(|row| !row.is_empty()).collect::<Vec<_>>().join(", ");
         function(
             "probe",
             &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
