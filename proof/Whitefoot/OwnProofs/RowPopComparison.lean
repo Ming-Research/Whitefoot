@@ -52,7 +52,7 @@ private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
       have hi : i < Layout.slots := by
         by_cases h : i < Layout.slots
         · exact h
-        · simp [StepR.isSlot, h] at separated
+        · simp [StepR.clearOf, StepR.isSlot, h] at separated
       exact ⟨i, rest, rfl, hi⟩
 
 private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)

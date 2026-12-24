@@ -296,6 +296,10 @@ length of any selection of its entries lies at a place, where a read and a
 reference find it [MSR-1]. No program writes it. -/
 def Layout.lengths : Nat := 4
 
+/-- The part after the slots that holds the boundaries of a run of segments,
+one aggregate of words [OP-13]. No other storage has it. -/
+def Layout.bounds : Nat := Layout.slots + 1
+
 /-- Path of a physical slot in machine storage. -/
 def Layout.slotPath (i : Nat) : Path := [Layout.slots, i]
 

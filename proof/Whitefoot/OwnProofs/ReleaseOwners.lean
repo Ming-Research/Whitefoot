@@ -639,37 +639,37 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
         simp only [hel] at held
         exact typed_ordinary hn (List.all_eq_true.mp held q mem)
 
-/-- A row check rules out a residual dereference. Thus even a cover can
-reach a reserved root only if the static location names it directly. The
+/-- A row check rules out a residual dereference. Thus even a cover can be
+written at a reserved root only if the static location names it directly. The
 location may select in a store `w` that holds `store`'s entry binding for a
 reference parameter it is rooted at. -/
 private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {w : Store}
-    (hu : underRow tc pr b.row true l = true) (hc : concretizesB tc val w act l p = true)
+    (hu : underRow tc pr b.row true l = true) (hc : l.stored tc val w act p = true)
     (hentry : ∀ x, l.root = .refParam x →
       w.root? (.binding act (entryName x)) = store.root? (.binding act (entryName x))) :
     Ordinary p.root ∨ ∃ x, l.root = .binding x ∧ p.root = .binding act x := by
   unfold underRow at hu
   obtain ⟨hd, hr⟩ := Bool.and_eq_true_iff.mp hu
-  obtain ⟨r, hroot, hrp⟩ := rootCovers (by simpa using hd) hc
+  obtain ⟨r, hroot, hrp⟩ := storedStart (by simpa using hd) hc
   rw [(ov_covers_iff.mp hrp).1]
   rw [Joins.known_root] at hroot
   cases h : l.root with
   | binding x =>
     rw [h] at hroot
-    exact .inr ⟨x, rfl, by rw [ov_reach_one.mp hroot]; rfl⟩
+    exact .inr ⟨x, rfl, by rw [ov_mem_one.mp hroot]; rfl⟩
   | constant x =>
     rw [h] at hroot
-    rw [ov_reach_one.mp hroot]
+    rw [ov_mem_one.mp hroot]
     exact .inl (by intro _ _ he; cases he)
   | state x =>
     simp only [h, rootSel] at hroot
     split at hroot
-    · rw [ov_reach_one.mp hroot]
+    · rw [ov_mem_one.mp hroot]
       exact .inl (by intro _ _ he; cases he)
-    · exact absurd hroot ov_reach_none
+    · exact absurd hroot ov_mem_none
   | refParam x =>
     rw [h] at hr hroot
     obtain ⟨e, he, hw⟩ := List.any_eq_true.mp hr
@@ -742,7 +742,8 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
     {pre : List (Ev Ty)} {p : RPlace Ty} {callee : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (he : node.evs = pre ++ [.update p callee args ws]) {d : Place}
     (hd : (resolve (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) p).any
-      (fun l => concretizesB R.tc (R.val m f) store f.act l d) = true) : Ordinary d.root := by
+      (fun l => concretizesB R.tc (R.val m f) store f.act l d && l.stored R.tc (R.val m f) store f.act d) = true) :
+    Ordinary d.root := by
   obtain ⟨_, _, _, _, _, cover, _, _, names, _⟩ := hr.1
   have hnames := event_names names (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj)
     (.update p callee args ws) (by simp [he])
@@ -755,7 +756,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   unfold stateBeforeLast at hl
   rw [he, drop_last] at hl
   have hrow := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hu).2 l hl
-  rcases selected_root names entries ht hrow hs (fun _ _ => rfl) with h | ⟨x, hx, heq⟩
+  rcases selected_root names entries ht hrow (Bool.and_eq_true_iff.mp hs).2 (fun _ _ => rfl) with h | ⟨x, hx, heq⟩
   · exact h
   · intro act y hy
     rw [heq] at hy
@@ -1008,7 +1009,7 @@ private theorem recorded_write {dest : List Place} {before : Nat → Option Stor
   let c := ctxAt R.tc (R.pr fn) b j
   have hat : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) := by
     simp only [nodeAt?, hb, Realized.ins_of_stateAt hb ha, Option.bind_some, id, hj] <;> rfl
-  obtain ⟨z, hz, hk, l, hl, hu, now, hc⟩ :=
+  obtain ⟨z, hz, hk, l, hl, hu, now, _, hc⟩ :=
     matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw])
   have hentry : ∀ x, l.root = .refParam x →
       (formationStore m.store now f.act l.known.root).root? (.binding f.act (entryName x)) =

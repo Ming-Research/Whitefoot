@@ -573,10 +573,9 @@ theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (non
       · have eq : x.access.place = q := by simpa [Sel.places] using member
         rw [eq] at address
         cases address.symm.trans (RowEdit.wordPos_untyped (lengthPlace_word len))
-      obtain ⟨u, base, path⟩ := measure_word fits
       have eq : x.access.place = q.below [i] := by simpa [Sel.places] using member
       rw [eq] at address
-      cases address.symm.trans (RowEdit.word_untyped path base)
+      cases address.symm.trans (RowEdit.measure_untyped fits)
     obtain ⟨u, type, address'⟩ := RowEditClass.typed_address typed nonread fun _ => noWord
     have type : d.b.placeTy d.R.tc p = some t := type.trans (address'.symm.trans address)
     have structural : d.b.structural d.R.tc p = true := by simp [Body.structural, type, parts]

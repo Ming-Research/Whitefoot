@@ -286,8 +286,19 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = 
           · exact word rfl _ _
           · exact words rfl _ _ _ _ h
         | segment t i =>
+          simp only [hs, List.mem_append] at inside
+          rcases inside with h | h
+          · exact sym i (by simp [StepR.syms]) h
+          · split at h
+            · rw [List.mem_singleton.mp h]
+              exact word rfl _ _
+            · cases h
+        | segAll t =>
           simp only [hs] at inside
-          exact sym i (by simp [StepR.syms]) inside
+          split at inside
+          · rw [List.mem_singleton.mp inside]
+            exact word rfl _ _
+          · cases inside
         | key i =>
           simp only [hs, keyAccesses, Body.keyVar?] at here
           cases found : c.body.syms.find? (·.1 == i) with
@@ -1049,16 +1060,18 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         have inside : acc.place ∈ sel.places := List.contains_iff_mem.mp held.1
         rcases root with ⟨x, hx⟩ | ⟨x, hx, rd⟩
         · have there := place_there law rfl (K := fun r => r = .binding d.f.act x) rfl parts (fun z start plain => ?_)
-            fresh inside held.2
+            (fun _ at_ get => under_root (by
+              rw [show acc.place.root = .binding d.f.act x from at_]
+              exact binding_there ready.active x) get) fresh inside held.2
           · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
               (.inl ⟨d.f.act, x, there.1⟩)
           · have start := start_root through start
             rw [hx] at start
             have plain : .deref ∉ p.steps := by rwa [written_none through] at plain
             obtain rfl : Sel.one (Place.binding d.f.act x) = z := Option.some.inj start
-            intro q hq
+            refine ⟨fun q hq => by rw [List.mem_singleton.mp hq]; rfl, fun q hq => ?_⟩
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            refine root_good rfl fun u ty => ?_
             have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := ty
             obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
             rw [stack] at ty
@@ -1067,15 +1080,17 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
               simp [ownRoot, hx, context, ctxAt, Body.isOwn, decl, plain]
             exact ⟨binding_there ready.active _, live_fit live (owner plain x own) decl⟩
         · have there := place_there law rfl (K := fun r => r = .constant x) rfl parts (fun z start _ => ?_)
-            fresh inside held.2
+            (fun _ at_ get => under_root (by
+              rw [show acc.place.root = .constant x from at_]
+              rfl) get) fresh inside held.2
           · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
               (.inr ⟨x, there.1, kind.trans rd⟩)
           · have start := start_root through start
             rw [hx] at start
             obtain rfl : Sel.one ⟨.constant x, []⟩ = z := Option.some.inj start
-            intro q hq
+            refine ⟨fun q hq => by rw [List.mem_singleton.mp hq]; rfl, fun q hq => ?_⟩
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            refine root_good rfl fun u ty => ?_
             have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := ty
             exact ⟨rfl, d.constant_fit ty⟩
       · cases held

@@ -217,7 +217,8 @@ theorem desc_holds {q : Place} {x : Nat × Nat × Nat} (h : descriptor s q = som
 variable [DecidableEq Ty]
 
 /-- What a freshly written step selects from one place: a field of the value
-there, a descriptor word of it, or a slot of the storage there. -/
+there, a descriptor word of it, the boundaries of the run of segments there,
+or a slot of the storage there. -/
 theorem child {q d : Place} {a : StepR Ty} {z : Sel}
     (parent : RowEdit.parentFits tc s rt (.one q) a = true)
     (shape : (Sel.one q).stepShaped tc val s a = true)
@@ -225,7 +226,8 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
     (∃ i t v, d = q.below [i] ∧ RowEdit.addressTy tc s rt q = some t ∧ s.get? q = some (.owned v) ∧
         tc.elem t = none ∧ (partTy tc t v i).isSome = true ∧ (tc.primitive t || tc.handle t) = false) ∨
       (∃ ws t, (∃ i, a = .measure i) ∧ d = q.below ws ∧ RowEdit.addressTy tc s rt q = some t ∧
-        wordPath tc t ws = true) ∨
+        (wordPath tc t ws = true ∨
+          ∃ i, ws = [i] ∧ RowEdit.storageAt tc s rt q = some t ∧ tc.boundsPart t i = true)) ∨
       ∃ j t, d = q.below [Layout.slots, j] ∧ RowEdit.storageAt tc s rt q = some t ∧ s.holds q = true := by
   have slots {t : Ty} {h c : Nat} {offs : List Nat} {x : Nat × Nat × Nat}
       (base : RowEdit.storageAt tc s rt q = some t) (desc : descriptor s q = some x)
@@ -279,7 +281,7 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
     right; left
     obtain rfl := Option.some.inj sel
     obtain ⟨t, base, word⟩ := measure_word parent
-    exact ⟨[i], t, ⟨i, rfl⟩, List.mem_singleton.mp member, base, word⟩
+    exact ⟨[i], t, ⟨i, rfl⟩, List.mem_singleton.mp member, base, word.imp_right fun h => ⟨i, rfl, h⟩⟩
   | index t j | range t lo hi | page t j | segAll t =>
     right; right
     have base : RowEdit.storageAt tc s rt q = some t := by
@@ -354,6 +356,13 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
   · have r : q.root = r0 := hr
     obtain ⟨known, good⟩ := start r
+    rcases path with path | ⟨i, rfl, storage, bounds⟩
+    rotate_left
+    · refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
+      · rw [RowEdit.bounds_untyped storage bounds] at tu
+        cases tu
+      · rw [RowEdit.bounds_no_word storage bounds] at word
+        cases word
     refine ⟨known, ⟨fun u tu => ?_, fun _ => ?_, .inr filled⟩⟩
     · rw [RowEdit.word_untyped path ta] at tu
       cases tu

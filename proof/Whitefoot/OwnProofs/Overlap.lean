@@ -2717,10 +2717,20 @@ theorem ov_sep_gp (hL : LawfulSubscripts tc) {base : RPlace Ty} {o : Option Sel}
   have h₃ := Nat.lt_of_lt_of_le h₂.2 (Nat.min_le_right _ _)
   omega
 
-/-- A measure and a slot step from one selection reach different parts. -/
+theorem ov_clear {m : Nat} {b : StepR Ty} (h : b.clearOf m = true) :
+    b.isSlot = true ∧ (m < Layout.slots ∨ (m ≠ Layout.slots ∧ ∃ t, b.baseTy? = some t)) := by
+  cases b with
+  | segment t i | segAll t => exact ⟨rfl, .inr ⟨of_decide_eq_true h, t, rfl⟩⟩
+  | _ =>
+    obtain ⟨slot, lt⟩ := Bool.and_eq_true_iff.mp h
+    exact ⟨slot, .inl (of_decide_eq_true lt)⟩
+
+/-- A measure and a slot step clear of it reach, from one selection, different
+parts. -/
 theorem ov_measure_slot {o : Option Sel} (hsib : SibsO o) {m : Nat} {b : StepR Ty}
-    (hb : b.isSlot = true) (hm : m < Layout.slots) :
+    (clear : b.clearOf m = true) :
     ApartO (ovStep tc val st o (.measure m)) (ovStep tc val st o b) := by
+  obtain ⟨hb, hm⟩ := ov_clear clear
   intro x hx y hy
   cases o with
   | none => exact absurd hx ov_reach_none
@@ -2755,22 +2765,25 @@ theorem ov_measure_slot {o : Option Sel} (hsib : SibsO o) {m : Nat} {b : StepR T
         | _ => first | (cases hb; done) | (simp [selStep] at e; done)
       · cases hb
     | one q =>
-      obtain ⟨k, rest, hk, le⟩ := ov_one_slot_reach hb hy
-      rw [show x = q.below [m] from ov_reach_one.mp hx, hk]
-      exact ov_below_apart q [] [] rest (Nat.ne_of_lt (Nat.lt_of_lt_of_le hm le))
+      rw [show x = q.below [m] from ov_reach_one.mp hx]
+      rcases hm with lt | ⟨ne, t, ht⟩
+      · obtain ⟨k, rest, hk, le⟩ := ov_one_slot_reach hb hy
+        rw [hk]
+        exact ov_below_apart q [] [] rest (Nat.ne_of_lt (Nat.lt_of_lt_of_le lt le))
+      · rw [ov_slot_reach ht] at hy
+        obtain ⟨k, hk⟩ := ov_one_slot_below hb hy
+        rw [hk]
+        exact ov_below_apart q [] [] [k] ne
 
 theorem ov_sep_ms {o : Option Sel} (hsib : SibsO o) {m : Nat} {b : StepR Ty}
-    (h : (if b.isSlot && decide (m < Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
+    (h : (if b.clearOf m then PosV.separates else PosV.overlaps) = PosV.separates) :
     ApartO (ovStep tc val st o (.measure m)) (ovStep tc val st o b) := by
-  have hc : (b.isSlot && decide (m < Layout.slots)) = true := by
-    split at h
-    · assumption
-    · cases h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-  exact ov_measure_slot hsib hc.1 hc.2
+  split at h
+  · exact ov_measure_slot hsib ‹_›
+  · cases h
 
 theorem ov_sep_sm {o : Option Sel} (hsib : SibsO o) {m : Nat} {a : StepR Ty}
-    (h : (if a.isSlot && decide (m < Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
+    (h : (if a.clearOf m then PosV.separates else PosV.overlaps) = PosV.separates) :
     ApartO (ovStep tc val st o a) (ovStep tc val st o (.measure m)) := by
   intro x hx y hy
   obtain ⟨h₁, h₂⟩ := Bool.or_eq_false_iff.mp (ov_sep_ms hsib h y hy x hx)

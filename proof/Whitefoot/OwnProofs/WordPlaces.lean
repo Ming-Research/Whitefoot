@@ -147,13 +147,24 @@ theorem wordPos_congr (same : ∀ z : Place, z.root = q.root →
 
 variable [DecidableEq Ty] {want : Ty}
 
-/-- A checked measure step leads to a word of an addressed place. -/
+/-- A checked measure step leads to a word of an addressed place or to the
+boundaries of a run of segments. -/
 theorem measure_word {i : Nat} (fits : RowEdit.parentFits tc s rt (.one q) (.measure i) = true) :
-    ∃ t, RowEdit.addressTy tc s rt q = some t ∧ wordPath tc t [i] = true := by
+    ∃ t, RowEdit.addressTy tc s rt q = some t ∧
+      (wordPath tc t [i] = true ∨ (RowEdit.storageAt tc s rt q = some t ∧ tc.boundsPart t i = true)) := by
   simp only [RowEdit.parentFits] at fits
-  cases ty : RowEdit.addressTy tc s rt q with
-  | none => simp [ty] at fits
-  | some t => exact ⟨t, rfl, by simpa [ty] using fits⟩
+  rcases Bool.or_eq_true_iff.mp fits with word | bounds
+  · obtain ⟨t, ty, path⟩ := any_witness word
+    exact ⟨t, ty, .inl path⟩
+  · obtain ⟨t, base, part⟩ := any_witness bounds
+    have ty : RowEdit.addressTy tc s rt q = some t := by
+      unfold RowEdit.storageAt at base
+      obtain ⟨u, ty, same⟩ := Option.bind_eq_some_iff.mp base
+      split at same
+      · cases same
+      · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp same
+        exact ty
+    exact ⟨t, ty, .inr ⟨base, part⟩⟩
 
 omit [DecidableEq Ty] in
 /-- A place that holds a length of selected entries is a word of the map they
@@ -192,6 +203,15 @@ theorem lengthPlace_word (h : RowEdit.lengthPlace tc s rt q = true) : RowEdit.wo
   rename_i plain
   obtain ⟨e, el, rfl⟩ := Option.map_eq_some_iff.mp typed
   exact wordPos_iff.mpr ⟨b, _, u, rfl, wordPath_length (by simpa using plain) el keyed, address⟩
+
+omit [DecidableEq Ty] in
+/-- The length of selected entries is in the storage of the map they are in. -/
+theorem length_base {b : Place} {n : Nat} (h : RowEdit.lengthPlace tc s rt (b.below [Layout.lengths, n]) = true) :
+    (RowEdit.storageAt tc s rt b).any tc.keyed = true := by
+  obtain ⟨z, m, t, eq, storage, keyed, _⟩ := lengthPlace_iff.mp h
+  rw [below_two, below_two] at eq
+  rw [(below_one_inj (below_one_inj eq).1).1, storage]
+  exact keyed
 
 /-- A checked measure step on selected elements is at a place that holds their
 number. -/

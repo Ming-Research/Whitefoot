@@ -248,6 +248,16 @@ def StepR.isSlot : StepR Ty → Bool
 def provedNe (pr : Query Ty → Bool) (a b : Sym) : Bool :=
   pr (.ne a b) || pr (.ne b a) || pr (.lt a b) || pr (.lt b a)
 
+/-- Whether a step that selects slots of a storage reaches nothing of its part
+`m`. A descriptor word lies before the slots. The boundaries of a run of
+segments (`Layout.bounds`) lie after them, and only the steps of such a run
+are told apart from them: in a map the part at that index holds the lengths of
+selected entries (`Layout.lengths`), and a step that selects entries reaches
+theirs. -/
+def StepR.clearOf (m : Nat) : StepR Ty → Bool
+  | .segment .. | .segAll _ => decide (m ≠ Layout.slots)
+  | s => s.isSlot && decide (m < Layout.slots)
+
 -- spec OWN-7 3afabc911c499f18
 /-- Two range steps are disjoint when the state proves one ends at or before
 the other starts, or either is empty: formation proved each start no greater
@@ -302,7 +312,7 @@ def partPage (w : WinPart) : PosV :=
   | .free => .separates
   | _ => .overlaps
 
--- spec REF-4 2052a12aafd414e3
+-- spec REF-4 5d122c11425c4d49
 /-- Two index steps, or two segment indices `&s[i]`, which are separated
 exactly as two elements are: transparent on a base whose
 subscript is injective, separating where the state proves their offsets
@@ -365,9 +375,9 @@ subscript cell is not injective overlap, as two index steps do, and so do two
 below a step that selected elements over such a type (`elemsDistinct`): their
 offsets do not tell their slots apart, and every row that admits a range, a
 page, a segment, `all` or a window's parts has an injective cell [TYPE-12,
-REF-4]. A measure overlaps the slots
-unless it names a word before them (`Layout.slots`), as a descriptor word
-does. -/
+REF-4]. A measure is separate from a step that selects slots where it names
+another part of the storage: a descriptor word, or the boundaries of a run of
+segments beside a step of that run (`StepR.clearOf`). -/
 def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a b : StepR Ty) :
     PosV :=
   if a == b then .identical else
@@ -390,8 +400,8 @@ def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a
   | .range _ lo hi, .part _ w => partRange pr base w lo hi
   | .part _ w, .page .. => partPage w
   | .page .., .part _ w => partPage w
-  | .measure m, b => if b.isSlot && decide (m < Layout.slots) then .separates else .overlaps
-  | a, .measure m => if a.isSlot && decide (m < Layout.slots) then .separates else .overlaps
+  | .measure m, b => if b.clearOf m then .separates else .overlaps
+  | a, .measure m => if a.clearOf m then .separates else .overlaps
   | _, _ => .overlaps
 
 -- spec OWN-7 f2510f5e31821558
@@ -846,7 +856,7 @@ def descriptor (st : Store) (q : Place) : Option (Nat × Nat × Nat) :=
 
 -- spec WIN-1 08ea06c4ed762eff
 -- spec WIN-2 eb711f57bdc99c4e
--- spec REF-4 570895ebd6543f08
+-- spec REF-4 7eab24e2fdbcf082
 /-- What one step selects from a selection. A subscript selects the element
 at its logical offset, at the slot the type's subscript cell gives from the
 stored `head` and `cap`, or the element of a range at that offset; a range its

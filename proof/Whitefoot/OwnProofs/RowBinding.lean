@@ -756,6 +756,15 @@ theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
   exact ⟨by unfold Loc.knownTyped; rw [root]; exact typedAfter,
     Bool.and_eq_true_iff.mpr ⟨selection', Bool.and_eq_true_iff.mpr ⟨bounds', shape'⟩⟩⟩
 
+private theorem slot_of_parent (z : Sel) (a : StepR Ty)
+    (parent : RowEdit.parentFits tc s rt z a = true) : RowEdit.slotBase tc s rt z a = true := by
+  cases z with
+  | one q => cases a <;> first | rfl | exact parent
+  | elems b es =>
+    cases a with
+    | measure i => exact length_base (measure_length parent)
+    | _ => first | rfl | exact parent
+
 private theorem fresh_bases (steps : List (StepR Ty)) (start : Option Sel) {sel : Sel}
     (fresh : steps.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) start = some sel) :
     basesTyped tc val s rt start steps = true := by
@@ -779,8 +788,7 @@ private theorem fresh_bases (steps : List (StepR Ty)) (start : Option Sel) {sel 
         contradiction
       have parent : RowEdit.parentFits tc s rt z a = true := by
         cases hp : RowEdit.parentFits tc s rt z a <;> simp_all [RowEdit.freshStep]
-      have slot : RowEdit.slotBase tc s rt z a = true := by
-        cases z <;> cases a <;> first | rfl | exact parent
+      have slot := slot_of_parent z a parent
       cases hf : formationStep tc val s z a with
       | none => simp [RowEdit.freshStep, parent, hf] at head
       | some w =>
@@ -788,10 +796,6 @@ private theorem fresh_bases (steps : List (StepR Ty)) (start : Option Sel) {sel 
         have raw := (formation_ok hf).1
         rw [ov_step_some] at raw
         exact Bool.and_eq_true_iff.mpr ⟨slot, by rw [raw]; exact ih _ fresh⟩
-
-private theorem slot_of_parent (z : Sel) (a : StepR Ty)
-    (parent : RowEdit.parentFits tc s rt z a = true) : RowEdit.slotBase tc s rt z a = true := by
-  cases z <;> cases a <;> first | rfl | exact parent
 
 /-- A captured prefix and the walk it was taken from have the same base. -/
 private theorem slot_prefix {x walk : Sel} (pre : x.IsPrefix walk) (a : StepR Ty) :
@@ -806,8 +810,7 @@ private theorem slot_prefix {x walk : Sel} (pre : x.IsPrefix walk) (a : StepR Ty
     | one => contradiction
     | elems q ys =>
       obtain ⟨rfl, _⟩ := pre
-      unfold RowEdit.slotBase
-      cases a.baseTy? <;> rfl
+      cases a <;> rfl
 
 /-- The steps formed from a captured prefix are typed along the full walk:
 a checked step selects the same result there. -/

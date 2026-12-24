@@ -150,6 +150,54 @@ theorem wordPos_untyped {rt : Root → Option Ty} {q : Place} (word : wordPos tc
   obtain ⟨z, ws, t, rfl, path, base⟩ := wordPos_iff.mp word
   exact word_untyped path base
 
+/-- The boundaries of a run of segments are part 4 of its storage. -/
+theorem bounds_index {t : Ty} {i : Nat} (part : tc.boundsPart t i = true) : i = Layout.bounds := by
+  simp only [TypeCells.boundsPart, Bool.and_eq_true, beq_iff_eq] at part
+  exact part.2
+
+/-- The boundaries of a run of segments have no address type. -/
+theorem bounds_untyped {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
+    (part : tc.boundsPart t i = true) : addressTy tc s rt (q.below [i]) = none := by
+  obtain rfl := bounds_index part
+  obtain ⟨ta, np, e, el⟩ := storage_facts base
+  unfold addressTy at ta ⊢
+  cases hT : rt q.root with
+  | none => simp [hT] at ta
+  | some T =>
+    simp only [hT, Option.bind_some] at ta
+    show (rt q.root).bind (fun T => route tc s ⟨q.root, []⟩ T (q.path ++ [Layout.bounds])) = none
+    simp only [hT, Option.bind_some]
+    rw [route_append ta]
+    simp [route, el]
+
+/-- The boundaries of a run of segments are no descriptor word. -/
+theorem bounds_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
+    (part : tc.boundsPart t i = true) : wordPos tc s rt (q.below [i]) = false := by
+  obtain rfl := bounds_index part
+  obtain ⟨ta, _, e, el⟩ := storage_facts base
+  refine Bool.eq_false_iff.mpr fun word => ?_
+  obtain ⟨z, ws, u, eq, path, tu⟩ := wordPos_iff.mp word
+  obtain ⟨plain, ⟨j, rfl, how⟩ | ⟨n, e', rfl, el', keyed⟩⟩ := wordPath_shape path
+  · obtain ⟨rfl, rfl⟩ := below_one_inj eq
+    obtain rfl := Option.some.inj (ta.symm.trans tu)
+    rcases how with ⟨_, lt⟩ | ⟨no, _⟩
+    · exact absurd lt (by decide)
+    · rw [el] at no
+      cases no
+  · rw [below_two] at eq
+    obtain ⟨rfl, _⟩ := below_one_inj eq
+    have none := word_route (wordPath_length (n := n) plain el' keyed) tu (l := [Layout.lengths])
+      ⟨[n], rfl⟩ (by simp) []
+    rw [List.append_nil, ta] at none
+    cases none
+
+/-- What a checked measure step leads to has no address type. -/
+theorem measure_untyped [DecidableEq Ty] {rt : Root → Option Ty} {q : Place} {i : Nat}
+    (fits : parentFits tc s rt (.one q) (.measure i) = true) : addressTy tc s rt (q.below [i]) = none := by
+  obtain ⟨t, base, path | ⟨storage, part⟩⟩ := measure_word fits
+  · exact word_untyped path base
+  · exact bounds_untyped storage part
+
 /-- A part of a type is no descriptor word. -/
 theorem wordPos_typed {rt : Root → Option Ty} {q : Place} {t : Ty} (ty : addressTy tc s rt q = some t) :
     wordPos tc s rt q = false := by
