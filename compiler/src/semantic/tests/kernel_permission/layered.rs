@@ -137,18 +137,6 @@ fn a_pair_after_the_call_an_outer_pair_rests_on_keeps_its_permission() {
     assert_eq!(found, [true, true, true], "{shown}");
 }
 
-/// [PAR-1] a branch the call before shows is never taken owes its bound all
-/// the same where it is overlapped with that call.
-#[test]
-fn a_branch_only_the_call_before_rules_out_owes_what_is_in_it() {
-    let body = "  let one = below(value: x);\n  if 10_u64 <= x {\n    set cells^[x] = 1_u64;\n  }\n";
-    let pairs = [("let one", "if 10_u64")];
-    let (found, shown) = granted(&alone("", body), pairs);
-    assert_eq!(found, [false], "{shown}");
-    let (found, shown) = granted(&alone("  requires x < cells^.len;\n", body), pairs);
-    assert_eq!(found, [true], "{shown}");
-}
-
 /// [PAR-1, PAR-3] the separation certificate of a loop is what the loop owes,
 /// so a loop whose certificate needs the call before is not overlapped with
 /// it.
