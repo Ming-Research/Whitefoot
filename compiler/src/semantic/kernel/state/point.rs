@@ -746,6 +746,7 @@ impl State<'_> {
         match (terms, ty, constant.small()) {
             ([], Some(ty), Some(constant)) => self.constant(ty, constant),
             ([], ..) => Ok(None),
+            (_, Some(_), _) => self.affine_as(terms, constant, ty),
             _ => self.affine(terms, constant),
         }
     }
@@ -758,6 +759,14 @@ impl State<'_> {
     /// a term of any other coefficient enters as its product. `None` for a
     /// sum the phase names no such rows or constants for.
     pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
+        let ty = match terms.first().and_then(|(value, _)| self.values.ty(*value)) {
+            Some(CheckedType::Integer(ty)) => Some(ty),
+            _ => None,
+        };
+        self.affine_as(terms, constant, ty)
+    }
+
+    fn affine_as(&mut self, terms: &[(ValueId, Num)], constant: &Num, ty: Option<IntegerType>) -> Result<Option<ValueId>, StateFailure> {
         let start = terms
             .iter()
             .position(|(_, coefficient)| *coefficient == Num::ONE)
@@ -768,7 +777,7 @@ impl State<'_> {
         {
             return Ok(Some(*value));
         }
-        let Some(CheckedType::Integer(ty)) = terms.first().and_then(|(value, _)| self.values.ty(*value)) else {
+        let Some(ty) = ty else {
             return Ok(None);
         };
         let mut sum = None;
