@@ -263,6 +263,42 @@ def emptySite : Script := ⟨[
   [ fun _ => .finish (.ret []) ]
 ]⟩
 
+/-- Two contexts that each reach a site whose two members add to a cell of
+the context's own and return the cell's value: both sites are open at once, at
+one level of nesting, so a join of one is taken beside the other. -/
+def twoContexts : Script :=
+  let context (n k : Nat) : List (ActId → Row Pt) :=
+    [ fun a => .write (v a "C") (.owned (u8 k)) (.finish (.overlap
+        [((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 1))]),
+         ((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 2))])]
+        [{ cell := v a "C", family := addFamily }] (n, 1))),
+      fun a => .read (v a "C") fun w =>
+        match w with
+        | .owned w => .finish (.ret [w])
+        | _ => .outside "not a value" ]
+  ⟨[
+  [ fun a => .finish (.start (1, 0) [] (some (v a "x")) (0, 1)),
+    fun a => .finish (.start (2, 0) [] (some (v a "y")) (0, 2)),
+    fun a => .finish (.joinOne (v a "x") (0, 3)),
+    fun a => .finish (.joinOne (v a "y") (0, 4)),
+    fun a => .read (v a "x") fun x => .read (v a "y") fun y =>
+      match x, y with
+      | .owned x, .owned y => .write (v a "z") (.owned (addCodes x y)) (.finish (.goto (0, 5)))
+      | _, _ => .outside "not a value",
+    fun a => exitWith (v a "z") ],
+  context 1 10, context 2 20,
+  [ fun a => .read (v a "c") fun c => .read (v a "x") fun x =>
+      match c, x with
+      | .ref cp _, .owned d => .read cp fun w =>
+        match w with
+        | .owned w => .write cp (.owned (addCodes w d)) (.finish (.ret []))
+        | _ => .outside "not a value"
+      | _, _ => .outside "not a reference" ]
+]⟩
+
+#guard (finals twoContexts takeAll).map (·.ended) == [some (renderHeld (status 36))]
+#guard (finals twoContexts {}).map (·.ended) == [some (renderHeld (status 36))]
+
 /-! ## The parts on the scripts
 
 Each guard walks both sides of one script between two adjacent levels. The
@@ -297,6 +333,9 @@ each pair of every script. -/
 #guard partsHold CleanupTransfer.cutBeforeJoin takeAll 0 [.rows, .calls, .launch, .others]
 #guard partsHold hostBetween takeAll 0 [.rows, .calls, .launch, .join, .others]
 #guard partsHold MemberOrigins.outsideProduction MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
+-- Two sites of one level open at once, in two contexts whose results the root
+-- joins: each join is taken beside the other's open site.
+#guard partsHold twoContexts takeAll 1 [.rows, .calls, .launch, .join, .others]
 -- The first member never returns, so no join is taken.
 #guard partsHold stuckMember takeAll 0 [.rows, .launch]
 -- The walk refuses the member that names its copy and the member whose steps
