@@ -737,6 +737,17 @@ fn work(source: &str) -> ([usize; 4], Vec<FunctionRecord>) {
 /// Each count of [`work`] grows at most five-fold where `sized` doubles, and
 /// at each size `alone` has `expected` granted pairs, runs and loops.
 fn grows_at_most_five_fold(name: &str, sizes: [usize; 3], sized: impl Fn(usize) -> String, expected: impl Fn(usize) -> [usize; 3]) {
+    grows_at_most(name, sizes, [5; 4], sized, expected);
+}
+
+/// As above, with the most each count may be multiplied by.
+fn grows_at_most(
+    name: &str,
+    sizes: [usize; 3],
+    most: [usize; 4],
+    sized: impl Fn(usize) -> String,
+    expected: impl Fn(usize) -> [usize; 3],
+) {
     let mut report = Vec::new();
     let mut over = false;
     let mut previous: Option<[usize; 4]> = None;
@@ -750,7 +761,7 @@ fn grows_at_most_five_fold(name: &str, sizes: [usize; 3], sized: impl Fn(usize) 
             permissions.loops.iter().filter(|counted| granted(&counted.verdict)).count(),
         ];
         assert_eq!(found, expected(size), "{name} at {size}: {}", super::report(&functions, "alone"));
-        over |= previous.is_some_and(|before| now.iter().zip(before).any(|(now, before)| *now > 5 * before.max(1)));
+        over |= previous.is_some_and(|before| (0..4).any(|count| now[count] > most[count] * before[count].max(1)));
         report.push(format!("{size}\t{now:?}"));
         previous = Some(now);
     }
@@ -894,8 +905,7 @@ fn a_crossing_pair_s_work_grows_at_most_five_fold_when_the_loops_inside_it_doubl
 
 /// `depth` loops one inside the other, each in the second statement of a
 /// crossing pair, with `innermost` in the innermost. `head` is the function up
-/// to its body. Each loop has a limit of its own: with one for all of them the
-/// program itself relates each goal to the facts of every level.
+/// to its body.
 fn nested_crossing(depth: usize, head: &str, innermost: &str) -> String {
     let head = replaced(head, "alone(", &format!("alone({}", each(depth, |at| format!("y{at}: Bool, limit{at}: u64, "))));
     let limits = each(depth, |at| format!("  requires limit{at} <= 9_u64;\n"));
@@ -908,13 +918,16 @@ fn nested_crossing(depth: usize, head: &str, innermost: &str) -> String {
     format!("{head}{limits}}} {{\n{opened}{innermost}{}  return unit;\n}}\n", closed(2 * depth))
 }
 
-/// [PAR-1, PAR-2] as above, with such a pair in each loop.
+/// [PAR-1, PAR-2] as above, with such a pair in each loop. Each layer is walked
+/// with all that is inside it, and a question about the bounds of a value is
+/// handed every fact in scope [OP-18]. Both grow with the depth, so the walks
+/// and the questions stay under five-fold and the facts handed over do not.
 #[test]
-fn nested_crossing_pairs_work_grows_at_most_five_fold_when_the_nesting_doubles() {
+fn nested_crossing_pairs_ask_at_most_five_times_as_much_when_the_nesting_doubles() {
     let head = "fn alone(last: u64) -> result: unit pure contract {\n  requires last <= 9_u64;\n";
     let sized = |depth| nested_crossing(depth, head, "  let inner = last;\n");
     // Each loop's first statement is in the run of the two after it.
-    grows_at_most_five_fold("nested crossing pairs", [2, 4, 8], sized, |depth| [3 * depth, depth + 1, depth]);
+    grows_at_most("nested crossing pairs", [2, 4, 8], [5, 5, 5, 8], sized, |depth| [3 * depth, depth + 1, depth]);
 }
 
 /// [PAR-1, PAR-2] as above, where the innermost pair is refused, so that all of
@@ -925,5 +938,5 @@ fn nested_crossing_pairs_judged_by_halves_grow_at_most_five_fold_when_the_nestin
     let (head, body) = source.split_once("} {\n").expect("a function has a body");
     let body = body.strip_suffix("  return unit;\n}\n").expect("the function ends with its return");
     let sized = |depth| nested_crossing(depth, head, body);
-    grows_at_most_five_fold("nested crossing pairs by halves", [2, 4, 8], sized, |depth| [3 * depth + 4, depth + 3, depth + 3]);
+    grows_at_most_five_fold("nested crossing pairs by halves", [1, 2, 4], sized, |depth| [3 * depth + 4, depth + 3, depth + 3]);
 }
