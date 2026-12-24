@@ -104,6 +104,37 @@ example : HasType (Inventory.of []) (sized "Array" 2) (.fullArray [u 1, u 2]) :=
 #guard !value (sized "Slots" 2) (storage 1 3 0 [some (u 5), none, none])
 #guard !value (sized "Ring" 2) (storage 1 3 0 [some (u 5), none, none])
 
+-- The size is judged wherever a value holds the storage: in an enum's payload,
+-- in a cell and in another storage's element.
+#guard value (.option (sized "Array" 2)) (.agg false 1 (.full (.fullArray [u 1, u 2]) .nil))
+#guard !value (.option (sized "Array" 2)) (.agg false 1 (.full (.fullArray [u 1]) .nil))
+#guard value (.prelude "Box" [sized "Ring" 2]) (boxed (storage 1 2 1 [none, some (u 5)]))
+#guard !value (.prelude "Box" [sized "Ring" 2]) (boxed (storage 1 3 1 [none, some (u 5), none]))
+#guard value (.prelude "Array" [sized "Array" 1] [.lit 2]) (.fullArray [.fullArray [u 1], .fullArray [u 2]])
+#guard !value (.prelude "Array" [sized "Array" 1] [.lit 2]) (.fullArray [.fullArray [u 1], .fullArray [u 2, u 3]])
+
+/-! A program's own struct and enum (`HasType.struct_`, `HasType.enum_`): each
+field is judged by its declared type, and the payload by the variant the tag
+names. -/
+
+def declared : Inventory := Inventory.of [
+  ("Row", { fields := [{ name := "id", ty := .u64 }, { name := "cells", ty := sized "Array" 2 }] }),
+  ("Choice", { kind := .enum, variants := [
+    { name := "Plain" }, { name := "Row", fields := [{ name := "row", ty := .named (.program bundleModule "Row") [] [] [] }] }] })]
+
+def own (name : String) (v : Owned) : Bool :=
+  startValue (L3.actualCells declared L3.segmentsLengths) [] (fun _ => Ty.unit)
+    (.named (.program bundleModule name) [] [] []) v
+
+def aRow (cells : List Owned) : Owned := strct [u 7, .fullArray cells]
+
+#guard own "Row" (aRow [u 1, u 2]) && !own "Row" (aRow [u 1]) && !own "Row" (strct [u 7])
+#guard !own "Row" (strct [.int 8 false 7, .fullArray [u 1, u 2]]) && !own "Row" (.agg false 1 .nil)
+#guard own "Choice" (.agg false 0 .nil) && own "Choice" (.agg false 1 (.full (aRow [u 1, u 2]) .nil))
+#guard !own "Choice" (.agg false 1 .nil) && !own "Choice" (.agg false 2 .nil)
+#guard !own "Choice" (.agg false 0 (.full (aRow [u 1, u 2]) .nil))
+#guard !own "Choice" (.agg false 1 (.full (aRow [u 1]) .nil))
+
 /-! A run of segments: its boundaries are one more than its segments, from 0
 to the number of its elements [OP-13]. -/
 
@@ -455,6 +486,40 @@ example (tc : TypeCells T) : ¬ StartFormed tc (some (bodyOf readsAfterStore)) (
   have kept := formed.kept _ rfl "r" "u64" (.ref frozenValue) List.mem_cons_self List.mem_cons_self
     frozenValue (.inl List.mem_cons_self) _ rfl
   exact none_ _ (by decide +kernel) _ kept
+
+/-- `main(r: &u64, q: &BoxHandle)` stores `v` in field `i` of what `q`
+selects, which releases the value there, then reads `r`. -/
+def readsAfterField (i : Nat) (v : Owned) : Lowered :=
+  { prog := [{
+      params := [("r", "u64", .ref), ("q", "BoxHandle", .ref)], locals := [("y", "u64", .own)],
+      row := [rowReads "r", rowWrites "q" [.field i]],
+      nodes := [
+        nd [.assign (via "q" [.field i]) (.leaf (lit v)), .scopeExit []] [1],
+        nd [.init "y" (.leaf (bare (via "r")))] [2],
+        nd [retStatus 0] []] }] }
+
+/-- The caller lends `j`, a struct whose second field is the frozen object's
+only handle, and a reference into the object. -/
+def lendsPart : EntryStart :=
+  { args := [("r", .ref frozenValue), ("q", .ref (lent "j")), (entryName "r", .ref frozenValue),
+      (entryName "q", .ref (lent "j"))],
+    caller := [("j", strct [boxed (u 1), .handle ([], 0)])],
+    objects := [⟨.frozen, 1, u 5, releaseWalk cells "u64"⟩] }
+
+-- A write of the field beside the handle leaves it, and one of its own field
+-- ends it, so that the entry stops at its read [REF-2, EFF-5].
+def partCheck (L : Lowered) : Bool :=
+  startCheck frozenCells (bodyOf L) lendsPart (fun _ => "BoxHandle") (fun _ => "u64")
+#guard startWrites (bodyOf (readsAfterField 0 (boxed (u 2)))) lendsPart == [(lent "j").below [0]]
+#guard exitOf (ran (readsAfterField 0 (boxed (u 2))) lendsPart) == some 0
+#guard partCheck (readsAfterField 0 (boxed (u 2)))
+#guard (ran (readsAfterField 1 (u 2)) lendsPart).ended.isNone
+#guard !partCheck (readsAfterField 1 (u 2))
+#guard !startCheck frozenCells { bodyOf (readsAfterField 0 (boxed (u 2))) with row := [rowReads "r", rowWrites "q"] }
+  lendsPart (fun _ => "BoxHandle") (fun _ => "u64")
+
+-- An entry that writes a range writes each of its elements.
+#guard startWrites { bodyOf (readsAt 0) with row := [rowWrites "r"] } lastTwo == [slotOf 1, slotOf 2]
 
 -- An entry whose row does not reach `r` may overwrite the handle: the call
 -- compares no path of `r` with the write [EFF-5].
