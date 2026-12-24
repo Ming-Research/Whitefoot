@@ -1,0 +1,60 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn level0<T: drop>() -> result: u8 pure {
+  let left = level1::<Option<T>>();
+  let right = level1::<Box<T>>();
+  return left;
+}
+
+fn level1<T: drop>() -> result: u8 pure {
+  let left = level2::<Option<T>>();
+  let right = level2::<Box<T>>();
+  return left;
+}
+
+fn level2<T: drop>() -> result: u8 pure {
+  let left = level3::<Option<T>>();
+  let right = level3::<Box<T>>();
+  return left;
+}
+
+fn level3<T: drop>() -> result: u8 pure {
+  let left = level4::<Option<T>>();
+  let right = level4::<Box<T>>();
+  return left;
+}
+
+fn level4<T: drop>() -> result: u8 pure {
+  let left = level5::<Option<T>>();
+  let right = level5::<Box<T>>();
+  return left;
+}
+
+fn level5<T: drop>() -> result: u8 pure {
+  let left = level6::<Option<T>>();
+  let right = level6::<Box<T>>();
+  return left;
+}
+
+fn level6<T: drop>() -> result: u8 pure {
+  let left = level7::<Option<T>>();
+  let right = level7::<Box<T>>();
+  return left;
+}
+
+fn level7<T: drop>() -> result: u8 pure {
+  let left = level8::<Option<T>>();
+  let right = level8::<Box<T>>();
+  return left;
+}
+
+fn level8<T: drop>() -> result: u8 pure {
+  return 0_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Each level applies the next one at two wrappers of its parameter, so level8 has 256 instances below level0.";
+  let code = level0::<u8>();
+  return exit_status(code: code);
+}
