@@ -147,7 +147,7 @@ theorem leading_cases (reach : Reaches c env (Machine.start c) m) (step : stepAt
     obtain rfl : o' = o := by simpa [EvKind.usesObject, EvKind.objectUse] using uses
     exact .inr (.inl eq)
   · rcases here.tidy with idle | clean | ⟨o', kind, pre, eq, _, eq'⟩
-    · rw [idle o] at uses
+    · rw [idle.1 o] at uses
       cases uses
     · exact .inl ⟨low, e, hj, use_of_object uses, fun o' eq => ends ⟨o', eq⟩,
         fun l d low' less hd o' kind => clean o' (kind ▸ all l d low' less hd)⟩
@@ -167,7 +167,7 @@ theorem life_new (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
   rw [ends] at from'
   cases from' with
   | idle h =>
-    have := h o
+    have := h.1 o
     rw [life_uses] at this
     cases this
   | life owes found live => exact ⟨s, x, _, _, _, eq, look, owes, found, live⟩
@@ -448,7 +448,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
   rw [kind] at from' uses
   cases from' with
   | idle h =>
-    rw [h o] at uses
+    rw [h.1 o] at uses
     cases uses
   | row ran split all =>
     have sources := (t.faithful.stayLocal.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
@@ -571,8 +571,9 @@ theorem create_use (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trac
     · simpa [h] using uses
   cases from' with
   | idle h =>
-    rw [h o] at uses
+    rw [h.1 o] at uses
     cases uses
+  | join => exact absurd uses (by simp [EvKind.usesObject, EvKind.objectUse])
   | row | made | word | test | release | emptied => exact absurd ⟨_, rfl⟩ acc
   | share ran counted all =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
@@ -716,7 +717,7 @@ theorem classify (reach : Reaches c env (Machine.start c) m)
   rw [kind] at from' uses
   cases from' with
   | idle h =>
-    rw [h o] at uses
+    rw [h.1 o] at uses
     cases uses
   | row ran split all =>
     have sources := (faith.1 m₀ x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
