@@ -98,7 +98,7 @@ theorem keptRowsMakeNoHandle : KeptRowsMakeNoHandle := by
   obtain ⟨reach, m₁, step, _⟩ := taken
   have look := strand?_of_nodup (strandIds_nodup reach) mem
   have perm := (keeps m₀ st.id st f fn j s' evs ctl
-    ⟨reach, running_of_step step, look, pending, mode, callers, frames⟩ point row).1
+    ⟨reach, ReadyArrivalsProof.running_of_step step, look, pending, mode, callers, frames⟩ point row).1
   have same : ctl.handles = ctl.carriedHandles := by
     cases ctl <;> first
       | exact absurd carried Bool.false_ne_true

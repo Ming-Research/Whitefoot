@@ -14,6 +14,8 @@ each proved in a module of its own: `CleanupOwned.lean` proves
 
 namespace Kernel
 
+open OwnedCleanup (frozenHoldsNoShared_of cleanupOwned_of)
+
 theorem frozenHandlesFollow : FrozenHandlesFollow :=
   fun _ _ _ _ _ _ reach made lists rows => frozenHoldsNoShared_of reach made lists rows
 
