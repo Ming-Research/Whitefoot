@@ -610,7 +610,7 @@ theorem row_lists (recs : m.record = true) (y : StrandId) (store : Store) (evs :
     Lists m ((({ m with store } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims accs)
       (evs.map RowEvent.toEvKind) := by
   refine Lists.same (Lists.same (m := { m with store }) (Lists.emit _ y _ recs) rfl) ?_
-  exact PlaceFrame.trace_note _ _
+  exact SelfTransfer.TransferRow.trace_note _ _
 
 theorem obj?_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWrite m s hs p v = .ok n)
     (o : ObjId) : n.obj? o = m.obj? o := by
