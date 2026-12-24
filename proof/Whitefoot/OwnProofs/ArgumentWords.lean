@@ -25,20 +25,20 @@ namespace Kernel
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The event passes `args` to the body `cb`, from its parameter `off` on. -/
-def Passes (prog : OwnProgram Ty) (e : Ev Ty) (cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Prop :=
+def PassesArgs (prog : OwnProgram Ty) (e : Ev Ty) (cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Prop :=
   (∃ f ws dest tail, e = .call f args ws dest tail ∧ off = 0 ∧ prog[f]? = some cb) ∨
     ∃ q f ws, e = .update q f args ws ∧ off = 1 ∧ prog[f]? = some cb
 
 omit [DecidableEq Ty] in
-theorem Passes.calledRow {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}
-    (h : Passes prog e cb args off) : ∃ ws, e.calledRow prog = some (substRow cb args off, ws) := by
+theorem PassesArgs.calledRow {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}
+    (h : PassesArgs prog e cb args off) : ∃ ws, e.calledRow prog = some (substRow cb args off, ws) := by
   rcases h with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩ <;>
     exact ⟨ws, by simp [Ev.calledRow, body]⟩
 
 /-- A typed reference argument starts at no saved target of a parameter. -/
-theorem Passes.direct {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {e : Ev Ty}
+theorem PassesArgs.direct {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {e : Ev Ty}
     {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
-    (h : Passes prog e cb args off) (typed : evTyped tc prog fn b e = true) (actual : args[i]? = some (.ref p))
+    (h : PassesArgs prog e cb args off) (typed : evTyped tc prog fn b e = true) (actual : args[i]? = some (.ref p))
     (param : cb.params[i + off]? = some (x, t, mode)) : ∀ y, p.root ≠ .refParam y := by
   have all : argsTyped tc b cb args off = true := by
     rcases h with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩
@@ -61,9 +61,9 @@ theorem Passes.direct {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b :
 omit [DecidableEq Ty] in
 /-- An argument for a parameter the callee's row writes crosses no measure
 [TYPE-2]. -/
-theorem Passes.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
+theorem PassesArgs.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
     {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
-    (h : Passes prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
+    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
     (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true) :
     (resolve a p).any Loc.throughMeasure = false := by
   have idx : i < args.length := (List.getElem?_eq_some_iff.mp actual).1
@@ -108,7 +108,7 @@ theorem plain_of_under {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty
 be a descriptor word. -/
 theorem RowContext.argument_plain (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {cb : Body Ty}
     {args : List (Arg Ty)} {off i : Nat} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
-    (split : d.node.evs = pre ++ e :: post) (passes : Passes d.R.prog e cb args off)
+    (split : d.node.evs = pre ++ e :: post) (passes : PassesArgs d.R.prog e cb args off)
     (actual : args[i]? = some (.ref p)) (param : cb.params[i + off]? = some (x, t, mode))
     (written : cb.writesParam x = true) :
     (resolve (d.captures pre).input p).any (Loc.mayWord d.b) = false := by
@@ -168,7 +168,7 @@ which is a word there if it is one in `now`. -/
 theorem RowContext.argument_strict (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {cb : Body Ty}
     {args : List (Arg Ty)} {off i : Nat} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
     {s now : Store} {prior : List RowEvent} {n : Nat} {q : Place}
-    (split : d.node.evs = pre ++ e :: post) (passes : Passes d.R.prog e cb args off)
+    (split : d.node.evs = pre ++ e :: post) (passes : PassesArgs d.R.prog e cb args off)
     (actual : args[i]? = some (.ref p)) (param : cb.params[i + off]? = some (x, t, mode))
     (written : cb.writesParam x = true) (cut : d.boundary pre s prior)
     (ready : (holderOf d.context p).all (fun r =>

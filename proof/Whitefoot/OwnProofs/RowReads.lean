@@ -294,6 +294,7 @@ theorem Whole.same {s u : Store} {T : Ty} {Z : Place} (r : u.root? Z.root = s.ro
     rw [wordPos_root r]
     exact word
 
+omit [DecidableEq Ty] in
 /-- A write strictly above no part of a type or word keeps it. -/
 theorem _root_.Kernel.RowFormedStep.PlaceAt.put {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {T : Ty}
     {W Z : Place} {x : Option Held} (h : RowFormedStep.PlaceAt tc s rt T Z) (put : s.put W x = some u)
@@ -549,7 +550,6 @@ theorem Here.through (H : Here d pre e post s prior) {a : AState Ty} {u : Store}
       · obtain rfl := Option.some.inj eq
         exact .inr mem
 
-omit [DecidableEq Ty] in
 /-- A fresh resolution that ends at a stored word is that word of the place its
 prefix resolves to. -/
 theorem fresh_prefix {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
@@ -686,18 +686,18 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
       · obtain ⟨i, last⟩ := last
         obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp last
-        obtain rfl : p = (⟨p.root, ys⟩ : RPlace Ty).extend [.measure i] := by
+        obtain ⟨p0, rfl⟩ : ∃ p0 : RPlace Ty, p = p0.extend [.measure i] := ⟨⟨p.root, ys⟩, by
           obtain ⟨r, steps⟩ := p
           simp only at hys
-          simp [RPlace.extend, hys]
+          simp [RPlace.extend, hys]⟩
         have deref : StepR.deref ∉ [(StepR.measure i : StepR Ty)] := by simp
-        have holder := FirstEvent.holder_extend d.context ⟨p.root, ys⟩ [.measure i] deref
-        have owner := FirstEvent.owner_extend d.context ⟨p.root, ys⟩ [.measure i] deref
+        have holder := FirstEvent.holder_extend d.context p0 [.measure i] deref
+        have owner := FirstEvent.owner_extend d.context p0 [.measure i] deref
         obtain ⟨q0, fresh0, eq0⟩ := fresh_prefix fresh
         have here : x.access.place = q0.below [i] := by
           rw [eq0] at wmem
           exact List.mem_singleton.mp wmem
-        obtain ⟨g, gm, valid, x0, hx0, places⟩ := H.through M bef (p := ⟨p.root, ys⟩) (holder.symm.trans hh)
+        obtain ⟨g, gm, valid, x0, hx0, places⟩ := H.through M bef (p := p0) (holder.symm.trans hh)
           (by unfold FirstEvent.Ready at ready ⊢; rw [holder, owner] at ready; exact ready)
           (by simpa [namesPart, RPlace.extend] using noPart) fresh0
         obtain ⟨⟨y0, hy0, cov⟩, _⟩ := places q0 (List.mem_singleton_self q0)

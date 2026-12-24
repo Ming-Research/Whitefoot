@@ -358,7 +358,7 @@ theorem Chain.fit (h : Chain k tc rt s t) (kept : k.kept z) {ty : Ty} (typed : t
   induction h with
   | refl => exact old
   | step before st ih =>
-    refine st.edit.fit st.fixed (fun root => ?_) (before.typed kept typed) ih
+    refine st.edit.fit st.fixed (fun root => ?_) (placeTyped_of_typed (before.typed kept typed)) ih
     obtain ⟨a, mem, cover, typedA⟩ := st.under z kept root
     exact ⟨a, sub a mem, cover, typedA⟩
 

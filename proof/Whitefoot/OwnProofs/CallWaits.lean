@@ -2411,7 +2411,7 @@ private theorem CheckedCall.argumentKeysLive
 
 omit [Code C P] in
 private theorem passes_of_callee {prog : OwnProgram Ty} {cb : Body Ty} (callee : e.callee = some (fa, ws))
-    (body : prog[fa]? = some cb) : Passes prog e cb (callActuals e) (callOffset e) := by
+    (body : prog[fa]? = some cb) : PassesArgs prog e cb (callActuals e) (callOffset e) := by
   cases e with
   | call f args w dest tail =>
     cases tail with

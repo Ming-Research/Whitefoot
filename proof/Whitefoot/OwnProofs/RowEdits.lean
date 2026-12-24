@@ -87,7 +87,7 @@ theorem targets_step (x : RowAccess d.toRowRun) (typed : TargetsTyped d x.before
   rcases edit_of_advance x.advance with same | ⟨wr, edit, nc⟩
   · rw [← same]
     exact typed a mem ty start
-  · exact edit.typed (EntriesTyped.protected_write d row saved hz start x wr nc) (typed a mem ty start)
+  · exact edit.typed (EntriesTyped.protected_write d row saved hz (placeTyped_of_typed start) x wr nc) (typed a mem ty start)
 
 /-- A place with an origin among the structural entries covers no proper
 ancestor of a kept place. -/

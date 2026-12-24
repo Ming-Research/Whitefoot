@@ -1073,7 +1073,7 @@ theorem formed_present (d : RowContext C P Ty)
     cases sel' <;> rfl
   have tsEq : ts = sel'.places := Option.some.inj (ht.symm.trans (held_parts hs).1)
   have good := selected_good d split cut F selected occupied bound place fresh
-  obtain ⟨v, hv, addr⟩ := placed_places ty
+  obtain ⟨v, hv, addr⟩ := placed_places (placed_of_source ty)
   obtain ⟨_, _, after⟩ := d.toRowRun.boundary_exists (pre' ++ [e']) ⟨post, by simp [split]⟩
   have he : e' ∈ d.node.evs := by simp [split]
   have kept := (RowBinding.binding_lookups split bound cut after (rowPrefixBindings C P Ty d).1).2.2
