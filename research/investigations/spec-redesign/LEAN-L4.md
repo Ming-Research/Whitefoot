@@ -16334,8 +16334,16 @@ depth 10. Before the change, on `250d89f0a`
 ([run 51509060950](https://github.com/Ming-Research/Whitefoot/actions/runs/51509060950)),
 `#guard`s showed the walk refusing the first with the program's creation types
 and the second with the least list that covers it, and accepting both with no
-type to check. The controls `stateReopen true`, `stateBegin true` and
-`handleAtCall true` are still refused.
+type to check. That run had an earlier form of the second program: its branches
+left their scopes one at a time and met at one return, and its started context
+released its handle and returned `unit`. Now each branch leaves every scope at
+once and returns, and the started context returns the handle. The creation and
+the begin of each branch are the same in both forms, and they are what the old
+walk refused: it asked each branch's begin to agree with `u64` and with
+`Outer`, and a statement's binding has one type.
+
+The controls `stateReopen true`, `stateBegin true` and `handleAtCall true` are
+still refused.
 
 ### The laws of the cells
 
