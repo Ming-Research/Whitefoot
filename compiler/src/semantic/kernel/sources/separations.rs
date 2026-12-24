@@ -23,7 +23,7 @@ use crate::semantic::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjec
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::meeting::{self, Answers, Failing, Found, Question};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::{DomainSide, Read, Root, Step as ReadStep, Sum, Version};
+use crate::semantic::kernel::relation::{DomainSide, Read, Root, Shared, Step as ReadStep, Sum, Version};
 use crate::semantic::kernel::state::sides::Side;
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
@@ -488,14 +488,14 @@ fn computed(call: &IrAnalysisCall, goal: &GoalExpression, captures: &[(CapturedV
                         field: *field,
                     }),
                     GoalProjection::Measure(measure) => steps.push(ReadStep::Measure(*measure)),
-                    GoalProjection::Subscript(value) => steps.push(ReadStep::Index(captured(value)?.linear())),
+                    GoalProjection::Subscript(value) => steps.push(ReadStep::Index(Shared::new(captured(value)?.linear()))),
                     GoalProjection::Page(value) => {
                         steps.push(ReadStep::Pages);
-                        steps.push(ReadStep::Index(captured(value)?.linear()));
+                        steps.push(ReadStep::Index(Shared::new(captured(value)?.linear())));
                     }
                     GoalProjection::FormalSubscript { ordinal } => {
                         let offset = Sum::term(entry(Root::Parameter(*ordinal), Vec::new()));
-                        steps.push(ReadStep::Index(offset.linear()));
+                        steps.push(ReadStep::Index(Shared::new(offset.linear())));
                     }
                     _ => return None,
                 }

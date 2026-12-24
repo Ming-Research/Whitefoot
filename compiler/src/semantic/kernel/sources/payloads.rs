@@ -188,7 +188,7 @@ pub(crate) fn payload(
             .clone()
             .unwrap_or_else(|| described("the range clause of the contract")),
         // Its records are reported by the paths they compare.
-        Claim::Separation(_) => described("the places stay apart"),
+        (None, Claim::Separation(_)) => described("the places stay apart"),
     };
     let conclusion = match (&formed.goal.claim, judged.conclusion) {
         (Claim::Clause { clause, .. }, Some(ordinal)) => range_text::conclusion(&obligation, ordinal, clause.conclusions.len()),
