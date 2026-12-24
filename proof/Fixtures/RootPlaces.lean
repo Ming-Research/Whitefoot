@@ -10,7 +10,9 @@ reference to a place `cell`: the root `x^` that stands for the referent is
 read at `cell`, a plain binding at itself, and a referent root whose binding
 holds no reference, or no binding, has no content; and the entry version of a
 reference parameter's referent is the content of the place the entry store's
-reference pointed to, where a value parameter's version is its binding's.
+reference pointed to, where a value parameter's version is its binding's. A
+reference to a run of elements has the run's elements in order for its
+referent's content [REF-4].
 -/
 
 namespace RootPlacesFixture
@@ -61,5 +63,26 @@ def noReference : Store :=
 #guard entryBaseOf atEntry act ["n"] ["x"] (entryVerName "x") == none
 #guard entryBaseOf noReference act ["n"] ["x"] (entryVerName (referentName "x")) == none
 #guard entryBaseOf atEntry act ["n"] [] (entryVerName (referentName "x")) == none
+
+/-! ## A reference to a run -/
+
+/-- The run of the elements `y` and `cell`, in that order, taken of `cell`. -/
+def pieces : Held := .range cell [Place.binding act "y", cell] []
+
+/-- `live` where `x` holds the run, and `y` holds 0. -/
+def ofRun : Store :=
+  { roots := [(Root.binding act "x", pieces), (cell.root, five), (Root.binding act "y", zero)] }
+
+/-- The run's elements in order, as a value. -/
+def contents : Owned := .agg false 0 (Parts.ofList [some (.int 64 false 0), some (.int 64 false 5)])
+
+-- The referent root holds the elements, not what the run is taken of.
+#guard rootHeld ofRun act "x^" == some (.owned contents)
+#guard entryBaseOf ofRun act [] ["x"] (entryVerName (referentName "x")) == some contents
+-- The parameter's value at entry is the run it held, under the name the entry
+-- state gives it; a reference to one place has none.
+#guard entryRunOf ofRun act ["x"] "&x" == some pieces
+#guard entryRunOf ofRun act ["x"] "x" == none
+#guard entryRunOf live act ["x"] "&x" == none
 
 end RootPlacesFixture

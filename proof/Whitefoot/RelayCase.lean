@@ -79,7 +79,7 @@ with the releases of its edges [STOR-3]: the return of `consume` releases
 both its parameters, and the return of `main` its two handles, each a handle
 of `Shared<u8>`, whose walk is `Owned.handles`. `relay` moves its parameters
 into its call, and `run` moves the handles it shares into its start. -/
-def relayParams : Params :=
+def relayParams : RowParams :=
   { firstCaseParams with
     release := fun pt act gone =>
       (gone.filter fun b =>

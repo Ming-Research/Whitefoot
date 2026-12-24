@@ -743,6 +743,7 @@ private def SlotObserved (tc : TypeCells Ty) (val : Valuation) (s u : Store)
       u.get? q = some (.owned v') ∧ SegmentSlotEdit v v' ∧
       tc.segmentExtent t v (val i) = tc.segmentExtent t v' (val i)
 
+omit [DecidableEq Ty] in
 private theorem observe_slot {rt : Root → Option Ty} {a : Access}
     {uses : Place → StepR Ty → Prop} {q : Place} {step : StepR Ty} {t : Ty} {y : Sel}
     (law : LawfulCells tc) (base : storageAt tc s rt q = some t)
@@ -778,6 +779,7 @@ private theorem observe_slot {rt : Root → Option Ty} {a : Access}
     have slot : SegmentSlotEdit x x' := .inr ⟨j, rest, z, ed⟩
     exact ⟨x, x', before, after, slot, slot.extent law ht (val i)⟩
 
+omit [DecidableEq Ty] in
 /-- Application of the slot observation to the inverse of a marked
 take. The restored store may use a different order of root bindings. -/
 theorem observed_restore {rt : Root → Option Ty} {d q : Place} {t e : Ty}
@@ -1244,6 +1246,7 @@ private theorem prefix_present {start : Option Sel} {ss : List (StepR Ty)} {n : 
     rw [eq, ov_none] at finish
     contradiction
 
+omit [DecidableEq Ty] in
 private theorem bounded_of_checks {act : ActId} {p : RPlace Ty} {l : Loc Ty} {y : Sel}
     (hp : p = l.known) (finish : concretize tc val s act p = some y)
     (checks : Checks tc val s (rootSel s act p.root) p.steps) :
@@ -1639,6 +1642,7 @@ theorem root_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Acces
   | refParam n => simp [rootSel, same _ ((apart n).1 rfl)]
   | state n => simp [rootSel, same _ ((apart n).2 rfl)]
 
+omit [DecidableEq Ty] in
 /-- One row advance keeps the type of a place it writes neither above nor
 at. -/
 theorem address_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}

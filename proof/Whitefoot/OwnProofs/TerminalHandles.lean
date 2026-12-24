@@ -2,13 +2,15 @@ import Whitefoot.OwnProofs.Handles
 import Whitefoot.Sparse
 
 /-!
-# Part L4, block H, part 4 (#1039) — handles at termination
+# Handles at the end of a sequential program (#1039)
 
-`terminalHandles` uses the return-row conclusion and the count at the
-last machine of a run ending by entry return. Each handle still held
-there would have to be in the state of a newer object with a positive
-count. The next creation number bounds that chain. The trace balance
-then gives equality even for dead objects.
+`allHandlesEnded` uses the return-row conclusion and the count at the last
+machine of a run ending by entry return. A sequential program forms no
+further handle, so a state is given its handles before it has one of its
+own: each handle still held at the end would be in the state of a newer
+object with a positive count. The next creation number bounds that chain.
+The trace balance then gives equality even for dead objects. What is left at
+the end of any other program is in `HandlesAtEnd.lean`.
 -/
 
 namespace Kernel
@@ -1042,7 +1044,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
       exact (RunShape.no_production ht mode step).elim
     case terminate =>
       obtain ⟨status, he, _, _, _, _, _, ht⟩ := stepAt_terminate step
-      have recOn := (ReleaseTrace.of_reaches (R := R) wf hseq real pathx).1
+      have recOn := (ReleaseTrace.of_reaches (R := R) wf real pathx).1
       refine Or.inr ⟨by simp [he], ?_⟩
       intro noHost
       exact False.elim (noHost
@@ -1078,22 +1080,25 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         | nil => simp [rowStep, hf] at hs
         | cons f fs =>
           have premx : R.premises x := ⟨real, proves, pathx,
-            (ReleaseTrace.of_reaches (R := R) wf hseq real pathx).1, h.no_race, consts⟩
+            (ReleaseTrace.of_reaches (R := R) wf real pathx).1, h.no_race, consts⟩
           rw [hp, hf] at h
           exact row hseq hr owners premx hc hp hf ⟨pathx, hend, hst, hp, hc.mode, fs, hf⟩ h hs
     · simp [hend] at finished
 
 end Terminal
 
-/-- At a realized entry return, every handle has ended if the returned
-status carries none. The other parts supply the return and count facts. -/
-theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
-    R.TerminalHandles := by
-  intro hseq wf _ _ _ rows _ _ owners m prem trace count ended status noHost o
+/-- At a realized entry return of a sequential program, every handle has
+ended if the returned status carries none. The other parts supply the return
+and count facts. -/
+theorem Terminal.allHandlesEnded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    (hseq : R.prog.sequential = true) (wf : ReachableWellFormed) (rows : RowsKeepHandles R)
+    (owners : ∀ m, R.premises m → R.OwnersReleasedAtRows m) {m : Machine P} (prem : R.premises m)
+    (trace : ReleaseTrace m) (count : HandlesCountedIn m) : AllHandlesEnded m := by
+  intro ended status noHost o
   rcases Terminal.reached hseq wf rows owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
   · simp [h.running] at ended
   · have path := prem.2.2.1
     have unique := (wf C P R.code R.env m path).2.1
-    exact trace.ended_eq o (done noHost unique (count m ⟨path, .refl m⟩) status o)
+    exact trace.ended_eq o (done noHost unique count status o)
 
 end Kernel

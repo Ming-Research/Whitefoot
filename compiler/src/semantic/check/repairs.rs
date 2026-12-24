@@ -201,6 +201,12 @@ pub(super) const fn instantiation_cycle_repair() -> &'static str {
     "use the caller's parameter at the same position and kind, or a term containing none of the caller's parameters, with the callee's required kind and bounds; otherwise move the changing instantiation off the cycle"
 }
 
+/// [FN-12] the condition an edit has to reach, and three edits of one
+/// application, each made at as many of them as that condition needs.
+pub(super) const fn expansion_limit_repair() -> &'static str {
+    "change as many of the listed applications as needed until the argument lists that arrive at this declaration are at most 16 times the open applications left on the way: write an argument that contains none of its writer's parameters, which closes the application; or write the same argument as the writer's other application of that declaration, so that only one type wraps the parameter at that level; or call a function or name a type without generic parameters in its place"
+}
+
 /// [FN-9] an unsupported selector cannot state this postcondition. Removing
 /// its last clause also removes a now-empty or define-only contract [FN-8].
 pub(crate) const fn postcondition_selector_repair() -> &'static str {
@@ -2037,3 +2043,7 @@ pub(in crate::semantic) fn certificate_repair(
 }
 
 pub(super) const PENDING_SPAWN: &str = "a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there";
+
+/// [INV-1, PRF-1, ENT-2] a measure factor whose subscript is itself read
+/// below a subscript.
+pub(super) const NESTED_MEASURE_OFFSET: &str = "bind the subscript's value with one `let` before the invariant, and before the loop when the invariant is in a loop header, and write that local as the subscript";

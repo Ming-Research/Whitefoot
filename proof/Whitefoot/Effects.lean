@@ -144,7 +144,7 @@ entry in written order that fails, with the first covering entry in written
 order. A row whose entries meet these four conditions is then judged by its
 order: it is the one spelling of its entries, their canonical order
 (`Eff1Why.notCanonical`). -/
-def eff1Check {T : Type} [TypeSys T] (params : List (Param T)) (row : EffRow) : Option Eff1Fail :=
+def eff1Check {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (row : EffRow) : Option Eff1Fail :=
   let refParams := (params.filter fun p => p.mode != .owned).map (·.name)
   let idx := List.range row.length
   let fails : List Eff1Fail := idx.filterMap fun (i : Nat) =>

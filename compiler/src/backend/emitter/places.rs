@@ -204,7 +204,9 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::ContainerMeasure { measure, container } => {
                 self.emit_container_measure(result, ty, *measure, *container)?;
             }
-            IrOperation::SliceFromRun { run } => self.emit_slice_from_run(result, ty, *run)?,
+            IrOperation::SliceFromRun { run, measured } => {
+                self.emit_slice_from_run(result, ty, *run, *measured)?;
+            }
             IrOperation::ProjectAddress {
                 address,
                 projection,
@@ -365,7 +367,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 let field_address =
                     self.aggregate_field_pointer(ty, &destination, *field as usize)?;
                 {
-                    let emitted_type_0 = self.output.type_name(self.program, field_type)?;
+                    let emitted_type_0 = self.first_class_type_name(field_type)?;
                     writeln!(
                         self.output,
                         "  store {} {replacement}, ptr {field_address}",
@@ -426,15 +428,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             }
             _ => Ok(false),
         }
-    }
-
-    fn zero_value_at(&mut self, ty: IrType, destination: &str) -> Result<(), BackendFailure> {
-        let llvm = self.output.type_name(self.program, ty)?;
-        writeln!(
-            self.output,
-            "  store {llvm} zeroinitializer, ptr {destination}"
-        )
-        .map_err(|_| BackendFailure::TextEmission)
     }
 
     /// Retain the ordinary zero initializer except for active fields with
@@ -547,8 +540,16 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             let address = self.next_temporary()?;
             writeln!(
                 self.output,
-                "  %{address} = getelementptr inbounds i8, ptr {destination}, i64 {start}\n  store [{bytes} x i8] zeroinitializer, ptr %{address}, align 1"
+                "  %{address} = getelementptr inbounds i8, ptr {destination}, i64 {start}"
             )?;
+            if bytes > crate::target::TRANSFER_MAX_BYTES {
+                self.zero_memory(&format!("%{address}"), &bytes.to_string())?;
+            } else {
+                writeln!(
+                    self.output,
+                    "  store [{bytes} x i8] zeroinitializer, ptr %{address}, align 1"
+                )?;
+            }
         }
         Ok(())
     }
@@ -741,11 +742,12 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 transfers.push((*parameter, *ty, operand));
             }
         }
-        // Memory-only values use copy_storage (compiler/payload-enum-layout).
+        // Memory-only values use copy_storage (`memory_only`).
         // Every source is captured before any destination is written: a
         // source another transfer of this edge overwrites is first copied to
         // its own frame snapshot.
         let snapshots = union_enums::edge_snapshot_positions(
+            self.target,
             self.program,
             &self.storage,
             &parameters,
@@ -771,7 +773,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         for (parameter, ty, operand) in transfers {
             let destination = self.value_place(parameter)?;
             {
-                let emitted_type_0 = self.output.type_name(self.program, ty)?;
+                let emitted_type_0 = self.first_class_type_name(ty)?;
                 writeln!(
                     self.output,
                     "  store {} {operand}, ptr {destination}",
@@ -1029,7 +1031,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     }
 
     /// A value as one LLVM first-class operand, loaded from its slot when it
-    /// has one. A memory-only value (compiler/payload-enum-layout) has no
+    /// has one. A memory-only value (`memory_only`) has no
     /// first-class form; its consumers read its slot through
     /// [`Self::value_place`].
     pub(super) fn value_operand(&mut self, value: IrValueId) -> Result<String, BackendFailure> {
@@ -1037,13 +1039,11 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return Ok(self.value_name(value));
         }
         let ty = self.value_type(value).ok_or(BackendFailure::InvalidIr)?;
-        if self.is_memory_only(ty)? {
-            return Err(BackendFailure::InvalidIr);
-        }
+        // Refuses a memory-only value before anything is written for it.
+        let emitted_type_0 = self.first_class_type_name(ty)?;
         let temporary = self.next_temporary()?;
         let address = self.value_place(value)?;
         {
-            let emitted_type_0 = self.output.type_name(self.program, ty)?;
             writeln!(
                 self.output,
                 "  %{temporary} = load {}, ptr {address}{}",
@@ -1203,7 +1203,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return self.copy_storage(ty, &source, destination);
         }
         {
-            let emitted_type_0 = self.output.type_name(self.program, ty)?;
+            let emitted_type_0 = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  store {} {}, ptr {destination}",
@@ -1226,7 +1226,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         if alias.is_empty() {
             return self.store_value_at(value, destination);
         }
-        let llvm = self.output.type_name(self.program, ty)?;
+        let llvm = self.first_class_type_name(ty)?;
         writeln!(
             self.output,
             "  store {llvm} {}, ptr {destination}{alias}",
@@ -1248,7 +1248,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         }
         let destination = self.value_place(result)?;
         {
-            let emitted_type_0 = self.output.type_name(self.program, ty)?;
+            let emitted_type_0 = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  store {} {}, ptr {destination}",
@@ -1289,7 +1289,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return self.copy_storage(ty, address, &destination);
         }
         {
-            let emitted_type_1 = self.output.type_name(self.program, ty)?;
+            let emitted_type_1 = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  {} = load {}, ptr {address}{}",

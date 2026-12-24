@@ -199,10 +199,10 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
               rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf] at H
               rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf, observe_payload i u f o base ty e.2 e.1 vs _ hv hf, ht]
               by_cases hc : (((some a).bind Owned.tag?).isSome && indexIn u vs == (some a).bind Owned.tag?) = true
-              · rw [if_pos hc] at H
-                rw [if_pos hc, if_pos hc]
+              · rw [ite_eq_left hc] at H
+                rw [ite_eq_left hc, ite_eq_left hc]
                 exact congrArg (List.cons _) (under' [e.1] e.2 fun part hp => H part (List.mem_cons_of_mem _ hp))
-              · rw [if_neg hc, if_neg hc]
+              · rw [ite_eq_right hc, ite_eq_right hc]
         | measure m =>
           rw [observe_measure] at H
           rw [observe_measure, observe_measure]
@@ -271,11 +271,11 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
       rw [observe_slot i z o [] ty el a he] at h
       rw [observe_slot i z o [] ty el a he, observe_slot i z o [] ty el b he, ← hcount]
       by_cases hc : 0 ≤ z ∧ z.toNat < a.partCount
-      · rw [if_pos hc] at h
-        rw [if_pos hc]
+      · rw [ite_eq_left hc] at h
+        rw [ite_eq_left hc]
         dsimp only at h ⊢
         exact congrArg (List.cons _) (under o z.toNat el fun part hp => h part (List.mem_cons_of_mem _ hp))
-      · rw [if_neg hc]
+      · rw [ite_eq_right hc]
     have hoffsets : ∀ l : Option (List Nat), (∀ part ∈ offsetsPart σ i o [] ty a true l, part.path ≠ [] →
         Alike (some a) (some b) part) → offsetsPart σ i o [] ty b true l = offsetsPart σ i o [] ty a true l := by
       intro l hl
@@ -305,7 +305,7 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
         | some e =>
           have hn : (((some a).bind Owned.tag?).isSome && indexIn u vs == (some a).bind Owned.tag?) = false :=
             hpay a u f vs e.1 e.2 hv hf
-          simp only [hn, Bool.false_eq_true, if_false]
+          simp only [hn, Bool.false_eq_true, ↓reduceIte]
     | measure m =>
       rw [observe_measure_range, observe_measure_range, hcount]
     | index z => exact hindex z H

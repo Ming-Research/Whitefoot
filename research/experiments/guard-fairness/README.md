@@ -177,6 +177,7 @@ gh workflow run tmp-guard-fairness.yml --repo Ming-Research/Whitefoot --ref <bra
 ```
 
 Omit the input (or set it false) for the original timing-only experiment.
-Plan approximately five minutes on the 14900K for the diagnostic run,
+The 14900K times nothing now, so the workflow at that revision has no runner
+for its timing. It was planned at about five minutes there for the diagnostic run,
 excluding the hosted build and queue; this is the registered planning
 estimate, not a measurement.

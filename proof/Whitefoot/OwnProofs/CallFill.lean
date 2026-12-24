@@ -387,7 +387,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
           have hp := h.1.1
           have hh := h.1.2
           simp only [Bool.not_eq_true'] at hp hh
-          simp [hp, hh]
+          simp [hp]
         cases el : tc.elem t with
         | none =>
           rw [walk_field el] at ty
@@ -445,7 +445,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   ↓reduceIte, el, Option.map_some]
               have step : RowEdit.route tc s q t [Layout.slots, j] = some a := by
                 simp [RowEdit.route, outer, el]
-              simp only [el, same, Bool.and_eq_true] at data ⊢
+              simp only [el, same] at data ⊢
               by_cases keyed : tc.keyed t = true
               · rw [ite_eq_left keyed] at data ⊢
                 obtain ⟨cap, m, rfl⟩ : ∃ cap m, xs = mapParts cap m := by

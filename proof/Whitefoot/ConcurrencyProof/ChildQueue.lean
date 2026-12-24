@@ -65,9 +65,9 @@ theorem strand?_setStrand {m : Machine P} {st t' : Strand P} {s : StrandId} (hid
   have pred : (t'.id == s) = true := by simpa using List.find?_some h'
   obtain ⟨y, _, e⟩ := List.mem_map.mp mem
   by_cases hid' : (y.id == st.id) = true
-  · rw [if_pos hid'] at e
+  · rw [ite_eq_left hid'] at e
     exact e.symm
-  · rw [if_neg hid'] at e
+  · rw [ite_eq_right hid'] at e
     subst e
     rw [hid] at hid'
     exact absurd pred hid'
@@ -83,11 +83,11 @@ theorem afterRow_strand? (m : Machine P) (s : StrandId) (store : Store) (evs : L
   unfold Machine.strand? Machine.afterRow
   rw [Machine.noteClaims_strands, Machine.emit_strands]
 
-theorem emit_trace {m : Machine P} (rec : m.record = true) (s : StrandId) (ks : List EvKind) :
+theorem emit_trace (m : Machine P) (s : StrandId) (ks : List EvKind) (rec : m.record = true) :
     (m.emit s ks).trace.toList =
       m.trace.toList ++ ks.map (fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)) := by
   unfold Machine.emit
-  rw [if_pos rec]
+  rw [ite_eq_left rec]
   simp
 
 theorem lastOf_set {m : Machine P} {st : Strand P} {e : List Effect} (s : StrandId) :
@@ -144,11 +144,12 @@ theorem release_pending {walk : Owned → List ObjId} {m u : Machine P} {s : Str
     | exact endHandles_pending ok
 
 /-- The end of life of an object no close receives queues the release of its
-root and ends in its own record. -/
+root, ends in its own record and leaves the strands as they were. -/
 theorem endOfLife_shape {m u : Machine P} {s : StrandId} {o : ObjId} {ps : List Pending}
     (rec : m.record = true) (ok : endOfLife m s o none = .ok (u, ps)) :
     ∃ (ob : Obj) (w : Owned → List ObjId), ps = [Pending.release ⟨ob.kind.root o, []⟩ w] ∧
-      u.trace.toList = m.trace.toList ++ [⟨s, EvKind.endOfLife o false, m.originOf s, false⟩] := by
+      u.trace.toList = m.trace.toList ++ [⟨s, EvKind.endOfLife o false, m.originOf s, false⟩] ∧
+      u.strands = m.strands := by
   simp only [endOfLife] at ok
   split at ok <;> try contradiction
   rename_i ob _
@@ -157,9 +158,9 @@ theorem endOfLife_shape {m u : Machine P} {s : StrandId} {o : ObjId} {ps : List 
   split at ok <;> try contradiction
   rename_i walk _
   cases ok
-  refine ⟨ob, walk, rfl, ?_⟩
+  refine ⟨ob, walk, rfl, ?_, Machine.emit_strands _ _ _⟩
   have rec' : (m.setObj o { ob with live := false }).record = true := rec
-  have tr := emit_trace rec' s [EvKind.endOfLife o false]
+  have tr := emit_trace _ s [EvKind.endOfLife o false] rec'
   exact tr
 
 /-- The release of a root consumes it with the strand's own event first and
@@ -175,9 +176,9 @@ theorem release_shape {walk : Owned → List ObjId} {m u : Machine P} {s : Stran
   have rec' : (({ m with store } : Machine P).emit s
       [EvKind.access { kind := .consume, place := p }]).record = true := by
     unfold Machine.emit
-    split <;> simp [Machine.noteBindings, rec]
-  have first := emit_trace (m := ({ m with store } : Machine P)) rec s
-    [EvKind.access { kind := .consume, place := p }]
+    split <;> simp [rec]
+  have first := emit_trace ({ m with store } : Machine P) s
+    [EvKind.access { kind := .consume, place := p }] rec
   have changed : Adds NonAcc
       (({ m with store } : Machine P).emit s [EvKind.access { kind := .consume, place := p }])
       (({ m with store } : Machine P).emit s [EvKind.access { kind := .consume, place := p }]) :=
@@ -442,7 +443,7 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
         split at raw <;> try contradiction
         rename_i m' qs run
         cases raw
-        obtain ⟨ob, wk, hqs, htr⟩ := endOfLife_shape rec run
+        obtain ⟨ob, wk, hqs, htr, _⟩ := endOfLife_shape rec run
         subst hqs
         intro t' ht'
         have eq := strand?_setStrand (by rw [← tid]) ht'
@@ -468,10 +469,10 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
           cases hk : ob.kind with
           | shared => simp [hk, ObjKind.root, OrdinaryRoot] at hord
           | frozen =>
-            refine ⟨o, Or.inl (by simp [hk, ObjKind.root]), ?_⟩
+            refine ⟨o, Or.inl (by simp [ObjKind.root]), ?_⟩
             exact (lastOf_set _).trans lastE
           | word =>
-            refine ⟨o, Or.inr (by simp [hk, ObjKind.root]), ?_⟩
+            refine ⟨o, Or.inr (by simp [ObjKind.root]), ?_⟩
             exact (lastOf_set _).trans lastE
     | drop act =>
       simp only [pendingStep] at raw
