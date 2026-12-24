@@ -332,7 +332,7 @@ def SrcCode.atomicRoots (c : SrcCode σ) : List ((String × String) × σ.Ty) :=
     | .continuation p before _ after => of (p, before) ++ of (p, after)
     | .entry _ => []) ++ c.nexts.flatMap fun x => x.2.flatMap of
 
--- spec REL-3 35503342afb4244a
+-- spec REL-3 4a404f549b5621e9
 /-- The type invariants not derived where REL-3 owes them besides at a call
 and at an end: of each value a construction forms, of the value each object
 is made with, which the prelude's function takes as a parameter [SHARE-1],

@@ -82,10 +82,16 @@ theorem invariantPositions_none (carries : ∀ t : σ.Ty, σ.carries t = []) (ct
     | none => rfl
     | some u => exact carries u
   unfold invariantPositions
-  refine List.append_eq_nil_iff.mpr ⟨List.flatMap_eq_nil_iff.mpr fun x _ => ?_, ?_⟩
-  · obtain ⟨x, ty⟩ := x
-    show ((σ.carries ty ++ ((σ.referent ty).map σ.carries).getD []).map _) = []
-    simp only [carries, viaRef, List.append_nil, List.map_nil]
+  refine List.append_eq_nil_iff.mpr ⟨?_, ?_⟩
+  · by_cases hx : ctx.exchange = true
+    · show (if ctx.exchange = true then [] else _) = []
+      rw [ite_eq_left hx]
+    · show (if ctx.exchange = true then [] else _) = []
+      rw [ite_eq_right hx]
+      refine List.flatMap_eq_nil_iff.mpr fun x _ => ?_
+      obtain ⟨x, ty⟩ := x
+      show ((σ.carries ty ++ ((σ.referent ty).map σ.carries).getD []).map _) = []
+      simp only [carries, viaRef, List.append_nil, List.map_nil]
   · by_cases hs : ctx.supplied = true
     · show (if ctx.supplied = true then [] else _) = []
       rw [ite_eq_left hs]
