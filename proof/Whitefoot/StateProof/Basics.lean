@@ -120,21 +120,6 @@ theorem of_guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option
     have h' : (none : Option Unit) = some u := h
     cases h'
 
-/-- An element `findSome?` finds a value of is in the list. -/
-theorem findSome?_witness {α β : Type} {f : α → Option β} {b : β} :
-    ∀ (l : List α), l.findSome? f = some b → ∃ a, a ∈ l ∧ f a = some b
-  | [], h => by simp at h
-  | a :: l, h => by
-    cases ha : f a with
-    | none =>
-      have h' : l.findSome? f = some b := by simpa [List.findSome?, ha] using h
-      obtain ⟨a', hm, h''⟩ := findSome?_witness l h'
-      exact ⟨a', List.mem_cons.mpr (Or.inr hm), h''⟩
-    | some b' =>
-      have hb : b' = b := by simpa [List.findSome?, ha] using h
-      subst hb
-      exact ⟨a, List.mem_cons.mpr (Or.inl rfl), ha⟩
-
 /-- An element a list's `l[k]?` gives is in the list. -/
 theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]? = some a → a ∈ l
   | [], _, _, h => by simp at h
@@ -4251,7 +4236,7 @@ theorem call6RejectsContradictoryRoute : Call6RejectsContradictoryRoute := by
   | false =>
     rw [hu] at h
     simp only [Bool.false_eq_true, ↓reduceIte] at h
-    obtain ⟨⟨route, posts⟩, hmem, hf⟩ := StateProof.findSome?_witness _ h
+    obtain ⟨⟨route, posts⟩, hmem, hf⟩ := List.exists_of_findSome?_eq_some h
     refine ⟨rfl, posts, ?_⟩
     simp only at hf
     split at hf

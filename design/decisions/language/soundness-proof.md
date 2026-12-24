@@ -562,6 +562,10 @@ L12 compares a serial overlapped execution with the in-order one through choices
 L12's `SerialMatchesInOrder` follows from seven statements: rows, calls and returns, owed releases, launches, joins, the host's and contexts' steps, and the way back with the ends.
 - rejected: an agent proposed the corrected statements and every proof in one item; the architect rejected it for the owner, because the corrections would wait for eight to fifteen thousand lines, by a guess, while the reordering proof was written against false statements.
 
+### decision race-freedom-proof-has-three-parts
+L12's `ChapterTwelveRaceFree` follows from orders one step establishes, stated together and proved in three items: strands and bindings, shared states, and handles with frozen values and words.
+- rejected: an agent proposed the statements and every proof in one item; the architect rejected it for the owner, because an error in a statement would be found late and, in a proof two to three times the first estimate, by a guess, one part that is held up would hold up the others.
+
 ### decision simulation-frees-the-end-order-of-frozen-and-word-handles
 In L12's reordered inputs a frozen or word object's handles may end in any order, so another member may clean it up; a shared object's keep their order but for exchanges between members.
 - rejected: an agent proposed making an object's cleanup a machine step of its own instead of the last holder's; the architect rejected it for the owner, because the machine's match to the specification and the merged frame, counting and determinism proofs would be partly redone.

@@ -12,7 +12,8 @@ places results land in (`ReleaseStopsExcluded`, #1895), what the machine
 itself keeps (`MachineStopsExcluded`), and the steps no realized program
 takes (`UnadmittedStopsExcluded`). `OwnProofs/Stops.lean` proves the last
 two, and that the five together give `OwnershipStepsProgress`, the form part
-L14 takes chapter 7's exclusion in.
+L14 takes chapter 7's exclusion in. `OwnProofs/HandleStops.lean` proves the
+handles, so the rows and the releases give it.
 
 One text can come from steps of two groups: a write of a place that is not
 there comes from a row and from a return's delivery. So a stop is named by
@@ -245,12 +246,14 @@ handle of one, by a release or by the completion of an atomic statement,
 names an object with a handle that has not ended. A row that stores a handle
 no value gave it (`RowsKeepHandles`), or a walk that ends one twice, of a
 scope exit's release (`ExitsWalkTheirType`) or of a result no binding receives
-(`StartsWalkTheirType`), would break it. -/
+(`StartsWalkTheirType`), would break it. It takes no premise on what a stuck
+row attempts, since each of these steps is a control of a completed row or a
+release a strand owes. -/
 def HandleStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
-    R.premises m → RowsAttemptTheirNode R → RowsKeepHandles R → ExitsWalkTheirType R →
-    StartsWalkTheirType R → ¬ StopsAt R.code R.env m s why .handles
+    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+    ¬ StopsAt R.code R.env m s why .handles
 
 /-- STOR-3, LIV-1, OP-12 and WAIT-3: in a realized run each release a step
 owes is of a place that admits its consumption and holds a value; a return
