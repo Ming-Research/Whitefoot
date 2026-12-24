@@ -56,6 +56,19 @@ fn a_domain_query_over_constants_is_decided() {
     assert_line(&rendered, "decided: True");
 }
 
+/// [DIAG-1, OP-17] a domain query decided over an operand that the facts give
+/// one value names every fact that gives it, one that does not mention the
+/// operand included, and no other fact about the operand.
+#[test]
+fn a_decided_domain_query_names_the_facts_that_give_its_operand() {
+    let (cited, rendered) = decided(
+        "fn probe(x: u8, z: u8, w: u8) -> result: u8 pure contract {\n  requires x >= z;\n  requires z == 255_u8;\n  requires w <= x;\n} {\n  if x +defined 1_u8 {\n    return 1_u8;\n  }\n  return 0_u8;\n}\n",
+    );
+    assert_eq!(cited, "x +defined 1_u8");
+    assert_line(&rendered, "decided: False");
+    assert_line(&rendered, "facts: [\"z <= x\", \"z == 255_u8\"]");
+}
+
 /// [DER-3, STATE-2] a disjunction fails in one way, so one part known true
 /// decides it, and a conjunction holds in one way, so one part known false
 /// does. With no part known neither is decided.
