@@ -420,8 +420,7 @@ the derivation of sites from the judgment
 (`reaches_choice` and `walk_safe_choice` of
 `proof/Whitefoot/WalkChoice.lean`), with its use on a hand-written code with a site
 (`twoWrites_never_stuck`, `proof/Fixtures/Walk.lean`); and the statements
-(`proof/Whitefoot/OverlapCase.lean`), each a row `L14 open` of
-`proof/Whitefoot/theorems.txt` with a run of its own in
+(`proof/Whitefoot/OverlapCase.lean`), each registered as open, with a run of its own in
 `proof/Fixtures/OverlapCase.lean`. A run of a statement about executions
 walks every interleaving of the code with its site natively, to 20 steps,
 under the choice that takes the site and under the one that overlaps
@@ -577,7 +576,7 @@ that source. The compiler test and the Lean literal spell the lines
 separately. A native guard checks the literal tree against the syntax
 judgment on the Lean lines.
 
-| Statement in `proof/Whitefoot/theorems.txt` | Row | Theorem | What it proves |
+| Statement | Row when written | Theorem | What it proves |
 | --- | --- | --- | --- |
 | `StepsIgnoreTraceAndCounts` | L1 proved | `stepsIgnoreTraceAndCounts` | For any code, machine and strand, without exhaustion, forgetting before a step preserves its stop or effects and its result after forgetting. |
 | `OverlapStallSites` | L14 proved | `overlapStallSites_derived` | PAR-1 derives the one site of the two calls in `main`. |

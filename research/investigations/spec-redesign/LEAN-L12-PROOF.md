@@ -1,5 +1,10 @@
 # Part L12's proofs: what the statements need before they can be proved
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 514 (P12) proves the statements part L12 wrote in
 `proof/Whitefoot/Concurrency.lean` (`LEAN-L12.md` describes the part). This
 note records what a reading of the model and fourteen machine-checked instances
@@ -2033,9 +2038,8 @@ by construction (`Frame.origin`). The proof has three pieces.
    compare: they do not end the execution, they add to the history only
    host events of late origins, and they change the state of no object that
    no strand holds, that no late origin created and none of whose handles a
-   late origin ended. Proved (`ConcurrencyProof/LateSteps.lean`) from the
-   theorems of the frame statements and the invariants, `MembersNeverWait`,
-   `HolderPrefixesMembers` and `EndsOnlyByItsSource`.
+   late origin ended. Proved from the frame lemmas, the cover and the
+   invariants.
 
 This note first gave two halves, the second saying that a taken execution is
 reordered into a serial one that holds the same state. That is false where a
@@ -2071,15 +2075,8 @@ each step of an origin that is not `AfterIncomplete` at the machine it is
 taken from (`SerialReaches`), reaches `m₁`; late steps, each of an origin
 `AfterIncomplete` at `m`, lead to `m₂`, or, where another strand ended the
 execution, come before the step that ends it, which `m₁` has without them
-(`LateAside`). In the second case an execution under `env'` reaches the
-machine the late steps start from, and the last step ends both executions
-alike, with like events. `m₂` ends as `m` does with the same shared states and the same
-objects held. Every member of `m` is a member of `m₂`
-(`Rearranged.members`), and each end of a shared object's handle in `m₂`'s
-trace is one in `m`'s of the same origin (`Rearranged.handleEnds`). Piece 3
-needs both: a late step is recognized as a member's by the members `m₂` has,
-and `UntouchedLate` speaks of the handle ends in `m`'s trace. Where no strand
-of `m` owes a step, `m₂` holds what `m` holds
+(`LateAside`); `m₂` ends as `m` does with the same shared states and the same
+objects held, and where no strand of `m` owes a step holds what `m` holds
 (`Machine.Matches`: the end, the store, the members, which strands completed,
 whether every taken site is past its join and which objects a statement
 holds); and `m`'s history comes to `m₂`'s as `HostOrderAdmits` allows. Piece 2 also gives, where `m` is final
@@ -2481,8 +2478,8 @@ cleanup stands between the steps, since its end of life may be what orders them.
 The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
 the third row needed. For the second row there is no such script.
 
-**How the two open proofs may go** (inferred; of the parts of
-`CleanupTransfers` only `CleanupsSettle` and `CleanupFinishes` are proved).
+**How the three proofs may go** (inferred; of these only `CleanupsSettle` and
+`CleanupFinishes` are proved).
 
 - `CleanupTransfers`, by the parts above: which frozen and one-word objects are dead after a drain
   depends only on the counts of their handles and on what the dead ones hold,
@@ -2498,21 +2495,9 @@ the third row needed. For the second row there is no such script.
   `Confluence.Exchanges.rearrange`, and expand each. Where the last machine
   owes nothing, finish the cleanup, so that the whole store matches. Take the
   ending step from the end of the serial part, and read the environment with
-  `OrdersReadBack`. The ending step's like end and events without the late
-  steps are planned to come from the statement `DrainedStepsPass`, in the
-  direction that takes a step back over an earlier one, and from
-  `CleanupExpands`; both also speak of a step that ends the execution, and
-  both are open. `FrameRepeats` does not give them, since its equivalence
-  compares each strand's count of steps, which differs once cleanup has moved.
-
-`LateStepsLeave` is proved (`ConcurrencyProof/LateSteps.lean`) and uses
-neither of the other two. A late step is a member's: its origin lies below a
-member of a taken site, and no context lies between them. A member's strand
-holds no object, never waits and does not end the execution, and what it owes
-is the cleanup of objects a handle of which a strand below it ended (`owing`).
-So it writes an object's state only where a statement holds the object, where
-its own origin created it, or where a late origin ended a handle of it, and
-`UntouchedLate` excludes all three.
+  `OrdersReadBack`.
+- `LateStepsLeave`: from the frame statements, the cover and the invariants. It
+  uses neither of the other two.
 
 ### One level of nesting at a time
 
@@ -2626,16 +2611,26 @@ names and leaves `X` open (section 8).
 | M2a4 | 1964 | a file of its own | `DrainedStepsExchange`, `DrainedStepsPass` | the statements of M2a1 to M2a3, the exchange statements, the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | M2b1 | 1958 | a file of its own; states in `MemberSteps.lean` | `MemberStepsApart` | `StartedStrandIsolated`, `PermissionSeparates`, `ChapterTwelveRaceFree`, `AtomicExclusive`, `TakenMemberStepsDefined`, the invariants | no (inferred) |
 | M2b2 | 1959 | a file of its own; states in `MemberSteps.lean` | `MemberStepsSpare` | `StartedStrandIsolated`, `AtomicExclusive`, the invariants, `MembersNeverWait` | no (inferred) |
-| M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of`; with it `Rearranged.members`, `Rearranged.handleEnds` and, for `LateAside`, that an execution reaches the machine before the late steps and that the last step ends both executions alike, the last planned from `DrainedStepsPass` and `CleanupExpands` | `CleanupTransfers`, `MemberStepsApart`, `MemberStepsSpare`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
-| M2c | 1871 | `ConcurrencyProof/LateSteps.lean` | `LateStepsLeave` (piece 3), proved | no open statement; it uses the theorems of the frame statements and the invariants, `MembersNeverWait`, `HolderPrefixesMembers` and `EndsOnlyByItsSource` among them | yes, over a member's step only (`memberStep`), from the cases blocks M1 and R2 share |
+| M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of` | `CleanupTransfers`, `MemberStepsApart`, `MemberStepsSpare`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
+| M2c | 1871 | a file of its own | `LateStepsLeave` (piece 3) | the frame statements, the invariants | no (inferred) |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statement of reads by `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and the five parts of #1031 below, with their premises proved by then | no |
 
 Blocks R1, R2 and M2a to M2c start from the statements items 833 and 834
 corrected: R1, R2 and the parts of R2 read `CoveredIn` through `StepsFaithful`,
 M2b and M2c prove pieces 2 and 3, M2a1 to M2a4 what M2b takes of the moved
 cleanup, and M2b1 and M2b2 what it takes of the pairs it exchanges. M2a merges
-first. M2c is proved. The others can then be written at once, but for M2a3,
-which waits for F1 and F2, and M2b starts from the statements M2c left.
+first. The others can then be written at once, but for M2a3, which waits for F1
+and F2.
+
+One block for the whole proof of `CleanupTransfers` was replaced by these parts:
+the corrected statements would wait for 5,000 to 7,000 lines, by a guess, while
+the reordering proof was written against false ones. The corrected statements in
+one item and the four proofs in turn in another was not taken: one part held up
+would hold up the rest, and one review would cover all of them.
+
+One change with the whole proof that an overlapped execution is rearranged was
+not taken: its three parts could only be written one after another and would
+merge much later.
 
 ### The three parts of race freedom
 
@@ -2648,6 +2643,15 @@ uses, and each use before a later end of the object's life.
 `chapterTwelveRaceFree_of` carries both through the induction. The parts are
 items of their own (#1930, #1932, and #1931 with #1949 and #1950), which can be
 proved at once.
+One item for the statements and every proof was not taken: an error in a
+statement would be found late and, in a proof two to three times the first
+estimate (a guess), one part that is held up would hold up the others.
+The handle part is itself three items. One item proving it in order was not
+taken: an error in a statement would show late, while with the statements tried
+on small programs first, the two proofs can be written at once. Proving the
+order of every use in two atomic statements inside the handle part was not
+taken: the shared-state item proves the same order, and the one argument would
+be written twice.
 
 The table lists each statement, what it says, and which statement gives each
 step of its argument. The first three are proved (`StrandOrder.lean`), and
@@ -2754,6 +2758,18 @@ corrected the relation and proved the shared statements on steps outside the
 open sites, and, where a running member's step is concerned, on item 1965. Each
 may use the frame statements, the member statements of #1031, the invariants
 and `ReachableWellFormed`.
+
+The corrected statements and every proof in one item was not taken: the
+corrections would wait for eight to fifteen thousand lines, by a guess, while
+the reordering proof was written against false statements.
+
+The lemmas the parts share come from those two items (1863 and 1965). Three
+other ways were not taken. One part writing the shared lemmas with its own proof:
+the other parts would wait longer, the corrections would reach main later and
+the review would be long. Each part writing those it needs: the same proof would
+be written three times, unified at the merge and changed in three places later.
+One item for all the shared lemmas: every part would wait for the remaining
+proofs, 2,000 lines or more by a guess, and the review would be longer.
 
 | Statement and file (add `.lean`) | What it says of two adjacent levels |
 | --- | --- |
@@ -4612,8 +4628,7 @@ starts now, and S has merged (PR708); Z starts when the other blocks have
 merged and item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
 by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
 G2 and M1, by the routes of section 5. The column "Splits the step function"
-says which. M2c is proved, and splits a member's step only. With the shared
-statements written, X, R2 and M2b take as
+says which. With the shared statements written, X, R2, M2b and M2c take as
 premises only statements, each of which the table above names, and none of
 them a step of `stepStrand`: they prove by those statements (inferred: no
 proof of them is written), so they need only A, and part L6's two host steps
@@ -5018,10 +5033,9 @@ Proofs that discharge all their premises fill their rows directly. These
 include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
 `memberOtherSteps` and `memberPlacesStable`, which composes five proved
 statements.
-The row of `LateStepsLeave` is filled by `lateStepsLeave`; `cleanupsSettle`
-and `cleanupFinishes` fill theirs too. The rows of
-`TakenReordersToSerial`, `CleanupTransfers`, its other clauses and parts,
-`MemberStepsApart` and `MemberStepsSpare` are open;
+`cleanupsSettle` and `cleanupFinishes` fill theirs too. The rows of
+`TakenReordersToSerial`, `LateStepsLeave`, `CleanupTransfers`, its other
+clauses and parts, `MemberStepsApart` and `MemberStepsSpare` are open;
 `drainedExchanges_of`, `cleanupPremises_of`, `cleanupTransfers_of` and
 `MemberPair.mayPass` are conditional and fill none.
 Block A groups the rows of part L12 by block under comment lines that
