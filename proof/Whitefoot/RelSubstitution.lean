@@ -2392,18 +2392,6 @@ theorem find?_some' {α : Type} {p : α → Bool} {l : List α} {a : α} (h : l.
     a ∈ l ∧ p a = true :=
   ⟨List.mem_of_find?_eq_some h, List.find?_some h⟩
 
-theorem findSome_none {α β : Type} {f : α → Option β} :
-    ∀ {l : List α}, l.findSome? f = none → ∀ x ∈ l, f x = none
-  | [], _, x, hx => by simp at hx
-  | a :: l, h, x, hx => by
-    cases ha : f a with
-    | some b => simp [List.findSome?, ha] at h
-    | none =>
-      have h' : l.findSome? f = none := by simpa [List.findSome?, ha] using h
-      rcases List.mem_cons.1 hx with rfl | hx
-      · exact ha
-      · exact findSome_none h' x hx
-
 theorem mem_zipIdx {α : Type} : ∀ (l : List α) (n : Nat) (x : α), x ∈ l → ∃ i, (x, i) ∈ l.zipIdx n
   | [], _, _, h => by simp at h
   | y :: ys, n, x, h => by
@@ -2630,40 +2618,6 @@ theorem stated_range_formed {ctx : PlaceCtx σ} {k : PlaceKind} {c : RangeClause
   split at h
   · cases h
   · exact h
-
-/-- A range clause formed at a place: its ranges each formed with the
-bound variables before them in scope, and its guards and conclusions with
-all of them. -/
-theorem range_formed {ctx : PlaceCtx σ} {k : PlaceKind} {c : RangeClause} (h : rangeFailure σ ctx k [] c = none) :
-    rangesFailure σ ctx k [] c.binders = none ∧
-      ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx k (c.binders.map (·.var) ++ []) g = none := by
-  simp only [rangeFailure] at h
-  cases hr : rangesFailure σ ctx k [] c.binders with
-  | some e =>
-    exfalso
-    simp only [hr] at h
-    split at h <;> (try split at h) <;> cases h
-  | none =>
-    simp only [hr] at h
-    cases hf : (c.guards ++ c.concl).findSome? (relFailure σ ctx k (c.binders.map (·.var) ++ [])) with
-    | some e =>
-      exfalso
-      simp only [hf] at h
-      split at h <;> (try split at h) <;> cases h
-    | none => exact ⟨rfl, findSome_none hf⟩
-
-theorem ranges_cons {ctx : PlaceCtx σ} {k : PlaceKind} {inScope : List String} {b : Binder} {bs : List Binder}
-    (h : rangesFailure σ ctx k inScope (b :: bs) = none) :
-    termFailure σ ctx k inScope b.lo = none ∧ termFailure σ ctx k inScope b.hi = none ∧
-      rangesFailure σ ctx k (b.var :: inScope) bs = none := by
-  cases h1 : termFailure σ ctx k inScope b.lo with
-  | some e => simp [rangesFailure, h1] at h
-  | none =>
-    cases h2 : termFailure σ ctx k inScope b.hi with
-    | some e => simp [rangesFailure, h1, h2] at h
-    | none =>
-      refine ⟨rfl, rfl, ?_⟩
-      simpa [rangesFailure, h1, h2] using h
 
 theorem const_of_ofKind {ctx : PlaceCtx σ} {q : String × σ.Ty} {x : String}
     (hq : q ∈ ctx.ofKind .constant) (hx : q.1 = x) : (σ.constant x).isSome = true := by
@@ -3629,7 +3583,7 @@ theorem boundsIn_of_ranges {ctx : PlaceCtx σ} {k : PlaceKind} (hk : (k != .post
       BoundsIn Ok NoEntry inScope bs
   | [], _, _ => trivial
   | b :: bs, S, h => by
-    obtain ⟨hlo, hhi, hr⟩ := ranges_cons h
+    obtain ⟨hlo, hhi, hr⟩ := rangesFailure_cons h
     obtain ⟨h1, h2⟩ := formed_term hk b.lo hlo
     obtain ⟨h3, h4⟩ := formed_term hk b.hi hhi
     exact ⟨⟨⟨h1, fun y hy => hOk S y (h2 y hy)⟩, h3, fun y hy => hOk S y (h4 y hy)⟩,
@@ -3642,7 +3596,7 @@ theorem statedOver_of_formed {ctx : PlaceCtx σ} {k : PlaceKind} (hk : (k != .po
     obtain ⟨hne, hnames⟩ := formed_rel hk r (stated_rel_formed h)
     exact ⟨hne, fun y hy => (hOk [] y (hnames y hy)).resolve_left (by simp)⟩
   | .range c, h => by
-    obtain ⟨hranges, hgc⟩ := range_formed (stated_range_formed h)
+    obtain ⟨hranges, hgc⟩ := rangeFailure_none (stated_range_formed h)
     refine ⟨boundsIn_of_ranges hk hOk c.binders [] hranges, fun g hg => ?_⟩
     obtain ⟨hne, hnames⟩ := formed_rel hk g (hgc g hg)
     refine ⟨hne, fun y hy => (hOk _ y (hnames y hy)).imp (fun h => ?_) id⟩

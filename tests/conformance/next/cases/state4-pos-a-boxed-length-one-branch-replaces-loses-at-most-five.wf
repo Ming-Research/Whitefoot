@@ -1,0 +1,29 @@
+fn drop_last(log: &Box<Slots<u8>>) -> result: unit writes(log) {
+  if log^.inner.len > 0_u64 {
+    let removed = take_back(window: &log^.inner);
+  }
+  return unit;
+}
+
+fn trim(log: &Box<Slots<u8>>, first: Bool, second: Bool, other: Bool) -> result: unit writes(log) contract {
+  ensures entry(log)^.inner.len <= log^.inner.len + 5_u64;
+} {
+  if other {
+    if first {
+      if log^.inner.len > 5_u64 {
+        return unit;
+      }
+      drop_last(log: log);
+    }
+  } else if second {
+    if log^.inner.len > 4_u64 {
+      return unit;
+    }
+    drop_last(log: log);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
