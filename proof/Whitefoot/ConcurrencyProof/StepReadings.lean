@@ -95,7 +95,7 @@ theorem next_opens {owed : Option (ObjId × Bool)} {k : EvKind} (opens : StepQue
     · simp only [nextOf]
       refine ite_eq_right fun both => ?_
       simp only [Bool.and_eq_true, beq_iff_eq] at both
-      obtain ⟨ob, found, kind⟩ := unshared_iff.mp (un i false rfl)
+      obtain ⟨ob, found, kind⟩ := Machine.unshared_iff.mp (un i false rfl)
       exact opens both.1 i (unshared_root both.2 found kind)
     · rfl
   | _ => rcases owed with _ | ⟨x, _ | _⟩ <;> rfl

@@ -128,7 +128,7 @@ theorem owed_stays (good : n.Cleanable) {p : Pending} (h : (view a).owed o = som
     (view n).owed o = some p := by
   obtain ⟨un, mem, cl⟩ := owed_out h
   have life := (sound.other.step step).life
-  obtain ⟨ob, found, _⟩ := unshared_iff.mp un
+  obtain ⟨ob, found, _⟩ := Machine.unshared_iff.mp un
   have un' : n.unshared o = true := (unshared_kept life found).trans un
   refine owed_first good (StepQueue.stays step sound.frame sound.safe.ids open_ head mem (cleans_entry un cl)) un' ?_
   cases p with
@@ -155,7 +155,7 @@ theorem owed_stays (good : n.Cleanable) {p : Pending} (h : (view a).owed o = som
 theorem release_back (good : a.Cleanable) {q : Place} {w : Owned → List ObjId} (un : n.unshared o = true)
     (mem : Pending.release q w ∈ owedAll n) (clean : n.cleanupObject? q = some o) :
     (view a).owed o = some (.release q w) := by
-  obtain ⟨ob, found, kind⟩ := unshared_iff.mp un
+  obtain ⟨ob, found, kind⟩ := Machine.unshared_iff.mp un
   have root : IsRoot q.root o := unshared_root clean found kind
   have old := StepQueue.brings step sound.safe.ids open_ head root mem
   obtain ⟨clean', un'⟩ := release_cleans sound.other old root
@@ -169,7 +169,7 @@ theorem due_owed (sound : Sound n) (good : n.Cleanable) {ob : Obj} (found : n.ob
     (kind : ob.kind ≠ .shared) (zero : ob.handles = 0) (live : ob.live = true) :
     (view n).owed o = some (.endOfLife o none) := by
   obtain ⟨t, ht, r, mem⟩ := sound.owed o ⟨ob, found, live, zero⟩
-  have un : n.unshared o = true := unshared_iff.mpr ⟨ob, found, kind⟩
+  have un : n.unshared o = true := Machine.unshared_iff.mpr ⟨ob, found, kind⟩
   have all : Pending.endOfLife o r ∈ owedAll n := mem_owedAll.mpr ⟨t, ht, mem⟩
   obtain rfl := sound.sole o r all un
   exact owed_first good all un (by simp [Machine.cleans])
@@ -296,7 +296,7 @@ theorem objs (y : ObjId) : n'.obj? y = w.obj y := by
   | none =>
     obtain ⟨rfl, rfl⟩ := fresh hm
     have unborn : MoreHandles.Unborn g y := Classical.byContradiction fun no => by
-      obtain ⟨_, found, _⟩ := unshared_iff.mp (b.total.born y no)
+      obtain ⟨_, found, _⟩ := Machine.unshared_iff.mp (b.total.born y no)
       cases hm.symm.trans found
     cases hb : m'.obj? y with
     | none =>
@@ -454,7 +454,7 @@ theorem good : n'.Cleanable := by
     | endOfLife o d =>
       have un : n'.unshared o = true := entry
       obtain ⟨ob, found, zero, alive⟩ := sound.due all
-      obtain ⟨ob', found', kind⟩ := unshared_iff.mp un
+      obtain ⟨ob', found', kind⟩ := Machine.unshared_iff.mp un
       obtain rfl := Option.some.inj (found.symm.trans found')
       obtain ⟨walk, v, walks, root, _⟩ := objects o ob found kind alive
       exact ⟨sound.sole o d all un, ob, walk, found, alive, zero, walks, by rw [root]; simp⟩
@@ -724,7 +724,7 @@ spoke of. -/
 theorem unborn_new (sound : Sound m) (h : Total E m n g) (o : ObjId) (new : ¬ o.2 < (m.counts o.1).creations) :
     MoreHandles.Unborn g o := by
   refine Classical.byContradiction fun no => new ?_
-  obtain ⟨ob, found, _⟩ := unshared_iff.mp (h.born o no)
+  obtain ⟨ob, found, _⟩ := Machine.unshared_iff.mp (h.born o no)
   exact StepReadings.numbered sound found
 
 end CleanupThenStep

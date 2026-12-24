@@ -131,7 +131,7 @@ theorem cut (g : q.Cleanable) (h : q.cleanAt s = some r) :
       have e := congrFun (congrArg View.obj viewed) y
       rw [View.afterRelease_obj, found] at e
       exact e
-    exact unshared_iff.mpr ⟨_, after', k⟩
+    exact Machine.unshared_iff.mpr ⟨_, after', k⟩
 
 namespace Cut
 

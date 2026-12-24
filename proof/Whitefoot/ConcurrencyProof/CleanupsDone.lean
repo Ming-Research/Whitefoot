@@ -52,7 +52,7 @@ theorem cleansUp_other {p : Place} {w : Owned → List ObjId} (no : ∀ o, ¬ Is
 def Names (E : ObjId → Bool) (m : Machine P) : Prop := ∀ o ob, m.obj? o = some ob → E o = m.unshared o
 
 theorem Names.of (names : Names E m) (un : m.unshared o = true) : E o = true := by
-  obtain ⟨ob, found, _⟩ := unshared_iff.mp un
+  obtain ⟨ob, found, _⟩ := Machine.unshared_iff.mp un
   rw [names o ob found]
   exact un
 
@@ -81,7 +81,7 @@ theorem entry_is (inv : OtherStep.Inv q) (names : Names E q) {p : Pending} (mem 
       | true =>
         obtain ⟨o, un, cl⟩ := entry_cleans e
         have cl : q.cleanupObject? p = some o := by simpa [Machine.cleans] using cl
-        obtain ⟨ob, hob, kind⟩ := unshared_iff.mp un
+        obtain ⟨ob, hob, kind⟩ := Machine.unshared_iff.mp un
         exact absurd (unshared_root cl hob kind) (no o)
 
 /-- An owed release of a frozen or one-word object's root is the object's
@@ -92,7 +92,7 @@ theorem release_cleans (inv : OtherStep.Inv q) {p : Place} {w : Owned → List O
   obtain ⟨t, ht, hp⟩ := mem_owedAll.mp mem
   rcases inv.owes t ht _ hp with ⟨i, ob, hob, dead, zero, rfl⟩ | ⟨_, adm⟩
   · obtain ⟨rfl, kind⟩ := isRoot_kind root
-    exact ⟨ReplayCleanup.cleanup_clean hob dead zero, unshared_iff.mpr ⟨ob, hob, kind⟩⟩
+    exact ⟨ReplayCleanup.cleanup_clean hob dead zero, Machine.unshared_iff.mpr ⟨ob, hob, kind⟩⟩
   · rw [StepQueue.refused root rfl] at adm
     cases adm
 
@@ -308,7 +308,7 @@ theorem Total.clean (h : Total E m q g) (good : m.Cleanable) (names : Names E m)
   have unM : ∀ {y ob}, q.obj? y = some ob → ob.kind ≠ .shared → m.unshared y = true := by
     intro y ob found kind
     rw [← fewer_unshared h.fewer y]
-    exact unshared_iff.mpr ⟨ob, found, kind⟩
+    exact Machine.unshared_iff.mpr ⟨ob, found, kind⟩
   rcases k.act with ⟨ob, walk, at', _, viewed, storeM, _⟩ | ⟨ob, walk, v, at', _, viewed, storeM, _⟩
   · have born : ∀ y, ¬ MoreHandles.Unborn { g with dead := fun y => g.dead y || y == o } y → m.unshared y = true := by
       intro y no
