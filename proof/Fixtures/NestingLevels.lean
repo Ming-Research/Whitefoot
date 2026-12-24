@@ -335,8 +335,6 @@ each pair of every script. -/
 -- Starts, joins of one binding and the host's steps, its termination among
 -- them, at every machine of a site that accumulates.
 #guard partsHold contextBesideSite MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
-#eval levelReport contextBesideSite (terminatedAfter 0) 0
-#eval levelReport contextBesideSite (terminatedAfter 2) 0
 #guard partsHold contextBesideSite (terminatedAfter 0) 0 [.rows, .calls, .launch, .join, .others]
 #guard partsHold contextBesideSite (terminatedAfter 2) 0 [.rows, .calls, .launch, .join, .others]
 -- The first member never returns, so no join is taken.
