@@ -4138,7 +4138,10 @@ the reference reaches the array's version at the captured slot
 (`Capture.source`, `Capture.below`), as a write through the run does. A
 header or join that summarizes such a reference names its parent and offsets
 as it does an earlier slice. A path that begins with a step other than a
-subscript is refused.
+subscript is refused. Where `part` is a parameter, the element is a place of the
+root `part^`, whose version holds the run's own elements, and a read through
+the reference is a read of that version at the offset
+(`State.refReadAt`).
 
 **A range step outside a borrow.** In `v[lo..hi][i]` the step forms a run of
 its own, a reference value no name of the source stands for, and the
