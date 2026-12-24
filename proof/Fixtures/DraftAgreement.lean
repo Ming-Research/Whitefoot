@@ -671,25 +671,35 @@ private def ranged' (lo hi : IndexW) : String := typedPlace (.borrow (place "a" 
   ("end, an undeclared name", ranged' (number 0 "u64" offsetAt) (named "nothing" endAt), "TYPE-5 125..126"),
   ("both u64", ranged' (named "n64" offsetAt) (number 3 "u64" endAt), "")]
 
-/-! ## The place a subscript selects [OP-4, REF-4, TYPE-10, TYPE-12]
+private def one64 (s : Site) : AtomW := lit "1" "u64" s
+private def store (x : String) (steps : List PStep) (scope : List Nat := []) : StmtW :=
+  stmt (.assign (place x (cat 140 142) steps) (.atom (one64 (cat 143 145))) true) (cat 139 146) scope
+private def bound (r : String) (e : AtomW) (scope : List Nat := []) : StmtW := stmt (.letE r (.atom e)) (cat 118 126) scope
 
-`fn f(m: &ConcurrentHashMap<u64>, g: &Segments<u8>, s: &Paged<u8>, b: &Box<Array<u8, 4>>, x: &Q, key: &[u8]) { let y = <atom>; }`
+/-! ## The place a subscript selects [OP-4, REF-4, TYPE-10, TYPE-12, PRE-1]
+
+`fn f(m: &ConcurrentHashMap<u64>, g: &Segments<u8>, s: &Paged<u8>, b: &Box<Array<u8, 4>>, x: &Q, key: &[u8], ks: KeySet)`
 calls the callee whose parameter `n` has the type the selected place should
-have: an entry `Option<u64>`, a segment or a page `&[u8]`, a range of paged
+have: an entry `Option<u64>`, the entries of a key set `Entries<u64>`, a segment or a page `&[u8]`, a range of paged
 storage `&Run<u8>`. -/
 
-private def selected (want : TyW) (a : AtomW) : String :=
+private def selectedAfter (body : List StmtW) (want : TyW) (a : AtomW) : String :=
   let g := unitDecl "g" [] 300 [] [{ name := "n", kind := "&", ty := want }]
   let ps : List Param := [{ name := "m", kind := "&", ty := tyN "ConcurrentHashMap" [tyP "u64"] },
     { name := "g", kind := "&", ty := tyN "Segments" [tyP "u8"] },
     { name := "s", kind := "&", ty := tyN "Paged" [tyP "u8"] },
     { name := "b", kind := "&", ty := tyN "Box" [tyN "Array" [tyP "u8", cTerm (.num 4)]] },
-    { name := "x", kind := "&", ty := tyN "Q" }, { name := "key", kind := "&", ty := .run :: tyP "u8" }]
-  let f := unitDecl "f" [] 100 [stmt (.call (callW (here "g") (cat 118 128) [("n", a)])) (cat 118 129)] ps
+    { name := "x", kind := "&", ty := tyN "Q" }, { name := "key", kind := "&", ty := .run :: tyP "u8" }, { name := "ks", ty := tyN "KeySet" }]
+  let f := unitDecl "f" [] 100 (body ++ [stmt (.call (callW (here "g") (cat 118 128) [("n", a)])) (cat 118 129)]) ps
   " ".intercalate ((reports (constructed [structOf "Q" [("size", tyP "u8")] 10, .decl g, .decl f, mainWith []])).map placed)
+private def selected : TyW → AtomW → String := selectedAfter []
 private def borrowOf (x : String) (steps : List PStep) : AtomW := .borrow (place x (cat 120 127) (.referent :: steps))
 private def first64 : PStep := .index (number 0 "u64" offsetAt)
 private def sliceU8 : TyW := .run :: tyP "u8"
+private def optionU64 : TyW := tyN "Option" [tyP "u64"]
+private def entriesU64 : TyW := tyN "Entries" [tyP "u64"]
+private def underSet : AtomW := borrowOf "m" [.index (named "ks" offsetAt)]
+private def underKey : AtomW := borrowOf "m" [.index (named "key" offsetAt)]
 #eval agree [
   ("a map's entry", selected (tyN "Option" [tyP "u64"]) (borrowOf "m" [.index (named "key" offsetAt)]), ""),
   ("a map's entry as unit", selected (tyP "unit") (borrowOf "m" [.index (named "key" offsetAt)]), "TYPE-5 120..127"),
@@ -702,7 +712,40 @@ private def sliceU8 : TyW := .run :: tyP "u8"
   ("a range of paged storage", selected runU8 (borrowOf "s" [.range (number 0 "u64" offsetAt) (number 1 "u64" endAt)]), ""),
   ("a box", selected (tyP "u8") (borrowOf "b" [first64]), "OP-4 123..124"),
   ("a box's content", selected (tyP "u8") (borrowOf "b" [.field "inner", first64]), ""),
-  ("pages of a plain struct", selected sliceU8 (borrowOf "x" [.field "pages", first64]), "TYPE-5 120..127")]
+  ("pages of a plain struct", selected sliceU8 (borrowOf "x" [.field "pages", first64]), "TYPE-5 120..127"),
+  ("a key set's entries", selected entriesU64 underSet, ""),
+  ("a key set's entries as one entry", selected optionU64 underSet, "TYPE-5 120..127"),
+  ("a key's entry as entries", selected entriesU64 underKey, "TYPE-5 120..127"),
+  ("an entry of a key set's entries", selectedAfter [bound "q" underSet] optionU64 (borrowOf "q" [first64]), ""),
+  ("the length of a key set's entries", selectedAfter [bound "q" underSet] (tyP "u8")
+    (rd "q" (cat 120 127) [.referent, .field "len"]), "TYPE-5 120..127")]
+
+/-! ## The positions of a run selector and of a key-set offset [OP-4]
+
+A segment or a page is a borrow's complete place, a length's base or a further
+subscript's base, and a map is subscripted by a key set only as a borrow's
+complete place. `body` precedes a call whose argument has its parameter's type. -/
+
+private def positions (body : List StmtW) : String :=
+  selectedAfter body (tyP "u8") (.borrow (place "g" (cat 160 167) [.referent, .index (number 0 "u64" (cat 163 164)),
+    .index (number 0 "u64" (cat 165 166))]))
+private def readOf (x : String) (steps : List PStep) : StmtW := bound "y" (rd x (cat 120 127) (.referent :: steps))
+private def range01 : PStep := .range (number 0 "u64" endAt) (number 1 "u64" (cat 126 127))
+private def pageOf : List PStep := [.field "pages", first64]
+#eval agree [
+  ("a segment read", positions [readOf "g" [first64]], "OP-4 123..124"),
+  ("a page read", positions [readOf "s" pageOf], "OP-4 123..124"),
+  ("a range of a segment", positions [bound "y" (borrowOf "g" [first64, range01])], "OP-4 123..124"),
+  ("a range of a page", positions [bound "y" (borrowOf "s" (pageOf ++ [range01]))], "OP-4 123..124"),
+  ("a segment assigned", positions [store "g" [.referent, first64]], "OP-4 123..124"),
+  ("a map read by a key set", positions [readOf "m" [.index (named "ks" offsetAt)]], "OP-4 123..124"),
+  ("a segment's length", positions [readOf "g" [first64, .field "len"]], ""),
+  ("a page's length", positions [readOf "s" (pageOf ++ [.field "len"])], ""),
+  ("a segment's length borrowed", positions [bound "y" (borrowOf "g" [first64, .field "len"])], "MSR-1 120..127"),
+  ("a segment borrowed", positions [bound "y" (borrowOf "g" [first64])], ""),
+  ("a segment's element borrowed", positions [bound "y" (borrowOf "g" [first64, first64])], ""),
+  ("a map borrowed by a key set", positions [bound "y" underSet], ""),
+  ("a range of a named segment", positions [bound "q" (borrowOf "g" [first64]), bound "y" (borrowOf "q" [range01])], "")]
 
 /-! ## Writes that reach a measure or a readonly field [TYPE-2]
 
@@ -713,13 +756,9 @@ is declared in the module of `f` or in another one. -/
 private def callee (name : String) (a : Nat) (row : List STok) : ItemView :=
   let g := unitDecl name [] a [] [{ name := "n", kind := "&", ty := tyP "u64" }]
   .decl { g with header := { g.header with row } }
-private def one64 (s : Site) : AtomW := lit "1" "u64" s
-private def store (x : String) (steps : List PStep) (scope : List Nat := []) : StmtW :=
-  stmt (.assign (place x (cat 140 142) steps) (.atom (one64 (cat 143 145))) true) (cat 139 146) scope
 private def pass (f : String) (a : AtomW) (scope : List Nat := []) : StmtW :=
   stmt (.call (callW (here f) (cat 150 158) [("n", a)])) (cat 150 159) scope
 private def argAt : Site := cat 153 154
-private def bound (r : String) (e : AtomW) (scope : List Nat := []) : StmtW := stmt (.letE r (.atom e)) (cat 118 126) scope
 private def rebound (r : String) (e : AtomW) (scope : List Nat := []) : StmtW :=
   stmt (.assign (place r (cat 131 132)) (.atom e) true) (cat 130 134) scope
 private def lenOf (w : String) (steps : List PStep) : AtomW := .borrow (place w (cat 122 125) (steps ++ [.field "len"]))
