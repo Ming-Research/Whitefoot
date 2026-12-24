@@ -324,9 +324,11 @@ theorem lands_after (old : Rests R T N.store) (place : Lands R T N.store q ty) (
   have types := wrote_types reach S w fun _ hx => hx
   refine ⟨other.fixed, ?_, fun g b a here => ?_, other.aside⟩
   · rw [types]
-    obtain ⟨typed, filled⟩ := Bool.and_eq_true_iff.mp other.position
+    obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp other.position
+    obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
     have safe : Protected q q' := (w.settled apart).1
-    exact Bool.and_eq_true_iff.mpr ⟨w.chain.typed safe typed, (w.chain.filled safe).trans filled⟩
+    exact Bool.and_eq_true_iff.mpr ⟨w.chain.typed safe typed, Bool.and_eq_true_iff.mpr
+      ⟨(w.chain.filled safe).trans filled, (w.chain.last safe).trans last⟩⟩
   · exact w.site (old.facts g b a here) (place.site g b a here) (other.site g b a here)
 
 /-- The states of the objects the strand holds keep the shape of their

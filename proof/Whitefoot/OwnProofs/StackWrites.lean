@@ -531,9 +531,11 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       obtain ⟨fa, ja, ba, u, pointA, bodyA, result, position⟩ := ready p hp
       refine ⟨fa, ja, ba, u, pointA, bodyA, result, ?_⟩
       rw [low above g rest suffix]
-      obtain ⟨typed, filled⟩ := Bool.and_eq_true_iff.mp position
+      obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp position
+      obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
       obtain ⟨⟨safe, _⟩, eq⟩ := saved p hp u typed
-      refine Bool.and_eq_true_iff.mpr ⟨w.chain.typed safe typed, ?_⟩
+      refine Bool.and_eq_true_iff.mpr ⟨w.chain.typed safe typed,
+        Bool.and_eq_true_iff.mpr ⟨?_, (w.chain.last safe).trans last⟩⟩
       rw [← filled_root eq, w.chain.filled safe, filled_root eq]
       exact filled
     · exact below_write w vals types low bears rest (holes₀ ++ above.dests) (holes ++ above.dests) g suf sub' sup'

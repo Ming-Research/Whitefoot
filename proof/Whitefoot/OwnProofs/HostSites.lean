@@ -709,7 +709,7 @@ theorem dest_ready : ∃ td, h.cb.result = some td ∧
             simp only [evTyped, h.body, de, res, Bool.and_eq_true, beq_iff_eq] at typed
             exact ⟨ty, rfl, congrArg some typed.2.1.symm⟩
     refine ⟨td, result, ?_, ?_⟩
-    · simp [pendingPosition, slotFilled, typedAt, typeUnder, Place.binding, Realized.rootTy, stackRootTy, stack,
+    · simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, Realized.rootTy, stackRootTy, stack,
         d.point, d.body, decl, ov_covers_refl]
     · have out : ∃ u, d.output = (writeEffect d.context u (wholeOf x)).bind x := by
         rw [h.output, ev]
@@ -832,9 +832,9 @@ theorem lands_write {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.t
     (type : y.2 = some t) : Lands d.R (rowFrames d callers) d.store y.1 t := by
   obtain ⟨t', v, type', value, _, address⟩ := h.address mem
   obtain rfl := Option.some.inj (type.symm.trans type')
-  have slot : slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) y.1 = true := by
+  have slot : (slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) y.1 && lastPart d.store y.1) = true := by
     rcases beside h mem type with apart | ⟨same, _⟩
-    · refine filled stack h mem ?_
+    · refine Bool.and_eq_true_iff.mpr ⟨filled stack h mem ?_, CallFill.last_of_get value⟩
       unfold Place.overlaps at apart ⊢
       rw [Bool.or_comm]
       exact apart
