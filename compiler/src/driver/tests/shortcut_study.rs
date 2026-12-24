@@ -370,21 +370,6 @@ fn studied(plan: Plan, check: impl FnOnce() -> Result<(), String>) -> Result<Stu
 
 /// The program `graph` names checked as every module's own verdict does.
 pub(super) fn check_program(graph_path: &Path) -> Result<(), String> {
-    check_program_as(graph_path, RuleSet::Active)
-}
-
-#[test]
-#[ignore = "temporary"]
-fn tmp_contract_study() {
-    let graph = PathBuf::from(variable("TMP_GRAPH"));
-    for (mode, rules, name) in [(1, RuleSet::Active, "active"), (0, RuleSet::Draft, "draft with"), (2, RuleSet::Draft, "draft without")] {
-        println!("PHASE {name}");
-        crate::semantic::TMP_STUDY.store(mode, std::sync::atomic::Ordering::SeqCst);
-        println!("RESULT {name} {:?}", check_program_as(&graph, rules));
-    }
-}
-
-fn check_program_as(graph_path: &Path, rules: RuleSet) -> Result<(), String> {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_program_graph(graph_path, limits).map_err(|error| format!("{error:?}"))?;
     let directory = graph_path.parent().ok_or_else(|| "the module graph has no directory".to_owned())?;
@@ -393,7 +378,7 @@ fn check_program_as(graph_path: &Path, rules: RuleSet) -> Result<(), String> {
         .iter()
         .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
         .collect::<Vec<_>>();
-    crate::check_module_program_under(&graph, &inputs, limits, rules).map_err(|failure| failure.to_string())
+    crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Active).map_err(|failure| failure.to_string())
 }
 
 /// The one-file program `source` checked under the active rules.
