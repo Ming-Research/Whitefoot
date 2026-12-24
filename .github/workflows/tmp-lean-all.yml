@@ -1,0 +1,121 @@
+# Temporary: builds the Lean models past modules that fail, so that one run
+# lists the errors of every module. Removed before the full check.
+name: tmp-lean-all
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  build:
+    name: every Lean error
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Restore a kept Lake build directory
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: fast-proof-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-w1876-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            fast-proof-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-w1876-
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build
+        working-directory: proof
+        shell: bash
+        run: |
+          set +e
+          export FORCE="$RUNNER_TEMP/Force.lean" ERRS="$RUNNER_TEMP/errs"
+          mkdir -p "$ERRS"
+          cat > "$FORCE" <<'LEAN'
+          import Lean
+          open Lean Elab
+          unsafe def main (args : List String) : IO Unit := do
+            let [file, olean, c, setupFile] := args | throw <| IO.userError "four arguments"
+            let input ← IO.FS.readFile file
+            let setup ← ModuleSetup.load setupFile
+            enableInitializersExecution
+            initSearchPath (← findSysroot)
+            let ictx := Parser.mkInputContext input file
+            let opts : Options := {}
+            let opts := Lean.internal.cmdlineSnapshots.setIfNotSet opts true
+            let opts := Elab.async.setIfNotSet opts true
+            let fill (stx : HeaderSyntax) : Language.ProcessingT IO
+                (Except Language.Lean.HeaderProcessedSnapshot Language.Lean.SetupImportsResult) := do
+              liftM (m := IO) <| setup.dynlibs.forM Lean.loadDynlib
+              return .ok {
+                trustLevel := 1024
+                package? := setup.package?
+                mainModuleName := setup.name
+                isModule := setup.isModule || stx.isModule
+                imports := setup.imports?.getD stx.imports
+                plugins := setup.plugins
+                importArts := setup.importArts
+                opts := opts.mergeBy (fun _ _ h => h) setup.options.toOptions }
+            let snap ← Language.Lean.process fill none { ictx with }
+            let _ ← (Language.toSnapshotTree snap).runAndReport opts false
+            let some state := Language.Lean.waitForFinalCmdState? snap
+              | IO.eprintln "no final state"; IO.Process.exit 1
+            writeModule state.env olean
+            let data ← Compiler.LCNF.emitC setup.name
+              |>.toIO' { fileName := file, fileMap := default } { env := state.env }
+            IO.FS.writeFile c data
+            IO.Process.exit 0
+          LEAN
+          bin="$(lean --print-prefix)/bin"
+          mv "$bin/lean" "$bin/lean.real"
+          cat > "$bin/lean" <<'SH'
+          #!/bin/bash
+          real="$(dirname "$0")/lean.real"
+          o= i= c= s= f= prev=
+          for a in "$@"; do
+            case $prev in -o) o=$a;; -i) i=$a;; -c) c=$a;; --setup) s=$a;; esac
+            case $a in *.lean) f=$a;; esac
+            prev=$a
+          done
+          if [ -z "$o" ] || [ -z "$s" ] || [ -z "$c" ]; then exec "$real" "$@"; fi
+          t=$(mktemp)
+          "$real" "$@" > "$t"; code=$?
+          if [ $code -eq 0 ]; then cat "$t"; rm -f "$t"; exit 0; fi
+          name=$(printf '%s' "$f" | sed 's#.*/proof/##; s#/#.#g')
+          cp "$t" "$ERRS/$name.json"
+          if "$real" --run "$FORCE" "$f" "$o" "$c" "$s" > "$t.out" 2> "$ERRS/$name.force" && [ -s "$o" ]; then
+            [ -n "$i" ] && echo '{}' > "$i"
+            exit 0
+          fi
+          tail -c 1500 "$t.out" >> "$ERRS/$name.force"
+          cat "$t"; exit $code
+          SH
+          chmod +x "$bin/lean"
+          lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1; echo "lake exit $?"
+          grep -E "^(error|✖)|declaration uses" "$RUNNER_TEMP/build.log" | head -150
+          tail -5 "$RUNNER_TEMP/build.log"
+          python3 - <<'PY'
+          import json, os, glob
+          d = os.environ["ERRS"]
+          tot = 0
+          for p in sorted(glob.glob(d + "/*.json")):
+              m = os.path.basename(p)[:-5]
+              es = []
+              for l in open(p):
+                  try: j = json.loads(l)
+                  except Exception: print("RAW", m, l.rstrip()[:300]); continue
+                  if j.get("severity") == "error": es.append(j)
+              tot += len(es)
+              force = open(p[:-5] + ".force").read().strip()
+              print(f"=== {m}: {len(es)} errors", ("FORCE " + force[:900]) if force else "")
+              for j in es:
+                  t = j["data"].split("\n")
+                  if len(t) > 70: t = t[:20] + ["  [...]"] + t[-45:]
+                  print(f"@@ {m}:{j['pos']['line']}:{j['pos']['column']}: " + "\n".join(x[:400] for x in t))
+          print("total errors", tot)
+          raise SystemExit(1 if tot else 0)
+          PY
