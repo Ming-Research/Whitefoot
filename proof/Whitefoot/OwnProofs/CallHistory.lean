@@ -933,7 +933,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   At u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
-  keep hk k := CalledBy.keep k fun x hx => hk x (List.mem_cons_of_mem _ hx)
+  keep hk _ k := CalledBy.keep k fun x hx => hk x (List.mem_cons_of_mem _ hx)
   keepWait hk k := CalledBy.keep k fun x hx => hk x (List.mem_cons_of_mem _ hx)
   children _ k := k
   childrenWait _ k := k
