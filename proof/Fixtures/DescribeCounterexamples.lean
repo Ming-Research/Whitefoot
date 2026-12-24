@@ -2,7 +2,7 @@ import Fixtures.ReturnedOperations
 import Whitefoot.StuckOwners
 
 /-!
-# Two programs for which `RowsTake` is false as it is stated
+# Three programs for which `RowsTake` is false as it is stated
 
 `RowTakesActs` (`Whitefoot/DescribeStatements.lean`) says that a row takes the
 acts of its edge, and that a strand stopped by an operation reached a site
@@ -11,7 +11,9 @@ that is undefined. Both parts fail of a program the premises admit (#1911).
 - The place of every root an arrival is read with is compared, by whatever
   name (`Settles`). A name `x^` is read where the binding `x` points
   (`referentBinding`), so the name `r@[1]^` has no place before `let r = &a;`
-  and one after it, while no act of the edge gives that name a place.
+  and one after it, while no act of the edge gives that name a place. The
+  state an atomic statement opened is read where the binding points now, so an
+  assignment to the binding moves it.
 - A reading may declare a name that is a row of the operation table. Its
   application is then a call with nothing owed, and no act applies the row,
   so nothing refuses an operand outside the row's Domain and no site stands
@@ -88,6 +90,36 @@ def pointed : String := referentName (binderName "r" [1])
 
 -- Acceptance names nothing against the program's code.
 #guard ReturnedOperationsProbe.flow borrowing == []
+
+/-! ## The place of the state an atomic statement opened -/
+
+/-- A program that points an atomic statement's binding at another place
+inside the block [REF-1]. -/
+def rebinding : Source := mainWith ["  let cell = shared_new::<u64>(value: 0_u64);", "  let y = 3_u64;",
+  "  atomic value = &cell {", "    set value^ = 1_u64;", "    set value = &y;", "    let c = value^;", "  }"]
+
+/-- The binding of the third statement, and the state's root. -/
+def opener : String := binderName "value" [2, 0]
+def opened : String := referentName opener
+
+/-- Whether the state's root is read at the state of an object, at each
+arrival of a source's run in the block. -/
+def atObject (src : Source) : List (SPos × Bool) :=
+  let c : SourceCodeK := { source := src, params := firstCaseParams }
+  ((arrivalsOf firstCaseStateSetting (fun _ => ()) (fun _ => none) (fun _ => []) referentBinding
+    (FirstCaseProbe.picked c {} 60 (Machine.start c))).filter (·.1.pos.length > 2)).map fun (p, a) =>
+      (p.pos, (a.place opened).any fun q => match q.root with | .state _ => true | _ => false)
+
+-- After the assignment the root is read at `y`, though the statement still
+-- holds the object, and the code has one act that gives it a place.
+#guard atObject rebinding == [([2, 0, 0], true), ([2, 0, 1], true), ([2, 0, 2], false)]
+
+#guard
+  let c := ReturnedOperationsProbe.sym rebinding
+  !(c.actsFrom { fn := "main", pos := [2, 0, 1] }).isEmpty &&
+    ((c.table.map (·.1)).filter fun p => (c.actsFrom p).any (·.any (places opened))) == [{ fn := "main", pos := [2] }]
+
+#guard ReturnedOperationsProbe.flow rebinding == []
 
 /-! ## A declared row of the operation table -/
 
