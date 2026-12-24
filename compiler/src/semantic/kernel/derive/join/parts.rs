@@ -27,7 +27,7 @@ use super::super::super::state::values::{Node, Path, Reading, Step, Taken, Unrea
 use super::super::super::state::type_parts::{MEASURES, steps_below, type_below};
 use super::super::super::state::{Point, State, StateFailure};
 use super::super::problem::{integer_range, range_of};
-use super::{Affine, AtFork, Inputs, Place, stated};
+use super::{Affine, AtFork, Fork, Inputs, Place, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::semantic::model::{CheckedType, MeasureCell, NominalId};
 
@@ -887,7 +887,12 @@ pub(super) fn places(
     let mut affine = Affine::new(at_fork);
     let mut searched: Option<Search> = None;
     let mut seen = HashSet::new();
+    // What each binding with one joined value held at the fork.
+    let mut held: HashMap<ValueId, Vec<(ValueId, IrRootId)>> = HashMap::new();
     for (root, x0, binding) in joined {
+        held.entry(*root).or_default().extend(x0.zip(*binding));
+    }
+    for (root, _, binding) in joined {
         if state.join_of(*root) != Some(inputs.join) || !seen.insert(*root) {
             continue;
         }
@@ -948,10 +953,22 @@ pub(super) fn places(
                 continue;
             }
             let considered = holder.map_or(inputs.remaining, |holder| holders[holder].remaining.as_slice());
-            let x0 = match x0 {
-                Some(x0) if measure && holder.is_none() => Some(state.sub(*x0, path.clone())?),
-                _ => None,
+            let mut place = Place {
+                value,
+                arms: passed,
+                forks: Vec::new(),
+                truth: false,
+                range: Some(integer_range(ty)),
+                holder,
+                root: Some(*root),
             };
+            if measure && holder.is_none() {
+                for (whole, binding) in &held[root] {
+                    let x0 = state.sub(*whole, path.clone())?;
+                    place.hold(Fork::new(state, x0, *binding, &path));
+                }
+            }
+            let Place { arms: passed, forks, .. } = &place;
             // An input in which only its type bounds the part has the ends of
             // that range as the suprema of v and -v, so these record nothing.
             // A relative form comes from an input that relates the part to
@@ -960,7 +977,8 @@ pub(super) fn places(
             // bounds there, no carried form names it and no input's value is
             // an expression over it.
             let range = integer_range(ty);
-            let moves = x0.is_some_and(|x0| {
+            let moves = forks.iter().any(|Fork { x0, .. }| {
+                let x0 = *x0;
                 !state.carried_at(&[x0], state.fork(inputs.join)).is_empty()
                     || considered.iter().any(|arm| {
                         passed[*arm] != x0
@@ -972,11 +990,10 @@ pub(super) fn places(
             if !moves && !considered.iter().any(|arm| said[*arm].relates(passed[*arm])) {
                 let mut free = false;
                 for arm in considered {
-                    free = said[*arm].misses(state, passed[*arm], &range, measure)?
-                        && match x0 {
-                            Some(x0) => x0 != passed[*arm] && said[*arm].misses(state, x0, &range, measure)?,
-                            None => true,
-                        };
+                    free = said[*arm].misses(state, passed[*arm], &range, measure)?;
+                    for Fork { x0, .. } in forks {
+                        free = free && *x0 != passed[*arm] && said[*arm].misses(state, *x0, &range, measure)?;
+                    }
                     if free {
                         break;
                     }
@@ -985,16 +1002,7 @@ pub(super) fn places(
                     continue;
                 }
             }
-            places.push(Place {
-                value,
-                arms: passed,
-                x0,
-                truth: false,
-                range: Some(range),
-                holder,
-                root: Some(*root),
-                at: binding.map(|binding| (binding, path)),
-            });
+            places.push(place);
         }
     }
     Ok(holders)

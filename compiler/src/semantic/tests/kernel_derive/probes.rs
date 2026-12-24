@@ -378,8 +378,57 @@ fn named_before_declared() -> (String, usize) {
     probe.line(1, "set p = &f;");
     probe.line(1, "let late = peek(v: p);");
     let (source, goals) = probe.finish();
-    let peek = "fn peek(v: &u64) -> result: u64 reads(v) {\n  let held = v^;\n  return held;\n}\n\n";
+    let peek = "fn peek(v: &u64) -> result: u64 reads(v) {\n  let seen = v^;\n  return seen;\n}\n\n";
     (format!("{peek}{source}"), goals)
+}
+
+/// `k` pairs of bindings, each pair joined at its own join, where both
+/// become `p` or both `q`: their values at the fork differ and their joined
+/// value is one. The goal needs, of every pair, the bound of the joined value
+/// against what the later binding held.
+fn meeting_pairs(k: usize) -> (String, usize) {
+    let mut requirements = vec!["p <= 1000_u64".to_owned(), "q <= 1000_u64".to_owned()];
+    requirements.extend(["y <= p", "y <= q"].map(str::to_owned));
+    let mut probe = Probe::new("x: u64, y: u64, p: u64, q: u64", &requirements);
+    for i in 1..=k {
+        probe.line(1, &format!("let a{i} = x;"));
+        probe.line(1, &format!("let b{i} = y;"));
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        for (index, value) in ["p", "q"].into_iter().enumerate() {
+            if index == 1 {
+                probe.line(1, "} else {");
+            }
+            probe.line(2, &format!("set a{i} = {value};"));
+            probe.line(2, &format!("set b{i} = {value};"));
+        }
+        probe.line(1, "}");
+    }
+    let sum = |name: &str| (1..=k).map(|i| if name == "y" { name.to_owned() } else { format!("{name}{i}") }).collect::<Vec<_>>().join(" + ");
+    probe.goal(1, &format!("{} <= {}", sum("y"), sum("b")));
+    probe.finish()
+}
+
+/// Two bindings that held different values and become one. The first held a
+/// value further below the joined one than the relation between the two says,
+/// so its own transition form is recorded beside the state form the relation
+/// gives the second.
+fn meeting_apart() -> (String, usize) {
+    let requirements = ["x < y", "y <= p", "y <= q", "x + 10_u64 <= p", "x + 10_u64 <= q", "p <= 1000_u64", "q <= 1000_u64"];
+    let mut probe = Probe::new("x: u64, y: u64, p: u64, q: u64", &requirements.map(str::to_owned));
+    for i in 1..=2 {
+        probe.line(1, &format!("let a{i} = x;"));
+        probe.line(1, &format!("let b{i} = y;"));
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("set a{i} = p;"));
+        probe.line(2, &format!("set b{i} = p;"));
+        probe.line(1, "} else {");
+        probe.line(2, &format!("set a{i} = q;"));
+        probe.line(2, &format!("set b{i} = q;"));
+        probe.line(1, "}");
+    }
+    probe.goal(1, "x + x + 20_u64 <= a1 + a2");
+    probe.goal(1, "y + y <= b1 + b2");
+    probe.finish()
 }
 
 /// `reread`'s programs with each arm moving its places so that the form
@@ -720,6 +769,9 @@ probes! {
     q_later_with_first_k2: later_with_later(true) => true;
     q_later_with_later_k2: later_with_later(false) => false;
     q_named_before_declared_k2: named_before_declared() => true;
+    // Places with one joined value and different values at the fork.
+    q_meeting_pairs_k2: meeting_pairs(2) => true;
+    q_meeting_apart_k2: meeting_apart() => true;
 }
 
 /// [DER-1] the shortcut answers some of the probes' obligations: walked
@@ -1278,6 +1330,32 @@ fn held_terms(k: usize) -> (String, usize) {
 #[test]
 fn the_places_that_hold_one_value_grow_the_work_at_most_five_fold_when_they_double() {
     grows_at_most_five_fold_over("q-holders", holders, PART_LENGTHS);
+}
+
+/// `k` bindings of different values below `p` and `q` that all become `p` or
+/// all `q`: one joined value with `k` values at the fork.
+fn meeting(k: usize) -> (String, usize) {
+    let parameters = (1..=k).map(|i| format!("x{i}: u64, ")).collect::<String>() + "p: u64, q: u64";
+    let mut requirements = vec!["p <= 1000_u64".to_owned(), "q <= 1000_u64".to_owned()];
+    requirements.extend((1..=k).flat_map(|i| ["p", "q"].map(|limit| format!("x{i} <= {limit}"))));
+    let mut probe = Probe::new(&parameters, &requirements);
+    for i in 1..=k {
+        probe.line(1, &format!("let a{i} = x{i};"));
+    }
+    for (value, line) in [("p", "if coin(seed: 1_u64) {"), ("q", "} else {")] {
+        probe.line(1, line);
+        for i in 1..=k {
+            probe.line(2, &format!("set a{i} = {value};"));
+        }
+    }
+    probe.line(1, "}");
+    probe.goal(1, &format!("x{k} <= a{k}"));
+    probe.finish()
+}
+
+#[test]
+fn the_values_that_places_with_one_joined_value_held_grow_the_work_at_most_five_fold_when_they_double() {
+    grows_at_most_five_fold_over("q-meeting", meeting, [4, 8, 16]);
 }
 
 #[test]
