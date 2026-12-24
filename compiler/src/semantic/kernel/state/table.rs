@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 
 use super::accesses::{AccessKind, Accessed};
-use super::compare::{Meet, Overlap, compare, in_bases, may_change, may_overlap};
+use super::compare::{Meet, Overlap, Tails, compare, in_bases, may_change, may_overlap};
 use super::graph::Def;
 use super::rows::{MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
@@ -1576,81 +1576,69 @@ impl State<'_> {
                     .iter()
                     .map(|form| self.places.path(root, form))
                     .collect::<Vec<_>>();
-                let mut untouched = true;
                 for written in &writes {
                     if reads.iter().any(|read| !may_overlap(&mut self.places, *read, *written)) {
                         continue;
                     }
-                    let mut apart = false;
+                    // Every form names the read's own storage, so one that no
+                    // write changes keeps it.
+                    let mut kept = false;
                     for form in &forms {
-                        apart = apart || self.kept_by(root, form, *written)?;
+                        kept = kept || self.kept_by(root, form, *written)?;
                     }
-                    untouched = untouched && apart;
+                    if !kept {
+                        return Ok(false);
+                    }
                 }
-                untouched
+                true
             }
             None => false,
         })
     }
 
-    /// Whether no path of `written` may change what `path` below `root` finds
-    /// [STATE-5]: an unknown tail stands for every path from its known prefix
-    /// to a place of the type it ends at, and the steps after it are compared
-    /// from there.
+    /// Whether no place of `written`, whose unknown steps stand for every
+    /// path from the known ones to a place of the type they end at, may
+    /// change what `path` below `root` finds [STATE-5].
     fn kept_by(&mut self, root: IrRootId, path: &[Step], written: PlaceId) -> Result<bool, StateFailure> {
-        const MOST: usize = 64;
+        // Unknown steps of the read itself have no position a written step
+        // can be compared at.
+        if path.iter().any(|step| matches!(step, Step::Tail(_))) {
+            return Ok(false);
+        }
         let Some(start) = self.root_named(root)? else {
             return Ok(false);
         };
-        let mut at = vec![start];
+        let mut named = vec![start];
+        let mut last = start;
         for step in path {
-            let Some(last) = at.last().copied() else { return Ok(false) };
-            at.push(self.types.step(last, step, |value| self.values.named(value))?);
+            last = self.types.step(last, step, |value| self.values.named(value))?;
+            named.push(last);
         }
-        // An integer, a truth value or a variant's number has nothing below it.
-        let ends = match at.last() {
-            Some(Named::Value(CheckedType::Integer(_) | CheckedType::Bool | CheckedType::Float(_) | CheckedType::Unit) | Named::Tag(_)) => true,
-            _ => false,
-        };
-        let mut pending = vec![(written, Vec::new())];
-        let mut met = 0;
-        while let Some((node, suffix)) = pending.pop() {
-            for arm in self.places.arms(node) {
-                met += 1;
-                if met > MOST {
-                    return Ok(false);
-                }
-                match self.places.last(arm) {
-                    None => {
-                        let suffix = suffix.iter().rev().copied().collect::<Vec<_>>();
-                        if self.places.roots(arm).contains(&root) && may_change(path, &suffix, &[0], false) {
-                            return Ok(false);
-                        }
-                    }
-                    Some((_, Step::Tail(end))) => {
-                        let Some(end) = self.values.named(end) else { return Ok(false) };
-                        let suffix = suffix.iter().rev().copied().collect::<Vec<_>>();
-                        let mut from = Vec::new();
-                        for (position, named) in at.iter().enumerate() {
-                            // A run is formed over any storage of its element.
-                            let run = matches!(end, Named::Run(element) if self.types.run_element(*named)? == Some(element));
-                            if *named == end || run {
-                                from.push(position);
-                            }
-                        }
-                        if may_change(path, &suffix, &from, !ends) {
-                            return Ok(false);
-                        }
-                    }
-                    Some((parent, step)) => {
-                        let mut suffix = suffix.clone();
-                        suffix.push(step);
-                        pending.push((parent, suffix));
-                    }
+        // A number, a truth value and a variant's number have no part.
+        let below = !matches!(
+            last,
+            Named::Value(CheckedType::Integer(_) | CheckedType::Bool | CheckedType::Float(_) | CheckedType::Unit)
+                | Named::Tag(_)
+        );
+        let mut stands = HashMap::new();
+        for step in self.places.steps_along(written) {
+            let Step::Tail(identity) = step else {
+                continue;
+            };
+            let Some(end) = self.values.named(identity) else {
+                return Ok(false);
+            };
+            let mut positions = Vec::new();
+            for (position, at) in named.iter().enumerate() {
+                // A run is formed over any storage of its elements.
+                let run = matches!(end, Named::Run(element) if self.types.run_element(*at)? == Some(element));
+                if *at == end || run {
+                    positions.push(position);
                 }
             }
+            stands.insert(identity, positions);
         }
-        Ok(true)
+        Ok(!may_change(&mut self.places, root, path, written, &Tails { stands, below }))
     }
 
     /// The places an instruction of `header`'s loop changes through an access

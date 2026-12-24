@@ -26,8 +26,9 @@ pub(crate) enum AccessKind {
     /// A consumption, which the parallel footprint counts as a write
     /// [PAR-1].
     Consume,
-    /// A read of the length a range reference captured, a value of the
-    /// reference and no access of its storage [REF-4, MSR-1, EFF-1].
+    /// A read of the length a run reference captured where it was formed or
+    /// passed in, a value of the reference and no access of its storage
+    /// [REF-4, MSR-1, EFF-1].
     CapturedLength,
 }
 
@@ -267,22 +268,6 @@ impl State<'_> {
         Ok(())
     }
 
-    /// Whether each place of `node` is the length a range-reference
-    /// parameter captured: a value of the reference, which no storage holds
-    /// [REF-4, MSR-1].
-    fn captured_length(&self, node: PlaceId) -> bool {
-        self.places.arms(node).into_iter().all(|arm| {
-            matches!(
-                self.places.last(arm),
-                Some((parent, Step::Measure(CheckedMeasure::Length)))
-                    if self.places.arms(parent).into_iter().all(|above| {
-                        self.places.last(above).is_none()
-                            && self.places.roots(above).iter().all(|root| self.runs.contains(root))
-                    })
-            )
-        })
-    }
-
     /// Every root the place `place` may reach.
     fn reachable_roots(&self, place: IrPlaceId) -> Vec<IrRootId> {
         let place = &self.form.analysis.places[place.index()];
@@ -312,6 +297,11 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
         self.selecting_accesses(place, point, subscripts, accesses)?;
+        let kind = if kind == AccessKind::Read && self.referent_measure_read(point, place)?.is_some() {
+            AccessKind::CapturedLength
+        } else {
+            kind
+        };
         let Some(placed) = self.resolve_place(place, point, subscripts)? else {
             let mut within = self.reachable_roots(place);
             within.extend(reached.iter().copied());
@@ -351,11 +341,6 @@ impl State<'_> {
     ) -> Vec<IrRootId> {
         let mut named = Vec::new();
         if let Some((node, _)) = placed.node {
-            let kind = if kind == AccessKind::Read && self.captured_length(node) {
-                AccessKind::CapturedLength
-            } else {
-                kind
-            };
             named = self.places.roots(node);
             accesses.push(Access {
                 kind,
@@ -498,9 +483,21 @@ impl State<'_> {
             };
             return Ok(self.placed_accesses(kind, &unknown, reached, accesses));
         };
+        let captured = match call.arguments.get(position) {
+            Some(argument) if kind == AccessKind::Read => {
+                self.reference_measure(argument.value, CheckedMeasure::Length)?.is_some()
+            }
+            _ => false,
+        };
         let mut named = Vec::new();
         for below in &substituted {
             let entry = self.below_node(placed.clone(), below, subscripts)?;
+            // A run parameter's `len` is its argument's own [EFF-1, REF-4].
+            let kind = if captured && matches!(below.as_slice(), [Raw::Measure(CheckedMeasure::Length)]) {
+                AccessKind::CapturedLength
+            } else {
+                kind
+            };
             named = self.placed_accesses(kind, &entry, reached, accesses);
         }
         Ok(named)
