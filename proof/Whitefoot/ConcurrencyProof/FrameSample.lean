@@ -146,13 +146,13 @@ theorem noteClaims_handles : ∀ (xs : List Access) (m : Machine P) (o : ObjId),
          | some ob =>
            by_cases e : o = w
            · subst e
-             simp [ChildWalk.obj?_setObj_self, ho]
+             simp [HeldLive.obj?_setObj_self, ho]
            · simp only [obj?_setObj_other m _ e])
 
 theorem afterRow_handles (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (o : ObjId) :
     ((afterRow m y t evs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0) := by
   unfold afterRow
-  rw [noteClaims_handles, ChildWalk.obj?_emit]
+  rw [noteClaims_handles, HeldLive.obj?_emit]
   rfl
 
 section Row
