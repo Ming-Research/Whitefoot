@@ -134,7 +134,7 @@ def atomicProbe (block : List String) : Option (Bool × Bool × List Nat) :=
   | _ => none
 
 -- The block with a statement is the control: the loop's lists are its lists.
-#eval do
+#eval show IO Unit from do
   let control := atomicProbe ["    set value^ = 1_u64;", "    loop {", "      let a = 1_u64;", "    }"]
   let empty := atomicProbe ["    set value^ = 1_u64;", "    loop {", "    }"]
   unless control.isSome && empty == control && (empty.map fun (r : Bool × Bool × List Nat) => (r.1, r.2.1)) == some (false, true) do
