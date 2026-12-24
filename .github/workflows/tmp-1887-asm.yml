@@ -1,0 +1,76 @@
+name: tmp-1887-asm
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  asm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build both compilers and list the machine code of a map's statements
+        run: |
+          set -eu
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          cat > "$RUNNER_TEMP/one.wf" <<'WF'
+          alias ExitStatus = std::process::ExitStatus;
+          alias exit_status = std::process::exit_status;
+
+          const names: Array<u8, 4> =[97_u8, 98_u8, 99_u8, 100_u8];
+
+          fn work(store: Shared<ConcurrentHashMap<u64>>) -> result: u64 pure waits {
+            let total = 0_u64;
+            for @round (round in 0_u64..100_u64) {
+              for @key (at in 1_u64..5_u64) {
+                let key = &names[0_u64..at];
+                atomic slot = &store[key] {
+                  match slot^ {
+                    Some(value: v) => {
+                      set total = total +wrap v^;
+                    }
+                    None() => {
+                    }
+                  }
+                }
+                atomic slot = &store[key] {
+                  set slot^ = Some<u64>(value: round);
+                }
+              }
+            }
+            return total;
+          }
+
+          fn main() -> status: ExitStatus pure waits {
+            let store = shared_map_new::<u64>(capacity: 2_u64);
+            let first_handle = shared_share::<ConcurrentHashMap<u64>>(shared: &store);
+            let second_handle = shared_share::<ConcurrentHashMap<u64>>(shared: &store);
+            let first = spawn work(store: move first_handle);
+            let second = spawn work(store: move second_handle);
+            let one = first;
+            let two = second;
+            let code = 0_u8;
+            if one == two +wrap 1_u64 {
+              set code = 1_u8;
+            }
+            return exit_status(code: code);
+          }
+          WF
+          git worktree add -q "$RUNNER_TEMP/base" 434aab34602cf2f0bf6c4495cd756e1fd7fde7fe
+          (cd "$RUNNER_TEMP/base/compiler" && cargo build -q --profile gate --bin whitefootc --locked)
+          (cd compiler && cargo build -q --profile gate --bin whitefootc --locked)
+          sh .github/host-toolchain.sh wait
+          "$RUNNER_TEMP/base/compiler/target/gate/whitefootc" --full-lto "$RUNNER_TEMP/one.wf" -o "$RUNNER_TEMP/one-base"
+          compiler/target/gate/whitefootc --full-lto "$RUNNER_TEMP/one.wf" -o "$RUNNER_TEMP/one-head"
+          for side in base head; do
+            "$RUNNER_TEMP/one-$side" || echo "exit $?"
+            echo "=== $side sizes"
+            nm -S --size-sort "$RUNNER_TEMP/one-$side" | grep -i ' t ' | grep -E 'wf__table|cmap|entry|work|context_pass' || true
+            echo "=== $side code"
+            objdump -d --no-show-raw-insn "$RUNNER_TEMP/one-$side" | awk '/^[0-9a-f]+ </ { on = $0 ~ /wf__table_(lock|unlock)|wf_cmap_(lock|read|unlock|unread)|lock_entry|read_entry|acquire_entry|access_|wf__context_pass|work/ } on' | sed 's/^ *\([0-9a-f]*\):\t/\1 /'
+          done
