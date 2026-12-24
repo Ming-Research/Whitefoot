@@ -543,7 +543,7 @@ def headerInputs (c : FnCode σ) (states : List (SPt × State σ)) (H : SPt) : L
 
 /-- The locations of a reference value under the headers' present ones. -/
 def locations (hs : List (SPt × HeaderInfo)) (st : State σ) (x : String) : List HeaderLoc :=
-  st.locations (fun choice => hs.findSome? fun (_, h) => h.locOf choice) (st.nodes.length + 1) x
+  st.locations (fun choice => hs.findSome? fun (_, h) => h.locOf choice) x
 
 /-- One round: each header joins to its holders' locations those its inputs
 give them [REF-1]. `gone` lists the holders that get no summary. -/

@@ -45,20 +45,34 @@ def HeaderLoc.storage (l : HeaderLoc) : SPath :=
     | .run _ => none
 
 /-- The locations of a reference value of the state, over every path to the
-point. A target a header saved has the location that header gives its choice
-(`known`), and a part of a run is below the locations of the run. The
+point, with those of each value read on the way: a run several paths slice is
+read once. A target a header saved has the location that header gives its
+choice (`known`), and a part of a run is below the locations of the run. The
 nesting of runs, each older than its part, is at most the number given. -/
-def State.locations {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) :
-    Nat → String → List HeaderLoc
-  | 0, _ => []
-  | n + 1, x => (st.targetsOf st.nodes.length x).flatMap fun t =>
-    let below := fun (l : HeaderLoc) =>
-      if l.cover then { l with mode := t.capture.mode? }
-      else { l with steps := l.steps ++ t.capture.steps.map .run, mode := t.capture.mode? }
-    match t.capture, t.capture.parent? with
-    | .saved _, _ => (t.choice.bind known).toList
-    | _, some parent => ((st.locations known n parent).filter (·.root == t.root)).map below
-    | _, none => [below { root := t.root, steps := t.path.shape }]
+def State.locationsIn {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) :
+    Nat → String → List (String × List HeaderLoc) → List HeaderLoc × List (String × List HeaderLoc)
+  | 0, _, seen => ([], seen)
+  | n + 1, x, seen =>
+    match seen.lookup x with
+    | some ls => (ls, seen)
+    | none =>
+      let (ls, seen) := (st.targetsOf st.nodes.length x).foldl (fun (ls, seen) t =>
+        let below := fun (l : HeaderLoc) =>
+          if l.cover then { l with mode := t.capture.mode? }
+          else { l with steps := l.steps ++ t.capture.steps.map .run, mode := t.capture.mode? }
+        match t.capture, t.capture.parent? with
+        | .saved _, _ => (ls ++ (t.choice.bind known).toList, seen)
+        | _, some parent =>
+          let (ps, seen) := st.locationsIn known n parent seen
+          (ls ++ (ps.filter (·.root == t.root)).map below, seen)
+        | _, none => (ls ++ [below { root := t.root, steps := t.path.shape }], seen)) ([], seen)
+      let ls := ls.eraseDups
+      (ls, (x, ls) :: seen)
+
+/-- The locations of a reference value of the state. -/
+def State.locations {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) (x : String) :
+    List HeaderLoc :=
+  (st.locationsIn known (st.nodes.length + 1) x []).1
 
 /-- The location a header gives one of its choices. -/
 def HeaderInfo.locOf (h : HeaderInfo) (choice : String) : Option HeaderLoc :=
