@@ -335,3 +335,251 @@ fn a_loop_whose_iterations_end_only_their_own_shared_handles_overlaps() {
     let items = "fn probe(handle: &Shared<u8>, sums: &Array<u64, 8>) -> result: unit reads(handle), writes(sums) {\n  for (k in 0_u64..8_u64) {\n    let fresh = shared_share::<u8>(shared: handle);\n    set sums^[k] = end::<Shared<u8>>(value: move fresh);\n  }\n  return unit;\n}\n";
     assert_eq!(counted(items), GRANTED);
 }
+
+/// The verdicts of every probe that differs from `expected`, by its name.
+fn differing(cases: &[(&str, &str, &str, &str)], expected: [&str; 2]) -> Vec<(String, Verdicts)> {
+    cases
+        .iter()
+        .map(|(name, parameters, row, body)| ((*name).to_owned(), pair(parameters, row, body)))
+        .filter(|(_, verdicts)| *verdicts != expected)
+        .collect()
+}
+
+/// [PAR-1, OWN-1] a move that no call receives consumes its place as an
+/// argument does, whether a binding or a constructed value takes the handle.
+#[test]
+fn a_statement_that_moves_a_shared_handle_without_a_call_does_not_overlap() {
+    let cases = [
+        ("a binding", "handle: Shared<u8>", "pure", "  let kept = move handle;\n"),
+        ("a payload", "handle: Shared<u8>", "pure", "  let kept = Some<Shared<u8>>(value: move handle);\n"),
+        ("a field", "handle: Shared<u8>", "pure", "  let kept = Holder(handle: move handle, count: 1_u8);\n"),
+        ("out of a box", "boxed: Box<Shared<u8>>", "pure", "  let kept = move boxed.inner;\n"),
+        ("the release", "handle: Shared<u8>", "pure", "  release::<Shared<u8>>(value: move handle);\n"),
+    ];
+    assert_eq!(differing(&cases, ENDS), []);
+}
+
+/// [PAR-1, REF-1] a write through a reference variable is of the place its
+/// path names, and the arms of a conditional or a match are the statement's.
+#[test]
+fn a_shared_handle_replaced_through_a_reference_or_in_an_arm_does_not_overlap() {
+    let cases = [
+        (
+            "a local reference",
+            "slot: &Shared<u8>",
+            "writes(slot)",
+            "  let named = &slot^;\n  set named^ = shared_new::<u8>(value: 1_u8);\n",
+        ),
+        (
+            "a guarded call",
+            "slot: &Shared<u8>, n: u64",
+            "writes(slot)",
+            "  if n == 0_u64 {\n    renew(slot: slot);\n  }\n",
+        ),
+        (
+            "an arm",
+            "slot: &Shared<u8>, n: u64",
+            "writes(slot)",
+            "  match maybe(n: n) {\n    Some(value: found) => {\n      set slot^ = move found;\n    }\n    None() => {\n    }\n  }\n",
+        ),
+        (
+            "an arm's reference",
+            "slot: &Shared<u8>, n: u64",
+            "writes(slot)",
+            "  match maybe(n: n) {\n    Some(value: found) => {\n      let named = &slot^;\n      set named^ = move found;\n    }\n    None() => {\n    }\n  }\n",
+        ),
+    ];
+    assert_eq!(differing(&cases, ENDS), []);
+}
+
+/// [PAR-1, OP-11] a window operation's row names a part of the window, whose
+/// slots have the element's type, and a range reference names a run of them.
+#[test]
+fn a_statement_that_writes_part_of_a_run_of_shared_handles_does_not_overlap() {
+    let cases = [
+        (
+            "clear",
+            "slots: &Slots<Shared<u8>, 4>",
+            "writes(slots.filled), writes(slots.len)",
+            "  clear(window: slots);\n",
+        ),
+        (
+            "take_back",
+            "slots: &Slots<Shared<u8>, 4>",
+            "writes(slots.last), writes(slots.len) contract {\n  requires slots^.len > 0_u64;\n}",
+            "  let taken = take_back(window: slots);\n",
+        ),
+        (
+            "a range reference",
+            "slots: &[Shared<u8>]",
+            "writes(slots) contract {\n  requires slots^.len > 0_u64;\n}",
+            "  set slots^[0_u64] = shared_new::<u8>(value: 1_u8);\n",
+        ),
+    ];
+    assert_eq!(differing(&cases, ENDS), []);
+}
+
+/// [PAR-1, SHARE-1] an entry of a concurrent map is a part of the map, so
+/// clearing a map of handles, or replacing one entry, may end one; a map of
+/// bytes holds none.
+#[test]
+fn a_statement_that_writes_map_entries_overlaps_only_where_they_hold_no_shared_handle() {
+    let holding = [
+        ("clear", "map: &ConcurrentHashMap<Shared<u8>>", "writes(map)", "  map_clear(map: map);\n"),
+        (
+            "an entry",
+            "map: &ConcurrentHashMap<Shared<u8>>, key: &[u8]",
+            "reads(key), writes(map)",
+            "  set map^[key] = None<Shared<u8>>();\n",
+        ),
+    ];
+    assert_eq!(differing(&holding, ENDS), []);
+    let plain = [
+        ("clear", "map: &ConcurrentHashMap<u8>", "writes(map)", "  map_clear(map: map);\n"),
+        (
+            "an entry",
+            "map: &ConcurrentHashMap<u8>, key: &[u8]",
+            "reads(key), writes(map)",
+            "  set map^[key] = None<u8>();\n",
+        ),
+    ];
+    assert_eq!(differing(&plain, GRANTED), []);
+}
+
+/// [PAR-1] the walk goes through a type that contains itself and reads past
+/// the part that does.
+#[test]
+fn a_recursive_type_holds_a_shared_handle_only_where_one_of_its_parts_does() {
+    let items = "struct Link {
+  next: Option<Box<Link>>;
+  handle: Shared<u8>;
+}
+
+struct Plain {
+  next: Option<Box<Plain>>;
+  count: Box<u8>;
+}
+
+fn linked(link: Link) -> result: u64 pure {
+  let ended = end::<Link>(value: move link);
+  let other = beside(n: 1_u64);
+  return other;
+}
+
+fn plain(link: Plain) -> result: u64 pure {
+  let ended = end::<Plain>(value: move link);
+  let other = beside(n: 1_u64);
+  return other;
+}
+";
+    assert_eq!(pair_in(items, "linked"), ENDS);
+    assert_eq!(pair_in(items, "plain"), GRANTED);
+}
+
+/// [PAR-1] the type read is that of the place written, below a `Box` too.
+#[test]
+fn a_write_below_a_box_overlaps_only_where_its_own_place_holds_no_shared_handle() {
+    let boxed = "boxed: &Box<Holder>";
+    let handle = "  set boxed^.inner.handle = shared_new::<u8>(value: 1_u8);\n";
+    assert_eq!(pair(boxed, "writes(boxed.inner.handle)", handle), ENDS);
+    assert_eq!(pair(boxed, "writes(boxed.inner.count)", "  set boxed^.inner.count = 3_u8;\n"), GRANTED);
+}
+
+/// [SHARE-3] a decision cell is no shared object: no close gives its verdict
+/// to the last handle, so moving one leaves the overlap.
+#[test]
+fn a_statement_that_moves_a_decision_cell_overlaps() {
+    assert_eq!(pair("cell: DecisionCell", "pure", "  let kept = move cell;\n"), GRANTED);
+}
+
+/// [PAR-1] the condition is on each statement alone, so it holds of the
+/// second one of a pair as of the first.
+#[test]
+fn a_second_statement_that_ends_a_shared_handle_does_not_overlap_the_first() {
+    let items = "fn probe(handle: Shared<u8>) -> result: u64 pure {\n  let other = beside(n: 1_u64);\n  let ended = end::<Shared<u8>>(value: move handle);\n  return other;\n}\n";
+    let source = format!("{ITEMS}\n{items}{MAIN}");
+    let old = with_semantics(source.as_bytes(), |outcome| {
+        let SemanticOutcome::Complete(program) = outcome else {
+            panic!("the fixture is accepted: {outcome:?}");
+        };
+        let table = program.data.permission.named("probe").expect("the probe is judged");
+        let pair = table.pairs.iter().find(|pair| pair.first.callee_name == "beside").expect("the pair is judged");
+        active(pair.verdict.is_eligible(), &pair.verdict)
+    });
+    let functions = concrete(&format!("{ITEMS}\n{items}"));
+    let (record, permissions) = function(&functions, "probe");
+    let pair = permissions
+        .pairs
+        .iter()
+        .find(|pair| record.spell(&pair.first).contains("= beside("))
+        .expect("the pair is judged");
+    assert_eq!([old, kind(&pair.verdict)], ENDS);
+}
+
+/// A `probe` of one loop over eight iterations, `body` in each.
+fn looped(parameters: &str, row: &str, body: &str) -> Verdicts {
+    counted(&format!(
+        "fn probe({parameters}) -> result: unit {row} {{\n  for (k in 0_u64..8_u64) {{\n{body}  }}\n  return unit;\n}}\n"
+    ))
+}
+
+/// [PAR-2, REF-1] a reference an iteration binds is its own storage, and the
+/// element the reference names is not.
+#[test]
+fn a_loop_that_replaces_shared_handles_through_its_own_references_does_not_overlap() {
+    assert_eq!(
+        looped(
+            "slots: &Array<Shared<u8>, 8>",
+            "writes(slots)",
+            "    let named = &slots^[k];\n    set named^ = shared_new::<u8>(value: 1_u8);\n"
+        ),
+        ENDS
+    );
+    assert_eq!(
+        looped(
+            "slots: &Array<Option<Shared<u8>>, 8>",
+            "writes(slots)",
+            "    match slots^[k] {\n      Some(value: inner) => {\n        set inner^ = shared_new::<u8>(value: 1_u8);\n      }\n      None() => {\n      }\n    }\n"
+        ),
+        ENDS
+    );
+}
+
+/// [PAR-2] what an iteration creates it may write, directly, through a
+/// reference and as an operation's window, and a plain field of an element
+/// that holds a handle beside it is written as before.
+#[test]
+fn a_loop_that_writes_only_its_own_handles_or_plain_fields_overlaps() {
+    assert_eq!(
+        looped(
+            "n: u64",
+            "pure",
+            "    let fresh = shared_new::<u8>(value: 1_u8);\n    let named = &fresh;\n    set named^ = shared_new::<u8>(value: 2_u8);\n"
+        ),
+        GRANTED,
+        "through a reference"
+    );
+    assert_eq!(
+        looped(
+            "n: u64",
+            "pure",
+            "    let fresh = shared_new::<u8>(value: 1_u8);\n    let held = slots_new::<Shared<u8>, 2>();\n    place_back(window: &held, value: move fresh);\n"
+        ),
+        GRANTED,
+        "a window"
+    );
+    assert_eq!(
+        looped(
+            "n: u64",
+            "pure",
+            "    match maybe(n: k) {\n      Some(value: found) => {\n        let ended = end::<Shared<u8>>(value: move found);\n      }\n      None() => {\n      }\n    }\n"
+        ),
+        GRANTED,
+        "a payload"
+    );
+    assert_eq!(
+        looped("slots: &Array<Holder, 8>", "writes(slots)", "    set slots^[k].count = 3_u8;\n"),
+        GRANTED,
+        "a plain field"
+    );
+}
