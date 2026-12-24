@@ -1907,16 +1907,9 @@ fn a_range_reference_over_a_frame_resident_window_reaches_its_own_slots() {
     let llvm = compile(source);
     let main = emitted_function(&llvm, "main");
     // A frame-resident `Slots<u8, 4>` is the header-first
-    // `{ i64 len, [4 x i8] slots }`. Forming the range reads that same
-    // aggregate's length field and takes the first inline slot address; the
-    // two GEPs must therefore share one frame-slot base.
-    let length_gep = main
-        .lines()
-        .find(|line| {
-            line.contains("getelementptr inbounds { i64, [4 x i8] }, ptr %")
-                && line.ends_with("i32 0, i32 0")
-        })
-        .expect("range formation must address the window length in its frame slot");
+    // `{ i64 len, [4 x i8] slots }`. Forming the range takes the first inline
+    // slot address of the aggregate the fill loop's calls append to, and its
+    // length from the written endpoints.
     let slots_gep = main
         .lines()
         .find(|line| {
@@ -1925,18 +1918,22 @@ fn a_range_reference_over_a_frame_resident_window_reaches_its_own_slots() {
         })
         .expect("range formation must address the window's first inline slot");
     fn gep_base(line: &str) -> &str {
-        line.split_once("ptr ")
+        line.split_once(", ptr ")
             .and_then(|(_, suffix)| suffix.split_once(',').map(|(base, _)| base))
             .expect("window GEP must carry one base pointer")
     }
-    assert_eq!(gep_base(length_gep), gep_base(slots_gep));
+    let window = format!("(ptr {},", gep_base(slots_gep));
+    assert!(
+        main.lines()
+            .any(|line| line.contains("call i8 @wf_place_back$") && line.contains(&window)),
+        "{main}"
+    );
     fn result_name(line: &str) -> &str {
         line.trim_start()
             .split_once(" =")
             .map(|(name, _)| name)
             .expect("window GEP must define one SSA value")
     }
-    assert!(main.contains(&format!("load i64, ptr {}", result_name(length_gep))));
     assert!(main.contains(&format!(
         "insertvalue {{ ptr, i64 }} zeroinitializer, ptr {}, 0",
         result_name(slots_gep)
