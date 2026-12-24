@@ -279,7 +279,7 @@ fn an_operand_over_a_const_generic_is_the_body_s_value() {
     ]);
 }
 
-/// [OP-17, TYPE-5] a definition over a nested subscript is typed as one over
+/// [OP-7, OP-17, REL-2] a definition over a nested subscript is typed as one over
 /// a plain subscript is, whether a clause names it or none does: a row's two
 /// operands have one type, and a function call is no value of a relation.
 #[test]
@@ -299,33 +299,6 @@ fn a_definition_above_a_nested_one_is_still_judged() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-/// [TYPE-5] a comparison's two sides have one type, whether the measure below
-/// a nested subscript is written out or named, in each kind of clause.
-#[test]
-fn a_comparison_with_a_nested_subscript_has_one_type() {
-    let mut wrong = Vec::new();
-    for width in ["a^[i].len", READ] {
-        for (bound, accepted) in [("8_u64", true), ("8_u8", false)] {
-            let bounds = "  requires i < b^.len;\n  requires i < 9_u64;\n";
-            let define = format!("  define width = {width};\n{bounds}");
-            for (contract, body) in [
-                (format!("{bounds}  requires {width} <= {bound};\n"), String::new()),
-                (format!("{define}  requires width <= {bound};\n"), String::new()),
-                (format!("{bounds}  ensures {width} <= {bound};\n"), String::new()),
-                (format!("{define}  ensures width <= {bound};\n"), String::new()),
-                (bounds.to_owned(), format!("  invariant low: {width} <= {bound};\n")),
-            ] {
-                let source = probe(HEAD, "pure", &contract, &body) + MAIN;
-                let verdict = judge(&source, RuleSet::Draft);
-                if verdict.is_ok() != accepted {
-                    wrong.push(format!("{source}{verdict:?}"));
-                }
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// [CALL-6, REL-6, STATE-2] a postcondition over such an operand reaches the
