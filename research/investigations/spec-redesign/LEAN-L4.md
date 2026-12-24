@@ -1,5 +1,10 @@
 # Part L4 of the Lean model: the blocks of its proofs and the frame invariant
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L4/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 492 (L4) models chapter 7 of `spec/next/kernel-spec.md`, places,
 ownership, release and references, and states its 21 statements in
 `proof/Whitefoot/OwnStatements.lean`. Item 506 split their proofs into nine
@@ -23,9 +28,8 @@ record of the day it names; it is deleted with `spec/next/` at the switch
 ## The blocks
 
 Each block writes its proofs in its own file under `proof/Whitefoot/OwnProofs/`,
-each a theorem of namespace `Kernel` whose type is the statement, and changes
-only its own group of `proof/Whitefoot/theorems.txt`, whose comment names the
-item and the file. A block takes another block's statement as a premise by
+each a theorem of namespace `Kernel` whose type is the statement, and removes
+only its own statements' files under `proof/Whitefoot/open/`. A block takes another block's statement as a premise by
 taking it as a hypothesis of its theorem (`theorem rowEventsAgree (hB :
 OverlapSound) : RowEventsAgree`), so the blocks are proved at once, each
 without waiting for another's merge; item 814 applies the theorems to each
@@ -1182,7 +1186,7 @@ In the model:
   of the body and the state of one of its statements with no row entry, and part
   L6's `rowApart` answers it so, for the same pairs (`besideOpened`).
 - The ground is a fact of each machine passed (since #1943 no part of a
-  realized step, [the facts of a run](#what-a-run-takes-of-types-and-shared-state-1943)).
+  realized step, [the facts of a run](LEAN-L4/1943.md)).
   `atomicSources` and `Body.refsOutsideState` read every reference parameter, where they read only
   those the row reaches. A function that passes on a parameter its row does not
   name needs this: `stateWrittenWhole` in `Fixtures/DraftReferenceGaps.lean`
@@ -1382,7 +1386,7 @@ says of a member of `E` rooted in state.
 base, and `atomicSources_noBegin` excludes a begin. Until #1943 the check
 also refused a local state location at such a node. That clause is gone:
 `StateWrites.lean` traces the place an access found instead
-([the facts of a run](#what-a-run-takes-of-types-and-shared-state-1943)).
+([the facts of a run](LEAN-L4/1943.md)).
 The boundary comparisons alone say nothing about intermediate stores.
 
 Item 1516's state obligations (see the investigation at `c8baab9a1`)
@@ -1752,7 +1756,7 @@ frame agreement as input.
 
 Items #1952 (`beginType`) and #1953 (`guardFit`, `openFit`) owe the general
 derivation, and #1225 what it needs of the translation table's rows
-([what the two derivations prove](#what-1952-and-1953-prove)). Together they must connect creation to the handle read by the
+([what the two derivations prove](LEAN-L4/1943.md#what-1952-and-1953-prove)). Together they must connect creation to the handle read by the
 statement through value transfers [EXEC-2, TYPE-4, TYPE-5, FN-1, SHARE-2],
 establish restoration from the operations [SET-1, OP-10 through OP-12],
 and obtain guard fit from initialization or the last handback and
@@ -10788,7 +10792,7 @@ whole run before the other.
   to `m`, by whatever path and `m` included, has the facts of `MachineFacts`,
   whose field `statementsLive` says that these objects live there. #1884 had
   this fact alone, and #1943 the structure
-  ([the facts of a run](#what-a-run-takes-of-types-and-shared-state-1943)).
+  ([the facts of a run](LEAN-L4/1943.md)).
   `RealizesProgram` says nothing of them. Before #1884 it asked for them at
   every machine the execution reaches, the later ones too, so a proof about
   `m` had to assume what was still to be proved.
@@ -12538,8 +12542,8 @@ alternative where the strand holds nothing.
 strand's holding, and no two strands hold one object. It is stated in
 `OwnProofs/ExitStacks.lean` and proved by #1584.
 
-**The proof is four further items**, joined by their statements
-(decision l4-state-origins-are-proved-in-four-parts), because the whole is
+**The proof is four further items**, joined by their statements,
+because the whole is
 estimated at 2000 to 3500 lines: #1070's history for local roots took the
 eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
 -l`).
@@ -12760,8 +12764,7 @@ at `eb010b748`).
 `ExitLanding.lean`, `ExitFrames.lean`, 1073 lines, `wc -l`) with labels, the
 statement's binding, entry records and the waiting readings added: an
 estimate of 1500 to 2000 lines, a guess from that comparison. The proof is
-three items, joined by their statements (decision
-l4-state-selection-origin-is-proved-in-three-parts); the next section holds
+three items, joined by their statements; the next section holds
 the statements and what this first item proves.
 
 ### Where a frame's state selections come from (#1628): the statements
@@ -16229,6 +16232,11 @@ A fact these proofs may meet has its own owner: that a callee which can write a
 shared object's state has below it a call layer that opened the object with a
 writable handle is proved for #1895. A part that needs it takes it as a premise.
 
+The rows' stops were one item before. They are four so that the corrected
+premise reaches main first and the four proofs proceed and are reviewed at
+once; the price is that `RowStopsExcluded` waits for all four and that four
+more items need planning and review.
+
 ## What the rows ask of part L4 for a measure (#1843)
 
 `RowParams.measure` is part L4's Measures cell [TYPE-12] as the rows read it.
@@ -16246,165 +16254,6 @@ A whole statement or a result list that makes a handle holds it in a slot of
 the activation until it is released or returned. Those slots are `%result` and
 `%list` with the expression's number, and the statement's end releases the
 first [STOR-3].
-
-## What a run takes of types and shared state (#1943)
-
-Four conditions of the realization spoke of types and shared state and of no
-row: `atomicSources`, `atomicSelectors`, `openStateFit` and `SharedStates`. The
-realization asked for them at every machine an execution reaches, later ones
-included, so a proof of the next step that read them assumed its own
-conclusion. #1943 takes them out of `RealizesProgram`.
-
-**Where each is.** `MachineFacts` (`Realizes.lean`) holds what a proof may take
-of one machine. `PassedFacts m` says it of every machine passed on the way to
-`m`, and `Realized.Reached`, `RunPremises` and `StepFrom` each carry it. A new
-fact is a new field, and `reached_of_realizes` owes its proof.
-
-| Fact | Field | Who proves it |
-|---|---|---|
-| the objects of atomic statements live | `statementsLive` | `HeldLive.All.step`, with the count (#1884) |
-| at a begin no frame of the strand names state, and a frame passed a state reaches it through no statement of its own (`atomicSources`, `atomicSelectors`) | `outsideState` | `outsideState_of_unheld` (#1943) |
-| a begin names an object of its statement's type (`beginAtType`) | `contents.beginType` | open, #1952 |
-| a guard reads a whole state of its type (`guardStateFit`) | `contents.guardFit` | open, #1953 |
-| a row leaves the open state whole, but for an update's pending destination (`openStateFit`) | `contents.openFit` | open, #1953 |
-
-`StateContentsFit` says the last three of every machine reached. It is the one
-premise about contents that `reached_of_realizes`, `OwnershipStepsProgress` and
-`OwnershipPremises.contents` take.
-
-**From which functions wait to the states a strand names.** The link is
-`BeginsUnheld`: a strand whose row begins a statement holds no object.
-
-- `WaitsFormed waits prog` (`WaitingForm.lean`) reads the bodies and an
-  assignment `waits` alone. A body with a begin waits [SHARE-2]; a call, tail
-  call or in-place update of a function that waits stands in a function that
-  waits [WAIT-1], at a node where no statement is open [SHARE-2]. A start is no
-  such call, since what it starts runs on its own strand. That a begin stands
-  where no statement of the same body is open is `programFormed`'s.
-- `beginsUnheld_of_waits` (`OwnProofs/WaitingAbove.lean`) keeps along the run
-  that no frame below a function that waits has a statement open. At a begin,
-  `atomicStackHolds` then leaves nothing to hold.
-- `outsideState_of_unheld` takes the rest from that alone. With nothing held,
-  `stateRootsHeld` leaves no valid holder, entry or argument temporary in any
-  frame of the strand that names a state. Where an entry names a state, a frame
-  below has a statement open, so no binding of this body's own statements names
-  that state (`OpenBelow.binder_unnamed`), before the row or after it.
-
-An ended statement's binding may still store its reference. It is no valid
-holder and nothing is owed for it. A helper may read and write a state through
-its parameter.
-
-Both theorems hold with nothing known of the machines passed
-(`Realized.ReachedWith` with any `K`), because `atomicStackHolds`,
-`stateRootsHeld` and what they rest on read none of these facts. So
-`outsideState` could be a theorem beside `Reached`. It stays a field so that
-every reader takes the facts of a machine in one form.
-
-**The clause that is gone.** `atomicSources` also refused, in a node of a body
-passed a state, an access whose analyzed location is rooted at a statement of
-the same body. That speaks of locations an access may have, not of the place it
-finds, and no judgment gives it. Each proof that read it has the place found:
-the binding then held that object when the row started, which
-`Body.stateApart` already excludes (`write_traced` and `state_write_covered`,
-`OwnProofs/StateWrites.lean`). The premise is smaller, so the theorems say
-more. In `Fixtures/OwnershipHeldFit.lean` and `stateSourceInputs` the input with
-only such a location now passes.
-
-**The joint theorem.** `reached_of_realizes` proves the first two fields of
-every machine, with the count, from the realization, `ProvesHolds`, the
-constants, the three facts of the rows, `WaitsFormed` for some assignment and
-`StateContentsFit`. No row of the translation table is named.
-`BeginsUnheld.not_nested` says that the machine never stops for a statement
-begun inside another. `Fixtures/CountedRuns.lean` applies the theorem to the
-first case.
-
-**Fixtures** (`Fixtures/WaitingForm.lean`). No assignment fits the two programs
-with nested statements, or a helper that begins its own statement on its
-caller's state (`stateOverField`, `shadowStateType`). Each fits one once a
-clause is left out. The nested programs meet every other premise and stop at
-the inner begin with an object held. `atomicsFormed` refuses a begin inside a
-block, which `WaitsFormed` admits. Helpers that read or write the caller's
-state, a statement ended before the call, a second begin after an end, and a
-chain of waiting calls all fit and run with no finding.
-
-### Types from the creation history
-
-`realizes_of_walk` took one list of types for each object and asked each begin
-to agree with all of them, so a program that creates two content types, or one
-object at a type that depends on the branch, had no instance. The walk now
-carries `Created` (`WalkRealizes.lean`), of two fields: `made`, the objects its
-path created with their types, those the next steps of the machine it is at
-create among them, and `ok`, whether each begin so far was at the types `made`
-gives its object. `CreatedAs` names a creation on some path to a machine, every path
-is a path of the walk, and the walk tests that path, so `beginType` follows
-without a claim that a machine determines its history. A walk split into
-subtrees hands each subtree its path's history (`WalkSplit.lean`).
-
-`Fixtures/TwoStateTypes.lean` has the two programs, and
-`TwoStateTypesRealizes.lean` their `RealizesProgram` and `RunPremises`. The
-second program's walk visits 5702 machines and is split into 37 subtrees at
-depth 10. Before the change, on `250d89f0a`
-([run 51509060950](https://github.com/Ming-Research/Whitefoot/actions/runs/51509060950)),
-`#guard`s showed the walk refusing the first with the program's creation types
-and the second with the least list that covers it, and accepting both with no
-type to check. That run had an earlier form of the second program: its branches
-left their scopes one at a time and met at one return, and its started context
-released its handle and returned `unit`. Now each branch leaves every scope at
-once and returns, and the started context returns the handle. The creation and
-the begin of each branch are the same in both forms, and they are what the old
-walk refused: it asked each branch's begin to agree with `u64` and with
-`Outer`, and a statement's binding has one type.
-
-The controls `stateReopen true`, `stateBegin true` and `handleAtCall true` are
-still refused.
-
-### The laws of the cells
-
-`rowCellsLawful` proves `RowCellsLawful` with no hypothesis, `word_primitive`
-and `window_slots` included, and `actualCells_lawful` gives `LawfulCells` of
-`actualCells` for every inventory (`TypeProof/Cells.lean`). On `560db90ac`
-([run 51509062016](https://github.com/Ming-Research/Whitefoot/actions/runs/51509062016))
-`theorems.txt` listed the statement as proved before its proof was there, and
-the theorem stage refused it. `ActualCellsLawful`, which also asks for part
-types and page sizes, stays with #1043.
-
-### What #1952 and #1953 prove
-
-These are proof plans; nothing below is proved.
-
-**#1952, `beginType`.** `fitsTy` says of a handle only that its type is a
-handle type, so the frames' agreement does not relate an object to the type it
-was created with.
-
-- *Invariant.* Along a path with creations `H`, each handle stored at a place
-  typed `Shared<t>` or `SharedRead<t>` names an object all of whose creations in
-  `H` are at `t`. It speaks of a path and not of a machine, as `Created` does.
-- *Established* by a creation, whose event gives the type and the handle.
-- *Kept* by each event and control, through the source of each write
-  (`evWrites`, `writesMatchSourcesFrom`): a move, a further handle, an aggregate
-  and its taking apart, an argument, a result, a transfer, a start, a join and a
-  state handed back or given by a close. A release only removes handles.
-- *Owed by #1225.* `srcGives` lets the value of an operation be any that fits
-  its type, so two handles in a result could be exchanged. That each handle in
-  an operation's result keeps the type it had in the operands can come only
-  from the translation table's rows (#1225, part 3).
-
-**#1953, `guardFit` and `openFit`.**
-
-- *Invariant.* The state of each live object that no strand holds is whole and
-  fits the type it was created with.
-- *Established* at the creation, from the type of the value shared.
-- *Kept* by other strands' steps, since only the holding strand writes a state,
-  and restored when the statement ends. A strand that waits while another holds
-  the object is owed nothing.
-- *At a row's end* the shape comes from the per-event lemmas of `RowShape.lean`.
-  Their last event now reads `openStateFit` and has to be proved without it.
-  Only the pending destination of an update is exempt.
-- It needs the type of the statement's binding, so #1952 comes first.
-
-Neither may use `RowLastBinding`, `RowHeldFit` or the frames' agreement at the
-machine whose fact it proves: these take `Reached` of that machine, and so the
-fact itself. At the machines before it they are free to use.
 
 ## The reads of a map's key (#1828)
 

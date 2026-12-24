@@ -38,9 +38,8 @@ def Body.closedAt (b : Body Ty) (j : Nat) : Bool :=
   | some (some _) => false
   | _ => true
 
-/-- Every body that begins an atomic statement is a function's that waits:
-the statement counts as a waiting call. The active specification states this
-in SHARE-2, and the draft does not yet (#1954). -/
+/-- Every body that begins an atomic statement is a function's that waits
+[WAIT-1]. -/
 def atomicsWait (waits : Nat → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn => (prog[fn]?).all fun b =>
     waits fn || b.nodes.all fun node => node.evs.all fun e => !e.beginsAtomic

@@ -135,9 +135,7 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `waits`: the source says which of its functions wait, and its bodies begin
   statements and call such functions only where WAIT-1 and SHARE-2 let them
   (`WaitsFormed`). The source reading owes it (#762), from the declarations
-  and the judgments of those rules. That a body with an atomic statement is a
-  waiting function's stands in the active specification and not yet in the
-  draft (#1954).
+  and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
 - `contents`: the states of the shared objects fit the types they were
   created with where statements read them and hand them back
   (`ContentsFit`): the type of the object a begin names (`beginType`, #1952),

@@ -5,8 +5,7 @@ SAFE-3 of one accepted program from `ChapterPremises`
 (`proof/Whitefoot/SafetyPremises.lean`) and four open statements:
 `OwnershipStepsProgress`, `CallStepsProgress`, `StepStaysCovered` and
 `ChapterTwelveRaceFree`. This record says of each premise what gives it: a
-statement of
-`proof/Whitefoot/theorems.txt` (named with its status there), an item that
+statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
 them. It is deleted when item 516, which composes the final theorem, merges.
@@ -15,6 +14,23 @@ An item "owes" a premise when its result is a proof of it for the code and
 the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
 then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
+
+## How the work is divided
+
+One item lists what gives each premise, in this record, and corrects the
+premise on overlapped members' ends; seven other parts prove the premises no
+chapter gives. Two other divisions were not taken: every part in one item in
+stages, where the parts would queue and other items would start from the wrong
+premise until all of it merged; and two further items, one for ownership,
+calls, syntax and types and one for facts and concurrency, where unrelated
+parts would still queue within each and each review would be larger.
+
+The stuck reasons of chapter 7 are five statements: the machine's and the
+unadmitted controls' are proved with their composition, and the rows, the
+handles and the releases are an item each. Proving every group in one item was
+not taken: the three groups could only be proved one after another, and the new
+premises would reach main last, so that other work built on the old ones would
+be redone.
 
 ## The premises
 
@@ -39,7 +55,7 @@ condition of acceptance.
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `CapturesKept` | the rows of a creation and a formation | #1225 |
 | the objects atomic statements hold live, and a statement begins where its strand names no state (`MachineFacts.statementsLive` and `.outsideState` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks`, `starts`, `waits` and `contents` | those fields |
-| `waits` | `WaitsFormed` of the declarations that a function waits: the judgments of WAIT-1 and SHARE-2, read on the bodies the reader gives. That a body with an atomic statement declares `waits` is in the active specification; the draft's sentence is #1954's | #762 |
+| `waits` | `WaitsFormed` of the declarations that a function waits: the judgments of WAIT-1 and SHARE-2, read on the bodies the reader gives. | #762 |
 | `contents`, `beginType` | that a handle names an object created at its type, kept along the run | #1952, with #1225 for the handles in an operation's result |
 | `contents`, `guardFit` and `openFit` | that the state of an object no strand holds fits its creation type, and the row's end | #1953 |
 | `realizes`, `LawfulCells` | `actualCells_lawful` (proved) for L3's type property table; that the reader's cells are that table's is left | #762 |
@@ -76,7 +92,7 @@ controls the relation does not admit are proved excluded.
 | `laws`: `theory_sound`, `theory_sup`, `sup_holds` | L9's theory step | #1205 |
 | `laws`: `row_facts`, `row_cmp`, `row_truth`, `row_query`, `row_facts_names`, `row_facts_stable`, `projection_row_slots` | L5's operation table | #1880 |
 | `laws`: `measure_facts_names`, `measure_facts_stable`, `measures`, `measure_inside`, `element_len` | L3's measures | #1880 |
-| `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl` | L3's types and constants | #1880 |
+| `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl`, `steps_fields`, `steps_payloads` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
 | `sound` | `DerivesSound`: L9's composition | #1205 |
 | `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed | #1881 |
