@@ -16055,7 +16055,9 @@ to be read.
 
 **What only completed rows are compared on.** Each other comparison of
 `stepRealizes` that `attemptRealizes` does not repeat was read for a stuck row
-that meets every premise. None was found, for the reason given:
+that meets every premise. None was found, for the reason given. A reason that
+names a refused program or a theorem is checked by it, the others are from
+reading:
 
 | comparison | why a stuck row needs no clause for it |
 |---|---|
@@ -16064,6 +16066,10 @@ that meets every premise. None was found, for the reason given:
 | `pageReadsMatch` | a page step's length read is an access of its own with a written place (`resolveAccesses`), so `accessHeld` asks for the descriptor of the window the step selects. `formsPage` reads another place: refused |
 | `matchRefRecords`, a source binding's record | the write that binds is of a reference (`Written.stores`) and of the whole binding, so it leaves a record (`RowEvent.ofWrite`), which `recordsFollow` compares before the next access. `storesOwned` with a reference to another place, read in the same node: refused |
 | `atomicSources`, `atomicSelectors` | they read which state the activation's entry targets, references and key sets name, not what an access finds. A statement of the activation was begun by a row that completed and was compared, and each completed row is also judged on the statements open after it. What a stuck begin attempts is the read of its handle and the write of its binding, which these do not speak of |
+| `boundSelectorsCovered` | it follows from what a partial row is compared on. `recordsFollow` asks that a formed reference records exactly the key sets its formation captured, and `RowKeySets.bound_depends` shows that each of those is an argument's or selected by a dependency the analysis holds. `RowKeySets.boundaries_keyed` carries this over a completed row's boundaries from what the frame shares on entry (`keysShared`), and `boundary_sound` gives the live key sets; neither rests on `boundSelectorsCovered`. Its one use is `ExitHistory.run_tracks`, which follows roots to the end of a completed row |
+| `boundRefsHeld` | it reads in the final store the references whose records `recordsFollow` compares as they are made |
+| `controlMatches`, `callArgsMatch`, `retFits`, `pendingFit`, the object `writesMatchSources` compares with a creation | they judge the row's control, which a stuck row has not given |
+| `openStateFit`, `fitsAfter`, `entryHeld`, `transferLeaves`, `tailArgsHeld`, `noPreparedRefs` | they judge the store the row leaves to the next one. What a stuck row wrote before its stop was compared write by write (`nodeWriteAt`), and what it found on entry was left by completed rows |
 
 **What the comparison leaves out.** Two parts of a completed row's realization
 read what a stuck row has not given. A recorded reference that is no source
@@ -16153,7 +16159,7 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
 
 | item | statement (`RowPart.lean`) | says | starts from |
 |---|---|---|---|
-| #1935 | `PartBoundariesHold` | the frame's facts hold at every event boundary a partial row reaches | the lemmas under `boundary_sound`, restated over `RowPart`; `ready_after_init` and `ready_after_select` in `PartRows.lean` are the first two events |
+| #1935 | `PartBoundariesHold` | the frame's facts hold at every event boundary a partial row reaches | the lemmas under `boundary_sound`, restated over `RowPart`; `ready_after_init` and `ready_after_select` in `PartRows.lean` are the first two events. For the live key sets, `boundaries_keyed` restated the same way: it needs no premise that a partial row's key sets are covered (`boundSelectorsCovered`) |
 | #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, and the event's own accesses before this one |
 | #1937 | `TransferAccessesDefined` | each access of a transfer past its first is defined | the argument temporaries (`TransferArguments.lean`) |
 | #1938 | `GuardReadsDefined` | each read of an atomic statement's guard is defined | `HeadersMatchTheirStatements` and `programPlacesNamed` |
