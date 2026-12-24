@@ -101,6 +101,10 @@ structure TypeCells (Ty : Type) where
   scalar : Ty → Owned → Bool := fun _ _ => false
   size : Ty → Option Nat := fun _ => none
   noValue : Ty → Bool := fun _ => false
+  /-- The order in which a release takes the values of a map's entries, an
+  input of the execution (`Prelude.MapInputs.releases`) that linking puts
+  here. Every statement about release walks holds for each such order. -/
+  entryOrder : EntryOrder := {}
   /-- A handle through which the object's state is only read [SHARE-1]. -/
   readOnly : Ty → Bool := fun _ => false
 

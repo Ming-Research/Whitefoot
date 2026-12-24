@@ -574,8 +574,13 @@ The seven parts of L12's serial comparison share lemmas from two items: one with
 - rejected: an agent proposed one item for all the shared lemmas; the architect rejected it for the owner, because every part would wait for the remaining proofs, 2,000 lines or more by a guess, and the review would be longer.
 
 ### decision race-freedom-proof-has-three-parts
-L12's `ChapterTwelveRaceFree` follows from orders one step establishes, stated together and proved in three items: strands and bindings, shared states, and handles with frozen values and words.
+L12's `ChapterTwelveRaceFree` follows from orders one step establishes, stated together and proved in three parts: strands and bindings, shared states, and handles with frozen values and words.
 - rejected: an agent proposed the statements and every proof in one item; the architect rejected it for the owner, because an error in a statement would be found late and, in a proof two to three times the first estimate, by a guess, one part that is held up would hold up the others.
+
+### decision race-freedom-handle-part-has-three-items
+L12's orders on handles, frozen values and words follow from how handles move, how order follows them and the order of uses in atomic statements, each stated with its proof left to its own item.
+- rejected: an agent proposed proving the handle part in one item, in order; the architect rejected it for the owner, because an error in a statement would show late, while with the statements tried on small programs first, the two proofs can be written at once.
+- rejected: an agent proposed proving the order of every use in two atomic statements inside the handle part; the architect rejected it for the owner, because the shared-state item proves the same order anyway, and the one argument would be written twice.
 
 ### decision simulation-frees-the-end-order-of-frozen-and-word-handles
 In L12's rearrangement a frozen or word object's handles end in any order and machines compare after its cleanup, whoever did it; a shared object's keep their order but for members' exchanges.
@@ -1024,6 +1029,10 @@ Each arrival of the Lean model's symbolic code lists its edge's values: a call's
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
 - replaced: giving a rebound run's endpoints and parent opaque identities was on main; the architect changed it for the owner, because a prefix would still need the saved reference, two representations would need two proofs, and no fact names an endpoint.
+
+### decision lean-state-writes-of-a-variant-keep-the-others
+In the Lean state model, a loop's write through one variant of an enum leaves what is read through another variant unchanged.
+- rejected: an agent proposed taking the other variant's whole payload as unknown; the owner rejected it, because correct programs would stay refused and need a second run-time check after the loop.
 
 ### decision lean-programs-with-an-unformed-step-are-not-accepted
 The Lean model accepts a program only when every step of its symbolic code is formed, so its theorems say nothing of a program with a step its definitions cannot express.

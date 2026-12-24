@@ -16176,7 +16176,7 @@ the two groups still open is `ownershipStepsProgress_of_open`.
 
 **What the open groups start from** (routes read, not tried).
 
-- #1934: the four statements below.
+- #1934: the two statements open below.
 - #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
   `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
   discarded result, the return's own check leaves no release work in the
@@ -16204,21 +16204,32 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   program (`PartRows.lean`). The boundary facts after the write come from the
   same store edits the completed rows use, so neither takes as a hypothesis that
   a place exists, holds a value or fits after the write.
-- The four statements together give `RowStopsExcluded` (`rowStopsExcluded_of`,
-  `RowStops.lean`), with no other hypothesis.
+- Each read of an atomic statement's guard is defined (`guardReadsDefined`,
+  `GuardReads.lean`, #1938). An evaluation makes all its reads in one store and
+  writes nothing, so what the store holds at the start holds at each read. The
+  strand holds no object while it waits, so the statement's binding is its only
+  reference into a state, and it names the object the guard is evaluated for.
+- Each read a written place's resolution makes, and the access of the place
+  itself, is at a place that exists and holds a value (`resolved_there` and
+  `place_itself`, `PlaceReads.lean`). They assume only what the store holds of
+  the place's own root, its reference variable, its subscripts' bindings and the
+  references its map keys are read through (`Ground`), so they serve an operand and the target of a write too, also where
+  an earlier access of the event has emptied something else.
 - Every access of a transfer is defined (`transferAccessesDefined`,
   `FirstAccess.lean`, #1937). It writes a whole binding, or takes an argument
   temporary that held a value at the start of the row
   (`TransferArguments.prepared`). Only a consumption of the temporary removes
   the value, and the transfer consumes each once.
+- The four statements of `RowPart.lean`, the guard's, the transfer's and the two below,
+  together give `RowStopsExcluded` (`rowStopsExcluded_of`, `RowStops.lean`),
+  with no other hypothesis.
 
 **What is open.** None of the statements assumes that the row completed.
 
 | item | statement (`RowPart.lean`) | says | starts from |
 |---|---|---|---|
 | #1935 | `PartBoundariesHold` | the frame's facts hold at every event boundary a partial row reaches | the lemmas under `boundary_sound`, restated over `RowPart`; `ready_after_init` and `ready_after_select` in `PartRows.lean` are the first two events. For the live key sets, `boundaries_keyed` restated the same way: it needs no premise that a partial row's key sets are covered (`boundSelectorsCovered`) |
-| #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, and the event's own accesses before this one |
-| #1938 | `GuardReadsDefined` | each read of an atomic statement's guard is defined | `HeadersMatchTheirStatements` and `programPlacesNamed` |
+| #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, the event's own accesses before this one, and `resolved_there` (`PlaceReads.lean`) for the reads of a place's resolution |
 
 A fact these proofs may meet has its own owner: that a callee which can write a
 shared object's state has below it a call layer that opened the object with a
