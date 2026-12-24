@@ -125,7 +125,7 @@ def stepsThrough {C P : Type} [Code C P] (c : C) (env : Env) : List StrandId →
     | some m' => m :: stepsThrough c env ss m'
     | none => [m]
 
-/-- An execution that passes the second schedule: the root context's nine
+/-- An execution that passes the second schedule: the root context's ten
 steps through its atomic statement, then the started context's begin, then
 `run`'s picks to the end. -/
 def secondMachines : List (Machine SourcePt) :=
@@ -326,7 +326,7 @@ private def checkClosureFailure (name : String) (c : SrcCode σ1) (ms : List (Ma
   let env := firstCaseEnv.unordered
   let fix := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk
   let node := envFreeNoCopies firstCaseCode
-  let .closed keys := factsClosure F firstCaseCode env fix Machine.sameKeyB 128
+  let .closed keys := factsClosure F firstCaseCode env fix Machine.sameKeyB 256
     | throw (IO.userError s!"{name} exhausted the closure's fuel")
   if closedFacts F firstCaseCode env node fix Machine.sameKeyB keys then
     throw (IO.userError s!"{name} passed the closure")
