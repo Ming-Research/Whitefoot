@@ -589,8 +589,8 @@ theorem obligations : ObligationsSound prog judges caseViews casePlaces takeEnv 
         (copyNamesApart_of_copyNamesAt hnames st.id) (hid.symm ▸ hs) hin
       rw [hid] at row
       exact row
-  · intro i e a hi hpre hkind hrel z k' hmem' _ hz
-    exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' (prefix_trans hz hpre)
+  · intro i e a hi hpre hkind hrel z k' hmem' htaken hz
+    exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' htaken (prefix_trans hz hpre)
 
 /-- Each machine of a member's run alone from its launch, as the walk
 tested it, keeps its stored handles live and counted. -/

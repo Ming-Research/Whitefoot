@@ -30,6 +30,8 @@ mod aggregate_postconditions;
 mod analysis_form;
 mod apart_alone;
 mod apart_alone_sources;
+mod apart_layers;
+mod apart_together;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
@@ -328,8 +330,9 @@ fn run_resolved_semantics(
     let ResolutionOutcome::Complete(resolved) = outcome else {
         panic!("semantic test source must resolve: {outcome:?}");
     };
-    let checked =
-        crate::native_test_support::timed("semantic-check", || check_semantics(&resolved));
+    let checked = crate::native_test_support::timed("semantic-check", || {
+        check_semantics(&resolved, crate::VerdictScope::BUNDLE)
+    });
     crate::native_test_support::timed("semantic-test-assertions", || run(&resolved, checked))
 }
 

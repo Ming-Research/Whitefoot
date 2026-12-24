@@ -2,8 +2,15 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::{HashMap, HashSet};
 
+mod expansion_limit;
 mod finiteness;
 mod operands;
+mod written_uses;
+
+#[cfg(test)]
+pub(in crate::semantic::check) use expansion_limit::count_instance;
+#[cfg(test)]
+pub(crate) use expansion_limit::take_expansion_work;
 
 use crate::syntax::NodeId;
 use crate::{

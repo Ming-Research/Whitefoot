@@ -16024,3 +16024,124 @@ binding the arguments writes only the fresh activation.
 of an opened state in place while its callee writes the part beside it. The
 check of the waiting frame accepts the store the run reaches and refuses the
 callee's entry moved to the part the update took.
+
+## Chapter 7's stuck reasons (#1878)
+
+`stopTable` (`StuckOwners.lean`) gives chapter 7 twenty-four of the reasons a
+step can be stuck for. `OwnershipStepsProgress` (`StopStatements.lean`) says
+that no strand of a realized run is stuck for one of them, and part L14 takes
+it as it takes `CallStepsProgress` for chapter 9.
+
+**Why the realization relation is not enough.** `stepRealizesAt` is true of
+every stuck row, whatever the row attempted. `readsMissing` and
+`returnsReference` (`proof/Fixtures/OwnershipStuckRows.lean`) realize an
+accepted program and are stuck at their first step.
+
+**The premises added.** Each says what the code attempts, and none says that
+an attempt is defined.
+
+- `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is
+  its node's next, in its place, its kind and the value a write stores, and no
+  reason the row gives itself is chapter 7's.
+- `HeadersMatchTheirStatements`: an atomic statement's header is read-only
+  exactly where its handle is (`TypeCells.readOnly`), and each read of its guard
+  is the statement's next. `controlMatches` does not read the header of a begin,
+  so nothing compared them before.
+- `readOnlyStatesKept`: a statement on a read-only handle writes and consumes
+  nothing of its state, by its own accesses, a callee's row or an update's
+  result. The machine does not admit such a write, and chapter 7's analysis does
+  not judge it.
+- `resultsReceived`: a call whose result no binding receives is of a function
+  that declares none or one of a primitive type, and a function that declares
+  no result returns none. A copy type would not do: `fitsTy` lets a value of a
+  type with parts carry an allocation. `callsTyped` compares a result only where
+  a binding receives it. The code of `Rows.lean` gives an expression statement's
+  call no destination whatever its result, so it is stuck at the return of one
+  that owns something; it has to give such a result a binding and its release.
+- `transfersFollowTailCalls`: a transfer is reached only from a self-tail
+  call. `tailCallsTransfer` says the converse.
+- `programPlacesNamed`: a place an event names or its guard reads is rooted at
+  a binding or a constant, and the binding a captured subscript is read from is
+  live, before the event and after the event's earlier accesses. The analysis
+  judges a place's own root and not a subscript's binding, and no place of a
+  guard, so without this the first access of a place, or a guard's read, can be of a dead binding (`guardSubscript` in
+  `proof/Fixtures/OwnershipStuckRows.lean`). That no write is of a constant
+  follows from `rowsCover` and is not asked again.
+
+`proof/Fixtures/OwnershipStopsTesting.lean` has stuck codes that one of
+`HeadersMatchTheirStatements`, `readOnlyStatesKept`, `resultsReceived` and
+`programPlacesNamed` alone refuses, and the same programs without the fault,
+which meet every premise and stop nowhere.
+
+**How far the first is checked.** It is not too strict: a completed row that
+makes no claim and realizes its node meets it (`attempts_of_realized`,
+transfers included), in an execution whose derived facts and constants hold
+(`Realized.Reached`), which chapter 7's premises give. It is
+strong enough for the first access of every row (`firstAccessesDefined`, given
+`FramesAgree`, which is open). For an ordinary node the frame invariant's
+store at the start of the row decides that access. For a transfer
+the argument temporaries have to be there: `TransferArguments.lean` proves it
+as an instance of the induction of `FrameSteps.lean`, whose keeping steps now
+also keep a frame's activation and its argument temporaries.
+
+**What the comparison leaves out.** Two parts of a completed row's realization
+read what a stuck row has not given. A recorded reference that is no source
+binding's is judged in the row's final store, and an update's marked first
+argument is compared with the destination of the control. `attemptRealizes`
+passes the first and takes the access's own place for the second.
+
+A write of a reference is compared too. `Written.leaves` accepts any value
+where an event writes a reference, since other checks judge the reference of a
+completed row, so `attemptRealizes` asks by `Written.stores` that the value is
+a reference. That it is of the whole binding is the static access's place.
+`storesOwned` (`proof/Fixtures/OwnershipStuckRows.lean`) stores an integer in a
+reference variable and is stuck at its use in the same row, so
+`RealizesProgram` accepts it; the comparison refuses it. A completed row gives
+the clause: a formed binding has its record at its own access
+(`RowRun.source_records`), an atomic statement's binding the record of the
+row's only write (`atomicBindingRecorded`), an argument temporary what `preparedRefsMatch` reads once the call has
+written its temporaries, and a transfer's bindings what `transferLeaves` and
+`entryHeld` read in the final store, which each write reaches because a
+transfer writes a binding once.
+
+**The groups.** A text can come from steps of two groups, so a stop is named by
+its site and its text. `stopSites` gives each with its rules, and
+`proof/Fixtures/StopReasons.lean` has a stop for each reason.
+
+| group | reasons and sites | state |
+|---|---|---|
+| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1893 |
+| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, open, #1894 |
+| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
+| machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
+| unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a host call, an input or a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
+
+An item that has `controlMatches` admit one of the last group's controls owes
+the exclusion of its reasons: #1876 for host calls and inputs, #1889 for the
+tail control, #1890 for overlapped members.
+
+**Set aside.**
+
+- A stuck row realizes no node. That assumes the conclusion.
+- The premise on stuck rows alone. A comparison too strict for correct code
+  would show only when the construct table is proved.
+- The comparison inside `RealizesProgram`. Every theorem that takes the
+  relation would be checked again, and most do not need it.
+- The conditions on headers, states and results inside `controlMatches` and
+  `evTyped`. Every theorem that takes the relation would take them too, and the
+  parallel proofs would have to be checked again.
+- An induction of its own for the argument temporaries. It repeats the case
+  split over the machine's steps.
+
+**What the open groups start from** (routes read, not tried).
+
+- #1893: an induction over a row's accesses that restates the lemmas under
+  `boundary_sound` for a row not yet at its end. The first case to try is a row
+  of two events whose second access follows a write. Transfers have a case of
+  their own past the first access.
+- #1894: `HandlesCountedIn`, `CreationsWalkTheirType`, `SharedStates` and
+  `StateRootsHeld`.
+- #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
+  `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
+  discarded result, the return's own check leaves no release work in the
+  activation and the release before the drop empties the result's place.
