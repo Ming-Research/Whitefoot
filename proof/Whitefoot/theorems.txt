@@ -1205,7 +1205,7 @@ SerialJoin L12 open
 # ConcurrencyProof/SerialOthers.lean
 SerialOthers L12 open
 # ConcurrencyProof/SerialBack.lean
-SerialBack L12 open
+SerialBack L12 proved serialBack
 
 # #1870 ConcurrencyProof/Reorder.lean
 TakenReordersToSerial L12 open

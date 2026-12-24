@@ -539,6 +539,57 @@ theorem atomic {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} 
           exact ⟨_, rfl, h.setStrand (alike same) rfl k⟩
         · cases ok
 
+/-- Where the statement waits above it waits below, where an object held above
+is held below. -/
+theorem atomicWaits {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {r : Wait}
+    (h : Like Z K G L b.id m n) (same : a.bare = b.bare)
+    (held : n.strands.any (fun x => x.id != b.id && x.holding.contains o) = true →
+      m.strands.any (fun x => x.id != b.id && x.holding.contains o) = true)
+    (tested : ∀ t reads, n.strands.any (fun x => x.id != b.id && x.holding.contains o) = false →
+      hd.words[seen.length]? = none →
+      evalTest [o] (hd.test (seen.map (·.1))) n.store [] = .ok (t, reads) → ∀ r ∈ reads, Z r.place.root)
+    (roots : ∀ r, (m.store.root? r).isSome = true → m.store.rootExists r = true)
+    (waits : atomicStep n b o hd seen next = .stop (.waits r)) :
+    ∃ r', atomicStep m a o hd seen next = .stop (.waits r') := by
+  have id := idSame same
+  simp only [atomicStep] at waits ⊢
+  rw [id]
+  cases word : hd.words[seen.length]? with
+  | some p =>
+    simp only [word] at waits
+    split at waits <;> cases waits
+  | none =>
+    simp only [word] at waits ⊢
+    by_cases busy : m.strands.any (fun x => x.id != b.id && x.holding.contains o) = true
+    · rw [ite_eq_left busy]
+      exact ⟨_, rfl⟩
+    have alone : ¬ n.strands.any (fun x => x.id != b.id && x.holding.contains o) = true := fun e => busy (held e)
+    rw [ite_eq_right alone] at waits
+    rw [ite_eq_right busy]
+    cases test : evalTest [o] (hd.test (seen.map (·.1))) n.store [] with
+    | error w =>
+      simp only [test] at waits
+      cases waits
+    | ok res =>
+      obtain ⟨t, reads⟩ := res
+      have places := tested t reads (Bool.eq_false_iff.mpr alone) word test
+      have below := (Guards.evalTest_same roots test fun r hr v look => by
+        rw [h.get (places r hr)]
+        exact look).2
+      simp only [test] at waits
+      simp only [below]
+      cases t with
+      | true =>
+        simp only at waits
+        cases waits
+      | false =>
+        simp only [h.objects] at waits ⊢
+        split at waits
+        · cases waits
+        · rename_i claimed
+          rw [ite_eq_right claimed]
+          exact ⟨_, rfl⟩
+
 /-- A waiting host call's resumption is taken alike. -/
 theorem resumed {dest : Place} {next : P} {v : Held} {j : Nat} (h : Like Z K G L b.id m n)
     (same : a.bare = b.bare) (k : K b.id) (at_ : Admits Z b.writes (b.reached dest))
