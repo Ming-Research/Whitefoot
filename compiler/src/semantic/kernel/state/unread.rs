@@ -766,12 +766,13 @@ const fn is_part(step: Step) -> bool {
     )
 }
 
-/// How many steps of `path`, which has some, name its next part: a slice is
-/// read only with the step after it [REF-4].
+/// How many steps of `path`, which has some, name its next part: a slice, and
+/// a selection of a map's entries, is read only with the step after it
+/// [REF-4, SHARE-2].
 fn next_steps(path: &[Step]) -> usize {
     let ranges = path
         .iter()
-        .take_while(|step| matches!(step, Step::Range { .. }))
+        .take_while(|step| matches!(step, Step::Range { .. } | Step::Entries(_)))
         .count();
     path.len().min(ranges + 1)
 }

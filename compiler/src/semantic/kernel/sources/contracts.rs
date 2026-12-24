@@ -598,7 +598,7 @@ impl Binder<'_> {
     }
 
     /// The value of an affine sum of reads, where the sum is of type `ty`.
-    fn linear(
+    pub(super) fn linear(
         &self,
         state: &mut State<'_>,
         linear: &Linear<Read>,
