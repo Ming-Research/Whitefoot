@@ -123,7 +123,7 @@ theorem whole_hits (c : Ctx Ty) (x : String) {t : Loc Ty} (ht : t.root = .bindin
     simp only [invalidates, staticRel, mayPrefixOrSelf, wholeOf, depthsUnknown_self, Bool.false_eq_true,
       ↓reduceIte, hz, Nat.zero_le, decide_true, Bool.true_or, Bool.true_and, bne_iff_ne, ne_eq]
     exact hj _
-  | cover a tgt s =>
+  | cover a tgt s _ =>
     change a.root = _ at ht
     simp [invalidates, staticRel, mayPrefixOrSelf, judgeLoc, separatedBefore, wholeOf, RPlace.take,
       judge, ht, judgeSteps]

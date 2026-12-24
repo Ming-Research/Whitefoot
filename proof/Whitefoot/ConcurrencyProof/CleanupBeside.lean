@@ -1,6 +1,6 @@
 import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.ConcurrencyProof.OwedEnds
+import Whitefoot.ConcurrencyProof.MoreHandles
 
 /-!
 # A step beside the cleanups done before it
@@ -113,8 +113,6 @@ theorem word_shown {act : ActId} {p : Place} (src : m.guardWordSource act p = tr
 end
 
 /-! ## Handles a step ends -/
-
-theorem outstanding_is (m : Machine P) (o : ObjId) : m.outstanding o = m.handlesOf o := rfl
 
 /-- The handles held under gone roots are among those stored. -/
 theorem gone_le (G : Root → Bool) (o : ObjId) : ∀ l : List (Root × Held),
@@ -337,7 +335,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
       | atomicBegin o hd next => exact selected_counts h acc live counted handles.1
       | close p d next =>
         intro o get
-        simp only [applyControl, writes_steps, reached_steps] at control
+        simp only [applyControl, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached] at control
         split at control <;> try contradiction
         rename_i u₀ ps made
         cases control

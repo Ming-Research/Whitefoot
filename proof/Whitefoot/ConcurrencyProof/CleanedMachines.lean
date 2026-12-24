@@ -33,6 +33,7 @@ structure Cut (q : Machine P) (o : ObjId) (st : Strand P) (before : List Pending
   strands : M.strands = q.strands
   core : MoreHandles.core M = MoreHandles.core q
   eq : r = M.setStrand { st with pending := before ++ (pend ++ after) }
+  trace : ∃ ks : List EvKind, M.trace.toList = q.trace.toList ++ ks.map (event st.id (q.originOf st.id))
   entry : ∀ p ∈ owedAll q, r.cleanupEntry p = q.cleanupEntry p
   entries : ∀ p ∈ pend, r.cleanupEntry p = true
   act :
@@ -73,6 +74,7 @@ theorem cut (g : q.Cleanable) (h : q.cleanAt s = some r) :
       strands := strands
       core := by rw [hM]; rfl
       eq := Option.some.inj (clean.symm.trans ran)
+      trace := ⟨[.endOfLife o false], by rw [hM]; exact FrameStep.trace_toList_append _ _⟩
       entry := done.entry
       entries := done.entries
       act := .inl ⟨ob, walk, at', rfl, ?_, by rw [hM], made⟩ }⟩
@@ -84,7 +86,7 @@ theorem cut (g : q.Cleanable) (h : q.cleanAt s = some r) :
     obtain ⟨pend', n₀, moved⟩ := moved_release (st := st) g f.owed last at'
     obtain ⟨n₁, done⟩ := moved.cleaned g f
     obtain rfl := Option.some.inj (clean.symm.trans done.first)
-    obtain ⟨_, objs, tr, pend, made, _, _⟩ := releaseMakes g.recorded st.id at'.root fun y => by
+    obtain ⟨t₀, objs, tr, pend, made, started, ends⟩ := releaseMakes g.recorded st.id at'.root fun y => by
       by_cases hy : y ∈ ReplayOwed.walked walk h
       · obtain ⟨ob', found, _, _, most⟩ := at'.handle (goodView g) hy
         have found' : q.obj? y = some ob' := found
@@ -109,6 +111,13 @@ theorem cut (g : q.Cleanable) (h : q.cleanAt s = some r) :
       strands := strands
       core := by rw [hM]; rfl
       eq := Option.some.inj (clean.symm.trans ran)
+      trace := ⟨(.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ } :: freed h) ++
+        (ReplayOwed.walked walk h).map EvKind.handleEnd, by
+          rw [hM]
+          refine ends.trace.trans ?_
+          show t₀.toList ++ ((ReplayOwed.walked walk h).map EvKind.handleEnd).map
+            (event st.id (q.originOf st.id)) = _
+          rw [started, List.append_assoc, ← List.map_append]⟩
       entry := done.entry
       entries := fun p hp => ?_
       act := .inr ⟨ob, walk, h, at', rfl, viewed, by rw [hM], made⟩ }⟩
@@ -226,6 +235,39 @@ theorem unshared (y : ObjId) : r.unshared y = q.unshared y := by
       rw [hr] at l
       have kind : b'.kind = b.kind := l.1
       simp [kind]
+
+/-- The step makes no object. -/
+theorem known {y : ObjId} {b : Obj} (h : r.obj? y = some b) : ∃ a, q.obj? y = some a := by
+  have h : (CleanupOrder.view r).obj y = some b := h
+  rcases k.act with ⟨ob, _, at', _, e, _⟩ | ⟨_, _, _, _, _, e, _⟩
+  · rw [e, View.afterEnd_obj] at h
+    split at h
+    · rename_i eq
+      exact ⟨ob, by rw [eq]; exact at'.obj⟩
+    · exact ⟨b, h⟩
+  · rw [e, View.afterRelease_obj] at h
+    obtain ⟨a, ha, _⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨a, ha⟩
+
+/-- An object with no handle has none after the step. -/
+theorem handles_zero {y : ObjId} (zero : q.handlesOf y = 0) : r.handlesOf y = 0 := by
+  cases hr : r.obj? y with
+  | none => simp [Machine.handlesOf, hr]
+  | some b =>
+    obtain ⟨a, ha⟩ := k.known hr
+    have l := k.life y
+    rw [ha, hr] at l
+    rw [MoreHandles.handlesOf_some ha] at zero
+    rw [MoreHandles.handlesOf_some hr]
+    exact l.2.1 zero
+
+/-- The step's events are of the strand that owes the cleanup. -/
+theorem events_other {y : StrandId} (ne : y ≠ st.id) : strandEvents r.trace y = strandEvents q.trace y := by
+  obtain ⟨ks, e⟩ := k.trace
+  have same : r.trace = M.trace := by
+    rw [k.eq]
+    rfl
+  rw [same, events_new e y, ite_eq_right ne, List.append_nil]
 
 /-- What was due of each strand's ends of life, and what the step takes and
 brings. -/
@@ -437,10 +479,6 @@ theorem Old.set (h : Old a m) (e : n.strands = m.strands) {X : Strand P}
   · rw [e] at ht
     exact .inl (h t ht o d mem)
 
-theorem emit_obj (m : Machine P) (y : StrandId) (ks : List EvKind) (i : ObjId) : (m.emit y ks).obj? i = m.obj? i := by
-  unfold Machine.obj?
-  rw [ReplayOwed.emit_objects]
-
 /-- Only the end of a shared object's last handle queues an end of life that
 gives the object's value to a place. -/
 theorem endHandle_sole {y : StrandId} {i : ObjId} {to : Option Place} {ps : List Pending}
@@ -460,7 +498,7 @@ theorem endHandle_sole {y : StrandId} {i : ObjId} {to : Option Place} {ps : List
         by_cases kind : ob.kind = .shared
         · refine .inr ?_
           unfold Machine.unshared
-          rw [emit_obj, MoreHandles.obj_set, look]
+          rw [ReplayOwed.emit_obj, ReplayOwed.obj_set, look]
           simp [kind]
         · exact .inl (by simp [kind])
       · cases ok

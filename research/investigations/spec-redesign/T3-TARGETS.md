@@ -143,6 +143,13 @@ Four of them moved with another target than the line had, since the redesigned r
 
 `type11-neg-shared-close-function-actual` stays below, since a function formal's contract stops as unsupported.
 
+#1825 gives a construction's result what it was given, a close's state and a range's elements the invariants their
+type carries, and a caller the fields it reads of an unchanged element. Four lines of section 4.2 then moved into
+`t3.jsonl`: `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element`, `type11-neg-range-parameter-element-broken`,
+`type11-pos-shared-close-state-own-invariant`, and `type11-pos-loop-reference-restored` with the target reject OP-17 in
+place of its run: its loop writes through a rebound reference, and a header keeps nothing of a written place but what
+its own invariants state [STATE-5].
+
 #1774 lets the new checker judge the subscripts a postcondition reads, at each exit that selects the clause.
 `fn9-neg-formal-subscript-offset-rebound` and `fn9-neg-range-formal-subscript-offset-rebound` of section 4.1 then reach
 accept and are in `t3.jsonl`, with the new pair `fn9-*-routed-entry-subscript-saved-*-the-append`, and
@@ -189,11 +196,10 @@ manifest, wait in section 4.1.
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 
-### 4.2 New cases (67)
+### 4.2 New cases (65)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element` | `new-case` | accept | the new checker rejects at [REL-6]: DER-1 opens no unchanged atom into the reads below it; waits for #1825 |
 | `eff5-neg-ordinary-element-contract-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-neg-ordinary-element-selector-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-pos-ordinary-element-contract-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
@@ -258,10 +264,7 @@ manifest, wait in section 4.1.
 | `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
 | `type11-neg-payload-field-check-redundant` | `new-case` | reject OP-5 | C8 redundancy: no check outside a certificate is judged redundant yet [OP-5] |
-| `type11-neg-range-parameter-element-broken` | `new-case` | reject REL-6 | a range reference carries nothing [INV-2, TYPE-12]; waits for #1825 |
 | `type11-neg-shared-close-function-actual` | `new-case` | reject REL-6 | a function formal's contract stops as `Unsupported::FormalContract`; waits for the switch (#480) |
-| `type11-pos-loop-reference-restored` | `new-case` | run 3 | the built-in result it reads gives no fact of the value; waits for #1825 |
-| `type11-pos-shared-close-state-own-invariant` | `new-case` | accept | the built-in result it reads gives no fact of the value; waits for #1825 |
 
 ## 5. The cases of PR #484, PR #540 and PR #481 on the redesigned rules
 

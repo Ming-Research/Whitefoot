@@ -34,22 +34,19 @@ one. -/
 def Fine (k : EvKind) : Prop := Opens k ∧ k.endsLife = false
 
 /-- Machine `m` adds to the events `l` some that end no life and the first of
-which belongs to no cleanup before it; at least one, where `begun` holds. -/
+which belongs to no cleanup before it, none the host's; at least one, where
+`begun` holds. -/
 structure Since (begun : Prop) (l : Array Event) (m : Machine P) : Prop where
   record : m.record = true
   events : ∃ es, m.trace.toList = l.toList ++ es ∧ (begun → es ≠ []) ∧
-    (∀ e, es.head? = some e → Opens e.kind) ∧ ∀ e ∈ es, e.kind.endsLife = false
+    (∀ e, es.head? = some e → Opens e.kind) ∧ ∀ e ∈ es, e.kind.endsLife = false ∧ e.byHost = false
 
-/-- The events a step adds to `a` are no cleanup's. -/
+/-- The events a step adds to `a` are no cleanup's, and all or none of them are
+the host's. -/
 def Plain (a n : Machine P) : Prop :=
   ∃ es, n.trace.toList = a.trace.toList ++ es ∧ (∀ e, es.head? = some e → Opens e.kind) ∧
-    ∀ e ∈ es, ∀ o b, e.kind = .endOfLife o b → a.unshared o = false
-
-theorem emit_trace {m : Machine P} (rec : m.record = true) (y : StrandId) (ks : List EvKind) :
-    (m.emit y ks).trace.toList = m.trace.toList ++ ks.map (event y (m.originOf y)) := by
-  unfold Machine.emit
-  rw [ite_eq_left rec]
-  exact FrameStep.trace_toList_append _ _
+    (∀ e ∈ es, ∀ o b, e.kind = .endOfLife o b → ∃ ob, a.obj? o = some ob ∧ ob.kind = .shared) ∧
+    ∃ b, ∀ e ∈ es, e.byHost = b
 
 theorem refused {x : Access} {o : ObjId} (root : IsRoot x.place.root o) (kind : x.kind = .consume)
     (hs : List ObjId) : x.admitted hs = false := by
@@ -158,7 +155,7 @@ theorem claims (h : Since b l m) (xs : List Access) : Since b l (m.noteClaims xs
 theorem emit (h : Since b l m) (y : StrandId) (fine : ∀ k ∈ ks, Fine k) : Since b l (m.emit y ks) := by
   obtain ⟨es, tr, some_, head, quiet⟩ := h.events
   refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
-  · rw [emit_trace h.record, tr, List.append_assoc]
+  · exact (ChildEvents.emit_trace _ _ _ h.record).trans ((congrArg (· ++ _) tr).trans (List.append_assoc _ _ _))
   · exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
   · intro e he
     cases es with
@@ -174,14 +171,14 @@ theorem emit (h : Since b l m) (y : StrandId) (fine : ∀ k ∈ ks, Fine k) : Si
     rcases List.mem_append.mp he with he | he
     · exact quiet e he
     · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-      exact (fine k hk).2
+      exact ⟨(fine k hk).2, rfl⟩
 
 /-- After an event of the step any that ends no life may come. -/
 theorem later (h : Since True l m) (y : StrandId) (quiet : ∀ k ∈ ks, k.endsLife = false) :
     Since True l (m.emit y ks) := by
   obtain ⟨es, tr, some_, head, old⟩ := h.events
   refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
-  · rw [emit_trace h.record, tr, List.append_assoc]
+  · exact (ChildEvents.emit_trace _ _ _ h.record).trans ((congrArg (· ++ _) tr).trans (List.append_assoc _ _ _))
   · exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
   · intro e he
     cases es with
@@ -191,14 +188,14 @@ theorem later (h : Since True l m) (y : StrandId) (quiet : ∀ k ∈ ks, k.endsL
     rcases List.mem_append.mp he with he | he
     · exact old e he
     · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-      exact quiet k hk
+      exact ⟨quiet k hk, rfl⟩
 
 theorem first (h : Since b l m) (y : StrandId) (nonempty : ks ≠ []) (fine : ∀ k ∈ ks, Fine k) :
     Since True l (m.emit y ks) := by
   obtain ⟨es, tr, _, head, quiet⟩ := (h.emit y fine).events
   refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es, tr, fun _ none => ?_, head, quiet⟩
   obtain ⟨es', tr', _⟩ := h.events
-  rw [emit_trace h.record, tr', none, List.append_assoc] at tr
+  rw [ChildEvents.emit_trace _ _ _ h.record, tr', none, List.append_assoc] at tr
   have empty := List.append_cancel_left tr
   exact nonempty (List.map_eq_nil_iff.mp (List.append_eq_nil_iff.mp empty).2)
 
@@ -406,9 +403,17 @@ theorem inOrder (o : StrandId) (site : Nat) :
     rw [inOrderMembers_cons]
     exact inOrder o site rest _ _ (h.same (n := inOrderNext m o site i args) rfl rfl)
 
-theorem mark (h : Since b a.trace m) : Since b a.trace (m.markHost a.trace.size) := by
-  obtain ⟨es, tr, some_, head, quiet⟩ := h.events
-  refine ⟨h.record, _, Machine.markHost_append tr, fun hb none => some_ hb (List.map_eq_nil_iff.mp none), ?_, ?_⟩
+theorem plain (h : Since b a.trace n) : Plain a n := by
+  obtain ⟨es, tr, _, head, quiet⟩ := h.events
+  refine ⟨es, tr, head, fun e he o r kind => ?_, false, fun e he => (quiet e he).2⟩
+  have no := (quiet e he).1
+  rw [kind] at no
+  cases no
+
+/-- The events of the host's step. -/
+theorem mark (h : Since b a.trace m) : Plain a (m.markHost a.trace.size) := by
+  obtain ⟨es, tr, _, head, quiet⟩ := h.events
+  refine ⟨_, Machine.markHost_append tr, ?_, ?_, true, ?_⟩
   · intro e he
     cases es with
     | nil => cases he
@@ -416,16 +421,15 @@ theorem mark (h : Since b a.trace m) : Since b a.trace (m.markHost a.trace.size)
       have he : some ({ e' with byHost := true } : Event) = some e := he
       cases he
       exact head e' rfl
-  · intro e he
+  · intro e he o r kind
     obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
-    exact quiet e' he'
-
-theorem plain (h : Since b a.trace n) : Plain a n := by
-  obtain ⟨es, tr, _, head, quiet⟩ := h.events
-  refine ⟨es, tr, head, fun e he o r kind => ?_⟩
-  have no := quiet e he
-  rw [kind] at no
-  cases no
+    have no := (quiet e' he').1
+    have kind : e'.kind = .endOfLife o r := kind
+    rw [kind] at no
+    cases no
+  · intro e he
+    obtain ⟨e', _, rfl⟩ := List.mem_map.mp he
+    rfl
 
 end Since
 
@@ -440,26 +444,30 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
     intro i root
     have k := (isRoot_kind root).2
     simp [Machine.unshared, look, k] at shared
-  have one := emit_trace (m := m.setObj o { ob with live := false }) rec y [.endOfLife o r.isSome]
+  have one := ChildEvents.emit_trace (m.setObj o { ob with live := false }) y [.endOfLife o r.isSome] rec
   have recM := (Guards.Log.emit_record (m.setObj o { ob with live := false }) y [.endOfLife o r.isSome]).trans
     (show (m.setObj o { ob with live := false }).record = true from rec)
   generalize (m.setObj o { ob with live := false }).emit y [.endOfLife o r.isSome] = M at ok one recM
   generalize (m.setObj o { ob with live := false }).originOf y = g at one
   have one : M.trace.toList = m.trace.toList ++ [event y g (.endOfLife o r.isSome)] := one
-  have end_ : ∀ i b, (event y g (.endOfLife o r.isSome)).kind = .endOfLife i b → m.unshared i = false := by
+  have kindO : ob.kind = .shared := by simpa [Machine.unshared, look] using shared
+  have end_ : ∀ i b, (event y g (.endOfLife o r.isSome)).kind = .endOfLife i b →
+      ∃ ob, m.obj? i = some ob ∧ ob.kind = .shared := by
     intro i b kind
     cases kind
-    exact shared
+    exact ⟨ob, look, kindO⟩
   cases r with
   | none =>
     dsimp only at ok
     split at ok <;> try contradiction
     cases ok
-    refine ⟨_, one, fun e he => ?_, fun e he i b kind => ?_⟩
+    refine ⟨_, one, fun e he => ?_, fun e he i b kind => ?_, false, fun e he => ?_⟩
     · cases he
       exact True.intro
     · rw [List.mem_singleton.mp he] at kind
       exact end_ i b kind
+    · rw [List.mem_singleton.mp he]
+      rfl
   | some d =>
     dsimp only at ok
     split at ok <;> try contradiction
@@ -467,11 +475,11 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
     split at ok <;> try contradiction
     rename_i t _
     cases ok
-    have two := emit_trace (m := { M with store := t }) recM y
-      [.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ }, .access { kind := .write, place := d }]
+    have two := ChildEvents.emit_trace { M with store := t } y
+      [.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ }, .access { kind := .write, place := d }] recM
     generalize ({ M with store := t } : Machine P).originOf y = g' at two
     refine ⟨_, two.trans ((congrArg (· ++ _) one).trans (List.append_assoc _ _ _)), fun e he => ?_,
-      fun e he i b kind => ?_⟩
+      fun e he i b kind => ?_, false, fun e he => ?_⟩
     · have he : some (event y g (.endOfLife o true)) = some e := he
       cases he
       exact True.intro
@@ -483,6 +491,11 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
         · cases kind
         · rw [List.mem_singleton.mp hk] at kind
           cases kind
+    · rcases List.mem_append.mp he with he | he
+      · rw [List.mem_singleton.mp he]
+        rfl
+      · obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
+        rfl
 
 /-- What the step of a strand whose next owed step is no cleanup leaves. -/
 def Left (s : StrandId) (a n : Machine P) : Prop :=
@@ -567,14 +580,15 @@ theorem strand_shape [Code C P] {c : C} {env : Env} {s : StrandId} (step : stepA
 theorem host_shape [Code C P] {c : C} {env : Env} {s : StrandId} (step : stepAt c env a (.host s) = some n) :
     ∃ x md u k v ws hs qs, a.strand? s = some x ∧
       writePairs (a.emit s [.hostProduce k v ws]) s hs qs = .ok u ∧
-      n.strands = (a.setStrand { x with mode := md }).strands ∧ n.trace = (u.markHost a.trace.size).trace := by
+      n.strands = (a.setStrand { x with mode := md }).strands ∧ n.trace = (u.markHost a.trace.size).trace ∧
+      ∃ k d writes next v, x.mode = .host k d writes next v := by
   simp only [stepAt] at step
   split at step <;> try contradiction
   unfold produceStep at step
   split at step <;> try contradiction
   rename_i x here
   split at step <;> try contradiction
-  rename_i k dest writes next _
+  rename_i k dest writes next mode
   split at step <;> try contradiction
   dsimp only at step
   split at step <;> try contradiction
@@ -589,7 +603,7 @@ theorem host_shape [Code C P] {c : C} {env : Env} {s : StrandId} (step : stepAt 
     cases step
     have strands : u.strands = a.strands := by rw [writePairs_strands hpairs, Machine.emit_strands]
     refine ⟨x, .host k dest writes next (some (env.inputs.hostOutcome x.origin k)), u, _, _, _, _, _, here, hpairs,
-      ?_, rfl⟩
+      ?_, rfl, _, _, _, _, _, mode⟩
     show u.strands.map _ = a.strands.map _
     rw [strands]
 
@@ -610,9 +624,9 @@ theorem plain [Code C P] {c : C} {env : Env} {src : StepSource} (step : stepAt c
     obtain rfl := Option.some.inj (here.symm.trans here')
     exact next_other here live head owes
   | host s =>
-    obtain ⟨x, md, u, k, v, ws, hs, qs, _, writes, _, tr⟩ := host_shape step
+    obtain ⟨x, md, u, k, v, ws, hs, qs, _, writes, _, tr, _⟩ := host_shape step
     have made := ((Since.refl rec).emit s (fine_one (k := .hostProduce k v ws) ⟨True.intro, rfl⟩)).writes writes
-    obtain ⟨es, tr', rest⟩ := made.mark.plain
+    obtain ⟨es, tr', rest⟩ := made.mark
     exact ⟨es, by rw [tr]; exact tr', rest⟩
 
 /-! ## The queues after a step -/

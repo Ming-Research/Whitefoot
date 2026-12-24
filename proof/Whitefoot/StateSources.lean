@@ -42,7 +42,7 @@ def addValue (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) : State σ 
   else (st.addNode name (.val v) ty).addTypeFacts name name ty
 
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 74b4aaf5481d107f
+-- spec STATE-3 8c36281e39a12048
 /-- The read of a version along a path, named `name`. The read of a whole
 version that holds a written value is that value, and the read of one
 version along one path is one value, so `name` then names the older value
@@ -64,7 +64,7 @@ def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
     | some x => (st.alias name x).addTypeFacts name x ty
     | none => st.addValue name (.read ver path) ty
 
--- spec STATE-3 74b4aaf5481d107f
+-- spec STATE-3 8c36281e39a12048
 /-- A value that its operands determine, named `name`: where an older node has
 the same definition and type the two are one value, so `name` then names the
 older one again, with its type's facts. -/
@@ -88,7 +88,7 @@ def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
   | none => st
 
 -- spec STATE-2 b9a36ec5455ea8a4
--- spec STATE-3 74b4aaf5481d107f
+-- spec STATE-3 8c36281e39a12048
 /-- An application of an operation table row, its result named `name`, at
 the step that applies it: the row's result facts at its operands. The
 result of one row at operands that are one is one value, so `name` then
@@ -119,7 +119,7 @@ def measureRead (st : State σ) (name x m : String) : State σ :=
   | none => st
 
 -- spec STATE-2 d7ebf074b0e86428
--- spec STATE-3 74b4aaf5481d107f
+-- spec STATE-3 8c36281e39a12048
 /-- A program's read of a measure of the value `x`, named `name`: one value
 with an older read of that measure, with what the measure's Measures cell
 states of it. -/
@@ -1284,14 +1284,16 @@ reference value `ref`, whose targets the node `origin` stores: of the
 version the target's root holds now, along the target's path and the suffix.
 Below a run the path begins with an element's offset among those the
 reference to it captured. The read of the version must then be known for the whole
-of the place the run lies in, since that offset is not one of the place. Where the
+of the place the run lies in, since that offset is not one of the place. The version
+of a run parameter's root holds the run's own elements, so a path of one place
+in it begins with an element's offset too. Where the
 read is only of the measure `m` of one place, it is enough that the version
 is known for that measure. -/
 def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (origin : String) (target : RefTarget)
     (m : Option String := none) : Option RefRead := do
   let version ← st.rootVer target.root
   if target.capture == .plain then
-    guard target.projection.isNone
+    guard (target.projection.isNone || startsAtOffset (target.path ++ suffix))
     let path := target.path ++ suffix
     guard (st.isVer version && path.subscripts.all st.isVal &&
       (st.versionRead target.root path || m.any (st.measureKnown target.root path)))

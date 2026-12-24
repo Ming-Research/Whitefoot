@@ -448,7 +448,7 @@ private theorem source_formation_shape {pre post : List (Ev Ty)} {e : Ev Ty} {na
   obtain ⟨p, place, _, selection⟩ := capture_formation formed
   have clean := event_not_rejected d.reached.1.1 (node_at d) pre e post events
   rw [← (d.capturePositions pre).2.2.1] at clean
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := d.reached.1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := d.reached.1
   have useFormation (good : formationRejection d.context (d.captures pre).input p = none) :
       SibsO (some sel) ∧ NodupO (some sel) := by
     obtain ⟨parts, ranges, selectors⟩ := formation_checks good
@@ -675,7 +675,7 @@ private theorem location_outside {T : Type} [DecidableEq T] {l : Loc T}
     exact checks.1.1 hk
   have param : ∃ binder, l.known.root = .refParam binder := by
     cases l with
-    | path path | cover path _ _ => cases path with
+    | path path | cover path _ _ _ => cases path with
       | mk root steps => cases root <;> simp [Loc.fromRefParam, Loc.known] at fromEntry ⊢
   obtain ⟨binder, root⟩ := param
   have enclosed := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp checks.2).1
@@ -933,7 +933,7 @@ private theorem prepared_shape {x : RowAccess d.toRowRun} {i : Nat} {name : Stri
   simp only [arg, same, Bool.and_eq_true] at check
   obtain ⟨sel, selection, exactHeld⟩ := any_witness check.1
   have law : LawfulCells d.R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact law
   have clean := event_not_rejected d.reached.1.1 (node_at d) pre _ post events
   rw [← (d.capturePositions pre).2.2.1] at clean
@@ -1128,6 +1128,12 @@ theorem final_snapshot (d : RowContext C P Ty) :
       (fun s es => ∃ row, RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s es)
       ⟨_, .entry⟩ (fun path step _ _ => ⟨_, .step path step⟩)
   exact path.storeBefore
+
+/-- The references are well formed at every cut of the row. -/
+theorem held_at_cut (d : RowContext C P Ty) (source : d.sourceRecords) {n : Nat} {s : Store}
+    (bound : n ≤ (RowEvent.accesses d.events).length) (cut : d.snapshot n = some s) :
+    heldWellFormed s d.f.act = true :=
+  (facts_at_cuts d (step_facts d source) n bound s cut).2
 
 /-- The facts hold in the store the row leaves. -/
 theorem references_at_end (d : RowContext C P Ty) (source : d.sourceRecords) :

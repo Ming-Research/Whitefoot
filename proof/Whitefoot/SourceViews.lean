@@ -102,7 +102,7 @@ def innerNodes (f : SourceFn) (q : SPos) : List Tree :=
     | none => []
 
 -- spec SHARE-2 5b0fd8b0eb1f6b0d
-/-- The atomic statements of a source, each as `atomicStatement` reads it:
+/-- The atomic statements of a source, each as `atomicRejection` reads it:
 the handles it names; the kind of its first, from typing; the calls in its
 guard and block whose callee is a function of the source that declares
 `waits`; whether its block holds another atomic statement; the places its
@@ -147,7 +147,7 @@ def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List At
                   | _ => false)) ||
               ((positionsUnder f.body p).drop 1).any fun q =>
                 namesBinding f.body q x binder
-            some { location := s!"{f.name} {p}: atomic {x}", handles := targets.length,
+            some { location := s!"{f.name} {p}: atomic {x}", functionWaits := f.waits, handles := targets.length,
                    handle := ty.handle f.name p, waitingCalls := waiting,
                    nested := ((positionsUnder f.body p).drop 1).any fun q =>
                      (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
@@ -177,11 +177,11 @@ def shareCasesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List Sha
             | _ => none
 
 /-- The rejections chapter 12's judgments give a source: each starting
-call's [WAIT-3], each atomic statement's [SHARE-2] and each shared object's
+call's [WAIT-3], each atomic statement's [WAIT-1, SHARE-2] and each shared object's
 type argument's [SHARE-1], in that order. -/
 def sourceRejections (prm : RowParams) (src : Source) (ty : SourceTyping) : List PermissionRejection :=
   (startingCallsOf prm src ty).filterMap startingCall ++
-    (atomicStmtsOf prm src ty).filterMap (atomicStatement ty.table) ++
+    (atomicStmtsOf prm src ty).filterMap (atomicRejection ty.table) ++
     (shareCasesOf prm src ty).filterMap (shareTypes ty.table)
 
 end Kernel

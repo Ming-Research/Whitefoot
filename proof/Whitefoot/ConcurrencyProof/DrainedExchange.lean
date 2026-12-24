@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.CleanupSettle
+import Whitefoot.ConcurrencyProof.CleanupThenStep
 import Whitefoot.ConcurrencyProof.DrainedSquare
 
 /-! # Two drained steps in either order (#1964)
@@ -7,8 +8,8 @@ import Whitefoot.ConcurrencyProof.DrainedSquare
 and `DrainedStepsPass` from the statements that are not proved yet: the frame
 of reads from a machine with other handle counts (`FrameRepeatsRecounted`),
 that a step leaves the events of other strands (`EventsStayWithTheirStrand`),
-that a step is taken beside cleanups (`StepBesideCleanup`), and that
-equivalent drained machines take the same steps (`DrainedStepsRespect`).
+and that equivalent drained machines take the same steps
+(`DrainedStepsRespect`).
 
 A drained machine is equivalent to the drained form of a machine an execution
 reaches, and there the two strands may first do the cleanups they owe next
@@ -148,7 +149,7 @@ variable {d d' : Machine P} {l : DrainedLabel}
 
 /-- A drained step is a step of a reached machine whose drained form is
 equivalent and whose stepping strand owes no cleanup next. -/
-theorem real (beside : StepBesideCleanup) (respect : DrainedStepsRespect) (premises : CleanupPremises c env)
+theorem real (respect : DrainedStepsRespect) (premises : CleanupPremises c env)
     (good : Drained c env d) (reach : Reaches c env.unordered (Machine.start c) m)
     (same : Machine.AlikeButCleanup m.drain d) (own : m.sourceCleans l.source = false)
     (step : drainedStep c env d l = some d') :
@@ -159,7 +160,7 @@ theorem real (beside : StepBesideCleanup) (respect : DrainedStepsRespect) (premi
   obtain ⟨e, step₁, _, alike₁⟩ := respect C P c env d m.drain d' l premises good (drained_of reach) same.symm step
   obtain ⟨live, u, taken, label, rfl⟩ := drainedStep_some.mp step₁
   have running : m.ended = none := (drain_ended reach).symm.trans (live_of_step taken)
-  obtain ⟨there, back⟩ := beside C P c env m m.drain l.source premises reach running
+  obtain ⟨there, back⟩ := stepBesideCleanup C P c env m m.drain l.source premises reach running
     (CleanupOrder.drain_drains (cleanable_of_reaches premises reach)).path own live
   obtain ⟨m', final⟩ := back u taken
   obtain ⟨u', taken', label', alike'⟩ := there m' final
@@ -167,14 +168,14 @@ theorem real (beside : StepBesideCleanup) (respect : DrainedStepsRespect) (premi
   exact ⟨distinct, live, m', final, label'.symm.trans label, alike'.trans alike₁.symm⟩
 
 /-- Such a step is a drained step. -/
-theorem back (beside : StepBesideCleanup) (respect : DrainedStepsRespect) (premises : CleanupPremises c env)
+theorem back (respect : DrainedStepsRespect) (premises : CleanupPremises c env)
     (good : Drained c env d) (reach : Reaches c env.unordered (Machine.start c) m)
     (same : Machine.AlikeButCleanup m.drain d) (own : m.sourceCleans l.source = false)
     (live : l.source ≠ .terminate) (step : stepAt c env.unordered m l.source = some n)
     (label : (drainedLabelOf m n l.source).Alike l) :
     ∃ d', drainedStep c env d l = some d' ∧ d'.Distinct ∧ Machine.AlikeButCleanup n.drain d' := by
   obtain ⟨e, stepE, alikeE⟩ :=
-    (CleanupParts.projects cleanupsSettle beside C P c env m n l.source premises reach step).2 own live
+    (cleanupProjects C P c env m n l.source premises reach step).2 own live
   obtain ⟨_, u, taken, labelE, eq⟩ := drainedStep_some.mp stepE
   obtain ⟨d', stepD, distinct, alikeD⟩ := respect C P c env m.drain d e l premises (drained_of reach) good same
     (drainedStep_some.mpr ⟨live, u, taken, labelE.trans label, eq⟩)
@@ -195,7 +196,7 @@ end
 /-- A drained step of a drained machine `d`, taken from a reached machine `m`
 whose drained form is `d`, where the strand of `b` owes no cleanup before the
 step nor after it. -/
-theorem first (beside : StepBesideCleanup) (respect : DrainedStepsRespect) (premises : CleanupPremises c env)
+theorem first (respect : DrainedStepsRespect) (premises : CleanupPremises c env)
     {d d₁ : Machine P} {a b : DrainedLabel} (good : Drained c env d) (step : drainedStep c env d a = some d₁)
     (ne : a.source.concerns ≠ b.source.concerns) (starts : ∀ e ∈ a.events, e.kind ≠ .start b.source.concerns) :
     a.source ≠ .terminate ∧ ∃ m x, Reaches c env.unordered (Machine.start c) m ∧ Machine.AlikeButCleanup m.drain d ∧
@@ -209,27 +210,27 @@ theorem first (beside : StepBesideCleanup) (respect : DrainedStepsRespect) (prem
   have sameM := same.symm.trans same₀
   have ownA := own _ (.inl rfl)
   have ownB := own _ (.inr rfl)
-  obtain ⟨distinct, live, x, ha, label, sameX⟩ := real beside respect premises good reach sameM (source_own ownA) step
+  obtain ⟨distinct, live, x, ha, label, sameX⟩ := real respect premises good reach sameM (source_own ownA) step
   exact ⟨live, m, x, reach, sameM, ownA, ownB, ha, label, sameX, ⟨distinct, x, reach.tail ha, sameX⟩,
     entry_stays premises reach ha ne.symm (starts_none label starts) ownB⟩
 
 /-- Two adjacent drained steps whose labels allow it are taken in the other
 order. -/
 theorem _root_.Kernel.drainedStepsExchange_of (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand)
-    (beside : StepBesideCleanup) (respect : DrainedStepsRespect) : DrainedStepsExchange := by
+    (respect : DrainedStepsRespect) : DrainedStepsExchange := by
   intro C P _ c env d d₁ d₂ a b premises good may s₁ s₂
   obtain ⟨liveA, m, x, reach, same, ownA, ownB, ha, labelA, sameX, good₁, ownX⟩ :=
-    first (b := b) beside respect premises good s₁ may.1.1 fun e he => (may.2.2.2 e he).1
+    first (b := b) respect premises good s₁ may.1.1 fun e he => (may.2.2.2 e he).1
   have reachX := reach.tail ha
-  obtain ⟨_, liveB, y, hb, labelB, sameY⟩ := real beside respect premises good₁ reachX sameX (source_own ownX) s₂
+  obtain ⟨_, liveB, y, hb, labelB, sameY⟩ := real respect premises good₁ reachX sameX (source_own ownX) s₂
   obtain ⟨w, y', hb', ha', lb, la, _, owners⟩ := DrainedSquare.exchange frame stay premises reach ha hb liveA liveB
     (may.congr labelA.symm labelB.symm)
   have reachW := reach.tail hb'
-  obtain ⟨e₁, t₁, distinct₁, sameW⟩ := back beside respect premises good reach same (source_own ownB) liveB hb'
+  obtain ⟨e₁, t₁, distinct₁, sameW⟩ := back respect premises good reach same (source_own ownB) liveB hb'
     (lb.trans labelB)
   have ownW : w.cleansNext a.source.concerns = false := entry_stays premises reach hb' may.1.1
     (starts_none (lb.trans labelB) fun e he => (may.2.1.2 e he).1) ownA
-  obtain ⟨e₂, t₂, _, sameY'⟩ := back beside respect premises ⟨distinct₁, w, reachW, sameW⟩ reachW sameW
+  obtain ⟨e₂, t₂, _, sameY'⟩ := back respect premises ⟨distinct₁, w, reachW, sameW⟩ reachW sameW
     (source_own ownW) liveA ha' (la.trans labelA)
   exact ⟨e₁, e₂, t₁, t₂, sameY.symm.trans ((owners.drained (cleanable_of_reaches premises (reachX.tail hb))
     (cleanable_of_reaches premises (reachW.tail ha'))).trans sameY')⟩
@@ -237,23 +238,23 @@ theorem _root_.Kernel.drainedStepsExchange_of (frame : FrameRepeatsRecounted) (s
 /-- A drained step that another may pass stays available before and after
 it. -/
 theorem _root_.Kernel.drainedStepsPass_of (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand)
-    (beside : StepBesideCleanup) (respect : DrainedStepsRespect) : DrainedStepsPass := by
+    (respect : DrainedStepsRespect) : DrainedStepsPass := by
   intro C P _ c env d d₁ a b premises good s₁ may
   obtain ⟨liveA, m, x, reach, same, _, ownB, ha, labelA, sameX, good₁, ownX⟩ :=
-    first (b := b) beside respect premises good s₁ may.1.1 fun e he => (may.2.2.2 e he).1
+    first (b := b) respect premises good s₁ may.1.1 fun e he => (may.2.2.2 e he).1
   have reachX := reach.tail ha
   constructor
   · intro d₂ s₂
-    obtain ⟨_, liveB, y, hb, labelB, sameY⟩ := real beside respect premises good₁ reachX sameX (source_own ownX) s₂
+    obtain ⟨_, liveB, y, hb, labelB, sameY⟩ := real respect premises good₁ reachX sameX (source_own ownX) s₂
     obtain ⟨w, hb', lb, ended⟩ := DrainedSquare.before frame stay premises reach ha hb liveA liveB
       (may.congr labelA.symm labelB.symm)
-    obtain ⟨e, t, _, sameW⟩ := back beside respect premises good reach same (source_own ownB) liveB hb'
+    obtain ⟨e, t, _, sameW⟩ := back respect premises good reach same (source_own ownB) liveB hb'
       (lb.trans labelB)
     exact ⟨e, t, (sameW.ended.symm.trans (drain_ended (reach.tail hb'))).trans
       (ended.trans ((drain_ended (reachX.tail hb)).symm.trans sameY.ended))⟩
   · intro e s turn leaves
     have g := cleanable_of_reaches premises reach
-    obtain ⟨_, liveB, w, hb, labelB, sameW⟩ := real beside respect premises good reach same (source_own ownB) s
+    obtain ⟨_, liveB, w, hb, labelB, sameW⟩ := real respect premises good reach same (source_own ownB) s
     have eventsA : EventsAlike (stepEvents m x) a.events := labelA.1.2.1
     have eventsB : EventsAlike (stepEvents m w) b.events := labelB.1.2.1
     have hosts : d.hostDone = m.hostDone :=
@@ -268,7 +269,7 @@ theorem _root_.Kernel.drainedStepsPass_of (frame : FrameRepeatsRecounted) (stay 
         rw [ends_of labelA] at endsA ⊢
         rw [ends_of labelB] at endsB ⊢
         exact leaves o ob ((same.objects o).symm.trans (shared_drained g look shared)) shared endsA endsB
-    obtain ⟨d₂, t, _, sameY⟩ := back beside respect premises good₁ reachX sameX (source_own ownX) liveB hb'
+    obtain ⟨d₂, t, _, sameY⟩ := back respect premises good₁ reachX sameX (source_own ownX) liveB hb'
       (lb.trans labelB)
     exact ⟨d₂, t, (sameY.ended.symm.trans (drain_ended (reachX.tail hb'))).trans
       (ended.trans ((drain_ended (reach.tail hb)).symm.trans sameW.ended))⟩
