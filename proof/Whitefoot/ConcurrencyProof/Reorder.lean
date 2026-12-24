@@ -268,7 +268,7 @@ theorem noStep {w sl tl : List Item} {k : Machine P} {late : List Event} (G : Gi
           late.filter (ordered x) = [] ∧ ∀ i, i < (stepEvents u f).countP (ordered x) →
             namesNext (u.originOf src.concerns)
               ((order env.inputs x)[m.trace.toList.countP (ordered x) + i]?) = true := by
-        intro x hx some
+        intro x hx made
         have names := stepNames (E := reordered env m u late) hp rfl reachE stepE no hx
         have left : (order (reordered env m u late).inputs x).drop (u.trace.toList.countP (ordered x)) =
             origins x late ++ (order env.inputs x).drop (m.trace.toList.countP (ordered x)) := by
@@ -289,7 +289,7 @@ theorem noStep {w sl tl : List Item} {k : Machine P} {late : List Event} (G : Gi
           | nil => rfl
           | cons e es =>
             exfalso
-            have here := names 0 _ (own 0 some)
+            have here := names 0 _ (own 0 made)
             simp only [origins, found, List.map_cons, List.cons_append, List.getElem?_cons_zero, namesNext,
               beq_iff_eq] at here
             have mem : e ∈ late.filter (ordered x) := by
@@ -534,7 +534,8 @@ theorem stopped (G : Given c env J T u) (reach : Reaches c env (Machine.start c)
     intro x
     rw [← events₂, label₂.1.2.1.ordered x]
     simp only [effects, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  have swaps₂ := (R.swaps.append [y]).mono fun _ _ h => ⟨h.1, up _ _ h.2⟩
+  have swaps₂ : Swaps (fun i j : Item => i.label.MayExchange j.label ∧ Exchangeable m i.origin j.origin)
+      (w ++ [y]) ((sl ++ tl) ++ [y]) := (R.swaps.append [y]).mono fun _ _ h => ⟨h.1, up _ _ h.2⟩
   have swaps₁ : Swaps (fun i j : Item => Exchangeable m i.origin j.origin) (w ++ [y]) (sl ++ ([y] ++ tl)) := by
     refine (swaps₂.mono fun _ _ h => h.2).trans ?_
     have move := Swaps.blocks (ok := fun i j : Item => Exchangeable m i.origin j.origin) tl [y] sl []
