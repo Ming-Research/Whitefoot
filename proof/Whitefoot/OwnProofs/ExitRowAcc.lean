@@ -18,7 +18,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A row keeps a root that no event of its node writes whole and the stack gives no
 type, and none of its writes or consumptions is at it. -/
-theorem root_accesses (d : RowRun C P Ty) (r0 : Root)
+theorem root_accesses (d : RowWhole C P Ty) (r0 : Root)
     (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName d.b e y →
       r0 ≠ Root.binding d.f.act y)
     (hty : ∀ s, d.R.rootTy d.st.frames s r0 = none) :
@@ -97,7 +97,7 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   have lt := (List.getElem?_eq_some_iff.mp hn).1
-  let d : RowRun C P Ty :=
+  let d : RowWhole C P Ty := RowStep.whole
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
       store := u, events := es, ctl, reached := reach, running := run, point, body
       atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi

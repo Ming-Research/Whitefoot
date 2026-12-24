@@ -845,7 +845,7 @@ private theorem transfer_captures {c : Ctx Ty} {val : Valuation} {act : ActId}
 /-- The row of an ordinary node: each reference it writes was formed in a
 snapshot of the row before the write, which is closed by induction on the
 number of accesses (`RowRun.source_records`). -/
-private theorem runRefs [Code C P] (d : RowRun C P Ty) (h : Refs d.m.store) : Refs d.store := by
+private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : Refs d.store := by
   have records := d.source_records
   have claims := claims_plain d.stepChecks.1
   suffices key : (∀ k s', k ≤ (RowEvent.accesses d.events).length → d.snapshot k = some s' → Refs s') ∧
@@ -2054,7 +2054,7 @@ def Passed (cnt : StrandId → Counts) (origin : StrandId) : Control P → Prop
   | .start _ args _ _ _ => ∀ z ∈ args, z.2.targets = none
   | _ => True
 
-theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
+theorem arguments (d : RowWhole C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   have refs := rowRefs d.reached d.running (reached d.reached).1 d.result
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts

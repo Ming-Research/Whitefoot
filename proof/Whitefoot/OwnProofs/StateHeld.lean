@@ -66,7 +66,7 @@ def NamesHeld (R : Realized C P Ty) (t : History) (h : List ObjId) (g : Frame P)
 
 section Target
 
-variable (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty} {fn : Nat} {args : List (Arg Ty)}
+variable (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty} {fn : Nat} {args : List (Arg Ty)}
   {ws : List (RPlace Ty)}
 
 /-- The access of the target resolves it afresh, so it has no referent step
@@ -94,7 +94,7 @@ private theorem target_valid (he : d.node.evs = pre ++ .update p fn args ws :: p
   rw [(d.capturePositions pre).2.2.1]
   let st := pre.foldl (fun s e => (evStep d.context s e).1) d.input
   have clean : (evStep d.context st (.update p fn args ws)).2 = [] :=
-    event_not_rejected d.reached.1.1 d.nodeAtRow pre _ post he
+    event_not_rejected d.reached.1.1 d.nodeAtRow pre _ _ (d.whole_split he)
   simp only [evStep] at clean
   cases hh : holderOf d.context p with
   | none => rfl
@@ -152,7 +152,7 @@ structure RowLeaves (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : S
 
 section Ordinary
 
-variable (d : RowRun C P Ty)
+variable (d : RowWhole C P Ty)
 
 private theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Names d.m.trace d.f o := by
   rcases named with ⟨x, k, ts, base, last, sel⟩ | saved
@@ -386,7 +386,7 @@ theorem row_leaves (H : AtomicStackHolds) (reach : R.Reached m) (run : RunningFr
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowRun C P Ty :=
+    let d : RowWhole C P Ty := RowStep.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := es, ctl, reached := reach, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
@@ -592,7 +592,7 @@ theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
 /-- After the row of a node that begins and ends no atomic statement, the
 running frame still uses only its strand's held states, now for the valid
 references of the state after the node. -/
-theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty)
+theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowWhole C P Ty)
     {callers : List (Frame P)} (frames : d.st.frames = d.f :: callers)
     (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
     frameStatesHeld d.store d.st.holding d.f.act d.b d.output := by

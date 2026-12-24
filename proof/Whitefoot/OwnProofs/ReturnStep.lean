@@ -36,11 +36,11 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-! ## The callers' types after the row -/
 
 section Pop
-variable {d : RowContext C P Ty} {callers rest : List (Frame P)} {above g : Frame P} {fn r : Nat} {b : Body Ty}
+variable {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g : Frame P} {fn r : Nat} {b : Body Ty}
   {a : AState Ty} {L : List Place}
 
 /-- The node of a return begins no atomic statement. -/
-private theorem return_quiet (d : RowContext C P Ty) {results : List Owned} (ctl : d.ctl = .ret results) :
+private theorem return_quiet (d : RowDone C P Ty) {results : List Owned} (ctl : d.ctl = .ret results) :
     d.node.beginsAtomic = false := by
   have acts := d.toRowRun.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -157,20 +157,20 @@ end Trace
 
 /-- The machine once the running activation has ended, before a result is
 written. -/
-private abbrev ended (d : RowContext C P Ty) : Machine P :=
+private abbrev ended (d : RowDone C P Ty) : Machine P :=
   (RowControl.rowMachine d).emit d.strand (activationEnd (RowControl.rowMachine d) d.f.act)
 
-private abbrev dropped (d : RowContext C P Ty) : Machine P :=
+private abbrev dropped (d : RowDone C P Ty) : Machine P :=
   { ended d with store := d.store.dropActivation d.f.act }
 
-variable {d : RowContext C P Ty} {g : Frame P} {fs : List (Frame P)} {m' : Machine P} {results : List Owned}
+variable {d : RowDone C P Ty} {g : Frame P} {fs : List (Frame P)} {m' : Machine P} {results : List Owned}
 
-private theorem row_record (d : RowContext C P Ty) : (RowControl.rowMachine d).record = true :=
+private theorem row_record (d : RowDone C P Ty) : (RowControl.rowMachine d).record = true :=
   afterRow_record (ExitHistory.recording d.reached) _ _ _
 
 /-- The trace after the activation ends records what each binding left
 selects. -/
-private theorem dropped_logged (d : RowContext C P Ty) : ∀ r w ts, (dropped d).store.root? r = some w →
+private theorem dropped_logged (d : RowDone C P Ty) : ∀ r w ts, (dropped d).store.root? r = some w →
     w.targets = some ts → ∃ i, lastBind (dropped d).trace r = some (i, ts, w.support) := by
   intro r w ts held targets
   obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result r w ts
@@ -455,7 +455,7 @@ theorem returnAgrees : ReturnAgrees := by
       ExitOthers.row_node reach run hr (fun _ e => by cases e) point body
     rw [state] at state'
     obtain rfl := Option.some.inj state'
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := RowStepContext.done
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
         reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
         shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2 }

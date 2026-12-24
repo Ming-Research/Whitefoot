@@ -2578,7 +2578,7 @@ theorem node_facts {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b
   simpa using List.any_eq_false.mp hnt e he
 
 /-- The same of a row's node. -/
-theorem row_facts {C P : Type} [Code C P] (d : RowContext C P Ty) :
+theorem row_facts {C P : Type} [Code C P] (d : RowDone C P Ty) :
     RInv (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input ∧
       ∀ e ∈ d.node.evs, EvOk (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.R.prog d.fn e :=
   node_facts d.reached.1 d.body d.atNode d.state d.ordinary
@@ -2586,7 +2586,7 @@ theorem row_facts {C P : Type} [Code C P] (d : RowContext C P Ty) :
 /-- Only live owners, argument temporaries and places owed release hold
 release work after an ordinary node's step, and its pending destination
 holds none. -/
-private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
+private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
     ownersLive d.store d.b d.f.act d.ctl.pendingDest d.ctl.releasedPlaces d.output = true := by
   -- The step's realization at the node.
   obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
@@ -2719,7 +2719,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
 /-- After an ordinary node's step, each pending destination is a binding of
 the activation, holds nothing (a consuming update's target), or holds only
 values of a primitive type's shape (a copying update's target) [OP-12, TYPE-1]. -/
-theorem dest_holds {C P : Type} [Code C P] (d : RowContext C P Ty) {q : Place}
+theorem dest_holds {C P : Type} [Code C P] (d : RowDone C P Ty) {q : Place}
     (hq : q ∈ d.ctl.pendingDest) :
     (∃ y, q = Place.binding d.f.act y) ∨ d.store.get? q = none ∨
       ∃ t, d.R.tc.primitive t = true ∧

@@ -54,7 +54,7 @@ open Creation in
 /-- The binding a handle is written to at the end of a node: it is declared
 and live, and every reference valid after the node that selects under it
 selects the whole of it. -/
-theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     {callers : List (Frame P)} (frames : d.st.frames = d.f :: callers) {name : String} {ty : Ty}
     (decl : d.b.decl? name = some (ty, .own)) (handle : d.R.tc.handle ty = true)
     (out : ∃ u, d.output = (writeEffect d.context u (wholeOf name)).bind name) (store : Store) :
@@ -102,7 +102,7 @@ theorem share_ok {P : Type} {x mc : Machine P} {s : StrandId} {holding : List Ob
       | mk r path => cases path <;> rfl
     · cases ok
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) {callers : List (Frame P)}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) {callers : List (Frame P)}
   {m' : Machine P}
 
 theorem share_event {o : ObjId} {dest : Place} {n : P} (ctl : d.ctl = .share o dest n) :

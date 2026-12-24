@@ -89,7 +89,7 @@ private theorem Realized.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body T
 /-- The last boundary is the store returned by the row, including
 the records of the final access. Its surviving holders therefore have
 the physical types of their declarations in that store. -/
-private theorem RowContext.qualifiedAfter (d : RowContext C P Ty) :
+private theorem RowDone.qualifiedAfter (d : RowDone C P Ty) :
     ∀ y ∈ d.output.holders, y.invalid = none →
       ∀ v, d.store.root? (.binding d.f.act y.name) = some v →
         v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y.name = true := by
@@ -146,7 +146,7 @@ private theorem clearOfComparison {x : Held} {left right : Sel} {dest : Place}
 /-- A holder surviving an update still holds the selection used for
 its comparison before the event. The accesses between these two
 stores read or clear places and cannot install a different reference. -/
-private theorem RowContext.updateClear (d : RowContext C P Ty)
+private theorem RowDone.updateClear (d : RowDone C P Ty)
     {p : RPlace Ty} {fa : Nat} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)}
     {dest : Place} {old : Owned} {t : Ty}
     (last : d.node.evs.getLast? = some (.update p fa actuals writes))
@@ -181,7 +181,7 @@ private theorem RowContext.updateClear (d : RowContext C P Ty)
     | some y =>
       have after : (d.store.root? (.binding d.f.act z.name)).bind Held.sel? = some y := by
         rw [found]; exact sel
-      have before := RowContext.holderBefore (d := d) last callee cut after
+      have before := RowDone.holderBefore (d := d) last callee cut after
       exact clearOfComparison mem (sel.trans (before.symm.trans held)) test
 
 /-- No reference the caller holds valid at its resume node selects
@@ -450,7 +450,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   have passed : PassedReady ctx (.call fa actuals ws name false) before G :=
     ctx.passedReady selected cut facts rfl
       (fun E hole out => ctx.entryTarget row dests hole out
-        (RowContext.callTypesKept (d := ctx) he hc cut) (same E.root (outside_root out)))
+        (RowDone.callTypesKept (d := ctx) he hc cut) (same E.root (outside_root out)))
       (fun H hH out => by rw [dests H hH] at out; cases out)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
     (h.1.targetsBeforeLast hb hn ha) facts shared passed
@@ -544,7 +544,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ctx.reached.1.2.1).2).1
   have passed : PassedReady ctx (.update p fa actuals ws) before G := by
     refine ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTargetUpdate row (RowContext.callTypesKept (d := ctx) he hc cut) pend read sameT
+      (fun E hole out => ctx.entryTargetUpdate row (RowDone.callTypesKept (d := ctx) he hc cut) pend read sameT
         fit posT posB nc written hole out) ?_
     intro H hH out
     rw [pend, List.mem_singleton] at hH

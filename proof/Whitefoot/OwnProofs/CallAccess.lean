@@ -88,7 +88,7 @@ private theorem leading_kind (c : Ctx Ty) (s : AState Ty) {e : Ev Ty} {a : SAcce
     | false => exact .inl (by simp [sa, targetAccess, take])
   | _ => simp [leading] at atLead
 
-variable [Code C P] [DecidableEq Ty] {r : RowRun C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
+variable [Code C P] [DecidableEq Ty] {r : RowWhole C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
   {fn : Nat} {ws : List (RPlace Ty)}
 
 private theorem accesses (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn, ws)) :
@@ -383,7 +383,7 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
 /-- Compare the operand that was actually read or taken. The control
 has already checked its exact single destination. Membership in the
 checked selection at the earlier cut suffices for both comparisons. -/
-theorem selectedTarget {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
+theorem selectedTarget {d : RowDone C P Ty} {G : TargetMap} {p : RPlace Ty}
     {args : List (Arg Ty)} {s : Store} {prior : List RowEvent} {dest : Place} {old : Owned}
     (last : d.node.evs = d.node.evs.dropLast ++ [.update p fn args ws])
     (cut : d.boundary d.node.evs.dropLast s prior)
@@ -407,7 +407,7 @@ theorem selectedTarget {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
 /-- A marked clear seen during argument evaluation is precisely the
 target access after the resolution reads. Its preceding records and
 store therefore give the same fresh selection at the boundary. -/
-theorem selectedTake {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
+theorem selectedTake {d : RowDone C P Ty} {G : TargetMap} {p : RPlace Ty}
     {args : List (Arg Ty)} {s : Store} {prior : List RowEvent} {x : RowAccess d.toRowRun}
     (last : d.node.evs = d.node.evs.dropLast ++ [.update p fn args ws])
     (cut : d.boundary d.node.evs.dropLast s prior)

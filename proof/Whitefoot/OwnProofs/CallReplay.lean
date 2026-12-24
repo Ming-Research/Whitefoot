@@ -411,18 +411,18 @@ theorem Walk.checked [DecidableEq Ty] (h : Walk tc val s rt x ss y) (start : Che
   | cons head _ ih => simpa [RPlace.extend] using ih (start.snoc head)
 
 section
-variable {C P : Type} [Code C P] [DecidableEq Ty] {r : RowContext C P Ty}
+variable {C P : Type} [Code C P] [DecidableEq Ty] {r : RowDone C P Ty}
   {i j : Nat}
 
 /-- Two actual access cuts in the same realized row. In particular
 the upper cut can be the end of the row. -/
-structure Interval (r : RowContext C P Ty) (i j : Nat) (s u : Store) : Prop where
+structure Interval (r : RowDone C P Ty) (i j : Nat) (s u : Store) : Prop where
   lo : r.snapshot i = some s
   hi : r.snapshot j = some u
   order : i ≤ j
   within : j ≤ (RowEvent.accesses r.events).length
 
-def During (r : RowContext C P Ty) (i j : Nat) (test : RowAccess r.toRowRun → Prop) : Prop :=
+def During (r : RowDone C P Ty) (i j : Nat) (test : RowAccess r.toRowRun → Prop) : Prop :=
   ∀ a : RowAccess r.toRowRun, i ≤ (RowEvent.accesses a.prior).length → (RowEvent.accesses a.prior).length < j → test a
 
 theorem Interval.forward (h : Interval r i j s u) (prop : Store → Prop) (start : prop s)
@@ -535,7 +535,7 @@ theorem Interval.holder (h : Interval r i j s u) {root : Root}
 
 /-- Split only at the actual's snapshot. The target of an update
 can be a proper part, while every subsequent move is whole. -/
-structure Evaluation (r : RowContext C P Ty) (rt : Root → Option Ty)
+structure Evaluation (r : RowDone C P Ty) (rt : Root → Option Ty)
     (i j k : Nat) (s now u : Store) : Prop where
   first : Interval r i j s now
   last : Interval r j k now u

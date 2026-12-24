@@ -170,12 +170,12 @@ end Above
 
 /-! ## The places a control writes later -/
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty} {k : Limits} {z w q : Place}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty} {k : Limits} {z w q : Place}
 
 /-- A place the row's control writes later has an origin of a write of the
 row: a result goes to a binding of the activation, and the row covers an
 update's target for a write. -/
-theorem dest_origin (d : RowContext C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) :
+theorem dest_origin (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) :
     WriteSource.Origin d.toRowRun q := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -250,7 +250,7 @@ private theorem dest_held (respects : Respects d k) (hq : q ∈ d.ctl.pendingDes
 
 /-- An entry target lies under a place that has its type's shape when the row
 starts. -/
-private theorem target_shape (d : RowContext C P Ty) {a : Place} (mem : a ∈ rowHoles d.m.store d.b d.f.act [])
+private theorem target_shape (d : RowDone C P Ty) {a : Place} (mem : a ∈ rowHoles d.m.store d.b d.f.act [])
     (typed : ∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d) w = some t) (root : w.root = a.root) :
     ∃ x U, x.covers a = true ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d) x = some U ∧
       holdsFitExcept d.R.tc d.m.store U x [] = true := by

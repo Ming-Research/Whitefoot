@@ -185,7 +185,7 @@ theorem ofRow {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Stra
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
-    (use : ∀ d : RowContext C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
+    (use : ∀ d : RowDone C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
       d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → d.R.AllAgree m') : R.AllAgree m' := by
   obtain ⟨run, both⟩ := StackNext.before h hp hm hfr
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := both.1
@@ -197,7 +197,7 @@ theorem ofRow {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Stra
       history := h.2.2.2.2.2 }
     h hfr both.2 rfl
 
-variable (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P} {X : Strand P}
+variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P} {X : Strand P}
 
 /-- The machine just after the row's events. -/
 abbrev rowMachine : Machine P := d.m.afterRow d.strand d.store d.events
@@ -219,7 +219,7 @@ theorem waits_after_row (frames : d.st.frames = d.f :: callers)
 
 /-- The edge the row's control takes. -/
 theorem control_edge : Strands.ControlEdge d.R.nodeOf d.fn d.node d.ctl := by
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   refine Strands.controlMatches_edge (cx := d.context) d.atNode ?_ acts.2
   intro g k last

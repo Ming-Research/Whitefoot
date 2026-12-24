@@ -289,7 +289,7 @@ theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     ok | ⟨n, x, hroot, hx, mem⟩ | ⟨g, gm, valid, _, x, hx, mem⟩
   · exact ok
   · have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
-      (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+      (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
     exact inner n x (formed_root_reached (c := d.context) typed place hroot) hx q mem qual
   · obtain ⟨hd, ts, root, targets, filled⟩ := occupied g gm valid
     obtain ⟨y, hy, places⟩ := sel_of_targets targets
@@ -386,7 +386,7 @@ theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) 
 the valid references of the event's state, and the inner places of the
 reference parameters' entry targets. -/
 theorem rowBindingOccupied_of_boundaries
-    (boundaries : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+    (boundaries : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
       (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), d.boundary pre s prior →
       BoundaryOccupied d pre s ∧ EntryInnerFilled d s) :
     RowBindingOccupied := by

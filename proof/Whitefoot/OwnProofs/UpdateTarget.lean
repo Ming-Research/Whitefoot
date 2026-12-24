@@ -31,7 +31,7 @@ def Source (b : Body Ty) (act : ActId) (live : List String) (opened : Prop) (s :
 
 /-- The place a row saves for its update's result, seen from the store the row
 started from and the state after its node. -/
-theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
+theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (last : d.node.evs.getLast? = some (.update p fa args ws)) {entry resume : P} {actual : List (String × Held)}
     {q : Place} (ctl : d.ctl = .call entry actual [q] resume) :
     Source d.b d.f.act (evStep d.context (stateBeforeLast d.context d.input d.node.evs) (.update p fa args ws)).1.live
@@ -77,7 +77,7 @@ theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩
   · refine .inr (.inl ⟨y, root, fun own => ?_⟩)
-    refine updateTargetLive (accepted_last_event accepted d.nodeAtRow last)
+    refine updateTargetLive (accepted_last_event accepted d.nodeAtNode last)
       (d.reached.targetsBeforeLast d.body d.atNode d.state) (fun g mem => ?_) hl nd
       ((Joins.known_root l).symm.trans known) own
     refine d.prefix_ref (List.dropLast_prefix _) ?_
@@ -142,7 +142,7 @@ theorem site_source (reach : R.Reached m) {g site : Frame P} {prev : Machine P} 
     ExitOthers.row_node before run res (fun _ h => by cases h) point body
   rw [atNode] at atNode'
   obtain rfl := Option.some.inj atNode'
-  let d : RowRun C P Ty :=
+  let d : RowWhole C P Ty := RowStep.whole
     { R, m := prev, strand := sid, st := caller, f := site, fn := fi, j := k, b, node, input, output
       store := post, events, ctl := .call entry actual [q] g.point, reached := before, running := run, point, body
       atNode, ordinary, state := start, out, result := res }

@@ -388,7 +388,7 @@ private theorem last_covered {tc : TypeCells Ty} {val : Valuation} {name : Strin
 
 variable [Code C P]
 
-private theorem from_capture (d : RowRun C P Ty) {g : Holder Ty} (hg : g ∈ d.output.holders)
+private theorem from_capture (d : RowWhole C P Ty) {g : Holder Ty} (hg : g ∈ d.output.holders)
     (valid : g.invalid = none) (written : g.name ∈ d.node.evs.flatMap Ev.boundRefs)
     {r : Root} (points : RootPoints d.store d.f.act g.name r) :
     Joins.Has (fun l => RootOK d.f.act l.root r) g.targets ∨
@@ -485,7 +485,7 @@ A prepared argument is the only other record of this activation outside the
 atomic and source ones, and it is written to a machine name, which no holder
 of the analysis has. An atomic reference names a shared state, and every
 other record names a source binder. -/
-theorem inherited (d : RowRun C P Ty) {a : ActId} {name : String}
+theorem inherited (d : RowWhole C P Ty) {a : ActId} {name : String}
     (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites ∧ machineName name = false) :
     ∀ r, RootPoints d.store a name r → RootPoints d.m.store a name r := by
   refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
@@ -540,7 +540,7 @@ private theorem atomic_holder {c : Ctx Ty} {st : AState Ty} {x : String} {p : RP
 
 /-- A surviving holder either selects what the last source capture recorded,
 names shared state or was carried unchanged from the input. -/
-theorem run_tracks (d : RowRun C P Ty) (input : RootTracks d.m.store d.f.act d.input) :
+theorem run_tracks (d : RowWhole C P Ty) (input : RootTracks d.m.store d.f.act d.input) :
     RootTracks d.store d.f.act d.output := by
   intro g hg valid r p
   have user : machineName g.name = false := d.output_user hg
@@ -584,7 +584,7 @@ theorem run_tracks (d : RowRun C P Ty) (input : RootTracks d.m.store d.f.act d.i
 
 /-- Resolve the names in the scope-end event against the output, before
 the machine emits the event or takes the edge. -/
-theorem scope_names (d : RowRun C P Ty) {ends : List Root}
+theorem scope_names (d : RowWhole C P Ty) {ends : List Root}
     {rs : List (Place × (Owned → List ObjId))} {n : P}
     (exit : d.ctl = .scopeExit ends rs n) {g : Holder Ty} (hg : g ∈ d.output.holders)
     (valid : g.invalid = none) {r : Root} (hr : r ∈ ends) :

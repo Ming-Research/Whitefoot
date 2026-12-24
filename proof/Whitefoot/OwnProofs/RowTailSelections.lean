@@ -894,8 +894,8 @@ theorem place_not_state (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) 
   simp only [programFormed, Bool.and_eq_true] at form
   have shape := List.all_eq_true.mp form.2.2 d.b (List.mem_of_getElem? d.body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
-  have node := List.all_eq_true.mp shape.1.1.2 d.node (List.mem_of_getElem? d.atNode)
-  have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e he)).1
+  have node := List.all_eq_true.mp shape.1.1.2 d.whole (List.mem_of_getElem? d.atWhole)
+  have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (d.mem_whole he))).1
   have one := List.all_eq_true.mp check p (List.mem_append.mpr (.inl hp))
   rw [hz] at one
   simp at one
@@ -914,7 +914,7 @@ theorem moved_place {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)
 theorem call_typed (d : RowContext C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
     {dest : Option String} (he : Ev.call fn args writes dest true ∈ d.node.evs) :
     fn = d.fn ∧ argsTyped d.R.tc d.b d.b args 0 = true := by
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
   simp only [evTyped] at typed
   cases hf : d.R.prog[fn]? with
   | none => simp [hf] at typed
@@ -950,7 +950,7 @@ theorem args_clean (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} 
       = [] := by
   let st := pre.foldl (fun s e => (evStep d.context s e).1) d.input
   have clean : (callStep d.context st args writes dest).2 = [] :=
-    event_not_rejected d.reached.1.1 d.nodeAtRow pre _ post hsplit
+    event_not_rejected d.reached.1.1 d.nodeAtRow pre _ _ (d.whole_split hsplit)
   have rs : (callStep d.context st args writes dest).2 =
       (RowEditEvents.argsFrom d.context args st []).2 ++
         (countedRejection d.context d.context.counted
@@ -1124,7 +1124,7 @@ theorem agree_between (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Na
   obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_le le
   exact agree_chain d hsplit total lo h1 n s2 hi h2
 
-theorem pending_of_step (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+theorem pending_of_step (d : RowDone C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : Option String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (hpost : ∀ x ∈ post, x.isScopeExit = true) : d.ctl.pendingDest = [] := by
@@ -1325,7 +1325,7 @@ theorem rowTailSelections : RowTailSelections := by
   have stopEq := tail_stop d.toRowRun pre (.call fn args writes dest true)
   have final := RowPrefixReferencesProof.final_snapshot d
   obtain ⟨count, source, prepared, hsource, hprepared, matchArgs⟩ :=
-    d.preparation_positions pre fn args writes dest post hsplit
+    d.preparation_positions d.savedSelections pre fn args writes dest post hsplit
   have stopTotal : (d.captures (pre ++ [.call fn args writes dest true])).accesses =
       (RowEvent.accesses d.events).length := by
     rw [stopEq, total]
@@ -1411,8 +1411,8 @@ theorem rowTailSelections : RowTailSelections := by
 
 /-- A step whose node makes no self-tail call leaves no argument temporary of
 its activation holding a reference [FN-10]. -/
-theorem RowContext.noPreparedRefs_of_noTail {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    (d : RowContext C P Ty) (none : d.node.evs.any Ev.isTailCall = false) :
+theorem RowDone.noPreparedRefs_of_noTail {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (d : RowDone C P Ty) (none : d.node.evs.any Ev.isTailCall = false) :
     noPreparedRefs d.store d.f.act = true := by
   have h := (stepLeaves_parts d.stepChecks.2).noPreparedRefs
   rw [none, Bool.false_or] at h

@@ -265,7 +265,7 @@ def cut (d : RowPart C P Ty) {row : Row P} {s : Store} {acc : List RowEvent}
   { d with row, store := s, events := acc, path }
 
 /-- A cut of a completed row that makes no claim. -/
-def ofRun (d : RowContext C P Ty) (claimless : ∀ x v, RowEvent.access x v ∈ d.events → x.claim = false)
+def ofRun (d : RowDone C P Ty) (claimless : ∀ x v, RowEvent.access x v ∈ d.events → x.claim = false)
     {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) : RowPart C P Ty where
   R := d.R

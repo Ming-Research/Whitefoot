@@ -148,7 +148,7 @@ private theorem extend_selection {tc : TypeCells Ty} {v : Valuation} {l : Loc Ty
     obtain ⟨z, hz, hzy⟩ := hm
     exact ⟨z, hz, ov_covers_trans hzy hyq⟩
 
-variable {d : RowRun C P Ty}
+variable {d : RowWhole C P Ty}
 
 /-- A structural entry stays structural when a self-tail call substitutes the
 argument its parameter's temporary was prepared from. -/
@@ -267,7 +267,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
 /-- At an ordinary node a reference recorded for a reserved name was prepared
 as a self-tail argument: a source binding and an atomic statement's binding
 have source names. -/
-private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Place} {support : RefSupport}
+private theorem reserved_record (d : RowWhole C P Ty) {x : String} {ts : List Place} {support : RefSupport}
     (reserved : machineName x = true)
     (bind : RowEvent.refBind (.binding d.f.act x) ts support ∈ d.events) :
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
@@ -289,7 +289,7 @@ private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Plac
 
 /-- An ordinary node prepares arguments and forms source references, so it
 records no reference for an entry name. -/
-private theorem entry_kept (d : RowRun C P Ty) (x : String) {ts : List Place} {support : RefSupport}
+private theorem entry_kept (d : RowWhole C P Ty) (x : String) {ts : List Place} {support : RefSupport}
     (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts support ∈ d.events) : False := by
   have record := reserved_record d (Creation.entry_machine x) bind
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
@@ -298,7 +298,7 @@ private theorem entry_kept (d : RowRun C P Ty) (x : String) {ts : List Place} {s
   obtain ⟨i, _, both⟩ := List.any_eq_true.mp record
   exact entry_ne_argument _ _ (beq_iff_eq.mp (Bool.and_eq_true_iff.mp both).1)
 
-private theorem ordinary (d : RowRun C P Ty) {part : Body Ty} (of : Part d.R.tc d.b part)
+private theorem ordinary (d : RowWhole C P Ty) {part : Body Ty} (of : Part d.R.tc d.b part)
     (old : Within chosen part d.f.act d.m.store) {e : RowEntry} (he : e ∈ part.row) (hw : e.cat = .writes)
     {x : String} (slot : Slot part e x) {held : Held} {ts : List Place}
     (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act x) = some held)

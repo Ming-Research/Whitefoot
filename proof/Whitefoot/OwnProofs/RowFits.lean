@@ -17,16 +17,16 @@ namespace RowEdits
 
 open RowKept StoreEdits RowHeldFit
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty} {k : Limits} {z x : Place}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty} {k : Limits} {z x : Place}
   {U : Ty} {L : List Place}
 
-theorem lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
+theorem lawful (d : RowWhole C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
   unfold RealizesProgram at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-- A named constant's value is the one it had. -/
-theorem constant_value (d : RowRun C P Ty) {c : String} (root : z.root = .constant c) :
+theorem constant_value (d : RowWhole C P Ty) {c : String} (root : z.root = .constant c) :
     d.store.get? z = d.m.store.get? z := by
   have same := ConstantsKept.execRow_consts d.st.reach _ d.result c
   obtain ⟨r, path⟩ := z
@@ -36,7 +36,7 @@ theorem constant_value (d : RowRun C P Ty) {c : String} (root : z.root = .consta
 
 /-- The entry target `x` has when the row ends the type it had when it
 started, and a value of it but at the pending destinations. -/
-theorem entry_end (d : RowContext C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
+theorem entry_end (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ t, holdsFitExcept d.R.tc d.store t x d.ctl.pendingDest = true ∧
       typedAt d.R.tc d.store (startTy d) t x = true := by
   obtain ⟨t, fit, typed⟩ := entry_target d rowEntriesTyped hx
@@ -47,7 +47,7 @@ theorem entry_end (d : RowContext C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f
 
 /-- An entry target counted as a filled slot when the row starts is one when
 it ends. -/
-theorem entry_filled (d : RowContext C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
+theorem entry_filled (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
     slotFilled d.R.tc d.store (startTy d) x = slotFilled d.R.tc d.m.store (startTy d) x := by
   rw [← EntryOccupancy.occupancy_kept d d.finalBoundary hx]
   obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d hx

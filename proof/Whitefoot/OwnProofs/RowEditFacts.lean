@@ -34,12 +34,6 @@ section Program
 
 variable {C P : Type} [Code C P]
 
-/-- The node of a run is the one `nodeAt?` gives. -/
-theorem node_at (d : RowRun C P Ty) :
-    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp only [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, Option.bind_some, id, d.atNode]
-  rfl
-
 /-- The binders of an atomic statement of the body are reference variables. -/
 theorem atomic_ref (d : RowRun C P Ty) {x : String} (hx : x ∈ d.b.atomicBinders) :
     ∃ t, d.b.decl? x = some (t, .ref) := by
@@ -58,15 +52,14 @@ theorem atomic_ref (d : RowRun C P Ty) {x : String} (hx : x ∈ d.b.atomicBinder
 theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (h : d.node.evs = pre ++ e :: post) : EvFacts d.context (d.captures pre).input e := by
   have he : e ∈ d.node.evs := by rw [h]; simp
-  have hn : d.node ∈ d.b.nodes := List.mem_of_getElem? d.atNode
-  obtain ⟨_, hform, _, htyped, _, _, _, _, hnames, hmeasures, _⟩ := d.reached.1
-  have hnode : nodeFormed d.context d.input d.node.evs = true :=
-    nodeFormed_of_programFormed hform (node_at d.toRowRun)
+  have hn : d.whole ∈ d.b.nodes := List.mem_of_getElem? d.atWhole
+  obtain ⟨_, _, _, htyped, _, _, _, _, hnames, hmeasures, _⟩ := d.reached.1
+  have hnode : nodeFormed d.context d.input d.node.evs = true := d.toRowRun.binding_formed
   have ins := Realized.ins_of_stateAt d.body d.state
   have cap : (d.captures pre).input = pre.foldl (fun st e => (evStep d.context st e).1) d.input :=
     (d.capturePositions pre).2.2.1
   unfold measuresKept at hmeasures
-  have chk := RowOwners.evs_check _ hmeasures d.body d.atNode ins h
+  have chk := RowOwners.evs_check _ hmeasures d.body d.atWhole ins (d.whole_split h)
   dsimp only at chk
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [nodeFormed, Bool.and_eq_true] at hnode

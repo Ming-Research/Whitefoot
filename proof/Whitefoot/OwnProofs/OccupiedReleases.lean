@@ -1384,7 +1384,7 @@ private def PopSlots (c : Ctx Ty) (a : AState Ty) (k : Nat) (es : List (Ev Ty))
     let n := (nodeAccessesFrom c k a pre).length + (resolveAccesses c before p).length
     ∃ z, as[n + 3]? = some z ∧ z.kind = .consume ∧ z.place.path ≠ []
 
-private theorem pop_slots {C : Type} [Code C P] (d : RowContext C P Ty) :
+private theorem pop_slots {C : Type} [Code C P] (d : RowDone C P Ty) :
     PopSlots d.context d.input 0 d.node.evs (RowEvent.accesses d.events) := by
   intro pre p y post he
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨_, he.symm⟩
@@ -1481,7 +1481,7 @@ private theorem call_present {a : AState Ty} {k : Nat} {fn : Nat} {args : List (
 /-- A binding live just before an ordinary call still holds a value in
 the store that enters the callee if none of the arguments moves it.
 The destination itself need not be dead. -/
-theorem present_at_call {C : Type} [Code C P] (d : RowContext C P Ty)
+theorem present_at_call {C : Type} [Code C P] (d : RowDone C P Ty)
     {fn : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dest : Option String} {x : String}
     (last : d.node.evs = d.node.evs.dropLast ++ [.call fn args ws dest false])
     (tail : d.node.evs.any Ev.isTailCall = false)

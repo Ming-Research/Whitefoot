@@ -1376,7 +1376,7 @@ theorem rootSel_param {s : Store} {act : ActId} {p : String} {sel : Sel}
 /-- A reached entry target, read in the store the row started from, holds
 at the row's end a value of its parameter's referent or element type, but
 at the pending destinations, and has that type's typed position. -/
-theorem entry_target (d : RowContext C P Ty) (typed : RowEntriesTyped) {x : Place}
+theorem entry_target (d : RowDone C P Ty) (typed : RowEntriesTyped) {x : Place}
     (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ tx, holdsFitExcept d.R.tc d.store tx x d.ctl.pendingDest = true ∧
       typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) tx x = true := by
@@ -1437,7 +1437,7 @@ theorem entry_target (d : RowContext C P Ty) (typed : RowEntriesTyped) {x : Plac
 
 /-- The state the statement open on entry holds fits, at the row's end, the
 statement binding's declared type, which the stack gives its object. -/
-theorem open_target (d : RowContext C P Ty) (openTyped : OpenStateRootTyped) {x : Place}
+theorem open_target (d : RowDone C P Ty) (openTyped : OpenStateRootTyped) {x : Place}
     (hx : x ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
     ∃ tx o, x = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames d.store x.root = some tx ∧
       holdsFitExcept d.R.tc d.store tx x d.ctl.pendingDest = true := by
@@ -1492,7 +1492,7 @@ theorem constant_fit_of (d : RowContext C P Ty) {s : Store} (same : ConstantsKep
 
 /-- A named constant holds a value of its declared type's shape at a row's
 end. -/
-theorem constant_fit (d : RowContext C P Ty) {c : String} {T : Ty}
+theorem constant_fit (d : RowDone C P Ty) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames d.store (.constant c) = some T) :
     holdsFitExcept d.R.tc d.store T ⟨.constant c, []⟩ [] = true :=
   constant_fit_of d (ConstantsKept.execRow_consts d.st.reach _ d.result) hT
@@ -1524,7 +1524,7 @@ theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
 typed address gives, but at the holes of the row's end. -/
 theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied)
     (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped)
-    (d : RowContext C P Ty) {h : Holder Ty} {w : RowSelection Ty} (hm : h ∈ d.output.holders)
+    (d : RowDone C P Ty) {h : Holder Ty} {w : RowSelection Ty} (hm : h ∈ d.output.holders)
     (hv : h.invalid = none) (hs : RowSelected d.toRowRun h d.store d.events w)
     (hfit : fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true)
     {q : Place} {u : Ty} (hq : q ∈ w.targets)
@@ -1753,7 +1753,7 @@ end Row
 still backed by live storage [PRE-1]: `RowBoundarySelected` at the row's last
 boundary. -/
 theorem selectorRoots_live {C P Ty : Type} [Code C P] [DecidableEq Ty] (boundary : RowBoundarySelected)
-    (d : RowContext C P Ty) {h : Holder Ty}
+    (d : RowDone C P Ty) {h : Holder Ty}
     {w : RowSelection Ty} (mem : h ∈ d.output.holders) (valid : h.invalid = none)
     (selected : RowSelected d.toRowRun h d.store d.events w) : selectorRootsLive d.store w.held = true := by
   have final : h ∈ (d.captures d.node.evs).input.holders := by

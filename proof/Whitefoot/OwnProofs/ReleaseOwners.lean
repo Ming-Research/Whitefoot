@@ -1117,7 +1117,7 @@ private theorem tail_event {e : Ev Ty} (h : Ev.isTailCall e = true) :
 
 /-- The reserved names an ordinary row can write are determined by the
 event containing the static access, even when several events share an argument slot. -/
-theorem ordinary_write_names {C P : Type} [Code C P] (d : RowContext C P Ty)
+theorem ordinary_write_names {C P : Type} [Code C P] (d : RowDone C P Ty)
     {pre post : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {l : Loc Ty}
     (events : d.node.evs = pre ++ e :: post)
     (access : sa ∈ evAccesses d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input)
@@ -1260,7 +1260,7 @@ private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k 
 end
 
 /-- An ordinary event consumes through source names. The self transfer is the event that consumes argument temporaries. -/
-theorem ordinary_consume_names {C P : Type} [Code C P] (d : RowContext C P Ty)
+theorem ordinary_consume_names {C P : Type} [Code C P] (d : RowDone C P Ty)
     {pre post : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {l : Loc Ty}
     (events : d.node.evs = pre ++ e :: post)
     (access : sa ∈ evAccesses d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input)

@@ -22,7 +22,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Each write or consumption of a row is of a whole binding of the running
 activation that an event of the node writes whole, or of a root the stack
 types. -/
-theorem root_class {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠ .read) :
+theorem root_class {d : RowWhole C P Ty} (x : RowAccess d) (nr : x.access.kind ≠ .read) :
     (∃ e ∈ d.node.evs, ∃ y, x.access.place = Place.binding d.f.act y ∧
       WholeNames.Ev.WholeName d.b e y) ∨
     d.R.rootTy d.st.frames x.before x.access.place.root ≠ none := by
@@ -74,7 +74,7 @@ theorem root_class {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠
 
 /-- A row keeps a root that no event of its node writes whole and that the
 stack gives no type. -/
-theorem root_same (d : RowRun C P Ty) (r0 : Root)
+theorem root_same (d : RowWhole C P Ty) (r0 : Root)
     (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName d.b e y →
       r0 ≠ Root.binding d.f.act y)
     (hty : ∀ s, d.R.rootTy d.st.frames s r0 = none) : RootKept.Same r0 d.m.store d.store := by

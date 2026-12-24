@@ -22,7 +22,7 @@ set of an argument is one of two:
 
 `argument_missed` states this for one argument and one written place. Of a
 self-tail call it gives what the argument temporaries hold
-(`tail_keys_apart`), and `RowContext.calleeKeysApart` gives what an ordinary
+(`tail_keys_apart`), and `RowDone.calleeKeysApart` gives what an ordinary
 call passes to its callee.
 -/
 
@@ -31,7 +31,7 @@ namespace Kernel.KeySetCalls
 open Joins RowShares RowKeySets
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty} {G : TargetMap}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty} {G : TargetMap}
 
 /-- A place under a location the row covers for a write misses each key set of
 an argument of the activation. -/
@@ -57,7 +57,7 @@ theorem entry_missed (apart : entryKeysApart d.m.store d.b d.f.act)
     · have binder := named x known
       have start := WriteSource.binder_start d.toRowRun binder (fun p g mem => noBegin _ mem _ _ _ rfl) cut bound
       obtain ⟨param, hparam, held, get, mem⟩ := entry
-      have sources := stepRealizes_atomicSelectors d.toRowRun.stepRealized d.toRowRun.nodeAtRow
+      have sources := stepRealizes_atomicSelectors d.toRowWhole.stepRealized d.toRowWhole.nodeAtNode
       simp only [atomicSelectors, Bool.and_eq_true] at sources
       have ok := List.all_eq_true.mp sources.2 param hparam
       rw [get] at ok
@@ -176,7 +176,7 @@ theorem typed_direct {b : Body Ty} {p : RPlace Ty} (typed : argumentReferentType
   cases steps <;> simp [argumentReferentTyped] at typed
 
 /-- An ordinary row writes no entry binding of its activation. -/
-theorem entries_same (d : RowContext C P Ty) : ∀ n,
+theorem entries_same (d : RowDone C P Ty) : ∀ n,
     d.store.root? (.binding d.f.act (entryName n)) = d.m.store.root? (.binding d.f.act (entryName n)) :=
   d.toRowRun.boundary_invariant
     (Q := fun v => ∀ name, v.root? (.binding d.f.act (entryName name)) =
@@ -196,7 +196,7 @@ theorem argument_direct {tc : TypeCells Ty} {b cb : Body Ty} {args : List (Arg T
 /-- What a row that ends in a self-tail call leaves in the argument
 temporaries: the places the next activation may write through them cover no key
 set of an argument. -/
-theorem tail_keys_apart (d : RowContext C P Ty) (tail : d.node.evs.any Ev.isTailCall = true) :
+theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCall = true) :
     argumentKeysApart d.store d.b d.f.act := by
   obtain ⟨⟨st0, args⟩, ta⟩ := StateLanding.tail_some d.context d.node.evs d.input tail
   have prepared := StateLanding.tail_held d.toRowRun

@@ -21,13 +21,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- After the row the frame's values are of their types' shapes against the
 analysis's state after the node, but at the places its control writes later
 (`fitsAfter`, `stepLeaves`). -/
-theorem RowContext.fitsAfterRow (d : RowContext C P Ty) :
+theorem RowDone.fitsAfterRow (d : RowDone C P Ty) :
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true := by
   rw [d.output_after]
   exact (stepLeaves_parts d.stepChecks.2).fitsAfter
 
 /-- The three parts of `fitsIn` after the row. -/
-theorem RowContext.fitParts (d : RowContext C P Ty) :
+theorem RowDone.fitParts (d : RowDone C P Ty) :
     liveFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true ∧
       entryTargetsFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest = true ∧
       temporariesFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest = true := by

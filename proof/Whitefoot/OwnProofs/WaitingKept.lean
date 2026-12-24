@@ -419,25 +419,25 @@ end EntryTargets
 
 /-! ## The edits of the row -/
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty}
   {callers rest : List (Frame P)} {above g : Frame P} {fn r : Nat} {b : Body Ty} {a : AState Ty}
   {L : List Place} {q : Place}
 
 /-- The widest limits the edits of the row respect. -/
-def limits (d : RowContext C P Ty) : Limits where
+def limits (d : RowDone C P Ty) : Limits where
   kept z := Outside d z.root ∧
     ((∀ p, RowEdits.Entry d p → (∀ c, p.root ≠ .constant c) → Protected p z) ∨
       Shaped d z ∧ ∀ p, RowEdits.Structural d p → (∀ c, p.root ≠ .constant c) → Protected p z)
   apart z := Outside d z.root ∧ ∀ p, RowEdits.Entry d p → (∀ c, p.root ≠ .constant c) → p.overlaps z = false
   under := rowHoles d.m.store d.b d.f.act []
 
-theorem respects (d : RowContext C P Ty) : Respects d (limits d) where
+theorem respects (d : RowDone C P Ty) : Respects d (limits d) where
   under _ h := h
   outside _ h := h.elim (·.1) (·.1)
   kept _ h := h.2
   apart _ h := h.2
 
-theorem chain (d : RowContext C P Ty) : Chain (limits d) d.R.tc (startTy d) d.m.store d.store :=
+theorem chain (d : RowDone C P Ty) : Chain (limits d) d.R.tc (startTy d) d.m.store d.store :=
   final_chain (respects d)
 
 /-- A whole root the row's activation does not own is kept: it has no proper
@@ -456,7 +456,7 @@ theorem kept_of_apart (h : (limits d).apart q) : (limits d).kept q :=
 /-- A place a frame above saves for its return, seen from the end of the row:
 the row keeps it, it has a typed position, and it holds no value whose
 release does work unless it held it before. -/
-def Left (d : RowContext C P Ty) (q : Place) : Prop :=
+def Left (d : RowDone C P Ty) (q : Place) : Prop :=
   (limits d).kept q ∧ (∃ t, typedAt d.R.tc d.m.store (startTy d) t q = true) ∧
     ((limits d).apart q ∨ ∀ v, d.store.get? q = some v → v.releaseWork = false)
 
@@ -491,7 +491,7 @@ theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body
 `above`, and each place an entry of the running row covers is under one
 `above` may write, or in a root the frames from `g` down do not name, and so
 for the structural entries of the two. -/
-structure Here (d : RowContext C P Ty) (callers : List (Frame P)) (above g : Frame P) (rest : List (Frame P))
+structure Here (d : RowDone C P Ty) (callers : List (Frame P)) (above g : Frame P) (rest : List (Frame P))
     (fn r : Nat) (b : Body Ty) (a : AState Ty) : Prop where
   stack : d.st.frames = d.f :: callers
   suffix : (above :: g :: rest) <:+ d.st.frames

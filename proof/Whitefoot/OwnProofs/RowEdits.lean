@@ -25,23 +25,23 @@ namespace RowEdits
 open RowKept StoreEdits
 open Creation (appendEvents append_nil append_cons append_more last_push)
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty} {k : Limits} {s : Store} {p z : Place}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty} {k : Limits} {s : Store} {p z : Place}
 
 /-- A place under one that a `writes` entry among `row` selects from the
 target its parameter was passed. -/
-def EntryIn (d : RowContext C P Ty) (row : List RowEntry) (p : Place) : Prop :=
+def EntryIn (d : RowDone C P Ty) (row : List RowEntry) (p : Place) : Prop :=
   ∃ e ∈ row, e.cat = .writes ∧
     ∃ q ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))), q.covers p = true
 
 /-- A place under an entry of the row. -/
-abbrev Entry (d : RowContext C P Ty) (p : Place) : Prop := EntryIn d d.b.row p
+abbrev Entry (d : RowDone C P Ty) (p : Place) : Prop := EntryIn d d.b.row p
 
 /-- A place under a structural entry of the row. -/
-abbrev Structural (d : RowContext C P Ty) (p : Place) : Prop := EntryIn d (d.b.structuralRow d.R.tc).row p
+abbrev Structural (d : RowDone C P Ty) (p : Place) : Prop := EntryIn d (d.b.structuralRow d.R.tc).row p
 
 /-- A root that is no binding of the running activation and no state of a
 statement whose binding it holds. -/
-structure Outside (d : RowContext C P Ty) (r : Root) : Prop where
+structure Outside (d : RowDone C P Ty) (r : Root) : Prop where
   own : ∀ y, r ≠ .binding d.f.act y
   statement : ∀ y ∈ d.b.atomicBinders, ∀ o ks,
     d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) → r ≠ .state o
@@ -58,21 +58,21 @@ theorem Outside.entry {row : List RowEntry} (h : Outside d p.root) (origin : Wri
 
 /-- The entry targets have in store `s` the types they had when the row
 started. -/
-def TargetsTyped (d : RowContext C P Ty) (s : Store) : Prop :=
+def TargetsTyped (d : RowDone C P Ty) (s : Store) : Prop :=
   ∀ a ∈ rowHoles d.m.store d.b d.f.act [], ∀ ty,
     typedAt d.R.tc d.m.store (startTy d) ty a = true → typedAt d.R.tc s (startTy d) ty a = true
 
 /-- A place with an address type when the row starts, or the slots of a
 storage or of a key set [PRE-1]. A key set is named through its slots, so
 that a write of the whole set does not keep it. -/
-def Shaped (d : RowContext C P Ty) (z : Place) : Prop :=
+def Shaped (d : RowDone C P Ty) (z : Place) : Prop :=
   (∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d) z = some t) ∨
     (∃ b t, z = b.below [Layout.slots] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d) b = some t) ∨
     ∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d) y = some t ∧
       d.R.tc.keySet t = true
 
 /-- What the limits of a chain need for the edits of the row to respect them. -/
-structure Respects (d : RowContext C P Ty) (k : Limits) : Prop where
+structure Respects (d : RowDone C P Ty) (k : Limits) : Prop where
   under : ∀ a ∈ rowHoles d.m.store d.b d.f.act [], a ∈ k.under
   outside : ∀ z, k.kept z ∨ k.apart z → Outside d z.root
   kept : ∀ z, k.kept z →
@@ -147,7 +147,7 @@ private theorem protected_below {q : Place} (h : Protected q z) (cover : q.cover
 /-- The invariant of the row's run: outside a begin the root types are those
 at the start, the entry targets keep their types, and the edits so far form a
 chain. -/
-private structure Reach (d : RowContext C P Ty) (k : Limits) (u : Store) : Prop where
+private structure Reach (d : RowDone C P Ty) (k : Limits) (u : Store) : Prop where
   types : d.node.beginsAtomic = false → d.R.rootTy d.st.frames u = startTy d
   typed : TargetsTyped d u
   chain : Chain k d.R.tc (startTy d) d.m.store u

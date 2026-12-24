@@ -166,7 +166,7 @@ theorem call_refs {entry resume : P} {args : List (String × Held)} {dests : Lis
 /-! ## One row -/
 
 /-- An ordinary row keeps the names of its activation's references. -/
-theorem ordinary_names (d : RowRun C P Ty) (input : Names d.m.store d.f.act d.b) :
+theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.b) :
     Names d.store d.f.act d.b := by
   refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
     d.store d.events d.ctl d.result (fun s _ => Names s d.f.act d.b) input ?_
@@ -226,7 +226,7 @@ theorem row_names {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowRun C P Ty :=
+    let d : RowWhole C P Ty := RowStep.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := es, ctl, reached := reach, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi

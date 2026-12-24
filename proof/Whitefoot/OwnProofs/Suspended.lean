@@ -31,7 +31,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The frame below `above` waits as `Here` asks, shares its targets and agrees
 with its state but at the places the frames above it save for their returns. -/
-theorem level (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
+theorem level (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
     {above g : Frame P} {rest : List (Frame P)} {holes : List Place}
     (suffix : (above :: g :: rest) <:+ d.st.frames)
     (apart : ∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above (g :: rest) p)
@@ -64,7 +64,7 @@ theorem level (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.f
     exact held
 
 /-- `level` at each pair of frames below `top`. -/
-theorem here_at (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
+theorem here_at (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
     {above g : Frame P} {rest : List (Frame P)} :
     ∀ (low : List (Frame P)) (holes : List Place) (top : Frame P), (top :: low) <:+ d.st.frames →
       (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id top low p) →
@@ -89,7 +89,7 @@ theorem here_at (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st
 /-- The frames below `above` keep their agreement across an ordinary row,
 where each place an entry of the row covers is under one `above` may write or
 in no root they name, and so for the structural entries of the two. -/
-theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
+theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
     (nd : (d.store.roots.map (·.1)).Nodup) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
       (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above rest p) →
@@ -329,7 +329,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
     exact Suspended.transfer reach run stack res point body atNode kind
       (ExitOthers.rangesWellFormed_of_frameAgrees agrees) wf.2.1 nd' old
   | false =>
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := RowStepContext.done
       { R, m, strand := s, st, f, fn, j, b, node := b.nodes[j], input := a, output := _
         store, events := evs, ctl, reached := reach, running := run, point, body
         atNode, ordinary := kind, state

@@ -143,7 +143,7 @@ theorem args_owned {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId} 
         | ref _ _ => simp at ok
         | range _ _ _ => simp at ok
 
-variable (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P} {entry n : P}
+variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P} {entry n : P}
   {args : List (String × Held)} {dest : Option Place} {walk : Option (Owned → List ObjId)}
 
 /-- What the arguments of a start are: owned values, one for each parameter of

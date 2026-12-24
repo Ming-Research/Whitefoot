@@ -818,7 +818,7 @@ section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A record of a row is of one of its accesses. -/
-theorem record_access (d : RowRun C P Ty) {q : Root} {ts : List Place} {base : RefSupport}
+theorem record_access (d : RowWhole C P Ty) {q : Root} {ts : List Place} {base : RefSupport}
     (mem : RowEvent.refBind q ts base ∈ d.events) : ∃ x : RowAccess d, RowEvent.refBind q ts base ∈ x.added := by
   refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store d.store d.events d.ctl
     d.result
@@ -831,7 +831,7 @@ theorem record_access (d : RowRun C P Ty) {q : Root} {ts : List Place} {base : R
 
 /-- A completed row of an ordinary node stores a reference wherever its
 node's event writes one. -/
-theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
+theorem reference_stored (d : RowWhole C P Ty) (x : RowAccess d) {w : Held}
     (wrote : x.added = RowEvent.ofWrite x.access x.access.place w) (left : x.after.get? x.access.place = some w)
     {accs : List Access} {chk : RefCheck}
     (entry : nodeWriteAt d.context d.snapshot accs 0 0 d.input d.node.evs (RowEvent.accesses x.prior).length =
@@ -904,7 +904,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
       rw [eq] at last
       rw [List.length_append, List.length_singleton] at high last
       exact same (y := z) (by omega) record
-  · obtain ⟨finish, source, prepared, _, snap, holds⟩ := d.preparation_positions pre f args ws dest post split
+  · obtain ⟨finish, source, prepared, _, snap, holds⟩ := d.preparation_positions d.savedSelections pre f args ws dest post split
     have refs := List.all_eq_true.mp holds j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp arg).1)
     simp only [arg] at refs
     have small := (List.getElem?_eq_some_iff.mp arg).1
@@ -1311,7 +1311,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
         | false =>
           obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 body
           obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
-          let d : RowRun C P Ty :=
+          let d : RowWhole C P Ty := RowStep.whole
             { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
               reached, running := run, point, body, atNode, ordinary := moves
               state := Realized.stateAt_of body input

@@ -305,7 +305,7 @@ end Edit
 
 /-! ## The frames of the caller's stack -/
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty}
   {callers rest : List (Frame P)} {above g : Frame P} {fn r : Nat} {b : Body Ty} {a : AState Ty}
   {y m' : Machine P} {q p : Place} {ty : Ty} {v : Owned} {L : List Place}
 
@@ -382,7 +382,7 @@ theorem callers_type (stack : d.st.frames = d.f :: callers) {x : Root} (out : Ro
 
 /-- The machine `y` after the callee's activation has ended, and `m'` with the
 result `v` written to `q`. -/
-structure After (d : RowContext C P Ty) (callers : List (Frame P)) (y m' : Machine P) (q : Place) (ty : Ty)
+structure After (d : RowDone C P Ty) (callers : List (Frame P)) (y m' : Machine P) (q : Place) (ty : Ty)
     (v : Owned) : Prop where
   stack : d.st.frames = d.f :: callers
   before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers

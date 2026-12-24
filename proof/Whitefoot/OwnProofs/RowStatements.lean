@@ -22,7 +22,7 @@ writes the store after its row.
 namespace Kernel
 namespace RowControl
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) {callers : List (Frame P)}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) {callers : List (Frame P)}
   {m' : Machine P}
 
 /-! ## The end of an atomic statement -/
@@ -70,7 +70,7 @@ theorem join_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (join : e 
     d.store = d.m.store ∧ d.events = [] := by
   have only : d.node.evs = [e] :=
     StateLanding.alone d.toRowRun (Ev.mem_of_getLast? last) (by rcases join with rfl | ⟨x, rfl⟩ <;> rfl)
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have access := acts.1.2
   have nothing : nodeAccesses d.context d.input d.node.evs = [] := by
@@ -231,7 +231,7 @@ theorem joinStepAgrees_of_obligations (others : OtherStrandsAgree) : JoinStepAgr
   refine ofRow h hp hm hfr hres plain fun d h frames waits ctl => ?_
   have pend := d.running.2.2.2.1
   have res := d.result
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.2
   rcases kind with ⟨n, rfl⟩ | ⟨p, n, rfl⟩

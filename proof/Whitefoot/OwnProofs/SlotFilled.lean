@@ -298,7 +298,7 @@ that slot needs membership, even when the holder is a longer range.
 The valid holders at the boundary each hold a reference in the store
 (`held`), and a place that starts at a reference parameter has the entry
 target the row started with (`roots`). -/
-theorem fresh {C P : Type} [Code C P] {r : RowContext C P Ty} {pre : List (Ev Ty)}
+theorem fresh {C P : Type} [Code C P] {r : RowDone C P Ty} {pre : List (Ev Ty)}
     {prior : List RowEvent} {a : AState Ty} {p : RPlace Ty} {z : Sel}
     (cut : r.boundary pre s prior)
     (held : ∀ g ∈ a.holders, g.invalid = none →

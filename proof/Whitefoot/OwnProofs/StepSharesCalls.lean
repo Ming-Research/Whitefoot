@@ -73,7 +73,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     rw [last] at eq
     rw [Option.some.inj eq] at calls
     simp [Ev.callee] at calls
-  let row : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
   have outside : StackOrder.ArgumentsOutside A args := by
     rw [actEq]
     exact StackOrder.arguments row.toRowRun

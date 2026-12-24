@@ -16,7 +16,7 @@ covers a key set of a frame below it (`StackKeys`).
   (`SelfTransfer.Handoff.argument_keys`), and it keeps those of the frames that
   wait below it, which are apart from all it may write
   (`WaitingKept.Here.entry_key_kept`).
-* A call passes only live key sets (`RowContext.argumentKeys`), and the place it
+* A call passes only live key sets (`RowDone.argumentKeys`), and the place it
   saves for its result covers no live one: it is a binding of the calling
   activation, or it holds no release work and a live key set is release work
   (`dest_quiet`).
@@ -251,11 +251,12 @@ end Places
 
 section Row
 
-variable (d : RowContext C P Ty) {callers : List (Frame P)} {g : Frame P} {q : Place}
+variable (d : RowDone C P Ty) {callers : List (Frame P)} {g : Frame P} {q : Place}
 
 /-- The key sets the running frame was passed are held on entry to its row,
 where they are live: they lie outside the activation. -/
-theorem entry_sets (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) : EntryKeySetsHeld d d.m.store := by
+omit d in
+theorem entry_sets (d : RowContext C P Ty) (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) : EntryKeySetsHeld d d.m.store := by
   intro p hp held root
   obtain ⟨_, _, _, apart⟩ := d.shared
   have key : ∀ q ∈ held.selectors, EntryKey d.m.store d.b d.f.act q := fun q hq => ⟨p, hp, held, root, hq⟩
@@ -348,7 +349,7 @@ theorem passed_live (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store 
     (ctl : d.ctl = .call entry args dests resume) : ∀ n v, (n, v) ∈ args → selectorRootsLive d.store v = true :=
   d.argumentKeys ctl fun before prior cut g hg valid => by
     obtain ⟨w, selected, held, _⟩ :=
-      (RowBoundary.boundary_sound d (entry_sets d live) _ _ before prior rfl cut).selected g hg valid
+      (RowBoundary.boundary_sound d (entry_sets d live) (RowShape.endShaped d) _ _ before prior rfl cut).selected g hg valid
     exact ⟨w, selected, held.1⟩
 
 end Row
@@ -451,7 +452,7 @@ theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := RowStepContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -1154,7 +1155,7 @@ theorem rowBoundarySelected : RowBoundarySelected := by
   refine ⟨fun t ht out filled => entryOccupancyKept C P Ty d pre s prior cut t ht out filled,
     fun h mem valid => ?_⟩
   obtain ⟨w, selected, held, _, filled⟩ :=
-    (boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut).selected h mem valid
+    (boundary_sound d (EntryKeys.entryKeySetsHeld d) (RowShape.endShaped d) _ pre s prior rfl cut).selected h mem valid
   exact ⟨w, selected, filled, inner_entry d cut mem valid selected, held.1⟩
 
 /-- The last boundary is the row's end, where the binding alone decides what
@@ -1165,7 +1166,7 @@ theorem rowSelectedOccupied : RowSelectedOccupied := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
   obtain ⟨w', selected', _, _, filled⟩ :=
-    (boundary_sound d (EntryKeys.entryKeySetsHeld d) _ _ _ _ rfl d.finalBoundary).selected h final valid
+    (boundary_sound d (EntryKeys.entryKeySetsHeld d) (RowShape.endShaped d) _ _ _ _ rfl d.finalBoundary).selected h final valid
   have held : w.held = w'.held := Option.some.inj (selected.root.symm.trans selected'.root)
   have targets : w.targets = w'.targets := by
     have places := selected.places
@@ -1176,14 +1177,14 @@ theorem rowSelectedOccupied : RowSelectedOccupied := by
 /-- What a last binding selects is counted filled. -/
 theorem rowBindingOccupied : RowBindingOccupied :=
   RowOccupied.rowBindingOccupied_of_boundaries fun _ _ _ _ _ d pre s prior cut =>
-    ⟨(boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut).occupied, entryInnerFilled d cut⟩
+    ⟨(boundary_sound d (EntryKeys.entryKeySetsHeld d) (RowShape.endShaped d) _ pre s prior rfl cut).occupied, entryInnerFilled d cut⟩
 
 /-- The places a formation selects exist, and fit outside the activation. -/
 theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
   intro C P Ty _ _ d x
   obtain ⟨pre, e, sa, post, left, right, events, inside, count⟩ := x.positions.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, events.symm⟩
-  have B := boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut
+  have B := boundary_sound d (EntryKeys.entryKeySetsHeld d) (RowShape.endShaped d) _ pre s prior rfl cut
   have next := RowShares.accesses_event d.toRowRun pre e
   have len := congrArg List.length inside
   simp only [List.length_append, List.length_cons] at len
