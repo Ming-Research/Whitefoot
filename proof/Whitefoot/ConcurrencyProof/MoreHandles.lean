@@ -1346,7 +1346,7 @@ private theorem counts_after (m : Machine P) (t : Store) (s : StrandId) (ks : Li
   unfold Machine.emit
   split <;> rfl
 
-private theorem store_after (m : Machine P) (t : Store) (s : StrandId) (ks : List EvKind) (xs : List Access) :
+theorem store_after (m : Machine P) (t : Store) (s : StrandId) (ks : List EvKind) (xs : List Access) :
     ((({ m with store := t } : Machine P).emit s ks).noteClaims xs).store = t := by
   rw [(claims_rest _ _).2, Machine.emit_store]
 
