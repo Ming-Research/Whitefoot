@@ -184,7 +184,12 @@ pub(crate) type SelectionKey = Vec<(u32, usize, ValueId)>;
 
 /// The rule of an instance that asserts an `unchanged` atom, and the paths
 /// below the atom's place the instance is formed at.
-type Asserted = (Rule, HashSet<Vec<Step>>);
+type Asserted = (Rule, HashSet<PathBelow>);
+
+/// A path below an `unchanged` atom's place, with the iteration each of the
+/// two versions' reads along it is taken in [PAR-3]: 0 where the read is one
+/// value in both.
+pub(crate) type PathBelow = ([u8; 2], Vec<Step>);
 
 /// A problem being formed with what its clauses' reads are in it. A clause's
 /// read is named by the number its [`Key::Read`] gives it.
@@ -216,7 +221,7 @@ pub(crate) trait Reads {
     /// fixed takes in either version and `formed` does not hold, the equality
     /// of the two versions' reads along it. Each path is added to `formed`,
     /// and the reads are the problem's from now on.
-    fn below(&mut self, _literal: &Literal, _formed: &mut HashSet<Vec<Step>>) -> Result<Vec<Literal>, StateFailure> {
+    fn below(&mut self, _literal: &Literal, _formed: &mut HashSet<PathBelow>) -> Result<Vec<Literal>, StateFailure> {
         Ok(Vec::new())
     }
 

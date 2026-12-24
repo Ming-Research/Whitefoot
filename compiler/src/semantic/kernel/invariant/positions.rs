@@ -24,7 +24,8 @@ use std::sync::Arc;
 
 use super::boundary::nested;
 use super::identity::{self, CarriedIdentity, Position};
-use super::limit::{CarriedSet, Excess, Owner};
+pub(crate) use super::limit::Owner;
+use super::limit::{CarriedSet, Excess};
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrFunction, IrInstruction, IrType, IrValueId};
 use crate::semantic::analysis_form::AnalysisInputs;
@@ -52,7 +53,7 @@ impl Taken {
 
 /// The positions the parameters of the given modes and types are, in
 /// parameter order. A range parameter's type is its element's.
-fn taken(parameters: impl Iterator<Item = (CheckedMode, CheckedType)>) -> impl Iterator<Item = Taken> {
+pub(crate) fn taken(parameters: impl Iterator<Item = (CheckedMode, CheckedType)>) -> impl Iterator<Item = Taken> {
     (0..).zip(parameters).map(|(ordinal, (mode, ty))| {
         let owner = if mode.is_range() { Owner::Run(ty) } else { Owner::Value(ty) };
         Taken { ordinal, mode, owner }

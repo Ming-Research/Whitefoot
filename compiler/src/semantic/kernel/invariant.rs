@@ -171,17 +171,9 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
         Err(why) => return Err(why.clone()),
     };
     let subscripts = carried.subscripts();
-    let clause = subscripts > 0 || carried.through_payload();
-    let lifting = Lifting {
-        subject,
-        path: &carried.path,
-        shift: u32::try_from(subscripts).unwrap_or(u32::MAX),
-        clause,
-        offsets: RefCell::default(),
-        applications: RefCell::default(),
-    };
+    let lifting = Lifting::of(carried, subject);
     let lifted = formed.map_keys(&mut |read| Linear::term(lifting.read(read)));
-    if !clause {
+    if !lifting.clause {
         return Ok(lifted);
     }
     let path_binders = (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
@@ -217,6 +209,13 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     }))
 }
 
+/// Each place `carried`'s invariant reads of its binder as written, read of
+/// `subject` through its path as [`lift`] reads it.
+pub(crate) fn carried_reads(carried: &Carried, subject: &Subject) -> Vec<Read> {
+    let lifting = Lifting::of(carried, subject);
+    carried.invariant.reads.iter().map(|(read, _)| lifting.read(read)).collect()
+}
+
 /// How one lift rewrites a read.
 struct Lifting<'l> {
     subject: &'l Subject,
@@ -232,7 +231,19 @@ struct Lifting<'l> {
     applications: RefCell<HashMap<usize, Shared<Application>>>,
 }
 
-impl Lifting<'_> {
+impl<'l> Lifting<'l> {
+    fn of(carried: &'l Carried, subject: &'l Subject) -> Self {
+        let subscripts = carried.subscripts();
+        Self {
+            subject,
+            path: &carried.path,
+            shift: u32::try_from(subscripts).unwrap_or(u32::MAX),
+            clause: subscripts > 0 || carried.through_payload(),
+            offsets: RefCell::default(),
+            applications: RefCell::default(),
+        }
+    }
+
     fn read(&self, read: &Read) -> Read {
         let mut steps = Vec::new();
         let binder = read.root == Root::Parameter(0);

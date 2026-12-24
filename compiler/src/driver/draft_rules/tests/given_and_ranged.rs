@@ -329,9 +329,12 @@ fn over(w: &Array<Array<Index, 2>, 2>) -> result: unit writes(w) {
 }
 
 /// [EFF-5, INV-2] A callee's contract-read footprint has the type invariants
-/// its parameters take, those of a run's elements among them, so another
-/// argument that may write a field one reads is refused, and one that writes a
-/// field none reads, or an element outside the run, is not.
+/// its parameters take, those a run's elements or a referent's parts carry
+/// among them. A position the invariant's path binds widens to the whole run
+/// there, whatever field is read below it, so another argument that may write
+/// any part of an element of the run is refused, as it is beside the same
+/// relation written as a range clause, and one outside the run is not. A path
+/// that ends above the first subscript leaves the referent's other fields free.
 #[test]
 fn a_runs_invariants_are_contract_reads_of_a_call() {
     let program = |parameter: &str, argument: &str, written: &str, at: u64| {
@@ -346,10 +349,93 @@ fn a_runs_invariants_are_contract_reads_of_a_call() {
         )
     };
     let run = "&w^[0_u64..2_u64]";
+    let held = |written: &str| {
+        format!(
+            "struct Holder {{
+  held: Index;
+}}
+
+fn helper(holder: &Holder, other: &u64) -> result: unit writes(other) {{
+  set other^ = 1_u64;
+  return unit;
+}}
+
+fn over(h: &Holder) -> result: unit writes(h) {{
+  helper(holder: h, other: &h^.held.{written});
+  return unit;
+}}
+"
+        )
+    };
+    let sheet = |other: &str| {
+        format!(
+            "struct Sheet {{
+  cells: Array<Index, 4>;
+  count: u64;
+}}
+
+fn helper(sheet: &Sheet, other: &u64) -> result: unit writes(other) {{
+  set other^ = 1_u64;
+  return unit;
+}}
+
+fn over(s: &Sheet) -> result: unit writes(s) {{
+  helper(sheet: s, {other});
+  return unit;
+}}
+"
+        )
+    };
+    let payload = |written: &str| {
+        format!(
+            "fn helper(whole: &Option<Index>, other: &u64) -> result: unit writes(other) {{
+  set other^ = 1_u64;
+  return unit;
+}}
+
+fn over(o: &Option<Index>) -> result: unit writes(o) {{
+  match &o^ {{
+    Some(value: it) => {{
+      helper(whole: o, other: &it^.{written});
+    }}
+    None() => {{
+    }}
+  }}
+  return unit;
+}}
+"
+        )
+    };
     each(&[
         ("the other argument is in the run", program("[Index]", run, "value", 1), Some("EFF-5")),
         ("the other argument is outside the run", program("[Index]", run, "value", 2), None),
-        ("the field written is read by no invariant", program("[Index]", run, "spare", 1), None),
+        ("another field of an element of the run", program("[Index]", run, "spare", 1), Some("EFF-5")),
+        (
+            "another field beside the relation as a clause",
+            format!(
+                "fn helper(part: &[Mark], other: &Mark) -> result: unit writes(other.spare) contract {{
+  requires forall low(k in 0_u64..part^.len): part^[k].value < 16_u64;
+}} {{
+  set other^.spare = 1_u64;
+  return unit;
+}}
+
+fn over(w: &Array<Mark, 4>) -> result: unit writes(w) contract {{
+  requires forall low(k in 0_u64..4_u64): w^[k].value < 16_u64;
+}} {{
+  helper(part: {run}, other: &w^[1_u64]);
+  return unit;
+}}
+"
+            ),
+            Some("EFF-5"),
+        ),
+        ("a field no invariant of a part reads", held("spare"), None),
+        ("a field an invariant of a part reads", held("value"), Some("EFF-5")),
+        ("a field beside a part's run", sheet("other: &s^.count"), None),
+        ("a part's run and one of its elements", sheet("other: &s^.cells[1_u64].value"), Some("EFF-5")),
+        ("a payload's field beside its invariant", payload("value"), Some("EFF-5")),
+        ("a payload's other field beside its invariant", payload("spare"), None),
         ("one element twice", program("Index", "&w^[1_u64]", "value", 1), Some("EFF-5")),
         ("a whole window beside its element", program("Slots<Index, 4>", "w", "value", 1), Some("EFF-5")),
     ]);
@@ -655,5 +741,49 @@ fn over(w: &Array<Mark, 4>, with: &Mark) -> result: unit reads(with), writes(w) 
             kept("Cell", whole, "(k in 0_u64..4_u64) when w^[k].some is Some: w^[k].some.Some.value < 16_u64"),
             Some("REL-6"),
         ),
+    ]);
+}
+
+/// [DER-1 step 1, PAR-3] A separation certificate reads one path below an
+/// element its callee keeps `unchanged` in two iterations, and each of the two
+/// reads has its own equality with the version before the call.
+#[test]
+fn a_certificate_reads_below_an_unchanged_element_in_both_iterations() {
+    let program = |row: u64| {
+        format!(
+            "struct Row {{
+  cells: Array<u64, 8>;
+  spare: u64;
+}}
+
+fn keep(rows: &Array<Row, 4>, with: &Row) -> result: unit reads(with), writes(rows) contract {{
+  ensures forall kept(k in 0_u64..4_u64) when k != 0_u64: rows^[k] unchanged;
+}} {{
+  set rows^[0_u64] = with^;
+  return unit;
+}}
+
+fn over(rows: &Array<Row, 4>, with: &Row, out: &[u64]) -> result: unit reads(with), writes(rows), writes(out) contract {{
+  requires forall sorted(a in 0_u64..8_u64, b in 0_u64..8_u64) when a < b: rows^[{row}_u64].cells[a] < rows^[{row}_u64].cells[b];
+}} {{
+  keep(rows: rows, with: with);
+  for (
+    k in 0_u64..8_u64,
+    apart(i, j) {{
+    }}
+  ) {{
+    let at = rows^[{row}_u64].cells[k];
+    if at < out^.len {{
+      set out^[at] = k;
+    }}
+  }}
+  return unit;
+}}
+"
+        )
+    };
+    each(&[
+        ("a row the callee keeps", program(1), None),
+        ("the row the callee writes", program(0), Some("PAR-3")),
     ]);
 }

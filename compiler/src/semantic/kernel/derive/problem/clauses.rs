@@ -39,7 +39,7 @@ use super::super::super::state::{Point, StateFailure};
 #[cfg(test)]
 use super::super::super::tallies::{self, Tally};
 use super::super::instances::{
-    Clause, Conclusion, Key, Reads, SelectionKey, Template, TemplateLiteral,
+    Clause, Conclusion, Key, PathBelow, Reads, SelectionKey, Template, TemplateLiteral,
 };
 use super::super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::search::Problem;
@@ -909,7 +909,7 @@ impl Reads for Former<'_, '_> {
         Ok(())
     }
 
-    fn below(&mut self, literal: &Literal, formed: &mut HashSet<Vec<Step>>) -> Result<Vec<Literal>, StateFailure> {
+    fn below(&mut self, literal: &Literal, formed: &mut HashSet<PathBelow>) -> Result<Vec<Literal>, StateFailure> {
         // The two versions are one value where the literal names no two.
         let [(left, _), (right, _)] = literal.lin.terms.as_slice() else {
             return Ok(Vec::new());
@@ -923,12 +923,18 @@ impl Reads for Former<'_, '_> {
         paths.extend(self.paths_below(*right)?);
         let mut equalities = Vec::new();
         for (within, path) in paths {
-            if !formed.insert(path.clone()) {
+            // The instance is of one iteration's values, so it says nothing
+            // of a read in the other.
+            if within != 0 && [first, second].iter().any(|own| *own != 0 && *own != within) {
                 continue;
             }
-            let (one, other) = (self.state.sub(one, path.clone())?, self.state.sub(other, path)?);
-            let one = self.lin_at(first.max(within), AtomKey::Value(one))?;
-            let other = self.lin_at(second.max(within), AtomKey::Value(other))?;
+            let one = AtomKey::Value(self.state.sub(one, path.clone())?);
+            let other = AtomKey::Value(self.state.sub(other, path.clone())?);
+            let copies = [self.copy_of(first.max(within), one), self.copy_of(second.max(within), other)];
+            if !formed.insert((copies, path)) {
+                continue;
+            }
+            let (one, other) = (self.lin_at(copies[0], one)?, self.lin_at(copies[1], other)?);
             equalities.push(Literal::equal(&one, &other));
         }
         Ok(equalities)
