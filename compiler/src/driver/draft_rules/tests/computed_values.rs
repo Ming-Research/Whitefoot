@@ -117,10 +117,11 @@ fn a_body_owes_the_sum_its_contract_reads() {
 fn a_converted_sum_reads_the_element_the_body_computes() {
     let need = "fn need(length: u64) -> r: u64 pure contract {\n  requires length == 1_u64;\n} {\n  return length;\n}\n\n";
     let rows = ROWS.replace("i: u64", "i: u8");
-    let probe = |define: &str, bounds: &str, body: &str| {
-        format!("{need}fn probe({rows}) -> r: u64 reads(rows) contract {{\n{define}{bounds}  requires rows^[at].len == 1_u64;\n}} {{\n{body}}}\n")
-    };
     let none = "  return 0_u64;\n";
+    let probe = |define: &str, bounds: &str, body: &str| {
+        let row = if body == none { "pure" } else { "reads(rows)" };
+        format!("{need}fn probe({rows}) -> r: u64 {row} contract {{\n{define}{bounds}  requires rows^[at].len == 1_u64;\n}} {{\n{body}}}\n")
+    };
     let long = "  requires i <= 10_u8;\n  requires 80000_u64 <= rows^.len;\n";
     let first = |sum: &str| (format!("  define wide = cvt::<u8, u64>(i);\n  define at = {sum};\n"), format!("  let wide = cvt::<u8, u64>(i);\n  let spot = {sum};\n"));
     let last = |sum: &str| (format!("  define sum = {sum};\n  define at = cvt::<u8, u64>(sum);\n"), format!("  let sum = {sum};\n  let spot = cvt::<u8, u64>(sum);\n"));

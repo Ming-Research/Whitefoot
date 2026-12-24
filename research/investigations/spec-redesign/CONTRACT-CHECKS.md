@@ -25,6 +25,8 @@ cases state it; "same" is the verdict before.
 | the same with `t = i * 2_u64` | unsupported | unsupported, the new checker forming no value | accept | accept [REL-2] |
 | `source^[at].len` as a range clause's end, `at` being `i * 2_u64`, or `10_u64 - i` with `i <= 10_u64` | accept | accept | same | accept |
 | the same with `10_u64 - i` and no bound on `i` | accept | reject REL-6 | same | reject REL-6 |
+| with `n: u8` and `define wide = cvt::<u8, u64>(n);`, `define at = wide * 300_u64;`, `1000_u64 - wide` or `wide + 1000_u64`, each with `source^[at].len`: constants no `u8` holds | not run | unsupported, the new checker forming no value | accept; reject REL-6 with no bound on `at` | accept [REL-2] |
+| the element at `wide * 2_u64` or `10_u64 - wide`, required in the contract and read by a body that computes the same sum | not run | reject REL-6, the body's element being another value | accept | accept [REL-2] |
 | `define at = i * j;` with `source^[at].len` | unsupported | reject REL-5 | same | reject REL-5 |
 | an interface member with `requires 5_u64 <= x; ensures r <= 3_u64; ensures x <= r;` | accept | accept | reject CALL-6 | reject CALL-6 |
 | an interface member with `ensures r < x; ensures x <= r;` | reject CALL-6 | reject CALL-6 | same | reject CALL-6 |
@@ -59,6 +61,17 @@ A sum in a contract assumes nothing about its operation's domain: with
 `define t = i + 1_u64;` masked by `iand` or compared in a requirement, and
 with `define t = i * 2_u64;` compared in one, a body that computes the same
 sum still rejects at OP-17 under the draft.
+
+The two rows on a converted `u8` are of runs 51489394462, on the item's
+branch before a subscript was read as the exact integer, and 51489394977,
+after it. A subscript is a relation's integer whatever the types below it
+[REL-2], so it is no result of a row at one type. An operand of a row is a
+program's value: each term is converted to the operand's type first, and so
+`iand(wide * 300_u64, 7_u64)` is the body's own value [STATE-3].
+
+The ledger's `fn9-neg-indexed-entry-measures-distinct-selectors` has its
+target at CALL-6: its two postconditions equate one result with two lengths
+that its requirements make 0 and 1.
 
 A function whose exit is reachable cannot show the missing contradiction: a
 postcondition that contradicts the requirements is not derived at the exit
