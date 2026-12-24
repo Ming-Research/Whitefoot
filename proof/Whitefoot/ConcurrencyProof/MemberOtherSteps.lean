@@ -907,17 +907,17 @@ end OtherStep
 
 open OtherStep
 
-theorem memberOtherSteps : MemberOtherSteps := by
-  intro C P Q code c env J V den T m next src before after live still h y k st mem taken ne current
-  have steps : Lineage.Preserves c env next := by
-    apply Lineage.preservesOfRows after.faithful.stayLocal still
-    intro u v t turn mode pending run
-    exact turn.row after.faithful.stayLocal after.faithful.sites after.permitted
-      (Lineage.controls c env still) mode pending run
-  have state : Lineage.State c env next m :=
-    steps.state ⟨before.reached, .step _ _ _ src h (.refl _)⟩
-  have notY := concerns_ne state h still mem taken ne
-  have records := frameRecords C P c env m next src before.reached h
+/-- A step that is not of a taken member, by a strand that has not completed,
+keeps the member's record and each of its positions. The execution may end
+with the step. -/
+theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Machine P} {src : StepSource}
+    {y : StrandId} {k : MemberKey} {st x : Strand P} (reached : Reaches c env (Machine.start c) m)
+    (counted : HandlesCountedIn m) (state : Lineage.State c env last m) (h : stepAt c env m src = some next)
+    (hx : m.strand? src.concerns = some x) (active : x.completed = false) (mem : (y, k) ∈ m.members)
+    (taken : k.taken = true) (notY : src.concerns ≠ y) (current : m.strand? y = some st) :
+    next.strand? y = some st ∧
+      ∀ start n, MemberPosition c env m y k st start n → MemberPosition c env next y k st start n := by
+  have records := frameRecords C P c env m next src reached h
   have kept : next.strand? y = some st := by
     by_cases e : next.strand? y = m.strand? y
     · rw [e, current]
@@ -929,9 +929,8 @@ theorem memberOtherSteps : MemberOtherSteps := by
   obtain ⟨b, a, past, launch, path, fresh, member, chosen⟩ := pos.birth
   obtain ⟨t, solo, ctrl, agree⟩ := pos.control
   obtain ⟨frames, done, reach, pending, head, run, rest⟩ := ctrl
-  obtain ⟨x, hx, active, _⟩ := (steps m next src before.reached h (.refl _) state).stepping
   have outside := origin_outside state mem taken current run hx active notY
-  have inv := Inv.path before.reached (Inv.start c)
+  have inv := Inv.path reached (Inv.start c)
   have rel := inv.step h
   have held : st.completed = false → ∀ i ∈ st.writes, ∀ a, m.obj? i = some a →
       a.live = true → a.handles ≠ 0 := by
@@ -940,7 +939,7 @@ theorem memberOtherSteps : MemberOtherSteps := by
       unfold Strand.writes StrandReach.writeHolding at hi
       split at hi <;> first | contradiction | assumption
     obtain ⟨z, hz, _, holds⟩ := state.holder (Lineage.lookupSelf current) running i holding
-    have counted := before.faithful.counted m ⟨before.reached, .refl _⟩ i a ha alive
+    have counted := counted i a ha alive
     have inFilter : z ∈ m.strands.filter (fun st => st.holding.contains i || st.mode.begun i) :=
       List.mem_filter.mpr ⟨hz, by simp [holds]⟩
     have positive := List.length_pos_of_mem inFilter
@@ -958,5 +957,18 @@ theorem memberOtherSteps : MemberOtherSteps := by
       stable u v i first step (suffix.tail h))
     exact ⟨last.1.symm.trans old.1, fun q cover =>
       (last.2 q cover).symm.trans (old.2 q cover)⟩
+
+theorem memberOtherSteps : MemberOtherSteps := by
+  intro C P Q code c env J V den T m next src before after live still h y k st mem taken ne current
+  have steps : Lineage.Preserves c env next := by
+    apply Lineage.preservesOfRows after.faithful.stayLocal still
+    intro u v t turn mode pending run
+    exact turn.row after.faithful.stayLocal after.faithful.sites after.permitted
+      (Lineage.controls c env still) mode pending run
+  have state : Lineage.State c env next m :=
+    steps.state ⟨before.reached, .step _ _ _ src h (.refl _)⟩
+  obtain ⟨x, hx, active, _⟩ := (steps m next src before.reached h (.refl _) state).stepping
+  exact memberKept before.reached (before.faithful.counted m ⟨before.reached, .refl _⟩) state h hx active mem
+    taken (concerns_ne state h still mem taken ne) current
 
 end Kernel
