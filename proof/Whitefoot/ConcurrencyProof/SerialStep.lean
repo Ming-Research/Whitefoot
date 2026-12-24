@@ -25,10 +25,12 @@ variable {P : Type} {Z : Root → Prop} {K : StrandId → Prop} {G : StrandId �
 
 /-! ## The strand's record -/
 
+/-- A record that is the same as another but for its steps, from that other. -/
+theorem fromSame (same : a.bare = b.bare) : b = { a with steps := b.steps } :=
+  congrArg (fun x : Strand P => { x with steps := b.steps }) same.symm
+
 /-- The same change of two records that are the same but for their steps. -/
-theorem withSame (same : a.bare = b.bare) {F : Strand P → Strand P}
-    (part : ∀ x, (F x).bare = (F x.bare).bare := by intro _; rfl) : (F a).bare = (F b).bare := by
-  rw [part a, same, ← part b]
+scoped macro "alike " h:term:max : term => `(by rw [fromSame $h] <;> first | done | rfl)
 
 section record
 variable (same : a.bare = b.bare)
@@ -61,7 +63,7 @@ theorem gotoSame (p : P) : (a.goto p).bare = (b.goto p).bare := by
   unfold Strand.goto
   rw [frames]
   split
-  · exact withSame same
+  · exact alike same
   · exact same
 
 end record
@@ -149,7 +151,7 @@ theorem ret {results : List Owned} (h : Like Z K G L b.id m n) (same : a.bare = 
     simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
       idSame same, reachedSame same, writesSame same, redirectSame same]
     rw [ite_eq_right joined, ite_eq_right sized, ite_eq_right free', ite_eq_right idle, pairs']
-    exact ⟨_, rfl, like.setStrand (withSame same) rfl k⟩
+    exact ⟨_, rfl, like.setStrand (alike same) rfl k⟩
   | nil =>
     simp only [applyControl, List.isEmpty_nil, Bool.and_true, ↓reduceIte] at ok
     split at ok
@@ -191,14 +193,13 @@ theorem ret {results : List Owned} (h : Like Z K G L b.id m n) (same : a.bare = 
       rw [ite_eq_right joined, ite_eq_right root, ite_eq_right sized, ite_eq_right free', ite_eq_left work,
         ite_eq_right context, ite_eq_left mine]
       simp only [to, rel, made']
-      exact ⟨_, rfl, like.setStrand (withSame same) rfl k⟩
+      exact ⟨_, rfl, like.setStrand (alike same) rfl k⟩
     · rename_i idle
       cases ok
       simp only [applyControl, List.isEmpty_nil, Bool.and_true, ↓reduceIte, idSame same, redirectSame same,
         toSame same]
       rw [ite_eq_right joined, ite_eq_right root, ite_eq_right sized, ite_eq_right free', ite_eq_right idle]
-      exact ⟨_, rfl, (lastReturn h f.act).setStrand
-        (withSame same) rfl k⟩
+      exact ⟨_, rfl, (lastReturn h f.act).setStrand (alike same) rfl k⟩
 
 /-- The control of a row is carried out alike at the two levels, where a site
 it reaches is not of the level `L`. -/
@@ -209,7 +210,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
   have go : ∀ {u v : Machine P} (p : P), Like Z K G L b.id u v →
       Like Z K G L b.id (u.setStrand { a with frames := { f with point := p } :: fs })
         (v.setStrand { b with frames := { f with point := p } :: fs }) := fun p like =>
-    like.setStrand (withSame same) rfl k
+    like.setStrand (alike same) rfl k
   cases ctl with
   | goto p =>
     simp only [applyControl] at ok ⊢
@@ -219,8 +220,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     simp only [applyControl] at ok ⊢
     rw [h.counts, id]
     cases ok
-    exact ⟨_, rfl, (((h.bind _ _).emit k _).setCounts _ _).setStrand
-      (withSame same) rfl k⟩
+    exact ⟨_, rfl, (((h.bind _ _).emit k _).setCounts _ _).setStrand (alike same) rfl k⟩
   | ret results => exact ret h same k use ok
   | tail entry args rel =>
     simp only [applyControl] at ok ⊢
@@ -233,8 +233,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     rename_i admits
     cases ok
     rw [ite_eq_right joined, ite_eq_right admits]
-    exact ⟨_, rfl, (((h.bind _ _).emit k _).setCounts _ _).setStrand
-      (withSame same) rfl k⟩
+    exact ⟨_, rfl, (((h.bind _ _).emit k _).setCounts _ _).setStrand (alike same) rfl k⟩
   | start entry args dest p walk =>
     simp only [applyControl] at ok ⊢
     rw [h.counts, id]
@@ -246,12 +245,11 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     have free : G begun.id = false := use.fresh _ (Nat.le_refl _)
     exact ⟨_, rfl, ((((h.bind (child, 0) args).push begun free).setCounts f.origin
       { n.counts f.origin with started := (n.counts f.origin).started + 1 }).emit k
-        (.start child :: bindEvents (child, 0) args)).setStrand
-      (withSame same) rfl k⟩
+        (.start child :: bindEvents (child, 0) args)).setStrand (alike same) rfl k⟩
   | join p =>
     simp only [applyControl] at ok ⊢
     cases ok
-    exact ⟨_, rfl, h.setStrand (withSame same) rfl k⟩
+    exact ⟨_, rfl, h.setStrand (alike same) rfl k⟩
   | joinOne dest p =>
     rw [joinOne_shape] at ok ⊢
     rw [childOf_alike use.children]
@@ -262,7 +260,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     | some i =>
       simp only [child] at ok
       cases ok
-      exact ⟨_, rfl, h.setStrand (withSame same) rfl k⟩
+      exact ⟨_, rfl, h.setStrand (alike same) rfl k⟩
   | overlap entries cells p =>
     have level := use.level rfl
     have base : Like Z K G L b.id (atSite m f.origin) (atSite n f.origin) := by
@@ -289,7 +287,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       refine ⟨_, rfl, ?_⟩
       rw [ids, h.counts, reachSame same]
       rw [h.counts, reachSame same] at like
-      exact like.setStrand (withSame same) rfl k
+      exact like.setStrand (alike same) rfl k
     · rw [inOrder_shape taken] at ok
       rw [inOrder_shape (by rw [choice]; exact taken)]
       cases ok
@@ -298,7 +296,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       refine ⟨_, rfl, ?_⟩
       rw [frames, h.counts]
       rw [h.counts] at like
-      exact (like.emit k _).setStrand (withSame same) rfl k
+      exact (like.emit k _).setStrand (alike same) rfl k
   | create kind walk value dest p =>
     simp only [applyControl] at ok ⊢
     rw [h.counts, reachedSame same, writesSame same, id]
@@ -332,7 +330,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       simp only [hr] at ok
       cases ok
       simp only [hl, get]
-      exact ⟨_, rfl, like.setStrand (withSame same) rfl k⟩
+      exact ⟨_, rfl, like.setStrand (alike same) rfl k⟩
   | scopeExit ends rel p =>
     simp only [applyControl] at ok ⊢
     rw [reachedSame same, writesSame same, pendingSame same, id]
@@ -341,7 +339,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     rename_i admits
     cases ok
     rw [ite_eq_left admits]
-    refine ⟨_, rfl, Like.setStrand ?_ (withSame same) rfl k⟩
+    refine ⟨_, rfl, Like.setStrand ?_ (alike same) rfl k⟩
     cases ends.isEmpty
     · exact h.emit k _
     · exact h
@@ -358,7 +356,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     · simp only [hr] at ok
       cases ok
       simp only [hl]
-      exact ⟨_, rfl, like.setStrand (withSame same) rfl k⟩
+      exact ⟨_, rfl, like.setStrand (alike same) rfl k⟩
   | atomicEnd p =>
     simp only [applyControl] at ok ⊢
     rw [holdingSame same, pendingSame same, id]
@@ -368,7 +366,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     · simp only [hr] at ok
       cases ok
       simp only [hl]
-      exact ⟨_, rfl, like.setStrand (withSame same) rfl k⟩
+      exact ⟨_, rfl, like.setStrand (alike same) rfl k⟩
   | host fn args waits dest writes p =>
     cases waits with
     | true =>
@@ -379,7 +377,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       rename_i context
       cases ok
       rw [ite_eq_right context]
-      exact ⟨_, rfl, ((h.setCounts _ _).emit k _).setStrand (withSame same) rfl k⟩
+      exact ⟨_, rfl, ((h.setCounts _ _).emit k _).setStrand (alike same) rfl k⟩
     | false =>
       simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at ok ⊢
       rw [h.counts, reachedSame same, writesSame same, id]
@@ -454,7 +452,7 @@ theorem owed {p : Pending} (h : Like Z K G L b.id m n) (same : a.bare = b.bare) 
     · simp only [hr] at ok
       cases ok
       simp only [hl]
-      exact ⟨_, rfl, like.setStrand (withSame same) rfl k⟩
+      exact ⟨_, rfl, like.setStrand (alike same) rfl k⟩
   | endOfLife o r =>
     simp only [pendingStep] at ok ⊢
     rw [pendingSame same, id]
@@ -464,15 +462,14 @@ theorem owed {p : Pending} (h : Like Z K G L b.id m n) (same : a.bare = b.bare) 
     · simp only [hr] at ok
       cases ok
       simp only [hl]
-      exact ⟨_, rfl, like.setStrand (withSame same) rfl k⟩
+      exact ⟨_, rfl, like.setStrand (alike same) rfl k⟩
   | drop act =>
     have clean := PendingStep.workAgrees us un (fun name => h.roots _ (use name)) (PendingStep.dropClean ok)
     simp only [pendingStep, PendingStep.dropClean ok, Bool.false_eq_true, ↓reduceIte] at ok
     simp only [pendingStep, clean, Bool.false_eq_true, ↓reduceIte]
     rw [pendingSame same, framesSame same, completedSame same, id]
     cases ok
-    exact ⟨_, rfl, ((h.quiet b.id (quietOne m act) (quietOne n act)).drop act).setStrand
-      (withSame same) rfl k⟩
+    exact ⟨_, rfl, ((h.quiet b.id (quietOne m act) (quietOne n act)).drop act).setStrand (alike same) rfl k⟩
 
 /-- A step of a begun atomic statement is taken alike, where the words and,
 at the point, the object's state and the places its test reads are. -/
@@ -501,7 +498,7 @@ theorem atomic {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} 
       exact words w
     have defined' := (h.reads at_).defined (acc := { kind := .read, place := p }) defined
     simp only [root, defined', h.get at_, get, h.objects]
-    exact ⟨_, rfl, (h.emit k _).setStrand (withSame same) rfl k⟩
+    exact ⟨_, rfl, (h.emit k _).setStrand (alike same) rfl k⟩
   | none =>
     simp only [word] at ok ⊢
     split at ok
@@ -526,15 +523,14 @@ theorem atomic {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} 
       | true =>
         simp only at ok ⊢
         cases ok
-        exact ⟨_, rfl, (h.emit k _).setStrand (gotoSame (withSame same) next)
-            (StepWalk.goto_id _ _) k⟩
+        exact ⟨_, rfl, (h.emit k _).setStrand (gotoSame (alike same) next) (StepWalk.goto_id _ _) k⟩
       | false =>
         simp only [h.objects] at ok ⊢
         split at ok
         · rename_i claimed
           cases ok
           rw [ite_eq_left claimed]
-          exact ⟨_, rfl, h.setStrand (withSame same) rfl k⟩
+          exact ⟨_, rfl, h.setStrand (alike same) rfl k⟩
         · cases ok
 
 /-- A waiting host call's resumption is taken alike. -/
@@ -545,8 +541,7 @@ theorem resumed {dest : Place} {next : P} {v : Held} {j : Nat} (h : Like Z K G L
       Like Z K G L b.id (m'.setStrand (Strand.goto { a with mode := .run } next))
         (n'.setStrand (Strand.goto { b with mode := .run } next)) := by
   obtain ⟨u, ok', like⟩ := ((h.emit k [.hostResume j]).write (y := b.id) at_ v).lower ok
-  exact ⟨u, ok', like.setStrand (gotoSame (withSame same) next)
-    (StepWalk.goto_id _ _) k⟩
+  exact ⟨u, ok', like.setStrand (gotoSame (alike same) next) (StepWalk.goto_id _ _) k⟩
 
 /-- A join is taken alike where it waits for no member of an open site. -/
 theorem joined {ids : List StrandId} {cells : List Cell} {next : P} {n₁ n₂ : Machine P}
@@ -588,6 +583,6 @@ theorem joined {ids : List StrandId} {cells : List Cell} {next : P} {n₁ n₂ :
     rw [StrandOrigins.strand?_same strands] at look
     exact dests i hi x d look to)).lower results
   exact ⟨m₁, m₂, run₁, run₂, ((like₂.quiet b.id (quiet_end m₂ _) (quiet_end n₂ _)).drops _).setStrand
-    (gotoSame (withSame same) next) (StepWalk.goto_id _ _) k⟩
+    (gotoSame (alike same) next) (StepWalk.goto_id _ _) k⟩
 
 end Kernel.SerialStep

@@ -305,7 +305,7 @@ theorem members {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V 
       · exact carry (old t x here ids cells next (kept.symm.trans mode) some_ i hi)
       · rcases how with ⟨none, _⟩ | ⟨_, _, _, _, _, _, all⟩
         · exact absurd none some_
-        · exact all i hi
+        · exact (all i hi).2
     · exact absurd mode (never ids cells next)
     · rw [run] at mode
       cases mode

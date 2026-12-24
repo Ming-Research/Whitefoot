@@ -100,10 +100,11 @@ def Entered (c : C) (env : Env) (u u' : Machine P) (x X : Strand P) : Prop :=
     (x.mode = .run ∧ x.pending = [] ∧ X.pending = [] ∧ X.origin = x.origin ∧
       ∃ f fs store evs ctl, x.frames = f :: fs ∧
         execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl ∧
-        ((cells = [] ∧ ctl.waits = true) ∨
+        ((cells = [] ∧ ctl.waits = true ∧ ∀ i ∈ ids, i ∈ f.children) ∨
           ∃ entries, ctl = .overlap entries cells next ∧
             env.overlap f.origin (u.counts f.origin).sites = true ∧ X.frames = x.frames ∧
-            X.reach = x.reach ∧ Ascending ids ∧ ∀ i ∈ ids, ∃ w, u'.strand? i = some w ∧ w.member = true))
+            X.reach = x.reach ∧ Ascending ids ∧
+            ∀ i ∈ ids, u.strand? i = none ∧ ∃ w, u'.strand? i = some w ∧ w.member = true))
 
 /-- A strand's own step keeps the binding its result goes to, and leaves it
 at a join only as `Entered` says. -/
@@ -222,19 +223,23 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
             have h := sets _ _ (Strands.join_strands raw) here hid
             refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
             rw [h] at mode
-            obtain ⟨_, none, _⟩ := Mode.joining.inj mode
+            obtain ⟨sameIds, none, _⟩ := Mode.joining.inj mode
             exact ⟨hm, hp, (congrArg Strand.pending h).trans hp,
               (congrArg Strand.origin h).trans origin.symm, f, fs, store, evs, _, frames, row,
-              .inl ⟨none.symm, rfl⟩⟩
+              .inl ⟨none.symm, rfl, by rw [← sameIds]; exact fun _ hi => hi⟩⟩
           | joinOne dest p =>
-            obtain ⟨i, y, _, _, _, hs⟩ := Strands.joinOne_strands raw
+            obtain ⟨i, y, child, _, _, hs⟩ := Strands.joinOne_strands raw
             have h := sets _ _ hs here hid
             refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
             rw [h] at mode
-            obtain ⟨_, none, _⟩ := Mode.joining.inj mode
+            obtain ⟨sameIds, none, _⟩ := Mode.joining.inj mode
             exact ⟨hm, hp, (congrArg Strand.pending h).trans hp,
               (congrArg Strand.origin h).trans origin.symm, f, fs, store, evs, _, frames, row,
-              .inl ⟨none.symm, rfl⟩⟩
+              .inl ⟨none.symm, rfl, by
+                rw [← sameIds]
+                intro j hj
+                rw [List.mem_singleton.mp hj]
+                exact child⟩⟩
           | overlap entries cs p =>
             by_cases chosen : env.overlap f.origin (M.counts f.origin).sites = true
             · simp only [applyControl] at raw
@@ -257,7 +262,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
                 obtain ⟨none, w, hw, member⟩ := started_members inv
                   (m := M.setCounts f.origin { M.counts f.origin with sites := (M.counts f.origin).sites + 1 }) hMs
                   (by rw [StepWalk.counts_setCounts]; exact Nat.le_of_eq (congrArg Counts.started (hMc _)).symm) hi
-                refine ⟨w, ?_, member⟩
+                refine ⟨none, w, ?_, member⟩
                 rw [found]
                 refine (FrameStep.strand?_setStrand_other _ fun eq => ?_).trans hw
                 have eq : i = x.id := eq
@@ -431,7 +436,7 @@ theorem source (facts : MemberFacts c env J V den T n) (unended : n.ended = none
         obtain ⟨v, hv, keep⟩ := advance.strand s x here
         have eq : v = st := Option.some.inj (hv.symm.trans look)
         subst eq
-        rcases how with ⟨none, waits⟩ | ⟨entries, over, chosen, sameFrames, sameReach, _⟩
+        rcases how with ⟨none, waits, _⟩ | ⟨entries, over, chosen, sameFrames, sameReach, _⟩
         · obtain ⟨z, hz, live, _⟩ := advance.stepping
           have eq : z = x := Option.some.inj (hz.symm.trans here)
           subst eq

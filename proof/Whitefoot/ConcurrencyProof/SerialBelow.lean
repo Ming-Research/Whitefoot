@@ -176,13 +176,14 @@ theorem ids_ascend (all : Everywhere (P := P) c env J T) (reach : Reaches c env 
   rw [← now.starter, gp] at look'
   have lists := (Mode.joining.inj (mode.symm.trans ((congrArg Strand.mode (Option.some.inj look')).trans now.mode))).1
   have same : b'.starter.id = b.starter.id := now.starter.symm.trans wait.starter
-  rcases (SerialJoins.own (FrameStep.inv_reaches before (FrameStep.inv_start c)) step look (by rw [← same]; exact wait'.lookup)).2 _ _ _ wait'.mode with
+  rcases (SerialJoins.own (FrameStep.inv_reaches before (FrameStep.inv_start c)) step look
+      (by rw [← same]; exact wait'.lookup)).2 _ _ _ wait'.mode with
     ⟨owes, _⟩ | ⟨_, _, _, _, f, fs', store, evs', ctl, frames', row', how⟩
   · exact absurd idle owes
   · obtain ⟨rfl, rfl⟩ := List.cons.inj (frames.symm.trans frames')
     rw [row] at row'
     cases row'
-    rcases how with ⟨_, waits⟩ | ⟨_, _, _, _, _, up, _⟩
+    rcases how with ⟨_, waits, _⟩ | ⟨_, _, _, _, _, up, _⟩
     · cases waits
     · rw [lists]
       exact up
