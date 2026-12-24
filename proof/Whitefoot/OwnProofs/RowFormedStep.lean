@@ -256,7 +256,7 @@ theorem acts_boundary (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store} {prio
 theorem boundaryHoles_nil (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) : boundaryHoles d pre = [] := by
   unfold boundaryHoles
-  rw [if_pos (by simp [split])]
+  rw [ite_eq_left (by simp [split])]
 
 /-- The accesses before the node's end are the row's. -/
 private theorem captures_total (d : RowContext C P Ty) :
@@ -836,6 +836,7 @@ theorem captured_selectors (d : RowContext C P Ty) : ∀ (n : Nat) (pre : List (
     · exact ih before (by simpa using len) cut0 earlier
         (event_keeps d split cut0 cut mem free root targets) targets
 
+omit [DecidableEq Ty] in
 /-- The set an entries formation reads its keys from is held where it reads
 them [PRE-1]. -/
 theorem selecting_held {c : Ctx Ty} {val : Valuation} {act : ActId} {cs : CaptureState Ty} {now : Store}

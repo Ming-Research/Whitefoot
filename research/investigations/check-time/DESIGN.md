@@ -7,8 +7,10 @@ has selected Q155 direction A2: retain unchanged-state reuse and make index
 construction demand-driven. The previous full-index prototype's M5 results
 below motivate this change. The next CI comparison uses the merge base of the
 measured head with current main, a byte-identical base twin, and head. Builds
-are separate from checks, and all performance measurement runs on the
-self-hosted 14900K through CI. No machine settings are changed.
+are separate from checks, and all performance measurement of this investigation
+ran on the self-hosted i9-14900K through CI. That machine times nothing now: a
+later comparison is a measurement on the NUC, and its numbers are not compared
+directly with the readings below. No machine settings are changed.
 
 Prior criterion for the next timing experiment, retained from the resumed draft
 and recorded before running that experiment: for the same source
@@ -711,7 +713,7 @@ not executed results. D1, T1, T7, T8 and V3 are not applicable to this diff.
 Question: do direct declaration lookup, indexed syntax descendants and reusable
 coefficient storage reduce Halo's package check while preserving every verdict,
 diagnostic, selected proof and source attribution? Compare unchanged Halo source
-with base/twin/head on the 14900K; reject the performance hypothesis if head does
+with base/twin/head on the 14900K (a run now is on the NUC); reject the performance hypothesis if head does
 not improve beyond paired base/twin variation. The supplied `sol-next.txt`
 analysis of [Halo-wf run 37906684746](https://github.com/Ming-Research/Halo-wf/actions/runs/37906684746)
 uses `wf-exp-555a926b5fbc` on the 14900K; check without perf is 7.750 s.

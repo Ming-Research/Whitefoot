@@ -22,7 +22,7 @@ use crate::semantic::kernel::invariant::limit::carried;
 use crate::semantic::kernel::invariant::{Subject, lift};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    DomainSide, Formed, Linear, Read, Relation, Root, Step as ReadStep, Version, Written,
+    DomainSide, Formed, Linear, Read, Relation, Root, Shared, Step as ReadStep, Version, Written,
 };
 use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
@@ -229,7 +229,7 @@ fn reads_of(formed: &Formed<Read>) -> Vec<Read> {
 /// The read of the bound variable `position`, as a lifted path names its
 /// subscript.
 fn subscript(position: u32) -> ReadStep {
-    ReadStep::Index(Linear {
+    ReadStep::Index(Shared::new(Linear {
         terms: vec![(
             Read {
                 root: Root::Bound(position),
@@ -240,7 +240,7 @@ fn subscript(position: u32) -> ReadStep {
             Num::ONE,
         )],
         constant: Num::ZERO,
-    })
+    }))
 }
 
 /// [INV-2] the carried set is ordered by path length first: `Top`'s

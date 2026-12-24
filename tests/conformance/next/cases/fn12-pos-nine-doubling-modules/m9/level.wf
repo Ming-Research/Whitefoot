@@ -1,0 +1,4 @@
+fn level<T: drop>() -> result: u8 pure {
+  doc "The last level.";
+  return 0_u8;
+}

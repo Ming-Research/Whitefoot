@@ -560,7 +560,7 @@ private theorem changeOfAccess (facts : MemberFacts c env J V den T m)
     Change V den m b ids (b.starter.reached cl.cell) origin := by
   obtain ⟨child, key, _, born, newKey, _⟩ := wait.children z hz
   have cov := facts.faithful.covered i e a z key seen access program (members _ born)
-    (atOrigin.symm ▸ under)
+    (startsAt wait born newKey).2.2.1 (atOrigin.symm ▸ under)
   have names := cellNames facts wait.launch
   have no : (b.starter.reached cl.cell).covers a.place ≠ true := by
     rw [hit]
@@ -1093,7 +1093,8 @@ private theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.e
     Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
   intro u v t turn mode pending run
-  exact turn.row facts (Lineage.controls c env openEnd) mode pending run
+  exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
+    (Lineage.controls c env openEnd) mode pending run
 
 /-- Every redirect list of an unfinished strand consists of the copy layers
 its launches added, outermost last. -/
@@ -1420,7 +1421,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
     cases wait : ctl.waits with
     | false => rfl
     | true =>
-      have ctx := turn.contextOfWait facts mode pending frames row wait
+      have ctx := turn.contextOfWait facts.faithful.sites facts.permitted mode pending frames row wait
       rw [member] at ctx
       cases ctx
   · intro o r ps hp
@@ -1631,7 +1632,7 @@ theorem actualWrite (facts : MemberFacts c env J V den T m)
     exact (onPath.point m ⟨facts.reached, .refl _⟩).live st
       (List.mem_of_find?_eq_some ready.wait.current) ready.running o hold
   have cov := facts.faithful.covered i e d z key record kind program (members _ born)
-    (origin.symm ▸ branch)
+    starts.2.2.1 (origin.symm ▸ branch)
   refine ⟨z, hz, key, starts, branch, cov, ?_⟩
   by_cases mine : OwnRoot z d.place.root
   · exact .inl mine

@@ -21,6 +21,9 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+mod state_parts;
+
 pub(in crate::semantic::check) const SHARE2_NAME_A_SHARED_HANDLE: &str = "name a place of type `Shared<T>` or `SharedRead<T>`: create the object with `shared_new`, or with `shared_map_new` for a map, and give each context its own handle made with `shared_share`";
 pub(in crate::semantic::check) const SHARE2_KEY_WITHOUT_MOVE: &str = "name the key set without `move`: the statement reads it when it begins and the binding over it stays valid while the set is not written";
 pub(in crate::semantic::check) const SHARE2_KEY_A_BYTE_RANGE: &str = "name one key as a `&[u8]` range, such as `&bytes[start..end]` or a reference variable holding one, or several keys as a place of type `KeySet` built before the statement, such as `keys` or, through a reference to one, `keys^`";
@@ -319,8 +322,7 @@ impl Checker<'_, '_> {
                 if let Some(selector) = selector {
                     reference.paths = reference.paths.below([selector]);
                 }
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             if let CheckedType::Nominal(nominal) = state
                 && let Some(clauses) = self.types.range_type_invariants.get(&nominal)
@@ -363,6 +365,7 @@ impl Checker<'_, '_> {
                 inserts: true,
                 invariants,
                 rebound: None,
+                parts: None,
             });
             handles.push(paths);
             statement_roots.push(declaration.id());
@@ -381,8 +384,7 @@ impl Checker<'_, '_> {
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             reference.paths = reference.paths.with_aliases(&aliases);
             self.body.reference_origins[target.binding.0 as usize] = Places::default();
-            self.body
-                .record_reference_origins(target.binding, &reference.paths);
+            self.body.record_reference(target.binding, reference);
         }
         // Each target's aliases as the header relates them: a body that
         // rebinds a target's reference leaves the writes it made through the
@@ -398,6 +400,11 @@ impl Checker<'_, '_> {
         self.body.held_atomic_node = Some(node_path.clone());
         let held_call_start = self.body.held_calls.len();
         let held_write_start = self.body.held_writes.len();
+        let keys = if draft {
+            state_parts::watch_keys(&mut block_bindings)
+        } else {
+            Vec::new()
+        };
         let checked = self.check_atomic_parts(context, node, &mut block_bindings, counters, scope);
         self.body.atomic_depth -= 1;
         self.body.held_atomic_roots.clear();
@@ -408,6 +415,7 @@ impl Checker<'_, '_> {
         self.check_held_protection(&held_writes, &block_bindings, &held_calls)?;
         self.body.held_calls.truncate(held_call_start);
         self.body.held_writes.truncate(held_write_start);
+        let keys = state_parts::unchanged_keys(keys, &checked.statements, &mut block_bindings);
         let named_bindings = self.atomic_part_mentions(node)?;
         for ((((target, place), aliases), declaration), watch) in targets
             .iter_mut()
@@ -466,6 +474,15 @@ impl Checker<'_, '_> {
                 target.rebound =
                     crate::semantic::model::first_rebinding(&checked.statements, target.binding)
                         .cloned();
+                let effects = std::iter::once(&checked.effects).chain(guard.iter().map(|g| &g.1));
+                target.parts = Some(Box::new(self.state_parts(
+                    target,
+                    declaration.id(),
+                    &checked.statements,
+                    &held_writes,
+                    effects,
+                    keys.clone(),
+                )?));
             }
         }
         for set in std::iter::once(&mut checked.effects).chain(guard.iter_mut().map(|g| &mut g.1)) {
@@ -573,8 +590,7 @@ impl Checker<'_, '_> {
             self.types.places.one(&ResolvedPlace::binding(binding)),
             None,
         );
-        self.body
-            .record_reference_origins(binding, &reference.paths);
+        self.body.record_reference(binding, &reference);
         self.body.note_anchor(binding, declaration.id());
         bindings.insert(
             declaration.id(),

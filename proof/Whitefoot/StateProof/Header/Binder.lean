@@ -427,7 +427,7 @@ theorem not_summarized {st : State σ} {h : HeaderInfo} {v : SValuation} {a : Ar
     all_goals first
       | (cases h1; done)
       | (simp only [Bool.and_false, Bool.false_eq_true] at h1; done)
-      | (simp only [targetAt_owned, Bool.not_false, not_true_eq_false] at *; done)
+      | (simp only [Bool.not_false, not_true_eq_false] at *; done)
 
 /-- An iteration keeps the content of an endpoint, whose root no step of the
 loop writes and no summary gives. -/
