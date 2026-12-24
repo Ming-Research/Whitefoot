@@ -285,6 +285,29 @@ The joins' work over the programs, "first" (run 51557241682) and "one each, or k
 
 No obligation of the three programs changes under any reading (run 51548605555).
 
+The first binding that held an old value is the first declared. The checker
+ordered them by the numbers of their roots, which follow first use: a
+reference passed to a call numbers every binding it may name, one declared
+later among them. `q_named_before_declared_k2` in `kernel_derive/probes.rs` was
+refused for it (run 51562764279). Ordered by declaration, the three programs
+give the same obligations, loops and work (run 51561064840).
+
+## Bindings with different old values that become one value
+
+Where `a` held x and `b` held y, and one branch gives both p and the other both
+q, the joined value is one, and the join read the old value of the first
+binding alone. It recorded nothing of `b` and y, so `y + y <= b + f` over two
+such joins was refused (REL-6, run 51562768352), though STATE-4 bounds each
+place. Now the join keeps every old value the places held, and a form says
+which of them its joined value stands for. `v - x` can be the transition form of
+`a` and a state form of `b`, and the two are kept apart, so that the
+second does not take the place of the first.
+
+One join of 4, 8 and 16 such bindings stays under five times the work per
+doubling (`q-meeting`, run 51562763881). In the three programs only Snowghost has
+such joins: 30,651 to 30,655 forms, 60,889 to 60,897 theory calls, 700,753 to
+700,783 literals. No obligation and no loop changes (run 51562767779).
+
 ## A loop with `apart`
 
 `08-scatter-slices` still stops as unsupported (`RangeOrdinaryGoal`) under both rule
