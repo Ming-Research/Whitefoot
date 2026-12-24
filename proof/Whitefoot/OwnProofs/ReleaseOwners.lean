@@ -2889,9 +2889,9 @@ private theorem valid_start (R : Realized C P Ty) : Valid R (Machine.start R.cod
 
 private theorem valid_reached (row : RowEventsAgree) (frames : R.ReachableFrames)
     (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m) : Valid R m := by
-  refine reaches_invariant (Valid R) (valid_start R) ?_ hr.2.2.1
-  intro y y' src hy ih step
-  have reached : R.Reached y := ⟨hr.1, hr.2.1, hy, hr.2.2.2⟩
+  refine hr.invariant (Valid R) (valid_start R) ?_
+  intro y y' src reached _ ih step
+  have hy := reached.2.2.1
   obtain ⟨shape, _, own⟩ := reached_inv1 hr.1 hy
   have inv := FrameStep.inv_reaches hy (FrameStep.inv_start R.code)
   cases src

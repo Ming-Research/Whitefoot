@@ -418,7 +418,7 @@ private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: f
 private theorem last_agrees {results : List Owned} (h : R.StepFrom m s st m') (hp : st.pending = [])
     (hm : st.mode = .run) (hs : st.frames = [f]) (hr : R.result m st f = .ok store evs (.ret results)) :
     R.AllAgree m' := by
-  refine ⟨ExitHistory.recording (RowControl.next_reached h), fun live => ?_⟩
+  refine ⟨ExitHistory.recording h.next_reached, fun live => ?_⟩
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom h hp hm hs hr
   obtain ⟨X, strands, id, stack, _⟩ := StepShares.last_return step live
   rw [Machine.afterRow_strands] at strands
@@ -458,7 +458,7 @@ theorem returnAgrees : ReturnAgrees := by
     let d : RowDone C P Ty := RowStepContext.done
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
         reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
-        shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2 }
+        shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
     have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
     have clean : Reachability.Clean store := by
       have exec := hr
@@ -477,7 +477,7 @@ theorem returnAgrees : ReturnAgrees := by
       · exact (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m) (x := dropped d) (y := m')
           stored trace [] g fs fun _ _ => rfl).mp older
     · obtain ⟨t, v', result, eq, fit, fi, k, next, bg, nodeg, prev, sid, caller, site, post, events, entry, args,
-        pointg, edge, bodyg, atNodeg, runs, pointSite, act, res, kept, kind⟩ := h.received hp hm hs hr point body saved
+        pointg, edge, bodyg, atNodeg, called, runs, pointSite, act, res, kept, kind⟩ := h.received hp hm hs hr point body saved
       obtain rfl := (List.cons.inj eq).1
       have wf' := reachableWellFormed C P R.code R.env m' (reach.2.2.1.tail (s := .strand st.id) h.2.2.2.1)
       obtain ⟨head, older⟩ := result_agrees (d := d) (m' := m') hs rfl before clean.1 (clean.drop f.act).1 wf'.2.1
@@ -491,7 +491,7 @@ theorem returnAgrees : ReturnAgrees := by
           obtain rfl := Option.some.inj body'
           rcases kind with ⟨as, ws, name, last, _, rfl⟩ | ⟨p, as, ws, last, _⟩
           · exact .inr (.inl ⟨name, rfl, fun _ => reach.result_live bodyg atNodeg edge last state'⟩)
-          · exact site_source reach runs pointSite bodyg atNodeg edge act res kept last state' entries)
+          · exact site_source called runs pointSite bodyg atNodeg edge act res kept last state' entries)
       exact resumed h hs found rfl hp none head older
 
 end Kernel

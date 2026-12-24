@@ -49,8 +49,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have shares := hfrom.2.2.2.2.1
   have run := running_of hfrom hp hm hfr
   have sid := ExitOthers.strand_id hs
-  have reached : R.Reached m' :=
-    ⟨reach.1, reach.2.1, Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1, reach.2.2.2⟩
+  have reached := hfrom.next_reached
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have stored := call_store step
   have strands := Strands.call_strands step
@@ -73,7 +72,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     rw [last] at eq
     rw [Option.some.inj eq] at calls
     simp [Ev.callee] at calls
-  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   have outside : StackOrder.ArgumentsOutside A args := by
     rw [actEq]
     exact StackOrder.arguments row.toRowRun
@@ -85,7 +84,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have quiet : node.evs.any Ev.isTailCall = false := quiet
   have refs : ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧
       v.sel? = some z ∧ RowEdit.selectionTyped R.tc store (R.rootTy st.frames store) t z = true := refs
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
     (at'.unbegun fun _ _ _ eq => by cases eq)
   have top := StateRuns.top_frame reach run
   have fid : f.act.1 = s :=
