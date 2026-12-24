@@ -15,7 +15,7 @@ A by-value argument adds the consumption of its place for a `move`, or a read of
 - rejected: an agent proposed leaving by-value arguments out of the comparison, since nothing about them is in the row; the owner rejected it, because moving out of a place that a second argument also reaches is the same interference as two writes.
 
 ### decision contract-reads-join-the-comparison
-Each place a callee's contract reads through a reference parameter joins the call's comparison as a read by that argument, while staying erased proof syntax outside the runtime row.
+Each place the callee's contract reads through a reference parameter joins the comparison of a call other than an exchange, as a read by that argument, and stays erased proof syntax outside the row.
 - rejected: an agent proposed dropping the assumption that reference parameters are separate roots and killing facts on every parameter that may overlap; the owner rejected it, because that weakens every helper with two reference parameters of one type, even when callers pass separate objects.
 
 ### decision argument-key-sets-join-the-comparison
