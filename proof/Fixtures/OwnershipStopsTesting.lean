@@ -192,31 +192,32 @@ def assignsAtSubscript (moved : String) : Lowered :=
           nd [retStatus 0] []] }] }
 
 /-- A map's entry updated by a function that returns `v`. -/
-def updatesEntry (v : Owned) : Lowered :=
+def updatesEntry (v : Owned) (e : T := "u64") : Lowered :=
   { prog := [
       { result := some "Status",
-        locals := [("m", "Map<u64>", .own)],
+        locals := [("m", s!"Map<{e}>", .own)],
         nodes := [
           nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
           nd [.update (at_ "m" [.key 0]) 1 [] []] [2],
           nd [.scopeExit [["m"]]] [3],
           nd [retStatus 0] []] },
-      { params := [("x", "Opt<u64>", .own)], result := some "Opt<u64>",
-        nodes := [nd [.ret (some (.leaf (lit v))) none] []] }] }
+      { params := [("x", s!"Opt<{e}>", .own)], result := some s!"Opt<{e}>",
+        nodes := [nd [.scopeExit [["x"]]] [1], nd [.ret (some (.leaf (lit v))) none] []] }] }
 
 /-- A map's entry assigned `v`. -/
-def assignsEntry (v : Owned) : Lowered :=
+def assignsEntry (v : Owned) (e : T := "u64") : Lowered :=
   { prog := [
       { result := some "Status",
-        locals := [("m", "Map<u64>", .own)],
+        locals := [("m", s!"Map<{e}>", .own)],
         nodes := [
           nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
           nd [.assign (at_ "m" [.key 0]) (.leaf (lit v)), .scopeExit []] [2],
           nd [.scopeExit [["m"]]] [3],
           nd [retStatus 0] []] }] }
 
-#eval IO.println s!"Probe {[updatesEntry, assignsEntry].map fun f => [false, true].map fun heap =>
-  let L := f (.agg heap 1 (.full (u 5) .nil))
+#eval IO.println s!"Probe {[updatesEntry, assignsEntry].map fun f =>
+  [f (.agg false 1 (.full (u 5) .nil)), f (.agg true 1 (.full (u 5) .nil)),
+   f (.agg false 1 (.full (u 5) .nil)) "Three", f (.agg false 2 (.full (u 5) .nil)) "Three"].map fun L =>
   ((OwnStops.stop L).map fun (w, s) => (w, reprStr s, reprStr (siteGroup s w)), missed L)}"
 
 def suspects : List (String × Lowered) :=

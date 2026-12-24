@@ -173,6 +173,8 @@ def rows : List TRow := [
   { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
   { name := "Opt<u64>", copy := true, variants := [[], ["u64"]] },
+  { name := "Opt<Three>", copy := true, variants := [[], ["u64"], ["u64"]] },
+  { name := "Map<Three>", elem := some "Opt<Three>", releaseAction := true, keyed := true },
   { name := "Map<u64>", elem := some "Opt<u64>", releaseAction := true, keyed := true },
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
