@@ -194,15 +194,15 @@ theorem Tree.holder (tree : Tree u) : ∀ (n : Nat) (st : Strand P), st.id.lengt
 /-- What the step that ends an execution leaves of the machine `u` it is taken
 from: every strand, and the store or what a row of a running strand made of
 it. -/
-def EndKeeps (c : C) (env : Env) (u m : Machine P) : Prop :=
+def EndKeeps (c : C) (env : Env) (src : StepSource) (u m : Machine P) : Prop :=
   m.strands = u.strands ∧ (m.store = u.store ∨
     ∃ (st : Strand P) (f : Frame P) (fs : List (Frame P)) (evs : List RowEvent) (ctl : Control P),
-      stepBy c env u st.id = some m ∧ u.strand? st.id = some st ∧ st.pending = [] ∧ st.mode = .run ∧
-      st.frames = f :: fs ∧
+      src = .strand st.id ∧ stepBy c env u st.id = some m ∧ u.strand? st.id = some st ∧ st.pending = [] ∧
+      st.mode = .run ∧ st.frames = f :: fs ∧
       execRow st.reach (Code.rowAt c f.point f.act) u.store [] = .ok m.store evs ctl)
 
 theorem endKeeps {src : StepSource} (step : stepAt c env u src = some m) (running : u.ended = none)
-    (ended : m.ended ≠ none) : EndKeeps c env u m := by
+    (ended : m.ended ≠ none) : EndKeeps c env src u m := by
   rcases endsOnlyByItsSource C P c env u m src step running ended with
     rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
   · refine ⟨HeldLive.terminateStrands step, .inl ?_⟩
@@ -220,7 +220,7 @@ theorem endKeeps {src : StepSource} (step : stepAt c env u src = some m) (runnin
     cases exec'
     suffices kept : m₂.strands = u.strands ∧ m₂.store = store by
       have stored : m.store = store := by rw [eq]; exact kept.2
-      refine ⟨by rw [eq]; exact kept.1, .inr ⟨st, f, fs, evs, ctl, by rw [id]; exact step,
+      refine ⟨by rw [eq]; exact kept.1, .inr ⟨st, f, fs, evs, ctl, by rw [id], by rw [id]; exact step,
         by rw [id]; exact look, pending, mode, frames, by rw [stored]; exact exec⟩⟩
     have strands := ReplaySteps.rowMachine_strands u st.id store evs
     have stores := ReplaySteps.rowMachine_store u st.id store evs
@@ -395,7 +395,7 @@ theorem referencesStayInContext : ReferencesStayInContext := by
       ⟨before, .refl _⟩
     obtain ⟨strands, stores⟩ := endKeeps last running (by rw [ended]; exact Option.some_ne_none v)
     refine stays strands ?_ state.strands x context
-    rcases stores with same | ⟨st, f, fs, evs, ctl, step, look, pending, mode, frames, exec⟩
+    rcases stores with same | ⟨st, f, fs, evs, ctl, _, step, look, pending, mode, frames, exec⟩
     · rw [same]
       exact state.refs
     · have mem := List.mem_of_find?_eq_some look
