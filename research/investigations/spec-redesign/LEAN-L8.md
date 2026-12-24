@@ -470,6 +470,28 @@ Their premises on the derivation, statement by statement:
   call and the callee's at its exits, and the hand-offs above name what
   gives each.
 
+Three assumptions that these statements share are stronger since #1205:
+- `WriteGives` asks that a written value exists. `ActTaken` asks it of a write
+  to a place and of a write through a reference, so `WriteKeepsCovered`,
+  `EdgeActsCovered` and every statement over `SymRun` assume it. A real write
+  meets it: the machine's write row carries the value it stores (`Row.write`
+  in `Step.lean`, whose `execRow` puts `some v`), and an operand that holds no
+  value stops the row at its read, before the write. Only a consumption
+  leaves none, and it is a write kind of its own. The match of a row with its
+  acts, part of `Describes`, gives it (#1881).
+- `ReadUse.available` asks, of a read that selects no referent, that a name
+  whose type has no referent holds an owned value. It reaches the entry's
+  premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
+  `ReadSources` and `CallReadSources`. A content of such a type is an owned
+  value [TYPE-12], so it follows where the frame's contents have their types;
+  #1881 owes it with the rest of `ReadUse.available`.
+- `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
+  questions that name a loop head's identities. `localValuesSound` gives the
+  first from `StateLaws`, well-formed states at the running arrivals and the
+  folded constants. `headAnswersAgree` gives the second from the identities'
+  integers (`identityVal`) and the length of the described range, which come
+  with the map between the two views (#1877).
+
 `ExitDerivedGivesReturn` takes what a real exit gives: the exit's state
 covers the arrival at the exit, the valuation keeps the activation's entry
 (`EntryKept`: each parameter's entry version holds what the entry store
@@ -4516,7 +4538,7 @@ than the interval theory the fixtures used before it.
   soundness takes `FrameSources`. At an arrival the state covers it is
   `ReadSources` (`frameSources_of_covers`). A header's two batches take it in
   `SymRun` and `HeaderArrival`, a local invariant had it already, and an exit
-  takes `ExitSources`. #1838 supplies it to a run.
+  takes `ExitSources`. The induction along a run (#1881) owes it.
 - **The stores hold the constants as folded.** A state computes with the
   folded value of a named constant, so a contradictory state can cover an
   arrival whose store holds another (`FoldedConst`). `storesFold_of_run`
@@ -4541,8 +4563,8 @@ the input's facts state: where one input bounds a capacity through the cell of
 its length alone, the join records a bound only with this reading (`Capacity` in
 `Fixtures/DerivedObligations.lean`). `MeasuresCover` proves that this
 keeps the state well formed and each covered arrival covered, where each
-value measured has its type (`MeasuresTyped`). That premise is owed to #1838,
-which composes the runs.
+value measured has its type (`MeasuresTyped`). The induction along a run
+(#1881) owes that premise.
 
 A problem adds the same facts for the measures its own goal names
 (`measureClosure`), under the condition that the measure has a value.

@@ -135,13 +135,6 @@ theorem walk_ty {idx : String → Option Int} : ∀ (path : SPath) (w : Owned) (
 
 /-! ## Stand-ins -/
 
-theorem defaultHeld_owned {ty : σ.Ty} {h : Held} (hd : defaultHeld σ ty = some h) : ∃ w, h = .owned w := by
-  unfold defaultHeld at hd
-  split at hd
-  · cases hd; exact ⟨_, rfl⟩
-  · cases hd; exact ⟨_, rfl⟩
-  · cases hd
-
 /-- At a type with a stand-in, a content in the type's range is an owned
 value. -/
 theorem owned_of_default {ty : σ.Ty} {h : Held} (hd : (defaultHeld σ ty).isSome = true)
@@ -324,10 +317,6 @@ structure Below (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M 
 
 theorem below_interp (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held)) :
     Below E f v M (E.interp f v M) := ⟨rfl, rfl, fun _ _ => rfl⟩
-
-theorem key_lt {k : Key} {a : Der.Atom} (h : E.key k = .ok a) : a < E.keys.length := by
-  have h1 := key_ok h
-  exact (List.getElem?_eq_some_iff.1 h1).1
 
 /-- A list's atom has its key's value. -/
 theorem Base.key_at (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {M : List (String × Option Held)}

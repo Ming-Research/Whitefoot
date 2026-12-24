@@ -15224,8 +15224,9 @@ What `CapturesKept` still asks and no statement gives:
 - its form: `val` is a function of the machine and the frame, where these
   statements speak of the arrivals of a run.
 
-#762 reads both views from one source, and #1838 owes the map between them
-and each premise with no source. The run harness (`arriveSyms`) still chooses
+#762 reads both views from one source. #1877 owes the map between them and
+that they describe the same targets, and #1225's rows owe the symbols of
+formations. No open item names the second and third points yet. The run harness (`arriveSyms`) still chooses
 the identities' values by search, since it runs chapter 7's view with no
 state beside it.
 

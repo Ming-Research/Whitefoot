@@ -220,7 +220,7 @@ def HeadDescriptionSelects : Prop :=
 /-- What a run's arrivals take of the code's states: each point a run reaches
 has a state, which is well formed, and the acts, joins and calls of each edge are formed in the
 states they are applied to. `CodeFormed` checks these at the points a run
-passes; #1838 composes them. -/
+passes; the induction along a run (#1881) gives them. -/
 structure TransfersFormed {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop where
   state : ∀ p a ins, SymRun σ c derives p a ins → ∃ st, stateAt c derives p = some st ∧ st.WellFormed = true

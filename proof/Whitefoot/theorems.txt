@@ -165,7 +165,7 @@ StoreChangeKeepsCovered L8 proved storeChangeKeepsCovered
 WriteKeepsCovered L8 proved writeKeepsCovered
 
 # #1205 StateProof/Measures.lean: the measures a state's relations read become
-# values of the state, for the composition of the runs (#1838)
+# values of the state, for the induction along a run (#1881)
 MeasuresCover L8 proved measuresCover
 
 # #1688 StateProof/ReadMap.lean

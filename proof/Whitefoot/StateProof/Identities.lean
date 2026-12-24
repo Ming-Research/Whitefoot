@@ -349,8 +349,6 @@ section Selector
 
 variable {U : Type} {tc : TypeCells U} {s : Store} {b : Place} {ty : U} {get : String → Option Held} {held : Held}
 
-theorem sym_one : ((1 : Sym) = 0) = False := eq_false (by decide)
-
 theorem guard_true [Decidable True] : (guard True : Option Unit) = some () := ite_eq_left trivial
 
 theorem guard_false [Decidable False] : (guard False : Option Unit) = none := ite_eq_right id

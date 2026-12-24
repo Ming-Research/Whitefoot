@@ -109,10 +109,11 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   targets. It is still owed for the symbols a formation captures
   (`Sym.at`), which need that the lowering gives each formation its own; for
   the paths a summary holds no separate offsets of, a cover's and those
-  below a captured range or a whole parameter's; and as a function of the
-  machine and the frame, where those statements speak of a run. #762 reads
-  both views from one source, and #1838 owes the map between them and each
-  premise with no source.
+  below a captured range, a captured element or a whole parameter's; and as a
+  function of the machine and the frame, where those statements speak of a
+  run. #762 reads both views from one source, #1877 owes the map between them
+  and that they describe the same targets, and #1225 the symbols of
+  formations. No item names the other two parts yet.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads and #1877 connects).
@@ -208,8 +209,11 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   that the reads of an entry's clauses are available in the entry's frame
   (`ReadUse.available`), that each reference a loop's invariants or a local
   invariant read through points where the state records (`ReadSources`), and
-  where each return selects its value from (`ReturnSelectionSource`), which
-  no statement gives yet (#1881).
+  each that an exit's clauses read through (`ExitSources`), that each value
+  whose measure a relation of the state reads has its type (`MeasuresTyped`),
+  that each write leaves a value (`WriteGives`), and where each return
+  selects its value from (`ReturnSelectionSource`). No statement gives these
+  yet; they belong to the induction along a run (#1881).
 - `stops`: where every ready strand is covered, each applied row's domain
   and each subscript's bound holds, since acceptance derived its obligation
   (parts L5 and L8, #1881). -/

@@ -372,10 +372,6 @@ theorem Env.val_key {E : Env σ} (ho : keysOrdered E.keys = true) (f : RelFrame 
   rw [List.length_nil, Nat.zero_add] at h1
   exact h1
 
-theorem Env.val_ok {E : Env σ} (ho : keysOrdered E.keys = true) (f : RelFrame σ.toRelSetting) (v : SValuation)
-    (M : List (String × Option Held)) {k : Key} {a : Der.Atom} (h : E.key k = .ok a) :
-    E.val f v M a = keyVal E f v M (E.val f v M) k := E.val_key ho f v M (key_ok h)
-
 theorem Env.mem_ok {E : Env σ} (v : SValuation) (M : List (String × Option Held)) {k : VerKey} {n : Nat}
     (h : E.ver k = .ok n) : E.versMem v M n = verMem E v M k := by
   unfold Env.versMem

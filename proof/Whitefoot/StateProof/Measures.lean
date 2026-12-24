@@ -148,8 +148,8 @@ theorem measureNode_content {T : State σ} (w : WF T) {v : SValuation} {k y m : 
 
 /-- Each value whose measure a fact with no condition reads has a content of
 its type, where it has one. It is part of what `NewNodesTaken` asks of a step
-that reads the measure, and #1838, which composes the runs, supplies it from
-the stores' types. -/
+that reads the measure, and the induction along a run (#1881) supplies it
+from the stores' types. -/
 def MeasuresTyped (σ : StateSetting) (st : State σ) (v : SValuation) : Prop :=
   ∀ p, PlainlyRead st p → ∀ n ∈ st.nodes, n.name = p.1 → ∀ c,
     contentIn (evalAll σ v st) n.name = some (.owned c) → σ.typed c n.ty = true
