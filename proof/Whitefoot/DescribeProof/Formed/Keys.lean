@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
+import Std.Data.String.ToNat
 
 /-!
 # What a function's points are named by
@@ -40,13 +41,11 @@ theorem same_of_nodup_map {α β : Type} {g : α → β} : ∀ {l : List α}, (l
   | [], _, _, h, _, _, _ => by cases h
   | x :: rest, nodup, a, ha, b, hb, same => by
     rw [List.map_cons, List.nodup_cons] at nodup
-    rcases List.mem_cons.1 ha with rfl | ha
-    · rcases List.mem_cons.1 hb with rfl | hb
-      · rfl
-      · exact absurd (List.mem_map.2 ⟨b, hb, same.symm⟩) nodup.1
-    · rcases List.mem_cons.1 hb with rfl | hb
-      · exact absurd (List.mem_map.2 ⟨a, ha, same⟩) nodup.1
-      · exact same_of_nodup_map nodup.2 a ha b hb same
+    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
+    · rw [ha, hb]
+    · exact absurd (List.mem_map.2 ⟨b, hb, by rw [← same, ha]⟩) nodup.1
+    · exact absurd (List.mem_map.2 ⟨a, ha, by rw [same, hb]⟩) nodup.1
+    · exact same_of_nodup_map nodup.2 a ha b hb same
 
 theorem nodup_erased {α : Type} [BEq α] [LawfulBEq α] : ∀ (n : Nat) (l : List α), l.length ≤ n →
     l.eraseDups.Nodup
@@ -196,7 +195,9 @@ theorem positionsIn_nodup : ∀ (fuel : Nat) (ss : List Tree) (b : SPos), (posit
         obtain ⟨j', t', eq'⟩ := positionsIn_mem fuel blk' _ x hy
         rw [eq] at eq'
         simp only [List.append_assoc, List.cons_append, List.nil_append] at eq'
-        exact (List.cons.inj (List.append_cancel_left (List.append_cancel_left eq'))).1
+        have tails := List.append_cancel_left eq'
+      simp only [List.cons.injEq] at tails
+      exact tails.2.1
     · have starts : ∀ (i : Nat) (s : Tree), x ∈ ((b ++ [i]) ::
           ((List.range (blocksOf s).length).zip (blocksOf s)).flatMap
             fun (k, blk) => positionsIn fuel blk (b ++ [i] ++ [k])) → ∃ t, x = b ++ i :: t := by
@@ -211,19 +212,19 @@ theorem positionsIn_nodup : ∀ (fuel : Nat) (ss : List Tree) (b : SPos), (posit
       rw [eq] at eq'
       exact (List.cons.inj (List.append_cancel_left eq')).1
 
-theorem stmtPhases_nodup (f : SourceFn) (pos : SPos) : (stmtPhases f pos).Nodup := by
-  unfold stmtPhases
-  simp only
-  generalize (match (stmtAt f.body pos).map (·.stmt) with
-    | some s => if s.prod == "return_stmt" then (s.kids.filter (·.prod == "expr")).length else 0
-    | none => 0) = n
+theorem phases_nodup (n : Nat) : (List.range 18 ++ (List.range (2 * n)).map (20 + ·)).Nodup := by
   rw [List.nodup_append]
   refine ⟨List.nodup_range, ?_, fun x hx y hy same => ?_⟩
   · rw [List.Nodup, List.pairwise_map]
-    exact (List.nodup_range (n := 2 * n)).imp fun ne same => ne (by omega)
+    exact List.Pairwise.imp (fun {a b} (ne : a ≠ b) (same : 20 + a = 20 + b) => ne (by omega))
+      (List.nodup_range (n := 2 * n))
   · obtain ⟨z, _, rfl⟩ := List.mem_map.1 hy
     have := List.mem_range.1 hx
     omega
+
+theorem stmtPhases_nodup (f : SourceFn) (pos : SPos) : (stmtPhases f pos).Nodup := by
+  unfold stmtPhases
+  exact phases_nodup _
 
 /-- The points a function's edges are taken from. -/
 def fnPoints (f : SourceFn) : List SourcePt :=

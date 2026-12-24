@@ -1056,6 +1056,10 @@ import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.DescribeStatements
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Formed.Arrivals
+import Whitefoot.DescribeProof.Formed.Edges
+import Whitefoot.DescribeProof.Formed.Order
+import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
 import Whitefoot.TypeProof.PreludeSignatures
 
