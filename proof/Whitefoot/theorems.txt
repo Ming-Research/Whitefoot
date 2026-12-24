@@ -1049,6 +1049,20 @@ ReleasedExactlyOnce L4 open
 # (framesAgree_of_agreeing, OwnProofs/SharesReached.lean)
 FramesAgree L4 open
 
+# #1878 OwnProofs/Stops.lean: the groups of chapter 7's stuck reasons.
+# ownershipStepsProgress_of gives OwnershipStepsProgress from the three open
+# groups, the rows (#1893), the handles (#1894) and the releases (#1895).
+RowStopsExcluded L4 open
+HandleStopsExcluded L4 open
+ReleaseStopsExcluded L4 open
+MachineStopsExcluded L4 proved machineStopsExcluded
+# #1876 OwnProofs/HostStops.lean: the places the host's values land in.
+HostStopsExcluded L4 proved hostStopsExcluded
+UnadmittedStopsExcluded L4 proved unadmittedStopsExcluded
+OwnershipStepsProgress L4 open
+# OwnProofs/FirstAccess.lean: firstAccessesDefined takes FramesAgree.
+FirstAccessesDefined L4 open
+
 # #798 DerivationProof/Solve.lean
 DerSolveEqsExact L9 proved derSolveEqsExact
 DerSolveExact L9 proved derSolveExact

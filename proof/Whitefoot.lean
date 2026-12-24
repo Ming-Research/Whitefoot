@@ -963,6 +963,14 @@ import Whitefoot.TypeProof.ViewSources
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 import Whitefoot.StuckOwners
+import Whitefoot.Attempts
+import Whitefoot.StopStatements
+import Whitefoot.OwnProofs.AttemptsRealized
+import Whitefoot.OwnProofs.TransferArguments
+import Whitefoot.OwnProofs.FirstAccess
+import Whitefoot.OwnProofs.ObjectWalks
+import Whitefoot.OwnProofs.Stops
+import Whitefoot.OwnProofs.HostStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine

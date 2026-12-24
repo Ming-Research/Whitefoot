@@ -1166,6 +1166,15 @@ private theorem entry_inj {x y : String} (h : entryName x = entryName y) : x = y
 theorem arg_inj {i j : Nat} (h : tempName "arg" i = tempName "arg" j) : i = j :=
   Nat.repr_inj.mp ((String.append_right_inj ("$" ++ "arg")).mp h)
 
+/-- The binding of a discarded result is no argument temporary. -/
+theorem discarded_ne_arg (i : Nat) : "%spawn-result" ≠ tempName "arg" i := by
+  intro eq
+  have h := congrArg (fun x : String => x.toList[0]?) eq
+  change _ = ("$" ++ "arg" ++ toString i).toList[0]? at h
+  simp only [String.toList_append, show "$".toList = ['$'] by decide,
+    show "%spawn-result".toList[0]? = some '%' by decide] at h
+  cases h
+
 /-- The character immediately after the reserved prefix distinguishes
 the four classes independently of number or parameter spelling. -/
 private def tag (x : String) := x.toList[1]?
