@@ -65,3 +65,26 @@ fn a_head_is_not_bounded_by_the_capacity_of_a_later_ring() {
     accepts("<=", &probe("", head));
     rejects("<=", &probe(head, ""), "REL-6");
 }
+
+/// [TYPE-12, STATE-4] past two joins a page count is still bounded through the
+/// length of each value passed, and a ring's head through the capacity, though
+/// no input says anything else of either.
+#[test]
+fn a_count_and_a_head_are_bounded_over_two_joins_by_the_measure_beside_them() {
+    let probe = |held: &str, built: &str, known: &str, asked: &str, last: &str| {
+        let arms = |one: &str, other: &str| {
+            format!("    let inner = if flag {{\n      give make(count: {one});\n    }} else {{\n      give make(count: {other});\n    }}\n    give move inner;\n")
+        };
+        format!(
+            "fn make(count: u64) -> result: Box<{held}> pure contract {{\n  ensures result.inner.{known} <= count;\n}} {{\n  return {built};\n}}\n\nfn probe(flag: Bool, other: Bool, count: u64) -> result: Box<{held}> pure contract {{\n  requires count <= 8_u64;\n  ensures result.inner.{asked} <= count;\n}} {{\n  let past = count + 1_u64;\n  let selected = if other {{\n{}  }} else {{\n{}  }}\n  return move selected;\n}}\n",
+            arms("count", "count"),
+            arms("count", last)
+        )
+    };
+    let paged = |last| probe("Paged<u64>", "box_paged_new::<u64>(capacity: count)", "len", "pages.len", last);
+    let ring = |last| probe("Ring<u64>", "box_ring_new::<u64>(capacity: count)", "cap", "head", last);
+    accepts("<=", &paged("count"));
+    accepts("<=", &ring("count"));
+    rejects("<=", &paged("past"), "REL-6");
+    rejects("<=", &ring("past"), "REL-6");
+}
