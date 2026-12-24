@@ -165,6 +165,10 @@ def failing (what : String) (first : Nat) (refused : List String) : Asked :=
   asked what "of(x: &u64, s: Sum) -> r: Sum writes(x)" ["ensures x^ <= 3_u64"]
     [s!"set x^ = {first}_u64;", "let v = propagate s;", "set x^ = 1_u64;", "return Ok(value: v);"] refused (decls := sumDecl)
 
+/-- `x <= 4` of each `u64`. -/
+def smallWord : List (Whitefoot.Ty × String × Stated) :=
+  [(.int .u64, "x", .rel (.cmp .le (.name "x") (.lit 64 false 4)))]
+
 def ends : List Asked := [
   asked "one of two ends above its bound" "of(a: u64) -> r: u64 pure" ["ensures r <= 3_u64"]
     ["if a >= 1_u64 {", "  return 9_u64;", "}", "return 1_u64;"] ["exit"],
@@ -191,15 +195,12 @@ def ends : List Asked := [
     (decls := pairOnly) (invariants := smallLeft),
   asked "a written referent left above its invariant" "of(p: &Pair) -> r: unit writes(p)" []
     ["set p^.left = 9_u64;", "return unit;"] ["exit"] (decls := pairOnly) (invariants := smallLeft),
-  -- The stand-in reads a field of a value only where a construction made the value.
-  asked "a written referent given a value at its invariant" "of(p: &Pair) -> r: unit writes(p)" []
-    ["set p^ = Pair(left: 3_u64, right: 2_u64);", "return unit;"] [] (decls := pairOnly) (invariants := smallLeft)]
+  asked "a written word left above its invariant" "of(x: &u64) -> r: unit writes(x)" []
+    ["set x^ = 9_u64;", "return unit;"] ["exit"] (invariants := smallWord),
+  asked "a written word left at its invariant" "of(x: &u64) -> r: unit writes(x)" []
+    ["set x^ = 4_u64;", "return unit;"] [] (invariants := smallWord)]
 
 /-! ## A shared object's state on each way out of the block [SHARE-2] -/
-
-/-- `x <= 4` of each `u64`. -/
-def smallWord : List (Whitefoot.Ty × String × Stated) :=
-  [(.int .u64, "x", .rel (.cmp .le (.name "x") (.lit 64 false 4)))]
 
 def leavings : List Asked := [
   asked "an object's state left above its bound by a return" "of(cell: Shared<u64>) -> r: u8 pure waits" []
