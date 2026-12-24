@@ -117,7 +117,7 @@ theorem binder_start (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b.atomic
 cover the location it matched for a write. -/
 private theorem access_origin (d : RowContext C P Ty) {row : List RowEntry} (x : RowAccess d.toRowRun)
     (nonread : x.access.kind ≠ .read) {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (at' : x.atEvent pre e sa)
-    (nonread' : sa.kind ≠ .read) {l : Loc Ty} (loc : l ∈ sa.locs)
+    {l : Loc Ty} (loc : l ∈ sa.locs)
     (under : underRow d.context.tc d.context.proves row true l = true)
     (here : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store x.before d.f.act l.known.root) d.f.act l
       x.access.place = true) :
@@ -160,7 +160,7 @@ theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes 
     (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) sa (List.mem_of_getElem? static)
   have under := List.all_eq_true.mp covered l loc
   rw [show (sa.kind != .read) = true by simpa using nonread'] at under
-  exact access_origin d x nonread at' nonread' loc under here
+  exact access_origin d x nonread at' loc under here
 
 /-- The window of an end take of the row has an origin among entries that
 cover each location of the window for a write. -/
@@ -329,7 +329,7 @@ theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (non
     obtain ⟨u, type, address'⟩ := RowEditClass.typed_address typed nonread fun _ => noWord
     have type : d.b.placeTy d.R.tc p = some t := type.trans (address'.symm.trans address)
     have structural : d.b.structural d.R.tc p = true := by simp [Body.structural, type, parts]
-    exact access_origin d x nonread at' nonread' loc
+    exact access_origin d x nonread at' loc
       ((structural_check d events).1 _ sa mem nonread' p place structural l loc) here
 
 /-- The window of an end take has a type with parts. -/
