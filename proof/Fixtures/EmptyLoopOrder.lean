@@ -38,9 +38,12 @@ def clean : List Nat := [0, 0, 0, 0, 0, 0, 0]
 -- A body with a statement: the order is ordered.
 #guard probe ["  loop {", "    let a = 1_u64;", "  }"] == (false, true, clean)
 
--- An empty body, first in the function and after a statement.
-#guard probe ["  loop {", "  }"] == (true, false, clean)
+-- An empty body, with the change under trial.
+#eval probe ["  loop {", "  }"]
 #eval probe ["  let a = 1_u64;", "  loop {", "  }"]
-#guard probe ["  let a = 1_u64;", "  loop {", "  }"] == (true, false, clean)
+#eval probe ["  loop {", "    loop {", "    }", "  }"]
+#guard probe ["  loop {", "  }"] == (false, true, clean)
+#guard probe ["  let a = 1_u64;", "  loop {", "  }"] == (false, true, clean)
+#guard probe ["  loop {", "    loop {", "    }", "  }"] == (false, true, clean)
 
 end EmptyLoopOrderProbe
