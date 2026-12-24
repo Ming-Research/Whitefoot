@@ -7,7 +7,7 @@ import Whitefoot.LayoutReports
 Every judgment of chapter 6, those of `Names.lean`, `Declarations.lean`,
 `Typing.lean` and `Generics.lean` and TYPE-9's, MSR-1's and CONST-2's of
 `Judgments.lean`, is a module judgment of part L13 at its stage of DIAG-4
-(`chapter6Judgments` in `ModuleInputs.lean`, which gives each only the
+(`chapter6Judgments` in `ExpansionLimit.lean`, which gives each only the
 module's own records and the interfaces it reaches), and the conditions judged at a concrete instance are
 the instance check of an entry's composition (`chapter6InstanceCheck`). A
 program's verdict is part L13's `check` with them, on the program whose
@@ -1092,7 +1092,7 @@ is fixed at instantiation, so the instance reads a mathematical constant.
 And TYPE-9 at the instance: a type argument takes every place its parameter
 takes in the instantiated function's signature and typed body. -/
 def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (typed : Program) (i : Inst) : List Rejection :=
-  -- As in chapter6Judgments (ModuleInputs.lean), look up and type the written declaration.
+  -- As in chapter6Judgments (ExpansionLimit.lean), look up and type the written declaration.
   -- Derived calls belong to the walk that selected this instance.
   let p := typed.untyped
   match L3.instanceScope pr l3 p i.fn with
