@@ -119,6 +119,13 @@ def Records (u u' : Machine P) (s : StrandId) : Prop :=
   ∃ x X : Strand P, u.strand? s = some x ∧ x.completed = false ∧ u'.strand? s = some X ∧
     Follows u x X ∧ ∀ y ∈ u'.strands, y ∈ u.strands ∨ y = X ∨ Arrived u u' x X y
 
+/-- Counting a step's effects changes no record, member or event. -/
+theorem Records.commits {u n : Machine P} {s : StrandId} (h : Records u n s) (es : List Effect) :
+    Records u (commit n es) s := by
+  obtain ⟨x, X, look, active, here, follows, all⟩ := h
+  exact ⟨x, X, look, active, here, follows, fun y hy =>
+    (all y hy).imp_right (Or.imp_right fun ar => ⟨ar.toBorn, ar.starts⟩)⟩
+
 /-! ## Records by identity -/
 
 section
@@ -474,7 +481,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
     (step : stepBy c env u s = some u') : Records u u' s := by
   obtain ⟨m₂, e, raw⟩ := stepBy_next step
   rw [ReplaySteps.commitOf step raw]
-  suffices records : Records u m₂ s from records
+  suffices records : Records u m₂ s from records.commits e
   obtain ⟨hend, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
   cases hp : x.pending with
   | cons p rest =>
@@ -683,7 +690,7 @@ theorem hostStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId
       rw [writePairs_strands hpairs, Machine.emit_strands]
     suffices records : Records u ((w.markHost u.trace.size).setStrand
         { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) }) s
-      from records
+      from records.commits [.host]
     exact Records.set found active same (Strands.setStrand_strands _ _)
       (Follows.idle ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ => rfl))
 
