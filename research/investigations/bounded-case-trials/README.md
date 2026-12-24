@@ -370,47 +370,54 @@ A near join's choice nested as well would prove one more function, Halo's
 `move_results` (`lib/halo/vm/calls.wf`, lines 55 and 58), which Firn builds
 too; #1751 found the same one.
 
-Counted again with main 96b61c460 merged in, whose joins also bound the parts
-of a value (run 51505071516, commit 320443f96). These are problems, not units;
-no level is unknown:
+Counted again after equalities of `Bool`s and computed `bnot` took their
+present form (run 51559372581, commit 62d275606, with main 3570f06ce merged
+in). These are problems, not units; no level is unknown:
 
 | Target | Proved at level 0, 1, 2, 3 |
 | --- | --- |
-| conformance | 9435, 95, 3, 0 |
-| draft cases and ledger, the ceiling cases included | 12956, 104, 5, 1 |
-| `tests/programs`, `wfgrep.wf` included | 5583, 5, 0, 0 |
+| conformance | 9713, 95, 3, 0 |
+| draft cases and ledger, the ceiling cases included | 13222, 105, 5, 1 |
+| `tests/programs`, `wfgrep.wf` included | 5599, 5, 0, 0 |
 | Firn | 11379, 0, 0, 0 |
 | Halo | 7032, 0, 0, 0 |
-| Snowghost | 16408, 17, 0, 0 |
+| Snowghost | 16409, 17, 0, 0 |
 
-The one at level 3 is the same case. Nested join choices would prove
-`move_results` in Firn and Halo as before, and one relation in each of two
-cases that came with that main, `state4-neg-a-payload-below-a-joined-count` and
+The one at level 3 is the same case. In the count before it (run 51505071516,
+commit 320443f96) nested join choices would prove `move_results` in Firn and
+Halo as before, and one relation in each of two
+cases that came with main 96b61c460, `state4-neg-a-payload-below-a-joined-count` and
 `state4-neg-a-payload-below-another-field-read-back`. The ledger's target for
-both is a rejection, which they get. The work below was not counted again.
+both is a rejection, which they get.
 
 No elimination that began with 50 inequalities or more grew beyond its own
-number; the most held at once was 212.
+number; the most held at once was 212 (run 51505071516).
 
 ### Work
 
-One judgment of each function's fact sources and permission. Main is its rule
-at commit 12e0aaaa9 (run 51366260697), built is run 51392969063 of commit
-81e2f6707. The two-round ceiling cases and `wfgrep.wf` are left out, since
-main did not finish the first in 3000 s.
+One judgment of each function's fact sources and permission, both sides in run
+51559372581 over the same programs and cases: main is the compiler of commit
+3570f06ce, built that of commit 62d275606. The two-round ceiling cases and
+`wfgrep.wf` are left out, since an earlier main did not finish the first in
+3000 s.
 
 | Target | Main: calls, literals | Built |
 | --- | --- | --- |
-| conformance | 41488, 1772432 | 44797, 657494 |
-| draft cases and ledger | 44652, 2234030 | 48265, 722492 |
-| `tests/programs` | 15491, 246967 | 12841, 175286 |
-| Firn | 20112, 550488 | 15592, 131270 |
-| Halo | 12451, 360514 | 10011, 89555 |
-| Snowghost | 91158, 11502551 | 78428, 992182 |
+| conformance | 44771, 1840999 | 47646, 684485 |
+| draft cases and ledger | 63795, 3289937 | 52639, 767865 |
+| `tests/programs` | 15473, 236229 | 12960, 174785 |
+| Firn | 26665, 1796190 | 16150, 144724 |
+| Halo | 12473, 375182 | 9965, 88952 |
+| Snowghost | 90821, 11565821 | 77951, 984432 |
 
-The built side's draft row also holds 791 decisions of cases this work added.
+Of 12042 functions, five answer otherwise than on main. The built rule proves
+one or two goals more in `mark` of `range5-pos-children-fresh-values`, which both
+suites hold, in `der1-pos-a-guarded-range-fact-after-one-arm-writes` and in
+`der1-pos-a-routed-postcondition-of-each-variant`. It leaves open the one goal of
+`der1-neg-four-distinct-values-in-three-need-a-third-trial`, written to be
+rejected at two levels.
 
-Calls grow on the first two targets, by 8% each, and literals fall everywhere.
+Calls grow on the conformance cases, by 6%, and literals fall everywhere.
 The growth is in three functions, which both suites hold: `cascade` of
 `range5-pos-level-cascade` (2043 calls on main, 6042 built),
 `range5-neg-parent-read-without-depth` (1987, 5958) and
