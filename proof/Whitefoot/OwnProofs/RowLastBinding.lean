@@ -798,10 +798,13 @@ theorem rowLastBinding_of (induct : RowSharingInduction) (present : RowFormedPla
 end Conclusion
 
 end RowLastBinding
-theorem access_valid {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {r : String}
-    (h : accessRejection c st p = none) (hh : holderOf c p = some r) :
+
+/-- The holder an accepted access goes through is a valid holder of the state. -/
+theorem access_valid {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {r : String} (h : accessRejection c st p = none) (hh : holderOf c p = some r) :
     ∃ g, st.holders.find? (·.name == r) = some g ∧ g.invalid = none := by
-  unfold accessRejection at h
+  replace h := access_placed h
+  unfold placeRejection at h
   split at h
   · cases h
   · rw [hh] at h
