@@ -26,6 +26,7 @@ mod requirement_subscripts;
 mod sources;
 mod type_invariants;
 mod variants;
+mod window_measures;
 
 use super::{check_under, compile_under};
 use crate::{
