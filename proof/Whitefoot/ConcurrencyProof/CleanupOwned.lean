@@ -28,7 +28,7 @@ namespace Kernel
 namespace OwnedCleanup
 
 open HandleCount (Unique put_count set_count unique_set put_root_value heldCount)
-open HeldLive (Alive Counted)
+open HeldLive (Alive)
 open ObjectPlaces (Target)
 open RootChanges
 open HandleSources (Standing Only)
@@ -184,7 +184,7 @@ value while the object lives and until the release of the root, and that
 release is owed by one strand at most, next, with this walk. -/
 structure Own (m : Machine P) (o : ObjId) (k : ObjKind) (walk : Owned → List ObjId) : Prop where
   known : KindIs m o k
-  walk : m.walk? o = some walk
+  gives : m.walk? o = some walk
   value : ∀ h, m.store.root? (k.root o) = some h → ∃ w, h = .owned w ∧ Good m k walk w
   present : Alive m o → m.store.root? (k.root o) ≠ none
   queued : ∀ t ∈ m.strands, Owes (k.root o) t.pending → m.store.root? (k.root o) ≠ none ∧
@@ -192,7 +192,8 @@ structure Own (m : Machine P) (o : ObjId) (k : ObjKind) (walk : Owned → List O
   single : ∀ t ∈ m.strands, ∀ t' ∈ m.strands, Owes (k.root o) t.pending → Owes (k.root o) t'.pending →
     t.id = t'.id
 
-theorem fair_none {ps : List Pending} (fair : Fair o m ps) (ne : k ≠ .shared) : ¬ Owes (k.root o) ps := by
+theorem fair_none {ps : List Pending} (fair : RootChanges.Fair o m ps) (ne : k ≠ .shared) :
+    ¬ Owes (k.root o) ps := by
   rintro ⟨p, w, mem, at_⟩
   exact fair.other p w mem (at_ ▸ target_root ne)
 
@@ -203,7 +204,7 @@ theorem Own.shift (own : Own m o k walk) (kinds : ∀ x q, KindIs m x q → Kind
     (alive : Alive n o → Alive m o)
     (queue : ∀ t ∈ n.strands, (∃ t₀ ∈ m.strands, t₀.id = t.id ∧ t₀.pending = t.pending) ∨
       ¬ Owes (k.root o) t.pending) : Own n o k walk := by
-  refine ⟨kinds _ _ own.known, same.trans own.walk, fun h at_ => ?_, fun live => ?_, fun t ht owes => ?_,
+  refine ⟨kinds _ _ own.known, same.trans own.gives, fun h at_ => ?_, fun live => ?_, fun t ht owes => ?_,
     fun t ht t' ht' owes owes' => ?_⟩
   · obtain ⟨w, eq, good⟩ := own.value h (root.symm.trans at_)
     exact ⟨w, eq, good.later kinds⟩
@@ -238,7 +239,7 @@ theorem Own.row (own : Own u o k walk) (ne : k ≠ .shared) (unique : Unique u.s
       show t.root? _ ≠ none
       rw [root]
       simp
-    refine ⟨own.known, own.walk, fun h at_ => ?_, fun _ => some_, fun x hx owes =>
+    refine ⟨own.known, own.gives, fun h at_ => ?_, fun _ => some_, fun x hx owes =>
       ⟨some_, (own.queued x hx owes).2⟩, own.single⟩
     cases root.symm.trans at_
     obtain ⟨h₀, at₀⟩ := Option.ne_none_iff_exists'.mp present
@@ -289,7 +290,7 @@ before the step, with the store its row leaves, to the machine after it. -/
 theorem Sound.through (h : Sound u) (path : Reaches c env (Machine.start c) u)
     (dead : OtherStep.DeadStays u v)
     (parts : ∀ o : ObjId, ∃ (t : Store) (b : Machine P) (Made : ObjKind → (Owned → List ObjId) → Owned → Prop),
-      Keeps o ({ u with store := t } : Machine P) b ∧ Follow Made o b v ∧
+      Keeps o ({ u with store := t } : Machine P) b ∧ RootChanges.Follow Made o b v ∧
       (∀ k w, k ≠ .shared → Own u o k w → Own ({ u with store := t } : Machine P) o k w) ∧
       (∀ r, Target o r → u.store.root? r = none → t.root? r = none) ∧
       ∀ k w x, k ≠ .shared → Made k w x → Good u k w x) : Sound v := by
@@ -595,7 +596,7 @@ theorem Sound.owed {x : Strand P} {s : StrandId} {p : Pending} {rest : List Pend
             · cases e
           · exact clean ⟨q, w, b, here⟩
         · exact other ((own.single t old x mem has owes).trans (idx.trans idX.symm))
-      refine ⟨kind, same.trans own.walk, fun h at' => ?_, fun live => ?_, fun t ht has => absurd has (clear t ht),
+      refine ⟨kind, same.trans own.gives, fun h at' => ?_, fun live => ?_, fun t ht has => absurd has (clear t ht),
         fun t ht _ _ has _ => absurd has (clear t ht)⟩
       · rw [none_] at at'
         cases at'
@@ -614,7 +615,7 @@ theorem Sound.owed {x : Strand P} {s : StrandId} {p : Pending} {rest : List Pend
           u.walk? o = some w ∧ new = [.release ⟨ob.kind.root o, []⟩ w]
       · obtain ⟨ob, w, _, found, live, hw, rfl⟩ := ends
         have kindOb : ob.kind = k := kind_unique ⟨ob, found, rfl⟩ (was kind)
-        have walkEq : w = walk := Option.some.inj (hw.symm.trans own.walk)
+        have walkEq : w = walk := Option.some.inj (hw.symm.trans own.gives)
         subst walkEq
         rw [kindOb] at pending
         have alive : Alive u o := ⟨ob, found, live⟩
@@ -624,7 +625,7 @@ theorem Sound.owed {x : Strand P} {s : StrandId} {p : Pending} {rest : List Pend
           rcases mem_setL ht with eq | ⟨old, _⟩
           · exact eq
           · exact absurd has (quiet_alive path ne alive t old)
-        refine ⟨kind, same.trans own.walk, fun h at_ => ?_, fun live => ?_, fun t ht has => ?_,
+        refine ⟨kind, same.trans own.gives, fun h at_ => ?_, fun live => ?_, fun t ht has => ?_,
           fun t ht t' ht' has has' => ?_⟩
         · obtain ⟨v, eq, good⟩ := own.value h (keep.symm.trans at_)
           exact ⟨v, eq, good.later kinds⟩
@@ -672,9 +673,9 @@ theorem bare_of (h : ObjectWalks.Keyed m) (none_ : m.obj? o = none) : m.walk? o 
 /-- `Follow` begins at the machine the row of a step leaves. -/
 theorem follow_start {Made : ObjKind → (Owned → List ObjId) → Owned → Prop} {t : Store} {b : Machine P}
     (path : Reaches c env (Machine.start c) u) (keep : Keeps o ({ u with store := t } : Machine P) b) :
-    Follow Made o b b := by
+    RootChanges.Follow Made o b b := by
   have valid := (ObjectPlaces.reachedFacts (ObjectPlaces.stepLaw c) path).2 o (.frozen o) (.inl rfl)
-  have first : Follow Made o ({ u with store := t } : Machine P) { u with store := t } :=
+  have first : RootChanges.Follow Made o ({ u with store := t } : Machine P) { u with store := t } :=
     .refl (fun here => valid.bound ((ObjectPlaces.life_ne u o).mpr here)) fun none_ => bare_of (ObjectWalks.reached path) none_
   have next := first.keep keep
   exact .refl next.low next.bare
@@ -695,7 +696,7 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
     (recorded : ∀ x ∈ storeHandles u.store, u.obj? x ≠ none) : Sound v := by
   have dead := OtherStep.deadStays_step path step
   have still : ∀ (Made : ObjKind → (Owned → List ObjId) → Owned → Prop),
-      (∀ k w x, ¬ Made k w x) → (∀ o : ObjId, Follow Made o u v) → Sound v := fun Made none_ follow =>
+      (∀ k w x, ¬ Made k w x) → (∀ o : ObjId, RootChanges.Follow Made o u v) → Sound v := fun Made none_ follow =>
     h.through path dead fun o => ⟨u.store, u, Made, .refl u, follow o, fun _ _ _ own => own, fun _ _ e => e,
       fun k w x _ made => absurd made (none_ k w x)⟩
   cases src with
@@ -802,11 +803,11 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
       have deadN : OtherStep.DeadStays u n := by
         rw [ends] at dead
         exact dead
-      have sound := h.owed path deadN births look hp (id := id) (after := rfl) raw
+      have sound := h.owed (st := { x with pending := rest, steps := x.steps + 1 }) path deadN births look hp id rfl raw
       rw [ends]
       exact ⟨sound.receivers, sound.lone, fun o k kind ne => by
         obtain ⟨w, own⟩ := sound.own o k kind ne
-        exact ⟨w, own.known, own.walk, own.value, own.present, own.queued, own.single⟩⟩
+        exact ⟨w, own.known, own.gives, own.value, own.present, own.queued, own.single⟩⟩
     | nil =>
       by_cases mode : x.mode = .run
       · rw [stepStrand_row live look active room hp mode] at raw
@@ -845,7 +846,7 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
           cases k with
           | shared => exact absurd rfl ne
           | frozen =>
-            refine ⟨listed.1, fun _ y has => ?_, fun e => by cases e⟩
+            refine ⟨listed.1, fun _ y has => ?_, fun e => (by cases e)⟩
             have stored : y ∈ storeHandles u.store := by
               refine List.count_pos_iff.mp (Nat.lt_of_lt_of_le ?_ (counts y))
               refine List.count_pos_iff.mpr (List.mem_append_right _ (List.mem_append_right _ ?_))
@@ -860,7 +861,7 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
             simp [is, shared] at each
           | word =>
             have free : z.handles = [] := by simpa [Control.receivesValue] using sources.1
-            exact ⟨by rw [listed z free, free], fun e => by cases e, fun _ => ⟨free, listed⟩⟩
+            exact ⟨by rw [listed z free, free], fun e => (by cases e), fun _ => ⟨free, listed⟩⟩
       · refine still (fun _ _ _ => False) (fun _ _ _ h => h) fun o => ?_
         exact (idle (follow_start path (.refl u)) look hp mode raw).keep (commits o)
 
@@ -942,7 +943,7 @@ theorem live_passed (made : HandlesNotMade c env m) (counted : ∀ w, PassesThro
   refine passed (.start c) fun u v src path step after h => ?_
   have here : HandlesCountedIn u := counted u ⟨path, .step _ _ _ _ step after⟩
   have inv := OtherStep.Inv.path path (OtherStep.Inv.start c)
-  have positive : ∀ o, Alive u o → 0 < handlesHeld u o → Counted u o := by
+  have positive : ∀ o, Alive u o → 0 < handlesHeld u o → HeldLive.Counted u o := by
     rintro o ⟨ob, found, live⟩ pos
     exact ⟨ob, found, by rw [here o ob found live]; exact Nat.pos_iff_ne_zero.mp pos⟩
   have keep : Standing (Alive v) u := by
@@ -985,7 +986,7 @@ theorem cleanupOwned_of (reach : Reaches c env (Machine.start c) m) (made : Hand
   · obtain ⟨walk, own⟩ := sound.own o ob.kind ⟨ob, look, rfl⟩ ne
     obtain ⟨h, at_⟩ := Option.ne_none_iff_exists'.mp (own.present ⟨ob, look, alive⟩)
     obtain ⟨w, rfl, good⟩ := own.value h at_
-    exact ⟨walk, w, own.walk, at_, good.lists⟩
+    exact ⟨walk, w, own.gives, at_, good.lists⟩
   · cases x with
     | release p walk =>
       have entry : (m.cleanupObject? p).any m.unshared = true := entry
@@ -1027,7 +1028,7 @@ theorem cleanupOwned_of (reach : Reaches c env (Machine.start c) m) (made : Hand
         cases d with
         | none => rfl
         | some d => exact absurd (kind_unique ⟨ob, look, rfl⟩ (sound.receivers st ht o d mem)) ne
-      exact ⟨noReceiver, ob, walk, look, alive, none_, own.walk, own.present ⟨ob, look, alive⟩⟩
+      exact ⟨noReceiver, ob, walk, look, alive, none_, own.gives, own.present ⟨ob, look, alive⟩⟩
     | drop act => cases entry
 
 end
