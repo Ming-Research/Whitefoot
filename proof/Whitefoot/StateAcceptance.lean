@@ -16,8 +16,9 @@ state may know more than it did at the start, such as what another join gave.
 `callRejections` checks the requirements of these calls (`SrcCode.owedCalls`),
 and after them the type invariants each callee's parameters carry [REL-3].
 Before using it for source acceptance, check the flow into each reachable
-point and match source calls against the same list. An incomplete
-projection gives no source verdict.
+point, that each join tells its inputs apart (`sharedInputs`), and match
+source calls against the same list. An incomplete projection gives no source
+verdict.
 -/
 
 namespace Kernel
@@ -75,6 +76,13 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
             !(exits.all fun k => c.exits.any fun x =>
               x.arrive.src == p && x.arrive.choice == some k && c.table.any (·.1 == x.point))
         | none => edges.isEmpty
+
+/-- The join points that two edges from one point reach [STATE-4], as the
+arms of a `match` do where both do nothing. A join's input is known by the
+point it comes from (`arrivalStep`), which does not tell such edges apart, so
+the symbolic code says of no arrival there which input it took. -/
+def sharedInputs (c : SrcCode σ) : List SourcePt :=
+  (c.joins.map (·.1)).filter fun p => !decide (c.preds p).Nodup
 
 /-- Every continuation of a symbolic code, in the code's order: its point, the
 acts that evaluate the call's arguments and what the call is given. -/

@@ -344,6 +344,7 @@ theorem zeroDivision_states :
         (statesOf undomainedSym firstCaseDerives)).isEmpty &&
       (missingCalls firstCaseParams undomained zeroDivisionCode.source undomainedSym).isEmpty &&
       (unformedCalls undomainedSym (statesOf undomainedSym firstCaseDerives)).isEmpty &&
+      (sharedInputs undomainedSym).isEmpty &&
       headersPass undomainedSym firstCaseDerives &&
       (callRejections undomainedSym firstCaseDerives).isEmpty &&
       (stateRejections undomained zeroDivisionCode.source undomainedSym firstCaseDerives).isEmpty &&
@@ -353,7 +354,7 @@ theorem zeroDivision_states :
 theorem zeroDivision_accepted : misreader.Accepts program := by
   have states := zeroDivision_states
   simp only [Bool.and_eq_true, List.isEmpty_iff] at states
-  obtain ⟨⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, headers⟩, requirements⟩, refusals⟩, contexts⟩ := states
+  obtain ⟨⟨⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, shared⟩, headers⟩, requirements⟩, refusals⟩, contexts⟩ := states
   have record := zeroDivision_record
   simp only [Bool.and_eq_true, List.isEmpty_iff] at record
   exact {
@@ -369,7 +370,7 @@ theorem zeroDivision_accepted : misreader.Accepts program := by
     calls := by
       intro f mem
       exact absurd mem List.not_mem_nil
-    complete := ⟨flow, missing, unformed⟩
+    complete := ⟨flow, missing, unformed, shared⟩
     headers := headersAccepted headers
     requirements := requirements
     states := refusals

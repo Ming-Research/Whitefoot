@@ -278,7 +278,7 @@ theorem firstCaseRefOf_some {t u : MT} (h : firstCaseRefOf t = some u) : ∃ s, 
 
 theorem occurrence_of_map {σ : StateSetting} {ownTy : σ.Ty → Option Ty} {st : State σ} {r : String}
     {args : List String} {inv : Inventory} {bounds : List Bound} {occ : Occurrence}
-    (h : (readOccurrence ownTy st r args).map (.occurrence (Inventory.of []) []) = some (.occurrence inv bounds occ)) :
+    (h : (readOccurrence ownTy st r args).map (RowReading.occurrence (Inventory.of []) []) = some (RowReading.occurrence inv bounds occ)) :
     readOccurrence ownTy st r args = some occ := by
   obtain ⟨o, ho, he⟩ := Option.map_eq_some_iff.mp h
   cases he
@@ -286,9 +286,16 @@ theorem occurrence_of_map {σ : StateSetting} {ownTy : σ.Ty → Option Ty} {st 
 
 theorem not_always_of_map {σ : StateSetting} {ownTy : σ.Ty → Option Ty} {st : State σ} {r : String}
     {args : List String}
-    (h : (readOccurrence ownTy st r args).map (.occurrence (Inventory.of []) []) = some .always) : False := by
+    (h : (readOccurrence ownTy st r args).map (RowReading.occurrence (Inventory.of []) []) = some RowReading.always) : False := by
   obtain ⟨_, _, he⟩ := Option.map_eq_some_iff.mp h
   cases he
+
+theorem firstCaseStateOf_handle {t u : MT} (h : firstCaseStateOf t = some u) {w : Owned} (hw : mtTyped w t = true) :
+    ∃ o, w = .handle o := by
+  unfold firstCaseStateOf at h
+  split at h
+  · exact mtTyped_shared hw
+  · exact absurd h (by simp)
 
 /-! ## The first case -/
 
@@ -339,7 +346,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
   · intro f hf d sig hd he hp
     have hd' : firstCaseDeclared firstCaseSource f.name = some d := hd
     unfold firstCaseDeclared at hd'
-    rw [if_neg (by simpa using firstCase_noHostName f hf)] at hd'
+    rw [ite_eq_right (by simpa using firstCase_noHostName f hf)] at hd'
     split at hd'
     · rename_i g r t _ hres
       cases hd'
@@ -355,11 +362,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
     obtain ⟨s, rfl, rfl⟩ := firstCaseRefOf_some h
     rfl
   · intro t u h w hw
-    have h' : firstCaseStateOf t = some u := h
-    unfold firstCaseStateOf at h'
-    split at h'
-    · exact mtTyped_shared hw
-    · exact absurd h' (by simp)
+    exact firstCaseStateOf_handle h hw
 
 /-! ## The second case -/
 
@@ -451,7 +454,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
       rw [← secondCase_entryContract f, he]
     have hd' : secondCaseDeclared secondCaseSource f.name = some d := hd
     unfold secondCaseDeclared at hd'
-    rw [if_neg (by simpa using secondCase_noHostName f hf), ← hc] at hd'
+    rw [ite_eq_right (by simpa using secondCase_noHostName f hf), ← hc] at hd'
     cases hr : secondCaseResult secondCaseSource f.name with
     | none => rw [hr] at hd'; exact absurd hd' (by simp)
     | some rt =>

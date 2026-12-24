@@ -154,6 +154,24 @@ StepStaysCovered L8 open
 ValueActsCovered L8 open
 EdgeActsCovered L8 open
 
+# DescribeStatements.lean: symbolic execution describes real execution, for the
+# executions that reach no parallel group. PiecesDescribe is the composition
+# only, proved from the statements below it, which their items prove.
+PiecesDescribe L8 proved piecesDescribe
+# #1910
+AcceptedCodeFormed L8 open
+# #1911
+RowTakesActs L8 open
+ClauseReadsAvailable L8 open
+AcceptedOperationsDefined L8 open
+# #1912
+EntriesAndReturns L8 open
+# #1913
+JoinsAndHeaders L8 open
+# #1914
+OthersAndAtomic L8 open
+ObjectStatesKept L8 open
+
 # #1689 StateProof/ValuesFor.lean
 ValuesForCovered L8 proved valuesForCovered
 

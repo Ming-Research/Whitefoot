@@ -177,8 +177,9 @@ delivers its values where GIVE-1 asks; the modules' check, which holds the
 judgments of chapters 3 to 6 and 10 on the records, accepts; and each judgment
 that reads a view of the bodies rejects nothing. An obligation the
 derivation does not derive is among the rejections, so nothing is accepted
-unproved. A projection that leaves out a reachable point or a call gives no
-verdict, so it accepts nothing (`complete`). A call that `spawn` starts owes
+unproved. A projection that leaves out a reachable point or a call, or does
+not tell a join's inputs apart, gives no verdict, so it accepts nothing
+(`complete`). A call that `spawn` starts owes
 its callee's requirements at its start, as every other call does where it is
 made (`requirements`). Every other obligation the states decide, of an
 operation, a subscript, a run, an end, an invariant and an entry, is derived
@@ -201,7 +202,8 @@ structure Accepts (src : SourceProgram) : Prop where
   complete : incompleteFlow (R.params src) (R.source src) (R.symbolic src)
       (statesOf (R.symbolic src) (R.derives src)) = [] ∧
     missingCalls (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) = [] ∧
-    unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src)) = []
+    unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
+    sharedInputs (R.symbolic src) = []
   headers : HeadersAccepted (R.setting src) (R.symbolic src) (R.derives src)
   requirements : callRejections (R.symbolic src) (R.derives src) = []
   states : stateRejections (R.stateParams src) (R.source src) (R.symbolic src) (R.derives src) = []

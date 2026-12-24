@@ -94,12 +94,12 @@ def fnProgram (sig : String) (clauses body : List String) (decls : String := "")
     else [s!"fn {sig} contract \{"] ++ clauses.map (s!"  {·};") ++ ["} {"]
   program (decls ++ FirstCaseCorners.textOf (head ++ body.map ("  " ++ ·) ++ ["}", ""])) []
 
-/-- The program without the clauses `given`, refused as `refused` says, and
+/-- The program without the clauses `fact`, refused as `refused` says, and
 the one with them, which nothing refuses. -/
-def withAndWithout (what sig : String) (given body : List String) (refused : Refusals) (always : List String := [])
+def withAndWithout (what sig : String) (fact body : List String) (refused : Refusals) (always : List String := [])
     (decls : String := "") (invariants : List (Whitefoot.Ty × String × Stated) := []) : List Judged :=
   [{ what := what ++ " refused", text := fnProgram sig always body decls, invariants, refused },
-   { what := what ++ " accepted", text := fnProgram sig (given ++ always) body decls, invariants }]
+   { what := what ++ " accepted", text := fnProgram sig (fact ++ always) body decls, invariants }]
 
 def u64s : String := "pick(v: &Array<u64, 4>, i: u64) -> r: u64 reads(v)"
 
