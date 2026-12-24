@@ -32,6 +32,11 @@ inductive Over (u : Machine P) (x : Strand P) (o : ObjId) : Prop
       (owes : x.pending = .release ⟨.state o, []⟩ walk :: rest) (found : u.obj? o = some ob)
       (dead : ob.live = false)
 
+/-- The source is a strand whose next step is the end of life of `o` or the
+release of its state. -/
+def Owing (u : Machine P) (src : StepSource) (o : ObjId) : Prop :=
+  ∃ s x, src = .strand s ∧ u.strand? s = some x ∧ Over u x o
+
 theorem inv (reach : Reaches c env (Machine.start c) u) : OtherStep.Inv u :=
   .path reach (.start c)
 
@@ -110,17 +115,17 @@ theorem test_alone (step : stepAt c env u (.strand s) = some n) (look : u.strand
   cases raw
 
 /-- How a step comes to access the state of object `o`. -/
-inductive StateUse (u n : Machine P) (s : StrandId) (o : ObjId) (a : Access) : Prop
+inductive StateUse (u n : Machine P) (src : StepSource) (o : ObjId) (a : Access) : Prop
   | made (none : u.obj? o = none) (there : n.obj? o ≠ none)
-  | held {x : Strand P} (look : u.strand? s = some x) (holds : o ∈ x.reach.holding)
-  | test {x : Strand P} {h : Atomic} {seen : List (Held × Nat)} {next : P} (look : u.strand? s = some x)
-      (mode : x.mode = .atomic o h seen next) (reads : a.kind = .read)
-      (alone : ∀ z ∈ u.strands, z.id ≠ s → o ∉ z.holding)
-  | over {x : Strand P} (look : u.strand? s = some x) (over : Over u x o)
+  | held {x : Strand P} (look : u.strand? src.concerns = some x) (holds : o ∈ x.reach.holding)
+  | test {x : Strand P} {h : Atomic} {seen : List (Held × Nat)} {next : P}
+      (look : u.strand? src.concerns = some x) (mode : x.mode = .atomic o h seen next) (reads : a.kind = .read)
+      (alone : ∀ z ∈ u.strands, z.id ≠ src.concerns → o ∉ z.holding)
+  | over (owes : Owing u src o)
 
 theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n)
     (receives : Receives u) (he : e ∈ stepEvents u n) (kind : e.kind = .access a) (root : a.place.root = .state o) :
-    StateUse u n src.concerns o a := by
+    StateUse u n src o a := by
   have named {k : ObjKind} {i : ObjId} (h : k.root i = .state o) : k = .shared ∧ i = o := by
     cases k <;> simp [ObjKind.root] at h
     exact ⟨rfl, h⟩
@@ -155,25 +160,26 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
       · subst eq
         obtain ⟨k, rfl⟩ := named root
         rw [k] at owes
-        exact .over look (.release owes found dead)
+        exact .over ⟨_, x, rfl, look, .release owes found dead⟩
       · exact .held look (ChildWrites.writeHolding_sub (admitted_state adm root))
     | emptied kind' after =>
       obtain ⟨l, d, low', _, hd, dk⟩ := seen _ after
       obtain ⟨_, rfl⟩ := named root
       obtain ⟨s', x', r, rest, ob, eq, look', owes, found, live⟩ := life_new reach step low' hd dk
       cases eq
-      exact .over look' (.life owes found live)
+      exact .over ⟨_, x', rfl, look', .life owes found live⟩
   · rw [StepCounts.stepEvents_append tr] at he
     obtain ⟨x, look, mem⟩ := owner o ((each e he).2 a kind o root)
     exact .held look (ChildWrites.writeHolding_sub mem)
 
 /-- How a step comes to use object `o` with an event of kind `k`. -/
-inductive ObjectUse (u n : Machine P) (s : StrandId) (o : ObjId) (k : EvKind) : Prop
+inductive ObjectUse (u n : Machine P) (src : StepSource) (o : ObjId) (k : EvKind) : Prop
   | made (eq : k = .create o) (none : u.obj? o = none) (there : n.obj? o ≠ none)
   | counts (eq : k = .share o ∨ k = .atomicBegin o ∨ k = .handleEnd o ∨ k = .close o) (counted : Counted u o)
-  | statement {x : Strand P} (eq : k = .atomicEffect o ∨ k = .atomicEnd o) (look : u.strand? s = some x)
+  | statement {x : Strand P} (eq : k = .atomicEffect o ∨ k = .atomicEnd o)
+      (look : u.strand? src.concerns = some x)
       (holds : Holds x o) (counted : Counted u o)
-  | over {x : Strand P} {b : Bool} (eq : k = .endOfLife o b) (look : u.strand? s = some x) (over : Over u x o)
+  | over {b : Bool} (eq : k = .endOfLife o b) (owes : Owing u src o)
 
 theorem live_counted (h : u.liveAt o = true) {x : HandleHolder} (counted : HandlesCountedIn u)
     (runs : u.ended = none) (held : u.heldAt o x = true) : Counted u o := by
@@ -194,7 +200,7 @@ theorem root_counted {r : Root} (h : u.liveRoot o r = true) : Counted u o := by
 theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some n) (local' : RowsStayLocalIn c env n) (counted : HandlesCountedIn u)
     (counted' : HandlesCountedIn n) (all : All u) (he : e ∈ stepEvents u n) {b : Bool}
-    (use : e.kind.objectUse = some (o, b)) : ObjectUse u n src.concerns o e.kind := by
+    (use : e.kind.objectUse = some (o, b)) : ObjectUse u n src o e.kind := by
   obtain ⟨j, low, hj⟩ := index reach step he
   have runs : u.ended = none := by
     cases h : u.ended with
@@ -262,7 +268,7 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
     exact .counts (.inr (.inr (.inl rfl))) (ending (.inl rfl) there)
   | life owes found live =>
     obtain rfl := named rfl
-    exact .over rfl look (.life owes found live)
+    exact .over rfl ⟨_, x, rfl, look, .life owes found live⟩
 
 end MemberObjects
 end Kernel

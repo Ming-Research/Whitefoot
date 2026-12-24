@@ -70,11 +70,22 @@ theorem siblingsOf {st' : Strand P} {w' : StrandId} {i j : Nat} {e e' : Event} (
   · rw [done] at busy
     cases busy
 
+/-- Two strands with a record, neither above the other, that are separated. -/
+structure Sides (m : Machine P) (s t : StrandId) : Prop where
+  apart : Separated m s t
+  down : ¬ Under m s t
+  up : ¬ Under m t s
+  left : ∃ x, m.strand? s = some x
+  right : ∃ y, m.strand? t = some y
+
+theorem Sides.symm (h : Sides m s t) : Sides m t s := ⟨h.apart.symm, h.up, h.down, h.right, h.left⟩
+
 /-- Two strands that have not completed, neither above the other, are
 separated. -/
 theorem sides (log : Log m) (hs : m.strand? s = some x) (active : x.completed = false)
     (ht : m.strand? t = some y) (active' : y.completed = false) (no : ¬ Under m s t)
-    (no' : ¬ Under m t s) : Separated m s t := by
+    (no' : ¬ Under m t s) : Sides m s t := by
+  refine ⟨?_, no, no', ⟨x, hs⟩, ⟨y, ht⟩⟩
   obtain ⟨d, context, above⟩ := top log _ s (Nat.le_refl _) ⟨x, hs⟩
   obtain ⟨d', context', above'⟩ := top log _ t (Nat.le_refl _) ⟨y, ht⟩
   by_cases one : d = d'
@@ -209,7 +220,7 @@ theorem Separated.carry (h : Separated u s t) (keeps : Keeps u n) : Separated n 
 theorem separatedTogether (reach : Reaches c env (Machine.start c) m)
     (first : stepAt c env m src = some m₁) (live : src ≠ .terminate)
     (second : stepAt c env m src' = some m₂) (live' : src' ≠ .terminate)
-    (ne : src.concerns ≠ src'.concerns) : Separated m src.concerns src'.concerns := by
+    (ne : src.concerns ≠ src'.concerns) : Sides m src.concerns src'.concerns := by
   obtain ⟨_, _, mv⟩ := moves reach first live
   obtain ⟨_, _, mv'⟩ := moves reach second live'
   have active := mv.adds.active _ _ rfl mv.before
@@ -226,7 +237,7 @@ theorem separatedInTurn (reach : Reaches c env.unordered (Machine.start c) m)
     (second : stepAt c env.unordered n src' = some m₂) (live' : src' ≠ .terminate)
     (ne : src.concerns ≠ src'.concerns) (here : m.strand? src'.concerns = some y)
     (starter : ∀ x, m.strand? src.concerns = some x → x.member = true → x.starter ≠ src'.concerns) :
-    Separated m src.concerns src'.concerns := by
+    Sides m src.concerns src'.concerns := by
   have log := logged reach
   have reach₁ := reach.tail first
   have reachN := reaches_append reach₁ path.reaches
@@ -290,7 +301,7 @@ theorem starterOrigin (state : Lineage.State c env m m) (mem : (z, k) ∈ m.memb
 /-- The strands of a member's step and of a step outside the member that the
 site's starter does not take are two, and are separated. -/
 theorem separated (state : Lineage.State c env.unordered m m) (pair : MemberPair c env m a b) :
-    a.source.concerns ≠ b.source.concerns ∧ Separated m a.source.concerns b.source.concerns := by
+    a.source.concerns ≠ b.source.concerns ∧ Sides m a.source.concerns b.source.concerns := by
   obtain ⟨reach, _, ⟨z, k, st, mem, taken, look, busy, inside, outside, notStarter⟩, placed⟩ := pair
   have log := logged reach
   have ne : a.source.concerns ≠ b.source.concerns := fun eq => outside (eq ▸ inside)
@@ -358,6 +369,42 @@ theorem separated (state : Lineage.State c env.unordered m m) (pair : MemberPair
 
 /-! ## Accesses to bindings and named constants of two steps in turn -/
 
+theorem noRelease {l : Nat} {d : Event} {b : Access} (hl : m.trace[l]? = some d) (hd : d.kind = .access b)
+    (none : m.cleanupObject? b.place = none) : m.objectReleaseAt l = false := by
+  obtain ⟨s, _, o, h⟩ := d
+  cases hd
+  unfold Machine.objectReleaseAt
+  rw [hl]
+  split
+  · next eq =>
+    cases eq
+    simp only at none
+    simp [none]
+  · rfl
+
+/-- Two events of one trace, made by strands under two siblings of a taken
+site, overlap only as reads. -/
+theorem siblingsApart (facts : MemberFacts c env J V den T m) {i j : Nat} {e e' : Event} {a a' : Access}
+    (hi : m.trace[i]? = some e) (hj : m.trace[j]? = some e') (ne : e.strand ≠ e'.strand)
+    (siblings : Siblings m w v) (pre : w <+: e.origin) (pre' : v <+: e'.origin)
+    (kind : e.kind = .access a) (kind' : e'.kind = .access a') (still : m.objectReleaseAt i = false)
+    (still' : m.objectReleaseAt j = false) (over : a.overlaps a' = true) :
+    a.writes = false ∧ a'.writes = false := by
+  obtain ⟨k, k', hk, hk', rest⟩ := siblings
+  have none := permissionSeparates C P Q c env J V den m facts.separation facts.permitted facts.reached
+    facts.faithful.covered facts.faithful.sites facts.faithful.names i j e e' hi hj
+    ⟨k, k', ⟨w, pre, hk⟩, ⟨v, pre', hk'⟩, rest⟩ still still'
+  have clash : conflict m.trace i j =
+      (e.strand != e'.strand && a.overlaps a' && (a.writes || a'.writes)) := by
+    obtain ⟨_, _, _, _⟩ := e
+    obtain ⟨_, _, _, _⟩ := e'
+    cases kind
+    cases kind'
+    simp only [conflict, hi, hj]
+  have two : (e.strand != e'.strand) = true := bne_iff_ne.mpr ne
+  rw [none, over, two] at clash
+  cases h : a.writes <;> cases h' : a'.writes <;> simp [h, h'] at clash ⊢
+
 /-- Two events of one trace, made by separated strands, overlap at a binding
 or a named constant only as reads. -/
 theorem bindingsApart (facts : MemberFacts c env J V den T m) (sep : Separated m s t) (ne : s ≠ t)
@@ -388,33 +435,11 @@ theorem bindingsApart (facts : MemberFacts c env J V den T m) (sep : Separated m
       rw [et] at iso'
       exact absurd (iso.trans iso'.symm) sep
     · have program (l : Nat) (d : Event) (b : Access) (hl : m.trace[l]? = some d) (hd : d.kind = .access b)
-          (at' : b.place.root = .binding act name) : m.objectReleaseAt l = false := by
-        obtain ⟨s, _, o, h⟩ := d
-        cases hd
-        unfold Machine.objectReleaseAt
-        rw [hl]
-        split
-        · next eq =>
-          cases eq
-          simp only at at'
-          simp [Machine.cleanupObject?, at']
-        · rfl
-      have none := permissionSeparates C P Q c env J V den m facts.separation facts.permitted facts.reached
-        facts.faithful.covered facts.faithful.sites facts.faithful.names i j e e' hi hj
-        ⟨k, k', ⟨w, chain pre under, hk⟩, ⟨v, chain pre' under', hk'⟩, rest⟩ (program i e a hi kind place)
-        (program j e' a' hj kind' (same.trans place))
-      have clash : conflict m.trace i j =
-          (e.strand != e'.strand && a.overlaps a' && (a.writes || a'.writes)) := by
-        obtain ⟨_, _, _, _⟩ := e
-        obtain ⟨_, _, _, _⟩ := e'
-        cases kind
-        cases kind'
-        simp only [conflict, hi, hj]
-      have two : (e.strand != e'.strand) = true := by
-        rw [es, et]
-        exact bne_iff_ne.mpr ne
-      rw [none, over, two] at clash
-      cases h : a.writes <;> cases h' : a'.writes <;> simp [h, h'] at clash ⊢
+          (at' : b.place.root = .binding act name) : m.objectReleaseAt l = false :=
+        noRelease hl hd (by simp [Machine.cleanupObject?, at'])
+      exact siblingsApart facts hi hj (by rw [es, et]; exact ne) ⟨k, k', hk, hk', rest⟩ (chain pre under)
+        (chain pre' under') kind kind' (program i e a hi kind place)
+        (program j e' a' hj kind' (same.trans place)) over
   | constant name =>
     constructor
     · cases h : a.writes with
