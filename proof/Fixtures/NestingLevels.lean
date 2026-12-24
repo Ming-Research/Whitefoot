@@ -189,6 +189,50 @@ def backB (c : C) (env : Env) (L : Nat) (p : Pair P) : Bool × Bool × Bool :=
       (!settledB n || (settledB m && sameStoreTest m.store n.store)))
   (steps, returned, ends)
 
+/-! ## What the way back needs of the parts (#1867)
+
+`SerialStepsMatch` lets any source take the step below. `SerialBack` starts
+from a step below, so it needs the part to match the step of the same strand,
+and what decides that the step above is in turn. -/
+
+/-- The source below that takes the step of `s` above: a member of a
+differing site runs on its starter's strand. -/
+def sourceBelow (L : Nat) (n : Machine P) : StepSource → StepSource
+  | .strand z => if n.levelMember L z then .strand (((n.strand? z).map (·.starter)).getD z) else .strand z
+  | s => s
+
+def joining (m : Machine P) (s : StrandId) : Bool :=
+  (m.strand? s).any fun st => match st.mode with
+    | .joining _ _ _ => true
+    | _ => false
+
+/-- At a pair: each serial step above is matched by the step of that source
+below, a join by none exactly where the strand below waits at no join; a
+differing site's member and the strand below take the same ordered effects,
+in turn or not; and a strand that steps below and joins nothing above, or
+joins below too, steps above, a member in its starter's place. -/
+def exactB (c : C) (env : Env) (L : Nat) (p : Pair P) : Bool :=
+  let lo := env.below L
+  let hi := env.below (L + 1)
+  let m := p.low
+  let n := p.high
+  let matched := (serialFrom c hi n).all fun (s, n') =>
+    let t := sourceBelow L n s
+    let launches := withLaunch c L p.launches n n' s
+    if serialKind c n s == .join && !joining m s.concerns then relatedB c env L launches m n'
+    else serialOk m t && (stepAt c lo m t).any fun m' => relatedB c env L launches m' n'
+  let effects := n.strands.all fun z =>
+    !(n.levelMember L z.id && serialOk n (.strand z.id)) ||
+      match stepStrand c hi n z.id with
+      | .next _ e =>
+        match stepStrand c lo m (sourceBelow L n (.strand z.id)).concerns with
+        | .next _ e' => e == e'
+        | _ => false
+      | _ => true
+  let back := (serialFrom c lo m).all fun (t, _) =>
+    (joining n t.concerns && !joining m t.concerns) || (stepAt c hi n t).isSome
+  matched && effects && back
+
 /-- The pairs from `ps` on, each once, walked level by level. Gives the kinds
 met with the number of steps of each, or what failed first. -/
 def walkPairs (c : C) (env : Env) (L : Nat) : Nat → List (Pair P) → List SerialKind → Except String (List SerialKind)
@@ -196,6 +240,7 @@ def walkPairs (c : C) (env : Env) (L : Nat) : Nat → List (Pair P) → List Ser
   | k + 1, ps, met =>
     if ps.isEmpty then .ok met else
     let bad := ps.findSome? fun p =>
+      if !exactB c env L p then some s!"the way back, {p.high.trace.size} events" else
       if !readyJoins c env L p then some s!"a ready join, {p.high.trace.size} events" else
       match backB c env L p with
       | (true, true, true) => none
@@ -263,6 +308,12 @@ def emptySite : Script := ⟨[
   [ fun _ => .finish (.ret []) ]
 ]⟩
 
+/-- Two contexts that go on for ever. -/
+def twoLoops : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)), fun _ => .finish (.goto (0, 1)) ],
+  [ fun _ => .finish (.goto (1, 0)) ]
+]⟩
+
 /-! ## The parts on the scripts
 
 Each guard walks both sides of one script between two adjacent levels. The
@@ -297,6 +348,14 @@ each pair of every script. -/
 #guard partsHold CleanupTransfer.cutBeforeJoin takeAll 0 [.rows, .calls, .launch, .others]
 #guard partsHold hostBetween takeAll 0 [.rows, .calls, .launch, .join, .others]
 #guard partsHold MemberOrigins.outsideProduction MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
+-- Two contexts that each repeat a row that changes nothing: the step of one is
+-- matched by the step of the other, since `LevelRelated` leaves out how many
+-- steps a strand took. So `SerialStepsMatch` does not say that the strand that
+-- stepped above steps below.
+#guard (afterSources twoLoops takeAll [.strand []]).any fun m =>
+  match stepAt twoLoops (takeAll.below 1) m (.strand [0]), stepAt twoLoops (takeAll.below 0) m (.strand []) with
+  | some n', some m' => relatedB twoLoops takeAll 0 [] m n' && relatedB twoLoops takeAll 0 [] m' n'
+  | _, _ => false
 -- The first member never returns, so no join is taken.
 #guard partsHold stuckMember takeAll 0 [.rows, .launch]
 -- The walk refuses the member that names its copy and the member whose steps
