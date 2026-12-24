@@ -2148,6 +2148,25 @@ fn a_storage_row_in_a_loop_on_a_held_window_renews_both_targets() {
     }
 }
 
+/// [SHARE-2, STATE-5, OP-17] the row's window named by a reference that may
+/// name either target: it names the first window of one or the second of the
+/// other, so where the targets are one object the loop may change a window of
+/// each that the reference does not name through it.
+#[test]
+fn a_storage_row_in_a_loop_through_a_reference_to_either_target_renews_both() {
+    for read in ["t^.second", "u^.first"] {
+        let items = format!(
+            "struct Pair {{\n  first: Ring<u8, 4>;\n  second: Ring<u8, 4>;\n}}\n\nfn probe(left: Shared<Pair>, right: Shared<Pair>, one: Bool) -> result: u64 pure waits {{\n  let a = 0_u64;\n  let b = 0_u64;\n  atomic t = &left, u = &right {{\n    let w = &t^.first;\n    if one {{\n      set w = &u^.second;\n    }}\n    set a = {read}.len;\n    for (i in 0_u64..3_u64) {{\n      if w^.len < 4_u64 {{\n        place_front(window: w, value: 1_u8);\n      }}\n    }}\n    set b = {read}.len;\n  }}\n  let before = a;\n  let after = b;\n  return after;\n}}\n"
+        );
+        with_state_of(&items, "probe", |kept, state| {
+            let before = bound(kept, state, 3);
+            let after = bound(kept, state, 4);
+            assert_ne!(before, after, "len of {read}: {:?}", state.node(after));
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+}
+
 // Adversarial tests: each checks a value of the table against what the
 // operation or rule it cites makes the program hold, by evaluating the
 // table's conditional values under concrete subscripts.
