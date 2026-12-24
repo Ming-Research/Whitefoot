@@ -31,7 +31,7 @@ theorem controlEnding {st : Strand P} {f : Frame P} {callers : List (Frame P)} {
       | (cases ok; done)
       | (cases ok; exact absurd h no)
       | (cases ok; exfalso; revert h; simp [no]; done)
-      | (cases ok; simp [Machine.setCounts, emit_ended])
+      | (cases ok; intro bad; unfold Machine.emit at bad; split at bad <;> simp [Machine.setCounts] at bad)
 
 theorem owedEnding {st : Strand P} {p : Pending} {es : List Effect} (ok : pendingStep m st p = .next n es) :
     Effect.ending ∉ es := by
@@ -280,9 +280,8 @@ theorem listed (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
         · split at raw
           · rename_i hw
             cases raw
-            refine none (ReplaySides.Adds.same (ReplaySides.Adds.set
-              (((ReplaySides.Adds.refl m).emit ?_).trans
-                (unlisted (y := s) ((Tally.refl _).write hw) (by simp))) _) rfl)
+            refine none (ReplaySides.Adds.same (((ReplaySides.Adds.refl m).emit ?_).trans
+              (unlisted (y := s) ((Tally.refl _).write hw) (by simp))) rfl)
             simp [Lists, EvKind.hostAccesses]
           · cases raw
 
