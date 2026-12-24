@@ -36,7 +36,7 @@ appears() {
     attempt=0
     while [ ! -s "$1" ]; do
         attempt=$((attempt + 1))
-        if [ "$attempt" -ge 6000 ]; then
+        if [ "$attempt" -ge 200 ]; then
             echo "$1 was not written" >&2
             return 1
         fi
