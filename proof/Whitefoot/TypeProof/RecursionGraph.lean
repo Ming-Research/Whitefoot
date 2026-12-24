@@ -193,7 +193,7 @@ theorem candidates_onto {m : ModId} :
   unfold candidates
   refine fm_map fun e he => ?_
   have hc := changes_onto (h e he).1 (h e he).2
-  simp only [ontoD, ModuleInput.readingM] at hc ⊢
+  simp only [ontoD, EntryChange.readingM] at hc ⊢
   rw [hc]
   by_cases hm : e.scope.m = m
   · simp only [hm, ↓reduceIte, List.map_map] <;> rfl
