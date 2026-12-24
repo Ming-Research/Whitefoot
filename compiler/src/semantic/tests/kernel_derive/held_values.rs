@@ -313,14 +313,18 @@ fn a_relation_of_three_values_keeps_a_form_for_each_place() {
     let raised = |name: &str, by: u64, with: &str| {
         format!("    let next_{name} = {name} + {by}_u64;\n    let sum_{name} = next_{name} + {with};\n    if sum_{name} <= n {{\n      set {name} = next_{name};\n    }}\n")
     };
-    // `a` and `b` are the first places; `later` and `last` the second ones.
+    // `a` and `b` are the first places, `later` and `last` the second ones, and
+    // all but one of each program's move.
     let start = "  let a = x;\n  let b = y;\n  let later = x;\n  let last = y;\n";
     let contract = "  requires x + y <= n;\n  requires n <= 1000_u64;\n";
     let mut open = Vec::new();
     for (name, with, other) in [("later", "b", "last"), ("last", "a", "later")] {
         let items = format!(
             "fn probe(x: u64, y: u64, n: u64, c: Bool, d: Bool) -> result: unit pure contract {{\n{contract}}} {{\n{start}{}  invariant kept: {name} + {with} <= n;\n  return unit;\n}}\n",
-            twice(&format!("{}    set {other} = {other} + 5_u64;\n", raised(name, 3, with)))
+            twice(&format!(
+                "{}    if {with} > 0_u64 {{\n      set {with} = {with} - 1_u64;\n    }}\n    set {other} = {other} + 5_u64;\n",
+                raised(name, 3, with)
+            ))
         );
         if judged(&items)["kept"] != Outcome::Proved {
             open.push(items);
