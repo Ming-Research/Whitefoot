@@ -20,8 +20,9 @@
 //!   certificate [PAR-3].
 //! - [`accumulate`] finds the accumulating accesses of a set of members.
 //! - [`apart`] judges a counted loop's separation certificate [PAR-3].
-//! - [`alone`] judges what an iteration establishes itself, and whether a
-//!   loop's permission rests on more [PAR-1].
+//! - [`alone`] judges what a member establishes itself, and whether its
+//!   obligations rest on more [PAR-1].
+//! - [`layers`] finds which statements and loops may be overlapped together.
 //! - `coverage` compares the access list with the active checker's
 //!   footprints, in the compiler's tests.
 //! - [`report`] writes the permissions a function was given.
@@ -31,17 +32,19 @@
 //! compiler's tests are its only consumer.
 
 pub(crate) mod accumulate;
-mod alone;
+pub(crate) mod alone;
 pub(crate) mod apart;
 #[cfg(test)]
 pub(crate) mod coverage;
 pub(crate) mod judge;
+mod layers;
 pub(crate) mod members;
 #[cfg(test)]
 pub(crate) mod recording;
 pub(crate) mod report;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::certificate::{self, rejection::Rejection};
 use super::derive::instances::Ceiling;
@@ -93,11 +96,9 @@ impl Program<'_> {
 pub(crate) struct Body {
     pub(crate) function: CheckedFunction,
     pub(crate) form: IrFunction,
-    /// What the fact sources of the function read, where it has a counted
-    /// loop with a separation certificate or a header invariant, whose
-    /// permission is judged in a state the sources have been run over
-    /// [PAR-1, PAR-3].
-    pub(crate) sourced: Option<Sourced>,
+    /// What the fact sources of the function read: its permissions are judged
+    /// in a state the sources have been run over [PAR-1, PAR-3].
+    pub(crate) sourced: Sourced,
 }
 
 /// What the fact sources of one function read beside its analysis phase.
@@ -105,7 +106,7 @@ pub(crate) struct Body {
 pub(crate) struct Sourced {
     /// The unit's contract table: the relations and certificates written in
     /// the function, and those of the types it uses.
-    pub(crate) contracts: ContractTable,
+    pub(crate) contracts: Arc<ContractTable>,
     /// The source text the sources' keys and payloads name things by.
     pub(crate) names: Names,
 }
@@ -124,6 +125,11 @@ pub(crate) struct Permissions {
     pub(crate) pairs: Vec<PairPermission>,
     /// Each counted loop, in source order [PAR-2].
     pub(crate) loops: Vec<LoopPermission>,
+    /// The statements that may be overlapped, all of one run together, two or
+    /// more of them, by the first's place in source order. The runs and the
+    /// granted loops are permitted together, and a granted pair that no one
+    /// run holds in place of the runs its statements are in.
+    pub(crate) runs: Vec<Vec<NodePath>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -174,8 +180,9 @@ pub(crate) enum Resting {
         first: String,
         second: String,
     },
-    /// The separation certificate of the loop `of`, with the first pair of
-    /// accesses left overlapping where its target was judged [PAR-3].
+    /// The separation of the loop `of`'s iterations, or of the statement `of`
+    /// from one before it, with the first pair of accesses left overlapping
+    /// where they were judged [PAR-1, PAR-2, PAR-3].
     Separation {
         of: NodePath,
         overlapping: Option<Overlapping>,
