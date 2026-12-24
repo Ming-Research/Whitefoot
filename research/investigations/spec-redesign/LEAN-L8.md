@@ -2535,6 +2535,22 @@ Two instances changed with the overlay: the steps of `VacatedSlot` fail
 `UnwrittenKept` already where each is compared with the content just before,
 and the header of `StoredReference` covers its arrival under every valuation.
 
+**For the header version's definition in L9 (item 1939).** `headerVersionReads`
+gives what the version reads, with `ChangedPlace.Names` for which parts its
+changed places name. `changedPlaceCoversRow` gives that those places cover all
+that a call's row selects. The translation of item 1205, read on its branch at
+`36c96f620`, gives a header version no definition: `verTr` returns none.
+Nor does `VerDef` have a form that would serve. `VerDef.write` changes one
+place, and each subscript in it is an affine value (`Step.sub`), which names
+one offset at a time. A changed place such as `w[*]` is an element at any
+offset, and no `Step` says that.
+
+Both theorems speak of paths of parts in the stored content, not of the reads a
+source program writes. A window's subscript finds its slot through the window's
+`head` and is in range by its `len`. A header that changes only one of those
+words keeps every slot, but `w[i]` may then name another slot or none, so a
+definition over source reads cannot keep `w[i]` from `headerVersionReads` alone.
+
 ### What a table row's call and an exchange give (item 1790)
 
 STATE-3 gives a place a step writes the written value, or what the row's
