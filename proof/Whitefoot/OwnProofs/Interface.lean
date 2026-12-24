@@ -240,8 +240,11 @@ def holderTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty
   | _ => true
 
 /-- Whether each place a reference of activation `act` of body `b` selects is
-the part of the reference's type in the root it lies under (`typedAt`): the
-entry target of each reference parameter the row reaches (`Body.inRow`), the
+the part of the reference's type in the root it lies under (`typedAt`), or a
+descriptor word where the reference may name one (`wordTyped`): a parameter's
+where the row does not write through it (`argTyped`), a reference variable's
+where one of its locations may name a measure (`holderTyped`). It asks this of
+the entry target of each reference parameter the row reaches (`Body.inRow`), the
 target each argument temporary of a reference parameter holds, and the target
 of each reference variable the state `a` holds valid; a range's elements, of
 its element type, which the reference's type must have, as `selFitsExcept`
@@ -249,7 +252,10 @@ asks. A binding that holds no reference, such as an argument temporary
 outside a self transfer, selects nothing. A value of one type's shape may be of another's too (a
 window with no element is of every window type's shape), so the fit of a
 selected place does not give that a value of the reference's type written
-there keeps the values that contain it of their types' shapes; this does. -/
+there keeps the values that contain it of their types' shapes; this does,
+where the place is a part. A descriptor word is only read: the judgment refuses
+a write that may cross a measure (`writesMeasure`), and `rowsCover` one through
+a parameter the row does not write [TYPE-2]. -/
 def refsTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId)
     (a : AState Ty) : Bool :=
   entriesTyped tc store rootTy b act &&
@@ -313,7 +319,8 @@ reaches, argument temporaries); it holds a value whose release does work only
 where it owns one, and none at its holes (`ownersLive`); its reference
 parameters' entries are apart where one writes (`rowsApartHeld`); each place
 its references select is the part of the reference's type in its root, whose
-declared type `rootTy` gives (`refsTyped`); the targets its reference
+declared type `rootTy` gives, or a descriptor word where the reference may name
+one (`refsTyped`); the targets its reference
 parameters were passed and those its argument temporaries pass, and a passed
 range's base, lie outside its activation, and every range reference holds
 distinct slots of its base (`heldWellFormed`), which the overlap judgment
@@ -844,7 +851,8 @@ def selectionHoles {P : Type} (entry : Store) (b : Body Ty) (act : ActId) (j : N
 selection `w` in store `s` and trace `trace`: its binding holds `w.held`,
 which selects `w.targets`; `w.loc`, one of its locations, selects them
 (`locHolds`); they exist; the trace keeps it valid (`refValid`); its places
-are of its type's parts in their roots (`holderTyped`) [TYPE-2]; and, where
+are of its type's parts in their roots, or a descriptor word where one of its
+locations may name one (`holderTyped`) [TYPE-2]; and, where
 they and a range's base lie outside the activation, they hold values of its
 type's shape but at the places `holes` (`heldFits`). Within the activation a
 row may write part of such a value before the rest [OP-10], so the shape is

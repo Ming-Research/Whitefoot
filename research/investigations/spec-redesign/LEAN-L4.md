@@ -1976,7 +1976,9 @@ the strand's frames, `stackRootTy`):
    state holds valid (a range's elements at its element type), is the part of
    the reference's type in the root it lies under, read through the root's
    declared type (`typeUnder`, `typeAtPath`), or is rooted at a named
-   constant (`refsTyped`, `typedAt`). Item 819 added it, the owner's answer
+   constant (`refsTyped`, `typedAt`), or is a descriptor word that the
+   reference may name and only reads (`wordTyped`; "References to a measure
+   (#1897)" below gives the condition). Item 819 added it, the owner's answer
    to its question `typed-positions-fact` (option 1): a value of one type's
    shape may be of another's too (a window with no element is of every window
    type's shape), so conjuncts 4 and 6 do not give that a value of the
@@ -13314,7 +13316,9 @@ the current store:
 3. Types. Each place a frame's reference selects is the part of its
    reference's type in the own-mode binding it is rooted at (`typedAt`,
    `typeAtPath`), or is rooted at a named constant, which no step writes
-   (`Access.admitted`) and whose fit the constants premise gives. `fitsIn` and block G's clause say the place holds a value of
+   (`Access.admitted`) and whose fit the constants premise gives, or is a
+   descriptor word that the reference may name and only reads (`wordTyped`,
+   "References to a measure (#1897)" below). What follows is of a part. `fitsIn` and block G's clause say the place holds a value of
    the reference's type, which a value of another type may also be (a window
    with no element is of every window type's shape), so they do not give that
    a value written there keeps the containing values of their types' shapes.
