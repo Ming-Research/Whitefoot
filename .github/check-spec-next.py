@@ -1515,7 +1515,8 @@ FIXTURE_LEDGER = {
          "obligations": [{"old": KEY, "new": KEY | {"role": "NEW-1"}, "why": "w"},
                          {"old": PERMISSION_KEY, "new": PERMISSION_KEY, "why": "w"}]},
         {"id": "retired", "target": {"kind": "accept"}, "rules": ["NEW-2"], "class": "derivation-stronger", "why": "w"},
-        {"id": "split", "target": {"kind": "accept"}, "rules": ["OLD-7"], "class": "renumbered", "why": "w"},
+        {"id": "split", "target": {"kind": "accept"}, "rules": ["OLD-7"], "class": "renumbered", "why": "w",
+         "obligations": [{"old": None, "new": KEY, "why": "w"}]},
     ],
     "t2.jsonl": [
         {"id": "fresh", "target": {"kind": "accept"}, "rules": ["OLD-6"], "class": "new-case", "why": "w"},
@@ -1525,12 +1526,25 @@ FIXTURE_LEDGER = {
 }
 
 
+# The split case has an entry and a ready line, whose target is the overlay's;
+# the case `waiting` has only a ready line.
+FIXTURE_READY = {
+    "t1.jsonl": [
+        {"id": "split", "target": {"kind": "reject", "rule": "NEW-2"}, "rules": ["OLD-7", "NEW-2"],
+         "class": "tightened", "why": "w", "waits": "a judgment"},
+        {"id": "waiting", "target": {"kind": "accept"}, "rules": ["OLD-6"], "class": "new-case", "why": "w",
+         "waits": "a grammar"},
+    ],
+}
+
+
 def write_fixture(root, core=FIXTURE_CORE, appendix=FIXTURE_APPENDIX, maps=None, ledger=None,
-                  active=FIXTURE_ACTIVE):
+                  ready=None, manifest=None, active=FIXTURE_ACTIVE):
     (root / "spec/next/rules").mkdir(parents=True)
     (root / CASES).mkdir(parents=True)
     (root / NEXT_CASES).mkdir(parents=True)
     (root / LEDGER).mkdir(parents=True)
+    (root / READY).mkdir(parents=True)
     core_path, appendix_path = runner.ACTIVE_SPEC
     (root / core_path).write_text(active)
     (root / appendix_path).write_text("")
@@ -1544,14 +1558,17 @@ def write_fixture(root, core=FIXTURE_CORE, appendix=FIXTURE_APPENDIX, maps=None,
         rows = ["\t".join(MAP_HEADER)] + ["\t".join(row + ("S1", "")) if len(row) == 4 else "\t".join(row)
                                           for row in maps.get(name, [])]
         (root / RULES / name).write_text("\n".join(rows) + "\n")
-    (root / MANIFEST).write_text("".join(json.dumps(case) + "\n" for case in FIXTURE_MANIFEST))
-    for case in FIXTURE_MANIFEST:
+    manifest = FIXTURE_MANIFEST if manifest is None else manifest
+    (root / MANIFEST).write_text("".join(json.dumps(case) + "\n" for case in manifest))
+    for case in manifest:
         (root / CASES / f"{case['id']}.wf").write_text("fn main() {}\n")
-    (root / NEXT_CASES / "fresh.wf").write_text("fn main() {}\n")
-    ledger = FIXTURE_LEDGER if ledger is None else ledger
-    for name, entries in ledger.items():
-        (root / LEDGER / name).write_text(
-            "".join(entry if isinstance(entry, str) else json.dumps(entry) + "\n" for entry in entries))
+    for name in ("fresh", "waiting"):
+        (root / NEXT_CASES / f"{name}.wf").write_text("fn main() {}\n")
+    for part, files in ((LEDGER, FIXTURE_LEDGER if ledger is None else ledger),
+                        (READY, FIXTURE_READY if ready is None else ready)):
+        for name, entries in files.items():
+            (root / part / name).write_text(
+                "".join(entry if isinstance(entry, str) else json.dumps(entry) + "\n" for entry in entries))
 
 
 def with_map(name, rows):
@@ -1573,10 +1590,16 @@ def with_ledger(name, entries):
     return ledger
 
 
-def with_entry(case_id, change=None, drop=()):
-    """The fixture ledger with one entry changed: `change` adds fields, `drop` removes them."""
+def with_ready(entry):
+    """The fixture's ready lines and one more."""
+    return FIXTURE_READY | {"t2.jsonl": [entry]}
+
+
+def with_entry(case_id, change=None, drop=(), files=FIXTURE_LEDGER):
+    """The fixture ledger, or its ready lines when `files` is they, with one
+    entry changed: `change` adds fields, `drop` removes them."""
     ledger = {}
-    for name, entries in FIXTURE_LEDGER.items():
+    for name, entries in files.items():
         ledger[name] = [({k: v for k, v in entry.items() if k not in drop} | (change or {}))
                         if entry["id"] == case_id else entry for entry in entries]
     return ledger
@@ -1595,6 +1618,24 @@ def appendix_with(old, new):
 ENTRY = {"id": "kept", "target": {"kind": "accept"}, "class": "renumbered", "why": "w"}
 SPLIT_1 = ("OLD-7", "1-2", "keep", "OLD-7")
 SPLIT_2 = ("OLD-7", "3-4", "merge", "NEW-1")
+
+
+def with_partly_retired(disposition, new):
+    """OLD-7's first part with one destination and its second part retired."""
+    maps = with_02(SPLIT_2, None)
+    maps["02.tsv"] = [("OLD-7", "1-2", disposition, new) if row == SPLIT_1 else row for row in maps["02.tsv"]]
+    return maps | {"retired.tsv": FIXTURE_MAPS["retired.tsv"] + [("OLD-7", "3-4", "retire", "-")]}
+
+
+# The split case's ledger without its `rules`, for a map that settles OLD-7 or
+# does not, and a ledger and ready line of the merged case, whose entry rejects
+# by NEW-1 and has no obligation pair.
+SPLIT_WITHOUT_RULES = with_entry("split", drop=("rules",))
+MERGED_WITHOUT_PAIR = {"ledger": with_entry("merged", drop=("obligations",)), "ready": with_ready(
+    {"id": "merged", "target": {"kind": "accept"}, "class": "derivation-stronger", "why": "w", "waits": "w"})}
+SEMANTIC_NEW_1 = core_with("Its body.\n", "Its body.\nThis rule is judged in the semantic stage.\n")
+SILENT_DIAGNOSTIC = {"kind": "reject", "diagnostics": [
+    {"rule": "OLD-1", "source_ordinal": 0, "byte_start": 0, "byte_end": 1}]}
 FAULTS = [
     # (a) headings
     ("a missing chapter", {"core": core_with("## 5. Modules, packages and programs\n", "")},
@@ -1747,7 +1788,44 @@ FAULTS = [
         {"rule": "NEW-2", "source_ordinal": 0, "byte_start": 0, "byte_end": 1}]}})},
      "diagnostics[0]: reject rule must appear in case rules"),
     ("an entry for an ambiguous case without rules", {"ledger": with_entry("split", drop=("rules",))},
-     "split cites OLD-7, which has several destinations; the entry must give rules"),
+     "split cites OLD-7, which the map alone does not settle; the entry must give rules"),
+    ("an entry citing an id that retires in part and merges in part, without rules",
+     {"maps": with_partly_retired("merge", "NEW-1"), "ledger": SPLIT_WITHOUT_RULES},
+     "split cites OLD-7, which the map alone does not settle; the entry must give rules"),
+    ("a target by a rule that rejects nothing", {"ledger": with_entry("merged", {"target": {"kind": "reject", "rule": "OLD-1"}})},
+     "merged: the target rejects by OLD-1, whose Rejection line is none"),
+    ("a diagnostics target by a rule that rejects nothing", {"ledger": with_entry("merged", {"target": SILENT_DIAGNOSTIC})},
+     "merged: the target rejects by OLD-1, whose Rejection line is none"),
+    ("a ready line's target by a rule that rejects nothing", {"ready": with_entry(
+        "waiting", {"target": {"kind": "reject", "rule": "OLD-1"}, "rules": ["OLD-1"]}, files=FIXTURE_READY)},
+     "waiting: the target rejects by OLD-1, whose Rejection line is none"),
+    ("a case without a line whose mapped rule rejects nothing", {"manifest": [
+        case | {"expect": {"kind": "reject", "rule": "OLD-1"}} if case["id"] == "kept" else case
+        for case in FIXTURE_MANIFEST]},
+     "case kept needs a ledger entry or a ready line: its mapped verdict does not stand"),
+    # (f) the ready lines
+    ("a case that needs a line and has neither", {"ledger": FIXTURE_LEDGER | {"t1.jsonl": FIXTURE_LEDGER["t1.jsonl"][:2]},
+                                                  "ready": {"t1.jsonl": FIXTURE_READY["t1.jsonl"][1:]}},
+     "case split needs a ledger entry or a ready line: it cites an id the map alone does not settle"),
+    ("a new case's source that no line names", {"ready": {"t1.jsonl": FIXTURE_READY["t1.jsonl"][:1]}},
+     "cases/waiting: no ledger entry and no ready line names this case"),
+    ("a ready line without waits", {"ready": with_entry("waiting", drop=("waits",), files=FIXTURE_READY)},
+     "fields must be id, target or removed, class, why, waits and optional replaced_by, rules and obligations"),
+    ("a ready line with empty waits", {"ready": with_entry("waiting", {"waits": " "}, files=FIXTURE_READY)},
+     "id and why and waits must be nonempty strings"),
+    ("a ledger entry with waits", {"ledger": with_entry("fresh", {"waits": "w"})},
+     "fields must be id, target or removed, class, why and optional replaced_by, rules and obligations"),
+    ("a case with two ready lines", {"ready": with_ready(FIXTURE_READY["t1.jsonl"][1])},
+     "case waiting already has a ready line"),
+    ("an entry replaced by a case only a ready line has", {"ledger": with_entry("replaced", {"replaced_by": ["waiting"]})},
+     "replacement waiting has no new-case entry"),
+    ("an entry and a ready line with one target", {"ready": with_entry("split", {"target": {"kind": "accept"}}, files=FIXTURE_READY)},
+     "case split's ledger entry has the ready line's target; delete the ready line"),
+    ("an accepting entry beside a ready line without a pair", {"ledger": with_entry("split", drop=("obligations",))},
+     "case split also has a ledger entry, which must pair the obligation"),
+    ("an entry rejecting in the semantic stage beside a ready line without a pair",
+     MERGED_WITHOUT_PAIR | {"core": SEMANTIC_NEW_1},
+     "case merged also has a ledger entry, which must pair the obligation"),
     ("an obligation pair with both ends null", {"ledger": with_entry("merged", {"obligations": [{"old": None, "new": None, "why": "w"}]})},
      "obligations[0]: old and new are both null"),
     ("an obligation pair with a field too many", {"ledger": with_entry("merged", {"obligations": [{"old": KEY, "new": None, "why": "w", "x": 1}]})},
@@ -1819,7 +1897,7 @@ def self_test():
         if errors:
             failures.append("the good fixture fails: " + "; ".join(errors))
         elif ("cover 8 rule blocks (7 rules, 1 sub-ids)" not in summary or "6 ledger entries" not in summary
-              or "0 manifest cases still" not in summary):
+              or "2 ready lines; 0 manifest cases owe" not in summary):
             failures.append(f"the good fixture's summary is wrong: {summary}")
         for number, (fault, arguments, message) in enumerate(FAULTS):
             root = Path(scratch) / f"fault-{number}"
@@ -1834,13 +1912,37 @@ def self_test():
         errors, _ = check(root)
         if not any("B.tsv:1: header must be: old part disposition new item note" in e for e in errors):
             failures.append(f"a header without the part column: got {errors}")
-        # Without the ledger the merged, retired and split cases are owed, split
-        # because OLD-7 has two destinations; the sub-id case maps by its own row.
+        # Fixtures that pass: a rejection judged before any obligation exists
+        # beside a ready line without a pair; an id that retires in part and
+        # keeps itself, which the map settles; a ready line that a case only a
+        # ready line has replaces.
+        for number, (name, arguments) in enumerate((
+                ("a rejection with no obligation beside a ready line", MERGED_WITHOUT_PAIR),
+                ("an id that retires in part and keeps itself",
+                 {"maps": with_partly_retired("keep", "OLD-7"), "ledger": SPLIT_WITHOUT_RULES}),
+                ("a ready line replaced by a waiting case", {"ready": with_ready(
+                    {"id": "kept", "removed": True, "replaced_by": ["waiting"], "class": "tightened", "why": "w",
+                     "waits": "w"})}))):
+            root = Path(scratch) / f"passes-{number}"
+            write_fixture(root, **arguments)
+            errors, _ = check(root)
+            if errors:
+                failures.append(f"{name}: expected no failure, got {errors}")
+        # Without lines the merged, retired and split cases need one, split
+        # because OLD-7 has two destinations, and no line names the new cases;
+        # the sub-id case maps by its own row.
         root = Path(scratch) / "owed"
-        write_fixture(root, ledger={})
+        write_fixture(root, ledger={}, ready={})
+        errors, _ = check(root)
+        unmet = [re.search(r"case (\w+) needs|/(\w+): no ledger entry", error) for error in errors]
+        if [found and (found[1] or found[2]) for found in unmet] != ["fresh", "waiting", "merged", "retired", "split"]:
+            failures.append(f"the cases without a line are wrong: {errors}")
+        # A case whose verdict only a ready line gives is counted as owing.
+        root = Path(scratch) / "waits"
+        write_fixture(root, ledger=FIXTURE_LEDGER | {"t1.jsonl": FIXTURE_LEDGER["t1.jsonl"][:2]})
         errors, summary = check(root)
-        if errors or "3 manifest cases still owe a ledger entry, 1 of them" not in (summary or ""):
-            failures.append(f"the owed count is wrong: {errors} {summary}")
+        if errors or "1 manifest cases owe a ledger entry and wait in a ready line, 1 of them" not in (summary or ""):
+            failures.append(f"the count of cases that wait is wrong: {errors} {summary}")
         routes = destinations([(None, None, old, None, d, new) for rows in FIXTURE_MAPS.values()
                                for old, _, d, new in rows])
         if mapped_rules(["OLD-7", "OLD-1"], routes) != (["OLD-1"], ["OLD-7"]):
@@ -1855,21 +1957,22 @@ def self_test():
             failures.append(f"a diagnostics expectation's rejections are wrong: {mapped}")
         # The overlay without the ledger: the split case is owed and names
         # both destinations, and a mapped case is neither.
-        _, _, known, routes = checked(root)
-        lines = {line["id"]: line for line in overlay(root, known, routes)}
+        root = Path(scratch) / "owed"
+        _, _, draft = checked(root)
+        lines = {line["id"]: line for line in overlay(root, draft)}
         split = lines.get("split", {})
-        if (not split.get("owed") or split.get("destinations") != {"OLD-7": routes["OLD-7"]}
-                or len(routes["OLD-7"]) != 2 or split.get("source") != f"{CASES}/split.wf"):
+        if (not split.get("owed") or split.get("destinations") != {"OLD-7": ["OLD-7", "NEW-1"]}
+                or split.get("source") != f"{CASES}/split.wf"):
             failures.append(f"the overlay of an owed split case is wrong: {split}")
         if lines.get("kept", {}).get("owed") or lines.get("kept", {}).get("destinations"):
             failures.append(f"the overlay of a mapped case is wrong: {lines.get('kept')}")
         # The overlay of the good fixture: an entry's target and rules
-        # replace the case's own, a removed case has no line, and the new
-        # case has one.
+        # replace the case's own, a ready line's replace the entry's, a removed
+        # case has no line, and each new case has one.
         root = Path(scratch) / "overlay"
         write_fixture(root)
-        _, _, known, routes = checked(root)
-        rows = {row["id"]: row for row in overlay(root, known, routes)}
+        _, _, draft = checked(root)
+        rows = {row["id"]: row for row in overlay(root, draft)}
         cases, fresh = str(CASES), str(NEXT_CASES)
         accept, owes, none, mapped_none = {"kind": "accept"}, False, [], {}
         expected = {
@@ -1881,12 +1984,16 @@ def self_test():
                        "rejections": [{"rules": ["NEW-1"], "source_ordinal": None, "byte_start": None}]},
             "retired": {"id": "retired", "source": f"{cases}/retired.wf", "expect": accept, "rules": ["NEW-2"],
                         "owed": owes, "destinations": mapped_none, "rejections": none},
-            "split": {"id": "split", "source": f"{cases}/split.wf", "expect": accept, "rules": ["OLD-7"],
-                      "owed": owes, "destinations": {"OLD-7": routes["OLD-7"]}, "rejections": none},
+            "split": {"id": "split", "source": f"{cases}/split.wf",
+                      "expect": {"kind": "reject", "rule": "NEW-2"}, "rules": ["OLD-7", "NEW-2"],
+                      "owed": owes, "destinations": {"OLD-7": ["OLD-7", "NEW-1"]},
+                      "rejections": [{"rules": ["NEW-2"], "source_ordinal": None, "byte_start": None}]},
             "subid": {"id": "subid", "source": f"{cases}/subid.wf", "expect": accept, "rules": ["NEW-1"],
                       "owed": owes, "destinations": mapped_none, "rejections": none},
             "fresh": {"id": "fresh", "source": f"{fresh}/fresh.wf", "expect": accept, "rules": ["OLD-6"],
                       "owed": owes, "destinations": mapped_none, "rejections": none},
+            "waiting": {"id": "waiting", "source": f"{fresh}/waiting.wf", "expect": accept, "rules": ["OLD-6"],
+                        "owed": owes, "destinations": mapped_none, "rejections": none},
         }
         if rows != expected:
             failures.append(f"the overlay is wrong: {rows} against {expected}")
