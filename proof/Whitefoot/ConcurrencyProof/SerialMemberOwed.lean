@@ -76,7 +76,7 @@ theorem queued_step (F : ReplaySides.SoloFacts c env J V den k u z) (quiet : Rep
   | nil =>
     obtain ⟨f, fs, hfr⟩ := List.exists_cons_of_ne_nil (ok.frames active)
     obtain ⟨store, evs, ctl, m₂, e₂, rowT, ctlT, rfl⟩ := ReplaySteps.rowNext step look hp mode hfr
-    obtain ⟨waits, _, _, noEnd⟩ := F.rows t f fs store evs ctl look mode hp hfr rowT
+    obtain ⟨waits, -, -, noEnd⟩ := F.rows t f fs store evs ctl look mode hp hfr rowT
     have names : ctl.outsideCopies = true :=
       own_execRow_finishes _ (JoinWrites.checkedControl _) (F.names t f fs store evs ctl look mode hp hfr rowT)
     have place : ∀ p ∈ ctl.places, p.outsideCopies = true := fun p mem =>
