@@ -1157,7 +1157,7 @@ def Capture.steps : Capture → List RangeStep
   | .page .. => [.page]
   | .segment .. => [.segment]
   | .all => [.segAll]
-  | .formal _ | .plain => []
+  | .formal _ | .plain | .element .. => []
 
 def RangeStep.key : RangeStep → String
   | .range => "@range"
@@ -1231,11 +1231,23 @@ def HeaderInfo.indices (h : HeaderInfo) : List String :=
   (h.summaries.flatMap fun (r, ts) => ts.flatMap fun t =>
     (h.indexPath r t.root t.path).subscripts).eraseDups
 
-/-- Path to the final selector with all earlier indices converted. -/
+/-- A path below an element, each subscript named by its position after
+`key`. -/
+def SPath.indexed (key : String) (p : SPath) : SPath :=
+  p.zipIdx.map fun (step, i) => match step with
+    | .index _ => .index (key ++ " index " ++ toString i)
+    | s => s
+
+/-- Path to the final selector with all earlier indices converted. A place
+below an element of a run has the steps to the run, then those from the
+element, whose offsets are no part of its shape. -/
 def HeaderInfo.pathKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
   readComponent r ++ "@" ++ readComponent t.root ++
     "@" ++ readComponent (h.indexPath r t.root t.path).key ++
-    String.join ((t.parentSteps.getD []).map RangeStep.key)
+    String.join ((t.parentSteps.getD []).map RangeStep.key) ++
+    (match t.capture with
+     | .element _ below => "@" ++ readComponent (SPath.key (below.canonical fun _ => ""))
+     | _ => "")
 
 def HeaderInfo.selectorKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
   h.name ++ " selector " ++ h.pathKey r t
@@ -1248,13 +1260,15 @@ def HeaderInfo.intervalAt (h : HeaderInfo) (r : String) (t : RefTarget)
 
 /-- Like StepR.atHeader, identify a terminal selector by its position
 and give the two ends of a range different names. An incoming subrange
-also supplies its earlier ordered capture. -/
+also supplies its earlier ordered capture, and an incoming element the capture
+of the run it was selected through. -/
 def HeaderInfo.captureAt (h : HeaderInfo) (r : String) (t : RefTarget) : Capture :=
   let key := h.selectorKey r t
   match t.capture with
   | .interval mode _ _ parent => h.intervalAt r t mode parent.isSome
   | .page _ => .page (key ++ " page 0")
   | .segment _ => .segment (key ++ " segment 0")
+  | .element _ below => .element (key ++ " parent") (below.indexed key)
   | c => c
 
 /-- Like Loc.atHeader, taking another cover keeps only the known
@@ -1289,6 +1303,15 @@ def HeaderInfo.selectorNames {σ : StateSetting} (h : HeaderInfo) (entering : St
   let cs := (h.shapes entering r ts).map (h.captureAt r)
   ((cs.flatMap Capture.positions).eraseDups, (cs.filterMap Capture.parent?).eraseDups)
 
+/-- The type of a parent capture a header names: that of the reference an
+incoming element was selected through, and that of the binding, `own`, for the
+earlier selection of a slice. -/
+def HeaderInfo.parentTy {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (r : String) (ts : List RefTarget)
+    (own : σ.Ty) (key : String) : σ.Ty :=
+  ((h.shapes entering r ts).findSome? fun t => match t.capture with
+    | .element parent _ => if (h.captureAt r t).parent? == some key then entering.tyOf parent else none
+    | _ => none).getD own
+
 /-- The source names of the operands and the order of the alternatives
 are irrelevant to matching the incoming shape. -/
 def Capture.key : Capture → String
@@ -1300,6 +1323,7 @@ def Capture.key : Capture → String
   | .page .. => "page"
   | .segment .. => "segment"
   | .all => "all"
+  | .element .. => "element"
 
 def HeaderInfo.choiceName (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
   h.name ++ " choice " ++ h.pathKey r t ++ "@" ++ t.capture.key ++
@@ -1406,7 +1430,7 @@ def headerBases {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : Sta
     let st := positions.foldl addIndex st
     match entering.versionType r [] with
     | none => st
-    | some ty => parents.foldl (fun s key => s.addNode key (.val .own) ty) st)
+    | some ty => parents.foldl (fun s key => s.addNode key (.val .own) (h.parentTy entering r ts ty key)) st)
     (h.indices.foldl addIndex st)
 
 /-- The same nodes serve publication and the agreement judgment. -/
@@ -1506,11 +1530,11 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
           (!t.coversSlices || t.capture.mode?.isSome) &&
           (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
           t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
-          (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
+          (t.capture.isRun || t.projection == entering.projectionOf t.root)) &&
     h.summaries.all (fun (r, ts) => (h.targets entering bases r ts).all fun t =>
       bases.rootVer t.root == some t.ver && bases.isVer t.ver && bases.capturePath t.root t.path &&
-        t.capture.operands.all bases.isVal && (t.capture != .plain ||
-          (entering.versionType r []).any fun ref => bases.referencePath t.root t.path ref)) &&
+        t.capture.operands.all bases.isVal && (t.capture.isRun ||
+          (entering.versionType r []).any fun ref => bases.placeFormed t ref)) &&
     (match h.counted with
      | some b =>
        ((entering.rootVer b.root).isSome || !entering.has (entryVerName b.root)) &&

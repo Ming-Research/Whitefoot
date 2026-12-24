@@ -72,10 +72,10 @@ def witAt (F : FactsSpec σ) (records : ArrivalState SourcePt) (m : Machine Sour
   | some st, some w =>
     match F.sym.arrive w.last a.frame.point with
     | [x] =>
-      let value := witnessValuation F.src (arrivalRead σ F.hist F.referent (some records) a.strand a.frame m)
-        a.frame.act a.frame.point
+      let read := arrivalRead σ F.hist F.referent (some records) a.strand a.frame m
+      let value := witnessValuation F.src read a.frame.act a.frame.point
       ({ witnessOver (stateAt F.sym F.derives) st (w.withRuns (stateAt F.sym F.derives) value m.store x) x
-            (rootHeldBy F.referent m.store a.frame.act) with
+            (rootHeldBy F.referent read.entry m.store a.frame.act) with
           last := a.frame.point }, [])
     | [] =>
       ({ w with last := a.frame.point },
