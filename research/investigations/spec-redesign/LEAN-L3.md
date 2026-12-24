@@ -8501,7 +8501,7 @@ state. `selection` gives the selected type and whether the match goes through
 a reference, and `armMode` the binder's mode.
 
 **Writing through a local reference.** `let s = r;` was writable whatever `r`
-was. `readOnlyReferences` now gives the reference bindings through which
+was. `bodyBarriers` now gives the reference bindings through which
 SET-1 admits no write at a statement. It starts from the reference parameters
 that the row does not write and follows each binding, delivery, match and
 rebinding assignment along the body's paths. At a join and at a loop's header
@@ -8602,7 +8602,7 @@ The type model accepted the forms below. Each is a control in
   `let r = &w.len`, `set r^` and passing `r` to a parameter whose row writes
   it were accepted, and so was a write through the binder of a match on
   another module's readonly field. TYPE-2's condition 3 now rejects them,
-  along the same paths as `readOnlyReferences`.
+  along the same paths as SET-1's read-only references (`bodyBarriers`).
 
 An offset in the view is a literal or a name. A compound offset, such as
 `x[p^]` or `x[s.n]`, stays outside the view, so the model judges neither its

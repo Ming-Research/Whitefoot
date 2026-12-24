@@ -1046,7 +1046,7 @@ inductive Template (sc : NameScope) (nt : Nat) : Argument → Modules.Callee →
   | direct {q r} (xs) (found : Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r) :
       Template sc nt (.function r xs) (.func q (argumentRefs nt xs) (functionRefs nt xs))
 
-private def Tracks (sc : NameScope) (nt : Nat) (s : Site) (target : Argument → Prop)
+private def Tracks (sc : NameScope) (nt : Nat) (target : Argument → Prop)
     (view : Option Modules.Callee) : Prop :=
   (∀ a, target a → ∃ ce, view = some ce ∧ Template sc nt a ce) ∧
   ∀ ce, view = some ce → (∀ op ty, ce ≠ .op op ty) →
@@ -1056,7 +1056,7 @@ private def Tracks (sc : NameScope) (nt : Nat) (s : Site) (target : Argument →
 operation must come from a target at this very occurrence. -/
 def Templates (sc : NameScope) (k : Nat) (c : Modules.CallW) : Prop :=
   let nt := (typeBinders sc.d.header.generics).length
-  Tracks sc nt c.site (TargetOf sc k c) (calleeView sc nt k c)
+  Tracks sc nt (TargetOf sc k c) (calleeView sc nt k c)
 
 section Resolution
 variable {nt k : Nat} {c : Modules.CallW}
@@ -1070,7 +1070,7 @@ def ReadsCall (sc : NameScope) (nt k : Nat) (c : Modules.CallW) : Prop :=
 
 private theorem direct_template (read : ReadsCall sc nt k c)
     (path : Modules.resolveFn sc.pr sc.p sc.m sc.f c.callee = some r) :
-    Tracks sc nt c.site
+    Tracks sc nt
       (fun a => ∃ xs, Expands sc (some k) c.site c.targs xs ∧ a = .function r xs)
       (functionView sc nt k c) := by
   constructor
@@ -1081,18 +1081,18 @@ private theorem direct_template (read : ReadsCall sc nt k c)
     cases Option.some.inj (view.symm.trans (read.1 xs exp))
     exact ⟨_, ⟨xs, exp, rfl⟩, .direct xs path⟩
 
-private theorem no_template : Tracks sc nt s (fun _ => False) none :=
+private theorem no_template : Tracks sc nt (fun _ => False) none :=
   ⟨fun _ h => h.elim, fun _ h => by cases h⟩
 
 private theorem operation_template (op : Modules.OpKind) (ty : TyRef) :
-    Tracks sc nt s (fun _ => False) (some (.op op ty)) := by
+    Tracks sc nt (fun _ => False) (some (.op op ty)) := by
   refine ⟨fun _ h => h.elim, ?_⟩
   rintro _ eq other
   cases eq
   exact (other _ _ rfl).elim
 
 private theorem formal_template {name : String} (slot : SlotAt sc name) :
-    Tracks sc nt s (fun a => ∃ j : Nat, (fnBinders sc)[j]? = some name ∧ a = .fnParam j)
+    Tracks sc nt (fun a => ∃ j : Nat, (fnBinders sc)[j]? = some name ∧ a = .fnParam j)
       (((fnBinders sc).findIdx? (· == name)).map Modules.Callee.formal) := by
   constructor
   · rintro _ ⟨j, get, rfl⟩
@@ -1105,7 +1105,7 @@ private theorem member_template {iface : Modules.DeclView} {name : String}
     (member : MemberAt iface name)
     (slots : ∀ gi g, memberApp sc r c = .ok (gi, g) → ∀ (j : Nat) mem,
       iface.members[j]? = some mem → mem.name = name → SlotAt sc s!"#{gi}.{j} {mem.name}") :
-    Tracks sc nt c.site (fun a => ∃ gi g, memberApp sc r c = .ok (gi, g) ∧
+    Tracks sc nt (fun a => ∃ gi g, memberApp sc r c = .ok (gi, g) ∧
       ∃ j l : Nat, ∃ mem, iface.members[j]? = some mem ∧ mem.name = name ∧
         (fnBinders sc)[l]? = some s!"#{gi}.{j} {mem.name}" ∧ a = .fnParam l)
       (match memberApp sc r c, (Modules.indexed iface.members).find? (·.2.name == name) with
@@ -1136,7 +1136,7 @@ theorem templates_of (src : SourceFormat p) (args : ArgumentsPass pr l3 p)
     exact src
   have slots := slot_at checked src'
   have path := direct_path sc (some k) c
-  change Tracks sc (typeBinders sc.d.header.generics).length c.site
+  change Tracks sc (typeBinders sc.d.header.generics).length
     (fun a => TargetOf sc k c a) (calleeView sc (typeBinders sc.d.header.generics).length k c)
   have same := calleeOf_eq (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (some k) c
   change calleeOf sc (some k) c = _ at same

@@ -97,7 +97,8 @@ theorem ScopeMap.suppliesEq :
   | nil => rfl
   | cons t ts => cases t <;> simp only [suppliesFunction, S.declEq, S.groupTargetEq]
 
-theorem ScopeMap.mapScopeNone (s : Option NameScope) :
+omit S in
+private theorem mapScopeNone (s : Option NameScope) :
     (s.map φ).isNone = s.isNone := by cases s <;> rfl
 
 theorem ScopeMap.bindingItemsEq (n : Nat) (r : DeclRef) (d : DeclView) :
@@ -110,7 +111,7 @@ theorem ScopeMap.bindingItemsEq (n : Nat) (r : DeclRef) (d : DeclView) :
     cases scopeOf sc r d with
     | none => rfl
     | some s =>
-      simp only [Option.map_some, S.groupTargetEq, S.scopeOfEq, S.mapScopeNone, S.suppliesEq, ih, S.itemsEq]
+      simp only [Option.map_some, S.groupTargetEq, S.scopeOfEq, mapScopeNone, S.suppliesEq, ih, S.itemsEq]
 
 theorem ScopeMap.argsEq (pt : Point) (site : Site) (args : Bool) (n : Nat) (ts : TyW) :
     shapeArgs (φ sc) pt site args n ts = shapeArgs sc pt site args n ts := by
@@ -192,7 +193,7 @@ theorem ScopeMap.fnArgTargetEq (q : Modules.Path) (pt : Point) (site : Site) (qu
 
 theorem ScopeMap.takesArgumentsEq (target : FnArgTarget) :
     target.takesArguments (φ sc) = target.takesArguments sc := by
-  cases target <;> simp only [FnArgTarget.takesArguments, S.declEq, S.tablesEq]
+  cases target <;> simp only [FnArgTarget.takesArguments, S.tablesEq]
 
 /-! ## The complete reader of an argument list -/
 
