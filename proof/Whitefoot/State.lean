@@ -430,7 +430,7 @@ the walk is over the value, so a recursive type needs no bound on the depth.
 def tailValues (σ : StateSetting) : Nat → Bool → Owned → σ.Ty → List (Path × Owned × σ.Ty)
   | 0, _, o, ty => [([], o, ty)]
   | n + 1, projected, o, ty =>
-    ([], o, ty) :: ((σ.partSteps ty).map (·.1) ++ [.index "*"]).flatMap fun s =>
+    ([], o, ty) :: ((σ.partSteps ty).map Prod.fst ++ [SStep.index "*"]).flatMap fun s =>
       underParts o (wildParts σ projected (some o) ty [s]) fun _ w t => tailValues σ n false w t
 
 /-- The values at and below the parts of `o` that the path `R` names. -/

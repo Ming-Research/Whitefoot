@@ -1392,7 +1392,7 @@ theorem Enough.path : ∀ (q : Path) {n : Nat} {o w : Owned}, q ≠ [] → o.at?
 /-- What a step names, one of the steps a tail tries names. -/
 theorem step_listed (laws : StateLaws σ) {s : SStep} {projected : Bool} {o : Option Owned} {ty : σ.Ty}
     {y : Path × σ.Ty} (h : y ∈ wildParts σ projected o ty [s]) :
-    ∃ t ∈ (σ.partSteps ty).map (·.1) ++ [SStep.index "*"], y ∈ wildParts σ projected o ty [t] := by
+    ∃ t ∈ (σ.partSteps ty).map Prod.fst ++ [SStep.index "*"], y ∈ wildParts σ projected o ty [t] := by
   cases s with
   | field f =>
     cases hf : σ.field ty f with
