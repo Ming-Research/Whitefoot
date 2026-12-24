@@ -243,7 +243,7 @@ impl<'a, 'f> Layers<'a, 'f> {
         self.inside(layer, item.region(), matches!(item.kind, Kind::Loop(..)))
     }
 
-    const fn verdict(&mut self, item: &Item) -> &mut Option<Verdict> {
+    fn verdict(&mut self, item: &Item) -> &mut Option<Verdict> {
         match item.kind {
             Kind::Pair(..) => &mut self.pairs[item.number],
             Kind::Loop(..) => &mut self.loops[item.number],
