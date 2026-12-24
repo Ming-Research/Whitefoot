@@ -7,8 +7,8 @@ import Whitefoot.StateReadingProof
 Each reading here is one the library proves true (`StateReadingProof.lean`)
 or the zero division's, with one field changed, or the rows with one changed,
 and `StateReading` refuses it. One is a small program's of its own, whose
-borrow no other condition reads, and one changes the setting, which `TypesRead`
-refuses.
+borrow no other condition reads, and two change the setting: `TypesRead`
+refuses an unknown element and `PlacesRead` another slot.
 -/
 
 namespace Kernel.StateReadingControls
@@ -238,7 +238,10 @@ theorem misselected_not_types : ¬ TypesRead secondCaseSource secondCaseParams m
     · rename_i ks heq
       have heq' : e = placeExpr (.node "place" ks) := heq
       subst heq'
-      obtain ⟨t, reached, _⟩ := types.parameter_place hf he hb hx rfl (of_decide_eq_true hr)
+      have unmeasured : measured? secondCaseParams secondCaseSource (.node "place" ks) = none := by
+        unfold measured?
+        cases namedLast? (.node "place" ks) <;> rfl
+      obtain ⟨t, reached, _⟩ := types.parameter_place hf he hb hx unmeasured (of_decide_eq_true hr)
       have none_reached : reachedTy (σ := elementless) (some ty) true [.index "*"] = none := by
         show (elementless.referent ty).bind _ = none
         cases elementless.referent ty <;> rfl
