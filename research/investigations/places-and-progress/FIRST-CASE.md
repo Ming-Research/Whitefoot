@@ -486,7 +486,7 @@ check that the literal bytes are the lines' and where the lines differ.
   | theory step | 142.0 s and 182.5 s | 4,657,480 and 4,697,216 kB |
   | derivation | 163.8 s | 4,695,736 kB |
   | both | 139.5 s | 4,716,700 kB |
-  | both, on this item's later commits | not compared, since other modules were rebuilt too | 4,703,016 to 4,778,316 kB |
+  | both, on this item's later commits | not compared, since other modules were rebuilt too | 4,703,016 to 4,780,068 kB |
 
   The spread of one arrangement between two runs is as large as any
   difference between arrangements, so the times show no slowdown. The peak
