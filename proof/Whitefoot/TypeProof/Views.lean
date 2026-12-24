@@ -284,8 +284,9 @@ theorem typed_call (source : SourceFormat p) {c : Modules.CallView} (hf : f ∈ 
           induction ms with
           | nil => rfl
           | cons n ms ih =>
-            rw [List.map_cons, List.lookup_cons,
-              beq_eq_false_iff_ne.mpr (fun eq => no (eq ▸ List.mem_cons_self))]
+            have ne : (m == n) = false :=
+              beq_eq_false_iff_ne.mpr fun eq => no (by rw [eq]; exact List.mem_cons_self)
+            rw [List.map_cons, List.lookup_cons, ne]
             exact ih (fun h => no (List.mem_cons_of_mem _ h))
         exact absent (p.readers f) (fun h => hm (List.mem_filter.mp h).1)
     rw [DeclView.typingIn, blank] at hc

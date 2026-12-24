@@ -42,7 +42,7 @@ example : AllocSizeTotal := Kernel.allocSizeTotal
 
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
-    ModuleVerdictSources → ScopeTypeSources := scopeTypeSources_of
+    ModuleVerdictSources → PreludeSignatureTypes → ScopeTypeSources := scopeTypeSources_of
 
 namespace MemberScope
 
