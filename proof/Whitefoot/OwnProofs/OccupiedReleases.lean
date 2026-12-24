@@ -21,11 +21,12 @@ variable {P Ty : Type}
 /-! ## What the ordered accesses establish about the final store -/
 
 /-- A whole write fills the binding. Only a whole consumption empties it. -/
-private def advance (act : ActId) (live : String → Prop) (a : Access) (x : String) : Prop :=
+def advance (act : ActId) (live : String → Prop) (a : Access) (x : String) : Prop :=
   (a.kind = .write ∧ a.place = Place.binding act x) ∨
   (live x ∧ (a.kind = .consume → a.place ≠ Place.binding act x))
 
-private def present (act : ActId) (s : Store) (x : String) : Prop :=
+/-- Whether a binding's place holds a value. -/
+def present (act : ActId) (s : Store) (x : String) : Prop :=
   s.holds (Place.binding act x) = true
 
 /-- A write leaves its root holding a value, unless it empties the whole root. -/
@@ -44,7 +45,9 @@ theorem put_root {s t : Store} {p : Place} {v : Option Held} (h : s.put p v = so
 section
 variable {r : StrandReach} {s t : Store} {a : Access} {row next : Row P} {added : List RowEvent}
 
-private theorem advance_present (act : ActId) (h : RowAdvance r row s a added next t)
+/-- A binding that holds a value holds one after any access but a consumption
+of the whole binding. -/
+theorem advance_present (act : ActId) (h : RowAdvance r row s a added next t)
     {live : String → Prop} (hl : ∀ x, live x → present act s x) :
     ∀ x, advance act live a x → present act t x := by
   intro x hx
