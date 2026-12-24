@@ -1004,7 +1004,7 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
         simp only [ObservationStep.part, hf] at hp
         split at hp
         · split at hp
-          · next hi _ => 
+          · next hi _ =>
             cases hi
             cases hp
             rfl
