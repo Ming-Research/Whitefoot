@@ -572,7 +572,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
       rw [List.map_flatMap, filterMap_then]
     rw [buildFn_table prm sp src f settled entry]
     rw [List.map_append, List.map_append, List.map_append, List.map_append, chains, heads, joins, exits]
-    rfl
+    simp only [K1, List.map_append, List.map_cons, List.map_nil]
   obtain ⟨entryNew, entryList, entryKeys, entryNodup, _, _⟩ :=
     passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := [], tag := "entry" } "entry"
       (entryWith f).2 ({ fn := f.name, pos := [], tag := "entry" }, []) 0 []
