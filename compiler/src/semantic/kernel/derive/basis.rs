@@ -213,8 +213,8 @@ impl Terms {
 }
 
 /// `constant` and the `terms`, a literal among the values being its number
-/// and a sum its terms [REL-2], as [`Former::lin`] reads them: a relation is
-/// one term however it was written.
+/// and a sum its terms [REL-2], as [`Former::lin`] reads them, so that a
+/// relation a contract states and the same one a body states are one term.
 fn over_values(state: &State<'_>, terms: &[(ValueId, Num)], constant: &Num) -> Sum<ValueId> {
     let mut sum = Sum::constant(constant.clone());
     for (value, coefficient) in terms {
