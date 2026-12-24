@@ -1170,6 +1170,52 @@ def copyWrite : Script := besideCell
 #guard (finals copyWrite takeAll).map (·.ended) == [some (renderHeld (status 10))]
 #guard (machinesOf copyWrite takeAll).any fun m => !copyNamesAt copyWrite m
 
+/-! ## A site that lists a member's copy by its name (`PermissionSeparates`) -/
+
+/-- The root's site lists `C`. Its first member reaches a site of two members
+that lists, as its cell, the binding that member's own copy of `C` has, and
+each of those two accumulates into `C`. -/
+def copyListed : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((3, 0), [])]
+      [{ cell := v a "C", family := .op (u8 0) addCodes }] (0, 2)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c => .finish (.overlap
+      [((2, 0), [("c", c), ("x", .owned (u8 1))]), ((2, 0), [("c", c), ("x", .owned (u8 2))])]
+      [{ cell := v a (copyPrefix ++ "0"), family := .op (u8 0) addCodes }] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => accumulateBy addCodes a (2, 1),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- Both sites' views accumulate the place `C`, which stands for the cell each
+site lists. -/
+def copyListedSites : Sites :=
+  { view := fun o n =>
+      if (o.isEmpty || o == [0]) && n == 0 then .run [accumulatorView, accumulatorView] else .run [],
+    place := fun o _ _ q =>
+      if q != ["C"] then none
+      else if o.isEmpty then some (v ([], 0) "C") else some (v ([0], 0) (copyPrefix ++ "0")) }
+
+-- The judgment permits both sites, and every premise the statement takes
+-- holds of the taken choice, `RowsStayLocalIn` too.
+#guard addJudges.runPermits [accumulatorView, accumulatorView]
+#guard premisesHold addJudges copyListedSites copyListed takeAll
+-- `C` leads each inner member to the outer member's copy, which the inner
+-- site lists, and not to a copy of its own: two members of one taken site
+-- write one place, a race.
+#guard (explore copyListed takeAll 80 (Machine.start copyListed)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m =>
+      (List.range m.trace.size).any fun i => (List.range m.trace.size).any fun j =>
+        conflict m.trace i j && !m.objectReleaseAt i && !m.objectReleaseAt j &&
+          (match m.trace[i]?, m.trace[j]? with
+           | some e, some e' => apartB m e.origin e'.origin
+           | _, _ => false)) == some true
+#guard !raceFree copyListed takeAll
+-- `CopyNamesApart` is false of it.
+#guard (machinesOf copyListed takeAll).any fun m => !copyNamesAt copyListed m
+
 /-! ## A listed cell the starter may not write (`SerialMatchesInOrder` (a)) -/
 
 /-- The place of the frozen value `frozenTarget` lists. -/
