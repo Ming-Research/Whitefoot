@@ -1,5 +1,10 @@
 # Part L4 of the Lean model: the blocks of its proofs and the frame invariant
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L4/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 492 (L4) models chapter 7 of `spec/next/kernel-spec.md`, places,
 ownership, release and references, and states its 21 statements in
 `proof/Whitefoot/OwnStatements.lean`. Item 506 split their proofs into nine
@@ -23,9 +28,8 @@ record of the day it names; it is deleted with `spec/next/` at the switch
 ## The blocks
 
 Each block writes its proofs in its own file under `proof/Whitefoot/OwnProofs/`,
-each a theorem of namespace `Kernel` whose type is the statement, and changes
-only its own group of `proof/Whitefoot/theorems.txt`, whose comment names the
-item and the file. A block takes another block's statement as a premise by
+each a theorem of namespace `Kernel` whose type is the statement, and removes
+only its own statements' files under `proof/Whitefoot/open/`. A block takes another block's statement as a premise by
 taking it as a hypothesis of its theorem (`theorem rowEventsAgree (hB :
 OverlapSound) : RowEventsAgree`), so the blocks are proved at once, each
 without waiting for another's merge; item 814 applies the theorems to each
@@ -12528,8 +12532,8 @@ alternative where the strand holds nothing.
 strand's holding, and no two strands hold one object. It is stated in
 `OwnProofs/ExitStacks.lean` and proved by #1584.
 
-**The proof is four further items**, joined by their statements
-(decision l4-state-origins-are-proved-in-four-parts), because the whole is
+**The proof is four further items**, joined by their statements,
+because the whole is
 estimated at 2000 to 3500 lines: #1070's history for local roots took the
 eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
 -l`).
@@ -12750,8 +12754,7 @@ at `eb010b748`).
 `ExitLanding.lean`, `ExitFrames.lean`, 1073 lines, `wc -l`) with labels, the
 statement's binding, entry records and the waiting readings added: an
 estimate of 1500 to 2000 lines, a guess from that comparison. The proof is
-three items, joined by their statements (decision
-l4-state-selection-origin-is-proved-in-three-parts); the next section holds
+three items, joined by their statements; the next section holds
 the statements and what this first item proves.
 
 ### Where a frame's state selections come from (#1628): the statements
@@ -16159,7 +16162,7 @@ the two groups still open is `ownershipStepsProgress_of_open`.
 
 **What the open groups start from** (routes read, not tried).
 
-- #1934: the four statements below.
+- #1934: the two statements open below.
 - #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
   `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
   discarded result, the return's own check leaves no release work in the
@@ -16187,25 +16190,41 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   program (`PartRows.lean`). The boundary facts after the write come from the
   same store edits the completed rows use, so neither takes as a hypothesis that
   a place exists, holds a value or fits after the write.
-- The four statements together give `RowStopsExcluded` (`rowStopsExcluded_of`,
-  `RowStops.lean`), with no other hypothesis.
+- Each read of an atomic statement's guard is defined (`guardReadsDefined`,
+  `GuardReads.lean`, #1938). An evaluation makes all its reads in one store and
+  writes nothing, so what the store holds at the start holds at each read. The
+  strand holds no object while it waits, so the statement's binding is its only
+  reference into a state, and it names the object the guard is evaluated for.
+- Each read a written place's resolution makes, and the access of the place
+  itself, is at a place that exists and holds a value (`resolved_there` and
+  `place_itself`, `PlaceReads.lean`). They assume only what the store holds of
+  the place's own root, its reference variable, its subscripts' bindings and the
+  references its map keys are read through (`Ground`), so they serve an operand and the target of a write too, also where
+  an earlier access of the event has emptied something else.
 - Every access of a transfer is defined (`transferAccessesDefined`,
   `FirstAccess.lean`, #1937). It writes a whole binding, or takes an argument
   temporary that held a value at the start of the row
   (`TransferArguments.prepared`). Only a consumption of the temporary removes
   the value, and the transfer consumes each once.
+- The four statements of `RowPart.lean`, the guard's, the transfer's and the two below,
+  together give `RowStopsExcluded` (`rowStopsExcluded_of`, `RowStops.lean`),
+  with no other hypothesis.
 
 **What is open.** None of the statements assumes that the row completed.
 
 | item | statement (`RowPart.lean`) | says | starts from |
 |---|---|---|---|
 | #1935 | `PartBoundariesHold` | the frame's facts hold at every event boundary a partial row reaches | the lemmas under `boundary_sound`, restated over `RowPart`; `ready_after_init` and `ready_after_select` in `PartRows.lean` are the first two events. For the live key sets, `boundaries_keyed` restated the same way: it needs no premise that a partial row's key sets are covered (`boundSelectorsCovered`) |
-| #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, and the event's own accesses before this one |
-| #1938 | `GuardReadsDefined` | each read of an atomic statement's guard is defined | `HeadersMatchTheirStatements` and `programPlacesNamed` |
+| #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, the event's own accesses before this one, and `resolved_there` (`PlaceReads.lean`) for the reads of a place's resolution |
 
 A fact these proofs may meet has its own owner: that a callee which can write a
 shared object's state has below it a call layer that opened the object with a
 writable handle is proved for #1895. A part that needs it takes it as a premise.
+
+The rows' stops were one item before. They are four so that the corrected
+premise reaches main first and the four proofs proceed and are reviewed at
+once; the price is that `RowStopsExcluded` waits for all four and that four
+more items need planning and review.
 
 ## What the rows ask of part L4 for a measure (#1843)
 

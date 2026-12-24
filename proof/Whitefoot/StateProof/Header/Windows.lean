@@ -270,14 +270,16 @@ sequence as long as the later one's. -/
 theorem word_overlay {o h : Owned} {t : σ.Ty} {m : String} {s i : Nat} (hs : σ.slotsPath t = [s])
     (hm : ∀ w, σ.measurePath t w m = some [i]) :
     overlayPlace σ false o h t { path := [], word := some m } = takeFrom h (roomFrom h o [s]) [i] := by
-  simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, wildParts, hs, hm, Owned.at?]
+  simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
+    ChangedPlace.roomsFrom, wildParts, hs, hm, Owned.at?]
 
 /-- The overlay of any element takes the slot sequence whole. -/
 theorem slots_overlay {o h : Owned} {t : σ.Ty} {s : Nat} (hs : σ.slotsPath t = [s])
     (he : (σ.element t).isSome = true) :
     overlayPlace σ false o h t { path := [.index "*"] } = takeFrom h o [s] := by
   obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 he
-  simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, wildParts, slotsBelow, hs, hel]
+  simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
+    ChangedPlace.roomsFrom, wildParts, slotsBelow, hs, hel]
 
 /-! A cell's window is its part 0, so an overlay below it is the window's. -/
 
@@ -327,7 +329,8 @@ theorem box_overlay {tb tw : σ.Ty} (hinner : σ.field tb "inner" = some (0, tw)
     overlayPlace σ false (rebox w) (rebox w') tb { path := [.field "inner"], word := some m } =
       rebox (overlayPlace σ false w w' tw { path := [], word := some m }) := by
   rw [word_overlay hs hm, ← rebox_take, ← rebox_room]
-  simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, wildParts, hinner, hs, hm, rebox_at, Owned.at?]
+  simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
+    ChangedPlace.roomsFrom, wildParts, hinner, hs, hm, rebox_at, Owned.at?]
 
 theorem slots_length (v : View) : v.slots.length = v.cap := by simp [View.slots]
 
