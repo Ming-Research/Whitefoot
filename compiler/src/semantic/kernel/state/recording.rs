@@ -69,10 +69,6 @@ pub(crate) struct JudgedSources {
     pub(crate) kinds: Vec<RecordKind>,
     /// Each local invariant's name and the index of its answer.
     pub(crate) locals: Vec<(String, usize)>,
-    /// The trial of the conditions, and whether the function is judged at
-    /// another instance.
-    pub(crate) conditions: Result<Vec<super::super::trial_conditions::Trial>, StateFailure>,
-    pub(crate) elsewhere: bool,
 }
 
 /// The active checker's answer to each record of one function.
@@ -362,9 +358,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     };
     if judged_only {
         let judged = held.then(|| {
-            sources::judged(function, form, inputs, Shortcuts::On, vacuity).map(|(sources, mut state)| JudgedSources {
-                conditions: super::super::trial_conditions::trials(&mut state, form, function),
-                elsewhere: (inputs.names.judged_at_template)(function.id),
+            sources::judged(function, form, inputs, Shortcuts::On, vacuity).map(|(sources, _)| JudgedSources {
                 kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
                 sources,
                 locals: Vec::new(),
@@ -551,7 +545,7 @@ fn judge_twice(
             locals.push((proof.name.clone(), index));
         }
     }
-    Ok((JudgedSources { sources: first, kinds, locals, conditions: Ok(Vec::new()), elsewhere: false }, audit))
+    Ok((JudgedSources { sources: first, kinds, locals }, audit))
 }
 
 /// Records what the active checker answered for each record of `function`
