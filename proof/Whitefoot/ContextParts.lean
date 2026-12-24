@@ -14,11 +14,13 @@ step. A site's view and what its places stand for are read at the site's
 launch (`viewsAt`, `denotesAt`). `StepsFaithful.of_parts` puts the parts
 together.
 
-Two conditions are on the reader of a program and not on its executions: its
+Two conditions here are on the reader of a program and not on its executions: its
 sites are of the source's call statements (`SitesFormed`), and the view it
 gives of a site's place has a member for each statement and accumulates no
 cell (`ViewsHaveTheirMembers`). `SourceLaunches.lean` proves from them that
-each launch fits its view.
+each launch fits its view. `SourceCopies.lean` has a third, on the names the
+source uses and the releases the reader gives (`ReaderNames`), and proves
+from it that no step names a copy.
 -/
 
 namespace Kernel
@@ -72,7 +74,7 @@ def FirstFramesMakeNoTail : Prop :=
 /-- No row a strand runs names a member's copy of a cell, which only the
 machine's redirection reaches [WAIT-2]. -/
 def CopiesAreUnnamed : Prop :=
-  AfterRaceFree c env fun m : Machine P => ∀ n y, StepTaken c env m n y → CopyNamesApart c n y
+  AfterRaceFree c env fun m : Machine P => CopiesUnnamedIn c env m
 
 /-- The parts give what chapter 12's race statement takes of an execution's
 steps. -/
@@ -80,14 +82,16 @@ theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P →
     {den : Machine P → Frame P → Nat → Q → Place → Prop}
     (covered : MemberAccessesCovered c env views den) (launches : LaunchesFitTheirViews c env J views den)
     (waits : WaitsAreInTheView c env J views) (places : RowsNameTheirPlaces (P := P) c env)
-    (counted : HandlesAreCounted (P := P) c env) (tails : FirstFramesMakeNoTail c env views) :
+    (counted : HandlesAreCounted (P := P) c env) (tails : FirstFramesMakeNoTail c env views)
+    (names : CopiesAreUnnamed (P := P) c env) :
     AfterRaceFree c env fun m => StepsFaithful c env J (viewsAt c views m) (denotesAt c env den m) m :=
   fun m m' src reach free step =>
     { covered := covered m m' src reach free step
       sites := ⟨launches m m' src reach free step, waits m m' src reach free step⟩
       stayLocal := places m m' src reach free step
       counted := counted m m' src reach free step
-      firstFrame := tails m m' src reach free step }
+      firstFrame := tails m m' src reach free step
+      names := names m m' src reach free step }
 
 end Parts
 

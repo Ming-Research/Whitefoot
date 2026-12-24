@@ -158,7 +158,7 @@ pub(super) fn bound_names(text: &str) -> Vec<&str> {
 }
 
 /// The names `text` reads that its own binders do not bind.
-pub(super) fn free_names(text: &str) -> Vec<&str> {
+pub(in crate::semantic::kernel) fn free_names(text: &str) -> Vec<&str> {
     let bound = bound_names(text);
     names(text).into_iter().map(|name| name.text).filter(|name| !bound.contains(name)).collect()
 }
@@ -199,9 +199,14 @@ fn parts<'t>(text: &'t str, separator: &str) -> Vec<&'t str> {
     parts
 }
 
+/// The items of the list `text`, as a `return` writes its results.
+pub(in crate::semantic::kernel) fn items(text: &str) -> Vec<&str> {
+    parts(text, ",")
+}
+
 /// The label and the text of each argument of the call written `call`
 /// [GRAM-2]: a label is the name of the parameter it is passed for.
-pub(super) fn arguments(call: &str) -> Option<Vec<(&str, &str)>> {
+pub(in crate::semantic::kernel) fn arguments(call: &str) -> Option<Vec<(&str, &str)>> {
     let inside = call.trim_end().strip_suffix(')')?;
     let open = parts_open(inside)?;
     let list = inside[open + 1..].trim();
@@ -240,7 +245,7 @@ fn parts_open(inside: &str) -> Option<usize> {
 }
 
 /// Whether a selection can be written after `text`: it is a path.
-fn is_path(text: &str) -> bool {
+pub(in crate::semantic::kernel) fn is_path(text: &str) -> bool {
     text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_') && !text.contains([' ', '(', '{', '"'])
 }
 
@@ -249,16 +254,17 @@ fn is_path(text: &str) -> bool {
 /// each with what it stands for. A bound variable an argument also names
 /// gets a name of its own, so that the argument keeps its meaning. Also
 /// whether a definition it names is past [`DEFINITION_BOUND`].
-pub(super) fn at_call(
+pub(in crate::semantic::kernel) fn at_call(
     text: &str,
     meanings: &[(String, Meaning)],
     arguments: &[(&str, &str)],
 ) -> (String, bool) {
-    let taken = arguments
-        .iter()
-        .flat_map(|&(_, argument)| names(argument))
-        .map(|name| name.text)
-        .collect::<Vec<_>>();
+    let constants = meanings.iter().filter_map(|(_, meaning)| match meaning {
+        Meaning::Constant(Some(text)) => Some(text.as_str()),
+        _ => None,
+    });
+    let written = arguments.iter().map(|&(_, argument)| argument).chain(constants);
+    let taken = written.flat_map(names).map(|name| name.text).collect::<Vec<_>>();
     let renamed = bound_names(text)
         .into_iter()
         .filter(|bound| taken.contains(bound))
@@ -281,6 +287,41 @@ pub(super) fn at_call(
         definitions: HashMap::new(),
     }
     .substituted(text)
+}
+
+/// `text`, a type's invariant over `binder`, with each field it reads of the
+/// binder as `operand` gives it, a construction's operand by its label; `None`
+/// where the binder is read whole.
+pub(in crate::semantic::kernel) fn over_fields<'o>(
+    text: &str,
+    meanings: &[(String, Meaning)],
+    binder: &str,
+    operand: &dyn Fn(&str) -> Option<&'o str>,
+) -> Option<String> {
+    let word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    let used = names(text).into_iter().map(|name| name.text).collect::<Vec<_>>();
+    // Each field gets a name of its own in place of the binder's selection.
+    let mut fields: Vec<(String, &str)> = Vec::new();
+    let mut flat = String::with_capacity(text.len());
+    let mut from = 0;
+    for name in names(text).into_iter().filter(|name| name.text == binder) {
+        let rest = &text[name.end..];
+        let selected = rest.strip_prefix('^').unwrap_or(rest).strip_prefix('.')?;
+        let field = &selected[..selected.bytes().take_while(word).count()];
+        let below = &selected[field.len()..];
+        let given = operand(field)?;
+        let mut fresh = format!("{binder}_{field}");
+        while used.contains(&fresh.as_str()) {
+            fresh.push('_');
+        }
+        flat.push_str(&text[from..name.start]);
+        flat.push_str(&fresh);
+        from = text.len() - below.len();
+        fields.push((fresh, given));
+    }
+    flat.push_str(&text[from..]);
+    let arguments = fields.iter().map(|(name, given)| (name.as_str(), *given)).collect::<Vec<_>>();
+    Some(at_call(&flat, meanings, &arguments).0)
 }
 
 /// The writing of one text of a contract at a call.
@@ -519,7 +560,7 @@ pub(super) fn conclusion(clause: &str, ordinal: usize, count: usize) -> Option<S
 
 #[cfg(test)]
 mod tests {
-    use super::{Meaning, arguments, at_entry, conclusion, free_names};
+    use super::{Meaning, arguments, at_entry, conclusion, free_names, over_fields};
 
     fn at_call(text: &str, meanings: &[(String, Meaning)], call: &str) -> String {
         super::at_call(
@@ -594,6 +635,25 @@ mod tests {
         );
         assert_eq!(restated(&[], &[]), None);
         assert_eq!(restated(&["first"], &["low"]), None);
+    }
+
+    #[test]
+    fn an_invariant_reads_the_operands_of_a_construction() {
+        let meanings = [("n".to_owned(), Meaning::Constant(Some("m".to_owned())))];
+        let at = |text: &str, construct: &str| {
+            let operands = arguments(construct).expect("the operands are read");
+            let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
+            over_fields(text, &meanings, "it", &operand)
+        };
+        let same = "it.first == it.second";
+        assert_eq!(at(same, "Same<u8>(first: x, second: 1_u8)").as_deref(), Some("x == 1_u8"));
+        assert_eq!(at("it.part.value <= n", "Within(part: move p)").as_deref(), Some("p.value <= m"));
+        assert_eq!(at("it == it", "Same<Bool>(first: x, second: y)"), None);
+        let range = "forall low(k in 0_u64..n): it^.cells[k] <= it^.top";
+        assert_eq!(
+            at(range, "Row(cells: k, top: 3_u64)").as_deref(),
+            Some("forall low(k_inner in 0_u64..m): k[k_inner] <= 3_u64")
+        );
     }
 
     #[test]

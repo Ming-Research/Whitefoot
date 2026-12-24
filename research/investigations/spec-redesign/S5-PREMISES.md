@@ -101,21 +101,20 @@ launch of the site on a way to the machine at hand whose trace has no race
 | `counted` | `HandlesAreCounted`: `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | proved; #1225: the three premises on rows |
 | `sites` | `SitesFormed`: each site is of two or more call statements of a function of the source. Proved of the sites `sitesOf` derives (`sitesFormed_of_sitesOf`) | #762, for the sites its reader gives |
 | `views` | `ViewsHaveTheirMembers`: the view of a site's point has the site's members and accumulates no cell | #762 |
+| `names` | `ReaderNames`: no name of the source, and no place the reader releases, is one the machine keeps for a member's copy of a cell | #762 |
 | `joins` | `JoinsAreDefined`: contexts are joined before their activation leaves, and have a result for the binding that waits for one (WAIT-3) | #1923 |
 | `statements` | `StatementsAreDefined`: an atomic statement begins outside every other, on a live object (`HeldObjectsLive`, #827; SHARE-2) | #1923 |
 | `guards` | `GuardsAreDefined`: a guard only reads, and reads one-word cells only before the point (SHARE-3) | #1923 |
 
 The composition derives the rest of `StepsFaithful`: that each launch has its
 view's members and cells (`siteCode_launchesFit`, from `sites` and `views`),
-and that no member's first frame makes a self-tail transfer
+that no member's first frame makes a self-tail transfer
 (`firstFramesMakeNoTail`, proved: no row makes one yet, and the item that writes
-that row gives it a premise). `StepsFaithful.of_parts`
-puts them together.
+that row gives it a premise), and that no step names a member's copy of a cell
+(`siteCode_copiesUnnamed`, from `names`). `StepsFaithful.of_parts` puts them
+together.
 
-`CopiesAreUnnamed`, that no row names a member's copy of a cell, is proved of
-every source's code (`siteCode_copiesUnnamed`) from one condition on the
-reader. `ContextPremises` takes the condition once `StepsFaithful` has the
-field `CopyNamesApart`, which #830 adds.
+Two of the conditions on the reader have parts of their own:
 
 | Condition on the reader | What it says | Owner |
 | --- | --- | --- |

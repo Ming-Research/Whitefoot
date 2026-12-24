@@ -1053,6 +1053,10 @@ The Lean model gives an overlap site's view by its place in the program, and rea
 One Lean item corrects and splits the premise that steps match their sites' views and proves the parts the code alone gives; four more prove covered accesses, own places, declared waits, and joins.
 - rejected: an agent proposed proving every part in one item; the architect rejected it for the owner, because the correction would reach main late, after other items' proofs it waits for, while others went on proving from the wrong premise.
 
+### decision l12-race-statements-take-that-no-step-names-a-copy
+An execution's faithfulness in the Lean model includes that no step names a member's copy of a cell, and the race statements of part L12 rest on it.
+- rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
+
 ### decision lean-warnings-fail-the-proof-check
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.

@@ -1,5 +1,6 @@
 import Whitefoot.Safety
 import Whitefoot.ContextParts
+import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
 import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
@@ -229,6 +230,9 @@ structure StatePremises : Prop where
   it gives of each has their members (#762). With them the launches fit their
   views (`siteCode_launchesFit`). No row makes a self-tail transfer yet
   (`firstFramesMakeNoTail`).
+- `names`: no name of the source is one the machine keeps for a member's copy
+  of a cell, and the reader releases no such place (#762). With it no step
+  names a copy (`siteCode_copiesUnnamed`).
 - `joins`, `statements` and `guards`: contexts are joined, statements begin on
   live objects outside every other, and guards only read (#1923). No execution
   of a source's code gives any other reason of chapter 12's, where the
@@ -244,6 +248,7 @@ structure ContextPremises : Prop where
   counted : HandlesAreCounted (P := SourcePt) (R.code src) env
   sites : SitesFormed (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
+  names : ReaderNames (R.code src).base.params (R.code src).base.source
   joins : JoinsAreDefined (P := SourcePt) (R.code src) env
   statements : StatementsAreDefined (P := SourcePt) (R.code src) env
   guards : GuardsAreDefined (P := SourcePt) (R.code src) env
