@@ -2601,7 +2601,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
   have facts := stepLeaves_parts leaves
   have hbr := facts.boundRefsHeld
   have hfit := facts.pendingFit
-  obtain ⟨hacc, hform, _, _, _, hrows, _, _, hnames, _, _, _, _, _, _, law⟩ := d.reached.1
+  obtain ⟨hacc, hform, _, _, _, hrows, _, _, hnames, _, _, _, _, _, law⟩ := d.reached.1
   have hland : resultsLandDead d.R.tc d.R.pr d.R.prog = true := by
     have h := hform
     simp only [programFormed, Bool.and_eq_true] at h

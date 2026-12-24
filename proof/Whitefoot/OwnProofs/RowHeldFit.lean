@@ -1205,7 +1205,7 @@ theorem typed_parts [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {t : 
     · cases h
 
 /-- A descriptor word that is a part of its root is a word position. -/
-theorem wordPos_of_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place}
+theorem wordPos_of_typed [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place}
     (nc : ∀ c, q.root ≠ .constant c) (word : wordTyped tc s rt ty q = true) : RowEdit.wordPos tc s rt q = true := by
   obtain ⟨z, i, t, rfl, lt, _, typed, _, plain, elem⟩ := wordTyped_storage word
   have address := CallFill.address_of_typed (q := z) nc typed
@@ -1219,7 +1219,7 @@ theorem word_covers_none {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
   exact RowEditAccess.word_apart base (Nat.ne_of_lt lt) address
 
 /-- A placed position above an address has one itself. -/
-theorem address_of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t u : Ty} {q w : Place}
+theorem address_of_placed [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t u : Ty} {q w : Place}
     (nc : ∀ c, q.root ≠ .constant c) (here : placeTyped tc s rt t q = true)
     (address : RowEdit.addressTy tc s rt w = some u) (cover : q.covers w = true) :
     RowEdit.addressTy tc s rt q = some t := by
@@ -1229,7 +1229,7 @@ theorem address_of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option 
     cases cover
 
 /-- The slots part of a storage is no descriptor word. -/
-theorem word_slots {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {c x : Place} {u : Ty}
+theorem word_slots [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {c x : Place} {u : Ty}
     (eq : x = c.below [Layout.slots]) (word : wordTyped tc s rt u x = true) : False := by
   obtain ⟨z, i, _, _, here, lt, _⟩ := wordTyped_iff.mp word
   obtain ⟨_, same⟩ := below_one_inj (eq.symm.trans here)
@@ -1950,7 +1950,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
         · exact toH (down fx (address_of_placed (fun c eq => nc c (rootE.trans eq)) tyx tz over) over)
         · subst same
           rcases Bool.or_eq_true_iff.mp tyx with part | isWord
-          · have none := word_covers_none word (CallFill.address_of_typed nc part)
+          · have none := word_covers_none word (CallFill.address_of_typed (q := z.below [i]) nc part)
             rw [ov_covers_refl] at none
             cases none
           · obtain ⟨_, _, _, _, _, _, eq, _⟩ := wordTyped_iff.mp isWord
