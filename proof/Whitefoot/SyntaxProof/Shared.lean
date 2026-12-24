@@ -110,4 +110,171 @@ theorem conditionalFormsNeverCompete : ConditionalFormsNeverCompete := by
   unfold ConditionalFormsNeverCompete
   decide +kernel
 
+theorem takeWhile_append_drop (p : Char → Bool) (ds : List Char) :
+    ds.takeWhile p ++ ds.drop (ds.takeWhile p).length = ds := by
+  have hd := List.takeWhile_append_dropWhile (p := p) (l := ds)
+  have h := congrArg (List.drop (ds.takeWhile p).length) hd
+  rw [List.drop_append_length] at h
+  rw [← h, hd]
+
+theorem charsText_toList (cs : List Char) : (charsText cs).toList = cs := by
+  suffices h : ∀ acc : String, (cs.foldl String.push acc).toList = acc.toList ++ cs by
+    simpa [charsText] using h ""
+  induction cs with
+  | nil => intro acc; simp
+  | cons c cs ih => intro acc; simp [List.foldl_cons, ih, String.toList_push]
+
+theorem ascii_of_utf8Length {b len : Nat} {bs : Bytes}
+    (h : utf8Length (b :: bs) = some len) (hl : ¬ len > 1) : b < 128 := by
+  apply Classical.byContradiction
+  intro hb
+  simp only [utf8Length, ite_eq_right hb] at h
+  repeat' split at h
+  all_goals cases h <;> omega
+
+theorem utf8Length_ascii {b : Nat} (hb : b < 128) (bs : Bytes) : utf8Length (b :: bs) = some 1 := by
+  simp only [utf8Length, ite_eq_left hb]
+
+theorem asciiText_toList (bs : Bytes) : (asciiText bs).toList = bs.map Char.ofNat := by
+  suffices h : ∀ s : String,
+      (bs.foldl (fun a b => a.push (Char.ofNat b)) s).toList = s.toList ++ bs.map Char.ofNat by
+    simpa [asciiText] using h ""
+  induction bs with
+  | nil => simp
+  | cons b bs ih => intro s; simp [List.foldl_cons, ih, String.toList_push]
+
+/-- Outside the two-dot stop, a numeric run takes its next byte by a
+single test. Cutting a suffix cannot introduce a second dot. -/
+theorem numericRun_cons (prev b : Nat) (bs : Bytes)
+    (h : ¬ (b = 46 ∧ bs.head? = some 46)) :
+    numericRun prev (b :: bs) =
+      if isWordByte b || b == 46 || ((b == 43 || b == 45) && (prev == 101 || prev == 69)) then
+        numericRun b bs + 1 else 0 := by
+  cases bs with
+  | nil => simp [numericRun]
+  | cons c cs =>
+    by_cases hb : b = 46
+    · have hc : c ≠ 46 := fun hc => h ⟨hb, by simp [hc]⟩
+      simp [numericRun, hb, hc]
+    · simp [numericRun, hb]
+
+theorem production?_mem {n : String} {p : Production} (h : production? n = some p) : p ∈ grammar ∧ p.name = n := by
+  unfold production? at h
+  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
+
+theorem getElem?_listIndex {α : Type} [BEq α] [LawfulBEq α] {x : α} :
+    ∀ {l : List α}, x ∈ l → l[listIndex x l]? = some x
+  | [], h => absurd h List.not_mem_nil
+  | y :: ys, h => by
+    rw [listIndex]
+    by_cases he : (x == y) = true
+    · rw [ite_eq_left he, beq_iff_eq.mp he] <;> rfl
+    · rw [ite_eq_right he, List.getElem?_cons_succ]
+      exact getElem?_listIndex ((List.mem_cons.mp h).resolve_left (fun hxy => he (beq_iff_eq.mpr hxy)))
+
+/-- A lowered rule by index is the lowered grammar's rule at that position. -/
+theorem ruleAt_eq (r : Nat) : ruleAt r = (bnf.map indexRule)[r]?.getD (0, []) := by
+  unfold ruleAt iRules
+  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray]
+
+theorem lhs_mem_ntNames {r : Rule} (hr : r ∈ bnf) : r.lhs ∈ ntNames := by
+  unfold ntNames
+  exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩)
+
+/-- A value whose index lies inside the list is a member. -/
+theorem mem_of_listIndex_lt {α : Type} [BEq α] [LawfulBEq α] {x : α} :
+    ∀ {l : List α}, listIndex x l < l.length → x ∈ l
+  | [], h => by simp [listIndex] at h
+  | y :: ys, h => by
+    simp only [listIndex] at h
+    by_cases hxy : (x == y) = true
+    · rw [beq_iff_eq.mp hxy]
+      exact List.mem_cons_self
+    · rw [ite_eq_right hxy] at h
+      simp only [List.length_cons] at h
+      exact List.mem_cons_of_mem _ (mem_of_listIndex_lt (by omega))
+
+theorem mem_grammarTerms {ρ : Rule} (hρ : ρ ∈ bnf) {x : Terminal} (hx : GramSym.t x ∈ ρ.rhs) : x ∈ grammarTerms := by
+  unfold grammarTerms
+  exact List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨ρ, hρ, List.mem_filterMap.mpr ⟨.t x, hx, rfl⟩⟩)
+
+/-- The terminal predicate of an index. -/
+theorem termsArray_getD {i : Nat} {x : Terminal} (h : grammarTerms[i]? = some x) : termsArray.getD i default = x := by
+  unfold termsArray
+  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, h, Option.getD_some]
+
+/-- The index of a member lies inside the list. -/
+theorem listIndex_lt {α : Type} [BEq α] [LawfulBEq α] {x : α} : ∀ {l : List α}, x ∈ l → listIndex x l < l.length
+  | [], h => absurd h List.not_mem_nil
+  | y :: ys, h => by
+    simp only [listIndex]
+    by_cases hxy : (x == y) = true
+    · rw [ite_eq_left hxy]
+      simp
+    · rw [ite_eq_right hxy]
+      have hm : x ∈ ys := by
+        rcases List.mem_cons.mp h with h' | h'
+        · exact absurd (beq_iff_eq.mpr h') hxy
+        · exact h'
+      have := listIndex_lt hm
+      simp only [List.length_cons]
+      omega
+
+/-- A terminal of the grammar has an index below `SOURCE_END`'s. -/
+theorem termIndex_lt {x : Terminal} (h : x ∈ grammarTerms) : termIndex x < eofIndex := listIndex_lt h
+
+theorem laOverlap_self (i : Nat) : laOverlap i i = true := by
+  unfold laOverlap
+  simp
+
+theorem spanWhile_le (p : Nat → Bool) : ∀ l : Bytes, spanWhile p l ≤ l.length
+  | [] => by simp [spanWhile]
+  | c :: l => by
+    have := spanWhile_le p l
+    simp only [spanWhile, List.length_cons]
+    split <;> omega
+
+theorem asciiText_length (l : Bytes) : (asciiText l).length = l.length := by
+  rw [← String.length_toList, asciiText_toList, List.length_map]
+
+theorem bytesOf_length (s : String) : (bytesOf s).length = s.length := by
+  simp [bytesOf, String.length_toList]
+
+theorem shapes_plus_inv {x : Ebnf} {ns : List Tree} (h : Shapes (.plus x) ns) :
+    ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.star x) b := by
+  cases h with
+  | plus ha hb => exact ⟨_, _, rfl, ha, hb⟩
+
+theorem shapes_seq_cons_inv {x : Ebnf} {xs : List Ebnf} {ns : List Tree} (h : Shapes (.seq (x :: xs)) ns) :
+    ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.seq xs) b := by
+  cases h with
+  | seqCons ha hb => exact ⟨_, _, rfl, ha, hb⟩
+
+theorem shapes_seq_nil_inv {ns : List Tree} (h : Shapes (.seq []) ns) : ns = [] := by
+  cases h
+  rfl
+
+theorem bytesOf_append (a b : String) : bytesOf (a ++ b) = bytesOf a ++ bytesOf b := by
+  simp only [bytesOf, String.toList_append, List.map_append]
+
+theorem bytesOf_spaces (n : Nat) : bytesOf (spaces n) = List.replicate n 32 := by
+  simp only [bytesOf, spaces, charsText_toList, List.map_replicate]
+  rfl
+
+theorem modeStepFree_tail (x : Tok) (ts : List Tok) (h : modeStepFree (x :: ts) = true) :
+    modeStepFree ts = true := by
+  cases ts with
+  | nil => simp [modeStepFree]
+  | cons y ts =>
+    cases ts with
+    | nil => simp [modeStepFree]
+    | cons z zs =>
+      rw [modeStepFree, Bool.and_eq_true] at h
+      exact h.2
+
+/-- The set of one symbol holds its string. -/
+theorem single_has (x : Nat) : (F2.single x).has [x] = true := by
+  show Nat.testBit (bit x) x = true
+  rw [bit, Nat.one_shiftLeft, Nat.testBit_two_pow_self]
+
 end Kernel

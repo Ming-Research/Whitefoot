@@ -36,27 +36,10 @@ open ExitFacts
 section Machines
 variable {P : Type}
 
-private theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
-    (xs.map fun a => if a.id == t.id then t else a).find? (·.id == x) =
-      (xs.find? (·.id == x)).map (fun a => if x = t.id then t else a) := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons, ih]
-    by_cases same : a.id = t.id
-    · by_cases hit : t.id = x
-      · simp [same, hit]
-      · have miss : (t.id == x) = false := by simp [hit]
-        simp [same, miss]
-    · by_cases hit : a.id = x
-      · subst x; simp [same]
-      · have miss : (a.id == x) = false := by simp [hit]
-        simp [same, miss]
-
 /-- The strand a machine finds by an identity after one strand was replaced. -/
 theorem strand?_commit_set (M : Machine P) (X : Strand P) (e : List Effect) (t : StrandId) :
     (commit (M.setStrand X) e).strand? t = (M.strand? t).map (fun a => if t = X.id then X else a) :=
-  mapped X t M.strands
+  Lineage.mapped X t M.strands
 
 theorem commit_setStrand_store (M : Machine P) (X : Strand P) (e : List Effect) :
     (commit (M.setStrand X) e).store = M.store := rfl
@@ -97,11 +80,6 @@ theorem sel_strand? (A : Machine P) (t : StrandId) (es : List Root) (s : StrandI
     (if es.isEmpty = true then A else A.emit t [.scopeEnd es]).strand? s = A.strand? s := by
   unfold Machine.strand?
   rw [sel_strands]
-
-theorem afterRow_strand? (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
-    (t : StrandId) : (m.afterRow s store evs).strand? t = m.strand? t := by
-  unfold Machine.strand?
-  rw [Machine.afterRow_strands]
 
 /-- The trace after a scope exit's optional event extends the row's by that
 event. -/
@@ -330,7 +308,7 @@ theorem scopeExit_after {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} 
         ∃ e : Event, e.kind = .scopeEnd es ∧ m'.trace = (m.afterRow s store evs).trace.push e) := by
   obtain ⟨m'', e, hac, hm'⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   obtain ⟨X, hX, hid, hfrX, hpend⟩ := applyControl_scopeExit hac
-  have hs : st.id = s := strand?_id hfrom.2.2.1
+  have hs : st.id = s := Lineage.foundId hfrom.2.2.1
   have hst : m.strand? s = some st := hfrom.2.2.1
   have hrec : m.record = true := hfrom.2.1.1
   have hArec : (m.afterRow s store evs).record = true :=
@@ -346,7 +324,7 @@ theorem scopeExit_after {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} 
     intro x _
     obtain ⟨p, w⟩ := x
     exact Strand.reached_nil hred0 p
-  · rw [hm', strand?_commit_set, sel_strand?, afterRow_strand?, hst]
+  · rw [hm', strand?_commit_set, sel_strand?, Machine.afterRow_strand?, hst]
     show some (if s = X.id then X else st) = some X
     simp [hXs]
   · rw [hm', commit_setStrand_store, sel_store, Machine.afterRow_store]

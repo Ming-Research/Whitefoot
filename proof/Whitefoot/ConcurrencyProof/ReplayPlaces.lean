@@ -24,28 +24,6 @@ variable {P : Type}
 
 /-! ## Copies -/
 
-theorem copyRootEq {x z : StrandId} {i j : Nat}
-    (h : (copyPlace (x, 0) i).root = (copyPlace (z, 0) j).root) : x = z ∧ i = j := by
-  obtain ⟨acts, names⟩ := Root.binding.inj h
-  exact ⟨(Prod.mk.inj acts).1, Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp names)⟩
-
-theorem copyOutside (z : StrandId) (i : Nat) : (copyPlace (z, 0) i).outsideCopies = false := by
-  have h : (copyName i).startsWith copyPrefix = true := by
-    rw [copyName, String.startsWith_string_iff, String.toList_append]
-    exact ⟨_, rfl⟩
-  simp [copyPlace, Place.binding, Place.outsideCopies, h]
-
-theorem rootsApart {p q : Place} (plain : p.outsideCopies = true) (copy : q.outsideCopies = false) :
-    p.root ≠ q.root := by
-  intro e
-  unfold Place.outsideCopies at plain copy
-  rw [e, copy] at plain
-  contradiction
-
-theorem redirectOf (st : Strand P) : st.reach.redirect = st.redirect := by
-  unfold Strand.reach
-  split <;> rfl
-
 theorem mem_numbered {cells : List Cell} {x : Nat × Cell} :
     x ∈ (List.range cells.length).zip cells ↔ ∃ i, ∃ hi : i < cells.length, x = (i, cells[i]) := by
   constructor
@@ -93,7 +71,7 @@ theorem onStack_copy (b : MemberSite P) (z : StrandId) {i : Nat} (hi : i < b.cel
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
     have sat := List.find?_some hB
     simp only [beq_iff_eq] at sat
-    obtain ⟨_, rfl⟩ := copyRootEq sat
+    obtain ⟨_, rfl⟩ := ReplaySteps.copyRootEq sat
     rfl
   · rename_i hB
     have miss := List.find?_eq_none.mp hB (i, b.cells[i]) (mem_numbered.mpr ⟨i, hi, rfl⟩)
@@ -110,7 +88,7 @@ theorem onStack_away (b : MemberSite P) (z : StrandId) {p : Place} (plain : p.ou
     split
     · rename_i c copy hit
       exact apart (c, copy) (List.mem_of_find?_eq_some hit) i
-    · exact rootsApart plain (copyOutside z i)
+    · exact ReplaySteps.rootsApart plain (ReplaySteps.copyOutside z i)
   unfold MemberSite.onStack
   split
   · rename_i j cl hB
@@ -129,10 +107,10 @@ theorem onStack_reached (b : MemberSite P) (z : StrandId) {L : List (Place × Pl
     b.onStack z (t.reached p) = s.reached p := by
   have rt : t.reached p = p.redirectBy (L ++ b.starter.reach.redirect) := by
     show p.redirectBy t.reach.redirect = _
-    rw [redirectOf, child]
+    rw [Lineage.reachRedirect, child]
   have rs : s.reached p = p.redirectBy b.starter.reach.redirect := by
     show p.redirectBy s.reach.redirect = _
-    rw [redirectOf, starter]
+    rw [Lineage.reachRedirect, starter]
   rw [rt, rs]
   cases hA : L.find? (fun (x, _) => x.covers p) with
   | some x =>
@@ -242,35 +220,6 @@ theorem newQueue {z : StrandId} {b : MemberSite P} {u w : Machine P} {tt ss : St
     List.map_append, releasesKept keepU keepW same, dropsKept (u := u)]
 
 /-! ## The controls the starter's row may end with -/
-
-/-- The successful checked row ends with a control that names no copies. -/
-theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
-    {pre evs : List RowEvent} {ctl : Control P}
-    (run : execRow r row.checkCopyNames s pre = .ok s' evs ctl) :
-    ctl.outsideCopies = true := by
-  induction row generalizing s pre with
-  | outside => cases run
-  | finish =>
-    simp only [Row.checkCopyNames] at run
-    split at run
-    · rename_i h
-      cases run
-      exact h
-    · cases run
-  | read p k ih | consume p k _ ih | claim p _ k ih =>
-    simp only [Row.checkCopyNames] at run
-    split at run
-    case isFalse => cases run
-    simp only [execRow] at run
-    repeat' first | exact ih _ run | split at run | cases run
-  | write p h next ih =>
-    simp only [Row.checkCopyNames] at run
-    split at run
-    case isFalse => cases run
-    simp only [execRow] at run
-    split at run
-    · exact ih run
-    · cases run
 
 /-- Each place a control's effect releases is one its code names, so it
 names no copy when the control names none. -/

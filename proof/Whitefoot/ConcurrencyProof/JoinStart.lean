@@ -30,7 +30,7 @@ theorem beforeRow (facts : MemberFacts c env J V den T m)
   have tail := Reaches.step _ _ _ (.strand b.starter.id) step rest
   have hist := memberLineage C P Q c env J V den T m facts y k st start
     ready.member ready.taken ready.live ready.wait.current ready.running
-    ⟨a, s, path, first, Lineage.append through tail, fresh, born, taken⟩
+    ⟨a, s, path, first, Reaches.append through tail, fresh, born, taken⟩
   have targets := (facts.sites b ready.wait.launch).1
   have outside := Ordinary.pendingFromBirth facts (Ordinary.onPath facts
     (Ordinary.advances facts ready.live)) hist b ids ready.wait through targets cl mem
@@ -39,8 +39,8 @@ theorem beforeRow (facts : MemberFacts c env J V den T m)
     (congrArg StrandReach.holding control.2.2.1.symm))
   intro u v src pre move post away
   exact memberPlaceFrame C P c env u v src _
-    (Lineage.append (path.tail (s := .strand s) first) pre) move
-    (outside u v src pre move (Lineage.append post tail) away)
+    (Reaches.append (path.tail (s := .strand s) first) pre) move
+    (outside u v src pre move (Reaches.append post tail) away)
 
 /-- Each listed identity extends the origin of the launching frame.
 That frame may itself belong to a member running in order. -/

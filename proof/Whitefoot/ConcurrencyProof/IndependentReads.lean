@@ -425,11 +425,11 @@ theorem first (h : Beside c env a b p p' u u' n) {α : Sort _} (f : Machine P �
 theorem still (h : Beside c env a b p p' u u' n) : p'.ended = none ∧ u'.ended = none := by
   constructor
   · refine Classical.byContradiction fun d => ?_
-    obtain ⟨e, he, q⟩ := endingEvent h.reach h.other (going h.other) d
+    obtain ⟨e, he, q⟩ := endingEvent h.reach h.other (running_of_stepAt h.other) d
     rw [(h.ind.2.2.2.1.2 e he).2.2.1] at q
     cases q
   · refine Classical.byContradiction fun d => ?_
-    obtain ⟨e, he, q⟩ := endingEvent h.reachU h.step (going h.step) d
+    obtain ⟨e, he, q⟩ := endingEvent h.reachU h.step (running_of_stepAt h.step) d
     rw [(h.ind.2.2.2.2.1.2 e he).2.2.1] at q
     cases q
 
@@ -639,7 +639,7 @@ theorem independentReads {a b : StepSource} {p p' u u' : Machine P} (h : Beside 
   have reach' := h.reach.tail h.other
   have one : ∀ {st}, u.strand? a.concerns = some st → st = x := fun hs => Option.some.inj (hs.symm.trans hu)
   refine {
-    ended := h.flip (·.ended) (h.still.1.trans (going h.other).symm)
+    ended := h.flip (·.ended) (h.still.1.trans (running_of_stepAt h.other).symm)
     record := h.flip (·.record) ((inv_reaches reach' (inv_start c)).record.trans
       (inv_reaches h.reach (inv_start c)).record.symm)
     strand := h.flip (fun m => m.strand? a.concerns) h.strand

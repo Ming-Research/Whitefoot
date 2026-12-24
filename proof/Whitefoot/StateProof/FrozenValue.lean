@@ -600,16 +600,6 @@ theorem stepsLe_append {r e r' e' : ObservationPath} (h : StepsLe r e) (h' : Ste
 
 /-! ## The read of a name -/
 
-theorem read_root {τ : RelSetting} {G : RelFrame τ} {x : String} {e : RootEntry τ}
-    (hb : List.lookup x G.bound = none) (hl : G.lookup x = some e) (a : Bool) :
-    readAt τ G a (.name x) = some (.held e.root e.held, e.ty, false) := by
-  simp only [readAt, hb, hl]
-
-theorem read_const {τ : RelSetting} {G : RelFrame τ} {x : String}
-    (hb : List.lookup x G.bound = none) (hl : G.lookup x = none) (a : Bool) :
-    readAt τ G a (.name x) = constRead τ G a x := by
-  simp only [readAt, hb, hl]
-
 theorem lookup_bound (S : Stores E F) (x : String) : List.lookup x F.bound = none := by
   rw [S.bound]
   rfl
@@ -656,11 +646,11 @@ theorem name_rel (S : Stores E F) (a : Bool) {x : String} (hx : NameGood E F x) 
     VRel (readAt σ.toRelSetting E a (.name x)) (rd F a (.name x)) := by
   obtain ⟨hb, ⟨h1, h2⟩ | ⟨e, r, h1, h2⟩⟩ := hx
   · have hF : rd F a (.name x) = (constRead (frz σ) F a x : Option (ReadSoFar σ.toRelSetting)) :=
-      read_const (lookup_bound S x) h2 a
-    rw [read_const hb h1 a, hF]
+      ReadMapProof.readAt_free (lookup_bound S x) h2 a
+    rw [ReadMapProof.readAt_free hb h1 a, hF]
     exact const_rel S a x
-  · have hF : rd F a (.name x) = some (.held r e.held, e.ty, false) := read_root (lookup_bound S x) h2 a
-    rw [read_root hb h1 a, hF]
+  · have hF : rd F a (.name x) = some (.held r e.held, e.ty, false) := RelSubst.readAt_root (lookup_bound S x) h2 a
+    rw [RelSubst.readAt_root hb h1 a, hF]
     refine Or.inr ⟨_, _, e.ty, false, false, rfl, rfl, held_value _ _ _, partless_held _ _, partless_held _ _,
       (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
 
@@ -700,10 +690,10 @@ theorem deref_rel (laws : StateLaws σ) (S : Stores E F) {u : ReadUse} (hx : Nam
   rw [rel_readAt_deref, hF]
   obtain ⟨hb, ⟨h1, h2⟩ | ⟨e, r, h1, h2⟩⟩ := hx
   · refine Or.inl ?_
-    rw [read_const hb h1 false, deref_noHeld E false]
+    rw [ReadMapProof.readAt_free hb h1 false, deref_noHeld E false]
     · exact gone_none
     · exact fun c ty e h => const_noHeld h
-  · rw [read_root hb h1 false, Option.bind_some]
+  · rw [RelSubst.readAt_root hb h1 false, Option.bind_some]
     cases hty : σ.referent e.ty with
     | none =>
       rw [rel_stepDeref_noReferent hty]
@@ -715,7 +705,7 @@ theorem deref_rel (laws : StateLaws σ) (S : Stores E F) {u : ReadUse} (hx : Nam
         exact Or.inl gone_none
       | true =>
         have hF1 : rd F false (.name u.root) = some (.held r e.held, e.ty, false) :=
-          read_root (lookup_bound S _) h2 false
+          RelSubst.readAt_root (lookup_bound S _) h2 false
         have hty' : (frz σ).referent e.ty = some ty := hty
         have hF2 : (stepDeref (frz σ) F false (.held r e.held, e.ty, false) : Option (ReadSoFar σ.toRelSetting)) =
             (relDerefAt E.entry e.held).map fun c => (c, ty, false) := by
@@ -757,7 +747,7 @@ theorem deref_entry_rel (S : Stores E F) {y : String} (hx : NameGood E F y) (res
   rw [rel_readAt_deref, rel_readAt_entry, hF]
   obtain ⟨hb, ⟨h1, h2⟩ | ⟨e, r, h1, h2⟩⟩ := hx
   · refine Or.inl ?_
-    rw [read_const hb h1 true, deref_noHeld E false]
+    rw [ReadMapProof.readAt_free hb h1 true, deref_noHeld E false]
     · exact gone_none
     · intro c ty e h
       obtain ⟨⟨c0, ty0, e0⟩, h3, h4⟩ := rel_map_some h
@@ -765,11 +755,11 @@ theorem deref_entry_rel (S : Stores E F) {y : String} (hx : NameGood E F y) (res
       exact const_noHeld h3
   · have hE1 : (readAt σ.toRelSetting E true (.name y)).map (relFlag true) =
         some (.held e.root e.held, e.ty, true) := by
-      rw [read_root hb h1 true]
+      rw [RelSubst.readAt_root hb h1 true]
       rfl
     have hF1 : (rd F true (.name y)).map (relFlag true) = some (.held r e.held, e.ty, true) := by
       have h3 : rd F true (.name y) = some (.held r e.held, e.ty, false) :=
-        read_root (lookup_bound S _) h2 true
+        RelSubst.readAt_root (lookup_bound S _) h2 true
       rw [h3]
       rfl
     rw [hE1, hF1, Option.bind_some, Option.bind_some]

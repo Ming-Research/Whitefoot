@@ -45,7 +45,7 @@ theorem deadFwd (roots : ObjectRootSteps) {env env' : Env} {a m n : Machine P} {
   | refl => exact fun _ h => h
   | step u v w src step rest ih =>
     intro past dead
-    exact ih (ObjectPlaces.appendPath past (.step _ _ _ src step (.refl _)))
+    exact ih (Reaches.append past (.step _ _ _ src step (.refl _)))
       ((roots C P c env env' a u v src o reach past step).2.1 dead)
 
 /-- An object that is not dead later was not dead before. -/
@@ -73,7 +73,7 @@ theorem bornAlong (roots : ObjectRootSteps) {env env' : Env} {a : Machine P}
   | step u v w here move rest ih =>
     intro past absent present
     have step : stepAt c env' u (.strand s) = some v := move
-    have past' := ObjectPlaces.appendPath past (.step _ _ _ (.strand s) step (.refl _))
+    have past' := Reaches.append past (.step _ _ _ (.strand s) step (.refl _))
     by_cases hv : v.obj? o = none
     · obtain ⟨x, hx, hin, ho⟩ := ih past' hv present
       exact ⟨x, .step _ _ _ (.strand s) step hx, hin, ho⟩
@@ -120,7 +120,7 @@ theorem cutAlone {done rest : List StrandId} {q : Machine P}
   | launch => exact .refl _
   | extend done rest z q child key u varied v current frames out prev position input
       contribution replayed link ih =>
-    exact ih.trans (loosen replayed.path)
+    exact ih.trans (ReplaySteps.loosen replayed.path)
 
 end Cut
 
@@ -160,13 +160,13 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
   obtain ⟨reachB, _, _, _, _, _, _, launchStep, launchRest⟩ := occ2
   have launchReach : Reaches c env b.before b.start :=
     .step _ _ _ (.strand b.starter.id) launchStep (.refl _)
-  have reachStart : Reaches c env (Machine.start c) b.start := Lineage.append reachB launchReach
+  have reachStart : Reaches c env (Machine.start c) b.start := Reaches.append reachB launchReach
   -- the starter's run alone from its birth to the cut
   obtain ⟨before, s, reached, birthStep, suffix, absent, mem, taken⟩ := ctx.paused.birth
   have toStart : Reaches c env (Machine.start c) start :=
-    Lineage.append reached (.step _ _ _ (.strand s) birthStep (.refl _))
+    Reaches.append reached (.step _ _ _ (.strand s) birthStep (.refl _))
   have birth : MemberStart c env m y k start :=
-    ⟨before, s, reached, birthStep, Lineage.append suffix (.step _ _ _ (.strand b.starter.id)
+    ⟨before, s, reached, birthStep, Reaches.append suffix (.step _ _ _ (.strand b.starter.id)
       launchStep launchRest), absent, mem, taken⟩
   have afterQ : StepsAlone c env.solo y (fun _ => True) after q := by
     have a2 := cutAlone pre
@@ -238,7 +238,7 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
             · have bornAt := law.2.2.1 hab hpr
               exact out (by rw [← bornAt.1]; exact own)
             · have past : Reaches c env start v' :=
-                ObjectPlaces.appendPath hu (.step _ _ _ src step' (.refl _))
+                Reaches.append hu (.step _ _ _ src step' (.refl _))
               have gone := deadFwd roots toStart past hv dead
               rw [gone] at liveBefore
               exact absurd liveBefore (by decide)
@@ -256,7 +256,7 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
           rw [r3, r1, r2]
         · -- it existed when the starter was born
           have s1 := frozenRootKept C P c env env start start b.start o toStart (.refl _)
-            (Lineage.append suffix launchReach) hs liveStart
+            (Reaches.append suffix launchReach) hs liveStart
           have s2 := frozenRootKept C P c env env.solo start start q o toStart (.refl _)
             toCut.reaches hs liveQ
           rw [s1, s2]

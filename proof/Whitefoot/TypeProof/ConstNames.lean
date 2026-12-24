@@ -28,10 +28,6 @@ section Reader
 
 variable {sc : NameScope}
 
-private theorem some_of_toOption {α β : Type} {e : Except α β} {v : β} (h : e.toOption = some v) :
-    e = .ok v := by
-  cases e <;> simp_all [Except.toOption]
-
 private theorem kind_beq {d : DeclView} (h : d.kind = .constDecl) : (d.kind == .constDecl) = true := by
   rw [h]; rfl
 
@@ -130,13 +126,13 @@ private theorem value_succ {F : Nat} {r : DeclRef} {d : DeclView} {v : Owned}
     refine ⟨t, dsc, kind_of_beq hk, ht, hs, ?_⟩
     split at h
     · rename_i n suffix hc
-      exact .inl ⟨n, suffix, hc, some_of_toOption h⟩
+      exact .inl ⟨n, suffix, hc, ModuleInput.ok_of_toOption h⟩
     · rename_i x hc
       split at h
       · rename_i r' d' cls hl
         obtain ⟨t', ht', rest⟩ := Option.bind_eq_some_iff.mp h
         obtain ⟨v', hv', last⟩ := Option.bind_eq_some_iff.mp rest
-        exact .inr ⟨x, r', d', cls, t', v', hc, hl, ht', hv', some_of_toOption last⟩
+        exact .inr ⟨x, r', d', cls, t', v', hc, hl, ht', hv', ModuleInput.ok_of_toOption last⟩
       · contradiction
     · contradiction
   · contradiction
@@ -417,17 +413,10 @@ private theorem int_cvalue {sc : NameScope} {tok : CVTok} {rest : List CVTok} {f
     unfold initializerConstruction at ok
     split at ok <;> rcases int_shape ok with ⟨_, _, h⟩ | ⟨_, h⟩ <;> simp [CValue.renameIdents] at h
 
-private theorem decl_listed {p : Modules.Program} {m : ModId} {f : FileId} {d : DeclView}
-    (h : (f, d) ∈ moduleDecls p m) : f ∈ p.recordsOf m ∧ d ∈ (p.view f).decls := by
-  obtain ⟨g, hg, hm⟩ := List.mem_flatMap.mp h
-  obtain ⟨e, he, eq⟩ := List.mem_map.mp hm
-  cases eq
-  exact ⟨hg, he⟩
-
 private theorem unlisted {p : Modules.Program} {n : ModId} {f : FileId} {d : DeclView}
     (h : (f, d) ∈ Modules.inventory p n) : f ∈ p.recordsOf n ∧ d ∈ (p.view f).decls := by
   unfold Modules.inventory at h
-  exact decl_listed (List.mem_filter.mp h).1
+  exact ModuleInput.mem_moduleDecls (List.mem_filter.mp h).1
 
 private theorem inventory_of {p : Modules.Program} {n : ModId} {f : FileId} {d : DeclView}
     (hf : f ∈ p.recordsOf n) (hd : d ∈ (p.view f).decls) (kind : d.kind = .constDecl) :
@@ -512,22 +501,6 @@ private theorem cterm_of {sc : NameScope} {s : String} {pt : Point} {site : Site
     (hs : constantScope sc n k = some src) :
     ctermTy sc pt site (.name s) = some (elabTy! src none src.d.constTy) := by
   simp only [ctermTy, hl, hs, Option.map_some]
-
-private theorem from_candidates {xs acc : List Found} {x : Found}
-    (h : x ∈ xs.foldl (fun (l : List Found) y =>
-      if l.any (·.key == y.key) then l else l ++ [y]) acc) :
-    x ∈ acc ∨ x ∈ xs := by
-  induction xs generalizing acc with
-  | nil => exact Or.inl h
-  | cons y ys ih =>
-    rw [List.foldl_cons] at h
-    rcases ih h with h | h
-    · split at h
-      · exact Or.inl h
-      · rcases List.mem_append.mp h with h | h
-        · exact Or.inl h
-        · exact Or.inr (List.mem_cons.mpr (Or.inl (List.mem_singleton.mp h)))
-    · exact Or.inr (List.mem_cons_of_mem _ h)
 
 private theorem prel_value {pr : Params} {l3 : L3Params} {c : DeclClass}
     (ha : c = .namedConst ∨ c = .constGeneric) (n : String) : c ∉ prelClasses pr l3 n := by
@@ -708,21 +681,6 @@ private theorem decl_item {f : FileId} {d : DeclView} {v : CValue} {rest : List 
   refine List.mem_filterMap.mpr ⟨(f, d), List.mem_filter.mpr ⟨hmem, kind_beq kind⟩, ?_⟩
   simp only [readItem, hv, Option.map_some]
 
-private theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {L : List (α × β)} {a : α} {b : β}
-    (h : L.lookup a = some b) : (a, b) ∈ L := by
-  induction L with
-  | nil => simp [List.lookup] at h
-  | cons e L ih =>
-    obtain ⟨k, v⟩ := e
-    cases eq : a == k with
-    | false =>
-      have h' : L.lookup a = some b := by simpa [List.lookup, eq] using h
-      exact List.mem_cons_of_mem _ (ih h')
-    | true =>
-      have hb : v = b := by simpa [List.lookup, eq] using h
-      rw [eq_of_beq eq, hb]
-      exact List.mem_cons_self
-
 private theorem lookup_none {α β : Type} [BEq α] [LawfulBEq α] {L : List (α × β)} {a : α}
     (h : L.lookup a = none) (b : β) (mem : (a, b) ∈ L) : False := by
   induction L with
@@ -755,7 +713,7 @@ private theorem spell_eq (once : Modules.InventoryOnce p n)
   cases hlook : (readsOf pr l3 p n decls).lookup (d.name, x) with
   | none => exact (lookup_none hlook _ entry).elim
   | some w =>
-    have hw := lookup_mem hlook
+    have hw := Modules.Selection.lookup_mem hlook
     unfold readsOf at hw
     obtain ⟨⟨c1, x1, r1⟩, hfound, hr⟩ := List.mem_filterMap.mp hw
     obtain ⟨f1, d1, hmem1, kind1, rfl, hx1, rfl⟩ := found_mem hfound
@@ -910,12 +868,6 @@ private theorem passes {inv : Inventory} {items : List ConstItem} {seed : ConstE
         have := pass_more fix
         omega
 
-private theorem map_ok {r : Except CFault (List Owned)} {g : List Owned → Owned} {x : Owned}
-    (ok : r.map g = .ok x) : ∃ ys, r = .ok ys := by
-  cases r with
-  | error => contradiction
-  | ok ys => exact ⟨ys, rfl⟩
-
 mutual
 /-- A `cvalue` that defines a value names only consts its environment holds. -/
 private theorem present_value {inv : Inventory} {env : ConstEnv} :
@@ -930,18 +882,18 @@ private theorem present_value {inv : Inventory} {env : ConstEnv} :
     rw [evalCV] at h
     split at h <;> try contradiction
     split at h <;> try contradiction
-    obtain ⟨_, he⟩ := map_ok h
+    obtain ⟨_, he⟩ := Resolution.map_ok h
     exact present_list items _ _ he y (by simpa only [CValue.idents] using hy)
   | .construct ty variant names values, t, w, h, y, hy => by
     simp only [evalCV] at h
     split at h <;> try contradiction
     split at h <;> try contradiction
     · split at h <;> try contradiction
-      obtain ⟨_, he⟩ := map_ok h
+      obtain ⟨_, he⟩ := Resolution.map_ok h
       exact present_fields values _ _ _ he y (by simpa only [CValue.idents] using hy)
     · split at h <;> try contradiction
       split at h <;> try contradiction
-      obtain ⟨_, he⟩ := map_ok h
+      obtain ⟨_, he⟩ := Resolution.map_ok h
       exact present_fields values _ _ _ he y (by simpa only [CValue.idents] using hy)
   | .unresolved _ _, _, _, h, _, _ => by simp [evalCV] at h
   | .num _ _, _, _, _, _, hy => by first | (simp [CValue.idents] at hy; done) | cases hy
@@ -1324,7 +1276,7 @@ theorem constNameInt_module {pr : Params} {l3 : L3Params} {sel : Modules.Select}
   have units := unit_eq hu
   have reports : ∀ k ∈ p.unitModules, ModuleReports pr l3 p k :=
     fun k hk => (moduleReportSources pr l3 sel p u passed k hk).2
-  obtain ⟨hf, hd⟩ := decl_listed hfd
+  obtain ⟨hf, hd⟩ := ModuleInput.mem_moduleDecls hfd
   obtain ⟨r, d', rfl, rfl, kind', md, hres⟩ :=
     target_const (u := constNameUse s pt site) (name := s) rfl rfl
       (fun c hc => by simpa [constNameUse] using hc) hl

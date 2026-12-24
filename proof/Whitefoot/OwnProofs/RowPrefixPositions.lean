@@ -26,7 +26,7 @@ theorem RowPrefix.same_cut {P : Type} {r : StrandReach} {start row row' : Row P}
   simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at eq
   exact ⟨eq.1, eq.2.1⟩
 
-private theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
+theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
     {s t : Store} {a : Access} {added : List RowEvent} (prior : List RowEvent)
     (step : RowAdvance r row s a added next t) :
     (RowEvent.accesses (prior ++ added)).length = (RowEvent.accesses prior).length + 1 := by
@@ -266,5 +266,16 @@ theorem rowPrefixPositions : RowPrefixPositions := by
   intro C P Ty _ _ d
   exact ⟨d.boundary_exists, d.position_of_boundary, fun x => x.positions,
     d.preparation_positions⟩
+
+/-- An access of a row is the one its count names. -/
+theorem RowAccess.access_get {d : RowRun C P Ty} (x : RowAccess d) :
+    (RowEvent.accesses d.events)[(RowEvent.accesses x.prior).length]? = some x.access := by
+  obtain ⟨tail, he⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
+  have one := x.advance.one_access
+  rw [he]
+  unfold RowEvent.accesses at one ⊢
+  rw [List.filterMap_append, List.filterMap_append, one, List.append_assoc,
+    List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+  rfl
 
 end Kernel

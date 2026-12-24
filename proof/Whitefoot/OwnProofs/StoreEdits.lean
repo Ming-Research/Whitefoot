@@ -90,16 +90,12 @@ theorem Step.root {r : Root} (h : Step k tc rt s p t) (still : k.still r) : p.ro
   obtain ⟨a, mem, cover, _⟩ := h.under _ kept eq
   exact free a mem ((ov_covers_iff.mp cover).1.symm.trans eq)
 
-omit [DecidableEq Ty] in
-private theorem no_shorter (h : Protected p z) (above : p.covers z = true) : z.path.length ≤ p.path.length :=
-  Nat.le_of_not_lt fun lt => h p above lt (ov_covers_refl p)
-
 /-- A kept place keeps its address type. -/
 theorem Step.address (h : Step k tc rt s p t) (kept : k.kept z) :
     RowEdit.addressTy tc t rt z = RowEdit.addressTy tc s rt z := by
   rcases h.edit with rfl | ⟨w, put⟩
   · rfl
-  · exact RowEdit.addressTy_put put (no_shorter (h.protect z kept))
+  · exact RowEdit.addressTy_put put (Protected.no_shorter (h.protect z kept))
 
 /-- A place a part of which is kept keeps its address type. -/
 theorem Step.part (h : Step k tc rt s p t) {q : Place} {i : Nat} {l : Path} (kept : k.kept (q.below (i :: l))) :
@@ -125,7 +121,7 @@ theorem Step.word (h : Step k tc rt s p t) {q : Place} {i : Nat} {l : Path} {T :
     {j : Nat} (word : j ≠ Layout.slots) : p.covers (q.below [j]) ≠ true := by
   intro cover
   have notQ := not_covers (h.protect _ kept) (ov_covers_below q (i :: l)) below_lt
-  rcases EntryOccupancy.cover_one cover with above | place
+  rcases RowHeldFit.covers_snoc cover with above | place
   · rw [notQ] at above; cases above
   rcases h.form with whole | ⟨ty, typed⟩ | ⟨q', T', len, _, away⟩
   · rw [place] at whole

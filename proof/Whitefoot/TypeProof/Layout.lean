@@ -813,10 +813,10 @@ private theorem body_short (de : Declarations inv) (app : Applied inv (.named id
     apply applied_named.mpr
     refine ⟨⟨d,hd,by simpa [args] using ht,?_,by simp⟩,args_applied _ _,by simp [AppliedFn]⟩
     rcases hc with hc | ⟨rfl,r⟩
-    · exact .inl ((Capabilities.rep_length cs).trans hc)
+    · exact .inl ((L3.PartTypes.capArgs_length cs).trans hc)
     · exact .inr ⟨rfl,r⟩
   have sh : shape (keyTy inv k) = shape (.named id (args ts.length) cs fs) := by
-    rw [eq, shape, shape, Capabilities.rep_length]
+    rw [eq, shape, shape, L3.PartTypes.capArgs_length]
   have big := short_shape de app sh.symm ge
   obtain ⟨m,lt,b,c⟩ := least big
   exact ⟨m, count_lt (Nat.le_of_lt lt) key c big, short_shape de gen sh b⟩

@@ -354,16 +354,6 @@ private theorem Safe.replace {o : ObjId} {ob : Obj} (h : Safe m fs ps extra)
     change (if i == o then (i, v) else (i, x)) = (q, z) at he
     split at he <;> cases he <;> exact h.older _ _ hi
 
-private theorem count_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) (q : ObjId) :
-    (m.setObj o v).outstanding q = if q = o then v.handles else m.outstanding q := by
-  have he : (m.setObj o v).obj? q =
-      (m.obj? q).map (fun x => if q = o then v else x) := ReleaseTrace.lookup_set _ _ _ _
-  unfold Machine.outstanding
-  rw [he]
-  by_cases hq : q = o
-  · subst q; simp [ho]
-  · simp [hq]
-
 private theorem Safe.claims (h : Safe m fs ps) (as : List Access) :
     Safe (m.noteClaims as) fs ps := by
   induction as generalizing m with
@@ -377,7 +367,7 @@ private theorem Safe.claims (h : Safe m fs ps) (as : List Access) :
     apply h.replace ho {ob with claims := ob.claims + 1} (h.table _ ob ho) h.jobs
     intro q hq
     unfold Retained at hq ⊢
-    rw [count_set ho]
+    rw [ReleaseTrace.outstanding_set ho]
     split
     · rename_i eq
       subst q
@@ -484,7 +474,7 @@ private theorem Safe.end_one (h : Safe m fs ps) {o : ObjId}
         · intro q hq
           rcases hq with pos | life | ⟨w, release⟩
           · unfold Retained
-            rw [count_set ho]
+            rw [ReleaseTrace.outstanding_set ho]
             split
             · rename_i eq
               subst q
@@ -550,7 +540,7 @@ private theorem Safe.life {o : ObjId} {r : Option Place}
       exact List.mem_cons_of_mem _ (by simpa using hd)
     · intro q hq
       unfold Retained
-      rw [count_set ho]
+      rw [ReleaseTrace.outstanding_set ho]
       rcases hq with pos | life | ⟨w, hw⟩
       · split
         · rename_i eq

@@ -26,14 +26,10 @@ variable {P : Type}
 
 /-! ## Agreement read at a root -/
 
-theorem get?_of_root {s t : Store} {p : Place} (h : s.root? p.root = t.root? p.root) :
-    s.get? p = t.get? p := by
-  simp only [Store.get?, h]
-
 theorem placeExists_of_root {s t : Store} {p : Place} (h : s.root? p.root = t.root? p.root)
     (e : s.rootExists p.root = t.rootExists p.root) : s.placeExists p = t.placeExists p := by
   have get : ∀ path, s.get? ⟨p.root, path⟩ = t.get? ⟨p.root, path⟩ :=
-    fun path => get?_of_root (p := ⟨p.root, path⟩) h
+    fun path => StateProof.get?_of_same_root ⟨p.root, path⟩ h
   simp only [Store.placeExists, Store.holds, e, get]
 
 /-- Agreement at a place reads only what its root holds and whether the
@@ -45,7 +41,7 @@ theorem agrees_left {s s' t : Store} {p : Place} (h : s'.root? p.root = s.root? 
   rintro ⟨root, path⟩ cover
   have he : root = p.root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cover).1
   subst he
-  exact (get?_of_root (p := ⟨p.root, path⟩) h).trans (a.2 _ cover)
+  exact (StateProof.get?_of_same_root ⟨p.root, path⟩ h).trans (a.2 _ cover)
 
 theorem agrees_right {s t t' : Store} {p : Place} (h : t'.root? p.root = t.root? p.root)
     (e : t'.rootExists p.root = t.rootExists p.root) (a : PlaceAgrees s t p) :
@@ -54,23 +50,23 @@ theorem agrees_right {s t t' : Store} {p : Place} (h : t'.root? p.root = t.root?
   rintro ⟨root, path⟩ cover
   have he : root = p.root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cover).1
   subst he
-  exact (a.2 _ cover).trans (get?_of_root (p := ⟨p.root, path⟩) h).symm
+  exact (a.2 _ cover).trans (StateProof.get?_of_same_root ⟨p.root, path⟩ h).symm
 
 theorem projects_left {s s' t : Store} {p p' : Place} (h : s'.root? p.root = s.root? p.root)
     (e : s'.rootExists p.root = s.rootExists p.root) (a : PlaceProjects s p t p') :
     PlaceProjects s' p t p' :=
   ⟨(placeExists_of_root h e).trans a.1, fun path =>
-    (get?_of_root (p := ⟨p.root, p.path ++ path⟩) h).trans (a.2 path)⟩
+    (StateProof.get?_of_same_root ⟨p.root, p.path ++ path⟩ h).trans (a.2 path)⟩
 
 theorem projects_right {s t t' : Store} {p p' : Place} (h : t'.root? p'.root = t.root? p'.root)
     (e : t'.rootExists p'.root = t.rootExists p'.root) (a : PlaceProjects s p t p') :
     PlaceProjects s p t' p' :=
   ⟨a.1.trans (placeExists_of_root h e).symm, fun path =>
-    (a.2 path).trans (get?_of_root (p := ⟨p'.root, p'.path ++ path⟩) h).symm⟩
+    (a.2 path).trans (StateProof.get?_of_same_root ⟨p'.root, p'.path ++ path⟩ h).symm⟩
 
 theorem observe_of_root {s t : Store} {p : Place} (h : s.root? p.root = t.root? p.root)
     (e : s.rootExists p.root = t.rootExists p.root) : s.observe p = t.observe p := by
-  simp only [Store.observe, placeExists_of_root h e, get?_of_root h]
+  simp only [Store.observe, placeExists_of_root h e, StateProof.get?_of_same_root _ h]
 
 /-- An event of a trace stays at its index in a longer one. -/
 theorem trace_old {u u' : Machine P} {es : List Event} (trace : u'.trace.toList = u.trace.toList ++ es)
@@ -89,7 +85,7 @@ theorem agrees_of_root {s t : Store} {p : Place} (h : s.root? p.root = t.root? p
   rintro ⟨root, path⟩ cover
   have he : root = p.root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cover).1
   subst he
-  exact get?_of_root (p := ⟨p.root, path⟩) h
+  exact StateProof.get?_of_same_root ⟨p.root, path⟩ h
 
 /-! ## The roots a drop ends -/
 
@@ -533,4 +529,14 @@ theorem bothLife {u u' w w' : Machine P} {es : List Event} {o : ObjId}
     exact acts' a n hr
 
 end ReplayEdits
+theorem bindArgs_exists_other (s : Store) (act : ActId) (args : List (String × Held)) {r : Root}
+    (other : ∀ n, r ≠ .binding act n) : (bindArgs s act args).rootExists r = s.rootExists r := by
+  cases r with
+  | binding x n =>
+    have ne : x ≠ act := fun e => other n (by rw [e])
+    show (bindArgs s act args).acts.contains x = s.acts.contains x
+    rw [(FrameStep.bindArgs_roots s act args).1, List.contains_cons]
+    simp [ne]
+  | _ => rfl
+
 end Kernel

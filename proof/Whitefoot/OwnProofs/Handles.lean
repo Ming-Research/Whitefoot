@@ -729,4 +729,9 @@ def TerminalHandles : Prop :=
 
 end Realized
 
+theorem Machine.emit_strand? (M : Machine P) (s : StrandId) (ks : List EvKind) (y : StrandId) :
+    (M.emit s ks).strand? y = M.strand? y := by
+  unfold Machine.strand?
+  rw [Machine.emit_strands]
+
 end Kernel

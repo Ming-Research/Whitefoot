@@ -2854,4 +2854,29 @@ def TakenMemberStepsDefined : Prop :=
     ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
       ∀ why, stepStrand c env m y ≠ .stop (.stuck why)
 
+/-- A run followed by a run from where it ends is a run. -/
+theorem Reaches.append [Code C P] {c : C} {env : Env} {a b d : Machine P} (ab : Reaches c env a b)
+    (bd : Reaches c env b d) : Reaches c env a d := by
+  induction ab with
+  | refl => exact bd
+  | step _ _ _ _ h _ ih => exact .step _ _ _ _ h (ih bd)
+
+theorem Store.put_acts {a b : Store} {p : Place} {v : Option Held}
+    (h : a.put p v = some b) : b.acts = a.acts := by
+  unfold Store.put at h
+  split at h
+  · cases h; cases v <;> rfl
+  · split at h <;> try contradiction
+    all_goals
+      obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      rfl
+
+theorem bindArgs_acts (s : Store) (a : ActId) (args : List (String × Held)) :
+    (bindArgs s a args).acts = a :: s.acts := by
+  suffices ∀ t : Store, (args.foldl (fun x nv => x.setRoot (.binding a nv.1) (some nv.2)) t).acts =
+      t.acts from this (s.beginActivation a)
+  induction args with
+  | nil => exact fun _ => rfl
+  | cons _ _ ih => intro t; exact ih _
+
 end Kernel

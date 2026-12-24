@@ -463,32 +463,7 @@ private theorem const_scope {n : Nat} {c : CArg} :
     constInScope n c = true ↔ ConstScoped n c := by
   induction c <;> simp [constInScope, ConstScoped, *]
 
-private theorem closed_const {c : CArg} (scope : ConstScoped 0 c) : c.closed = true := by
-  induction c with
-  | lit | named => rfl
-  | param => exact (Nat.not_lt_zero _ scope).elim
-  | op _ _ _ left right =>
-    rw [ConstScoped] at scope
-    exact Bool.and_eq_true_iff.mpr ⟨left scope.1, right scope.2⟩
-
 mutual
-theorem full_closed (a : Argument) (h : fullArgument sc [] a = true) : a.closed = true := by
-  cases a with
-  | typeParam | fnParam => cases h
-  | constant c =>
-    rw [fullArgument, const_scope] at h
-    exact closed_const h
-  | nominal d ys | function d ys =>
-    rw [fullArgument, Bool.and_eq_true] at h
-    exact list_closed ys h.2
-  | _ => rfl
-
-theorem list_closed (xs : List Argument) (h : fullList sc [] xs = true) : closedArgs xs = true := by
-  cases xs with
-  | nil => rfl
-  | cons a xs =>
-    rw [fullList, Bool.and_eq_true] at h
-    exact Bool.and_eq_true_iff.mpr ⟨full_closed a h.1, list_closed xs h.2⟩
 end
 
 theorem full_subterm (full : fullArgument sc ks a = true) (part : Subterm a b) :
@@ -1146,7 +1121,7 @@ private theorem supplied_call
     ∃ f ys, b = .function f ys ∧ Supplied sc f ys := by
   cases a with
   | fnParam k =>
-    obtain ⟨f, ys, rfl, _⟩ := formal_slot xs (list_closed _ args) k sub
+    obtain ⟨f, ys, rfl, _⟩ := formal_slot xs (RootArguments.fullList_closed _ _ args) k sub
     obtain ⟨v, eq, ok⟩ := substitute_full kinds args (.fnParam k) full
     cases Option.some.inj (eq.symm.trans sub)
     rw [fullArgument, Bool.and_eq_true] at ok
@@ -1253,7 +1228,7 @@ private theorem template_step (facts : UnitFacts pr l3 p u) (body : Defined pr l
     ∃ dst : Instance, substitute i.args a = some (.function dst.fn dst.args) ∧
       Modules.stepOf pr p sc.m sc.f (encoding.pack i) ⟨ce, s⟩ =
         some (.inst (encoding.pack dst) s) := by
-  have closed := list_closed _ args
+  have closed := RootArguments.fullList_closed _ _ args
   have full := checked_call facts scope call
   cases tmpl with
   | formal k =>

@@ -85,22 +85,13 @@ theorem interface_param {g : Generic} (h : SourceRecord.genericParam g = true)
 
 /-! ## One declaration for one identity -/
 
-theorem domain_of_contains {x dom : Modules.Domain} (h : [x].contains dom = true) : x = dom := by
-  cases x <;> cases dom <;> first | rfl | exact absurd h (by decide)
-
-theorem domain_of_beq {x dom : Modules.Domain} (h : (x == dom) = true) : x = dom := by
-  cases x <;> cases dom <;> first | rfl | contradiction
-
-theorem kind_of_beq {x y : Modules.DeclKind} (h : (x == y) = true) : x = y := by
-  cases x <;> cases y <;> first | rfl | contradiction
-
 theorem lookupIn_domain {p : Program} {m : ModId} {f : FileId} {n : ModId} {name : String}
     {dom : Modules.Domain} {d : DeclView} (h : Modules.lookupIn p m f n name dom = some d) :
     d.kind.domain = dom := by
   unfold Modules.lookupIn at h
   have hp := List.find?_some h
   simp only [Bool.and_eq_true] at hp
-  exact domain_of_beq hp.2
+  exact Modules.domain_eq hp.2
 
 theorem lookupIn_name {p : Program} {m : ModId} {f : FileId} {n : ModId} {name : String}
     {dom : Modules.Domain} {d : DeclView} (h : Modules.lookupIn p m f n name dom = some d) :
@@ -109,13 +100,6 @@ theorem lookupIn_name {p : Program} {m : ModId} {f : FileId} {n : ModId} {name :
   have hp := List.find?_some h
   simp only [Bool.and_eq_true] at hp
   exact eq_of_beq hp.1
-
-theorem aliasDecl_lookup {p : Program} {m : ModId} {f : FileId} {n : ModId} {name : String}
-    {doms : List Modules.Domain} {d : DeclView} (h : Modules.aliasDecl p m f n name doms = some d) :
-    ∃ dom ∈ doms, Modules.lookupIn p m f n name dom = some d := by
-  unfold Modules.aliasDecl at h
-  obtain ⟨dom, hdom, hl⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some h)
-  exact ⟨dom, hdom, hl⟩
 
 theorem aliasTarget_found {p : Program} {m : ModId} {f : FileId} {a : Modules.AliasView}
     {r : DeclRef} {d : DeclView} (h : Modules.aliasTarget p m f a = .target (.decl r d)) :
@@ -137,8 +121,8 @@ theorem resolveName_found {pr : Params} {p : Program} {m : ModId} {f : FileId} {
       · rename_i hc
         cases h
         obtain ⟨n, nm, ds, rfl, hit⟩ := aliasTarget_found ht
-        obtain ⟨dom', _, ok⟩ := aliasDecl_lookup hit
-        have same : dom' = dom := (lookupIn_domain ok).symm.trans (domain_of_contains hc)
+        obtain ⟨dom', _, ok⟩ := ModuleInput.aliasDecl_lookupIn hit
+        have same : dom' = dom := (lookupIn_domain ok).symm.trans (ModuleInput.single_contains hc)
         subst same
         exact ⟨n, nm, rfl, ok⟩
       · cases h
@@ -165,23 +149,6 @@ theorem resolvePath_found {pr : Params} {p : Program} {m : ModId} {f : FileId} {
     cases he
     exact ⟨_, _, rfl, ha⟩
 
-/-- A declaration a record sees of its own module is one of the module's
-inventory. -/
-theorem visible_inventory {p : Program} {m : ModId} {f : FileId} {d : DeclView}
-    (hf : f ∈ p.recordsOf m) (h : d ∈ Modules.visibleDecls p m f) :
-    ∃ g, (g, d) ∈ Modules.inventory p m := by
-  unfold Modules.visibleDecls at h
-  split at h
-  · rename_i side
-    simp only [Bool.and_eq_true] at side
-    refine ⟨f, ?_⟩
-    unfold Modules.inventory
-    refine List.mem_filter.mpr ⟨?_, ?_⟩
-    · exact List.mem_flatMap.mpr ⟨f, hf, List.mem_map.mpr ⟨d, h, rfl⟩⟩
-    · simp [side.1]
-  · obtain ⟨⟨g, d'⟩, hg, rfl⟩ := List.mem_map.mp h
-    exact ⟨g, hg⟩
-
 /-- Two records of one module see one declaration of a spelling in a domain
 when its inventory declares each spelling once. -/
 theorem lookupIn_unique {p : Program} {m : ModId} {f₁ f₂ : FileId} {n : ModId} {name : String}
@@ -194,7 +161,7 @@ theorem lookupIn_unique {p : Program} {m : ModId} {f₁ f₂ : FileId} {n : ModI
         (h : Modules.lookupIn p m f n name dom = some d) : ∃ g, (g, d) ∈ Modules.inventory p m := by
       unfold Modules.lookupIn at h
       simp only [hnm, ↓reduceIte] at h
-      exact visible_inventory r (List.mem_of_find?_eq_some h)
+      exact Modules.visible_inventory r (List.mem_of_find?_eq_some h)
     obtain ⟨g₁, e₁⟩ := mem f₁ r₁ h₁
     obtain ⟨g₂, e₂⟩ := mem f₂ r₂ h₂
     have := once _ e₁ _ e₂ ((lookupIn_name h₁).trans (lookupIn_name h₂).symm)
@@ -245,7 +212,7 @@ theorem groupInterface_found {pr : Params} {p : Program} {m : ModId} {f : FileId
         by_cases hk : (d'.kind == .interface) = true
         · simp only [hk, ↓reduceIte] at h
           cases h
-          exact ⟨q, r, rfl, hres, kind_of_beq hk⟩
+          exact ⟨q, r, rfl, hres, ModuleInput.kind_eq hk⟩
         · simp only [hk, Bool.false_eq_true, ↓reduceIte] at h
           cases h
       | module n => simp [hres] at h
@@ -379,16 +346,6 @@ theorem const_names (site : Modules.Site) : ∀ gs : List Generic,
     simp only [List.flatMap_cons, List.map_append, List.filter_append]
     rw [const_names_one, ih]
 
-/-- TYPE-6 condition 4 finds no earlier declaration of a spelling. -/
-theorem redeclared_none {pr : Modules.Params} {l3 : L3Params} {stmts : List Modules.StmtW}
-    {inv : List DeclView} {all : List LocalDecl} {k : Nat} {l : LocalDecl}
-    (h : localCondition pr l3 stmts inv all k l = none) :
-    redeclaredLocal (all.take k) l = none := by
-  unfold localCondition at h
-  try dsimp only at h
-  repeat' split at h
-  all_goals first | assumption | contradiction | simpa using h
-
 theorem redeclared_names {earlier : List LocalDecl} {l x : LocalDecl}
     (none : redeclaredLocal earlier l = none) (mem : x ∈ earlier)
     (hx : isConstHeader x = true) (hl : isConstHeader l = true) : x.name ≠ l.name := by
@@ -425,7 +382,7 @@ theorem constBinders_nodup {pr : Modules.Params} {l3 : L3Params} {decls : List D
     have gj : (localsOf d)[j]? = some G[j] := by
       rw [all, List.getElem?_append_left hj]
       exact List.getElem?_eq_getElem hj
-    have none := redeclared_none (conds j _ gj)
+    have none := TypingState.noRedeclaration (conds j _ gj)
     have take : (localsOf d).take j = G.take j := by
       rw [all, List.take_append_of_le_length (Nat.le_of_lt hj)]
     rw [take] at none

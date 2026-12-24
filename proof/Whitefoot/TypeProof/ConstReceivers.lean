@@ -159,7 +159,7 @@ theorem Listed.alias_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (h
     {dom : Modules.Domain} (own : x.domain = some dom) (sort : x.sort ≠ .result)
     {a : Modules.AliasView} (ha : a ∈ (p.view f).aliases) (name : a.name = x.name) {t : Target}
     (target : Modules.aliasTarget p m f a = .target t) (has : t.domains.contains dom = true) : False := by
-  obtain ⟨hf, hdv⟩ := RootFields.record_of S.listed
+  obtain ⟨hf, hdv⟩ := ModuleInput.mem_moduleDecls S.listed
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp ha
   have row := List.flatMap_eq_nil_iff.mp S.aliases f hf
   have one := List.filterMap_eq_nil_iff.mp row (i, a) (indexed_iff.mpr hi)
@@ -218,7 +218,7 @@ theorem Listed.no_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (hx :
       cases res
       have at' := List.find?_some found
       simp only [Bool.and_eq_true, beq_iff_eq] at at'
-      obtain ⟨g, inv⟩ := visible_inventory (RootFields.record_of S.listed).1 (List.mem_of_find?_eq_some found)
+      obtain ⟨g, inv⟩ := Modules.visible_inventory (ModuleInput.mem_moduleDecls S.listed).1 (List.mem_of_find?_eq_some found)
       have := free.2 e (List.mem_map.mpr ⟨_, inv, rfl⟩) at'.1 c cls
       rw [here] at this
       cases this
@@ -304,7 +304,7 @@ theorem prelude_values (n : String) : pr.prel.any (fun x => x.1 == n && x.2 == .
   intro h
   obtain ⟨x, mem, at'⟩ := List.any_eq_true.mp h
   have ne := List.all_eq_true.mp all x mem
-  have dom := domain_of_beq (Bool.and_eq_true_iff.mp at').2
+  have dom := Modules.domain_eq (Bool.and_eq_true_iff.mp at').2
   rw [dom] at ne
   exact absurd ne (by decide)
 
@@ -521,7 +521,7 @@ theorem Listed.agrees (S : Listed pr l3 p m f d) {dom : Modules.Domain} {q : Mod
     obtain ⟨rfl, rfl, _, _, listed⟩ := resolveName_prelude name
     obtain ⟨x, mem, at'⟩ := List.any_eq_true.mp listed
     obtain ⟨spelled, inDom⟩ := Bool.and_eq_true_iff.mp at'
-    have inDom := domain_of_beq inDom
+    have inDom := Modules.domain_eq inDom
     rcases hd with rfl | rfl
     · have func : DeclClass.function ∈ targetClasses pr l3 (.prelude n .callable) := by
         show DeclClass.function ∈ prelClasses pr l3 n
@@ -648,15 +648,6 @@ theorem inventoryScope_some {pr : Params} {l3 : L3Params} {p : Program} {m : Mod
   have both := Bool.and_eq_true_iff.mp both
   exact ⟨g, b, List.mem_of_find?_eq_some get, eq_of_beq both.1, both.2, (Option.some.inj eq).symm⟩
 
-theorem present {p : Program} (src : SourceFormat p) (n : ModId) {a : DeclView} (reg : p.isRegistered n = true)
-    (mem : a ∈ (p.view n.interfaceFile).decls) : n.interfaceFile ∈ p.recordsOf n := by
-  have file := src.interfaces n
-  have nonempty : (p.view n.interfaceFile).decls.isEmpty = false := by
-    cases e : (p.view n.interfaceFile).decls with
-    | nil => rw [e] at mem; cases mem
-    | cons => rfl
-  simpa [SourceRecord.interfaceRecorded, reg, nonempty] using file
-
 section Declaration
 
 variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f : FileId} {d : DeclView}
@@ -674,7 +665,7 @@ theorem Listed.program_receives (S : Listed pr l3 p m f d) (args : ArgumentsPass
     rw [resolved_path]
     exact res
   obtain ⟨dst, scope, ref⟩ := Resolution.resolved_scope
-    (fun n _ reg _ _ mem => present S.source n reg mem) (RootFields.record_of S.listed).1 found
+    (fun n _ reg _ _ mem => ModuleInput.interface_recorded S.source reg mem) (ModuleInput.mem_moduleDecls S.listed).1 found
   have own := unit.scope home scope
   have same : dst = NameScope.of pr l3 p dst.m dst.f a := by
     obtain ⟨⟨n, g⟩, _, rfl⟩ := Option.map_eq_some_iff.mp scope
@@ -764,7 +755,7 @@ theorem Listed.typeName_receives (S : Listed pr l3 p m f d) (args : ArgumentsPas
     (read : Expands (NameScope.of pr l3 p m f d) pt s ws xs) (hit : xs[j]? = some (.constant c)) :
     ∃ ty, ReceivesConst (NameScope.of pr l3 p m f d) .typeName q j ty := by
   obtain ⟨id, ts, cs, fs, named, kind⟩ := typeName_kinds argumentEncoding get ok read hit
-  have known := typeName_header (RootFields.record_of S.listed).1 S.source.interfacesRecorded get named
+  have known := typeName_header (ModuleInput.mem_moduleDecls S.listed).1 S.source.interfacesRecorded get named
   obtain ⟨ks, known⟩ := Option.isSome_iff_exists.mp known
   rw [known, Option.getD_some] at kind
   cases found with
@@ -1166,7 +1157,7 @@ theorem binder_kinds {bs : List String}
   | nil => rw [List.map_nil] at e; cases e; rfl
   | cons b bs ih =>
     rw [List.map_cons] at e
-    obtain ⟨ys, zs, first, rest, rfl⟩ := split_items e
+    obtain ⟨ys, zs, first, rest, rfl⟩ := splitExpansion e
     have tail := ih (fun b hb => plain b (List.mem_cons_of_mem _ hb)) rest
     have head : ys.map Argument.kind = [if Modules.isTypeId b then Kind.ty else .const] := by
       cases ty : Modules.isTypeId b with
@@ -1269,7 +1260,7 @@ theorem Known.typing (K : Known pr l3 p m f d u) :
     (typeDecl ⟪sc⟫ (Inventory.ofProgram pr l3 p)).1 = [] := (ArgumentExpansion.clean K.check.ok).types
 
 theorem Listed.shape (S : Listed pr l3 p m f d) : SourceRecord.shape d = true :=
-  S.source.shape _ _ (RootFields.record_of S.listed).2
+  S.source.shape _ _ (ModuleInput.mem_moduleDecls S.listed).2
 
 /-- A list that names an introduction gives its const binders to the const
 parameters of the interface, position by position [FN-3]. -/
@@ -1406,7 +1397,7 @@ theorem named_sig {sc : NameScope} {n : String} {dm : Modules.Domain} {cls : Dec
   obtain ⟨⟨a, b⟩, mem, at'⟩ := List.any_eq_true.mp listed
   obtain ⟨spelled, inDom⟩ := Bool.and_eq_true_iff.mp at'
   have e : a = n := eq_of_beq spelled
-  have e' : b = .callable := domain_of_beq inDom
+  have e' : b = .callable := Modules.domain_eq inDom
   subst e e'
   exact prelude_sig mem
 
@@ -1581,8 +1572,8 @@ theorem located_file (S : Listed pr l3 p m f d) {r : DeclRef} {a : DeclView} (lo
   obtain ⟨n, eq, place⟩ := loc
   have file : ∃ g ∈ p.recordsOf n, a ∈ (p.view g).decls := by
     rcases place with ⟨rfl, vis⟩ | ⟨reg, _, _, mem⟩
-    · exact Resolution.visible_record (RootFields.record_of S.listed).1 vis
-    · exact ⟨_, present S.source n reg mem, mem⟩
+    · exact Resolution.visible_record (ModuleInput.mem_moduleDecls S.listed).1 vis
+    · exact ⟨_, ModuleInput.interface_recorded S.source reg mem, mem⟩
   obtain ⟨g, hg, mem⟩ := file
   exact ⟨n, g, eq, List.mem_flatMap.mpr ⟨g, hg, List.mem_map.mpr ⟨a, mem, rfl⟩⟩⟩
 
@@ -1871,7 +1862,7 @@ theorem Known.construct_receives (K : Known pr l3 p m f d u) {member : Option St
 
 /-! ## The callee of a written call -/
 
-open ApplicationReports (atCall programInv pureResult prelude_callee emitted reportsResolved reportOnly
+open ApplicationReports (atCall programInv Selection.pure_result prelude_callee emitted reportsResolved reportOnly
   reportChecked afterStep mapResult)
 open TypingState (Reports)
 open Modules (CallW)
@@ -1929,7 +1920,7 @@ theorem typed_callee {cx : TCtx} {x : CalleeIs}
       simp only [get] at call
       split at call <;> (change none = some x at call; cases call)
     | ok y =>
-      simp only [get, pureResult] at call
+      simp only [get, Selection.pure_result] at call
       rw [call]
   · exfalso
     have other : ∀ y : CalleeIs, (∀ id v, y ≠ .construct id v) → (∀ r a n, y ≠ .member r a n) →
@@ -1942,7 +1933,7 @@ theorem typed_callee {cx : TCtx} {x : CalleeIs}
     repeat' split at call
     all_goals first
       | (change none = some x at call; cases call; done)
-      | (simp only [pureResult] at call
+      | (simp only [Selection.pure_result] at call
          refine other _ ?_ ?_ call <;> (intros; simp))
 
 /-- A type spelling names a construction or a member. -/
@@ -1956,7 +1947,7 @@ theorem typed_kind {cx : TCtx} {x : CalleeIs}
     simp only [get] at call
     split at call <;> (change none = some x at call; cases call)
   | ok y =>
-    simp only [get, pureResult] at call
+    simp only [get, Selection.pure_result] at call
     subst call
     unfold typeCallee at get
     split at get
@@ -2112,7 +2103,7 @@ theorem Listed.call_facts (S : Listed pr l3 p m f d) (hc : (i, k) ∈ d.writtenC
       then SourceRecord.roleCovered f (p.view f) (groupUse k.callee none default)
       else SourceRecord.roleCovered f (p.view f) (fnArgUse k.callee none default)) = true := by
   have shape := S.shape
-  have paths := S.source.paths _ _ (RootFields.record_of S.listed).2
+  have paths := S.source.paths _ _ (ModuleInput.mem_moduleDecls S.listed).2
   simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
   simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at paths
   obtain ⟨_, _, _, _, _, _, _, _, calls, _⟩ := shape
@@ -2128,7 +2119,7 @@ reported, and MOD-5 rejects a path outside the reach of the record. -/
 theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writtenCalls) :
     atCall ⟪sc⟫ i k ≠ none := by
   intro call
-  have filed := (RootFields.record_of K.base.listed).1
+  have filed := (ModuleInput.mem_moduleDecls K.base.listed).1
   obtain ⟨form, role⟩ := K.base.call_facts hc
   have form : SourceRecord.pathShape k.callee = true := by
     split at form
@@ -2156,7 +2147,7 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
         simp only [resolveCallee, typed, ↓reduceIte, tget, rej]
     | ok found =>
       obtain ⟨x, tget⟩ := callee_some get
-      simp only [tget, pureResult] at call
+      simp only [tget, Selection.pure_result] at call
       cases call
   · rename_i plain
     rw [ite_eq_right plain] at role
@@ -2262,7 +2253,7 @@ theorem Known.member_app (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writtenC
   rw [mem'] at get
   have res := (PartTypes.target_source (u := typeCalleeUse k.callee (some i) (some n) k.site) rfl get).1
   obtain ⟨dst, scope, _⟩ := Resolution.resolved_scope (pr := pr) (l3 := l3) (d := d)
-    (fun n _ reg _ _ mem => present K.base.source n reg mem) (RootFields.record_of K.base.listed).1 res
+    (fun n _ reg _ _ mem => ModuleInput.interface_recorded K.base.source reg mem) (ModuleInput.mem_moduleDecls K.base.listed).1 res
   rw [resolved_path] at res
   cases hm : a.members.find? (·.name == n) with
   | none =>

@@ -85,11 +85,6 @@ private theorem fold_bind_other (act : ActId) (r : Root) (args : List (String ×
     rw [List.foldl_cons, ih _ (fun x hx => h x (List.mem_cons_of_mem _ hx))]
     exact Store.root?_setRoot_other _ _ (h a.1 List.mem_cons_self)
 
-/-- Binding the arguments preserves every root outside the new activation. -/
-theorem bindArgs_other (s : Store) (act : ActId) (args : List (String × Held)) (r : Root)
-    (h : ∀ x, r ≠ .binding act x) : (bindArgs s act args).root? r = s.root? r := by
-  exact fold_bind_other act r args (s.beginActivation act) (fun x _ => h x)
-
 /-- The fold that binds a parameter or entry copy leaves its own argument
 there, since no later binding has the same name. -/
 theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held)) {x : String} {v : Held}
@@ -112,10 +107,6 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
         exact hd.1 hy
     · exact ih hd.2 hm _
 
-private theorem sameRef_eq {v w : Held} (h : v.sameRef w = true) :
-    v = w ∧ v.targets.isSome = true := by
-  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
-
 theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     (hm : (vs.zip ws).all (fun (v, w) => v.sameRef w) = true) :
     vs = ws ∧ ∀ v ∈ vs, v.targets.isSome = true := by
@@ -126,7 +117,7 @@ theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     | nil => simp at hl
     | cons w ws =>
       simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hm
-      obtain ⟨rfl, hv⟩ := sameRef_eq hm.1
+      obtain ⟨rfl, hv⟩ := SelfTransfer.same_ref hm.1
       obtain ⟨rfl, hs⟩ := ih ws (Nat.succ.inj hl) hm.2
       exact ⟨rfl, fun x hx => (List.mem_cons.mp hx).elim (fun he => he.symm ▸ hv) (hs x)⟩
 
@@ -222,10 +213,6 @@ private theorem refValid_bind (h : History) (s o : StrandId) (r x : Root)
       exact Creation.valid_push hb valid ⟨s, .refBind x ts base, o, false⟩ (by simp [Creation.last_push, hx])
         (by intro ev he; cases he)
 
-theorem history_cons (h : History) (e : Event) (es : List Event) :
-    h ++ (e :: es).toArray = h.push e ++ es.toArray := by
-  simp
-
 /-- Entry records every reference argument, including empty ranges.
 Each binding also preserves every reference already valid. -/
 theorem bindEvents_valid (m : Machine P) (s : StrandId) (act : ActId)
@@ -255,7 +242,7 @@ theorem bindEvents_valid (m : Machine P) (s : StrandId) (act : ActId)
       have he : bindEvents act ((x, v) :: args) =
           .refBind (.binding act x) qs v.support :: bindEvents act args := by
         simp [bindEvents, ht]
-      rw [he, List.map_cons, history_cons]
+      rw [he, List.map_cons, append_cons_toArray]
       apply ih
       rcases hv with hv | ⟨y, w, ts, hm, hw, hy⟩
       · exact .inl (refValid_bind _ _ _ _ _ _ _ (.inl hv))
@@ -434,13 +421,6 @@ end EntryBindings
 Each selected place has both a value of the expected shape and that
 type in its root. Keep those facts together when the stack grows. -/
 
-private theorem bindArgs_acts (store : Store) (act : ActId) (args : List (String × Held)) :
-    (bindArgs store act args).acts = act :: store.acts := by
-  unfold bindArgs
-  refine Joins.fold_inv (fun st : Store => st.acts = act :: store.acts) rfl ?_
-  rintro st he ⟨x, v⟩ _
-  exact he
-
 private theorem existing_outside {store : Store} {act : ActId} {q : Place}
     (ha : act ∉ store.acts) (hq : store.placeExists q = true) :
     ∀ x, q.root ≠ .binding act x := by
@@ -474,7 +454,7 @@ private theorem key_held {store : Store} {v : Held} (live : selectorRootsLive st
 private theorem bindArgs_get (store : Store) (act : ActId) (args : List (String × Held))
     {q : Place} (ho : ∀ x, q.root ≠ .binding act x) :
     (bindArgs store act args).get? q = store.get? q := by
-  simp only [Store.get?, bindArgs_other store act args q.root ho]
+  simp only [Store.get?, PlaceFrame.bind_root store act args q.root ho]
 
 theorem bindArgs_exists (store : Store) (act : ActId) (args : List (String × Held))
     {q : Place} (ho : ∀ x, q.root ≠ .binding act x) :
@@ -601,14 +581,6 @@ private theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
     obtain ⟨_, _, _, hs⟩ := h
     exact List.all_eq_true.mpr (fun p hp => (hs p hp).present)
 
-omit [DecidableEq Ty] in
-theorem rangeElem_eq {t e : Ty} (he : tc.rangeElem? t = some e) :
-    tc.elem t = some e := by
-  unfold TypeCells.rangeElem? at he
-  split at he
-  · cases he
-  · exact he
-
 theorem ReferenceAt.fits (h : ReferenceAt tc store rt t v)
     (hk : (v.base.isNone || (tc.rangeElem? t).isSome) = true) :
     selFitsExcept tc store [] t v.sel? = true := by
@@ -620,7 +592,7 @@ theorem ReferenceAt.fits (h : ReferenceAt tc store rt t v)
     have hr : tc.rangeElem? t = some e := by
       cases hr : tc.rangeElem? t with
       | none => simp [Held.base, hr] at hk
-      | some _ => exact (rangeElem_eq hr).symm.trans he
+      | some _ => exact (EntriesTyped.elem_of_rangeElem hr).symm.trans he
     simp only [Held.sel?, selFitsExcept, hr]
     exact List.all_eq_true.mpr (fun p hp => (hs p hp).fits)
 
@@ -922,7 +894,7 @@ private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {
     exact False.elim (single_not_range (q := q) hc hr)
   | range b es =>
     obtain ⟨hok, e, hu, hall⟩ := hv
-    exact ⟨hok, e, rangeElem_eq (ht.2.symm.trans hu), hall⟩
+    exact ⟨hok, e, EntriesTyped.elem_of_rangeElem (ht.2.symm.trans hu), hall⟩
 
 theorem fold_prefix {α β : Type} (step : α → β → Option α)
     (xs : List β) (root : Option α) {a : α}
@@ -1477,7 +1449,7 @@ theorem TargetAt.inheritedSlot {j : Nat} (h : TargetAt tc store rt t q)
     exact ⟨h.project get atSlot fit (by simp [typeAtPath, hp, hh, el]), SlotFilled.keyed_slot base keyed j⟩
   have shape := shape.resolve_left keyed
   rcases ready with read | filled
-  · rw [Store.holds, CallFill.below get] at read
+  · rw [Store.holds, ov_get_path get] at read
     obtain ⟨_, hit⟩ := Option.isSome_iff_exists.mp read
     obtain ⟨x, atSlot, _⟩ := Option.map_eq_some_iff.mp hit
     exact ⟨h.project get atSlot (fits j x atSlot) (by simp [typeAtPath, hp, hh, el]),
@@ -1556,7 +1528,7 @@ private theorem TargetAt.followPath (law : LawfulCells tc) :
       have sub : SlotsReady tc store rt ((q.below [i]).below rest) := by
         simpa [Place.below] using ready
       obtain ⟨result, filled⟩ :=
-        TargetAt.followPath law rest next (CallFill.descend addr step) tail sub
+        TargetAt.followPath law rest next (RowEdit.addressTy_below addr step) tail sub
       refine ⟨by simpa [Place.below] using result, fun _ => ?_⟩
       by_cases nil : rest = []
       · subst rest
@@ -1581,7 +1553,7 @@ private theorem TargetAt.followPath (law : LawfulCells tc) :
         obtain ⟨next, member⟩ := full.inheritedSlot law base el
           (sub _ (ov_covers_below (q.below [Layout.slots, j]) tail))
         obtain ⟨result, filled⟩ :=
-          TargetAt.followPath law tail next (CallFill.descend addr step) route sub
+          TargetAt.followPath law tail next (RowEdit.addressTy_below addr step) route sub
         refine ⟨by simpa [Place.below] using result, fun _ => ?_⟩
         by_cases nil : tail = []
         · subst tail
@@ -3892,19 +3864,10 @@ theorem entryWrite {b : Body Ty} {e : RowEntry} {store : Store} {act : ActId}
 
 /-! ## The row and its control -/
 
-private theorem noteClaims_record (as : List Access) (m : Machine P) :
-    (m.noteClaims as).record = m.record := by
-  induction as generalizing m with
-  | nil => rfl
-  | cons a as ih =>
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
-
 theorem afterRow_record {m : Machine P} (h : m.record = true) (s : StrandId) (store : Store)
     (evs : List RowEvent) : (m.afterRow s store evs).record = true := by
   unfold Machine.afterRow
-  rw [noteClaims_record]
+  rw [Machine.noteClaims_record]
   simp [Machine.emit, h]
 
 theorem typed_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}

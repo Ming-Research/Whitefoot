@@ -83,7 +83,7 @@ private theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
   simp only [accessHeld] at held
   split at held
   · rename_i sel fresh
-    exact RowTail.fresh_noDeref fresh
+    exact RowBinding.fresh_suffix fresh
   · cases held
 
 /-- The holder the target is reached through is valid where the update is
@@ -114,7 +114,7 @@ destination of the result, is in a state only with an origin. -/
 private theorem target_origin (tin : TrackedIn d) (last : d.node.evs.getLast? = some (.update p fn args ws))
     {sel : Sel} (res : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some sel)
     {o : ObjId} (u : SelUses sel o) : stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
-  obtain ⟨pre, split⟩ := last_split last
+  obtain ⟨pre, split⟩ := ReleaseOwners.last_split last
   have quiet : ∀ y ∈ [Ev.update p fn args ws], refWrites y = [] := by
     intro y hy
     rw [List.mem_singleton.mp hy]

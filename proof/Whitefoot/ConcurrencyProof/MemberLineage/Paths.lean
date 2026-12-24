@@ -84,8 +84,8 @@ theorem Preserves.interval (steps : Preserves c env last) (before : Reaches c en
   induction path with
   | refl => exact ⟨start, .refl _⟩
   | step a d z s run tail ih =>
-    have first := steps a d s before run (append tail after) start
-    have reached := append before (.step a d d s run (.refl d))
+    have first := steps a d s before run (Reaches.append tail after) start
+    have reached := Reaches.append before (.step a d d s run (.refl d))
     obtain ⟨endState, span⟩ := ih reached first.state after
     exact ⟨endState, first.toProgress.thenSpan span⟩
 

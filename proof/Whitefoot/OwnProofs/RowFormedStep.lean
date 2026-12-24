@@ -128,7 +128,7 @@ theorem typed_places {t : Ty} {sel : Sel} (h : RowEdit.selectionTyped tc s rt t 
       refine ⟨e, hel.symm.trans he, fun z hz => ?_⟩
       simp only [rangeHeldOk, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at ok
       rw [ok.1 z hz]
-      exact addressTy_below hbase (route_slot np he)
+      exact RowEdit.addressTy_below hbase (route_slot np he)
 
 /-- A selection's places and its base lie under one root, so they lie outside
 the activation together. -/
@@ -640,7 +640,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
           have hown' : d.context.body.isOwn m = true := hown
           simp only [ownRoot, root, hown', noDeref, Bool.not_false, Bool.and_self, ite_true]
         have live := ready.2 m own
-        obtain ⟨v, hv⟩ := EntriesTyped.occupied (whole live)
+        obtain ⟨v, hv⟩ := FirstEvent.owned_fit (whole live)
         exact ⟨live, fun v' _ => ⟨by rw [ez]; exact value_exists F.roots hv, ex v'⟩⟩
       · rw [List.mem_singleton.mp hz] at hr
         cases hr
@@ -670,7 +670,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
       rcases origin with ⟨m, root, hs⟩ | ⟨m, root, plain, rfl⟩ | ⟨c, root, rfl⟩ | ⟨g, gm, valid, _, hx⟩
       · have mem := entry_mem hs slot' (sameRoot.trans root) hz
         obtain ⟨_, fl, _⟩ := entry_at F mem
-        obtain ⟨v, hv⟩ := EntriesTyped.occupied fl
+        obtain ⟨v, hv⟩ := FirstEvent.owned_fit fl
         exact fun _ _ => ⟨value_exists F.roots hv,
           holdsFit_of_exempt (RowKept.exempt (List.mem_append_left _ mem) (ov_covers_refl _))⟩
       · rw [List.mem_singleton.mp hz] at oz
@@ -682,7 +682,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
         have eq : T = v := by simpa [RowEdit.addressTy, hT', RowEdit.route] using tv
         subst eq
         have fc := constant_fit_of d F.consts hT'
-        obtain ⟨w, hw⟩ := EntriesTyped.occupied fc
+        obtain ⟨w, hw⟩ := FirstEvent.owned_fit fc
         exact ⟨value_exists F.roots hw, holdsFit_mono (fun _ h => by simp at h) fc⟩
       · obtain ⟨w, t, chosen, targets, hs, hd, ty, fits⟩ := through g gm valid hx
         have f := fits (all_outside ty hz oz)
@@ -730,7 +730,7 @@ theorem record_event (d : RowContext C P Ty) {name : String} (mem : name ∈ d.n
       x.sourceAt pre e i name ts support := by
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
     transfer | atomic | ⟨pre, e, post, i, name', split, slot, hroot, source⟩
-  · simp [d.source_not_transfer (RowFormed.bound_user d.toRowRun mem) ts support] at transfer
+  · simp [d.source_not_transfer (RowRun.source_name_written d.toRowRun mem) ts support] at transfer
   · obtain ⟨z, q, g, last, _⟩ := atomicBindMatches_root atomic
     have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
     rw [only] at mem

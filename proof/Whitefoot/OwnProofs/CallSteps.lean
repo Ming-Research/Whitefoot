@@ -359,23 +359,6 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
     rw [stackRootTy_point (prog := R.prog) point hk]
     exact (view.pendingPosition_frames (R := R) older dest t).trans position
 
-omit [Code C P] [DecidableEq Ty] in
-/-- An event that pushes a frame is an ordinary call or an update. -/
-private theorem callee_cases {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
-    (h : e.callee = some (fa, ws)) :
-    (∃ actuals name, e = .call fa actuals ws name false) ∨ ∃ p actuals, e = .update p fa actuals ws := by
-  cases e with
-  | call i actuals writes name tail =>
-    cases tail with
-    | true => cases h
-    | false =>
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
-      exact .inl ⟨actuals, name, rfl⟩
-  | update p i actuals writes =>
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
-    exact .inr ⟨p, actuals, rfl⟩
-  | _ => cases h
-
 omit [Code C P] in
 /-- An ordinary call saves exactly its declared result binding, if any. -/
 private theorem callDests {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
@@ -598,7 +581,7 @@ theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (others : Ot
   intro m m' s st f callers store evs entry args dests resume h hp hm hs hr
   obtain ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu, hen, he, hc, hnames, hargs,
     ho, tr, hag⟩ := h.callResume row hp hm hs hr
-  rcases callee_cases hc with ⟨actuals, name, rfl⟩ | ⟨p, actuals, rfl⟩
+  rcases Ev.callee_some hc with ⟨actuals, name, rfl⟩ | ⟨p, actuals, rfl⟩
   · exact h.ordinaryCall row suspendedFramesAgree others selected hp hm hs hr hfn hb hn ha hk hed hu
       hen he hnames hargs ho tr hag
   · exact h.updateCall row suspendedFramesAgree others selected hp hm hs hr hfn hb hn ha hk hed hu

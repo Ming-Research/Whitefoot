@@ -70,7 +70,7 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
   intro _ t o' ho' g mem'
   obtain ⟨o, ho, stack⟩ := stacks t o' ho'
   have reach := hfrom.1
-  have live := live_of hfrom
+  have live := Realized.StepFrom.live hfrom
   have mem : g ∈ o.frames := by rw [← stack]; exact mem'
   have wf := ranges_at live hfrom.2.1 ho mem
   have wf' : rangesWellFormed m'.store = true := released_ranges h wf
@@ -109,7 +109,7 @@ theorem frameless_keep (hfrom : R.StepFrom m s st m') (gone : st.frames = [])
     R.AllShare m' := by
   intro _ t o' ho' g mem'
   obtain ⟨o, ho, stack⟩ := stacks t o' ho'
-  have live := live_of hfrom
+  have live := Realized.StepFrom.live hfrom
   have mem : g ∈ o.frames := by rw [← stack]; exact mem'
   have ne : t ≠ s := by
     intro eq
@@ -123,8 +123,8 @@ theorem frameless_keep (hfrom : R.StepFrom m s st m') (gone : st.frames = [])
 theorem _root_.Kernel.owedStepShares : OwedStepShares := by
   intro C P Ty _ _ R m m' s st hfrom due
   obtain ⟨reach, agree, hs, step, shares, _⟩ := id hfrom
-  have live := live_of hfrom
-  have sid : st.id = s := ExitOthers.strand_id hs
+  have live := Realized.StepFrom.live hfrom
+  have sid : st.id = s := Lineage.foundId hs
   cases hp : st.pending with
   | nil => exact absurd hp due
   | cons head tail =>

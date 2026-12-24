@@ -70,9 +70,6 @@ def checkDivisionWaits (c : SourceCodeK) (pre : List StrandId) : Bool :=
       | none => false
   | none => false
 
-private theorem eq_false_of_not' {b : Bool} (h : (!b) = true) : b = false := by
-  cases b <;> simp_all
-
 theorem heldBy_some {m : Machine SourcePt} {s : StrandId} {o : ObjId} (h : heldBy m s = some o) :
     ∃ st, m.strand? s = some st ∧ o ∈ st.holding := by
   unfold heldBy at h
@@ -120,7 +117,7 @@ theorem checkDivisionStuck_holds {pre : List StrandId}
       simp only [ho, Bool.and_eq_true] at rest
       obtain ⟨st, hst, hmem⟩ := heldBy_some ho
       exact ⟨m, o, st, divisionAfter_reaches hm, hst, hmem, stateIs_holds rest.1,
-        eq_false_of_not' noEffect, stuckFor_stop rest.2⟩
+        eq_false_of_not noEffect, stuckFor_stop rest.2⟩
   · simp at h
 
 theorem checkDivisionWaits_holds {pre : List StrandId}
@@ -135,7 +132,7 @@ theorem checkDivisionWaits_holds {pre : List StrandId}
     | some o =>
       simp only [ho, Bool.and_eq_true] at rest
       exact ⟨m, o, divisionAfter_reaches hm, atAtomic_some ho, stateIs_holds rest.1,
-        eq_false_of_not' noEffect, waitsIn_stop rest.2⟩
+        eq_false_of_not noEffect, waitsIn_stop rest.2⟩
   · simp at h
 
 /-! ## The schedules -/

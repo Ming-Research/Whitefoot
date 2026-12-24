@@ -953,6 +953,49 @@ private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly
   refine .inl ⟨b, .field m name sc xs x.site a b src gen (.inr use) hb, rb, ?_⟩
   rw [(ea.2.2.2.1 xs a b hb).2, part, Option.map_some]
 
+theorem constSteps_cons (sc : NameScope) (pt : Point) (start : Nat) (it : TyW)
+    (rest : List TyW) :
+    constSteps sc pt start (it :: rest) =
+      constItemSteps sc pt start it ++ constSteps sc pt (start + it.length) rest := by
+  let f := fun (acc : Nat × List (List ConstStep)) (item : TyW) =>
+    (acc.1 + item.length, constItemSteps sc pt acc.1 item :: acc.2)
+  have acc : ∀ (xs : List TyW) (n : Nat) (out : List (List ConstStep)),
+      (xs.foldl f (n, out)).2 = (xs.foldl f (n, [])).2 ++ out := by
+    intro xs
+    induction xs with
+    | nil => intro n out; rfl
+    | cons x xs ih =>
+      intro n out
+      rw [List.foldl_cons, List.foldl_cons]
+      change (xs.foldl f (n + x.length, constItemSteps sc pt n x :: out)).2 =
+        (xs.foldl f (n + x.length, [constItemSteps sc pt n x])).2 ++ out
+      rw [ih _ (_ :: out), ih _ [_], List.append_assoc, List.singleton_append]
+  change (rest.foldl f (start + it.length, [constItemSteps sc pt start it])).2.reverse.flatten =
+    constItemSteps sc pt start it ++ (rest.foldl f (start + it.length, [])).2.reverse.flatten
+  rw [acc _ _ [_]]
+  simp
+
+theorem capArgs_length (cs : List CArg) : (capArgs (capOf cs)).length = cs.length := by
+  cases cs <;> simp [capOf, capArgs]
+
+theorem foldl_congr_mem {γ β : Type} {f g : γ → β → γ} :
+    ∀ (l : List β) (a : γ), (∀ a b, b ∈ l → f a b = g a b) → l.foldl f a = l.foldl g a
+  | [], _, _ => rfl
+  | b :: l, a, h => by
+    rw [List.foldl_cons, List.foldl_cons, h a b List.mem_cons_self]
+    exact foldl_congr_mem l _ fun a' b' hb => h a' b' (List.mem_cons_of_mem _ hb)
+
+theorem stdRoot_read (p : Modules.Program) (m : ModId) : (read p m).program.stdRoot = p.stdRoot :=
+  EntryChange.stdEq p []
+
+/-- A name written alone is covered in every record. -/
+theorem single_covered (f : FileId) (r : Modules.RecordView) (u : NameUse)
+    (h : u.path.single?.isSome = true) : SourceRecord.roleCovered f r u = true := by
+  unfold SourceRecord.roleCovered
+  rw [List.all_eq_true]
+  intro dom _
+  simp [SourceRecord.covered, h]
+
 end PartTypes
 end Kernel.L3
 

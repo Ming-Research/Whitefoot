@@ -27,7 +27,7 @@ theorem Preserves.history (steps : Preserves c env last)
     (steps.state ⟨reached, .step _ _ _ (.strand s) run endPath⟩)
   have launched := first.born y k ⟨present, taken⟩ absent
   have h := first.state
-  have start := append reached (.step _ _ _ (.strand s) run (.refl _))
+  have start := Reaches.append reached (.step _ _ _ (.strand s) run (.refl _))
   have all := (steps.interval start h endPath (.refl _)).2
   obtain ⟨child, hc, member⟩ := h.taken _ _ ⟨present, taken⟩
   have idChild := foundId hc
@@ -40,7 +40,7 @@ theorem Preserves.history (steps : Preserves c env last)
       State c env last u ∧ Span m u ∧ Active u y := by
     intro u path rest
     obtain ⟨hu, span⟩ := steps.interval start h path rest
-    have later := (steps.interval (append start path) hu rest (.refl _)).2
+    have later := (steps.interval (Reaches.append start path) hu rest (.refl _)).2
     obtain ⟨d, hd, _⟩ := span.strand _ _ hc
     exact ⟨hu, span, d, hd, later.live hd ⟨_, get, live⟩⟩
   refine ⟨original, get, live, running, launched, ?_, ?_, ?_⟩
@@ -76,7 +76,7 @@ theorem Preserves.history (steps : Preserves c env last)
       exact hu.holder (lookupSelf ht) ready
   · intro u v r path step tail outside
     obtain ⟨hu, span, active⟩ := middle u path (.step _ _ _ _ step tail)
-    have a := steps u v r (append start path) step tail hu
+    have a := steps u v r (Reaches.append start path) step tail hu
     exact ⟨steps.divergence h hu endPath span a hc unfinished active outside,
       a.protect y active outside⟩
 

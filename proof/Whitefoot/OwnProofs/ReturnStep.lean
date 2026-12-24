@@ -148,7 +148,7 @@ private theorem end_last (record : m.record = true) (s : StrandId) (r : Root) :
   | nil => simp
   | cons x roots =>
     have one (t : History) (e : Event) : t ++ [e].toArray = t.push e := by
-      rw [history_cons]
+      rw [append_cons_toArray]
       simp
     rw [List.map_cons, List.map_nil, one]
     simp [Creation.last_push]
@@ -385,7 +385,7 @@ private theorem returned {results : List Owned} (h : R.StepFrom m s st m') (hp :
       show ({ st with steps := st.steps + 1 } : Strand P).reached q = q from reached q] at hw
     obtain ⟨put, wrote⟩ := result_write (show before.record = true from recorded) hw
     refine ⟨goes ((lifecycleWrite_strands hw).trans strands),
-      .inr ⟨q, v, saved, rfl, StepShares.written_fixed hw, ?_, ?_⟩⟩
+      .inr ⟨q, v, saved, rfl, EntryKeys.write_root hw, ?_, ?_⟩⟩
     · rw [left, ← stored]
       exact put
     · refine resultTrace (ended := ended) recorded ?_
@@ -423,7 +423,7 @@ private theorem last_agrees {results : List Owned} (h : R.StepFrom m s st m') (h
   obtain ⟨X, strands, id, stack, _⟩ := StepShares.last_return step live
   rw [Machine.afterRow_strands] at strands
   have strands : (commit m1 e).strands = Strands.setL m.strands X := strands
-  have id : X.id = s := (show X.id = st.id from id).trans (ExitOthers.strand_id h.2.2.1)
+  have id : X.id = s := (show X.id = st.id from id).trans (Lineage.foundId h.2.2.1)
   refine (RowControl.allAgree_of_others otherStrandsAgree h (SharesKept.own_strand h strands id) (fun _ => ?_)
     fun _ t x old new => ?_).2 live
   · rw [stack]

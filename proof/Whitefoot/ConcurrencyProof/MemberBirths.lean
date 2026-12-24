@@ -100,16 +100,6 @@ private theorem index_emit (m : Machine P) (s : StrandId) (ks : List EvKind) :
   unfold Machine.emit
   split <;> rfl
 
-private theorem origins_emit (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).origins = m.origins := by
-  unfold Machine.emit
-  split <;> rfl
-
-private theorem members_emit (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).members = m.members := by
-  unfold Machine.emit
-  split <;> rfl
-
 private theorem Kept.emit (h : Kept a m) (s : StrandId) (ks : List EvKind) :
     Kept a (m.emit s ks) :=
   h.same (index_emit m s ks)
@@ -548,7 +538,7 @@ theorem terminate_members (ok : stepAt c env m .terminate = some n) :
 private theorem row_origins (m : Machine P) (t : Store) (y : StrandId) (ks : List EvKind)
     (accs : List Access) :
     ((({ m with store := t } : Machine P).emit y ks).noteClaims accs).origins = m.origins :=
-  ((claims accs _).2).trans (origins_emit _ _ _)
+  ((claims accs _).2).trans (Machine.emit_origins _ _ _)
 
 private theorem row_counts (m : Machine P) (t : Store) (y : StrandId) (ks : List EvKind)
     (accs : List Access) (o : StrandId) :
@@ -581,7 +571,7 @@ private theorem startNext_members (u : Machine P) (s o : StrandId) (site : Nat)
     (cells : List Cell) (r : StrandReach) (i : Nat) (entry : P) (args : List (String × Held)) :
     (startNext u s o site cells r i entry args).members =
       u.members ++ [(o ++ [(u.counts o).started], { origin := o, site, index := i, taken := true })] :=
-  members_emit _ _ _
+  Machine.emit_members _ _ _
 
 /-- Every key a taken site adds is taken. -/
 private theorem startTaken (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :

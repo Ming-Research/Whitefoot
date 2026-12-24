@@ -159,37 +159,12 @@ theorem typed_of_address {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
     cases q.root <;> intro hr tu <;> simp [hr, tu]
 
 omit [DecidableEq Ty] in
-/-- A fit with no exempt place needs a value at the place. -/
-theorem occupied {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
-    (h : holdsFitExcept tc s t q [] = true) : ∃ v, s.get? q = some (.owned v) := by
-  unfold holdsFitExcept at h
-  cases hg : s.get? q with
-  | none => simp [hg, exemptUnder] at h
-  | some x =>
-    cases x with
-    | owned v => exact ⟨v, rfl⟩
-    | ref _ => simp [hg, exemptUnder] at h
-    | range _ _ => simp [hg, exemptUnder] at h
-
-omit [DecidableEq Ty] in
 theorem elem_of_rangeElem {tc : TypeCells Ty} {t e : Ty} (h : tc.rangeElem? t = some e) :
     tc.elem t = some e := by
   unfold TypeCells.rangeElem? at h
   split at h
   · cases h
   · exact h
-
-/-- The temporary of argument `k` is found at index `k`. -/
-theorem find_arg {n k : Nat} (hk : k < n) :
-    (List.range n).find? (fun i => tempName "arg" i == tempName "arg" k) = some k := by
-  cases h : (List.range n).find? (fun i => tempName "arg" i == tempName "arg" k) with
-  | none =>
-    have := List.find?_eq_none.mp h k (List.mem_range.mpr hk)
-    simp at this
-  | some j =>
-    have hj := List.find?_some h
-    simp only [beq_iff_eq] at hj
-    rw [ReleaseOwners.arg_inj hj]
 
 /-- What `bindingTyped` asks of an entry binding, read from its selection. -/
 private def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) : Option Sel → Bool
@@ -221,7 +196,7 @@ theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b 
   have mem : Root.binding act (tempName "arg" k) ∈ s.activationRoots act :=
     List.mem_filterMap.mpr ⟨_, ov_root?_mem stored, by simp⟩
   have ok := List.all_eq_true.mp fit _ mem
-  simp only [Creation.argument_name, Bool.not_true, Bool.false_or, find_arg idx, stored] at ok
+  simp only [SelfTransfer.TransferRow.arg_name, Bool.not_true, Bool.false_or, SelfTransfer.Handoff.arg_index idx, stored] at ok
   unfold bindingTyped
   rw [stored]
   cases v with
@@ -231,7 +206,7 @@ theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b 
     subst held
     simp only [param, selFitsExcept, Held.sel?, Bool.and_eq_true] at ok
     simp only [RowEdit.selectionTyped, beq_iff_eq] at typed
-    exact typed_of_address typed (occupied ok.1)
+    exact typed_of_address typed (FirstEvent.owned_fit ok.1)
   | range base es =>
     simp only [Held.sel?, Option.some.injEq] at held
     subst held
@@ -239,7 +214,7 @@ theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b 
     simp only [param, selFitsExcept, Held.sel?, he, Bool.and_eq_true] at ok
     simp only [elem_of_rangeElem he]
     exact List.all_eq_true.mpr fun q hq =>
-      typed_of_address (addr q hq) (occupied (List.all_eq_true.mp ok.1 q hq))
+      typed_of_address (addr q hq) (FirstEvent.owned_fit (List.all_eq_true.mp ok.1 q hq))
 
 /-- With no prepared reference, an argument temporary selects nothing. -/
 theorem temp_unprepared {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {act : ActId} {t : Ty}
@@ -252,8 +227,8 @@ theorem temp_unprepared {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
     have ok := List.all_eq_true.mp empty _ (ov_root?_mem hr)
     cases h with
     | owned o => rfl
-    | ref q => simp [Held.targets, Creation.argument_name] at ok
-    | range b es => simp [Held.targets, Creation.argument_name] at ok
+    | ref q => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
+    | range b es => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
 
 end Store
 

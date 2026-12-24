@@ -687,7 +687,7 @@ theorem Side.binder_inventory (S : Side pr l3 p m f d) {n : String} (hn : n ∈ 
     {e : DeclView} (vis : e ∈ Modules.visibleDecls p m f) (name : e.name = n) : e.kind.domain ≠ .typeName := by
   intro dom
   obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape S.func).mp hn)
-  obtain ⟨g, inv⟩ := visible_inventory S.record vis
+  obtain ⟨g, inv⟩ := Modules.visible_inventory S.record vis
   have none := (local_free S.inventory S.listed hl b.sort).2 e (List.mem_map.mpr ⟨_, inv, rfl⟩)
     (name.trans b.name.symm)
   rw [b.cls] at none
@@ -733,7 +733,7 @@ theorem aliasTarget_upper {a : Modules.AliasView} {t : Target} (up : a.upper = t
       split at h
       · rename_i e found
         cases h
-        obtain ⟨dom, hd, hit⟩ := aliasDecl_lookup found
+        obtain ⟨dom, hd, hit⟩ := ModuleInput.aliasDecl_lookupIn found
         obtain rfl := List.mem_singleton.mp hd
         simp [Target.domains, lookupIn_domain hit]
       · cases h
@@ -1088,7 +1088,7 @@ theorem Side.lower_identity (S : Side pr l3 p m f d) {q : Modules.Path} {k : Mod
             cases h
             split
             · rename_i has'
-              exact absurd ((domain_of_contains has').symm.trans (domain_of_contains has)) ne
+              exact absurd ((ModuleInput.single_contains has').symm.trans (ModuleInput.single_contains has)) ne
             · rfl
           · cases h
         | _ => rfl
@@ -1106,10 +1106,10 @@ theorem Side.lower_identity (S : Side pr l3 p m f d) {q : Modules.Path} {k : Mod
             have mem' := List.mem_of_find?_eq_some hv'
             have at₂ := List.find?_some hv'
             simp only [Bool.and_eq_true, beq_iff_eq] at at₂
-            obtain ⟨g₁, i₁⟩ := visible_inventory S.record mem
-            obtain ⟨g₂, i₂⟩ := visible_inventory S.record mem'
-            have dom₁ := domain_of_beq at₁.2
-            have dom₂ := domain_of_beq at₂.2
+            obtain ⟨g₁, i₁⟩ := Modules.visible_inventory S.record mem
+            obtain ⟨g₂, i₂⟩ := Modules.visible_inventory S.record mem'
+            have dom₁ := Modules.domain_eq at₁.2
+            have dom₂ := Modules.domain_eq at₂.2
             have low (e : DeclView) (vis : e ∈ Modules.visibleDecls p m f) (name : e.name = nm) :
                 e.kind.domain ≠ .typeName := by
               intro dom
@@ -2135,7 +2135,7 @@ function of its spelling. -/
 theorem Side.callable_free (S : Side pr l3 p m f d) {e : DeclView} (vis : e ∈ Modules.visibleDecls p m f)
     (func : e.kind = .func) : DeclClass.function ∉ prelClasses pr l3 e.name := by
   intro mem
-  obtain ⟨g, inv⟩ := visible_inventory S.record vis
+  obtain ⟨g, inv⟩ := Modules.visible_inventory S.record vis
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (List.mem_map.mpr ⟨_, inv, rfl⟩ :
     e ∈ (Modules.inventory p m).map (·.2))
   have clean := S.inventory
@@ -2197,7 +2197,7 @@ theorem Side.prelude_identity (S : Side pr l3 p m f d) {q : Modules.Path} {nm : 
       have at₁ := List.find?_some hv
       simp only [Bool.and_eq_true, beq_iff_eq] at at₁
       have func : e.kind = .func := by
-        have := domain_of_beq at₁.2
+        have := Modules.domain_eq at₁.2
         revert this
         cases e.kind <;> decide
       exact S.callable_free (List.mem_of_find?_eq_some hv) func (by rw [at₁.1]; exact cls)
@@ -2226,7 +2226,7 @@ theorem Side.prelude_identity (S : Side pr l3 p m f d) {q : Modules.Path} {nm : 
       simp only [Bool.and_eq_true, beq_iff_eq] at at₁
       obtain ⟨g, hg⟩ := visible_member (List.mem_of_find?_eq_some hv)
       rw [← at₁.1]
-      exact (member_kind S.source hg).mpr (domain_of_beq at₁.2)
+      exact (member_kind S.source hg).mpr (Modules.domain_eq at₁.2)
     · split at ty
       · cases ty
         exact .inl rfl

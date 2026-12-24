@@ -81,15 +81,15 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
       entryKeysApart u b f.act ∧ R.PreparedAt u st.frames f ∧ (∀ g ∈ callers, Keeps R (R.val m g) u st.frames g) ∧
       ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r := by
   have reach := hfrom.1
-  have live := live_of hfrom
+  have live := Realized.StepFrom.live hfrom
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
-  have run := running_of hfrom hp hm hfr
+  have run := Realized.StepFrom.running hfrom hp hm hfr
   have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary (at'.unbegun other)
   let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
-      (ExitOthers.strand_id hs)
+      (Lineage.foundId hs)
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have sub : ∀ g ∈ callers, g ∈ st.frames := fun g hg => by rw [hfr]; exact List.mem_cons_of_mem _ hg
   have below : ∀ g ∈ st.frames, g.act.2 ≤ f.act.2 := by
@@ -171,9 +171,9 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   intro ended
   suffices all : R.AllShare m' from all ended
   have reach := hfrom.1
-  have live := live_of hfrom
+  have live := Realized.StepFrom.live hfrom
   have hs := hfrom.2.2.1
-  have run := running_of hfrom hp hm hfr
+  have run := Realized.StepFrom.running hfrom hp hm hfr
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have ordinary := ordinary_of reach at' fun callee i eq => by
     rw [last] at eq
@@ -182,7 +182,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have own := own_strand hfrom strands id
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have fid : f.act.1 = s :=
-    (ExitHistory.frame_ids reach live mem f top).trans (ExitOthers.strand_id hs)
+    (ExitHistory.frame_ids reach live mem f top).trans (Lineage.foundId hs)
   let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
   obtain ⟨T, decl⟩ : ∃ T, b.decl? x = some (T, .own) := by
     have isOwn : b.isOwn x = true := Guards.own_of_formed at'.formed e (Ev.mem_of_getLast? last) x writes
@@ -246,8 +246,8 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
 /-- A row that creates a shared object. -/
 theorem _root_.Kernel.createStepShares : CreateStepShares := by
   intro C P Ty _ _ R m m' s st f callers store evs w v d n hfrom hp hm hfr hres
-  have run := running_of hfrom hp hm hfr
-  have id : st.id = s := ExitOthers.strand_id hfrom.2.2.1
+  have run := Realized.StepFrom.running hfrom hp hm hfr
+  have id : st.id = s := Lineage.foundId hfrom.2.2.1
   have made := WaitingCreate.step_of hfrom run hfr hres
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have strands := Strands.ctlCreate_strands step
@@ -319,9 +319,9 @@ theorem share_store {env : Env} {m1 m2 : Machine P} {st : Strand P} {f : Frame P
 /-- A row that gives a further handle. -/
 theorem _root_.Kernel.shareStepShares : ShareStepShares := by
   intro C P Ty _ _ R m m' s st f callers store evs o d n hfrom hp hm hfr hres
-  have run := running_of hfrom hp hm hfr
+  have run := Realized.StepFrom.running hfrom hp hm hfr
   have straight : st.redirect = [] :=
-    (exitStackOrigins C P Ty R m s st hfrom.1 (live_of hfrom) hfrom.2.2.1).1
+    (exitStackOrigins C P Ty R m s st hfrom.1 (Realized.StepFrom.live hfrom) hfrom.2.2.1).1
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have strands := Strands.ctlShare_strands step
   have stored := share_store step
@@ -329,7 +329,7 @@ theorem _root_.Kernel.shareStepShares : ShareStepShares := by
   rw [Machine.afterRow_store] at stored
   have stored : store.put (st.reached d) (some (.owned (.handle o))) = some (commit m1 e).store := stored
   rw [Strand.reached_nil straight] at stored
-  have id : st.id = s := ExitOthers.strand_id hfrom.2.2.1
+  have id : st.id = s := Lineage.foundId hfrom.2.2.1
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 run hres
   obtain ⟨⟨x, h, last, place⟩, k, next, edge⟩ :=
     next_of_share (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
@@ -414,12 +414,12 @@ theorem started_after {S X : Strand P} (strands : m'.strands = Strands.setL (m.s
 theorem _root_.Kernel.startStepShares : StartStepShares := by
   intro C P Ty _ _ R m m' s st f callers store evs entry args dest n walk hfrom hp hm hfr hres ended
   have reach := hfrom.1
-  have live := live_of hfrom
+  have live := Realized.StepFrom.live hfrom
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
-  have run := running_of hfrom hp hm hfr
+  have run := Realized.StepFrom.running hfrom hp hm hfr
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid := ExitOthers.strand_id hs
+  have sid := Lineage.foundId hs
   have reached : R.Reached m' :=
     ⟨reach.1, reach.2.1, Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1, reach.2.2.2⟩
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
@@ -455,7 +455,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       (commit m1 e).store.root? r = store.root? r := by
     intro t other holding r reads
     rw [stored]
-    refine bindArgs_other _ _ _ _ fun x eq => ?_
+    refine PlaceFrame.bind_root _ _ _ _ fun x eq => ?_
     subst eq
     have mine : S.id = t := reads
     exact other mine.symm
@@ -491,7 +491,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
     exact moved_lands (G := G) hfrom hfr own rfl rfl at'.point at'.body at'.atNode at'.left next edge wf tops
       apart prepared keeps g gmem
   · have old : t ≠ S.id := fun eq => fresh o (List.mem_of_find?_eq_some before)
-      ((ExitOthers.strand_id before).trans eq)
+      ((Lineage.foundId before).trans eq)
     refine others_keep reach hfrom.2.2.2.1 live hfrom.2.1 shares before ho rfl wf (fun r reads => ?_) g gmem
     rw [same t old o.holding r reads]
     exact (row_unread reach hfrom.2.1 run hfr hres other before).root r reads

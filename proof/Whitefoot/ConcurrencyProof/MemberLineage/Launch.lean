@@ -12,27 +12,6 @@ namespace Kernel.Lineage
 variable {P : Type} {o x : StrandId} {m n u : Machine P}
   {base len site k : Nat} {taken : Bool}
 
-theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
-    (m.setCounts o c).counts x = if x = o then c else m.counts x := by
-  by_cases eq : x = o
-  · subst x; simp [Machine.setCounts, Machine.counts]
-  have filter : ∀ l : List (StrandId × Counts),
-      (l.filter (·.1 != o)).find? (·.1 == x) = l.find? (·.1 == x) := by
-    intro l
-    induction l with
-    | nil => rfl
-    | cons d ds ih =>
-      by_cases h : d.1 = o
-      · have miss : (d.1 == x) = false := by simp [h, Ne.symm eq]
-        have drop : (d.1 != o) = false := by simp [h]
-        rw [List.filter_cons, ite_eq_right (by simp [drop])]
-        rw [List.find?_cons, miss]
-        exact ih
-      · have keep : (d.1 != o) = true := by simp [h]
-        rw [List.filter_cons, ite_eq_left keep]
-        simp only [List.find?_cons, ih]
-  simp [Machine.setCounts, Machine.counts, eq, Ne.symm eq, filter]
-
 def Recorded (o : StrandId) (base len site k : Nat) (taken : Bool)
     (d : StrandId × MemberKey) : Prop :=
   ∃ j, j < len ∧ d = (o ++ [base + j], ⟨o, site, k+j, taken⟩)

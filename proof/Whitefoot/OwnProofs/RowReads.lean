@@ -40,13 +40,6 @@ theorem advance_found (adv : RowAdvance r row s a added next t) (nw : a.kind ≠
   | write ha _ _ => exact absurd (by rw [ha]) nw
   | claim ha _ _ _ _ => exact absurd (by rw [ha]) nw
 
-theorem advance_read (adv : RowAdvance r row s a added next t) (rd : a.kind = .read) : t = s := by
-  cases adv with
-  | read => rfl
-  | consume ha _ _ _ => rw [ha] at rd; cases rd
-  | write ha _ _ => rw [ha] at rd; cases rd
-  | claim ha _ _ _ _ => rw [ha] at rd; cases rd
-
 /-- A write puts the value it leaves, or leaves the store as it was. -/
 theorem advance_write (adv : RowAdvance r row s a added next t) (wr : a.kind = .write) {h : Held}
     (left : t.get? a.place = some h) : s.put a.place (some h) = some t ∨ t = s := by
@@ -261,7 +254,7 @@ variable {d : RowContext C P Ty}
 theorem Whole.same {s u : Store} {T : Ty} {Z : Place} (r : u.root? Z.root = s.root? Z.root) (h : Whole d s T Z) :
     Whole d u T Z := by
   obtain ⟨f, ty⟩ := h
-  have g : ∀ p, u.get? ⟨Z.root, p⟩ = s.get? ⟨Z.root, p⟩ := fun p => RowTail.get_congr (p := ⟨Z.root, p⟩) r
+  have g : ∀ p, u.get? ⟨Z.root, p⟩ = s.get? ⟨Z.root, p⟩ := fun p => StateProof.get?_of_same_root ⟨Z.root, p⟩ r
   refine ⟨FitEdit.fit_of_same (g Z.path) f, ?_⟩
   rcases ty with ty | ⟨ty, nc⟩
   · left
@@ -314,7 +307,7 @@ typed place. -/
 theorem Whole.over_word {u : Store} {T S : Ty} {Z q : Place} {i : Nat} (h : Whole d u T Z)
     (st : RowEdit.storageAt d.R.tc u (RowKept.startTy d) q = some S) (hi : i < Layout.slots)
     (cov : Z.covers (q.below [i]) = true) : Z.covers q = true := by
-  rcases EntryOccupancy.cover_one cov with c | rfl
+  rcases RowHeldFit.covers_snoc cov with c | rfl
   · exact c
   exfalso
   have ty : RowEdit.addressTy d.R.tc u (RowKept.startTy d) (q.below [i]) = some T := by
@@ -349,11 +342,6 @@ theorem Whole.put {s u : Store} {T U : Ty} {Z W : Place} {x : Owned} {m : Nat} (
     rw [RowEdit.addressTy_put put safe]
     exact ty
   · exact .inr ⟨RowKept.Edit.typed (.inr ⟨_, put⟩) (RowKept.protect safe) ty, nc⟩
-
-theorem safe_of_protected {p q : Place} (h : RowKept.Protected p q) (c : p.covers q = true) :
-    q.path.length ≤ p.path.length := by
-  refine Nat.le_of_not_lt fun lt => ?_
-  exact h p c lt (ov_covers_refl p)
 
 /-! ## The boundary and the accesses of its event -/
 
@@ -413,7 +401,7 @@ theorem Here.reads_keep (H : Here d pre e post s prior) {u : Store} :
   | [], left, right, _, _, at' => by simpa using at'
   | sa :: rs, left, right, all, inside, at' => by
     obtain ⟨x, count, ev⟩ := H.access (left := left) (right := rs ++ right) (sa := sa) (by simpa using inside)
-    have same := advance_read x.advance ((kind_eq ev).trans (all sa (List.mem_cons_self ..)))
+    have same := RowAdvance.read_store x.advance ((kind_eq ev).trans (all sa (List.mem_cons_self ..)))
     rw [before_eq count at'] at same
     have next := after_eq count
     rw [same] at next
@@ -777,7 +765,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     refine ⟨x.after, ?_, by rw [eq]; simpa [Nat.add_assoc] using next, good⟩
     cases m with
     | bare =>
-      have same := advance_read x.advance (kind.trans hkind)
+      have same := RowAdvance.read_store x.advance (kind.trans hkind)
       have state : (useLeaf d.context a (.use p .bare)).1 = a := by simp [useLeaf, accept]
       rw [state, same, bef]
       exact M

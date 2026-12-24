@@ -285,7 +285,7 @@ theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {
           · rw [hy']
             cases hl : roots.lookup t.root with
             | none => exact hold
-            | some b => exact kept.has ((hrow _ rfl).2 (t.root, b) (mem_of_lookup _ hl))
+            | some b => exact kept.has ((hrow _ rfl).2 (t.root, b) (RelSubst.mem_of_lookup hl))
           rcases List.mem_cons.1 hy' with hy' | hy'
           · exact hs y (by rw [hy']; exact List.mem_cons_self)
           rcases List.mem_append.1 hy' with hy' | hy'
@@ -349,4 +349,9 @@ theorem writeThrough_wf {st : State σ} (w : WF st) {ref : String} {targets : Li
 
 end Extend
 end StateProof
+theorem not_v_of_made {x : String} (h : State.madeByTransfer x = false) : x.startsWith "v " = false := by
+  cases hs : x.startsWith "v " with
+  | false => rfl
+  | true => simp [State.madeByTransfer, hs] at h
+
 end Kernel

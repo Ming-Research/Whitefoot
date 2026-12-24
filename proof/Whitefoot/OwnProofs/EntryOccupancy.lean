@@ -49,38 +49,6 @@ theorem place_below {t p : Place} {l : Path} (hr : t.root = p.root) (hp : t.path
   simp only [Place.below, Place.mk.injEq]
   exact ⟨hr, hp⟩
 
-/-- A place covering a child of `p` covers `p` or is that child. -/
-theorem cover_one {t p : Place} {a : Nat} (h : t.covers (p.below [a]) = true) :
-    t.covers p = true ∨ t = p.below [a] := by
-  obtain ⟨hr, r, hl⟩ := ov_covers_iff.mp h
-  have hr' : t.root = p.root := hr.symm
-  change t.path ++ r = p.path ++ [a] at hl
-  rcases List.append_eq_append_iff.mp hl with ⟨a', h1, _⟩ | ⟨c', h1, h2⟩
-  · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, a', h1.symm⟩)
-  · rcases c' with _ | ⟨x, _ | ⟨y, ys⟩⟩
-    · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, [], by simp [h1]⟩)
-    · obtain ⟨hx, _⟩ := List.cons.inj h2
-      exact .inr (place_below hr' (by rw [h1, ← hx]))
-    · simp at h2
-
-/-- A place covering a grandchild of `p` covers `p`, or is the child or the
-grandchild on the way. -/
-theorem cover_two {t p : Place} {a b : Nat} (h : t.covers (p.below [a, b]) = true) :
-    t.covers p = true ∨ t = p.below [a] ∨ t = p.below [a, b] := by
-  obtain ⟨hr, r, hl⟩ := ov_covers_iff.mp h
-  have hr' : t.root = p.root := hr.symm
-  change t.path ++ r = p.path ++ [a, b] at hl
-  rcases List.append_eq_append_iff.mp hl with ⟨a', h1, _⟩ | ⟨c', h1, h2⟩
-  · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, a', h1.symm⟩)
-  · rcases c' with _ | ⟨x, _ | ⟨y, _ | ⟨z, zs⟩⟩⟩
-    · exact .inl (ov_covers_iff.mpr ⟨hr'.symm, [], by simp [h1]⟩)
-    · obtain ⟨hx, _⟩ := List.cons.inj h2
-      exact .inr (.inl (place_below hr' (by rw [h1, ← hx])))
-    · obtain ⟨hx, h3⟩ := List.cons.inj h2
-      obtain ⟨hy, _⟩ := List.cons.inj h3
-      exact .inr (.inr (place_below hr' (by rw [h1, ← hx, ← hy])))
-    · simp at h2
-
 omit [DecidableEq Ty] in
 theorem slotFilled_none {s : Store} {rt : Root → Option Ty} {p : Place} {j : Nat}
     (base : RowEdit.storageAt tc s rt p = none) :
@@ -174,7 +142,7 @@ theorem filled_of_fit {s : Store} {rt : Root → Option Ty} {z x : Place} {U : T
         have step := RowEdit.route_cut short long
         have self : (⟨a.root, []⟩ : Place).below a.path = a := by cases a; simp [Place.below]
         rwa [self] at step
-    rcases cover_two cover with zp | z1 | z2
+    rcases RowHeldFit.covers_pair cover with zp | z1 | z2
     · obtain ⟨_, l, hl⟩ := ov_covers_iff.mp zp
       obtain rfl : p = z.below l := place_below root hl.symm
       have deep : (z.below l).below [Layout.slots, j] = z.below (l ++ [Layout.slots, j]) := by
@@ -210,12 +178,6 @@ theorem word_head {s t : Store} {p : Place} {i : Nat}
   generalize s.get? (p.below [i]) = x at h ⊢
   generalize t.get? (p.below [i]) = y at h ⊢
   cases h <;> rfl
-
-omit [DecidableEq Ty] in
-theorem storageAt_root {s : Store} {rt rt' : Root → Option Ty} {q : Place} (h : rt' q.root = rt q.root) :
-    RowEdit.storageAt tc s rt' q = RowEdit.storageAt tc s rt q := by
-  unfold RowEdit.storageAt RowEdit.addressTy
-  rw [h]
 
 end Places
 
@@ -292,7 +254,7 @@ theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.s
 theorem entry_present (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ w, d.m.store.get? e = some (.owned w) := by
   obtain ⟨_, _, fit⟩ := entry_fit d he
-  exact EntriesTyped.occupied fit
+  exact FirstEvent.owned_fit fit
 
 /-- A target of a parameter the row reaches is an entry target of the row. -/
 theorem target_hole (d : RowContext C P Ty) {name : String} (inRow : d.b.inRow name = true) {q : Place}
@@ -435,13 +397,13 @@ private theorem window_step (d : RowContext C P Ty) {p : Place} {j : Nat}
   · intro T hT i word
     have notWord : x.access.place.covers (p.below [i]) ≠ true := by
       intro cover
-      rcases cover_one cover with above | place
+      rcases RowHeldFit.covers_snoc cover with above | place
       · exact notP above
       have nr : x.access.kind ≠ .read := by
         intro read
         simp [Access.writes, read] at wr
       obtain ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, window⟩, _⟩ :=
-        word_write d x nr (by rw [storageAt_root rootEq, storage]; exact hT) word place
+        word_write d x nr (by rw [RowShares.storage_rt rootEq, storage]; exact hT) word place
       exact no_take d (by simp) he events boundary k window
     exact (word_head (edit.head notWord)).symm.trans (words T hT i word)
 
@@ -455,7 +417,7 @@ theorem occupancy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} 
   · obtain ⟨rootEq, storage, words⟩ := d.toRowRun.boundary_invariant (Q := WindowKept d p)
       ⟨rfl, rfl, fun _ _ _ _ => rfl⟩ (window_step d ht) cut
     apply slotFilled_same
-    · rw [storageAt_root rootEq]
+    · rw [RowShares.storage_rt rootEq]
       exact storage
     · intro T hT
       simp only [descriptor, words T hT _ RowEditClass.len_ne_slots, words T hT _ RowEditClass.head_ne_slots,
@@ -560,5 +522,8 @@ theorem entryInnerFilled {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowCon
         have no := List.all_eq_true.mp apart y mem
         simp [held] at no
       · cases bound
+
+theorem Protected.no_shorter (h : Protected p z) (above : p.covers z = true) : z.path.length ≤ p.path.length :=
+  Nat.le_of_not_lt fun lt => h p above lt (ov_covers_refl p)
 
 end Kernel

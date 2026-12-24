@@ -220,7 +220,7 @@ theorem readInto_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root :
     refine ⟨Quiet.refl st, w, fun h => ?_⟩
     simp at h
   | some ver =>
-    have hv : st.isVer ver = true := w.rootsVer (root, ver) (mem_of_lookup _ hr)
+    have hv : st.isVer ver = true := w.rootsVer (root, ver) (RelSubst.mem_of_lookup hr)
     dsimp only
     cases hc : st.projectionOf root with
     | none =>

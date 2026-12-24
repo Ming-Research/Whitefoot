@@ -206,11 +206,11 @@ theorem machine_steps {ring : Bool} {w w' : Owned} {v : View}
 
 theorem at_other {w w' : Owned} {i j : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') (hj : j ≠ i) :
     w'.at? [j] = w.at? [j] := by
-  exact (setAt_reads [] i w w' x h).2 [j] (fun p => hj (List.cons_prefix_cons.1 p).1.symm)
+  exact (Owned.setAt_reads [] i w w' x h).2 [j] (fun p => hj (List.cons_prefix_cons.1 p).1.symm)
     fun p => hj (List.cons_prefix_cons.1 p).1
 
 theorem at_set {w w' : Owned} {i : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') : w'.at? [i] = x :=
-  (setAt_reads [] i w w' x h).1
+  (Owned.setAt_reads [] i w w' x h).1
 
 theorem set?_length {ps ps' : Parts} {i : Nat} {x : Option Owned} (h : ps.set? i x = some ps') :
     ps.length = ps'.length :=

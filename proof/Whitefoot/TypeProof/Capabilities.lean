@@ -14,35 +14,12 @@ open L3
 
 namespace Capabilities
 
-private theorem mem_insert (i j : Nat) (xs : List Nat) :
-    i ∈ insertSorted j xs ↔ i = j ∨ i ∈ xs := by
-  induction xs with
-  | nil => simp [insertSorted]
-  | cons x xs ih =>
-    rw [insertSorted]
-    split
-    · simp
-    · split
-      · rename_i e
-        subst j
-        simp
-      · simp only [List.mem_cons, ih, or_left_comm]
-
-private theorem mem_union (i : Nat) (xs ys : List Nat) :
-    i ∈ unionSorted xs ys ↔ i ∈ xs ∨ i ∈ ys := by
-  unfold unionSorted
-  induction xs generalizing ys with
-  | nil => simp
-  | cons x xs ih =>
-    rw [List.foldl_cons, ih, mem_insert, List.mem_cons]
-    exact or_left_comm.trans or_assoc.symm
-
 private def Good (s : Summary) (G : Nat → Prop) : Prop :=
   s.hit = false ∧ ∀ i ∈ s.needs, G i
 
 private theorem good_join (s t : Summary) (G : Nat → Prop) :
     Good (s.join t) G ↔ Good s G ∧ Good t G := by
-  simp only [Good, Summary.join, Bool.or_eq_false_iff, mem_union]
+  simp only [Good, Summary.join, Bool.or_eq_false_iff, L3.mem_unionSorted]
   exact ⟨fun ⟨⟨a, b⟩, h⟩ => ⟨⟨a, fun i hi => h i (.inl hi)⟩, ⟨b, fun i hi => h i (.inr hi)⟩⟩,
     fun ⟨⟨a, h⟩, ⟨b, k⟩⟩ => ⟨⟨a, b⟩, fun i hi => hi.elim (h i) (k i)⟩⟩
 
@@ -165,9 +142,6 @@ private theorem mem_keys (id : DeclId) (cs : List CArg) :
       ∃ d, (id, d) ∈ inv.decls ∧ (cs.length = 0 ∨ cs.length = d.cparams) := by
   simp [keys, mem_caps]
   exact ⟨fun ⟨_, d, m, l, rfl⟩ => ⟨d, m, l⟩, fun ⟨d, m, l⟩ => ⟨id, d, m, l, rfl⟩⟩
-
-theorem rep_length (cs : List CArg) : (capArgs (capOf cs)).length = cs.length := by
-  cases cs <;> simp [capOf, capArgs]
 
 theorem row_length (inv : Inventory) (id : DeclId) (ts us : List Ty)
     {cs ds : List CArg} {fs gs : List FnTy} (len : cs.length = ds.length) :
@@ -336,7 +310,7 @@ private theorem uniform_round (col : Column P) (decls : Declarations inv) (same 
       | none => simpa using List.find?_eq_none.mp hit (id, d) hd
       | some p => exact ⟨p.2, rfl⟩
     have length : (capArgs (capOf cs)).length = (capArgs (capOf ds)).length := by
-      rw [rep_length, rep_length, len]
+      rw [L3.PartTypes.capArgs_length, L3.PartTypes.capArgs_length, len]
     have n : (params d.tparams.length).length = d.tparams.length := by simp [params]
     obtain ⟨us, _, left, right⟩ := paired_steps (fs := fnParams d.fparams)
       (gs := fnParams d.fparams) col decls hd n length
@@ -360,7 +334,7 @@ private theorem unfold_key (col : Column P) (decls : Declarations inv) (same : U
         P.hitAt inv (.named id ts cs fs) = false ∧ ∀ u ∈ us, Eval P inv S G u := by
   have mem := key_of_arity ar
   obtain ⟨d, hd, n, _⟩ := ar
-  have len := (rep_length cs).symm
+  have len := (L3.PartTypes.capArgs_length cs).symm
   obtain ⟨us, ok, actual, formal⟩ := paired_steps (gs := fnParams d.fparams) col decls hd n len
   refine ⟨us, d.cparams, ok, actual, ?_⟩
   intro G

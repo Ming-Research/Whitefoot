@@ -68,7 +68,7 @@ theorem last_quiet : ∀ (new : List Event) (t : History), (∀ e ∈ new, Unbin
     lastBind (t ++ new.toArray) r = lastBind t r
   | [], t, _ => by simp
   | e :: new, t, quiet => by
-    rw [ConsumeKeeps.append_cons_toArray, last_quiet new _ fun x hx => quiet x (List.mem_cons_of_mem _ hx),
+    rw [append_cons_toArray, last_quiet new _ fun x hx => quiet x (List.mem_cons_of_mem _ hx),
       last_unbinding (quiet e List.mem_cons_self)]
 
 /-- The last binding of a root is an event of the trace. -/
@@ -113,7 +113,7 @@ theorem valid_quiet : ∀ (new : List Event) (t : History), lastBind t r = some 
   | e :: new, t, last, quiet => by
     have here := quiet e List.mem_cons_self
     have same : lastBind (t.push e) r = lastBind t r := last_unbinding here
-    rw [ConsumeKeeps.append_cons_toArray,
+    rw [append_cons_toArray,
       valid_quiet new (t.push e) (same.trans last) fun x hx => quiet x (List.mem_cons_of_mem _ hx)]
     constructor
     · rintro ⟨valid, rest⟩
@@ -406,7 +406,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
   have run := hfrom.2.2.2.2.2
   have taken := hfrom.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := ExitOthers.strand_id hs
+  have sid : st.id = s := Lineage.foundId hs
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
@@ -512,7 +512,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   have reach := hfrom.1
   have hs := hfrom.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := ExitOthers.strand_id hs
+  have sid : st.id = s := Lineage.foundId hs
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
@@ -685,9 +685,9 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
         [Place.binding g.act name] [] ((writeEffect (ctxAt R.tc (R.pr fn) b j) a (wholeOf name)).bind name) = true := by
       refine opened agree (fun held root => result_quiet law agree decl lands root) (fun z hz => ?_) (fun z hz => ?_)
         keptIn
-      · exact RowOwners.mem_bind _ (by rw [RowOwners.live_write]; exact hz)
+      · exact RowOwners.mem_bind _ (by rw [writeEffect_live]; exact hz)
       · have more := RowOwners.sub_bind hz
-        rw [RowOwners.live_write] at more
+        rw [writeEffect_live] at more
         exact more
     -- the result is installed at the place
     obtain ⟨receives, good⟩ := Creation.receiver_at reach hfr point body atNode left decl ⟨a, rfl⟩ x.store

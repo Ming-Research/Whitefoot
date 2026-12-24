@@ -106,10 +106,6 @@ theorem Tame.of_admitted {a : Access} {hs : List ObjId} (h : a.admitted hs = tru
     · exact .inl h
     · exact .inr h
 
-theorem accesses_append (es ds : List RowEvent) :
-    RowEvent.accesses (es ++ ds) = RowEvent.accesses es ++ RowEvent.accesses ds := by
-  simp [RowEvent.accesses, List.filterMap_append]
-
 /-- Every access of a row that reaches its control is admitted by its root. -/
 theorem execRow_tame {r : StrandReach} (row : Row P) {s s' : Store} {acc evs : List RowEvent}
     {ctl : Control P} (h : execRow r row s acc = .ok s' evs ctl)
@@ -121,7 +117,7 @@ theorem execRow_tame {r : StrandReach} (row : Row P) {s s' : Store} {acc evs : L
     · rename_i _ _ hd _
       refine ih _ h ?_
       intro a ha
-      rw [accesses_append] at ha
+      rw [RowEvent.accesses_append] at ha
       rcases List.mem_append.mp ha with ha | ha
       · exact old a ha
       · simp [RowEvent.accesses] at ha
@@ -135,7 +131,7 @@ theorem execRow_tame {r : StrandReach} (row : Row P) {s s' : Store} {acc evs : L
     · rename_i _ _ _ hd _ _
       refine ih _ h ?_
       intro a ha
-      rw [accesses_append] at ha
+      rw [RowEvent.accesses_append] at ha
       rcases List.mem_append.mp ha with ha | ha
       · exact old a ha
       · simp [RowEvent.accesses] at ha
@@ -149,7 +145,7 @@ theorem execRow_tame {r : StrandReach} (row : Row P) {s s' : Store} {acc evs : L
     · rename_i _ hd _
       refine ih h ?_
       intro a ha
-      rw [accesses_append] at ha
+      rw [RowEvent.accesses_append] at ha
       rcases List.mem_append.mp ha with ha | ha
       · exact old a ha
       · obtain ⟨re, hre, e⟩ := List.mem_filterMap.mp ha
@@ -175,7 +171,7 @@ theorem execRow_tame {r : StrandReach} (row : Row P) {s s' : Store} {acc evs : L
       split at h
       · refine ih _ h ?_
         intro a ha
-        rw [accesses_append] at ha
+        rw [RowEvent.accesses_append] at ha
         rcases List.mem_append.mp ha with ha | ha
         · exact old a ha
         · simp [RowEvent.accesses] at ha
@@ -185,7 +181,7 @@ theorem execRow_tame {r : StrandReach} (row : Row P) {s s' : Store} {acc evs : L
       · split at h
         · refine ih _ h ?_
           intro a ha
-          rw [accesses_append] at ha
+          rw [RowEvent.accesses_append] at ha
           rcases List.mem_append.mp ha with ha | ha
           · exact old a ha
           · simp [RowEvent.accesses] at ha

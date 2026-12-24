@@ -63,7 +63,7 @@ theorem growAdmitted {acc ys : List RowEvent} {a : Access} {hs : List ObjId}
     (single : RowEvent.accesses ys = [a]) :
     ∀ x ∈ RowEvent.accesses (acc ++ ys), x.admitted hs = true := by
   intro x hx
-  rw [ChildEvents.accesses_append, single] at hx
+  rw [RowEvent.accesses_append, single] at hx
   rcases List.mem_append.mp hx with hx | hx
   · exact old x hx
   · rw [List.mem_singleton.mp hx]
@@ -93,7 +93,7 @@ theorem rowAdmittedFrom (r : StrandReach) (row : Row P) {s s' : Store} {acc evs 
     simp only [execRow] at h
     split at h
     · rename_i _ hd _
-      exact ih h (growAdmitted old (up hd) (ChildWrites.accesses_ofWrite _ _ _))
+      exact ih h (growAdmitted old (up hd) (ObjectPlaces.accesses_ofWrite _ _ _))
     · cases h
   | claim p f k ih =>
     simp only [execRow] at h
@@ -213,7 +213,7 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
     (ok : ReplayControl.ChildRecord z t) (D : Dests t) (rows : SoloRow c env x z)
     (names : CopyNamesApart c x z) (step : stepBy c env.solo x z = some x') :
     ∃ t', x'.strand? z = some t' ∧ Dests t' := by
-  have tid := ReplaySteps.foundId look
+  have tid := Lineage.foundId look
   cases hp : t.pending with
   | cons p ps =>
     obtain ⟨n, e, owed, rfl⟩ := ReplaySteps.pendingNext step look hp
@@ -226,7 +226,7 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
     | cons f fs =>
       obtain ⟨store, evs, ctl, m₂, e, row, move, rfl⟩ := ReplaySteps.rowNext step look hp mode hf
       obtain ⟨now, _, _, notEnd⟩ := rows t f fs store evs ctl look mode hp hf row
-      have plain := ReplayPlaces.checkedControl (names t f fs store evs ctl look mode hp hf row)
+      have plain := ReplaySteps.checkedControl (names t f fs store evs ctl look mode hp hf row)
       have found : ∀ X : Strand P,
           m₂.strands = Strands.setL (ReplaySteps.rowMachine x t.id store evs).strands X → X.id = t.id →
           (commit m₂ e).strand? z = some X := by
@@ -241,7 +241,7 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
         rcases ReplaySteps.ret_member (st := { t with steps := t.steps + 1 }) ok.member move with
             same | ⟨_, res, eq⟩ | ⟨g, rest, eqc, eq⟩
         · rw [ReplaySteps.rowMachine_strands] at same
-          exact ⟨t, (ReplayControl.strand?_congr same z).trans look, D⟩
+          exact ⟨t, (strand?_congr same z).trans look, D⟩
         · exact ⟨_, found _ eq rfl, ⟨fun g hg => (by cases hg), trivial⟩⟩
         · subst eqc
           exact ⟨_, found _ eq rfl, ⟨fun g' hg => dests g' (List.mem_cons_of_mem _ hg), bottom⟩⟩
@@ -438,13 +438,13 @@ theorem olderFrozen (frk : FrozenRootKept)
   have getOf : ∀ {s₁ s₂ : Store}, s₁.root? (.frozen o) = s₂.root? (.frozen o) →
       s₁.get? x.place = s₂.get? x.place := by
     intro s₁ s₂ h
-    exact ReplayEdits.get?_of_root (by rw [root]; exact h)
+    exact StateProof.get?_of_same_root _ (by rw [root]; exact h)
   -- The starter's side: from `w` back to `q`, whose root the input compares.
   obtain ⟨ob, hob, hl⟩ := alive
   obtain ⟨_, birth, toQ, _⟩ := ReplaySides.starterPath given (.refl q)
   have toStart : Reaches c env (Machine.start c) start := by
     obtain ⟨_, s, reached, first, _⟩ := birth
-    exact Lineage.append reached (.step _ _ _ (.strand s) first (.refl _))
+    exact Reaches.append reached (.step _ _ _ (.strand s) first (.refl _))
   have atQ : q.obj? o ≠ none := by
     rcases ObjectPlaces.bornAlong toStart toQ.reaches path (o := o) (by rw [hob]; simp) with h |
       ⟨x, inside, born⟩
@@ -639,9 +639,9 @@ theorem rowMatched (frk : FrozenRootKept)
           have same := olderFrozen frk given path pos.begun step le foundU foundV kind rel
             (beq_iff_eq.mp a) hr pre alive
           have hs : s₀.get? x.place = u.store.get? x.place :=
-            ReplayEdits.get?_of_root (by rw [hr]; exact (old o pre).1)
+            StateProof.get?_of_same_root _ (by rw [hr]; exact (old o pre).1)
           have ht : t₀.get? x.place = w.store.get? x.place :=
-            ReplayEdits.get?_of_root (by rw [hr]; exact (old o pre).2)
+            StateProof.get?_of_same_root _ (by rw [hr]; exact (old o pre).2)
           exact hs.trans (same.symm.trans ht.symm)
   have keep : ∀ x ∈ RowEvent.accesses evs, onto (b.onStack z) x ∈ RowEvent.accesses evs₂ →
       ∀ L s₀ t₀, R L s₀ t₀ → R (L ++ [x]) s₀ t₀ :=

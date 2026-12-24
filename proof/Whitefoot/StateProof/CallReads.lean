@@ -199,7 +199,7 @@ structure Wrote (site : String) (i j : Nat) (st t : State σ) : Prop where
 
 theorem Wrote.refl {site : String} {st : State σ} (hw : st.WellFormed = true) : Wrote site 0 0 st st :=
   ⟨⟨[], rfl, fun _ h => nomatch h⟩, rfl, rfl, rfl, rfl, rfl, rfl,
-    fun rv h => has_of_isVer (wf_rootVer hw rv h), fun _ => rfl⟩
+    fun rv h => has_of_isVer (rootVer_isVer hw rv h), fun _ => rfl⟩
 
 theorem Wrote.mono {site : String} {i j i2 j2 : Nat} {st t : State σ} (h : Wrote site i j st t)
     (hle : i < i2 ∨ i = i2 ∧ j ≤ j2) : Wrote site i2 j2 st t := by
@@ -314,7 +314,7 @@ theorem Wrote.step {site : String} {i j : Nat} {st t : State σ} (h : Wrote site
       | none => rfl
       | some y =>
         show T.tyOf y = t.tyOf y
-        exact htyo y (h.version _ (mem_of_lookup _ hq))
+        exact htyo y (h.version _ (RelSubst.mem_of_lookup hq))
 
 /-- A fold over a list with its positions keeps what each step takes from one
 position to the next. -/
@@ -432,7 +432,7 @@ theorem Versions.step {site : String} {st t : State σ} (h : Versions site st t)
       | some y =>
         show T.tyOf y = t.tyOf y
         unfold State.tyOf
-        rw [hnode y (h.version _ (mem_of_lookup _ hq))]
+        rw [hnode y (h.version _ (RelSubst.mem_of_lookup hq))]
 
 theorem rowName_prefixed (site : String) (k : Nat) : Prefixed site s!"{site} row {k}" := by
   have h1 : " row ".toList = " ".toList ++ "row ".toList := by decide
@@ -727,7 +727,7 @@ theorem rootAgreement_memo {st : State σ} (hw : st.WellFormed = true) {memo mem
   | some d =>
     rw [hf] at ha
     exact formalAgreement_of_lookups (fun x _ => ⟨rfl, h _⟩) (h _) (h _) (hv _) (hv _) rfl rfl
-      (wf_known hw _ (known_of_formal hf)).1 (wf_rootVer hw _ hmem) ha
+      (wf_known hw _ (known_of_formal hf)).1 (rootVer_isVer hw _ hmem) ha
   | none =>
     rw [hf] at ha
     dsimp only at ha ⊢
@@ -860,7 +860,7 @@ theorem passed_of {st : State σ} {info : CallInfo σ} {v : SValuation} {params 
     | none => rfl
     | some y =>
       exact absurd (List.mem_map.2 ⟨_, hr, rfl⟩)
-        (nodup_apart Fm.keys e.name (List.mem_map.2 ⟨_, mem_of_lookup _ hl, rfl⟩))
+        (nodup_apart Fm.keys e.name (List.mem_map.2 ⟨_, RelSubst.mem_of_lookup hl, rfl⟩))
   obtain ⟨htyped, h | h⟩ := ha.2.2 e he
   · obtain ⟨x, w, h1, _, h3, h4⟩ := h
     have hno : ∀ r, (e.name, r) ∉ info.refs := by
@@ -871,7 +871,7 @@ theorem passed_of {st : State σ} {info : CallInfo σ} {v : SValuation} {params 
       cases hr : (σ.referent e.ty).isSome with
       | true =>
         rw [hr] at hz
-        exact absurd (mem_of_lookup _ hz) (hno z)
+        exact absurd (RelSubst.mem_of_lookup hz) (hno z)
       | false =>
         rw [hr] at hz
         exact Option.some.inj (hz.symm.trans h1)
@@ -883,7 +883,7 @@ theorem passed_of {st : State σ} {info : CallInfo σ} {v : SValuation} {params 
       exact Option.some.inj (hz.symm.trans h1)
     subst hzx
     refine ⟨z, ⟨?_, hzv, h3, h4, htyped⟩, fun r hr => ⟨?_, h6⟩⟩
-    · rw [List.lookup_append, hnone z (mem_of_lookup _ h1), h1]
+    · rw [List.lookup_append, hnone z (RelSubst.mem_of_lookup h1), h1]
       rfl
     · exact Option.some.inj ((lookup_of_mem hrk hr).symm.trans h1)
 
@@ -1536,14 +1536,14 @@ theorem name_agrees {st b s : State σ} {v w : SValuation} {ent : Store} {S : Bo
       obtain ⟨x, hx, hxy⟩ := Option.map_eq_some_iff.1 hl'
       have hkey : u.root ∈ info.values.map (·.1) ++ info.refs.map (·.1) := by
         rw [← List.map_append]
-        exact List.mem_map.2 ⟨_, mem_of_lookup _ hx, rfl⟩
+        exact List.mem_map.2 ⟨_, RelSubst.mem_of_lookup hx, rfl⟩
       have hpar : u.root ∈ params.map (·.name) := by
         refine nodup_full (params.map (·.name)) _ (List.nodup_cons.1 ha.2.1).2 ?_ ?_ _ hkey
         · intro z hz
           obtain ⟨e, he, rfl⟩ := List.mem_map.1 hz
           obtain ⟨x', P, _⟩ := passed_of Fm ha he
           rw [← List.map_append]
-          exact List.mem_map.2 ⟨_, mem_of_lookup _ P.arg, rfl⟩
+          exact List.mem_map.2 ⟨_, RelSubst.mem_of_lookup P.arg, rfl⟩
         · rw [hpn, Fm.count]
           exact Nat.le_refl _
       obtain ⟨e, he, hen⟩ := List.mem_map.1 hpar
@@ -1767,7 +1767,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
   have hbefore : ∀ r ver, st.rootVer r = some ver → ∃ p, a.place r = some p ∧
       RootAgreement st (evalAll σ v st) a.entry a.store r ver p := by
     intro r ver hr
-    exact hc.2.2.2.1 (r, ver) (mem_of_lookup _ hr)
+    exact hc.2.2.2.1 (r, ver) (RelSubst.mem_of_lookup hr)
   have C : Around st (callValued σ st info) s v (w.supply batch) a'.entry
       (fun b => if b then a.store else a'.store) := by
     refine ⟨hw, hs, hg, hsub, hlength, hW.aliases, hg.kept.names.trans hW.names, hg.kept.known.trans hW.known,
@@ -1777,14 +1777,14 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
       refine ⟨p, by rw [hc.2.1]; exact hp, versionOf_of_agreement hl ?_⟩
       rw [hentry]
       exact rootAgreement_grow (w.supply batch) hw hs hsubS (fun x hx => hentryB x (hg.kept.entry x hx))
-        (formal?_of_eq (hg.kept.known.trans hW.known) (hg.kept.names.trans hW.names) r) (mem_of_lookup _ hr)
-        (rootAgreement_memo hw hst (mem_of_lookup _ hr) hagree)
+        (formal?_of_eq (hg.kept.known.trans hW.known) (hg.kept.names.trans hW.names) r) (RelSubst.mem_of_lookup hr)
+        (rootAgreement_memo hw hst (RelSubst.mem_of_lookup hr) hagree)
     · intro r ver hr
       have hr' : s.rootVer r = some ver := by
         unfold State.rootVer at hr ⊢
         rw [hg.kept.roots]
         exact hr
-      obtain ⟨p, hp, hagree⟩ := hroots (r, ver) (mem_of_lookup _ hr')
+      obtain ⟨p, hp, hagree⟩ := hroots (r, ver) (RelSubst.mem_of_lookup hr')
       refine ⟨p, ?_, versionOf_of_agreement hl hagree⟩
       rw [hc.2.1, ← hplace]
       exact hp
@@ -1858,7 +1858,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
             exact absurd h2 (hnowned w0)
           · obtain ⟨r, _, h2, _⟩ := h1
             rw [hname] at h2
-            exact ⟨r, mem_of_lookup _ h2⟩
+            exact ⟨r, RelSubst.mem_of_lookup h2⟩
       obtain ⟨r, hrm⟩ := hkey
       rcases hmapped u.root (st.canon r) (List.mem_map.2 ⟨(u.root, r), hrm, rfl⟩) with h | ⟨h, target, F, M⟩
       · have h1 := mem_reqs.2 ⟨huR, rfl, hsel⟩

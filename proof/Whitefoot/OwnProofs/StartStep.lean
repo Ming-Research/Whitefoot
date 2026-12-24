@@ -332,7 +332,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   obtain ⟨S, X, mc, e, eq, strands, ⟨sid, spend, smode, sframes⟩, ⟨xid, xpend, xframes⟩, stored, new, grows,
     kinds⟩ := start_machine d h frames ctl
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
-  have own : d.st.id = d.strand := ExitOthers.strand_id d.running.2.2.1
+  have own : d.st.id = d.strand := Lineage.foundId d.running.2.2.1
   have ids : ∀ g ∈ d.st.frames, g.act.1 = d.strand :=
     fun g hg => (ExitHistory.frame_ids d.reached live mem g hg).trans own
   have unused : ∀ y ∈ d.m.strands, y.id ≠ child d :=
@@ -347,7 +347,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       show mc.strands.find? (·.id == d.strand) = some d.st
       rw [strands, List.find?_append, old]
       rfl
-    rw [eq, ExitOthers.commit_strand?]
+    rw [eq, commit_strand?]
     exact FrameStep.strand?_setStrand_self mc (xid.trans own) there
   have only : ∀ t x, d.m.strand? t = none → m'.strand? t = some x → x = S := by
     intro t x old now
@@ -355,7 +355,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       intro same
       rw [same, d.running.2.2.1] at old
       cases old
-    rw [eq, ExitOthers.commit_strand?, ExitOthers.strand?_set_of_id (xid.trans own) ne] at now
+    rw [eq, commit_strand?, ExitOthers.strand?_set_of_id (xid.trans own) ne] at now
     have now' : mc.strands.find? (·.id == t) = some x := now
     have old' : d.m.strands.find? (·.id == t) = none := old
     rw [strands, List.find?_append, old', Option.none_or] at now'
@@ -363,7 +363,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have there : m'.strand? (child d) = some S := by
     have absent : d.m.strands.find? (·.id == child d) = none :=
       List.find?_eq_none.mpr fun y hy => by simpa using unused y hy
-    rw [eq, ExitOthers.commit_strand?, ExitOthers.strand?_set_of_id (xid.trans own) apart.symm]
+    rw [eq, commit_strand?, ExitOthers.strand?_set_of_id (xid.trans own) apart.symm]
     show mc.strands.find? (·.id == child d) = some S
     rw [strands, List.find?_append, absent, Option.none_or]
     simp [sid]
@@ -418,12 +418,12 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     · rw [store]
       constructor
       · intro r hr
-        apply bindArgs_other
+        apply PlaceFrame.bind_root
         intro x same
         subst same
         exact hr rfl
       · intro a x hz
-        rw [PlaceFrame.bind_acts]
+        rw [bindArgs_acts]
         constructor
         · intro ha
           rcases List.mem_cons.mp ha with same | ha

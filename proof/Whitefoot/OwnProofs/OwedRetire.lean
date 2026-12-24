@@ -115,7 +115,7 @@ theorem drop_step_shape {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Mach
   obtain ⟨hend, ⟨st0, hst0, hc⟩, hx⟩ := stepStrand_next_shape hs
   have e0 : st0 = st := Option.some.inj (hst0.symm.trans hst)
   subst e0
-  have hid : st0.id = s := strand?_id hst
+  have hid : st0.id = s := Lineage.foundId hst
   rw [stepStrand_pending hend hst hc hx hp] at hs
   simp only [pendingStep] at hs
   split at hs
@@ -146,7 +146,7 @@ theorem owedDiscardAgrees : OwedDiscardAgrees := by
   obtain ⟨store, hput, hext, _⟩ := ConsumeKeeps.release_shape hrelease
   have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s := by
     show st.id = s
-    exact strand?_id hst
+    exact Lineage.foundId hst
   have hstore : m'.store = store := by
     rw [hm']
     exact hext.store

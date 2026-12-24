@@ -49,7 +49,7 @@ theorem Same.of_kept {st S : State σ} (hw : st.WellFormed = true) (hS : S.WellF
 
 theorem version_typed {st : State σ} (w : WF st) {r old : String} (h : st.rootVer r = some old) :
     ∃ ty, st.tyOf old = some ty := by
-  obtain ⟨n, _, hn, _⟩ := isVer_iff.1 (w.rootsVer (r, old) (mem_of_lookup _ h))
+  obtain ⟨n, _, hn, _⟩ := isVer_iff.1 (w.rootsVer (r, old) (RelSubst.mem_of_lookup h))
   exact ⟨n.ty, Extend.tyOf_of_node? hn⟩
 
 /-- Agreement moves to another version of the same content and type. -/
@@ -105,7 +105,7 @@ theorem covers_version {st S : State σ} {a a' : ArrivalAt σ} {u : SValuation} 
       refine ⟨p, hp, ?_⟩
       have g := rootAgreement_grow u hw hwS R.adds.nodes hent (formal?_of_eq R.known R.names rv.1) hm hag
       exact rootAgreement_version h1 h2
-        ((hS.rootsVer rv hrv).trans (R.adds.kept.isVer (wf_rootVer hw (rv.1, o) hm)).symm) g
+        ((hS.rootsVer rv hrv).trans (R.adds.kept.isVer (rootVer_isVer hw (rv.1, o) hm)).symm) g
 
 theorem inputs_held {st : State σ} {a : ArrivalAt σ} {u : SValuation} (hc : CoversUnder σ st a u)
     (hr : st.formalsRooted = true) (root : String) : InputsHeld st a (evalAll σ u st) root :=
@@ -220,7 +220,7 @@ theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
       cases h1 : u.place root <;> simp [placeAtPath, hr, h1] at hp'
   obtain ⟨old, hr⟩ := hrv
   obtain ⟨ty, ht⟩ := version_typed wf hr
-  obtain ⟨p0, hp0, _⟩ := hcu.2.2.2.1 (root, old) (mem_of_lookup _ hr)
+  obtain ⟨p0, hp0, _⟩ := hcu.2.2.2.1 (root, old) (RelSubst.mem_of_lookup hr)
   have hp0' : a.place root = some p0 := hp0
   have hpu : u.place root = some p0 := by
     rw [hcu.2.1]
@@ -507,7 +507,7 @@ theorem step_keep {S s s' : State σ} (hS : WF S) (u : SValuation) (hks : NodesK
   refine ⟨fun rv hrv hs => ?_, fun r n hs hr => ?_⟩
   · rcases P.roots rv hrv with h1 | h1
     · rw [h1] at hs ⊢
-      exact ⟨old, mem_of_lookup _ P.rootVer, hc hs, ht⟩
+      exact ⟨old, RelSubst.mem_of_lookup P.rootVer, hc hs, ht⟩
     · exact ⟨rv.2, h1.1, rfl, rfl⟩
   · by_cases h1 : r = t.root
     · rw [h1] at hs hr ⊢
@@ -822,7 +822,7 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
         cases h8
   obtain ⟨old, hr⟩ := hroot
   obtain ⟨ty, hty⟩ := version_typed wf hr
-  obtain ⟨p0, hp0, _⟩ := hcu.2.2.2.1 (t.root, old) (mem_of_lookup _ hr)
+  obtain ⟨p0, hp0, _⟩ := hcu.2.2.2.1 (t.root, old) (RelSubst.mem_of_lookup hr)
   have hp0' : a.place t.root = some p0 := hp0
   have hpu : u.place t.root = some p0 := by
     rw [hcu.2.1]

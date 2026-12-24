@@ -70,11 +70,11 @@ theorem entry_header (passed : ModulesPass pr l3 sel p u) (entry : Entry pr l3 p
       obtain rfl := Option.some.inj scope
       have same := List.find?_some found
       simp only [Bool.and_eq_true, beq_iff_eq] at same
-      have kind : b.kind = .func := GeneratedProof.func_of_beq (by simpa using same.2)
+      have kind : b.kind = .func := Selection.func_of_beq (by simpa using same.2)
       have once := inventoryConditionsGiveOnce pr l3 p m
         ((inventorySources.2 pr l3 sel p u passed).2.2.2 m hm).1
       have one := once _ (List.mem_of_find?_eq_some found) _ listed (same.1.trans name.symm)
-        (by rw [kind, GeneratedProof.func_of_beq func])
+        (by rw [kind, Selection.func_of_beq func])
       have eqDecl : b = d := congrArg Prod.snd one
       have params : (NameScope.of pr l3 p m f b).d.header.generics = [] := by
         change b.header.generics = []
@@ -111,7 +111,7 @@ private theorem complete_step (passed : ModulesPass pr l3 sel p u) (facts : Unit
     fun sc body => whole.2 sc (.inl body)
   have here := scope_in (reachable_scope facts.bound entry reach (.inl body))
   have next : Reachable pr l3 p r j := GeneratedProof.joinWalk reach (.next _ _ _ ⟨s, step⟩ (.refl _))
-  refine ⟨list_closed _ args, fun dst atDecl => ?_⟩
+  refine ⟨RootArguments.fullList_closed _ _ args, fun dst atDecl => ?_⟩
   have scope := reachable_scope facts.bound entry next atDecl
   refine ⟨?_, by rw [← full_list_in (here.same (scope_in scope))]; exact args⟩
   obtain ⟨m, _, _, d, _, _, name, _⟩ := id scope

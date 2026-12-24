@@ -191,7 +191,7 @@ theorem formation_lookups (roots : ∀ name, rootSel now act (.refParam name) =
     have h := roots n
     have someRoot : rootSel now act (.refParam n) ≠ none := by
       intro hn
-      rw [hr, hn, ov_none] at hp
+      rw [hr, hn, ovStep_foldl_none] at hp
       contradiction
     let k := Root.binding act (entryName n)
     have same : SameLookup (entry.root? k) (now.root? k) := by
@@ -685,7 +685,7 @@ theorem Selected.origin (h : Selected tc val now act G (.path p) x) :
   obtain ⟨walk, he, hp⟩ := h.exactPath
   rw [ov_conc_fold] at he
   cases hz : rootSel now act p.root with
-  | none => rw [hz, ov_none] at he; contradiction
+  | none => rw [hz, ovStep_foldl_none] at he; contradiction
   | some z => exact ⟨z, walk, rfl, by rwa [hz] at he, Sel.matchesCapture_prefix hp⟩
 
 omit [DecidableEq Ty] in
@@ -753,7 +753,7 @@ theorem path_depth (f : Facts tc pr val entry now act)
     obtain ⟨rest, hrest⟩ := hp
     rw [← hrest, List.foldl_append] at ex
     cases e : q.steps.foldl (ovStep tc val now) (some u) with
-    | none => rw [e, ov_none] at ex; contradiction
+    | none => rw [e, ovStep_foldl_none] at ex; contradiction
     | some z =>
       have hdz : .deref ∉ q.steps := hy.noDeref
       obtain ⟨_, k, hk, lz⟩ := ov_suffixDepth f.ranges su hdz e

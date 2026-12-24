@@ -21,11 +21,11 @@ theorem namedRow_map (i : DeclId) (ds : List CArg) (f : CArg → CArg) :
     unfold namedRow
     split <;> first | rfl | (split <;> first | rfl | contradiction | simp_all)
 
-private theorem namedInList_eq (ts : List Ty) :
+theorem namedInList_eq (ts : List Ty) :
     Ty.namedInList ts = ts.flatMap Ty.namedIn := by
   induction ts <;> simp [Ty.namedInList, *]
 
-private theorem paramsInList_eq (ts : List Ty) :
+theorem paramsInList_eq (ts : List Ty) :
     Ty.paramsInList ts = ts.flatMap Ty.paramsIn := by
   induction ts <;> simp [Ty.paramsInList, *]
 
@@ -379,5 +379,27 @@ theorem Applied.subst {t : Ty} (h : Applied inv t) (args : ∀ u ∈ σ, Applied
 theorem AppliedFn.subst {g : FnTy} (h : AppliedFn inv g) (args : ∀ u ∈ σ, Applied inv u)
     (ρ : List CArg) (fns : ∀ g ∈ φ, AppliedFn inv g) : AppliedFn inv (g.subst σ ρ φ) :=
   (applied_substs args ρ fns).2 g h
+
+theorem mem_insertSorted (i j : Nat) (xs : List Nat) :
+    i ∈ insertSorted j xs ↔ i = j ∨ i ∈ xs := by
+  induction xs with
+  | nil => simp [insertSorted]
+  | cons a xs ih =>
+    rw [insertSorted]
+    split
+    · simp
+    · split
+      · rename_i e
+        simp [e]
+      · simp only [List.mem_cons, ih]
+        exact or_left_comm
+
+theorem mem_unionSorted (i : Nat) (xs ys : List Nat) :
+    i ∈ unionSorted xs ys ↔ i ∈ xs ∨ i ∈ ys := by
+  induction xs generalizing ys with
+  | nil => simp [unionSorted]
+  | cons n xs ih =>
+    change i ∈ unionSorted xs (insertSorted n ys) ↔ _
+    rw [ih, mem_insertSorted, List.mem_cons, or_assoc, or_left_comm]
 
 end Kernel.L3

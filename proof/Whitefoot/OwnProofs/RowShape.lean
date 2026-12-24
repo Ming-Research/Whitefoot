@@ -42,7 +42,7 @@ theorem filled_same {s u : Store} {q : Place} (r : u.root? q.root = s.root? q.ro
     refine EntryOccupancy.slotFilled_same (RowTail.storageAt_congr r' rfl) fun _ _ => ?_
     have word : ∀ i, wordAt u p i = wordAt s p i := fun i => by
       unfold wordAt
-      rw [RowTail.get_congr (s := u) (u := s) (p := p.below [i]) r']
+      rw [StateProof.get?_of_same_root (s := u) (t := s) (p.below [i]) r']
     unfold descriptor
     simp only [word]
 
@@ -136,7 +136,7 @@ theorem Here.occupied_at (H : Here d pre e post s prior) {a : AState Ty} {u : St
       rcases (places _ mem).2 with f | m
       · exact .inr f
       · rcases H.target_occupied gm valid hx0 m with ⟨w, hw⟩ | f
-        · exact .inl ⟨w, (RowTail.get_congr sameW).trans hw⟩
+        · exact .inl ⟨w, (StateProof.get?_of_same_root _ sameW).trans hw⟩
         · exact .inr ((filled_same sameW).trans f)
     | none =>
       obtain ⟨ss, x0, part, fold, origin⟩ := RowFormedStep.start d (s := x.before) (prior := x.prior)
@@ -160,7 +160,7 @@ theorem Here.occupied_at (H : Here d pre e post s prior) {a : AState Ty} {u : St
           (EntryOccupancy.rootSel_targets hx _ m)
         obtain ⟨_, fit, _⟩ := RowFormedStep.entry_at H.before hole
         obtain ⟨w, hw⟩ := fit_value fit
-        exact .inl ⟨w, (RowTail.get_congr sameW).trans hw⟩
+        exact .inl ⟨w, (StateProof.get?_of_same_root _ sameW).trans hw⟩
       · right
         rw [List.mem_singleton.mp m]
         rfl
@@ -329,7 +329,7 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
     obtain rfl := finish cut' (inside4.trans (List.append_cons ..) |>.trans (List.append_nil _)) at5
     have M2 := M1.undeclared roots fun n hn => by
       rw [List.mem_singleton.mp hn]
-      exact facts.machine _ (WholeNames.machineName_tempName _ _)
+      exact facts.machine _ (machineName_tempName _ _)
     have ready : FirstEvent.Ready d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p :=
       ⟨after.1, fun n hn => RowOwners.displaces_live hj hn⟩
     obtain ⟨t, ty, addr⟩ := H.place_ty ev rfl kept (M1.res p) kind
@@ -391,7 +391,7 @@ theorem Here.swap_apart {p q : RPlace Ty} (H : Here d pre (.swap p q) post s pri
   rw [← named, known.1] at hx
   have targets := (RowFormedStep.held_parts (held := w.held) hx).1
   have eq : w.targets = x0.places := Option.some.inj (known.2.1.symm.trans targets)
-  exact safe_of_protected (RowKept.protected_targets keeps.1 wr (by rw [eq]; exact hz)) cov
+  exact Protected.no_shorter (RowKept.protected_targets keeps.1 wr (by rw [eq]; exact hz)) cov
 
 theorem value_leaves {v : Held} {o h : Option Held} (found : o = some v)
     (w : (Written.value o : Written Ty).leaves d.R.tc h = true) : h = some v := by
@@ -477,8 +477,8 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
   -- each write is at the place its operand's read is at
   obtain ⟨⟨r1, w1, hr1, hw1, same1⟩, ⟨r2, w2, hr2, hw2, same2⟩⟩ := places
   have placeP : x1.access.place = x3.access.place := by
-    have h1 := x1.access_get
-    have h3 := x3.access_get
+    have h1 := x1.RowAccess.access_get
+    have h3 := x3.RowAccess.access_get
     rw [c1, hr1] at h1
     rw [c3, show (d.captures pre).accesses + ((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ :
       SAccess Ty)]) ++ [(⟨.read, resolve (d.captures pre).input q, false, some q⟩ : SAccess Ty)]).length =
@@ -486,8 +486,8 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
     rw [← Option.some.inj h1, ← Option.some.inj h3]
     exact same1
   have placeQ : x2.access.place = x4.access.place := by
-    have h2 := x2.access_get
-    have h4 := x4.access_get
+    have h2 := x2.RowAccess.access_get
+    have h4 := x4.RowAccess.access_get
     rw [c2, show (d.captures pre).accesses + (L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ :
       SAccess Ty)]).length = (d.captures pre).accesses + L.length + 1 by simp [Nat.add_assoc], hr2] at h2
     rw [c4, show (d.captures pre).accesses + (((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ :
@@ -794,15 +794,15 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     rw [c4]
     simp [Nat.add_assoc]
   have acc1 : x1.access = len := by
-    have h := x1.access_get
+    have h := x1.RowAccess.access_get
     rw [c1] at h
     exact Option.some.inj (h.symm.trans (nth 0 len rfl))
   have acc4 : x4.access = take := by
-    have h := x4.access_get
+    have h := x4.RowAccess.access_get
     rw [count4] at h
     exact Option.some.inj (h.symm.trans (nth 3 take rfl))
   have acc5 : x5.access = shorten := by
-    have h := x5.access_get
+    have h := x5.RowAccess.access_get
     rw [c5, four] at h
     exact Option.some.inj (h.symm.trans (nth 4 shorten rfl))
   obtain ⟨_, _, _, operand4⟩ := x4.positions.2 _ _ _ ev4

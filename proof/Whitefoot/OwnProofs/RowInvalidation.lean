@@ -267,7 +267,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   obtain ⟨post, left, right, events, inside, count⟩ := id atEvent
   obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 pre ⟨e :: post, events.symm⟩
   have atBoundary := boundaries_of (begin_obligations d G) entry pre s prior boundary
-  have shared := shared_of_witnesses atBoundary
+  have shared := RowLastBinding.targetsShared_of_witnesses atBoundary
   by_cases pop : ∃ p dest, e = .pop p dest ∧ sa.kind ≠ .read ∧ sa.place ≠ none
   · obtain ⟨p, dest, rfl, _, place⟩ := pop
     exact RowPop.keeps_selected events boundary shared hc.1 hc.2.2.1 hc.2.1 atEvent facts nonread place
@@ -338,7 +338,7 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
     have notState := (knownTyped_rt (rt' := d.R.rootTy d.st.frames x.before) hd wf known.2.2.2.1 outside hz0
       (fun _ _ => rfl)).2
     exact keeps_binding_write known hd wf place (binder_untyped binders x.before) named
-      (entries_of hdecl) (fun z hr _ => notState z (by rw [← RowEditAccess.loc_root_known]; exact hr))
+      (entries_of hdecl) (fun z hr _ => notState z (by rw [← RowKept.root_known]; exact hr))
   · have bound : e.boundRefs ≠ [] := by
       intro empty
       apply writes
@@ -364,7 +364,7 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
       intro eq
       obtain ⟨v, ts, base, src⟩ := d.toRowRun.source_records.1 pre e post events i y0 hi
       obtain ⟨lower, index, record⟩ := RowAccess.sourceAt_parts src
-      have stop := accesses_event d.toRowRun pre e
+      have stop := RowRun.accesses_event d.toRowRun pre e
       have ord : (RowEvent.accesses x.prior).length = (RowEvent.accesses v.prior).length := by omega
       apply free
       rw [← eq]
@@ -373,7 +373,7 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
     have states : ∀ z, w.loc.root = .state z → y0 ≠ z := by
       intro z hr eq
       have atomic := RowBinding.state_root_at (d := d) cut.1 member' known.2.2.1 z
-        (by rw [← RowEditAccess.loc_root_known w.loc]; exact hr)
+        (by rw [← RowKept.root_known w.loc]; exact hr)
       exact RowBinding.binder_not_atomic (d := d) em member (by rw [eq]; exact atomic)
     exact keeps_binding_write known hd wf place untyped named (entries_of hdecl) states
 

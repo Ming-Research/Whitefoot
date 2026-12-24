@@ -279,7 +279,7 @@ private theorem pass_after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
     (passEvents c a es).1 = afterEvents c a es :=
   Joins.passEvents_fst c a es
 
-private theorem last_split {α : Type} {xs : List α} {e : α} (h : xs.getLast? = some e) :
+theorem last_split {α : Type} {xs : List α} {e : α} (h : xs.getLast? = some e) :
     ∃ pre, xs = pre ++ [e] := by
   induction xs with
   | nil => contradiction
@@ -290,21 +290,13 @@ private theorem last_split {α : Type} {xs : List α} {e : α} (h : xs.getLast? 
       obtain ⟨pre, he⟩ := ih h
       exact ⟨x :: pre, congrArg (List.cons x) he⟩
 
-private theorem drop_last {α : Type} (pre : List α) (e : α) : (pre ++ [e]).dropLast = pre := by
-  induction pre with
-  | nil => rfl
-  | cons x xs ih =>
-    cases xs with
-    | nil => rfl
-    | cons y ys => exact congrArg (List.cons x) ih
-
 private theorem no_transfer {c : Ctx Ty} {a : AState Ty} {node : Node Ty}
     (hf : nodeFormed c a node.evs = true) {pre : List (Ev Ty)} {e : Ev Ty}
     (he : node.evs = pre ++ [e]) (hne : ∀ f n, e ≠ .transfer f n) : node.transfers = false := by
   unfold nodeFormed at hf
   simp only [Bool.and_eq_true, and_assoc] at hf
   have hd := hf.1
-  rw [he, drop_last] at hd
+  rw [he, List.dropLast_concat] at hd
   unfold Node.transfers
   rw [he]
   apply List.any_eq_false.mpr
@@ -736,7 +728,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
     (post := []) he
   obtain ⟨l, hl, hs⟩ := List.any_eq_true.mp hd
   unfold stateBeforeLast at hl
-  rw [he, drop_last] at hl
+  rw [he, List.dropLast_concat] at hl
   have hrow := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hu).2 l hl
   rcases selected_root names entries ht hrow hs (fun _ _ => rfl) with h | ⟨x, hx, heq⟩
   · exact h
@@ -1035,7 +1027,7 @@ private theorem entry_reserved (x : String) : ¬Written (entryName x) := by
   rw [show "$in" = "$" ++ "in" by decide, String.append_assoc]
   exact reserved _
 
-private theorem entry_inj {x y : String} (h : entryName x = entryName y) : x = y :=
+theorem entry_inj {x y : String} (h : entryName x = entryName y) : x = y :=
   (String.append_right_inj "$in").mp h
 
 /-- Each argument in a preparation has its own temporary. -/
@@ -1109,7 +1101,7 @@ private theorem Destination.entry_only {e : Ev Ty} {x y : String} (h : Destinati
 end
 
 omit [DecidableEq Ty] in
-private theorem tail_event {e : Ev Ty} (h : Ev.isTailCall e = true) :
+theorem tail_event {e : Ev Ty} (h : Ev.isTailCall e = true) :
     ∃ fn args writes dest, e = .call fn args writes dest true := by
   cases e <;> try contradiction
   case call fn args writes dest tail =>
@@ -1360,10 +1352,6 @@ private theorem RowEffect.read (h : RowEffect before store acc) (z : Access)
     (hc : z.kind ≠ .consume) : RowEffect before store (acc ++ [z]) :=
   h.step z rfl fun _ hr => .inr ⟨hr, fun e => (hc e).elim⟩
 
-private theorem accesses_append (es ds : List RowEvent) :
-    RowEvent.accesses (es ++ ds) = RowEvent.accesses es ++ RowEvent.accesses ds := by
-  simp only [RowEvent.accesses, List.filterMap_append]
-
 private theorem accesses_write (z : Access) (v : Held) :
     RowEvent.accesses (RowEvent.ofWrite z z.place v) = [z] := by
   unfold RowEvent.ofWrite
@@ -1378,21 +1366,21 @@ private theorem exec_effect (r : StrandReach) (row : Row P) :
     simp only [execRow] at hx
     split at hx <;> try contradiction
     refine ih _ _ _ ?_ hx
-    rw [accesses_append]
+    rw [RowEvent.accesses_append]
     exact h.read _ (by intro eq; cases eq)
   | consume p k _ ih =>
     intro s es h hx
     simp only [execRow] at hx
     split at hx <;> try contradiction
     refine ih _ _ _ ?_ hx
-    rw [accesses_append]
+    rw [RowEvent.accesses_append]
     exact h.put (w := none) _ (by assumption) (by intro eq; contradiction) (by intro; rfl)
   | write p v next ih =>
     intro s es h hx
     simp only [execRow] at hx
     split at hx <;> try contradiction
     refine ih _ _ ?_ hx
-    rw [accesses_append, accesses_write]
+    rw [RowEvent.accesses_append, accesses_write]
     exact h.put (w := some v) _ (by assumption) (by intro; rfl) (by intro eq; cases eq)
   | claim p u k ih =>
     intro s es h hx
@@ -1400,11 +1388,11 @@ private theorem exec_effect (r : StrandReach) (row : Row P) :
     split at hx <;> try contradiction
     split at hx
     · refine ih _ _ _ ?_ hx
-      rw [accesses_append]
+      rw [RowEvent.accesses_append]
       exact h.read _ (by intro eq; cases eq)
     · split at hx <;> try contradiction
       refine ih _ _ _ ?_ hx
-      rw [accesses_append]
+      rw [RowEvent.accesses_append]
       exact h.put _ (by assumption) (by intro; rfl) (by intro eq; cases eq)
   | outside => intro _ _ _ hx; cases hx
   | finish =>
@@ -2239,10 +2227,7 @@ private theorem valid_set (others : ∀ z ∈ m.strands, z.id ≠ st.id → Soun
     exact own
   · exact others z hz ne
 
-private theorem emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).store = m.store := by unfold Machine.emit; split <;> rfl
-
-private theorem after_row (m : Machine P) (s : StrandId) (store : Store) (es : List RowEvent) :
+theorem after_row (m : Machine P) (s : StrandId) (store : Store) (es : List RowEvent) :
     (m.afterRow s store es).store = store ∧ (m.afterRow s store es).origins = m.origins ∧
       (m.afterRow s store es).strands = m.strands := by
   have he : (m.afterRow s store es).store = store ∧ (m.afterRow s store es).origins = m.origins := by
@@ -2261,7 +2246,7 @@ private theorem lifecycle_preserves {hs : List ObjId} {d : Place} {v : Held}
   split at h
   · rename_i store _ hp
     cases h
-    rw [emit_store]
+    rw [Machine.emit_store]
     exact Preserves.put hp (fun _ => hd)
   · cases h
 
@@ -2273,7 +2258,7 @@ private theorem lifecycle_away {hs : List ObjId} {d : Place} {v : Held} {i : Str
   split at h
   · rename_i store _ hp
     cases h
-    rw [emit_store]
+    rw [Machine.emit_store]
     obtain ⟨ha, hk⟩ := put_effect hp
     refine ⟨fun a _ hl => by show a ∈ store.acts; rw [ha]; exact hl, ?_⟩
     intro a x ne _ hx
@@ -2289,7 +2274,7 @@ private theorem share_preserves {hs : List ObjId} {o : ObjId} {d : Place} (hd : 
   all_goals first
     | (cases h; done)
     | (have hw := lifecycle_preserves hd h
-       rw [emit_store] at hw
+       rw [Machine.emit_store] at hw
        exact hw)
 
 private theorem begin_store {o : ObjId} (h : beginStatement m s o = .ok m') : m'.store = m.store := by
@@ -2297,14 +2282,14 @@ private theorem begin_store {o : ObjId} (h : beginStatement m s o = .ok m') : m'
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact emit_store _ _ _)
+    | (cases h; exact Machine.emit_store _ _ _)
 
 private theorem create_preserves {hs : List ObjId} {o : ObjId} {w : Owned → List ObjId}
     {v : Owned} {d : Place} (hd : Ordinary d.root)
     (h : create m s hs o .shared w v d = .ok m') : Preserves m.store m'.store := by
   unfold create at h
   have hw := lifecycle_preserves hd h
-  rw [emit_store] at hw
+  rw [Machine.emit_store] at hw
   refine Preserves.trans ?_ hw
   refine ⟨rfl, ?_⟩
   intro a x _ hx
@@ -2317,7 +2302,7 @@ private theorem handle_end {o : ObjId} (h : endHandle m s o none = .ok (m', ps))
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact ⟨emit_store _ _ _, by simp [SafePending]⟩)
+    | (cases h; exact ⟨Machine.emit_store _ _ _, by simp [SafePending]⟩)
 
 private theorem handles_end {os : List ObjId} (h : endHandles m s os = .ok (m', ps)) :
     m'.store = m.store ∧ SafePending ps := by
@@ -2347,13 +2332,13 @@ private theorem release_keeps {w : Owned → List ObjId} {p : Place}
     cases v with
     | ref | range =>
       cases h
-      rw [emit_store]
+      rw [Machine.emit_store]
       exact ⟨kept, by simp [SafePending]⟩
     | owned v =>
       obtain ⟨he, hn⟩ := handles_end h
       rw [he]
       refine ⟨?_, hn⟩
-      split <;> simp only [emit_store] <;> exact kept
+      split <;> simp only [Machine.emit_store] <;> exact kept
   · cases h
 
 private theorem life_keeps {o : ObjId} (h : endOfLife m s o none = .ok (m', ps)) :
@@ -2362,7 +2347,7 @@ private theorem life_keeps {o : ObjId} (h : endOfLife m s o none = .ok (m', ps))
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact ⟨emit_store _ _ _, by simp [SafePending]⟩)
+    | (cases h; exact ⟨Machine.emit_store _ _ _, by simp [SafePending]⟩)
 
 private theorem complete_keeps : ∀ (os : List ObjId) {m m' : Machine P} {ps : List Pending},
     completeStatement m s os = .ok (m', ps) → m'.store = m.store ∧ SafePending ps
@@ -2378,7 +2363,7 @@ private theorem complete_keeps : ∀ (os : List ObjId) {m m' : Machine P} {ps : 
         cases h
         obtain ⟨hs, hp⟩ := handle_end h1
         obtain ⟨hs', hq⟩ := complete_keeps os h2
-        rw [emit_store] at hs
+        rw [Machine.emit_store] at hs
         exact ⟨hs'.trans hs, hp.append hq⟩
 
 private theorem pending_keeps {p : Pending} {eff : List Effect}
@@ -2415,7 +2400,7 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
     · cases h
       have store_eq : ((m.emit st.id (activationEnd m act)).dropActivation act).store =
           m.store.dropActivation act := by
-        rw [Machine.dropActivation_store, emit_store]
+        rw [Machine.dropActivation_store, Machine.emit_store]
       refine valid_set ?_ ⟨mine.owes, mine.to, ?_⟩
       · intro z hz ne
         rw [Machine.dropActivation_strands, Machine.emit_strands] at hz
@@ -2443,10 +2428,6 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
       rw [endOfLife_strands hr] at hz
       rw [kept]
       exact old z hz
-
-private theorem reached_dest (hd : st.redirect = []) (p : Place) : st.reached p = p := by
-  unfold Strand.reached Strand.reach
-  split <;> rw [show st.redirect = [] from hd] <;> rfl
 
 end
 
@@ -2506,7 +2487,7 @@ private theorem last_away (hf : f.act.1 = st.id) :
     Away (fun a => a.1 ≠ st.id) m.store (m.lastReturn st.id f.act).store := by
   rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
   · exact Away.refl _ _
-  · rw [Machine.dropActivation_store, emit_store]
+  · rw [Machine.dropActivation_store, Machine.emit_store]
     exact (drop_away m.store f.act).mono fun a ne eq => ne (by rw [eq]; exact hf)
 
 private theorem return_keeps (own : Strands.FramesOwn m.strands)
@@ -2553,7 +2534,7 @@ private theorem return_keeps (own : Strands.FramesOwn m.strands)
     have safe : SafeDest (f.dests.map st.reached) := by
       intro p hp
       obtain ⟨d, hmem, rfl⟩ := List.mem_map.mp hp
-      rw [reached_dest hd]
+      rw [Strand.reached_nil hd]
       exact dest d hmem
     simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true,
       ↓reduceIte, pairs] at h
@@ -2571,7 +2552,7 @@ private theorem return_keeps (own : Strands.FramesOwn m.strands)
         rw [writePairs_strands hw]
         simp only [Machine.dropActivation, Machine.dropActivations, Machine.emit_strands]
       have kept := pairs_preserves (f.dests.map st.reached) r safe hw
-      rw [Machine.dropActivation_store, emit_store] at kept
+      rw [Machine.dropActivation_store, Machine.emit_store] at kept
       cases h
       exact hset _ _ hs' rfl
         (((drop_away m.store f.act).mono fun a ne eq => ne (by rw [eq]; exact hf)).trans (kept.away _))
@@ -2627,8 +2608,8 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
       | (cases h
          refine hset _ _ ?_ rfl ?_ rfl (owes (clean _)) ?_
          · simp only [Machine.emit_strands]
-         · simp only [emit_store]; exact Away.refl _ _
-         · simp only [emit_store]; exact stack)
+         · simp only [Machine.emit_store]; exact Away.refl _ _
+         · simp only [Machine.emit_store]; exact stack)
   case call entry args dest resume =>
     obtain ⟨ht, next, callee, safe⟩ := route
     obtain ⟨_, hr, _⟩ := next
@@ -2644,9 +2625,9 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
     simp only [applyControl] at h
     cases h
     refine hset _ _ (by simp only [Machine.setCounts, Machine.emit_strands]) rfl ?_ rfl (owes hp) ?_
-    · simp only [Machine.setCounts, emit_store]
+    · simp only [Machine.setCounts, Machine.emit_store]
       exact (bind_away m.store g.act args).mono fun a ne eq => ne (by rw [eq]; exact hf.2)
-    · simp only [Machine.setCounts, emit_store]
+    · simp only [Machine.setCounts, Machine.emit_store]
       exact stack
   case ret r => exact return_keeps own others hf.1 hd to hp ha h
   case create kind w v d p =>
@@ -2657,7 +2638,7 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
       split at h
       · rename_i m2 hc
         have he := create_strands hc
-        rw [reached_dest hd] at hc
+        rw [Strand.reached_nil hd] at hc
         have kept := create_preserves ordinary hc
         have stack := (ha.advance hn hb row (g := {f with point := p}) rfl rfl next).keep (kept.away _)
         cases h
@@ -2684,14 +2665,14 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
     cases h
     refine valid_set ?_ ⟨owes hp, to, ?_⟩
     · intro z hz ne
-      rw [Machine.emit_strands, Strands.setCounts_strands] at hz
-      rw [emit_store]
+      rw [Machine.emit_strands, OwnStep.setCounts_strands] at hz
+      rw [Machine.emit_store]
       rcases List.mem_append.mp hz with hz | hz
       · have old := others z hz ne
         exact old.keep (away _ old.stack.active.live)
       · rw [List.mem_singleton.mp hz]
         exact ⟨fun q hq => by simp at hq, safe, began⟩
-    · rw [emit_store]
+    · rw [Machine.emit_store]
       exact stack.keep (away _ stack.active.live)
   case join p =>
     simp only [applyControl] at h
@@ -2710,7 +2691,7 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
     split at h
     · rename_i m2 hc
       have he := OwnStep.share_strands hc
-      rw [reached_dest hd] at hc
+      rw [Strand.reached_nil hd] at hc
       have kept := share_preserves ordinary hc
       have stack := (ha.advance hn hb row (g := {f with point := p}) rfl rfl next).keep (kept.away _)
       cases h
@@ -2778,7 +2759,7 @@ private theorem joining_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (ow
     (h : stepStrand R.code R.env m s = .next m' eff) : Valid R m' := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have hred : ∀ d : Place, d.redirectBy ({st with steps := st.steps + 1} : Strand P).reach.redirect = d :=
-    fun d => reached_dest (st := ({st with steps := st.steps + 1} : Strand P)) hd d
+    fun d => Strand.reached_nil (st := ({st with steps := st.steps + 1} : Strand P)) hd d
   simp only [stepStrand, hend, hs, hc, hx, hp, hmode, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · cases h
@@ -2789,13 +2770,13 @@ private theorem joining_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (ow
     cases h₃
     split at h
     · rename_i m₄ h₄
-      have same := Strands.joinResults_strands _ _ _ h₄
+      have same := OwnStep.joinResults_strands _ h₄
       rw [Machine.emit_strands] at same
       have kept := results_preserve hred ids (by
         intro z hz
         rw [Machine.emit_strands] at hz
         exact (old z hz).to) h₄
-      rw [emit_store] at kept
+      rw [Machine.emit_store] at kept
       have ended (z : Strand P) (hz : z ∈ m.strands) (hi : z.id ∈ ids) : z.completed = true := by
         have found := strand?_of_nodup distinct hz
         have hw := List.find?_eq_none.mp waits z.id hi
@@ -2818,10 +2799,10 @@ private theorem joining_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (ow
       refine valid_set ?_ (goto_sound hfr ?_ (old st mem).to ?_)
       · intro z hz _
         simp only [Machine.dropActivations, Machine.emit_strands, same] at hz
-        simp only [Machine.dropActivations, emit_store]
+        simp only [Machine.dropActivations, Machine.emit_store]
         exact (old z hz).keep (away z hz)
       · simp [SafePending, hp]
-      · simp only [Machine.dropActivations, emit_store]
+      · simp only [Machine.dropActivations, Machine.emit_store]
         exact (stack.keep left).leave hn hb hj hl hxt rfl rfl hk
     · cases h
   · cases h
@@ -2837,14 +2818,14 @@ private theorem atomic_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (min
   have rest (ks : List EvKind) (z : Strand P) (hz : z ∈ (m.emit st.id ks).strands) :
       Sound R (m.emit st.id ks).store z := by
     rw [Machine.emit_strands] at hz
-    rw [emit_store]
+    rw [Machine.emit_store]
     exact old z hz
   simp only [atomicStep] at h
   split at h
   · split at h
     · cases h
       exact valid_set (fun z hz _ => rest _ z hz)
-        ⟨mine.owes, mine.to, by rw [emit_store]; exact mine.stack⟩
+        ⟨mine.owes, mine.to, by rw [Machine.emit_store]; exact mine.stack⟩
     · cases h
   · split at h
     · cases h
@@ -2853,7 +2834,7 @@ private theorem atomic_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (min
     · cases h
       refine valid_set (fun z hz _ => rest _ z hz) (goto_sound hfr ?_ mine.to ?_)
       · simp [SafePending, hp]
-      · rw [emit_store]
+      · rw [Machine.emit_store]
         have stack := mine.stack
         rw [hfr] at stack
         exact stack.leave hn hb hj hl hxt rfl rfl hk

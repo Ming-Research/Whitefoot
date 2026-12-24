@@ -113,9 +113,6 @@ private theorem key_mem (ok : Applied inv (.named id ts cs fs)) :
     have pos : d.cparams ≠ 0 := by rw [← h]; simp
     simpa [capOf, capsOf, pos] using mem
 
-private theorem cap_length (cs : List CArg) : (capArgs (capOf cs)).length = cs.length := by
-  cases cs <;> simp [capArgs, capOf]
-
 private theorem cap_scope (cs : List CArg) (a : CArg) (ha : a ∈ capArgs (capOf cs)) :
     ConstScoped cs.length a := by
   cases cs with
@@ -128,7 +125,7 @@ private theorem cap_scope (cs : List CArg) (a : CArg) (ha : a ∈ capArgs (capOf
 private theorem cap_subst (cs : List CArg) :
     (capArgs (capOf cs)).map (CArg.subst cs) = cs := by
   apply List.ext_getElem
-  · simp [cap_length]
+  · simp [PartTypes.capArgs_length]
   intro j _ hj
   cases cs with
   | nil => cases hj
@@ -150,7 +147,7 @@ private theorem key_domain (ok : Applied inv (.named id ts cs fs)) :
   refine ArgumentType.named ?_ ?_ (cap_scope cs) ?_
   · refine ⟨d, hd, by simpa using nt, ?_, by simp⟩
     rcases count with hc | ⟨rfl, form⟩
-    · exact .inl ((cap_length cs).trans hc)
+    · exact .inl ((PartTypes.capArgs_length cs).trans hc)
     · exact .inr ⟨rfl, form⟩
   · intro a ha
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
@@ -268,27 +265,6 @@ private theorem round_get (S : PlaceTable) {k : Key} (hk : k ∈ keys inv) :
   exact lookup (keys inv) (fun x =>
     { found inv S x with refused := (S.get x).refused <|> (found inv S x).refused }) k hk
 
-private theorem mem_insert (i j : Nat) (xs : List Nat) :
-    i ∈ insertSorted j xs ↔ i = j ∨ i ∈ xs := by
-  induction xs with
-  | nil => simp [insertSorted]
-  | cons x xs ih =>
-    rw [insertSorted]
-    split
-    · exact List.mem_cons
-    split
-    · subst j
-      simp
-    simp only [List.mem_cons, ih, or_left_comm]
-
-private theorem mem_union (i : Nat) (xs ys : List Nat) :
-    i ∈ unionSorted xs ys ↔ i ∈ xs ∨ i ∈ ys := by
-  unfold unionSorted
-  induction xs generalizing ys with
-  | nil => simp
-  | cons x xs ih =>
-    rw [List.foldl_cons, ih, mem_insert, List.mem_cons, or_assoc, or_left_comm]
-
 /-! ## Every fact accumulated by the iteration has a path -/
 
 private structure Sound (inv : Inventory) (t : Ty) (s : ValuePlace) (a : PlaceSum) : Prop where
@@ -325,7 +301,7 @@ private theorem Sound.join (ha : Sound inv t s a) (hb : Sound inv t s b) :
       apply ha.fault
       simpa [PlaceSum.join, e] using eq
   · intro n hn
-    exact ((mem_union n a.needs b.needs).mp hn).elim (ha.need n) (hb.need n)
+    exact ((mem_unionSorted n a.needs b.needs).mp hn).elim (ha.need n) (hb.need n)
 
 private theorem Sound.fold {α : Type} {f : α → PlaceSum} {xs : List α}
     (start : Sound inv t s a) (next : ∀ x ∈ xs, Sound inv t s (f x)) :
@@ -439,7 +415,7 @@ variable {P : Nat → ValuePlace → Prop}
 private theorem clear_join : Clear P (a.join b) ↔ Clear P a ∧ Clear P b := by
   have eq : (a.join b).refused = none ↔ a.refused = none ∧ b.refused = none := by
     cases h : a.refused <;> simp [PlaceSum.join, h]
-  simp only [Clear, eq, show (a.join b).needs = unionSorted a.needs b.needs from rfl, mem_union]
+  simp only [Clear, eq, show (a.join b).needs = unionSorted a.needs b.needs from rfl, mem_unionSorted]
   constructor
   · rintro ⟨⟨ha, hb⟩, needs⟩
     exact ⟨⟨ha, fun j p h => needs j p (.inl h)⟩, ⟨hb, fun j p h => needs j p (.inr h)⟩⟩

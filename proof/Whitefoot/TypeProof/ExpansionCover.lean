@@ -24,9 +24,6 @@ section Composition
 
 variable {start zs xs ys : List Argument} {a b : Argument}
 
-theorem substitute_kind (h : substitute xs a = some b) : b.kind = a.kind :=
-  (argumentSubstitution xs a b h).1
-
 theorem substituteList_kinds (h : substituteList xs ys = some zs) :
     zs.map Argument.kind = ys.map Argument.kind := by
   induction ys generalizing zs with
@@ -36,7 +33,7 @@ theorem substituteList_kinds (h : substituteList xs ys = some zs) :
     rfl
   | cons a ys ih =>
     obtain ⟨b, bs, hb, hbs, rfl⟩ := subst_cons h
-    rw [List.map_cons, List.map_cons, substitute_kind hb, ih hbs]
+    rw [List.map_cons, List.map_cons, Selection.substitute_kind hb, ih hbs]
 
 theorem substituteList_cons (ha : substitute xs a = some b) (h : substituteList xs ys = some zs) :
     substituteList xs (a :: ys) = some (b :: zs) := by
@@ -52,7 +49,7 @@ theorem actual_image {k : Kind} {j : Nat} (h : substituteList start zs = some xs
     simp [actual] at hit
   | cons a zs ih =>
     obtain ⟨c, cs, hc, hcs, rfl⟩ := subst_cons h
-    have same := substitute_kind hc
+    have same := Selection.substitute_kind hc
     unfold actual at hit ih ⊢
     by_cases hk : a.kind = k
     · have hk' : c.kind = k := same.trans hk
@@ -93,7 +90,7 @@ theorem constants_image (h : substituteList start zs = some xs) :
         rw [rest]
         rfl
       | _ => cases hk
-    · have hk' : b.kind ≠ .const := fun e => hk ((substitute_kind hb).symm.trans e)
+    · have hk' : b.kind ≠ .const := fun e => hk ((Selection.substitute_kind hb).symm.trans e)
       rw [constants_skip hk, constants_skip hk', rest]
 
 mutual

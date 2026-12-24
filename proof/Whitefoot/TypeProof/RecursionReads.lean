@@ -308,7 +308,7 @@ theorem lexical_callee (cx : TCtx) (pt : Point) (c : CallW) (hf : typeNamed c = 
 theorem std_onto {o : NameScope} (ko : Kept pr l3 p m o) :
     (onto (read p m).program o).p.stdRoot = o.p.stdRoot := by
   rw [ko.p_eq]
-  exact readStd p m
+  exact PartTypes.stdRoot_read p m
 
 theorem calleeW_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) {o : NameScope}
     (ko : Kept pr l3 p m o) {j : Nat} {c : CallW} (hc : (j, c) ∈ o.d.writtenCalls) :
@@ -358,36 +358,17 @@ section Discovery
 variable (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m)
   {o : NameScope} (ko : Kept pr l3 p m o)
 
-private theorem fm_congr {α β : Type} {f g : α → List β} :
-    ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.flatMap f = l.flatMap g
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, h x List.mem_cons_self,
-      fm_congr fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
 private theorem positions_eq {α β : Type} {xs : List α} {f g : Nat → α → List β}
     (h : ∀ i a, xs[i]? = some a → f i a = g i a) :
     Discovery.positions xs f = Discovery.positions xs g := by
   unfold Discovery.positions
-  apply fm_congr
+  apply flatMap_congr_mem
   intro i _
   cases hx : xs[i]? with
   | none => rfl
   | some a => exact h i a hx
 
 include look fmt sp ko
-
-omit fmt sp in
-theorem referent_onto (pt : Point) (s : Site) :
-    ∀ {w : TyW}, (∀ t ∈ w, TokCov o.f (p.view o.f) t) →
-      referentItems (onto (read p m).program o) pt s w = referentItems o pt s w
-  | .name q k :: rest, cov => by
-    simp only [referentItems, lookup_onto look ko (name_covered (cov _ List.mem_cons_self) pt s)]
-  | [], _ => rfl
-  | .run :: _, _ => rfl
-  | .prim _ :: _, _ => rfl
-  | .const _ :: _, _ => rfl
-  | .fnArg _ _ _ :: _, _ => rfl
 
 omit look fmt sp ko in
 theorem referent_sub (sc : NameScope) (pt : Point) (s : Site) :
@@ -427,7 +408,7 @@ theorem written_items_onto {pt : Point} {s : Site} {w : TyW} (cov : ∀ t ∈ w,
     Discovery.items FullArguments.read (onto (read p m).program o) pt s w =
       Discovery.items FullArguments.read o pt s w := by
   unfold Discovery.items
-  rw [referent_onto look ko pt s cov,
+  rw [referentItems_onto look ko pt s cov,
     read_onto look fmt sp ko (fun v hv t ht => cov t (referent_sub o pt s w v hv t ht))]
 
 theorem targets_onto {i : Nat} {c : CallW} (hc : (i, c) ∈ o.d.writtenCalls) :
@@ -446,7 +427,7 @@ theorem calls_onto :
       Discovery.calls FullArguments.read o := by
   unfold Discovery.calls
   rw [onto_d]
-  apply fm_congr
+  apply flatMap_congr_mem
   intro ic hic
   obtain ⟨i, c⟩ := ic
   dsimp only
@@ -457,7 +438,7 @@ theorem written_onto :
       Discovery.written FullArguments.read o := by
   unfold Discovery.written
   simp only [onto_d]
-  apply fm_congr
+  apply flatMap_congr_mem
   intro x hx
   have cov : ∀ t ∈ x.2.1, TokCov o.f (p.view o.f) t := by
     rcases List.mem_append.mp hx with hx | hx
@@ -482,9 +463,9 @@ theorem memberInputs_onto :
       Discovery.memberInputs FullArguments.read o := by
   unfold Discovery.memberInputs
   simp only [onto_d]
-  apply fm_congr
+  apply flatMap_congr_mem
   intro mem hmem
-  apply fm_congr
+  apply flatMap_congr_mem
   intro w hw
   exact written_items_onto look fmt sp ko (RawW.cov fmt ko (raw_member hmem hw))
 
@@ -530,7 +511,7 @@ theorem constructions_onto :
       Discovery.constructions FullArguments.read o := by
   unfold Discovery.constructions Discovery.constructionSites
   simp only [onto_d]
-  apply fm_congr
+  apply flatMap_congr_mem
   intro x hx
   rcases List.mem_append.mp hx with hx | hx
   · obtain ⟨⟨j, c⟩, hic, rfl⟩ := List.mem_map.mp hx
@@ -614,7 +595,7 @@ theorem rootPlaces_onto :
   | some x =>
     obtain ⟨pt, ts, s⟩ := x
     simp only [Discovery.through]
-    apply fm_congr
+    apply flatMap_congr_mem
     intro tok _
     exact tokenPlaces_onto look fmt sp ko (root_cov fmt ko hr)
 

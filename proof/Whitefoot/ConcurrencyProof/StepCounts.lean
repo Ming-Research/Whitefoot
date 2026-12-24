@@ -917,18 +917,13 @@ theorem strandTally {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId} (hr
       have t := atomics hr ok
       exact t
 
-theorem stepEvents_append {new : List Event} (tr : n.trace.toList = m.trace.toList ++ new) :
-    stepEvents m n = new := by
-  show n.trace.toList.drop m.trace.size = new
-  rw [tr, ← Array.length_toList, List.drop_left]
-
 /-- After the commit each count has advanced by its events. -/
 theorem Tally.committed (h : Tally y m n es) :
     (commit n es).shared = m.shared + (stepEvents m (commit n es)).countP Event.shared ∧
       (commit n es).hostDone = m.hostDone + (stepEvents m (commit n es)).countP Event.host ∧
       (commit n es).ends = m.ends + (stepEvents m (commit n es)).countP Event.ending := by
   obtain ⟨new, tr, f, _⟩ := h.events
-  have ev : stepEvents m (commit n es) = new := stepEvents_append tr
+  have ev : stepEvents m (commit n es) = new := ObjectPlaces.newEvents tr
   have own : Effect.inner ∉ new.flatMap fun e => effectsOf e.kind := by
     rw [f]
     exact h.own
@@ -1016,7 +1011,7 @@ theorem stepCountsFromEvents : StepCountsFromEvents := by
     simp only [stepAt] at step
     split at step
     · obtain ⟨_, tr, shared, host, ends, _⟩ := terminated hr step
-      rw [stepEvents_append tr]
+      rw [ObjectPlaces.newEvents tr]
       exact ⟨shared, host, ends⟩
     · cases step
 

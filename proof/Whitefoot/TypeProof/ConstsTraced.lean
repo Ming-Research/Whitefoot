@@ -312,34 +312,6 @@ theorem take_args : ∀ (ts : TyW) (n : Nat), SourceRecord.arguments n ts = true
       · rw [← flat]
         simp [List.flatten_append]
 
-theorem take_items : ∀ (ws : List TyW), (∀ w ∈ ws, SourceRecord.arguments 1 w = true) →
-    takeItems (ws.flatten.length + 1) ws.length ws.flatten = some (ws, []) := by
-  intro ws
-  induction ws with
-  | nil => intro _; simp [takeItems]
-  | cons w ws ih =>
-    intro h
-    have rest := ih (fun v hv => h v (List.mem_cons_of_mem _ hv))
-    have hw := h w List.mem_cons_self
-    cases w with
-    | nil => simp [SourceRecord.arguments] at hw
-    | cons t wt =>
-      have inner : SourceRecord.arguments (innerOf t) wt = true := by
-        cases t <;>
-          simp only [SourceRecord.arguments, Bool.and_eq_true, innerOf, Nat.zero_add, Bool.false_eq_true] at hw ⊢ <;>
-          exact hw.2
-      obtain ⟨subs, take, flat⟩ := take_args wt _ inner
-      have first := BindingProjection.take_more take ws.flatten
-        (more := (wt ++ ws.flatten).length + 1) (by simp only [List.length_append]; omega)
-      have others := BindingProjection.take_more rest []
-        (more := (wt ++ ws.flatten).length + 1) (by simp only [List.length_append]; omega)
-      rw [List.nil_append] at first
-      rw [List.append_nil, List.append_nil] at others
-      show takeItems ((t :: (wt ++ ws.flatten)).length + 1) (ws.length + 1) (t :: (wt ++ ws.flatten)) =
-        some ((t :: wt) :: ws, [])
-      rw [List.length_cons, take_cons, first]
-      simp only [others, flat]
-
 theorem items_args {xs : List TyW} (h : SourceRecord.items xs = true) :
     ∀ w ∈ xs, SourceRecord.arguments 1 w = true :=
   List.all_eq_true.mp h
@@ -527,11 +499,6 @@ theorem no_introduction {r : Modules.DeclRef} {items : List TyW}
     (empty : sc.d.header.generics = []) : introductionOf sc r items = none := by
   simp [introductionOf, introductions, empty, Modules.indexed]
 
-theorem scope_decl' {r : Modules.DeclRef} {d : DeclView} {src : NameScope}
-    (read : scopeOf sc r d = some src) : src.d = d := by
-  obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp read
-  rfl
-
 theorem binding_root {d : DeclView} {q : Modules.Path} {items : List TyW}
     (h : d.bindsTo = some (q, items)) :
     d.constRoots[0]? = some (none, .name q items.length :: items.flatten, d.site) := by
@@ -556,7 +523,7 @@ theorem binding_seats (fmt : SourceFormat base.p) {bsc : NameScope} {b : DeclVie
     rw [hd]
     exact binding_root h
   have app : ConstApplication bsc 0 0 none b.site .typeName target items :=
-    ⟨.name target items.length :: items.flatten, [], items.flatten, [], root, rfl, take_items items args,
+    ⟨.name target items.length :: items.flatten, [], items.flatten, [], root, rfl, ArgumentExpansion.Prefix.whole args,
       .inr ⟨rfl, rfl, .inl rfl⟩⟩
   exact app_seats app
 
@@ -666,7 +633,7 @@ theorem expansion (good : Good base) (fmt : SourceFormat base.p)
     obtain ⟨u, v⟩ := adm.record.selected
     have vb := v.scope (v.binding hq hg) hb
     have rb : Scope.RecordAt base bsc := Scope.RecordAt.follow adm.record hb vb
-    have hd : bsc.d = b := scope_decl' hb
+    have hd : bsc.d = b := scope_decl hb
     have closed : Admits base bsc (ClosedConst base.pr base.l3 base.p) :=
       closedAdmits fmt rb (.inr (by simp [hd, ht]))
     rcases List.mem_append.mp hx with ha | he
@@ -755,7 +722,7 @@ theorem root_app {xs : List TyW} {q : Modules.Path} {dom : Modules.Domain} {tok 
     (args : ∀ w ∈ xs, SourceRecord.arguments 1 w = true) :
     ∃ k0, ConstApplication sc k0 0 pt s0 dom q xs := by
   obtain ⟨k0, hk⟩ := List.mem_iff_getElem?.mp root
-  refine ⟨k0, tok :: xs.flatten, [], xs.flatten, [], hk, rfl, take_items xs args, ?_⟩
+  refine ⟨k0, tok :: xs.flatten, [], xs.flatten, [], hk, rfl, ArgumentExpansion.Prefix.whole args, ?_⟩
   rcases head with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩
   · exact .inr ⟨rfl, rfl, .inl rfl⟩
@@ -887,11 +854,6 @@ theorem fn_generic {g : Modules.Generic} (valid : SourceRecord.genericParam g = 
   unfold SourceRecord.genericParam at valid
   split at valid <;> simp_all
 
-theorem const_generic {g : Modules.Generic} (valid : SourceRecord.genericParam g = true)
-    (kind : g.kind = "const") : SourceRecord.typeTokens g.ty = true := by
-  unfold SourceRecord.genericParam at valid
-  split at valid <;> simp_all
-
 theorem values_tail {n : Nat} {t : Modules.CVTok} {ts : List Modules.CVTok}
     (h : SourceRecord.values (n + 1) (t :: ts) = true) : ∃ m, SourceRecord.values m ts = true := by
   cases t with
@@ -982,7 +944,7 @@ theorem type_seat (d : Shaped sc.d) {w : TyW} (h : (pt, w, s) ∈ sc.d.writtenTy
     have hm := (List.mem_filter.mp hg)
     have kind : g.kind = "const" := beq_iff_eq.mp hm.2
     refine seat_of_root (s0 := sc.d.site) (fun _ => ?_)
-      (.inl (const_generic (SourceRecord.generic_ok d.generics hm.1) kind)) _
+      (.inl (Resolution.generic_const_ok (SourceRecord.generic_ok d.generics hm.1) kind)) _
     simp only [Modules.DeclView.constRoots, List.mem_append]
     exact .inl (.inr (List.mem_map.mpr ⟨g, hg, rfl⟩))
   · obtain ⟨f, hf, eq⟩ := List.mem_map.mp field

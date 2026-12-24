@@ -235,10 +235,6 @@ theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : Li
 
 /-! ## Binding applications -/
 
-private theorem located (h : scopeOf sc r b = some src) : src.d = b := by
-  obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
-  rfl
-
 private theorem application {target : Modules.Path} (loc : scopeOf sc r b = some src)
     (written : b.bindsTo = some (target, ws)) (dest : BindingTarget src target dst)
     (args : Expands src none (b.sitesAt 0 0 b.site).argument ws xs)
@@ -252,7 +248,7 @@ private theorem application {target : Modules.Path} (loc : scopeOf sc r b = some
   have order : (project xs).map (some ·.kind) = interfacePositions dst.d := by
     rw [← kinds]
     simpa only [List.map_map, Function.comp_def] using congrArg (List.map some) (project_kinds no)
-  rw [located scope] at order members
+  rw [scopeOf_decl scope] at order members
   change groupTarget src none b.site target = some (.iface ir iface) at targetEq
   have run := parse.run (ws.flatten.length + 1) (Nat.lt_succ_self _) []
   rw [scan, stable_scope loc] at run

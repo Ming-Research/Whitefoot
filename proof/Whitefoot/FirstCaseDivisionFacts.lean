@@ -348,15 +348,6 @@ theorem FactsHold.plain {st : State σ} {v : SValuation} {entry now : Store}
 
 end Guard
 
-/-- A machine value that a relation reads as an integer is an integer. -/
-theorem Val.ofOwned_eq_int {v : Owned} {z : Int} (h : Val.ofOwned v = .int z) : ∃ b s, v = .int b s z := by
-  unfold Val.ofOwned at h
-  split at h
-  · simp only [Val.int.injEq] at h
-    subst h
-    exact ⟨_, _, rfl⟩
-  · contradiction
-
 /-- A comparison with an integer literal on its right that holds compares
 an integer value. -/
 theorem evalRel_cmp_lit_right {σ : RelSetting} {f : RelFrame σ} {op : Cmp} {a : Term} {bits : Nat}
@@ -406,7 +397,7 @@ theorem evalVal_name_firstCase {f : RelFrame firstCaseStateSetting.toRelSetting}
     cases hh : e.held with
     | owned v =>
       simp only [hh, Option.some.injEq] at h
-      obtain ⟨b, s, hv⟩ := Val.ofOwned_eq_int h
+      obtain ⟨b, s, hv⟩ := rel_ofOwned_int h
       exact ⟨b, s, by rw [hv]⟩
     | ref _ => simp [hh] at h
     | range _ _ => simp [hh] at h

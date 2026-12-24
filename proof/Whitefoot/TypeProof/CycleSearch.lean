@@ -78,13 +78,6 @@ theorem zipIdx_map {α β γ : Type} (g : α → β) (F : α × Nat → γ) (G :
       have e := h b (i + 1) (by simpa using hb)
       rwa [show n + (i + 1) = n + 1 + i by omega] at e)]
 
-theorem head_mem {α : Type} {l : List α} {a : α} (h : l.head? = some a) : a ∈ l := by
-  cases l with
-  | nil => cases h
-  | cons x xs =>
-    cases h
-    exact List.mem_cons_self
-
 theorem split_last {α : Type} : ∀ {l : List α}, l ≠ [] → ∃ pre a, l = pre ++ [a]
   | [], h => absurd rfl h
   | [a], _ => ⟨[], a, rfl⟩
@@ -676,7 +669,7 @@ theorem block_parts {id : DeclId} {f : Field} {r : Block} (h : fieldBlock inv id
     ∃ x us ds gs, r.application = .named x us ds gs ∧ r.application ∈ f.ty.withArgs ∧
       r.arg ∈ badArgs us ds gs ∧ route inv x id = some r.back := by
   unfold fieldBlock at h
-  obtain ⟨u, hu, hr⟩ := List.mem_flatMap.mp (head_mem h)
+  obtain ⟨u, hu, hr⟩ := List.mem_flatMap.mp (List.mem_of_head? h)
   cases u with
   | named x us ds gs =>
     obtain ⟨a, ha, he⟩ := List.mem_filterMap.mp hr

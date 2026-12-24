@@ -58,18 +58,6 @@ structure Local (act : ActId) (s u : Store) : Prop where
 
 variable {P : Type}
 
-/-- A lifecycle write that succeeds puts at a place of no constant. -/
-theorem written_fixed {m1 m2 : Machine P} {s : StrandId} {holding : List ObjId} {d : Place} {v : Held}
-    (h : lifecycleWrite m1 s holding d v = .ok m2) : ∀ c, d.root ≠ .constant c := by
-  simp only [lifecycleWrite] at h
-  split at h
-  · rename_i _ defined _
-    intro c eq
-    have no : d.root.isConstant = false := ConstantsKept.Access.defined_not_constant defined (by simp)
-    rw [eq] at no
-    cases no
-  · cases h
-
 theorem written_local {m1 m2 : Machine P} {s : StrandId} {holding : List ObjId} {act : ActId} {x : String}
     {v : Owned} (h : lifecycleWrite m1 s holding (Place.binding act x) (.owned v) = .ok m2) :
     Local act m1.store m2.store := by
@@ -99,7 +87,7 @@ theorem last_return {env : Env} {m1 m2 : Machine P} {st : Strand P} {f : Frame P
   all_goals first
     | (cases h; done)
     | (cases h
-       rw [emit_ended] at live
+       rw [Machine.emit_ended] at live
        cases live
        done)
     | (rename_i wrote
@@ -152,7 +140,7 @@ theorem return_store {env : Env} {m1 m2 : Machine P} {st : Strand P} {f g : Fram
       cases wrote
       have put := StoreSame.lifecycleWrite_put written
       rw [base] at put
-      exact .inr ⟨d, v, List.mem_cons_self, written_fixed written, put⟩
+      exact .inr ⟨d, v, List.mem_cons_self, EntryKeys.write_root written, put⟩
     · cases wrote
 
 /-! ## What the callers of a returning frame name -/
@@ -288,12 +276,12 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   intro C P Ty _ _ R m m' s st f callers store evs r hfrom hp hm hfr hres ended
   suffices all : R.AllShare m' from all ended
   have reach := hfrom.1
-  have live := live_of hfrom
+  have live := Realized.StepFrom.live hfrom
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
-  have run := running_of hfrom hp hm hfr
+  have run := Realized.StepFrom.running hfrom hp hm hfr
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := ExitOthers.strand_id hs
+  have sid : st.id = s := Lineage.foundId hs
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach live hs).1
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have fid : f.act.1 = s := (ExitHistory.frame_ids reach live mem f top).trans sid

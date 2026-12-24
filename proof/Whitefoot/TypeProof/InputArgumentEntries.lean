@@ -11,7 +11,7 @@ path's own lookup agrees and finds a kept declaration. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef Site WTok)
-open InputInventory (flatMap_congr')
+open InputInventory (EntryChange.flatMap_agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 variable {u0 : Modules.BoundUnit}
@@ -143,37 +143,6 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
     all_goals rfl
 
 /-! ## Raw function arguments -/
-
-theorem rawIn_rest {pt0 : Point} {s0 : Site} {pt : Point} {s : Site} {q : Modules.Path} {k a : Nat}
-    {rest : Modules.TyW} : ∀ {w : Modules.TyW},
-    (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 w → ∀ t ∈ rest, t ∈ w
-  | [], h => by simp [rawIn] at h
-  | tok :: ws, h => by
-    cases tok with
-    | fnArg q' k' a' =>
-      have h' : (pt, s, q, k, a, rest) ∈ (pt0, s0, q', k', a', ws) :: rawIn pt0 s0 ws := h
-      rcases List.mem_cons.mp h' with e | h'
-      · simp only [Prod.mk.injEq] at e
-        obtain ⟨_, _, rfl, rfl, rfl, rfl⟩ := e
-        exact fun t ht => List.mem_cons_of_mem _ ht
-      · exact fun t ht => List.mem_cons_of_mem _ (rawIn_rest h' t ht)
-    | name q' k' =>
-      have h' : (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 ws := h
-      exact fun t ht => List.mem_cons_of_mem _ (rawIn_rest h' t ht)
-    | _ =>
-      have h' : (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 ws := h
-      exact fun t ht => List.mem_cons_of_mem _ (rawIn_rest h' t ht)
-
-/-- The tokens after a raw function argument are covered. -/
-theorem raw_rest_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
-    {s : Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
-    (hx : (pt, s, q, k, a, rest) ∈ rawTokens sc.d) : ∀ t ∈ rest, TokCov sc.f (p.view sc.f) t := by
-  unfold rawTokens at hx
-  obtain ⟨⟨i, pt', s', q', k', a', rest'⟩, hi, e⟩ := List.mem_map.mp hx
-  simp only [Prod.mk.injEq] at e
-  obtain ⟨_, _, rfl, rfl, rfl, rfl⟩ := e
-  obtain ⟨⟨pt0, w, s0⟩, hw, hin⟩ := List.mem_flatMap.mp (List.of_mem_zip hi).2
-  exact fun t ht => kept_items fmt h pt0 w s0 hw t (rawIn_rest hin t ht)
 
 theorem rawArgFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
     {site : Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}

@@ -794,7 +794,7 @@ private theorem copied {c : Ctx Ty} {val : Valuation} {entry store : Store} {act
 
 omit [DecidableEq Ty] in
 /-- An access of a step is at a place one of its node's locations selects. -/
-private theorem matched_static {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
+theorem matched_static {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dests : List Place} :
     ∀ {accs : List Access} {statics : List (SAccess Ty)} {before : Nat → Option Store},
       accessesMatch tc val entry before act dests accs statics = true → ∀ acc ∈ accs,
@@ -961,7 +961,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
         obtain ⟨a, x, eq, tg, keys, strict⟩ := refs _ _ (ov_root?_mem lookup) ts hv
         obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
         rw [← hbase]
-        exact ⟨f.act, y, hr, tg, keys, fun _ => strict (by simp [Creation.argument_name])⟩
+        exact ⟨f.act, y, hr, tg, keys, fun _ => strict (by simp [SelfTransfer.TransferRow.arg_name])⟩
       · obtain ⟨y, _, _, _, hr⟩ := atomicBindMatches_root atm
         exact ⟨f.act, y, hr, atomic_targets atm⟩
 
@@ -1350,14 +1350,6 @@ private theorem inv_start [Code C P] (c : C) : Inv (Machine.start c : Machine P)
 
 /-! ## Steps outside the row -/
 
-private theorem setStrand_store (m : Machine P) (st : Strand P) : (m.setStrand st).store = m.store := rfl
-
-private theorem setCounts_store (m : Machine P) (o : StrandId) (k : Counts) :
-    (m.setCounts o k).store = m.store := rfl
-
-private theorem setStrand_counts (m : Machine P) (st : Strand P) (o : StrandId) :
-    (m.setStrand st).counts o = m.counts o := rfl
-
 /-- Store changes in the machine controls that cannot install a reference.
 Both stack order and the selection at an earlier call survive them. -/
 inductive Plain (s : Store) : Store → Prop where
@@ -1430,7 +1422,7 @@ private theorem Filled.pairs {sid : StrandId} {holding : List ObjId} :
       exact ih (fun q hq => hv q (List.mem_cons_of_mem _ hq))
         (h.lifecycle h1 (hv (p, v) List.mem_cons_self)) hw
 
-private theorem owned_pairs {xs : List Place} {ys : List Owned} :
+theorem owned_pairs {xs : List Place} {ys : List Owned} :
     ∀ q ∈ xs.zip (ys.map Held.owned), q.2.targets = none := by
   intro q hq
   obtain ⟨_, hy⟩ := List.of_mem_zip hq
@@ -1594,7 +1586,7 @@ theorem joining_filled [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : S
     split at h
     · rename_i m₄ h₄
       cases h
-      simp only [setStrand_store, Machine.dropActivations, Machine.emit_store]
+      simp only [Machine.setStrand_store, Machine.dropActivations, Machine.emit_store]
       refine Filled.drops ?_
       simp only [reduceCells] at h₃
       cases h₃
@@ -1623,7 +1615,7 @@ theorem atomic_store [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : Str
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; simp only [setStrand_store, Machine.emit_store])
+    | (cases h; simp only [Machine.setStrand_store, Machine.emit_store])
 
 /-- A return writes only owned results, after dropping its activation. -/
 theorem ret_filled {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
@@ -1637,10 +1629,10 @@ theorem ret_filled {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame 
     all_goals first
       | (cases h; done)
       | (cases h; simpa only [Machine.emit_store] using refs)
-      | (rename_i hw; cases h; simp only [setStrand_store]; exact Filled.lifecycle refs hw rfl)
+      | (rename_i hw; cases h; simp only [Machine.setStrand_store]; exact Filled.lifecycle refs hw rfl)
       | (cases h; exact refs)
       | (cases h
-         simp only [setStrand_store, Machine.lastReturn_store]
+         simp only [Machine.setStrand_store, Machine.lastReturn_store]
          split
          · exact refs
          · exact refs.drop (List.mem_singleton_self _))
@@ -1651,7 +1643,7 @@ theorem ret_filled {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame 
       | (cases h; done)
       | (cases h; simpa only [Machine.emit_store] using refs)
       | (cases h
-         simp only [setStrand_store]
+         simp only [Machine.setStrand_store]
          refine Filled.pairs (fun q hq => ?_) ?_ ‹writePairs _ _ _ _ = .ok _›
          · first
              | exact owned_pairs q hq
@@ -1700,7 +1692,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     split at hc
     · cases hc
       refine ⟨?_, ?_⟩
-      · simp only [setStrand_store]
+      · simp only [Machine.setStrand_store]
         split
         · exact refs
         · simpa only [Machine.emit_store] using refs
@@ -1716,12 +1708,12 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     cases hc
     have hpush : (∀ z ∈ args, Bounded f.act z.2) ∧ ∀ d ∈ dests, Before f.act d.root := push
     refine ⟨?_, ?_⟩
-    · simp only [setStrand_store, setCounts_store, Machine.emit_store]
+    · simp only [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
       exact refs.bind _ args fun z hz _ ht =>
         Targets.passed (support := z.2.support) ((selected_iff (a := f.act) ht).mp (hpush.1 z hz).1)
           (hpush.1 z hz).2 ho.symm top z.1
     · rw [Strands.setStrand_strands]
-      refine stacks_set (by simp only [Strands.setCounts_strands, Machine.emit_strands, hM1s]) old
+      refine stacks_set (by simp only [OwnStep.setCounts_strands, Machine.emit_strands, hM1s]) old
         ⟨⟨rfl, fun d hd' => (hpush.2 d hd').below ho.symm top, ?_, ho, hd, below, rest⟩, ?_,
           sx'.result⟩
       · intro k hk
@@ -1731,7 +1723,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
           exact ⟨e1.trans ho.symm, Nat.lt_trans l1 top⟩
       · intro k hk
         rcases List.mem_cons.mp hk with rfl | hk
-        · simp only [setStrand_counts, StepWalk.counts_setCounts] <;> omega
+        · simp only [Machine.setStrand_counts, StepWalk.counts_setCounts] <;> omega
         · rcases List.mem_cons.mp hk with rfl | hk
           · exact sx'.counted f (by rw [hx]; exact List.mem_cons_self)
           · exact sx'.counted k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
@@ -1756,11 +1748,11 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     · rename_i mc he
       cases hc
       refine ⟨?_, ?_⟩
-      · simp only [setStrand_store, setCounts_store]
+      · simp only [Machine.setStrand_store, Machine.setCounts_store]
         exact (refs.set _ (some (.owned value))
           (fun v e ts ht => by cases e; simp [Held.targets] at ht)).put_plain
           (create_ok_store he) (fun w e => by cases e; rfl)
-      · rw [Strands.setStrand_strands, Strands.setCounts_strands, create_strands he]
+      · rw [Strands.setStrand_strands, OwnStep.setCounts_strands, create_strands he]
         exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
     · cases hc
   case start entry args dest next walk =>
@@ -1768,7 +1760,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     cases hc
     have hpush : ∀ z ∈ args, z.2.targets = none := push
     refine ⟨?_, ?_⟩
-    · simp only [setStrand_store, Machine.emit_store, setCounts_store]
+    · simp only [Machine.setStrand_store, Machine.emit_store, Machine.setCounts_store]
       refine refs.bind _ args ?_
       intro z hz ts ht
       rw [hpush z hz] at ht
@@ -1779,7 +1771,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
       show Stack _ (if z.id == _ then _ else z)
       split
       · exact sx'.top hx rfl rfl rfl rfl rfl
-      · simp only [Machine.emit_strands, Strands.setCounts_strands, hM1s, List.mem_append,
+      · simp only [Machine.emit_strands, OwnStep.setCounts_strands, hM1s, List.mem_append,
           List.mem_singleton] at hz
         rcases hz with hz | rfl
         · exact old z hz
@@ -1808,7 +1800,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     split at hc
     · rename_i m₃ he
       cases hc
-      refine ⟨by simp only [setStrand_store]; exact refs.after (Plain.share .refl he), ?_⟩
+      refine ⟨by simp only [Machine.setStrand_store]; exact refs.after (Plain.share .refl he), ?_⟩
       rw [Strands.setStrand_strands, OwnStep.share_strands he]
       exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
     · cases hc
@@ -1819,7 +1811,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     · split at hc
       · rename_i m₃ he
         cases hc
-        refine ⟨by simp only [setStrand_store]; rw [begin_store he]; exact refs, ?_⟩
+        refine ⟨by simp only [Machine.setStrand_store]; rw [begin_store he]; exact refs, ?_⟩
         rw [Strands.setStrand_strands, OwnStep.begin_strands he]
         exact stacks_set hM1s old (sx'.congr rfl rfl)
       · cases hc
@@ -1828,7 +1820,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     split at hc
     · rename_i m₃ pend he
       cases hc
-      refine ⟨by simp only [setStrand_store]; rw [complete_store _ he]; exact refs, ?_⟩
+      refine ⟨by simp only [Machine.setStrand_store]; rw [complete_store _ he]; exact refs, ?_⟩
       rw [Strands.setStrand_strands, OwnStep.complete_strands _ he]
       exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
     · cases hc
@@ -1861,7 +1853,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨by simp only [setStrand_store]; exact inv.1.after (Plain.release .refl hr), ?_⟩
+        refine ⟨by simp only [Machine.setStrand_store]; exact inv.1.after (Plain.release .refl hr), ?_⟩
         rw [Strands.setStrand_strands]
         exact stacks_set (release_strands hr) old (stk'.congr rfl rfl)
     | endOfLife o recv =>
@@ -1871,7 +1863,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨by simp only [setStrand_store]; exact inv.1.after (inv.1.life hr), ?_⟩
+        refine ⟨by simp only [Machine.setStrand_store]; exact inv.1.after (inv.1.life hr), ?_⟩
         rw [Strands.setStrand_strands]
         exact stacks_set (endOfLife_strands hr) old (stk'.congr rfl rfl)
     | drop act =>
@@ -1880,7 +1872,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       · cases hu
       · cases hu
         refine ⟨?_, ?_⟩
-        · simp only [setStrand_store, Machine.dropActivation_store, Machine.emit_store]
+        · simp only [Machine.setStrand_store, Machine.dropActivation_store, Machine.emit_store]
           exact inv.1.drop act
         · rw [Strands.setStrand_strands]
           exact stacks_set (by rw [Machine.dropActivation_strands, Machine.emit_strands]) old
@@ -2024,7 +2016,7 @@ theorem parameterRoots {m : Machine P} (h : R.Reached m) (act : ActId) (b : Body
   have special : (isEntryName name || isArgName name) = true := by
     rcases List.mem_cons.mp hn with rfl | hn
     · simp [ov_isEntryName]
-    · rw [List.mem_singleton.mp hn, Creation.argument_name, Bool.or_true]
+    · rw [List.mem_singleton.mp hn, SelfTransfer.TransferRow.arg_name, Bool.or_true]
   obtain ⟨places, sup⟩ := lim.2.2 special
   have roots := lim.roots
   have apart : ∀ q, outsideAct act q = true → ∀ z, q.root ≠ .binding act z := by
@@ -2124,5 +2116,19 @@ end StackOrder
 theorem waitingStackOrder : WaitingStackOrder := by
   intro C P Ty _ _ R m h
   exact ⟨fun _ mem => StackOrder.atStrand h mem, fun _ _ _ _ _ _ => StackOrder.afterRow h⟩
+
+theorem edges_of_formed {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+    {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
+    b.edgesFormed = true := by
+  simp only [programFormed, Bool.and_eq_true] at hf
+  exact List.all_eq_true.mp hf.1.1.1.2 b (List.mem_of_getElem? hb)
+
+theorem closed_of_formed {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+    {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
+    b.atomicsClosed = true := by
+  simp only [programFormed, Bool.and_eq_true] at hf
+  have shape := List.all_eq_true.mp hf.2.2 b (List.mem_of_getElem? hb)
+  simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
+  exact shape.1.2
 
 end Kernel

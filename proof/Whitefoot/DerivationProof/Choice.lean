@@ -167,20 +167,11 @@ theorem filter_single {α : Type} (p : α → Bool) (x : α) :
 
 /-! ## Expressions -/
 
-theorem foldl_keys (P : Atom → Prop) :
-    ∀ (q l : List (Atom × Int)), (∀ u ∈ l, P u.1) → (∀ u ∈ q, P u.1) →
-      ∀ t ∈ q.foldl (fun acc t => Affine.addTerm acc t.1 t.2) l, P t.1
-  | [], _, hl, _ => hl
-  | u :: q, l, hl, hq => by
-    rw [List.foldl_cons]
-    exact foldl_keys P q _ (Affine.addTerm_keys P l u.1 u.2 (hq u List.mem_cons_self) hl)
-      (fun v hv => hq v (List.mem_cons_of_mem _ hv))
-
 theorem atoms_add (p q : Affine) : ∀ a ∈ (Affine.add p q).atoms, a ∈ p.atoms ∨ a ∈ q.atoms := by
   intro a ha
   unfold Affine.atoms at ha
   obtain ⟨t, ht, rfl⟩ := List.mem_map.1 ha
-  exact foldl_keys (fun x => x ∈ p.atoms ∨ x ∈ q.atoms) q.coeffs p.coeffs
+  exact foldl_addTerm_keys (fun x => x ∈ p.atoms ∨ x ∈ q.atoms) q.coeffs p.coeffs
     (fun u hu => Or.inl (List.mem_map_of_mem hu)) (fun u hu => Or.inr (List.mem_map_of_mem hu)) t ht
 
 theorem atoms_scale (k : Int) (p : Affine) : ∀ a ∈ (Affine.scale k p).atoms, a ∈ p.atoms := by
@@ -978,7 +969,7 @@ theorem settle_tracks_lt (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (h
     try dsimp only
     rcases hbel : below Branch.measure (c.assertPass (c.probePass b)) b with _ | ⟨b'', hlt⟩
     · exact h'
-    · have he : b'' = c.assertPass (c.probePass b) := Decide.below_val hbel
+    · have he : b'' = c.assertPass (c.probePass b) := below_val hbel
       subst he
       exact settle_tracks_lt H hR n _ (by omega) h'
 
@@ -1042,9 +1033,6 @@ structure Still (c : Ctx) (near : Atom → Bool) (acc : Branch) (todo : List Cho
   near : ∀ ch ∈ todo, (ch.atom :: ch.names).any near = true →
     (∀ cs ∈ ch.cases, c.contra (acc.lits ++ cs) = false) ∧ ∀ y, ch.cases ≠ [y]
 
-theorem length_filter_le' {α : Type} (p : α → Bool) (l : List α) : (l.filter p).length ≤ l.length :=
-  List.length_filter_le p l
-
 theorem probeEach_still (c : Ctx) (near : Atom → Bool) :
     ∀ (n : Nat) (acc : Branch) (todo : List Choice), todo.length < n →
       (c.probeEach near acc todo).measure ≤ acc.measure + tsum todo ∧
@@ -1083,7 +1071,7 @@ theorem probeEach_still (c : Ctx) (near : Atom → Bool) :
           simp only [measure_eq, tsum_append, tsum_single]
           omega
         rw [hm] at ih1 ih2
-        have hle := length_filter_le' (fun x => !c.contra (acc.lits ++ x)) ch.cases
+        have hle := List.length_filter_le (fun x => !c.contra (acc.lits ++ x)) ch.cases
         refine ⟨by omega, fun heq => ?_⟩
         have hall : (ch.cases.filter (fun x => !c.contra (acc.lits ++ x))).length = ch.cases.length := by
           omega
@@ -1249,7 +1237,7 @@ theorem settle_settled_lt (c : Ctx) :
         exact pn ch ((pc ch).1 hch) hnear
       · rw [al]
         exact an i ((ap i).1 hi)
-    · have he : b'' = c.assertPass (c.probePass b) := Decide.below_val hbel
+    · have he : b'' = c.assertPass (c.probePass b) := below_val hbel
       subst he
       exact settle_settled_lt c n _ (by omega)
 
@@ -2001,7 +1989,7 @@ theorem reflect_settle_lt (H : Prem) {c c' : Ctx} (hA : Alike c c') {Q : Lit →
     try dsimp only
     rcases hbel : below Branch.measure (c'.assertPass (c'.probePass b)) b with _ | ⟨b'', hlt⟩
     · exact hab
-    · have he : b'' = c'.assertPass (c'.probePass b) := Decide.below_val hbel
+    · have he : b'' = c'.assertPass (c'.probePass b) := below_val hbel
       subst he
       have hrec := reflect_settle_lt H hA hL n _ (by omega) (fun l hl => by
           rcases hab l hl with h1 | h1
@@ -2080,7 +2068,7 @@ theorem any_congr' {α : Type} {p q : α → Bool} : ∀ {l : List α}, (∀ x �
 /-- The atoms of a difference of two reads' subscripts are their paths'. -/
 theorem subDiffs_atoms {r r' : Read} {d : Affine} (hd : d ∈ subDiffs r r') :
     ∀ a ∈ d.atoms, a ∈ pathAtoms r.path ++ pathAtoms r'.path := by
-  obtain ⟨a, b, hab, rfl⟩ := TheoryProof.mem_stepDiffs (p := r.path) (q := r'.path) hd
+  obtain ⟨a, b, hab, rfl⟩ := SolveProof.mem_stepDiffs (p := r.path) (q := r'.path) hd
   have hz := List.of_mem_zip hab
   exact atoms_sub_in (fun x hx => List.mem_append_left _ (TheoryProof.mem_pathAtoms hz.1 hx))
     (fun x hx => List.mem_append_right _ (TheoryProof.mem_pathAtoms hz.2 hx))

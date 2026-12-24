@@ -130,11 +130,6 @@ theorem storeChange : StoreChangeKeepsCovered := by
 
 /-! ## Places -/
 
-theorem covers_iff {p q : Place} : p.covers q = true ↔ q.root = p.root ∧ p.path <+: q.path := by
-  simp [Place.covers, List.isPrefixOf_iff_prefix]
-
-theorem covers_self (p : Place) : p.covers p = true := covers_iff.2 ⟨rfl, List.prefix_refl _⟩
-
 theorem overlaps_comm (p q : Place) : p.overlaps q = q.overlaps p := by
   unfold Place.overlaps
   exact Bool.or_comm _ _
@@ -146,17 +141,17 @@ theorem apart_of_covers {p q z : Place} (ha : q.overlaps p = false) (hz : q.cove
   | false => rfl
   | true =>
     exfalso
-    obtain ⟨hr, hp⟩ := covers_iff.1 hz
+    obtain ⟨hr, hp⟩ := ov_covers_iff.1 hz
     have h : q.overlaps p = true := by
       unfold Place.overlaps at ho ⊢
       rw [Bool.or_eq_true] at ho ⊢
       rcases ho with ho | ho
-      · obtain ⟨hr', hp'⟩ := covers_iff.1 ho
+      · obtain ⟨hr', hp'⟩ := ov_covers_iff.1 ho
         rcases List.prefix_or_prefix_of_prefix hp hp' with h | h
-        · exact Or.inl (covers_iff.2 ⟨hr'.symm.trans hr, h⟩)
-        · exact Or.inr (covers_iff.2 ⟨hr.symm.trans hr', h⟩)
-      · obtain ⟨hr', hp'⟩ := covers_iff.1 ho
-        exact Or.inl (covers_iff.2 ⟨hr'.trans hr, hp.trans hp'⟩)
+        · exact Or.inl (ov_covers_iff.2 ⟨hr'.symm.trans hr, h⟩)
+        · exact Or.inr (ov_covers_iff.2 ⟨hr.symm.trans hr', h⟩)
+      · obtain ⟨hr', hp'⟩ := ov_covers_iff.1 ho
+        exact Or.inl (ov_covers_iff.2 ⟨hr'.trans hr, hp.trans hp'⟩)
     rw [ha] at h
     cases h
 
@@ -188,7 +183,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at ht
     have hq : p = q := ht.1.2
     subst hq
-    simp only [captureContents, ownedAt, hz p (covers_self p)]
+    simp only [captureContents, ownedAt, hz p (ov_covers_refl p)]
   | range b es =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at ht
     have hb : p = b := ht.1.1.2
@@ -222,7 +217,7 @@ theorem readsKept_off {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} (hc
   cases hp'
   unfold RootAgreement at hag
   cases hf : st.formal? r.1 with
-  | none => exact hz p (covers_self p)
+  | none => exact hz p (ov_covers_refl p)
   | some d =>
     simp only [hf] at hag
     intro h ty hcap hty
@@ -247,7 +242,7 @@ theorem readsKept_storeRoot {st : State σ} {a a' : ArrivalAt σ} {v : SValuatio
   have hq' := (Bool.and_eq_true_iff.1 h).1
   rw [hq] at hq'
   have hne : (q.root != r) = true := hq'
-  rw [(covers_iff.1 hz).1]
+  rw [(ov_covers_iff.1 hz).1]
   simpa using hne
 
 /-! ## A put and the shape above it -/
@@ -302,7 +297,7 @@ theorem shape_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h 
       unfold Place.overlaps at ho
       rw [hc, Bool.false_or] at ho
       exact ho
-    obtain ⟨hr, tail, ht⟩ := covers_iff.1 hz
+    obtain ⟨hr, tail, ht⟩ := ov_covers_iff.1 hz
     obtain ⟨pr, pp⟩ := p
     obtain ⟨zr, zp⟩ := z
     change pr = zr at hr
@@ -312,7 +307,7 @@ theorem shape_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h 
     cases tail with
     | nil =>
       exfalso
-      have hcov : (Place.mk pr (zp ++ [])).covers ⟨pr, zp⟩ = true := covers_iff.2 ⟨rfl, by simp⟩
+      have hcov : (Place.mk pr (zp ++ [])).covers ⟨pr, zp⟩ = true := ov_covers_iff.2 ⟨rfl, by simp⟩
       rw [hc] at hcov
       cases hcov
     | cons i rest =>
@@ -528,8 +523,8 @@ theorem covers_of_partsApart {p : Place} {vp : Path} {z : Place} {l : List Obser
   cases hc : p.covers z with
   | false => rfl
   | true =>
-    obtain ⟨hr, hp⟩ := covers_iff.1 hc
-    have : p.covers ⟨z.root, z.path ++ s⟩ = true := covers_iff.2 ⟨hr, hp.trans (List.prefix_append _ _)⟩
+    obtain ⟨hr, hp⟩ := ov_covers_iff.1 hc
+    have : p.covers ⟨z.root, z.path ++ s⟩ = true := ov_covers_iff.2 ⟨hr, hp.trans (List.prefix_append _ _)⟩
     rw [h'] at this
     cases this
 
@@ -1012,9 +1007,9 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
           cases hcq : p.covers q' with
           | false => rfl
           | true =>
-            obtain ⟨hr1, hpre⟩ := covers_iff.1 hcq
+            obtain ⟨hr1, hpre⟩ := ov_covers_iff.1 hcq
             have h3 : p.covers ⟨q'.root, q'.path ++ part.path⟩ = true :=
-              covers_iff.2 ⟨hr1, hpre.trans (List.prefix_append _ _)⟩
+              ov_covers_iff.2 ⟨hr1, hpre.trans (List.prefix_append _ _)⟩
             rw [hcov] at h3
             cases h3
         exact ⟨(inRange_put hw hz0 ty).1, fun ty' => (inRange_put hw hz0 ty').2⟩
@@ -1691,14 +1686,6 @@ theorem read_madeByTransfer (ver : String) (p : SPath) : State.madeByTransfer (v
   rw [hs]
   simp
 
-theorem read_ne_entry (ver : String) (p : SPath) (x : String) : versionReadName ver p ≠ entryVerName x := by
-  intro he
-  have h := congrArg String.toList he
-  unfold versionReadName entryVerName at h
-  rw [String.toList_append, String.toList_append, String.toList_append,
-    show "v ".toList = ['v', ' '] by decide, show "entry ".toList = ['e', 'n', 't', 'r', 'y', ' '] by decide] at h
-  exact absurd (List.cons.inj h).1 (by decide)
-
 theorem typed_of_storeTyped {st : State σ} {a : ArrivalAt σ} (hs : StoreTyped σ st a) {r ver : String}
     (hm : (r, ver) ∈ st.roots) (hf : st.formal? r = none) {p : Place} (hp : a.place r = some p) {h : Held}
     {ty : σ.Ty} (hg : a.store.get? p = some h) (ht : st.tyOf ver = some ty) : typedHeld σ h ty = true := by
@@ -2000,7 +1987,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     · cases hl : s1.known.lookup root with
       | none => rfl
       | some d =>
-        have hmem := mem_of_lookup _ hl
+        have hmem := RelSubst.mem_of_lookup hl
         have hb := (List.mem_filter.1 (show (root, d) ∈ List.filter (·.1 != root) _ from hmem)).2
         simp at hb
   have hsub1 : ∀ n ∈ s1.nodes, ver ∉ n.reads := by
@@ -2070,7 +2057,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     intro n hn
     rw [hnodes] at hn
     rcases List.mem_cons.1 hn with rfl | hn
-    · exact Or.inr (read_ne_entry ver [])
+    · exact Or.inr (Extend.versionReadName_ne_entry ver [])
     · rcases List.mem_cons.1 hn with rfl | hn
       · exact Or.inr (fresh_ne_entry hver)
       · exact Or.inl hn

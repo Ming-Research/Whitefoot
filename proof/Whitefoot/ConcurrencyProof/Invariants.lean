@@ -150,7 +150,7 @@ theorem Tree.step {src : StepSource} (tree : Tree u) (reach : Reaches c env (Mac
         split
         · rename_i f _ frames
           exact ((valid.strands x xmem).2 f (by rw [frames]; exact List.mem_cons_self)).2
-        · exact Ordinary.prefixSelf _
+        · exact Lineage.self _
       have here : st.starter = x.id := starter.trans follows.same.id
       refine ⟨X, ?_, unfinished, pending, joins, within, readOnly, redirect, ?_, ?_⟩
       · rw [here, Ordinary.idOf look]
@@ -187,7 +187,7 @@ theorem Tree.holder (tree : Tree u) : ∀ (n : Nat) (st : Strand P), st.id.lengt
         obtain ⟨z, hz, own, pre⟩ := Tree.holder tree n p (by rw [id]; omega)
           (List.mem_of_find?_eq_some link.look) link.active o through
         exact ⟨z, hz, own, ov_prefix_trans pre (id ▸ link.pre)⟩
-    · exact ⟨st, mem, held, Ordinary.prefixSelf _⟩
+    · exact ⟨st, mem, held, Lineage.self _⟩
 
 /-! ## References at an ended machine -/
 
@@ -248,7 +248,7 @@ theorem endKeeps {src : StepSource} (step : stepAt c env u src = some m) (runnin
       · cases control
       · cases control
         refine ⟨?_, ?_⟩
-        · rw [Strands.setCounts_strands, Machine.emit_strands]
+        · rw [OwnStep.setCounts_strands, Machine.emit_strands]
           exact strands
         · show (Machine.emit _ _ _).store = store
           rw [Machine.emit_store]

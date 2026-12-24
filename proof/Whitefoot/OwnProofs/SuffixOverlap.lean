@@ -160,13 +160,6 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
       subst x
       simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
 
-omit [DecidableEq Ty] in
-theorem ov_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
-    ss.foldl (ovStep tc val st) none = none := by
-  induction ss with
-  | nil => rfl
-  | cons _ _ ih => exact ih
-
 /-- A successful walk has the computed depth for its actual starting kind.
 A range preserves its base through a re-slice, even one with no elements. -/
 theorem ov_suffixDepth (hwf : rangesWellFormed st = true) (hs : SibsO (some sel))
@@ -181,7 +174,7 @@ theorem ov_suffixDepth (hwf : rangesWellFormed st = true) (hs : SibsO (some sel)
     rw [List.foldl_cons] at he
     cases hstep : ovStep tc val st (some sel) a with
     | none =>
-      rw [hstep, ov_none] at he
+      rw [hstep, ovStep_foldl_none] at he
       contradiction
     | some z =>
       rw [hstep] at he

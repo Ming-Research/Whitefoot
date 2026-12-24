@@ -56,7 +56,7 @@ theorem rowObject {o : ObjId} {ob : Obj} (look : m.obj? o = some ob) :
 theorem rowLogs (record : m.record = true) : Logs m (rowMachine m s store evs) := by
   unfold ReplaySteps.rowMachine
   refine ⟨by rw [Machine.noteClaims_record, Machine.emit_record], ?_⟩
-  exact ⟨_, (congrArg Array.toList (PlaceFrame.trace_note _ _)).trans
+  exact ⟨_, (congrArg Array.toList (SelfTransfer.TransferRow.trace_note _ _)).trans
     (PlaceFrame.emit_trace { m with store } s _ record)⟩
 
 /-- A place whose write the strand is admitted needs no handle. -/
@@ -92,16 +92,6 @@ theorem controlAfter {m n u v : Machine P} {st t s' t' : Strand P} (h : MemberCo
       rw [list] at hp
       obtain rfl : x = p := by simpa using hp
       exact owedT x (by rw [list]; exact List.mem_cons_self)
-
-/-- An actual strand that owes nothing leaves the isolated one owing nothing. -/
-theorem idle {m n : Machine P} {st t : Strand P} (h : MemberControl m n st t)
-    (empty : st.pending = []) : t.pending = [] := by
-  obtain ⟨_, _, _, queue, head, _⟩ := h
-  cases list : t.pending with
-  | nil => rfl
-  | cons p rest =>
-    have keep := head p (by simp [list])
-    simp [empty, list, keep] at queue
 
 end
 
@@ -144,7 +134,7 @@ theorem advanced (facts : MemberFacts c env J V den T m)
   obtain ⟨t₀, look₀, _, agree⟩ := pos.control
   obtain rfl := Option.some.inj (look₀.symm.trans look)
   exact ⟨⟨before, s, reached, step, path.tail (s := .strand y) stepM, new, mem, taken⟩,
-    ReplayControl.snoc pos.alone trivial stepN, lookS, ReplaySteps.foundId lookS, counts, t', lookT,
+    ReplayControl.snoc pos.alone trivial stepN, lookS, Lineage.foundId lookS, counts, t', lookT,
     control, MemberEdits.agreesAfter (OtherStep.Inv.path facts.reached (OtherStep.Inv.start c)) inv
       (.step _ _ _ (.strand y) stepM (.refl _)) (.step _ _ _ (.strand y) stepN (.refl _)) holding
       edited agree⟩
@@ -349,10 +339,6 @@ theorem rowThen (live : m.ended = none) (look : m.strand? y = some st) (active :
   simp only [rowStep, frames, Strand.reach] at row ⊢
   rw [row] <;> rfl
 
-theorem originAt {f : Frame P} {fs : List (Frame P)} (look : m.strand? y = some st)
-    (frames : st.frames = f :: fs) : m.originOf y = f.origin := by
-  simp only [Machine.originOf, look, Strand.origin, frames]
-
 theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending = []) :
     MemberTransferAt c env m y k st := by
   intro start n member taken running pos active place
@@ -361,7 +347,7 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
   have agree := MemberParents.agreesNeeded facts hist pos place
   have solo := ReplaySides.soloFacts facts pos.birth running pos.alone
   obtain ⟨t, lookT, control, _⟩ := pos.control
-  have emptyT := idle control empty
+  have emptyT := Launch.noPending control empty
   have modeT : t.mode = .run := control.2.2.2.2.2.2.1
   have activeT : t.completed = false := control.2.1.symm.trans active
   obtain ⟨f, fs, framesT⟩ : ∃ f fs, t.frames = f :: fs := by
@@ -382,10 +368,10 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
   obtain ⟨a', rowS, rowEdits⟩ := MemberRowRun.rowRuns _ run.row (fun x hx => agree _ (needs x hx))
   rw [← reach] at rowS
   have under : y <+: f.origin := by
-    rw [← originAt pos.strand framesS]
+    rw [← ChildWrites.originOf_top pos.strand framesS]
     exact ObjectPlaces.originAlong (env' := env) facts.reached (.refl _) y
   have named : t.id.isEmpty = false := by
-    rw [ReplaySteps.foundId lookT]
+    rw [Lineage.foundId lookT]
     cases h : y with
     | nil => exact (solo.nonroot h).elim
     | cons _ _ => rfl
@@ -405,7 +391,7 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
       (u := rowMachine m st.id a' evs) (s := { st with steps := st.steps + 1 }) (members := members)
       (cells := cells) (next := next) (accs := RowEvent.accesses evs)
       (eff := ((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
-      ((ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands m st.id a' evs) _).trans
+      ((strand?_congr (ReplaySteps.rowMachine_strands m st.id a' evs) _).trans
         (by rw [pos.id]; exact pos.strand))
       (by rw [ReplaySteps.rowMachine_counts]; exact choice)
     refine ⟨_, _, raw.trans move, fun turn => ?_⟩
@@ -430,8 +416,8 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
     refine
       { relU := FrameStep.Rel.row (FrameStep.Rel.refl invM) rowS
         relV := FrameStep.Rel.row (FrameStep.Rel.refl solo.frame) run.row
-        originA := originAt pos.strand framesS
-        originB := originAt lookT framesT
+        originA := ChildWrites.originOf_top pos.strand framesS
+        originB := ChildWrites.originOf_top lookT framesT
         foundA := ⟨_, pos.strand⟩
         foundB := ⟨_, lookT⟩
         counts := ?_

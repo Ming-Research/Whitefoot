@@ -65,14 +65,6 @@ theorem counts (r : RowStart m u a f fs) (data : Built m u a v)
       { a with steps := a.steps + 1, frames := { f with point := k } :: fs }) a.id :=
   r.go ((data.stage r.cur.state.index).counts f.origin c started created) data.strands k
 
-/-- Neither an emission nor a count changes whether the execution ended.
-A step that ends the execution therefore lies on no path to an unended
-endpoint. -/
-theorem emitKeepsEnded (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).ended = m.ended := by
-  unfold Machine.emit
-  split <;> rfl
-
 theorem setCountsEnded (m : Machine P) (o : StrandId) (c : Counts) :
     (m.setCounts o c).ended = m.ended := rfl
 
@@ -326,20 +318,6 @@ theorem complete (r : RowStart m u a f []) (data : Built m u a v) (res : Option 
     (by simp [r.pending]) ?_) (.none ((Machine.lastReturn_strands _ _ _).trans data.strands))
   exact fun d hd o ha hb => r.cur.state.exclusive _ r.cur.mem d hd o ha hb
 
-theorem firstOwned (results : List Owned) :
-    ∀ v, results.head?.map Held.owned = some v → v.targets = none := by
-  intro v hv
-  obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.mp hv
-  rfl
-
-theorem firstOwnedIf (received : Bool) (results : List Owned) :
-    ∀ v, (if received = true then results.head?.map Held.owned else none) = some v →
-      v.targets = none := by
-  intro v hv
-  split at hv
-  · exact firstOwned results v hv
-  · cases hv
-
 /-- A whole-statement context whose results nothing receives keeps them
 in a binding of its own last activation, then owes their release and the
 drop of that activation. -/
@@ -382,10 +360,10 @@ theorem ret (r : RowStart m u a f fs) (data : Built m u a v) (results : List Own
     repeat' (split at step <;> try (rename_i hc; simp at hc; done))
     all_goals cases step
     all_goals first
-      | (rw [emitKeepsEnded] at running; cases running)
+      | (rw [Machine.emit_ended] at running; cases running)
       | exact r.discard data (by assumption) (by assumption)
-      | exact r.complete data _ (firstOwned results)
-      | exact r.complete data _ (firstOwnedIf _ results)
+      | exact r.complete data _ (Lineage.firstOwned results)
+      | exact r.complete data _ (Lineage.firstOwnedIf _ results)
       | exact r.complete data none (fun _ h => by cases h)
   | cons g gs =>
     simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
@@ -412,7 +390,7 @@ theorem ret (r : RowStart m u a f fs) (data : Built m u a v) (results : List Own
           exact .inl (by rw [r.origin, r.frame.act]))
       split at hw
       · obtain ⟨final, same⟩ := stage.pairs r.cur
-          (pairsLocal (fun p hp => r.frame.dests p hp) r.cur.ok.copies (ownedPairs _ results)) hw
+          (pairsLocal (fun p hp => r.frame.dests p hp) r.cur.ok.copies (Lineage.ownedPairs _ results)) hw
         exact r.pop final (same.trans first.strands)
       · obtain ⟨final, same⟩ := stage.pairs r.cur (by simp) hw
         exact r.pop final (same.trans first.strands)
@@ -687,7 +665,7 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
     split at step
     · cases step
     · cases step
-      rw [setCountsEnded, emitKeepsEnded] at running
+      rw [setCountsEnded, Machine.emit_ended] at running
       cases running
 
 end RowStart

@@ -94,12 +94,6 @@ theorem ValidAny.origin (h : ValidAny o r m) (s : StrandId) : s <+: m.originOf s
       have pre := (h.threads t (List.mem_of_find?_eq_some ht)).1 f (by rw [hf]; simp)
       simpa [Strand.origin, hf, id] using pre
 
-theorem appendPath [Code C P] {c : C} {env : Env} {a b d : Machine P}
-    (ab : Reaches c env a b) (bd : Reaches c env b d) : Reaches c env a d := by
-  induction ab with
-  | refl => exact bd
-  | step u v w s step _ ih => exact .step u v d s step (ih bd)
-
 def Seen (m n : Machine P) (a : Access) : Prop :=
   ∃ e ∈ stepEvents m n, e.kind = .access a
 
@@ -298,16 +292,6 @@ private theorem sameLife {x : ObjId} {ob : Obj} (lookup : m.obj? x = some ob)
     simp [life, lookup, same]
   · rfl
 
-private theorem countsSet (m : Machine P) (x : StrandId) (c : Counts) (z : StrandId) :
-    (m.setCounts x c).counts z = if z = x then c else m.counts z := by
-  by_cases eq : z = x
-  · subst z
-    simp [Machine.counts, Machine.setCounts]
-  · have kept := own_find?_filter_of_keeps (fun e : StrandId × Counts => e.1 != x)
-      (fun e => e.1 == z) (fun e he => by simp [beq_iff_eq.mp he, eq])
-      m.origins
-    simp [Machine.counts, Machine.setCounts, eq, Ne.symm eq, kept]
-
 /-- The event is no plain or claiming write to the root, and no consumption of
 it unless `L`, the object is dead. -/
 def NoWrite (L : Prop) (r : Root) (k : EvKind) : Prop :=
@@ -473,7 +457,7 @@ its result or emits events. Only creation advances the object index. -/
 private theorem Quiet.counts (q : Quiet o r m n) (x : StrandId) (c : Counts)
     (same : c.creations = (m.counts x).creations) : Quiet o r m (n.setCounts x c) := by
   refine ⟨q.root, q.live, ?_, q.record, q.log, q.members, q.threads⟩
-  rw [countsSet]
+  rw [Lineage.countsSet]
   split
   · rename_i eq
     rw [eq]
@@ -780,12 +764,6 @@ private theorem rowChanges (target : RootTarget o r) (reach : StrandReach)
         simp [RowEvent.accesses]
       · exact ih _ run (fun eq => diff ((putOther put atRoot).symm.trans eq))
 
-/-- A place under a root that holds nothing holds no value. -/
-private theorem getNone {s : Store} {p : Place} (h : s.root? p.root = none) : s.get? p = none := by
-  unfold Store.get?
-  rw [h]
-  cases p.path <;> rfl
-
 /-- A row whose store holds nothing at an object's root leaves it holding nothing: no
 row writes or consumes a frozen root or a word without a claim, and a claim
 needs a value there. -/
@@ -828,16 +806,12 @@ private theorem rowEmpty (target : RootTarget o r) (reach : StrandReach)
         intro same
         have held : a.get? (p.redirectBy reach.redirect) = some old := get
         have hn : a.get? (p.redirectBy reach.redirect) = none :=
-          getNone (by rw [← same]; exact empty)
+          FrameStep.get?_of_root?_none (by rw [← same]; exact empty)
         rw [hn] at held
         cases held
       exact ih _ run ((putOther put atRoot).trans empty)
 
-private theorem accesses_append (xs ys : List RowEvent) :
-    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
-  simp [RowEvent.accesses, List.filterMap_append]
-
-private theorem accesses_ofWrite (a : Access) (p : Place) (v : Held) :
+theorem accesses_ofWrite (a : Access) (p : Place) (v : Held) :
     RowEvent.accesses (RowEvent.ofWrite a p v) = [a] := by
   unfold RowEvent.ofWrite
   split <;> simp [RowEvent.accesses]
@@ -849,7 +823,7 @@ private theorem rowAcc {acc new : List RowEvent} {a : Access}
     (news : RowEvent.accesses new = [a]) (here : a.place.root = r → a.kind = .read) :
     ∀ x ∈ RowEvent.accesses (acc ++ new), x.place.root = r → x.kind = .read := by
   intro x hx hr
-  rw [accesses_append, news] at hx
+  rw [RowEvent.accesses_append, news] at hx
   rcases List.mem_append.mp hx with old | fresh
   · exact prior x old hr
   · have same : x = a := List.mem_singleton.mp fresh
@@ -906,7 +880,7 @@ private theorem rowAccNone {acc new : List RowEvent} {a : Access}
     (news : RowEvent.accesses new = [a]) (here : a.place.root ≠ r) :
     ∀ x ∈ RowEvent.accesses (acc ++ new), x.place.root ≠ r := by
   intro x hx
-  rw [accesses_append, news] at hx
+  rw [RowEvent.accesses_append, news] at hx
   rcases List.mem_append.mp hx with old | fresh
   · exact prior x old
   · have same : x = a := List.mem_singleton.mp fresh
@@ -935,7 +909,7 @@ theorem rowNone (target : RootTarget o r) (reach : StrandReach)
       intro same
       have held : a.get? (p.redirectBy reach.redirect) = some h := get
       have hn : a.get? (p.redirectBy reach.redirect) = none :=
-        getNone (by rw [same]; exact empty)
+        FrameStep.get?_of_root?_none (by rw [same]; exact empty)
       rw [hn] at held
       cases held
     exact ih _ run empty (rowAccNone prior rfl no)
@@ -960,7 +934,7 @@ theorem rowNone (target : RootTarget o r) (reach : StrandReach)
       intro same
       have held : a.get? (p.redirectBy reach.redirect) = some old := get
       have hn : a.get? (p.redirectBy reach.redirect) = none :=
-        getNone (by rw [← same]; exact empty)
+        FrameStep.get?_of_root?_none (by rw [← same]; exact empty)
       rw [hn] at held
       cases held
     have no : (p.redirectBy reach.redirect).root ≠ r := fun hr => atRoot hr.symm
@@ -977,7 +951,7 @@ private theorem rowAccShared {acc new : List RowEvent} {a : Access}
     (news : RowEvent.accesses new = [a]) (here : a.place.root = .word o → a.shared = true) :
     ∀ x ∈ RowEvent.accesses (acc ++ new), x.place.root = .word o → x.shared = true := by
   intro x hx
-  rw [accesses_append, news] at hx
+  rw [RowEvent.accesses_append, news] at hx
   rcases List.mem_append.mp hx with old | fresh
   · exact prior x old
   · have same : x = a := List.mem_singleton.mp fresh
@@ -1334,7 +1308,7 @@ private theorem pending (ok : ValidAny o r m) {t : Strand P} {p : Pending} {eff 
 private theorem Quiet.setBoth (q : Quiet o r m n) (x : StrandId) (c : Counts) :
     Quiet o r (m.setCounts x c) (n.setCounts x c) := by
   refine ⟨q.root, q.live, ?_, q.record, q.log, q.members, q.threads⟩
-  rw [countsSet, countsSet]
+  rw [Lineage.countsSet, Lineage.countsSet]
   split
   · rfl
   · exact q.count
@@ -1404,7 +1378,7 @@ private theorem created (ok : ValidAny o r m) (origin : m.originOf s = x)
       cases absent
     · rw [lookup, ite_eq_right same] at absent
       exact absent
-  have count : a.counts o.1 = if o.1 = x then c else m.counts o.1 := countsSet _ _ _ _
+  have count : a.counts o.1 = if o.1 = x then c else m.counts o.1 := Lineage.countsSet _ _ _ _
   refine ⟨⟨ok.root, ok.records, ?_, ?_, ?_, ?_⟩, fun _ h => h, ?_, dead, ?_, ?_, ⟨es, trace, ?_⟩,
     ?_, ?_⟩
   · intro existsNow
@@ -2256,7 +2230,7 @@ private theorem noClaim (facts : MemberFacts c env J V den T m)
     (use : RowUse c u v s (.word o)) : False := by
   obtain ⟨t, f, fs, store, evs, ctl, a, lookup, run, pending, frames, row, access, root, seen⟩ := use
   obtain ⟨_, starter, before, launch, _⟩ := hist.birth
-  have toU := appendPath (before.tail (s := .strand starter) launch) path
+  have toU := Reaches.append (before.tail (s := .strand starter) launch) path
   have taken : StepTaken c env m u s := ⟨toU, v, step, rest⟩
   have mem : t ∈ u.strands := List.mem_of_find?_eq_some lookup
   have id : t.id = s := by simpa using List.find?_some lookup

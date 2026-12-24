@@ -19,12 +19,6 @@ namespace ClosureWalk
 private abbrev Row := Inst × Option Nat
 private abbrev entryKey (r : DeclRef) : Inst := ⟨r, [], []⟩
 
-private theorem snoc {α : Type} {edge : α → α → Prop} {a b c : α}
-    (w : Walk edge a b) (last : edge b c) : Walk edge a c := by
-  induction w with
-  | refl => exact .next _ _ _ last (.refl _)
-  | next x y _ e _ ih => exact .next x y c e (ih last)
-
 private def targets (next : Inst → List Inst) (vs : List Row) :=
   vs.flatMap fun v => next v.1
 
@@ -178,7 +172,7 @@ private theorem advance (inv : Inv next r c vs) (get : vs[c]? = some v)
   · intro i hi
     rcases (mem i).mp hi with old | call
     · exact inv.reached i old
-    · exact snoc (inv.reached v.1 (List.mem_map.mpr ⟨v, List.mem_of_getElem? get, rfl⟩)) call
+    · exact L3.walkEnd (inv.reached v.1 (List.mem_map.mpr ⟨v, List.mem_of_getElem? get, rfl⟩)) call
 
 /-! ## The queue and fuel -/
 
@@ -278,7 +272,7 @@ private theorem represented (inv : Inv (Modules.succsOf pr (p.typed pr l3)) r c 
     ?_ ⟨root r, Walk.refl _, (faith.1 r).symm⟩
   rintro _ k ⟨i, hi, rfl⟩ edge
   obtain ⟨j, call, eq⟩ := (succ i hi k).mp edge
-  exact ⟨j, snoc hi call, eq⟩
+  exact ⟨j, L3.walkEnd hi call, eq⟩
 
 private theorem keys (entry : Entry pr l3 p r)
     (inv : Inv (Modules.succsOf pr (p.typed pr l3)) r vs.length vs) :
@@ -292,7 +286,7 @@ private theorem keys (entry : Entry pr l3 p r)
   refine (follow hi (fun j => Reachable pr l3 p r j ∧ enc.pack j ∈ vs.map Prod.fst)
     ?_ ⟨Walk.refl _, rootMem⟩).2
   rintro x y ⟨hx, mem⟩ call
-  exact ⟨snoc hx call, inv.closed _ mem _ ((succ x hx _).mpr ⟨y, call, rfl⟩)⟩
+  exact ⟨L3.walkEnd hx call, inv.closed _ mem _ ((succ x hx _).mpr ⟨y, call, rfl⟩)⟩
 
 private theorem ends (faith : EncodingFaithful enc) (succ : Successors enc pr l3 p r)
     (finite : FiniteSet (Reachable pr l3 p r)) :

@@ -534,4 +534,7 @@ theorem outsideWriteSource {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
     exact .inr (.inr (.inr ⟨⟨o, root.trans ho⟩, c, st0, node, hat, sa, hsa, l, hl, y,
       by cases l <;> exact hx⟩))
 
+theorem Held.sel?_of_selects {h : Held} {sel : Sel} (ok : h.selects sel = true) : h.sel? = some sel := by
+  cases h <;> cases sel <;> simp_all [Held.selects, Held.sel?]
+
 end Kernel

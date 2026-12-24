@@ -152,10 +152,6 @@ theorem RowAdvance.beforeAccess {r : StrandReach} {row next : Row P} {s t : Stor
     · dsimp only at hp ⊢
       rw [hp]
 
-private theorem prefix_records (xs ys : List RowEvent) :
-    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
-  simp only [RowEvent.accesses, List.filterMap_append]
-
 /-- The row cut before the access after a prefix's runs to where the prefix
 ends, from the start of the row. -/
 theorem RowPrefix.beforeAccess {r : StrandReach} {start row : Row P} {initial s : Store}
@@ -165,7 +161,7 @@ theorem RowPrefix.beforeAccess {r : StrandReach} {start row : Row P} {initial s 
   induction h generalizing n with
   | entry => simp [RowEvent.accesses]
   | step pre step ih =>
-    simp only [prefix_records, step.one_access, List.length_append, List.length_singleton,
+    simp only [RowEvent.accesses_append, step.one_access, List.length_append, List.length_singleton,
       Nat.add_assoc, Nat.add_comm 1 n]
     rw [ih, step.beforeAccess point n _]
 

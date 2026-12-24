@@ -174,13 +174,6 @@ theorem param_domain {d : DeclView} {x : Modules.LocalName} (mem : x ∈ d.local
       obtain ⟨arm, _, h⟩ := h
       cases eq : arm.head <;> simp [eq] at h
 
-theorem record_of {file : FileId} {d : DeclView} (hd : (file, d) ∈ moduleDecls p m) :
-    file ∈ p.recordsOf m ∧ d ∈ (p.view file).decls := by
-  obtain ⟨f', hf', h⟩ := List.mem_flatMap.mp hd
-  obtain ⟨d', h', e⟩ := List.mem_map.mp h
-  cases e
-  exact ⟨hf', h'⟩
-
 /-- MOD-4: an alias of a record collides with a type parameter of its
 declarations. -/
 theorem alias_shadow (aliases : Modules.mod4 pr p m = []) {file : FileId} {d : DeclView}
@@ -188,7 +181,7 @@ theorem alias_shadow (aliases : Modules.mod4 pr p m = []) {file : FileId} {d : D
     (sort : x.sort = .typeParam) {a : Modules.AliasView} (ha : a ∈ (p.view file).aliases)
     (name : a.name = x.name) {t : Modules.Target} (target : Modules.aliasTarget p m file a = .target t)
     (dom : t.domains.contains .typeName = true) : False := by
-  obtain ⟨hf, hdv⟩ := record_of hd
+  obtain ⟨hf, hdv⟩ := ModuleInput.mem_moduleDecls hd
   rw [← indexed_snd (p.view file).aliases] at ha
   obtain ⟨⟨i, a'⟩, hi, e⟩ := List.mem_map.mp ha
   dsimp only at e
@@ -251,7 +244,7 @@ theorem decl_shadow (inventory : type6Inventory pr l3 p m = []) {file : FileId} 
     {d' : DeclView} (hv : d' ∈ Modules.visibleDecls p m file) (name : d'.name = x.name)
     {c : DeclClass} (hc : c ∈ kindClasses d'.kind) (group : c ∈ [DeclClass.interface, .binding]) :
     False := by
-  obtain ⟨hf, _⟩ := record_of hd
+  obtain ⟨hf, _⟩ := ModuleInput.mem_moduleDecls hd
   have inv : d' ∈ (Modules.inventory p m).map (·.2) := by
     unfold Modules.visibleDecls at hv
     split at hv
@@ -439,7 +432,7 @@ theorem field_elab {enc : Encoding} (faithful : EncodingFaithful enc) (reports :
       (referentItems (NameScope.of pr l3 p m file d) none x.site x.ty) ys) :
     ∃ t, elabTy (NameScope.of pr l3 p m file d) none x.site x.ty = .ok t := by
   let sc := NameScope.of pr l3 p m file d
-  obtain ⟨hf, hdv⟩ := record_of hd
+  obtain ⟨hf, hdv⟩ := ModuleInput.mem_moduleDecls hd
   have shape := field_shape source hdv hx
   have typing := (reports.declarations file d hd).typing
   cases e : elabTy sc none x.site x.ty with
@@ -533,7 +526,7 @@ theorem field_arg {enc : Encoding} (_lr : LookupByRoleOnly) (faithful : Encoding
       (referentItems (NameScope.of pr l3 p m file d) none x.site x.ty) ys) :
     ∃ a ∈ ys, typePart a = some (elabTy! (NameScope.of pr l3 p m file d) none x.ty) := by
   let sc := NameScope.of pr l3 p m file d
-  obtain ⟨_, hdv⟩ := record_of hd
+  obtain ⟨_, hdv⟩ := ModuleInput.mem_moduleDecls hd
   have shape := field_shape source hdv hx
   have typing := (reports.declarations file d hd).typing
   obtain ⟨t, read⟩ := field_elab faithful reports source hd hx hy

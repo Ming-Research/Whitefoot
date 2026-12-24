@@ -237,15 +237,6 @@ theorem sibling (h : JoinLaunch b ids n after) {z w o : StrandId} (hz : z ∈ id
 
 end
 
-theorem objectReleaseAt_congr {u v : Machine P} (trace : v.trace = u.trace)
-    (objects : v.objects = u.objects) (i : Nat) : v.objectReleaseAt i = u.objectReleaseAt i := by
-  cases u
-  cases v
-  dsimp only at trace objects
-  subst trace
-  subst objects
-  rfl
-
 theorem memberControl_of {m n : Machine P} {t s : Strand P} (frames : t.frames = s.frames)
     (completed : t.completed = false) (sCompleted : s.completed = false) (reach : t.reach = s.reach)
     (pending : t.pending = []) (sPending : s.pending = []) (mode : t.mode = .run)
@@ -257,13 +248,6 @@ theorem memberControl_of {m n : Machine P} {t s : Strand P} (frames : t.frames =
 
 section
 variable [Code C P] {c : C} {env : Env}
-
-theorem weaken {s : StrandId} {inside inside' : Machine P → Prop} {a b : Machine P}
-    (h : ∀ x, inside x → inside' x) (path : StepsAlone c env s inside a b) :
-    StepsAlone c env s inside' a b := by
-  induction path with
-  | refl => exact .refl _
-  | step _ _ _ here move _ ih => exact .step _ _ _ (h _ here) move ih
 
 /-- A completed child that started from its actual copies still has its
 first activation: started instead from a value at every copy, it leaves a
@@ -456,7 +440,7 @@ theorem memberJoinSegments : MemberJoinSegments := by
       legal := variedLegal
       isolated := vpath
       complete := ⟨tc, strand'.trans hu, tcDone⟩
-      earlier := weaken (fun _ h => h z (by simp)) cut.path
+      earlier := stepsAlone_mono (fun _ h => h z (by simp)) cut.path
       running := ⟨hq, t₀mode, t₀pending, t₀done, t₀reach⟩
       frame := ⟨by rw [hresume]; simp, ch, _, hch, chFrames, by
         show frames.drop done.length ++ resume = _ :: (frames.drop (done.length + 1) ++ resume)
@@ -497,10 +481,10 @@ theorem memberJoinSegments : MemberJoinSegments := by
         exact firstKept contributions born fresh invStart inStart samples pos.alone hu tcDone hi
     have before : StepsAlone c env.solo b.starter.id
         (fun a => ∀ x ∈ rest, ¬ x <+: a.originOf b.starter.id) after q :=
-      weaken (fun _ h x hx => h x (List.mem_cons_of_mem _ hx)) cut.path
+      stepsAlone_mono (fun _ h x hx => h x (List.mem_cons_of_mem _ hx)) cut.path
     have during : StepsAlone c env.solo b.starter.id
         (fun a => ∀ x ∈ rest, ¬ x <+: a.originOf b.starter.id) q out :=
-      weaken (fun _ zo x hx xo => notRest (sibling ctx.launched hz
+      stepsAlone_mono (fun _ zo x hx xo => notRest (sibling ctx.launched hz
         (inIds x (.inr (List.mem_cons_of_mem _ hx))) zo xo ▸ hx)) replayed.path
     refine ⟨out, {
       chain := .extend done rest z q child key u varied v _ _ out cut.chain pos input contribution

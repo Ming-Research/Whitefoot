@@ -18,13 +18,6 @@ open ModuleInput (onto)
 section Lists
 variable {α β γ δ : Type}
 
-private theorem fm_congr {f g : α → List β} :
-    ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.flatMap f = l.flatMap g
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, h x List.mem_cons_self,
-      fm_congr fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
 /-- A flatMap over a mapped list, given each image as a mapped list. -/
 private theorem fm_map {f : α → β} {F : β → List γ} {G : α → List δ} {g : δ → γ} :
     ∀ {l : List α}, (∀ x ∈ l, F (f x) = (G x).map g) → (l.map f).flatMap F = (l.flatMap G).map g
@@ -32,13 +25,6 @@ private theorem fm_map {f : α → β} {F : β → List γ} {G : α → List δ}
   | x :: xs, h => by
     rw [List.map_cons, List.flatMap_cons, List.flatMap_cons, List.map_append, h x List.mem_cons_self,
       fm_map fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
-private theorem fm_comp {f : α → β} {F : β → List γ} {G : α → List γ} :
-    ∀ {l : List α}, (∀ x ∈ l, F (f x) = G x) → (l.map f).flatMap F = l.flatMap G
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.map_cons, List.flatMap_cons, List.flatMap_cons, h x List.mem_cons_self,
-      fm_comp fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
 private theorem fmap_map {f : α → β} {F : β → Option γ} {G : α → Option δ} {g : δ → γ} :
     ∀ {l : List α}, (∀ x ∈ l, F (f x) = (G x).map g) →
@@ -75,7 +61,7 @@ private theorem positions_map {xs : List α} {f : Nat → α → List β} {g : �
     (Discovery.positions xs f).map g = Discovery.positions xs fun i a => (f i a).map g := by
   unfold Discovery.positions
   rw [List.map_flatMap]
-  apply fm_congr
+  apply ModuleInput.flatMap_congr_mem
   intro i _
   cases hx : xs[i]? <;> rfl
 
@@ -147,7 +133,7 @@ theorem forwardsTo_onto (ss : List (WrittenUse × Nat × Argument)) :
 
 theorem calls_onto {ts : List Template} (h : Same q ts) : calls (ts.map (ontoT q)) = calls ts := by
   unfold calls
-  refine fm_comp fun t ht => ?_
+  refine ModuleInput.flatMap_map_ext _ _ _ _ fun t ht => ?_
   obtain ⟨r, sc⟩ := t
   have e := (h _ ht).2
   simp only at e ⊢
@@ -158,7 +144,7 @@ theorem supplies_onto (ws : List WrittenUse) (qs : List Slot) :
   unfold supplies
   dsimp only
   rw [slots_onto, seeds_onto, forwardsTo_onto, List.map_flatMap]
-  apply fm_congr
+  apply ModuleInput.flatMap_congr_mem
   intro row _
   obtain ⟨⟨s, x⟩, path⟩ := row
   dsimp only
@@ -172,7 +158,7 @@ theorem requests_onto {ts : List Template} (h : Same q ts) :
     List.map_flatMap]
   -- `congr` closes the written requests by `rfl`; the supplied ones remain.
   congr 1
-  apply fm_congr
+  apply ModuleInput.flatMap_congr_mem
   intro c _
   obtain ⟨⟨r, j⟩, s⟩ := c
   dsimp only
@@ -226,7 +212,7 @@ theorem faults_onto {es : List Dependency} {m : ModId}
       paths (es.map fun e => (e.src, e.dst)) ((candidates es m).map fun b => b.1.src) := by
     simp only [List.map_map] <;> rfl
   rw [hr]
-  refine fm_comp fun x _ => ?_
+  refine ModuleInput.flatMap_map_ext _ _ _ _ fun x _ => ?_
   obtain ⟨e, i, a⟩ := x
   rfl
 

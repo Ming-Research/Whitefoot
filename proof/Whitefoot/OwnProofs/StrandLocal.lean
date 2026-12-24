@@ -47,19 +47,6 @@ theorem all_congr_of_mem {α : Type} {l l' : List α} {f g : α → Bool}
     rw [hfg x hx']
     exact H x hx'
 
-theorem mem_of_root? {s : Store} {r : Root} {v : Held} (h : s.root? r = some v) : (r, v) ∈ s.roots := by
-  unfold Store.root? at h
-  cases hf : s.roots.find? (·.1 == r) with
-  | none => simp [hf] at h
-  | some x =>
-    simp only [hf, Option.map_some, Option.some.injEq] at h
-    have hm := List.mem_of_find?_eq_some hf
-    have hx := List.find?_some hf
-    have e : x.1 = r := beq_iff_eq.mp hx
-    subst h
-    rw [← e]
-    exact hm
-
 theorem root?_isSome_of_mem {s : Store} {r : Root} {v : Held} (h : (r, v) ∈ s.roots) :
     (s.root? r).isSome = true := by
   unfold Store.root?
@@ -122,7 +109,7 @@ theorem mem_activationRoots (s : Store) (act : ActId) (r : Root) :
     | word o => simp at hr
   · rintro ⟨n, rfl, hs⟩
     obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hs
-    refine ⟨(.binding act n, v), mem_of_root? hv, ?_⟩
+    refine ⟨(.binding act n, v), ov_root?_mem hv, ?_⟩
     simp
 
 theorem activationRoots (h : SameOn Z s s') (act : ActId) (hact : ∀ n, Z (.binding act n)) (r : Root) :
@@ -150,13 +137,13 @@ theorem all_roots (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup) (nd' : (
     by_cases hz : Z x.1
     · have hr : s.root? x.1 = some x.2 := Store.root?_of_mem nd hx
       have hr' : s'.root? x.1 = some x.2 := by rw [h.root _ hz]; exact hr
-      exact H x (mem_of_root? hr')
+      exact H x (ov_root?_mem hr')
     · exact hf x hz
   · intro H x hx
     by_cases hz : Z x.1
     · have hr' : s'.root? x.1 = some x.2 := Store.root?_of_mem nd' hx
       have hr : s.root? x.1 = some x.2 := by rw [← h.root _ hz]; exact hr'
-      exact H x (mem_of_root? hr)
+      exact H x (ov_root?_mem hr)
     · exact hf x hz
 
 theorem refl (s : Store) : SameOn Z s s := ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩
@@ -1468,4 +1455,15 @@ theorem hloc_of_carried (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells
     exact hl1
 
 end StrandLocal
+theorem range_roots {st : Store} (h : rangesWellFormed st = true) {r : Root} {b : Place} {es ks : List Place}
+    (hr : st.root? r = some (.range b es ks)) : ∀ e ∈ es, e.root = b.root := by
+  obtain ⟨hs, _⟩ := ov_root_range h hr
+  intro e he
+  obtain ⟨k, hk⟩ := hs e he
+  exact (congrArg Place.root hk).trans rfl
+
+theorem append_cons_toArray (h : History) (e : Event) (es : List Event) :
+    h ++ (e :: es).toArray = h.push e ++ es.toArray := by
+  simp
+
 end Kernel

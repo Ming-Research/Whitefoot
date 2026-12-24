@@ -67,13 +67,6 @@ theorem readable_of_accessible {id : StrandId} {holding : List ObjId} {act : Act
 
 /-! ## The store's shape under the roots a strand reads -/
 
-theorem range_roots {st : Store} (h : rangesWellFormed st = true) {r : Root} {b : Place} {es ks : List Place}
-    (hr : st.root? r = some (.range b es ks)) : ∀ e ∈ es, e.root = b.root := by
-  obtain ⟨hs, _⟩ := ov_root_range h hr
-  intro e he
-  obtain ⟨k, hk⟩ := hs e he
-  exact (congrArg Place.root hk).trans rfl
-
 theorem readable_or_nb {id : StrandId} {holding : List ObjId} {a : ActId} {x : String} {q : Root}
     (hz : Readable id holding (.binding a x)) (hq : ExitFacts.accessible a q) :
     Readable id holding q ∨ NB q := by

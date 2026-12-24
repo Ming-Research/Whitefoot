@@ -209,7 +209,7 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
   case start =>
     simp only [applyControl] at hc
     cases hc
-    simp only [setStrand_strands, Machine.emit_strands, setCounts_strands]
+    simp only [setStrand_strands, Machine.emit_strands, OwnStep.setCounts_strands]
     apply Queues.empty
     · apply h.start; rfl
     · exact empty
@@ -285,7 +285,7 @@ private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
         · rename_i m₄ h₄
           cases step
           simp only [setStrand_strands, Machine.dropActivations, Machine.emit_strands,
-            joinResults_strands _ _ _ h₄, reduceCells_strands _ _ _ _ h₃]
+            OwnStep.joinResults_strands _ h₄, reduceCells_strands _ _ _ _ h₃]
           apply h.empty
           simp [Strand.goto, hfr]
         · cases step

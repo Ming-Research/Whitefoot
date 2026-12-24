@@ -1480,9 +1480,9 @@ example (v : WaitingView) (x y d : Place) (h : [x, y].all v.allows = true)
     intro q hq
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
     rcases hq with eq | eq | eq <;> subst q
-    · exact ⟨y, by simp, ov_covers_refl _⟩
+    · exact ⟨y, by simp, Kernel.ov_covers_refl _⟩
     · exact ⟨x, by simp, ov_covers_below _ _⟩
-    · exact ⟨y, by simp, ov_covers_refl _⟩
+    · exact ⟨y, by simp, Kernel.ov_covers_refl _⟩
   exact ⟨narrow.keeps h, narrow.apart sep⟩
 
 example (d : Place) (ws : List Place) (h : ws.all (apartFromDest [d]) = true) :

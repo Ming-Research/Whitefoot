@@ -110,13 +110,13 @@ theorem source_retained {k : ModId} {name : String}
     ∃ g, declSource p (.decl k name) d = some (k, g) ∧ retained p m k g d := by
   rcases place with ⟨km, g0, h0⟩ | ⟨_, hk, g0, h0⟩
   · rw [← km] at h0
-    obtain ⟨hg0, hd⟩ := decls_file h0
+    obtain ⟨hg0, hd⟩ := mem_moduleDecls h0
     obtain ⟨g, src, hg, hdg, _⟩ := source_of hg0 hd named
     refine ⟨g, src, .inl ⟨km, ?_⟩⟩
     rw [← km]
     exact List.mem_flatMap.mpr ⟨g, hg, List.mem_map.mpr ⟨d, hdg, rfl⟩⟩
   · have inv := (List.mem_filter.mp h0)
-    obtain ⟨hg0, hd⟩ := decls_file (inventory_decls inv.1)
+    obtain ⟨hg0, hd⟩ := mem_moduleDecls (inventory_decls inv.1)
     obtain ⟨g, src, hg, hdg, first⟩ := source_of hg0 hd named
     refine ⟨g, src, .inr ⟨hk, ?_⟩⟩
     cases hb : p.isBundleModule k with
@@ -197,7 +197,7 @@ theorem raw_covered (S : SourceFormat p) {n : ModId} {f : FileId} {d : DeclView}
 theorem good_decl {sc : NameScope} (G : Good pr l3 p m sc) :
     sc.d ∈ (p.view sc.f).decls ∧ sc = NameScope.of pr l3 p sc.m sc.f sc.d := by
   obtain ⟨n, f, d, hret, rfl⟩ := G
-  exact ⟨(decls_file (retained_decls hret)).2, rfl⟩
+  exact ⟨(mem_moduleDecls (retained_decl hret)).2, rfl⟩
 
 /-! ## Binding expansions -/
 
@@ -351,13 +351,13 @@ theorem shape_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Looku
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
     (hw : (pt, w, s) ∈ rawItems d) {t : Ty} (ok : shapeTy (NameScope.of pr l3 p n f d) pt s w = .ok t) :
     Known (key p m) t :=
-  covered_shape_known C L h (raw_covered C.source (decls_file (retained_decls h)).2 hw) ok
+  covered_shape_known C L h (raw_covered C.source (mem_moduleDecls (retained_decl h)).2 hw) ok
 
 /-- A written type of a retained declaration names only identities in `key`. -/
 theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
     (hw : (pt, w, s) ∈ rawItems d) {t : Ty} (ok : elabTy (NameScope.of pr l3 p n f d) pt s w = .ok t) :
     Known (key p m) t :=
-  covered_written_known C L h (raw_covered C.source (decls_file (retained_decls h)).2 hw) ok
+  covered_written_known C L h (raw_covered C.source (mem_moduleDecls (retained_decl h)).2 hw) ok
 
 end Kernel.L3.ModuleInput

@@ -22,9 +22,6 @@ variable {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {r : DeclRe
 
 /-! ## Recovering a complete call prefix from the written items -/
 
-private theorem takeZero {fuel : Nat} {ts : TyW} : takeItems fuel 0 ts = some ([], ts) := by
-  cases fuel <;> rfl
-
 private theorem takePrefix {ts : TyW} {n m fuel : Nat}
     (ok : SourceRecord.arguments (m + n) ts = true) (bound : ts.length ≤ fuel) :
     ∃ items tail, takeItems fuel n ts = some (items, tail) ∧
@@ -64,9 +61,9 @@ private theorem takePrefix {ts : TyW} {n m fuel : Nat}
         | prim kw =>
           simp only [SourceRecord.arguments, Bool.and_eq_true] at ok
           refine next (k := 0) ok.2 fun first second => ?_
-          rw [takeZero] at first
+          rw [RootArguments.takeItems_zero] at first
           cases first
-          simp only [takeItems, takeZero, second]
+          simp only [takeItems, RootArguments.takeItems_zero, second]
         | name q k =>
           simp only [SourceRecord.arguments, Bool.and_eq_true] at ok
           exact next ok.2 fun first second => by simp only [takeItems, first, second]
@@ -76,9 +73,9 @@ private theorem takePrefix {ts : TyW} {n m fuel : Nat}
         | const c =>
           simp only [SourceRecord.arguments, Bool.and_eq_true] at ok
           refine next (k := 0) ok.2 fun first second => ?_
-          rw [takeZero] at first
+          rw [RootArguments.takeItems_zero] at first
           cases first
-          simp only [takeItems, takeZero, second]
+          simp only [takeItems, RootArguments.takeItems_zero, second]
         | run => simp [SourceRecord.arguments] at ok
 
 private theorem takeAll (ok : SourceRecord.items ws = true) :

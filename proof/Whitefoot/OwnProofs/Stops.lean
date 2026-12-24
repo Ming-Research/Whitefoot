@@ -176,7 +176,7 @@ omit [Code C P] in
 theorem walk_setObj_emit (x y : ObjId) (v : Obj) (ks : List EvKind) :
     ((m.setObj x v).emit s ks).walk? y = m.walk? y := by
   unfold Machine.walk?
-  rw [show ((m.setObj x v).emit s ks).walks = m.walks from WalkOrder.emit_walks _ _ _]
+  rw [show ((m.setObj x v).emit s ks).walks = m.walks from Machine.emit_walks _ _ _]
 
 omit [Code C P] in
 /-- An end of life of a recorded, live object with a walk gives none of the

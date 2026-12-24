@@ -24,11 +24,6 @@ variable {σ : StateSetting}
 
 /-! ## The places of one entry -/
 
-theorem any_some {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) : ∃ x, o = some x ∧ f x = true := by
-  cases o with
-  | none => cases h
-  | some x => exact ⟨x, rfl, h⟩
-
 /-- The path of a root's version a written place has. -/
 def pathOf (st : State σ) (u : SValuation) (r ref : String) (z : Place) : Option Path :=
   (st.rangeSource r ref).versionPath (u.place r) ((st.projectionOf r).bind (contentIn (evalAll σ u st))) z
@@ -61,7 +56,7 @@ theorem rowPlaces_spec {st : State σ} {u : SValuation} {s : Store} {ref : Strin
   have he : ps' = ps := Option.some.inj h
   rw [he] at hg hg'
   exact ⟨c, ty, w, stored, target, hc, hty, hw, hs, ht, of_guard_some hg, fun z hz =>
-    any_some (List.all_eq_true.1 (of_guard_some hg') z hz)⟩
+    any_witness (List.all_eq_true.1 (of_guard_some hg') z hz)⟩
 
 theorem bind_owned (x : Option Owned) : (x.bind fun a => some (Held.owned a)) = x.map Held.owned := by
   cases x <;> rfl
@@ -98,7 +93,7 @@ theorem region_content {st S : State σ} {u : SValuation} (hw : WF st) (C : Same
   obtain ⟨c, ty', w, _, target, hc, hty, hv, _, hsel, hpl, _⟩ := rowPlaces_spec h
   have hsrc := rangeSource_has hw t.root href
   have hrefh := hsrc _ List.mem_cons_self
-  have hbh : st.has before = true := has_of_isVer (hw.rootsVer _ (mem_of_lookup _ hb))
+  have hbh : st.has before = true := has_of_isVer (hw.rootsVer _ (RelSubst.mem_of_lookup hb))
   rw [hb] at hv
   have hv' : contentValue (evalAll σ u st) before = some w := hv
   have hpar : (st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)) =
@@ -365,7 +360,7 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
   obtain ⟨o, ho, hto, hB⟩ := R.ver t.root old hr
   rw [hb] at ho
   cases ho
-  have hbh : st.has before = true := has_of_isVer (w.rootsVer _ (mem_of_lookup _ hb))
+  have hbh : st.has before = true := has_of_isVer (w.rootsVer _ (RelSubst.mem_of_lookup hb))
   have holdh : S.has old = true := has_of_tyOf hty
   have hbS : S.has before = true := R.inv.rooted.adds.kept.has hbh
   have hbty : S'.tyOf before = some ty := (C.types before hbS).trans (hto.symm.trans hty)
@@ -418,7 +413,7 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
     · obtain ⟨h1, h2⟩ := hmine rv hrv hrr
       refine ⟨before, ?_, h1.trans hbty.symm, ?_⟩
       · rw [hrr]
-        exact mem_of_lookup _ hb
+        exact RelSubst.mem_of_lookup hb
       · rw [h2, hrr]
         exact hnew
     · obtain ⟨o1, h1, h2, h3⟩ := hothers rv hrv hrr
@@ -427,15 +422,15 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
         (has_of_isVer (w.rootsVer _ h4)) h5 h6⟩
   · by_cases hrr : r = t.root
     · subst hrr
-      obtain ⟨h1, h2⟩ := hmine (t.root, n) (mem_of_lookup _ hn) rfl
+      obtain ⟨h1, h2⟩ := hmine (t.root, n) (RelSubst.mem_of_lookup hn) rfl
       refine ⟨before, hb, h1.trans hbty.symm, ?_⟩
       have h2' : contentIn (evalAll σ u S') n = _ := h2
       rw [h2']
       exact hnew
     · obtain ⟨o1, h1, h2, h3⟩ := hver r n hrr hn
       obtain ⟨o2, h4, h5, h6⟩ := R.ver r o1 h1
-      exact ⟨o2, h4, hkeep r n o1 hrr (has_of_isVer (R.inv.wf.rootsVer _ (mem_of_lookup _ h1))) h2 h3 o2
-        (has_of_isVer (w.rootsVer _ (mem_of_lookup _ h4))) h5 h6⟩
+      exact ⟨o2, h4, hkeep r n o1 hrr (has_of_isVer (R.inv.wf.rootsVer _ (RelSubst.mem_of_lookup h1))) h2 h3 o2
+        (has_of_isVer (w.rootsVer _ (RelSubst.mem_of_lookup h4))) h5 h6⟩
 
 /-- **The entries of the row, one after another.** -/
 theorem fold_reached (laws : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ} (hf : CallFormed info st)

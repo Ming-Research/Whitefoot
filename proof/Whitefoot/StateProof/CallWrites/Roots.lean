@@ -139,7 +139,7 @@ theorem at_beyond {a : Owned} (ha : a.shape.isSome = true) {i : Nat} (h : a.part
     cases hg : ps.get? i with
     | none => simp [Owned.at?, hg]
     | some x =>
-      have h1 := get?_lt ps i x hg
+      have h1 := rel_parts_get?_lt ps i x hg
       have h2 : ps.length ≤ i := h
       omega
   | _ => simp [Owned.shape] at ha
@@ -331,9 +331,9 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
         cases hcq : w.covers q with
         | false => rfl
         | true =>
-          obtain ⟨a1, a2⟩ := covers_iff.1 hcq
+          obtain ⟨a1, a2⟩ := ov_covers_iff.1 hcq
           have h3 : w.covers ⟨q.root, q.path ++ part.path⟩ = true :=
-            covers_iff.2 ⟨a1, a2.trans (List.prefix_append _ _)⟩
+            ov_covers_iff.2 ⟨a1, a2.trans (List.prefix_append _ _)⟩
           rw [h2] at h3
           cases h3
     unfold observedEach
@@ -430,7 +430,7 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
     cases hrv : st.rootVer r with
     | none => simp [hf, hcap, hrv] at hat
     | some o1 =>
-      obtain ⟨p1, _, hag⟩ := hc.2.2.2.1 (r, o1) (mem_of_lookup _ hrv)
+      obtain ⟨p1, _, hag⟩ := hc.2.2.2.1 (r, o1) (RelSubst.mem_of_lookup hrv)
       unfold RootAgreement at hag
       rw [hf] at hag
       dsimp only at hag
@@ -464,7 +464,7 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
         have hy' : y = ⟨q.root, q.path ++ part.path⟩ := (Option.some.inj hphys).symm
         have hpath : part.path = [] := by
           rw [hy'] at hcov
-          exact List.prefix_nil.1 ((List.prefix_append_right_inj q.path).1 (covers_iff.1 hcov).2)
+          exact List.prefix_nil.1 ((List.prefix_append_right_inj q.path).1 (ov_covers_iff.1 hcov).2)
         have hwhole : row.region (frozenIndex st a.entry (evalAll σ u st) d) = [] :=
           terminal_whole laws (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) _ [] ty _ part hin
             (by simpa using hsup) hpath
@@ -568,7 +568,7 @@ theorem covers_after {st S : State σ} {a a' : ArrivalAt σ} {u : SValuation} (h
       refine ⟨p, hp, ?_⟩
       have g := rootAgreement_grow u hw hwS R.adds.nodes hent (formal?_of_eq R.known R.names rv.1) hm hag
       exact rootAgreement_version h1 h2
-        ((hS.rootsVer rv hrv).trans (R.adds.kept.isVer (wf_rootVer hw (rv.1, o) hm)).symm) g
+        ((hS.rootsVer rv hrv).trans (R.adds.kept.isVer (rootVer_isVer hw (rv.1, o) hm)).symm) g
     · exact h
 
 end CallWrites

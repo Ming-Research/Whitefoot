@@ -392,7 +392,7 @@ theorem accesses [Code C P] {c : C} {env : Env} {src : StepSource} (reach : Reac
       (x.kind = .write → ∃ s st, src = .strand s ∧ m.strand? s = some st ∧ st.mode = .run) := by
   suffices adds : Adds (Dry w (∃ s st, src = .strand s ∧ m.strand? s = some st ∧ st.mode = .run)) m n by
     obtain ⟨new, tr, each⟩ := adds
-    rw [StepCounts.stepEvents_append tr]
+    rw [ObjectPlaces.newEvents tr]
     exact fun e he x k => each e he x k
   cases src with
   | strand s =>

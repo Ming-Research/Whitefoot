@@ -121,17 +121,6 @@ theorem scope_base {sc src : NameScope} (hb : Base pr l3 p sc) {r : DeclRef} {b 
     cases hs
     exact ⟨rfl, rfl, rfl⟩
 
-theorem scope_decl {sc src : NameScope} {r : DeclRef} {b : DeclView}
-    (hs : scopeOf sc r b = some src) : src.d = b := by
-  unfold scopeOf at hs
-  cases h : declSource sc.p r b with
-  | none => rw [h] at hs; cases hs
-  | some x =>
-    obtain ⟨m', f'⟩ := x
-    rw [h] at hs
-    cases hs
-    rfl
-
 theorem option_map_some {α β : Type} {f : α → β} {x : Option α} {y : β} (h : x.map f = some y) :
     ∃ a, x = some a ∧ f a = y := by
   cases x with
@@ -358,32 +347,6 @@ theorem ok_of_toOption {ε α : Type} {x : Except ε α} {a : α} (h : x.toOptio
   | error => cases h
   | ok b => cases h; rfl
 
-theorem mapM_toOption {ε α : Type} :
-    ∀ {rs : List (Except ε α)} {gs : List α}, rs.mapM Except.toOption = some gs →
-      ∀ g ∈ gs, Except.ok g ∈ rs
-  | [], gs, h => by
-    rw [List.mapM_nil] at h
-    cases h
-    intro g hg
-    cases hg
-  | r :: rs, gs, h => by
-    rw [List.mapM_cons] at h
-    cases r with
-    | error e => cases h
-    | ok a =>
-      cases h' : rs.mapM Except.toOption with
-      | none =>
-        rw [h'] at h
-        cases h
-      | some gs' =>
-        rw [h'] at h
-        cases h
-        intro g hg
-        rcases List.mem_cons.mp hg with e | e
-        · subst e
-          exact List.mem_cons_self
-        · exact List.mem_cons_of_mem _ (mapM_toOption h' g e)
-
 /-- An item's expansion at one depth, given the bindings' at that depth. -/
 theorem item_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
     (ba : BAOK pr l3 p m K n) : EIOK pr l3 p m K n := by
@@ -443,7 +406,7 @@ theorem list_ok (F : Carried pr l3 p m K) {n : Nat} (ei : EIOK pr l3 p m K n) : 
   refine keeps_pure fun G cov el xs hx => ?_
   obtain ⟨gs, hgs, rfl⟩ := option_map_some hx
   refine F.flatten fun g hg => ?_
-  obtain ⟨t, ht, ok⟩ := hrs _ (mapM_toOption hgs g hg)
+  obtain ⟨t, ht, ok⟩ := hrs _ (BindingProjection.mapM_toOption hgs g hg)
   exact ok G (cov t ht) (el t ht) g rfl
 
 /-! ## Resolving raw functions -/
@@ -642,7 +605,7 @@ theorem entries_ok {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : De
     obtain ⟨gs, hgs, rfl⟩ := option_map_some hx
     intro x hx'
     obtain ⟨g, hg, hxg⟩ := List.mem_flatten.mp hx'
-    obtain ⟨_, _, ok⟩ := hrs _ (mapM_toOption hgs g hg)
+    obtain ⟨_, _, ok⟩ := hrs _ (BindingProjection.mapM_toOption hgs g hg)
     exact ok g rfl x hxg
 
 theorem entries_cov (C : Checked pr l3 p u0) {sc : NameScope} (G : Good pr l3 p m sc)
@@ -697,9 +660,9 @@ theorem bind_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) {d : Nat}
           cases hy
           have G : Good pr l3 p m bsc := good bsc ((scope_eq hb r b).symm.trans hs)
           have shape : EntryShape bsc.d xs := by
-            rw [scope_decl hs]
+            rw [BindingProjection.scopeOf_decl hs]
             exact hout xs (by first | rfl | assumption)
-          exact F.append (F.applied bsc app G (by rw [scope_decl hs]; assumption))
+          exact F.append (F.applied bsc app G (by rw [BindingProjection.scopeOf_decl hs]; assumption))
             (F.marked r _ (hres G (entries_cov C G shape) (entries_hold F shape) _
               (by first | rfl | assumption)))
         · exact keeps_pure fun _ ys hy => by cases hy
@@ -823,6 +786,6 @@ theorem expanded_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Mod
     ∀ xs, (expandArgs (NameScope.of pr l3 p n f d) pt site items).1 = some xs →
       XKnown (key p m) xs :=
   covered_expanded_known C L h fun t ht =>
-    raw_covered C.source (decls_file (retained_decls h)).2 (hw t ht)
+    raw_covered C.source (mem_moduleDecls (retained_decl h)).2 (hw t ht)
 
 end Kernel.L3.ModuleInput

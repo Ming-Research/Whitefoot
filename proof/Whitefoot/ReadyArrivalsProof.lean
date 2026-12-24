@@ -125,20 +125,6 @@ theorem execution_of_reaches [Code C P] {c : C} {env : Env} {m : Machine P}
         ⟨⟨src, hs⟩, hl⟩⟩
   exact key hr ⟨[], show Machine.start c = Machine.start c from rfl⟩
 
-/-- A step from a machine whose execution has ended is none. -/
-theorem running_of_stepAt [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
-    (step : stepAt c env m src = some m') : m.ended = none := by
-  cases h : m.ended with
-  | none => rfl
-  | some v =>
-    have hnone : stepAt c env m src = none := endedTakesNoStep C P c env m src (by simp [h])
-    rw [hnone] at step
-    cases step
-
-theorem running_of_step [Code C P] {c : C} {env : Env} {m m' : Machine P} {t : StrandId}
-    (step : stepBy c env m t = some m') : m.ended = none :=
-  running_of_stepAt (src := .strand t) step
-
 /-- The host's termination ends the execution. -/
 theorem terminate_ended [Code C P] {c : C} {env : Env} {m m' : Machine P}
     (h : stepAt c env m .terminate = some m') : m'.ended.isSome = true := by

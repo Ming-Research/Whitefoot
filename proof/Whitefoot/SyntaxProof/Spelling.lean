@@ -24,20 +24,6 @@ namespace Spelling
 
 /-! ## Reading a numeric shape back -/
 
-private theorem charsText_list (xs : List Char) : (charsText xs).toList = xs := by
-  have aux (cs : List Char) (s : String) : (cs.foldl String.push s).toList = s.toList ++ cs := by
-    induction cs generalizing s with
-    | nil => simp
-    | cons c cs ih => simp [ih, String.toList_push]
-  simpa [charsText] using aux xs ""
-
-private theorem span_eq (p : Char → Bool) (cs : List Char) :
-    cs.takeWhile p ++ cs.drop (cs.takeWhile p).length = cs := by
-  induction cs with
-  | nil => rfl
-  | cons c cs ih =>
-    by_cases h : p c = true <;> simp [h, ih]
-
 private theorem last_separator (rev : List Char)
     (h : (rev.takeWhile (· != '_')).length ≠ rev.length) :
     rev = rev.takeWhile (· != '_') ++ '_' :: rev.drop ((rev.takeWhile (· != '_')).length + 1) := by
@@ -58,7 +44,7 @@ private theorem suffix_eq {cs body : List Char} {suf : String}
   · rename_i hlen
     have rev := last_separator cs.reverse (by simpa using hlen)
     cases h
-    simpa [charsText_list, List.reverse_append] using congrArg List.reverse rev
+    simpa [charsText_toList, List.reverse_append] using congrArg List.reverse rev
 
 private def sign (neg : Bool) : List Char := if neg then ['-'] else []
 
@@ -101,13 +87,13 @@ private theorem numeric_recovers (a : String) : recovers a.toList (numericShape 
       · exact True.intro
     · split
       · let whole := signed.2.takeWhile (· != '.')
-        have hw : whole ++ signed.2.drop whole.length = signed.2 := span_eq _ _
+        have hw : whole ++ signed.2.drop whole.length = signed.2 := takeWhile_append_drop _ _
         split
         · rename_i afterDot hd
           change signed.2.drop whole.length = '.' :: afterDot at hd
           rw [hd] at hw
           let frac := afterDot.takeWhile Char.isDigit
-          have hf : frac ++ afterDot.drop frac.length = afterDot := span_eq _ _
+          have hf : frac ++ afterDot.drop frac.length = afterDot := takeWhile_append_drop _ _
           rw [← hw, ← hf] at orig
           -- An absent exponent consumes nothing. A present one retains its sign and digits.
           split

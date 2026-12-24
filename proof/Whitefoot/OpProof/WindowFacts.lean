@@ -54,17 +54,6 @@ theorem filterMap_congr_mem {α β : Type} {f g : α → Option β} :
     | simp only [List.filterMap, ha, ih]
     | simp [ha, ih]
 
-theorem filter_congr_mem {α : Type} {p q : α → Bool} :
-    ∀ (l : List α), (∀ x ∈ l, p x = q x) → l.filter p = l.filter q
-  | [], _ => rfl
-  | a :: l, h => by
-    have ha : p a = q a := h a (by simp)
-    have ih := filter_congr_mem l (fun x hx => h x (by simp [hx]))
-    first
-    | simp only [List.filter_cons, ha, ih]
-    | simp only [List.filter, ha, ih]
-    | simp [ha, ih]
-
 theorem filterMap_range_take {α : Type} (l : List α) :
     ∀ n, (List.range n).filterMap (fun k => l[k]?) = l.take n
   | 0 => by simp
@@ -285,7 +274,7 @@ theorem count_rot {c h n : Nat} (hh : h < c) (hn : n ≤ c) :
     ((List.range c).filter fun j => decide ((j + c - h) % c < n)).length = n := by
   have e : (List.range c).filter (fun j => decide ((j + c - h) % c < n)) =
       (List.range c).filter (fun j => decide ((h ≤ j ∧ j < h + n) ∨ j + c < h + n)) := by
-    apply filter_congr_mem
+    apply List.filter_congr
     intro j hj
     have hj' : j < c := List.mem_range.mp hj
     show decide ((j + c - h) % c < n) = decide ((h ≤ j ∧ j < h + n) ∨ j + c < h + n)
@@ -411,7 +400,7 @@ theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.cap = 0 ∨ 
     · have hh : v.head < v.cap := by rcases hcap with h0 | h0 <;> omega
       have e : (List.range v.cap).filter (fun j => (v.slots[j]?).join.isSome) =
           (List.range v.cap).filter (fun j => decide ((j + v.cap - v.head) % v.cap < v.elems.length)) := by
-        apply filter_congr_mem
+        apply List.filter_congr
         intro j hj
         have hj' : j < v.cap := List.mem_range.mp hj
         show (v.slots[j]?).join.isSome = decide ((j + v.cap - v.head) % v.cap < v.elems.length)

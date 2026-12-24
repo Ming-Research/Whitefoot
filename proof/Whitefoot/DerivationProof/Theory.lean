@@ -44,19 +44,6 @@ namespace Kernel.Der.TheoryProof
 
 /-! ## Values of expressions -/
 
-theorem terms_congr {v w : Atom → Int} :
-    ∀ (l : List (Atom × Int)), (∀ u ∈ l, v u.1 = w u.1) → Affine.terms v l = Affine.terms w l
-  | [], _ => rfl
-  | u :: rest, h => by
-    rw [Affine.terms_cons, Affine.terms_cons, h u List.mem_cons_self,
-      terms_congr rest (fun x hx => h x (List.mem_cons_of_mem _ hx))]
-
-/-- An expression's value depends only on the values of its atoms. -/
-theorem eval_congr {v w : Atom → Int} (p : Affine) (h : ∀ a ∈ p.atoms, v a = w a) :
-    p.eval v = p.eval w := by
-  rw [Affine.eval_eq, Affine.eval_eq,
-    terms_congr p.coeffs (fun u hu => h u.1 (List.mem_map_of_mem hu))]
-
 theorem terms_lin (t0 t1 : Atom → Int) (k : Int) (l : List (Atom × Int)) :
     Affine.terms (fun a => k * t0 a + t1 a) l = k * Affine.terms t0 l + Affine.terms t1 l := by
   induction l with
@@ -713,17 +700,6 @@ theorem mem_pathAtoms {p : List Step} {e : Affine} (he : Step.sub e ∈ p) {a : 
 
 /-! ## Reads of one version along one path -/
 
-theorem mem_stepDiffs {p q : List Step} {d : Affine} (h : d ∈ stepDiffs p q) :
-    ∃ a b, (Step.sub a, Step.sub b) ∈ p.zip q ∧ d = a - b := by
-  unfold stepDiffs at h
-  obtain ⟨⟨x, y⟩, hxy, hf⟩ := List.mem_filterMap.mp h
-  cases x with
-  | sel l => cases y <;> simp at hf
-  | sub a =>
-    cases y with
-    | sel l => simp at hf
-    | sub b => exact ⟨a, b, hxy, (Option.some.inj hf).symm⟩
-
 theorem sameRead_iff {sol : Sol} {v w : Nat} {p q : List Step} :
     sameRead sol v p w q = true ↔
       v = w ∧ p.length = q.length ∧ (∀ z ∈ p.zip q, Step.shapeEq z.1 z.2 = true) ∧
@@ -736,7 +712,7 @@ theorem sameRead_iff {sol : Sol} {v w : Nat} {p q : List Step} :
     exact ⟨hv, hl, hs, fun a b hab => hd (a - b) (List.mem_filterMap.mpr ⟨_, hab, rfl⟩)⟩
   · rintro ⟨hv, hl, hs, hd⟩
     refine ⟨⟨hv, hl, hs⟩, fun d hd' => ?_⟩
-    obtain ⟨a, b, hab, rfl⟩ := mem_stepDiffs hd'
+    obtain ⟨a, b, hab, rfl⟩ := SolveProof.mem_stepDiffs hd'
     exact hd a b hab
 
 theorem map_val_eq {V : Atom → Int} : ∀ (p q : List Step), p.length = q.length →

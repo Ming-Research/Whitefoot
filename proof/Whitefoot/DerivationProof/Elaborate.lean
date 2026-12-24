@@ -80,37 +80,6 @@ theorem mem_foldl_of {α β : Type} {F : List β → α → List β} {x : α} {b
       exact mem_foldl_keep hm l (F acc _) b (hb acc)
     · exact mem_foldl_of hb hm l (F acc y) h
 
-theorem mem_dedup_aux {α : Type} [DecidableEq α] (l0 : List α) :
-    ∀ (l acc : List α), (∀ y ∈ acc, y ∈ l0) → (∀ y ∈ l, y ∈ l0) →
-      ∀ y ∈ l.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) acc, y ∈ l0
-  | [], _, hacc, _ => hacc
-  | x :: l, acc, hacc, hl => by
-    refine mem_dedup_aux l0 l (if acc.contains x then acc else acc ++ [x]) ?_
-      (fun y hy => hl y (List.mem_cons_of_mem _ hy))
-    intro y hy
-    by_cases hc : acc.contains x = true
-    · rw [ite_eq_left hc] at hy
-      exact hacc y hy
-    · rw [ite_eq_right hc] at hy
-      rcases List.mem_append.mp hy with hy | hy
-      · exact hacc y hy
-      · rw [List.mem_singleton] at hy
-        subst hy
-        exact hl _ List.mem_cons_self
-
-theorem mem_dedup {α : Type} [DecidableEq α] {l : List α} {x : α} (h : x ∈ dedup l) : x ∈ l :=
-  mem_dedup_aux l l [] (fun _ hy => by simp at hy) (fun _ hy => hy) x h
-
-theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]? = some a → a ∈ l
-  | [], _, _, h => by simp at h
-  | x :: l, 0, a, h => by
-    simp at h
-    subst h
-    exact List.mem_cons_self
-  | _ :: l, k + 1, a, h => by
-    simp at h
-    exact List.mem_cons_of_mem _ (mem_of_getElem? l k a h)
-
 theorem mem_getD_nil {β : Type} {l : List (List β)} {i : Nat} {b : β}
     (h : b ∈ l.getD i []) : ∃ c ∈ l, b ∈ c := by
   rw [List.getD_eq_getElem?_getD] at h
@@ -118,7 +87,7 @@ theorem mem_getD_nil {β : Type} {l : List (List β)} {i : Nat} {b : β}
   | none => rw [h'] at h; simp at h
   | some c =>
     rw [h'] at h
-    exact ⟨c, mem_of_getElem? l i c h', by simpa using h⟩
+    exact ⟨c, List.mem_of_getElem? h', by simpa using h⟩
 
 theorem getD_none_some {α : Type} {l : List (Option α)} {i : Nat} {x : α}
     (h : l.getD i none = some x) : l[i]? = some (some x) := by
@@ -186,14 +155,6 @@ theorem atoms_iff {P : Atom → Prop} {e : Affine} :
     obtain ⟨t, ht, rfl⟩ := List.mem_map.mp ha
     exact h t ht
 
-theorem ap_foldl_addTerm {P : Atom → Prop} :
-    ∀ (q l : List (Atom × Int)), (∀ u ∈ l, P u.1) → (∀ u ∈ q, P u.1) →
-      ∀ t ∈ q.foldl (fun acc t => Affine.addTerm acc t.1 t.2) l, P t.1
-  | [], _, hl, _ => hl
-  | u :: q, l, hl, hq =>
-    ap_foldl_addTerm q _ (Affine.addTerm_keys P l u.1 u.2 (hq u List.mem_cons_self) hl)
-      (fun v hv => hq v (List.mem_cons_of_mem _ hv))
-
 theorem ap_ofConst {P : Atom → Prop} (c : Int) : ∀ a ∈ (Affine.ofConst c).atoms, P a := by
   intro a ha
   simp [Affine.ofConst, Affine.atoms] at ha
@@ -206,7 +167,7 @@ theorem ap_var {P : Atom → Prop} {x : Atom} (h : P x) : ∀ a ∈ (Affine.var 
 
 theorem ap_add {P : Atom → Prop} {p q : Affine} (hp : ∀ a ∈ p.atoms, P a)
     (hq : ∀ a ∈ q.atoms, P a) : ∀ a ∈ (Affine.add p q).atoms, P a :=
-  atoms_iff.mpr (ap_foldl_addTerm q.coeffs p.coeffs (atoms_iff.mp hp) (atoms_iff.mp hq))
+  atoms_iff.mpr (foldl_addTerm_keys _ q.coeffs p.coeffs (atoms_iff.mp hp) (atoms_iff.mp hq))
 
 theorem ap_scale {P : Atom → Prop} {p : Affine} (k : Int) (hp : ∀ a ∈ p.atoms, P a) :
     ∀ a ∈ (Affine.scale k p).atoms, P a := by
@@ -249,17 +210,6 @@ theorem ap_bind {P : Atom → Prop} {f : Atom → Affine} {p : Affine}
     (fun t ht => h t.1 (List.mem_map_of_mem ht))
 
 /-! ## Values read only their atoms -/
-
-theorem terms_congr {v w : Atom → Int} :
-    ∀ (l : List (Atom × Int)), (∀ t ∈ l, v t.1 = w t.1) → Affine.terms v l = Affine.terms w l
-  | [], _ => rfl
-  | t :: rest, h => by
-    rw [Affine.terms_cons, Affine.terms_cons, h t List.mem_cons_self,
-      terms_congr rest (fun u hu => h u (List.mem_cons_of_mem _ hu))]
-
-theorem eval_congr {v w : Atom → Int} {e : Affine} (h : ∀ a ∈ e.atoms, v a = w a) :
-    e.eval v = e.eval w := by
-  rw [Affine.eval_eq, Affine.eval_eq, terms_congr e.coeffs (atoms_iff.mp h)]
 
 theorem eval_var_sub_var (v : Atom → Int) (a b : Atom) :
     (Affine.var a - Affine.var b).eval v = v a - v b := by
@@ -309,7 +259,7 @@ theorem step_congr {v w : Atom → Int} {s : Step} (h : ∀ a ∈ stepAtoms s, v
   | sel l => rfl
   | sub e =>
     show PathVal.sub (e.eval v) = PathVal.sub (e.eval w)
-    rw [eval_congr h]
+    rw [eval_congr _ h]
 
 theorem path_congr {v w : Atom → Int} {path : List Step} (h : ∀ a ∈ pathAtoms path, v a = w a) :
     path.map (Step.val v) = path.map (Step.val w) :=
@@ -321,23 +271,23 @@ theorem holds_congr {J J' : Interp} (hd : J'.dom = J.dom) (hm : J'.mem = J.mem) 
   induction l with
   | le e =>
     show e.eval J'.val ≤ 0 ↔ e.eval J.val ≤ 0
-    rw [eval_congr h]
+    rw [eval_congr _ h]
   | eq e =>
     show e.eval J'.val = 0 ↔ e.eval J.val = 0
-    rw [eval_congr h]
+    rw [eval_congr _ h]
   | ne e =>
     show e.eval J'.val ≠ 0 ↔ e.eval J.val ≠ 0
-    rw [eval_congr h]
+    rw [eval_congr _ h]
   | excl e s =>
     show e.eval J'.val ∉ s ↔ e.eval J.val ∉ s
-    rw [eval_congr h]
+    rw [eval_congr _ h]
   | inSet e s =>
     show e.eval J'.val ∈ s ↔ e.eval J.val ∈ s
-    rw [eval_congr h]
+    rw [eval_congr _ h]
   | dom q c b =>
     have hc : c.map (Affine.eval J'.val) = c.map (Affine.eval J.val) :=
       List.map_congr_left (fun e he =>
-        eval_congr (fun a ha => h a (List.mem_flatMap.mpr ⟨e, he, ha⟩)))
+        eval_congr _ (fun a ha => h a (List.mem_flatMap.mpr ⟨e, he, ha⟩)))
     show J'.dom q (c.map (Affine.eval J'.val)) = b ↔ J.dom q (c.map (Affine.eval J.val)) = b
     rw [hc, hd]
   | same v q v' q' b =>
@@ -1089,7 +1039,7 @@ theorem all_agree {n : Nat} {J J' : Interp} (hA : Agree n J J') {ls : List Lit} 
 
 theorem eval_agree {n : Nat} {J J' : Interp} (hA : Agree n J J') {e : Affine}
     (he : ∀ a ∈ e.atoms, a < n) : e.eval J'.val = e.eval J.val :=
-  eval_congr (fun a ha => hA.val a (he a ha))
+  eval_congr _ (fun a ha => hA.val a (he a ha))
 
 theorem path_agree {n : Nat} {J J' : Interp} (hA : Agree n J J') {path : List Step}
     (hp : ∀ a ∈ pathAtoms path, a < n) : path.map (Step.val J'.val) = path.map (Step.val J.val) :=
@@ -1138,22 +1088,6 @@ theorem range_foldl {β : Type} (F : β → Nat → β) (Q : Nat → β → Prop
   | n + 1 => by
     rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
     exact hs n _ (range_foldl F Q b0 h0 hs n)
-
-theorem foldl_keep {α β : Type} (P : β → Prop) (f : β → α → β)
-    (hf : ∀ acc x, P acc → P (f acc x)) :
-    ∀ (l : List α) (acc : β), P acc → P (l.foldl f acc)
-  | [], _, h => h
-  | x :: l, acc, h => foldl_keep P f hf l (f acc x) (hf acc x h)
-
-theorem below_val {α : Type} {f : α → Nat} {a b : α} {x : {x : α // f x < f b}}
-    (h : below f a b = some x) : x.1 = a := by
-  unfold below at h
-  by_cases hf : f a < f b
-  · rw [dite_eq_left hf] at h
-    cases h
-    rfl
-  · rw [dite_eq_right hf] at h
-    cases h
 
 /-! ## The invariant of steps 1 and 2 -/
 
@@ -1241,7 +1175,7 @@ theorem join_holds {p : Problem} {I J : Interp} (hW : p.WellFormed) (hM : Model 
     exact (holds_agree hA (join_cases_lt hW hj hc' l hlc)).mpr (hc l hl)
   · intro v hv' x hx
     have hb := join_values_lt hW hj hv'
-    rw [hA.val _ hb.1, eval_agree hA (hb.2 x (mem_of_getElem? _ _ _ hx))]
+    rw [hA.val _ hb.1, eval_agree hA (hb.2 x (List.mem_of_getElem? hx))]
     exact hv v hv' x hx
 
 /-- A joined version's content is that of the version the taken case
@@ -1332,7 +1266,7 @@ theorem openValue_inv {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model
         simp only [hx, List.mem_singleton] at hl
         subst hl
         exact ap_sub (P := (· < st.next)) (ap_var (hlt _ hb.1))
-          (fun b hb' => hlt _ (hb.2 x (mem_of_getElem? _ _ _ (getD_none_some hx)) b hb')) a ha
+          (fun b hb' => hlt _ (hb.2 x (List.mem_of_getElem? (getD_none_some hx)) b hb')) a ha
   · obtain ⟨i, hi, hs, hc, hvals⟩ := join_holds hW hM h.agree hj
     simp only [openValue, openChoice]
     refine ⟨_, List.mem_map_of_mem (List.mem_range.mpr hi), ?_⟩
@@ -2157,7 +2091,7 @@ theorem instantiate_ext {p : Problem} {I : Interp} {s : Schema} (hok : SchemaOK 
       (e.bind (substGet σ)).eval J2.val = e.eval (s.atTuple I (ts.map (Affine.eval J.val))).val := by
     intro e he
     rw [Affine.eval_bind]
-    exact eval_congr (fun a ha => hv a (he a ha))
+    exact eval_congr _ (fun a ha => hv a (he a ha))
   have hfr : ∀ v t, (v, t) ∈ s.vars.zip ts →
       t.eval J2.val = (s.atTuple I (ts.map (Affine.eval J.val))).val v.atom := by
     intro v t hvt
@@ -2254,7 +2188,7 @@ theorem matchAt_atoms {P : Atom → Prop} {s : Schema} {t : Read} {k : Nat} {r :
       simp only [Option.some.injEq] at h
       subst h
       intro b hb
-      exact hr b (sub_mem_pathAtoms (mem_of_getElem? _ _ _ he') hb)
+      exact hr b (sub_mem_pathAtoms (List.mem_of_getElem? he') hb)
     · simp at h
   · simp at h
 
@@ -2454,7 +2388,7 @@ theorem goalNeg_ext {p : Problem} {I : Interp} {s : Schema} (hsb : SB p.next s)
       (e.bind (substGet σ)).eval J2.val = e.eval (s.atTuple I xs).val := by
     intro e he
     rw [Affine.eval_bind]
-    exact eval_congr (fun a ha => hv a (he a ha))
+    exact eval_congr _ (fun a ha => hv a (he a ha))
   have hfr : ∀ v t, (v, t) ∈ s.vars.zip ((List.range s.vars.length).map
       (fun i => Affine.var (st.next + i))) → t.eval J2.val = (s.atTuple I xs).val v.atom := by
     intro v t hvt

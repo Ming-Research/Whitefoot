@@ -126,14 +126,14 @@ private theorem address_protected (respects : Respects d k)
         rw [RowEditClass.proper_of_prefix root lt (ov_covers_iff.mp cover).2] at no
         cases no
       · have no := RowEditAccess.primitive_no_cover prim address ((chain.storage (l := []) kept).trans start)
-        rcases EntryOccupancy.cover_one cover with above | same
+        rcases RowHeldFit.covers_snoc cover with above | same
         · rw [no] at above
           cases above
         · rw [same] at lt
           exact Nat.lt_irrefl _ lt
       · have no := RowEditClass.primitive_no_keySet (RowEditAccess.lawful d) prim address
           ((chain.part (l := []) kept).trans start) key
-        rcases EntryOccupancy.cover_one cover with above | same
+        rcases RowHeldFit.covers_snoc cover with above | same
         · rw [no] at above
           cases above
         · rw [same] at lt

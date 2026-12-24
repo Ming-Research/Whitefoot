@@ -111,7 +111,7 @@ theorem holds_agrees (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt �
   have hp0'' : a'.place r = some p0 := by
     rw [hs.2.1]
     exact hp0'
-  have hoh : st.has o = true := has_of_isVer (wf_rootVer hw (r, o) hm)
+  have hoh : st.has o = true := has_of_isVer (rootVer_isVer hw (r, o) hm)
   refine ⟨p0, hp0'', ?_⟩
   unfold RootAgreement at hag
   unfold HoldsAfter at hcon
@@ -185,7 +185,7 @@ theorem putPart_reads {w m m' : Owned} {q : Path} (h : w.putPart q m = some m') 
       fun y hy _ => absurd List.nil_prefix hy, fun _ => rfl, fun hn => absurd rfl hn⟩
   | cons k rest =>
     have h' : m.setAt (k :: rest) (some w) = some m' := h
-    obtain ⟨h1, h2⟩ := setAt_reads rest k m m' _ h'
+    obtain ⟨h1, h2⟩ := Owned.setAt_reads rest k m m' _ h'
     refine ⟨fun r => ?_, fun y hy hn => setAt_shape_above h' hy hn, h2, fun hn => (nomatch hn),
       fun _ => ⟨setAt_shape_eq h', setAt_tag h'⟩⟩
     rw [rel_at?_append, h1]

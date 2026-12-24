@@ -78,7 +78,7 @@ theorem canon_within {S J : State σ} (hJ : J.WellFormed = true) (hS : Grows S J
   cases h : S.aliases.lookup x with
   | none => rfl
   | some b =>
-    have h1 := wf_alias hJ (x, b) (hS.aliases.subset (mem_of_lookup _ h))
+    have h1 := wf_alias hJ (x, b) (hS.aliases.subset (RelSubst.mem_of_lookup h))
     dsimp only at h1
     rw [hx] at h1
     cases h1
@@ -109,23 +109,11 @@ theorem termOf_within {S J : State σ} (hJ : J.WellFormed = true) (hS : Grows S 
 
 /-! ### What an input reads of a place -/
 
-theorem filter_some_holds {α : Type} {p : α → Bool} {o : Option α} {a : α} (h : o.filter p = some a) :
-    p a = true := by
-  cases o with
-  | none => simp [Option.filter] at h
-  | some b =>
-    cases hp : p b with
-    | false => simp [Option.filter, hp] at h
-    | true =>
-      have hb : b = a := by simpa [Option.filter, hp] using h
-      rw [← hb]
-      exact hp
-
 theorem content_ranged {st : State σ} (hw : st.WellFormed = true) {v : SValuation} {n : SNode σ}
     (hn : n ∈ st.nodes) {sv : SVal} (hk : n.kind = .val sv) {h : Held}
     (hc : contentIn (evalAll σ v st) n.name = some h) : inTypeRange σ h n.ty = true := by
   rw [node_content hw v hn, evalNode_val hk] at hc
-  exact filter_some_holds (p := fun x => inTypeRange σ x n.ty) hc
+  exact filter_some_prop (p := fun x => inTypeRange σ x n.ty) hc
 
 theorem readContent_at {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {a b : String}
     (hc : contentIn memo a = contentIn memo b) (ht : tyOf a = tyOf b) (p : SPath) :
@@ -656,7 +644,7 @@ theorem formal_same {st J : State σ} (hw : st.WellFormed = true) (hJ : J.WellFo
     cases h : T.known.lookup r with
     | none => split <;> rfl
     | some d =>
-      have hm := mem_of_lookup _ h
+      have hm := RelSubst.mem_of_lookup h
       have hno := wf_known_apart hT (r, d) hm
       dsimp only at hno
       have hne : T.known.isEmpty = false := by
@@ -736,7 +724,7 @@ theorem commonRoot (h : Take j fork inputs i k st first J v) {q : String × Stri
 theorem baseHas (h : Take j fork inputs i k st first J v) : ∀ q ∈ joinedRoots (liveInputs σ inputs) first,
     (baseOf j fork inputs first).has q.2 = true := by
   intro q hq
-  have hver := has_of_isVer (wf_rootVer (h.wf first h.firstMem) q (h.joinedRoot hq).1)
+  have hver := has_of_isVer (rootVer_isVer (h.wf first h.firstMem) q (h.joinedRoot hq).1)
   obtain ⟨n, hn, he⟩ := node_of_has hver
   obtain ⟨m, hm, he'⟩ := unionNodes_name (fork := fork) h.firstMem hn
   rw [← he, ← he']
@@ -776,11 +764,11 @@ theorem rootJoined (h : Take j fork inputs i k st first J v) : ∀ q ∈ joinedR
   obtain ⟨hqf, hqc⟩ := h.joinedRoot hq
   obtain ⟨e, he⟩ := h.commonRoot hqc
   have hw := h.wf st h.mem
-  have hem : (q.1, e) ∈ st.roots := mem_of_lookup _ he
-  have hever : st.has e = true := has_of_isVer (wf_rootVer hw (q.1, e) hem)
+  have hem : (q.1, e) ∈ st.roots := RelSubst.mem_of_lookup he
+  have hever : st.has e = true := has_of_isVer (rootVer_isVer hw (q.1, e) hem)
   obtain ⟨ta, tb, hta, htb, hsame⟩ := h.formed.rootTy first h.firstMem st h.mem q hqf e he
   have hab : ta = tb := h.laws.same_ty _ _ hsame
-  have hq2 : first.has q.2 = true := has_of_isVer (wf_rootVer (h.wf first h.firstMem) q hqf)
+  have hq2 : first.has q.2 = true := has_of_isVer (rootVer_isVer (h.wf first h.firstMem) q hqf)
   have hbty : (baseOf j fork inputs first).tyOf q.2 = some ta := by
     rw [within_tyOf h.jwf h.baseSub (h.baseHas q hq), ← within_tyOf h.jwf h.firstSub hq2]
     exact hta
@@ -798,7 +786,7 @@ theorem rootJoined (h : Take j fork inputs i k st first J v) : ∀ q ∈ joinedR
     cases hv : (versionsOf j fork inputs first).rootVer q.1 with
     | none => exact absurd hv hne'
     | some ver =>
-      rcases joinVersions_roots j inputs _ _ h.baseHas (q.1, ver) (mem_of_lookup _ hv) with
+      rcases joinVersions_roots j inputs _ _ h.baseHas (q.1, ver) (RelSubst.mem_of_lookup hv) with
         ⟨q', _, he'⟩ | ⟨_, hno⟩
       · have h1 : q.1 = q'.1 := (Prod.mk.inj he').1
         have h2 : ver = joinedVer j q'.1 := (Prod.mk.inj he').2
@@ -818,7 +806,7 @@ theorem roots (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ} (hc :
   rw [h.grows.roots] at hrv
   rcases joinVersions_roots j inputs _ _ h.baseHas rv hrv with ⟨q, hq, he⟩ | ⟨hm, hno⟩
   · obtain ⟨e, hr⟩ := h.rootJoined q hq
-    obtain ⟨p, hp, hra⟩ := hc.2.2.2.1 (q.1, e) (mem_of_lookup _ hr.root)
+    obtain ⟨p, hp, hra⟩ := hc.2.2.2.1 (q.1, e) (RelSubst.mem_of_lookup hr.root)
     obtain ⟨m, hmem, hmn, ins, hmk⟩ := hr.node
     rw [he]
     refine ⟨p, hp, rootAgreement_moved v hw h.jwf h.sub (hformal q.1) h.entry ?_ ?_ ?_ hra⟩
@@ -833,8 +821,8 @@ theorem roots (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ} (hc :
         have hj : rv ∈ joinedRoots (liveInputs σ inputs) first :=
           List.mem_filter.2 ⟨hm, by show (!_) = true; rw [hall]; rfl⟩
         exact absurd rfl (hno rv hj)
-    have hem : (rv.1, rv.2) ∈ st.roots := mem_of_lookup _ hver
-    have hiv := wf_rootVer hw (rv.1, rv.2) hem
+    have hem : (rv.1, rv.2) ∈ st.roots := RelSubst.mem_of_lookup hver
+    have hiv := rootVer_isVer hw (rv.1, rv.2) hem
     have hhas := has_of_isVer hiv
     obtain ⟨p, hp, hra⟩ := hc.2.2.2.1 (rv.1, rv.2) hem
     exact ⟨p, hp, rootAgreement_moved v hw h.jwf h.sub (hformal rv.1) h.entry

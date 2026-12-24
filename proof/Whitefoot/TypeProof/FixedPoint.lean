@@ -110,20 +110,6 @@ end
 
 /-! ## The facts of one row -/
 
-private theorem memInsert (i j : Nat) (xs : List Nat) :
-    i ∈ insertSorted j xs ↔ i = j ∨ i ∈ xs := by
-  induction xs with
-  | nil => simp [insertSorted]
-  | cons a xs ih =>
-    rw [insertSorted]
-    split
-    · simp
-    · split
-      · rename_i e
-        simp [e]
-      · simp only [List.mem_cons, ih]
-        exact or_left_comm
-
 private theorem sortedInsert (i : Nat) (xs : List Nat) (h : xs.Pairwise (· < ·)) :
     (insertSorted i xs).Pairwise (· < ·) := by
   induction xs with
@@ -142,17 +128,9 @@ private theorem sortedInsert (i : Nat) (xs : List Nat) (h : xs.Pairwise (· < ·
       · exact h
       · refine List.pairwise_cons.mpr ⟨?_, ih tail⟩
         intro j hj
-        rcases (memInsert _ _ _).mp hj with rfl | hj
+        rcases (mem_insertSorted _ _ _).mp hj with rfl | hj
         · omega
         · exact head _ hj
-
-private theorem memUnion (i : Nat) (xs ys : List Nat) :
-    i ∈ unionSorted xs ys ↔ i ∈ xs ∨ i ∈ ys := by
-  induction xs generalizing ys with
-  | nil => simp [unionSorted]
-  | cons n xs ih =>
-    change i ∈ unionSorted xs (insertSorted n ys) ↔ _
-    rw [ih, memInsert, List.mem_cons, or_assoc, or_left_comm]
 
 private theorem sortedUnion (xs ys : List Nat) (h : ys.Pairwise (· < ·)) :
     (unionSorted xs ys).Pairwise (· < ·) := by
@@ -221,13 +199,13 @@ private theorem demand (i : Nat) (h : i < m) :
 
 private theorem hasJoin (s t : Summary) (j) :
     Has (s.join t) j ↔ Has s j ∨ Has t j := by
-  cases j <;> simp [Has, Summary.join, memUnion]
+  cases j <;> simp [Has, Summary.join, mem_unionSorted]
 
 private theorem goodJoin {s t : Summary} (hs : Good m s) (ht : Good m t) :
     Good m (s.join t) := by
   refine ⟨sortedUnion _ _ ht.1, ?_⟩
   intro i hi
-  exact ((memUnion _ _ _).mp hi).elim (hs.2 i) (ht.2 i)
+  exact ((mem_unionSorted _ _ _).mp hi).elim (hs.2 i) (ht.2 i)
 
 private theorem Grows.join {s t u v : Summary} (a : Grows m s t) (b : Grows m u v) :
     Grows m (s.join u) (t.join v) :=
@@ -601,7 +579,7 @@ private theorem atIndex {ι α β : Type} {xs : List ι} {f : ι → α} {g : ι
 
 /-! ## Copy, drop, equality, const admission and layout -/
 
-private theorem sumMap (f : Follow) (inv : Inventory) (s : Table) (ts : List Ty) :
+theorem sumMap (f : Follow) (inv : Inventory) (s : Table) (ts : List Ty) :
     sumList f inv s ts = ts.map (sumTy f inv s) := by
   induction ts <;> simp [sumList, *]
 
@@ -673,7 +651,7 @@ private theorem ownGood (inv : Inventory) (u : Ty) (p : ValuePlace) :
   unfold ownPlaceSum
   split <;> exact emptyGood _
 
-private theorem placesMap (inv : Inventory) (s : PlaceTable) (ts : List Ty) :
+theorem placesMap (inv : Inventory) (s : PlaceTable) (ts : List Ty) :
     placeSumsList inv s ts = ts.map (placeSums inv s) := by
   induction ts <;> simp [placeSumsList, *]
 

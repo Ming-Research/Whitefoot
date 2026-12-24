@@ -251,33 +251,6 @@ theorem prefix_separate (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d
     (fun x hx => (start x hx).weaken (Nat.le_refl _) (Nat.le_succ _)) d.context pre
     fun e he => node_named d e (hp.subset he)
 
-omit [Code C P] [DecidableEq Ty] in
-/-- An operand's place is one the event names. -/
-theorem operand_place {e : Ev Ty} {p : RPlace Ty} {m : Spell} (mem : Leaf.use p m ∈ e.operands) :
-    p ∈ e.places := by
-  have source {x : Src Ty} (h : Leaf.use p m ∈ x.leaves) : p ∈ x.places :=
-    List.mem_filterMap.mpr ⟨_, h, rfl⟩
-  have argument {args : List (Arg Ty)} (h : Leaf.use p m ∈ ownOperands args) : Arg.own (.use p m) ∈ args := by
-    obtain ⟨a, ha, eq⟩ := List.mem_filterMap.mp h
-    cases a with
-    | own => cases eq; exact ha
-    | ref => cases eq
-  cases e with
-  | init | share => exact source mem
-  | assign => exact List.mem_cons_of_mem _ (source mem)
-  | ret s r =>
-    cases s with
-    | none => exact (List.not_mem_nil (show _ ∈ ([] : List (Leaf Ty)) from mem)).elim
-    | some s => exact List.mem_append.mpr (.inl (source mem))
-  | select | destructure =>
-    obtain rfl := List.mem_singleton.mp mem
-    exact List.mem_singleton_self _
-  | call => exact List.mem_append.mpr (.inr (List.mem_filterMap.mpr ⟨_, argument mem, rfl⟩))
-  | update =>
-    exact List.mem_append.mpr (.inr (List.mem_filterMap.mpr ⟨_, argument mem, rfl⟩))
-  | start => exact List.mem_filterMap.mpr ⟨_, mem, rfl⟩
-  | _ => exact (List.not_mem_nil (show _ ∈ ([] : List (Leaf Ty)) from mem)).elim
-
 /-- A non-read access at a written place, but an end take's of its window, is
 at a place the event names. -/
 theorem written_place (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) {sa : SAccess Ty}
@@ -292,7 +265,7 @@ theorem written_place (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) {sa : S
     simp only [evAccesses, List.mem_append, List.mem_singleton] at mem
     rcases mem with ((m | m) | m) | m
     · obtain ⟨l, hl, m⟩ := List.mem_flatMap.mp m
-      exact operand_place (e := .assign q s) (leaf hl m)
+      exact RowShares.operand_place (e := .assign q s) (leaf hl m)
     · exact (reads m).elim
     · split at m
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
@@ -314,7 +287,7 @@ theorem written_place (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) {sa : S
     · obtain ⟨arg, harg, m⟩ := List.mem_flatMap.mp m
       cases arg with
       | own l =>
-        exact operand_place (e := .update q f args ws)
+        exact RowShares.operand_place (e := .update q f args ws)
           (leaf (List.mem_filterMap.mpr ⟨.own l, harg, rfl⟩) m)
       | ref r => exact (reads m).elim
   by_cases hs : ∃ q r, e = .swap q r
@@ -335,7 +308,7 @@ theorem written_place (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) {sa : S
     · exact absurd read nonread
     · rw [none] at hp
       cases hp
-  exact operand_place (moved_event c a k e (fun q s h => ha ⟨q, s, h⟩) (fun q f args ws h => hu ⟨q, f, args, ws, h⟩)
+  exact RowShares.operand_place (moved_event c a k e (fun q s h => ha ⟨q, s, h⟩) (fun q f args ws h => hu ⟨q, f, args, ws, h⟩)
     (fun q r h => hs ⟨q, r, h⟩) (fun q x h => take ⟨q, x, h⟩) sa mem nonread p hp)
 
 /-- A location of a non-read access, but an end take's of its window, names
@@ -390,7 +363,7 @@ theorem reads_after (x : RowAccess d.toRowRun) {v : Valuation} {G : TargetMap} {
           (fun z hz => RowEditClass.proper_of_covers (covers z hz)) base
       | false => exact RowEditAccess.keeps_consume hk hm _ _ _ covers base
   have root := RowEdit.root_kept (act := d.f.act) (r := l.root) x.advance (.inr fun n => by
-    rw [RowEditAccess.loc_root_known]
+    rw [RowKept.root_known]
     exact rooted n)
   obtain ⟨holds, typed, below⟩ := RowEdit.selection_kept (w := keySelection q l) (G := G.atKey q)
     (RowEditAccess.lawful d) wf x.advance (deref_free reads.known) (suffix_resolved reads) rfl root tests
@@ -622,7 +595,7 @@ theorem access_keeps (events : d.node.evs = pre ++ e :: post) (boundary : d.boun
       Reads d.R.tc v x.after (d.R.rootTy d.st.frames x.after) d.f.act G q k.selector := by
   by_cases pop : ∃ p dest, e = .pop p dest ∧ sa.kind ≠ .read ∧ sa.place ≠ none
   · obtain ⟨p, dest, rfl, snr, placed⟩ := pop
-    exact take_keeps events boundary (shared_of_witnesses atBoundary) ⟨post, left, right, events, inside, count⟩
+    exact take_keeps events boundary (RowLastBinding.targetsShared_of_witnesses atBoundary) ⟨post, left, right, events, inside, count⟩
       snr placed hc.2.2.1 hc.2.1 hk state vals start reads
   · refine edit_keeps events inside count carried hc hk state vals reads nonread notBegin ?_
     intro p dest he

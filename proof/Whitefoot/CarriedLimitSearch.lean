@@ -36,14 +36,14 @@ theorem nodup_index {α : Type} : ∀ {l : List α}, l.Nodup → ∀ {i j : Nat}
         simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
         rw [List.getElem?_cons_succ] at hj
         subst hi
-        exact absurd (mem_of_getElem? _ _ _ hj) hn'.1
+        exact absurd (List.mem_of_getElem? hj) hn'.1
     | succ i =>
       rw [List.getElem?_cons_succ] at hi
       cases j with
       | zero =>
         simp only [List.getElem?_cons_zero, Option.some.injEq] at hj
         subst hj
-        exact absurd (mem_of_getElem? _ _ _ hi) hn'.1
+        exact absurd (List.mem_of_getElem? hi) hn'.1
       | succ j =>
         rw [List.getElem?_cons_succ] at hj
         rw [nodup_index hn'.2 hi hj]
@@ -82,13 +82,6 @@ theorem flatMap_congr_mem {α β : Type} {f g : α → List β} :
   | a :: l, h => by
     rw [List.flatMap_cons, List.flatMap_cons, h a (List.mem_cons.2 (Or.inl rfl)),
       flatMap_congr_mem fun b hb => h b (List.mem_cons.2 (Or.inr hb))]
-
-theorem filter_congr_mem {α : Type} {p q : α → Bool} :
-    ∀ {l : List α}, (∀ a ∈ l, p a = q a) → l.filter p = l.filter q
-  | [], _ => rfl
-  | a :: l, h => by
-    rw [List.filter_cons, List.filter_cons, h a (List.mem_cons.2 (Or.inl rfl)),
-      filter_congr_mem fun b hb => h b (List.mem_cons.2 (Or.inr hb))]
 
 theorem flatMap_of_map {α β γ : Type} (f : α → β) (h : β → List γ) :
     ∀ l : List α, (l.map f).flatMap h = l.flatMap fun a => h (f a)

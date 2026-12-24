@@ -29,7 +29,7 @@ theorem lookupByRoleOnly : LookupByRoleOnly := by
   intro sc u v path dom admits point
   simp only [lookup, qualifiedMiss, NameScope.candidates, path, dom, admits, point]
 
-private theorem from_candidates {xs acc : List Found} {x : Found}
+theorem from_candidates {xs acc : List Found} {x : Found}
     (h : x ∈ xs.foldl (fun (l : List Found) y =>
       if l.any (·.key == y.key) then l else l ++ [y]) acc) :
     x ∈ acc ∨ x ∈ xs := by

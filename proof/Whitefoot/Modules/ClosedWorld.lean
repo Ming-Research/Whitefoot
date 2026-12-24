@@ -81,4 +81,18 @@ theorem closedWorld : ClosedWorld := by
   intro pr p u m f hu hm hf
   exact ⟨fun _ ha _ h => alias_selected hu hm hf ha h, fun _ _ _ hq h => path_selected hu hm hf hq h⟩
 
+theorem domain_eq {a b : Modules.Domain} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | contradiction
+
+theorem visible_inventory (hf : f ∈ p.recordsOf m) (hd : d ∈ visibleDecls p m f) :
+    ∃ g, (g, d) ∈ inventory p m := by
+  unfold visibleDecls at hd
+  split at hd
+  · rename_i iface
+    refine ⟨f, List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨_, hf, List.mem_map.mpr ⟨d, hd, rfl⟩⟩, ?_⟩⟩
+    simp only [Bool.and_eq_true] at iface
+    simp [iface.1]
+  · obtain ⟨⟨g, x⟩, hx, rfl⟩ := List.mem_map.mp hd
+    exact ⟨g, hx⟩
+
 end Kernel.Modules

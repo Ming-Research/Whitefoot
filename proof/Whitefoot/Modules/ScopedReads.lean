@@ -25,10 +25,6 @@ private theorem items (f : FileId) :
     (p.untyped.view f).items = (p.view f).items.map ItemView.untyped := by
   rw [view] <;> rfl
 
-private theorem indexed_map {α β : Type} (g : α → β) (xs : List α) :
-    indexed (xs.map g) = (indexed xs).map fun x => (x.1, g x.2) := by
-  simp only [indexed, List.length_map, List.zip_map_right] <;> rfl
-
 private theorem items_decls (xs : List ItemView) :
     itemDecls (xs.map ItemView.untyped) = (itemDecls xs).map DeclView.untyped := by
   simp only [itemDecls, List.filterMap_map, List.map_filterMap]
@@ -39,7 +35,7 @@ private theorem items_decls (xs : List ItemView) :
 theorem heapItemsEq : heapItems p.untyped m = heapItems p m := by
   unfold heapItems
   refine flatMap_agree fun rf _ => ?_
-  rw [items, indexed_map, List.filterMap_map]
+  rw [items, EntryChange.indexedMap, List.filterMap_map]
   congr 1
   funext x
   obtain ⟨_, x⟩ := x
@@ -61,7 +57,7 @@ theorem mod12Eq : mod12 p.untyped m = mod12 p m := by
   unfold mod12
   refine flatMap_agree fun f _ => ?_
   dsimp only
-  rw [items, indexed_map, List.filterMap_map]
+  rw [items, EntryChange.indexedMap, List.filterMap_map]
   congr 1
   funext x
   obtain ⟨i, x⟩ := x

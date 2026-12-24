@@ -82,7 +82,7 @@ theorem rootEntry_eq_pointEntry {st : State σ} {a : ArrivalAt σ} {v : SValuati
     cases hr : st.roots.lookup r with
     | none => simp [rootEntry, pointEntry, State.rootVer, hn, hr]
     | some ver =>
-      obtain ⟨p, hp, ha⟩ := h.2.2.2.1 (r, ver) (StateProof.mem_of_lookup _ hr)
+      obtain ⟨p, hp, ha⟩ := h.2.2.2.1 (r, ver) (RelSubst.mem_of_lookup hr)
       change a.place r = some p at hp
       change RootAgreement st (evalAll σ v st) a.entry a.store r ver p at ha
       simp only [RootAgreement, StateProof.formal?_of_name hn] at ha

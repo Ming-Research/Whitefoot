@@ -113,7 +113,7 @@ theorem storageOf (frk : FrozenRootKept)
     obtain ⟨_, _, toQ, _⟩ := ReplaySides.starterPath g (.refl q)
     obtain ⟨_, s, reached, step, _, _, _, _⟩ := birth
     have toStart : Reaches c env (Machine.start c) start :=
-      Lineage.append reached (.step _ _ _ (.strand s) step (.refl _))
+      Reaches.append reached (.step _ _ _ (.strand s) step (.refl _))
     have present : out.obj? o ≠ none := by rw [hob]; simp
     rcases ObjectPlaces.bornAlong toStart toQ.reaches path present with atQ | ⟨x, inside, born⟩
     · have kept := frk C P c env env.solo start q out o toStart toQ.reaches path.reaches atQ

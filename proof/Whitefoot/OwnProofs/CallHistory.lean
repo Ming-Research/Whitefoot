@@ -250,7 +250,7 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
   | nil => simpa using hv
   | cons a roots =>
     have one (t : History) (e : Event) : t ++ [e].toArray = t.push e := by
-      rw [history_cons]
+      rw [append_cons_toArray]
       simp
     rw [List.map_cons, List.map_nil, one]
     apply Creation.valid_push last hv ⟨s, .scopeEnd (a :: roots), m.originOf s, false⟩
@@ -279,7 +279,7 @@ variable {n : Nat} {u v : Store} {act : ActId}
 
 theorem bind (u : Store) (fresh : ActId) (args : List (String × Held)) :
     BelowView fresh.2 u (bindArgs u fresh args) := by
-  refine ⟨fun r hr => bindArgs_other u fresh args r (RootBelow.outside hr),
+  refine ⟨fun r hr => PlaceFrame.bind_root u fresh args r (RootBelow.outside hr),
     fun _ hp => bindArgs_exists u fresh args (RootBelow.outside hp), ?_⟩
   intro a ha x w hm
   rcases bindArgs_roots u fresh args _ hm with h | ⟨y, z, _, he⟩
@@ -373,7 +373,7 @@ private theorem word {q : Place} (hq : RootBelow n q.root) (i : Nat) :
   rw [h.get (q := q.below [i]) hq]
 
 /-- The type a place below the view has where the store lays it out. -/
-private theorem typedAt_eq [DecidableEq Ty] {rt rt' : Root → Option Ty}
+theorem typedAt_eq [DecidableEq Ty] {rt rt' : Root → Option Ty}
     (ht : ∀ r, RootBelow n r → rt' r = rt r)
     {d : Place} (hd : RootBelow n d.root) (tc : TypeCells Ty) (t : Ty) :
     typedAt tc v rt' t d = typedAt tc u rt t d := by
@@ -595,14 +595,6 @@ private theorem selected {extra : List Place} (he : Outside n extra)
       | none => rfl
       | some e => exact own_all_congr (fun q hq => h.fit he (q := q) (hs.2 q hq) tc holes e)
 
-include ht in
-private theorem typed {q : Place} (hq : RootBelow n q.root) (tc : TypeCells Ty) (t : Ty) :
-    typedAt tc v rt' t q = typedAt tc u rt t q := by
-  have hg := h.get (q := ⟨q.root, []⟩) hq
-  have eq := ht q.root hq
-  unfold typedAt
-  cases he : q.root <;> rw [he] at hg eq <;> simp only [eq, typeUnder, hg]
-
 include ha hr ht in
 private theorem bindingType (tc : TypeCells Ty) (t : Ty) (x : String) :
     bindingTyped tc v rt' act t x = bindingTyped tc u rt act t x := by
@@ -613,11 +605,11 @@ private theorem bindingType (tc : TypeCells Ty) (t : Ty) (x : String) :
     have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hw) ha
     cases w with
     | owned => rfl
-    | ref q => exact h.typed ht (q := q) hs tc t
+    | ref q => exact h.typedAt_eq ht (q := q) hs tc t
     | range b es =>
       cases tc.elem t with
       | none => rfl
-      | some e => exact own_all_congr (fun q hq => h.typed ht (q := q) (hs.2 q hq) tc e)
+      | some e => exact own_all_congr (fun q hq => h.typedAt_eq ht (q := q) (hs.2 q hq) tc e)
 
 omit [DecidableEq Ty] in
 private theorem keysLive (hk : KeysBelow n u) {r : Root} (below : RootBelow n r) {w : Held}
@@ -1055,15 +1047,6 @@ private theorem claims_state (as : List Access) (m : Machine P) :
     rw [List.foldl_cons, (ih _).1, (ih _).2]
     split <;> (try split) <;> exact ⟨rfl, rfl⟩
 
-theorem afterRow_state (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    (m.afterRow s store evs).store = store ∧
-    (m.afterRow s store evs).origins = m.origins ∧
-    (m.afterRow s store evs).strands = m.strands := by
-  unfold Machine.afterRow
-  rw [(claims_state _ _).1, (claims_state _ _).2, Machine.noteClaims_strands]
-  unfold Machine.emit
-  split <;> exact ⟨rfl, rfl, rfl⟩
-
 section
 variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
@@ -1093,16 +1076,6 @@ private theorem StackBelow.bottomWrites {now : Store} {n : Nat} {above : Frame P
   intro e he
   obtain ⟨t, ht⟩ := rowParameter rows (List.mem_of_getElem? body) he
   exact (values fa ba (by rw [point]; rfl) body _ t ht).elim
-
-omit [Code C P] [DecidableEq Ty] in
-theorem overlaps_of_covers {a b c : Place} (ha : a.covers c = true) (hb : b.covers c = true) :
-    a.overlaps b = true := by
-  obtain ⟨ra, pa⟩ := ov_covers_iff.mp ha
-  obtain ⟨rb, pb⟩ := ov_covers_iff.mp hb
-  unfold Place.overlaps
-  rcases ov_prefix_total _ _ _ pa pb with ab | ba
-  · simp [ov_covers_iff.mpr ⟨rb.symm.trans ra, ab⟩]
-  · simp [ov_covers_iff.mpr ⟨ra.symm.trans rb, ba⟩]
 
 omit [Code C P] [DecidableEq Ty] in
 /-- Under a whole binding, an exemption is the path of a hole on its root,
@@ -1243,7 +1216,7 @@ private theorem rootSlot {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
   split at fit
   · rename_i v hv
     have read : (v.at? (base.path ++ [Layout.slots, j])).isSome = true := by
-      have eq := CallFill.below hv (base.path ++ [Layout.slots, j])
+      have eq := ov_get_path hv (base.path ++ [Layout.slots, j])
       rw [below] at eq
       rw [eq] at value
       simpa using value
@@ -1626,11 +1599,6 @@ theorem RowContext.entryValue (d : RowContext C P Ty) {name : String} {t : Ty} {
     | ref q => exact present_of_selFits fit (by simpa [Held.targets, Sel.places] using target)
     | range b es => exact present_of_selFits fit (by simpa [Held.targets, Sel.places] using target)
 
-/-- A machine that steps has not ended. -/
-theorem Realized.StepFrom.live (h : R.StepFrom m s st m') : m.ended = none := by
-  obtain ⟨_, _, hss⟩ := stepBy_next h.2.2.2.1
-  exact (stepStrand_next_shape hss).1
-
 /-- After a row no reference of an activation selects a newer one, and each
 frame of the strand is older than the activation a call would begin. -/
 theorem Realized.StepFrom.rowBound {ctl : Control P}
@@ -1643,7 +1611,7 @@ theorem Realized.StepFrom.rowBound {ctl : Control P}
   have top : f ∈ st.frames := by
     rw [hs]
     exact List.mem_cons_self
-  have ids := ExitHistory.frame_ids h.1 h.live mem
+  have ids := ExitHistory.frame_ids h.1 h.Realized.StepFrom.live mem
   rw [Machine.afterRow_counts, StackOrder.frameOrigin h.1 mem f top, ids f top, ← ids g hg]
   exact StackOrder.counted h.1 mem hg
 
@@ -1698,7 +1666,7 @@ theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames 
       CallScope.EntriesFrom prev.store m.store g.act := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some h.2.2.1
   have straight := ((reached_strands h.1.1 h.1.2.2.1).2.2 st mem).redirect
-  have hf := h.1.stack h.live h.2.2.1
+  have hf := h.1.stack h.Realized.StepFrom.live h.2.2.1
   rw [hs, StackBelow] at hf
   refine ⟨?_, ?_, hf.2.2.1⟩
   · intro p

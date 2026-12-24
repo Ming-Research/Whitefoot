@@ -63,16 +63,11 @@ frame below it. -/
 def Clear (R : Realized C P Ty) (s : Store) (gs : List (Frame P)) : Prop :=
   gs.Pairwise fun above g => ∀ q, RefKey R s g q → ∀ d ∈ above.dests, d.covers q = false
 
-theorem selectors_targets {e : Held} {q : Place} (h : q ∈ e.selectors) : ∃ ts, e.targets = some ts := by
-  cases e with
-  | owned => simp [Held.selectors] at h
-  | ref | range => exact ⟨_, rfl⟩
-
 omit [Code C P] in
 theorem RefKey.back {s t : Store} {g : Frame P} {q : Place} (came : RefsFrom s t g.act) (h : RefKey R t g q) :
     RefKey R s g q := by
   obtain ⟨fn, j, b, a, z, e, point, body, state, hz, valid, saved, he⟩ := h
-  obtain ⟨ts, ht⟩ := selectors_targets he
+  obtain ⟨ts, ht⟩ := StateLanding.targets_of_selector he
   exact ⟨fn, j, b, a, z, e, point, body, state, hz, valid, came _ e ts saved ht, he⟩
 
 variable {s t : Store} {f f' : Frame P} {gs : List (Frame P)}
@@ -359,7 +354,7 @@ theorem pending_clear (reach : R.Reached m) (old : ∀ y ∈ m.strands, Clear R 
       have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
       rw [release_strands hr] at h2
       exact still_clear (st := st) old mem h2 rfl (by
-        rw [setStrand_store]
+        rw [Machine.setStrand_store]
         exact StackOrder.Plain.release .refl hr) fun h => h
   | endOfLife o recv =>
     obtain rfl : recv = none := origin
@@ -372,7 +367,7 @@ theorem pending_clear (reach : R.Reached m) (old : ∀ y ∈ m.strands, Clear R 
       have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
       rw [endOfLife_strands hr] at h2
       exact still_clear (st := st) old mem h2 rfl (by
-        rw [setStrand_store]
+        rw [Machine.setStrand_store]
         exact StackOrder.life_plain reach hr) fun h => h
   | drop act =>
     simp only [pendingStep] at hss
@@ -387,7 +382,7 @@ theorem pending_clear (reach : R.Reached m) (old : ∀ y ∈ m.strands, Clear R 
           { st with steps := st.steps + 1, pending := rest,
                     completed := st.completed || (st.frames.isEmpty && rest.isEmpty) } : Machine P)).store =
           m.store.dropActivation act := by
-        rw [setStrand_store, Machine.dropActivation_store, Machine.emit_store]
+        rw [Machine.setStrand_store, Machine.dropActivation_store, Machine.emit_store]
       exact still_clear (st := st) old mem h2 rfl (by rw [after]; exact .drop .refl _) fun h => h
 
 end Waits

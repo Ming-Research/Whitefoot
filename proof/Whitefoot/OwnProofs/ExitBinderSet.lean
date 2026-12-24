@@ -138,26 +138,6 @@ theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x
 
 /-! ## What the accesses of a transfer name -/
 
-omit [DecidableEq Ty] in
-theorem accessesMatch_mem {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
-    {dests : List Place} {as : List Access} :
-    ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},
-      accessesMatch tc val entry before act dests as ss = true →
-      ∀ a ∈ as, ∃ sa ∈ ss, ∃ now, accessMatches tc val entry now act dests a sa = true := by
-  induction as with
-  | nil => intro ss before _ a ha; cases ha
-  | cons x xs ih =>
-    intro ss before h a ha
-    cases ss with
-    | nil => exact absurd h (by simp [accessesMatch])
-    | cons s ss =>
-      simp only [accessesMatch, Bool.and_eq_true] at h
-      rcases List.mem_cons.mp ha with rfl | ha
-      · obtain ⟨now, _, hm⟩ := any_witness h.1
-        exact ⟨s, List.mem_cons_self, now, hm⟩
-      · obtain ⟨sa, hsa, now, hm⟩ := ih h.2 a ha
-        exact ⟨sa, List.mem_cons_of_mem _ hsa, now, hm⟩
-
 theorem mem_nodeAccessesFrom (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (k : Nat) (st : AState Ty)
     (sa : SAccess Ty), sa ∈ nodeAccessesFrom c k st evs →
     ∃ e ∈ evs, ∃ k' st', sa ∈ evAccesses c st' k' e
@@ -230,7 +210,7 @@ theorem transfer_whole {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   have hm := acts.1.2
   constructor
   · intro a ha nr
-    obtain ⟨sa, hsa, now, hmatch⟩ := accessesMatch_mem hm a ha
+    obtain ⟨sa, hsa, now, hmatch⟩ := StackOrder.matched_static hm a ha
     obtain ⟨e, he, k', st', hse⟩ := mem_nodeAccessesFrom c node.evs 0 a0 sa hsa
     rw [one] at he
     have e_eq : e = Ev.transfer fn b.params.length := List.mem_singleton.mp he

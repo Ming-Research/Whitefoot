@@ -34,11 +34,6 @@ theorem QuietWF.addsWF {st T : State σ} (h : QuietWF st T) : AddsWF st T := ⟨
 theorem AddsWF.trans {a b c : State σ} (h1 : AddsWF a b) (h2 : AddsWF b c) : AddsWF a c :=
   ⟨h1.1.trans h2.1, h2.2⟩
 
-theorem not_v_of_made {x : String} (h : State.madeByTransfer x = false) : x.startsWith "v " = false := by
-  cases hs : x.startsWith "v " with
-  | false => rfl
-  | true => simp [State.madeByTransfer, hs] at h
-
 theorem fresh_name {st : State σ} {x : String} (h : st.fresh x = true) : VersionName st x := by
   obtain ⟨h1, h2, h3, h4⟩ := fresh_parts h
   exact ⟨h1, lookup_none_of_isNone h2, h4, not_v_of_made h3⟩
@@ -197,7 +192,7 @@ theorem capturePath_subscripts {st : State σ} {root : String} {path : SPath} (h
 
 theorem root_isVer {st : State σ} (w : WF st) {root ver : String} (h : st.rootVer root = some ver) :
     st.isVer ver = true :=
-  w.rootsVer (root, ver) (mem_of_lookup _ h)
+  w.rootsVer (root, ver) (RelSubst.mem_of_lookup h)
 
 /-! ## Reads -/
 
@@ -821,7 +816,7 @@ theorem arm_wf {st : State σ} (w : WF st) {s : String} {arms : List ArmPattern}
   dsimp only
   split
   · exact (addRel_wf w site .arm (.isV hx _ _)).quiet.addsWF
-  · next t hk => exact (addRel_wf w site .arm (.cmp hx (ha t (mem_of_getElem? _ _ _ hk)))).quiet.addsWF
+  · next t hk => exact (addRel_wf w site .arm (.cmp hx (ha t (List.mem_of_getElem? hk)))).quiet.addsWF
   · refine (factsWF_foldl w _ fun u hu wu a hm => ?_).quiet.addsWF
     obtain ⟨p, i⟩ := a
     have hp := List.mem_of_mem_take (mem_of_mem_zipIdx hm)

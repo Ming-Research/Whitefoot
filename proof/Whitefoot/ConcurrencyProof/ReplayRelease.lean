@@ -80,7 +80,7 @@ theorem endPaired {o : ObjId} (same : SameObjects z m n)
             ((n.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit s₂
               [.handleEnd o]) := by
           intro k hk
-          rw [ReplayOwed.emit_obj, ReplayOwed.emit_obj, ReplayOwed.obj_set, ReplayOwed.obj_set,
+          rw [HeldLive.obj?_emit, HeldLive.obj?_emit, ReplayOwed.obj_set, ReplayOwed.obj_set,
             same k hk]
         by_cases c1 : (ob.handles - 1 == 0) = true
         · rw [ite_eq_left c1] at okM okN
@@ -153,7 +153,7 @@ theorem releasePaired {walk : Owned → List ObjId} {p p₂ : Place} (same : Sam
           (({ m with store := store } : Machine P).emit s [.access { kind := .consume, place := p }])
           (({ n with store := store₂ } : Machine P).emit s₂ [.access { kind := .consume, place := p₂ }]) := by
         intro k hk
-        rw [ReplayOwed.emit_obj, ReplayOwed.emit_obj]
+        rw [HeldLive.obj?_emit, HeldLive.obj?_emit]
         exact same k hk
       cases held₂ with
       | owned val =>
@@ -162,8 +162,8 @@ theorem releasePaired {walk : Owned → List ObjId} {p p₂ : Place} (same : Sam
         · rw [ite_eq_left c0] at okM okN
           exact endsPaired base okM okN
         · rw [ite_eq_right c0] at okM okN
-          exact endsPaired (fun k hk => (ReplayOwed.emit_obj _ _ _ _).trans
-            ((base k hk).trans (ReplayOwed.emit_obj _ _ _ _).symm)) okM okN
+          exact endsPaired (fun k hk => (HeldLive.obj?_emit _ _ _ _).trans
+            ((base k hk).trans (HeldLive.obj?_emit _ _ _ _).symm)) okM okN
       | _ =>
         cases okM
         cases okN
@@ -197,7 +197,7 @@ theorem releaseParts {walk : Owned → List ObjId} {p : Place}
     have bs : (({ m with store := store } : Machine P).emit s
         [.access { kind := .consume, place := p }]).store = store := Machine.emit_store _ _ _
     have bw : (({ m with store := store } : Machine P).emit s
-        [.access { kind := .consume, place := p }]).walks = m.walks := ReplayOwed.emit_walks _ _ _
+        [.access { kind := .consume, place := p }]).walks = m.walks := Machine.emit_walks _ _ _
     have bt : (({ m with store := store } : Machine P).emit s
         [.access { kind := .consume, place := p }]).strands = m.strands := Machine.emit_strands _ _ _
     cases held with
@@ -208,7 +208,7 @@ theorem releaseParts {walk : Owned → List ObjId} {p : Place}
         exact ends (held := .owned val) bs bw bt (.refl _) ok
       · rw [ite_eq_right c0] at ok
         refine ends (held := .owned val) ((Machine.emit_store _ _ _).trans bs)
-          ((ReplayOwed.emit_walks _ _ _).trans bw) ((Machine.emit_strands _ _ _).trans bt) ?_ ok
+          ((Machine.emit_walks _ _ _).trans bw) ((Machine.emit_strands _ _ _).trans bt) ?_ ok
         refine (ReplaySides.Adds.refl _).emit fun k hk a e => ?_
         rw [List.mem_singleton.mp hk] at e
         cases e
@@ -484,8 +484,8 @@ theorem released (held : SoloHeldObjectsLive)
   have path₁ := ReplayControl.snoc path inside stepW
   have invU : FrameStep.Inv u := FrameStep.inv_reaches pos.begun.reaches (variedInv given)
   have invU' : FrameStep.Inv (commit nn₁ e₁) := FrameStep.inv_reaches begun₁.reaches (variedInv given)
-  have liveU := childHeld held given pos.begun look active
-  have liveW := starterHeld held given path lookS sActive
+  have liveU := ReplaySides.childHeld held given pos.begun look active
+  have liveW := ReplayControl.starterHeld held given path lookS sActive
   have V₀ := viewOf given pos.begun
   have S := pos.storage
   -- Each release by its parts.
@@ -624,11 +624,11 @@ theorem released (held : SoloHeldObjectsLive)
       { s with steps := s.steps + 1, pending := pend₂ ++ ys } := by
     rw [eqW, Strands.setStrand_strands, strandsW]
   have lookT := ReplaySteps.found (n := commit nn₁ e₁) look
-    (by show t.id = _; exact ReplaySteps.foundId look) setU
+    (by show t.id = _; exact Lineage.foundId look) setU
   have lookW := ReplaySteps.found (n := commit nn₂ e₂) lookS
-    (by show s.id = _; exact ReplaySteps.foundId lookS) setW
-  have aliveU := childHeld held given begun₁ lookT active
-  have aliveW := starterHeld held given path₁ lookW sActive
+    (by show s.id = _; exact Lineage.foundId lookS) setW
+  have aliveU := ReplaySides.childHeld held given begun₁ lookT active
+  have aliveW := ReplayControl.starterHeld held given path₁ lookW sActive
   have keptU : ∀ x ∈ xs, Pending.replayed z (commit nn₁ e₁) x = Pending.replayed z u x := fun x hx =>
     replayedKept owesT lifeU liveU aliveU x
       (by rw [hp]; exact List.mem_cons_of_mem _ hx)

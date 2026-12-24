@@ -334,11 +334,6 @@ theorem last_event {e : Ev Ty} (he : evs.getLast? = some e) : evs = evs.dropLast
 
 variable {name : String} {ty : Ty} {out : AState Ty} {rootTy : Root → Option Ty}
 
-theorem argument_name (i : Nat) : isArgName (tempName "arg" i) = true := by
-  have eq : tempName "arg" i = "$arg" ++ toString i := by rfl
-  rw [isArgName, eq, String.startsWith_string_iff, String.toList_append]
-  exact ⟨_, rfl⟩
-
 theorem entry_machine (x : String) : machineName (entryName x) = true := by
   have eq : entryName x = "$in" ++ x := by rfl
   apply Bool.or_eq_true_iff.mpr
@@ -355,7 +350,7 @@ theorem arg_reserved {n : String} (hn : isArgName n = true) : machineName n = tr
   exact ⟨['a', 'r', 'g'] ++ rest, eq⟩
 
 theorem argument_machine (i : Nat) : machineName (tempName "arg" i) = true :=
-  arg_reserved (argument_name i)
+  arg_reserved (SelfTransfer.TransferRow.arg_name i)
 
 omit [DecidableEq Ty] in
 theorem declared_name (hn : namesFormed prog = true) (hb : prog[fn]? = some b)
@@ -824,7 +819,7 @@ theorem entries_typed (tc : TypeCells Ty) (rt : Root → Option Ty) (b : Body Ty
   apply own_all_congr
   intro k _
   have he (x : String) := h.passed_type (by simp [ov_isEntryName]) (entry_machine x) tc rt
-  have ha := h.passed_type (by simp [argument_name]) (argument_machine k) tc rt
+  have ha := h.passed_type (by simp [SelfTransfer.TransferRow.arg_name]) (argument_machine k) tc rt
   cases b.params[k]? with
   | none => rfl
   | some param =>
@@ -1139,4 +1134,12 @@ theorem agrees {after : History} (dest : Receiver rootTy b out act name ty)
 end Installed
 
 end Creation
+theorem machineName_tempName (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
+  apply Bool.or_eq_true_iff.mpr
+  left
+  rw [String.startsWith_string_iff]
+  refine ⟨(kind ++ toString i).toList, ?_⟩
+  change "$".toList ++ (kind ++ toString i).toList = (("$" ++ kind) ++ toString i).toList
+  simp [String.toList_append]
+
 end Kernel

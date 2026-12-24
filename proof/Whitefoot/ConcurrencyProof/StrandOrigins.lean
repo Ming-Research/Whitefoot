@@ -130,10 +130,6 @@ variable {a b m n : Machine P} {s o t : StrandId} {x y st : Strand P} {f f' : Fr
 
 /-! ## Strands and activations through the machine's operations -/
 
-theorem strand?_same (e : n.strands = m.strands) (t : StrandId) : n.strand? t = m.strand? t := by
-  unfold Machine.strand?
-  rw [e]
-
 theorem present_ids : Present m t ↔ t ∈ m.strands.map (·.id) := by
   constructor
   · rintro ⟨y, hy⟩
@@ -162,8 +158,8 @@ theorem Calm.keep (h : Calm m n) {act : ActId} (ha : act ∈ m.store.acts) : act
   exact ha
 
 theorem carriesSame (e : b.strands = a.strands) : Carries o a b where
-  present := fun t ⟨y, hy⟩ => ⟨y, (strand?_same e t).trans hy⟩
-  others := fun t _ hy => .inl ((strand?_same e t).symm.trans hy)
+  present := fun t ⟨y, hy⟩ => ⟨y, (strand?_congr e t).trans hy⟩
+  others := fun t _ hy => .inl ((strand?_congr e t).symm.trans hy)
 
 theorem Calm.carries (h : Calm a b) : Carries o a b := carriesSame h.1
 
@@ -257,7 +253,7 @@ theorem calm_close {y : StrandId} {hs : List ObjId} {h d : Place} {ps : List Pen
   split at ok
   · rename_i put
     obtain ⟨c, e⟩ := calm_endHandle ok
-    exact ⟨(calm_store (put_acts put) _ _).trans c, e⟩
+    exact ⟨(calm_store (Store.put_acts put) _ _).trans c, e⟩
   · cases ok
   · cases ok
 
@@ -266,7 +262,7 @@ theorem calm_release {y : StrandId} {w : Owned → List ObjId} {p : Place} {ps :
   simp only [Kernel.release] at ok
   split at ok
   · rename_i put
-    have first := calm_store (m := m) (put_acts put) y [.access { kind := .consume, place := p }]
+    have first := calm_store (m := m) (Store.put_acts put) y [.access { kind := .consume, place := p }]
     repeat' split at ok
     all_goals first
       | (cases ok; exact ⟨first, rfl⟩)
@@ -284,7 +280,7 @@ theorem calm_life {y : StrandId} {i : ObjId} {r : Option Place} {ps : List Pendi
       | (rename_i put
          cases ok
          rw [Machine.emit_store]
-         refine (put_acts put).trans ((setRoot_acts _ _ _).trans ?_)
+         refine (Store.put_acts put).trans ((setRoot_acts _ _ _).trans ?_)
          rw [Machine.emit_store]
          rfl)
   · repeat' split at ok
@@ -484,7 +480,7 @@ theorem settle (hs : a.strand? s = some x) (ho : a.originOf s = o) (c : Carries 
 
 /-- A step that sets no record. -/
 theorem still (w : StrandAt a s x) (hs : a.strand? s = some x) (k : Calm a n) : Moved a n s x x where
-  here := (strand?_same k.1 s).trans hs
+  here := (strand?_congr k.1 s).trans hs
   live := fun act ha => k.keep (w.live act ha)
   nodup := w.nodup
   homed := w.homed
@@ -492,7 +488,7 @@ theorem still (w : StrandAt a s x) (hs : a.strand? s = some x) (k : Calm a n) : 
   kids := fun i hi => (k.carries (o := s)).present i (w.kids i hi)
   sources := fun act ha => .inl ⟨act, ha, rfl⟩
   present := (k.carries (o := s)).present
-  others := fun t _ _ hy => .inl ((strand?_same k.1 t).symm.trans hy)
+  others := fun t _ _ hy => .inl ((strand?_congr k.1 t).symm.trans hy)
   dropped := fun _ ha => .inl (k.keep ha)
 
 /-- A step after which the strand's record holds what it held. -/

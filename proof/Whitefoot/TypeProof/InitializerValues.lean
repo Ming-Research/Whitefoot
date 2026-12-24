@@ -240,7 +240,7 @@ private theorem field_children {ts : List Ty} {fault : CFault}
       · contradiction
       exact List.forall_mem_cons.mpr ⟨⟨_,_,_,h⟩,ih e⟩
 
-private theorem map_ok {r : Except CFault (List Owned)} {g : List Owned → Owned} {x : Owned}
+theorem map_ok {r : Except CFault (List Owned)} {g : List Owned → Owned} {x : Owned}
     (ok : r.map g = .ok x) : ∃ ys, r = .ok ys := by
   cases r with
   | error => contradiction

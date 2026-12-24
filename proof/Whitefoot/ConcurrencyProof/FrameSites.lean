@@ -71,7 +71,7 @@ theorem Quiet.emit (h : Quiet Z A T o a b m n) (hy : T y) (new : List EvKind) (p
     Quiet Z A T o a b (m.emit y new) (n.emit y new) :=
   .of (h.pair.emit hy new)
     (fun k hk => (List.mem_append.mp hk).elim (h.plain k) (plain k))
-    ((emit_members _ _ _).trans h.membersL) ((emit_members _ _ _).trans h.membersR)
+    ((Machine.emit_members _ _ _).trans h.membersL) ((Machine.emit_members _ _ _).trans h.membersR)
 
 /-- A write to a place the step's events name. -/
 theorem Quiet.write (h : Quiet Z A T o a b m n) (hy : T y) {hs : List ObjId} {p : Place} {v : Held}
@@ -274,7 +274,7 @@ theorem clean_write {hs : List ObjId} {p : Place} {v : Held} (h : (m.store.roots
   split at ok <;> try contradiction
   rename_i t _ put
   cases ok
-  rw [emit_store]
+  rw [Machine.emit_store]
   obtain ⟨_, rfl, _⟩ := put_root put
   exact HandleCount.unique_set h _ _
 
@@ -284,13 +284,13 @@ theorem clean_cell {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
   cases fam : cl.family with
   | op identity combine =>
     obtain ⟨_, _, _, left⟩ := op_shape fam ok
-    exact clean_write (by rw [emit_store]; exact h) left
+    exact clean_write (by rw [Machine.emit_store]; exact h) left
   | mark constant =>
     rw [mark_shape fam] at ok
     split at ok
-    · exact clean_write (by rw [emit_store]; exact h) ok
+    · exact clean_write (by rw [Machine.emit_store]; exact h) ok
     · cases ok
-      rw [emit_store]
+      rw [Machine.emit_store]
       exact h
 
 theorem clean_cells {r : StrandReach} {acts : List ActId} : ∀ (cells : List Cell) {m m' : Machine P} {i : Nat},
@@ -335,7 +335,7 @@ theorem Quiet.ends (h : Quiet Z A T o a b m n) (hy : T y) {acts : List ActId} (h
         (h.pair.agree.origin hy),
       by rw [stepEvents_emit h.pair.preL h.pair.agree.recordL, List.map_append, emitted_kinds]⟩
   refine .of (p.silent (p.agree.drops acts) rfl rfl) (fun k hk => ?_)
-    ((emit_members m y _).trans h.membersL) ((emit_members n y _).trans h.membersR)
+    ((Machine.emit_members m y _).trans h.membersL) ((Machine.emit_members n y _).trans h.membersR)
   rcases List.mem_append.mp hk with hk | hk
   · exact h.plain k hk
   · obtain ⟨_, _, hk⟩ := List.mem_flatMap.mp hk
@@ -435,8 +435,8 @@ theorem repeats_joining
   obtain ⟨n₃, resn, q⟩ := resultsAlike ids q own (fun _ ht => .inr ht) res fun q hq =>
     named_mono (one.pair.preL.trans two.pair.preL) last hq
   have q := q.ends own (firsts _)
-    (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rm) red) res)
-    (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rn) redn) resn)
+    (clean_results ids (clean_cells cells (by rw [Machine.emit_store]; exact roots_nodup rm) red) res)
+    (clean_results ids (clean_cells cells (by rw [Machine.emit_store]; exact roots_nodup rn) redn) resn)
   have here : ((((m₃.emit st.id ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₃))).dropActivations
       (ids.map fun i => (i, 0))).strand? st.id)).isSome = true := by
     show ((m₃.emit st.id _).strands.find? (·.id == st.id)).isSome = true
@@ -495,7 +495,7 @@ theorem repeats_control
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
   obtain rfl : st.id = s := StepWalk.found_id hs
-  have ho := originOf_top hs top
+  have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
   obtain ⟨t', run, left⟩ := (Pair.self im.record (· = st.id) f.origin).row (y := st.id) rfl row
     fun _ _ => trivial
@@ -642,7 +642,7 @@ theorem starts_keep {site : Nat} {cells : List Cell} {r : StrandReach} :
     obtain ⟨acts, strands⟩ := starts_keep rest (startNext m y o site cells r k entry args) (k + 1)
     refine ⟨fun act h => acts act ?_, fun t h => strands t ?_⟩
     · unfold startNext
-      rw [emit_store]
+      rw [Machine.emit_store]
       show act ∈ (bindArgs m.store _ _).acts
       rw [(bindArgs_roots _ _ _).1]
       exact List.mem_cons_of_mem _ h
@@ -659,7 +659,7 @@ theorem starts_first {site k : Nat} {cells : List Cell} {r : StrandReach} {entry
   rw [startMembers_cons]
   refine (starts_keep rest _ _).1 _ ?_
   unfold startNext
-  rw [emit_store]
+  rw [Machine.emit_store]
   show _ ∈ (bindArgs m.store _ _).acts
   rw [(bindArgs_roots _ _ _).1]
   exact List.mem_cons_self
@@ -710,12 +710,12 @@ theorem startsAlike {site low : Nat} {cells : List Cell} {r : StrandReach} :
     have nl : (startNext m y o site cells r k entry args).members =
         m.members ++ [(o ++ [(m.counts o).started], { origin := o, site, index := k, taken := true })] := by
       unfold startNext
-      rw [emit_members]
+      rw [Machine.emit_members]
       rfl
     have nr : (startNext n y o site cells r k entry args).members =
         n.members ++ [(o ++ [(m.counts o).started], { origin := o, site, index := k, taken := true })] := by
       unfold startNext
-      rw [emit_members, same]
+      rw [Machine.emit_members, same]
       rfl
     refine ⟨(.start (o ++ [(m.counts o).started]) :: bindEvents (o ++ [(m.counts o).started], 0) args) ++ new,
       (o ++ [(m.counts o).started], { origin := o, site, index := k, taken := true }) :: added, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -941,7 +941,7 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
         (low := (m.counts f.origin).started) (site := ((afterRow m st.id t evs).counts f.origin).sites)
         members (k := 0) p low (fun z hz mem => fresh _ (fresh_absent im hz).2 (by
           show (z, 0) ∈ ((inOrderMembers _ _ _ _ _).1.emit st.id _).store.acts
-          rw [emit_store]
+          rw [Machine.emit_store]
           exact mem))
       have q := q.emit (y := st.id) (.inl rfl) (bindings (inOrderMembers (atSite (afterRow m st.id t evs) f.origin)
         f.origin ((afterRow m st.id t evs).counts f.origin).sites 0 members).2 members)
@@ -954,8 +954,8 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
       · show ((Machine.emit _ st.id _).strands.find? (·.id == st.id)).isSome = true
         rw [Machine.emit_strands, OwnStep.inOrderMembers_strands]
         exact here
-      · exact (emit_members _ _ _).trans (ml.trans (congrArg (· ++ added) (afterRow_members m st.id t evs)))
-      · exact (emit_members _ _ _).trans (mr.trans (congrArg (· ++ added) (afterRow_members n st.id u evs)))
+      · exact (Machine.emit_members _ _ _).trans (ml.trans (congrArg (· ++ added) (afterRow_members m st.id t evs)))
+      · exact (Machine.emit_members _ _ _).trans (mr.trans (congrArg (· ++ added) (afterRow_members n st.id u evs)))
       · intro x hx
         exact (List.mem_append.mp hx).elim (fun hx => (row_plain hx).1 x rfl)
           fun hx => (bindings_plain _ hx).1 x rfl

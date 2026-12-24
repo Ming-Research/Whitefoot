@@ -21,29 +21,10 @@ variable {C P Q : Type} {m n u : Machine P} {o s : StrandId}
 private abbrev Args := List (String × Held)
 private abbrev Entries (P : Type) := List (P × Args)
 
-private theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
-    (m.setCounts o c).counts x = if x = o then c else m.counts x := by
-  by_cases eq : x = o
-  · subst x
-    simp [Machine.counts, Machine.setCounts]
-  · have kept := own_find?_filter_of_keeps (fun e : StrandId × Counts => e.1 != o)
-      (fun e => e.1 == x) (fun e he => by simp [beq_iff_eq.mp he, eq]) m.origins
-    simp [Machine.counts, Machine.setCounts, eq, Ne.symm eq, kept]
-
 private theorem emitCounts (m : Machine P) (s : StrandId) (es : List EvKind) :
     (m.emit s es).counts = m.counts := by
   funext x
   simp only [Machine.counts, Machine.emit_origins]
-
-private theorem emitMembers (m : Machine P) (s : StrandId) (es : List EvKind) :
-    (m.emit s es).members = m.members := by
-  unfold Machine.emit
-  split <;> rfl
-
-private theorem emitEnded (m : Machine P) (s : StrandId) (es : List EvKind) :
-    (m.emit s es).ended = m.ended := by
-  unfold Machine.emit
-  split <;> rfl
 
 /-! ## Bindings in one new activation -/
 
@@ -306,18 +287,18 @@ private theorem started (m : Machine P) (s o : StrandId) (site : Nat) (cells : L
     let u := (v.setCounts o (bump c 1)).emit s (.start z :: bindEvents a args)
     have count : u.counts o = bump (m.counts o) 1 := by
       unfold u
-      rw [emitCounts, countsSet, ite_eq_left rfl]
+      rw [emitCounts, Lineage.countsSet, ite_eq_left rfl]
     have other (x : StrandId) (ne : x ≠ o) : u.counts x = m.counts x := by
       unfold u
-      rw [emitCounts, countsSet, ite_eq_right ne]
+      rw [emitCounts, Lineage.countsSet, ite_eq_right ne]
       rfl
     obtain ⟨tail, strands, ids⟩ := ih u (k + 1)
     simp only [startMembers]
     refine ⟨Batch.cons count other ?_ ?_ ?_ ?_ tail, ?_, ?_⟩
-    · exact emitMembers _ _ _
+    · exact Machine.emit_members _ _ _
     · exact Machine.emit_store _ _ _
     · exact Machine.emit_record _ _ _
-    · exact emitEnded _ _ _
+    · exact Machine.emit_ended _ _ _
     · have push : u.strands = m.strands ++ [t] := Machine.emit_strands _ _ _
       rw [count, push, List.append_assoc] at strands
       exact strands
@@ -340,10 +321,10 @@ private theorem ordered (m : Machine P) (o : StrandId) (site k : Nat) (es : Entr
     let u := v.setCounts o (bump c 1)
     have count : u.counts o = bump (m.counts o) 1 := by
       unfold u
-      rw [countsSet, ite_eq_left rfl]
+      rw [Lineage.countsSet, ite_eq_left rfl]
     have other (x : StrandId) (ne : x ≠ o) : u.counts x = m.counts x := by
       unfold u
-      rw [countsSet, ite_eq_right ne]
+      rw [Lineage.countsSet, ite_eq_right ne]
       rfl
     obtain ⟨tail, strands, frames⟩ := ih u (k + 1)
     simp only [inOrderMembers]
@@ -433,16 +414,6 @@ private theorem rowControl {r : StrandReach} {row : Row P} {a b a' b' : Store}
       obtain ⟨eq, keep⟩ := ih _ left right (same.put put put')
       exact ⟨eq, fun q h => keep q (h.put put put' validL valid)⟩
 
-private theorem putActs {a b : Store} {p : Place} {x : Option Held}
-    (h : a.put p x = some b) : b.acts = a.acts := by
-  unfold Store.put at h
-  split at h
-  · cases h; cases x <;> rfl
-  · split at h <;> try contradiction
-    all_goals
-      obtain ⟨_, _, rfl⟩ := rel_map_some h
-      rfl
-
 private theorem rowFacts {r : StrandReach} {row : Row P} {a b : Store}
     {evs : List RowEvent} {ctl : Control P}
     (h : execRow r row a [] = .ok b evs ctl) :
@@ -456,12 +427,12 @@ private theorem rowFacts {r : StrandReach} {row : Row P} {a b : Store}
   · refine Eq.trans ?_ prior.1
     cases advance with
     | read => rfl
-    | consume _ _ _ put => exact putActs put
-    | write _ _ put => exact putActs put
+    | consume _ _ _ put => exact Store.put_acts put
+    | write _ _ put => exact Store.put_acts put
     | claim _ _ _ _ put =>
       split at put
       · cases put; rfl
-      · exact putActs put
+      · exact Store.put_acts put
   · intro y hy
     have append : RowEvent.accesses (acc ++ added) = RowEvent.accesses acc ++ [x] := by
       rw [← advance.one_access]
@@ -649,7 +620,7 @@ private theorem store (h : Keeps m n) (v : Store) (roots : RootsExist v)
 
 private theorem put (h : Keeps m n) {p : Place} {v : Store} {x : Option Held}
     (ok : n.store.put p x = some v) (roots : RootsExist v) : Keeps m { n with store := v } :=
-  h.store v roots (by rw [putActs ok]; exact h.valid.acts)
+  h.store v roots (by rw [Store.put_acts ok]; exact h.valid.acts)
 
 private theorem dropAll (h : Keeps m n) (acts : List ActId) : Keeps m (n.dropActivations acts) := by
   have fold : ∀ t : Store, RootsExist t →
@@ -673,7 +644,7 @@ private theorem count (h : Keeps m n) (x : StrandId) (c : Counts)
   have w : Wider n (n.setCounts x c) := by
     apply wider
     intro y
-    rw [countsSet]
+    rw [Lineage.countsSet]
     split
     · subst y; exact le
     · exact Nat.le_refl _
@@ -801,7 +772,7 @@ private theorem life (h : Keeps m n) {x : ObjId} {dest : Option Place}
     cases ok
     refine Keeps.emit (event.store _ ?_ ?_) _ _
     · exact event.valid.roots.put_after_removal hex.1.1 hp
-    · rw [putActs hp]
+    · rw [Store.put_acts hp]
       exact event.valid.acts
 
 private theorem reduce (h : Keeps m n) {r : StrandReach} {acts : List ActId} {i : Nat}
@@ -914,12 +885,12 @@ private theorem spawn (h : Valid m) (o : StrandId) (entry : P) (args : Args) (de
     apply wider
     intro x
     unfold after
-    rw [countsSet]
+    rw [Lineage.countsSet]
     split
     · subst x; exact Nat.le_succ _
     · exact Nat.le_refl _
   have issued : Used after z :=
-    .inr ⟨o, _, rfl, by unfold after; rw [countsSet, ite_eq_left rfl]; exact Nat.lt_succ_self _⟩
+    .inr ⟨o, _, rfl, by unfold after; rw [Lineage.countsSet, ite_eq_left rfl]; exact Nat.lt_succ_self _⟩
   refine ⟨⟨h.record, h.roots.bind _ _, ?_, ?_⟩, up, rfl, rfl, ⟨[], List.append_nil _⟩⟩
   · intro a ha
     change a ∈ (bindArgs m.store (z, 0) args).acts at ha
@@ -1031,7 +1002,7 @@ private def incrementSite (m : Machine P) (o : StrandId) :=
 
 private theorem incCount (m : Machine P) (o : StrandId) :
     (incrementSite m o).counts o = {m.counts o with sites := (m.counts o).sites + 1} := by
-  rw [incrementSite, countsSet, ite_eq_left rfl]
+  rw [incrementSite, Lineage.countsSet, ite_eq_left rfl]
 
 private theorem overlap {entries : Entries P} {cells : List Cell} {next : P}
     (ok : Valid m) (ht : Thread m t) (head : Used m f.origin ∧ t.id <+: f.origin)
@@ -1324,7 +1295,7 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
       rw [stuck] at raw
       cases raw
     | ok store evs ctl =>
-      have id := strand?_id lookup
+      have id := Lineage.foundId lookup
       have ht := ok.strands t (List.mem_of_find?_eq_some lookup)
       have before := afterRow ok row t.id
       rw [rowEquation frames row] at raw
@@ -1537,7 +1508,7 @@ theorem pause (facts : MemberFacts c env J V den T m)
 
 /-! ## The next isolated step, before comparing controls -/
 
-private theorem noPending {st : Strand P} (ctrl : MemberControl m n t st) (empty : t.pending = []) :
+theorem noPending {st : Strand P} (ctrl : MemberControl m n t st) (empty : t.pending = []) :
     st.pending = [] := by
   obtain ⟨_, _, _, same, head, _⟩ := ctrl
   cases h : st.pending with
@@ -1553,14 +1524,6 @@ private def GoesOrStuck : StrandStep P → Prop
 private theorem controlShape :
     GoesOrStuck (applyControl env m t f fs ctl accs eff) := by
   cases ctl <;> simp only [applyControl] <;> (repeat' split) <;> exact True.intro
-
-private theorem soloTurn (env : Env) (m : Machine P) (s : StrandId) (eff : List Effect) :
-    stepInTurn env.solo m s eff = true := by
-  apply List.all_eq_true.mpr
-  intro i hi
-  rw [List.getElem?_eq_getElem (List.mem_range.mp hi)]
-  cases eff[i]'(List.mem_range.mp hi) <;>
-    simp [inTurn, Env.solo, Env.unordered, namesNext, terminatesBy] <;> split <;> rfl
 
 private theorem rowEvents {evs : List RowEvent} {store : Store} {a : Access}
     (ok : Valid m) (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
@@ -1617,7 +1580,7 @@ theorem soloStep (ok : Valid n) (live : n.ended = none)
       ∀ a ∈ RowEvent.accesses evs, MemberNeeds c env n y a.place := by
   have room : n.exhausted env.solo = false := by
     simp [Machine.exhausted, Env.solo, Env.unordered, Exhaust.never]
-  have id := strand?_id lookup
+  have id := Lineage.foundId lookup
   cases row : execRow t.reach (Code.rowAt c f.point f.act) n.store [] with
   | stuck why =>
     apply False.elim
@@ -1696,7 +1659,7 @@ private theorem findUnique (present : t ∈ m.strands)
   | none =>
     have miss := List.find?_eq_none.mp lookup t present
     simp at miss
-  | some x => rw [unique x (List.mem_of_find?_eq_some lookup) (strand?_id lookup)]
+  | some x => rw [unique x (List.mem_of_find?_eq_some lookup) (Lineage.foundId lookup)]
 
 private theorem install {x : Strand P} (present : x ∈ m.strands) (same : t.id = x.id) :
     (m.setStrand t).strand? t.id = some t := by
@@ -1801,7 +1764,7 @@ private theorem finish {store : Store} {evs : List RowEvent} {row : Row P} {r : 
       rw [batch.count, preparedCount]
       rfl
     · rename_i ne
-      rw [batch.other x ne, prepare, incrementSite, countsSet, ite_eq_right ne, Machine.afterRow_counts]
+      rw [batch.other x ne, prepare, incrementSite, Lineage.countsSet, ite_eq_right ne, Machine.afterRow_counts]
   · intro j a ha z
     have lt := (List.getElem?_eq_some_iff.mp ha).1
     refine ⟨?_, fresh j, ?_, ?_⟩
@@ -1863,9 +1826,6 @@ private theorem Running.result (run : Running c env m t f fs store evs ctl)
   · exact (Option.some.inj step).symm
   · contradiction
 
-private theorem commitStrand (m : Machine P) (e : List Effect) (x : StrandId) :
-    (commit m e).strand? x = m.strand? x := rfl
-
 /-- The taken choice: one strand per entry, and the starter waits for them. -/
 private theorem takenStep (choice : env.overlap f.origin (m.counts f.origin).sites = true) :
     let out := startMembers (incrementSite m f.origin) t.id f.origin (m.counts f.origin).sites cells
@@ -1903,7 +1863,7 @@ private theorem takenLaunch (ok : Valid m)
   have eq : n = commit (out.1.setStrand parent) (effects evs) :=
     run.result step (takenStep (t := tick t) (f := f) (fs := fs) (es := es) taken)
   subst eq
-  rw [commitStrand] at same
+  rw [commit_strand?] at same
   have siteEq : site = (m.counts f.origin).sites :=
     congrArg Counts.sites (Machine.afterRow_counts m t.id store evs f.origin)
   obtain ⟨batch, strands, names⟩ := started v t.id f.origin site cells t.reach 0 es
@@ -1923,7 +1883,7 @@ private theorem takenLaunch (ok : Valid m)
   have eqIds : out.2 = ids := (Mode.joining.inj waiting).1
   refine ⟨finish ok run.row batch (copyNames cells) siteEq rfl rfl rfl, eqIds.symm.trans names, ?_⟩
   intro j a ha d
-  rw [commitStrand]
+  rw [commit_strand?]
   exact childLookup (t := parent) ok (ok.strands _ present).1 strands ha
 
 /-- Each strand the starter waits for at a taken launch is a new one that has
@@ -1982,8 +1942,8 @@ private theorem orderedLaunch (ok : Valid m)
     rw [same]
     exact List.mem_of_find?_eq_some run.lookup
   refine ⟨finish ok run.row batch (by simp) siteEq (emitCounts out.1 t.id ks)
-    (emitMembers out.1 t.id ks) (Machine.emit_store out.1 t.id ks), ?_⟩
-  rw [commitStrand, ← frames]
+    (Machine.emit_members out.1 t.id ks) (Machine.emit_store out.1 t.id ks), ?_⟩
+  rw [commit_strand?, ← frames]
   exact install (m := noted) (t := parent) present rfl
 
 private theorem launchAll (restrict : MemberFactsRestrict) (places : MemberPlacesStable)

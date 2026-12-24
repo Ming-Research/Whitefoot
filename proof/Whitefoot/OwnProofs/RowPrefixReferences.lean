@@ -953,9 +953,6 @@ private theorem shape_of_held {h : Held} {sel : Sel} {r : Root} (eq : h.sel? = s
     subst sel
     exact range_ok siblings distinct
 
-private theorem selects_eq {h : Held} {sel : Sel} (ok : h.selects sel = true) : h.sel? = some sel := by
-  cases h <;> cases sel <;> simp_all [Held.selects, Held.sel?]
-
 private theorem record_eq {h : Held} {ts : List Place} (targets : h.targets = some ts) :
     ∃ sel, recordSel ts h.base = some sel ∧ h.sel? = some sel := by
   cases h with
@@ -1002,7 +999,7 @@ private theorem new_reference {x : RowAccess d.toRowRun} {h : Held} {ts : List P
       tail_record d.toRowRun (Bool.and_eq_true_iff.mp (entry_facts d).2).1 transfer
     have atRoot : x.after.root? (.binding d.f.act (tempName "arg" i)) = some h := root ▸ installed
     obtain ⟨sel, eq, siblings, distinct⟩ := prepared_shape root write param atRoot earlier
-    refine ⟨?_, shape_of_held (selects_eq eq) siblings distinct⟩
+    refine ⟨?_, shape_of_held (Held.sel?_of_selects eq) siblings distinct⟩
     rw [root]
     have places : h.support.places.all (outsideAct d.f.act) = true := by
       simp only [RefSupport.places, List.all_append, Bool.and_eq_true]

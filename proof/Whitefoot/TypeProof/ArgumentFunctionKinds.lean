@@ -558,17 +558,6 @@ theorem callFunctions_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPas
 
 /-! ## A binding's own application -/
 
-theorem split_items {sc : NameScope} {pt : Point} {s : Site} {it : TyW} {items : List TyW}
-    {xs : List Argument} (e : Expands sc pt s (it :: items) xs) :
-    ∃ ys zs, Expands sc pt s [it] ys ∧ Expands sc pt s items zs ∧ xs = ys ++ zs := by
-  cases items with
-  | nil => exact ⟨xs, [], e, .nil _ _ _, (List.append_nil _).symm⟩
-  | cons x rest =>
-    cases e with
-    | append =>
-      rename_i first more
-      exact ⟨_, _, first, more, rfl⟩
-
 theorem items_split {sc : NameScope} {pt : Point} {s : Site} :
     ∀ {ws : List TyW} {xs : List Argument}, Expands sc pt s ws xs →
       ∀ x ∈ xs, ∃ w ∈ ws, ∃ ys, Expands sc pt s [w] ys ∧ x ∈ ys
@@ -577,7 +566,7 @@ theorem items_split {sc : NameScope} {pt : Point} {s : Site} :
     intro x hx
     cases hx
   | it :: items, xs, h => by
-    obtain ⟨ys, zs, first, more, rfl⟩ := split_items h
+    obtain ⟨ys, zs, first, more, rfl⟩ := splitExpansion h
     intro x hx
     rcases List.mem_append.mp hx with hy | hz
     · exact ⟨it, List.mem_cons_self, ys, first, hy⟩

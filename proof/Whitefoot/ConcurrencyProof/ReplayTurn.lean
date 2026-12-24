@@ -32,7 +32,7 @@ theorem life_same (h : n.objects = m.objects) : OtherStep.Life m n := by
     unfold Machine.obj?
     rw [h]
   rw [e]
-  exact ReplayCleanup.progressSame _
+  exact OtherStep.Progress.refl _
 
 theorem writes_objects {s : StrandId} {hs : List ObjId} :
     ∀ (pairs : List (Place × Held)) {m n : Machine P}, writePairs m s hs pairs = .ok n →
@@ -46,7 +46,7 @@ theorem writes_objects {s : StrandId} {hs : List ObjId} :
     split at ok
     · rename_i m₁ h₁
       obtain ⟨_, store, _, rfl⟩ := lifecycle_parts h₁
-      exact (writes_objects rest ok).trans (ReplayEffects.emit_objects _ _ _)
+      exact (writes_objects rest ok).trans (ReplaySteps.emit_objects _ _ _)
     · cases ok
 
 theorem prefix_size {a d : Machine P} (h : a.trace.toList <+: d.trace.toList) :
@@ -376,18 +376,18 @@ def ended (m : Machine P) (s : StrandId) (act : ActId) : Machine P :=
 theorem ended_trace (record : m.record = true) (s : StrandId) (act : ActId) :
     (ended m s act).trace.toList = m.trace.toList ++
       (activationEnd m act).map fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event) :=
-  ChildEvents.emit_trace m s _ record
+  PlaceFrame.emit_trace m s _ record
 
 theorem ended_store (m : Machine P) (s : StrandId) (act : ActId) :
     (ended m s act).store = m.store.dropActivation act := by
   show (m.emit s (activationEnd m act)).store.dropActivation act = _
-  rw [FrameStep.emit_store]
+  rw [Machine.emit_store]
 
 theorem ended_objects (m : Machine P) (s : StrandId) (act : ActId) :
-    (ended m s act).objects = m.objects := ReplayEffects.emit_objects m s _
+    (ended m s act).objects = m.objects := ReplaySteps.emit_objects m s _
 
 theorem ended_walks (m : Machine P) (s : StrandId) (act : ActId) :
-    (ended m s act).walks = m.walks := ReplayOwed.emit_walks m s _
+    (ended m s act).walks = m.walks := Machine.emit_walks m s _
 
 theorem ended_obj (m : Machine P) (s : StrandId) (act : ActId) (k : ObjId) :
     (ended m s act).obj? k = m.obj? k := by

@@ -15,9 +15,9 @@ namespace Kernel.L3.InputTyping
 
 open Modules (AtomW ExprW CallW StmtW StmtKind Site indexed)
 open ModuleTables (Known known_named known_param)
-open InputInventory (Agree flatMap_congr' findSome?_congr' fieldOf_known placeStep_known
+open InputInventory (Agree EntryChange.flatMap_agree findSome?_congr' fieldOf_known placeStep_known
   partQuestions_eq resultSite_eq bindingTemplates_eq supplyingArgument_eq)
-open _root_.Kernel.L3.Scope (WhenSome ofIndexed)
+open _root_.Kernel.L3.Scope (WhenSome BindingProjection.mem_of_indexed)
 
 variable {key : DeclId → Prop} {a : NameScope} {ia : Inventory} {cx : TCtx}
 
@@ -87,7 +87,7 @@ theorem whenHas {m : Option MT} (h : WhenSome (KnownMT key) m) :
 
 theorem written_call {d : Modules.DeclView} {i : Nat} {s : StmtW} {c : CallW}
     (hs : (i, s) ∈ indexed d.stmts) (hc : ExprW.call c ∈ s.exprs) : (i, c) ∈ d.writtenCalls :=
-  List.mem_flatMap.mpr ⟨(i, s), hs, List.mem_map.mpr ⟨c, (call_iff s c).mpr hc, rfl⟩⟩
+  List.mem_flatMap.mpr ⟨(i, s), hs, List.mem_map.mpr ⟨c, (TypingState.call_iff s c).mpr hc, rfl⟩⟩
 
 /-! ## Result templates -/
 
@@ -100,7 +100,7 @@ theorem ownInstance_known {id : DeclId} (h : key id) (decl : Decl) :
 theorem results_eq {sa sb : NameScope} {xs : List Modules.Param}
     (h : ∀ x ∈ xs, paramMT sa x = paramMT sb x) :
     (xs.filterMap fun x => (paramMT sa x).ownedTy?) = xs.filterMap fun x => (paramMT sb x).ownedTy? :=
-  filterMap_congr_mem fun x hx => by rw [h x hx]
+  LayoutReports.filterMap_agree fun x hx => by rw [h x hx]
 
 theorem results_known {sb : NameScope} {xs : List Modules.Param}
     (h : ∀ x ∈ xs, KnownMT key (paramMT sb x)) :
@@ -251,7 +251,7 @@ theorem callBindings_eq (R : Reads key a cx.sc ia cx.inv) (Q : PlaceReads key a 
   refine List.map_congr_left fun x hx => ?_
   obtain ⟨k, q, site⟩ := x
   dsimp only
-  rw [supplySite_eq R.inv sk c.site (hq (q, site) (ofIndexed hx))
+  rw [supplySite_eq R.inv sk c.site (hq (q, site) (BindingProjection.mem_of_indexed hx))
     fun t e => bk t (List.mem_of_getElem? e)]
 
 theorem bindingSites_eq (R : Reads key a cx.sc ia cx.inv) (Q : PlaceReads key a cx.sc)
@@ -339,7 +339,7 @@ theorem partQuestions_locate {inv : Inventory} {t : Ty}
   refine List.map_congr_left fun x hx => ?_
   obtain ⟨j, u, s⟩ := x
   dsimp only
-  rw [h j u s (ofIndexed hx)]
+  rw [h j u s (BindingProjection.mem_of_indexed hx)]
 
 theorem operandPlaces_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     {i : Nat} {x : AtomW} (src : AtomSrc cx.sc.d (some i) x) (dest : ValuePlace) :
@@ -350,7 +350,7 @@ theorem operandPlaces_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key 
         partQuestions ia (id t) fun _ _ _ => (.type, x.site)) =
       (ownedTypeOf (Id.run ((atomTy cx (some i) x).run {})).1).flatMap fun t =>
         partQuestions cx.inv (id t) fun _ _ _ => (.type, x.site) :=
-    flatMap_congr' fun t ht => partQuestions_eq R.inv (ownedType_known kn t ht) _
+    EntryChange.flatMap_agree fun t ht => partQuestions_eq R.inv (ownedType_known kn t ht) _
   unfold operandPlaces
   simp only [atomEq R L src, lift_inv]
   cases x <;> first | rfl | exact parts
@@ -376,15 +376,15 @@ theorem callPlaces_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.
     (callKnown R L C E.args).run {}
   have ops : ∀ dest, (ExprW.call c).atoms.flatMap (operandPlaces (lift a ia cx) i dest) =
       (ExprW.call c).atoms.flatMap (operandPlaces cx i dest) := fun dest =>
-    flatMap_congr' fun x hx => operandPlaces_eq R L (E.atoms x hx) dest
+    EntryChange.flatMap_agree fun x hx => operandPlaces_eq R L (E.atoms x hx) dest
   simp only [callPlaces, resolveEq R C, callEq R L C E.args, exchangeOperand_eq R L E.args, ops, se,
     lift_inv, lift_sc, R.l3]
   generalize (Id.run ((resolveCallee cx (some i) c).run {})).1 = callee at ok ⊢
   have tk := resultTemplates_known R ok
   simp only [resultTemplates_eq R ok]
-  refine append_congr rfl (flatMap_congr' fun x hx => ?_)
+  refine append_congr rfl (EntryChange.flatMap_agree fun x hx => ?_)
   obtain ⟨k, t⟩ := x
-  have kt : Known key t := ownedResults_known rk t (ofIndexed hx)
+  have kt : Known key t := ownedResults_known rk t (BindingProjection.mem_of_indexed hx)
   dsimp only
   refine (partQuestions_eq R.inv kt _).trans (partQuestions_locate fun j u v hu => ?_)
   exact resultSite_eq R.inv sk c.site (fun t' e => tk t' (List.mem_of_getElem? e)) j
@@ -404,7 +404,7 @@ theorem exprPlaces_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.
           fun t => partQuestions ia (id t) fun _ _ _ => (.call, site)) =
         (ownedTypeOf (Id.run ((exprTy cx (some i) (.infix op l r site)).run {})).1).flatMap
           fun t => partQuestions cx.inv (id t) fun _ _ _ => (.call, site) :=
-      flatMap_congr' fun t ht => partQuestions_eq R.inv (ownedType_known kn t ht) _
+      EntryChange.flatMap_agree fun t ht => partQuestions_eq R.inv (ownedType_known kn t ht) _
     simp only [exprPlaces, operandPlaces_eq R L (E.atoms l List.mem_cons_self),
       operandPlaces_eq R L (E.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)), exprEq R L E,
       lift_inv, parts]
@@ -416,7 +416,7 @@ theorem intermediateQuestions_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLoc
       intermediateQuestions cx (placeSummaries cx.inv) i s id := by
   have same : s.exprs.flatMap (exprPlaces (lift a ia cx) i (moveDestination s.kind)) =
       s.exprs.flatMap (exprPlaces cx i (moveDestination s.kind)) :=
-    flatMap_congr' fun e he => exprPlaces_eq R L Q hs he _
+    EntryChange.flatMap_agree fun e he => exprPlaces_eq R L Q hs he _
   have form : ∀ y : TCtx, intermediateQuestions y (placeSummaries y.inv) i s id = match s.kind with
       | .letDestr _ _ _ _ p true => operandPlaces y i .binding (.move p)
       | _ => s.exprs.flatMap (exprPlaces y i (moveDestination s.kind)) := by
@@ -426,8 +426,8 @@ theorem intermediateQuestions_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLoc
     | letDestr q bare bs rest p moved =>
       cases moved with
       | true => rfl
-      | false => exact flatMap_congr' fun e _ => by cases e <;> rfl
-    | _ => exact flatMap_congr' fun e _ => by cases e <;> rfl
+      | false => exact EntryChange.flatMap_agree fun e _ => by cases e <;> rfl
+    | _ => exact EntryChange.flatMap_agree fun e _ => by cases e <;> rfl
   rw [form, form, same]
   split
   · exact operandPlaces_eq (x := .move _) R L True.intro .binding
@@ -528,11 +528,11 @@ def headerPlaces (y : TCtx) : List LocatedQuestion :=
 theorem headerPlaces_eq (d : a.d = cx.sc.d) (Q : PlaceReads key a cx.sc) :
     headerPlaces (lift a ia cx) = headerPlaces cx := by
   simp only [headerPlaces, lift_sc, d]
-  refine append_congr (flatMap_congr' fun f hf => ?_) (flatMap_congr' fun x hx => ?_)
+  refine append_congr (EntryChange.flatMap_agree fun f hf => ?_) (EntryChange.flatMap_agree fun x hx => ?_)
   · rw [Q.fields f hf]
   · obtain ⟨j, x⟩ := x
     dsimp only
-    rw [Q.header x (ofIndexed hx)]
+    rw [Q.header x (BindingProjection.mem_of_indexed hx)]
 
 /-- The raw exchanges written at `pt`. -/
 def rawPlaces (sc : NameScope) (pt : Point) : List (Option Nat × LocatedQuestion) :=
@@ -553,7 +553,7 @@ theorem questions_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.l
   rw [lift_sc] at form
   rw [form, questions_form cx, headerPlaces_eq R.d Q, R.d]
   simp only [rawPlaces, Q.raw]
-  refine append_congr rfl (flatMap_congr' fun x hx => ?_)
+  refine append_congr rfl (EntryChange.flatMap_agree fun x hx => ?_)
   obtain ⟨i, s⟩ := x
   have gives : ∀ e, s.kind = .give e → e ∈ s.exprs := fun e k => by simp [Modules.StmtW.exprs, k]
   have known := boundPlaces_known L (i := i) (kind := s.kind) fun e k =>

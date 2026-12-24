@@ -14,7 +14,7 @@ open Modules (ModId FileId BoundUnit ModuleJudgment Select RecordView)
 
 variable {pr : Modules.Params} {l3 : L3Params} {sel : Select} {q : Modules.Program} {u : BoundUnit}
 
-private theorem noMembers {α : Type} {xs : List α} (h : ∀ x ∈ xs, False) : xs = [] := by
+theorem noMembers {α : Type} {xs : List α} (h : ∀ x ∈ xs, False) : xs = [] := by
   cases xs with
   | nil => rfl
   | cons x _ => exact (h x List.mem_cons_self).elim
@@ -66,7 +66,7 @@ theorem noTypingOrGroups {sc : NameScope} {inv : Inventory} {typed : List Staged
     List.append_eq_nil_iff] at coarse
   exact coarse.1.1.1.1.1.1.1
 
-private theorem noQuestion {α β : Type} {xs : List α} {f : α → Option β}
+theorem noQuestion {α β : Type} {xs : List α} {f : α → Option β}
     (h : (xs.findSome? f).toList = []) : ∀ x ∈ xs, f x = none := by
   apply List.findSome?_eq_none_iff.mp
   cases e : xs.findSome? f with

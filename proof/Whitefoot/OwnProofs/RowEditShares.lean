@@ -177,10 +177,6 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
 
 
 
-omit [DecidableEq Ty] in
-theorem loc_root_known (l : Loc Ty) : l.root = l.known.root := by
-  cases l <;> rfl
-
 /-- A typed place is of no binding the body declares no value for. -/
 theorem typed_root_apart (d : RowContext C P Ty) {s : Store} {p : Place} {t : Ty} {n : String}
     (typed : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) p = some t)
@@ -213,7 +209,7 @@ theorem typed_bindings_kept {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e
     exact apart _ (by intro u hu; rw [none] at hu; cases hu)
   | state n =>
     have mem := RowBinding.state_root_at (d := d) ⟨e :: post, events.symm⟩ member known.2.2.1 n
-      (by rw [← loc_root_known w.loc]; exact hr)
+      (by rw [← RowKept.root_known w.loc]; exact hr)
     obtain ⟨_, ref⟩ := RowEditEvents.atomic_ref d.toRowRun mem
     exact apart n (by intro u hu; rw [ref] at hu; cases hu)
   | binding | constant => trivial
@@ -575,7 +571,7 @@ theorem binds (k : Case d) {evs : List (InvEv (Loc Ty) String)}
         exact hn2 x (Root.binding.inj eq).2
       | state x =>
         have atomic := RowBinding.state_root_at (d := d) k.prefix_of k.member k.witness.1.2.2.1 x
-          (by rw [← loc_root_known k.w.loc]; exact hr)
+          (by rw [← RowKept.root_known k.w.loc]; exact hr)
         intro eq
         rw [hplace] at eq
         exact hn3 x atomic (Root.binding.inj eq).2
@@ -653,7 +649,7 @@ theorem keeps_selected (k : Case d) (nr : k.x.access.kind ≠ .read) {w0 : RowSe
           exact hn2 x (Root.binding.inj eq).2
         | state x =>
           have atomic := RowBinding.state_root_at (d := d) k.prefix_of k.member known.2.2.1 x
-            (by rw [← loc_root_known w0.loc]; exact hr)
+            (by rw [← RowKept.root_known w0.loc]; exact hr)
           intro eq
           rw [hplace] at eq
           exact hn3 x atomic (Root.binding.inj eq).2

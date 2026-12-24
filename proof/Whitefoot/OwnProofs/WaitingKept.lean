@@ -74,8 +74,8 @@ theorem written_entry {q : Place} (empty : noPreparedRefs s act = true) (hq : q 
         obtain ⟨z, hz, _⟩ := heldRowPlaces_target hp
         cases v with
         | owned o => simp [Held.targets] at hz
-        | ref q => simp [Held.targets, Creation.argument_name] at ok
-        | range o es => simp [Held.targets, Creation.argument_name] at ok
+        | ref q => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
+        | range o es => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
   · simp [hw] at hm
 
 omit [DecidableEq Ty] in
@@ -344,7 +344,7 @@ theorem filled_root {tc : TypeCells Ty} {u : Store} {rt rt' : Root → Option Ty
     (h : rt' q.root = rt q.root) : slotFilled tc u rt' q = slotFilled tc u rt q := by
   rcases EntryOccupancy.slot_cases (tc := tc) q with always | ⟨p, j, rfl⟩
   · rw [always, always]
-  · exact EntryOccupancy.slotFilled_same (EntryOccupancy.storageAt_root (q := p) h) fun _ _ => rfl
+  · exact EntryOccupancy.slotFilled_same (RowShares.storage_rt (q := p) h) fun _ _ => rfl
 
 end Types
 
@@ -502,7 +502,7 @@ structure Here (d : RowContext C P Ty) (callers : List (Frame P)) (above g : Fra
 /-- A place shorter than a key set's slots that covers them covers the set. -/
 private theorem above_slots {x y : Place} (cover : x.covers (y.below [Layout.slots]) = true)
     (lt : x.path.length < (y.below [Layout.slots]).path.length) : x.covers y = true := by
-  rcases EntryOccupancy.cover_one cover with over | eq
+  rcases RowHeldFit.covers_snoc cover with over | eq
   · exact over
   · rw [eq] at lt
     exact (Nat.lt_irrefl _ lt).elim
@@ -626,7 +626,7 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
     obtain ⟨t, storage⟩ := base q hq
     refine ⟨h.outside named, .inr ⟨.inr (.inl ⟨q, t, rfl, storage⟩), fun p entry _ x cover lt hit => ?_⟩⟩
     have over : x.covers q = true := by
-      rcases EntryOccupancy.cover_one cover with over | eq
+      rcases RowHeldFit.covers_snoc cover with over | eq
       · exact over
       · rw [eq] at lt
         exact (Nat.lt_irrefl _ lt).elim

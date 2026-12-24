@@ -228,4 +228,42 @@ def Protected (m n : Machine P) (y : StrandId) : Prop :=
     ∀ e ∈ stepEvents m n, ∀ acc, e.kind = .access acc →
       ∀ name, acc.place.overlaps (Place.binding a name) = false
 
+theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
+    (m.setCounts o c).counts x = if x = o then c else m.counts x := by
+  by_cases eq : x = o
+  · subst x; simp [Machine.setCounts, Machine.counts]
+  have filter : ∀ l : List (StrandId × Counts),
+      (l.filter (·.1 != o)).find? (·.1 == x) = l.find? (·.1 == x) := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons d ds ih =>
+      by_cases h : d.1 = o
+      · have miss : (d.1 == x) = false := by simp [h, Ne.symm eq]
+        have drop : (d.1 != o) = false := by simp [h]
+        rw [List.filter_cons, ite_eq_right (by simp [drop])]
+        rw [List.find?_cons, miss]
+        exact ih
+      · have keep : (d.1 != o) = true := by simp [h]
+        rw [List.filter_cons, ite_eq_left keep]
+        simp only [List.find?_cons, ih]
+  simp [Machine.setCounts, Machine.counts, eq, Ne.symm eq, filter]
+
+theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
+    (xs.map fun a => if a.id == t.id then t else a).find? (·.id == x) =
+      (xs.find? (·.id == x)).map (fun a => if x = t.id then t else a) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    rw [List.map_cons, List.find?_cons, List.find?_cons, ih]
+    by_cases same : a.id = t.id
+    · by_cases hit : t.id = x
+      · simp [same, hit]
+      · have miss : (t.id == x) = false := by simp [hit]
+        simp [same, miss]
+    · by_cases hit : a.id = x
+      · subst x; simp [same]
+      · have miss : (a.id == x) = false := by simp [hit]
+        simp [same, miss]
+
 end Kernel.Lineage

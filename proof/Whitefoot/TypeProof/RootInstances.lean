@@ -30,18 +30,9 @@ theorem accept_of_none {v : Verdict} {site} (h : v.toRejection site = none) : v 
   | accept => rfl
   | reject => simp [Verdict.toRejection] at h
 
-theorem findSomeNone {xs : List α} {f : α → Option β} (h : (xs.findSome? f).toList = []) :
-    ∀ x ∈ xs, f x = none := by
-  intro x mem
-  cases e : xs.findSome? f with
-  | some r =>
-    rw [e] at h
-    cases h
-  | none => exact List.findSome?_eq_none_iff.mp e x mem
-
 theorem placementClear {inv : Inventory} {qs : List LocatedQuestion} (h : placementReports inv qs = []) :
     ∀ q site, (q, site) ∈ qs → judgeType9 inv [q] = .accept :=
-  fun q site mem => accept_of_none (findSomeNone h (q, site) mem)
+  fun q site mem => accept_of_none (noQuestion h (q, site) mem)
 
 /-- The header list reorders its inputs and keeps each question. -/
 theorem mem_header {qs : List LocatedQuestion} {raw : List (Option Nat × LocatedQuestion)}
@@ -645,10 +636,6 @@ theorem destrPoints {cx i scope site q bs rest src} :
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp sel
   rfl
 
-private theorem returnsIf {c : Prop} [Decidable c] {yes no : TM α} {P : α → Prop}
-    (left : Returns yes P) (right : Returns no P) : Returns (if c then yes else no) P := by
-  split <;> assumption
-
 set_option maxHeartbeats 1100000 in
 theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms : List ArmW} :
     Returns (matchTy cx i scope e arms) (Points i) := by
@@ -658,7 +645,7 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
   split
   · rename_i t through _
     try dsimp only
-    refine returnsIf (returnsAfter fun _ => ?_) ?_
+    refine Scope.returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
       refine returnsLoop (P := Points i) Points.nil ?_
       intro a _ prior ok
@@ -988,24 +975,6 @@ theorem Recorded.final {cx0 : TCtx} {k : Nat} {L : Locals} {i : Nat} {lt : Local
   obtain ⟨j, g, e, _, _, getg, kg, _, ty⟩ := value x inner kind w eq
   exact ⟨j, g, e, getg, kg, ty⟩
 
-private theorem callMem (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call c ∈ s.exprs := by
-  let calls : ExprW → List CallW := fun
-    | .call x => [x]
-    | _ => []
-  have eq : s.calls = s.exprs.flatMap calls := by
-    unfold Modules.StmtW.calls Modules.StmtW.exprs
-    cases s.kind <;> simp [calls] <;> first
-      | rfl
-      | (congr 1; funext x; cases x <;> rfl)
-      | (split <;> rfl)
-  rw [eq, List.mem_flatMap]
-  constructor
-  · rintro ⟨e, he, get⟩
-    cases e <;> simp [calls] at get
-    subst_vars
-    exact he
-  · exact fun he => ⟨.call c, he, List.mem_cons_self⟩
-
 section
 variable {inv : Inventory} {t : Ty} {P : LocatedQuestion → Prop}
 
@@ -1321,7 +1290,7 @@ theorem covered
         obtain ⟨ms, hr, hm⟩ := callResult hw
         exact stmtInter get (callCovered he hr hm)
     · exact stmtInter get (atomCovered he ha hw)
-    · exact stmtInter get (callCovered ((callMem stmt c).mp hc) hr hw)
+    · exact stmtInter get (callCovered ((TypingState.call_iff stmt c).mp hc) hr hw)
 
 end
 

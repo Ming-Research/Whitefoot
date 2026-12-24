@@ -274,7 +274,7 @@ theorem slotOfFit {j : Nat} : ∀ (l : Path) {q : Place} {t : Ty} {n : Nat} {v :
               free _ (mem_pathsUnder.mp (List.contains_iff_mem.mp mem)) ⟨rest ++ [Layout.slots, j], rfl⟩
           obtain ⟨w, hw, fw⟩ := part_fit_except fit top el field kept
           have child : store.get? (q.below [i]) = some (.owned w) := by
-            rw [CallFill.below get [i], hw] <;> rfl
+            rw [ov_get_path get [i], hw] <;> rfl
           have sub : ∀ p ∈ pathsUnder ex i, ¬ p <+: rest ++ [Layout.slots, j] := by
             intro p mem pre
             obtain ⟨t', ht⟩ := pre
@@ -283,7 +283,7 @@ theorem slotOfFit {j : Nat} : ∀ (l : Path) {q : Place} {t : Ty} {n : Nat} {v :
             rw [show i :: rest ++ [Layout.slots, j] = [i] ++ (rest ++ [Layout.slots, j]) from rfl,
               ov_at?_append, hw] at read
             exact read
-          have result := slotOfFit rest child fw sub (CallFill.descend addr step) tail
+          have result := slotOfFit rest child fw sub (RowEdit.addressTy_below addr step) tail
             (by simpa [Place.below] using base) deeper
           simpa [Place.below] using result
         | some e =>
@@ -314,13 +314,13 @@ theorem slotOfFit {j : Nat} : ∀ (l : Path) {q : Place} {t : Ty} {n : Nat} {v :
                     ⟨tail ++ [Layout.slots, j], rfl⟩
               have fw := (storage_fit_except fit top el).2 k w hw kept
               have child : store.get? (q.below [Layout.slots, k]) = some (.owned w) := by
-                rw [CallFill.below get [Layout.slots, k], hw] <;> rfl
+                rw [ov_get_path get [Layout.slots, k], hw] <;> rfl
               have sub : ∀ p ∈ pathsUnder (pathsUnder ex Layout.slots) k,
                   ¬ p <+: tail ++ [Layout.slots, j] := by
                 intro p mem pre
                 obtain ⟨t', ht⟩ := pre
                 exact free _ (mem_pathsUnder.mp (mem_pathsUnder.mp mem)) ⟨t', by simp [ht]⟩
-              have result := slotOfFit tail child fw sub (CallFill.descend addr step) route
+              have result := slotOfFit tail child fw sub (RowEdit.addressTy_below addr step) route
                 (by simpa [Place.below] using base) deeper
               simpa [Place.below] using result
       | _ => simp [fitsF, hp, hh, show ([] : Path) ∉ ex from fun mem => free [] mem ⟨_, rfl⟩] at fit

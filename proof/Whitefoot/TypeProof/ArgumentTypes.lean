@@ -109,14 +109,6 @@ private theorem own_find {α : Type} (g : ModId × FileId × DeclView → Option
         simp only [List.find?_cons, ne]
         exact own_find g hg hy l h
 
-private theorem fixed_free : ∀ x ∈ Prelude.decls ++ Host.decls, ∀ m n, x.1 ≠ DeclId.program m n := by
-  have table : (Prelude.decls ++ Host.decls).all
-      (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
-  intro x hx m n e
-  have ok := List.all_eq_true.mp table x hx
-  rw [e] at ok
-  cases ok
-
 /-- The first row of a program identity elaborates the declaration the
 module's inventory finds first under that name. -/
 private theorem program_row {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
@@ -174,7 +166,7 @@ private theorem program_row {pr : Modules.Params} {l3 : L3Params} {p : Modules.P
   unfold Inventory.find? Inventory.ofProgram Inventory.ofNominals
   rw [List.find?_append]
   have fixed : (Prelude.decls ++ Host.decls).find? (·.1 == DeclId.program m n) = none :=
-    List.find?_eq_none.mpr fun x hx hit => fixed_free x hx m n (beq_iff_eq.mp hit)
+    List.find?_eq_none.mpr fun x hx hit => ModuleInput.fixed_nonprogram x hx m n (beq_iff_eq.mp hit)
   rw [fixed, Option.none_or]
   rw [own_find _ (y := (m, file, decl)) (val := elaborate (NameScope.of pr l3 p m file decl) decl)
     ?_ ?_ _ inNominals]
@@ -646,14 +638,6 @@ private theorem lt_of_ordinal {ks : List Kind} {k : Kind} {j : Nat} (h : (ordina
   rw [hj, hkind]
   exact take_count_lt ks i _ hk
 
-private theorem constScoped_of {nc : Nat} : ∀ c, constInScope nc c = true → ConstScoped nc c
-  | .param j, h => by simpa [constInScope, ConstScoped] using h
-  | .op _ a b, h => by
-    simp only [constInScope, Bool.and_eq_true] at h
-    exact ⟨constScoped_of a h.1, constScoped_of b h.2⟩
-  | .lit _, _ => trivial
-  | .named _, _ => trivial
-
 /-- What a node needs for the type it projects to. -/
 def LeafOk (inv : Inventory) (ctx : List Bound) (nc : Nat) : Argument → Prop
   | .typeParam j => j < ctx.length
@@ -749,21 +733,13 @@ theorem argFns_of {inv : Inventory} {ctx : List Bound} {nc : Nat} :
     · exact argFns_of xs (fun y hy => ok y (List.mem_cons_of_mem _ hy)) g h
 end
 
-theorem Subterm.trans {a b c : Argument} (h : Subterm a b) (h' : Subterm b c) : Subterm a c := by
-  induction h with
-  | self => exact h'
-  | nominal d xs x _ hx _ ih => exact .nominal _ _ _ _ hx (ih h')
-  | function r xs x _ hx _ ih => exact .function _ _ _ _ hx (ih h')
-  | left o x y _ _ ih => exact .left _ _ _ _ (ih h')
-  | right o x y _ _ ih => exact .right _ _ _ _ (ih h')
-
 theorem useTypes_of {sc : NameScope} (v : InRecord sc) (params : UseParams sc)
     (nominals : UseNominals sc) : UseTypes sc := by
   intro s a used bound b sub t part
   have facts := use_facts v bound.records used
   apply argType_of b t part
   intro c sub'
-  have whole := Subterm.trans sub sub'
+  have whole := GeneratedProof.trans sub sub'
   have pin := params s a used bound c whole
   have fc := facts.sub whole
   cases c with
@@ -773,7 +749,7 @@ theorem useTypes_of {sc : NameScope} (v : InRecord sc) (params : UseParams sc)
     show j < (boundsOf sc sc.d).length
     rw [← count]
     exact lt
-  | constant k => exact constScoped_of k pin
+  | constant k => exact Scope.constScope pin
   | int bits sg =>
     cases fc with
     | int _ _ prim => exact prim

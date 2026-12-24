@@ -39,20 +39,6 @@ variable {σ : StateSetting}
 
 /-! ## Lists and names -/
 
-/-- A pair's key gives its value where every pair of that key has the value. -/
-theorem lookup_agreed {β : Type} {x : String} {b : β} : ∀ {l : List (String × β)}, (x, b) ∈ l →
-    (∀ y ∈ l, y.1 = x → y.2 = b) → l.lookup x = some b
-  | [], h, _ => absurd h List.not_mem_nil
-  | (k, c) :: l, h, ha => by
-    rw [List.lookup_cons]
-    cases hk : x == k with
-    | true => exact congrArg some (ha (k, c) List.mem_cons_self (beq_iff_eq.1 hk).symm)
-    | false =>
-      rcases List.mem_cons.1 h with h | h
-      · cases h
-        simp at hk
-      · exact lookup_agreed h fun y hy => ha y (List.mem_cons_of_mem _ hy)
-
 theorem append_inj_right {a b : String} (c : String) (h : a ++ c = b ++ c) : a = b := by
   have h1 := congrArg String.toList h
   rw [String.toList_append, String.toList_append] at h1
@@ -705,7 +691,7 @@ theorem atArrival_inputs {h : HeaderInfo} {st input : State σ} {nexts : List (S
     exact ht
   · rw [hL]
     exact hp
-  · refine supply_own _ (lookup_agreed (List.mem_append_left _ hx) fun y hy he => ?_)
+  · refine supply_own _ (lookup_of_unique _ (List.mem_append_left _ hx) fun y hy he => ?_)
     obtain ⟨r, hr, hxr⟩ := rootValues_mem hx
     rcases List.mem_append.1 hy with hy | hy
     · obtain ⟨r', _, hyr⟩ := rootValues_mem hy
@@ -794,14 +780,14 @@ theorem stored_typed {entering : State σ} {h : HeaderInfo} {nexts : List (State
     rcases headerArrival_source harr with he | hm
     · rw [he]
       exact ⟨ver, hr, ht, rfl⟩
-    · obtain ⟨ver', t, t', h1, h2, h3, h4⟩ := ok.incoming input hm r ver (mem_of_lookup _ hr)
+    · obtain ⟨ver', t, t', h1, h2, h3, h4⟩ := ok.incoming input hm r ver (RelSubst.mem_of_lookup hr)
       rw [ht] at h2
       cases h2
       rw [← hl.same_ty ty t' h4] at h3
       exact ⟨ver', h1, h3, JoinStages.sameFormals_eq (ok.formals input hm)⟩
   obtain ⟨ver', h1, h2, h3⟩ := hin
   have hnone := formal_none (wellFormed_iff.1 hw) h3 (ok.typed r ts hp).2
-  obtain ⟨p', hp', hag⟩ := (headerArrival_covers harr).2.2.2.1 (r, ver') (mem_of_lookup _ h1)
+  obtain ⟨p', hp', hag⟩ := (headerArrival_covers harr).2.2.2.1 (r, ver') (RelSubst.mem_of_lookup h1)
   dsimp only at hp' hag
   rw [hpl] at hp'
   cases hp'
@@ -821,7 +807,7 @@ theorem entry_agrees {entering : State σ} {h : HeaderInfo} {nexts : List (State
   obtain ⟨⟨ty, hty⟩, hnone⟩ := ok.typed r ts hp
   obtain ⟨ver, hr, _⟩ := version_of_type hty
   obtain ⟨a0, v0, hc0, _, hk0, hplace, hentry, _⟩ := headerArrival_first harr
-  obtain ⟨p', hp', hag⟩ := hc0.2.2.2.1 (r, ver) (mem_of_lookup _ hr)
+  obtain ⟨p', hp', hag⟩ := hc0.2.2.2.1 (r, ver) (RelSubst.mem_of_lookup hr)
   dsimp only at hp' hag
   rw [← hplace, hpl] at hp'
   cases hp'

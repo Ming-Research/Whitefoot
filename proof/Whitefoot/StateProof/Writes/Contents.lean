@@ -569,7 +569,7 @@ theorem parameters_held {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hc 
   have h2 := List.all_eq_true.1 (show (d.parameter :: d.params).all _ = true from h1) x hx
   simp only [Bool.and_eq_true] at h2
   obtain ⟨xv, h3⟩ := Option.isSome_iff_exists.1 h2.1.1
-  exact ⟨h2.2, (entry_held hc (mem_of_lookup _ h3) (Option.isNone_iff_eq_none.1 h2.1.2) h2.2).symm⟩
+  exact ⟨h2.2, (entry_held hc (RelSubst.mem_of_lookup h3) (Option.isNone_iff_eq_none.1 h2.1.2) h2.2).symm⟩
 
 theorem capture_mode {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Place} {c : Held}
     (h : captureTyped σ ty mode s p c = true) :
@@ -588,7 +588,7 @@ theorem capture_mode {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Pla
 theorem Rewrite.ordinary {st S : State σ} {a a' : ArrivalAt σ} {v u : SValuation} {root old new : String} {ty : σ.Ty}
     {p0 p : Place} {q : Path} {h : Option Held} (R : Rewrite st S a a' v u root old new ty p0 p q h)
     (hf : st.formal? root = none) : RootAgreement S (evalAll σ u S) a'.entry a'.store root new p0 := by
-  obtain ⟨p1, hp1, hag⟩ := R.covers.2.2.2.1 (root, old) (mem_of_lookup _ R.rootVer)
+  obtain ⟨p1, hp1, hag⟩ := R.covers.2.2.2.1 (root, old) (RelSubst.mem_of_lookup R.rootVer)
   have hp1' : a.place root = some p1 := hp1
   rw [R.place] at hp1'
   cases hp1'
@@ -624,7 +624,7 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
     {root old new : String} {ty : σ.Ty} {p0 p : Place} {q : Path} {h : Option Held} (hw : st.WellFormed = true)
     (R : Rewrite st S a a' v u root old new ty p0 p q h) {d : FormalReads} (hf : st.formal? root = some d) :
     RootAgreement S (evalAll σ u S) a'.entry a'.store root new p0 := by
-  have hmem := mem_of_lookup _ R.rootVer
+  have hmem := RelSubst.mem_of_lookup R.rootVer
   obtain ⟨p1, hp1, hag⟩ := R.covers.2.2.2.1 (root, old) hmem
   have hp1' : a.place root = some p1 := hp1
   rw [R.place] at hp1'
@@ -725,7 +725,7 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
         have hpre : r <+: q := by
           have h1 : (⟨p0.root, p0.path ++ part.path⟩ : Place) = z := Option.some.inj hz
           rw [← h1, hl, hr] at hcov
-          exact (List.prefix_append_right_inj p0.path).1 (covers_iff.1 hcov).2
+          exact (List.prefix_append_right_inj p0.path).1 (ov_covers_iff.1 hcov).2
         have hput := R.put
         rw [hl] at hput
         have p1 : Put q (ownedOf h) (ownedOf (a.store.get? p0)) (ownedOf (a'.store.get? p0)) :=
@@ -828,8 +828,8 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
             exact hz
           obtain ⟨en, hen, rfl⟩ := Option.map_eq_some_iff.1 hz'
           have hcovn : en.covers p = true := by
-            obtain ⟨h1, h2⟩ := covers_iff.1 hcov
-            exact covers_iff.2 ⟨h1, (List.prefix_append en.path r).trans h2⟩
+            obtain ⟨h1, h2⟩ := ov_covers_iff.1 hcov
+            exact ov_covers_iff.2 ⟨h1, (List.prefix_append en.path r).trans h2⟩
           have hcove : e.covers p = true := by
             rw [hpe]
             exact covers_append e tail
@@ -846,7 +846,7 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
           rw [← hee] at hcov
           have hpre : r <+: tail := by
             rw [hpe] at hcov
-            exact (List.prefix_append_right_inj e.path).1 (covers_iff.1 hcov).2
+            exact (List.prefix_append_right_inj e.path).1 (ov_covers_iff.1 hcov).2
           have hput := R.put
           rw [hpe] at hput
           have hcA : captureContents a.store (.range b es ks) = some (projectRange a.store es) := rfl

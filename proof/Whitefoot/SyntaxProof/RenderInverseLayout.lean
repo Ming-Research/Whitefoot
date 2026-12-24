@@ -17,9 +17,6 @@ namespace RenderInv
 
 /-! ## Bytes of strings -/
 
-theorem bytesOf_append (a b : String) : bytesOf (a ++ b) = bytesOf a ++ bytesOf b := by
-  simp only [bytesOf, String.toList_append, List.map_append]
-
 theorem bytesOf_ofList (s : String) (cs : List Char) (h : s = String.ofList cs) :
     bytesOf s = cs.map Char.toNat := by
   rw [h]
@@ -48,17 +45,6 @@ theorem bytesOf_close : bytesOf "}" = [125] := by
 theorem bytesOf_paren : bytesOf ")" = [41] := by
   rw [bytesOf_ofList ")" [')'] (by decide +kernel)]
   first | rfl | decide
-
-theorem charsText_toList (cs : List Char) : (charsText cs).toList = cs := by
-  suffices h : ∀ acc : String, (cs.foldl String.push acc).toList = acc.toList ++ cs by
-    simpa [charsText] using h ""
-  induction cs with
-  | nil => intro acc; simp
-  | cons c cs ih => intro acc; simp [List.foldl_cons, ih, String.toList_push]
-
-theorem bytesOf_spaces (n : Nat) : bytesOf (spaces n) = List.replicate n 32 := by
-  simp only [bytesOf, spaces, charsText_toList, List.map_replicate]
-  rfl
 
 /-! ## Gaps -/
 

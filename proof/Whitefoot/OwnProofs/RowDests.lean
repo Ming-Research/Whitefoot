@@ -143,7 +143,7 @@ theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : hol
         exact plain.resolve_right (by simp [Place.below])
       | cons i t => exact route_plain rest
     obtain ⟨hp, tag, ps, value, _⟩ := fit_agg parts
-      (project law fit ta (addressTy_below ta ra) top (fun n _ => holds_up held n) (.inl held))
+      (project law fit ta (RowEdit.addressTy_below ta ra) top (fun n _ => holds_up held n) (.inl held))
     exact ⟨_, value, rfl⟩
   · have tail : RowEdit.route tc s (a.below l) A ([Layout.slots] ++ r) = some T :=
       RowEdit.route_cut ra (by rw [← List.append_assoc]; exact route)
@@ -151,7 +151,7 @@ theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : hol
     rw [eq] at held ⊢
     have heldL : s.holds (a.below l) = true := holds_of_below held
     obtain ⟨hp, tag, parts, value, _, fits⟩ := fit_agg (route_plain tail)
-      (project law fit ta (addressTy_below ta ra) (ov_covers_below a l) (fun n _ => holds_up heldL n) (.inl heldL))
+      (project law fit ta (RowEdit.addressTy_below ta ra) (ov_covers_below a l) (fun n _ => holds_up heldL n) (.inl heldL))
     have noHole : (exemptUnder (a.below l) []).contains [] = false := rfl
     simp only [fitsF, noHole, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, el] at fits
     obtain ⟨_, slots⟩ := fits

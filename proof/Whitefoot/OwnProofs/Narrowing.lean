@@ -61,15 +61,10 @@ theorem Part.rows {tc : TypeCells Ty} {b part : Body Ty} (h : Part tc b part) {e
   | whole => exact he
   | structural => exact (List.mem_filter.mp he).1
 
-private theorem sels_none (steps : List RowStep) : rowSels steps none = none := by
-  induction steps with
-  | nil => rfl
-  | cons _ _ ih => exact ih
-
 private theorem has_targets {steps : List RowStep} {h : Held} {q : Place}
     (hq : q ∈ ovPlaces (rowSels steps h.sel?)) : ∃ ts, h.targets = some ts := by
   cases h with
-  | owned => simp [Held.sel?, sels_none, ovPlaces] at hq
+  | owned => simp [Held.sel?, rowSels_none, ovPlaces] at hq
   | ref | range => exact ⟨_, rfl⟩
 
 variable {chosen : Place → Prop} {b : Body Ty} {act : ActId} {s : Store}
@@ -79,7 +74,7 @@ theorem Within.entry (h : Within chosen b act s) (tc : TypeCells Ty) (v : Valuat
     {q : Place} (hq : q ∈ selPlaces tc v s act e.path.place) : Under chosen q := by
   rw [ov_selPlaces, concretize_entry] at hq
   cases hr : s.root? (.binding act (entryName e.path.param)) with
-  | none => simp [hr, sels_none, ovPlaces] at hq
+  | none => simp [hr, rowSels_none, ovPlaces] at hq
   | some held =>
     rw [hr, Option.bind_some] at hq
     exact h e he hw _ (.inl rfl) held hr q hq
@@ -344,7 +339,7 @@ private theorem transfer {R : Realized C P Ty} {fn : Nat} {t : Store} {c : Ctx T
         exact old e he hw _ (.inr ⟨i, ty, by rw [of.params]; exact hi, rfl⟩) arg ha q hq
   · obtain ⟨ts, ht⟩ := has_targets hq
     have none := List.all_eq_true.mp empty _ (ov_root?_mem hr)
-    simp [Creation.argument_name, ht] at none
+    simp [SelfTransfer.TransferRow.arg_name, ht] at none
 
 variable {R : Realized C P Ty} {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
   {t : Store} {evs : List RowEvent} {ctl : Control P} {fn : Nat}

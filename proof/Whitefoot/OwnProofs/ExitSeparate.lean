@@ -23,10 +23,6 @@ open StrandLocal
 
 variable {P : Type}
 
-theorem accesses_append (xs ys : List RowEvent) :
-    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
-  simp [RowEvent.accesses]
-
 /-! ## Every write a row makes is admitted -/
 
 theorem row_admitted {r : StrandReach} {row : Row P} {initial final : Store} {evs : List RowEvent}
@@ -39,7 +35,7 @@ theorem row_admitted {r : StrandReach} {row : Row P} {initial final : Store} {ev
     simp [RowEvent.accesses] at ha
   · intro row' s acc a added next t _ adv _ q0
     intro a' ha' hk
-    rw [accesses_append, adv.one_access] at ha'
+    rw [RowEvent.accesses_append, adv.one_access] at ha'
     rcases List.mem_append.mp ha' with h | h
     · exact q0 a' h hk
     · have e : a' = a := List.mem_singleton.mp h
@@ -147,7 +143,7 @@ theorem row_apart {r : StrandReach} {row : Row P} {initial final : Store} {evs :
   intro row' s acc a added next t _ adv exec q0
   obtain ⟨more, hm⟩ := own_execRow_extends r next t (acc ++ added) final evs ctl exec
   have hacc : a ∈ RowEvent.accesses evs := by
-    rw [hm, accesses_append, accesses_append, adv.one_access]
+    rw [hm, RowEvent.accesses_append, RowEvent.accesses_append, adv.one_access]
     exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr (List.mem_singleton_self a))))
   have hz : a.kind ≠ .read → ¬ Z a.place.root := hall a hacc
   have hstore : SameOn Z s t := by
@@ -165,14 +161,6 @@ theorem row_apart {r : StrandReach} {row : Row P} {initial final : Store} {evs :
 
 /-! ## The events a row adds, and the roots it writes -/
 
-theorem noteClaims_trace : ∀ (accs : List Access) (m : Machine P), (m.noteClaims accs).trace = m.trace
-  | [], _ => rfl
-  | a :: as, m => by
-    have ih := noteClaims_trace as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
-
 theorem emit_new (m : Machine P) (y : StrandId) (ks : List EvKind) (hr : m.record = true) :
     ∃ new : List Event, (m.emit y ks).trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, e.kind ∈ ks := by
   refine ⟨ks.map fun k => ({ strand := y, kind := k, origin := m.originOf y } : Event), ?_, ?_⟩
@@ -189,7 +177,7 @@ theorem afterRow_new (m : Machine P) (y : StrandId) (store : Store) (evs : List 
   obtain ⟨new, h1, h2⟩ := emit_new ({ m with store } : Machine P) y (evs.map RowEvent.toEvKind) hr
   refine ⟨new, ?_, ?_⟩
   · unfold Machine.afterRow
-    rw [noteClaims_trace, h1]
+    rw [SelfTransfer.TransferRow.trace_note, h1]
   · intro e he
     obtain ⟨ev, hev, hk⟩ := List.mem_map.mp (h2 e he)
     exact ⟨ev, hev, hk.symm⟩

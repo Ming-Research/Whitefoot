@@ -12,23 +12,6 @@ namespace Kernel.Lineage
 variable {P : Type} {m n : Machine P} {st t : Strand P} {x : StrandId}
   {extra : List (Strand P)}
 
-private theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
-    (xs.map fun a => if a.id == t.id then t else a).find? (·.id == x) =
-      (xs.find? (·.id == x)).map (fun a => if x = t.id then t else a) := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons, ih]
-    by_cases same : a.id = t.id
-    · by_cases hit : t.id = x
-      · simp [same, hit]
-      · have miss : (t.id == x) = false := by simp [hit]
-        simp [same, miss]
-    · by_cases hit : a.id = x
-      · subst x; simp [same]
-      · have miss : (a.id == x) = false := by simp [hit]
-        simp [same, miss]
-
 private theorem appended (x : StrandId) (xs ys : List (Strand P)) :
     ((xs ++ ys).find? (·.id == x)) =
       match xs.find? (·.id == x) with

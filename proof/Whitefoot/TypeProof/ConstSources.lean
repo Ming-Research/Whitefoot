@@ -759,28 +759,6 @@ theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
 
 /-! ## The written token of a direct or forwarded argument -/
 
-private theorem steps_cons (sc : NameScope) (pt : Point) (start : Nat) (it : TyW)
-    (rest : List TyW) :
-    constSteps sc pt start (it :: rest) =
-      constItemSteps sc pt start it ++ constSteps sc pt (start + it.length) rest := by
-  let f := fun (acc : Nat × List (List ConstStep)) (item : TyW) =>
-    (acc.1 + item.length, constItemSteps sc pt acc.1 item :: acc.2)
-  have acc : ∀ (xs : List TyW) (n : Nat) (out : List (List ConstStep)),
-      (xs.foldl f (n, out)).2 = (xs.foldl f (n, [])).2 ++ out := by
-    intro xs
-    induction xs with
-    | nil => intro n out; rfl
-    | cons x xs ih =>
-      intro n out
-      rw [List.foldl_cons, List.foldl_cons]
-      change (xs.foldl f (n + x.length, constItemSteps sc pt n x :: out)).2 =
-        (xs.foldl f (n + x.length, [constItemSteps sc pt n x])).2 ++ out
-      rw [ih _ (_ :: out), ih _ [_], List.append_assoc, List.singleton_append]
-  change (rest.foldl f (start + it.length, [constItemSteps sc pt start it])).2.reverse.flatten =
-    constItemSteps sc pt start it ++ (rest.foldl f (start + it.length, [])).2.reverse.flatten
-  rw [acc _ _ [_]]
-  simp
-
 private theorem step_of_item {it : TyW} {i : Nat} (hi : items[i]? = some it)
     (start : Nat) {step : ConstStep}
     (mem : step ∈ constItemSteps sc pt (start + (items.take i).flatten.length) it) :
@@ -788,7 +766,7 @@ private theorem step_of_item {it : TyW} {i : Nat} (hi : items[i]? = some it)
   induction items generalizing i start with
   | nil => simp at hi
   | cons x xs ih =>
-    rw [steps_cons]
+    rw [PartTypes.constSteps_cons]
     cases i with
     | zero =>
       obtain rfl := Option.some.inj hi
@@ -1067,7 +1045,7 @@ private theorem entry_positions {es : List Modules.BindEntry}
 
 /-! ## Widths of interface applications and binding entries -/
 
-private theorem scope_decl {r : Modules.DeclRef} {d : DeclView} {src : NameScope}
+theorem scope_decl {r : Modules.DeclRef} {d : DeclView} {src : NameScope}
     (read : scopeOf sc r d = some src) : src.d = d := by
   obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp read
   rfl
@@ -1321,7 +1299,7 @@ private theorem positions_cons {ys : List Argument}
     (rest : Positions sc pt s root (tok + it.length) fuel items ys
       (constSteps sc pt (tok + it.length) items)) :
     Positions sc pt s root tok fuel (it :: items) (xs ++ ys) (constSteps sc pt tok (it :: items)) := by
-  rw [steps_cons]
+  rw [PartTypes.constSteps_cons]
   refine ⟨by rw [List.length_append, List.length_append, one.width, rest.width], ?_, ?_, ?_⟩
   · intro a j u
     rw [supplies_cons headers first, one.source]

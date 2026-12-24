@@ -1235,12 +1235,6 @@ private theorem sourceInv {src : StepSource} (h : Inv d m) (allow : Permits d c 
     split at step <;> try contradiction
     exact terminateInv h allow step
 
-private theorem extend {x y z : Machine P} (f : Reaches c env x y) (g : Reaches c env y z) :
-    Reaches c env x z := by
-  induction f with
-  | refl => exact g
-  | step _ _ _ _ e _ ih => exact .step _ _ _ _ e (ih g)
-
 private theorem along {start : Machine P} (path : Reaches c env m n) (h : Inv d m)
     (past : Reaches c env start m)
     (allow : ∀ u src, Reaches c env start u → Inv d u →
@@ -1250,7 +1244,7 @@ private theorem along {start : Machine P} (path : Reaches c env m n) (h : Inv d 
   | refl => exact h
   | step a b z src step rest ih =>
     exact ih (sourceInv h (allow a src past h ⟨b, step, rest⟩) step)
-      (extend past (.step _ _ _ src step (.refl _))) allow
+      (Reaches.append past (.step _ _ _ src step (.refl _))) allow
 
 private def basic (keys : List (StrandId × MemberKey) := []) : Keep P := { members := keys }
 
@@ -1372,7 +1366,7 @@ private theorem savedInv {start : Machine P} {y : StrandId} {k : MemberKey} {st 
     Inv (saved c env start m y k st.reach) m := by
   obtain ⟨before, s, prior, step, later, _⟩ := hist.birth
   have toStart : Reaches c env (Machine.start c) start :=
-    extend prior (.step before start start (.strand s) step (.refl _))
+    Reaches.append prior (.step before start start (.strand s) step (.refl _))
   have first : Inv (saved c env start m y k st.reach) start := by
     refine ⟨init.record, init.bounds, fun e he => ⟨(init.seen e he).1, trivial⟩, init.fresh,
       ?_, init.keyed, init.flags,
@@ -1400,7 +1394,7 @@ private theorem savedInv {start : Machine P} {y : StrandId} {k : MemberKey} {st 
     refine ⟨trivial, ?_⟩
     intro r f fs store evs ctl found run empty stack row
     have id := lookupId found
-    have stepTaken : StepTaken c env m u i := ⟨extend toStart past, future⟩
+    have stepTaken : StepTaken c env m u i := ⟨Reaches.append toStart past, future⟩
     have src := rows.1 u r f fs store evs ctl (id.symm ▸ stepTaken)
       (List.mem_of_find?_eq_some found) run empty stack row
     have loc (p) (mem : p ∈ ctl.places) : LocalTo [u.store] f.act r.reach.redirect p :=
@@ -1576,16 +1570,6 @@ private theorem unchanged (acts : n.store.acts = m.store.acts) (r : n.record = m
     (strands : n.strands = m.strands) (trace : n.trace = m.trace) : Part s m n [] :=
   ⟨r, strands, acts, fun _ => by simp [trace, stamped]⟩
 
-private theorem putActs {a b : Store} {p : Place} {v : Option Held}
-    (h : a.put p v = some b) : b.acts = a.acts := by
-  unfold Store.put at h
-  split at h
-  · cases h; cases v <;> rfl
-  · split at h <;> try contradiction
-    all_goals
-      obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.mp h
-      rfl
-
 private theorem writePart {hs : List ObjId} {p : Place} {v : Held}
     (h : lifecycleWrite m s hs p v = .ok n) :
     let a : Access := { kind := .write, place := p }
@@ -1595,7 +1579,7 @@ private theorem writePart {hs : List ObjId} {p : Place} {v : Held}
   split at h <;> try contradiction
   next store ok put =>
     cases h
-    have mid : Part s m { m with store } [] := unchanged (putActs put) rfl rfl rfl
+    have mid : Part s m { m with store } [] := unchanged (Store.put_acts put) rfl rfl rfl
     exact ⟨mid.trans (emitting _ _ _), (Bool.and_eq_true_iff.mp ok).2⟩
 
 private theorem pairsPart {hs : List ObjId} {ws : List (Place × Held)}
@@ -1680,7 +1664,7 @@ private theorem releasePart {p : Place} {w : Walk} {qs : List Pending}
   next value store _ put =>
     let k := EvKind.access { kind := .consume, place := p }
     let v := ({ m with store } : Machine P).emit s [k]
-    have pre : Part s m { m with store } [] := unchanged (putActs put) rfl rfl rfl
+    have pre : Part s m { m with store } [] := unchanged (Store.put_acts put) rfl rfl rfl
     have a : Part s m v [k] := pre.trans (emitting _ _ _)
     cases value with
     | ref | range => cases h; exact ⟨[], by simp [Quiet, Clean], a⟩
@@ -1786,15 +1770,6 @@ destination. Binding and dropping activations emit no accesses. -/
 private def OutsideActs (o : StrandId) (a b : Store) : Prop :=
   ∀ i : ActId, ¬ o <+: i.1 → (i ∈ a.acts ↔ i ∈ b.acts)
 
-private theorem bindActs (a : Store) (i : ActId) (args : List (String × Held)) :
-    (bindArgs a i args).acts = i :: a.acts := by
-  have aux (xs : List (String × Held)) (b : Store) :
-      (xs.foldl (fun s x => s.setRoot (.binding i x.1) (some x.2)) b).acts = b.acts := by
-    induction xs generalizing b with
-    | nil => rfl
-    | cons _ _ ih => exact ih _
-  exact aux args (a.beginActivation i)
-
 private theorem serialMembers (m : Machine P) (o : StrandId) (site k : Nat)
     (ms : List (P × List (String × Held))) :
     let n := (inOrderMembers m o site k ms).1
@@ -1815,7 +1790,7 @@ private theorem serialMembers (m : Machine P) (o : StrandId) (site k : Nat)
       exact outside ⟨_, rfl⟩
     apply Iff.trans _ ((ih _ _).2.2.2 i outside)
     change _ ↔ i ∈ (bindArgs m.store (child, 0) args).acts
-    simp [bindActs, diff]
+    simp [bindArgs_acts, diff]
 
 private theorem quietBind (act : ActId) (args : List (String × Held)) :
     Quiet (bindEvents act args) := by
@@ -2064,7 +2039,7 @@ private theorem controlOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)
         subst i
         exact outside ⟨[], by simp [act]⟩
       unfold Machine.emit
-      split <;> change _ ↔ i ∈ (bindArgs m.store act args).acts <;> simp [bindActs, ne]
+      split <;> change _ ↔ i ∈ (bindArgs m.store act args).acts <;> simp [bindArgs_acts, ne]
     · intro recd
       simp [Machine.setStrand, Machine.setCounts, Machine.emit, recd, stamped, act,
         Machine.originOf, Machine.strand?]
@@ -2082,7 +2057,7 @@ private theorem controlOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)
         subst i
         exact outside ⟨[], by simp [act]⟩
       unfold Machine.emit
-      split <;> change _ ↔ i ∈ (bindArgs m.store act args).acts <;> simp [bindActs, ne]
+      split <;> change _ ↔ i ∈ (bindArgs m.store act args).acts <;> simp [bindArgs_acts, ne]
     · intro recd
       simp [Machine.setStrand, Machine.setCounts, Machine.emit, recd, stamped, act,
         Machine.originOf, Machine.strand?]
@@ -2204,7 +2179,7 @@ private theorem rowOperands {r : StrandReach} {row : Row P} {store result : Stor
       let a : Access := { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark }
       obtain ⟨acts, ops⟩ := ih v (addOperand h p (a := a) rfl
         [.access a (if mark then some v else none)] rfl) exec
-      exact ⟨acts.trans (putActs put), ops⟩
+      exact ⟨acts.trans (Store.put_acts put), ops⟩
   | write p v row ih =>
     simp only [execRow] at exec
     split at exec <;> try contradiction
@@ -2214,7 +2189,7 @@ private theorem rowOperands {r : StrandReach} {row : Row P} {store result : Stor
         unfold RowEvent.ofWrite
         split <;> rfl
       obtain ⟨acts, ops⟩ := ih (addOperand h p (a := a) rfl _ once) exec
-      exact ⟨acts.trans (putActs put), ops⟩
+      exact ⟨acts.trans (Store.put_acts put), ops⟩
   | claim p update k ih =>
     simp only [execRow] at exec
     split at exec <;> try contradiction
@@ -2226,7 +2201,7 @@ private theorem rowOperands {r : StrandReach} {row : Row P} {store result : Stor
         split at exec <;> try contradiction
         next store' put =>
           obtain ⟨acts, ops⟩ := ih old (addOperand h p (a := a) rfl [.access a (some new)] rfl) exec
-          exact ⟨acts.trans (putActs put), ops⟩
+          exact ⟨acts.trans (Store.put_acts put), ops⟩
   | outside => cases exec
   | finish => cases exec; exact ⟨rfl, h⟩
 
@@ -2450,7 +2425,7 @@ private theorem lifeActs {o : ObjId} {dest : Option Place} {qs : List Pending}
         cases ok
         rw [emitted]
         change store.acts = m.store.acts
-        rw [putActs put]
+        rw [Store.put_acts put]
         exact emitted (m.setObj o { ob with live := false }) [.endOfLife o true]
 
 /-- An end of life emits its events under the running origin the strand had
@@ -2480,7 +2455,7 @@ private theorem lifePart {o : ObjId} {dest : Option Place} {qs : List Pending}
           (emitting (m.setObj o { ob with live := false }) s [.endOfLife o true])
         have mid : Part s ((m.setObj o { ob with live := false }).emit s [.endOfLife o true])
             { ((m.setObj o { ob with live := false }).emit s [.endOfLife o true]) with store } [] :=
-          unchanged ((putActs put).trans rfl) rfl rfl rfl
+          unchanged ((Store.put_acts put).trans rfl) rfl rfl rfl
         exact ⟨_, (first.trans mid).trans (emitting _ s _)⟩
 
 /-- Run alone from the launch of a site it is a direct child of, a member

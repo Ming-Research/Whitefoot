@@ -341,4 +341,10 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
     rw [List.append_nil] at all
     exact all
 
+/-- A machine that steps has not ended. -/
+theorem Realized.StepFrom.live {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {m m' : Machine P} {s : StrandId} {st : Strand P} (h : R.StepFrom m s st m') : m.ended = none := by
+  obtain ⟨_, _, hss⟩ := stepBy_next h.2.2.2.1
+  exact (stepStrand_next_shape hss).1
+
 end Kernel

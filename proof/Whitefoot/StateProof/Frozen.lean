@@ -152,7 +152,7 @@ theorem blocks_inj {base : Path} {f g : Nat → List ObservedPart} :
     obtain ⟨D, x, U, he, hD, hx, _, hU, eU⟩ := hf j List.mem_cons_self
     obtain ⟨D', x', U', he', hD', hx', _, hU', eU'⟩ := hg j List.mem_cons_self
     rw [he, he', List.append_assoc, List.append_assoc, List.cons_append, List.cons_append] at h
-    obtain ⟨h1, h2, h3⟩ := ReadMapProof.split_desc D D' x x' _ _ hD hD' hx hx' h
+    obtain ⟨h1, h2, h3⟩ := split_desc D D' x x' _ _ hD hD' hx hx' h
     obtain ⟨h4, h5⟩ := tail_split (tail_blocks l hfl) (tail_blocks l hgl) U U' hU hU' eU eU' h3
     intro k hk
     rcases List.mem_cons.1 hk with rfl | hk
@@ -469,7 +469,7 @@ theorem refine_index {i : String → Option Int} {r e : ObservationPath}
   obtain ⟨heq, ht⟩ := h
   rw [index_form] at ht
   rw [index_form, index_form] at heq
-  obtain ⟨h1, h2, h3⟩ := ReadMapProof.split_desc _ _ _ _ _ _
+  obtain ⟨h1, h2, h3⟩ := split_desc _ _ _ _ _ _
     (fun p hp => (wordsAt_words base ty w z projected p hp).1)
     (fun p hp => (wordsAt_words base ty w' z projected p hp).1) rfl rfl heq
   have hs : elementSlot σ ty w z projected = elementSlot σ ty w' z projected :=
@@ -660,7 +660,7 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
     obtain ⟨heq, ht⟩ := h
     rw [step_every] at ht
     rw [step_every, step_every] at heq
-    obtain ⟨h1, h2, h3⟩ := ReadMapProof.split_desc _ _ _ _ _ _
+    obtain ⟨h1, h2, h3⟩ := split_desc _ _ _ _ _ _
       (fun p hp => (layoutWords_words base ty w _ projected p hp).1)
       (fun p hp => (layoutWords_words base ty w' _ projected p hp).1) rfl rfl heq
     have hn : countOf σ projected ty w = countOf σ projected ty w' := congrArg ObservedPart.number h2

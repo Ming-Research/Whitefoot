@@ -173,7 +173,7 @@ theorem Turn.finish (d : Turn c env last m n st) (upd : Update m n t extra)
         obtain ⟨b, occ, starts, path, p, js, wait⟩ :=
           d.state.launch a (lookupSelf ha) (ct.completed live) k prior
         exact ⟨b, occ, by rw [ct.id]; exact starts,
-          append path (d.follow (.refl _)), p, js,
+          Reaches.append path (d.follow (.refl _)), p, js,
           wait.move g (lookupSelf ha) (ct.completed live) mem ct⟩
       · obtain ⟨b, occ, eq, starts, a, p, js, ha, _, wait⟩ :=
           (added.record _ _ tk.1 earlier).2 tk.2

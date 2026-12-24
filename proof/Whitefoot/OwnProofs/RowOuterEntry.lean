@@ -613,7 +613,7 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
     obtain ⟨ss, rfl, isRef⟩ := RowBinding.holder_shape ref
     have user : machineName g.name = false := by
       obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-      apply RowOccupied.declared_user names (List.mem_of_getElem? d.body)
+      apply declared_user names (List.mem_of_getElem? d.body)
       change d.b.isRef g.name = true at isRef
       cases hd : d.b.decl? g.name with
       | none => simp [Body.isRef, hd] at isRef

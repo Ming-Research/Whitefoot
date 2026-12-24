@@ -433,7 +433,7 @@ private theorem window_origin (d : RowContext C P Ty) {row : List RowEntry} {pre
       underRow d.context.tc d.context.proves row true loc = true) :
     OriginIn d.toRowRun row k.window := by
   obtain ⟨G, entry⟩ := d.shares
-  have shared := RowShares.shared_of_witnesses
+  have shared := RowLastBinding.targetsShared_of_witnesses
     (RowShares.rowBoundaryWitnesses C P Ty d G entry pre s prior boundary)
   have roots := (d.comparisonAt boundary).2
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 k.len).2 _ _ _ k.lenEvent
@@ -756,31 +756,6 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
     exact .append (taken_resolve c a _ a p) (.cons (taken_other (by simp)) .nil)
   | storeRef | scopeExit | join | joinOne | atomicEnd => exact .nil
 
-omit [DecidableEq Ty] in
-/-- A place an operand of an event names is a place of the event. -/
-private theorem operand_place {e : Ev Ty} {p : RPlace Ty} {mode : Spell} (h : Leaf.use p mode ∈ e.operands) :
-    p ∈ e.places := by
-  have args {xs : List (Arg Ty)} (h : Leaf.use p mode ∈ ownOperands xs) : Arg.own (.use p mode) ∈ xs := by
-    obtain ⟨arg, mem, eq⟩ := List.mem_filterMap.mp h
-    cases arg with
-    | own l => cases eq; exact mem
-    | ref q => cases eq
-  cases e with
-  | init x s | share x s t =>
-    exact List.mem_filterMap.mpr ⟨_, h, rfl⟩
-  | assign q s => exact List.mem_cons_of_mem _ (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
-  | update q f xs ws => exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, args h, rfl⟩)
-  | call f xs ws dest tail => exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, args h, rfl⟩)
-  | start f xs dest => exact List.mem_filterMap.mpr ⟨_, h, rfl⟩
-  | ret s r =>
-    cases s with
-    | none => simp [Ev.operands] at h
-    | some s => exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
-  | select l v bs cov | destructure l bs cov =>
-    rw [← List.mem_singleton.mp h]
-    exact List.mem_singleton_self p
-  | _ => simp [Ev.operands] at h
-
 end Consumed
 
 /-- A row consumes, besides the target of an atomic update, only parts of the
@@ -847,7 +822,7 @@ theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind 
       · rw [locs, RowEditEvents.resolve_own own, List.mem_singleton] at loc
         subst loc
         exact binding y (RowTail.ownRoot_some own).1 nd
-      · have named : p ∈ e.places := operand_place moved
+      · have named : p ∈ e.places := RowShares.operand_place moved
         exact (RowTail.place_not_state d.toRowRun (by rw [events]; simp) named z state).elim
     · obtain ⟨y, root⟩ := own l loc
       exact binding y root nd

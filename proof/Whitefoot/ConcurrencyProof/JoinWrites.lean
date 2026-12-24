@@ -100,7 +100,7 @@ theorem drop (h : Log W l v.trace) (a : ActId) : Log W l (v.dropActivation a).tr
 theorem drops (h : Log W l v.trace) (as : List ActId) : Log W l (v.dropActivations as).trace := h
 
 theorem claims (h : Log W l v.trace) (as : List Access) : Log W l (v.noteClaims as).trace := by
-  rw [PlaceFrame.trace_note]
+  rw [SelfTransfer.TransferRow.trace_note]
   exact h
 
 theorem events {u v : Machine P} (log : Log W u.trace v.trace) {e : Event}
@@ -345,25 +345,6 @@ theorem reducesLog {s : StrandId} {r : StrandReach} {acts : List ActId} {cells :
       exact ⟨l1.trans l2, s2.trans s1⟩
     · contradiction
 
-/-- A join whose strands deliver no result writes nothing. -/
-theorem resultsNone {s : StrandId} {r : StrandReach} {ids : List StrandId} {m n : Machine P}
-    (quietIds : ∀ i ∈ ids, ∀ x, m.strand? i = some x → x.resultTo = none)
-    (h : joinResults m s r ids = .ok n) : n = m := by
-  induction ids with
-  | nil =>
-    rw [joinResults] at h
-    cases h
-    rfl
-  | cons i ids ih =>
-    rw [joinResults] at h
-    cases hx : m.strand? i with
-    | none =>
-      simp only [hx] at h
-      exact ih (fun j hj => quietIds j (List.mem_cons_of_mem _ hj)) h
-    | some x =>
-      simp only [hx, quietIds i List.mem_cons_self x hx] at h
-      exact ih (fun j hj => quietIds j (List.mem_cons_of_mem _ hj)) h
-
 end
 
 /-! ## The records of the strands below a child -/
@@ -401,14 +382,10 @@ theorem Blank.good {x : Strand P} (h : Blank x) : Good b z x := by
 theorem Good.steps {t : Strand P} (g : Good b z t) (n : Nat) : Good b z { t with steps := n } :=
   ⟨g.dests, g.mode, g.queue, g.result⟩
 
-theorem setMem {m : Machine P} {st x : Strand P} (h : x ∈ (m.setStrand st).strands) :
-    x = st ∨ x ∈ m.strands :=
-  FrameStep.setStrand_mem h
-
 theorem finish {m v : Machine P} {new : Strand P} (same : v.strands = m.strands) (good : Good b z new) :
     ∀ x ∈ (v.setStrand new).strands, x ∈ m.strands ∨ Good b z x := by
   intro x hx
-  rcases setMem hx with rfl | old
+  rcases StepWalk.setStrand_mem hx with rfl | old
   · exact Or.inr good
   · rw [same] at old
     exact Or.inl old
@@ -626,7 +603,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
   case call entry args dests resume =>
     simp only [applyControl] at step
     cases step
-    refine ⟨?_, finish (by (rw [Strands.setCounts_strands, Machine.emit_strands]) <;> rfl)
+    refine ⟨?_, finish (by (rw [OwnStep.setCounts_strands, Machine.emit_strands]) <;> rfl)
       ⟨?_, h.good.mode, h.good.queue, h.good.result⟩⟩
     · apply Log.setStrand
       apply Log.setCounts
@@ -704,7 +681,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
     split at step
     · contradiction
     cases step
-    refine ⟨?_, finish (by (rw [Strands.setCounts_strands, Machine.emit_strands]) <;> rfl)
+    refine ⟨?_, finish (by (rw [OwnStep.setCounts_strands, Machine.emit_strands]) <;> rfl)
       ⟨?_, h.good.mode, ?_, h.good.result⟩⟩
     · apply Log.setStrand
       apply Log.setCounts
@@ -734,7 +711,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
         { m1.counts f.origin with sites := (m1.counts f.origin).sites + 1 }) st.id f.origin
         (m1.counts f.origin).sites cells st.reach 0 ms
       refine ⟨l.setStrand _, fun x hx => ?_⟩
-      rcases setMem hx with rfl | old
+      rcases StepWalk.setStrand_mem hx with rfl | old
       · exact Or.inr ⟨h.good.dests, Or.inr ⟨_, cells, next, rfl,
           fun cl hc => h.place (List.mem_map.mpr ⟨cl, hc, rfl⟩)⟩, h.good.queue, h.good.result⟩
       · rcases news x old with old | blank
@@ -764,7 +741,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
         cases kind <;> exact List.isPrefixOf_iff_prefix.mpr h.origin
       obtain ⟨l, same⟩ := createLog (W := Fits b z st.reach) e (Or.inr (Or.inl own))
         (named dest List.mem_cons_self)
-      exact cont next _ (l.setCounts _ _) ((Strands.setCounts_strands _ _ _).trans same)
+      exact cont next _ (l.setCounts _ _) ((OwnStep.setCounts_strands _ _ _).trans same)
     · cases step
   case share obj dest next =>
     simp only [applyControl] at step
@@ -831,7 +808,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
     · next v e =>
       cases step
       obtain ⟨l, same⟩ := writeLog (W := Fits b z st.reach) e (named dest List.mem_cons_self)
-      exact cont next _ (l.setCounts _ _) ((Strands.setCounts_strands _ _ _).trans same)
+      exact cont next _ (l.setCounts _ _) ((OwnStep.setCounts_strands _ _ _).trans same)
     · cases step
 
 /-- A step the strand owes. A queued release fits; an end of life of an
@@ -983,7 +960,7 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
                 cases raw
                 obtain ⟨l, same⟩ := reducesLog (W := Fits b z t.reach) reduced
                   (fun cl hc => Or.inl ⟨cl.cell, cellsNamed cl hc, rfl⟩)
-                have eq := resultsNone (fun i hi x hx => by
+                have eq := joinResults_none (fun i hi x hx => by
                   have e1 := OwnStep.reduceCells_strands cells reduced
                   rw [Machine.emit_strands] at e1
                   have look : u.strand? i = some x := by
@@ -998,7 +975,7 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
                   refine Log.trans (r := m₃.trace) ?_
                     (Log.emit (by rfl) _ _ (quiet (flatQuiet fun a => endQuiet _ a)))
                   exact (Log.emit (by rfl) _ _ (quiet (by simp))).trans l
-                · rcases setMem hx with rfl | old
+                · rcases StepWalk.setStrand_mem hx with rfl | old
                   · refine Or.inr ⟨?_, Or.inl ?_, ?_, ?_⟩
                     · apply gotoDests
                       exact facts.good.dests
@@ -1049,7 +1026,7 @@ theorem same (h : Origins s a m) (e : n.strands = m.strands) : Origins s a n := 
 
 theorem set (h : Origins s a m) {st : Strand P} (hid : st.id = s) : Origins s a (m.setStrand st) := by
   intro x hx
-  rcases setMem hx with rfl | old
+  rcases StepWalk.setStrand_mem hx with rfl | old
   · exact Or.inr (Or.inl hid)
   · exact h x old
 
@@ -1132,8 +1109,8 @@ theorem originsHost (s : StrandId) : HostWalk s (Origins (P := P) s) where
   mark := fun h => h.same rfl
   produced := fun {_ _ x _} _ h get _ _ => by
     intro y hy
-    rcases setMem hy with rfl | old
-    · exact Or.inr (Or.inl (strand?_id get : x.id = s))
+    rcases StepWalk.setStrand_mem hy with rfl | old
+    · exact Or.inr (Or.inl (Lineage.foundId get : x.id = s))
     · exact h y old
   hostEnded := fun h => h.same rfl
 

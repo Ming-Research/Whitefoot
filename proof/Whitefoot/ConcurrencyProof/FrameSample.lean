@@ -113,22 +113,13 @@ theorem afterRow_counts (m : Machine P) (y : StrandId) (t : Store) (evs : List R
   rw [Strands.noteClaims_counts, StepWalk.counts_emit]
   rfl
 
-theorem emit_members (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).members = m.members := by
-  unfold Machine.emit
-  split <;> rfl
-
 theorem afterRow_members (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) :
     (afterRow m y t evs).members = m.members := by
   unfold afterRow
   obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
     (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
   rw [e]
-  exact emit_members _ _ _
-
-/-- Counting the claims of accesses makes no event. -/
-theorem claims_trace (xs : List Access) (m : Machine P) : (m.noteClaims xs).trace = m.trace := by
-  obtain ⟨os, e⟩ := noteClaims_objects xs m
-  rw [e]
+  exact Machine.emit_members _ _ _
 
 /-- A claim of a one-word cell's word changes no count of handles. -/
 theorem noteClaims_handles : ∀ (xs : List Access) (m : Machine P) (o : ObjId),
@@ -224,28 +215,6 @@ theorem emit_grows (hr : m.record = true) (y : StrandId) (ks : List EvKind) :
     m.trace.toList <+: (m.emit y ks).trace.toList :=
   ⟨emitted m y ks, by rw [emit_eq m y ks hr]; exact (trace_toList_append _ _).symm⟩
 
-/-- Binding the parameters of an activation gives a root the same in two
-stores that held the same there. -/
-theorem bindArgs_same {t u : Store} (act : ActId) (args : List (String × Held)) {r : Root}
-    (h : t.root? r = u.root? r) : (bindArgs t act args).root? r = (bindArgs u act args).root? r := by
-  suffices ∀ (xs : List (String × Held)) (v w : Store), v.root? r = w.root? r →
-      (xs.foldl (fun s (n, x) => s.setRoot (.binding act n) (some x)) v).root? r =
-        (xs.foldl (fun s (n, x) => s.setRoot (.binding act n) (some x)) w).root? r from
-    this args (t.beginActivation act) (u.beginActivation act) h
-  intro xs
-  induction xs with
-  | nil => exact fun _ _ h => h
-  | cons x xs ih =>
-    obtain ⟨name, held⟩ := x
-    intro v w h
-    have next : (v.setRoot (.binding act name) (some held)).root? r =
-        (w.setRoot (.binding act name) (some held)).root? r := by
-      by_cases e : r = .binding act name
-      · rw [e, Store.root?_setRoot_self, Store.root?_setRoot_self]
-      · rw [Store.root?_setRoot_other _ _ e, Store.root?_setRoot_other _ _ e]
-        exact h
-    exact ih _ _ next
-
 /-- A new activation with one list of arguments: it is one of those the two
 compare, so neither had it, or both. -/
 theorem bind_agree {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → Prop} {o : StrandId}
@@ -257,7 +226,7 @@ theorem bind_agree {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → P
     · obtain ⟨name, e⟩ := mine
       apply reads_of_root
       · rw [e]
-        exact bindArgs_same act args ((h.acts act ha).roots name)
+        exact ReplaySides.bindArgs_root ((h.acts act ha).roots name)
       · rw [e]
         simp [Store.rootExists, (bindArgs_roots _ act args).1]
     · have old : ∀ t : Store, Reads (bindArgs t act args) t q := by
@@ -272,7 +241,7 @@ theorem bind_agree {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → P
         | _ => rfl
       exact ((old _).trans (h.places q hq)).trans (old _).symm
   · have g := h.acts act' ha'
-    refine ⟨?_, fun name => bindArgs_same act args (g.roots name), g.ended⟩
+    refine ⟨?_, fun name => ReplaySides.bindArgs_root (g.roots name), g.ended⟩
     show act' ∈ (bindArgs m.store act args).acts ↔ act' ∈ (bindArgs n.store act args).acts
     rw [(bindArgs_roots _ _ _).1, (bindArgs_roots _ _ _).1, List.mem_cons, List.mem_cons, g.live]
 
@@ -342,7 +311,7 @@ theorem write (h : Pair Z A T o a b ks m n) (hy : T y) {hs : List ObjId} {p : Pl
       m'.strands = m.strands ∧ m'.members = m.members ∧ n'.members = n.members := by
   obtain ⟨t, u, rfl, right, ta, ua, keep⟩ := writeAlike (h.agree.places p hp) ok
   exact ⟨_, right, (h.silent (h.agree.stores ta ua keep) rfl rfl).emit hy _, Machine.emit_strands _ _ _,
-    emit_members _ _ _, emit_members _ _ _⟩
+    Machine.emit_members _ _ _, Machine.emit_members _ _ _⟩
 
 /-- The accesses of a row. -/
 theorem row (h : Pair Z A T o m n [] m n) (hy : T y) {r : StrandReach} {code : Row P} {t : Store}
@@ -352,8 +321,8 @@ theorem row (h : Pair Z A T o m n [] m n) (hy : T y) {r : StrandReach} {code : R
       Pair Z A T o m n (evs.map RowEvent.toEvKind) (afterRow m y t evs) (afterRow n y u evs) := by
   obtain ⟨u, run', ta, ua, keep⟩ := rowAlike code run fun z hz => h.agree.places _ (named z hz)
   have p := (h.silent (h.agree.stores ta ua keep) rfl rfl).emit hy (evs.map RowEvent.toEvKind)
-  exact ⟨u, run', p.silent (p.agree.noteClaims (RowEvent.accesses evs)) (claims_trace _ _)
-    (claims_trace _ _)⟩
+  exact ⟨u, run', p.silent (p.agree.noteClaims (RowEvent.accesses evs)) (SelfTransfer.TransferRow.trace_note _ _)
+    (SelfTransfer.TransferRow.trace_note _ _)⟩
 
 /-- The whole conclusion of the frame of reads, from two steps built side by
 side that create no object and add the same members. -/
@@ -438,10 +407,6 @@ theorem born {act : ActId} (no : act ∉ m.store.acts) (yes : act ∈ m'.store.a
   exact List.mem_append_left _ (List.mem_filter.mpr
     ⟨List.mem_append_right _ yes, contains_bne_iff.mpr fun h => no (h.mpr yes)⟩)
 
-theorem originOf_top {st : Strand P} {f : Frame P} {callers : List (Frame P)} (hs : m.strand? s = some st)
-    (top : st.frames = f :: callers) : m.originOf s = f.origin := by
-  simp only [Machine.originOf, hs, Strand.origin, top]
-
 /-! ## A call -/
 
 /-- The machine after a call, from the one after its row, whose counts of the
@@ -462,7 +427,7 @@ theorem called_acts : (called m st f callers k entry args dests resume).store.ac
     (f.origin, k.acts) :: m.store.acts := by
   show ((({ m with store := bindArgs m.store (f.origin, k.acts) args } : Machine P).emit st.id
     (bindEvents (f.origin, k.acts) args)).store).acts = _
-  rw [emit_store]
+  rw [Machine.emit_store]
   exact (bindArgs_roots _ _ _).1
 
 theorem called_mem :
@@ -498,7 +463,7 @@ theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowE
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
   obtain rfl : st.id = s := StepWalk.found_id hs
-  have ho := originOf_top hs top
+  have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
   have hn : StrandStep.next (FrameSample.called (afterRow m st.id t evs) { st with steps := st.steps + 1 } f callers
       ((afterRow m st.id t evs).counts f.origin) entry args dests resume)
@@ -532,9 +497,9 @@ theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowE
   · rw [noHost] at hi
     exact absurd hi (Nat.not_lt_zero _)
   · rw [List.append_nil]
-    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+    exact (Machine.emit_members _ _ _).trans (afterRow_members _ _ _ _)
   · rw [List.append_nil]
-    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+    exact (Machine.emit_members _ _ _).trans (afterRow_members _ _ _ _)
   · intro x hx
     rcases List.mem_append.mp hx with h | h
     · exact (row_plain h).1 x rfl
@@ -591,8 +556,8 @@ theorem Pair.shared {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → 
     have q := (h.silent (h.agree.setObj x { ob with handles := ob.handles + 1 }
       { ob' with handles := ob'.handles + 1 }) rfl rfl).emit hy [.share x]
     obtain ⟨n', right, r, str, ml, mr⟩ := q.write hy hp left
-    refine ⟨n', ?_, r, str.trans (Machine.emit_strands _ _ _), ml.trans (emit_members _ _ _),
-      mr.trans (emit_members _ _ _)⟩
+    refine ⟨n', ?_, r, str.trans (Machine.emit_strands _ _ _), ml.trans (Machine.emit_members _ _ _),
+      mr.trans (Machine.emit_members _ _ _)⟩
     simp only [share, hn, live', ↓reduceIte]
     exact right
 
@@ -611,7 +576,7 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
   obtain rfl : st.id = s := StepWalk.found_id hs
-  have ho := originOf_top hs top
+  have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
   have hn : sharedStep { st with steps := st.steps + 1 } f callers next
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
@@ -702,7 +667,7 @@ theorem launched_acts : (launched m st f callers k child entry args dest next wa
     (child, 0) :: m.store.acts := by
   show (((begunBase m f k child entry args dest walk).emit st.id
     (.start child :: bindEvents (child, 0) args)).store).acts = _
-  rw [emit_store]
+  rw [Machine.emit_store]
   exact (bindArgs_roots _ _ _).1
 
 theorem launched_mem :
@@ -767,7 +732,7 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
   obtain rfl : st.id = s := StepWalk.found_id hs
-  have ho := originOf_top hs top
+  have ho := ChildWrites.originOf_top hs top
   rw [stepRow going hs active owes mode top row] at hn
   have hn : StrandStep.next (FrameSample.launched (afterRow m st.id t evs) { st with steps := st.steps + 1 } f
       callers ((afterRow m st.id t evs).counts f.origin)
@@ -822,9 +787,9 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
   · rw [noHost] at hi
     exact absurd hi (Nat.not_lt_zero _)
   · rw [List.append_nil]
-    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+    exact (Machine.emit_members _ _ _).trans (afterRow_members _ _ _ _)
   · rw [List.append_nil]
-    exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
+    exact (Machine.emit_members _ _ _).trans (afterRow_members _ _ _ _)
   · intro x hx
     rcases List.mem_append.mp hx with h | h
     · exact (row_plain h).1 x rfl

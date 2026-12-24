@@ -418,28 +418,6 @@ theorem scopes {m m' : Machine P} {s : StepSource} {r : Root} (reach : Reaches c
 
 /-! ## A step that goes on -/
 
-theorem going {m m' : Machine P} {s : StepSource} (h : stepAt c env m s = some m') : m.ended = none := by
-  have may : ∀ {m : Machine P}, m.hostMay env = true → m.ended = none := by
-    intro m h
-    simp only [Machine.hostMay, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-    exact h.1
-  cases s with
-  | strand t =>
-    obtain ⟨_, _, raw⟩ := stepBy_next (h : stepBy c env m t = some m')
-    exact (stepStrand_next_shape raw).1
-  | host t =>
-    simp only [stepAt] at h
-    split at h
-    · rename_i ok
-      exact may ok
-    · cases h
-  | terminate =>
-    simp only [stepAt] at h
-    split at h
-    · rename_i ok
-      exact may ok
-    · cases h
-
 theorem stops {m m' : Machine P} (h : stepAt c env m .terminate = some m') : m'.ended ≠ none := by
   simp only [stepAt] at h
   split at h
@@ -894,10 +872,10 @@ theorem commute (frame : FrameRepeats) (stay : EventsStayWithTheirStrand)
   obtain rfl : v = mba := Option.some.inj (hv.symm.trans A.stepN)
   have la : a ≠ .terminate := by
     rintro rfl
-    exact stops ha (going B.stepN)
+    exact stops ha (running_of_stepAt B.stepN)
   have lb : b ≠ .terminate := by
     rintro rfl
-    exact stops hb (going A.stepN)
+    exact stops hb (running_of_stepAt A.stepN)
   have there : ∀ {s : StepSource} {n : Machine P}, stepAt c env.unordered m s = some n → s ≠ .terminate →
       ∃ x, m.strand? s.concerns = some x := by
     intro s n h live
@@ -932,7 +910,7 @@ theorem commute (frame : FrameRepeats) (stay : EventsStayWithTheirStrand)
     counts := counts A B origins
     members := fun _ => ⟨members A B, members B A⟩
     record := B.record.2.2.trans A.record.2.2.symm
-    ended := (B.ended.trans (going A.stepN)).trans (A.ended.trans (going B.stepN)).symm
+    ended := (B.ended.trans (running_of_stepAt A.stepN)).trans (A.ended.trans (running_of_stepAt B.stepN)).symm
     shared := by omega
     hostDone := by omega
     ends := by omega

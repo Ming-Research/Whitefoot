@@ -46,24 +46,8 @@ theorem release_parts {walk : Owned → List ObjId} {q : Place} {pend : List Pen
 theorem clean_activation {t : Store} {a : ActId} (h : (t.activation a).any Held.releaseWork = false) : Clean t a := by
   intro x v root
   have mem : v ∈ t.activation a :=
-    List.mem_filterMap.mpr ⟨(.binding a x, v), StrandLocal.mem_of_root? root, by simp⟩
+    List.mem_filterMap.mpr ⟨(.binding a x, v), ov_root?_mem root, by simp⟩
   simpa using List.any_eq_false.mp h v mem
-
-/-- A join of strands whose results no binding receives writes nothing. -/
-theorem join_none {r : StrandReach} : ∀ {ids : List StrandId} {M M' : Machine P},
-    (∀ i ∈ ids, ∀ y, M.strand? i = some y → y.resultTo = none) → joinResults M s r ids = .ok M' → M' = M
-  | [], M, M', _, h => by
-    have h : (Except.ok M : Except String (Machine P)) = .ok M' := h
-    exact (Except.ok.inj h).symm
-  | i :: is, M, M', none_, h => by
-    have rest := fun M' => join_none (r := r) (ids := is) (M := M) (M' := M') fun k hk => none_ k (List.mem_cons_of_mem _ hk)
-    simp only [joinResults] at h
-    split at h
-    · rename_i y found
-      have to := none_ i List.mem_cons_self y found
-      simp only [to] at h
-      exact rest _ h
-    · exact rest _ h
 
 theorem claims_objects : ∀ (as : List Access) (m : Machine P) {o : ObjId} {ob : Obj},
     (o, ob) ∈ (m.noteClaims as).objects → ∃ ob', (o, ob') ∈ m.objects
@@ -356,7 +340,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
           have hy : strandAt m.strands i = some y := hy
           rw [hy] at h
           simpa using h
-        have same := join_none (fun i hi y hy => to i hi y (by
+        have same := joinResults_none (fun i hi y hy => to i hi y (by
           simp only [Machine.strand?, Machine.emit_strands] at hy
           exact hy)) joined
         rw [same]
@@ -555,7 +539,7 @@ theorem step (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts 
     (hss : stepStrand R.code R.env m s = .next m₂ e) : Count R (fun _ => 0) m₂ := by
   have back := StatementBindings.step_back reach (StatementBindings.bindersTyped_reached reach) hss
   obtain ⟨live, ⟨st, found, open_⟩, more⟩ := stepStrand_next_shape hss
-  obtain rfl : st.id = s := ExitOthers.strand_id found
+  obtain rfl : st.id = s := Lineage.foundId found
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
   have joins := reached_joins starts reach

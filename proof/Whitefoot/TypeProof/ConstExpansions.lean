@@ -39,9 +39,6 @@ open ArgumentExpansion.Prefix (children)
 `SourceRecord.shape` requires it of every list of written arguments.
 `ArgumentExpansion.Prefix` splits and replays such a stream. -/
 
-theorem takeItems_zero (f : Nat) (ts : TyW) : takeItems f 0 ts = some ([], ts) := by
-  cases f <;> simp only [takeItems]
-
 theorem children_fn (q : Modules.Path) (k : Nat) : children (.fnArg q k) = k := Nat.zero_add k
 
 /-- A complete item reads its own children to the end. -/
@@ -104,7 +101,7 @@ def ItemsAt (sc : NameScope) (pt : Point) (s : Site) (k : Nat) (rest : TyW) : Pr
   ∃ items tail ys, takeItems (rest.length + 1) k rest = some (items, tail) ∧ Expands sc pt s items ys
 
 theorem zero_items (sc : NameScope) (pt : Point) (s : Site) (rest : TyW) : ItemsAt sc pt s 0 rest :=
-  ⟨[], rest, [], takeItems_zero _ _, .nil _ _ _⟩
+  ⟨[], rest, [], RootArguments.takeItems_zero _ _, .nil _ _ _⟩
 
 /-- Descend through the expanded list, keeping the tokens after a
 selected item for the caller's read. At an atom, descend through the
@@ -187,8 +184,8 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
         | run =>
           rw [ArgumentExpansion.Prefix.head _ _ 0] at cw
           simp at cw
-        | prim kw => simp [children, takeItems_zero] at take
-        | const c => simp [children, takeItems_zero] at take
+        | prim kw => simp [children, RootArguments.takeItems_zero] at take
+        | const c => simp [children, RootArguments.takeItems_zero] at take
     | nominal sc pt s q0 n0 rest0 items0 d ts cs fs args _ take0 _ e0 ih0 =>
       intro heads complete short pre tok k rest h hit
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at heads h short
@@ -385,7 +382,7 @@ theorem group_head_reported (src : SourceFormat p) (checks : ModuleReports pr l3
     (hw : d.constRoots[root]? = some (none, .name q k :: rest, s)) (typeRoot : d.isTypeRoot root = true)
     {g : GroupTarget} (grp : groupTarget (NameScope.of pr l3 p m f d) none s q = some g) :
     ∃ r, elabTy (NameScope.of pr l3 p m f d) none s (.name q k :: rest) = .error (some r) := by
-  obtain ⟨hf, mem⟩ := RootFields.record_of hd
+  obtain ⟨hf, mem⟩ := ModuleInput.mem_moduleDecls hd
   have access := Resolution.root_type_names checks hf (src.shape f d mem) (src.paths f d mem)
     hw (j := 0) rfl (.inr typeRoot)
   cases get : lookup (NameScope.of pr l3 p m f d) (typeNameUse q none s) with
@@ -465,7 +462,7 @@ theorem header_not_interface {pr : Params} {l3 : L3Params} {p : Modules.Program}
   have noReport : ∀ bad, formTy (NameScope.of pr l3 p m f d) none s (.name q k :: rest) ≠
       .error (some bad) := by
     rcases mem with header | formal
-    · rcases header_checked (src.shape f d (RootFields.record_of hd).2) elabs header with empty | ok
+    · rcases header_checked (src.shape f d (ModuleInput.mem_moduleDecls hd).2) elabs header with empty | ok
       · exact (no_interface_head clean.arguments (.inl empty) hw other grp).elim
       · exact ok
     · exact elabs.2.2.2 (s, .name q k :: rest) formal
@@ -571,7 +568,7 @@ theorem RootItems.of_list {tok : WTok} (exp : Expands sc pt s ws xs)
 same case handles a literal suffix consisting of a single type name. -/
 theorem RootItems.leaf {tok : WTok} (heads : HeadItems sc pt s [tok])
     (width : children tok = 0) : RootItems sc pt s [tok] :=
-  .of_list (.nil _ _ _) heads (by simp) (by simp [width, takeItems_zero])
+  .of_list (.nil _ _ _) heads (by simp) (by simp [width, RootArguments.takeItems_zero])
 
 theorem RootItems.literal {text : String} (heads : HeadItems sc pt s w)
     (shape : SourceRecord.literal text w = true) : RootItems sc pt s w := by
@@ -693,7 +690,7 @@ theorem root_items (expand : ArgumentExpansionExists) (heads : ParameterHeadExpa
     RootItems (NameScope.of pr l3 p m f d) pt s w := by
   have wit := pass.expansionWitnesses expand hm hd
   have hs := headItems_of_root heads pass hm hd hw
-  have shaped : SourceRecord.shape d = true := pass.source.shape f d (RootFields.record_of hd).2
+  have shaped : SourceRecord.shape d = true := pass.source.shape f d (ModuleInput.mem_moduleDecls hd).2
   have checks : ModuleReports pr l3 p m := (moduleReportSources pr l3 sel p u pass m hm).2
   have mem := List.mem_of_getElem? hw
   simp only [DeclView.constRoots, List.mem_append] at mem

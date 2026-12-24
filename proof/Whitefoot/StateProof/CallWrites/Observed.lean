@@ -84,12 +84,6 @@ theorem index_alike (laws : StateLaws σ) (i : String → Option Int) {o : Obser
       dsimp only at H ⊢
       rw [under _ el fun part hp => H part (List.mem_append_right _ (List.mem_cons_of_mem _ hp))]
 
-theorem flat_congr {α β : Type} {f g : α → List β} : ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.flatMap f = l.flatMap g
-  | [], _ => rfl
-  | a :: l, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, h a List.mem_cons_self,
-      flat_congr l fun x hx => h x (List.mem_cons_of_mem _ hx)]
-
 /-- **Contents alike at each part one observes** are observed alike. -/
 theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o : ObservationPath) (base : Path)
     (ty : σ.Ty) {A B : Option Owned},
@@ -152,7 +146,7 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
           | some l =>
             unfold offsetsPart at hl ⊢
             dsimp only at hl ⊢
-            rw [flat_congr l fun j hj => hindex (Int.ofNat j) fun part hp =>
+            rw [flatMap_same l fun j hj => hindex (Int.ofNat j) fun part hp =>
               hl part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hj, hp⟩))]
         have hstored : ∀ k, (∀ part ∈ storedParts σ i o base ty (some a) false k, Alike A B part) →
             storedParts σ i o base ty (some b) false k = storedParts σ i o base ty (some a) false k := by
@@ -169,7 +163,7 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
           cases l with
           | none => rfl
           | some l =>
-            exact congrArg (List.cons _) (flat_congr l fun k hk => hstored k fun part hp =>
+            exact congrArg (List.cons _) (flatMap_same l fun k hk => hstored k fun part hp =>
               hl part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, hk, hp⟩)))
         cases s with
         | missing => rw [observe_missing, observe_missing]
@@ -216,7 +210,7 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
           obtain ⟨hl, hw⟩ := hwords (.measure "len") fun x hx => H x (List.mem_append_left _ hx)
           have hl' : σ.measurePath ty a "len" = σ.measurePath ty b "len" ∧ σ.measure ty "len" a = σ.measure ty "len" b :=
             hl.2
-          rw [hw, ← hl'.2, flat_congr _ fun j hj => hindex (Int.ofNat j) fun part hp =>
+          rw [hw, ← hl'.2, flatMap_same _ fun j hj => hindex (Int.ofNat j) fun part hp =>
             H part (List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hj, hp⟩)))]
         | group sel =>
           by_cases hi : ∃ lo hi, sel = .interval lo hi
@@ -284,7 +278,7 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
       | some l =>
         unfold offsetsPart at hl ⊢
         dsimp only at hl ⊢
-        rw [flat_congr l fun j hj => hindex (Int.ofNat j) fun part hp =>
+        rw [flatMap_same l fun j hj => hindex (Int.ofNat j) fun part hp =>
           hl part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hj, hp⟩))]
     obtain ⟨hfield, hpay⟩ := range_steps laws he
     cases s with
@@ -311,7 +305,7 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
     | index z => exact hindex z H
     | every =>
       rw [observe_every_range] at H
-      rw [observe_every_range, observe_every_range, ← hcount, flat_congr _ fun j hj => hindex (Int.ofNat j) fun part hp =>
+      rw [observe_every_range, observe_every_range, ← hcount, flatMap_same _ fun j hj => hindex (Int.ofNat j) fun part hp =>
         H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hj, hp⟩))]
     | group sel =>
       by_cases hi : ∃ lo hi, sel = .interval lo hi

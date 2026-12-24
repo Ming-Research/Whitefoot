@@ -700,7 +700,7 @@ private abbrev Binds := List (String × String)
 private def valueKey (l : LocalDecl) : Option Key :=
   if l.cls = .value then some (l.name, l.point, l.scope) else none
 
-private theorem noRedeclaration {pr l3 stmts decls ls i l}
+theorem noRedeclaration {pr l3 stmts decls ls i l}
     (ok : localCondition pr l3 stmts decls ls i l = none) :
     redeclaredLocal (ls.take i) l = none := by
   cases eq : redeclaredLocal (ls.take i) l with

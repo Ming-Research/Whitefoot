@@ -879,7 +879,7 @@ private theorem checks_of_known {act : ActId} {p : RPlace Ty} {endSel : Sel}
     (rawFrom tc val s (rootSel s act p.root) (p.steps.take n)) = some endSel at endOk
   rw [hx, List.foldl_cons, ov_step_some] at endOk
   cases h : selStep tc val s x a with
-  | none => rw [h, ov_none] at endOk; contradiction
+  | none => rw [h, ovStep_foldl_none] at endOk; contradiction
   | some y => exact ⟨y, by simp [formationStep, bound, hs', h]⟩
 
 omit [DecidableEq Ty] in
@@ -900,7 +900,7 @@ private theorem replay_prefixes (law : LawfulCells tc) {ss : List (StepR Ty)} {s
   | nil => intro n; simp [rawFrom]
   | cons a ss ih =>
     cases start with
-    | none => intro n; unfold rawFrom; rw [ov_none, ov_none]
+    | none => intro n; unfold rawFrom; rw [ovStep_foldl_none, ovStep_foldl_none]
     | some x =>
       obtain ⟨y, old⟩ := checks 0 a x rfl rfl
       have new := replay_step (u := u) law old (by rintro rfl; simp at hd)
@@ -1243,7 +1243,7 @@ private theorem prefix_present {start : Option Sel} {ss : List (StepR Ty)} {n : 
     rw [splitAt, rawFrom, List.foldl_append] at finish
     change (a :: ss.drop (n + 1)).foldl (ovStep tc val s)
       (rawFrom tc val s start (ss.take n)) = some y at finish
-    rw [eq, ov_none] at finish
+    rw [eq, ovStep_foldl_none] at finish
     contradiction
 
 omit [DecidableEq Ty] in

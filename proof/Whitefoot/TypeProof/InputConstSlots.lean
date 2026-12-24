@@ -238,7 +238,7 @@ theorem destr_facts (C : Checked pr l3 p u0) {sc : NameScope} (h : Kept pr l3 p 
     {s : Modules.StmtW} (hs : s ∈ sc.d.stmts) {q : Modules.Path} {args : List Modules.TyW}
     {a b c e : _} (hk : s.kind = .letDestr q args a b c e) :
     SourceRecord.roleCovered sc.f (p.view sc.f) (groupUse q none default) = true ∧ args = [] := by
-  have hd := (decls_file (retained_decls h.ret)).2
+  have hd := (mem_moduleDecls (retained_decl h.ret)).2
   have all := C.source.paths sc.f sc.d hd
   simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at all
   have c1 := List.all_eq_true.mp all.2.2.2.2.2.2.2.2 s hs
@@ -250,14 +250,11 @@ theorem destr_facts (C : Checked pr l3 p u0) {sc : NameScope} (h : Kept pr l3 p 
   simp only [Bool.and_eq_true] at c2
   exact ⟨c1, List.isEmpty_iff.mp c2.2.2⟩
 
-theorem idx_mem {α : Type} {l : List α} {i : Nat} {a : α} (h : (i, a) ∈ Modules.indexed l) : a ∈ l :=
-  (List.of_mem_zip h).2
-
 /-- Every root of a kept declaration is read alike in both programs. -/
 theorem constRoots_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m ∈ p.unitModules)
     {sc : NameScope} (h : Kept pr l3 p m sc) : ∀ row ∈ sc.d.constRoots, RowOK p m sc row := by
   have fmt := C.source
-  have hd := (decls_file (retained_decls h.ret)).2
+  have hd := (mem_moduleDecls (retained_decl h.ret)).2
   have raw : ∀ {row}, row ∈ rawItems sc.d → RowOK p m sc row := fun hr => rowOK_raw C L hm h hr
   intro row hrow
   simp only [Modules.DeclView.constRoots, List.mem_append] at hrow
@@ -332,7 +329,7 @@ theorem constRoots_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m �
       · rename_i q args a b c e hk
         rw [List.mem_singleton] at hrow
         subst hrow
-        obtain ⟨gc, nil⟩ := destr_facts C h (idx_mem hs) hk
+        obtain ⟨gc, nil⟩ := destr_facts C h (BindingProjection.mem_of_indexed hs) hk
         subst nil
         exact rowOK_cons (t := Modules.WTok.name q 0) gc (fun t ht => by simp at ht)
       · cases hrow
@@ -510,12 +507,6 @@ theorem zip_map_right' {α β : Type} (g : α → β) :
   | _ :: _, [] => by simp
   | n :: ns, a :: l => by simp [zip_map_right' g ns l]
 
-theorem indexed_map {α β : Type} (g : α → β) (l : List α) :
-    Modules.indexed (l.map g) = (Modules.indexed l).map fun x => (x.1, g x.2) := by
-  unfold Modules.indexed
-  rw [List.length_map]
-  exact zip_map_right' g _ l
-
 theorem stepSlot_onto (L : Lookups pr l3 p m) (fmt : SourceFormat p) {sc : NameScope}
     (h : Kept pr l3 p m sc) (pt : Point) (parent : Modules.Site) (root head : Nat) (ps : List XParam)
     (j : Nat) {step : ConstStep} (hk : ∀ t src k, step = .binding t src k → Kept pr l3 p m src) :
@@ -565,12 +556,12 @@ theorem applicationSlots_ok (L : Lookups pr l3 p m) (fmt : SourceFormat p) {sc :
       ∀ t src k, step = .binding t src k → Kept pr l3 p m src := by
     intro j step hx t src k e
     subst e
-    exact constSteps_kept L h cov (idx_mem hx)
+    exact constSteps_kept L h cov (BindingProjection.mem_of_indexed hx)
   refine ⟨?_, ?_⟩
   · unfold applicationSlots
-    rw [constSteps_onto L fmt h pt items (head + 1) cov, indexed_map, List.filterMap_map,
+    rw [constSteps_onto L fmt h pt items (head + 1) cov, EntryChange.indexedMap, List.filterMap_map,
       List.map_filterMap]
-    refine filterMap_congr' fun x hx => ?_
+    refine filterMap_congr_mem fun x hx => ?_
     obtain ⟨j, step⟩ := x
     exact stepSlot_onto L fmt h pt parent root head ps j (kept j step hx)
   · intro s hs
@@ -686,7 +677,7 @@ theorem constSlots_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expa
   unfold Modules.DeclView.constSlots
   refine SlotsOf.flatMap _ _ _ fun x hx => ?_
   obtain ⟨root, pt, w, s⟩ := x
-  have ok := rows (pt, w, s) (idx_mem hx)
+  have ok := rows (pt, w, s) (BindingProjection.mem_of_indexed hx)
   cases w with
   | nil => exact SlotsOf.nil
   | cons tok rest =>
@@ -702,7 +693,7 @@ theorem ctermSymbolic_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr
   | num _ => rfl
   | name s =>
     have cov : SourceRecord.roleCovered sc.f (p.view sc.f) (constNameUse s pt site) = true :=
-      single_name_covered rfl
+      PartTypes.single_covered _ _ _ rfl
     simp only [ctermSymbolic, lookup_onto L h cov]
 
 theorem constNameInt_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc)
@@ -710,7 +701,7 @@ theorem constNameInt_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr 
     constNameInt (onto (read p m).program sc) pt site = constNameInt sc pt site := by
   funext s
   have cov : SourceRecord.roleCovered sc.f (p.view sc.f) (constNameUse s pt site) = true :=
-    single_name_covered rfl
+    PartTypes.single_covered _ _ _ rfl
   unfold constNameInt
   rw [lookup_onto L h cov]
   cases hl : Kernel.lookup sc (constNameUse s pt site) with
@@ -757,7 +748,7 @@ theorem ctermTy_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
   | num _ => rfl
   | name s =>
     have cov : SourceRecord.roleCovered sc.f (p.view sc.f) (constNameUse s pt site) = true :=
-      single_name_covered rfl
+      PartTypes.single_covered _ _ _ rfl
     have hl0 := lookup_onto L h cov
     obtain ⟨n, f, d, ret, rfl⟩ := h
     simp only [ctermTy]
@@ -791,14 +782,6 @@ theorem constSemantics_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E 
     fun site => funext (symEq site)
   simp only [constSemantics, tyEq, symFn, const_onto L h, faultEq, constTermFault_onto L h]
 
-theorem flatMap_map_ext {α β γ : Type} (f : α → β) (g : β → List γ) (g' : α → List γ) (l : List α)
-    (h : ∀ x ∈ l, g (f x) = g' x) : (l.map f).flatMap g = l.flatMap g' := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.map_cons, List.flatMap_cons]
-    rw [h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
 /-- The const slot reports of a declaration the input keeps. -/
 theorem slots_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     (hm : m ∈ p.unitModules) (f : FileId) (d : DeclView) (hd : (f, d) ∈ moduleDecls p m) :
@@ -810,6 +793,37 @@ theorem slots_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expans
   obtain ⟨e1, e2⟩ := constSlots_ok C L E hm h
   refine (congrArg (List.flatMap ConstSlot.faults) e1).trans ?_
   exact flatMap_map_ext _ _ _ _ fun s hs => constSemantics_onto C L E hm (e2 s hs) s.value s.receiver s.point s.sites
+
+theorem rawIn_rest {pt0 : Point} {s0 : Site} {pt : Point} {s : Site} {q : Modules.Path} {k a : Nat}
+    {rest : Modules.TyW} : ∀ {w : Modules.TyW},
+    (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 w → ∀ t ∈ rest, t ∈ w
+  | [], h => by simp [rawIn] at h
+  | tok :: ws, h => by
+    cases tok with
+    | fnArg q' k' a' =>
+      have h' : (pt, s, q, k, a, rest) ∈ (pt0, s0, q', k', a', ws) :: rawIn pt0 s0 ws := h
+      rcases List.mem_cons.mp h' with e | h'
+      · simp only [Prod.mk.injEq] at e
+        obtain ⟨_, _, rfl, rfl, rfl, rfl⟩ := e
+        exact fun t ht => List.mem_cons_of_mem _ ht
+      · exact fun t ht => List.mem_cons_of_mem _ (rawIn_rest h' t ht)
+    | name q' k' =>
+      have h' : (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 ws := h
+      exact fun t ht => List.mem_cons_of_mem _ (rawIn_rest h' t ht)
+    | _ =>
+      have h' : (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 ws := h
+      exact fun t ht => List.mem_cons_of_mem _ (rawIn_rest h' t ht)
+
+/-- The tokens after a raw function argument are covered. -/
+theorem raw_rest_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
+    {s : Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
+    (hx : (pt, s, q, k, a, rest) ∈ rawTokens sc.d) : ∀ t ∈ rest, TokCov sc.f (p.view sc.f) t := by
+  unfold rawTokens at hx
+  obtain ⟨⟨i, pt', s', q', k', a', rest'⟩, hi, e⟩ := List.mem_map.mp hx
+  simp only [Prod.mk.injEq] at e
+  obtain ⟨_, _, rfl, rfl, rfl, rfl⟩ := e
+  obtain ⟨⟨pt0, w, s0⟩, hw, hin⟩ := List.mem_flatMap.mp (List.of_mem_zip hi).2
+  exact fun t ht => kept_items fmt h pt0 w s0 hw t (rawIn_rest hin t ht)
 
 end Kernel.L3.ModuleInput
 

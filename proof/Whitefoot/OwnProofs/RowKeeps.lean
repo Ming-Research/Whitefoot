@@ -76,7 +76,7 @@ theorem base_safe (x : RowAccess d.toRowRun) (wr : x.access.writes = true)
     rcases List.mem_append.mp hz with hE | hO
     · obtain ⟨p, u, v, _, row, saved, ht⟩ := EntryOccupancy.entry_parts d hE
       obtain ⟨ty, typed⟩ := EntryOccupancy.entry_typed d hE
-      exact safe_of_protected (EntriesTyped.protected_write d row saved ht typed x wr nc)
+      exact Protected.no_shorter (EntriesTyped.protected_write d row saved ht typed x wr nc)
     · cases hopen : d.b.openState d.j d.m.store d.f.act with
       | none => simp [hopen] at hO
       | some z =>
@@ -169,7 +169,7 @@ theorem Here.read_at (H : Here d pre e post s prior) {left right : List (SAccess
   obtain ⟨x, count, ev⟩ := H.access inside
   have bef := before_eq count at'
   have next := after_eq count
-  rw [advance_read x.advance ((kind_eq ev).trans rd), bef] at next
+  rw [RowAdvance.read_store x.advance ((kind_eq ev).trans rd), bef] at next
   have found := x.found
   rw [count, bef] at found
   obtain ⟨v, hv⟩ := advance_found x.advance (by rw [kind_eq ev, rd]; exact fun h => nomatch h)
@@ -228,7 +228,7 @@ theorem Here.binds (H : Here d pre e post s prior) :
           subst hm
           subst hw
           have same : u'.get? (Place.binding d.f.act n) = x.after.get? (Place.binding d.f.act n) :=
-            RowTail.get_congr (roots _ fun k hk eq => notin (by
+            StateProof.get?_of_same_root _ (roots _ fun k hk eq => notin (by
               obtain rfl : n = k := (Root.binding.inj eq).2
               exact hk))
           rw [same]
@@ -408,7 +408,7 @@ theorem Here.shaped_of (H : Here d pre e post s prior) (next : post ≠ []) {u :
             refine RowFormedStep.selFits_iff.mpr ⟨v, hv, fun l hl => ?_⟩
             by_cases constant : ∃ c, l.root = .constant c
             · obtain ⟨c, hc⟩ := constant
-              refine FitEdit.fit_of_same (RowTail.get_congr ?_) (each l hl)
+              refine FitEdit.fit_of_same (StateProof.get?_of_same_root _ ?_) (each l hl)
               rw [hc]
               exact (consts c).trans (H.before.consts c).symm
             · have hole := EntryOccupancy.target_hole d row (EntryOccupancy.rootSel_targets hs l hl)
@@ -425,7 +425,7 @@ theorem finish {u u' : Store} {prior' : List RowEvent} {L : List (SAccess Ty)}
     (at' : d.snapshot ((d.captures pre).accesses + L.length) = some u') : u' = u := by
   have snap : d.snapshot (d.captures (pre ++ [e])).accesses = some u :=
     (d.toRowRun.position_of_boundary _ _ _ cut').2.2.2.1
-  rw [RowShares.accesses_event, inside, at'] at snap
+  rw [RowRun.accesses_event, inside, at'] at snap
   exact Option.some.inj snap
 
 /-- An event whose last accesses write only the whole bindings `all`: those
@@ -602,7 +602,7 @@ theorem Here.arm {l : Leaf Ty} {v : Option Nat} {bs : List (String × Nat)} {cov
       have val := vals nodup k x (.value (heldPart operand i)) (by simp [hk])
         (by simp [hk])
       have same : u3.get? (Place.binding d.f.act x) = u2.get? (Place.binding d.f.act x) := by
-        refine RowTail.get_congr (roots' _ fun n hn eq => ?_)
+        refine StateProof.get?_of_same_root _ (roots' _ fun n hn eq => ?_)
         obtain rfl : x = n := (Root.binding.inj eq).2
         exact machine_none (machine x hn) hd
       simp only [Written.leaves, Bool.and_eq_true, beq_iff_eq] at val
@@ -857,7 +857,7 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
       · exact .inr h
       · exact absurd ho (moved p hp)
   · obtain ⟨i, _, rfl⟩ := List.mem_map.mp hn
-    exact absurd hd (machine_none (WholeNames.machineName_tempName _ _))
+    exact absurd hd (machine_none (machineName_tempName _ _))
 
 end Row
 

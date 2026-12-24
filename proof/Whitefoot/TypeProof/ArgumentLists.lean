@@ -74,16 +74,13 @@ theorem argument_slice (written : (pt, w, s) ∈ expansionItems d)
   refine ⟨expansion_row written, j, head :: before.flatten, after.flatten, ?_, .inl (by simp)⟩
   simpa only [List.flatten_append, List.flatten_cons, List.cons_append] using pos
 
-private theorem in_roots {row : ConstRoot} (mem : row ∈ d.applicationRoots) : row ∈ d.constRoots := by
-  simp only [Modules.DeclView.constRoots, List.mem_append, mem, or_true, true_or]
-
 theorem entry_slice {e : Modules.BindEntry} (he : e ∈ d.entries)
     (mem : w ∈ e.qualifier ++ e.targs) : Slice d none e.site w := by
   have written : (none, w, e.site) ∈ expansionItems d :=
     List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
       (List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨w, mem, rfl⟩⟩)))
   exact argument_slice written (.fnArg e.fn e.targs.length e.qualifier.length) mem
-    (in_roots (List.mem_append_right _ (List.mem_map.mpr ⟨e, he, rfl⟩)))
+    (application_root (List.mem_append_right _ (List.mem_map.mpr ⟨e, he, rfl⟩)))
 
 theorem Actuals.slice (role : Actuals d pt s ws) (mem : w ∈ ws) : Slice d pt s w := by
   have written := role.written mem
@@ -96,20 +93,20 @@ theorem Actuals.slice (role : Actuals d pt s ws) (mem : w ∈ ws) : Slice d pt s
     · exact entry_slice he (List.mem_append_right _ mem)
   | initializer c hc =>
     apply argument_slice written (.name c.callee c.bare.length) mem
-    apply in_roots
+    apply application_root
     simp only [Modules.DeclView.applicationRoots, List.mem_append]
     exact .inl (.inl (.inl (List.mem_map.mpr ⟨c, hc, rfl⟩)))
   | call i c hc which =>
     have ne : ws.isEmpty = false := by cases ws <;> first | contradiction | rfl
     rcases which with rfl | rfl
     · apply argument_slice written (.name c.callee c.bare.length) mem
-      apply in_roots
+      apply application_root
       simp only [Modules.DeclView.applicationRoots, List.mem_append]
       refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), hc, ?_⟩)))
       apply List.mem_append_right
       simp [ne, appRoot]
     · apply argument_slice written (.fnArg c.callee c.targs.length) mem
-      apply in_roots
+      apply application_root
       simp only [Modules.DeclView.applicationRoots, List.mem_append]
       refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), hc, ?_⟩)))
       apply List.mem_append_left

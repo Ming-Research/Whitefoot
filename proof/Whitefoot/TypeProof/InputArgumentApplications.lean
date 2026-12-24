@@ -12,7 +12,7 @@ or a header the lookups' key identities share. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef Site WTok)
-open InputInventory (flatMap_congr')
+open InputInventory (EntryChange.flatMap_agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 variable {u0 : Modules.BoundUnit}
@@ -197,13 +197,13 @@ theorem applicationFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kep
   have rc := roots_cov P h
   unfold applicationFaults
   dsimp only
-  apply flatMap_congr'
+  apply EntryChange.flatMap_agree
   intro x hx
   obtain ⟨root, pt, t, site⟩ := x
   have hrow : (pt, t, site) ∈ sc.d.constRoots := (List.of_mem_zip hx).2
   have cov := rc _ hrow
   dsimp only
-  refine InputTyping.filterMap_congr_mem fun j _ => ?_
+  refine LayoutReports.filterMap_agree fun j _ => ?_
   cases hdj : t.drop j with
   | nil => rfl
   | cons tok rest =>
@@ -240,13 +240,13 @@ theorem applicationBoundFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h 
   unfold applicationBoundFaults
   dsimp only
   congr 1
-  apply flatMap_congr'
+  apply EntryChange.flatMap_agree
   intro x hx
   obtain ⟨root, pt, t, site⟩ := x
   have hrow : (pt, t, site) ∈ sc.d.constRoots := (List.of_mem_zip hx).2
   have cov := rc _ hrow
   dsimp only
-  apply flatMap_congr'
+  apply EntryChange.flatMap_agree
   intro j _
   cases hdj : t.drop j with
   | nil => rfl

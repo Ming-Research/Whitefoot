@@ -250,13 +250,6 @@ theorem lookup_mem {k : BindingKey} {l : List (BindingKey × List TArg)} {v : Li
     · obtain ⟨k', hk⟩ := ih h
       exact ⟨k', List.mem_cons_of_mem _ hk⟩
 
-/-- The scope `scopeOf` gives reads the declaration it was asked for. -/
-theorem scopeOf_decl {sc src : NameScope} {r : DeclRef} {b : DeclView} (h : scopeOf sc r b = some src) :
-    src.d = b := by
-  obtain ⟨⟨k0, g0⟩, _, e⟩ := Option.map_eq_some_iff.mp h
-  subst e
-  rfl
-
 /-- Bindings read from scopes in `G` expand to arguments satisfying `Q`,
 when `Q` holds of every leaf a `G` scope forms at its own site, a covered
 binding group of a `G` scope is read in a `G` scope, and a `G` scope's
@@ -290,7 +283,7 @@ theorem binding_hold {G : NameScope → Prop} {Cov : NameScope → WTok → Prop
       have got := step_hold (P := Q) (read := bindingShapes depth)
         (fun src loc q args bt memo0 hm0 xs0 tail0 memo1 run => by
           have G := good src loc
-          have hsd : src.d = b := scopeOf_decl loc
+          have hsd : src.d = b := BindingProjection.scopeOf_decl loc
           have lv := leaves src G
           rw [hsd] at lv
           refine (items_hold (P := Q) (Q := Q) (sc := src) (pt := none) (site := b.site) (Cov := Cov src)

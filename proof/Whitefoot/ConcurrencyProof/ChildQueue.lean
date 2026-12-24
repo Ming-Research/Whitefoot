@@ -72,23 +72,11 @@ theorem strand?_setStrand {m : Machine P} {st t' : Strand P} {s : StrandId} (hid
     rw [hid] at hid'
     exact absurd pred hid'
 
-theorem strand?_emit (M : Machine P) (s : StrandId) (ks : List EvKind) (y : StrandId) :
-    (M.emit s ks).strand? y = M.strand? y := by
-  unfold Machine.strand?
-  rw [Machine.emit_strands]
-
 theorem afterRow_strand? (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
     (m.afterRow s store evs).strand? = m.strand? := by
   funext y
   unfold Machine.strand? Machine.afterRow
   rw [Machine.noteClaims_strands, Machine.emit_strands]
-
-theorem emit_trace (m : Machine P) (s : StrandId) (ks : List EvKind) (rec : m.record = true) :
-    (m.emit s ks).trace.toList =
-      m.trace.toList ++ ks.map (fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)) := by
-  unfold Machine.emit
-  rw [ite_eq_left rec]
-  simp
 
 theorem lastOf_set {m : Machine P} {st : Strand P} {e : List Effect} (s : StrandId) :
     lastOf (commit (m.setStrand st) e) s = lastOf m s := rfl
@@ -162,7 +150,7 @@ theorem endOfLife_shape {m u : Machine P} {s : StrandId} {o : ObjId} {ps : List 
   refine ⟨ob, walk, rfl, ?_, Machine.emit_strands _ _ _, look,
     by simp [HeldLive.obj?_emit, HeldLive.obj?_setObj_self, look]⟩
   have rec' : (m.setObj o { ob with live := false }).record = true := rec
-  have tr := emit_trace _ s [EvKind.endOfLife o false] rec'
+  have tr := PlaceFrame.emit_trace _ s [EvKind.endOfLife o false] rec'
   exact tr
 
 /-- The release of a root consumes it with the strand's own event first and
@@ -179,7 +167,7 @@ theorem release_shape {walk : Owned → List ObjId} {m u : Machine P} {s : Stran
       [EvKind.access { kind := .consume, place := p }]).record = true := by
     unfold Machine.emit
     split <;> simp [rec]
-  have first := emit_trace ({ m with store } : Machine P) s
+  have first := PlaceFrame.emit_trace ({ m with store } : Machine P) s
     [EvKind.access { kind := .consume, place := p }] rec
   have changed : Adds NonAcc
       (({ m with store } : Machine P).emit s [EvKind.access { kind := .consume, place := p }])
@@ -332,7 +320,7 @@ theorem controlOwes {env' : Env} {m u : Machine P} {st : Strand P} {f : Frame P}
     split at step
     · cases step
       intro t found
-      rw [strand?_emit] at found
+      rw [Machine.emit_strand?] at found
       exact .inl found
     cases fs with
     | nil =>

@@ -84,7 +84,7 @@ private theorem argument (v : InUnit u sc) (h : ArgumentUse sc s a) : Covered u 
     · exact (written_call h).1
     · exact written_ctor h
 
-private theorem pure_result (x : Option CalleeIs) :
+theorem pure_result (x : Option CalleeIs) :
     (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
 
 /-- Only lookup of a lexical name can return a source function. -/
@@ -164,6 +164,14 @@ theorem targets (v : InUnit u sc) (h : (∃ s, Use sc s a) ∨ ConstantItem sc a
     · exact item (v.constant hs) (written_const _) hi
   cases ha.subterm sub with
   | function _ _ home _ => exact home
+
+theorem func_of_beq {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
+  cases k <;> first | rfl | cases h
+
+/-- Substitution keeps an argument's kind. -/
+theorem substitute_kind {xs : List Argument} {a b : Argument} (h : substitute xs a = some b) :
+    b.kind = a.kind :=
+  (argumentSubstitution xs a b h).1
 
 end L3.Selection
 

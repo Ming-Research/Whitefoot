@@ -226,35 +226,6 @@ theorem keys_ne_of_cf_zero {p : Affine} (hp : p.Normal) {x : Atom}
   rw [hux, h] at h1
   exact hpz u hu h1.symm
 
-theorem foldl_addTerm_keys (P : Atom → Prop) (q : List (Atom × Int)) :
-    ∀ l : List (Atom × Int), (∀ u ∈ l, P u.1) → (∀ u ∈ q, P u.1) →
-      ∀ t ∈ q.foldl (fun acc t => Affine.addTerm acc t.1 t.2) l, P t.1 := by
-  induction q with
-  | nil => intro l hl _; exact hl
-  | cons s rest ih =>
-    intro l hl hq
-    exact ih (Affine.addTerm l s.1 s.2) (Affine.addTerm_keys P l s.1 s.2 (hq s List.mem_cons_self) hl)
-      (fun u hu => hq u (List.mem_cons_of_mem _ hu))
-
-/-- Each atom of a sum is an atom of one of its summands. -/
-theorem add_keys (P : Atom → Prop) {p q : Affine} (hp : ∀ u ∈ p.coeffs, P u.1)
-    (hq : ∀ u ∈ q.coeffs, P u.1) : ∀ t ∈ (Affine.add p q).coeffs, P t.1 :=
-  foldl_addTerm_keys P q.coeffs p.coeffs hp hq
-
-/-- Each atom of a multiple is an atom of the expression. -/
-theorem scale_keys (P : Atom → Prop) (k : Int) {p : Affine} (hp : ∀ u ∈ p.coeffs, P u.1) :
-    ∀ t ∈ (Affine.scale k p).coeffs, P t.1 := by
-  by_cases hk : k = 0
-  · subst hk
-    intro t ht
-    simp [Affine.scale, Affine.ofConst] at ht
-  · have e : Affine.scale k p = ⟨k * p.const, p.coeffs.map (fun t => (t.1, k * t.2))⟩ := by
-      simp [Affine.scale, hk]
-    rw [e]
-    intro t ht
-    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ht
-    exact hp u hu
-
 /-- Eliminating `x` from normal rows gives normal rows without `x`, each of
 whose atoms is an atom of the rows. -/
 theorem elimRows_inv (x : Atom) (rows : List Affine) (P : Atom → Prop)
@@ -275,7 +246,7 @@ theorem elimRows_inv (x : Atom) (rows : List Affine) (P : Atom → Prop)
       have q2 := Int.mul_comm (n.coeff x) (p.coeff x)
       omega
     refine ⟨hnorm, fun t ht => ⟨?_, keys_ne_of_cf_zero hnorm hcf t ht⟩⟩
-    exact add_keys P (scale_keys P _ (hk p hp)) (scale_keys P _ (hk n hn')) t ht
+    exact add_keys P _ _ (scale_keys P _ _ (hk p hp)) (scale_keys P _ _ (hk n hn')) t ht
 
 /-! ## Moving one atom of a point -/
 
@@ -289,18 +260,10 @@ theorem zeroAt_ne {x a : Atom} (y : Atom → Int) (h : a ≠ x) : zeroAt x y a =
 def extendAt (x : Atom) (v k : Int) (y : Atom → Int) : Atom → Int :=
   fun a => if a = x then v else k * y a
 
-theorem terms_congr {f g : Atom → Int} (l : List (Atom × Int)) (h : ∀ t ∈ l, f t.1 = g t.1) :
-    Affine.terms f l = Affine.terms g l := by
-  induction l with
-  | nil => rfl
-  | cons t rest ih =>
-    rw [Affine.terms_cons, Affine.terms_cons, h t List.mem_cons_self,
-      ih (fun u hu => h u (List.mem_cons_of_mem _ hu))]
-
 /-- A row's value depends only on the values of its atoms. -/
 theorem evalScaled_congr {f g : Atom → Int} (d : Int) (r : Affine) (h : ∀ t ∈ r.coeffs, f t.1 = g t.1) :
     r.evalScaled f d = r.evalScaled g d := by
-  rw [Affine.evalScaled_eq, Affine.evalScaled_eq, terms_congr r.coeffs h]
+  rw [Affine.evalScaled_eq, Affine.evalScaled_eq, terms_congr _ _ r.coeffs h]
 
 theorem terms_extendAt (x : Atom) (v k : Int) (y : Atom → Int) (l : List (Atom × Int)) :
     Affine.terms (extendAt x v k y) l = Affine.cf l x * v + k * Affine.terms (zeroAt x y) l := by

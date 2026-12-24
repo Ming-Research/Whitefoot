@@ -32,13 +32,6 @@ private def pairApart (store : Store) (act : ActId) (e e' : RowPath) (r r' : Str
   (heldRowPlaces e (store.root? (.binding act r))).all fun w =>
     rowApartFrom w (store.root? (.binding act r')) e'
 
-private theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
-    rootSel st act (.refParam x) = (st.root? (.binding act (entryName x))).bind Held.sel? := by
-  simp only [rootSel]
-  cases st.root? (.binding act (entryName x)) with
-  | none => rfl
-  | some h => cases h <;> rfl
-
 /-- The comparison reads a held value only through its selection. -/
 private theorem heldRowPlaces_of_sel {a b : Option Held} (h : a.bind Held.sel? = b.bind Held.sel?)
     (path : RowPath) : heldRowPlaces path a = heldRowPlaces path b := by
@@ -143,13 +136,6 @@ private theorem rowsApartHeld_of_pairs {store : Store} {b : Body Ty} {act : ActI
     simp only [hi, hj]
     simpa [pairApart] using both
 
-omit [DecidableEq Ty] in
-private theorem tail_event {e : Ev Ty} (h : Ev.isTailCall e = true) :
-    ∃ fn args writes dest, e = .call fn args writes dest true := by
-  cases e <;> try contradiction
-  case call fn args writes dest tail =>
-    cases tail <;> first | contradiction | exact ⟨_, _, _, _, rfl⟩
-
 /-- With no self-tail call in the node, no argument temporary holds a
 target, so its pair selects nothing. -/
 private theorem temps_unprepared (d : RowContext C P Ty)
@@ -160,7 +146,7 @@ private theorem temps_unprepared (d : RowContext C P Ty)
     | none => rfl
     | some h =>
       have kept := List.all_eq_true.mp empty _ (ov_root?_mem hr)
-      simp [Creation.argument_name] at kept
+      simp [SelfTransfer.TransferRow.arg_name] at kept
       cases h with
       | owned => rfl
       | ref => simp [Held.targets] at kept
@@ -266,7 +252,7 @@ theorem rowEntriesApart_of (tails : RowTailSelections) (boundaries : RowBoundary
     exact prior
   · rcases Bool.or_eq_true_iff.mp choice with tail | empty
     · obtain ⟨ev, mem, isTail⟩ := List.any_eq_true.mp tail
-      obtain ⟨fn, args, writes, dest, rfl⟩ := tail_event isTail
+      obtain ⟨fn, args, writes, dest, rfl⟩ := ReleaseOwners.tail_event isTail
       obtain ⟨pre, post, events⟩ := List.append_of_mem mem
       exact temps_at_tail tails boundaries d events he hw he' hn hi hj
     · exact temps_unprepared d empty e.path e'.path i j

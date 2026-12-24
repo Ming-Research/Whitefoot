@@ -66,8 +66,6 @@ theorem single_one (i k : Nat) : (F2.single i).one.testBit k = decide (i = k) :=
 theorem single_two (i a b : Nat) : T2 (F2.single i) a b = false := by
   simp only [T2, F2.single, F2.empty, getD_replicate, ite_self, Nat.zero_testBit]
 
-theorem union_eps (f g : F2) : (f.union g).eps = (f.eps || g.eps) := rfl
-
 theorem union_one (f g : F2) (i : Nat) :
     (f.union g).one.testBit i = (f.one.testBit i || g.one.testBit i) := by
   simp only [F2.union, Nat.testBit_or]
@@ -78,8 +76,6 @@ theorem union_two (f g : F2) (i j : Nat) :
   by_cases h : i < nLa
   · rw [dite_eq_left h, Nat.testBit_or, decide_eq_true h, Bool.true_and]
   · rw [dite_eq_right h, Nat.zero_testBit, decide_eq_false h, Bool.false_and]
-
-theorem cat_eps (f g : F2) : (f.cat g).eps = (f.eps && g.eps) := rfl
 
 theorem cat_one (f g : F2) (i : Nat) :
     (f.cat g).one.testBit i = ((f.eps && g.one.testBit i) || (g.eps && f.one.testBit i)) := by
@@ -527,10 +523,6 @@ theorem first_bounded (C : Array F2)
 /-! ## `FOLLOW_2` -/
 
 theorem width_eq : nLa = grammarTerms.length + 1 := rfl
-
-theorem eofIndex_lt : eofIndex < nLa := by
-  rw [width_eq]
-  exact Nat.lt_add_one_of_le (Nat.le_refl grammarTerms.length)
 
 theorem endEnd_eps : endEnd.eps = false := rfl
 

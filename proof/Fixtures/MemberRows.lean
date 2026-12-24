@@ -33,7 +33,7 @@ def option : Held := .owned (.agg false 1 (.full (.int 64 false 7) .nil))
 theorem agree : PlaceAgrees aggregate keyed slot := by
   refine ⟨by decide, ?_⟩
   rintro ⟨r, path⟩ covers
-  obtain ⟨same, d, rest⟩ := ov_covers_iff.mp covers
+  obtain ⟨same, d, rest⟩ := Kernel.ov_covers_iff.mp covers
   change r = root at same
   change [0] ++ d = path at rest
   subst same rest

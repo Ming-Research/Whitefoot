@@ -164,21 +164,10 @@ theorem PendingApart.of_strands {m n : Machine P} (e : n.strands = m.strands) (h
   rw [e] at ht
   exact h t ht
 
-/-- A strand of a machine whose stepping strand's record is replaced is that
-record or a strand of the machine. -/
-theorem mem_setStrand {m : Machine P} {st t : Strand P} (h : t ∈ (m.setStrand st).strands) :
-    t = st ∨ t ∈ m.strands := by
-  have h' : t ∈ m.strands.map (fun x => if x.id == st.id then st else x) := h
-  obtain ⟨y, hy, e⟩ := List.mem_map.mp h'
-  split at e
-  · exact .inl e.symm
-  · subst e
-    exact .inr hy
-
 theorem PendingApart.set {m : Machine P} {st : Strand P} (h : PendingApart m)
     (hs : ∀ e ∈ st.pending, e.apart) : PendingApart (m.setStrand st) := by
   intro t ht
-  rcases mem_setStrand ht with rfl | ht
+  rcases StepWalk.setStrand_mem ht with rfl | ht
   · exact hs
   · exact h t ht
 

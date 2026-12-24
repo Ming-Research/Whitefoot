@@ -598,13 +598,9 @@ theorem drop_active {s : Store} (ha : Active s) (a : ActId) : Active (s.dropActi
     exact List.mem_filter.mpr ⟨ha _ _ _ hh, hk⟩
   · cases hh
 
-theorem no_handles {v : Owned} (h : v.releaseWork = false) : v.handles = [] := by
-  simp [Owned.releaseWork] at h
-  exact h.1
-
 theorem no_held_handles {h : Held} (hn : h.releaseWork = false) : h.handleList = [] := by
   cases h with
-  | owned v => exact no_handles hn
+  | owned v => exact Owned.handles_nil_of_releaseWork hn
   | ref | range => rfl
 
 private theorem filter_handles (a : ActId) (xs : List (Root × Held))

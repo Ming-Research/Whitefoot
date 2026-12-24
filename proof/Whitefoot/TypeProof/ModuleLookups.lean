@@ -28,20 +28,6 @@ open EntryChange (SameGraphData RecordReads PathReads)
 
 /-! ## Lists -/
 
-private theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {l : List (α × β)} {a : α} {b : β}
-    (h : l.lookup a = some b) : (a, b) ∈ l := by
-  induction l with
-  | nil => simp [List.lookup] at h
-  | cons e l ih =>
-    obtain ⟨k, c⟩ := e
-    cases hk : a == k
-    · simp only [List.lookup, hk] at h
-      exact List.mem_cons_of_mem _ (ih h)
-    · simp only [List.lookup, hk, Option.some.injEq] at h
-      subst h
-      rw [beq_iff_eq.mp hk]
-      exact List.mem_cons_self
-
 private theorem lookup_isSome {α β : Type} [BEq α] [LawfulBEq α] {l : List (α × β)} {a : α} {b : β}
     (h : (a, b) ∈ l) : ∃ c, l.lookup a = some c := by
   induction l with
@@ -61,7 +47,7 @@ private theorem lookup_hits {L : List (FileId × RecordView)} {a : FileId → Op
     (hall : ∀ e ∈ L, a e.1 = some e.2) {x : FileId}
     (listed : ∀ r, a x = some r → (x, r) ∈ L) : L.lookup x = a x := by
   cases h : L.lookup x with
-  | some r => exact (hall _ (lookup_mem h)).symm
+  | some r => exact (hall _ (Modules.Selection.lookup_mem h)).symm
   | none =>
     cases hx : a x with
     | none => rfl
@@ -78,7 +64,7 @@ private theorem keyed {k : FileId} {o : Option RecordView} {e : FileId × Record
     cases h
     exact ⟨rfl, rfl⟩
 
-private theorem mem_insertBy {α : Type} {lt : α → α → Bool} {x y : α} :
+theorem mem_insertBy {α : Type} {lt : α → α → Bool} {x y : α} :
     ∀ {ys : List α}, x ∈ Modules.insertBy lt y ys → x = y ∨ x ∈ ys
   | [], h => by simpa [Modules.insertBy] using h
   | z :: zs, h => by
@@ -93,7 +79,7 @@ private theorem mem_insertBy {α : Type} {lt : α → α → Bool} {x y : α} :
       · exact .inl h
       · exact .inr h
 
-private theorem mem_sortBy {α : Type} {lt : α → α → Bool} {x : α} :
+theorem mem_sortBy {α : Type} {lt : α → α → Bool} {x : α} :
     ∀ {l : List α}, x ∈ Modules.sortBy lt l → x ∈ l
   | [], h => by simp [Modules.sortBy] at h
   | y :: ys, h => by
@@ -102,7 +88,7 @@ private theorem mem_sortBy {α : Type} {lt : α → α → Bool} {x : α} :
     · exact h ▸ List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_sortBy (l := ys) h)
 
-private theorem flatMap_nil {α β : Type} {l : List α} {f : α → List β} (h : ∀ a ∈ l, f a = []) :
+theorem flatMap_nil {α β : Type} {l : List α} {f : α → List β} (h : ∀ a ∈ l, f a = []) :
     l.flatMap f = [] := by
   induction l with
   | nil => rfl
@@ -118,24 +104,11 @@ private theorem filter_nil_mem {α : Type} {P : α → Bool} {l : List α} {x : 
     rw [h] at mem
     cases mem
 
-private theorem filter_flatMap {α β : Type} (l : List α) (g : α → List β) (P : β → Bool) :
+theorem filter_flatMap {α β : Type} (l : List α) (g : α → List β) (P : β → Bool) :
     (l.flatMap g).filter P = l.flatMap fun a => (g a).filter P := by
   induction l with
   | nil => rfl
   | cons a l ih => simp only [List.flatMap_cons, List.filter_append, ih]
-
-private theorem filter_length {α : Type} (P : α → Bool) : ∀ l : List α, (l.filter P).length ≤ l.length
-  | [] => by simp
-  | a :: l => by
-    have := filter_length P l
-    cases h : P a <;> simp [h] <;> omega
-
-private theorem filterMap_length {α β : Type} (f : α → Option β) :
-    ∀ l : List α, (l.filterMap f).length ≤ l.length
-  | [] => by simp
-  | a :: l => by
-    have := filterMap_length f l
-    cases h : f a <;> simp [h] <;> omega
 
 /-- The first element satisfying `Q` lies in a prefix that holds one. -/
 private theorem find_prefix {α : Type} {Q : α → Bool} :
@@ -218,7 +191,7 @@ theorem decls_read {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {x : 
   cases h : (read p m).program.records.lookup x with
   | none => rfl
   | some r =>
-    have e : hit p x = some r := entries_hit p m (x, r) (lookup_mem h)
+    have e : hit p x = some r := entries_hit p m (x, r) (Modules.Selection.lookup_mem h)
     rw [hit_eq hs] at e
     unfold Modules.Program.view at he
     rw [e] at he
@@ -447,7 +420,7 @@ private theorem listed_length : ∀ (gs : List (DirId × Modules.GraphRecord)) (
   | [], acc => by simp
   | g :: gs, acc => by
     have h := listed_length gs (acc + g.2.rows.length)
-    have r : (registeredIn g.2).length ≤ g.2.rows.length := filterMap_length _ _
+    have r : (registeredIn g.2).length ≤ g.2.rows.length := List.length_filterMap_le _ _
     simp only [List.flatMap_cons, List.length_append, List.length_map, List.map_cons,
       List.foldl_cons]
     omega
@@ -460,7 +433,7 @@ theorem listed_of {x : ModId} (hx : x.path ∈ registeredIn (p.graphAt x.pkg)) :
     simp [registeredIn] at hx
   | some g =>
     rw [h] at hx
-    exact List.mem_flatMap.mpr ⟨(x.pkg, g), lookup_mem h, List.mem_map.mpr ⟨x.path, hx, rfl⟩⟩
+    exact List.mem_flatMap.mpr ⟨(x.pkg, g), Modules.Selection.lookup_mem h, List.mem_map.mpr ⟨x.path, hx, rfl⟩⟩
 
 theorem closure_step (m : ModId) : closureScope p m =
     reachLoop p ((p.graphs.map fun g => g.2.rows.length).foldl (· + ·) 0 + 1)
@@ -510,7 +483,7 @@ theorem closure_closed (T : List ModId) (closed : ∀ x ∈ T, ∀ y ∈ p.deps 
   rw [Nat.add_zero] at total
   exact closure_of p ((listedModules p).filter fun x => T.contains x)
     (fun x hx y hy => inS y (closed x (ofS x hx) y hy)) (inS m hm)
-    (Nat.le_trans (filter_length _ _) total)
+    (Nat.le_trans (List.length_filter_le _ _) total)
 
 end closure
 
@@ -726,20 +699,6 @@ theorem mem_moduleDecls {q : Modules.Program} {n : ModId} {f : FileId} {d : Decl
   cases e
   exact ⟨hg, hd'⟩
 
-/-- The one interface record of a module other than the bundle's. -/
-theorem iface_of {q : Modules.Program} {n : ModId} {f : FileId} (hb : q.isBundleModule n = false)
-    (hf : f ∈ q.recordsOf n) (hi : isInterface f = true) : f = n.interfaceFile := by
-  unfold Modules.Program.recordsOf at hf
-  simp only [hb, Bool.false_eq_true, ↓reduceIte] at hf
-  rcases List.mem_append.mp hf with hf | hf
-  · split at hf
-    · exact List.mem_singleton.mp hf
-    · cases hf
-  · obtain ⟨s, _, rfl⟩ := List.mem_map.mp hf
-    have e : s = "module.wfm" := by simpa [Modules.isInterface] using hi
-    subst e
-    rfl
-
 /-- A listed interface record comes first. -/
 theorem recordsOf_head {q : Modules.Program} {n : ModId} (hb : q.isBundleModule n = false)
     (hf : n.interfaceFile ∈ q.recordsOf n) : ∃ rest, q.recordsOf n = n.interfaceFile :: rest := by
@@ -782,7 +741,7 @@ theorem iface_declsEq {q p : Modules.Program} (g : SameGraphData q p) {n : ModId
   cases hi : isInterface f
   · rfl
   · simp only [↓reduceIte]
-    rw [iface_of hb hf hi, hv]
+    rw [Resolution.interface_file hb hf hi, hv]
 
 theorem iface_source {q p : Modules.Program} (g : SameGraphData q p) {n : ModId} (hb : p.isBundleModule n = false)
     (hv : q.view n.interfaceFile = p.view n.interfaceFile) {d : DeclView}
@@ -855,9 +814,6 @@ theorem self_decls {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (hreg
 
 /-! ## A qualified use that admits no module domain -/
 
-private theorem domain_eq {a b : Modules.Domain} (h : (a == b) = true) : a = b := by
-  cases a <;> cases b <;> first | rfl | contradiction
-
 theorem resolved_decl {pr : Modules.Params} {p : Modules.Program} {m : ModId} {f : FileId}
     {md : Modules.Domain} {q : Modules.Path} {t : Modules.Target} (hr : q.root ≠ .here)
     (h : Modules.resolvePath pr p m f md q = some t) : ∃ r d, t = .decl r d ∧ d.kind.domain = md := by
@@ -876,7 +832,7 @@ theorem resolved_decl {pr : Modules.Params} {p : Modules.Program} {m : ModId} {f
     unfold Modules.lookupIn at hl
     have hp := List.find?_some hl
     simp only [Bool.and_eq_true] at hp
-    exact domain_eq hp.2
+    exact Modules.domain_eq hp.2
 
 private theorem not_admitted {admits : List DeclClass} {c : DeclClass} {uc : UseClass}
     (h : (admits.any fun c => c.useClass == uc) = false) (hc : c.useClass = uc) :
@@ -1136,7 +1092,7 @@ theorem retained_path_reads {p : Modules.Program} (hs : SourceFormat p) {m : Mod
   · have hbn := sp.plain n hn
     rw [iface_decls hbn] at hd
     have hi : isInterface f = true := (List.mem_filter.mp hd).2
-    have hfe : f = n.interfaceFile := iface_of hbn (mem_moduleDecls (List.mem_filter.mp hd).1).1 hi
+    have hfe : f = n.interfaceFile := Resolution.interface_file hbn (mem_moduleDecls (List.mem_filter.mp hd).1).1 hi
     subst hfe
     exact ⟨g, ⟨view_read hs (.inr ⟨n, hn, rfl⟩), fun h => absurd h (by simp [hi, hbn])⟩,
       fun _ _ x _ _ hmay hne => sp.deps n hn x (dep_of hmay hne)⟩
@@ -1212,7 +1168,7 @@ theorem located_kept {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (sp
       rw [iface_decls hb] at hd
       have hi : isInterface f = true := (List.mem_filter.mp hd).2
       have hf := (mem_moduleDecls (List.mem_filter.mp hd).1).1
-      have hfe : f = n.interfaceFile := iface_of hb hf hi
+      have hfe : f = n.interfaceFile := Resolution.interface_file hb hf hi
       subst hfe
       have hvis : a ∈ (p.view n.interfaceFile).decls := by
         simpa [Modules.visibleDecls, hi, hb] using seen
@@ -1358,7 +1314,7 @@ theorem lookups_of {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
       have hi : isInterface f = true := by
         rw [iface_decls hbn] at hd
         exact (List.mem_filter.mp hd).2
-      have hfe : f = n.interfaceFile := iface_of hbn (mem_moduleDecls hmd).1 hi
+      have hfe : f = n.interfaceFile := Resolution.interface_file hbn (mem_moduleDecls hmd).1 hi
       subst hfe
       have r := retained_path_reads hs sp (n := n) (f := n.interfaceFile) (d := d) (.inr ⟨hn, hd⟩)
       exact ⟨g.mayNameEq n, fun a ha => r.aliasTargetEq ha, iface_source g hbn (foreign n hn) hmd,
@@ -1368,6 +1324,31 @@ theorem lookups_of {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
 theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u : BoundUnit}
     (hc : Checked pr l3 p u) {m : ModId} (hm : m ∈ p.unitModules) : Lookups pr l3 p m :=
   lookups_of hc.source hm
+
+theorem filterMap_congr_mem {α β : Type} {F G : α → Option β} :
+    ∀ {l : List α}, (∀ x ∈ l, F x = G x) → l.filterMap F = l.filterMap G
+  | [], _ => rfl
+  | x :: xs, h => by
+    rw [List.filterMap_cons, List.filterMap_cons, h x List.mem_cons_self,
+      filterMap_congr_mem fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
+theorem flatMap_congr_mem {α β : Type} {F G : α → List β} :
+    ∀ {l : List α}, (∀ x ∈ l, F x = G x) → l.flatMap F = l.flatMap G
+  | [], _ => rfl
+  | x :: xs, h => by
+    rw [List.flatMap_cons, List.flatMap_cons, h x List.mem_cons_self,
+      flatMap_congr_mem fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
+/-- A record of a module other than the bundle's lies in the module's directory. -/
+theorem recordsOf_dir {p : Modules.Program} {m : ModId} (lib : p.isBundleModule m = false) {f : FileId}
+    (hf : f ∈ p.recordsOf m) : f.1 = m.dir := by
+  simp only [Modules.Program.recordsOf, lib, Bool.false_eq_true, ↓reduceIte] at hf
+  rcases List.mem_append.mp hf with hf | hf
+  · split at hf
+    · rw [List.mem_singleton.mp hf]; rfl
+    · cases hf
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hf
+    rfl
 
 end Kernel.L3.ModuleInput
 

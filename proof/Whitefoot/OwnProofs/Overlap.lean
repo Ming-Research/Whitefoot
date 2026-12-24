@@ -204,12 +204,6 @@ theorem windowPartsSound : WindowPartsSound := by
 
 /-! ## Places, covers and overlap on the machine -/
 
-theorem ov_covers_iff {p q : Place} : p.covers q = true ↔ q.root = p.root ∧ p.path <+: q.path := by
-  simp [Place.covers, List.isPrefixOf_iff_prefix]
-
-theorem ov_covers_refl (p : Place) : p.covers p = true :=
-  ov_covers_iff.mpr ⟨rfl, ⟨[], List.append_nil _⟩⟩
-
 /-- Two places that cover each other are the same place. -/
 theorem covers_antisymm {a b : Place} (hab : a.covers b = true) (hba : b.covers a = true) : a = b := by
   obtain ⟨r1, p1⟩ := ov_covers_iff.mp hab
@@ -368,22 +362,8 @@ theorem ov_mem_drop_take : ∀ (es : List Place) (lo m : Nat) (x : Place), x ∈
     obtain ⟨k, h₁, h₂, hx⟩ := ov_mem_drop_take es lo m x h
     exact ⟨k + 1, by omega, by omega, by simpa using hx⟩
 
-theorem ov_nodup_map_on {α β : Type} (f : α → β) (l : List α)
-    (hf : ∀ x ∈ l, ∀ y ∈ l, f x = f y → x = y) (hl : l.Nodup) : (l.map f).Nodup := by
-  induction l with
-  | nil => exact List.Pairwise.nil
-  | cons a l ih =>
-    rw [List.nodup_cons] at hl
-    rw [List.map_cons, List.nodup_cons]
-    refine ⟨fun hm => ?_, ih (fun x hx y hy => hf x (List.mem_cons.mpr (.inr hx)) y
-      (List.mem_cons.mpr (.inr hy))) hl.2⟩
-    obtain ⟨x, hx, hfx⟩ := List.mem_map.mp hm
-    have := hf x (List.mem_cons.mpr (.inr hx)) a (List.mem_cons.mpr (.inl rfl)) hfx
-    subst this
-    exact hl.1 hx
-
 theorem ov_offsets_nodup (lo hi : Nat) : (offsets lo hi).Nodup :=
-  ov_nodup_map_on _ _ (fun _ _ _ _ h => Nat.add_right_cancel h) List.nodup_range
+  ov_nodup_map_on (fun _ _ _ _ h => Nat.add_right_cancel h) List.nodup_range
 
 theorem ov_partOffsets_nodup (w : WinPart) (n c : Nat) : (partOffsets w n c).Nodup := by
   cases w
@@ -1386,7 +1366,7 @@ theorem ov_slotPlaces_nodup {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
     (q : Place) (hh c : Nat) {offs : List Nat} (hlt : ∀ k ∈ offs, k < c) (hnd : offs.Nodup) :
     (slotPlaces (tc.subscript t) q hh c offs).Nodup := by
   unfold slotPlaces
-  refine ov_nodup_map_on _ _ (fun x hx y hy hxy => ?_) hnd
+  refine ov_nodup_map_on (fun x hx y hy hxy => ?_) hnd
   have hs : (tc.subscript t).slot hh c x = (tc.subscript t).slot hh c y := by
     have := congrArg Place.path hxy
     simpa [Place.below, Layout.slotPath] using this
@@ -3135,5 +3115,11 @@ theorem sameOrDisjointSound : SameOrDisjointSound := by
   · intro he
     simp only [equalOrDisjoint, Bool.and_eq_true] at he
     exact key (beq_iff_eq.mp he.1) he.2
+
+/-- A part of no reached step reaches none. -/
+theorem ovStep_foldl_none {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {st : Store} :
+    ∀ ss : List (StepR Ty), ss.foldl (ovStep tc val st) none = none
+  | [] => rfl
+  | _ :: ss => ovStep_foldl_none ss
 
 end Kernel

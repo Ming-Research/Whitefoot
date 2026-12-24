@@ -388,7 +388,7 @@ theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
     (res : R.result m st f = .ok store evs ctl) {y : Strand P} (hy : y ∈ m.strands) (ne : y.id ≠ st.id)
     {r : Root} (read : StrandLocal.Readable y.id y.holding r) : RootKept.Same r m.store store := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
-  have id : st.id = s := ExitOthers.strand_id running.2.2.1
+  have id : st.id = s := Lineage.foundId running.2.2.1
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
   have top : f ∈ st.frames := by
     rw [stack]
@@ -546,7 +546,7 @@ theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : L
   have prior := base (f :: younger) k older (by rw [split]; rfl) t opened o ho
   have ended : RootKept.Same (.state o) u (u.dropActivation f.act) :=
     RootKept.dropActivation_same _ _ fun _ h => nomatch h
-  rw [setStrand_store]
+  rw [Machine.setStrand_store]
   cases hd : f.dests with
   | nil =>
     simp only [hd, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, writePairs] at wrote
@@ -856,7 +856,7 @@ theorem pending_states (reach : R.Reached m) (live : m.ended = none)
       rw [Machine.dropActivation_strands, Machine.emit_strands] at h2
       refine ⟨⟨_, h2, rfl, rfl, rfl⟩, ?_⟩
       intro _ _ o _
-      rw [setStrand_store, Machine.dropActivation_store, Machine.emit_store]
+      rw [Machine.setStrand_store, Machine.dropActivation_store, Machine.emit_store]
       exact RootKept.dropActivation_same _ _ fun _ h => nomatch h
 
 /-- A step a strand owes keeps the fit of the states strands hold. -/

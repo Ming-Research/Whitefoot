@@ -29,14 +29,6 @@ theorem nodup_of_noRepeat : ∀ {l : List String}, noRepeat l = true → l.Nodup
     obtain ⟨h1, h2⟩ := noRepeat_cons h
     exact List.nodup_cons.2 ⟨h1, nodup_of_noRepeat h2⟩
 
-theorem filterMap_length_le {α β : Type} (g : α → Option β) : ∀ l : List α, (l.filterMap g).length ≤ l.length
-  | [] => Nat.le_refl _
-  | a :: l => by
-    have ih := filterMap_length_le g l
-    cases h : g a with
-    | none => simp only [List.filterMap_cons, h, List.length_cons]; omega
-    | some b => simp only [List.filterMap_cons, h, List.length_cons]; omega
-
 /-- A list of numbered values, each with the number of what it comes from,
 that leaves none out gives each number its value. -/
 theorem lookup_ends {α : Type} (g : Nat × α → Option (Nat × String)) (hg : ∀ q p, g q = some p → p.1 = q.1)
@@ -44,7 +36,7 @@ theorem lookup_ends {α : Type} (g : Nat × α → Option (Nat × String)) (hg :
       (∀ s', (i, s') ∈ l → s' = s) → ∃ e, g (i, s) = some (i, e) ∧ (l.filterMap g).lookup i = some e
   | [], _, h, _ => by cases h
   | q :: l, hl, hm, hu => by
-    have hle := filterMap_length_le g l
+    have hle := List.length_filterMap_le g l
     cases hq : g q with
     | none =>
       simp only [List.filterMap_cons, hq, List.length_cons] at hl

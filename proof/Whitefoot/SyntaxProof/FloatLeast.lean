@@ -389,13 +389,6 @@ theorem parse_tail {e : Exponent} (h : expOK e) : parseExp (tailText e) = some e
       have hn := not_dash (digits_cons.mp (whole_spec.mp h).1).1
       simp [tailText, sign, parseExp, hn, h]
 
-theorem text_chars (cs : List Char) : (charsText cs).toList = cs := by
-  suffices h : ∀ acc : String, (cs.foldl String.push acc).toList = acc.toList ++ cs by
-    simpa [charsText] using h ""
-  induction cs with
-  | nil => intro acc; simp
-  | cons c cs ih => intro acc; simp [List.foldl_cons, ih, String.toList_push]
-
 theorem suffix_facts {s : String} {f : FloatFmt} (h : floatFormat? s = some f) (a : List Char) :
     splitSuffix (a ++ '_' :: s.toList) = some (a, s) ∧ intSuffixes.find? (·.1 == s) = none := by
   have hs : s = "f32" ∨ s = "f64" := by
@@ -429,7 +422,7 @@ theorem shape_body {s : String} {f : FloatFmt} (h : floatFormat? s = some f) (a 
     numericShape (charsText (a ++ '_' :: s.toList)) = signedBody s a := by
   obtain ⟨hs, hi⟩ := suffix_facts h a
   unfold numericShape
-  rw [text_chars, hs]
+  rw [charsText_toList, hs]
   cases a with
   | nil => simp only [hi, h] <;> rfl
   | cons c cs =>
@@ -443,13 +436,6 @@ theorem shape_body {s : String} {f : FloatFmt} (h : floatFormat? s = some f) (a 
         simp [signedBody, hc]
       simp only [hi, h, hsigned]
       exact congrArg (fun p : Bool × List Char => body s p.1 p.2) sig
-
-theorem take_drop (p : Char → Bool) (ds : List Char) :
-    ds.takeWhile p ++ ds.drop (ds.takeWhile p).length = ds := by
-  have hd := List.takeWhile_append_dropWhile (p := p) (l := ds)
-  have h := congrArg (List.drop (ds.takeWhile p).length) hd
-  rw [List.drop_append_length] at h
-  rw [← h, hd]
 
 theorem read_body {s : String} {ds w r : List Char} {neg n : Bool} {e : Exponent}
     (h : body s n ds = some (.float neg w r e s)) :
@@ -471,8 +457,8 @@ theorem read_body {s : String} {ds w r : List Char} {neg n : Bool} {e : Exponent
           intro hz
           rw [List.length_eq_zero_iff.mp hz] at hn
           contradiction
-        · have a := take_drop (· != '.') ds
-          have b := take_drop Char.isDigit after
+        · have a := takeWhile_append_drop (· != '.') ds
+          have b := takeWhile_append_drop Char.isDigit after
           rw [hw] at a
           rw [htail] at b
           rw [b]

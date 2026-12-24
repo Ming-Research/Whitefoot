@@ -33,15 +33,6 @@ theorem found {m n : Machine P} {s : StrandId} {old new : Strand P}
   rw [h]
   exact Strands.strandAt_setL_self look (hold.trans id.symm)
 
-/-- A strand found by an identity has it. -/
-theorem foundId {m : Machine P} {s : StrandId} {st : Strand P} (look : m.strand? s = some st) :
-    st.id = s := by
-  have h₁ : m.strands.find? (·.id == s) = some st := look
-  simpa using List.find?_some h₁
-
-theorem commit_strand (m : Machine P) (e : List Effect) (s : StrandId) :
-    (commit m e).strand? s = m.strand? s := rfl
-
 /-! ## The controls -/
 
 section
@@ -62,7 +53,7 @@ theorem tail_strands {entry : P} {args : List (String × Held)} {rel : List (Pla
   split at h
   · cases h
   cases h
-  (rw [Strands.setStrand_strands, Strands.setCounts_strands, Machine.emit_strands]) <;> rfl
+  (rw [Strands.setStrand_strands, OwnStep.setCounts_strands, Machine.emit_strands]) <;> rfl
 
 /-- An overlap site whose members run in order puts their frames above
 the site's successor. -/
@@ -95,7 +86,7 @@ theorem hostNow_strands {fn : HostFn} {args : List Owned} {waits : Bool} {dest :
     · rename_i v' write
       cases h
       (rw [Strands.setStrand_strands, lifecycleWrite_strands write, writePairs_strands pairs,
-        Machine.emit_strands, Strands.setCounts_strands]) <;> rfl
+        Machine.emit_strands, OwnStep.setCounts_strands]) <;> rfl
     · cases h
 
 theorem input_strands {dest : Place} {next : P}
@@ -105,7 +96,7 @@ theorem input_strands {dest : Place} {next : P}
   split at h
   · rename_i v write
     cases h
-    (rw [Strands.setStrand_strands, Strands.setCounts_strands, lifecycleWrite_strands write]) <;> rfl
+    (rw [Strands.setStrand_strands, OwnStep.setCounts_strands, lifecycleWrite_strands write]) <;> rfl
   · cases h
 
 /-- A close goes on at its successor, owing what the end of the handle
@@ -337,7 +328,7 @@ theorem joining_strands [Code C P] {c : C} {env : Env} {s : StrandId} {st : Stra
     · rename_i m₄ h₄
       cases h
       (simp only [Strands.setStrand_strands, Machine.dropActivations, Machine.emit_strands,
-        Strands.joinResults_strands _ _ _ h₄, Strands.reduceCells_strands _ _ _ _ h₃, hp, hc]) <;> rfl
+        OwnStep.joinResults_strands _ h₄, Strands.reduceCells_strands _ _ _ _ h₃, hp, hc]) <;> rfl
     · cases h
   · cases h
 
@@ -453,11 +444,6 @@ theorem pendingNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : Stran
 
 /-! ## What the steps a strand owes leave of the origins and activations -/
 
-theorem emitOrigins (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).origins = m.origins := by
-  unfold Machine.emit
-  split <;> rfl
-
 theorem setObjOrigins (m : Machine P) (o : ObjId) (ob : Obj) : (m.setObj o ob).origins = m.origins := rfl
 
 theorem setObjStore (m : Machine P) (o : ObjId) (ob : Obj) : (m.setObj o ob).store = m.store := rfl
@@ -489,10 +475,10 @@ theorem endHandleMoves {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option 
       split at h
       · simp only [Except.ok.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact ⟨by simp only [emitOrigins, setObjOrigins], by simp only [Machine.emit_store, setObjStore]⟩
+        exact ⟨by simp only [Machine.emit_origins, setObjOrigins], by simp only [Machine.emit_store, setObjStore]⟩
       · simp only [Except.ok.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact ⟨by simp only [emitOrigins, setObjOrigins], by simp only [Machine.emit_store, setObjStore]⟩
+        exact ⟨by simp only [Machine.emit_origins, setObjOrigins], by simp only [Machine.emit_store, setObjStore]⟩
 
 theorem endHandlesMoves {s : StrandId} {os : List ObjId} {m n : Machine P} {qs : List Pending}
     (h : endHandles m s os = .ok (n, qs)) : n.origins = m.origins ∧ n.store.acts = m.store.acts := by
@@ -524,9 +510,9 @@ theorem releaseMoves {w : Owned → List ObjId} {m n : Machine P} {s : StrandId}
         [.access { kind := .consume, place := p }]).origins = m.origins ∧
         (({ m with store } : Machine P).emit s
         [.access { kind := .consume, place := p }]).store.acts = m.store.acts := by
-      refine ⟨by simp only [emitOrigins], ?_⟩
+      refine ⟨by simp only [Machine.emit_origins], ?_⟩
       simp only [Machine.emit_store]
-      exact FrameStep.put_acts put
+      exact Store.put_acts put
     cases value with
     | ref =>
       cases h
@@ -539,11 +525,11 @@ theorem releaseMoves {w : Owned → List ObjId} {m n : Machine P} {s : StrandId}
       refine ⟨o2.trans ?_, a2.trans ?_⟩
       · split
         · exact first.1
-        · exact (emitOrigins _ _ _).trans first.1
+        · exact (Machine.emit_origins _ _ _).trans first.1
       · split
         · exact first.2
         · simp only [Machine.emit_store]
-          exact FrameStep.put_acts put
+          exact Store.put_acts put
   · contradiction
 
 theorem endOfLifeMoves {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
@@ -559,7 +545,7 @@ theorem endOfLifeMoves {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option 
       · split at h
         · simp only [Except.ok.injEq, Prod.mk.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
-          exact ⟨by simp only [emitOrigins, setObjOrigins], by simp only [Machine.emit_store, setObjStore]⟩
+          exact ⟨by simp only [Machine.emit_origins, setObjOrigins], by simp only [Machine.emit_store, setObjStore]⟩
         · contradiction
       · split at h
         · contradiction
@@ -570,9 +556,9 @@ theorem endOfLifeMoves {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option 
             · next store put =>
               simp only [Except.ok.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
-              refine ⟨by simp only [emitOrigins, setObjOrigins], ?_⟩
+              refine ⟨by simp only [Machine.emit_origins, setObjOrigins], ?_⟩
               simp only [Machine.emit_store]
-              rw [FrameStep.put_acts put, FrameStep.setRoot_acts]
+              rw [Store.put_acts put, FrameStep.setRoot_acts]
               simp only [Machine.emit_store, setObjStore]
 
 /-- A step a strand owes keeps every origin's counts. -/
@@ -598,7 +584,7 @@ theorem pendingOrigins {m n : Machine P} {st : Strand P} {p : Pending} {e : List
     split at h
     · cases h
     · cases h
-      exact (setStrandOrigins _ _).trans ((dropOrigins _ _).trans (emitOrigins _ _ _))
+      exact (setStrandOrigins _ _).trans ((dropOrigins _ _).trans (Machine.emit_origins _ _ _))
 
 theorem pendingCounts {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
     (h : pendingStep m st p = .next n e) (o : StrandId) : n.counts o = m.counts o := by
@@ -634,6 +620,65 @@ theorem dropStepActs {m n : Machine P} {st : Strand P} {act : ActId} {e : List E
   · cases h
   · cases h
     rw [setStrandActs, dropActs, Machine.emit_store]
+
+/-- The successful checked row ends with a control that names no copies. -/
+theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
+    {pre evs : List RowEvent} {ctl : Control P}
+    (run : execRow r row.checkCopyNames s pre = .ok s' evs ctl) :
+    ctl.outsideCopies = true := by
+  induction row generalizing s pre with
+  | outside => cases run
+  | finish =>
+    simp only [Row.checkCopyNames] at run
+    split at run
+    · rename_i h
+      cases run
+      exact h
+    · cases run
+  | read p k ih | consume p k _ ih | claim p _ k ih =>
+    simp only [Row.checkCopyNames] at run
+    split at run
+    case isFalse => cases run
+    simp only [execRow] at run
+    repeat' first | exact ih _ run | split at run | cases run
+  | write p h next ih =>
+    simp only [Row.checkCopyNames] at run
+    split at run
+    case isFalse => cases run
+    simp only [execRow] at run
+    split at run
+    · exact ih run
+    · cases run
+
+theorem copyOutside (z : StrandId) (i : Nat) : (copyPlace (z, 0) i).outsideCopies = false := by
+  have h : (copyName i).startsWith copyPrefix = true := by
+    rw [copyName, String.startsWith_string_iff, String.toList_append]
+    exact ⟨_, rfl⟩
+  simp [copyPlace, Place.binding, Place.outsideCopies, h]
+
+theorem copyRootEq {x z : StrandId} {i j : Nat}
+    (h : (copyPlace (x, 0) i).root = (copyPlace (z, 0) j).root) : x = z ∧ i = j := by
+  obtain ⟨acts, names⟩ := Root.binding.inj h
+  exact ⟨(Prod.mk.inj acts).1, Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp names)⟩
+
+theorem rootsApart {p q : Place} (plain : p.outsideCopies = true) (copy : q.outsideCopies = false) :
+    p.root ≠ q.root := by
+  intro e
+  unfold Place.outsideCopies at plain copy
+  rw [e, copy] at plain
+  contradiction
+
+/-- A strand's steps alone under any filter are steps alone. -/
+theorem loosen [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P → Prop} {a d : Machine P}
+    (path : StepsAlone c env s inside a d) : StepsAlone c env s (fun _ => True) a d := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ _ move _ ih => exact .step _ _ _ trivial move ih
+
+theorem emit_objects (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).objects = m.objects := by
+  unfold Machine.emit
+  split <;> rfl
 
 end ReplaySteps
 end Kernel

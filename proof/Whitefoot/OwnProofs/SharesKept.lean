@@ -289,7 +289,7 @@ theorem protected_of_clear {q : Place} {v : Held} {ts : List Place} {name : Stri
             cases typed
         have base : RowKept.Protected q (c.below [Layout.slots]) := by
           refine RowKept.protect fun cover => ?_
-          rcases EntryOccupancy.cover_one cover with above | place
+          rcases RowHeldFit.covers_snoc cover with above | place
           · rw [away] at above; cases above
           · exact (untyped place).elim
         refine ⟨fun p mem => ?_, fun b' mem => ?_⟩
@@ -298,8 +298,8 @@ theorem protected_of_clear {q : Place} {v : Held} {ts : List Place} {name : Stri
           have split : c.below [Layout.slots, k] = (c.below [Layout.slots]).below [k] := by
             simp [Place.below]
           rw [split] at cover ⊢
-          rcases EntryOccupancy.cover_one cover with above | place
-          · rcases EntryOccupancy.cover_one above with above | place
+          rcases RowHeldFit.covers_snoc cover with above | place
+          · rcases RowHeldFit.covers_snoc above with above | place
             · rw [away] at above; cases above
             · exact (untyped place).elim
           · rw [place]
@@ -357,7 +357,7 @@ def HolderShared (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root �
 theorem frame_of_holders {a : AState Ty}
     (all : ∀ h ∈ a.holders, h.invalid = none → HolderShared tc val s rt b act G h)
     (apart : entryKeysApart s b act) : frameShared tc val s rt b act G a :=
-  ⟨shared_of_witnesses fun h mem valid => (all h mem valid).1, fun h mem valid => (all h mem valid).2, apart⟩
+  ⟨RowLastBinding.targetsShared_of_witnesses fun h mem valid => (all h mem valid).1, fun h mem valid => (all h mem valid).2, apart⟩
 
 theorem holder_of_frame {a : AState Ty} (shared : frameShared tc val s rt b act G a) (mem : h ∈ a.holders)
     (valid : h.invalid = none) : HolderShared tc val s rt b act G h :=
@@ -492,7 +492,7 @@ theorem HolderShared.put (shared : HolderShared tc val s rt b act G h) (law : La
   obtain ⟨z, start, _⟩ := reads_start wf reads
   refine KeySets.step_reads law (put_step wf put fixed typed) (RowKept.protect fun cover => ?_)
     ((rootSel_kept refs start).trans start.symm) reads
-  rcases EntryOccupancy.cover_one cover with above | place
+  rcases RowHeldFit.covers_snoc cover with above | place
   · rw [miss] at above
     cases above
   · rw [place]
@@ -534,8 +534,8 @@ theorem Idle.of_empty {act : ActId} (empty : noPreparedRefs u act = true) : Idle
   have ok := List.all_eq_true.mp empty _ (ov_root?_mem root)
   cases held with
   | owned v => rfl
-  | ref q _ => simp [Held.targets, Creation.argument_name] at ok
-  | range b es _ => simp [Held.targets, Creation.argument_name] at ok
+  | ref q _ => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
+  | range b es _ => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
 
 omit [Code C P] in
 theorem Idle.prepared (idle : Idle u g.act) : R.PreparedAt u frames g := by
@@ -732,7 +732,7 @@ theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some
   have mem : g ∈ o.frames := by rw [← stack]; exact mem'
   have memO : o ∈ m.strands := List.mem_of_find?_eq_some ho
   have ids : ∀ g ∈ o.frames, g.act.1 = t :=
-    fun g hg => (ExitHistory.frame_ids reach live memO g hg).trans (ExitOthers.strand_id ho)
+    fun g hg => (ExitHistory.frame_ids reach live memO g hg).trans (Lineage.foundId ho)
   have bindings : ∀ g ∈ o.frames, ∀ n, m'.store.root? (.binding g.act n) = m.store.root? (.binding g.act n) :=
     fun g hg _ => same _ (ids g hg)
   have types : R.rootTy o'.frames m'.store = R.rootTy o.frames m.store := by
@@ -788,7 +788,7 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
   rw [← act] at shared apart
   refine ⟨fn, k, b, a, TargetIdentities.renew k m'.store f'.act G, next, body, state, ?_, ?_, apart⟩
   · refine TargetIdentities.edge_shares reach.1.1 reach.1.2.1 body atNode edge left state carry wf layouts
-      fun y hy valid kept => shared_of_witnesses fun y' mem' _ => ?_
+      fun y hy valid kept => RowLastBinding.targetsShared_of_witnesses fun y' mem' _ => ?_
     rw [List.mem_singleton.mp mem']
     exact (shared a state y hy valid kept).1
   · intro x hx valid held root q hq
@@ -877,7 +877,7 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
   · exact fun x hx valid _ _ => located x hx valid
   · intro y hy _ _
     obtain ⟨held, ts, root, ht, qualified, targets, holds⟩ := first y hy
-    refine shared_of_witnesses fun y' hy' _ => ?_
+    refine RowLastBinding.targetsShared_of_witnesses fun y' hy' _ => ?_
     rw [List.mem_singleton.mp hy']
     refine ⟨⟨held, ts, .path ⟨.refParam y.name, []⟩⟩,
       ⟨root, ht, ?_, holds, qualified, plain _⟩, by simp [Loc.typedBelow, Loc.readsBelow]⟩
@@ -1044,14 +1044,6 @@ section Step
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
   {ctl : Control P}
-
-theorem live_of (hfrom : R.StepFrom m s st m') : m.ended = none := by
-  obtain ⟨_, _, hu⟩ := stepBy_next hfrom.2.2.2.1
-  exact (stepStrand_next_shape hu).1
-
-theorem running_of (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hfr : st.frames = f :: callers) : RunningFrame R.code R.env m s st f :=
-  ⟨hfrom.1.2.2.1, live_of hfrom, hfrom.2.2.1, hp, hm, callers, hfr⟩
 
 /-- The node a realized row runs, its states and what the step's checks say of
 it. -/
@@ -1227,7 +1219,7 @@ theorem row_unread (reach : R.Reached m) (agree : R.AllAgree m) (run : RunningFr
     StrandLocal.SameOn (StrandLocal.Readable t o.holding) m.store store := by
   have hs := run.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have id : st.id = s := ExitOthers.strand_id hs
+  have id : st.id = s := Lineage.foundId hs
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach run.2.1 mem f (by rw [hfr]; exact List.mem_cons_self)).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
@@ -1265,7 +1257,7 @@ theorem strand_after {X : Strand P} (strands : m'.strands = Strands.setL m.stran
 theorem own_strand (hfrom : R.StepFrom m s st m') {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s) : m'.strand? s = some X := by
   have eq := Strands.strandAt_setL_self (xs := m.strands) (st := X) (i := s) hfrom.2.2.1
-    ((ExitOthers.strand_id hfrom.2.2.1).trans id.symm)
+    ((Lineage.foundId hfrom.2.2.1).trans id.symm)
   rw [← strands] at eq
   exact eq
 
@@ -1279,7 +1271,7 @@ theorem allShare_step (hfrom : R.StepFrom m s st m') {X : Strand P}
   intro _ t o ho g mem
   rcases strand_after strands id ho with ⟨_, rfl⟩ | ⟨ne, before⟩
   · exact own g mem
-  · exact others_keep hfrom.1 hfrom.2.2.2.1 (live_of hfrom) hfrom.2.1 hfrom.2.2.2.2.1 before ho rfl wf
+  · exact others_keep hfrom.1 hfrom.2.2.2.1 (Realized.StepFrom.live hfrom) hfrom.2.1 hfrom.2.2.2.2.1 before ho rfl wf
       (unread t o ne before fun empty => by rw [empty] at mem; cases mem) g mem
 
 /-- A frame that waits before and after the step, in a stack of the same
@@ -1300,7 +1292,7 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     (stack : X.frames = { f with point := n } :: callers) (next : R.nodeOf n = some (fn, k))
     (edge : k ∈ node.succ ∨ node.back = some k) (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) : R.AllShare m' := by
   have reach := hfrom.1
-  have run := running_of hfrom hp hm hfr
+  have run := Realized.StepFrom.running hfrom hp hm hfr
   have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary (at'.unbegun other)
   have wf : rangesWellFormed m'.store = true := by rw [stored]; exact after.ranges
   have own : m'.strand? s = some X := own_strand hfrom strands id

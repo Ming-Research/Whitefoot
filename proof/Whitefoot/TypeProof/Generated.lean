@@ -209,12 +209,6 @@ theorem substituted_args (h : substituteList xs as' = some bs) :
           exact ⟨a, rfl, ey ▸ ha⟩
         | succ i => exact hpos i y hy
 
-theorem substituted_mem (h : substituteList xs as' = some bs) (hb : b ∈ bs) :
-    ∃ a ∈ as', substitute xs a = some b := by
-  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hb
-  obtain ⟨a, ha, hs⟩ := (substituted_args h).2 k b hk
-  exact ⟨a, List.mem_of_getElem? ha, hs⟩
-
 theorem subst_head {d : Head} (hs : substitute xs a = some (d.term bs)) :
     d.term bs ∈ xs ∨ ∃ zs, a = d.term zs ∧ substituteList xs zs = some bs := by
   cases a with
@@ -243,14 +237,14 @@ theorem origin {t : Argument} (hp : Subterm b t) {d : Head} {ys : List Argument}
   | nominal id l y t hy hp ih =>
     rcases subst_head (d := .nominal id) (bs := l) hs with hm | ⟨zs, rfl, hz⟩
     · exact Or.inl ⟨_, hm, ht ▸ Subterm.nominal id l y t hy hp⟩
-    obtain ⟨x, hx, he⟩ := substituted_mem hz hy
+    obtain ⟨x, hx, he⟩ := subst_member hz hy
     rcases ih ht he with h | ⟨ws, hw, hws⟩
     · exact Or.inl h
     · exact Or.inr ⟨ws, .nominal id zs x _ hx hw, hws⟩
   | function r l y t hy hp ih =>
     rcases subst_head (d := .function r) (bs := l) hs with hm | ⟨zs, rfl, hz⟩
     · exact Or.inl ⟨_, hm, ht ▸ Subterm.function r l y t hy hp⟩
-    obtain ⟨x, hx, he⟩ := substituted_mem hz hy
+    obtain ⟨x, hx, he⟩ := subst_member hz hy
     rcases ih ht he with h | ⟨ws, hw, hws⟩
     · exact Or.inl h
     · exact Or.inr ⟨ws, .function r zs x _ hx hw, hws⟩
@@ -328,9 +322,6 @@ theorem cycle_admitted (hcyc : WrittenCyclesStayInModule) (hf : Formed pr l3 p)
 def SelectedHead (p : Modules.Program) (d : Head) : Prop :=
   ∀ m n, d = .function (.decl m n) → m ∈ p.unitModules
 
-theorem func_of_beq {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
-  cases k <;> first | rfl | cases h
-
 theorem boundary_scope (hsel : SelectedHead p (.function r))
     (hb : boundaryScope pr l3 p r = some sc) : ScopeOf pr l3 p r sc := by
   cases r with
@@ -347,7 +338,7 @@ theorem boundary_scope (hsel : SelectedHead p (.function r))
       change (decl.name == n && decl.kind == .func) = true at ht
       obtain ⟨hn, hk⟩ := Bool.and_eq_true_iff.mp ht
       have eq : NameScope.of pr l3 p m f decl = sc := by simpa [he] using hb
-      exact ⟨m, hsel m n rfl, f, decl, hm, Or.inl (func_of_beq hk),
+      exact ⟨m, hsel m n rfl, f, decl, hm, Or.inl (Selection.func_of_beq hk),
         congrArg (DeclRef.decl m) (eq_of_beq hn).symm, eq.symm⟩
 
 theorem definition_scope (hsel : SelectedHead p (.function r))
@@ -371,7 +362,7 @@ theorem definition_scope (hsel : SelectedHead p (.function r))
     have hm : (file, d) ∈ moduleDecls p n :=
       List.mem_flatMap.mpr ⟨file, (List.mem_filter.mp hfile).1,
         List.mem_map.mpr ⟨d, List.mem_of_find?_eq_some hfind, rfl⟩⟩
-    exact ⟨n, hsel n name rfl, file, d, hm, Or.inl (func_of_beq ht.2.1),
+    exact ⟨n, hsel n name rfl, file, d, hm, Or.inl (Selection.func_of_beq ht.2.1),
       congrArg (DeclRef.decl n) (eq_of_beq ht.1).symm, he⟩
 
 /-! ## A finite supply of roots -/

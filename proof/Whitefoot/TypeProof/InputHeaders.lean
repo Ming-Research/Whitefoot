@@ -102,7 +102,7 @@ theorem view_sub (S : SourceFormat p) {f : FileId} {d : DeclView}
 theorem decls_sub (S : SourceFormat p) {k : ModId} {x : FileId × DeclView}
     (h : x ∈ moduleDecls (read p m).program k) : x ∈ moduleDecls p k := by
   obtain ⟨g, d⟩ := x
-  obtain ⟨hg, hd⟩ := decls_file h
+  obtain ⟨hg, hd⟩ := mem_moduleDecls h
   rw [(readData p m).recordsOfEq k] at hg
   exact List.mem_flatMap.mpr ⟨g, hg, List.mem_map.mpr ⟨d, view_sub S hd, rfl⟩⟩
 

@@ -972,6 +972,13 @@ theorem source {src : StepSource} (w : StepWalk c env src.concerns R) (hw : Host
     · exact w.termination hw h ok
     · cases ok
 
+theorem setStrand_mem {m : Machine P} {st y : Strand P} (h : y ∈ (m.setStrand st).strands) :
+    y = st ∨ y ∈ m.strands := by
+  obtain ⟨z, hz, e⟩ := List.mem_map.mp h
+  split at e
+  · exact .inl e.symm
+  · exact .inr (e ▸ hz)
+
 end StepWalk
 
 end Kernel

@@ -100,7 +100,7 @@ theorem routed_transfer {σ : StateSetting} {f g : RelFrame σ.toRelSetting} {re
     cases this
   | some u =>
     rw [RelSubst.img_some hl]
-    obtain ⟨b, hb, hbe⟩ := List.mem_map.1 (mem_of_lookup _ hl)
+    obtain ⟨b, hb, hbe⟩ := List.mem_map.1 (RelSubst.mem_of_lookup hl)
     simp only [Prod.mk.injEq] at hbe
     obtain ⟨hby, rfl⟩ := hbe
     obtain ⟨fe, hfe, hfo⟩ := hall b hb

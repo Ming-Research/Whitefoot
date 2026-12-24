@@ -268,7 +268,7 @@ theorem Safe.counts (h : Safe m) (z : StrandId) (k : Counts)
     simp [eq] at this
   · intro i v hi
     apply Nat.lt_of_lt_of_le (h.bound i v hi)
-    rw [counts_ite]
+    rw [Lineage.countsSet]
     split
     · rename_i eq
       rw [eq]

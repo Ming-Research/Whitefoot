@@ -99,7 +99,7 @@ theorem tracePrefix (reach : Reaches c env (Machine.start c) m) (path : Reaches 
     (Or.inl rfl)) reach).1
   exact tracePrefixFrom law ok path
 
-private theorem eventsAppend {m n v : Machine P} (h1 : m.trace.toList <+: n.trace.toList)
+theorem eventsAppend {m n v : Machine P} (h1 : m.trace.toList <+: n.trace.toList)
     (h2 : n.trace.toList <+: v.trace.toList) :
     stepEvents m v = stepEvents m n ++ stepEvents n v := by
   obtain ⟨xs, ex⟩ := h1

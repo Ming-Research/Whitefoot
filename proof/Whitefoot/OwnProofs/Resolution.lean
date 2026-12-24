@@ -817,7 +817,7 @@ theorem extend_prefix (rest : List (StepR Ty)) {x walk y : Sel}
   | cons s ss ih =>
     simp only [List.foldl_cons, ovStep, Option.bind_some] at hr ⊢
     cases h : selStep tc v store x s with
-    | none => rw [h, ov_none] at hr; contradiction
+    | none => rw [h, ovStep_foldl_none] at hr; contradiction
     | some u =>
       obtain ⟨z, hz, pre⟩ := selStep_prefix hp h
       rw [h] at hr

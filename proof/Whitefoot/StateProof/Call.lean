@@ -101,9 +101,6 @@ clause the return frame holds then holds over the state's values
 (`ReadMapMeans`), so the facts the continuation adds hold
 (`coversUnder_callContinuation`). -/
 
-theorem value?_held (r r' : Root) (h : Held) : Cursor.value? (.held r h) = Cursor.value? (.held r' h) := by
-  cases h <;> rfl
-
 /-- Two frames with no bound variable that hold one value of one type at two
 names give the same variant test of those names. -/
 theorem isV_name_same {τ : RelSetting} {f g : RelFrame τ} {x y : String} {e e' : RootEntry τ}
@@ -118,7 +115,7 @@ theorem isV_name_same {τ : RelSetting} {f g : RelFrame τ} {x y : String} {e e'
   show RelSubst.isVOf τ neg vr (.held e.root e.held, e.ty, false) =
     RelSubst.isVOf τ neg vr (.held e'.root e'.held, e'.ty, false)
   unfold RelSubst.isVOf
-  rw [hh, ht, value?_held e'.root e.root e.held]
+  rw [hh, ht, RelSubst.held_value e'.root e.root e.held]
 
 theorem returnFrame_lookup_result (σ : StateSetting) (params : List (RootEntry σ.toRelSetting))
     (result : RootEntry σ.toRelSetting) (before after : Store) (history : σ.History) :
@@ -258,4 +255,23 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
   exact hcontent
 
 end StateProof
+theorem has_eq_of_node? {st T : State σ} {x : String} (h : T.node? x = st.node? x) : T.has x = st.has x := by
+  unfold State.has
+  rw [h]
+
+theorem lookup_of_unique {β : Type} {k : String} {b : β} :
+    ∀ (l : List (String × β)), (k, b) ∈ l → (∀ e ∈ l, e.1 = k → e.2 = b) → l.lookup k = some b
+  | [], h, _ => by simp at h
+  | (k', b') :: l, h, hu => by
+    rw [List.lookup_cons]
+    cases hk : k == k' with
+    | true =>
+      have hb : b' = b := hu (k', b') List.mem_cons_self (beq_iff_eq.1 hk).symm
+      rw [hb]
+    | false =>
+      rcases List.mem_cons.1 h with h | h
+      · rw [(Prod.mk.inj h).1] at hk
+        simp at hk
+      · exact lookup_of_unique l h (fun e he => hu e (List.mem_cons_of_mem _ he))
+
 end Kernel

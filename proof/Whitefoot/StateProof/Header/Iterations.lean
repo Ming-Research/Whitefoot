@@ -179,7 +179,7 @@ theorem versions_roots (entering : State σ) (h : HeaderInfo) : ∀ (l : List St
         · exact h1 hm
       · exact Or.inr ⟨List.mem_cons_of_mem _ h1, h2⟩
     | some ev =>
-      have hhas : st.has ev = true := hroots (r, ev) (mem_of_lookup _ hr)
+      have hhas : st.has ev = true := hroots (r, ev) (RelSubst.mem_of_lookup hr)
       obtain ⟨ty, hty⟩ := tyOf_of_has hhas
       have hnew : st.has (versionName h r) = false := hfresh r List.mem_cons_self
       have hs : versionStep entering h st r =
@@ -242,7 +242,7 @@ theorem versions_roots (entering : State σ) (h : HeaderInfo) : ∀ (l : List St
           rw [hs, setRoot_rootVer_ne _ _ hne, addNode_rootVer] at h2
           exact h2
         have h3' : st.tyOf ev' = some ty' := by
-          rw [hs, setRoot_tyOf, addNode_tyOf_ne _ _ _ _ (hold ev' (hroots _ (mem_of_lookup _ h2')))] at h3
+          rw [hs, setRoot_tyOf, addNode_tyOf_ne _ _ _ _ (hold ev' (hroots _ (RelSubst.mem_of_lookup h2')))] at h3
           exact h3
         exact Or.inr ⟨List.mem_cons_of_mem _ h1, ev', ty', h2', h3', h4, h5⟩
 
@@ -347,7 +347,7 @@ theorem headerParts_of (hl : StateLaws σ) {entering : State σ} {h : HeaderInfo
       | some ty =>
         rw [h2, h3] at h1
         simp only [Bool.and_eq_true] at h1
-        refine ⟨ver', mem_of_lookup _ h2, ?_⟩
+        refine ⟨ver', RelSubst.mem_of_lookup h2, ?_⟩
         cases h4 : s.tyOf ver' with
         | none => rw [h4] at h1; cases h1.2
         | some ty' =>
@@ -359,7 +359,7 @@ theorem headerParts_of (hl : StateLaws σ) {entering : State σ} {h : HeaderInfo
     have h2 := List.all_eq_true.1 h1 x hx
     simp only [Bool.and_eq_true] at h2
     obtain ⟨ver, h3⟩ := Option.isSome_iff_exists.1 h2.1.1
-    refine ⟨⟨ver, mem_of_lookup _ h3⟩, Option.isNone_iff_eq_none.1 h2.1.2, fun s hs => ?_⟩
+    refine ⟨⟨ver, RelSubst.mem_of_lookup h3⟩, Option.isNone_iff_eq_none.1 h2.1.2, fun s hs => ?_⟩
     have h4 := List.all_eq_true.1 h2.2 s hs
     cases h5 : entering.tyOf (entryVerName x) with
     | none =>
@@ -743,7 +743,7 @@ theorem formal?_known {st : State σ} (hw : st.WellFormed = true) (r : String) :
     cases hl : st.known.lookup r with
     | none => rfl
     | some d =>
-      have hm := mem_of_lookup _ hl
+      have hm := RelSubst.mem_of_lookup hl
       have hu : st.names.any (·.2 == r) = false := ((Extend.wellFormed_iff.1 hw).known _ hm).unnamed
       rw [hu, Bool.or_false, List.isEmpty_iff] at hc
       rw [hc] at hm
@@ -1009,7 +1009,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
           (headerSummaries entering h).nodes)) := by
     rcases root_cases hw hparts hr hs with ⟨h1, h2⟩ | ⟨h1, ev, ty, h2, h3, h4, h5⟩
     · exact ⟨r.2, h1, Or.inl ⟨rfl, h2⟩⟩
-    · exact ⟨ev, mem_of_lookup _ h2, Or.inr ⟨h4, h1, h2, ty, h3, h5⟩⟩
+    · exact ⟨ev, RelSubst.mem_of_lookup h2, Or.inr ⟨h4, h1, h2, ty, h3, h5⟩⟩
   have hevHas : entering.has ev = true := has_of_isVer ((Extend.wellFormed_iff.1 hw).rootsVer _ hev)
   obtain ⟨ty, hty⟩ := tyOf_of_has hevHas
   obtain ⟨p, hp, hag⟩ := F.covers.2.2.2.1 (r.1, ev) hev

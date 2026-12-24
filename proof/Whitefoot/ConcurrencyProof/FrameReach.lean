@@ -125,7 +125,7 @@ theorem setRoot (s : Store) (r : Root) (w : Option Held)
 
 theorem put {w : Option Held} (eq : s.put p w = some t)
     (ok : ∀ v, w = some v → v.places ≠ [] → V v) : Quiet V s t :=
-  ⟨FrameStep.put_acts eq, fun _ h found ne =>
+  ⟨Store.put_acts eq, fun _ h found ne =>
     (put_root eq found ne).imp_right fun ⟨_, e, _⟩ => ok h e ne⟩
 
 theorem ofWrite (ok : lifecycleWrite m y hs p v = .ok n) : Quiet (· = v) m.store n.store := by
@@ -625,13 +625,13 @@ theorem startNext_counts (m : Machine P) (s o : StrandId) (site : Nat) (cells : 
       if y = o then { m.counts o with started := (m.counts o).started + 1 } else m.counts y := by
   unfold startNext
   rw [StepWalk.counts_emit]
-  exact FrameStep.counts_ite _ _ _ _
+  exact Lineage.countsSet _ _ _ _
 
 theorem inOrderNext_counts (m : Machine P) (o : StrandId) (site i : Nat)
     (args : List (String × Held)) (y : StrandId) :
     (inOrderNext m o site i args).counts y =
       if y = o then { m.counts o with started := (m.counts o).started + 1 } else m.counts y :=
-  FrameStep.counts_ite _ _ _ _
+  Lineage.countsSet _ _ _ _
 
 theorem notReserved (m : Machine P) (o : StrandId) : ¬ Reserved m (o ++ [(m.counts o).started]) :=
   fun h => Nat.lt_irrefl _ (h o _ (List.prefix_refl _))
@@ -867,10 +867,6 @@ theorem keyed (w : Ready m m1 x f fs) : keys x = (f.act, f.children) :: fs.map k
   simp only [keys, w.frames]
   rfl
 
-theorem redirected (x : Strand P) : x.reach.redirect = x.redirect := by
-  unfold Strand.reach
-  split <;> rfl
-
 theorem reserved (w : Ready m m1 x f fs) : Reserved m f.origin :=
   w.inv.frames x w.mem f (by rw [w.frames]; exact List.mem_cons_self)
 
@@ -1058,7 +1054,7 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
   have started : ∀ y, (m1'.counts y).started = (m.counts y).started := by
     intro y
     show ((m1.setCounts _ _).counts y).started = _
-    rw [FrameStep.counts_ite, ← w.counts y]
+    rw [Lineage.countsSet, ← w.counts y]
     split
     · rename_i e
       rw [e]
@@ -1077,7 +1073,7 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
     have born' : ∀ z ∈ B, Born m x.redirect z := by
       intro z hz
       have b := born z hz
-      rw [redirected] at b
+      rw [Lineage.reachRedirect] at b
       exact { b with fresh := fun r => b.fresh (back _ r) }
     refine ⟨_, [], [], B, Moved.set w.inv w.mem
       (X := { x with
@@ -1279,7 +1275,7 @@ theorem control (w : Ready m m1 x f fs)
         steps := x.steps + 1
         frames := { f with point := next, children := f.children ++ [S.id] } :: fs })
       (by
-        rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
+        rw [Strands.setStrand_strands, Machine.emit_strands, OwnStep.setCounts_strands]
         show setL (m1.strands ++ [S]) _ = _
         rw [w.strands]) (fun z hz => (born z hz).fresh)
       (.link w.mode w.pending w.keyed rfl w.pending (fun z hz => .inl (List.mem_append_left _ hz)) ?_
@@ -1447,7 +1443,7 @@ theorem control (w : Ready m m1 x f fs)
         refine w.quiet (X := { x with
             steps := x.steps + 1
             mode := .host (m1.counts f.origin).hostCalls dest writes next none })
-          (by rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) rfl rfl w.live
+          (by rw [Strands.setStrand_strands, Machine.emit_strands, OwnStep.setCounts_strands]) rfl rfl w.live
           ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl rfl dropsNil (fun org => org) ?_
         show Still m1.store (Machine.emit _ _ _).store
         rw [Machine.emit_store]
@@ -1467,7 +1463,7 @@ theorem control (w : Ready m m1 x f fs)
           refine w.settle (X := { x with steps := x.steps + 1, frames := { f with point := next } :: fs })
             (by
               rw [Strands.setStrand_strands, lifecycleWrite_strands hw, writePairs_strands hp,
-                Machine.emit_strands, Strands.setCounts_strands]) rfl rfl w.live w.runs rfl (goes next) dropsNil
+                Machine.emit_strands, OwnStep.setCounts_strands]) rfl rfl w.live w.runs rfl (goes next) dropsNil
             (orgs next) (q2.acts.trans q.acts) fun value => ?_
           have hv : env.inputs.hostValues f.origin (m1.counts f.origin).hostCalls writes = true := value
           simp only [Inputs.hostValues, Bool.and_eq_true, List.all_eq_true] at hv
@@ -1493,7 +1489,7 @@ theorem control (w : Ready m m1 x f fs)
     split at h
     · cases h
     · cases h
-      refine w.idle (by rw [Strands.setCounts_strands, Machine.emit_strands]) ?_
+      refine w.idle (by rw [OwnStep.setCounts_strands, Machine.emit_strands]) ?_
       show Still m1.store (Machine.emit _ _ _).store
       rw [Machine.emit_store]
       exact .refl
@@ -1807,7 +1803,7 @@ theorem steps (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
           obtain ⟨X, new, gone, B, moved, host, refs⟩ := ready.control raw
           refine ⟨X, new, gone, B, moved, fun src => ⟨fun r h found ne => ?_, host⟩⟩
           obtain ⟨value, valid, _, _, localAt⟩ := src.row f fs t evs ctl frames' hm hp run
-          rw [Ready.redirected] at localAt
+          rw [Lineage.reachRedirect] at localAt
           have value' : ctl.receivesValue env (ReplaySteps.rowMachine m x.id t evs) f.origin = true := by
             cases ctl <;> simp only [Control.receivesValue, ReplaySteps.rowMachine_counts] at value ⊢ <;>
               exact value

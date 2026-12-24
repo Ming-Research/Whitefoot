@@ -156,6 +156,14 @@ structure Laws : Prop where
         CycleDiagnostic pr l3 p unit owner result.cycle r ∧
         (Modules.Stage.semantic, r) ∈ moduleStaged pr l3 p m
 
+theorem filterMap_agree {α β : Type} {xs : List α} {f g : α → Option β}
+    (agree : ∀ a ∈ xs, f a = g a) : xs.filterMap f = xs.filterMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.filterMap_cons, List.filterMap_cons, agree x List.mem_cons_self,
+      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
+
 end L3.LayoutReports
 
 /-- #1564, CycleReports.lean. Source order ranges over the whole cycle,

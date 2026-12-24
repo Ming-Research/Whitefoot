@@ -59,7 +59,7 @@ theorem selectedId_construct {cx : TCtx} {pt : Point} {v : Option String}
       simp only [typeCallee, get] at h
       split at h <;> change none = some (CalleeIs.construct id v) at h <;> cases h
     | ok x =>
-      simp only [typeCallee, get, pureResult] at h
+      simp only [typeCallee, get, Selection.pure_result] at h
       cases hm : c.member <;> rcases x with l | ⟨t, cls⟩ <;> (try cases t) <;> (try cases cls) <;>
         (try simp only [hm] at h)
       all_goals (repeat' split at h)
@@ -73,12 +73,12 @@ theorem selectedId_construct {cx : TCtx} {pt : Point} {v : Option String}
             (variantHome (unit.look (use := typeCalleeUse c.callee pt c.member c.site) (Or.inr path) get))
         | (apply selectedOwner; assumption)
   · split at h
-    · split at h <;> simp only [pureResult] at h <;> cases h
-    · split at h <;> simp only [pureResult] at h <;> cases h
-    · simp only [pureResult] at h; cases h
-    · simp only [pureResult] at h; cases h
+    · split at h <;> simp only [Selection.pure_result] at h <;> cases h
+    · split at h <;> simp only [Selection.pure_result] at h <;> cases h
+    · simp only [Selection.pure_result] at h; cases h
+    · simp only [Selection.pure_result] at h; cases h
     · split at h
-      · simp only [pureResult] at h; cases h
+      · simp only [Selection.pure_result] at h; cases h
       · split at h <;> change none = some (CalleeIs.construct id v) at h <;> cases h
 
 private theorem rowExists {inv : Inventory} {d : Decl} (mem : (id, d) ∈ inv.decls) :

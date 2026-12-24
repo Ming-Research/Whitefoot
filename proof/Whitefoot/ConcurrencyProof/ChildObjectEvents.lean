@@ -45,17 +45,6 @@ theorem cleanup_clean {m : Machine P} {p : Place} {o : ObjId} (h : m.cleanupObje
       simp [e] at ok
       exact ⟨i, a, e, ok.1.1, ok.1.2, ok.2⟩
 
-theorem clean_life {m n : Machine P} (h : OtherStep.Life m n) {p : Place}
-    (hp : OtherStep.Clean m p) : OtherStep.Clean n p := by
-  obtain ⟨i, a, ha, da, za, rfl⟩ := hp
-  have g := h i
-  rw [ha] at g
-  cases hb : n.obj? i with
-  | none => rw [hb] at g; contradiction
-  | some b =>
-    rw [hb] at g
-    exact ⟨i, b, hb, g.2.2.1 da, g.2.1 za, by rw [g.1]⟩
-
 theorem root_obj_eq {r : Root} {a b : ObjId}
     (h : r = Root.state a ∨ r = Root.frozen a ∨ r = Root.word a)
     (h' : r = Root.state b ∨ r = Root.frozen b ∨ r = Root.word b) : a = b := by
@@ -65,7 +54,7 @@ theorem root_obj_eq {r : Root} {a b : ObjId}
 theorem cleanup_life {m n : Machine P} {p : Place} {o : ObjId} (rel : OtherStep.Life m n)
     (hc : m.cleanupObject? p = some o) : n.cleanupObject? p = some o := by
   have clean := cleanup_clean hc
-  obtain ⟨o', hc', hr'⟩ := clean_cleanup (clean_life rel clean)
+  obtain ⟨o', hc', hr'⟩ := clean_cleanup (OtherStep.Life.clean rel clean)
   obtain ⟨o2, hc2, hr2⟩ := clean_cleanup clean
   rw [hc] at hc2
   have e2 : o2 = o := (Option.some.inj hc2).symm
@@ -210,7 +199,7 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
           rcases owed with clean | ⟨_, adm⟩
           · exact clean
           · exact absurd (admitted_ordinary adm) hord
-        have clean' := clean_life rel.life clean
+        have clean' := OtherStep.Life.clean rel.life clean
         obtain ⟨o3, hc3, hr3⟩ := clean_cleanup clean'
         have eq3 : o3 = o' := root_obj_eq hr3
           (hroot'.elim (fun e => Or.inr (Or.inl e)) (fun e => Or.inr (Or.inr e)))

@@ -161,7 +161,7 @@ theorem Moves.still (objects : m'.objects = m.objects) (store : m'.store = m.sto
 
 theorem Moves.emit (m : Machine P) (y : StrandId) (ks : List EvKind) :
     Moves s hs [] [] (fun _ => 0) (fun _ => 0) m (m.emit y ks) := by
-  refine .still ?_ (Machine.emit_store m y ks) (WalkOrder.emit_walks m y ks) ?_ ?_
+  refine .still ?_ (Machine.emit_store m y ks) (Machine.emit_walks m y ks) ?_ ?_
   all_goals unfold Machine.emit; split <;> rfl
 
 private theorem claims_facts : ∀ (as : List Access) (m : Machine P),
@@ -298,7 +298,7 @@ theorem Moves.put {p : Place} {w : Option Held} {t : Store} (unique : Unique m.s
     Moves s hs [] [] (fun o => heldCount o w) (fun o => heldCount o (m.store.get? p)) m { m with store := t } := by
   have count := put_count unique put
   have read : t.get? p = w := StateProof.get?_put_self put
-  have acts : t.acts = m.store.acts := FrameStep.put_acts put
+  have acts : t.acts = m.store.acts := Store.put_acts put
   obtain ⟨v, set, _⟩ := put_root_value put
   have other : ∀ r, r ≠ p.root → t.root? r = m.store.root? r := fun r ne => by
     rw [set]
@@ -405,7 +405,7 @@ theorem held_clean {t : Store} (unique : Unique t) {a : ActId}
 theorem clean_held {t : Store} {a : ActId} (h : (t.held a []).any Held.releaseWork = false) {x : String} {v : Held}
     (root : t.root? (.binding a x) = some v) : v.releaseWork = false := by
   have mem : v ∈ t.held a [] :=
-    List.mem_filterMap.mpr ⟨(.binding a x, v), StrandLocal.mem_of_root? root, by simp⟩
+    List.mem_filterMap.mpr ⟨(.binding a x, v), ov_root?_mem root, by simp⟩
   simpa using List.any_eq_false.mp h v mem
 
 private theorem drops_store : ∀ (as : List ActId) (t : Store), Unique t →

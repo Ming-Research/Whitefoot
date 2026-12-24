@@ -10,21 +10,6 @@ proof reads no row: it holds of any row.
 
 namespace Kernel
 
-theorem FactCtx.itv_of_constInt? {c : FactCtx} {i : Nat} {z : Int} (h : c.constInt? i = some z) :
-    c.itv i = ⟨z, z⟩ := by
-  unfold FactCtx.constInt? at h
-  split at h
-  · rename_i lo hi he
-    split at h
-    · rename_i eq
-      have same : lo = hi := beq_iff_eq.mp eq
-      have low : lo = z := Option.some.inj h
-      subst same
-      subst low
-      simp [FactCtx.itv, he]
-    · cases h
-  · cases h
-
 private theorem int_release {inv : Inventory} (b : Nat) (s : Bool) :
     (rowOf inv (.int b s)).release ≠ .handle := by
   unfold rowOf
@@ -64,7 +49,7 @@ theorem singlesFrom_eq {inv : Inventory} {c : FactCtx} (tys : List Ty) :
           cases here with
           | int _ _ x _ =>
             have hm := within 0 b s x (by simp)
-            rw [Nat.add_zero, FactCtx.itv_of_constInt? hz] at hm
+            rw [Nat.add_zero, FactsExact.constInt?_itv hz] at hm
             obtain ⟨le, ge⟩ := Itv.mem_iff.mp hm
             have eq : x = z := Int.le_antisymm ge le
             rw [← Option.some.inj h, rest, eq]

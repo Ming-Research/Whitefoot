@@ -28,7 +28,7 @@ theorem ordered_node (c : Ctx Ty) (k : Nat) (a : AState Ty) (es : List (Ev Ty)) 
   | cons e es ih =>
     have here : Ordered (fun x => c.body.isOwn x = true ∨ machineName x = true)
         (evTempReleases c a k e) := by
-      refine ordered_event c a k e ?_ (Or.inr (WholeNames.machineName_tempName "old" k))
+      refine ordered_event c a k e ?_ (Or.inr (machineName_tempName "old" k))
         (fun i => Or.inr (WholeNames.machineName_coverName k i))
       intro p _ x root _
       unfold ownRoot at root

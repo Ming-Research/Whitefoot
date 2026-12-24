@@ -59,9 +59,9 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s)
     (stack : X.frames = { f with point := n } :: callers) : R.AllShare m' := by
   have reach := hfrom.1
-  have live := live_of hfrom
+  have live := Realized.StepFrom.live hfrom
   have hs := hfrom.2.2.1
-  have run := running_of hfrom hp hm hfr
+  have run := Realized.StepFrom.running hfrom hp hm hfr
   have shares := hfrom.2.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
@@ -178,8 +178,8 @@ theorem _root_.Kernel.gotoStepShares : GotoStepShares := by
   have stored := ControlSame.goto_store step
   rw [Machine.afterRow_strands] at strands
   rw [Machine.afterRow_store] at stored
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 (running_of hfrom hp hm hfr) hres
-  have id := ExitOthers.strand_id hfrom.2.2.1
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 (Realized.StepFrom.running hfrom hp hm hfr) hres
+  have id := Lineage.foundId hfrom.2.2.1
   cases kind : node.transfers with
   | true => exact transfer_step hfrom hp hm hfr hres at' kind stored strands id rfl
   | false =>
@@ -199,8 +199,8 @@ theorem _root_.Kernel.scopeExitStepShares : ScopeExitStepShares := by
   have stored := ControlSame.scopeExit_store step
   rw [Machine.afterRow_strands] at strands
   rw [Machine.afterRow_store] at stored
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 (running_of hfrom hp hm hfr) hres
-  have id := ExitOthers.strand_id hfrom.2.2.1
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 (Realized.StepFrom.running hfrom hp hm hfr) hres
+  have id := Lineage.foundId hfrom.2.2.1
   obtain ⟨k, next, edge⟩ := ScopeExit.next_of_scopeExit (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
   have kind : node.transfers = false := by
     refine ordinary_of hfrom.1 at' fun callee i last => ?_
@@ -239,8 +239,8 @@ theorem _root_.Kernel.atomicEndStepShares : AtomicEndStepShares := by
   have stored := ControlSame.atomicEnd_store step
   rw [Machine.afterRow_strands] at strands
   rw [Machine.afterRow_store] at stored
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 (running_of hfrom hp hm hfr) hres
-  have id := ExitOthers.strand_id hfrom.2.2.1
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 (Realized.StepFrom.running hfrom hp hm hfr) hres
+  have id := Lineage.foundId hfrom.2.2.1
   obtain ⟨⟨x, last⟩, k, next, edge⟩ := next_of_atomicEnd (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
   have kind := ordinary_of hfrom.1 at' fun callee i eq => by rw [last] at eq; cases eq
   exact allShare_moved hfrom hp hm hfr hres at' kind stored strands id rfl next edge (fun _ _ _ eq => by cases eq)

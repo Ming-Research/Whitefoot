@@ -316,7 +316,7 @@ theorem return_vacant {g : Frame P} {rest : List (Frame P)} {r : List Owned}
       u.dropActivation f.act := by rw [Machine.dropActivation_store, Machine.emit_store, S.hM1]
   obtain ⟨head, tail⟩ := List.pairwise_cons.mp base.apart
   refine ⟨fun k hk q hq o root => ?_, tail, fun k last => base.bottom k (by rw [List.getLast?_cons_cons]; exact last)⟩
-  rw [setStrand_store]
+  rw [Machine.setStrand_store]
   intro v value
   rw [writePairs_get _ wrote ?_, dropped, StateProof.get?_of_same_root q
     (show (u.dropActivation f.act).root? q.root = u.root? q.root from

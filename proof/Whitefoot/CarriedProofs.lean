@@ -41,17 +41,6 @@ theorem map_flatMap {α β γ : Type} (f : β → γ) (g : α → List β) :
     show (g a ++ l.flatMap g).map f = (g a).map f ++ l.flatMap fun a => (g a).map f
     rw [List.map_append, map_flatMap f g l]
 
-/-- An element a list gives at an index is a member of it. -/
-theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]? = some a → a ∈ l
-  | [], _, _, h => by simp at h
-  | b :: l, 0, a, h => by
-    simp at h
-    subst h
-    exact List.mem_cons.2 (Or.inl rfl)
-  | b :: l, k + 1, a, h => by
-    rw [List.getElem?_cons_succ] at h
-    exact List.mem_cons.2 (Or.inr (mem_of_getElem? l k a h))
-
 /-- The members of `zipIdx` from `n` pair each element with its index plus
 `n`. -/
 theorem mem_zipIdx_iff {α : Type} : ∀ (l : List α) (n : Nat) (a : α) (k : Nat),
@@ -467,7 +456,7 @@ theorem reach_facts (hcl : Closed base inp) (hT : T ∈ inp.instances) :
   | root => exact ⟨by simp [hT], by simp, rfl, hT⟩
   | @step p tys U k s hp hk hty ih =>
     obtain ⟨hsub, hnd, hlen, hU⟩ := ih
-    have hs : s ∈ inp.steps U := mem_of_getElem? _ _ _ hk
+    have hs : s ∈ inp.steps U := List.mem_of_getElem? hk
     have hsty : s.ty ∈ inp.instances := hcl.1 U hU s hs
     refine ⟨?_, ?_, by simp [hlen], hsty⟩
     · intro u hu

@@ -170,9 +170,6 @@ end Head
 section Known
 variable {rel : DeclId → Prop}
 
-private theorem namedInList_eq (ts : List Ty) : Ty.namedInList ts = ts.flatMap Ty.namedIn := by
-  induction ts <;> simp [Ty.namedInList, *]
-
 theorem known_named {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} :
     Known rel (.named d ts cs fs) ↔ rel d ∧ ∀ t ∈ ts, Known rel t := by
   constructor
@@ -312,7 +309,7 @@ end Known
 
 /-! ## Two inventories with the same rows on a closed set -/
 
-private theorem find?_filter {l : List (DeclId × Decl)} (i : DeclId) :
+theorem find?_filter {l : List (DeclId × Decl)} (i : DeclId) :
     l.find? (·.1 == i) = (l.filter (·.1 == i)).head? := by
   induction l with
   | nil => rfl
@@ -513,20 +510,7 @@ theorem stable_iter {α : Type} [BEq α] {step : α → α} {seed : α} {bound N
   rw [Nat.add_sub_of_le (Nat.le_trans hj hN)] at this
   exact this.symm
 
-theorem foldl_congr {α β : Type} {f g : α → β → α} {l : List β} (x : α)
-    (h : ∀ acc, ∀ u ∈ l, f acc u = g acc u) : l.foldl f x = l.foldl g x := by
-  induction l generalizing x with
-  | nil => rfl
-  | cons u l ih =>
-    simp only [List.foldl_cons]
-    rw [h x u List.mem_cons_self]
-    exact ih _ (fun acc v hv => h acc v (List.mem_cons_of_mem _ hv))
-
 /-! ## The four summary tables -/
-
-private theorem sumMap (P : Follow) (inv : Inventory) (S : Table) (ts : List Ty) :
-    sumList P inv S ts = ts.map (sumTy P inv S) := by
-  induction ts <;> simp [sumList, *]
 
 /-- One key's value in a summary round. -/
 def value (P : Follow) (inv : Inventory) (S : Table) (k : DeclId × Cap) : Summary :=
@@ -571,7 +555,7 @@ theorem sumTy_eq (P : Follow) (hit : ∀ t, Head a b t → P.hitAt a t = P.hitAt
     obtain ⟨hd, args⟩ := known_named.mp ht
     have hargs : ts.map (sumTy P a S) = ts.map (sumTy P b T) :=
       List.map_congr_left fun x hx => ih x hx (args x hx)
-    rw [sumTy, sumTy, sumMap, sumMap, hargs, same d _ hd]
+    rw [sumTy, sumTy, FixedPoint.sumMap, FixedPoint.sumMap, hargs, same d _ hd]
 
 variable (h : Agree a b rel)
 include h
@@ -585,7 +569,7 @@ theorem value_eq (P : Follow) (hP : P ∈ [copyFollow, dropFollow, eqFollow, con
   have head := h.head known
   unfold value
   rw [key, steps_eq head P hP, hitAt_eq head P hP]
-  apply foldl_congr
+  apply (PartTypes.foldl_congr_mem _)
   intro acc u hu
   have hu' : u ∈ P.steps a (keyTy b (i, c)) := by
     rw [steps_eq head P hP]
@@ -626,10 +610,6 @@ end Tables
 
 /-! ## The placement table -/
 
-private theorem placesMap (inv : Inventory) (S : PlaceTable) (ts : List Ty) :
-    placeSumsList inv S ts = ts.map (placeSums inv S) := by
-  induction ts <;> simp [placeSumsList, *]
-
 /-- The fold of one key's placement round over its steps. -/
 def placeFound (L : List (Ty × ValuePlace)) (F : Ty → List PlaceSum) : PlaceSum :=
   L.foldl (fun (acc : PlaceSum) (p : Ty × ValuePlace) => acc.join ((F p.1).getD p.2.idx {})) {}
@@ -650,7 +630,7 @@ theorem get_placeInit (inv : Inventory) (k : DeclId × Cap) :
 theorem placeFound_congr {L : List (Ty × ValuePlace)} {F G : Ty → List PlaceSum}
     (hfg : ∀ p ∈ L, F p.1 = G p.1) : placeFound L F = placeFound L G := by
   unfold placeFound
-  exact foldl_congr _ fun acc p hp => by simp only [hfg p hp]
+  exact PartTypes.foldl_congr_mem _ _ fun acc p hp => by simp only [hfg p hp]
 
 section Places
 variable {a b : Inventory} {rel : DeclId → Prop} (h : Agree a b rel)
@@ -688,7 +668,7 @@ theorem placeSums_eq {S T : PlaceTable} (same : ∀ i c, rel i → S.get (i, c) 
       List.map_congr_left fun x hx => ih x hx (args x hx)
     have own : ownPlaceSum a (.named d ts cs fs) = ownPlaceSum b (.named d ts cs fs) :=
       funext (ownPlaceSum_eq (h.head ht))
-    rw [placeSums, placeSums, placesMap, placesMap, hargs, same d _ hd, own]
+    rw [placeSums, placeSums, FixedPoint.placesMap, FixedPoint.placesMap, hargs, same d _ hd, own]
 
 theorem placeValue_eq {S T : PlaceTable} (same : ∀ j c, rel j → S.get (j, c) = T.get (j, c))
     {i : DeclId} (hi : rel i) (c : Cap) : placeValue a S (i, c) = placeValue b T (i, c) := by

@@ -29,7 +29,7 @@ theorem release_keeps_frames {R : Realized C P Ty} {m m' : Machine P} {s : Stran
   obtain ⟨store, _, hext, _⟩ := ConsumeKeeps.release_shape hrelease
   have hsm : m1.strands = m.strands := hext.strands
   have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
-    (by show st.id = s; exact strand?_id hst)
+    (by show st.id = s; exact Lineage.foundId hst)
   intro t st' hst'
   obtain ⟨a, hma, hst''⟩ :=
     ConsumeKeeps.strand?_replace hX hsm (by rw [hm'] at hst'; exact hst')

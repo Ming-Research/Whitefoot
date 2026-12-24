@@ -54,9 +54,6 @@ def setL (xs : List (Strand P)) (st : Strand P) : List (Strand P) :=
 theorem setStrand_strands (m : Machine P) (st : Strand P) :
     (m.setStrand st).strands = setL m.strands st := rfl
 
-theorem setCounts_strands (m : Machine P) (o : StrandId) (k : Counts) :
-    (m.setCounts o k).strands = m.strands := rfl
-
 theorem noteClaims_counts : ∀ (accs : List Access) (m : Machine P) (o : StrandId),
     (m.noteClaims accs).counts o = m.counts o
   | [], _, _ => rfl
@@ -801,7 +798,7 @@ theorem call_strands {entry resume : P} {args : List (String × Held)} {dests : 
         { f with point := resume } :: callers } := by
   simp only [applyControl] at h
   cases h
-  (rw [setStrand_strands, setCounts_strands, Machine.emit_strands]) <;> rfl
+  (rw [setStrand_strands, OwnStep.setCounts_strands, Machine.emit_strands]) <;> rfl
 
 /-- A return keeps the strands, finishes the strand, queues the release of
 its unreceived result, or resumes the caller below. A result the finished
@@ -852,7 +849,7 @@ theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value 
   simp only [applyControl] at h
   split at h
   · cases h
-    (rw [setStrand_strands, setCounts_strands, create_strands (by assumption)]) <;> rfl
+    (rw [setStrand_strands, OwnStep.setCounts_strands, create_strands (by assumption)]) <;> rfl
   · cases h
 
 theorem start_strands {entry n : P} {args : List (String × Held)} {dest : Option Place}
@@ -870,7 +867,7 @@ theorem start_strands {entry n : P} {args : List (String × Held)} {dest : Optio
             frames := [{ point := entry, act := (f.origin ++ [(m1.counts f.origin).started], 0),
                          origin := f.origin ++ [(m1.counts f.origin).started] }],
             resultTo := dest, resultRelease := walk }, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  (rw [setStrand_strands, Machine.emit_strands, setCounts_strands]) <;> rfl
+  (rw [setStrand_strands, Machine.emit_strands, OwnStep.setCounts_strands]) <;> rfl
 
 theorem ctlShare_strands {o : ObjId} {dest : Place} {n : P}
     (h : applyControl env m1 st f callers (.share o dest n) accs eff = .next m₂ e) :
@@ -941,15 +938,6 @@ theorem joinOne_strands {dest : Place} {n : P}
 
 end
 
-theorem reduceCell_strands {m m' : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId}
-    {i : Nat} {c : Cell} (h : reduceCell m s r acts i c = .ok m') : m'.strands = m.strands := by
-  simp only [reduceCell] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | exact (lifecycleWrite_strands h).trans (Machine.emit_strands _ _ _)
-    | (cases h; exact Machine.emit_strands _ _ _)
-
 theorem reduceCells_strands {s : StrandId} {r : StrandReach} {acts : List ActId} :
     ∀ (cs : List Cell) (i : Nat) (m₁ m₂ : Machine P),
       reduceCells m₁ s r acts i cs = .ok m₂ → m₂.strands = m₁.strands
@@ -958,19 +946,8 @@ theorem reduceCells_strands {s : StrandId} {r : StrandReach} {acts : List ActId}
     simp only [reduceCells] at h
     split at h
     · rename_i m₃ h₃
-      exact (reduceCells_strands cs (i + 1) _ _ h).trans (reduceCell_strands h₃)
+      exact (reduceCells_strands cs (i + 1) _ _ h).trans (OwnStep.reduceCell_strands h₃)
     · cases h
-
-theorem joinResults_strands {s : StrandId} {r : StrandReach} :
-    ∀ (ids : List StrandId) (m₁ m₂ : Machine P), joinResults m₁ s r ids = .ok m₂ → m₂.strands = m₁.strands
-  | [], _, _, h => by simp only [joinResults] at h; cases h; rfl
-  | i :: ids, m₁, m₂, h => by
-    simp only [joinResults] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | exact joinResults_strands ids _ _ h
-      | (rename_i m₃ h₃; exact (joinResults_strands ids _ _ h).trans (lifecycleWrite_strands h₃))
 
 /-- The joining step of a strand waiting at a join replaces it by one that
 runs rows at the join's next point. -/
@@ -992,7 +969,7 @@ theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Mach
     split at h
     · rename_i m₄ h₄
       cases h
-      exact pick (by simp only [Machine.dropActivations, Machine.emit_strands, joinResults_strands _ _ _ h₄,
+      exact pick (by simp only [Machine.dropActivations, Machine.emit_strands, OwnStep.joinResults_strands _ h₄,
         reduceCells_strands _ _ _ _ h₃]) (by unfold Strand.goto; simp [hfr])
     · cases h
   · cases h

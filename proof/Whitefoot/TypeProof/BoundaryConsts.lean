@@ -24,59 +24,6 @@ variable {pr : Params} {l3 : L3Params} {p : Program}
 
 /-! ## Locating the pair -/
 
-private theorem mem_insertBy {α : Type} {lt : α → α → Bool} {x a : α} {ys : List α}
-    (h : x ∈ Modules.insertBy lt a ys) : x = a ∨ x ∈ ys := by
-  induction ys with
-  | nil => simpa [Modules.insertBy] using h
-  | cons y ys ih =>
-    simp only [Modules.insertBy] at h
-    split at h
-    · rcases List.mem_cons.mp h with eq | tail
-      · rw [eq]
-        exact .inr List.mem_cons_self
-      · rcases ih tail with eq | inner
-        · exact .inl eq
-        · exact .inr (List.mem_cons_of_mem _ inner)
-    · rcases List.mem_cons.mp h with eq | tail
-      · exact .inl eq
-      · exact .inr tail
-
-private theorem mem_sortBy {α : Type} {lt : α → α → Bool} {x : α} {l : List α}
-    (h : x ∈ Modules.sortBy lt l) : x ∈ l := by
-  induction l with
-  | nil => simp [Modules.sortBy] at h
-  | cons a l ih =>
-    simp only [Modules.sortBy, List.foldr_cons] at h
-    rcases mem_insertBy h with eq | rest
-    · rw [eq]
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih rest)
-
-/-- A registered module's one interface record is `module.wfm`. -/
-private theorem interfaceRecord {m : ModId} {f : FileId} (graph : p.isBundleModule m = false)
-    (hf : f ∈ p.recordsOf m) (iface : Modules.isInterface f = true) : f = m.interfaceFile := by
-  simp only [Modules.Program.recordsOf, graph, Bool.false_eq_true, ↓reduceIte] at hf
-  rcases List.mem_append.mp hf with first | impl
-  · split at first
-    · exact List.mem_singleton.mp first
-    · cases first
-  · obtain ⟨n, hn, rfl⟩ := List.mem_map.mp impl
-    have wf := (List.mem_filter.mp (mem_sortBy hn)).2
-    have name : n = "module.wfm" := by simpa [Modules.isInterface] using iface
-    rw [name] at wf
-    exact absurd wf (by decide +kernel)
-
-private theorem moduleDecls_mem {m : ModId} {f : FileId} {d : DeclView} (h : (f, d) ∈ moduleDecls p m) :
-    f ∈ p.recordsOf m ∧ d ∈ (p.view f).decls := by
-  obtain ⟨g, hg, inner⟩ := List.mem_flatMap.mp h
-  obtain ⟨e, he, eq⟩ := List.mem_map.mp inner
-  simp only [Prod.mk.injEq] at eq
-  obtain ⟨rfl, rfl⟩ := eq
-  exact ⟨hg, he⟩
-
-private theorem func_kind {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
-  cases k <;> first | rfl | cases h
-
 /-- MOD-7 holds of the source records of an accepted unit's module. -/
 private theorem moduleForms {sel : Modules.Select} {u : Modules.BoundUnit} (pass : ModulesPass pr l3 sel p u)
     {m : ModId} (hm : m ∈ p.unitModules) : Modules.mod7 p m = [] := by
@@ -165,7 +112,7 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
     have props := List.find?_some hfind
     simp only [Bool.and_eq_true] at props
     have nameB : dI.name = d₀.name := beq_iff_eq.mp props.1
-    have kindB : dI.kind = .func := func_kind props.2
+    have kindB : dI.kind = .func := Selection.func_of_beq props.2
     have inv := (inventorySources.2 pr l3 sel p u pass).2.2.2 m hm
     have once := inventoryConditionsGiveOnce pr l3 p m inv.1
     have memD : (f, d) ∈ moduleDecls p m :=
@@ -177,8 +124,8 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
     refine ⟨m, hm, f, d, fi, dI, rfl, sbEq, memD, memB, kind, body, kindB, nameB.trans name.symm, ?_⟩
     by_cases side : Modules.isInterface fi = true ∧ p.isBundleModule m = false
     · obtain ⟨iface, graph⟩ := side
-      obtain ⟨fiRec, hdI⟩ := moduleDecls_mem memB
-      have fiEq := interfaceRecord graph fiRec iface
+      obtain ⟨fiRec, hdI⟩ := ModuleInput.mem_moduleDecls memB
+      have fiEq := Resolution.interface_file graph fiRec iface
       subst fiEq
       have bodyless := interfaceBodiless (moduleForms pass hm) fiRec
         (by simp [Modules.Program.isInterfaceOf, iface, graph]) hdI kindB
@@ -209,7 +156,7 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
             refine ⟨ymem, ?_⟩
             simp [yiface]
           have nameEq : y.2.name = dI.name := by rw [beq_iff_eq.mp yname, nameB, name]
-          have domEq : y.2.kind.domain = dI.kind.domain := by rw [func_kind ykind, kindB]
+          have domEq : y.2.kind.domain = dI.kind.domain := by rw [Selection.func_of_beq ykind, kindB]
           have same := once y yInv (fi, dI) listedB nameEq domEq
           subst same
           exact side ⟨yiface, graph⟩

@@ -346,18 +346,6 @@ theorem leaves (names : SourceNames c.body) (ha : Good a) (ls : List (Leaf Ty))
   obtain ⟨he, hl'⟩ := List.append_eq_nil_iff.mp he
   exact ⟨he, leaf hg names l (List.all_eq_true.mp hw l hl) hl'⟩
 
-theorem writes_live (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
-    (writeEffect c a p).live = a.live := by
-  unfold writeEffect
-  split
-  · rfl
-  · exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-
-theorem window_live (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (w : Ty)
-    (k : Loc Ty → Loc Ty → Bool) : (endWindowRefs c a p w k).live = a.live := by
-  unfold endWindowRefs
-  exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-
 omit [DecidableEq Ty] in
 theorem bound_live {x y : String} (h : x ∈ (a.bind y).live) : x ∈ a.live ∨ x = y := by
   by_cases hy : y ∈ a.live
@@ -374,7 +362,7 @@ theorem binders {bs : List (String × Nat)} (c : Ctx Ty) (a : AState Ty) :
     (fun _ h => .inl h)
   rintro s ih ⟨y, i⟩ hy x hx
   rcases bound_live hx with h | rfl
-  · rw [writes_live] at h
+  · rw [writeEffect_live] at h
     exact ih x h
   · exact .inr (List.mem_map.mpr ⟨_, hy, rfl⟩)
 
@@ -408,7 +396,7 @@ theorem call (names : SourceNames c.body) (ha : Good a)
   · let w := writes.foldl (writeEffect c) s
     have hwrites : w.live = s.live :=
       Joins.fold_inv (fun u : AState Ty => u.live = s.live) rfl
-        (fun u h p _ => (writes_live c u p).trans h)
+        (fun u h p _ => (writeEffect_live c u p).trans h)
     let out := (windowChanges c writes).foldl (fun u (x, ty, k) =>
       endWindowRefs c u x ty fun xl t =>
         callKeeps c u k xl t) w
@@ -416,14 +404,14 @@ theorem call (names : SourceNames c.body) (ha : Good a)
       unfold out
       apply Joins.fold_inv (fun u : AState Ty => u.live = s.live) hwrites
       rintro u h ⟨x, t, k⟩ _
-      exact (window_live c u x t _).trans h
+      exact (endWindowRefs_live c u x t _).trans h
     intro x hx
     cases dest with
     | none => exact .inl (hout ▸ (show x ∈ out.live from hx))
     | some y =>
       change x ∈ ((writeEffect c out (wholeOf y)).bind y).live at hx
       rcases bound_live hx with hm | rfl
-      · rw [writes_live, hout] at hm
+      · rw [writeEffect_live, hout] at hm
         exact .inl hm
       · exact .inr (by simp)
 
@@ -563,7 +551,7 @@ variable [DecidableEq Ty] {c : Ctx Ty}
 theorem Adds.bind (c : Ctx Ty) (a : AState Ty) (x : String) :
     Adds a ((writeEffect c a (wholeOf x)).bind x) [x] := by
   intro y hy
-  simpa only [writes_live, List.mem_singleton] using bound_live hy
+  simpa only [writeEffect_live, List.mem_singleton] using bound_live hy
 
 theorem reinit_whole {p : RPlace Ty} {x : String} (h : targetJudgment c a p = .reinit x) :
     p.wholeBinding = some x := by
@@ -587,9 +575,9 @@ theorem assignment (p : RPlace Ty) (src : Src Ty)
     · rename_i x ht
       intro y hy
       rw [reinit_whole ht]
-      simp only [writes_live] at hy
+      simp only [writeEffect_live] at hy
       simpa only [Option.toList_some, List.mem_singleton] using bound_live hy
-    · exact Adds.of_live (writes_live c st p)
+    · exact Adds.of_live (writeEffect_live c st p)
   simp only [evTempReleases]
   split
   · exact h.finish adds (Separate.one fun q hq =>
@@ -641,14 +629,14 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
     obtain ⟨s, h, adds⟩ := call (d := d) names ha args writes none hw ok
     apply h.only
     intro x hx
-    rw [writes_live] at hx
+    rw [writeEffect_live] at hx
     exact .inl ((adds x hx).resolve_right (by simp))
   | scopeExit scopes =>
     exact .empty fun _ hx => .inl (List.mem_filter.mp hx).1
   | swap p q =>
     apply EventParts.empty
     simp only [evStep]
-    split <;> first | exact Adds.same _ _ | exact Adds.of_live (by simp only [writes_live])
+    split <;> first | exact Adds.same _ _ | exact Adds.of_live (by simp only [writeEffect_live])
   | start _ args _ => exact (leaves names ha args hw ok).only (Adds.same _ _)
   | joinOne x => exact .empty (Adds.bind c a x)
   | handle x _ => exact .empty (Adds.bind c a x)
@@ -683,10 +671,10 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
     split
     · exact Adds.same _ _
     split <;> intro x hx <;> rcases bound_live hx with hm | rfl
-    · rw [writes_live, window_live] at hm
+    · rw [writeEffect_live, endWindowRefs_live] at hm
       exact .inl hm
     · exact .inr List.mem_cons_self
-    · rw [writes_live] at hm
+    · rw [writeEffect_live] at hm
       exact .inl hm
     · exact .inr List.mem_cons_self
 

@@ -52,12 +52,6 @@ theorem Machine.noteClaims_record : ∀ (accs : List Access) (m : Machine P),
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
 
-/-- Appending events to the trace keeps what each origin has used. -/
-theorem Machine.emit_origins (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).origins = m.origins := by
-  unfold Machine.emit
-  split <;> rfl
-
 /-- Counting the claims of one-word cells keeps what each origin has used. -/
 theorem Machine.noteClaims_origins : ∀ (accs : List Access) (m : Machine P),
     (m.noteClaims accs).origins = m.origins
@@ -87,23 +81,6 @@ theorem Machine.afterRow_strands (m : Machine P) (s : StrandId) (store : Store) 
 theorem Machine.afterRow_record (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
     (m.afterRow s store evs).record = m.record := by
   simp only [Machine.afterRow, Machine.noteClaims_record, Machine.emit_record]
-
-/-- The strand a machine finds by an identity has that identity. -/
-theorem strand?_id {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) : st.id = s := by
-  have h₁ : m.strands.find? (·.id == s) = some st := h
-  have h₂ := List.find?_some h₁
-  simpa using h₂
-
-/-- A strand that redirects nothing reaches each place itself. -/
-theorem Strand.reached_nil {st : Strand P} (h : st.redirect = []) (p : Place) : st.reached p = p := by
-  have hr : st.reach.redirect = [] := by
-    unfold Strand.reach
-    split <;> exact h
-  show p.redirectBy st.reach.redirect = p
-  rw [hr]
-  all_goals first
-    | rfl
-    | simp [Place.redirectBy]
 
 /-! ## A populated binding belongs to an activation that still exists -/
 
@@ -247,7 +224,7 @@ theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : Strand
         f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m'' e ∧ m' = commit m'' e := by
-  have hid : st.id = s := strand?_id hfrom.2.2.1
+  have hid : st.id = s := Lineage.foundId hfrom.2.2.1
   unfold Realized.StepFrom at hfrom
   obtain ⟨_, _, hs, hstep, _⟩ := hfrom
   obtain ⟨m'', e, hss⟩ := stepBy_next hstep
@@ -652,7 +629,7 @@ theorem lookup_param (ps locals : List (String × Ty × BindMode))
       exact ⟨by simp [ne, hf], i + 1, by simp [List.findIdx?_cons, ne, hi],
         by simpa using hg⟩
 
-private theorem same_ref {a b : Held} (h : a.sameRef b = true) :
+theorem same_ref {a b : Held} (h : a.sameRef b = true) :
     a = b ∧ a.targets.isSome = true := by
   cases a <;> cases b <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
 
@@ -971,7 +948,7 @@ private theorem effects (q : Root) : d.Effect q d.store d.es := by
       | _ => simp
 
 
-private theorem arg_name (j : Nat) : isArgName (tempName "arg" j) = true := by
+theorem arg_name (j : Nat) : isArgName (tempName "arg" j) = true := by
   apply String.startsWith_string_iff.mpr
   refine ⟨(toString j).toList, ?_⟩
   change "$arg".toList ++ (toString j).toList = ("$arg" ++ toString j).toList
@@ -1261,7 +1238,7 @@ private theorem owners : ownersLive d.store d.c.body d.act [] [] (entryState d.c
 
 /-! ## The targets passed to the next invocation -/
 
-private theorem arg_index {n j : Nat} (hj : j < n) :
+theorem arg_index {n j : Nat} (hj : j < n) :
     (List.range n).find? (tempName "arg" · == tempName "arg" j) = some j := by
   cases he : (List.range n).find? (tempName "arg" · == tempName "arg" j) with
   | none =>
@@ -1444,7 +1421,7 @@ variable [DecidableEq Ty] (d : TransferRow P Ty) {x : String} {t : Ty} {mode : B
 
 /-! ## Validity from the binding recorded in the row -/
 
-private theorem trace_note : ∀ (as : List Access) (m : Machine P), (m.noteClaims as).trace = m.trace
+theorem trace_note : ∀ (as : List Access) (m : Machine P), (m.noteClaims as).trace = m.trace
   | [], _ => rfl
   | a :: as, m => by
     have ih := trace_note as
@@ -1607,5 +1584,33 @@ theorem agrees : frameAgrees d.c.tc d.val d.store (d.m.afterRow d.s d.store d.es
 end Handoff
 
 end SelfTransfer
+
+theorem Machine.emit_ended (n : Machine P) (x : StrandId) (ks : List EvKind) :
+    (n.emit x ks).ended = n.ended := by
+  unfold Machine.emit
+  split <;> rfl
+
+theorem Machine.emit_walks (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).walks = m.walks := by
+  unfold Machine.emit
+  split <;> rfl
+
+theorem Parts.length_set {ps ps' : Parts} {i : Nat} {x : Option Owned}
+    (h : ps.set? i x = some ps') : ps'.length = ps.length := by
+  induction i generalizing ps ps' with
+  | zero => cases ps <;> cases x <;> simp [Parts.set?] at h <;> subst ps' <;> rfl
+  | succ i ih =>
+    cases ps <;> simp [Parts.set?] at h
+    all_goals
+      obtain ⟨r, hr, rfl⟩ := h
+      simp only [Parts.length, ih hr]
+
+theorem Machine.setCounts_store (m : Machine P) (o : StrandId) (k : Counts) :
+    (m.setCounts o k).store = m.store := rfl
+
+theorem Machine.setStrand_store (m : Machine P) (st : Strand P) : (m.setStrand st).store = m.store := rfl
+
+theorem Machine.setStrand_counts (m : Machine P) (st : Strand P) (o : StrandId) :
+    (m.setStrand st).counts o = m.counts o := rfl
 
 end Kernel

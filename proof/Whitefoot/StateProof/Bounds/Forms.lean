@@ -19,18 +19,6 @@ namespace Bounds
 
 /-! ## Lists -/
 
-theorem nodup_map_on {α β : Type} {g : α → β} : ∀ {l : List α}, (∀ a ∈ l, ∀ b ∈ l, g a = g b → a = b) →
-    l.Nodup → (l.map g).Nodup
-  | [], _, _ => List.nodup_nil
-  | a :: l, hg, h => by
-    obtain ⟨h1, h2⟩ := List.nodup_cons.1 h
-    rw [List.map_cons, List.nodup_cons]
-    refine ⟨fun hm => ?_, nodup_map_on (fun x hx y hy => hg x (List.mem_cons_of_mem _ hx) y
-      (List.mem_cons_of_mem _ hy)) h2⟩
-    obtain ⟨b, hb, e⟩ := List.mem_map.1 hm
-    have := hg b (List.mem_cons_of_mem _ hb) a List.mem_cons_self e
-    exact h1 (this ▸ hb)
-
 theorem apart_unique {b b' : Bounded} : ∀ {bs : List Bounded}, bs.Pairwise (fun a b => a.v ≠ b.v) →
     b ∈ bs → b' ∈ bs → b.v = b'.v → b = b'
   | [], _, h, _, _ => by cases h
@@ -140,7 +128,7 @@ def renOf (bs : List Bounded) (l : Lin) : List (String × Term) :=
 
 theorem ren_lookup {bs : List Bounded} {l : Lin} {x : String} {t : Term} (h : (renOf bs l).lookup x = some t) :
     ∃ b ∈ bs, b.x0 = some x ∧ t = .name b.v ∧ (x, b.v, l.coeffOf x) ∈ hitsOf bs l := by
-  obtain ⟨⟨x', v, c⟩, hm, e⟩ := List.mem_map.1 (mem_of_lookup _ h)
+  obtain ⟨⟨x', v, c⟩, hm, e⟩ := List.mem_map.1 (RelSubst.mem_of_lookup h)
   simp only [Prod.mk.injEq] at e
   obtain ⟨e1, e2⟩ := e
   subst e1
@@ -220,7 +208,7 @@ theorem raw_good {g : RelFrame τ} (hr : ConstantsRead τ g) {bs : List Bounded}
     rw [hterms, List.map_map]
     show (l.terms.map ((Lin.renameAtom (renOf bs l)) ∘ (·.1))).Nodup
     rw [← List.map_map]
-    refine nodup_map_on ?_ hd
+    refine ov_nodup_map_on ?_ hd
     intro s hs t ht' e
     obtain ⟨p, hpl, hps⟩ := List.mem_map.1 hs
     obtain ⟨q, hql, hqt⟩ := List.mem_map.1 ht'

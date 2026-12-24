@@ -22,27 +22,6 @@ open StrandLocal ExitSeparate
 
 variable {P : Type}
 
-theorem strand_id {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) :
-    st.id = s := by
-  unfold Machine.strand? at h
-  have hp := List.find?_some h
-  exact beq_iff_eq.mp hp
-
-theorem commit_strand? (m : Machine P) (e : List Effect) (t : StrandId) :
-    (commit m e).strand? t = m.strand? t := by
-  unfold Machine.strand?
-  rfl
-
-theorem emit_strand? (m : Machine P) (y : StrandId) (ks : List EvKind) (t : StrandId) :
-    (m.emit y ks).strand? t = m.strand? t := by
-  unfold Machine.strand?
-  simp only [Machine.emit_strands]
-
-theorem afterRow_strand? (m : Machine P) (y : StrandId) (store : Store) (evs : List RowEvent)
-    (t : StrandId) : (m.afterRow y store evs).strand? t = m.strand? t := by
-  unfold Machine.afterRow Machine.strand?
-  simp only [Machine.noteClaims_strands, Machine.emit_strands]
-
 theorem strand?_set_of_id {m : Machine P} {s t : StrandId} {st' : Strand P} (hid : st'.id = s)
     (hne : t ≠ s) : (m.setStrand st').strand? t = m.strand? t :=
   FrameStep.strand?_setStrand_other m (fun e => hne (e.trans hid))
@@ -56,7 +35,7 @@ theorem exit_other {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} 
     (res : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.scopeExit es rs n))
     (step : stepBy c env m s = some m') : ∀ t, t ≠ s → m'.strand? t = m.strand? t := by
   intro t hne
-  have hid : st.id = s := strand_id hs
+  have hid : st.id = s := Lineage.foundId hs
   obtain ⟨u, e, hu⟩ := stepBy_next step
   have eq : m' = commit u e := by
     unfold stepBy at step
@@ -78,10 +57,10 @@ theorem exit_other {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} 
   · cases hu
     split
     · exact (commit_strand? _ _ _).trans
-        ((strand?_set_of_id (by exact hid) hne).trans (afterRow_strand? m st.id store evs t))
+        ((strand?_set_of_id (by exact hid) hne).trans (Machine.afterRow_strand? m st.id store evs t))
     · exact (commit_strand? _ _ _).trans
         ((strand?_set_of_id (by exact hid) hne).trans
-          ((emit_strand? _ _ _ _).trans (afterRow_strand? m st.id store evs t)))
+          ((Machine.emit_strand? _ _ _ _).trans (Machine.afterRow_strand? m st.id store evs t)))
   · cases hu
 
 /-! ## The events a step adds -/
@@ -263,7 +242,7 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
     ({ R with val := v } : Realized C P Ty).StackAgrees m' releasing other.frames := by
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
   have hids : ∀ g ∈ other.frames, g.act.1 = t :=
-    fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (ExitOthers.strand_id hother)
+    fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (Lineage.foundId hother)
   have wf0 := reachableWellFormed C P R.code R.env m reach.2.2.1
   have hwalk : WalkFacts (Readable t other.holding) m.store :=
     walkFacts_readable reach t other.holding hrangeOld

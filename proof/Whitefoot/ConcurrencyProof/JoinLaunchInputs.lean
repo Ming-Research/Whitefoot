@@ -113,9 +113,9 @@ theorem history (facts : MemberFacts c env J V den T m)
   have tail := Reaches.step _ _ _ (.strand b.starter.id) step rest
   have hist := memberLineage C P Q c env J V den T m facts y k st start
     ready.member ready.taken ready.live ready.wait.current ready.running
-    ⟨bef, s, path, first, Lineage.append through tail, fresh, born, taken⟩
+    ⟨bef, s, path, first, Reaches.append through tail, fresh, born, taken⟩
   exact ⟨hist, path.tail (s := .strand s) first, through,
-    Lineage.append through (Reaches.step _ _ _ (.strand b.starter.id) step (.refl _)),
+    Reaches.append through (Reaches.step _ _ _ (.strand b.starter.id) step (.refl _)),
     rest, tail⟩
 
 /-- The isolated pause agrees with the actual machine before the launch at a
@@ -138,8 +138,8 @@ theorem pauseAgrees (ready : JoinReady c env m y k st b ids n)
     | _ => exact JoinInputs.storage_of ord (fun o h => by rw [← control.2.2.1]; exact held o h)
   · intro u v src pre move post away
     exact memberPlaceFrame C P c env u v src _
-      (Lineage.append (path.tail (s := .strand s) first) pre) move
-      (apart u v src pre move (Lineage.append post tail) away)
+      (Reaches.append (path.tail (s := .strand s) first) pre) move
+      (apart u v src pre move (Reaches.append post tail) away)
 
 /-- No step outside the starter's subtree writes a place a child of the site
 accesses, nor any place under it. -/

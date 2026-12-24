@@ -81,14 +81,6 @@ end
 section
 variable {Ty : Type} {b : Body Ty}
 
-private theorem head_mem {α : Type} {l : List α} {a : α} (h : l.head? = some a) : a ∈ l := by
-  cases l with
-  | nil => cases h
-  | cons y ys =>
-    simp only [List.head?_cons, Option.some.injEq] at h
-    subst h
-    exact List.mem_cons_self
-
 private theorem foldl_inv {α β : Type} (p : α → Prop) (f : α → β → α) (step : ∀ x y, p x → p (f x y)) :
     ∀ (l : List β) (x : α), p x → p (l.foldl f x) := by
   intro l
@@ -143,7 +135,7 @@ theorem label_closed (h : b.hasAtomic = false) (j : Nat) (x : String) : labelAt 
     subst new
     split at hy
     · cases hy
-    · obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp (head_mem hy)
+    · obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp (List.mem_of_head? hy)
       cases ha : acc[i]? with
       | none => simp [ha] at hi
       | some w =>

@@ -13,7 +13,7 @@ list. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView)
-open InputInventory (flatMap_congr')
+open InputInventory (EntryChange.flatMap_agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 variable {u0 : Modules.BoundUnit}
@@ -31,7 +31,7 @@ theorem argumentReports_onto (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d
           ((read p m).inventory pr l3)) =
       (NameScope.of pr l3 p n f d).d.entries.flatMap (entryArgumentFaults (NameScope.of pr l3 p n f d)
         (Inventory.ofProgram pr l3 p)) :=
-    flatMap_congr' fun e he => entryArgumentFaults_onto P h he
+    EntryChange.flatMap_agree fun e he => entryArgumentFaults_onto P h he
   have k5 := bindingFaults_onto P h
   have k6 := entryFaults_onto P h
   have k7 := rawArgsOf_onto P h

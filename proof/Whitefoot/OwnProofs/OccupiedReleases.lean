@@ -85,10 +85,6 @@ private theorem unchanged (h : RowAdvance r row s a added next t) {root : Root}
     obtain ⟨w, rfl, _⟩ := put_root hp
     exact Store.root?_setRoot_other _ _ hn
 
-private theorem records (xs ys : List RowEvent) :
-    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
-  simp only [RowEvent.accesses, List.filterMap_append]
-
 end
 
 private theorem run_present {r : StrandReach} {start : Row P} {initial final : Store}
@@ -99,7 +95,7 @@ private theorem run_present {r : StrandReach} {start : Row P} {initial final : S
     (fun s acc => ∀ x, (RowEvent.accesses acc).foldl (advance act) (present act initial) x → present act s x)
   · exact fun _ h => h
   intro row s acc a added next t _ h _ ih
-  rw [records, h.one_access, List.foldl_append]
+  rw [RowEvent.accesses_append, h.one_access, List.foldl_append]
   exact advance_present act h ih
 
 private def quiet (a : Access) (b : Access) := !b.writes || b.place.root != a.place.root
@@ -120,7 +116,7 @@ private theorem last_take {r : StrandReach} {start : Row P} {initial final : Sto
         before.put a.place none = some after ∧ s.root? a.place.root = after.root? a.place.root)
   · simp [RowEvent.accesses]
   intro row s acc a added next t pre step _ ih k z hk hz hq
-  rw [records, step.one_access] at hk hq
+  rw [RowEvent.accesses_append, step.one_access] at hk hq
   by_cases lt : k < (RowEvent.accesses acc).length
   · rw [List.getElem?_append_left lt] at hk
     rw [List.drop_append_of_le_length (by omega), List.all_append, List.all_cons] at hq
@@ -512,18 +508,6 @@ private theorem bind_live (a : AState Ty) (x : String) (h : a.live.Nodup) :
     simp at hn
     exact ⟨by simp [List.nodup_append, h]; exact fun y hy he => hn (he ▸ hy), by simp⟩
 
-private theorem write_live (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
-    (writeEffect c a p).live = a.live := by
-  unfold writeEffect
-  split
-  · rfl
-  exact fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-
-private theorem window_live (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (t : Ty)
-    (keeps : Loc Ty → Loc Ty → Bool) : (endWindowRefs c a p t keeps).live = a.live := by
-  unfold endWindowRefs
-  exact fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-
 private def Used (c : Ctx Ty) (xs : List String) (ls : List (Leaf Ty))
     (ys : List String) (rs : List OwnRejection) : Prop :=
   ys.Nodup ∧ ys ⊆ xs ∧ (rs = [] → ∀ p, .use p .move ∈ ls →
@@ -633,8 +617,8 @@ private theorem binders (c : Ctx Ty) (a : AState Ty) (bs : List (String × Nat))
     b.live.Nodup ∧ ∀ x ∈ b.live, x ∈ a.live ∨ x ∈ bs.map Prod.fst)
     ⟨h, fun _ hx => .inl hx⟩
   intro s hs z hz
-  obtain ⟨hn, hm⟩ := bind_live (writeEffect c s (wholeOf z.1)) z.1 (by rw [write_live]; exact hs.1)
-  rw [write_live] at hm
+  obtain ⟨hn, hm⟩ := bind_live (writeEffect c s (wholeOf z.1)) z.1 (by rw [writeEffect_live]; exact hs.1)
+  rw [writeEffect_live] at hm
   refine ⟨hn, fun x hx => ?_⟩
   exact (hm x hx).elim (hs.2 x) (fun eq => .inr (eq ▸ List.mem_map_of_mem hz))
 
@@ -661,9 +645,9 @@ private theorem call_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
     unfold afterWrites
     apply fold_inv (fun b : AState Ty => b.live = s.live)
     · exact fold_inv (fun b : AState Ty => b.live = s.live) rfl
-        (fun b hb p _ => (write_live c b p).trans hb)
+        (fun b hb p _ => (writeEffect_live c b p).trans hb)
     rintro b hb ⟨x,w,k⟩ _
-    exact (window_live _ _ _ _ _).trans hb
+    exact (endWindowRefs_live _ _ _ _ _).trans hb
   generalize hargs : args.foldl _ (a, ([] : List OwnRejection)) = z
   have argFacts : Used c a.live e.operands z.1.live z.2 := by rw [← hargs]; exact hu
   obtain ⟨s, rs⟩ := z
@@ -678,7 +662,7 @@ private theorem call_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
     · exact fun h => (List.append_eq_nil_iff.mp h).1
   | some x =>
     change LiveStep c a e ((writeEffect c (afterWrites s) (wholeOf x)).bind x).live errs
-    simp only [AState.bind, write_live, same]
+    simp only [AState.bind, writeEffect_live, same]
     have hb := bind_live s x argFacts.1
     exact from_used argFacts hb.1 (by rw [hd]; simpa [AState.bind] using hb.2)
       (fun h => (List.append_eq_nil_iff.mp h).1)
@@ -708,7 +692,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | init x s | share x s =>
     have hu := uses c a ha s.leaves
     have hb := bind_live (useLeaves c a s.leaves).1 x hu.1
-    simp only [evStep, AState.bind, write_live]
+    simp only [evStep, AState.bind, writeEffect_live]
     apply from_used hu hb.1
     · simpa [binds] using hb.2
     · exact id
@@ -720,11 +704,11 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
     split
     · exact ⟨hu.1, by simp⟩
     · rename_i x hx
-      rw [write_live]
+      rw [writeEffect_live]
       have hb := bind_live (useLeaves c a s.leaves).1 x hu.1
       apply from_used hu hb.1 _ id
       simpa [binds, reinit hx, wholeOf, RPlace.wholeBinding] using hb.2
-    · rw [write_live]
+    · rw [writeEffect_live]
       exact from_used hu hu.1 (fun _ h => .inl h) id
   | select l _ bs _ | destructure l bs _ =>
     have hu := use_one c a ha l
@@ -738,7 +722,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
     · exact ⟨ha, by simp⟩
     split
     · exact ⟨h.1, by simp⟩
-    · rw [write_live]; exact h
+    · rw [writeEffect_live]; exact h
   | ret s r =>
     have hu := uses c a ha ((s.map Src.leaves).getD [])
     cases r with
@@ -747,7 +731,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
       cases s <;> exact from_used hu hu.1 (fun _ h => .inl h) id
   | swap =>
     simp only [evStep]
-    split <;> simp only [write_live] <;> exact same_live ha rfl
+    split <;> simp only [writeEffect_live] <;> exact same_live ha rfl
   | read | test | branch | storeRef | transfer | join | atomicBegin | atomicEnd => exact same_live ha rfl
   | handle x q =>
     have hb := bind_live a x ha
@@ -756,7 +740,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
       intro y hy
       exact (hb.2 y hy).elim (fun h => .inr ⟨h, by simp [Ev.operands]⟩)
         (fun h => .inl (by simp [binds, h]))
-    simp only [evStep, AState.bind, write_live]
+    simp only [evStep, AState.bind, writeEffect_live]
     exact hp
   | start _ args _ =>
     have hu := uses c a ha args
@@ -768,7 +752,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
       intro y hy
       exact (hb.2 y hy).elim (fun h => .inr ⟨h, by simp [Ev.operands]⟩)
         (fun h => .inl (by simp [binds, h]))
-    simp only [evStep, AState.bind, write_live]
+    simp only [evStep, AState.bind, writeEffect_live]
     exact hp
   | formRef =>
     simp only [evStep, formRef]
@@ -801,8 +785,8 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
       exact (hb.2 y hy).elim (fun h => .inr ⟨h, by simp [Ev.operands]⟩)
         (fun h => .inl (by simp [binds, h]))
     split
-    · simp only [AState.bind, write_live, window_live]; exact hp
-    · simp only [AState.bind, write_live, AState.invalidate]
+    · simp only [AState.bind, writeEffect_live, endWindowRefs_live]; exact hp
+    · simp only [AState.bind, writeEffect_live, AState.invalidate]
       exact hp
   | scopeExit scopes =>
     refine ⟨List.Pairwise.sublist List.filter_sublist ha, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
@@ -1255,15 +1239,6 @@ private theorem bound_filled {a : AState Ty} {k : Nat} {e : Ev Ty}
 /-! ## Sources of temporary releases -/
 
 omit [DecidableEq Ty] in
-private theorem reserved (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
-  have h (x : String) : ("$" ++ x).startsWith "$" = true := by
-    rw [String.startsWith_string_iff, String.toList_append]
-    exact ⟨_, rfl⟩
-  change machineName ("$" ++ kind ++ toString i) = true
-  rw [String.append_assoc]
-  simp [machineName, h]
-
-omit [DecidableEq Ty] in
 private theorem full_flat {α : Type} {xs : List α} {f : α → List (Loc Ty × Ty)}
     (h : ∀ x ∈ xs, Full c val store act (f x)) : Full c val store act (xs.flatMap f) := by
   intro l t hm
@@ -1295,7 +1270,7 @@ private theorem covered_full {k : Nat} {pre : List (SAccess Ty)}
   obtain ⟨ty, _, eq⟩ := Option.map_eq_some_iff.mp he
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
   rw [binding_eq hq]
-  exact h _ (reserved _ _) ⟨pre, _, rfl, ⟨_, List.mem_map_of_mem hi⟩, covered_writes k cov true⟩
+  exact h _ (machineName_tempName _ _) ⟨pre, _, rfl, ⟨_, List.mem_map_of_mem hi⟩, covered_writes k cov true⟩
 
 private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
     (ho : Ordinary e) (parts : PartsPresent c val store act e.edgeTakes)
@@ -1320,7 +1295,7 @@ private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
     rename_i t hd ht
     apply combine h
     apply whole
-    apply hw _ (reserved _ _)
+    apply hw _ (machineName_tempName _ _)
     simp only [evAccesses, hd]
     rw [List.append_assoc]
     exact ⟨_, _, rfl, ⟨none, by simp⟩, rfl⟩
@@ -1746,5 +1721,12 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
     (running_event_not_rejected runs hb hn state) ord unbound matched
     (takes_of_fit (c := c) moves) (fun _ h => moved_parts run moves h) (run_present f.act run)
   exact full.1 l t listed q hq
+
+theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
+    rootSel st act (.refParam x) = (st.root? (.binding act (entryName x))).bind Held.sel? := by
+  simp only [rootSel]
+  cases st.root? (.binding act (entryName x)) with
+  | none => rfl
+  | some h => cases h <;> rfl
 
 end Kernel

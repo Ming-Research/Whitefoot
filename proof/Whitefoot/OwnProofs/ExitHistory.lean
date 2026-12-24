@@ -19,7 +19,7 @@ namespace ExitHistory
 
 open ExitFacts
 
-private theorem outside {act : ActId} {q : Place}
+theorem outside {act : ActId} {q : Place}
     (apart : ∀ y, q.root ≠ .binding act y) : outsideAct act q = true := by
   unfold outsideAct
   cases hq : q.root with
@@ -174,5 +174,10 @@ theorem pendingHeadOrigin : PendingHeadOrigin := by
   apply ExitHistory.pendingOfAligned
   intro C P Ty _ _ R m st reach live mem due
   exact ExitHistory.aligned_pending reach live mem due
+
+theorem Machine.afterRow_strand? (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (t : StrandId) : (m.afterRow s store evs).strand? t = m.strand? t := by
+  unfold Machine.strand?
+  rw [Machine.afterRow_strands]
 
 end Kernel

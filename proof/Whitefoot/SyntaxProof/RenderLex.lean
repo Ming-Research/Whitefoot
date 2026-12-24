@@ -345,20 +345,6 @@ theorem forest_tokens {s : String} {t : Tree} (h : Shapes (.ref s) [t]) :
   cases h with
   | ref => rfl
 
-private theorem bytes_append (s t : String) : bytesOf (s ++ t) = bytesOf s ++ bytesOf t := by
-  simp only [bytesOf, String.toList_append, List.map_append]
-
-private theorem chars_list (cs : List Char) : (charsText cs).toList = cs := by
-  have aux : ∀ s : String, (cs.foldl String.push s).toList = s.toList ++ cs := by
-    induction cs with
-    | nil => simp
-    | cons c cs ih => intro s; simp [ih, String.toList_push]
-  simpa [charsText] using aux ""
-
-private theorem bytes_spaces (n : Nat) : bytesOf (spaces n) = List.replicate n 32 := by
-  rw [spaces, bytesOf, chars_list, List.map_replicate]
-  rfl
-
 /-- A gap as bytes, before appending the token or any later pieces. -/
 def gap (prev : Option Piece) (x : Piece) : Bytes :=
   match prev, x.brk with
@@ -374,20 +360,20 @@ theorem layout_bytes (acc : String) (prev : Option Piece) (xs : List Piece) :
     bytesOf (layoutText acc prev xs) = bytesOf acc ++ laid prev xs := by
   induction xs generalizing prev acc with
   | nil =>
-    rw [layoutText, bytes_append, laid]
+    rw [layoutText, bytesOf_append, laid]
     rfl
   | cons x xs ih =>
     cases prev with
     | none =>
-      simp only [layoutText, ih, show bytesOf "" = [] from rfl, bytes_append, laid, gap, List.nil_append,
+      simp only [layoutText, ih, show bytesOf "" = [] from rfl, bytesOf_append, laid, gap, List.nil_append,
         List.append_assoc]
     | some p =>
       cases h : x.brk with
-      | none => simp only [layoutText, ih, bytes_append, laid, gap, h, List.append_assoc]
+      | none => simp only [layoutText, ih, bytesOf_append, laid, gap, h, List.append_assoc]
       | some brk =>
         obtain ⟨d, blank⟩ := brk
         cases blank <;> simp only [layoutText, ih, laid, gap, h, Bool.false_eq_true, ↓reduceIte,
-          bytes_append, bytes_spaces, List.append_assoc] <;> rfl
+          bytesOf_append, bytesOf_spaces, List.append_assoc] <;> rfl
 
 /-- The layout exceptions only insert spaces. -/
 theorem gap_cases (p x : Piece) :
@@ -417,27 +403,6 @@ theorem gap_cases (p x : Piece) :
       · exact Or.inr (Or.inl rfl)
 
 /-! ## Runs in a single token -/
-
-private theorem ascii_list (bs : Bytes) : (asciiText bs).toList = bs.map Char.ofNat := by
-  have aux : ∀ s : String, (bs.foldl (fun a b => a.push (Char.ofNat b)) s).toList =
-      s.toList ++ bs.map Char.ofNat := by
-    induction bs with
-    | nil => simp
-    | cons b bs ih => intro s; simp [ih, String.toList_push]
-  simpa [asciiText] using aux ""
-
-private theorem ascii_length (bs : Bytes) : (asciiText bs).length = bs.length := by
-  rw [← String.length_toList, ascii_list, List.length_map]
-
-private theorem bytes_length (s : String) : (bytesOf s).length = s.length := by
-  simp [bytesOf, String.length_toList]
-
-private theorem span_le (p : Nat → Bool) (bs : Bytes) : spanWhile p bs ≤ bs.length := by
-  induction bs with
-  | nil => exact Nat.le_refl _
-  | cons b bs ih =>
-    rw [spanWhile, List.length_cons]
-    split <;> omega
 
 private theorem span_append (p : Nat → Bool) (xs ys : Bytes) (hy : spanWhile p ys = 0) :
     spanWhile p (xs ++ ys) = spanWhile p xs := by
@@ -627,18 +592,6 @@ private theorem mode_append (xs ys : Bytes) (hy : wordHead ys = false) {n : Nat}
 
 /-! ## A closed quote stays closed when more bytes follow -/
 
-private theorem utf_ascii {b : Nat} (hb : b < 128) (xs : Bytes) :
-    utf8Length (b :: xs) = some 1 := by
-  simp only [utf8Length, ite_eq_left hb]
-
-private theorem ascii_of_utf {b n : Nat} {xs : Bytes} (h : utf8Length (b :: xs) = some n)
-    (hn : ¬ n > 1) : b < 128 := by
-  by_cases hb : b < 128
-  · exact hb
-  · simp only [utf8Length, ite_eq_right hb] at h
-    repeat' split at h
-    all_goals simp_all <;> omega
-
 /-- The cursor is `k` bytes past the opening quote. Every successful
 recursive call moves within the original bytes. An escaped byte and its
 backslash move the cursor by two while consuming just one unit of fuel. -/
@@ -661,7 +614,7 @@ private theorem quote_closed (q : Nat) (hq : q < 128) (op op' extra : Nat) (ys :
         by_cases close : b = q
         · subst b
           simp only [beq_self_eq_true, ↓reduceIte, Quoted.closed.injEq] at h
-          simp only [utf_ascii hq, beq_self_eq_true, ↓reduceIte, Quoted.closed.injEq]
+          simp only [utf8Length_ascii hq, beq_self_eq_true, ↓reduceIte, Quoted.closed.injEq]
           omega
         have notClose : (b == q) = false := beq_eq_false_iff_ne.mpr close
         simp only [notClose, Bool.false_eq_true, ↓reduceIte] at h
@@ -669,7 +622,7 @@ private theorem quote_closed (q : Nat) (hq : q < 128) (op op' extra : Nat) (ys :
         · subst b
           have ha : 92 < 128 := by decide
           simp only [beq_self_eq_true, ↓reduceIte] at h
-          simp only [utf_ascii ha, notClose, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
+          simp only [utf8Length_ascii ha, notClose, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
           cases bs with
           | nil => contradiction
           | cons c cs =>
@@ -680,12 +633,12 @@ private theorem quote_closed (q : Nat) (hq : q < 128) (op op' extra : Nat) (ys :
               split at h
               · contradiction
               · rename_i hm
-                have hc := ascii_of_utf hv hm
+                have hc := ascii_of_utf8Length hv hm
                 split at h
                 · rename_i ok
                   rw [Nat.add_assoc] at h
                   obtain ⟨bound, he⟩ := ih (k + 2) cs (by omega) h
-                  simp only [List.length_cons, List.cons_append, utf_ascii hc, show ¬ (1 : Nat) > 1 by decide,
+                  simp only [List.length_cons, List.cons_append, utf8Length_ascii hc, show ¬ (1 : Nat) > 1 by decide,
                    ok, ↓reduceIte, Nat.add_assoc]
                   exact ⟨by omega, he⟩
                 · contradiction
@@ -694,12 +647,12 @@ private theorem quote_closed (q : Nat) (hq : q < 128) (op op' extra : Nat) (ys :
           split at h
           · contradiction
           · rename_i short
-            have hb := ascii_of_utf hu short
+            have hb := ascii_of_utf8Length hu short
             split at h
             · rename_i raw
               rw [Nat.add_assoc] at h
               obtain ⟨bound, he⟩ := ih (k + 1) bs (by omega) h
-              simp only [utf_ascii hb, notClose, notEsc, Bool.false_eq_true,
+              simp only [utf8Length_ascii hb, notClose, notEsc, Bool.false_eq_true,
                 show ¬ (1 : Nat) > 1 by decide, raw, ↓reduceIte, Nat.add_assoc]
               exact ⟨by omega, he⟩
             · contradiction
@@ -746,7 +699,7 @@ private theorem first_length (t : Tok) (ts : List Tok) (fuel pos : Nat) (bs : By
         split at h
         · simp only [Except.ok.injEq, List.cons.injEq] at h
           obtain ⟨rfl, _⟩ := h
-          simp only [ascii_length, List.length_take]
+          simp only [asciiText_length, List.length_take]
           constructor
           · omega
           · intro hn
@@ -763,7 +716,7 @@ private theorem shaped_head (t : Tok) (h : t.shaped = true) :
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     rw [← h.1, ← h.2]
     rw [← h.2] at hu
-    exact (first_length u [] _ _ _ hu).2 (by rw [bytes_length]; exact Nat.le_refl _)
+    exact (first_length u [] _ _ _ hu).2 (by rw [bytesOf_length]; exact Nat.le_refl _)
   · contradiction
 
 /-- Offsets and sufficient amounts of fuel are arbitrary so an induction
@@ -938,7 +891,7 @@ private theorem single_not_compound (b : Nat) :
   | false => rfl
   | true =>
     have e := List.all_eq_true.mp all _ (List.contains_iff_mem.mp h)
-    simp [ascii_length] at e
+    simp [asciiText_length] at e
 
 private theorem punct_test (b : Nat) (xs ys : Bytes)
     (hs : Stops .punct (b :: xs) ys = true) :
@@ -964,7 +917,7 @@ private theorem lower_append (b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
     (h : lowerAt xs = .token sh n) (hn : xs.length + 1 ≤ n)
     (hs : Stops sh (b :: xs) ys = true) :
     lowerAt (xs ++ ys) = .token sh (xs.length + 1) := by
-  have le := span_le isLowerCont xs
+  have le := spanWhile_le isLowerCont xs
   simp only [lowerAt] at h ⊢
   cases e : modeSuffix (xs.drop (spanWhile isLowerCont xs)) with
   | none =>
@@ -1004,7 +957,7 @@ private theorem quoted_append (pos b : Nat) (hb : b < 128) (xs ys : Bytes) (sh :
     split at h
     · rename_i chr
       obtain ⟨rfl, rfl⟩ := Formed.token.inj h
-      have bound := span_le isWordByte (xs.drop (k + 1))
+      have bound := spanWhile_le isWordByte (xs.drop (k + 1))
       rw [List.length_drop] at bound
       rw [ite_eq_left chr, List.drop_append_of_le_length le,
         span_append _ _ _ (stop_word hs (Or.inr rfl)).2.1]
@@ -1024,7 +977,7 @@ private theorem first_ascii {b pos n : Nat} {xs : Bytes} {sh : Shape}
     by_cases large : k > 1
     · rw [ite_eq_left large] at h
       contradiction
-    · exact ascii_of_utf hu large
+    · exact ascii_of_utf8Length hu large
 
 /-- If the first cursor covers the entire spelling in isolation, it
 covers exactly that spelling again under the stop condition. -/
@@ -1034,7 +987,7 @@ private theorem extend (pos b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
     formAt pos (b :: (xs ++ ys)) = .token sh (xs.length + 1) := by
   have hb := first_ascii h
   obtain ⟨slash, neg, minus⟩ := dispatch b xs ys sh n h hs
-  simp only [formAt, utf_ascii hb, show ¬ (1 : Nat) > 1 by decide, ↓reduceIte] at h ⊢
+  simp only [formAt, utf8Length_ascii hb, show ¬ (1 : Nat) > 1 by decide, ↓reduceIte] at h ⊢
   rw [slash, neg, minus]
   by_cases control : isControl b = true
   · rw [ite_eq_left control] at h
@@ -1066,7 +1019,7 @@ private theorem extend (pos b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
         have he : isUpperCont y = false := by simpa [Stops] using hs
         simp [spanWhile, he]
     rw [ite_eq_left upper, span_append _ _ _ stop]
-    have := span_le isUpperCont xs
+    have := spanWhile_le isUpperCont xs
     exact congrArg (Formed.token .upper) (by omega)
   rw [ite_eq_right upper] at h ⊢
   by_cases label : (b == 64) = true
@@ -1086,7 +1039,7 @@ private theorem extend (pos b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
             have he : isLowerCont y = false := by simpa [Stops] using hs
             simp [spanWhile, he]
         rw [ite_eq_left start, span_append _ _ _ stop]
-        have := span_le isLowerCont cs
+        have := spanWhile_le isLowerCont cs
         rw [List.length_cons] at hn ⊢
         exact congrArg (Formed.token .label) (by omega)
       · contradiction
@@ -1114,7 +1067,7 @@ private theorem extend (pos b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
   · rw [ite_eq_left op] at h
     obtain ⟨rfl, rfl⟩ := Formed.token.inj h
     rw [ite_eq_left op, span_append _ _ _ (stop_operator hs)]
-    have := span_le isLowerByte xs
+    have := spanWhile_le isLowerByte xs
     exact congrArg (Formed.token .oper) (by omega)
   rw [ite_eq_right op] at h ⊢
   by_cases quoted : (b == 39 || b == 34) = true
@@ -1170,7 +1123,7 @@ private theorem suffix_dot (cs body : List Char) (s : String)
   split at h
   · contradiction
   · obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj h)
-    rw [chars_list]
+    rw [charsText_toList]
     simp
 
 private theorem generic_no_dot (cs : List Char) (dot : '.' ∈ cs) (c : Char) (rest : List Char)
@@ -1228,7 +1181,7 @@ private theorem numeric_end (x : Tok) (ht : x.shaped = true) (hn : x.shape = .nu
   obtain ⟨_, _, _, txt⟩ := shaped_head x ht
   have dot : x.text.toList = pre.map Char.ofNat ++ ['.'] := by
     rw [hp] at txt
-    rw [← txt, ascii_list, List.map_append]
+    rw [← txt, asciiText_toList, List.map_append]
     rfl
   rcases hv with hd | hl
   · simp only [satisfies, Bool.and_eq_true] at hd
@@ -1370,7 +1323,7 @@ private theorem ascii_code : ∀ b ∈ List.range 128, (Char.ofNat b).toNat = b 
 
 private theorem pair_bytes {a b : Nat} (ha : a < 128) (hb : b < 128) :
     bytesOf (asciiText [a, b]) = [a, b] := by
-  rw [bytesOf, ascii_list]
+  rw [bytesOf, asciiText_toList]
   simp only [List.map_cons, List.map_nil, ascii_code a (List.mem_range.mpr ha),
     ascii_code b (List.mem_range.mpr hb)]
 
@@ -1583,7 +1536,7 @@ private theorem lower_dispatch (b : Nat) (rest : Bytes) (hb : isLowerByte b = tr
   have slash : (b == 47) = false := beq_eq_false_iff_ne.mpr (by omega)
   have space : (b == 32) = false := beq_eq_false_iff_ne.mpr (by omega)
   have lf : (b == 10) = false := beq_eq_false_iff_ne.mpr (by omega)
-  simp only [formAt, utf_ascii ascii, show ¬ (1 : Nat) > 1 by decide, control, slash,
+  simp only [formAt, utf8Length_ascii ascii, show ¬ (1 : Nat) > 1 by decide, control, slash,
     space, lf, hb, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   rfl
 
@@ -1676,17 +1629,6 @@ private def TailRead : List Piece → Prop
   | [] => True
   | p :: ps => Reads (laid (some p) ps) (ps.map Piece.tok)
 
-private theorem free_tail (x : Tok) (ts : List Tok) (h : modeStepFree (x :: ts) = true) :
-    modeStepFree ts = true := by
-  cases ts with
-  | nil => simp [modeStepFree]
-  | cons y ts =>
-    cases ts with
-    | nil => simp [modeStepFree]
-    | cons z zs =>
-      rw [modeStepFree, Bool.and_eq_true] at h
-      exact h.2
-
 private theorem layout_stop (x : Piece) (xs : List Piece) (hx : x.tok.shaped = true)
     (shaped : ∀ t ∈ xs.map Piece.tok, t.shaped = true)
     (pairs : Neighbors (x.tok :: xs.map Piece.tok))
@@ -1726,7 +1668,7 @@ theorem reads_layout (ps : List Piece) (shaped : ∀ t ∈ ps.map Piece.tok, t.s
     have hx := shaped x.tok (by simp)
     have ht : ∀ t ∈ xs.map Piece.tok, t.shaped = true :=
       fun t h => shaped t (List.mem_cons_of_mem _ h)
-    obtain ⟨read, tail⟩ := ih ht (neighbors_tail pairs) (free_tail _ _ free) (some x)
+    obtain ⟨read, tail⟩ := ih ht (neighbors_tail pairs) (modeStepFree_tail _ _ free) (some x)
     have stop := layout_stop x xs hx ht pairs free tail
     obtain ⟨_, _, _, txt⟩ := shaped_head _ hx
     have h := read_token (x := x.tok) _ (text_ne_nil _ hx) txt (form_before _ hx _ stop) read

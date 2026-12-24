@@ -40,14 +40,6 @@ theorem eraseDups_nodup {α : Type} [BEq α] [LawfulBEq α] :
         simp at this
       · exact Nat.le_trans (List.length_filter_le _ _) (Nat.le_of_succ_le_succ hl)
 
-theorem flatMap_nil {α β : Type} {L : List α} {G : α → List β} (h : ∀ a ∈ L, G a = []) :
-    L.flatMap G = [] := by
-  induction L with
-  | nil => rfl
-  | cons a as ih =>
-    simp only [List.flatMap_cons, h a List.mem_cons_self,
-      ih (fun x hx => h x (List.mem_cons_of_mem _ hx)), List.append_nil]
-
 theorem flatMap_single {α β : Type} {L : List α} (nd : L.Nodup) {n : α} (hn : n ∈ L) {G : α → List β}
     (h : ∀ a ∈ L, a ≠ n → G a = []) : L.flatMap G = G n := by
   induction L with
@@ -61,19 +53,6 @@ theorem flatMap_single {α β : Type} {L : List α} (nd : L.Nodup) {n : α} (hn 
     · rw [h a List.mem_cons_self e, List.nil_append]
       exact ih nd' ((List.mem_cons.mp hn).resolve_left (Ne.symm e))
         fun x hx => h x (List.mem_cons_of_mem _ hx)
-
-theorem filter_flatMap' {α β : Type} (L : List α) (G : α → List β) (P : β → Bool) :
-    (L.flatMap G).filter P = L.flatMap fun a => (G a).filter P := by
-  induction L with
-  | nil => rfl
-  | cons a as ih => simp only [List.flatMap_cons, List.filter_append, ih]
-
-theorem filterMap_congr' {α β : Type} {F G : α → Option β} :
-    ∀ {l : List α}, (∀ x ∈ l, F x = G x) → l.filterMap F = l.filterMap G
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.filterMap_cons, List.filterMap_cons, h x List.mem_cons_self,
-      filterMap_congr' fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
 /-- Filtering a partial map's results is the map of the filtered inputs
 when the filter reads what the input determines. -/
@@ -125,7 +104,7 @@ theorem nominalsFrom_filter {ms : List ModId} {decls : ModId → List (FileId ×
     (nominalsFrom ms decls).filter (fun x => x.1 == n && R x.2) =
       (((decls n).filter nominal).filter R).map (n, ·) := by
   unfold nominalsFrom
-  rw [filter_flatMap']
+  rw [filter_flatMap]
   refine (flatMap_single (eraseDups_nodup _ _ (Nat.le_refl _)) (List.mem_eraseDups.mpr hn) ?_).trans ?_
   · intro a _ ne
     try dsimp only
@@ -208,7 +187,7 @@ theorem iface_block (C : Checked pr l3 p u0) (hm : m ∈ p.unitModules) {n : Mod
     have hi := cond x.1 x.2 hx (eq_of_beq hname) (kind_of x hnom)
     rw [iface_decls hb] at hi
     have hf := (mem_moduleDecls hx).1
-    exact ⟨iface_of hb hf (List.mem_filter.mp hi).2, hf, (mem_moduleDecls hx).2⟩
+    exact ⟨Resolution.interface_file hb hf (List.mem_filter.mp hi).2, hf, (mem_moduleDecls hx).2⟩
   by_cases hin : n.interfaceFile ∈ p.recordsOf n
   · obtain ⟨rest, hr⟩ := recordsOf_head hb hin
     have split : moduleDecls p n = (p.view n.interfaceFile).decls.map (n.interfaceFile, ·) ++
@@ -425,14 +404,14 @@ theorem rows_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
   cases i with
   | program n k =>
     rw [rows_at, rows_at, triples_agree C L hm hi]
-    apply filterMap_congr'
+    apply filterMap_congr_mem
     intro x hx
     obtain ⟨e1, e2, hret⟩ := key_retained L hi hx
     obtain ⟨n', f, d⟩ := x
     dsimp only at e1 e2 hret
     subst e1
     unfold rowOf3
-    rw [stdRoot_read]
+    rw [PartTypes.stdRoot_read]
     try dsimp only
     rw [elaborate_eq C L E hret]
   | prelude _ =>
@@ -440,19 +419,10 @@ theorem rows_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
   | host _ =>
     rw [rows_nonprogram _ _ (fun _ _ e => by cases e), rows_nonprogram _ _ (fun _ _ e => by cases e)]
 
-private theorem find?_filter {l : List (DeclId × Decl)} (i : DeclId) :
-    l.find? (·.1 == i) = (l.filter (·.1 == i)).head? := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    by_cases e : x.1 = i
-    · simp [e]
-    · simp [e]
-
 theorem find_eq {a b : Inventory} {i : DeclId} (h : a.decls.filter (·.1 == i) = b.decls.filter (·.1 == i)) :
     a.find? i = b.find? i := by
   unfold Inventory.find?
-  rw [find?_filter, find?_filter, h]
+  rw [ModuleTables.find?_filter, ModuleTables.find?_filter, h]
 
 /-- The fields of a `key` identity's row name only `key` identities. -/
 theorem fields_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
@@ -561,7 +531,7 @@ theorem starts_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
     fun k => find_eq (rows_agree C L E hm _ (Or.inl rfl))
   rw [starts_filter _ _ (read p m).nominals, starts_filter _ _ p.nominals, rs, ws]
   unfold LayoutReports.starts
-  apply filterMap_congr'
+  apply filterMap_congr_mem
   rintro ⟨n, f, d⟩ _
   try dsimp only
   by_cases h : (m == n) = true

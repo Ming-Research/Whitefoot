@@ -72,7 +72,7 @@ theorem Births.keep (h : Births a m) (record : n.record = m.record) (trace : n.t
 
 theorem Births.emit (h : Births a m) (y : StrandId) (ks : List EvKind) : Births a (m.emit y ks) :=
   h.extend ((Machine.emit_record _ _ _).trans h.record) _ (PlaceFrame.emit_trace m y ks h.record)
-    (fun o ob look => .inl ⟨ob, by rw [← ReplayOwed.emit_obj m y ks o]; exact look, rfl⟩)
+    (fun o ob look => .inl ⟨ob, by rw [← HeldLive.obj?_emit m y ks o]; exact look, rfl⟩)
     fun o => .inl (ReplayOwed.emit_walk m y ks o)
 
 /-- An object's record replaced by one of the same kind. -/
@@ -271,7 +271,7 @@ theorem Births.create (h : Births a m) {k : ObjKind} {v : Owned}
         have miss : (x == o) = false := by simp [e]
         simp [List.find?, miss]
   intro o ob found
-  rw [ReplayOwed.emit_obj] at found
+  rw [HeldLive.obj?_emit] at found
   have found' : ((m.objects ++ [((x, { kind := k, handles := 1 }) : ObjId × Obj)]).find?
       (·.1 == o)).map (·.2) = some ob := found
   cases old : m.objects.find? (·.1 == o) with

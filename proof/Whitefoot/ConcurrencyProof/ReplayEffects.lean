@@ -26,19 +26,6 @@ open Strands (setL)
 
 /-! ## The machine operations -/
 
-theorem setStrand_counts (m : Machine P) (st : Strand P) (o : StrandId) :
-    (m.setStrand st).counts o = m.counts o := rfl
-
-theorem setStrand_store (m : Machine P) (st : Strand P) : (m.setStrand st).store = m.store := rfl
-
-theorem setCounts_store (m : Machine P) (o : StrandId) (k : Counts) :
-    (m.setCounts o k).store = m.store := rfl
-
-theorem emit_objects (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).objects = m.objects := by
-  unfold Machine.emit
-  split <;> rfl
-
 /-- A machine's counts, as the same counts at one origin. -/
 theorem ite_counts (m : Machine P) (x o : StrandId) :
     m.counts o = if o = x then m.counts x else m.counts o := by
@@ -53,7 +40,7 @@ theorem lifecycleWrite_acts {m n : Machine P} {s : StrandId} {hs : List ObjId} {
   split at h
   · cases h
     rw [Machine.emit_store]
-    exact FrameStep.put_acts ‹_›
+    exact Store.put_acts ‹_›
   · cases h
 
 theorem writePairs_moves {s : StrandId} {hs : List ObjId} {pairs : List (Place × Held)} :
@@ -322,12 +309,12 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
           obtain ⟨pa, pc⟩ := writePairs_moves pairs
           refine ⟨?_, ?_, ?_, fun no => absurd rfl no, kept next⟩
           · (simp only [Strands.setStrand_strands, lifecycleWrite_strands write, writePairs_strands pairs,
-              Machine.emit_strands, Strands.setCounts_strands, List.map_nil, List.append_nil]) <;> rfl
+              Machine.emit_strands, OwnStep.setCounts_strands, List.map_nil, List.append_nil]) <;> rfl
           · intro o
-            (rw [setStrand_counts, StepWalk.lifecycleWrite_counts write, pc, StepWalk.counts_emit,
-              FrameStep.counts_ite]) <;> rfl
+            (rw [Machine.setStrand_counts, StepWalk.lifecycleWrite_counts write, pc, StepWalk.counts_emit,
+              Lineage.countsSet]) <;> rfl
           · intro a
-            rw [setStrand_store, lifecycleWrite_acts write, pa, Machine.emit_store]
+            rw [Machine.setStrand_store, lifecycleWrite_acts write, pa, Machine.emit_store]
             exact none a
         · cases h
     · cases shape
@@ -342,12 +329,12 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
     simp only [applyControl] at h
     cases h
     refine ⟨?_, ?_, ?_, fun no => absurd rfl no, ?_⟩
-    · (simp only [Strands.setStrand_strands, Strands.setCounts_strands, Machine.emit_strands,
+    · (simp only [Strands.setStrand_strands, OwnStep.setCounts_strands, Machine.emit_strands,
         List.map_nil, List.append_nil]) <;> rfl
     · intro o
-      (rw [setStrand_counts, FrameStep.counts_ite, StepWalk.counts_emit]) <;> rfl
+      (rw [Machine.setStrand_counts, Lineage.countsSet, StepWalk.counts_emit]) <;> rfl
     · intro a
-      rw [setStrand_store, setCounts_store, Machine.emit_store]
+      rw [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
       (simp only [(FrameStep.bindArgs_roots _ _ _).1, List.mem_cons, List.mem_nil_iff, or_false]) <;>
         exact Or.comm
     · intro x hx
@@ -362,15 +349,15 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
     · cases h
     cases h
     refine ⟨?_, ?_, ?_, ?_, ?_⟩
-    · (rw [Strands.setStrand_strands, Strands.setCounts_strands, Machine.emit_strands]) <;> rfl
+    · (rw [Strands.setStrand_strands, OwnStep.setCounts_strands, Machine.emit_strands]) <;> rfl
     · intro o
-      (rw [setStrand_counts, FrameStep.counts_ite, StepWalk.counts_emit]) <;> rfl
+      (rw [Machine.setStrand_counts, Lineage.countsSet, StepWalk.counts_emit]) <;> rfl
     · intro a
-      rw [setStrand_store, setCounts_store, Machine.emit_store]
+      rw [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
       (simp only [(FrameStep.bindArgs_roots _ _ _).1, List.mem_cons, List.mem_nil_iff, or_false]) <;>
         exact Or.comm
     · intro _
-      exact emit_objects _ _ _
+      exact ReplaySteps.emit_objects _ _ _
     · intro x hx
       have empty : f.children = [] := by
         cases hc : f.children with
@@ -391,16 +378,16 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
       rw [StepWalk.counts_setCounts] at frames
       refine ⟨?_, ?_, ?_, fun no => absurd rfl no, ?_⟩
       · rw [Strands.setStrand_strands, Machine.emit_strands, OwnStep.inOrderMembers_strands, frames]
-        (simp only [Strands.setCounts_strands, List.map_nil, List.append_nil, List.append_assoc,
+        (simp only [OwnStep.setCounts_strands, List.map_nil, List.append_nil, List.append_assoc,
           List.singleton_append]) <;> rfl
       · intro o
-        rw [setStrand_counts, StepWalk.counts_emit]
+        rw [Machine.setStrand_counts, StepWalk.counts_emit]
         by_cases ho : o = f.origin
         · subst ho
           (rw [ite_eq_left rfl, inOrder_counts_self, StepWalk.counts_setCounts]) <;> rfl
         · (rw [ite_eq_right ho, inOrder_counts_other _ _ ho, StepWalk.counts_setCounts_other _ _ ho]) <;> rfl
       · intro a
-        (rw [setStrand_store, Machine.emit_store, inOrder_acts, frames]) <;> rfl
+        (rw [Machine.setStrand_store, Machine.emit_store, inOrder_acts, frames]) <;> rfl
       · intro x hx
         exact ⟨_, List.mem_append_right _ (List.mem_singleton_self _), hx⟩
   case create kind walk value dest next =>
@@ -410,12 +397,12 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
     · rename_i m' made
       cases h
       refine ⟨?_, ?_, ?_, fun no => absurd rfl no, kept next⟩
-      · (simp only [Strands.setStrand_strands, Strands.setCounts_strands, create_strands made,
+      · (simp only [Strands.setStrand_strands, OwnStep.setCounts_strands, create_strands made,
           List.map_nil, List.append_nil]) <;> rfl
       · intro o
-        (rw [setStrand_counts, FrameStep.counts_ite, StepWalk.create_counts made]) <;> rfl
+        (rw [Machine.setStrand_counts, Lineage.countsSet, StepWalk.create_counts made]) <;> rfl
       · intro a
-        rw [setStrand_store, setCounts_store, create_acts made]
+        rw [Machine.setStrand_store, Machine.setCounts_store, create_acts made]
         exact none a
     · cases h
   case share o dest next =>
@@ -429,10 +416,10 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
       · (simp only [Strands.setStrand_strands, OwnStep.share_strands shared, List.map_nil,
           List.append_nil]) <;> rfl
       · intro x
-        rw [setStrand_counts, sc]
+        rw [Machine.setStrand_counts, sc]
         exact ite_counts _ _ x
       · intro a
-        rw [setStrand_store, sa]
+        rw [Machine.setStrand_store, sa]
         exact none a
     · cases h
   case scopeExit ends rel next =>
@@ -446,18 +433,18 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
         · (simp only [Strands.setStrand_strands, Machine.emit_strands, List.map_nil,
             List.append_nil]) <;> rfl
         · intro o
-          rw [setStrand_counts]
+          rw [Machine.setStrand_counts]
           first
             | exact ite_counts _ _ o
             | (rw [StepWalk.counts_emit]; exact ite_counts _ _ o)
         · intro a
-          rw [setStrand_store]
+          rw [Machine.setStrand_store]
           first
             | exact none a
             | (rw [Machine.emit_store]; exact none a)
         · first
             | rfl
-            | exact emit_objects _ _ _
+            | exact ReplaySteps.emit_objects _ _ _
     · cases h
   case input dest next =>
     obtain rfl := Option.some.inj shape
@@ -466,12 +453,12 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
     · rename_i m' write
       cases h
       refine ⟨?_, ?_, ?_, fun no => absurd rfl no, kept next⟩
-      · (simp only [Strands.setStrand_strands, Strands.setCounts_strands, lifecycleWrite_strands write,
+      · (simp only [Strands.setStrand_strands, OwnStep.setCounts_strands, lifecycleWrite_strands write,
           List.map_nil, List.append_nil]) <;> rfl
       · intro o
-        (rw [setStrand_counts, FrameStep.counts_ite, StepWalk.lifecycleWrite_counts write]) <;> rfl
+        (rw [Machine.setStrand_counts, Lineage.countsSet, StepWalk.lifecycleWrite_counts write]) <;> rfl
       · intro a
-        rw [setStrand_store, setCounts_store, lifecycleWrite_acts write]
+        rw [Machine.setStrand_store, Machine.setCounts_store, lifecycleWrite_acts write]
         exact none a
     · cases h
   all_goals cases shape

@@ -127,4 +127,27 @@ def admissible (a : Nat) (las : List (List Nat)) : Bool :=
   (las.take 2).all (fun l => l.all fun i => l.all fun j => laOverlap i j) &&
     (laOf las 0).any fun i => (laOf las 1).any fun j => (follow2.getD a F2.empty).has [i, j]
 
+theorem eofIndex_lt : eofIndex < nLa := Nat.lt_succ_self grammarTerms.length
+
+theorem cat_eps (f g : F2) : (f.cat g).eps = (f.eps && g.eps) := rfl
+
+theorem union_eps (f g : F2) : (f.union g).eps = (f.eps || g.eps) := rfl
+
+/-- The set of `SOURCE_END` twice at a position `e` of `n` symbols holds its
+string; stated for any `n` and `e`, so that no step unfolds the grammar's
+own counts. -/
+private theorem endEnd_set_has (n e : Nat) (h : e < n) :
+    Nat.testBit (((Array.replicate n (0 : Nat)).set! e (bit e)).getD e 0) e = true := by
+  have h' : e < (Array.replicate n (0 : Nat)).size := by
+    rw [Array.size_replicate]
+    exact h
+  rw [Array.set!_eq_setIfInBounds, Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds_self_of_lt h',
+    Option.getD_some, bit, Nat.one_shiftLeft, Nat.testBit_two_pow_self]
+
+theorem endEnd_has : endEnd.has [eofIndex, eofIndex] = true := by
+  have key := endEnd_set_has nLa eofIndex eofIndex_lt
+  unfold endEnd
+  simp only [F2.has]
+  exact key
+
 end Kernel

@@ -361,16 +361,6 @@ theorem oldFacts_view {v v' : SValuation} (hw : st.WellFormed = true)
       rw [Option.isNone_iff_eq_none.1 h4] at hcst
       simp at hcst
 
-/-- The parts of `State.WellFormed` a view reads: roots name versions, and
-each formal referent's root is no name's root, has an entry version and a
-captured value. -/
-theorem roots_isVer (hw : st.WellFormed = true) : ∀ rr ∈ st.roots, st.isVer rr.2 = true := by
-  simp only [State.WellFormed, Bool.and_eq_true] at hw
-  have hk := hw.2.1.1.1
-  unfold State.nodeKinds at hk
-  rw [Bool.and_eq_true] at hk
-  exact List.all_eq_true.1 hk.1
-
 theorem known_clause (hw : st.WellFormed = true) : ∀ R d, (R, d) ∈ st.known →
     (!(st.names.any (·.2 == R)) && st.isVer (entryVerName R) && st.isVal d.capture) = true := by
   simp only [State.WellFormed, Bool.and_eq_true] at hw
@@ -391,16 +381,12 @@ theorem formal?_view (hw : st.WellFormed = true) (hk : T.known = st.known) {R : 
     | none => simp
     | some d =>
       exfalso
-      have h := known_clause hw R d (mem_of_lookup _ hl)
+      have h := known_clause hw R d (RelSubst.mem_of_lookup hl)
       rw [hs] at h
       simp at h
 
 theorem isVer_of_node? {y : String} (h : T.node? y = st.node? y) : T.isVer y = st.isVer y := by
   unfold State.isVer
-  rw [h]
-
-theorem has_of_node? {y : String} (h : T.node? y = st.node? y) : T.has y = st.has y := by
-  unfold State.has
   rw [h]
 
 theorem tyOf_of_node? {y : String} (h : T.node? y = st.node? y) : T.tyOf y = st.tyOf y := by
@@ -442,7 +428,7 @@ theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = tru
     have h0 := hnames q hq
     rw [he] at h0
     exact hsome h0
-  have hverOld : Old rr.2 := hst _ (has_of_isVer (roots_isVer hw rr hmem))
+  have hverOld : Old rr.2 := hst _ (has_of_isVer (StateProof.rootVer_isVer hw rr hmem))
   obtain ⟨hcv2, hnv2⟩ := hold rr.2 hverOld
   unfold RootAgreement at hra ⊢
   rw [hform]
@@ -453,7 +439,7 @@ theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = tru
     refine ⟨by rw [hcv2]; exact h1, fun h ty hh ht => h2 h ty hh (by rw [← tyOf_of_node? hnv2]; exact ht),
       fun hhas => ?_⟩
     obtain ⟨hce, hne⟩ := hold (entryVerName rr.1) (hent _)
-    rw [has_of_node? hne] at hhas
+    rw [has_eq_of_node? hne] at hhas
     obtain ⟨h4, h5⟩ := h3 hhas
     exact ⟨by rw [hce]; exact h4, fun h ty hh ht => h5 h ty hh (by rw [← tyOf_of_node? hne]; exact ht)⟩
   | some d =>
@@ -462,7 +448,7 @@ theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = tru
       unfold State.formal? at hfo
       split at hfo
       · cases hfo
-      · exact mem_of_lookup _ hfo
+      · exact RelSubst.mem_of_lookup hfo
     have hkc := known_clause hw rr.1 d hkn
     simp only [Bool.and_eq_true] at hkc
     have hcapOld : Old d.capture := hst _ (has_of_isVal hkc.2)
@@ -480,7 +466,7 @@ theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = tru
     · rw [isVer_of_node? hne]
       exact hkc.1.2
     · rw [isVer_of_node? hnv2]
-      exact roots_isVer hw rr hmem
+      exact StateProof.rootVer_isVer hw rr hmem
 
 end Grow
 
@@ -659,7 +645,7 @@ theorem exitView_shape (sig : EntrySig σ) (st : State σ) (r : String) {ty : σ
       intro he
       have h1 := (List.nodup_cons.1 hnd).1
       exact h1 (he ▸ List.mem_map.2 ⟨p, hp, rfl⟩)
-    have hmem := mem_of_lookup _ hR'
+    have hmem := RelSubst.mem_of_lookup hR'
     obtain ⟨_, _, _, hver⟩ := hP.names _ hmem
     have hR'0 : R' ≠ R0 := fun he => by rw [he, hsR0] at hver; cases hver
     refine ⟨R', ?_, ?_⟩
@@ -982,7 +968,7 @@ theorem view_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ}
   have hnew : ∀ R, (T.rootVer R).isSome = true → (st.rootVer R).isNone = true → R ∉ st.nodeRoots := by
     intro R h1 h2
     obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 h1
-    rcases hT.roots (R, ver) (mem_of_lookup _ hv) with hm | ⟨_, hn⟩
+    rcases hT.roots (R, ver) (RelSubst.mem_of_lookup hv) with hm | ⟨_, hn⟩
     · have h3 : (st.rootVer R).isSome = true := lookup_isSome_of_mem hm
       rw [Option.isNone_iff_eq_none.1 h2] at h3
       cases h3
@@ -1107,7 +1093,7 @@ theorem view_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ}
       obtain ⟨fe, hfe, hfo⟩ := hall b hb
       exact ⟨fe, List.mem_append_left _ hfe, hfo.1.trans hby⟩
     · rw [hT.keepNames y hy] at hl'
-      rcases hs.nameKeys (y, R) (mem_of_lookup _ hl') with hy | hy
+      rcases hs.nameKeys (y, R) (RelSubst.mem_of_lookup hl') with hy | hy
       · exact ⟨result, List.mem_append_right _ List.mem_cons_self, by rw [hrn]; exact hy.symm⟩
       · obtain ⟨p, hp, hpy⟩ := List.mem_map.1 hy
         have hpm' : (p.1, p.2.1) ∈ params.map (fun e => (e.name, e.ty)) := by

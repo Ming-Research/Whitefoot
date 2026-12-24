@@ -15,12 +15,6 @@ namespace EntryChange
 open Modules (Program EntryDecl withEntries DirId Walk walkLoop walk graphFormation
   registeredIn entriesFailure stdFormation boundUnit FileId RecordView)
 
-private theorem bindOk {α β : Type} {x : Modules.Formed α} {k : α → Modules.Formed β} {b : β}
-    (h : (x >>= k) = .ok b) : ∃ a, x = .ok a ∧ k a = .ok b := by
-  cases x with
-  | ok a => exact ⟨a, rfl, h⟩
-  | input | reject => cases h
-
 private theorem keepsRoot (p : Program) (d : DirId) (fuel : Nat) (fs : List Modules.Frame)
     (w : Walk) {out : Walk} (hd : d ∈ w.order) (hw : walkLoop p fuel fs w = .ok out) :
     d ∈ out.order := by
@@ -51,10 +45,10 @@ private theorem rootClear (p : Program) {r : DirId} (hm : p.main = .graph r)
   simp only [L3.GraphForms, hm] at hp
   obtain ⟨_, ok⟩ := hp
   unfold graphFormation at ok
-  obtain ⟨w, walked, checked⟩ := bindOk ok
+  obtain ⟨w, walked, checked⟩ := Modules.Selection.bind_ok ok
   have mem : r ∈ w.order := by
     unfold walk at walked
-    obtain ⟨_, _, loop⟩ := bindOk walked
+    obtain ⟨_, _, loop⟩ := Modules.Selection.bind_ok walked
     exact keepsRoot p r _ _ _ List.mem_cons_self loop
   dsimp only at checked
   split at checked
@@ -98,7 +92,7 @@ theorem clearedUnit {u : Modules.BoundUnit} (ok : boundUnit p = .ok u) :
     have hp : L3.GraphForms p := by
       simp only [L3.GraphForms, hm]
       simp only [boundUnit, hm] at ok
-      obtain ⟨w, hw, _⟩ := bindOk ok
+      obtain ⟨w, hw, _⟩ := Modules.Selection.bind_ok ok
       exact ⟨w, hw⟩
     apply graphUnitEq hm (sameData p [])
     intro d

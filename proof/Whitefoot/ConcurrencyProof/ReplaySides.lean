@@ -639,13 +639,6 @@ theorem traceAt {m n : Machine P} {es : List Event} (tr : n.trace.toList = m.tra
     rw [List.getElem?_append_right above] at found
     exact .inr ⟨by omega, List.mem_of_getElem? found⟩
 
-/-- A strand's steps alone under any filter are steps alone. -/
-theorem loosen {env' : Env} {s : StrandId} {inside : Machine P → Prop} {a d : Machine P}
-    (path : StepsAlone c env' s inside a d) : StepsAlone c env' s (fun _ => True) a d := by
-  induction path with
-  | refl => exact .refl _
-  | step _ _ _ _ move _ ih => exact .step _ _ _ trivial move ih
-
 /-- Two runs of one strand alone from one machine: one extends the other,
 since a strand's step is a function of the machine. -/
 theorem soloComparable {env' : Env} {s : StrandId} {a d w : Machine P}
@@ -718,7 +711,7 @@ theorem soloFacts {y : StrandId} {key : MemberKey} {start x : Machine P}
   obtain ⟨handlesLive, counted⟩ := facts.soloHandles y key start birth x solo
   obtain ⟨_, s, reached, step, _, _, _, _⟩ := birth
   have toStart : Reaches c env (Machine.start c) start :=
-    Lineage.append reached (.step _ _ _ (.strand s) step (.refl _))
+    Reaches.append reached (.step _ _ _ (.strand s) step (.refl _))
   have inv : OtherStep.Inv x :=
     OtherStep.Inv.path solo.reaches (OtherStep.Inv.path toStart (OtherStep.Inv.start c))
   have frame : FrameStep.Inv x :=
@@ -756,10 +749,10 @@ theorem starterPath
   obtain ⟨_, _, _, _, _, _, _, launchStep, launchRest⟩ := g.ready.wait.launch
   have birth : MemberStart c env m y k start :=
     ⟨before, s, reached, step,
-      Lineage.append suffix (.step _ _ _ (.strand b.starter.id) launchStep launchRest),
+      Reaches.append suffix (.step _ _ _ (.strand b.starter.id) launchStep launchRest),
       absent, mem, taken⟩
-  have early := loosen g.input.earlier
-  have late := loosen given
+  have early := ReplaySteps.loosen g.input.earlier
+  have late := ReplaySteps.loosen given
   rw [same] at early late
   have hist := memberLineage C P Q c env J V den T m g.facts y k st start g.ready.member
     g.ready.taken g.ready.live g.ready.wait.current g.ready.running birth
@@ -1066,6 +1059,43 @@ theorem variedHeldLive (facts : MemberFacts c env J V den T m) (occ : b.Occurs c
   exact hob
 
 end Child
+
+/-- Binding the same arguments gives a root the same value on both sides
+where it held the same. -/
+theorem bindArgs_root {a b : Store} {act : ActId} {args : List (String × Held)} {r : Root}
+    (same : a.root? r = b.root? r) : (bindArgs a act args).root? r = (bindArgs b act args).root? r := by
+  suffices ∀ (args : List (String × Held)) (x y : Store), x.root? r = y.root? r →
+      (args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) x).root? r =
+        (args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) y).root? r from
+    this args _ _ same
+  intro args
+  induction args with
+  | nil => exact fun _ _ h => h
+  | cons hd tl ih =>
+    intro x y h
+    rw [List.foldl_cons, List.foldl_cons]
+    apply ih
+    by_cases e : r = .binding act hd.1
+    · rw [e, Store.root?_setRoot_self, Store.root?_setRoot_self]
+    · rw [Store.root?_setRoot_other _ _ e, Store.root?_setRoot_other _ _ e, h]
+
+/-- The objects the child reaches through its starter's statement live along
+its run from varied copies, whose objects are its actual run's. -/
+theorem childHeld (held : SoloHeldObjectsLive)
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {u : Machine P} (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u)
+    {t : Strand P} (look : u.strand? z = some t) (active : t.completed = false) :
+    ∀ o ∈ t.reach.holding, ∃ ob, u.obj? o = some ob ∧ ob.live = true := by
+  obtain ⟨key, birth, _, starts⟩ := ReplaySides.childBirth given
+  obtain ⟨u₀, path₀, strand₀, _, _, objects₀, _⟩ :=
+    ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal begun
+  intro o ho
+  obtain ⟨ob, hob, hl⟩ := held C P Q c env J V den T m given.facts given.ready.live z key b.start birth
+    u₀ path₀ t (strand₀.trans look) active o ho
+  refine ⟨ob, ?_, hl⟩
+  unfold Machine.obj? at hob ⊢
+  rw [← objects₀]
+  exact hob
 
 end ReplaySides
 end Kernel

@@ -26,9 +26,6 @@ def Seen (p : Modules.Program) (n : ModId) (f : FileId) (k : ModId) (d : DeclVie
   (k = n ∧ d ∈ Modules.visibleDecls p n f) ∨
     (k ≠ n ∧ p.isRegistered k = true ∧ d ∈ (p.view k.interfaceFile).decls)
 
-theorem domain_eq {a b : Domain} (h : (a == b) = true) : a = b := by
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
-
 theorem single_contains {x y : Domain} (h : [x].contains y = true) : x = y := by
   cases x <;> cases y <;> first | rfl | exact absurd h (by decide)
 
@@ -40,7 +37,7 @@ theorem seen_lookupIn {n : ModId} {f : FileId} {k : ModId} {name : String} {dom 
   have test := List.find?_some h
   simp only [Bool.and_eq_true] at test
   have mem := List.mem_of_find?_eq_some h
-  refine ⟨?_, eq_of_beq test.1, domain_eq test.2⟩
+  refine ⟨?_, eq_of_beq test.1, Modules.domain_eq test.2⟩
   split at mem
   · rename_i he
     exact .inl ⟨eq_of_beq he, mem⟩
@@ -123,7 +120,7 @@ theorem name_located {n : ModId} {f : FileId} {md : Domain} {s : String} {t : Mo
         cases h
         have test := List.find?_some hd0
         simp only [Bool.and_eq_true] at test
-        exact ⟨.inl ⟨rfl, List.mem_of_find?_eq_some hd0⟩, eq_of_beq test.1, .inl (domain_eq test.2)⟩
+        exact ⟨.inl ⟨rfl, List.mem_of_find?_eq_some hd0⟩, eq_of_beq test.1, .inl (Modules.domain_eq test.2)⟩
       · split at h <;> cases h
   · unfold Modules.resolveName at h
     split at h
@@ -179,23 +176,10 @@ theorem lookup_located {sc : NameScope} {u : NameUse} {t : Modules.Target} {c : 
 
 /-! ## Declarations in the restricted input -/
 
-theorem decls_file {n : ModId} {f : FileId} {d : DeclView} (h : (f, d) ∈ moduleDecls p n) :
-    f ∈ p.recordsOf n ∧ d ∈ (p.view f).decls := by
-  obtain ⟨g, hg, hm⟩ := List.mem_flatMap.mp h
-  obtain ⟨x, hx, e⟩ := List.mem_map.mp hm
-  cases e
-  exact ⟨hg, hx⟩
-
 theorem inventory_decls {n : ModId} {x : FileId × DeclView} (h : x ∈ Modules.inventory p n) :
     x ∈ moduleDecls p n := by
   simp only [Modules.inventory, List.mem_filter] at h
   exact h.1
-
-theorem retained_decls {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
-    (f, d) ∈ moduleDecls p n := by
-  rcases h with ⟨e, hd⟩ | ⟨_, hd⟩
-  · exact e ▸ hd
-  · exact inventory_decls (List.mem_filter.mp hd).1
 
 theorem interface_of {k : ModId} {g : FileId} {d : DeclView} (hm : (g, d) ∈ moduleDecls p k)
     (hi : (Modules.isInterface g || p.isBundleModule k) = true) : (g, d) ∈ interfaceDecls p k := by
@@ -332,7 +316,7 @@ theorem found_placed {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0)
   obtain ⟨md, hmd, seen, named, dom⟩ := lookup_located hl ht
   refine ⟨named, ⟨md, hmd, dom⟩, ?_⟩
   change Seen p n f k d' at seen
-  have hf := (decls_file (retained_decls h)).1
+  have hf := (mem_moduleDecls (retained_decl h)).1
   rcases seen with ⟨e, vis⟩ | ⟨_, reg, mem⟩
   · rcases visible_mem hf vis with ⟨c1, hm⟩ | ⟨c1, g, hg⟩
     · by_cases km : k = m

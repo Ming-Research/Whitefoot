@@ -38,7 +38,7 @@ def Progress : Option Obj → Option Obj → Prop
     (x.live = false → y.live = false) ∧
     (y.live = false → x.live = false ∨ x.handles = 0)
 
-private theorem Progress.refl (x : Option Obj) : Progress x x := by
+theorem Progress.refl (x : Option Obj) : Progress x x := by
   cases x <;> simp [Progress]
   exact Or.inl
 
@@ -92,7 +92,7 @@ private theorem Life.dead (h : Life m n) (d : DeadZero m) (ho : n.obj? o = some 
     have z := (g.2.2.2 hb).elim (d o a ha) id
     exact ⟨g.2.1 z, a, rfl, z, g.1⟩
 
-private theorem Life.clean (h : Life m n) {p : Place} (hp : Clean m p) : Clean n p := by
+theorem Life.clean (h : Life m n) {p : Place} (hp : Clean m p) : Clean n p := by
   obtain ⟨i, a, ha, da, za, rfl⟩ := hp
   have g := h i
   rw [ha] at g

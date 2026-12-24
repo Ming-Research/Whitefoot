@@ -14,7 +14,7 @@ namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView Site)
 open ModuleTables (Known)
-open InputTyping (filterMap_congr_mem)
+open InputTyping (LayoutReports.filterMap_agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {u0 : Modules.BoundUnit}
 
@@ -62,35 +62,6 @@ theorem expand_shared (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m �
 
 /-! ## Raw exchanges -/
 
-private theorem rawIn_tail {pt0 : Point} {s0 : Site} {pt : Point} {s : Site}
-    {q : Modules.Path} {k a : Nat} {rest : Modules.TyW} : ∀ {w : Modules.TyW},
-    (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 w → ∀ t ∈ rest, t ∈ w
-  | [], h => by simp [rawIn] at h
-  | t :: ws, h => by
-    intro x hx
-    cases t with
-    | fnArg q' k' a' =>
-      have h' : (pt, s, q, k, a, rest) ∈ (pt0, s0, q', k', a', ws) :: rawIn pt0 s0 ws := h
-      rcases List.mem_cons.mp h' with e | h'
-      · simp only [Prod.mk.injEq] at e
-        obtain ⟨_, _, _, _, _, rfl⟩ := e
-        exact List.mem_cons_of_mem _ hx
-      · exact List.mem_cons_of_mem _ (rawIn_tail h' x hx)
-    | _ =>
-      have h' : (pt, s, q, k, a, rest) ∈ rawIn pt0 s0 ws := h
-      exact List.mem_cons_of_mem _ (rawIn_tail h' x hx)
-
-/-- The tokens after a written function argument are covered. -/
-private theorem raw_tail_covered (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc)
-    {pt : Point} {s : Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
-    (hx : (pt, s, q, k, a, rest) ∈ rawTokens sc.d) : ∀ t ∈ rest, TokCov sc.f (p.view sc.f) t := by
-  unfold rawTokens at hx
-  obtain ⟨⟨i, pt', s', q', k', a', rest'⟩, hi, e⟩ := List.mem_map.mp hx
-  simp only [Prod.mk.injEq] at e
-  obtain ⟨_, _, _, _, _, rfl⟩ := e
-  obtain ⟨⟨pt0, w, s0⟩, hw, hin⟩ := List.mem_flatMap.mp (List.of_mem_zip hi).2
-  exact fun t ht => kept_items fmt h pt0 w s0 hw t (rawIn_tail hin t ht)
-
 theorem rawExchanges_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m ∈ p.unitModules)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) (sub : Ty → Ty) :
     rawExchanges (NameScope.of pr l3 (read p m).program n f d) sub =
@@ -102,7 +73,7 @@ theorem rawExchanges_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm 
   have lq : (NameScope.of pr l3 (read p m).program n f d).l3 = l3 := rfl
   have lp : (NameScope.of pr l3 p n f d).l3 = l3 := rfl
   simp only [rawExchanges, dq, dp, lq, lp]
-  refine filterMap_congr_mem fun x hx => ?_
+  refine LayoutReports.filterMap_agree fun x hx => ?_
   obtain ⟨j, pt, site, q, k, a, rest⟩ := x
   have hr : (pt, site, q, k, a, rest) ∈ rawTokens d := (List.of_mem_zip hx).2
   have lk : Kernel.lookup (NameScope.of pr l3 (read p m).program n f d) (fnArgUse q pt site) =
@@ -117,7 +88,7 @@ theorem rawExchanges_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm 
     have ex : expandArgs (NameScope.of pr l3 (read p m).program n f d) pt site items =
         expandArgs (NameScope.of pr l3 p n f d) pt site items :=
       (args_agree L fmt (supply fmt hm) K pt site fun w hw t ht =>
-        raw_tail_covered fmt K hr t (fnArgument_sub hf w hw t ht)).1
+        raw_rest_cov fmt K hr t (fnArgument_sub hf w hw t ht)).1
     simp only [Option.bind_eq_bind, Option.bind_some, ex]
 
 theorem rawExchanges_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
@@ -137,7 +108,7 @@ theorem rawExchanges_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     · rename_i t hexp
       have kn := covered_expanded_known C L h (pt := pt') (site := site') (items := items)
         (fun w hw t ht => covered_of_tokCov
-          (raw_tail_covered C.source K hr t (fnArgument_sub hf w hw t ht))) _ hexp
+          (raw_rest_cov C.source K hr t (fnArgument_sub hf w hw t ht))) _ hexp
       cases e
       cases eq
       exact kn.of_mem List.mem_cons_self

@@ -537,18 +537,6 @@ theorem sub_bind {s : AState Ty} {x y : String} (h : y ∈ (s.bind x).live) :
     · exact .inl h
     · exact .inr (List.mem_singleton.mp h)
 
-theorem live_write (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
-    (writeEffect c a p).live = a.live := by
-  unfold writeEffect
-  split
-  · rfl
-  · exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-
-private theorem live_window (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (w : Ty)
-    (k : Loc Ty → Loc Ty → Bool) : (endWindowRefs c a p w k).live = a.live := by
-  unfold endWindowRefs
-  exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-
 private theorem live_invalidate (c : Ctx Ty) (a : AState Ty) (e : InvEv (Loc Ty) String) (w : String) :
     (a.invalidate c e w).live = a.live := rfl
 
@@ -662,11 +650,11 @@ private theorem binders (c : Ctx Ty) (bs : List (String × Nat)) (s : AState Ty)
     exact bind_self _ x
   · rintro s ⟨x, i⟩ y hy
     apply mem_bind
-    rw [live_write]
+    rw [writeEffect_live]
     exact hy
   · rintro s ⟨x, i⟩ y hy
     rcases sub_bind hy with h | h
-    · rw [live_write] at h
+    · rw [writeEffect_live] at h
       exact .inl h
     · exact .inr h
 
@@ -699,13 +687,13 @@ private theorem call_live (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) (w
   have hz : args.foldl (FirstEvent.argStep c) (a, []) = z := he
   rw [hz] at hk hs
   obtain ⟨s, rs⟩ := z
-  have hw : (ws.foldl (writeEffect c) s).live = s.live := fold_same (fun u p => live_write c u p) ws s
+  have hw : (ws.foldl (writeEffect c) s).live = s.live := fold_same (fun u p => writeEffect_live c u p) ws s
   simp only
   generalize hW : (windowChanges c ws).foldl _ (ws.foldl (writeEffect c) s) = W
   have hWl : W.live = s.live := by
     rw [← hW, fold_same, hw]
     rintro u ⟨x', w, k⟩
-    exact live_window c u x' w _
+    exact endWindowRefs_live c u x' w _
   cases d with
   | none =>
     simp only
@@ -718,12 +706,12 @@ private theorem call_live (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) (w
       rcases hk h with h1 | h1
       · left
         apply mem_bind
-        rw [live_write, hWl]
+        rw [writeEffect_live, hWl]
         exact h1
       · exact .inr h1
     · intro h
       rcases sub_bind h with h1 | rfl
-      · rw [live_write, hWl] at h1
+      · rw [writeEffect_live, hWl] at h1
         exact .inl (hs h1)
       · exact .inr rfl
 
@@ -736,27 +724,27 @@ private theorem pop_live (c : Ctx Ty) (a : AState Ty) (b : RPlace Ty) (x : Strin
   · exact ⟨fun _ h => h, fun _ h => .inl h, fun h => by simp at h⟩
   · rename_i hok
     split
-    · refine ⟨fun y hy => mem_bind x (by rw [live_write, live_window]; exact hy),
+    · refine ⟨fun y hy => mem_bind x (by rw [writeEffect_live, endWindowRefs_live]; exact hy),
         fun y hy => ?_, fun _ => ⟨hok, bind_self _ x⟩⟩
       rcases sub_bind hy with h | h
-      · rw [live_write, live_window] at h
+      · rw [writeEffect_live, endWindowRefs_live] at h
         exact .inl h
       · exact .inr h
-    · refine ⟨fun y hy => mem_bind x (by rw [live_write, live_invalidate]; exact hy),
+    · refine ⟨fun y hy => mem_bind x (by rw [writeEffect_live, live_invalidate]; exact hy),
         fun y hy => ?_, fun _ => ⟨hok, bind_self _ x⟩⟩
       rcases sub_bind hy with h | h
-      · rw [live_write, live_invalidate] at h
+      · rw [writeEffect_live, live_invalidate] at h
         exact .inl h
       · exact .inr h
 
 private theorem mem_write {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {y : String} (h : y ∈ a.live) :
     y ∈ (writeEffect c a p).live := by
-  rw [live_write]
+  rw [writeEffect_live]
   exact h
 
 theorem sub_write {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {y : String}
     (h : y ∈ (writeEffect c a p).live) : y ∈ a.live := by
-  rw [live_write] at h
+  rw [writeEffect_live] at h
   exact h
 
 end
@@ -965,7 +953,7 @@ private theorem own_not_ref {b : Body Ty} {y : String} (h : b.isOwn y = true) : 
     cases m <;> simp [hd] at h ⊢
 
 omit [DecidableEq Ty] in
-private theorem own_decl {b : Body Ty} {y : String} (h : b.isOwn y = true) : ∃ t, b.decl? y = some (t, .own) := by
+theorem own_decl {b : Body Ty} {y : String} (h : b.isOwn y = true) : ∃ t, b.decl? y = some (t, .own) := by
   unfold Body.isOwn at h
   cases hd : b.decl? y with
   | none => simp [hd] at h
@@ -2087,10 +2075,6 @@ private theorem split_last {α : Type} {e : α} (xs : List α) (h : xs.getLast? 
     | nil => cases h; rfl
     | cons b l => exact congrArg (List.cons a) (ih h)
 
-private theorem pass_after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
-    (passEvents c a es).1 = es.foldl (fun u e => (evStep c u e).1) a :=
-  Joins.passEvents_fst c a es
-
 /-- `ok` at an event of a reached node, in the state its predecessors leave. -/
 theorem evs_check {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool) (hg : programEvsAll tc pr prog ok = true)
@@ -2271,29 +2255,6 @@ theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     cases k <;> simp [hl] at hc
   all_goals simp [hl, Ev.goesOn, Ev.endsStep] at hc
 
-private theorem captureEvent_names (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (s : CaptureState Ty) (e : Ev Ty) :
-    (captureEvent c val act before s e).rev.map RefCapture.name =
-      e.boundRefs.reverse ++ s.rev.map RefCapture.name := by
-  simp [captureEvent, List.map_reverse, List.map_map, Function.comp_def]
-
-private theorem captureFold_names (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (s : CaptureState Ty) (evs : List (Ev Ty)) :
-    ((evs.foldl (captureEvent c val act before) s).rev.map RefCapture.name).reverse =
-      (s.rev.map RefCapture.name).reverse ++ evs.flatMap Ev.boundRefs := by
-  induction evs generalizing s with
-  | nil => simp
-  | cons e evs ih =>
-    rw [List.foldl_cons, ih, captureEvent_names]
-    simp [List.reverse_append, List.append_assoc]
-
-/-- The node's captures are its events' reference bindings, in order. -/
-private theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (a : AState Ty) (evs : List (Ev Ty)) :
-    (nodeCaptures c val act before a evs).map RefCapture.name = evs.flatMap Ev.boundRefs := by
-  simpa [nodeCaptures, capturesThrough, List.map_reverse] using
-    captureFold_names c val act before ⟨a, 0, 0, []⟩ evs
-
 omit [DecidableEq Ty] in
 /-- Every capture's binding holds a reference after the step: the last
 capture of each name holds its selection there. -/
@@ -2394,7 +2355,7 @@ theorem land_live {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
 
 /-- An update's target that its first argument does not consume has a
 primitive type. -/
-private theorem land_update {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+theorem land_update {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     (hg : resultsLandDead tc pr prog = true) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
@@ -2446,14 +2407,6 @@ end
 section
 variable [DecidableEq Ty]
 
-private theorem reserved_name (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
-  have h (x : String) : ("$" ++ x).startsWith "$" = true := by
-    rw [String.startsWith_string_iff, String.toList_append]
-    exact ⟨_, rfl⟩
-  change machineName ("$" ++ kind ++ toString i) = true
-  rw [String.append_assoc]
-  simp [machineName, h]
-
 omit [DecidableEq Ty] in
 /-- A body declares no argument temporary: its names are not machine names. -/
 private theorem arg_undeclared {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
@@ -2468,7 +2421,7 @@ private theorem arg_undeclared {prog : OwnProgram Ty} {b : Body Ty} (hn : namesF
     have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
     have hx := List.all_eq_true.mp hall _ (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
     have hx' : (!machineName (tempName "arg" i)) = true := hx
-    rw [reserved_name] at hx'
+    rw [machineName_tempName] at hx'
     simp at hx'
 
 omit [DecidableEq Ty] in
@@ -2621,7 +2574,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
     have eqo := Option.some.inj (d.out.symm.trans (Realized.outAt_of d.body hrec.after))
     rw [eqo]
     simp only [Joins.output, eqi, d.atNode, Option.getD_some]
-    exact pass_after _ _ _
+    exact Joins.passEvents_fst _ _ _
   have hf := Creation.formed_at hform d.body ins d.atNode
   simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hmid, -⟩, -⟩, -⟩, htt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hf

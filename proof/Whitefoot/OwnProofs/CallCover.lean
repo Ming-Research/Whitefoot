@@ -28,25 +28,19 @@ section
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
 
 omit [DecidableEq Ty] in
-private theorem fold_none (f : Sel → StepR Ty → Option Sel) :
-    ∀ steps : List (StepR Ty), steps.foldl (fun acc s => acc.bind fun x => f x s) none = none
-  | [] => rfl
-  | _ :: rest => fold_none f rest
-
-omit [DecidableEq Ty] in
 /-- A formation's steps select what `selStep`'s do where they succeed. -/
 private theorem fold_formation :
     ∀ (steps : List (StepR Ty)) (o : Option Sel) (sel : Sel),
       steps.foldl (fun acc s => acc.bind fun x => formationStep tc val st x s) o = some sel →
       steps.foldl (ovStep tc val st) o = some sel
   | [], _, _, h => h
-  | s :: rest, none, sel, h => absurd ((fold_none _ (s :: rest)).symm.trans h) (by simp)
+  | s :: rest, none, sel, h => absurd ((foldl_bind_none _ (s :: rest)).symm.trans h) (by simp)
   | s :: rest, some x, sel, h => by
     cases hf : formationStep tc val st x s with
     | none =>
       have h' : rest.foldl (fun acc s => acc.bind fun x => formationStep tc val st x s) none = some sel := by
         simpa [hf] using h
-      exact absurd ((fold_none _ rest).symm.trans h') (by simp)
+      exact absurd ((foldl_bind_none _ rest).symm.trans h') (by simp)
     | some y =>
       have hy : selStep tc val st x s = some y := by
         unfold formationStep at hf
@@ -82,11 +76,11 @@ theorem concretize_of_resolveFormation {c : Ctx Ty} {p : RPlace Ty} {sel : Sel}
           cases hv : st.root? (.binding act x) with
           | none =>
             rw [hv] at h
-            exact absurd ((fold_none _ rest).symm.trans h) (by simp)
+            exact absurd ((foldl_bind_none _ rest).symm.trans h) (by simp)
           | some held =>
             rw [hv] at h
             cases held with
-            | owned => exact absurd ((fold_none _ rest).symm.trans h) (by simp)
+            | owned => exact absurd ((foldl_bind_none _ rest).symm.trans h) (by simp)
             | ref q => exact fold_formation rest _ sel h
             | range b es => exact fold_formation rest _ sel h
         · exact fold_formation _ _ sel h
@@ -95,10 +89,6 @@ theorem concretize_of_resolveFormation {c : Ctx Ty} {p : RPlace Ty} {sel : Sel}
 end
 
 /-! ## What a call binds -/
-
-/-- A held reference that is the selection `sel` holds it. -/
-theorem Held.sel?_of_selects {h : Held} {sel : Sel} (hs : h.selects sel = true) : h.sel? = some sel := by
-  cases h <;> cases sel <;> simp_all [Held.selects, Held.sel?]
 
 /-- Two held values that are the same reference hold the same selection. -/
 theorem Held.sel?_of_sameRef {a b : Held} (h : a.sameRef b = true) : a.sel? = b.sel? := by

@@ -45,14 +45,14 @@ theorem lifecycleWrite_ended {P : Type} {m m' : Machine P} {s : StrandId} {holdi
   simp only [lifecycleWrite] at h
   split at h
   · cases h
-    rw [emit_ended]
+    rw [Machine.emit_ended]
   · cases h
 
 theorem create_ended {P : Type} {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId}
     {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {d : Place}
     (h : create m s holding o kind walk value d = .ok m') : m'.ended = m.ended := by
   simp only [create] at h
-  rw [lifecycleWrite_ended h, emit_ended]
+  rw [lifecycleWrite_ended h, Machine.emit_ended]
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
@@ -73,7 +73,7 @@ structure Step (R : Realized C P Ty) (m m' : Machine P) (s : StrandId) (st : Str
 theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.create .shared w v d n)) :
     Step R m m' s st f callers store evs v d (f.origin, (m.counts f.origin).creations) n := by
-  have sid : st.id = s := ExitOthers.strand_id hfrom.2.2.1
+  have sid : st.id = s := Lineage.foundId hfrom.2.2.1
   have reach := hfrom.1
   have next : Reaches R.code R.env (Machine.start R.code) m' :=
     Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1
@@ -87,15 +87,15 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
   have found : mc.strand? s = some st := by
     unfold Machine.strand?
     rw [create_strands hmc]
-    exact (ExitOthers.afterRow_strand? m s store evs s).trans hfrom.2.2.1
+    exact (Machine.afterRow_strand? m s store evs s).trans hfrom.2.2.1
   refine ⟨⟨reach.1, reach.2.1, next, reach.2.2.2⟩, ?_, ?_, ?_, ?_⟩
   · rw [he]
     change mc.ended = none
     rw [create_ended hmc]
     unfold Machine.afterRow
-    rw [noteClaims_ended, emit_ended]
+    rw [noteClaims_ended, Machine.emit_ended]
     exact run.2.1
-  · rw [he, ExitOthers.commit_strand?]
+  · rw [he, commit_strand?]
     exact FrameStep.strand?_setStrand_self _ sid (y := st) found
   · rw [he]
     exact stored
@@ -209,7 +209,7 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
     (R.valuedAt m).SuspendedAgree (stateWritten (m.afterRow s store evs) s a o v) st.frames [d] f callers := by
   have reach := hfrom.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
-  have sid : st.id = s := ExitOthers.strand_id hfrom.2.2.1
+  have sid : st.id = s := Lineage.foundId hfrom.2.2.1
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach run.2.1 mem g hg).trans sid
   have sub : ∀ g ∈ callers, g ∈ st.frames := by
@@ -319,7 +319,7 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
       simp at last
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
-    fun g hg => (ExitHistory.frame_ids reach run.2.1 mem g hg).trans (ExitOthers.strand_id run.2.2.1)
+    fun g hg => (ExitHistory.frame_ids reach run.2.1 mem g hg).trans (Lineage.foundId run.2.2.1)
   have id : f.act.1 = s := ids f (by rw [hfr]; exact List.mem_cons_self)
   have within := readable_of_accessible (holding := st.holding) id
   have write := state_write (v := v) reach run hres fresh (ExitOthers.rangesWellFormed_of_frameAgrees old)

@@ -15,19 +15,13 @@ namespace Kernel
 
 variable {C P : Type} [Code C P] {c : C} {env : Env}
 
-private theorem appendPath {a b d : Machine P} (ab : Reaches c env a b)
-    (bd : Reaches c env b d) : Reaches c env a d := by
-  induction ab with
-  | refl => exact bd
-  | step u v w s step _ ih => exact .step u v d s step (ih bd)
-
 /-- The frame applies on the actual path from entry, including when
 the interval starts at a nested launch. -/
 private theorem preserves (frame : MemberPlaceFrame) {start m : Machine P} {y : StrandId}
     {p : Place} (reached : Reaches c env (Machine.start c) start)
     (apart : OutsideFootprint c env start m y p) : OutsidePreserves c env start m y p := by
   intro u v s before step after outside
-  exact frame C P c env u v s p (appendPath reached before) step
+  exact frame C P c env u v s p (Reaches.append reached before) step
     (apart u v s before step after outside)
 
 /-- No outside step changes a binding of an activation below the member. -/
@@ -114,7 +108,7 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
     obtain ⟨before, s, path, first, through, fresh, born, _⟩ := paused.birth
     obtain ⟨entry, _, _, _, _, _, _, launch, rest⟩ := wait.launch
     have birth : MemberStart c env m y k start :=
-      ⟨before, s, path, first, appendPath through (.step _ _ _ (.strand b.starter.id) launch rest),
+      ⟨before, s, path, first, Reaches.append through (.step _ _ _ (.strand b.starter.id) launch rest),
         fresh, born, taken⟩
     have hist := lineage C P Q c env J V den T m facts y k st start member taken running
       wait.current unfinished birth

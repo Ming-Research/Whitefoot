@@ -175,7 +175,7 @@ theorem put_child {t q : Path} {y : Option Owned} {a b : Owned} (ht : t ≠ []) 
   | nil =>
     rw [List.append_nil] at h
     obtain ⟨i, rest, rfl⟩ := List.exists_cons_of_ne_nil ht
-    exact Or.inl ⟨rfl, (setAt_reads rest i a b y h).1⟩
+    exact Or.inl ⟨rfl, (Owned.setAt_reads rest i a b y h).1⟩
   | cons i rest =>
     obtain ⟨c, d, h1, h2, h3⟩ := setAt_above t i rest a b y h
     exact Or.inr ⟨c, d, h1, h2, List.cons_ne_nil _ _, h3⟩
@@ -198,7 +198,7 @@ theorem keeps_of_setAt (laws : StateLaws σ) (ty : σ.Ty) {t q : Path} {y : Opti
     rcases List.prefix_or_prefix_of_prefix hpre h3 with h4 | h4
     · exact h1 h4
     · exact h2 h4
-  exact ⟨fun p hp => (setAt_reads (rest ++ q) i a b y h).2 p (hap p hp).1 (hap p hp).2,
+  exact ⟨fun p hp => (Owned.setAt_reads (rest ++ q) i a b y h).2 p (hap p hp).1 (hap p hp).2,
     (setAt_shape h).1.symm, fun query hq => layout_setAt laws ty query h fun p hp => hap p (hq p hp)⟩
 
 /-! ## Joined lists of observations
@@ -801,13 +801,6 @@ theorem Both.lookups (laws : StateLaws σ) (B : Both σ ty t el a b a' b') {base
   · rw [layoutWords_list, layoutWords_list, ← hlb.1]
     exact List.map_congr_left fun p hp => by rw [B.right.other p (hb p hp)]
 
-theorem words_eq {D D' : List ObservedPart} {m m' : ObservedPart} {R R' : List ObservedPart}
-    (hD : ∀ x ∈ D, x.descriptor = true) (hD' : ∀ x ∈ D', x.descriptor = true) (hm : m.descriptor = false)
-    (hm' : m'.descriptor = false) (h : D ++ m :: R = D' ++ m' :: R') : D = D' ∧ m = m' ∧ R = R' := by
-  obtain ⟨h1, h2⟩ := words_split D D' hD hD' hm hm' h
-  rw [h1, h2] at h
-  exact ⟨List.append_cancel_right h, h1, h2⟩
-
 theorem Both.index (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : String → Option Int)
     (o : ObservationPath) (base : Path) (z z' : Int)
     (h : observePath σ i (.index z :: o) base ty (some a) false = observePath σ i (.index z' :: o) base ty (some b) false) :
@@ -828,7 +821,7 @@ theorem Both.index (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : St
       cases hk' : σ.slot ty b z' with
       | none =>
         rw [hk, hk'] at h
-        obtain ⟨h1, _, _⟩ := words_eq hda hdb rfl rfl h
+        obtain ⟨h1, _, _⟩ := split_desc _ _ _ _ _ _ hda hdb rfl rfl h
         obtain ⟨w1, w2, l1, l2⟩ := hwords h1
         rw [show σ.slot ty a' z = none from (l1.2.symm.trans hk), show σ.slot ty b' z' = none from (l2.2.symm.trans hk')]
         change layoutWords σ false base ty (some a') (.slot z) ++ _ =
@@ -836,17 +829,17 @@ theorem Both.index (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : St
         rw [w1, w2, h1]
       | some k' =>
         rw [hk, hk'] at h
-        obtain ⟨_, h2, _⟩ := words_eq hda hdb rfl rfl h
+        obtain ⟨_, h2, _⟩ := split_desc _ _ _ _ _ _ hda hdb rfl rfl h
         exact nomatch congrArg ObservedPart.number h2
     | some k =>
       cases hk' : σ.slot ty b z' with
       | none =>
         rw [hk, hk'] at h
-        obtain ⟨_, h2, _⟩ := words_eq hda hdb rfl rfl h
+        obtain ⟨_, h2, _⟩ := split_desc _ _ _ _ _ _ hda hdb rfl rfl h
         exact nomatch congrArg ObservedPart.number h2
       | some k' =>
         rw [hk, hk'] at h
-        obtain ⟨h1, h2, h3⟩ := words_eq hda hdb rfl rfl h
+        obtain ⟨h1, h2, h3⟩ := split_desc _ _ _ _ _ _ hda hdb rfl rfl h
         have hkk : k = k' := Int.ofNat.inj (Option.some.inj (congrArg ObservedPart.number h2))
         subst hkk
         obtain ⟨w1, w2, l1, l2⟩ := hwords h1
@@ -1079,7 +1072,7 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty t el a b a' b')
             · rw [ite_eq_right hc, ite_eq_right hc']
     | measure m =>
       rw [observe_measure, observe_measure] at h ⊢
-      obtain ⟨h1, h2, _⟩ := words_eq (fun x hx => (layoutWords_marks base ty a _ x hx).1)
+      obtain ⟨h1, h2, _⟩ := split_desc _ _ _ _ _ _ (fun x hx => (layoutWords_marks base ty a _ x hx).1)
         (fun x hx => (layoutWords_marks base ty b _ x hx).1) rfl rfl h
       obtain ⟨w1, w2, l1, l2⟩ := B.lookups laws h1
       have e1 : σ.measurePath ty a m = σ.measurePath ty a' m ∧ σ.measure ty m a = σ.measure ty m a' := l1.2
@@ -1089,7 +1082,7 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty t el a b a' b')
     | index z => exact B.index laws i o base z z h
     | every =>
       rw [observe_every, observe_every] at h ⊢
-      obtain ⟨h1, h2, h3⟩ := words_eq (fun x hx => (layoutWords_marks base ty a _ x hx).1)
+      obtain ⟨h1, h2, h3⟩ := split_desc _ _ _ _ _ _ (fun x hx => (layoutWords_marks base ty a _ x hx).1)
         (fun x hx => (layoutWords_marks base ty b _ x hx).1) rfl rfl h
       obtain ⟨w1, w2, l1, l2⟩ := B.lookups laws h1
       have e1 : σ.measurePath ty a "len" = σ.measurePath ty a' "len" ∧ σ.measure ty "len" a = σ.measure ty "len" a' := l1.2
@@ -1106,7 +1099,7 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty t el a b a' b')
         obtain ⟨m', R', hm', hd'⟩ := slotsPart_head i o base ty b (σ.rowSlots ty b sel i)
         have h0 := h
         rw [hm, hm'] at h0
-        obtain ⟨h1, h2, h3⟩ := words_eq (fun x hx => (layoutWords_marks base ty a _ x hx).1)
+        obtain ⟨h1, h2, h3⟩ := split_desc _ _ _ _ _ _ (fun x hx => (layoutWords_marks base ty a _ x hx).1)
           (fun x hx => (layoutWords_marks base ty b _ x hx).1) hd hd' h0
         have h4 : slotsPart σ i o base ty a (σ.rowSlots ty a sel i) =
             slotsPart σ i o base ty b (σ.rowSlots ty b sel i) := by rw [hm, hm', h2, h3]
@@ -1176,7 +1169,7 @@ structure Slots (n : Nat) (a a' : Owned) : Prop where
 theorem slots_of_setAt {n : Nat} {q : Path} {y : Option Owned} {a b : Owned} (h : a.setAt (n :: q) y = some b) :
     Slots n a b := by
   refine ⟨(setAt_shape h).2.symm, (setAt_shape h).1.symm, fun j hj => ?_⟩
-  refine (setAt_reads q n a b y h).2 [j] (fun hp => ?_) fun hp => ?_
+  refine (Owned.setAt_reads q n a b y h).2 [j] (fun hp => ?_) fun hp => ?_
   · obtain ⟨s, hs⟩ := hp
     exact hj (List.cons.inj hs).1.symm
   · obtain ⟨s, hs⟩ := hp

@@ -61,7 +61,7 @@ theorem afterStart (hist : MemberHistory c env start m y k st) : Reaches c env s
 theorem preserves {p : Place} (hist : MemberHistory c env start m y k st)
     (apart : OutsideFootprint c env start m y p) : OutsidePreserves c env start m y p := by
   intro u v s before step after outside
-  exact memberPlaceFrame C P c env u v s p (Lineage.append (reachedStart hist) before) step
+  exact memberPlaceFrame C P c env u v s p (Reaches.append (reachedStart hist) before) step
     (apart u v s before step after outside)
 
 /-! ## A write of the member at the parent or above -/
@@ -117,8 +117,8 @@ theorem actualObserve {p q : Place} (facts : MemberFacts c env J V den T m)
     | refl => exact fun _ _ => rfl
     | step a b d src move rest ih =>
       intro before after
-      have tail := Lineage.append rest after
-      have reach := Lineage.append base before
+      have tail := Reaches.append rest after
+      have reach := Reaches.append base before
       have here := path.step a b src reach move tail
       refine Eq.trans ?_ (ih (before.tail move) after)
       apply (PlaceFrame.step (PlaceFrame.reached reach) move).observes

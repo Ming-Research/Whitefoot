@@ -34,16 +34,11 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
 
 /-! ## Empty lists -/
 
-private theorem nil_of_not_mem {α : Type} {l : List α} (h : ∀ a, a ∈ l → False) : l = [] := by
-  cases l with
-  | nil => rfl
-  | cons a l => exact (h a List.mem_cons_self).elim
-
 private theorem block_none {inv : Inventory} {id : DeclId} {f : Field}
     (h : ∀ t ∈ f.ty.withArgs, LayoutSearch.exclusions inv id t = []) :
     LayoutSearch.fieldBlock inv id f = none := by
   have empty : f.ty.withArgs.flatMap (LayoutSearch.exclusions inv id) = [] :=
-    nil_of_not_mem fun b hb => by
+    noMembers fun b hb => by
       obtain ⟨t, ht, hm⟩ := List.mem_flatMap.mp hb
       rw [h t ht] at hm
       cases hm
@@ -52,13 +47,13 @@ private theorem block_none {inv : Inventory} {id : DeclId} {f : Field}
 private theorem exclusions_nil {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (h : LayoutSearch.badArgs ts cs fs = []) :
     LayoutSearch.exclusions inv id (.named x ts cs fs) = [] :=
-  nil_of_not_mem fun b hb => by
+  noMembers fun b hb => by
     simp [LayoutSearch.exclusions, h] at hb
 
 private theorem exclusions_none {inv : Inventory} {id x : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (hr : LayoutSearch.route inv x id = none) :
     LayoutSearch.exclusions inv id (.named x ts cs fs) = [] :=
-  nil_of_not_mem fun b hb => by
+  noMembers fun b hb => by
     simp only [LayoutSearch.exclusions, hr] at hb
     obtain ⟨_, _, e⟩ := List.mem_filterMap.mp hb
     cases e
@@ -67,7 +62,7 @@ private theorem badArgs_nil {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (ht : ∀ t ∈ ts, LayoutSearch.typeOK t = true) (hc : ∀ c ∈ cs, LayoutSearch.constOK c = true)
     (hf : ∀ f ∈ fs, LayoutSearch.fnOK f = true) :
     LayoutSearch.badArgs ts cs fs = [] := by
-  apply nil_of_not_mem
+  apply noMembers
   intro b hb
   rw [LayoutSearch.badArgs, List.mem_append, List.mem_append] at hb
   rcases hb with (hb | hb) | hb
@@ -316,7 +311,7 @@ private theorem field_written (ea : ExpandedArguments) (formed : Formed pr l3 p)
     (ea.1 pr l3 p m hm (formed.arguments m hm).1).2 file dv hd
   obtain ⟨ys, hy, run, -⟩ :=
     (checks.complete formed.arguments formed.source.shape).1 none x.site x.ty item
-  have shape := RootFields.field_shape formed.source (RootFields.record_of hd).2 hx
+  have shape := RootFields.field_shape formed.source (ModuleInput.mem_moduleDecls hd).2 hx
   obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
   rw [eq] at node
   obtain ⟨a, ha, zs, sub, h1, h2⟩ := item_node faithful shape hy run node

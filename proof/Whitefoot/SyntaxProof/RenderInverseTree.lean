@@ -645,25 +645,11 @@ theorem shapes_ref_inv {name : String} {ns : List Tree} (h : Shapes (.ref name) 
   cases h with
   | ref hp hk => exact ⟨_, _, hp, rfl, hk⟩
 
-theorem shapes_seq_cons_inv {x : Ebnf} {xs : List Ebnf} {ns : List Tree} (h : Shapes (.seq (x :: xs)) ns) :
-    ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.seq xs) b := by
-  cases h with
-  | seqCons ha hb => exact ⟨_, _, rfl, ha, hb⟩
-
-theorem shapes_seq_nil_inv {ns : List Tree} (h : Shapes (.seq []) ns) : ns = [] := by
-  cases h
-  rfl
-
 theorem shapes_star_inv {x : Ebnf} {ns : List Tree} (h : Shapes (.star x) ns) :
     ns = [] ∨ ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.star x) b := by
   cases h with
   | starNil => exact .inl rfl
   | starCons ha hb => exact .inr ⟨_, _, rfl, ha, hb⟩
-
-theorem shapes_plus_inv {x : Ebnf} {ns : List Tree} (h : Shapes (.plus x) ns) :
-    ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.star x) b := by
-  cases h with
-  | plus ha hb => exact ⟨_, _, rfl, ha, hb⟩
 
 theorem star_ref_each {name : String} : ∀ (k : Nat) (ns : List Tree), ns.length ≤ k →
     Shapes (.star (.ref name)) ns → ∀ n ∈ ns, Shapes (.ref name) [n] := by

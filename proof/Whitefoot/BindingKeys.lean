@@ -73,7 +73,7 @@ private theorem home {p : Modules.Program} {m : ModId} {f : FileId}
       omega
     · simp [hd]
 
-private theorem stored {rs : List (FileId × Modules.RecordView)} {f : FileId}
+theorem stored {rs : List (FileId × Modules.RecordView)} {f : FileId}
     {v : Modules.RecordView} (h : rs.lookup f = some v) : (f, v) ∈ rs := by
   induction rs with
   | nil => contradiction

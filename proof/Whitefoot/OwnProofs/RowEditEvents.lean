@@ -549,18 +549,6 @@ theorem resolve_own {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {y : String}
   | _ => simp [ownRoot] at h
 
 omit [DecidableEq Ty] in
-theorem isOwn_decl {b : Body Ty} {x : String} (h : b.isOwn x = true) :
-    ∃ t, b.decl? x = some (t, .own) := by
-  unfold Body.isOwn at h
-  cases hd : b.decl? x with
-  | none => simp [hd] at h
-  | some pr =>
-    obtain ⟨t, m⟩ := pr
-    cases m with
-    | own => exact ⟨t, rfl⟩
-    | ref => simp [hd] at h
-
-omit [DecidableEq Ty] in
 theorem prim_binder {c : Ctx Ty} {y : String} (h : Prim c (wholeOf y)) :
     (∀ t, c.body.decl? y ≠ some (t, .own)) ∨
       ∃ t, c.body.decl? y = some (t, .own) ∧ c.tc.primitive t = true := by
@@ -766,7 +754,7 @@ theorem cert_init (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src T
       (fun l hl p hp => (infoU l hl p hp).mono fun e he => List.mem_append.mpr (.inl he)) sa hs l' hl'
   · have wi : WriteInfo c a (wholeOf x) (evsU ++ evsW) :=
       (wInfo.resolve sU).mono fun e he => List.mem_append.mpr (.inr he)
-    obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
+    obtain ⟨t, hd⟩ := RowOwners.own_decl (facts.own x (by simp [Ev.valueWrites]))
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) sa hs l' hl'
 
 theorem cert_share (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src Ty) (t : Ty)
@@ -891,14 +879,6 @@ theorem temp_not_entry (kind : String) (i : Nat) (c : Char) (rest : List Char)
   rw [eq, e3]
   simp [hc]
 
-theorem machine_tempName (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
-  have h (x : String) : ("$" ++ x).startsWith "$" = true := by
-    rw [String.startsWith_string_iff, String.toList_append]
-    exact ⟨_, rfl⟩
-  change machineName ("$" ++ kind ++ toString i) = true
-  rw [String.append_assoc]
-  simp [machineName, h]
-
 theorem cert_assign (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (s : Src Ty)
     (facts : EvFacts c a (.assign p s)) (clean : (evStep c a (.assign p s)).2 = []) :
     ∃ evs, Survives c a (.assign p s) evs ∧
@@ -927,7 +907,7 @@ theorem cert_assign (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (s : 
       rcases hs with hs | hs
       · subst hs; exact .of_read rfl
       · subst hs
-        have hnone := facts.machine _ (machine_tempName "old" k)
+        have hnone := facts.machine _ (machineName_tempName "old" k)
         exact untyped_binder_cert (fun t h => by rw [hnone] at h; cases h)
           (Or.inr (Or.inr (Or.inr ⟨hnone, temp_not_entry "old" k 'o' ['l', 'd'] rfl (by decide)⟩))) _ rfl l' hl'
     · simp at hs
@@ -1057,7 +1037,7 @@ theorem cert_call (c : Ctx Ty) (a : AState Ty) (k : Nat) (f : Nat) (args : List 
     | ref q => exact .of_read (allRead_resolveAccesses c a q sa hsa)
   · split at hs
     · obtain ⟨i, _, rfl⟩ := List.mem_map.mp hs
-      have hnone := facts.machine _ (machine_tempName "arg" i)
+      have hnone := facts.machine _ (machineName_tempName "arg" i)
       exact untyped_binder_cert (fun t h => by rw [hnone] at h; cases h)
         (Or.inr (Or.inr (Or.inr ⟨hnone, temp_not_entry "arg" i 'a' ['r', 'g'] rfl (by decide)⟩))) _ rfl l' hl'
     · simp at hs
@@ -1113,11 +1093,11 @@ theorem binders_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (l : Lea
     have hx : x ∈ bs.map (·.1) := List.mem_map.mpr ⟨(x, i), hb, rfl⟩
     have wi : WriteInfo c a (wholeOf x) (evsL ++ evsB) :=
       ((infoB x hx).resolve sL).mono fun e he => List.mem_append.mpr (.inr he)
-    obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (own x hx))
+    obtain ⟨t, hd⟩ := RowOwners.own_decl (facts.own x (own x hx))
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) _ rfl l' hl'
   · split at hs
     · obtain ⟨i, _, rfl⟩ := List.mem_map.mp hs
-      have hnone := facts.machine _ (machine_tempName s!"cov{k}_" i)
+      have hnone := facts.machine _ (machineName_tempName s!"cov{k}_" i)
       have hcov : (s!"cov{k}_").toList = 'c' :: (['o', 'v'] ++ ((toString k).toList ++ "_".toList)) := by
         change ("cov" ++ toString k ++ "_").toList = _
         simp only [String.toList_append] <;> rfl
@@ -1315,7 +1295,7 @@ theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : Str
   · rcases hkind with hk | hk <;> simp at hk
   · have wi : WriteInfo c a (wholeOf x) (evs0 ++ evsW) :=
       (wInfo.resolve s0).mono fun e he => List.mem_append.mpr (.inr he)
-    obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
+    obtain ⟨t, hd⟩ := RowOwners.own_decl (facts.own x (by simp [Ev.valueWrites]))
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) _ rfl l' hl'
 
 

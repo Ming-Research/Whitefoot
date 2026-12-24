@@ -190,16 +190,16 @@ theorem call_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
     CallReads (key p m) (NameScope.of pr l3 (read p m).program n f d) (NameScope.of pr l3 p n f d)
       (some j) c where
   typeUse ht := (L.names n f d h).2.2.2.2 (typeCalleeUse c.callee (some j) c.member c.site)
-    (type_cov ((call_cov C.source (decls_file (retained_decls h)).2 hc).1 ht))
+    (type_cov ((call_cov C.source (mem_moduleDecls (retained_decl h)).2 hc).1 ht))
   fnUse hf := (L.names n f d h).2.2.2.2 (calleeUse c (some j))
-    ((call_cov C.source (decls_file (retained_decls h)).2 hc).2 hf)
+    ((call_cov C.source (mem_moduleDecls (retained_decl h)).2 hc).2 hf)
   source := by
     intro hf r dv cls hl
     cases r with
     | prel => rfl
     | decl k name =>
       have cov : SourceRecord.roleCovered f (p.view f) (calleeUse c (some j)) = true :=
-        (call_cov C.source (decls_file (retained_decls h)).2 hc).2 hf
+        (call_cov C.source (mem_moduleDecls (retained_decl h)).2 hc).2 hf
       obtain ⟨named, _, place⟩ := found_retained C L h cov hl rfl
       obtain ⟨g, _, hret⟩ := source_retained named place
       have e := (L.names k g dv hret).2.2.1
@@ -208,14 +208,14 @@ theorem call_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
   typed := by
     intro ht x hx
     exact typed_reads C L E hm h
-      (type_cov ((call_cov C.source (decls_file (retained_decls h)).2 hc).1 ht)) hx
+      (type_cov ((call_cov C.source (mem_moduleDecls (retained_decl h)).2 hc).1 ht)) hx
   callee := by
     intro hf r dv cls m' f' hl hs
     cases r with
     | prel => simp [declSource] at hs
     | decl k name =>
       have cov : SourceRecord.roleCovered f (p.view f) (calleeUse c (some j)) = true :=
-        (call_cov C.source (decls_file (retained_decls h)).2 hc).2 hf
+        (call_cov C.source (mem_moduleDecls (retained_decl h)).2 hc).2 hf
       obtain ⟨named, _, place⟩ := found_retained C L h cov hl rfl
       obtain ⟨g, src, hret⟩ := source_retained named place
       have hs' : declSource p (.decl k name) dv = some (m', f') := hs
@@ -229,7 +229,7 @@ theorem call_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
   targsKinds := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.2.2.2.1
   targsJudged := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.2.2.2.2
   targsJudgedKnown xs hx :=
-    judged_known C L h (fun _ hw => raw_covered C.source (decls_file (retained_decls h)).2
+    judged_known C L h (fun _ hw => raw_covered C.source (mem_moduleDecls (retained_decl h)).2
       (call_mem hc (List.mem_append_right _ hw))) xs hx
   bareKinds := ((E.scopes n f d h).2.2.2.2.1 j c hc).2.2.2.2.1
   bareRead := ((E.scopes n f d h).2.2.2.2.1 j c hc).2.2.2.1

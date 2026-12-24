@@ -207,7 +207,7 @@ theorem setAt_self {a b : Owned} {q : Path} (h : a.setAt q (a.at? q) = some b)
   cases q with
   | nil => cases a <;> simp [Owned.setAt] at h
   | cons k rest =>
-    obtain ⟨h1, h2⟩ := setAt_reads rest k a b _ h
+    obtain ⟨h1, h2⟩ := Owned.setAt_reads rest k a b _ h
     refine value_ext b.size b a (Nat.le_refl _) fun x => ?_
     by_cases hx : (k :: rest) <+: x
     · obtain ⟨r, rfl⟩ := hx
@@ -254,7 +254,7 @@ theorem take_mixed {Q : Path → Prop} {w p m : Owned} {q : Path} (M : Mixed Q w
       obtain ⟨c', hc', hsc⟩ := Option.map_eq_some_iff.1 hs
       exact (setAt_isSome q' m i _).2 ⟨c', hc', setAt_shaped hsc.symm hw hi⟩
     obtain ⟨m', hm'⟩ := Option.isSome_iff_exists.1 hset
-    obtain ⟨r1, r2⟩ := setAt_reads rest k m m' _ hm'
+    obtain ⟨r1, r2⟩ := Owned.setAt_reads rest k m m' _ hm'
     have below : ∀ x : Path, (k :: rest) <+: x → m'.at? x = p.at? x := by
       rintro x ⟨r, rfl⟩
       rw [rel_at?_append, rel_at?_append, r1]

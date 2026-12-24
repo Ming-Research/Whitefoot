@@ -232,7 +232,7 @@ theorem fold_uses {tc : TypeCells Ty} {val : Valuation} {st : Store} {o : ObjId}
     simp only [List.foldl_cons, Option.bind_some] at h
     cases hy : step z a with
     | none =>
-      rw [hy, foldl_none step] at h
+      rw [hy, foldl_bind_none step] at h
       cases h
     | some y =>
       rw [hy] at h
@@ -287,7 +287,7 @@ theorem resolved_with {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
   rw [resolve_split] at res
   cases hz : startSel c st act refs p with
   | none =>
-    rw [hz, foldl_none step] at res
+    rw [hz, foldl_bind_none step] at res
     cases res
   | some z =>
     rw [hz] at res
@@ -393,7 +393,7 @@ theorem argumentSources_noDeref {c : Ctx Ty} {val : Valuation} {entry : Store}
           subst same
           obtain ⟨now, _, typed⟩ := any_witness h.1
           obtain ⟨y, hy, _⟩ := any_witness typed
-          exact RowTail.fresh_noDeref hy
+          exact RowBinding.fresh_suffix hy
         · exact ih _ _ p h.2 m'
 
 /-- Each reference argument of a call or an in-place update of a row's node

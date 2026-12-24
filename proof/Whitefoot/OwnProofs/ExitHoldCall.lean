@@ -266,7 +266,7 @@ theorem start_out {entry n : P} {args : List (String × Held)} {dest : Option Pl
             frames := [{ point := entry, act := (f.origin ++ [(M1.counts f.origin).started], 0),
                          origin := f.origin ++ [(M1.counts f.origin).started] }],
             resultTo := dest, resultRelease := walk }, ?_, rfl, rfl, rfl, rfl, rfl⟩
-  (rw [setStrand_strands, Machine.emit_strands, setCounts_strands]) <;> rfl
+  (rw [setStrand_strands, Machine.emit_strands, OwnStep.setCounts_strands]) <;> rfl
 
 theorem start_inv {entry n : P} {args : List (String × Held)} {dest : Option Place}
     {walk : Option (Owned → List ObjId)} (reach : R.Reached m) (hinv : HoldInv R m)

@@ -113,10 +113,10 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
     simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
     exact hty.1
   have edge := controlMatches_edge hnd typed hcm
-  have closed := closed_of_form reach.1.2.1 hb
+  have closed := closed_of_formed reach.1.2.1 hb
   refine ⟨fn, j, b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
     fun lp => plain_of_formed formed lp,
-    fun x hl => Guards.open_label closed hnd hl formed, ?_, closed, edges_of_form reach.1.2.1 hb,
+    fun x hl => Guards.open_label closed hnd hl formed, ?_, closed, edges_of_formed reach.1.2.1 hb,
     ?_, ?_⟩⟩
   · intro o hd n hctl
     subst hctl

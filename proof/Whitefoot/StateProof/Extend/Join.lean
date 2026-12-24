@@ -34,10 +34,6 @@ open JoinStages (placesOf versionsOf mem_joinInputs mem_joinRemaining mem_liveIn
   rel_same_eq sameFormals_eq mem_unionNodes unionNodes_name)
 
 variable {σ : StateSetting}
-
-/-! ## What `joinFormed` gives of the inputs -/
-
-/-- What a join's formation gives besides `Bounds.Formed`. -/
 structure Inputs (j : String) (fork : State σ) (inputs : List (State σ)) : Prop where
   plain : Plain (j ++ " ").toList
   known : ∀ s ∈ inputs, s.known = fork.known
@@ -338,7 +334,7 @@ theorem versions_wf (hl : StateLaws σ) {j : String} {fork : State σ} {inputs :
           | none => exact has_of_tyOf ht
           | some u =>
             exact has_of_isVer (ha.kept.isVer ((kept s hs).isVer
-              ((hw s hs).rootsVer (r, u) (mem_of_lookup _ hu))))
+              ((hw s hs).rootsVer (r, u) (RelSubst.mem_of_lookup hu))))
       have h1 := addNode_wf w fun _ => ok
       have hver := addNode_isVer (v := .joined j (inputs.map fun s => (s.rootVer r).getD ver)) (ty := ty)
         (hv (j ++ " " ++ r) (Bounds.jv_starts j r))

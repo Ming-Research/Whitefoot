@@ -51,7 +51,7 @@ theorem prelude_decl {n : String} {sig : Modules.Sig} {u : NameUse} {r : DeclRef
       split at vis
       · exact default_decls vis
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp vis
-        exact default_decls (decls_file (inventory_decls hx)).2
+        exact default_decls (mem_moduleDecls (inventory_decls hx)).2
     · exact default_decls mem
   | prel y =>
     have hr := lookupExtendsResolve _ u _ _ h
@@ -118,12 +118,12 @@ theorem reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions p
   l3 := rfl
   m := rfl
   d := rfl
-  std := stdRoot_read p m
+  std := PartTypes.stdRoot_read p m
   inv := agree T
   single := single_lookup L h
   params := params_eq C L E h
   constParamKnown := const_param_known C L h
-  namedConst := fun u hu _ _ _ hl => named_const C L E hm h (single_covered f (p.view f) u hu) hl
+  namedConst := fun u hu _ _ _ hl => named_const C L E hm h (PartTypes.single_covered f (p.view f) u hu) hl
   written := (E.scopes n f d h).2.2.1
   writtenKnown := fun _ _ _ hw _ ok => written_known C L h hw ok
   shapes := E.shapes n f d h

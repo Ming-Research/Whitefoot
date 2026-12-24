@@ -64,7 +64,7 @@ theorem projected_input {s fork T : State σ} (hw : s.WellFormed = true) (hk : s
   · rw [hT] at hd
     obtain ⟨d', hd', hs⟩ := lookup_same hk hd
     refine projection_some.2 ⟨d', ?_, by rw [formal_mode hs]; exact hm⟩
-    have hmem := mem_of_lookup _ hd'
+    have hmem := RelSubst.mem_of_lookup hd'
     have hnn : s.names.any (·.2 == r) = false := by
       have hw' := hw
       unfold State.WellFormed at hw'
@@ -248,7 +248,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
         cases hu : s.rootVer r' with
         | none => cases kk <;> simp only [valueAt, hu, Option.bind_none]
         | some u =>
-          obtain ⟨h1, h2⟩ := F.projected s (hinp hs) (r', u) (mem_of_lookup _ hu) hp
+          obtain ⟨h1, h2⟩ := F.projected s (hinp hs) (r', u) (RelSubst.mem_of_lookup hu) hp
           cases kk with
           | none => simp only [valueAt, hu, Option.bind_some]; exact h1
           | some pm =>

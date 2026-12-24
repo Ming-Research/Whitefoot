@@ -87,10 +87,6 @@ theorem below_of {s t : Store} {p p' : Place} (same : s.get? p = t.get? p') (d :
 theorem agrees_symm {s t : Store} {p : Place} (h : PlaceAgrees s t p) : PlaceAgrees t s p :=
   ⟨h.1.symm, fun q hq => (h.2 q hq).symm⟩
 
-theorem agrees_trans {s t r : Store} {p : Place} (h : PlaceAgrees s t p)
-    (h' : PlaceAgrees t r p) : PlaceAgrees s r p :=
-  ⟨h.1.trans h'.1, fun q hq => (h.2 q hq).trans (h'.2 q hq)⟩
-
 /-! ## The same write in both stores -/
 
 /-- Follow the two paths until they separate or one ends. Equal old
@@ -177,12 +173,6 @@ theorem pairedPut {a b a' b' : Store} {p q : Place} {x : Option Held}
         exact congrArg (Option.map Held.owned) (pairedEdit _ _ e f (ownedInj same))
   · rw [putOther left eq, putOther right eq, same]
 
-/-- Starting at a common value, every further lookup follows the same path. -/
-theorem below {a b : Store} {r : Root} {l : Path}
-    (same : a.get? ⟨r, l⟩ = b.get? ⟨r, l⟩) (d : Path) :
-    a.get? ⟨r, l ++ d⟩ = b.get? ⟨r, l ++ d⟩ :=
-  PlaceFrame.get?_below same d
-
 /-- If the parent holds an aggregate, its path's prefixes are occupied.
 The final slot need not hold a value. -/
 theorem slotExists {s : Store} {r : Root} {l : Path} {i : Nat}
@@ -242,10 +232,10 @@ theorem pairedExists {a b a' b' : Store} {p q : Place} {x : Option Held}
   · exact (safe (fun _ => by simp)).elim
   rw [← List.append_assoc] at ok ⊢
   have same := (StateProof.get?_put_self left).trans (StateProof.get?_put_self right).symm
-  have parent := below (r := p.root) (l := p.path) same rest
+  have parent := PlaceFrame.get?_below (r := p.root) (l := p.path) same rest
   have root : b'.rootExists p.root = true := by
     have h := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp live).1).1
-    cases hr : p.root <;> simp [Store.rootExists, PlaceFrame.put_acts right, hr] at h ⊢
+    cases hr : p.root <;> simp [Store.rootExists, Store.put_acts right, hr] at h ⊢
     exact h
   have last := (Bool.and_eq_true_iff.mp ok).2
   simp only [(rel_snoc_last (p.path ++ rest) i).1, (rel_snoc_last (p.path ++ rest) i).2,
@@ -357,7 +347,7 @@ theorem Agrees.refl (s : Store) (p : Place) : Agrees s s p := ⟨PlaceFrame.same
 
 theorem Agrees.compose {s t u : Store} {p : Place} (a : Agrees s t p) (b : Agrees t u p) :
     Agrees s u p :=
-  ⟨agrees_trans a.1 b.1, a.2.trans b.2⟩
+  ⟨PlaceFrame.chain a.1 b.1, a.2.trans b.2⟩
 
 /-- A write that succeeds in one of two stores that agree at its place
 succeeds in the other. -/
@@ -444,9 +434,20 @@ theorem Agrees.put {a b a' b' : Store} {x p : Place} {h : Option Held} (same : A
     change p.root = x.root at root
     change x.path ++ d = p.path.dropLast at hd
     have top := (StateProof.get?_put_self left).trans (StateProof.get?_put_self right).symm
-    have parent := below (r := x.root) (l := x.path) top d
+    have parent := PlaceFrame.get?_below (r := x.root) (l := x.path) top d
     unfold Store.selectsEntry
     rw [root, ← hd, parent]
 
 end StorePut
+theorem readEq {s t : Store} {p : Place} (h : PlaceAgrees s t p) :
+    s.get? p = t.get? p := h.2 p (ov_covers_refl p)
+
+/-- A strand's steps alone under a filter are steps alone under a weaker one. -/
+theorem stepsAlone_mono {C P : Type} [Code C P] {c : C} {env : Env} {s : StrandId} {inside inside' : Machine P → Prop}
+    {a b : Machine P} (h : ∀ x, inside x → inside' x) (path : StepsAlone c env s inside a b) :
+    StepsAlone c env s inside' a b := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ here move _ ih => exact .step _ _ _ (h _ here) move ih
+
 end Kernel

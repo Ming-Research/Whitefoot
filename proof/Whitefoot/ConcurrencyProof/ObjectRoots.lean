@@ -152,7 +152,7 @@ theorem absentRootsEmptyOf : AbsentRootsEmpty := by
     exact (reachedFacts law hu1).1 o ((life_none u o).mpr hn)
   · obtain ⟨before, s, reach, step, _⟩ := hs
     have toStart : Reaches c env (Machine.start c) start :=
-      appendPath reach (.step _ _ _ (.strand s) step (.refl _))
+      Reaches.append reach (.step _ _ _ (.strand s) step (.refl _))
     obtain ⟨eS, okS⟩ := reachedFacts law toStart
     exact (emptyAlong law okS eS (StepsAlone.reaches path)) o ((life_none u o).mpr hn)
 
@@ -215,7 +215,7 @@ theorem absentStateRootsEmptyOf : AbsentStateRootsEmpty := by
     exact ((reachedState (o := o) law hu1).2 ((life_none u o).mpr hn)).2
   · obtain ⟨before, s, reach, step, _⟩ := hs
     have toStart : Reaches c env (Machine.start c) start :=
-      appendPath reach (.step _ _ _ (.strand s) step (.refl _))
+      Reaches.append reach (.step _ _ _ (.strand s) step (.refl _))
     exact ((stateAlong law (reachedState (o := o) law toStart) (StepsAlone.reaches path)).2
       ((life_none u o).mpr hn)).2
 
@@ -326,7 +326,7 @@ theorem joinChildrenFreshOf : JoinChildrenFresh := by
   -- At the first cut: the isolated run keeps the starter's counts.
   obtain ⟨before0, s0, reach0, step0, _, _, _, _⟩ := inputs.paused.birth
   have toStart : Reaches c env (Machine.start c) start :=
-    appendPath reach0 (.step _ _ _ (.strand s0) step0 (.refl _))
+    Reaches.append reach0 (.step _ _ _ (.strand s0) step0 (.refl _))
   obtain ⟨inv1, ok1, res1⟩ := reachedRes law (o := o) toStart
   obtain ⟨invN, okN, resN⟩ :=
     resAlong law inv1 ok1 res1 (StepsAlone.reaches inputs.paused.alone)
@@ -375,6 +375,16 @@ theorem joinChildrenFreshOf : JoinChildrenFresh := by
   refine ⟨(life_none _ _).mp startNone, ?_⟩
   intro done rest q pre zr
   exact (life_none _ _).mp ((main done rest q pre).2.2.2 zr)
+
+/-- An event of the steps from one machine to another is recorded at an index of the later
+trace from the earlier trace's length on. -/
+theorem mem_stepEvents {m m' : Machine P} {e : Event} (h : e ∈ stepEvents m m') :
+    ∃ i, m.trace.size ≤ i ∧ m'.trace[i]? = some e := by
+  unfold stepEvents at h
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp h
+  refine ⟨m.trace.size + j, Nat.le_add_right _ _, ?_⟩
+  rw [List.getElem?_drop] at hj
+  simpa only [Array.getElem?_toList] using hj
 
 end ObjectPlaces
 

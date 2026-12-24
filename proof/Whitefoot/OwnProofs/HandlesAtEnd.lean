@@ -136,7 +136,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
     rcases count.registry.plain r v root with ⟨a, x, rfl⟩ | state | none_
     · right
       cases v with
-      | owned v => exact no_handles (clean a (count.active a x _ root) x _ root)
+      | owned v => exact Owned.handles_nil_of_releaseWork (clean a (count.active a x _ root) x _ root)
       | _ => rfl
     · exact .inl state
     · exact .inr none_

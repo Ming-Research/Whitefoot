@@ -339,7 +339,7 @@ theorem window_take (law : LawfulCells tc) {S e : Ty} (he : tc.elem S = some e) 
     have less : (len - 1).toNat = len.toNat - 1 := by omega
     rw [filledLen] at bound
     refine ⟨np, window_iff.mpr ⟨⟨?_, ?_, ?_⟩, ?_⟩, slots_vacate 0 _ xs ys set slots⟩
-    · rw [RowKept.length_set set]
+    · rw [Parts.length_set set]
       exact size
     · rw [filledLen]
       omega

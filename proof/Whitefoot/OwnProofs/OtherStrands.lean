@@ -202,7 +202,7 @@ theorem write (h : Quiet Z a m) {p : Place} {v : Owned} (ok : lifecycleWrite m y
     rw [kinds]
     refine (h.stored ?_ (ranges_put put)).emit y _ ?_
     · intro b x _
-      rw [FrameStep.put_acts put]
+      rw [Store.put_acts put]
     · intro k hk
       rw [List.mem_singleton.mp hk]
       exact access_kind (fun _ => other) (by simp)
@@ -265,7 +265,7 @@ theorem joined {reach : StrandReach} {ids : List StrandId} (h : Quiet Z a m)
             simp only [written] at ok
             have strands := lifecycleWrite_strands written
             refine ih (h.write written fun _ =>
-              unread i List.mem_cons_self x mem (ExitOthers.strand_id found) d goes) ok ?_ ?_
+              unread i List.mem_cons_self x mem (Lineage.foundId found) d goes) ok ?_ ?_
             · rw [strands]
               exact results
             · rw [strands]
@@ -680,7 +680,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
   have live := run.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
-  have sid : st.id = s := ExitOthers.strand_id found
+  have sid : st.id = s := Lineage.foundId found
   have head : f ∈ st.frames := by
     rw [frames]
     exact List.mem_cons_self
@@ -704,7 +704,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
     rw [Machine.afterRow_counts] at named
     have child : f.origin ++ [(m.counts f.origin).started] = t := named
     have below := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).ids other memT
-    rw [ExitOthers.strand_id hother, ← child] at below
+    rw [Lineage.foundId hother, ← child] at below
     exact Nat.lt_irrefl _ (below f.origin (m.counts f.origin).started (List.prefix_refl _))
   · intro kind named
     rw [Machine.afterRow_counts] at named
@@ -762,7 +762,7 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
   rw [← frames] at agrees
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach run.2.1 mem f (by rw [frames]; exact List.mem_cons_self)).trans
-      (ExitOthers.strand_id found)
+      (Lineage.foundId found)
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
   have outside := ExitSeparate.exit_writes_apart reach run res ⟨fn, j, b, a, point, body, state, agrees⟩ fid within
     ne ((atomicStackHolds C P Ty R m s st reach run.2.1 found).2.2 t other ne hother)
@@ -804,7 +804,7 @@ private theorem joining_quiet (reach : R.Reached m) (found : m.strand? s = some 
   have done := Hold.joining_done live found going supplied pending mode step
   have own : g.act.1 = s :=
     (ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)).trans
-      (ExitOthers.strand_id found)
+      (Lineage.foundId found)
   have ended : ∀ i ∈ ids, ∀ x, ¬ Readable t other.holding (.binding (i, 0) x) := by
     intro i hi x named
     have eq : i = t := named

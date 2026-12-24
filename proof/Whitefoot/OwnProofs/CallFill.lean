@@ -104,16 +104,6 @@ private theorem child_size {xs : Parts} {v : Owned} (get : xs.get? i = some (som
       simp only [Parts.size]
       omega
 
-theorem descend (address : RowEdit.addressTy tc s rt q = some t)
-    (step : RowEdit.route tc s q t l = some e) :
-    RowEdit.addressTy tc s rt (q.below l) = some e := by
-  obtain ⟨a, ha, route⟩ := Option.bind_eq_some_iff.mp address
-  have root : Place.below ⟨q.root, []⟩ q.path = q := by cases q; rfl
-  unfold RowEdit.addressTy
-  change (rt q.root).bind (fun b => RowEdit.route tc s ⟨q.root, []⟩ b (q.path ++ l)) = some e
-  rw [ha, Option.bind_some, RowEdit.route_append route, root]
-  exact step
-
 /-- If the result is a slot itself its occupancy follows from the saved
 position. For a deeper result the exemption never hid occupancy. -/
 private theorem window {hp tag a b c sh st xs rest}
@@ -153,19 +143,6 @@ private theorem window {hp tag a b c sh st xs rest}
         Owned.at?, Parts.get?] using filled
   · rw [other eq] at test
     exact test
-
-theorem below {v : Owned} (get : s.get? q = some (.owned v)) (l : Path) :
-    s.get? (q.below l) = (v.at? l).map Held.owned := by
-  obtain ⟨root, path⟩ := q
-  cases path with
-  | nil =>
-    have hr : s.root? root = some (.owned v) := get
-    cases l <;> simp [Store.get?, Place.below, hr, Owned.at?]
-  | cons i path =>
-    obtain ⟨a, rootVal, read⟩ := rel_get?_owned get
-    simp only [Store.get?, Place.below, rootVal, List.cons_append]
-    rw [← List.cons_append, ov_at?_append, read]
-    rfl
 
 /-- A physical route to a descendant also checks each parent that a
 value-based walk reaches. The walk rules out stopping halfway through
@@ -415,7 +392,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
             rw [value]
             intro prior
             apply Bool.or_eq_true_iff.mpr
-            exact .inr (ih child (descend addr step) sub
+            exact .inr (ih child (RowEdit.addressTy_below addr step) sub
               (by simpa [Place.below] using filled) lower limit prior)
           cases hv : tc.variants t with
           | nil =>
@@ -472,13 +449,13 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                       simp only [Sparse.get, hq, Sparse.unpack, Option.some.injEq] at value
                       exact ⟨value.symm, by simp⟩
                   have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
-                    simp [below get, mapParts, Layout.slots, Owned.at?, Parts.get?, value]
+                    simp [ov_get_path get, mapParts, Layout.slots, Owned.at?, Parts.get?, value]
                   obtain ⟨rfl, present⟩ := shape
                   have limit : (Owned.agg false 1 qs).size < n := by
                     have := find_size m j qs hq
                     simp only [mapParts, Parts.size, Owned.size] at size ⊢
                     omega
-                  refine .inr ⟨present, ih child (descend addr step) ty
+                  refine .inr ⟨present, ih child (RowEdit.addressTy_below addr step) ty
                     (by simpa [Place.below] using filled) lower limit ?_⟩
                   exact Bool.or_eq_true_iff.mpr (old.imp id And.right)
                 · rw [other eq] at old
@@ -491,7 +468,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                 obtain ⟨v, value, lower⟩ := slot_child (hp := hp) (tag := tag) (a := x) (b := y)
                   (c := z) (sh := sh) (st := st) (xs := vals) (rest := tail) read
                 have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
-                  simp [below get, Layout.slots, Owned.at?, Parts.get?, value]
+                  simp [ov_get_path get, Layout.slots, Owned.at?, Parts.get?, value]
                 refine ⟨window get base keyed filled ⟨v, value⟩ data.1, ?_⟩
                 apply slots elements
                 intro k eq
@@ -504,7 +481,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   simp only [Parts.size, Owned.size] at size
                   omega
                 apply Bool.or_eq_true_iff.mpr
-                exact .inr (ih child (descend addr step) ty
+                exact .inr (ih child (RowEdit.addressTy_below addr step) ty
                   (by simpa [Place.below] using filled) lower limit prior)
               · contradiction
             · contradiction
@@ -672,7 +649,7 @@ theorem fill {w : Owned} (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c
     · rename_i v get
       obtain ⟨suffix, hs, ty⟩ := relative (fun c h => nc c (hr.trans h)) ht hd under get
       obtain rfl := List.append_cancel_left (path.trans hs)
-      rw [dest, below get] at value
+      rw [dest, ov_get_path get] at value
       obtain ⟨v', read, same⟩ := Option.map_eq_some_iff.mp value
       cases same
       rw [← slot_eq (tc := tc) (rt := rt) edit, dest] at filled

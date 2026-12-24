@@ -691,16 +691,6 @@ private theorem lookup_library (p : Program) {f : FileId} (below : p.stdRoot.isP
   rw [← lookup_filter (d := f) (P := fun r => p.stdRoot.isPrefixOf r.1.1) (fun _ => below) p.records]
   exact lookup_project (fun k r => r.forModule ⟨p.stdRoot, k.1.drop p.stdRoot.length⟩) _ f
 
-private theorem record_dir {p : Program} {m : ModId} (lib : p.isBundleModule m = false) {f : FileId}
-    (hf : f ∈ p.recordsOf m) : f.1 = m.dir := by
-  simp only [Program.recordsOf, lib, Bool.false_eq_true, ↓reduceIte] at hf
-  rcases List.mem_append.mp hf with hf | hf
-  · split at hf
-    · rw [List.mem_singleton.mp hf]; rfl
-    · cases hf
-  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hf
-    rfl
-
 private theorem library_scoped {q p : Program} {m : ModId} (hm : m.pkg = p.stdRoot)
     (np : p.stdRoot ≠ p.ownRoot) (nq : q.stdRoot ≠ q.ownRoot)
     (bare : (p.graphAt p.stdRoot).bindings = []) (h : stdPart q = stdPart p) : ScopedAgree q p m := by
@@ -708,7 +698,7 @@ private theorem library_scoped {q p : Program} {m : ModId} (hm : m.pkg = p.stdRo
   refine ⟨library_agree (q := q.untyped) (p := p.untyped) hm np nq bare std (congrArg StdPart.graph h)
     (congrArg StdPart.files h) ((erased_library q).trans ((congrArg (fun s : StdPart =>
       s.records.map fun x => (x.1, x.2.untyped)) h).trans (erased_library p).symm)), fun f hf => ?_⟩
-  have dir : f.1 = p.stdRoot ++ m.path := (record_dir (library_module hm np) hf).trans (by rw [ModId.dir, hm])
+  have dir : f.1 = p.stdRoot ++ m.path := (L3.ModuleInput.recordsOf_dir (library_module hm np) hf).trans (by rw [ModId.dir, hm])
   have below : p.stdRoot.isPrefixOf f.1 = true := by
     rw [dir]
     exact List.isPrefixOf_iff_prefix.mpr (List.prefix_append _ _)

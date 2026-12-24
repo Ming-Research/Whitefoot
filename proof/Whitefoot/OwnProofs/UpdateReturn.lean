@@ -163,14 +163,14 @@ theorem clear_targets {b : Body Ty} {act : ActId} {val : Valuation} {h : Holder 
     · rw [← Option.some.inj targets] at hy
       obtain ⟨k, rfl⟩ := (ov_root_range ranges root).1 y hy
       refine protect fun cover => ?_
-      rcases EntryOccupancy.cover_two cover with above | slots | here
+      rcases RowHeldFit.covers_pair cover with above | slots | here
       · rw [off] at above; cases above
       · rw [slots] at address
         exact (slots_untyped storage address).elim
       · rw [here]; exact Nat.le_refl _
     · obtain rfl : o = o' := Option.some.inj ho
       refine protect fun cover => ?_
-      rcases EntryOccupancy.cover_one cover with above | here
+      rcases RowHeldFit.covers_snoc cover with above | here
       · rw [off] at above; cases above
       · rw [here]; exact Nat.le_refl _
     · obtain rfl : o = o' := Option.some.inj ho
@@ -280,7 +280,7 @@ theorem carries {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty} {L
     obtain ⟨kept, base, _⟩ := clear_targets h.ranges known h.address (clear z mem valid _ known.1)
     exact ⟨w, known, fun x hx => ⟨kept x hx, rfl⟩, base⟩
   keys z mem valid w root o ho := protect fun cover => by
-    rcases EntryOccupancy.cover_one cover with above | here
+    rcases RowHeldFit.covers_snoc cover with above | here
     · rw [keys z mem valid w root o ho] at above
       cases above
     · rw [here]

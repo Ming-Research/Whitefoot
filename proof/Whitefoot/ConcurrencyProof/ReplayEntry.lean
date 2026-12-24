@@ -286,7 +286,7 @@ theorem memberReplayEntry : MemberReplayEntry := by
   -- No object of the subtree, along the same paths (#1599's step law).
   have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have toStart : Reaches c env (Machine.start c) start :=
-    ObjectPlaces.appendPath reach0 (.step _ _ _ (.strand s0) step0 (.refl _))
+    Reaches.append reach0 (.step _ _ _ (.strand s0) step0 (.refl _))
   have objs : ∀ o : ObjId, z <+: o.1 → b.start.obj? o = none ∧ q.obj? o = none := by
     intro o zo
     have opre : b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] <+: o.1 :=

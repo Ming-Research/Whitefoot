@@ -19,17 +19,6 @@ theorem interface_inventory (h : n.interfaceFile ∈ p.recordsOf n)
   refine List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨_, h, List.mem_map.mpr ⟨d, hd, rfl⟩⟩, ?_⟩
   simp [isInterface, ModId.interfaceFile]
 
-theorem seen_inventory (hf : f ∈ p.recordsOf m) (hd : d ∈ visibleDecls p m f) :
-    ∃ g, (g, d) ∈ inventory p m := by
-  unfold visibleDecls at hd
-  split at hd
-  · rename_i iface
-    refine ⟨f, List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨_, hf, List.mem_map.mpr ⟨d, hd, rfl⟩⟩, ?_⟩⟩
-    simp only [Bool.and_eq_true] at iface
-    simp [iface.1]
-  · obtain ⟨⟨g, x⟩, hx, rfl⟩ := List.mem_map.mp hd
-    exact ⟨g, hx⟩
-
 /-- What a record of the unit reads of a module it may name is in that
 module's inventory. -/
 theorem read_inventory (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hn : n ∈ u.modules)
@@ -39,7 +28,7 @@ theorem read_inventory (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hn : n
   split at hd
   · rename_i same
     obtain rfl := eq_of_beq same
-    exact seen_inventory hf hd
+    exact visible_inventory hf hd
   · rename_i other
     exact ⟨_, interface_inventory
       (Selection.imported_interface hu hm hn (fun e => other (by simp [e])) allowed) hd⟩
@@ -49,9 +38,6 @@ theorem resolutionAtMostOne : ResolutionAtMostOne := by
   obtain ⟨g₁, i₁⟩ := read_inventory hu hm hn hf allowed h₁.1
   obtain ⟨g₂, i₂⟩ := read_inventory hu hm hn hf allowed h₂.1
   exact congrArg Prod.snd (once _ i₁ _ i₂ (h₁.2.1.trans h₂.2.1.symm) (h₁.2.2.trans h₂.2.2.symm))
-
-theorem domain_eq {a b : Domain} (h : (a == b) = true) : a = b := by
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
 
 /-! ## Resolution finds declared functions, types and values -/
 
@@ -145,7 +131,7 @@ theorem path_declared (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f 
       next x hx =>
         cases h
         have ok := List.find?_some hx
-        obtain ⟨g, hg⟩ := seen_inventory hf (List.mem_of_find?_eq_some hx)
+        obtain ⟨g, hg⟩ := visible_inventory hf (List.mem_of_find?_eq_some hx)
         simp only [Bool.and_eq_true, beq_iff_eq] at ok
         exact ⟨m, name, rfl, hm, _, hg, domain_eq ok.2, ok.1⟩
       · split at h <;> cases h

@@ -55,7 +55,7 @@ theorem step_reads (law : LawfulCells tc) (st : StoreEdits.Step k tc rt s p t)
   obtain ⟨holds, typed, below⟩ := RowEdit.selection_edit (a := { kind := .write, place := p })
     (strand := ([] : StrandId)) (origin := ([] : StrandId)) (w := keySelection q l) (G := G.atKey q)
     law st.wf st.effect (deref_free reads.known) (suffix_resolved reads) rfl
-    (by rw [RowEditAccess.loc_root_known]; exact root.symm)
+    (by rw [RowKept.root_known]; exact root.symm)
     (RowEditAccess.keeps_write (.inl rfl) _ _ _ (fun z hz => by
       rw [List.mem_singleton.mp hz]
       exact RowEditClass.proper_of_covers misses) (none p))

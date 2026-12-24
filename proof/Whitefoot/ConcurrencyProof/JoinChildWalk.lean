@@ -84,7 +84,7 @@ theorem growGood {acc ys : List RowEvent} {a : Access}
     (old : ∀ b ∈ RowEvent.accesses acc, Good r b) (new : Good r a)
     (single : RowEvent.accesses ys = [a]) : ∀ b ∈ RowEvent.accesses (acc ++ ys), Good r b := by
   intro b hb
-  rw [ChildEvents.accesses_append, single] at hb
+  rw [RowEvent.accesses_append, single] at hb
   rcases List.mem_append.mp hb with hb | hb
   · exact old b hb
   · rw [List.mem_singleton] at hb
@@ -116,7 +116,7 @@ theorem rowGoodFrom (row : Row P) {s s' : Store} {acc evs : List RowEvent} {ctl 
     split at h
     · rename_i _ hd _
       exact ih h (growGood old (good_of (q := p) (ChildWrites.defined_admitted hd) rfl
-        (fun _ x => ChildWrites.writeHolding_sub x)) (ChildWrites.accesses_ofWrite _ _ _))
+        (fun _ x => ChildWrites.writeHolding_sub x)) (ObjectPlaces.accesses_ofWrite _ _ _))
     · cases h
   | claim p u k ih =>
     simp only [execRow] at h
@@ -409,7 +409,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
             exact last
         · exact .inl (src_silent (each _ inEs))
       · intro t' found'
-        rw [ChildWrites.commit_strand?] at found'
+        rw [commit_strand?] at found'
         rw [ChildEvents.strand?_setStrand rfl found']
         refine ⟨record.reach, record.member, Queue.ofOwes fun q hq => ?_⟩
         rcases List.mem_append.mp hq with h | h
@@ -452,7 +452,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         intro a h
         cases h
       · intro t' found'
-        rw [ChildWrites.commit_strand?] at found'
+        rw [commit_strand?] at found'
         rw [ChildEvents.strand?_setStrand rfl found']
         refine ⟨record.reach, record.member, fun q hq => tail q (by simpa using hq), fun q hq => ?_⟩
         simp at hq
@@ -462,7 +462,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       refine ⟨extend walk.events tr life (srcEvents tr fun e he => src_silent (each e he)), ?_,
         alive⟩
       intro t' found'
-      rw [ChildWrites.commit_strand?] at found'
+      rw [commit_strand?] at found'
       rw [ChildEvents.strand?_setStrand rfl found']
       exact ⟨record.reach, record.member, Queue.ofOwes tail⟩
   · obtain ⟨f, fs, store, evs, ctl, frames, row, stepped⟩ := ChildEvents.rowSplit raw
@@ -500,7 +500,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
     have tr' : (commit u eff).trace.toList = x.trace.toList ++ es := tr
     refine ⟨extend walk.events tr' life (srcEvents tr' each), ?_, alive⟩
     intro t' found'
-    rw [ChildWrites.commit_strand?] at found'
+    rw [commit_strand?] at found'
     exact Kept.record (kept t' found')
 
 variable {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
@@ -522,7 +522,7 @@ theorem runWalk {R : Machine P} (facts : MemberFacts c env J V den T m) (occ : b
     fun u hu => (soloFacts facts birth live hu).rows
   have toStart : Reaches c env (Machine.start c) b.start := by
     obtain ⟨_, s, reached, step, _, _, _, _⟩ := birth
-    exact Lineage.append reached (.step _ _ _ (.strand s) step (.refl _))
+    exact Reaches.append reached (.step _ _ _ (.strand s) step (.refl _))
   suffices keep : ∀ u w, StepsAlone c env.solo z (fun _ => True) u w →
       StepsAlone c env.solo z (fun _ => True) b.start u →
       Walk z r b.start b.start.trace.size u → Walk z r b.start b.start.trace.size w by

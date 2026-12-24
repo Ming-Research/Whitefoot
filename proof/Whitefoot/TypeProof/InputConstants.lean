@@ -114,7 +114,7 @@ theorem pickFault_congr {f g : ConstEnv → ConstItem → Option (ConstItem × C
     {missing : List ConstItem} (h : ∀ e, ∀ c ∈ missing, f e c = g e c) :
     pickFault f env typed missing = pickFault g env typed missing := by
   unfold pickFault
-  rw [filterMap_congr' (fun c hc => h typed c hc)]
+  rw [filterMap_congr_mem (fun c hc => h typed c hc)]
   cases hh : (missing.filterMap (g typed)).head? with
   | some x => simp only
   | none =>
@@ -172,7 +172,7 @@ theorem judge_agree (T : Tables pr l3 p m) (cp : ConstProgram) (k : ∀ c ∈ cp
       intro c hc
       simp only [decideConstAdmitted,
         InputInventory.reaches_eq (agree T) (P := constFollow) constFollow_mem (k c hc)]
-    have e := InputInventory.find?_congr' (l := cp.items)
+    have e := EntryChange.find?_agree (l := cp.items)
       (p := fun c => !decideConstAdmitted ((read p m).inventory pr l3) c.ty)
       (q := fun c => !decideConstAdmitted (Inventory.ofProgram pr l3 p) c.ty) H
     exact e.symm.trans h2

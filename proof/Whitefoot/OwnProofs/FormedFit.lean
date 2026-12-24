@@ -450,10 +450,10 @@ theorem addressed {d : Place} :
             rcases child parent shape hy member no with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ |
               ⟨i, _, eq, _, _⟩ | ⟨j, t, rfl, base, _⟩
             · obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp pt
-              exact ⟨u, addressTy_below ta (by simp [RowEdit.route, np, el, hg, hu])⟩
+              exact ⟨u, RowEdit.addressTy_below ta (by simp [RowEdit.route, np, el, hg, hu])⟩
             · exact (kept i eq).elim
             · obtain ⟨ta, np, u, el⟩ := RowEdit.storage_facts base
-              exact ⟨u, addressTy_below ta (RowHeldFit.route_slot np el)⟩
+              exact ⟨u, RowEdit.addressTy_below ta (RowHeldFit.route_slot np el)⟩
           | elems b es =>
             refine start e ?_ under
             cases a <;> simp only [RowEdit.parentFits, selStep] at parent hy <;> try contradiction

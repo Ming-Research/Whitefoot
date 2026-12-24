@@ -131,11 +131,6 @@ theorem ofWrite_noRead (a : Access) (p : Place) (v : Held) (w : a.writes = true)
   · subst hk
     exact w
 
-theorem emit_members (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).members = m.members := by
-  unfold Machine.emit
-  split <;> rfl
-
 /-- Intermediate operations that neither read nor register members nor
 change the strands. -/
 structure Quiet (m n : Machine P) : Prop where
@@ -159,7 +154,7 @@ theorem trans (a : Quiet m n) (b : Quiet n u) : Quiet m u :=
 theorem emit (h : Quiet m n) {s : StrandId} {ks : List EvKind} (ok : ∀ k ∈ ks, NoRead k) :
     Quiet m (n.emit s ks) :=
   ⟨h.trace.trans (Grown.emit n s ks ok), (Machine.emit_strands n s ks).trans h.strands,
-    (emit_members n s ks).trans h.members⟩
+    (Machine.emit_members n s ks).trans h.members⟩
 
 theorem count (h : Quiet m n) {o : StrandId} {k : Counts} : Quiet m (n.setCounts o k) :=
   ⟨h.trace, h.strands, h.members⟩
@@ -344,7 +339,7 @@ structure Plain (M v : Machine P) (st : Strand P) (o : StrandId) : Prop where
 theorem Plain.ofQuiet {M Q : Machine P} {st X : Strand P} {o : StrandId} (q : Quiet M Q)
     (hi : X.id = st.id) (hm : X.mode = st.mode) : Plain M (Q.setStrand X) st o := by
   refine ⟨q.trace, fun x hx => ?_, fun x hx => ?_⟩
-  · rcases JoinWrites.setMem hx with rfl | old
+  · rcases StepWalk.setStrand_mem hx with rfl | old
     · exact Or.inr ⟨hi, hm⟩
     · left
       rw [q.strands] at old
@@ -374,7 +369,7 @@ theorem inOrder_plain {M m : Machine P} (base : Quiet M m) (o : StrandId) (site 
     rw [tr] at e
     exact base.trace.trans e
   · intro x hx
-    rcases JoinWrites.setMem hx with rfl | old
+    rcases StepWalk.setStrand_mem hx with rfl | old
     · exact Or.inr ⟨hi, hm⟩
     · left
       rw [Machine.emit_strands, sm, base.strands] at old
@@ -382,7 +377,7 @@ theorem inOrder_plain {M m : Machine P} (base : Quiet M m) (o : StrandId) (site 
   · intro x hx
     have hx' : x ∈ (inOrderMembers m o site k es).1.members := by
       have h2 : x ∈ ((inOrderMembers m o site k es).1.emit s ks).members := hx
-      rwa [emit_members] at h2
+      rwa [Machine.emit_members] at h2
     rcases inOrder_members o site es m k x hx' with h | h
     · left
       rw [base.members] at h
@@ -551,7 +546,7 @@ theorem rowGrow (u : Machine P) (s : StrandId) (store : Store) (evs : List RowEv
     ∃ more, ((({ u with store } : Machine P).emit s (evs.map RowEvent.toEvKind)).noteClaims
         (RowEvent.accesses evs)).trace.toList = u.trace.toList ++ more ∧
       ∀ e ∈ more, e.kind ∈ evs.map RowEvent.toEvKind := by
-  rw [PlaceFrame.trace_note]
+  rw [SelfTransfer.TransferRow.trace_note]
   unfold Machine.emit
   split
   · refine ⟨(evs.map RowEvent.toEvKind).map
@@ -876,7 +871,7 @@ theorem memberChildLocal : MemberChildLocal := by
   have hctx : ¬ IsContext (below z m)
       (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j]) := by
     rw [← hzo]
-    exact fun h => nz z h (prefixSelf z)
+    exact fun h => nz z h (Lineage.self z)
   have sameOZ : Same (below z m) b.frame.origin z := by
     have h := Same.child hctx
     rw [← hzo] at h

@@ -28,8 +28,8 @@ machinery over part L1's machine for part L12's replay.
 namespace Kernel
 namespace ReplayRows
 
-open ChildEvents (accesses_append)
-open ChildWrites (accesses_single accesses_ofWrite)
+open ChildEvents (RowEvent.accesses_append)
+open ChildWrites (accesses_single ObjectPlaces.accesses_ofWrite)
 open StorePut (get?_append below_of apartAgrees)
 
 variable {P : Type}
@@ -159,7 +159,7 @@ theorem mem_of_run {r : StrandReach} {row : Row P} {s s' : Store} {acc added evs
     {ctl : Control P} {x : Access} (run : execRow r row s (acc ++ added) = .ok s' evs ctl)
     (here : x ∈ RowEvent.accesses added) : x ∈ RowEvent.accesses evs := by
   obtain ⟨more, eq⟩ := own_execRow_extends _ _ _ _ _ _ _ run
-  rw [eq, accesses_append, accesses_append]
+  rw [eq, RowEvent.accesses_append, RowEvent.accesses_append]
   exact List.mem_append_left _ (List.mem_append_right _ here)
 
 theorem defined_exists {x : Access} {s : Store} {hs : List ObjId} (h : x.defined s hs = true) :
@@ -225,9 +225,9 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log log' : Lis
       exact Option.some.inj (hv.symm.trans (e.trans hw'))
     subst same
     refine ih v _ _ _ _ _ _ _ _ _ _ left right within within' ?_ ?_
-    · rw [accesses_append, accesses_append, evq, accesses_single, accesses_single, List.map_append]
+    · rw [RowEvent.accesses_append, RowEvent.accesses_append, evq, accesses_single, accesses_single, List.map_append]
       simp only [onto, map p plain, List.map_cons, List.map_nil]
-    · rw [accesses_append, accesses_single]
+    · rw [RowEvent.accesses_append, accesses_single]
       exact keep _ mem beside _ _ _ rel
   | consume p k mark ih =>
     intro a b a' b' acc₁ acc₂ evs₁ evs₂ ctl₁ ctl₂ left right within within' evq rel
@@ -249,9 +249,9 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log log' : Lis
       exact Option.some.inj (hv.symm.trans (e.trans hw'))
     subst same
     refine ih v _ _ _ _ _ _ _ _ _ _ left right within within' ?_ ?_
-    · rw [accesses_append, accesses_append, evq, accesses_single, accesses_single, List.map_append]
+    · rw [RowEvent.accesses_append, RowEvent.accesses_append, evq, accesses_single, accesses_single, List.map_append]
       simp only [onto, map p plain, List.map_cons, List.map_nil]
-    · rw [accesses_append, accesses_single]
+    · rw [RowEvent.accesses_append, accesses_single]
       exact puts _ mem beside _ _ _ _ _ _ rel (defined_exists d₁)
         (by rw [← map p plain]; exact defined_exists d₂) rfl put₁
         (by rw [← map p plain]; exact put₂)
@@ -267,13 +267,13 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log log' : Lis
     rename_i a₀ d₁ put₁
     split at right <;> try contradiction
     rename_i b₀ d₂ put₂
-    have mem := within _ (mem_of_run left (by rw [accesses_ofWrite]; exact List.mem_singleton_self _))
-    have beside := within' _ (mem_of_run right (by rw [accesses_ofWrite]; exact List.mem_singleton_self _))
+    have mem := within _ (mem_of_run left (by rw [ObjectPlaces.accesses_ofWrite]; exact List.mem_singleton_self _))
+    have beside := within' _ (mem_of_run right (by rw [ObjectPlaces.accesses_ofWrite]; exact List.mem_singleton_self _))
     rw [map p plain] at beside
     refine ih _ _ _ _ _ _ _ _ _ _ left right within within' ?_ ?_
-    · rw [accesses_append, accesses_append, evq, accesses_ofWrite, accesses_ofWrite, List.map_append]
+    · rw [RowEvent.accesses_append, RowEvent.accesses_append, evq, ObjectPlaces.accesses_ofWrite, ObjectPlaces.accesses_ofWrite, List.map_append]
       simp only [onto, map p plain, List.map_cons, List.map_nil]
-    · rw [accesses_append, accesses_ofWrite]
+    · rw [RowEvent.accesses_append, ObjectPlaces.accesses_ofWrite]
       exact puts _ mem beside _ _ _ _ _ _ rel (defined_exists d₁)
         (by rw [← map p plain]; exact defined_exists d₂) rfl put₁
         (by rw [← map p plain]; exact put₂)
@@ -306,9 +306,9 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log log' : Lis
         rw [map p plain] at beside
         cases same _ mem beside rfl
         refine ih v _ _ _ _ _ _ _ _ _ _ left right within within' ?_ ?_
-        · rw [accesses_append, accesses_append, evq, accesses_single, accesses_single, List.map_append]
+        · rw [RowEvent.accesses_append, RowEvent.accesses_append, evq, accesses_single, accesses_single, List.map_append]
           simp only [onto, map p plain, List.map_cons, List.map_nil]
-        · rw [accesses_append, accesses_single]
+        · rw [RowEvent.accesses_append, accesses_single]
           exact keep _ mem beside _ _ _ rel
       · rename_i new₁ some₁
         split at left <;> try contradiction
@@ -340,9 +340,9 @@ theorem rowPair {r₁ r₂ : StrandReach} {σ : Place → Place} {log log' : Lis
         rw [some₁] at some₂
         cases some₂
         refine ih v _ _ _ _ _ _ _ _ _ _ left right within within' ?_ ?_
-        · rw [accesses_append, accesses_append, evq, accesses_single, accesses_single, List.map_append]
+        · rw [RowEvent.accesses_append, RowEvent.accesses_append, evq, accesses_single, accesses_single, List.map_append]
           simp only [onto, map p plain, List.map_cons, List.map_nil]
-        · rw [accesses_append, accesses_single]
+        · rw [RowEvent.accesses_append, accesses_single]
           exact puts _ mem beside _ _ _ _ _ _ rel exists₁ exists₂ rfl put₁
             (by rw [← map p plain]; exact put₂)
 

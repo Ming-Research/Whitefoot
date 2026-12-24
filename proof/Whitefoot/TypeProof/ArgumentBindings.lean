@@ -344,7 +344,7 @@ theorem Checked.supply (h : Checked u sc) (reports : ApplicationReportChecks)
   rw [List.length_append, len, Nat.add_sub_cancel, List.getElem?_append_right (by omega),
     Nat.add_sub_cancel_left, List.getElem?_eq_getElem valid]
 
-private theorem index_lt {α : Type} {xs : List α} {p : α → Bool} {j : Nat}
+theorem index_lt {α : Type} {xs : List α} {p : α → Bool} {j : Nat}
     (hit : xs.findIdx? p = some j) : j < xs.length := by
   induction xs generalizing j with
   | nil => contradiction

@@ -49,14 +49,10 @@ theorem Current.known (cur : Current m u a) (stage : Stage m u a v) :
 theorem Current.reached (cur : Current m u a) {p : Place} (localRoot : Local m a.id p) :
     Local m a.id (a.reached p) := cur.ok.copies.redirect localRoot
 
-theorem reachedCopies (a : Strand P) : a.reach.redirect = a.redirect := by
-  unfold Strand.reach
-  split <;> rfl
-
 theorem copyTransfer (ok : Copies m a.id a.reach) (id : b.id = a.id)
     (redirect : b.redirect = a.redirect) : Copies m b.id b.reach := by
   intro e he
-  rw [reachedCopies, redirect, ← reachedCopies a] at he
+  rw [Lineage.reachRedirect, redirect, ← Lineage.reachRedirect a] at he
   rw [id]
   exact ok e he
 
@@ -173,20 +169,6 @@ theorem Stage.pairs (stage : Stage m u a v) (cur : Current m u a) {ws : List (Pl
       obtain ⟨final, last⟩ := ih next (fun x hx => ok x (List.mem_cons_of_mem _ hx)) run
       exact ⟨final, last.trans same⟩
     · cases run
-
-theorem ownedPairs (ps : List Place) (vs : List Owned) :
-    ∀ x ∈ ps.zip (vs.map Held.owned), x.2.targets = none := by
-  induction ps generalizing vs with
-  | nil => simp
-  | cons p ps ih =>
-    cases vs with
-    | nil => simp
-    | cons v vs =>
-      intro x mem
-      change x ∈ (p, Held.owned v) :: ps.zip (vs.map Held.owned) at mem
-      rcases List.mem_cons.mp mem with rfl | rest
-      · rfl
-      · exact ih vs _ rest
 
 /-- The pairs a strand writes are at places it reaches from places its
 row selected. -/

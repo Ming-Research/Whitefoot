@@ -22,7 +22,7 @@ namespace MemberRowRun
 open StorePut (Agrees)
 open MemberEdits (Edited)
 open ReplayRows (mem_of_run defined_exists)
-open ChildWrites (accesses_single accesses_ofWrite)
+open ChildWrites (accesses_single ObjectPlaces.accesses_ofWrite)
 
 variable {P : Type}
 
@@ -31,9 +31,6 @@ theorem definedSame {a b : Store} {x : Access} {hs : List ObjId} (h : PlaceAgree
     x.defined a hs = x.defined b hs := by
   unfold Access.defined Store.holds
   rw [h.1, h.2 x.place (ov_covers_refl _)]
-
-theorem readSame {a b : Store} {p : Place} (h : PlaceAgrees a b p) : a.get? p = b.get? p :=
-  h.2 p (ov_covers_refl _)
 
 /-- The row's run from `b` gives its run from `a`. -/
 theorem rowRuns {r : StrandReach} (row : Row P) :
@@ -57,7 +54,7 @@ theorem rowRuns {r : StrandReach} (row : Row P) :
     rename_i v d get
     have here := same _ (mem_of_run run (by rw [accesses_single]; exact List.mem_singleton_self _))
     have d' := (definedSame (hs := r.holding) here.1).trans d
-    have get' := (readSame here.1).trans get
+    have get' := (readEq here.1).trans get
     obtain ⟨a', ok, edited⟩ := ih v run same
     refine ⟨a', ?_, edited⟩
     simp only [execRow, d', get']
@@ -69,7 +66,7 @@ theorem rowRuns {r : StrandReach} (row : Row P) :
     rename_i v b₀ d get put
     have here := same _ (mem_of_run run (by rw [accesses_single]; exact List.mem_singleton_self _))
     have d' := (definedSame (hs := r.writeHolding) here.1).trans d
-    have get' := (readSame here.1).trans get
+    have get' := (readEq here.1).trans get
     obtain ⟨a₀, put'⟩ := here.putDefined (defined_exists d) put
     have first := Edited.put put' put (defined_exists d') (defined_exists d)
     obtain ⟨a', ok, edited⟩ := ih v run (fun x hx => first.entry _ (same x hx))
@@ -81,7 +78,7 @@ theorem rowRuns {r : StrandReach} (row : Row P) :
     rw [execRow] at run
     split at run <;> try contradiction
     rename_i b₀ d put
-    have here := same _ (mem_of_run run (by rw [accesses_ofWrite]; exact List.mem_singleton_self _))
+    have here := same _ (mem_of_run run (by rw [ObjectPlaces.accesses_ofWrite]; exact List.mem_singleton_self _))
     have d' := (definedSame (hs := r.writeHolding) here.1).trans d
     obtain ⟨a₀, put'⟩ := here.putDefined (defined_exists d) put
     have first := Edited.put put' put (defined_exists d') (defined_exists d)
@@ -98,7 +95,7 @@ theorem rowRuns {r : StrandReach} (row : Row P) :
     · rename_i none'
       have here := same _ (mem_of_run run (by rw [accesses_single]; exact List.mem_singleton_self _))
       have d' := (definedSame (hs := r.writeHolding) here.1).trans d
-      have get' := (readSame here.1).trans get
+      have get' := (readEq here.1).trans get
       obtain ⟨a', ok, edited⟩ := ih v run same
       refine ⟨a', ?_, edited⟩
       simp only [execRow, d', get', none']
@@ -108,7 +105,7 @@ theorem rowRuns {r : StrandReach} (row : Row P) :
       rename_i b₀ put
       have here := same _ (mem_of_run run (by rw [accesses_single]; exact List.mem_singleton_self _))
       have d' := (definedSame (hs := r.writeHolding) here.1).trans d
-      have get' := (readSame here.1).trans get
+      have get' := (readEq here.1).trans get
       obtain ⟨a₀, put'⟩ := here.putDefined (defined_exists d) put
       have first := Edited.put put' put (defined_exists d') (defined_exists d)
       obtain ⟨a', ok, edited⟩ := ih v run (fun x hx => first.entry _ (same x hx))

@@ -185,7 +185,7 @@ theorem RowRun.binding_formed (d : RowRun C P Ty) :
   nodeFormed_of_programFormed d.reached.1.2.1 d.nodeAtRow
 
 omit [DecidableEq Ty] in
-private theorem Ev.boundRefs_named {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
+theorem Ev.boundRefs_named {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
   cases e <;> simp_all [Ev.boundRefs, Ev.names]
 
 theorem RowRun.source_binding_written (d : RowRun C P Ty)
@@ -1180,14 +1180,6 @@ theorem RowRun.binds_of_refWrites (d : RowRun C P Ty) {x : String}
         exact ⟨ts, base, mem⟩
     all_goals simp at atomic
 
-private theorem temp_machine (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
-  apply Bool.or_eq_true_iff.mpr
-  left
-  rw [String.startsWith_string_iff]
-  refine ⟨(kind ++ toString i).toList, ?_⟩
-  change "$".toList ++ (kind ++ toString i).toList = (("$" ++ kind) ++ toString i).toList
-  simp [String.toList_append]
-
 private theorem RowRun.direct_source (d : RowRun C P Ty) {e : Ev Ty} {k : Nat} {x : String}
     (he : e ∈ d.node.evs) (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) (direct : DirectName e k x) :
     x ∈ e.boundRefs := by
@@ -1200,9 +1192,9 @@ private theorem RowRun.direct_source (d : RowRun C P Ty) {e : Ev Ty} {k : Nat} {
     have own := List.all_eq_true.mp (List.all_eq_true.mp hf.1.1.1.2 e he) x hv
     obtain ⟨t, ht⟩ := d.source_decl hx
     simp [RowRun.context, ctxAt, Body.isOwn, ht] at own
-  | old => simp [temp_machine] at written
-  | argument => simp [temp_machine] at written
-  | cover => simp [coverName, temp_machine] at written
+  | old => simp [machineName_tempName] at written
+  | argument => simp [machineName_tempName] at written
+  | cover => simp [coverName, machineName_tempName] at written
   | atomic eq =>
     rw [eq] at he
     simp [d.atomic_only he, Ev.boundRefs] at hx

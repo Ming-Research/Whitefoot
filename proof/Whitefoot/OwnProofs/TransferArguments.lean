@@ -160,7 +160,7 @@ private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) {y : Strand P}
     (mem : y ∈ m.strands) (ne : y.id ≠ st.id) (own : g.act.1 = y.id) (x : String) :
     u.root? (.binding g.act x) = m.store.root? (.binding g.act x) := by
-  have sid := ExitOthers.strand_id run.2.2.1
+  have sid := Lineage.foundId run.2.2.1
   have found : m.strand? y.id = some y :=
     OwnStep.find?_of_nodup (reached_strands reach.1 reach.2.2.1).1 mem
   have here := List.mem_of_find?_eq_some run.2.2.1
@@ -230,13 +230,13 @@ def tracking (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.pro
     case atomicEnd => exact to edge.1
     all_goals exact edge.elim
   call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
-    refine ⟨by rw [hN, PlaceFrame.bind_acts]; exact List.mem_cons_self, fun fn j b pt hb moves => ?_⟩
+    refine ⟨by rw [hN, bindArgs_acts]; exact List.mem_cons_self, fun fn j b pt hb moves => ?_⟩
     obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reach run res
     obtain ⟨fn', _, at_, _⟩ := rf.call entry args dests n rfl
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans pt))
     exact ((follows form hb).1 moves).elim
   start {m s st f callers u es entry n args dest walk N} reach run stack res _ _ hN _ := by
-    refine ⟨by rw [hN, PlaceFrame.bind_acts]; exact List.mem_cons_self, fun fn j b pt hb moves => ?_⟩
+    refine ⟨by rw [hN, bindArgs_acts]; exact List.mem_cons_self, fun fn j b pt hb moves => ?_⟩
     obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reach run res
     obtain ⟨fn', _, at_, _⟩ := rf.start entry args dest n walk rfl
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans pt))

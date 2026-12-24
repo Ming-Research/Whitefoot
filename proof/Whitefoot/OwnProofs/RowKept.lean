@@ -22,16 +22,6 @@ variable {Ty : Type} {s t : Store} {p q : Place}
 
 /-! ## A store edit seen from a place it does not cover -/
 
-theorem length_set {ps ps' : Parts} {i : Nat} {x : Option Owned}
-    (h : ps.set? i x = some ps') : ps'.length = ps.length := by
-  induction i generalizing ps ps' with
-  | zero => cases ps <;> cases x <;> simp [Parts.set?] at h <;> subst ps' <;> rfl
-  | succ i ih =>
-    cases ps <;> simp [Parts.set?] at h
-    all_goals
-      obtain ⟨r, hr, rfl⟩ := h
-      simp only [Parts.length, ih hr]
-
 /-- Split off the first part of an edit of a value other than a map's
 entries, including replacement of the part itself. -/
 theorem edit_part {v v' : Owned} {i : Nat} {rest : Path} {w : Option Owned}
@@ -208,7 +198,7 @@ theorem Edit.head (h : Edit s t p) (hn : p.covers q ≠ true) : SameHead (s.get?
       exact .keyed
     obtain ⟨_, _, _, _, _, rfl, rfl, hs, _⟩ := edit_part he (fun e h => hk ⟨e, h⟩)
     rw [hu, hv]
-    exact .agg (length_set hs).symm
+    exact .agg (Parts.length_set hs).symm
 
 def Protected (p q : Place) : Prop :=
   ∀ r, r.covers q = true → r.path.length < q.path.length → p.covers r ≠ true
@@ -578,7 +568,7 @@ theorem fields {hp tag} {ps ps' : Parts} {holes : List Path} {fs : List Ty}
     obtain ⟨_, _, _, _, _, eq, eq', set, _⟩ := edit_part edit (fun _ h => by cases h)
     cases eq
     cases eq'
-    refine ⟨length_set set, ?_⟩
+    refine ⟨Parts.length_set set, ?_⟩
     intro i u hi
     by_cases same : j = i
     · subst j
@@ -690,7 +680,7 @@ theorem storage_edit {holes : List Path} {e : Ty} {hp tag a b c sh st xs rest} {
   obtain ⟨_, _, _, ys, _, eq, hz, set', _⟩ := edit_part inner (fun _ h => by cases h)
   cases eq
   subst z'
-  refine ⟨ys, ?_, length_set set', ?_⟩
+  refine ⟨ys, ?_, Parts.length_set set', ?_⟩
   · rw [hy]
     simp [Layout.slots, Parts.set?] at set
     subst_vars
@@ -1764,5 +1754,15 @@ theorem bindings_kept (before : RowSelected d.toRowRun h x.before x.prior w) {v 
   · trivial
 
 end RowKept
+
+theorem RowEdit.addressTy_below (address : RowEdit.addressTy tc s rt q = some t)
+    (step : RowEdit.route tc s q t l = some e) :
+    RowEdit.addressTy tc s rt (q.below l) = some e := by
+  obtain ⟨a, ha, route⟩ := Option.bind_eq_some_iff.mp address
+  have root : Place.below ⟨q.root, []⟩ q.path = q := by cases q; rfl
+  unfold RowEdit.addressTy
+  change (rt q.root).bind (fun b => RowEdit.route tc s ⟨q.root, []⟩ b (q.path ++ l)) = some e
+  rw [ha, Option.bind_some, RowEdit.route_append route, root]
+  exact step
 
 end Kernel

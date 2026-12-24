@@ -196,19 +196,6 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-theorem RowAccess.traceAccess {d : RowRun C P Ty} (x : RowAccess d) :
-    (RowEvent.accesses d.events)[(RowEvent.accesses x.prior).length]? = some x.access := by
-  obtain ⟨tail, records⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  have accessList : RowEvent.accesses d.events =
-      RowEvent.accesses x.prior ++ x.access :: RowEvent.accesses tail := by
-    rw [records]
-    have one := x.advance.one_access
-    unfold RowEvent.accesses at one ⊢
-    rw [List.filterMap_append, List.filterMap_append, one, List.append_assoc]
-    rfl
-  rw [accessList, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-  rfl
-
 theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
     (static : (nodeAccesses d.context d.input d.node.evs)[i]? = some sa) :
     ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i ∧
@@ -221,7 +208,7 @@ theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
   rw [count, static] at same
   have atStatic := facts pre e other atEvent
   rw [← Option.some.inj same] at atStatic
-  exact ⟨x, count, by simpa only [count] using x.traceAccess, atStatic⟩
+  exact ⟨x, count, by simpa only [count] using x.RowAccess.access_get, atStatic⟩
 
 omit [DecidableEq Ty] in
 private theorem access_marks {tc : TypeCells Ty} {val : Valuation} {entry now : Store}
@@ -270,31 +257,6 @@ theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
       rw [x.advance.one_access, List.length_append, count]
       rfl
     · simpa [added, prior, boundSoFar, List.foldl_append] using refs
-
-omit [DecidableEq Ty] in
-private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
-    ∀ sa ∈ resolveAccesses c a p, sa.kind = .read := by
-  have sym (i : Sym) : (symRead c.body i).all (fun sa => sa.kind == .read) = true := by
-    unfold symRead
-    split <;> rfl
-  have flat (xs : List Nat) (f : Nat → List (SAccess Ty))
-      (h : ∀ i, (f i).all (fun sa => sa.kind == .read) = true) :
-      (xs.flatMap f).all (fun sa => sa.kind == .read) = true := by
-    induction xs with
-    | nil => rfl
-    | cons i xs ih => simp only [List.flatMap_cons, List.all_append, h, ih, Bool.and_self]
-  have checked : (resolveAccesses c a p).all (fun sa => sa.kind == .read) = true := by
-    unfold resolveAccesses
-    dsimp only
-    rw [List.all_append, Bool.and_eq_true]
-    constructor
-    · split <;> rfl
-    apply flat
-    intro i
-    split <;> try rfl
-    all_goals
-      simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl
-  exact fun sa mem => beq_iff_eq.mp (List.all_eq_true.mp checked sa mem)
 
 omit [DecidableEq Ty] in
 private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s : Store}
@@ -600,7 +562,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
         List.getElem?_append_left lt, List.getElem?_eq_getElem lt]
     · have member := List.getElem_mem lt
       rcases List.mem_append.mp member with ha | h
-      · exact resolve_reads d.context a.input p _ ha
+      · exact RowBinding.resolution_reads d.context a.input p ha
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
         rcases h with h | h | h <;> rw [h] <;> rfl
   have incoming (x : RowAccess d) (i : Nat) (le : i ≤ addr.length + 3)
@@ -664,7 +626,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
       rfl
     by_cases inAddress : left.length < addr.length
     · rw [List.getElem?_append_left inAddress] at onList
-      exact False.elim (kind (resolve_reads d.context a.input p sa (List.mem_of_getElem? onList)))
+      exact False.elim (kind (RowBinding.resolution_reads d.context a.input p (List.mem_of_getElem? onList)))
     rw [List.getElem?_append_right (by omega)] at onList
     have within := (List.getElem?_eq_some_iff.mp onList).1
     let i := left.length - addr.length

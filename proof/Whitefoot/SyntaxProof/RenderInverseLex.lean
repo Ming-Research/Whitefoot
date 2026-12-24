@@ -29,13 +29,6 @@ theorem spanWhile_lf {p : Nat → Bool} (hp : p 10 = false) :
   | [], v => by simp [spanWhile, hp]
   | c :: w, v => by simp only [List.cons_append, spanWhile, spanWhile_lf hp w v]
 
-theorem spanWhile_le (p : Nat → Bool) : ∀ l : Bytes, spanWhile p l ≤ l.length
-  | [] => by simp [spanWhile]
-  | c :: l => by
-    have := spanWhile_le p l
-    simp only [spanWhile, List.length_cons]
-    split <;> omega
-
 theorem spanWhile_le_lf {p : Nat → Bool} (hp : p 10 = false) :
     ∀ w : Bytes, spanWhile p (w ++ [10]) ≤ w.length
   | [] => by simp [spanWhile, hp]
@@ -43,9 +36,6 @@ theorem spanWhile_le_lf {p : Nat → Bool} (hp : p 10 = false) :
     have := spanWhile_le_lf hp w
     simp only [List.cons_append, spanWhile, List.length_cons]
     split <;> omega
-
-theorem utf8Length_ascii {b : Nat} (hb : b < 0x80) (rest : Bytes) : utf8Length (b :: rest) = some 1 := by
-  simp [utf8Length, hb]
 
 theorem utf8Length_lf (b : Nat) : ∀ (w v : Bytes),
     utf8Length (b :: (w ++ 10 :: v)) = utf8Length (b :: (w ++ [10]))
@@ -60,19 +50,6 @@ theorem utf8Length_lf (b : Nat) : ∀ (w v : Bytes),
   | c1 :: c2 :: c3 :: w, v => by first | rfl | simp [utf8Length]
 
 /-! ## The numeric run -/
-
-theorem numericRun_cons (prev b : Nat) (rest : Bytes) (h : ¬ (b = 0x2E ∧ rest.head? = some 0x2E)) :
-    numericRun prev (b :: rest) =
-      if isWordByte b || b == 0x2E || ((b == 0x2B || b == 0x2D) && (prev == 0x65 || prev == 0x45)) then
-        numericRun b rest + 1
-      else 0 := by
-  rcases rest with _ | ⟨c, rest⟩
-  · simp [numericRun]
-  · by_cases hb : b = 0x2E
-    · subst hb
-      have hc : c ≠ 0x2E := fun hc => h ⟨rfl, by simp [hc]⟩
-      simp [numericRun, hc]
-    · simp [numericRun, hb]
 
 theorem numericRun_dots (prev : Nat) (x : Bytes) : numericRun prev (0x2E :: 0x2E :: x) = 0 := by
   first | rfl | simp [numericRun]
@@ -548,20 +525,6 @@ theorem formAt_token_pos {pos : Nat} {bs : Bytes} {s : Shape} {n : Nat}
     cases v <;> omega
 
 /-! ## The text of a formed token -/
-
-theorem asciiText_toList (l : Bytes) : (asciiText l).toList = l.map Char.ofNat := by
-  suffices h : ∀ acc : String,
-      (l.foldl (fun s b => s.push (Char.ofNat b)) acc).toList = acc.toList ++ l.map Char.ofNat by
-    simpa [asciiText] using h ""
-  induction l with
-  | nil => intro acc; simp
-  | cons b l ih => intro acc; simp [List.foldl_cons, ih, String.toList_push]
-
-theorem asciiText_length (l : Bytes) : (asciiText l).length = l.length := by
-  rw [← String.length_toList, asciiText_toList, List.length_map]
-
-theorem bytesOf_length (s : String) : (bytesOf s).length = s.length := by
-  simp [bytesOf, String.length_toList]
 
 theorem compound_ten (b : Nat) : compoundPunct.contains (asciiText [b, 10]) = false := by
   have hl : (asciiText [b, 10]).toList = [Char.ofNat b, Char.ofNat 10] := by simp [asciiText_toList]

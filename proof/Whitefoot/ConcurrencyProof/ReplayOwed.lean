@@ -24,25 +24,10 @@ variable {P : Type}
 /-- An event kind that is no access. -/
 def NoAccess (k : EvKind) : Prop := ∀ a, k ≠ .access a
 
-theorem emit_objects (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).objects = m.objects := by
-  unfold Machine.emit
-  split <;> rfl
-
-theorem emit_obj (m : Machine P) (s : StrandId) (ks : List EvKind) (x : ObjId) :
-    (m.emit s ks).obj? x = m.obj? x := by
-  unfold Machine.obj?
-  rw [emit_objects]
-
-theorem emit_walks (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).walks = m.walks := by
-  unfold Machine.emit
-  split <;> rfl
-
 theorem emit_walk (m : Machine P) (s : StrandId) (ks : List EvKind) (x : ObjId) :
     (m.emit s ks).walk? x = m.walk? x := by
   unfold Machine.walk?
-  rw [emit_walks]
+  rw [Machine.emit_walks]
 
 theorem obj_set (m : Machine P) (o : ObjId) (v : Obj) (x : ObjId) :
     (m.setObj o v).obj? x = (m.obj? x).map (fun y => if x = o then v else y) :=
@@ -95,22 +80,22 @@ theorem endOne {m n : Machine P} {s : StrandId} {o : ObjId} {pend : List Pending
         refine ⟨?_, ?_, ?_, ?_, ?_, ?_, by simp, by simp, ?_⟩
         · rw [Machine.emit_store]
           rfl
-        · rw [emit_walks]
+        · rw [Machine.emit_walks]
           rfl
         · rw [Machine.emit_strands]
           rfl
         · intro x hx
-          rw [emit_obj, obj_set]
+          rw [HeldLive.obj?_emit, obj_set]
           have ne : x ≠ o := fun e => hx (by simp [e])
           simp [ne]
         · intro x
-          rw [emit_obj, obj_set]
+          rw [HeldLive.obj?_emit, obj_set]
           by_cases e : x = o
           · subst e
             simp [ho]
           · simp [e]
         · intro x
-          rw [emit_obj, obj_set]
+          rw [HeldLive.obj?_emit, obj_set]
           by_cases e : x = o
           · subst e
             simp [ho]
@@ -169,14 +154,14 @@ theorem lifeNone {m n : Machine P} {s : StrandId} {o : ObjId} {pend : List Pendi
         refine ⟨ob, walk, ho, live, hw, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
         · rw [Machine.emit_store]
           rfl
-        · rw [emit_walks]
+        · rw [Machine.emit_walks]
           rfl
         · rw [Machine.emit_strands]
           rfl
         · intro x ne
-          rw [emit_obj, obj_set]
+          rw [HeldLive.obj?_emit, obj_set]
           simp [ne]
-        · rw [emit_obj, obj_set, ho]
+        · rw [HeldLive.obj?_emit, obj_set, ho]
           simp
         · refine ((ReplaySides.Adds.refl m).obj o _).emit ?_
           intro k hk a e
@@ -217,8 +202,8 @@ theorem released {walk : Owned → List ObjId} {m n : Machine P} {s : StrandId} 
           x.ended = m.ended ∧ x.endedByHost = m.endedByHost := by
       intro x hx
       subst hx
-      refine ⟨Machine.emit_store _ _ _, emit_walks _ _ _, Machine.emit_strands _ _ _,
-        emit_objects _ _ _, ?_, ?_⟩ <;> (unfold Machine.emit; split <;> rfl)
+      refine ⟨Machine.emit_store _ _ _, Machine.emit_walks _ _ _, Machine.emit_strands _ _ _,
+        ReplaySteps.emit_objects _ _ _, ?_, ?_⟩ <;> (unfold Machine.emit; split <;> rfl)
     cases held with
     | ref r =>
       dsimp only at h
@@ -241,7 +226,7 @@ theorem released {walk : Owned → List ObjId} {m n : Machine P} {s : StrandId} 
           exact a
       · split
         · exact b
-        · rw [emit_walks]
+        · rw [Machine.emit_walks]
           exact b
       · split
         · exact c
@@ -249,7 +234,7 @@ theorem released {walk : Owned → List ObjId} {m n : Machine P} {s : StrandId} 
           exact c
       · split
         · exact d
-        · rw [emit_objects]
+        · rw [ReplaySteps.emit_objects]
           exact d
       · split
         · exact first

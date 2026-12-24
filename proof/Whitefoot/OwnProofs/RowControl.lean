@@ -64,18 +64,18 @@ theorem acting_found {mc : Machine P} {e : List Effect} (h : R.StepFrom m s st m
     unfold Machine.strand?
     rw [strands]
     exact h.2.2.1
-  rw [eq, ExitOthers.commit_strand?]
-  exact FrameStep.strand?_setStrand_self mc (id.trans (ExitOthers.strand_id h.2.2.1)) found
+  rw [eq, commit_strand?]
+  exact FrameStep.strand?_setStrand_self mc (id.trans (Lineage.foundId h.2.2.1)) found
 
 /-- A step that only replaces its own strand starts none. -/
 theorem none_started {mc : Machine P} {e : List Effect} (h : R.StepFrom m s st m')
     (eq : m' = commit (mc.setStrand X) e) (strands : mc.strands = m.strands) (id : X.id = st.id)
     {Q : Prop} (t : StrandId) (x : Strand P) (old : m.strand? t = none) (new : m'.strand? t = some x) : Q := by
-  have sid := id.trans (ExitOthers.strand_id h.2.2.1)
+  have sid := id.trans (Lineage.foundId h.2.2.1)
   by_cases same : t = s
   · rw [same, h.2.2.1] at old
     cases old
-  · rw [eq, ExitOthers.commit_strand?, ExitOthers.strand?_set_of_id sid same] at new
+  · rw [eq, commit_strand?, ExitOthers.strand?_set_of_id sid same] at new
     unfold Machine.strand? at new old
     rw [strands, old] at new
     cases new

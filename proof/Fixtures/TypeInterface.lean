@@ -433,7 +433,7 @@ namespace ReleaseProjection
 
 local instance : DecidableEq Ty := fun a b =>
   if h : a.beq b = true then isTrue (Capabilities.eq_ty a b h)
-  else isFalse (by rintro rfl; exact h (RootCycles.ty_beq_self a))
+  else isFalse (by rintro rfl; exact h (L3.same_type a))
 
 private def boxedByte : Ty := Ty.prelude "Box" [Ty.u8]
 

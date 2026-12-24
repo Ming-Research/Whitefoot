@@ -44,8 +44,8 @@ theorem rowSeen {u d : Machine P} {s : StrandId} {store : Store} {evs : List Row
       (evs.map RowEvent.toEvKind).map fun k =>
         ({ strand := s, kind := k, origin := ({ u with store } : Machine P).originOf s } : Event) := by
     unfold ReplaySteps.rowMachine
-    rw [PlaceFrame.trace_note]
-    exact ChildEvents.emit_trace ({ u with store } : Machine P) s (evs.map RowEvent.toEvKind) record
+    rw [SelfTransfer.TransferRow.trace_note]
+    exact PlaceFrame.emit_trace ({ u with store } : Machine P) s (evs.map RowEvent.toEvKind) record
   obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp ((log_row evs x).mp mem)
   have found : (ReplaySteps.rowMachine u s store evs).trace[u.trace.size + j]? =
       some ({ strand := s, kind := .access x, origin := ({ u with store } : Machine P).originOf s } : Event) := by
@@ -134,7 +134,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
     FrameStep.Rel.row (FrameStep.Rel.refl invU) rowT
   have relW : FrameStep.Rel b.starter.id w (ReplaySteps.rowMachine w s.id store₂ evs₂) :=
     FrameStep.Rel.row (FrameStep.Rel.refl Fw.frame) rowS
-  have tid : t.id = z := ReplaySteps.foundId look
+  have tid : t.id = z := Lineage.foundId look
   have originU : u.originOf z = f.origin := by
     rw [ChildWrites.found_origin look]
     unfold Strand.origin
@@ -145,7 +145,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
     rw [framesS]
   have toEnd : (ReplaySteps.rowMachine u t.id store evs).trace.toList <+: u'.trace.toList := by
     have lookM : (ReplaySteps.rowMachine u t.id store evs).strand? z = some t :=
-      (ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands u t.id store evs) z).trans look
+      (strand?_congr (ReplaySteps.rowMachine_strands u t.id store evs) z).trans look
     have originM : (ReplaySteps.rowMachine u t.id store evs).originOf z = f.origin := by
       rw [ChildWrites.found_origin lookM]
       unfold Strand.origin
@@ -158,7 +158,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
     rowS map holding (fun x mem o root => ReplaySides.handleLive sources.2.2.1 mem root)
     (ReplayAccess.rowSeen invU.record toEnd)
   subst sameCtl
-  have named : ctl.outsideCopies = true := ReplayPlaces.checkedControl checked
+  have named : ctl.outsideCopies = true := ReplaySteps.checkedControl checked
   have sub : ∀ o ∈ t.writes, o ∈ current.reach.holding := by
     intro o mem
     rw [← holding]

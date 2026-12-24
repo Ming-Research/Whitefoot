@@ -808,13 +808,6 @@ theorem root_after {d : DeclView} {i : Nat} {r : ConstRoot} (h : (constTypes d)[
     Nat.add_sub_cancel_left, List.getElem?_append_left lt]
   exact h
 
-theorem root_header {d : DeclView} {i : Nat} {r : ConstRoot} (h : d.constHeader[i]? = some r) :
-    d.constRoots[i]? = some r := by
-  have lt := (List.getElem?_eq_some_iff.mp h).1
-  unfold Modules.DeclView.constRoots
-  rw [List.append_assoc, List.append_assoc, List.getElem?_append_left lt]
-  exact h
-
 /-- Each root of an interface declaration has a root of its definition that
 is related to it token by token: a parameter's, a result's or a function
 parameter's type at the same index, and a const parameter's type after the
@@ -877,7 +870,7 @@ theorem rootsCorrespond {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p 
     have none' : pt' = none := rel.point₂
     subst none'
     rw [ite_eq_left lt]
-    exact ⟨rel.point₁, w', s', root_header hit, rel.related, rel.tokens₁, rel.tokens₂,
+    exact ⟨rel.point₁, w', s', header_at hit, rel.related, rel.tokens₁, rel.tokens₂,
       List.mem_append_left _ (List.mem_of_getElem? hit)⟩
   · have le := Nat.le_of_not_lt lt
     rw [List.getElem?_append_right le] at h

@@ -30,9 +30,6 @@ end Fields
 
 /-! ## The restricted program's metadata -/
 
-theorem readStd (p : Modules.Program) (m : ModId) : (read p m).program.stdRoot = p.stdRoot :=
-  EntryChange.stdEq p []
-
 theorem graphRows (p : Modules.Program) (es : List Modules.EntryDecl) :
     ((Modules.withEntries p es).graphs.map fun g => g.2.rows.length) =
       p.graphs.map fun g => g.2.rows.length := by
@@ -83,7 +80,7 @@ end KeptFields
 theorem interface_first {n : ModId} {f : FileId} (nb : p.isBundleModule n = false)
     (mem : f ∈ p.recordsOf n) (iface : Modules.isInterface f = true) :
     ∃ rest, p.recordsOf n = f :: rest := by
-  obtain rfl := iface_of nb mem iface
+  obtain rfl := Resolution.interface_file nb mem iface
   exact recordsOf_head nb mem
 
 /-- The record that declares a kept declaration is kept with it. -/
@@ -143,17 +140,6 @@ include look
 /-- A kept declaration is reached from its own reference. -/
 theorem start_reached {n f} {d : DeclView} (h : retained p m n f d) : Reached p m (.decl n d.name) d :=
   ⟨(look.names n f d h).2.2.1, fun _ _ src => retained_source h src⟩
-
-omit look in
-/-- A name written alone is covered in every record. -/
-theorem single_name_covered {f : FileId} {r : Modules.RecordView} {u : NameUse}
-    (h : u.path.single?.isSome = true) : SourceRecord.roleCovered f r u = true := by
-  unfold SourceRecord.roleCovered
-  apply List.all_eq_true.mpr
-  intro dom _
-  unfold SourceRecord.covered
-  rw [h]
-  rfl
 
 theorem lookup_onto {sc : NameScope} (h : Kept pr l3 p m sc) {u : NameUse}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) u = true) :
@@ -291,11 +277,6 @@ theorem groupScope_kept {sc : NameScope} (h : Kept pr l3 p m sc) {g : Generic}
         · intro found; cases found
       | _ => intro found; cases found
 
-omit look in
-private theorem indexed_mem {α : Type} {l : List α} {i : Nat} {a : α}
-    (h : (i, a) ∈ Modules.indexed l) : a ∈ l :=
-  (List.of_mem_zip h).2
-
 theorem introductions_onto {sc : NameScope} (h : Kept pr l3 p m sc) (r : DeclRef) :
     introductions (onto (read p m).program sc) r = introductions sc r := by
   unfold introductions
@@ -303,7 +284,7 @@ theorem introductions_onto {sc : NameScope} (h : Kept pr l3 p m sc) (r : DeclRef
   apply List.filter_congr
   intro x hx
   obtain ⟨k, g⟩ := x
-  simp only [groupScope_onto look h (indexed_mem hx), Option.map_map, Function.comp_def]
+  simp only [groupScope_onto look h (BindingProjection.mem_of_indexed hx), Option.map_map, Function.comp_def]
 
 theorem introductionOf_onto {sc : NameScope} (h : Kept pr l3 p m sc) (r : DeclRef) (items : List Modules.TyW) :
     introductionOf (onto (read p m).program sc) r items = introductionOf sc r items := by
@@ -341,7 +322,7 @@ theorem constValue_onto {sc : NameScope} (hp : InProgram pr l3 p sc) :
               cases tok with
               | ident x =>
                 have cov : SourceRecord.roleCovered dsc.f (p.view dsc.f) (cvalueIdentUse x d.site) = true :=
-                  single_name_covered rfl
+                  PartTypes.single_covered _ _ _ rfl
                 simp only [lookup_onto look kept cov]
                 cases hl : Kernel.lookup dsc (cvalueIdentUse x d.site) with
                 | error => rfl
@@ -374,7 +355,7 @@ theorem cTerm_onto {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) (site :
   | num => rfl
   | name s =>
     have cov : SourceRecord.roleCovered sc.f (p.view sc.f) (constNameUse s pt site) = true :=
-      single_name_covered rfl
+      PartTypes.single_covered _ _ _ rfl
     simp only [elabCTerm, lookup_onto look h cov]
     cases hl : Kernel.lookup sc (constNameUse s pt site) with
     | error => rfl
@@ -462,7 +443,7 @@ theorem heads_onto {sc : NameScope} (h : Kept pr l3 p m sc) {gs : List Generic}
     (sub : ∀ g ∈ gs, g ∈ sc.d.header.generics) :
     (paramHeads (onto (read p m).program sc) gs).map headName = (paramHeads sc gs).map headName := by
   unfold paramHeads
-  have mem : ∀ x ∈ Modules.indexed gs, x.2 ∈ sc.d.header.generics := fun x hx => sub _ (indexed_mem hx)
+  have mem : ∀ x ∈ Modules.indexed gs, x.2 ∈ sc.d.header.generics := fun x hx => sub _ (BindingProjection.mem_of_indexed hx)
   generalize Modules.indexed gs = xs at mem ⊢
   induction xs with
   | nil => rfl
@@ -661,29 +642,6 @@ theorem itemSteps_kept {sc : NameScope} (h : Kept pr l3 p m sc) {it : Modules.Ty
     | const c => cases rest <;> simp [Kernel.constItemSteps] at hx
     | _ => simp [Kernel.constItemSteps] at hx
 
-omit look in
-theorem constSteps_cons (sc : NameScope) (pt : Point) (start : Nat) (it : Modules.TyW)
-    (rest : List Modules.TyW) :
-    Kernel.constSteps sc pt start (it :: rest) =
-      Kernel.constItemSteps sc pt start it ++ Kernel.constSteps sc pt (start + it.length) rest := by
-  let f := fun (acc : Nat × List (List ConstStep)) (item : Modules.TyW) =>
-    (acc.1 + item.length, Kernel.constItemSteps sc pt acc.1 item :: acc.2)
-  have acc : ∀ (xs : List Modules.TyW) (n : Nat) (out : List (List ConstStep)),
-      (xs.foldl f (n, out)).2 = (xs.foldl f (n, [])).2 ++ out := by
-    intro xs
-    induction xs with
-    | nil => intro n out; rfl
-    | cons x xs ih =>
-      intro n out
-      rw [List.foldl_cons, List.foldl_cons]
-      change (xs.foldl f (n + x.length, Kernel.constItemSteps sc pt n x :: out)).2 =
-        (xs.foldl f (n + x.length, [Kernel.constItemSteps sc pt n x])).2 ++ out
-      rw [ih _ (_ :: out), ih _ [_], List.append_assoc, List.singleton_append]
-  change (rest.foldl f (start + it.length, [Kernel.constItemSteps sc pt start it])).2.reverse.flatten =
-    Kernel.constItemSteps sc pt start it ++ (rest.foldl f (start + it.length, [])).2.reverse.flatten
-  rw [acc _ _ [_]]
-  simp
-
 /-- The steps of a covered list in a kept scope, for every list, not only a
 declaration's top-level items. -/
 theorem constSteps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) :
@@ -693,7 +651,7 @@ theorem constSteps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 
         (Kernel.constSteps sc pt start items).map (stepOnto (read p m).program)
   | [], _, _ => rfl
   | it :: rest, start, cov => by
-    rw [constSteps_cons, constSteps_cons, itemSteps_onto look fmt h (cov it List.mem_cons_self),
+    rw [PartTypes.constSteps_cons, PartTypes.constSteps_cons, itemSteps_onto look fmt h (cov it List.mem_cons_self),
       constSteps_onto fmt h pt rest _ (fun w hw => cov w (List.mem_cons_of_mem _ hw)), List.map_append]
 
 theorem constSteps_kept {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point} {start : Nat}
@@ -703,7 +661,7 @@ theorem constSteps_kept {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point} {s
   induction items generalizing start with
   | nil => simp [Kernel.constSteps] at hx
   | cons it rest ih =>
-    rw [constSteps_cons, List.mem_append] at hx
+    rw [PartTypes.constSteps_cons, List.mem_append] at hx
     rcases hx with hx | hx
     · exact itemSteps_kept look h (cov it List.mem_cons_self) hx
     · exact ih (fun w hw => cov w (List.mem_cons_of_mem _ hw)) hx
@@ -811,5 +769,13 @@ theorem scopes_position (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : Dec
       (home_map (fun _ _ _ e => position_program N [] _ j e))
   rw [← sa, ← sb]
   exact core
+
+theorem flatMap_map_ext {α β γ : Type} (f : α → β) (g : β → List γ) (g' : α → List γ) (l : List α)
+    (h : ∀ x ∈ l, g (f x) = g' x) : (l.map f).flatMap g = l.flatMap g' := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, List.flatMap_cons]
+    rw [h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
 end Kernel.L3.ModuleInput

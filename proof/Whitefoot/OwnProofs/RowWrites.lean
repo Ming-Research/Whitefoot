@@ -222,29 +222,18 @@ theorem RowRun.event_writes (d : RowRun C P Ty) {pre : List (Ev Ty)} {e : Ev Ty}
   exact RowWrites.matches_at d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
     d.ctl e post pre ⟨d.input, 0, 0, []⟩ check
 
-/-- An access of a row is the one its count names. -/
-theorem RowAccess.access_get {d : RowRun C P Ty} (x : RowAccess d) :
-    (RowEvent.accesses d.events)[(RowEvent.accesses x.prior).length]? = some x.access := by
-  obtain ⟨tail, he⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  have one := x.advance.one_access
-  rw [he]
-  unfold RowEvent.accesses at one ⊢
-  rw [List.filterMap_append, List.filterMap_append, one, List.append_assoc,
-    List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-  rfl
-
 /-- What an access found is the value at its place in the store before it. -/
 theorem RowAccess.found {d : RowRun C P Ty} (x : RowAccess d) :
     foundAt d.snapshot (RowEvent.accesses d.events) (RowEvent.accesses x.prior).length =
       x.before.get? x.access.place := by
   have here : d.snapshot (RowEvent.accesses x.prior).length = some x.before := x.path.storeBefore
-  simp only [foundAt, x.access_get, here, Option.bind_eq_bind, Option.bind_some]
+  simp only [foundAt, x.RowAccess.access_get, here, Option.bind_eq_bind, Option.bind_some]
 
 /-- What an access left is the value at its place in the store after it. -/
 theorem RowAccess.left {d : RowRun C P Ty} (x : RowAccess d) :
     leftAt d.snapshot (RowEvent.accesses d.events) (RowEvent.accesses x.prior).length =
       x.after.get? x.access.place := by
-  simp only [leftAt, x.access_get, x.snapshot_after, Option.bind_eq_bind, Option.bind_some]
+  simp only [leftAt, x.RowAccess.access_get, x.snapshot_after, Option.bind_eq_bind, Option.bind_some]
 
 end
 end Kernel

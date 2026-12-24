@@ -139,28 +139,6 @@ theorem mem_foldl_append {α β : Type} (F : α → List β) :
       · exact Or.inr ⟨a, List.mem_cons_self, h⟩
     · exact Or.inr ⟨b, List.mem_cons_of_mem _ hb, hx⟩
 
-theorem mem_dedup_foldl {α : Type} [DecidableEq α] :
-    ∀ (l acc : List α) (x : α),
-      x ∈ l.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) acc → x ∈ acc ∨ x ∈ l
-  | [], _, _, h => Or.inl h
-  | a :: rest, acc, x, h => by
-    have h' := mem_dedup_foldl rest (if acc.contains a then acc else acc ++ [a]) x h
-    rcases h' with h | h
-    · split at h
-      · exact Or.inl h
-      · rcases List.mem_append.mp h with h | h
-        · exact Or.inl h
-        · rw [List.mem_singleton] at h
-          rw [h]
-          exact Or.inr List.mem_cons_self
-    · exact Or.inr (List.mem_cons_of_mem _ h)
-
-theorem mem_of_mem_dedup {α : Type} [DecidableEq α] {l : List α} {x : α} (h : x ∈ dedup l) :
-    x ∈ l := by
-  rcases mem_dedup_foldl l [] x h with h | h
-  · simp at h
-  · exact h
-
 theorem nmin_cases (a b : Nat) : (Nat.min a b = a ∧ a ≤ b) ∨ (Nat.min a b = b ∧ b < a) := by
   show (min a b = a ∧ a ≤ b) ∨ (min a b = b ∧ b < a)
   omega
@@ -205,29 +183,6 @@ theorem eval_zero (t : Atom → Int) : (0 : Affine).eval t = 0 := by
 
 /-! ### Which atoms an expression names -/
 
-theorem foldl_addTerm_keys (P : Atom → Prop) :
-    ∀ (q l : List (Atom × Int)), (∀ u ∈ l, P u.1) → (∀ u ∈ q, P u.1) →
-      ∀ u ∈ q.foldl (fun acc t => Affine.addTerm acc t.1 t.2) l, P u.1
-  | [], _, hl, _ => hl
-  | t :: rest, l, hl, hq => by
-    simp only [List.foldl_cons]
-    exact foldl_addTerm_keys P rest _
-      (Affine.addTerm_keys P l t.1 t.2 (hq t List.mem_cons_self) hl)
-      (fun u hu => hq u (List.mem_cons_of_mem _ hu))
-
-theorem add_keys (P : Atom → Prop) (p q : Affine) (hp : ∀ u ∈ p.coeffs, P u.1)
-    (hq : ∀ u ∈ q.coeffs, P u.1) : ∀ u ∈ (Affine.add p q).coeffs, P u.1 :=
-  foldl_addTerm_keys P q.coeffs p.coeffs hp hq
-
-theorem scale_keys (P : Atom → Prop) (k : Int) (p : Affine) (hp : ∀ u ∈ p.coeffs, P u.1) :
-    ∀ u ∈ (Affine.scale k p).coeffs, P u.1 := by
-  intro u hu
-  unfold Affine.scale at hu
-  split at hu
-  · simp [Affine.ofConst] at hu
-  · obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hu
-    exact hp w hw
-
 theorem sub_keys (P : Atom → Prop) (p q : Affine) (hp : ∀ u ∈ p.coeffs, P u.1)
     (hq : ∀ u ∈ q.coeffs, P u.1) : ∀ u ∈ (p - q).coeffs, P u.1 :=
   add_keys P p _ hp (scale_keys P (-1) q hq)
@@ -262,13 +217,6 @@ theorem mem_atoms_of {e : Affine} {u : Atom × Int} (hu : u ∈ e.coeffs) : u.1 
   List.mem_map_of_mem (f := (·.1)) hu
 
 /-! ### Values -/
-
-theorem terms_congr (v w : Atom → Int) :
-    ∀ (l : List (Atom × Int)), (∀ u ∈ l, v u.1 = w u.1) → Affine.terms v l = Affine.terms w l
-  | [], _ => rfl
-  | u :: rest, h => by
-    simp only [Affine.terms_cons]
-    rw [h u List.mem_cons_self, terms_congr v w rest (fun x hx => h x (List.mem_cons_of_mem _ hx))]
 
 /-- An expression's value depends only on the atoms it names. -/
 theorem eval_congr {v w : Atom → Int} (p : Affine) (h : ∀ u ∈ p.coeffs, v u.1 = w u.1) :
@@ -1850,7 +1798,7 @@ theorem params_det {A : List Atom} {sol : Sol} (hall : AllDet A sol) :
     exact htt a ha
   unfold Sol.params at hq
   rcases mem_foldl_append (fun a => (sol.apply (Affine.var a)).atoms) A [] q
-      (mem_of_mem_dedup hq) with h | ⟨a, ha, hqa⟩
+      (mem_dedup hq) with h | ⟨a, ha, hqa⟩
   · simp at h
   · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hqa
     have hd : ∀ w ∈ (sol.apply (Affine.var a)).coeffs, Det A sol w.1 :=

@@ -73,10 +73,6 @@ theorem holds_iff {α : Type} [DecidableEq α] {xs : List α} {x : α} : holds x
 
 /-! ## Traces and paths -/
 
-theorem walkEnd {α : Type} {step : α → α → Prop} {x y z : α} (h : Walk step x y) (s : step y z) :
-    Walk step x z :=
-  joinWalk h (.next y z z s (.refl z))
-
 theorem walk_reverse {α : Type} {step back : α → α → Prop} (flip : ∀ x y, step x y → back y x)
     {x y : α} (h : Walk step x y) : Walk back y x := by
   induction h with
@@ -1062,7 +1058,7 @@ theorem expansionLocal : ExpansionLocal := by
         | next u w v s _ ih =>
           intro old
           obtain ⟨e, he, rfl, rfl⟩ := s
-          exact ih (walkEnd old ⟨e, (keep e (mem_reached.mpr old)).mpr he, rfl, rfl⟩)
+          exact ih (Kernel.L3.walkEnd old ⟨e, (keep e (mem_reached.mpr old)).mpr he, rfl, rfl⟩)
       exact grow w (.refl g)
     · exact walk_mono fun e he w => (keep e (mem_reached.mpr w)).mp he
   have own : searched es' g = searched es g := by

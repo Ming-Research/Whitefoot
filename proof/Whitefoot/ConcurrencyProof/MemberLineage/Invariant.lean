@@ -13,11 +13,6 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {last m n u : Machine P}
   {x y s : StrandId} {k : MemberKey} {st t parent : Strand P}
   {ids : List StrandId} {b : MemberSite P}
 
-theorem append (h : Reaches c env m n) (j : Reaches c env n u) : Reaches c env m u := by
-  induction h with
-  | refl => exact j
-  | step _ _ _ _ first _ ih => exact .step _ _ _ _ first (ih j)
-
 def Taken (m : Machine P) (x : StrandId) (k : MemberKey) : Prop :=
   (x, k) ∈ m.members ∧ k.taken = true
 

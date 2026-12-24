@@ -22,23 +22,6 @@ open Modules.Selection (registered scan Rows)
 
 /-! ## Lists -/
 
-theorem flatMap_congr' {α β : Type} {F G : α → List β} :
-    ∀ {l : List α}, (∀ x ∈ l, F x = G x) → l.flatMap F = l.flatMap G
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, h x List.mem_cons_self,
-      flatMap_congr' fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
-theorem nodup_map_inj {α β : Type} {f : α → β} (inj : ∀ a b, f a = f b → a = b) :
-    ∀ {l : List α}, l.Nodup → (l.map f).Nodup
-  | [], _ => List.nodup_nil
-  | a :: l, h => by
-    rw [List.nodup_cons] at h
-    rw [List.map_cons, List.nodup_cons]
-    refine ⟨fun hm => ?_, nodup_map_inj inj h.2⟩
-    obtain ⟨b, hb, e⟩ := List.mem_map.mp hm
-    exact h.1 (inj _ _ e ▸ hb)
-
 /-! ## Positions of first occurrences -/
 
 theorem lt_filter {l : List FileId} {Q : FileId → Bool} {f g : FileId} (hf : Q f = true) (hg : Q g = true) :
@@ -150,18 +133,6 @@ theorem rows_nodup {p : Modules.Program} {w : Modules.Walk} {d : Modules.DirId} 
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {u0 : Modules.BoundUnit}
 
-theorem recordsOf_dir {q : Modules.Program} {n : ModId} (hb : q.isBundleModule n = false) {f : FileId}
-    (hf : f ∈ q.recordsOf n) : f.1 = n.dir := by
-  unfold Modules.Program.recordsOf at hf
-  simp only [hb, Bool.false_eq_true, ↓reduceIte] at hf
-  rcases List.mem_append.mp hf with hf | hf
-  · split at hf
-    · rw [List.mem_singleton.mp hf]
-      rfl
-    · cases hf
-  · obtain ⟨x, _, rfl⟩ := List.mem_map.mp hf
-    rfl
-
 theorem dir_inj {a b : ModId} (ha : a.pkg = b.pkg) (h : a.dir = b.dir) : a = b := by
   have hp : a.path = b.path := by
     have h' : a.pkg ++ a.path = b.pkg ++ b.path := h
@@ -232,7 +203,7 @@ theorem ordinal_of {u : Modules.BoundUnit} {R : ModId → List FileId}
   unfold Modules.BoundUnit.ordinal Modules.BoundUnit.recordOrder
   rw [hr]
   congr 1
-  apply flatMap_congr'
+  apply flatMap_congr_mem
   intro n hn
   rw [lookup_map R hn]
   rfl
@@ -358,7 +329,7 @@ theorem order_agree (hm : m ∈ p.unitModules) {f g : FileId} (hf : UnitFile p f
         (fun c => (⟨p.stdRoot, c⟩ : ModId))
     have ndF : F.Nodup := by
       rw [hF]
-      exact nodup_map_inj (fun a b e => congrArg Modules.ModId.path e) nd
+      exact nodup_map_of_inj (fun a b e => congrArg Modules.ModId.path e) nd
     let Q : FileId → Bool := fun x => S.any fun n => (p.recordsOf n).contains x
     have Qof : ∀ n ∈ S, ∀ x ∈ p.recordsOf n, Q x = true := fun n hn x hx =>
       List.any_eq_true.mpr ⟨n, hn, List.contains_iff_mem.mpr hx⟩
@@ -438,17 +409,17 @@ theorem resolved_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
     LayoutReports.resolved (NameScope.of pr l3 (read p m).program n f d) fv =
       LayoutReports.resolved (NameScope.of pr l3 p n f d) fv := by
   unfold LayoutReports.resolved
-  apply filterMap_congr'
+  apply filterMap_congr_mem
   intro tok htok
   cases tok with
   | name q k =>
-    have cov := raw_covered (pr := pr) (l3 := l3) (n := n) C.source (decls_file (retained_decls h)).2
+    have cov := raw_covered (pr := pr) (l3 := l3) (n := n) C.source (mem_moduleDecls (retained_decl h)).2
       (InputTyping.fieldMem hfv) _ htok
     have cov' : SourceRecord.roleCovered f (p.view f) (typeNameUse q none fv.site) = true := cov
     have e := (L.names n f d h).2.2.2.2 (typeNameUse q none fv.site) cov'
     dsimp only
     rw [e]
-    simp only [NameScope.of, stdRoot_read]
+    simp only [NameScope.of, PartTypes.stdRoot_read]
   | _ => rfl
 
 theorem fields_filter (q : Modules.Program) (n : ModId) (k : String) (i : Nat) :
@@ -476,7 +447,7 @@ theorem records_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m ∈ 
       LayoutReports.fields pr l3 p p.nominals (.program n k, i) := by
   rw [fields_filter (read p m).program n k i, fields_filter p n k i, triples_agree C L hm hk]
   unfold LayoutReports.fields
-  apply filterMap_congr'
+  apply filterMap_congr_mem
   intro x hx
   obtain ⟨e1, _, hret⟩ := key_retained L hk hx
   obtain ⟨n', f, d⟩ := x

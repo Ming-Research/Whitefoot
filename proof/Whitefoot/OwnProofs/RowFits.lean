@@ -54,7 +54,7 @@ theorem entry_filled (d : RowContext C P Ty) (hx : x ∈ rowHoles d.m.store d.b 
   have root := EntriesTyped.rootTy_kept d d.finalBoundary row saved hz
   rcases EntryOccupancy.slot_cases (tc := d.R.tc) x with always | ⟨p, j, rfl⟩
   · rw [always, always]
-  · exact EntryOccupancy.slotFilled_same (EntryOccupancy.storageAt_root (q := p) root.symm) fun _ _ => rfl
+  · exact EntryOccupancy.slotFilled_same (RowShares.storage_rt (q := p) root.symm) fun _ _ => rfl
 
 omit [DecidableEq Ty] in
 private theorem no_slots {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {c : Place} {t e u : Ty}

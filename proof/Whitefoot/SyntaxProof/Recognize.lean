@@ -71,51 +71,6 @@ theorem toks_getD {T : List Tok} {p : Nat} (h : p < T.length) : T.toArray.getD p
 
 /-! ## `listIndex` -/
 
-/-- The index of a member lies inside the list. -/
-theorem listIndex_lt {α : Type} [BEq α] [LawfulBEq α] {x : α} : ∀ {l : List α}, x ∈ l → listIndex x l < l.length
-  | [], h => absurd h List.not_mem_nil
-  | y :: ys, h => by
-    simp only [listIndex]
-    by_cases hxy : (x == y) = true
-    · rw [ite_eq_left hxy]
-      simp
-    · rw [ite_eq_right hxy]
-      have hm : x ∈ ys := by
-        rcases List.mem_cons.mp h with h' | h'
-        · exact absurd (beq_iff_eq.mpr h') hxy
-        · exact h'
-      have := listIndex_lt hm
-      simp only [List.length_cons]
-      omega
-
-/-- A value whose index lies inside the list is a member. -/
-theorem mem_of_listIndex_lt {α : Type} [BEq α] [LawfulBEq α] {x : α} :
-    ∀ {l : List α}, listIndex x l < l.length → x ∈ l
-  | [], h => by simp [listIndex] at h
-  | y :: ys, h => by
-    simp only [listIndex] at h
-    by_cases hxy : (x == y) = true
-    · rw [beq_iff_eq.mp hxy]
-      exact List.mem_cons_self
-    · rw [ite_eq_right hxy] at h
-      simp only [List.length_cons] at h
-      exact List.mem_cons_of_mem _ (mem_of_listIndex_lt (by omega))
-
-/-- A member is at its index. -/
-theorem getElem?_listIndex {α : Type} [BEq α] [LawfulBEq α] {x : α} :
-    ∀ {l : List α}, x ∈ l → l[listIndex x l]? = some x
-  | [], h => absurd h List.not_mem_nil
-  | y :: ys, h => by
-    simp only [listIndex]
-    by_cases hxy : (x == y) = true
-    · rw [ite_eq_left hxy, beq_iff_eq.mp hxy] <;> rfl
-    · rw [ite_eq_right hxy, List.getElem?_cons_succ]
-      have hm : x ∈ ys := by
-        rcases List.mem_cons.mp h with h' | h'
-        · exact absurd (beq_iff_eq.mpr h') hxy
-        · exact h'
-      exact getElem?_listIndex hm
-
 /-- In a list without duplicates made by `eraseDups`, the index of the
 element at a position is that position. -/
 theorem listIndex_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
@@ -162,22 +117,6 @@ theorem listIndex_eraseDups {α : Type} [BEq α] [LawfulBEq α] :
 
 /-! ## The grammar's data -/
 
-/-- A terminal of a lowered rule is a terminal of the grammar. -/
-theorem mem_grammarTerms {rule : Rule} (hr : rule ∈ bnf) {x : Terminal} (hx : GramSym.t x ∈ rule.rhs) :
-    x ∈ grammarTerms := by
-  unfold grammarTerms
-  rw [List.mem_eraseDups, List.mem_flatMap]
-  exact ⟨rule, hr, List.mem_filterMap.mpr ⟨.t x, hx, rfl⟩⟩
-
-/-- The left side of a lowered rule is a nonterminal. -/
-theorem lhs_mem_ntNames {rule : Rule} (hr : rule ∈ bnf) : rule.lhs ∈ ntNames := by
-  unfold ntNames
-  rw [List.mem_eraseDups]
-  exact List.mem_map.mpr ⟨rule, hr, rfl⟩
-
-/-- A terminal of the grammar has an index below `SOURCE_END`'s. -/
-theorem termIndex_lt {x : Terminal} (h : x ∈ grammarTerms) : termIndex x < eofIndex := listIndex_lt h
-
 /-- A terminal whose index lies below `SOURCE_END`'s is a terminal of the
 grammar. -/
 theorem mem_of_termIndex_lt {x : Terminal} (h : termIndex x < eofIndex) : x ∈ grammarTerms := by
@@ -194,16 +133,6 @@ theorem termIndex_of_getElem? {i : Nat} {x : Terminal} (h : grammarTerms[i]? = s
   first
   | exact listIndex_eraseDups _ _ (Nat.le_refl _) i x h
   | (unfold termIndex grammarTerms at *; exact listIndex_eraseDups _ _ (Nat.le_refl _) i x h)
-
-/-- The terminal predicate of an index. -/
-theorem termsArray_getD {i : Nat} {x : Terminal} (h : grammarTerms[i]? = some x) : termsArray.getD i default = x := by
-  unfold termsArray
-  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, h, Option.getD_some]
-
-/-- A lowered rule by index is the lowered grammar's rule at that position. -/
-theorem ruleAt_eq (r : Nat) : ruleAt r = (bnf.map indexRule)[r]?.getD (0, []) := by
-  unfold ruleAt iRules
-  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray]
 
 /-- A lowered rule by an index inside the rules is the index form of a rule of
 the lowered grammar. -/
@@ -440,12 +369,6 @@ theorem tokSats_complete {t : Tok} {i : Nat} (hi : i < eofIndex)
     rw [hts, hidx, ite_eq_left hi]
     exact List.mem_singleton_self i
   all_goals exact Or.inr (ext_mem hm (by simp) hs hidx)
-
-/-- Every set `laOverlap` relates overlaps itself. -/
-theorem laOverlap_self (i : Nat) : laOverlap i i = true := by
-  first
-  | (unfold laOverlap; rw [ite_eq_left (beq_self_eq_true i)])
-  | simp [laOverlap]
 
 /-- A string of a nonterminal's `FOLLOW_2`, as two one-symbol sets, may follow
 it. -/

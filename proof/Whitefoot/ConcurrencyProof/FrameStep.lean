@@ -96,11 +96,6 @@ theorem put_root {s s' : Store} {p : Place} {w : Option Held} (hp : s.put p w = 
     obtain ⟨v, v', w', hv, _, rfl⟩ := put_cons hpath hp
     exact ⟨_, rfl, fun _ => .inr (by simp [hv])⟩
 
-theorem put_acts {s s' : Store} {p : Place} {w : Option Held} (hp : s.put p w = some s') :
-    s'.acts = s.acts := by
-  obtain ⟨h, rfl, _⟩ := put_root hp
-  exact setRoot_acts _ _ _
-
 /-- A write changes what no place apart from its own holds. -/
 theorem get?_put_apart {s s' : Store} {p q : Place} {w : Option Held}
     (hp : s.put p w = some s') (apart : p.overlaps q = false) : s'.get? q = s.get? q := by
@@ -246,9 +241,6 @@ theorem mem_drop {t : Store} {act act' : ActId} :
 
 /-! ## The machine's records -/
 
-theorem emit_store (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).store = m.store := by
-  unfold Machine.emit; split <;> rfl
-
 /-- The events `emit` appends. -/
 def emitted (m : Machine P) (y : StrandId) (ks : List EvKind) : List Event :=
   ks.map fun k => { strand := y, kind := k, origin := m.originOf y }
@@ -264,28 +256,11 @@ theorem emitted_kind {m : Machine P} {y : StrandId} {ks : List EvKind} {k : EvKi
     ∃ e ∈ emitted m y ks, e.kind = k :=
   ⟨_, List.mem_map.mpr ⟨k, hk, rfl⟩, rfl⟩
 
-private theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
-    (xs.map fun a => if a.id == t.id then t else a).find? (·.id == x) =
-      (xs.find? (·.id == x)).map (fun a => if x = t.id then t else a) := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons, ih]
-    by_cases same : a.id = t.id
-    · by_cases hit : t.id = x
-      · simp [same, hit]
-      · have miss : (t.id == x) = false := by simp [hit]
-        simp [same, miss]
-    · by_cases hit : a.id = x
-      · subst x; simp [same]
-      · have miss : (a.id == x) = false := by simp [hit]
-        simp [same, miss]
-
 theorem strand?_setStrand_other (m : Machine P) {st : Strand P} {t : StrandId} (ne : t ≠ st.id) :
     (m.setStrand st).strand? t = m.strand? t := by
   unfold Machine.strand? Machine.setStrand
   dsimp only
-  rw [mapped]
+  rw [Lineage.mapped]
   cases m.strands.find? (·.id == t) <;> simp [ne]
 
 /-- The record a machine has for a strand, once set, is the one set. -/
@@ -294,15 +269,8 @@ theorem strand?_setStrand_self (m : Machine P) {st y : Strand P} {t : StrandId} 
   subst ht
   have hy' : m.strands.find? (·.id == st.id) = some y := hy
   show (m.strands.map fun x => if x.id == st.id then st else x).find? (·.id == st.id) = some st
-  rw [mapped, hy']
+  rw [Lineage.mapped, hy']
   simp
-
-theorem setStrand_mem {m : Machine P} {st y : Strand P} (h : y ∈ (m.setStrand st).strands) :
-    y = st ∨ y ∈ m.strands := by
-  obtain ⟨z, hz, e⟩ := List.mem_map.mp h
-  split at e
-  · exact .inl e.symm
-  · exact .inr (e ▸ hz)
 
 theorem find?_append_some {α : Type} {l₁ l₂ : List α} {p : α → Bool} {x : α} (h : l₁.find? p = some x) :
     (l₁ ++ l₂).find? p = some x := by
@@ -332,14 +300,6 @@ theorem obj?_setObj_other (m : Machine P) {o o' : ObjId} (v : Obj) (ne : o' ≠ 
     show some (update p).2 = some p.2
     simp only [update, miss, Bool.false_eq_true, ↓reduceIte]
 
-theorem counts_ite (m : Machine P) (o : StrandId) (c : Counts) (y : StrandId) :
-    (m.setCounts o c).counts y = if y = o then c else m.counts y := by
-  by_cases e : y = o
-  · rw [ite_eq_left e, e]
-    exact StepWalk.counts_setCounts m o c
-  · rw [ite_eq_right e]
-    exact StepWalk.counts_setCounts_other m c e
-
 theorem counts_of_origins {m n : Machine P} {o : StrandId} {c : Counts}
     (h : n.origins = (o, c) :: m.origins.filter (·.1 != o)) (y : StrandId) :
     n.counts y = if y = o then c else m.counts y := by
@@ -347,7 +307,7 @@ theorem counts_of_origins {m n : Machine P} {o : StrandId} {c : Counts}
     unfold Machine.counts
     rw [h]
     try rfl
-  rw [e, counts_ite]
+  rw [e, Lineage.countsSet]
 
 theorem objects_access_word {e : Event} {x : Access} {w : ObjId} (he : e.kind = .access x)
     (hw : x.place.root = .word w) : w ∈ e.objects := by
@@ -600,7 +560,7 @@ theorem Rel.write (h : Rel s a m) {hs : List ObjId} {p : Place} {v : Held}
   split at ok <;> try contradiction
   rename_i t dfd put
   cases ok
-  exact h.stores t y _ (put_acts put) (put_bound put h.now.bound (.inr (defined_root dfd)))
+  exact h.stores t y _ (Store.put_acts put) (put_bound put h.now.bound (.inr (defined_root dfd)))
     (fun q hq => ⟨_, access_mem_ofWrite _ _ _, rfl, put_overlaps put hq⟩)
 
 theorem Rel.drop (h : Rel s a m) (act : ActId) :
@@ -646,12 +606,12 @@ theorem Rel.set (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
   refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered, h.walks⟩
   · refine ⟨h.now.record, h.now.bound, h.now.acts, ?_, ?_, h.now.first⟩
     · intro y hy
-      rcases setStrand_mem hy with rfl | hy
+      rcases StepWalk.setStrand_mem hy with rfl | hy
       · rw [hid, ← xid]
         exact reach _ (h.old.ids x mem)
       · exact h.now.ids y hy
     · intro y hy g hg
-      rcases setStrand_mem hy with rfl | hy
+      rcases StepWalk.setStrand_mem hy with rfl | hy
       · rcases fr g hg with ⟨g', hg', he⟩ | ⟨j, hj, he⟩
         · rw [← he]
           exact reach _ (h.old.frames x mem g' hg')
@@ -668,7 +628,7 @@ theorem Rel.setCounts (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (k 
   have grow : ∀ y, (m.counts y).acts ≤ ((m.setCounts o k).counts y).acts ∧
       (m.counts y).started ≤ ((m.setCounts o k).counts y).started := by
     intro y
-    rw [counts_ite]
+    rw [Lineage.countsSet]
     split
     · rename_i e
       rw [e]
@@ -685,7 +645,7 @@ theorem Rel.setCounts (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (k 
   · obtain ⟨lt, r⟩ := h.now.acts act hact
     exact ⟨Nat.lt_of_lt_of_le lt (grow _).1, res _ r⟩
   · intro y hy
-    rw [counts_ite, ite_eq_right (by rw [← ho]; exact hy)]
+    rw [Lineage.countsSet, ite_eq_right (by rw [← ho]; exact hy)]
 
 /-- A machine that begins one activation `act`, fresh in `a`, binds its
 parameters, appends strands the events start and members, and sets the
@@ -823,7 +783,7 @@ theorem Rel.call (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
     rw [StepWalk.counts_setCounts]
     exact Nat.lt_succ_self _
   · exact reservedGrow reach (fun y => by
-      rw [counts_ite]
+      rw [Lineage.countsSet]
       split
       · rename_i e
         rw [e]
@@ -858,7 +818,7 @@ theorem Rel.start (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
     StepWalk.counts_setCounts _ _ _
   have rn : Reserved N o := reservedGrow reach (fun y => by
     show (m.counts y).started ≤ (N.counts y).started
-    rw [show N.counts y = _ from counts_ite _ o _ y]
+    rw [show N.counts y = _ from Lineage.countsSet _ o _ y]
     split
     · rename_i e
       rw [e]
@@ -869,7 +829,7 @@ theorem Rel.start (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
   refine h.begun ho (walks := rfl) (trace_toList_append _ _) rfl rfl rfl rfl (fun _ hy => hy) rfl
     ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.allocChild o) ?_ child ?_
   · show 0 < (N.counts (o ++ [(m.counts o).started])).acts
-    rw [show N.counts (o ++ [(m.counts o).started]) = _ from counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
+    rw [show N.counts (o ++ [(m.counts o).started]) = _ from Lineage.countsSet _ o _ _, ite_eq_right (child_ne _ _)]
     exact h.now.first _
   · intro z hz
     rcases List.mem_singleton.mp hz with rfl
@@ -892,7 +852,7 @@ theorem Rel.memberNext (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (h
     StepWalk.counts_setCounts _ _ _
   have rn : Reserved (startBase m y o site cells r k entry args) o := reservedGrow reach (fun z => by
     show (m.counts z).started ≤ ((startBase m y o site cells r k entry args).counts z).started
-    rw [show (startBase m y o site cells r k entry args).counts z = _ from counts_ite _ o _ z]
+    rw [show (startBase m y o site cells r k entry args).counts z = _ from Lineage.countsSet _ o _ z]
     split
     · rename_i e
       rw [e]
@@ -904,7 +864,7 @@ theorem Rel.memberNext (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (h
     ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.allocChild o) ?_ child ?_
   · show 0 < ((startBase m y o site cells r k entry args).counts (o ++ [(m.counts o).started])).acts
     rw [show (startBase m y o site cells r k entry args).counts (o ++ [(m.counts o).started]) = _ from
-      counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
+      Lineage.countsSet _ o _ _, ite_eq_right (child_ne _ _)]
     exact h.now.first _
   · intro z hz
     rcases List.mem_singleton.mp hz with rfl
@@ -921,7 +881,7 @@ theorem Rel.inOrderStep (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (
   have nc : (inOrderNext m o site i args).counts o = { m.counts o with started := (m.counts o).started + 1 } :=
     StepWalk.counts_setCounts _ _ _
   have rn : Reserved (inOrderNext m o site i args) o := reservedGrow reach (fun z => by
-    rw [show (inOrderNext m o site i args).counts z = _ from counts_ite _ o _ z]
+    rw [show (inOrderNext m o site i args).counts z = _ from Lineage.countsSet _ o _ z]
     split
     · rename_i e
       rw [e]
@@ -933,7 +893,7 @@ theorem Rel.inOrderStep (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (
     (List.append_nil _).symm rfl rfl (fun _ hy => List.mem_append_left _ hy) rfl
     ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.allocChild o) ?_ child (fun _ hz => by cases hz)
   rw [show (inOrderNext m o site i args).counts (o ++ [(m.counts o).started]) = _ from
-    counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
+    Lineage.countsSet _ o _ _, ite_eq_right (child_ne _ _)]
   exact h.now.first _
 
 theorem Rel.launch {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x) (y : StrandId)
@@ -1086,7 +1046,7 @@ theorem Rel.close (h : Rel s a m) {hs : List ObjId} {hd d : Place} {ps : List Pe
   simp only [Kernel.close] at ok
   split at ok
   · rename_i x t dfd adm get put
-    exact (h.stores t y _ (put_acts put) (put_bound put h.now.bound (.inl rfl))
+    exact (h.stores t y _ (Store.put_acts put) (put_bound put h.now.bound (.inl rfl))
       (fun q hq => ⟨_, List.mem_cons_self, rfl, put_overlaps put hq⟩)).endOne ok
   · cases ok
   · cases ok
@@ -1096,7 +1056,7 @@ theorem Rel.release (h : Rel s a m) {walk : Owned → List ObjId} {p : Place} {p
   simp only [Kernel.release] at ok
   split at ok
   · rename_i x t get put
-    have base := h.stores t y [.access { kind := .consume, place := p }] (put_acts put)
+    have base := h.stores t y [.access { kind := .consume, place := p }] (Store.put_acts put)
       (put_bound put h.now.bound (.inl rfl))
       (fun q hq => ⟨_, List.mem_singleton.mpr rfl, rfl, put_overlaps put hq⟩)
     cases x with
@@ -1115,7 +1075,7 @@ theorem Rel.receive (h : Rel s a m) {root : Root} (nb : ∀ act name, root ≠ .
     (hput : (m.store.setRoot root none).put rr (some state) = some t) :
     Rel s a (({ m with store := t } : Machine P).emit y
       [.access { kind := .consume, place := ⟨root, []⟩ }, .access { kind := .write, place := rr }]) := by
-  refine h.stores t y _ ((put_acts hput).trans (setRoot_acts _ _ _))
+  refine h.stores t y _ ((Store.put_acts hput).trans (setRoot_acts _ _ _))
     (put_bound hput (setRoot_bound h.now.bound none nb)
       (.inr (by rw [rootExists_setRoot]; exact placeExists_root ex))) ?_
   intro q hq
@@ -1268,7 +1228,7 @@ theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : L
     split at ok
     · rename_i hv t1 dfd get put
       obtain ⟨b', ha, ch⟩ := ih _ _ _ _ _ _ ok (put_bound put b (.inl rfl))
-      refine ⟨b', ha.trans (put_acts put), fun q hq => ?_⟩
+      refine ⟨b', ha.trans (Store.put_acts put), fun q hq => ?_⟩
       by_cases same : t'.get? q = t1.get? q
       · have over := put_overlaps put (by rw [← same]; exact hq)
         obtain ⟨more, hmore⟩ := own_execRow_extends r _ _ _ _ _ _ ok
@@ -1283,7 +1243,7 @@ theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : L
     split at ok
     · rename_i t1 dfd put
       obtain ⟨b', ha, ch⟩ := ih _ _ _ _ _ ok (put_bound put b (.inr (defined_root dfd)))
-      refine ⟨b', ha.trans (put_acts put), fun q hq => ?_⟩
+      refine ⟨b', ha.trans (Store.put_acts put), fun q hq => ?_⟩
       by_cases same : t'.get? q = t1.get? q
       · have over := put_overlaps put (by rw [← same]; exact hq)
         obtain ⟨more, hmore⟩ := own_execRow_extends r _ _ _ _ _ _ ok
@@ -1302,7 +1262,7 @@ theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : L
       · split at ok
         · rename_i t1 put
           obtain ⟨b', ha, ch⟩ := ih _ _ _ _ _ _ ok (put_bound put b (.inr (defined_root dfd)))
-          refine ⟨b', ha.trans (put_acts put), fun q hq => ?_⟩
+          refine ⟨b', ha.trans (Store.put_acts put), fun q hq => ?_⟩
           by_cases same : t'.get? q = t1.get? q
           · have over := put_overlaps put (by rw [← same]; exact hq)
             obtain ⟨more, hmore⟩ := own_execRow_extends r _ _ _ _ _ _ ok

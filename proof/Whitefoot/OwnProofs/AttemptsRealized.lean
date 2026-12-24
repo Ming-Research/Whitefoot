@@ -511,13 +511,6 @@ theorem recorded {a : Access} {p : Place} {v : Held} {q : Root} {ts : List Place
     rfl
   · simp at h
 
-theorem count_step {row next : Row P} {s t : Store} {a : Access} {added : List RowEvent} (acc : List RowEvent)
-    (move : RowAdvance r row s a added next t) :
-    (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc).length + 1 := by
-  have one := move.one_access
-  unfold RowEvent.accesses at one ⊢
-  rw [List.filterMap_append, one, List.length_append, List.length_singleton]
-
 theorem access_here {row next : Row P} {s t : Store} {a : Access} {added tail : List RowEvent}
     (acc : List RowEvent) (move : RowAdvance r row s a added next t) (split : events = (acc ++ added) ++ tail) :
     (RowEvent.accesses events)[(RowEvent.accesses acc).length]? = some a := by
@@ -552,7 +545,7 @@ theorem kept (point : P) {q : Root} {row : Row P} {s : Store} {acc : List RowEve
     rw [same.1]
   | @step row₀ s₀ acc₀ a added next t earlier move ih =>
     intro tail split le apart
-    have one := count_step acc₀ move
+    have one := advance_count acc₀ move
     rcases Nat.lt_or_ge (RowEvent.accesses acc₀).length (RowEvent.accesses acc).length with lt | ge
     · have same := path.same_cut point (.step earlier move) (by omega)
       rw [same.1]
@@ -860,7 +853,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
     | refBind q ts base =>
       obtain ⟨z, record⟩ := record_access d mem
       obtain ⟨kind, _, _⟩ := z.advance.binding_write record
-      obtain ⟨sa, now, static, fits⟩ := placed_at _ _ _ _ matched z.access_get
+      obtain ⟨sa, now, static, fits⟩ := placed_at _ _ _ _ matched z.RowAccess.access_get
       have write : sa.kind = .write := by
         simp only [accessMatches, Bool.and_eq_true] at fits
         exact (beq_iff_eq.mp fits.1.1.1).symm.trans kind
@@ -909,7 +902,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
       (d.captures pre).accesses + ops.length + args.length at finish
     have here : (RowEvent.accesses x.prior).length = (d.captures pre).accesses + ops.length + j := by omega
     have dest_ : x.access.place = Place.binding d.f.act (tempName "arg" j) := by
-      obtain ⟨sa, now, at', fits⟩ := placed_at _ _ _ _ matched x.access_get
+      obtain ⟨sa, now, at', fits⟩ := placed_at _ _ _ _ matched x.RowAccess.access_get
       rw [here, static j small] at at'
       cases at'
       exact binding_place rfl fits
@@ -925,7 +918,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
     have now : d.snapshot (RowEvent.accesses prior).length = some s := path.storeBefore
     rw [count, snap] at now
     have cut : s = prepared := (Option.some.inj now).symm
-    have after := count_step x.prior x.advance
+    have after := advance_count x.prior x.advance
     have keeps := kept (q := .binding d.f.act (tempName "arg" j)) d.f.point (.step x.path x.advance) path tail events
       (by omega) (by
         intro n u low high made root
@@ -998,9 +991,6 @@ def Apart (a b : SAccess Ty) : Prop := ∀ y, a.kind = .write → a.locs = [bind
 
 theorem loc_inj {x y : String} (h : [bindingLoc (Ty := Ty) x] = [bindingLoc y]) : x = y := by
   simpa [bindingLoc, Loc.path.injEq, RPlace.mk.injEq] using h
-
-theorem entry_inj {x y : String} (h : entryName x = entryName y) : x = y :=
-  (String.append_right_inj "$in").mp h
 
 /-- What the accesses that pass one parameter name. -/
 theorem pass_names {i : Nat} {sa : SAccess Ty} (h : sa ∈ passAccesses c i) :
@@ -1080,7 +1070,7 @@ theorem passes_apart (names : ∀ p ∈ c.body.params, machineName p.1 = false) 
         exact once lt hi hj
       · exact clash (named hi) same
       · exact clash (named hj) same.symm
-      · obtain rfl := entry_inj same
+      · obtain rfl := ReleaseOwners.entry_inj same
         exact once lt hi hj
 
 variable [DecidableEq Ty]
@@ -1145,7 +1135,7 @@ theorem transfer_stored {P : Type} {r : StrandReach} {start : Row P} {initial fi
     (by
       intro n u low _ made root
       obtain ⟨sb, _, at_, fits⟩ := placed_at _ _ _ _ matched made
-      have count := count_step acc move
+      have count := advance_count acc move
       have apart := List.pairwise_iff_getElem.mp (passes_apart names distinct c.body.params.length)
       obtain ⟨li, ei⟩ := List.getElem?_eq_some_iff.mp static
       obtain ⟨lj, ej⟩ := List.getElem?_eq_some_iff.mp at_

@@ -442,9 +442,9 @@ theorem memberJoinStorage : MemberJoinStorage := by
   have launchRest := ctx.ready.wait.launch.2.2.2.2.2.2.2.2
   have toNext : Reaches c env m next := .step _ _ _ (.strand y) ctx.step (.refl _)
   have toStart : Reaches c env start b.start :=
-    Lineage.append toBefore (.step _ _ _ (.strand b.starter.id) launchStep (.refl _))
+    Reaches.append toBefore (.step _ _ _ (.strand b.starter.id) launchStep (.refl _))
   have outY : OutsidePreserves c env b.start m y x := fun u' v' src' path step' rest notY =>
-    outsideX u' v' src' (Lineage.append toStart path) step' (Lineage.append rest toNext) notY
+    outsideX u' v' src' (Reaches.append toStart path) step' (Reaches.append rest toNext) notY
   have joinKeeps : m.store.observe x = next.store.observe x :=
     JoinReduce.observes ctx.available ctx.step x notChildBinding
       (fun cl hc => by rw [reach]; exact notTarget cl hc)
@@ -472,7 +472,7 @@ theorem memberJoinStorage : MemberJoinStorage := by
         have atM := agree x (holdsAt hz position hu) outZ
         have solo := JoinProtection.soloObserve ctx.facts ctx.ready hz position (notChild z hz)
           (fun ev hev acc kind' aw' => Bool.eq_false_iff.mpr fun h => by
-            obtain ⟨i, hi, he'⟩ := JoinSiblingsApart.mem_stepEvents hev
+            obtain ⟨i, hi, he'⟩ := ObjectPlaces.mem_stepEvents hev
             exact nocov ⟨i, ev, acc, hi, he', kind', aw', h⟩)
         exact solo.trans (PlaceFrame.agrees_observe atM).symm
       · exact JoinProtection.keptSinceLaunch ctx.facts ctx.ready notChild outY
@@ -484,12 +484,12 @@ theorem memberJoinStorage : MemberJoinStorage := by
       Launch.launchStart memberFactsRestrict places ctx.facts ctx.ready.wait ctx.paused ctx.launch
     obtain ⟨_, _, pctl, pagree⟩ := ctx.paused.control
     have toNextFromBefore : Reaches c env b.before next :=
-      .step _ _ _ (.strand b.starter.id) launchStep (Lineage.append launchRest toNext)
+      .step _ _ _ (.strand b.starter.id) launchStep (Reaches.append launchRest toNext)
     have prior := pagree x (JoinStorage.retained_of hord (fun o r => by
         rw [← pctl.2.2.1]
         exact held o r))
       (fun u' v' src' path step' rest notY =>
-        outsideX u' v' src' path step' (Lineage.append rest toNextFromBefore) notY)
+        outsideX u' v' src' path step' (Reaches.append rest toNextFromBefore) notY)
     calc next.store.observe x = m.store.observe x := joinKeeps.symm
       _ = b.start.store.observe x := atLaunch.symm
       _ = after.store.observe x := (PlaceFrame.agrees_observe

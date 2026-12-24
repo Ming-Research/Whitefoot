@@ -111,13 +111,6 @@ theorem and_both {a b : Bool} (ha : a = true) (hb : b = true) : (a && b) = true 
   rw [ha, hb]
   rfl
 
-theorem modeStepFree_tail : ∀ (x : Tok) (l : List Tok), modeStepFree (x :: l) = true → modeStepFree l = true
-  | _, [], _ => by first | rfl | (unfold modeStepFree; rfl) | simp [modeStepFree]
-  | _, [_], _ => by first | rfl | (unfold modeStepFree; rfl) | simp [modeStepFree]
-  | x, y :: z :: r, h => by
-    rw [modeStepFree_cons3] at h
-    exact and_right h
-
 theorem modeStepFree_drop : ∀ (pre l : List Tok), modeStepFree (pre ++ l) = true → modeStepFree l = true
   | [], _, h => h
   | x :: pre, l, h => modeStepFree_drop pre l (modeStepFree_tail x (pre ++ l) h)

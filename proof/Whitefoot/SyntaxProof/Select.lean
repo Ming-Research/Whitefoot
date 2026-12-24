@@ -1,5 +1,6 @@
 import Whitefoot.SyntaxProof.Shared
 import Whitefoot.SyntaxProof.SelectData
+import Whitefoot.SyntaxProof.TablesBits
 
 /-!
 # The proofs of the analysis tables' meaning
@@ -58,8 +59,6 @@ attribute [local irreducible] grammarTerms ntNames bnf iRules termsArray fixedAt
   first2? follow2? first2 follow2 arms overlapMasks conflicts strongLL2 externalIndices nLa eofIndex
   tableFuel
 
-theorem eof_lt : eofIndex < nLa := by rw [nLa_eq]; omega
-
 /-! ## Arrays and lists -/
 
 theorem getD_lt {α : Type} (xs : Array α) (i : Nat) (d : α) (h : i < xs.size) : xs.getD i d = xs[i] := by
@@ -93,53 +92,10 @@ theorem size_modify' {α : Type} (xs : Array α) (a : Nat) (g : α → α) : (xs
   | exact Array.size_modify ..
   | simp
 
-theorem getD_modify {α : Type} (xs : Array α) (a b : Nat) (g : α → α) (d : α) :
-    (xs.modify a g).getD b d = if a = b ∧ b < xs.size then g (xs.getD b d) else xs.getD b d := by
-  by_cases hb : b < xs.size
-  · rw [getD_lt (xs.modify a g) b d (by rw [size_modify']; exact hb), getD_lt xs b d hb]
-    by_cases hab : a = b
-    · subst hab
-      rw [ite_eq_left (And.intro rfl hb)]
-      first
-      | simp [Array.getElem_modify]
-      | simp [Array.getElem_modify_self]
-      | simp
-    · rw [ite_eq_right (show ¬ (a = b ∧ b < xs.size) from fun h => hab h.1)]
-      first
-      | simp [Array.getElem_modify, hab]
-      | simp [Array.getElem_modify_of_ne hab]
-      | simp [hab]
-  · rw [getD_ge (xs.modify a g) b d (by rw [size_modify']; omega), getD_ge xs b d (by omega),
-      ite_eq_right (show ¬ (a = b ∧ b < xs.size) from fun h => hb h.2)]
-
 theorem size_set!' {α : Type} (xs : Array α) (i : Nat) (v : α) : (xs.set! i v).size = xs.size := by
   first
   | exact Array.size_set! ..
   | simp
-
-theorem getD_set! {α : Type} (xs : Array α) (i b : Nat) (v d : α) :
-    (xs.set! i v).getD b d = if i = b ∧ b < xs.size then v else xs.getD b d := by
-  by_cases hb : b < xs.size
-  · rw [getD_lt (xs.set! i v) b d (by rw [size_set!']; exact hb), getD_lt xs b d hb]
-    by_cases hib : i = b
-    · subst hib
-      rw [ite_eq_left (And.intro rfl hb)]
-      first
-      | simp [Array.set!]
-      | simp [Array.getElem_setIfInBounds]
-      | simp [Array.getElem_set!]
-      | simp
-    · rw [ite_eq_right (show ¬ (i = b ∧ b < xs.size) from fun h => hib h.1)]
-      have hbi : b ≠ i := fun e => hib e.symm
-      first
-      | (simp [Array.set!]; done)
-      | (simp; done)
-      | (simp [Array.getElem_set!, hib, hbi]; done)
-      | (simp [Array.set!, Array.setIfInBounds]; done)
-      | (simp only [Array.set!, Array.setIfInBounds]
-         split <;> simp [Array.getElem_set, hib])
-  · rw [getD_ge (xs.set! i v) b d (by rw [size_set!']; omega), getD_ge xs b d (by omega),
-      ite_eq_right (show ¬ (i = b ∧ b < xs.size) from fun h => hb h.2)]
 
 theorem getD_ofFn {α : Type} {n : Nat} (f : Fin n → α) (i : Nat) (d : α) :
     (Array.ofFn f).getD i d = if h : i < n then f ⟨i, h⟩ else d := by
@@ -153,14 +109,6 @@ theorem getD_replicate {α : Type} (n i : Nat) (v : α) : (Array.replicate n v).
   · rw [getD_lt (Array.replicate n v) i v (by simpa using h)]
     simp
   · rw [getD_ge (Array.replicate n v) i v (by simp; omega)]
-
-theorem getD_toArray {α : Type} (l : List α) (i : Nat) (d : α) : l.toArray.getD i d = l.getD i d := by
-  by_cases h : i < l.length
-  · rw [getD_lt l.toArray i d (by simpa using h)]
-    simp [List.getD_eq_getElem?_getD, h]
-  · rw [getD_ge l.toArray i d (by simp; omega)]
-    have hn : l[i]? = none := by simp; omega
-    simp [List.getD_eq_getElem?_getD, hn]
 
 theorem getD_append_len {α : Type} (d : α) :
     ∀ (pre L : List α) (k : Nat), (pre ++ L).getD (pre.length + k) d = L.getD k d
@@ -258,50 +206,6 @@ theorem find?_mid {α : Type} (P : α → Bool) (e : α) (L2 : List α) (he : P 
 theorem listIndex_cons {α : Type} [BEq α] (x y : α) (ys : List α) :
     listIndex x (y :: ys) = if x == y then 0 else listIndex x ys + 1 := rfl
 
-theorem listIndex_lt {α : Type} [BEq α] [LawfulBEq α] (x : α) :
-    ∀ (l : List α), x ∈ l → listIndex x l < l.length
-  | [], h => absurd h (by simp)
-  | y :: ys, h => by
-    rw [listIndex_cons]
-    by_cases hxy : (x == y) = true
-    · rw [ite_eq_left hxy]; simp
-    · rw [ite_eq_right hxy]
-      have hx : x ∈ ys := by
-        rcases List.mem_cons.mp h with h | h
-        · exact absurd (beq_iff_eq.mpr h) hxy
-        · exact h
-      have := listIndex_lt x ys hx
-      simp only [List.length_cons]
-      omega
-
-theorem mem_of_listIndex_lt {α : Type} [BEq α] [LawfulBEq α] (x : α) :
-    ∀ (l : List α), listIndex x l < l.length → x ∈ l
-  | [], h => absurd h (by simp)
-  | y :: ys, h => by
-    rw [listIndex_cons] at h
-    by_cases hxy : (x == y) = true
-    · exact List.mem_cons.mpr (Or.inl (beq_iff_eq.mp hxy))
-    · rw [ite_eq_right hxy] at h
-      simp only [List.length_cons] at h
-      exact List.mem_cons_of_mem _ (mem_of_listIndex_lt x ys (by omega))
-
-theorem getElem?_listIndex {α : Type} [BEq α] [LawfulBEq α] (x : α) :
-    ∀ (l : List α), x ∈ l → l[listIndex x l]? = some x
-  | [], h => absurd h (by simp)
-  | y :: ys, h => by
-    rw [listIndex_cons]
-    by_cases hxy : (x == y) = true
-    · rw [ite_eq_left hxy]
-      simp [beq_iff_eq.mp hxy]
-    · rw [ite_eq_right hxy]
-      have hx : x ∈ ys := by
-        rcases List.mem_cons.mp h with h | h
-        · exact absurd (beq_iff_eq.mpr h) hxy
-        · exact h
-      first
-      | (rw [List.getElem?_cons_succ]; exact getElem?_listIndex x ys hx)
-      | exact getElem?_listIndex x ys hx
-
 theorem mem_of_getElem? {α : Type} {x : α} : ∀ (l : List α) (i : Nat), l[i]? = some x → x ∈ l
   | [], _, h => by simp at h
   | y :: ys, 0, h => by
@@ -349,11 +253,6 @@ theorem testBit_bit (i j : Nat) : Nat.testBit (bit i) j = decide (i = j) := by
   | rw [Nat.shiftLeft_eq, Nat.one_mul, Nat.testBit_two_pow]
   | rw [Nat.one_shiftLeft, Nat.testBit_two_pow]
   | simp [Nat.shiftLeft_eq, Nat.testBit_two_pow]
-
-theorem ne_zero_of_testBit {n j : Nat} (h : Nat.testBit n j = true) : n ≠ 0 := by
-  intro h0
-  rw [h0, Nat.zero_testBit] at h
-  exact Bool.false_ne_true h
 
 theorem exists_testBit_of_ne_zero {n : Nat} (h : n ≠ 0) : ∃ j, Nat.testBit n j = true := by
   apply Classical.byContradiction
@@ -455,10 +354,8 @@ theorem empty_two : F2.empty.two = Array.replicate nLa 0 := rfl
 theorem single_one (i : Nat) : (F2.single i).one = bit i := rfl
 theorem single_two (i : Nat) : (F2.single i).two = Array.replicate nLa 0 := rfl
 theorem epsilon_two : F2.epsilon.two = Array.replicate nLa 0 := rfl
-theorem union_eps (f g : F2) : (f.union g).eps = (f.eps || g.eps) := rfl
 theorem union_one (f g : F2) : (f.union g).one = (f.one ||| g.one) := rfl
 theorem union_two (f g : F2) : (f.union g).two = orArrays f.two g.two := rfl
-theorem cat_eps (f g : F2) : (f.cat g).eps = (f.eps && g.eps) := rfl
 theorem cat_one (f g : F2) :
     (f.cat g).one = ((if f.eps = true then g.one else 0) ||| (if g.eps = true then f.one else 0)) := rfl
 theorem endEnd_two : endEnd.two = (Array.replicate nLa 0).set! eofIndex (bit eofIndex) := rfl
@@ -496,7 +393,7 @@ theorem testBit_firsts (g : F2) (y : Nat) :
 theorem has_two_lt {f : F2} (hf : F2Ok f) {i j : Nat} (h : Nat.testBit (f.two.getD i 0) j = true) :
     i < nLa ∧ j < nLa := by
   refine ⟨?_, hf.2.2 i j h⟩
-  have := lt_of_getD_ne (ne_zero_of_testBit h)
+  have := lt_of_getD_ne (TablesProof.ne_zero_of_testBit h)
   rw [hf.1] at this
   exact this
 
@@ -540,22 +437,11 @@ theorem F2Ok_endEnd : F2Ok endEnd := by
   · rw [endEnd_two, size_set!']
     simp
   · intro i
-    rw [endEnd_two, getD_set!]
+    rw [endEnd_two, TablesProof.getD_set!]
     split
-    · exact bitsOk_bit eof_lt
+    · exact bitsOk_bit eofIndex_lt
     · rw [getD_replicate]
       exact bitsOk_zero
-
-theorem single_has (i : Nat) : (F2.single i).has [i] = true := by
-  show Nat.testBit (F2.single i).one i = true
-  rw [single_one, testBit_bit]
-  simp
-
-theorem endEnd_has : endEnd.has [eofIndex, eofIndex] = true := by
-  show Nat.testBit (endEnd.two.getD eofIndex 0) eofIndex = true
-  have hlt : eofIndex < (Array.replicate nLa 0).size := by simp [eof_lt]
-  rw [endEnd_two, getD_set!, ite_eq_left (And.intro rfl hlt), testBit_bit]
-  simp
 
 theorem firsts_of_has {g : F2} (hg : F2Ok g) {y : Nat} {v' : List Nat}
     (h : g.has ((y :: v').take 2) = true) : Nat.testBit g.firsts y = true := by
@@ -563,7 +449,7 @@ theorem firsts_of_has {g : F2} (hg : F2Ok g) {y : Nat} {v' : List Nat}
   rcases v' with _ | ⟨z, v''⟩
   · exact Or.inl h
   · have h' : Nat.testBit (g.two.getD y 0) z = true := h
-    exact Or.inr ⟨(has_two_lt hg h').1, ne_zero_of_testBit h'⟩
+    exact Or.inr ⟨(has_two_lt hg h').1, TablesProof.ne_zero_of_testBit h'⟩
 
 /-- The first two symbols of a concatenation lie in the truncated
 concatenation of two sets that hold the first two symbols of its parts. -/
@@ -704,7 +590,7 @@ theorem tabOk_replicate : TabOk (Array.replicate ntNames.length F2.empty) :=
 theorem tabOk_modify_union {T : Array F2} (hT : TabOk T) {s : F2} (hs : F2Ok s) (a : Nat) :
     TabOk (T.modify a (fun f => f.union s)) := by
   refine ⟨by rw [size_modify']; exact hT.1, fun c => ?_⟩
-  rw [getD_modify]
+  rw [TablesProof.getD_modify]
   split
   · exact F2Ok_union (hT.2 c) hs
   · exact hT.2 c
@@ -712,7 +598,7 @@ theorem tabOk_modify_union {T : Array F2} (hT : TabOk T) {s : F2} (hs : F2Ok s) 
 theorem TBelow_modify_union {T : Array F2} (hT : TabOk T) (a : Nat) (s : F2) :
     TBelow T (T.modify a (fun f => f.union s)) := by
   refine ⟨(size_modify' _ _ _).symm, fun c => ?_⟩
-  rw [getD_modify]
+  rw [TablesProof.getD_modify]
   split
   · exact below_union (hT.2 c).1 s
   · exact F2Below_refl _
@@ -720,7 +606,7 @@ theorem TBelow_modify_union {T : Array F2} (hT : TabOk T) (a : Nat) (s : F2) :
 theorem tabOk_set! {T : Array F2} (hT : TabOk T) {v : F2} (hv : F2Ok v) (i : Nat) :
     TabOk (T.set! i v) := by
   refine ⟨by rw [size_set!']; exact hT.1, fun c => ?_⟩
-  rw [getD_set!]
+  rw [TablesProof.getD_set!]
   split
   · exact hv
   · exact hT.2 c
@@ -1007,12 +893,8 @@ theorem mem_bnf {ρ : Rule} (h : ρ ∈ bnf) : ∃ p ∈ grammar, ρ ∈ lowerPr
   rw [bnf_eq] at h
   exact List.mem_flatMap.mp h
 
-theorem lhs_mem {ρ : Rule} (h : ρ ∈ bnf) : ρ.lhs ∈ ntNames := by
-  rw [ntNames_eq]
-  exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨ρ, h, rfl⟩)
-
 theorem prod_name_mem {q : Production} (hq : q ∈ grammar) : q.name ∈ ntNames :=
-  lhs_mem (ρ := { lhs := q.name, rhs := (lowerE q.name [] q.rhs).1 })
+  lhs_mem_ntNames (ρ := { lhs := q.name, rhs := (lowerE q.name [] q.rhs).1 })
     (by rw [bnf_eq]; exact List.mem_flatMap.mpr ⟨q, hq, List.mem_cons_self ..⟩)
 
 theorem rhs_nt_mem {ρ : Rule} (hρ : ρ ∈ bnf) {m : String} (hm : GramSym.n m ∈ ρ.rhs) : m ∈ ntNames := by
@@ -1030,28 +912,20 @@ theorem rhs_nt_mem {ρ : Rule} (hρ : ρ ∈ bnf) {m : String} (hm : GramSym.n m
     rw [← hqm]
     exact prod_name_mem hq
   · rw [← hlhs]
-    apply lhs_mem
+    apply lhs_mem_ntNames
     rw [bnf_eq]
     exact List.mem_flatMap.mpr ⟨p, hp, List.mem_cons_of_mem _ hρ'⟩
 
-theorem term_mem {ρ : Rule} (hρ : ρ ∈ bnf) {x : Terminal} (hx : GramSym.t x ∈ ρ.rhs) : x ∈ grammarTerms := by
-  unfold grammarTerms
-  exact List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨ρ, hρ, List.mem_filterMap.mpr ⟨.t x, hx, rfl⟩⟩)
-
 theorem ntIndex_lt {m : String} (h : m ∈ ntNames) : ntIndex m < ntNames.length := by
   rw [ntIndex_eq]
-  exact listIndex_lt m ntNames h
-
-theorem termIndex_lt {x : Terminal} (h : x ∈ grammarTerms) : termIndex x < eofIndex := by
-  rw [termIndex_eq, eofIndex_eq]
-  exact listIndex_lt x grammarTerms h
+  exact listIndex_lt h
 
 theorem iRule_ok {r : Nat × List ISym} (hr : r ∈ iRules.toList) :
     r.1 < ntNames.length ∧ (∀ b, ISym.n b ∈ r.2 → b < ntNames.length) ∧
       (∀ i, ISym.t i ∈ r.2 → i < eofIndex) := by
   rw [iRules_toList] at hr
   obtain ⟨ρ, hρ, rfl⟩ := List.mem_map.mp hr
-  refine ⟨ntIndex_lt (lhs_mem hρ), ?_, ?_⟩
+  refine ⟨ntIndex_lt (lhs_mem_ntNames hρ), ?_, ?_⟩
   · intro b hb
     unfold indexRule at hb
     obtain ⟨s, hs, hsb⟩ := List.mem_map.mp hb
@@ -1068,7 +942,7 @@ theorem iRule_ok {r : Nat × List ISym} (hr : r ∈ iRules.toList) :
     | t x =>
       have hxi : termIndex x = i := by simpa using hsi
       rw [← hxi]
-      exact termIndex_lt (term_mem hρ hs)
+      exact termIndex_lt (mem_grammarTerms hρ hs)
     | n m => simp at hsi
 
 theorem termsOk_of_rule {r : Nat × List ISym} (hr : r ∈ iRules.toList) : TermsOk r.2 := by
@@ -1098,12 +972,8 @@ theorem grammarTerms_nodup : grammarTerms.Nodup := by
   unfold grammarTerms
   exact nodup_eraseDups _ _ (Nat.le_refl _)
 
-theorem termsArray_getD_of {i : Nat} {x : Terminal} (h : grammarTerms[i]? = some x) :
-    termsArray.getD i default = x := by
-  rw [termsArray_eq, getD_toArray, List.getD_eq_getElem?_getD, h, Option.getD_some]
-
 theorem termsArray_getD_index {x : Terminal} (h : x ∈ grammarTerms) : termsArray.getD (termIndex x) default = x :=
-  termsArray_getD_of (by rw [termIndex_eq]; exact getElem?_listIndex x grammarTerms h)
+  termsArray_getD (by rw [termIndex_eq]; exact getElem?_listIndex h)
 
 /-! ## The tables settle closed -/
 
@@ -1185,7 +1055,7 @@ theorem first_closed {T : Array F2} (hok : TabOk T) (hfix : firstStep T = T) :
   have hr1 : r.1 < T.size := by rw [hok.1]; exact (iRule_ok hr).1
   have heq : (T.getD r.1 F2.empty).union (seqSet T r.2) = T.getD r.1 F2.empty := by
     have := congrArg (fun A => A.getD r.1 F2.empty) hstep
-    simp only [fstep, getD_modify, hr1, and_self, ite_true] at this
+    simp only [fstep, TablesProof.getD_modify, hr1, and_self, ite_true] at this
     exact this
   rw [← heq]
   exact union_has_right (seqSet_ok hok r.2 (termsOk_of_rule hr)) w hw
@@ -1234,7 +1104,7 @@ theorem foldl_set_keep {v : F2} (k : String → Nat) :
   | s :: L, acc, j, h => by
     simp only [List.foldl_cons]
     apply foldl_set_keep k L
-    rw [getD_set!]
+    rw [TablesProof.getD_set!]
     split
     · rfl
     · exact h
@@ -1247,7 +1117,7 @@ theorem foldl_set_mem {v : F2} (k : String → Nat) :
     simp only [List.foldl_cons]
     rcases List.mem_cons.mp hs with rfl | hs
     · apply foldl_set_keep k L
-      rw [getD_set!, ite_eq_left ⟨rfl, hk s (List.mem_cons_self ..)⟩]
+      rw [TablesProof.getD_set!, ite_eq_left ⟨rfl, hk s (List.mem_cons_self ..)⟩]
     · apply foldl_set_mem k L _ _ s hs
       intro s'' hs''
       rw [size_set!']
@@ -1292,7 +1162,7 @@ theorem follow_closed {U : Array F2} (hok : TabOk U) (hfix : followStep U = U) :
     exact (iRule_ok hr).2.1 b (by rw [hrb]; exact List.mem_append_right _ (List.mem_cons_self ..))
   have heq : (U.getD b F2.empty).union ((seqSet first2 post).cat (U.getD r.1 F2.empty)) = U.getD b F2.empty := by
     have := congrArg (fun A => A.getD b F2.empty) hin
-    simp only [istep, getD_modify, hb, and_self, ite_true] at this
+    simp only [istep, TablesProof.getD_modify, hb, and_self, ite_true] at this
     exact this
   rw [← heq]
   have hpost : TermsOk post := termsOk_of_split (termsOk_of_rule hr) hsplit
@@ -1572,10 +1442,6 @@ theorem shaped_form {t : Tok} (h : t.shaped = true) :
     | [], h => exact absurd h (by simp)
     | _ :: _ :: _, h => exact absurd h (by simp)
 
-theorem laOverlap_self (i : Nat) : laOverlap i i = true := by
-  unfold laOverlap
-  simp
-
 theorem laOverlap_fixed_ext {i j : Nat} {s : String} {e : Terminal} {u : Tok}
     (hij : i ≠ j) (hi : i < eofIndex) (hj : j < eofIndex)
     (hxi : termsArray.getD i default = .fixed s) (hxj : termsArray.getD j default = e) (he : e ∈ extList)
@@ -1652,7 +1518,7 @@ theorem leaf_in_tokSats {i : Nat} {tok : Tok} (hi : i < eofIndex)
     (hs : satisfies tok (termsArray.getD i default) = true) : i ∈ tokSats tok := by
   have hil : i < grammarTerms.length := by rw [← eofIndex_eq]; exact hi
   have hx : grammarTerms[i]? = some grammarTerms[i] := List.getElem?_eq_getElem hil
-  have hxa : termsArray.getD i default = grammarTerms[i] := termsArray_getD_of hx
+  have hxa : termsArray.getD i default = grammarTerms[i] := termsArray_getD hx
   have hxi : termIndex grammarTerms[i] = i := by
     rw [termIndex_eq]
     exact listIndex_of_getElem? grammarTerms grammarTerms_nodup i _ hx
@@ -1819,7 +1685,7 @@ theorem pw_take2 {Ys las : List (List Nat)} (hY : ∀ Y ∈ Ys, PW Y) (hl : ∀ 
 theorem laAt_mid (pre Ys las : List (List Nat)) (k : Nat) :
     laAt (pre ++ Ys ++ las).toArray (pre.length + k) = laOf (Ys ++ las) k := by
   unfold laAt laOf
-  rw [getD_toArray, List.append_assoc, getD_append_len]
+  rw [TablesProof.getD_toArray, List.append_assoc, getD_append_len]
 
 /-! ## The recognizer's choice -/
 
@@ -1855,7 +1721,7 @@ theorem arms_fold_getD : ∀ (L : List (Nat × List ISym)) (acc : Array (List (L
   | x :: L, acc, A, hA => by
     rw [List.foldl_cons, arms_fold_getD L (astep acc x) A (by unfold astep; rw [size_modify']; exact hA)]
     unfold astep
-    rw [getD_modify]
+    rw [TablesProof.getD_modify]
     by_cases hx : x.1 = A
     · rw [ite_eq_left ⟨hx, hA⟩]
       simp [hx]
@@ -1905,8 +1771,8 @@ theorem rowsMeet_of {xr yr : Array Nat} {i' x j' y : Nat}
   rw [List.any_eq_true]
   refine ⟨i', List.mem_range.mpr hi', ?_⟩
   simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.any_eq_true]
-  refine ⟨ne_zero_of_testBit hxr, x, mem_maskIndices.mpr ⟨hx, (testBit_overlapMasks hi' hx).mpr ho1⟩, ?_⟩
-  apply ne_zero_of_testBit (j := y)
+  refine ⟨TablesProof.ne_zero_of_testBit hxr, x, mem_maskIndices.mpr ⟨hx, (testBit_overlapMasks hi' hx).mpr ho1⟩, ?_⟩
+  apply TablesProof.ne_zero_of_testBit (j := y)
   rw [Nat.testBit_and, Bool.and_eq_true]
   exact ⟨(testBit_widen _ _).mpr ⟨j', mem_maskIndices.mpr ⟨hj', hxr⟩, (testBit_overlapMasks hj' hy).mpr ho2⟩,
     hyr⟩
@@ -1964,7 +1830,7 @@ theorem choose_exact (hs : GrammarStrongLL2)
   have hcat := cat_has hkf.1 (tabOk_follow2.2 (ruleAt r).1) (LTree.termsList kids) [i0, j0] hkf.2 hf0
   rw [hxy] at hcat
   have hsel0 : Nat.testBit ((select2 (ruleAt r).1 (ruleAt r).2).getD x 0) y = true := hcat
-  have hxlt : x < nLa := select2_index_lt (ne_zero_of_testBit hsel0)
+  have hxlt : x < nLa := select2_index_lt (TablesProof.ne_zero_of_testBit hsel0)
   have hylt : y < nLa := select2_bits (termsOk_of_rule hmem) x y hsel0
   have hla0 : laAt (pre ++ (LTree.yieldList kids).map tokSats ++ las).toArray pre.length =
       laOf ((LTree.yieldList kids).map tokSats ++ las) 0 := laAt_mid pre _ las 0
@@ -1979,7 +1845,7 @@ theorem choose_exact (hs : GrammarStrongLL2)
       ((ruleAt r).2, select2 (ruleAt r).1 (ruleAt r).2) = true := by
     have hand : ((select2 (ruleAt r).1 (ruleAt r).2).getD x 0 &&&
         maskOf (laOf ((LTree.yieldList kids).map tokSats ++ las) 1)) ≠ 0 := by
-      apply ne_zero_of_testBit (j := y)
+      apply TablesProof.ne_zero_of_testBit (j := y)
       rw [Nat.testBit_and, hsel0, (testBit_maskOf _ _).mpr hy]
       rfl
     have hany : (laOf ((LTree.yieldList kids).map tokSats ++ las) 0).any (fun i =>
@@ -2014,7 +1880,7 @@ theorem choose_exact (hs : GrammarStrongLL2)
       rw [Nat.testBit_and, Bool.and_eq_true] at hj'
       obtain ⟨hj'1, hj'2⟩ := hj'
       have hj'm : j' ∈ laOf ((LTree.yieldList kids).map tokSats ++ las) 1 := (testBit_maskOf _ _).mp hj'2
-      have hi'lt : i' < nLa := select2_index_lt (ne_zero_of_testBit hj'1)
+      have hi'lt : i' < nLa := select2_index_lt (TablesProof.ne_zero_of_testBit hj'1)
       have hj'lt : j' < nLa := select2_bits (termsOk_of_rule hr'mem) i' j' hj'1
       have hmeet : rowsMeet (select2 r'.1 r'.2) (select2 (ruleAt r).1 (ruleAt r).2) = true :=
         rowsMeet_of hi'lt hxlt hj'lt hylt hj'1 hsel0 (hpw0 i' hi' x hx) (hpw1 j' hj'm y hy)

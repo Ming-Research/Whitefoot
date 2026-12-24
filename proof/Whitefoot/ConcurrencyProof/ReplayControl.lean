@@ -20,14 +20,6 @@ variable {C P Q : Type}
 
 /-! ## Steps alone with all orders open -/
 
-theorem soloTurn (env : Env) (m : Machine P) (s : StrandId) (eff : List Effect) :
-    stepInTurn env.solo m s eff = true := by
-  apply List.all_eq_true.mpr
-  intro i hi
-  rw [List.getElem?_eq_getElem (List.mem_range.mp hi)]
-  cases eff[i]'(List.mem_range.mp hi) <;>
-    simp [inTurn, Env.solo, Env.unordered, namesNext, terminatesBy] <;> split <;> rfl
-
 theorem soloRoom (env : Env) (m : Machine P) : m.exhausted env.solo = false := by
   simp [Machine.exhausted, Env.solo, Env.unordered, Exhaust.never]
 
@@ -70,31 +62,13 @@ theorem snoc [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P �
     (step : stepBy c env m s = some n) : StepsAlone c env s inside a n :=
   path.trans (.step _ _ _ here step (.refl _))
 
-theorem weaken [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P → Prop}
-    {a m : Machine P} (path : StepsAlone c env s inside a m) :
-    StepsAlone c env s (fun _ => True) a m := by
-  induction path with
-  | refl => exact .refl _
-  | step _ _ _ _ move _ ih => exact .step _ _ _ trivial move ih
-
-theorem reachesAppend [Code C P] {c : C} {env : Env} {a m n : Machine P}
-    (first : Reaches c env a m) (second : Reaches c env m n) : Reaches c env a n := by
-  induction first with
-  | refl => exact second
-  | step _ _ _ src move _ ih => exact .step _ _ _ src move (ih second)
-
 /-! ## The two records along their runs -/
-
-theorem strand?_congr {m n : Machine P} (h : n.strands = m.strands) (s : StrandId) :
-    n.strand? s = m.strand? s := by
-  unfold Machine.strand?
-  rw [h]
 
 /-- The record a start's step sets is found by its identity. -/
 theorem foundAppend {m n : Machine P} {s : StrandId} {old new S : Strand P}
     (look : m.strand? s = some old) (id : new.id = s)
     (h : n.strands = Strands.setL (m.strands ++ [S]) new) : n.strand? s = some new := by
-  have hold : old.id = s := ReplaySteps.foundId look
+  have hold : old.id = s := Lineage.foundId look
   show Strands.strandAt n.strands s = some new
   rw [h]
   exact Strands.strandAt_setL_self (Strands.strandAt_append_some look) (hold.trans id.symm)
@@ -117,7 +91,7 @@ theorem keepsStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
   have done : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = s.id →
       X.mode = s.mode → X.holding = s.holding → X.readOnly = s.readOnly →
       Keeps y current (commit n' e) :=
-    fun X eq id md hd ro => ⟨X, ReplaySteps.found look (id.trans (ReplaySteps.foundId look)) eq,
+    fun X eq id md hd ro => ⟨X, ReplaySteps.found look (id.trans (Lineage.foundId look)) eq,
       md.trans mode, hd.trans holding, ro.trans readOnly⟩
   cases hp : s.pending with
   | cons p ps =>
@@ -312,7 +286,7 @@ theorem childStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {z : StrandI
   obtain ⟨n', e, raw, rfl⟩ := soloStepBy step
   obtain ⟨hend, ⟨t₀, look₀, active⟩, room⟩ := stepStrand_next_shape raw
   obtain rfl : t = t₀ := Option.some.inj (look.symm.trans look₀)
-  have tid : t.id = z := ReplaySteps.foundId look
+  have tid : t.id = z := Lineage.foundId look
   have set : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = t.id →
       ChildRecord z X → ∃ t', (commit n' e).strand? z = some t' ∧ ChildRecord z t' :=
     fun X eq id rec => ⟨X, ReplaySteps.found look (id.trans tid) eq, rec⟩
@@ -411,7 +385,7 @@ theorem starterBirth
   obtain ⟨_, _, _, _, _, _, _, launchStep, later⟩ := given.ready.wait.launch
   have birth : MemberStart c env m y k start :=
     ⟨before, s, reached, step,
-      reachesAppend suffix (.step _ _ _ (.strand b.starter.id) launchStep later),
+      Reaches.append suffix (.step _ _ _ (.strand b.starter.id) launchStep later),
       absent, mem, taken⟩
   refine ⟨birth, ?_⟩
   have history := memberLineage C P Q c env J V den T m given.facts y k st start given.ready.member
@@ -433,7 +407,7 @@ theorem starterPath
   have first : StepsAlone c env.solo y (fun _ => True) n after := .step _ _ _ trivial given.first (.refl _)
   have earlier := given.input.earlier
   rw [id] at earlier
-  exact (given.paused.alone.trans first).trans ((weaken earlier).trans (weaken path))
+  exact (given.paused.alone.trans first).trans ((ReplaySteps.loosen earlier).trans (ReplaySteps.loosen path))
 
 /-- At each machine of the starter's run from `q`, its rows are defined and
 non-waiting. -/
@@ -498,6 +472,20 @@ theorem childAt
   exact childAlong begun t look ok
 
 end
+
+/-- The objects the starter's statement holds live along its run from `q`. -/
+theorem starterHeld [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    (held : SoloHeldObjectsLive)
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {w : Machine P} {inside : Machine P → Prop} (path : StepsAlone c env.solo b.starter.id inside q w)
+    {s : Strand P} (look : w.strand? b.starter.id = some s) (active : s.completed = false) :
+    ∀ o ∈ s.reach.holding, ∃ ob, w.obj? o = some ob ∧ ob.live = true := by
+  obtain ⟨birth, _⟩ := starterBirth given
+  have lookY : w.strand? y = some s := by
+    rw [← given.paused.id]
+    exact look
+  exact held C P Q c env J V den T m given.facts given.ready.live y k start birth w
+    (starterPath given path) s lookY active
 
 end ReplayControl
 end Kernel

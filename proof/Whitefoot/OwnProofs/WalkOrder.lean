@@ -21,11 +21,6 @@ namespace WalkOrder
 
 variable {P : Type} {m m' : Machine P}
 
-theorem emit_walks (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).walks = m.walks := by
-  unfold Machine.emit
-  split <;> rfl
-
 theorem claims_walks : ∀ (as : List Access) (m : Machine P),
     (m.noteClaims as).walks = m.walks
   | [], _ => rfl
@@ -40,7 +35,7 @@ theorem write_walks {s : StrandId} {holding : List ObjId} {dest : Place} {v : He
   simp only [lifecycleWrite] at h
   split at h
   · cases h
-    exact emit_walks _ _ _
+    exact Machine.emit_walks _ _ _
   · cases h
 
 private theorem writes_walks {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)}
@@ -66,7 +61,7 @@ theorem end_walks {s : StrandId} {o : ObjId} {ps : List Pending} {r : Option Pla
   simp only [endHandle] at h
   repeat' split at h
   all_goals cases h
-  all_goals exact emit_walks _ _ _
+  all_goals exact Machine.emit_walks _ _ _
 
 private theorem ends_walks {s : StrandId} {os : List ObjId} {ps : List Pending}
     (h : endHandles m s os = .ok (m', ps)) : m'.walks = m.walks := by
@@ -89,22 +84,22 @@ theorem release_walks {w : Owned → List ObjId} {s : StrandId} {q : Place} {ps 
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact emit_walks _ _ _)
-    | (rw [ends_walks h]; simp [emit_walks])
+    | (cases h; exact Machine.emit_walks _ _ _)
+    | (rw [ends_walks h]; simp [Machine.emit_walks])
 
 theorem life_walks {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : endOfLife m s o r = .ok (m', ps)) : m'.walks = m.walks := by
   simp only [endOfLife] at h
   repeat' split at h
   all_goals cases h
-  all_goals simp [emit_walks, Machine.setObj]
+  all_goals simp [Machine.emit_walks, Machine.setObj]
 
 private theorem pending_walks {st : Strand P} {p : Pending} {e : List Effect}
     (h : pendingStep m st p = .next m' e) : m'.walks = m.walks := by
   cases p <;> simp only [pendingStep] at h
   case drop =>
     split at h <;> cases h
-    simp [Machine.setStrand, Machine.dropActivation, Machine.dropActivations, emit_walks]
+    simp [Machine.setStrand, Machine.dropActivation, Machine.dropActivations, Machine.emit_walks]
   all_goals split at h
   all_goals
     first
@@ -116,7 +111,7 @@ theorem create_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {k : ObjK
     {w : Owned → List ObjId} {v : Owned} {d : Place}
     (h : create m s holding o k w v d = .ok m') : m'.walks = m.walks ++ [(o, w)] := by
   simp only [create] at h
-  rw [write_walks h, emit_walks]
+  rw [write_walks h, Machine.emit_walks]
 
 /-- A further handle adds no record. -/
 theorem share_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {d : Place}
@@ -125,7 +120,7 @@ theorem share_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {d : Place
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (rw [write_walks h, emit_walks]; rfl)
+    | (rw [write_walks h, Machine.emit_walks]; rfl)
 
 /-- An atomic statement's begin adds no record. -/
 theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m') :
@@ -134,7 +129,7 @@ theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; rw [emit_walks]; rfl)
+    | (cases h; rw [Machine.emit_walks]; rfl)
 
 /-- An atomic statement's completion adds no record. -/
 theorem complete_walks {s : StrandId} :
@@ -153,7 +148,7 @@ theorem complete_walks {s : StrandId} :
       | ok r2 =>
         obtain ⟨m4, q⟩ := r2
         simp only [completeStatement, h1, h2, Except.ok.injEq, Prod.mk.injEq] at h
-        rw [← h.1, complete_walks os h2, end_walks h1, emit_walks]
+        rw [← h.1, complete_walks os h2, end_walks h1, Machine.emit_walks]
 
 /-- Reducing a join's cells adds no record. -/
 private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
@@ -162,8 +157,8 @@ private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} 
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | exact (write_walks h).trans (emit_walks _ _ _)
-    | (cases h; exact emit_walks _ _ _)
+    | exact (write_walks h).trans (Machine.emit_walks _ _ _)
+    | (cases h; exact Machine.emit_walks _ _ _)
 
 theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} :
     ∀ (cs : List Cell) (i : Nat) (m₁ m₂ : Machine P),
@@ -197,7 +192,7 @@ private theorem atomic_walks {st : Strand P} {o : ObjId} {hd : Atomic} {seen : L
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; simp [Machine.setStrand, emit_walks])
+    | (cases h; simp [Machine.setStrand, Machine.emit_walks])
 
 /-- Only the creation control appends a walk, using the function the row gave. -/
 private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
@@ -215,26 +210,26 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
   case call =>
     simp only [applyControl] at h
     cases h
-    simp [Machine.setStrand, Machine.setCounts, emit_walks]
+    simp [Machine.setStrand, Machine.setCounts, Machine.emit_walks]
   case ret =>
     cases callers <;> simp only [applyControl] at h
     all_goals repeat' split at h
     all_goals first
       | (cases h; done)
-      | (cases h; simp [Machine.setStrand, emit_walks]; done)
+      | (cases h; simp [Machine.setStrand, Machine.emit_walks]; done)
       | (cases h
          rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;>
-           simp [eq, Machine.setStrand, Machine.dropActivation, Machine.dropActivations, emit_walks]
+           simp [eq, Machine.setStrand, Machine.dropActivation, Machine.dropActivations, Machine.emit_walks]
          done)
       | (rename_i hw; have eq := write_walks hw; cases h
          simpa only [Machine.setStrand, List.append_nil] using eq)
       | (rename_i _ hw; have eq := writes_walks hw; cases h
-         simp [Machine.setStrand, Machine.dropActivation, Machine.dropActivations, eq, emit_walks])
+         simp [Machine.setStrand, Machine.dropActivation, Machine.dropActivations, eq, Machine.emit_walks])
   case scopeExit =>
     simp only [applyControl] at h
     repeat' split at h
     all_goals cases h
-    all_goals simp [Machine.setStrand, emit_walks]
+    all_goals simp [Machine.setStrand, Machine.emit_walks]
   case create =>
     simp only [applyControl] at h
     split at h
@@ -245,7 +240,7 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
   case start =>
     simp only [applyControl] at h
     cases h
-    simp [Machine.setStrand, Machine.setCounts, emit_walks]
+    simp [Machine.setStrand, Machine.setCounts, Machine.emit_walks]
   case join =>
     simp only [applyControl] at h
     cases h
@@ -339,7 +334,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
         | ok store evs ctl =>
           rw [hex] at hrz
           simp only [hfr, hex] at hss
-          rw [control_walks (stepRealizes_controls hrz) hss, claims_walks, emit_walks] at hw
+          rw [control_walks (stepRealizes_controls hrz) hss, claims_walks, Machine.emit_walks] at hw
           rcases List.mem_append.mp hw with old | fresh
           · exact oldRecord old
           split at fresh
@@ -362,7 +357,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
           split at hss
           · rename_i m₄ h₄
             cases hss
-            simp only [Machine.setStrand, Machine.dropActivations, emit_walks,
+            simp only [Machine.setStrand, Machine.dropActivations, Machine.emit_walks,
               results_walks ids _ _ h₄, cells_walks cells 0 _ _ h₃]
           · cases hss
         · cases hss
@@ -381,7 +376,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
           split at hss
           · rename_i m₃ h₃
             cases hss
-            simp only [Machine.setStrand, emit_walks, write_walks h₃]
+            simp only [Machine.setStrand, Machine.emit_walks, write_walks h₃]
           · cases hss
       rw [same] at hw
       exact oldRecord hw

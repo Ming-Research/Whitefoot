@@ -87,8 +87,8 @@ theorem ref_readsVal {info : CallInfo σ} {st : State σ} (hf : CallFormed info 
     subst he'
     obtain ⟨v, hl, _⟩ := hf.formed.args y ty hy
     split at hl
-    · exact List.mem_append_right _ (List.mem_map.2 ⟨(y, v), mem_of_lookup _ hl, rfl⟩)
-    · exact List.mem_append_left _ (List.mem_map.2 ⟨(y, v), mem_of_lookup _ hl, rfl⟩)
+    · exact List.mem_append_right _ (List.mem_map.2 ⟨(y, v), RelSubst.mem_of_lookup hl, rfl⟩)
+    · exact List.mem_append_left _ (List.mem_map.2 ⟨(y, v), RelSubst.mem_of_lookup hl, rfl⟩)
   have hp := nodup_full _ _ hf.distinct hin (Nat.le_of_eq hf.formed.count) p (List.mem_append_right _ hk)
   rw [← hf.formed.params] at hp
   obtain ⟨⟨q, ty⟩, hq, he⟩ := List.mem_map.1 hp
@@ -99,7 +99,7 @@ theorem ref_readsVal {info : CallInfo σ} {st : State σ} (hf : CallFormed info 
   · rw [lookup_of_mem (nodup_right hf.formed.keys) hm] at hl
     rw [Option.some.inj hl]
     exact hv
-  · exact absurd hk (nodup_apart hf.formed.keys q (List.mem_map.2 ⟨(q, v), mem_of_lookup _ hl, rfl⟩))
+  · exact absurd hk (nodup_apart hf.formed.keys q (List.mem_map.2 ⟨(q, v), RelSubst.mem_of_lookup hl, rfl⟩))
 
 /-! ## The names a call makes
 
@@ -131,7 +131,7 @@ theorem prefixed_version (hl : StateLaws σ) {st : State σ} {info : CallInfo σ
     exact hf.formed.nodes n hn (by rw [he]; exact h)
   · cases ha : st.aliases.lookup x with
     | none => rfl
-    | some b => exact absurd h (hf.aliases _ (mem_of_lookup _ ha))
+    | some b => exact absurd h (hf.aliases _ (RelSubst.mem_of_lookup ha))
 
 /-! ## The writes -/
 
@@ -202,7 +202,7 @@ theorem tableTarget_spec {st : State σ} {info : CallInfo σ} {op : String} {t :
     subst hx
     obtain ⟨t0, ht0, h1⟩ := List.mem_filterMap.1 ht
     obtain ⟨before, hb, rfl⟩ := Option.map_eq_some_iff.1 h1
-    exact ⟨x, r, before, mem_of_lookup _ hr, ht0, hb, rfl⟩
+    exact ⟨x, r, before, RelSubst.mem_of_lookup hr, ht0, hb, rfl⟩
 
 theorem windows_targets {c : TableCall} {k : Nat} {t : TableTarget} (h : (k, t) ∈ c.windows) : t ∈ c.targets := by
   unfold TableCall.windows at h
@@ -255,7 +255,7 @@ theorem tableCall_has {st : State σ} (w : WF st) {info : CallInfo σ} (hf : Cal
         ((st.rangeSource t.target.root (st.canon r)).projection.toList ++ choiceReads t.target.choice) := hyt
     rcases List.mem_cons.1 hyt' with h | h
     · rw [h]
-      exact has_of_isVer (w.rootsVer _ (mem_of_lookup _ hb))
+      exact has_of_isVer (w.rootsVer _ (RelSubst.mem_of_lookup hb))
     rcases List.mem_cons.1 h with h | h
     · exact hsrc y (by rw [h]; exact List.mem_cons_self)
     rcases List.mem_append.1 h with h | h

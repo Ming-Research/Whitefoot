@@ -59,10 +59,6 @@ theorem fn_count (sc : NameScope) : (header sc).count .fn = (fnBinders sc).lengt
     cases x <;> simp only [List.map_cons, kindOf, List.count_cons, List.filterMap_cons,
       List.length_cons, ih] <;> rfl
 
-theorem findIdx_lt {α : Type} {xs : List α} {p : α → Bool} {k : Nat}
-    (h : xs.findIdx? p = some k) : k < xs.length :=
-  (List.findIdx?_eq_some_iff_getElem.mp h).1
-
 /-! ## Const parameters -/
 
 theorem const_zero {n : Nat} : ∀ c : CArg, constInScope 0 c = true → constInScope n c = true
@@ -216,7 +212,7 @@ theorem formal_lt {sc : NameScope} {q : Modules.Path} {pt : Point} {s : Site}
   unfold fnArgTarget ordinaryFnArgTarget at h
   dsimp only at h
   repeat' split at h
-  all_goals (cases h; try exact findIdx_lt (by assumption))
+  all_goals (cases h; try exact ArgumentExpansion.index_lt (by assumption))
 
 /-- A group's forwarded binders are parameters of the introducing header. -/
 theorem forwards_param {sc : NameScope} {gi : Nat} {g : Modules.Generic}
@@ -379,11 +375,6 @@ theorem subst_scoped {n n' : Nat} {ρ : List CArg} (bound : n' ≤ ρ.length)
     · simp only [constInScope, Bool.and_eq_true]
       exact ⟨ha, hb⟩
 
-theorem constant_mem {xs : List Argument} {c : CArg} (h : c ∈ constants xs) : .constant c ∈ xs := by
-  obtain ⟨x, hx, e⟩ := List.mem_filterMap.mp h
-  cases x <;> cases e
-  exact hx
-
 mutual
 theorem subst_param {ks ks' : List Kind} {xs : List Argument}
     (actuals : ∀ x ∈ xs, ∀ y, Subterm x y → paramIn ks y = true)
@@ -401,7 +392,7 @@ theorem subst_param {ks ks' : List Kind} {xs : List Argument}
     intro y sub
     have own : constInScope (ks'.count .const) c = true := ok _ (.self _)
     apply const_param _ sub
-    exact subst_scoped consts (fun d hd => actuals _ (constant_mem hd) _ (.self _)) c own
+    exact subst_scoped consts (fun d hd => actuals _ (GeneratedProof.constant_mem hd) _ (.self _)) c own
   | .nominal d ys, a, ok, h => by
     obtain ⟨zs, hz, rfl⟩ := Option.map_eq_some_iff.mp h
     intro y sub

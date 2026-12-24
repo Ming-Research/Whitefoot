@@ -197,15 +197,6 @@ theorem versionReadName_inj {ver ver' : String} {p p' : SPath}
     (List.cons.inj (List.cons.inj h1).2).2
   exact ⟨String.toList_injective h2, keyChars_inj p p' h3⟩
 
-theorem versionReadName_ne_entry (ver : String) (p : SPath) (x : String) :
-    versionReadName ver p ≠ entryVerName x := by
-  intro h
-  have h1 := congrArg String.toList h
-  rw [Extend.versionReadName_toList] at h1
-  simp only [entryVerName, String.toList_append, show ("entry ".toList) = ['e', 'n', 't', 'r', 'y', ' '] by decide,
-    List.cons_append] at h1
-  exact absurd (List.cons.inj h1).1 (by decide)
-
 /-! ## The name `readKey` gives -/
 
 theorem alternate_free (t : State σ) (key : String) : NameFree t (t.unused (State.alternateReadName key)) :=
@@ -219,7 +210,7 @@ theorem readKey_free (t : State σ) (ver : String) (p : SPath) : NameFree t (t.r
   · exact alternate_free t _
   · next h =>
     intro _
-    refine ⟨?_, versionReadName_ne_entry _ _⟩
+    refine ⟨?_, Extend.versionReadName_ne_entry _ _⟩
     cases hk : t.aliases.lookup (versionReadName ver (p.canonical t.canon)) with
     | none => rfl
     | some _ => rw [hk] at h; exact absurd rfl h

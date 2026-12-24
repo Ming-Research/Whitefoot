@@ -1444,7 +1444,7 @@ private theorem destructure {i scope site q binds rest src}
   obtain ⟨⟨ft, ro, owner⟩, get, rfl⟩ := Option.map_eq_some_iff.mp selected
   exact fieldHas (rules.field (by assumption) get)
 
-private theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → Prop}
+theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → Prop}
     (left : Returns yes P) (right : Returns no P) : Returns (if p then yes else no) P := by
   split <;> assumption
 
@@ -1690,9 +1690,6 @@ private theorem PlacedIn.flatMap {P : Ty → Prop} {xs : List α} {f : α → Li
 private theorem PlacedIn.sorted {P : Ty → Prop} {xs : List LocatedQuestion} (h : PlacedIn P xs) :
     PlacedIn P (inSourceOrder xs) := fun x hx => h x (List.mem_mergeSort.mp hx)
 
-theorem ofIndexed {xs : List α} {k : Nat} {a : α} (h : (k, a) ∈ indexed xs) : a ∈ xs :=
-  (List.of_mem_zip h).2
-
 /-- The header list reorders its inputs and keeps their questions. -/
 private theorem PlacedIn.header {P : Ty → Prop} {qs : List LocatedQuestion}
     {raw : List (Option Nat × LocatedQuestion)} {members : List (Nat × LocatedQuestion)}
@@ -1728,7 +1725,7 @@ private theorem PlacedIn.bindings {P : Ty → Prop} {cx : TCtx} {S : PlaceTable}
        revert eq
        try dsimp only
        split
-       all_goals exact fun eq => h (q, site) (ofIndexed hk) u eq)
+       all_goals exact fun eq => h (q, site) (BindingProjection.mem_of_indexed hk) u eq)
 
 /-- What the questions of a declaration read at one typing context: every
 type it reads there has `P`, and `P` carries to the parts of a type. -/
@@ -1760,7 +1757,7 @@ private theorem partsPlaced {P : Ty → Prop} {inv : Inventory}
   cases locate j v s
   intro eq
   first
-    | (cases eq; exact parts h (ofIndexed hv))
+    | (cases eq; exact parts h (BindingProjection.mem_of_indexed hv))
     | (simp only [Placed.value.injEq] at eq; subst eq; exact parts h (ofIndexed hv))
 
 private theorem ownedIn {P : Ty → Prop} {m : Option MT} {u : Ty} (hm : WhenSome (Has P) m)
@@ -1827,7 +1824,7 @@ theorem questionsIn {P : Ty → Prop} {cx : TCtx} (R : QuestionReads P cx) :
       cases eq
       exact hv
   · refine PlacedIn.flatMap fun ⟨j, x⟩ hjx => ?_
-    have hx := R.header x (ofIndexed hjx)
+    have hx := R.header x (BindingProjection.mem_of_indexed hjx)
     try dsimp only
     generalize paramMT cx.sc x = m at hx ⊢
     intro y hy u eq
@@ -1951,7 +1948,7 @@ theorem questionsIn {P : Ty → Prop} {cx : TCtx} (R : QuestionReads P cx) :
                 | exact movePlaced hm y hy u eq
                 | exact otherPlaced R.parts hm y hy u eq)
           · obtain ⟨⟨k, t⟩, hkt, hy⟩ := List.mem_flatMap.mp hy
-            have ht := resultIn (R.calls i stmt hi c he) (ofIndexed hkt)
+            have ht := resultIn (R.calls i stmt hi c he) (BindingProjection.mem_of_indexed hkt)
             exact partsPlaced R.parts ht y hy u eq
 
 /-- Every value a TYPE-9 question of the declaration places is in its
@@ -2585,17 +2582,6 @@ private theorem argumentStream {ws : List TyW} (encoding : ArgumentEncoding) (un
         exact (same (referent_eq ty (fun b u eq =>
           ok w List.mem_cons_self b u (eq ▸ ty)))).elim
 
-private theorem splitItem {w : TyW} {ws : List TyW} {xs : List Argument}
-    (ex : Expands sc pt s (w :: ws) xs) :
-    ∃ ys zs, Expands sc pt s [w] ys ∧ Expands sc pt s ws zs ∧ xs = ys ++ zs := by
-  cases ws with
-  | nil => exact ⟨xs, [], ex, .nil _ _ _, (List.append_nil _).symm⟩
-  | cons x rest =>
-    cases ex with
-    | append =>
-      rename_i first more
-      exact ⟨_, _, first, more, rfl⟩
-
 private theorem noRunItem {rest : TyW} {xs : List Argument}
     (ex : Expands sc pt s [.run :: rest] xs) : False := by
   generalize eq : [WTok.run :: rest] = ws at ex
@@ -2633,7 +2619,7 @@ private theorem expandedUses {ws : List TyW} {xs : List Argument} (ex : Expands 
     cases ex
     exact fun _ h => nomatch h
   | cons w ws ih =>
-    obtain ⟨ys, zs, first, rest, rfl⟩ := splitItem ex
+    obtain ⟨ys, zs, first, rest, rfl⟩ := L3.splitExpansion ex
     intro a ha
     rcases List.mem_append.mp ha with head | tail
     · exact .inr (.inl ⟨pt, w, written w List.mem_cons_self, ys,

@@ -54,7 +54,7 @@ theorem same_keeps (reach : R.Reached m) (live : m.ended = none) (agree : R.AllA
   intro g mem
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
-      (ExitOthers.strand_id hs)
+      (Lineage.foundId hs)
   have types : R.rootTy st.frames u = R.rootTy st.frames m.store :=
     rootTy_same fun g hg _ => same _ (ids g hg)
   exact Keeps.kept reach (ranges_at live agree hs mem) (.of_same fun _ => same _ (ids g mem))
@@ -76,14 +76,6 @@ theorem single_of {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
   simp only [List.getLast?_singleton, Option.some.injEq] at last
   rw [last]
 
-/-- The store after all the accesses of a row. -/
-theorem final_snapshot (d : RowContext C P Ty) :
-    d.snapshot (RowEvent.accesses d.events).length = some d.store := by
-  have facts := (rowPrefixCorrespondence C P Ty d).2.1 _ _ _ d.finalBoundary
-  have final := facts.2.2.2.1
-  rw [facts.2.1] at final
-  exact final
-
 theorem first_snapshot (d : RowContext C P Ty) : d.snapshot 0 = some d.m.store :=
   (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
     (initial := d.m.store)).storeBefore
@@ -94,7 +86,7 @@ theorem quiet_row (d : RowContext C P Ty) (silent : nodeAccesses d.context d.inp
   have count : (RowEvent.accesses d.events).length = 0 := by
     rw [d.toRowRun.access_count, silent]
     rfl
-  have final := final_snapshot d
+  have final := RowPrefixReferencesProof.final_snapshot d
   rw [count, first_snapshot] at final
   exact (Option.some.inj final).symm
 
@@ -105,7 +97,7 @@ theorem allShare_stayed (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: c
     (id : X.id = s) {f' : Frame P} (stack : X.frames = f' :: callers) (act : f'.act = f.act)
     (point : f'.point = f.point) : R.AllShare m' := by
   have reach := hfrom.1
-  have live := live_of hfrom
+  have live := Realized.StepFrom.live hfrom
   have shares := hfrom.2.2.2.2.1
   have hs := hfrom.2.2.1
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
@@ -123,9 +115,9 @@ goes to a binding. -/
 theorem _root_.Kernel.joinStepShares : JoinStepShares := by
   intro C P Ty _ _ R m m' s st f callers store evs ctl hfrom hp hm hfr hres kind
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
-  have run := running_of hfrom hp hm hfr
+  have run := Realized.StepFrom.running hfrom hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 run hres
-  have id := ExitOthers.strand_id hfrom.2.2.1
+  have id := Lineage.foundId hfrom.2.2.1
   have quiet : ∀ {e0 : Ev Ty}, node.evs.getLast? = some e0 → (e0 = .join ∨ ∃ x, e0 = .joinOne x) →
       store = m.store := by
     intro e0 last join
@@ -184,7 +176,7 @@ theorem begin_roots (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard 
           · rw [place] at put
             have eq := (Store.put_root y.before (.binding d.f.act n) v).symm.trans put
             rw [← Option.some.inj eq, Store.root?_setRoot_other _ _ ne])
-  rw [Nat.zero_add, final_snapshot, Option.map_some, Option.some.injEq] at result
+  rw [Nat.zero_add, RowPrefixReferencesProof.final_snapshot, Option.map_some, Option.some.injEq] at result
   exact result
 
 /-- The state on entry to a begin holds its statement's binding invalid. -/
@@ -204,7 +196,7 @@ theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
       List.mem_filterMap.mpr ⟨.atomicBegin n p guard, by rw [only]; simp, rfl⟩⟩
   have tracked : ExitFacts.trackedFrame R m.store m.trace st.holding f := ready.1.2.2
   obtain ⟨label, _⟩ := (tracked fn j b a point body state).2.2 n binder h mem named valid
-  obtain ⟨o, after⟩ := StateLanding.closed_out (StateLanding.closed_of_formed reach.1.2.1 body) atNode label
+  obtain ⟨o, after⟩ := StateLanding.closed_out (closed_of_formed reach.1.2.1 body) atNode label
   unfold Node.openAfter at after
   rw [only] at after
   have closed := (StateLanding.begin_open after).1
@@ -278,9 +270,9 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   rw [Machine.afterRow_strands] at strands
   rw [Machine.afterRow_store] at stored
   have reach := hfrom.1
-  have run := running_of hfrom hp hm hfr
+  have run := Realized.StepFrom.running hfrom hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
-  have id := ExitOthers.strand_id hfrom.2.2.1
+  have id := Lineage.foundId hfrom.2.2.1
   obtain ⟨x, p, guard, last⟩ : ∃ x p guard, node.evs.getLast? = some (.atomicBegin x p guard) := by
     have control := at'.control
     unfold controlMatches at control
@@ -299,7 +291,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   have own := own_strand hfrom strands id
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have roots : ∀ r, r ≠ .binding f.act x → store.root? r = m.store.root? r := begin_roots d only
-  have old := hfrom.2.2.2.2.1 (live_of hfrom) s st hfrom.2.2.1 f top
+  have old := hfrom.2.2.2.2.1 (Realized.StepFrom.live hfrom) s st hfrom.2.2.1 f top
   obtain ⟨fn', j', b', a', G, point, body, state, shared⟩ := old.1
   rw [at'.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
@@ -307,7 +299,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   obtain rfl := Option.some.inj body
   rw [at'.state] at state
   obtain rfl := Option.some.inj state
-  have ranges := ranges_at (live_of hfrom) hfrom.2.1 hfrom.2.2.1 top
+  have ranges := ranges_at (Realized.StepFrom.live hfrom) hfrom.2.1 hfrom.2.2.1 top
   have paths := WaitingKept.state_paths reach at'.body at'.state
   have user := binder_user (d := d.toRowRun) only
   have binders := binder_mem (d := d.toRowRun) only
@@ -393,7 +385,7 @@ theorem joining_writes {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P}
     · rename_i m₄ h₄
       cases h
       refine ⟨m₄, h₄, ?_, ?_⟩
-      · simp only [ControlSame.setStrand_store, Machine.dropActivations, Machine.emit_store]
+      · simp only [Machine.setStrand_store, Machine.dropActivations, Machine.emit_store]
         rfl
       · rfl
     · cases h
@@ -495,7 +487,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := ExitOthers.strand_id hs
+  have sid : st.id = s := Lineage.foundId hs
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
@@ -674,13 +666,13 @@ theorem effect_saved (reach : R.Reached m) (live : m.ended = none) (hs : m.stran
     cases eq : (b.opensOnEntry[j]?).bind id with
     | none => simp only [eq] at before
     | some l => exact ⟨l, rfl⟩
-  have closed := StateLanding.closed_of_formed reach.1.2.1 body
+  have closed := closed_of_formed reach.1.2.1 body
   obtain ⟨l', opened⟩ := StateLanding.closed_out closed atNode label
   have now := opened
   unfold Node.openAfter at now
   rw [only] at now
   obtain ⟨_, rfl⟩ := StateLanding.begin_open now
-  have there := StateLanding.label_next closed (StateLanding.edges_of_formed reach.1.2.1 body) atomic atNode
+  have there := StateLanding.label_next closed (edges_of_formed reach.1.2.1 body) atomic atNode
     edge label opened
   obtain ⟨after, _⟩ := atomicStackHolds C P Ty R m' s X reached ended own
   rw [stack, holding] at after
@@ -711,7 +703,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have sid : st.id = s := ExitOthers.strand_id hs
+  have sid : st.id = s := Lineage.foundId hs
   have next' : Reaches R.code R.env (Machine.start R.code) m' :=
     Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1
   have reached : R.Reached m' := ⟨reach.1, reach.2.1, next', reach.2.2.2⟩

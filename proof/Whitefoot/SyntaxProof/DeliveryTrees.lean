@@ -29,15 +29,6 @@ theorem inv_ref {q : String} {ns : List Tree} (h : Shapes (.ref q) ns) :
   cases h with
   | ref hp hs => exact ⟨_, _, rfl, hp, hs⟩
 
-theorem inv_seqNil {ns : List Tree} (h : Shapes (.seq []) ns) : ns = [] := by
-  cases h
-  rfl
-
-theorem inv_seqCons {x : Ebnf} {xs : List Ebnf} {ns : List Tree} (h : Shapes (.seq (x :: xs)) ns) :
-    ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.seq xs) b := by
-  cases h with
-  | seqCons ha hb => exact ⟨_, _, rfl, ha, hb⟩
-
 theorem inv_alt {xs : List Ebnf} {ns : List Tree} (h : Shapes (.alt xs) ns) : ∃ x ∈ xs, Shapes x ns := by
   cases h with
   | alt hx ha => exact ⟨_, hx, ha⟩
@@ -47,17 +38,12 @@ theorem inv_opt {x : Ebnf} {ns : List Tree} (h : Shapes (.opt x) ns) : ns = [] �
   | optNone => exact Or.inl rfl
   | optSome ha => exact Or.inr ha
 
-theorem inv_plus {x : Ebnf} {ns : List Tree} (h : Shapes (.plus x) ns) :
-    ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.star x) b := by
-  cases h with
-  | plus ha hb => exact ⟨_, _, rfl, ha, hb⟩
-
 theorem inv_seqApp : ∀ {xs ys : List Ebnf} {ns : List Tree}, Shapes (.seq (xs ++ ys)) ns →
     ∃ a b, ns = a ++ b ∧ Shapes (.seq xs) a ∧ Shapes (.seq ys) b
   | [], _, ns, h => ⟨[], ns, rfl, .seqNil, h⟩
   | x :: xs, ys, _, h => by
     rw [List.cons_append] at h
-    obtain ⟨a, b, rfl, ha, hb⟩ := inv_seqCons h
+    obtain ⟨a, b, rfl, ha, hb⟩ := shapes_seq_cons_inv h
     obtain ⟨b1, b2, rfl, hb1, hb2⟩ := inv_seqApp (xs := xs) (ys := ys) hb
     exact ⟨a ++ b1, b2, (List.append_assoc _ _ _).symm, .seqCons ha hb1, hb2⟩
 
@@ -69,10 +55,10 @@ theorem inv_block {post : List Ebnf} {ns : List Tree} (h : Shapes (.seq (blockTa
     ∃ o S c rest, ns = .leaf o :: (S ++ .leaf c :: rest) ∧ o.text = "{" ∧ c.text = "}" ∧
       Shapes (.star (r "stmt")) S ∧ Shapes (.seq post) rest := by
   unfold blockTail at h
-  obtain ⟨a1, b1, rfl, h1, hb1⟩ := inv_seqCons h
+  obtain ⟨a1, b1, rfl, h1, hb1⟩ := shapes_seq_cons_inv h
   obtain ⟨o, rfl, ho⟩ := inv_term h1
-  obtain ⟨S, b2, rfl, hS, hb2⟩ := inv_seqCons hb1
-  obtain ⟨a3, rest, rfl, h3, hrest⟩ := inv_seqCons hb2
+  obtain ⟨S, b2, rfl, hS, hb2⟩ := shapes_seq_cons_inv hb1
+  obtain ⟨a3, rest, rfl, h3, hrest⟩ := shapes_seq_cons_inv hb2
   obtain ⟨c, rfl, hc⟩ := inv_term h3
   exact ⟨o, S, c, rest, by simp, text_of_fixed ho, text_of_fixed hc, hS, hrest⟩
 
@@ -98,7 +84,7 @@ theorem star_nodes {q : String} {S : List Tree} (h : Shapes (.star (r q)) S) : �
   | plus => cases he
 
 theorem plus_nodes {q : String} {S : List Tree} (h : Shapes (.plus (r q)) S) : ∀ n ∈ S, ∃ ks, n = .node q ks := by
-  obtain ⟨a, b, rfl, ha, hb⟩ := inv_plus h
+  obtain ⟨a, b, rfl, ha, hb⟩ := shapes_plus_inv h
   intro n hn
   rcases List.mem_append.mp hn with hn | hn
   · obtain ⟨_, kids, rfl, _, _⟩ := inv_ref ha
@@ -160,10 +146,6 @@ theorem kid_ref {x : Ebnf} {ns : List Tree} (h : Shapes x ns) : ∀ {q ks}, Tree
     rcases List.mem_append.mp hn with hn | hn
     · exact iha hn
     · exact ihb hn
-
-theorem production_mem {n : String} {p : Production} (h : production? n = some p) : p ∈ grammar ∧ p.name = n := by
-  unfold production? at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
 /-! ## Leaves that open a block -/
 
@@ -330,12 +312,12 @@ theorem arms_inv {kids : List Tree} (h : Shapes (.seq (matchPre ++ armsTail)) ki
       ∀ a ∈ arms, W .arm a := by
   obtain ⟨A, B, rfl, hA, hB⟩ := inv_seqApp h
   unfold armsTail at hB
-  obtain ⟨b1, b2, rfl, h1, h2⟩ := inv_seqCons hB
+  obtain ⟨b1, b2, rfl, h1, h2⟩ := shapes_seq_cons_inv hB
   obtain ⟨o, rfl, ho⟩ := inv_term h1
-  obtain ⟨arms, b3, rfl, harms, h3⟩ := inv_seqCons h2
-  obtain ⟨b4, b5, rfl, h4, h5⟩ := inv_seqCons h3
+  obtain ⟨arms, b3, rfl, harms, h3⟩ := shapes_seq_cons_inv h2
+  obtain ⟨b4, b5, rfl, h4, h5⟩ := shapes_seq_cons_inv h3
   obtain ⟨c, rfl, hc⟩ := inv_term h4
-  obtain rfl := inv_seqNil h5
+  obtain rfl := shapes_seq_nil_inv h5
   have hPA : Plain A := plain_of hA (by decide +kernel) (by decide +kernel)
     (toks_sub (fun x hx => by simp [hx]) ht) (fun x hx => hk x (by simp [hx]))
   refine ⟨A, o, arms, c, by simp, hPA, text_of_fixed ho, text_of_fixed hc, fun a ha => ?_⟩
@@ -362,14 +344,14 @@ theorem w_if {kids : List Tree} (h : Shapes (.seq (condPre ++ blockTail ifPost))
   obtain ⟨A, o, S, c, rest, rfl, hA, ho, hc, hWS, hWy, hrest, hkr⟩ :=
     form_inv h (by decide +kernel) (by decide +kernel) hk ht
   unfold ifPost at hrest
-  obtain ⟨r1, r2, rfl, h1, h2⟩ := inv_seqCons hrest
-  obtain rfl := inv_seqNil h2
+  obtain ⟨r1, r2, rfl, h1, h2⟩ := shapes_seq_cons_inv hrest
+  obtain rfl := shapes_seq_nil_inv h2
   rcases inv_opt h1 with rfl | h1
   · exact W.ifThen hA ho hc hWS hWy
-  · obtain ⟨e1, e2, rfl, he1, he2⟩ := inv_seqCons h1
+  · obtain ⟨e1, e2, rfl, he1, he2⟩ := shapes_seq_cons_inv h1
     obtain ⟨e, rfl, he⟩ := inv_term he1
-    obtain ⟨e3, e4, rfl, he3, he4⟩ := inv_seqCons he2
-    obtain rfl := inv_seqNil he4
+    obtain ⟨e3, e4, rfl, he3, he4⟩ := shapes_seq_cons_inv he2
+    obtain rfl := shapes_seq_nil_inv he4
     obtain ⟨y, hy, hy3⟩ := inv_alt he3
     simp only [List.mem_cons, List.mem_nil_iff, or_false] at hy
     rcases hy with rfl | rfl
@@ -377,7 +359,7 @@ theorem w_if {kids : List Tree} (h : Shapes (.seq (condPre ++ blockTail ifPost))
       have hz : W .stmt (.node "if_stmt" ks) := (ok_node (hkr _ (by simp))).1 (by decide)
       exact W.ifElif hA ho hc hWS hWy (text_else he) hz rfl
     · obtain ⟨o2, S2, c2, rest2, rfl, ho2, hc2, hS2, hrest2⟩ := inv_block hy3
-      obtain rfl := inv_seqNil hrest2
+      obtain rfl := shapes_seq_nil_inv hrest2
       obtain ⟨hWS2, hWy2⟩ := stmts_ok hS2 (fun x hx => hkr x (by simp [hx]))
       rw [else_kids]
       exact W.ifElse hA ho hc hWS hWy (text_else he) ho2 hc2 hWS2 hWy2
@@ -387,10 +369,10 @@ theorem w_vif {kids : List Tree} (h : Shapes (.seq (condPre ++ blockTail vifPost
   obtain ⟨A, o, S, c, rest, rfl, hA, ho, hc, hWS, hWy, hrest, hkr⟩ :=
     form_inv h (by decide +kernel) (by decide +kernel) hk ht
   unfold vifPost at hrest
-  obtain ⟨e1, e2, rfl, he1, he2⟩ := inv_seqCons hrest
+  obtain ⟨e1, e2, rfl, he1, he2⟩ := shapes_seq_cons_inv hrest
   obtain ⟨e, rfl, he⟩ := inv_term he1
-  obtain ⟨e3, e4, rfl, he3, he4⟩ := inv_seqCons he2
-  obtain rfl := inv_seqNil he4
+  obtain ⟨e3, e4, rfl, he3, he4⟩ := shapes_seq_cons_inv he2
+  obtain rfl := shapes_seq_nil_inv he4
   obtain ⟨y, hy, hy3⟩ := inv_alt he3
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hy
   rcases hy with rfl | rfl
@@ -398,7 +380,7 @@ theorem w_vif {kids : List Tree} (h : Shapes (.seq (condPre ++ blockTail vifPost
     have hz : W .value (.node "value_if" ks) := (ok_node (hkr _ (by simp))).2.2.1 (Or.inl rfl)
     exact W.vifElif hA ho hc hWS hWy (text_else he) hz rfl
   · obtain ⟨o2, S2, c2, rest2, rfl, ho2, hc2, hS2, hrest2⟩ := inv_block hy3
-    obtain rfl := inv_seqNil hrest2
+    obtain rfl := shapes_seq_nil_inv hrest2
     obtain ⟨hWS2, hWy2⟩ := stmts_ok hS2 (fun x hx => hkr x (by simp [hx]))
     rw [vif_else_kids]
     exact W.vifElse hA ho hc hWS hWy (text_else he) ho2 hc2 hWS2 hWy2
@@ -410,7 +392,7 @@ theorem block1_inv {pre : List Ebnf} {kids : List Tree} (h : Shapes (.seq (pre +
     ∃ A o S c, kids = A ++ .leaf o :: (S ++ [.leaf c]) ∧ Plain A ∧ o.text = "{" ∧ c.text = "}" ∧
       Wrapped S ∧ (∀ y, Tree.node "stmt" [y] ∈ S → W .stmt y) := by
   obtain ⟨A, o, S, c, rest, rfl, hA, ho', hc, hWS, hWy, hrest, _⟩ := form_inv h hr ho hk ht
-  obtain rfl := inv_seqNil hrest
+  obtain rfl := shapes_seq_nil_inv hrest
   exact ⟨A, o, S, c, rfl, hA, ho', hc, hWS, hWy⟩
 
 theorem w_loop {kids : List Tree} (h : Shapes (.seq (loopPre ++ blockTail [])) kids) (hk : ∀ c ∈ kids, OK c)
@@ -459,19 +441,19 @@ theorem leaves_quiet {A : List Tree} (h : ∀ x ∈ A, ∃ t, x = .leaf t) : Qui
 theorem let_shape {kids : List Tree} (h : Shapes (.seq [k "let", .alt (letBind :: letOthers)]) kids)
     (hk : ∀ c ∈ kids, OK c) :
     Quiet kids ∨ ∃ A v B, kids = A ++ v :: B ∧ Quiet A ∧ Quiet B ∧ W .value v := by
-  obtain ⟨a0, b0, rfl, h0, hb0⟩ := inv_seqCons h
+  obtain ⟨a0, b0, rfl, h0, hb0⟩ := shapes_seq_cons_inv h
   obtain ⟨t0, rfl, _⟩ := inv_term h0
-  obtain ⟨a1, b1, rfl, h1, hb1⟩ := inv_seqCons hb0
-  obtain rfl := inv_seqNil hb1
+  obtain ⟨a1, b1, rfl, h1, hb1⟩ := shapes_seq_cons_inv hb0
+  obtain rfl := shapes_seq_nil_inv hb1
   obtain ⟨y, hy, hys⟩ := inv_alt h1
   rcases List.mem_cons.mp hy with rfl | hy
   · unfold letBind at hys
-    obtain ⟨i1, i2, rfl, hi1, hi2⟩ := inv_seqCons hys
+    obtain ⟨i1, i2, rfl, hi1, hi2⟩ := shapes_seq_cons_inv hys
     obtain ⟨tid, rfl, _⟩ := inv_term hi1
-    obtain ⟨i3, i4, rfl, hi3, hi4⟩ := inv_seqCons hi2
+    obtain ⟨i3, i4, rfl, hi3, hi4⟩ := shapes_seq_cons_inv hi2
     obtain ⟨teq, rfl, _⟩ := inv_term hi3
-    obtain ⟨i5, i6, rfl, hi5, hi6⟩ := inv_seqCons hi4
-    obtain rfl := inv_seqNil hi6
+    obtain ⟨i5, i6, rfl, hi5, hi6⟩ := shapes_seq_cons_inv hi4
+    obtain rfl := shapes_seq_nil_inv hi6
     obtain ⟨z, hz, hzs⟩ := inv_alt hi5
     have hkz : ∀ q ks, i5 = [Tree.node q ks] → OK (.node q ks) := fun q ks he => hk _ (by simp [he])
     have hq : ∀ q ks, i5 = [Tree.node q ks] → q ∉ holdNames → Quiet ([Tree.leaf t0] ++ (([Tree.leaf tid] ++
@@ -547,7 +529,7 @@ theorem simple_w {p : String} {q : Production} {kids : List Tree} (hs : p ∈ si
 theorem node_ok {name : String} {p : Production} {kids : List Tree} (hp : production? name = some p)
     (hs : Shapes p.rhs kids) (hk : ∀ c ∈ kids, OK c) (ht : ∀ tok ∈ Tree.tokensList kids, tok.shaped = true) :
     OK (.node name kids) := by
-  have hm := production_mem hp
+  have hm := production?_mem hp
   show NodeOK name kids
   refine ⟨fun hn => ?_, fun hn => ?_, fun hn => ?_, fun hn => ?_, fun hn => ?_, fun hn => ?_⟩
   · simp only [stmtNames, List.mem_cons, List.mem_nil_iff, or_false] at hn
@@ -689,7 +671,7 @@ theorem null_of {x : Ebnf} {ns : List Tree} (h : Shapes x ns) : Tree.tokensList 
       have : Tree.tokensList [Tree.node name kids] = Tree.tokensList kids ++ [] := rfl
       rw [this] at h0
       simpa using h0
-    have hm := production_mem hp
+    have hm := production?_mem hp
     have hn := grammar_nullT p hm.1 (ih h1)
     rw [hm.2] at hn
     show nullNames.contains name = true
@@ -812,7 +794,7 @@ theorem bnd_sum : ∀ (ks : List Tree), (∀ c ∈ ks, Bnd c) →
 
 theorem rk_lt {name : String} {p : Production} {c : Tree} (hp : production? name = some p)
     (hs : Shapes p.rhs [c]) : rk c < rankOf name := by
-  have hm := production_mem hp
+  have hm := production?_mem hp
   cases c with
   | leaf t =>
     have := (rankOf_bounds name).1
@@ -837,7 +819,7 @@ theorem shapes_bnd {x : Ebnf} {ns : List Tree} (h : Shapes x ns) :
   | @ref name p kids hp hs ih =>
     intro hr n hn
     rw [List.mem_singleton.mp hn]
-    have hm := production_mem hp
+    have hm := production?_mem hp
     have hname : name ∉ nullNames := hr name (List.mem_singleton.mpr rfl)
     have hk := ih (fun q hq => grammar_refs_nonnull p hm.1 q hq)
     have hsum := bnd_sum kids hk
@@ -886,7 +868,7 @@ theorem size_bound {start : String} {t : Tree} (h : Shapes (.ref start) [t]) : s
   obtain ⟨p, kids, he, hp, hs⟩ := inv_ref h
   injection he with he
   subst he
-  have hm := production_mem hp
+  have hm := production?_mem hp
   have hsum := bnd_sum kids (shapes_bnd hs (fun q hq => grammar_refs_nonnull p hm.1 q hq))
   rw [size_node, show (Tree.node start kids).tokens = Tree.tokensList kids from rfl]
   omega

@@ -13,12 +13,6 @@ namespace Kernel.Ordinary
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
 
-theorem appendPath {u v t : Machine P} (p : Reaches c env u v) (q : Reaches c env v t) :
-    Reaches c env u t := by
-  induction p with
-  | refl => exact q
-  | step _ _ _ _ step _ ih => exact .step _ _ _ _ step (ih q)
-
 /-- No step leaves an ended machine, so every machine on a path to an
 unended endpoint is unended. This excludes the host's termination. -/
 theorem openBefore {u v : Machine P} (path : Reaches c env u v) (running : v.ended = none) :

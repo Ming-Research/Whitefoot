@@ -218,15 +218,6 @@ theorem heldAvoids_roots {d : Root} {held : Held} {ts : List Place} (h : HeldAvo
 section Fits
 variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
 
-/-- The selection a parameter's reference binding gives, read through the
-held value's selection. -/
-theorem rootSel_refParam_bind (st : Store) (act : ActId) (x : String) :
-    rootSel st act (.refParam x) = (st.root? (.binding act (entryName x))).bind Held.sel? := by
-  simp only [rootSel]
-  cases hr : st.root? (.binding act (entryName x)) with
-  | none => rfl
-  | some v => cases v <;> rfl
-
 omit [DecidableEq Ty] in
 theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
     {b : Body Ty} {act : ActId} {holes : List Place}
@@ -342,16 +333,6 @@ open StrandLocal (selRoot SelWF selWalk concretize_selWalk selWalk_cons selWalk_
 
 variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
 
-theorem range_wf (hrw : rangesWellFormed s = true) {q : Root} {b : Place} {es ks : List Place}
-    (h : s.root? q = some (.range b es ks)) : ∀ e ∈ es, e.root = b.root := by
-  have hm := StrandLocal.mem_of_root? h
-  have hrw' : s.roots.all rangeHeldOk = true := hrw
-  have hok : rangeHeldOk (q, .range b es ks) = true := List.all_eq_true.mp hrw' _ hm
-  obtain ⟨hslots, _⟩ := ov_range_ok hok
-  intro e he
-  obtain ⟨k, rfl⟩ := hslots e he
-  rfl
-
 theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
     {val : Valuation} (sel : Sel) (a : StepR Ty) (hwf : SelWF sel) {sel' : Sel}
     (hs : selStep tc val s sel a = some sel') :
@@ -401,7 +382,7 @@ theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
           have hp := hpath es rfl
           subst hp
           have h1 : s.root? r0 = some (.range b es ks) := hg
-          refine ⟨range_wf hrw h1, fun e => ?_⟩
+          refine ⟨range_roots hrw h1, fun e => ?_⟩
           exfalso
           have e' : r0 = d := e
           subst e'
@@ -447,7 +428,7 @@ theorem rootSel_wf (hrw : rangesWellFormed s = true) (act : ActId) (x : SRoot) {
     subst hi
     trivial
   | refParam y =>
-    rw [rootSel_refParam_bind] at hi
+    rw [rootSel_refParam] at hi
     cases hr : s.root? (.binding act (entryName y)) with
     | none => simp [hr] at hi
     | some held =>
@@ -460,7 +441,7 @@ theorem rootSel_wf (hrw : rangesWellFormed s = true) (act : ActId) (x : SRoot) {
       | range b es =>
         simp only [hr, Option.bind_some, Held.sel?, Option.some.injEq] at hi
         subst hi
-        exact range_wf hrw hr
+        exact range_roots hrw hr
   | state y =>
     unfold rootSel at hi
     cases hr : s.root? (.binding act y) with
@@ -799,11 +780,6 @@ theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : His
       have := StrandLocal.covers_false (p := a.place) (q := q) (by rw [hr]; exact hb q hq)
       simp [rangePathEnds, invalidates, rangePathRel, this]
   | _ => exact absurd he (by simp [ConsumeKind])
-
-theorem append_cons_toArray (t : History) (e : Event) (es : List Event) :
-    t ++ (e :: es).toArray = (t.push e) ++ es.toArray := by
-  apply Array.ext'
-  simp
 
 theorem append_toArray_append (t : History) (xs ys : List Event) :
     (t ++ xs.toArray) ++ ys.toArray = t ++ (xs ++ ys).toArray := by
@@ -1487,7 +1463,7 @@ theorem release_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
   obtain ⟨hend, ⟨st0, hst0, hc⟩, hx⟩ := stepStrand_next_shape hs
   have e0 : st0 = st := Option.some.inj (hst0.symm.trans hst)
   subst e0
-  have hid : st0.id = s := strand?_id hst
+  have hid : st0.id = s := Lineage.foundId hst
   rw [stepStrand_pending hend hst hc hx hp] at hs
   cases hr : release walk m st0.id p with
   | error err => simp [pendingStep, hr] at hs
@@ -1511,7 +1487,7 @@ theorem endOfLife_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandI
   obtain ⟨hend, ⟨st0, hst0, hc⟩, hx⟩ := stepStrand_next_shape hs
   have e0 : st0 = st := Option.some.inj (hst0.symm.trans hst)
   subst e0
-  have hid : st0.id = s := strand?_id hst
+  have hid : st0.id = s := Lineage.foundId hst
   rw [stepStrand_pending hend hst hc hx hp] at hs
   cases hr : endOfLife m st0.id o none with
   | error err => simp [pendingStep, hr] at hs
@@ -1558,7 +1534,7 @@ theorem allAgree_release {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   have hrecm : m.record = true := hall.1
   obtain ⟨evs, htr, hevs⟩ := hext.trace hrecm
   have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
-    (by show st.id = s; exact strand?_id hst)
+    (by show st.id = s; exact Lineage.foundId hst)
   have hstore : m'.store = store := by rw [hm']; exact hext.store
   have hplaces : pendingPlaces (pend ++ tail) = pendingPlaces tail := by
     rw [pendingPlaces_append, pendingPlaces_of_ends hpend]
@@ -1729,7 +1705,7 @@ theorem allAgree_endOfLife {R : Realized C P Ty} {m m' : Machine P} {s : StrandI
   obtain ⟨hrecm, hall'⟩ := hall
   obtain ⟨evs, htr, hevs⟩ := hext.trace hrecm
   have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
-    (by show st.id = s; exact strand?_id hst)
+    (by show st.id = s; exact Lineage.foundId hst)
   have hstore : m'.store = m.store := by rw [hm']; exact hext.store
   have hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind :=
     ⟨evs, by rw [hm']; exact htr, hevs⟩
@@ -1895,7 +1871,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
   obtain ⟨x, hx, hne1, hne2, _, hat⟩ := hbr
   rw [hx] at hat
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hst
-  have hids : st.id = s := strand?_id hst
+  have hids : st.id = s := Lineage.foundId hst
   have horder := StackOrder.activationOrder hreach hmem
   rw [hfr] at horder
   have hcallers : ∀ g ∈ callers, g.act.1 = f.act.1 ∧ g.act.2 < f.act.2 := (List.pairwise_cons.mp horder).1
@@ -1923,7 +1899,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
         exact Nat.lt_irrefl _ hlt
     · rw [ite_eq_right hts] at hg
       have hmem' : st' ∈ m.strands := List.mem_of_find?_eq_some hst'
-      have hid' : st'.id = t := strand?_id hst'
+      have hid' : st'.id = t := Lineage.foundId hst'
       have hgid := ExitHistory.frame_ids hreach hend hmem' g hg
       refine ⟨?_, ?_⟩
       · intro hacc

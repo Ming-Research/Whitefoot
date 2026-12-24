@@ -23,21 +23,6 @@ section Records
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-omit [DecidableEq Ty] in
-/-- A declared name of an accepted program is no machine name. -/
-private theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
-    (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
-  unfold Body.decl? at hd
-  cases h : (b.params ++ b.locals).find? (·.1 == x) with
-  | none => simp [h] at hd
-  | some p =>
-    have he : p.1 = x := by simpa using List.find?_some h
-    have hm : x ∈ (b.params ++ b.locals).map Prod.fst :=
-      List.mem_map.mpr ⟨p, List.mem_of_find?_eq_some h, he⟩
-    have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
-    have hx := List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
-    simpa using hx
-
 /-- A holder of the state at an event boundary of the node is a reference
 variable the program declares. -/
 theorem RowRun.prefix_ref (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
@@ -297,10 +282,6 @@ theorem targetsShared_of_witnesses {tc : TypeCells Ty} {val : Valuation} {store 
     refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ⟨w.loc, member, ?_⟩⟩
     exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨holds, known⟩, below⟩
 
-theorem get?_setRoot_other (s : Store) (r : Root) (v : Option Held) {q : Place} (ne : q.root ≠ r) :
-    (s.setRoot r v).get? q = s.get? q := by
-  simp only [Store.get?, Store.root?_setRoot_other s v ne]
-
 /-- A write to another root leaves a place existing or not. -/
 theorem placeExists_setRoot_other (s : Store) (r : Root) (v : Option Held) {q : Place}
     (ne : q.root ≠ r) : (s.setRoot r v).placeExists q = s.placeExists q := by
@@ -312,9 +293,9 @@ theorem placeExists_setRoot_other (s : Store) (r : Root) (v : Option Held) {q : 
   have holds : ∀ n, (s.setRoot r v).holds ⟨q.root, q.path.take n⟩ = s.holds ⟨q.root, q.path.take n⟩ := by
     intro n
     simp only [Store.holds]
-    rw [get?_setRoot_other s r v (q := ⟨q.root, q.path.take n⟩) ne]
+    rw [Store.get?_setRoot_other s v (p := ⟨q.root, q.path.take n⟩) ne]
   unfold Store.placeExists
-  rw [rootEx, get?_setRoot_other s r v (q := ⟨q.root, q.path.dropLast⟩) ne]
+  rw [rootEx, Store.get?_setRoot_other s v (p := ⟨q.root, q.path.dropLast⟩) ne]
   simp only [holds]
 
 /-- What a record of a reference tells of the reference it writes. -/
@@ -799,11 +780,11 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
     have same : ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
       intro q hq
       rw [write]
-      exact get?_setRoot_other _ _ _ (roots q hq)
+      exact Store.get?_setRoot_other _ _ (roots q hq)
     have sameKeys : ∀ q ∈ base.selectors, x.after.get? q = x.before.get? q := by
       intro q hq
       rw [write]
-      exact get?_setRoot_other _ _ _ (pres.2.1 q hq)
+      exact Store.get?_setRoot_other _ _ (pres.2.1 q hq)
     exact (heldFits_capture_same same sameKeys).trans (pres.2.2 outside')
 
 /-- The last binding of a holder valid at a later event boundary selects a
@@ -817,4 +798,18 @@ theorem rowLastBinding_of (induct : RowSharingInduction) (present : RowFormedPla
 end Conclusion
 
 end RowLastBinding
+theorem access_valid {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {r : String}
+    (h : accessRejection c st p = none) (hh : holderOf c p = some r) :
+    ∃ g, st.holders.find? (·.name == r) = some g ∧ g.invalid = none := by
+  unfold accessRejection at h
+  split at h
+  · cases h
+  · rw [hh] at h
+    cases hf : st.holders.find? (·.name == r) with
+    | none => simp [hf] at h
+    | some g =>
+      cases hi : g.invalid with
+      | some why => simp [hf, hi] at h
+      | none => exact ⟨g, rfl, hi⟩
+
 end Kernel

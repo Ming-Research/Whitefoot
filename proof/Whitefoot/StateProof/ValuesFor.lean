@@ -292,7 +292,7 @@ theorem name_entry (hc : CoversUnder σ st a v) {x r : String} (hx : st.names.lo
     (∃ (e : RootEntry σ.toRelSetting), pointEntry σ st v x = some e ∧ argEntry st (evalAll σ v st) x =
       some { name := x, root := .binding ([], 0) x, held := e.held, ty := e.ty }) ∨
       pointEntry σ st v x = none ∧ argEntry st (evalAll σ v st) x = none := by
-  obtain ⟨p, hp, _⟩ := hc.2.2.2.1 (r, entryVerName x) (mem_of_lookup _ hr)
+  obtain ⟨p, hp, _⟩ := hc.2.2.2.1 (r, entryVerName x) (RelSubst.mem_of_lookup hr)
   have hpl : v.place r = some p := by rw [hc.2.1]; exact hp
   unfold pointEntry argEntry
   rw [hx]
@@ -383,7 +383,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
     simp only [Bool.and_eq_true, beq_iff_eq] at hk
     obtain ⟨⟨⟨⟨hpar, hrr⟩, hps⟩, htyp⟩, huse⟩ := hk
     have hf := formal_of_known hw hmem
-    obtain ⟨p, _, hag⟩ := hc.2.2.2.1 (rr, entryVerName rr) (mem_of_lookup _ hrr)
+    obtain ⟨p, _, hag⟩ := hc.2.2.2.1 (rr, entryVerName rr) (RelSubst.mem_of_lookup hrr)
     dsimp only at hag
     obtain ⟨c, hcap, hparam, hval⟩ := formal_held hag hf
     have hce : c = e.held := by
@@ -948,7 +948,7 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
     intro r ver hv
     have hm : (r, ver) ∈ t.roots := by
       rw [G.kept.roots]
-      exact mem_of_lookup _ hv
+      exact RelSubst.mem_of_lookup hv
     obtain ⟨p, hp, h⟩ := hA _ hm
     exact ⟨p, by rw [hc.2.1]; exact hp, h⟩
   have hafter : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
@@ -960,7 +960,7 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
     refine ⟨hw, hwt, G, fun _ h => h, Nat.le_refl _, rfl, G.kept.names, G.kept.known,
       fun y hy => content_cases v hw hwt G.mem (Or.inl hy), rfl, rfl, fun _ => rfl, hafter, hafter, ?_⟩
     intro r ver baseTy c hv hty hproj
-    obtain ⟨p, _, hag⟩ := hc.2.2.2.1 (r, ver) (mem_of_lookup _ hv)
+    obtain ⟨p, _, hag⟩ := hc.2.2.2.1 (r, ver) (RelSubst.mem_of_lookup hv)
     exact formal_base hl hw hag hproj hty
   have J := names_value (P := fun x h target W' => OwnAgrees st v a us x h target W') (R := us) hl C hroots hev
     xs.eraseDups st m0 (eraseDups_nodup _ xs (Nat.le_refl _))

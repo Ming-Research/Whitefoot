@@ -179,7 +179,7 @@ theorem begins_last (rf : RowFacts R f u ctl fn j b node) {e : Ev Ty} (he : e �
   · rw [hpa] at he ⊢
     rcases List.mem_append.mp he with hpre | hlast
     · have hd : e ∈ node.evs.dropLast := by
-        rw [hpa, Guards.dropLast_snoc]
+        rw [hpa, List.dropLast_concat]
         exact hpre
       exact absurd hb ((Guards.plain_of_not_ends (rf.steps e hd)).1 y h gd)
     · rw [List.mem_singleton.mp hlast]

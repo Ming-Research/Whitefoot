@@ -36,7 +36,7 @@ private theorem installed_step {m : Machine P} {s : StrandId} {st : Strand P} (f
     (hm : st.mode = .run) (hr : m.record = true) :
     Installed (commit (m.setStrand { st with steps := st.steps + 1, frames }) eff) s frames := by
   refine ⟨hr, { st with steps := st.steps + 1, frames }, ?_, hp, hm, rfl⟩
-  rw [ExitOthers.commit_strand?]
+  rw [commit_strand?]
   exact FrameStep.strand?_setStrand_self m (y := st) id found
 
 theorem emit_trace_store (m : Machine P) (store : Store) (s : StrandId) (ks : List EvKind) :
@@ -184,7 +184,7 @@ private theorem Realized.StepFrom.callPlaced {entry resume : P} {args : List (St
     Installed m' s ({ point := entry, act, dests, origin := f.origin } :: { f with point := resume } :: fs) ∧
       m'.store = bindArgs store act args ∧ m'.trace = (row.emit st.id (bindEvents act args)).trace := by
   have hrec := afterRow_record h.2.1.1 st.id store evs
-  obtain ⟨hst, _, hstr⟩ := afterRow_state m st.id store evs
+  obtain ⟨hst, _, hstr⟩ := ReleaseOwners.after_row m st.id store evs
   obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
   simp only [applyControl] at hc
   cases hc
@@ -217,11 +217,11 @@ theorem Realized.StepFrom.callOthers {entry resume : P} {args : List (String × 
     {dests : List Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     {t : StrandId} (ne : t ≠ s) : m'.strand? t = m.strand? t := by
-  obtain ⟨_, _, hstr⟩ := afterRow_state m st.id store evs
+  obtain ⟨_, _, hstr⟩ := ReleaseOwners.after_row m st.id store evs
   obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
   simp only [applyControl] at hc
   cases hc
-  rw [ExitOthers.commit_strand?, ExitOthers.strand?_set_of_id (s := s) (by exact h.strandId) ne]
+  rw [commit_strand?, ExitOthers.strand?_set_of_id (s := s) (by exact h.strandId) ne]
   simp only [Machine.strand?, Machine.setCounts, Machine.emit_strands, hstr]
 
 /-- Recover the checked argument list, independently of the location
@@ -477,7 +477,7 @@ theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × H
   let frames := callee :: caller :: fs
   obtain ⟨hi, hst, htr, _⟩ := h.callControl hp hm hs hr
   obtain ⟨hpost, hlt⟩ := h.rowBound hp hm hs hr
-  have hrow : row.store = store := (afterRow_state m st.id store evs).1
+  have hrow : row.store = store := (ReleaseOwners.after_row m st.id store evs).1
   have view : BelowView act.2 row.store m'.store := by
     rw [hrow, hst]
     exact BelowView.bind store act args
@@ -586,7 +586,7 @@ theorem resultTrace {ended : Machine P} {d : Place}
     m'.trace = ended.trace.push ⟨s, Creation.written d, ended.originOf s, false⟩ := by
   rw [trace]
   change (ended.emit s [Creation.written d]).trace = _
-  simp only [Machine.emit, recOn, ↓reduceIte, List.map_cons, List.map_nil, history_cons]
+  simp only [Machine.emit, recOn, ↓reduceIte, List.map_cons, List.map_nil, append_cons_toArray]
   simp
 
 omit [Code C P] in

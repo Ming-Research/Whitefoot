@@ -30,7 +30,7 @@ theorem shapeTy_fnArg_ne_ok (sc : NameScope) (pt : Point) (s : Site) (q : Module
   | none => intro h; cases h
   | some pair => cases pair; intro h; cases h
 
-private theorem splitExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
+theorem splitExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     {ws : List TyW} {xs : List Argument} (h : Expands sc pt s (w :: ws) xs) :
     ∃ ys zs, Expands sc pt s [w] ys ∧ Expands sc pt s ws zs ∧ xs = ys ++ zs := by
   have whole := h

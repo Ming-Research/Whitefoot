@@ -53,7 +53,7 @@ section Nodes
 variable {Ty : Type} {g : CarryGraph Ty}
 
 theorem node_mem {v : Nat} {n : GNode Ty} (h : g.nodes[v]? = some n) : n ∈ g.nodes.toList := by
-  refine mem_of_getElem? _ v _ ?_
+  refine List.mem_of_getElem? ?_
   rw [Array.getElem?_toList]
   exact h
 
@@ -503,7 +503,7 @@ theorem walk_leads (R : Represents base inp T g) {nv : GNode base.Ty}
     intro nu hu
     obtain ⟨s', hs', rfl⟩ := (mem_plain hu).1 hs
     obtain ⟨m, hm, hmt⟩ := target_node R hu hs'
-    refine .step (mem_of_getElem? _ _ _ (steps_fwd R hu hs')) ?_
+    refine .step (List.mem_of_getElem? (steps_fwd R hu hs')) ?_
     rw [← hmt]
     exact ih m hm
 

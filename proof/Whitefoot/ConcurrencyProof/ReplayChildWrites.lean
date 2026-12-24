@@ -52,11 +52,6 @@ theorem defined_admitted {a : Access} {s : Store} {hs : List ObjId} (h : a.defin
 theorem accesses_single (a : Access) (v : Option Held) : RowEvent.accesses [.access a v] = [a] := by
   simp [RowEvent.accesses]
 
-theorem accesses_ofWrite (a : Access) (p : Place) (v : Held) :
-    RowEvent.accesses (RowEvent.ofWrite a p v) = [a] := by
-  unfold RowEvent.ofWrite
-  split <;> simp [RowEvent.accesses]
-
 /-! ## Finding the child's strand and events again -/
 
 /-- The last event strand `z` made is the end of life of `o`, made from the
@@ -94,9 +89,6 @@ theorem traceAt₁ {m n : Machine P} {d : Event} {es : List Event}
       rw [shift, List.getElem?_cons_succ] at found
       exact .inr (.inr (List.mem_of_getElem? found))
 
-theorem commit_strand? (m : Machine P) (e : List Effect) (s : StrandId) :
-    (commit m e).strand? s = m.strand? s := rfl
-
 theorem commit_originOf (m : Machine P) (e : List Effect) (s : StrandId) :
     (commit m e).originOf s = m.originOf s := rfl
 
@@ -119,15 +111,6 @@ variable [Code C P] {c : C}
 variable {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {T : Place → Owned → Prop} {m : Machine P} {b : MemberSite P} {key : MemberKey}
 
-theorem releaseAt_congr {u v : Machine P} (trace : v.trace = u.trace) (objects : v.objects = u.objects)
-    (i : Nat) : v.objectReleaseAt i = u.objectReleaseAt i := by
-  cases u
-  cases v
-  dsimp only at trace objects
-  subst trace
-  subst objects
-  rfl
-
 /-- No ordinary write of the child's execution from varied copies after its
 launch reaches the frozen value or the word of an object born outside its
 subtree. -/
@@ -146,7 +129,7 @@ theorem olderWrites {y : StrandId} {k : MemberKey} {st : Strand P} {ids : List S
     rw [trace]
     exact seen
   have ordinary₀ : u₀.objectReleaseAt i = false := by
-    rw [releaseAt_congr trace objects i]
+    rw [objectReleaseAt_congr trace objects i]
     exact ordinary
   have empty : ∀ t, b.start.strand? z = some t → t.pending = [] := by
     obtain ⟨_, s, reached, step, _, absent, mem, taken⟩ := startOf g.ready.wait.launch starts
@@ -159,6 +142,12 @@ theorem olderWrites {y : StrandId} {k : MemberKey} {st : Strand P} {ids : List S
       i e a o le seen₀ kind ordinary₀ root with h | ⟨hr, _⟩
   · exact h
   · simp [Access.writes, hr] at writes
+
+/-- A strand's origin is its top frame's. -/
+theorem originOf_top {P : Type} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {callers : List (Frame P)} (hs : m.strand? s = some st) (top : st.frames = f :: callers) :
+    m.originOf s = f.origin := by
+  simp only [Machine.originOf, hs, Strand.origin, top]
 
 end ChildWrites
 end Kernel

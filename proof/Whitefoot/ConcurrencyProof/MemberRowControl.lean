@@ -34,7 +34,7 @@ namespace MemberRowControl
 open StorePut (Agrees)
 open MemberEdits (Edited)
 open MemberRowRun (definedSame)
-open ReplayPlaces (redirectOf)
+open ReplayPlaces (Lineage.reachRedirect)
 open ReplayTurn (none_of_absent)
 
 variable {P : Type} {u v v' : Machine P} {y : StrandId} {hs : List ObjId} {p : Place}
@@ -75,22 +75,9 @@ theorem Shown.within {m a b n : Machine P} (h : Logs m a) (s : Shown a b hs p) (
 
 /-! ## The writes of a control -/
 
-/-- The parts of a lifecycle write that succeeded. -/
-theorem writeParts {h : Held} (ok : lifecycleWrite v y hs p h = .ok v') :
-    ({ kind := .write, place := p } : Access).defined v.store hs = true ∧
-      ∃ store, v.store.put p (some h) = some store ∧
-        v' = ({ v with store } : Machine P).emit y (EvKind.ofWrite { kind := .write, place := p } p h) := by
-  unfold lifecycleWrite at ok
-  dsimp only at ok
-  split at ok
-  · rename_i store d put
-    cases ok
-    exact ⟨d, store, put, rfl⟩
-  · cases ok
-
 theorem writeShown {h : Held} (record : v.record = true) (ok : lifecycleWrite v y hs p h = .ok v') :
     Logs v v' ∧ Shown v v' hs p := by
-  obtain ⟨d, store, _, rfl⟩ := writeParts ok
+  obtain ⟨d, store, _, rfl⟩ := ReplayKeep.lifecycle_parts ok
   refine ⟨Logs.emit { v with store } y _, (Bool.and_eq_true_iff.mp d).2, _,
     PlaceFrame.emit_trace { v with store } y _ record, ?_⟩
   refine ⟨_, List.mem_map.mpr ⟨.access { kind := .write, place := p }, ?_, rfl⟩, rfl⟩
@@ -101,7 +88,7 @@ theorem writeShown {h : Held} (record : v.record = true) (ok : lifecycleWrite v 
 theorem writeRuns {h : Held} (same : Agrees u.store v.store p)
     (ok : lifecycleWrite v y hs p h = .ok v') :
     ∃ u', lifecycleWrite u y hs p h = .ok u' ∧ Edited u.store v.store u'.store v'.store := by
-  obtain ⟨d, store, put, rfl⟩ := writeParts ok
+  obtain ⟨d, store, put, rfl⟩ := ReplayKeep.lifecycle_parts ok
   have d' := (definedSame (x := { kind := .write, place := p }) (hs := hs) same.1).trans d
   obtain ⟨store', put'⟩ := same.putDefined (ReplayRows.defined_exists d) put
   refine ⟨({ u with store := store' } : Machine P).emit y
@@ -303,7 +290,7 @@ theorem Sides.writes (S : Sides a b u v y s t f) : s.writes = t.writes := by
   rw [S.reach]
 
 theorem Sides.redirect (S : Sides a b u v y s t f) : s.redirect = t.redirect := by
-  rw [← redirectOf, ← redirectOf, S.reach]
+  rw [← Lineage.reachRedirect, ← Lineage.reachRedirect, S.reach]
 
 /-- A new activation of the running origin, begun in both machines. -/
 theorem Sides.begun (S : Sides a b u v y s t f) (args : List (String × Held)) :
@@ -423,7 +410,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     rw [S.counts]
     cases ok
     refine ⟨_, _, rfl, ?_⟩
-    simp only [ReplayEffects.setStrand_store, ReplayEffects.setCounts_store, Machine.emit_store]
+    simp only [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
     exact S.begun args
   case tail entry args rel =>
     simp only [applyControl] at ok ⊢
@@ -437,14 +424,14 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     cases ok
     rw [ite_eq_right joined, ite_eq_right admits]
     refine ⟨_, _, rfl, ?_⟩
-    simp only [ReplayEffects.setStrand_store, ReplayEffects.setCounts_store, Machine.emit_store]
+    simp only [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
     exact S.begun args
   case overlap members cells next =>
     simp only [applyControl, order, Bool.false_eq_true, ↓reduceIte] at ok ⊢
     rw [S.counts]
     cases ok
     refine ⟨_, _, rfl, ?_⟩
-    simp only [ReplayEffects.setStrand_store, Machine.emit_store]
+    simp only [Machine.setStrand_store, Machine.emit_store]
     refine inOrderEdited S.originA S.foundA S.originB S.foundB _ members _ _ 0
       (S.relU.setCounts S.originA { v.counts f.origin with sites := (v.counts f.origin).sites + 1 } ?_ ?_)
       (S.relV.setCounts S.originB { v.counts f.origin with sites := (v.counts f.origin).sites + 1 }
@@ -485,7 +472,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     rw [ite_eq_left admits]
     refine ⟨_, _, rfl, ?_⟩
     cases ends.isEmpty
-    · simp only [Bool.false_eq_true, ↓reduceIte, ReplayEffects.setStrand_store, Machine.emit_store]
+    · simp only [Bool.false_eq_true, ↓reduceIte, Machine.setStrand_store, Machine.emit_store]
       exact .refl _ _
     · exact .refl _ _
   case host fn args waits dest writes next =>

@@ -56,16 +56,10 @@ def KeysHeld (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, StackKeys R m.store y.frames
 
 omit [Code C P] [DecidableEq Ty] in
-private theorem selectors_targets {e : Held} {q : Place} (h : q ∈ e.selectors) : ∃ ts, e.targets = some ts := by
-  cases e with
-  | owned => simp [Held.selectors] at h
-  | ref | range => exact ⟨_, rfl⟩
-
-omit [Code C P] [DecidableEq Ty] in
 theorem Key.back {s t : Store} {g : Frame P} {q : Place} (came : EntriesFrom s t g.act) (h : Key R t g q) :
     Key R s g q := by
   obtain ⟨fn, j, b, point, body, p, hp, e, saved, he⟩ := h
-  obtain ⟨ts, ht⟩ := selectors_targets he
+  obtain ⟨ts, ht⟩ := StateLanding.targets_of_selector he
   exact ⟨fn, j, b, point, body, p, hp, e, came p.1 e ts saved ht, he⟩
 
 omit [Code C P] [DecidableEq Ty] in
@@ -156,7 +150,7 @@ theorem key_place (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = 
   obtain ⟨_, _, apart⟩ := held
   have away := (apart q entry).1
   obtain ⟨p, _, e, saved, he⟩ := entry
-  obtain ⟨ts, ht⟩ := selectors_targets he
+  obtain ⟨ts, ht⟩ := StateLanding.targets_of_selector he
   refine ⟨(StackOrder.targetsAt reach saved ht).2 q (List.mem_append_right e.base.toList he), away,
     fun o root => ?_⟩
   obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ e ts saved ht
@@ -398,7 +392,7 @@ theorem transfer_live (reach : R.Reached m) (run : R.AgreedRun m) (running : Run
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   rw [body] at body'
   obtain rfl := Option.some.inj body'
-  obtain ⟨ts, ht⟩ := selectors_targets he
+  obtain ⟨ts, ht⟩ := StateLanding.targets_of_selector he
   have saved' : d.store.root? (.binding d.act (entryName p.1)) = some e := by
     rw [after, act]
     exact saved
@@ -567,7 +561,7 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A write the machine makes is at no constant. -/
-private theorem write_root {n n' : Machine P} {sid : StrandId} {holding : List ObjId} {p : Place} {v : Held}
+theorem write_root {n n' : Machine P} {sid : StrandId} {holding : List ObjId} {p : Place} {v : Held}
     (h : lifecycleWrite n sid holding p v = .ok n') : ∀ c, p.root ≠ .constant c := by
   intro c root
   simp only [lifecycleWrite] at h
@@ -622,7 +616,7 @@ theorem ret_backed {r : List Owned} {q : Place} (reach : R.Reached m) (run : R.A
   | cons g' rest =>
     rw [← S.hM1] at back
     obtain ⟨n, wrote, rfl, _⟩ := applyControl_ret_cons hss
-    rw [setStrand_store]
+    rw [Machine.setStrand_store]
     refine pairs_backed _ _ n wrote (fun pv hpv => ?_) ?_
     · split at hpv
       · obtain ⟨left, _⟩ := List.of_mem_zip hpv
@@ -783,7 +777,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       rw [sid] at saved
       exact saved
     have quiet : v.targets = none := base.started entry args dest n walk rfl _ (bound_value fresh here)
-    obtain ⟨ts, ht⟩ := selectors_targets hq
+    obtain ⟨ts, ht⟩ := StateLanding.targets_of_selector hq
     rw [ht] at quiet
     cases quiet
   | call entry args dests resume =>
@@ -891,7 +885,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) : KeysHeld R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have id : st.id = s := ExitOthers.strand_id hs
+  have id : st.id = s := Lineage.foundId hs
   have origin := pendingHeadOrigin C P Ty R m s st p rest reach live hs hp
   -- a strand with no frame left is no strand a key set's activation belongs to
   have gone : st.frames = [] → ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ q, Key R m.store g q →
@@ -915,7 +909,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
       rw [release_strands hr] at h2
       refine still_keys (st := st) old mem h2 rfl (by
-        rw [setStrand_store]
+        rw [Machine.setStrand_store]
         exact StackOrder.Plain.release .refl hr) ?_ fun h => h
       intro y hy g hg k key
       show RootKept.Same k.root m.store m₃.store
@@ -948,7 +942,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
       rw [endOfLife_strands hr] at h2
       refine still_keys (st := st) old mem h2 rfl (by
-        rw [setStrand_store]
+        rw [Machine.setStrand_store]
         exact StackOrder.life_plain reach hr) ?_ fun h => h
       intro _ _ _ _ k _
       show RootKept.Same k.root m.store m₃.store
@@ -967,7 +961,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
           { st with steps := st.steps + 1, pending := rest,
                     completed := st.completed || (st.frames.isEmpty && rest.isEmpty) } : Machine P)).store =
           m.store.dropActivation act := by
-        rw [setStrand_store, Machine.dropActivation_store, Machine.emit_store]
+        rw [Machine.setStrand_store, Machine.dropActivation_store, Machine.emit_store]
       refine still_keys (st := st) old mem h2 rfl (by rw [after]; exact .drop .refl _) ?_ fun h => h
       intro y hy g hg k key
       rw [after]
@@ -1184,7 +1178,7 @@ theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
   obtain ⟨pre, e, sa, post, left, right, events, inside, count⟩ := x.positions.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, events.symm⟩
   have B := boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut
-  have next := RowShares.accesses_event d.toRowRun pre e
+  have next := RowRun.accesses_event d.toRowRun pre e
   have len := congrArg List.length inside
   simp only [List.length_append, List.length_cons] at len
   exact RowFormedStep.rowFormedStep C P Ty d pre e post s prior events cut B.shaped

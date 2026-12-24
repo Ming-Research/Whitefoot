@@ -114,28 +114,6 @@ theorem rawCov_flatten {sc : NameScope} {gs : List (List XArg)} (h : ∀ g ∈ g
   obtain ⟨g, hg, hm⟩ := List.mem_flatten.mp mem
   exact h g hg q items hm
 
-/-- Every list of a complete option list stands as a success among the
-results it collects. -/
-theorem options_ok {ε α : Type} : ∀ {rs : List (Except ε α)} {gs : List α},
-    rs.mapM Except.toOption = some gs → ∀ g ∈ gs, Except.ok g ∈ rs
-  | [], gs, h, g, hg => by
-    rw [List.mapM_nil] at h
-    cases h
-    cases hg
-  | r :: rs, gs, h, g, hg => by
-    rw [List.mapM_cons] at h
-    cases r with
-    | error e => first | cases h | simp [Except.toOption] at h
-    | ok a =>
-      cases hr : rs.mapM Except.toOption with
-      | none => rw [hr] at h; first | cases h | simp [Except.toOption] at h
-      | some bs =>
-        rw [hr] at h
-        cases h
-        rcases List.mem_cons.mp hg with rfl | hg
-        · exact List.mem_cons_self
-        · exact List.mem_cons_of_mem _ (options_ok hr g hg)
-
 theorem lookup_push {k j : BindingKey} {v : Option (List XArg)} {s : BindingMemo} :
     ((k, v) :: s).lookup j = if j = k then some v else s.lookup j := by
   by_cases e : j = k
@@ -467,7 +445,7 @@ theorem args_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
     item_twin look fmt sp A h hQ hP pt site t (cov t ht)) fun rs hrs => ?_
   refine Twin.ret _ fun xs e => ?_
   obtain ⟨gs, hgs, rfl⟩ := Option.map_eq_some_iff.mp e
-  exact rawCov_flatten fun g hg => hrs (.ok g) (options_ok hgs g hg) g rfl
+  exact rawCov_flatten fun g hg => hrs (.ok g) (BindingProjection.mapM_toOption hgs g hg) g rfl
 
 /-- The raw function arguments of a list resolve alike once the bindings
 and lists they read do. -/
@@ -621,9 +599,9 @@ theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
     have pQ := hQ.enter locQ fresh
     have pP := hP.enter loc fresh
     have cov := entry_cov fmt kb
-    rw [scope_binding loc] at cov
+    rw [BindingProjection.scopeOf_decl loc] at cov
     have appEq := application_onto look fmt sp kb
-    rw [scope_binding loc] at appEq
+    rw [BindingProjection.scopeOf_decl loc] at appEq
     cases ((bindingShapes (FullArguments.bound sc.p) sc r b).run []).toOption with
     | none => exact Twin.ret _ fun _ e => by cases e
     | some x =>

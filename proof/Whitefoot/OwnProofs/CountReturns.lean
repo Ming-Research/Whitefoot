@@ -105,7 +105,7 @@ theorem no_work {r : List Owned} (one : r = [] ∨ ∃ v, r = [v]) (h : r.any Ow
     (r.flatMap Owned.handles).count o = 0 := by
   rcases one with rfl | ⟨v, rfl⟩
   · rfl
-  · have none_ := no_handles (v := v) (by simpa using h)
+  · have none_ := Owned.handles_nil_of_releaseWork (v := v) (by simpa using h)
     simp [none_]
 
 theorem setL_self {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) (mem : st ∈ xs) : setL xs st = xs := by

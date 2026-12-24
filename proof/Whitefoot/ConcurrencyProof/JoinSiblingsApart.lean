@@ -40,16 +40,6 @@ theorem not_prefix {z z' o : StrandId} {a a' : Nat} (hz : z = o ++ [a]) (hz' : z
     List.cons.injEq] at h
   exact ne (by rw [h.1])
 
-/-- An event of the steps from one machine to another is recorded at an
-index of the later trace from the earlier trace's length on. -/
-theorem mem_stepEvents {m m' : Machine P} {e : Event} (h : e ∈ stepEvents m m') :
-    ∃ i, m.trace.size ≤ i ∧ m'.trace[i]? = some e := by
-  unfold stepEvents at h
-  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp h
-  refine ⟨m.trace.size + j, Nat.le_add_right _ _, ?_⟩
-  rw [List.getElem?_drop] at hj
-  simpa only [Array.getElem?_toList] using hj
-
 /-- An object's cleanup access is to the root of an object: a state, a
 frozen value or a word. -/
 theorem release_root {u : Machine P} {i : Nat} {e : Event} {d : Access}
@@ -279,7 +269,7 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
   · -- The child's argument bindings.
     intro name _ foot
     rcases foot with ⟨e', he', d, hk, hw, hov⟩ | ⟨act, name', hroot, hchg⟩
-    · obtain ⟨i', hge', hi'⟩ := mem_stepEvents he'
+    · obtain ⟨i', hge', hi'⟩ := ObjectPlaces.mem_stepEvents he'
       have same : d.place.root = (Place.binding (z, 0) name).root :=
         Classical.byContradiction fun hne => by
           rw [ov_overlaps_of_root hne] at hov
@@ -301,7 +291,7 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
     have covA := coverAt facts launch starts0 pos0.birth pos.alone srcZ.members hi
       (srcZ.origin i e hge hi) hka hra
     rcases foot with ⟨e', he', d, hk, hw, hov⟩ | ⟨act, name', hroot, hchg⟩
-    · obtain ⟨i', hge', hi'⟩ := mem_stepEvents he'
+    · obtain ⟨i', hge', hi'⟩ := ObjectPlaces.mem_stepEvents he'
       have same : d.place.root = a.place.root :=
         Classical.byContradiction fun hne => by
           rw [ov_overlaps_of_root hne] at hov

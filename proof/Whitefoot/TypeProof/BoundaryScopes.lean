@@ -266,7 +266,7 @@ theorem Side.name_index (S : Side pr l3 p m f d) {i : Nat} {n : String} (h : (ty
       have := List.filterMap_eq_nil_iff.mp
         (List.append_eq_nil_iff.mp (local_faults_nil S.inventory S.listed)).2 (i, _) (indexed_iff.mpr (loc hy))
       simpa using this
-    have none := redeclared_none cond
+    have none := TypingState.noRedeclaration cond
     have earlier : Modules.LocalName.decl x ∈ (localsOf d).take i := by
       rw [List.mem_iff_getElem?]
       exact ⟨j, by rw [List.getElem?_take_of_lt lt]; exact loc hx⟩

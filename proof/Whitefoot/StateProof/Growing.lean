@@ -92,24 +92,12 @@ theorem wf_known {st : State σ} (hw : st.WellFormed = true) :
   simp only [Bool.and_eq_true] at h
   exact ⟨h.1.1.2, h.1.2⟩
 
-/-- Each root of a well-formed state names a version. -/
-theorem wf_rootVer {st : State σ} (hw : st.WellFormed = true) :
-    ∀ rv ∈ st.roots, st.isVer rv.2 = true := by
-  intro rv hrv
-  have hk : st.nodeKinds = true := by
-    unfold State.WellFormed at hw
-    simp only [Bool.and_eq_true] at hw
-    exact hw.2.1.1.1
-  unfold State.nodeKinds at hk
-  simp only [Bool.and_eq_true] at hk
-  exact List.all_eq_true.1 hk.1 rv hrv
-
 theorem known_of_formal {st : State σ} {r : String} {d : FormalReads} (h : st.formal? r = some d) :
     (r, d) ∈ st.known := by
   unfold State.formal? at h
   split at h
   · cases h
-  · exact mem_of_lookup _ h
+  · exact RelSubst.mem_of_lookup h
 
 theorem entry_madeByTransfer (x : String) : State.madeByTransfer (entryVerName x) = true := by
   have h : (entryVerName x).startsWith "entry " = true := by
@@ -205,7 +193,7 @@ theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFor
     (hmem : (root, ver) ∈ st.roots)
     (h : RootAgreement st (evalAll σ v st) entry now root ver p) :
     RootAgreement st' (evalAll σ v st') entry now root ver p := by
-  have hverV : st.isVer ver = true := wf_rootVer hw (root, ver) hmem
+  have hverV : st.isVer ver = true := rootVer_isVer hw (root, ver) hmem
   have hver : st.has ver = true := by
     unfold State.isVer at hverV
     unfold State.has
@@ -467,7 +455,7 @@ theorem wf_canon {st : State σ} (hw : st.WellFormed = true) :
   cases h : st.aliases.lookup n.name with
   | none => rfl
   | some b =>
-    have h1 := List.all_eq_true.1 ha _ (mem_of_lookup _ h)
+    have h1 := List.all_eq_true.1 ha _ (RelSubst.mem_of_lookup h)
     simp only [has_of_mem hn, Bool.not_true] at h1
     cases h1
 
@@ -516,7 +504,7 @@ theorem unused_apart (st : State σ) (base : String) (extra : List String) :
       exact absurd (List.mem_map.2 ⟨n, hn, he⟩) h2
   · cases hh : st.aliases.lookup (st.unused base extra) with
     | none => rfl
-    | some b => exact absurd (List.mem_map.2 ⟨_, mem_of_lookup _ hh, rfl⟩) h3
+    | some b => exact absurd (List.mem_map.2 ⟨_, RelSubst.mem_of_lookup hh, rfl⟩) h3
 
 /-- A name chosen from a base that does not begin as an entry version does
 is no entry version. -/

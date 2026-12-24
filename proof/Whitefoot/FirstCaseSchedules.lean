@@ -112,7 +112,7 @@ def checkBeginsAtOne (pre : List StrandId) : Bool :=
   | some (m, m') => beginsAtOne? m m'
   | none => false
 
-private theorem eq_false_of_not {b : Bool} (h : (!b) = true) : b = false := by
+theorem eq_false_of_not {b : Bool} (h : (!b) = true) : b = false := by
   cases b <;> simp_all
 
 theorem atAtomic_some {m : Machine SourcePt} {s : StrandId} {o : ObjId}

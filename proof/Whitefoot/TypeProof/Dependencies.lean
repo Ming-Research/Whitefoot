@@ -745,6 +745,10 @@ def FiniteInstances (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
 def ConstructionKnown (sc : NameScope) : Prop :=
   ∀ s id xs, Construction sc s id xs → (nominalHeader sc id).isSome = true
 
+theorem walkEnd {α : Type} {step : α → α → Prop} {x y z : α} (h : Walk step x y) (s : step y z) :
+    Walk step x z :=
+  joinWalk h (.next y z z s (.refl z))
+
 end L3
 
 /-- Quantify over the declarations of the module being checked.

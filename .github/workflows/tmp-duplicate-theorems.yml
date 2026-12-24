@@ -67,22 +67,19 @@ jobs:
         run: |
           python3 - <<'P'
           import json, glob, re
-          want = {}
-          for l in open('../dup.log'):
-              if l.startswith('MEM '):
-                  w = l.split(' ')
-                  want[w[3]] = w[2]
-          shown = 0
+          defs, used = {}, {}
           for f in sorted(glob.glob('.lake/build/lib/lean/**/*.ilean', recursive=True)):
               d = json.load(open(f))
-              mod = d.get('module')
               for k, v in d['references'].items():
-                  if shown < 2:
-                      print('RAW', k, json.dumps(v)[:300]); shown += 1
                   m = re.search(r'"n":\s*"([^"]*)"', k)
-                  name = m.group(1) if m else k
-                  if name in want:
-                      us = [u[:4] for u in v.get('usages', [])]
-                      if us:
-                          print('USE', mod, name, json.dumps(us, separators=(',', ':')))
+                  if not m:
+                      continue
+                  n = m.group(1)
+                  last = re.sub(r'^_private\..*?\.0\.', '', n)
+                  if v.get('definition'):
+                      defs[n] = (d.get('module'), v['definition'][0] + 1)
+                  used[n] = used.get(n, 0) + len([u for u in v.get('usages', []) if len(u) < 5 or u[4] != last])
+          for n, (m, l) in sorted(defs.items()):
+              if used.get(n, 0) == 0 and '.' in n:
+                  print('UNUSED', m, l, n)
           P

@@ -27,21 +27,6 @@ namespace RowOccupied
 variable {Ty : Type} [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
-/-- A declared name of an accepted program is no machine name. -/
-theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
-    (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
-  unfold Body.decl? at hd
-  cases h : (b.params ++ b.locals).find? (·.1 == x) with
-  | none => simp [h] at hd
-  | some p =>
-    have he : p.1 = x := by simpa using List.find?_some h
-    have hm : x ∈ (b.params ++ b.locals).map Prod.fst :=
-      List.mem_map.mpr ⟨p, List.mem_of_find?_eq_some h, he⟩
-    have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
-    have hx := List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
-    simpa using hx
-
-omit [DecidableEq Ty] in
 /-- An atomic statement's binding record names one object's whole state, with
 no range base and no key set. -/
 theorem atomic_shape {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}

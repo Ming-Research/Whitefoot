@@ -607,7 +607,7 @@ theorem rootValues_has {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ}
       | none => rw [hv] at hn; exact absurd rfl hn
       | some _ => rfl
     have h1 := versionSteps_have entering h h.overlayRoots entering
-      (fun r ver hv => has_of_isVer ((Extend.wellFormed_iff.1 hw).rootsVer (r, ver) (mem_of_lookup _ hv))) r hr hs
+      (fun r ver hv => has_of_isVer ((Extend.wellFormed_iff.1 hw).rootsVer (r, ver) (RelSubst.mem_of_lookup hv))) r hr hs
     rw [← Option.some.inj he]
     have keepNode : ∀ (s : State σ) (key : String) (k : NodeKind) (ty : σ.Ty),
         s.has (h.name ++ " " ++ r) = true → (s.addNode key k ty).has (h.name ++ " " ++ r) = true :=

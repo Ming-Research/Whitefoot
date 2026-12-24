@@ -57,11 +57,6 @@ theorem under_places {R : Root} {x : Sel} (h : under R x) {q : Place} (hq : q �
     exact h
   | elems b es => exact h.2 q hq
 
-theorem get_congr {s u : Store} {p : Place} (h : s.root? p.root = u.root? p.root) :
-    s.get? p = u.get? p := by
-  unfold Store.get?
-  rw [h]
-
 theorem slots_root {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat} :
     ∀ e ∈ slotPlaces sub q h c offs, e.root = q.root := by
   intro e he
@@ -223,22 +218,15 @@ theorem formationStep_congr {tc : TypeCells Ty} {val : Valuation} {s u : Store} 
   cases z with
   | one q =>
     have hr : s.root? q.root = u.root? q.root := h q rfl
-    have hq : s.get? q = u.get? q := get_congr hr
+    have hq : s.get? q = u.get? q := StateProof.get?_of_same_root _ hr
     have hw : ∀ i, wordAt s q i = wordAt u q i := fun i => by
       unfold wordAt
-      rw [get_congr (p := q.below [i]) hr]
+      rw [StateProof.get?_of_same_root (q.below [i]) hr]
     have hd : descriptor s q = descriptor u q := by
       simp only [descriptor, hw]
     cases a <;> simp only [formationStep, Sel.stepBound, Sel.stepShaped, Sel.len?, Sel.pageBound,
       Sel.lenShaped, selStep, hw, hd, hq] <;> rfl
   | elems b es => cases a <;> rfl
-
-omit [DecidableEq Ty] in
-theorem foldl_none (step : Sel → StepR Ty → Option Sel) (steps : List (StepR Ty)) :
-    steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => step sel a) none = none := by
-  induction steps with
-  | nil => rfl
-  | cons a steps ih => exact ih
 
 omit [DecidableEq Ty] in
 theorem fold_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root} :
@@ -256,7 +244,7 @@ theorem fold_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root}
     simp only [List.foldl_cons, Option.bind_some] at h
     cases hy : formationStep tc val st z a with
     | none =>
-      rw [hy, foldl_none (formationStep tc val st)] at h
+      rw [hy, foldl_bind_none (formationStep tc val st)] at h
       cases h
     | some y =>
       rw [hy] at h
@@ -286,7 +274,7 @@ theorem fold_congr {tc : TypeCells Ty} {val : Valuation} {s u : Store} :
     rw [← same]
     cases hy : formationStep tc val s z a with
     | none =>
-      rw [hy, foldl_none (formationStep tc val s)] at h
+      rw [hy, foldl_bind_none (formationStep tc val s)] at h
       cases h
     | some y =>
       rw [hy] at h
@@ -340,21 +328,12 @@ theorem fresh_fold_deref {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt :
       have gone : (start.bind fun sel => RowEdit.freshStep tc val s rt sel .deref) = none := by
         cases start <;> simp [freshStep_deref]
       rw [gone]
-      exact foldl_none _ rest
+      exact foldl_bind_none _ rest
     · have hm : .deref ∈ rest := by
         rcases List.mem_cons.mp h with e | m
         · exact absurd e.symm ha
         · exact m
       exact fresh_fold_deref rest _ hm
-
-/-- A fresh resolution has no referent step among its written steps. -/
-theorem fresh_noDeref {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty}
-    {act : ActId} {refs : List (String × Option Sel)} {p : RPlace Ty} {y : Sel}
-    (h : RowEdit.fresh c val entry now rt act refs p = some y) : .deref ∉ (writtenSteps c p).2 := by
-  intro m
-  unfold RowEdit.fresh at h
-  rw [resolve_split, fresh_fold_deref _ _ m] at h
-  cases h
 
 omit [DecidableEq Ty] in
 theorem holder_none {c : Ctx Ty} {p : RPlace Ty} (hd : .deref ∉ p.steps) : holderOf c p = none := by
@@ -423,7 +402,7 @@ theorem route_congr {tc : TypeCells Ty} {s u : Store} {R : Root} (h : s.root? R 
     ∀ (l : Path) (q : Place) (t : Ty), q.root = R → RowEdit.route tc s q t l = RowEdit.route tc u q t l
   | [], _, _, _ => rfl
   | i :: rest, q, t, hq => by
-    have hg : s.get? q = u.get? q := get_congr (by rw [hq]; exact h)
+    have hg : s.get? q = u.get? q := StateProof.get?_of_same_root _ (by rw [hq]; exact h)
     have r1 : ∀ a, RowEdit.route tc s (q.below [i]) a rest = RowEdit.route tc u (q.below [i]) a rest :=
       fun a => route_congr h rest (q.below [i]) a hq
     rw [RowEdit.route, RowEdit.route]
@@ -485,7 +464,7 @@ theorem anchor_outside {st : Store} {act : ActId} {i : Nat} {v : Held} {x : Sel}
   have ne : ∀ q : Place, outsideAct act q = true → q.root ≠ .binding act y := by
     intro q hq eq
     simp [outsideAct, eq] at hq
-  simp only [passedOutside, bne_self_eq_false, Creation.argument_name, Bool.or_true, Bool.not_true,
+  simp only [passedOutside, bne_self_eq_false, SelfTransfer.TransferRow.arg_name, Bool.or_true, Bool.not_true,
     Bool.false_or, Bool.and_eq_true] at pass
   cases held with
   | owned w => simp [Held.sel?] at hx
@@ -499,10 +478,6 @@ theorem anchor_outside {st : Store} {act : ActId} {i : Nat} {v : Held} {x : Sel}
     have hb : b ∈ (Held.range b es ks).support.places := by
       simp [Held.support, Held.base, RefSupport.places]
     exact ne b (List.all_eq_true.mp pass.2 b hb)
-
-omit [DecidableEq Ty] in
-theorem selects_sel {h : Held} {x : Sel} (hs : h.selects x = true) : h.sel? = some x := by
-  cases h <;> cases x <;> simp_all [Held.selects, Held.sel?]
 
 omit [DecidableEq Ty] in
 theorem held_of {h : Held} {z : Sel} (hz : h.sel? = some z) : h = z.capture h.selectors := by
@@ -1052,7 +1027,7 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
             rw [written, start] at walk
             have inside := fold_under (R := .binding d.f.act y) q.steps (.one (Place.binding d.f.act y)) sel
               rfl nd walk
-            exact ⟨y, .inl (RowEditEvents.isOwn_decl own), under_places inside placed⟩
+            exact ⟨y, .inl (RowOwners.own_decl own), under_places inside placed⟩
   · obtain ⟨j, _, hj⟩ := List.mem_map.mp tmp
     rw [← hj] at locs
     simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at locs
@@ -1067,17 +1042,6 @@ theorem tail_total (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} 
   obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
   rw [d.access_count, hsplit, splitAt, List.length_append, ← hn, hi, nodeAccessesFrom,
     List.length_append, exits_none d.context post _ _ hpost, List.length_nil, Nat.add_zero]
-
-theorem tail_stop (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) :
-    (d.captures (pre ++ [e])).accesses = (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input pre.length e).length := by
-  have hi := (d.capturePositions pre).1
-  have finish : (d.captures (pre ++ [e])).accesses = (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input (d.captures pre).index e).length := by
-    unfold RowRun.captures capturesThrough
-    rw [List.foldl_append]
-    rfl
-  rw [finish, hi]
 
 /-- The stores from the event's input to the row's end agree but at the
 activation's `Written` bindings. -/
@@ -1134,22 +1098,6 @@ theorem pending_of_step (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : 
   rw [← hsplit] at last
   exact pending_empty acts.2 last kind
 
-omit [Code C P] in
-theorem findSome_congr {α β : Type} {f g : α → Option β} (xs : List α)
-    (same : ∀ x ∈ xs, f x = g x) : xs.findSome? f = xs.findSome? g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => simp only [List.findSome?_cons, same x List.mem_cons_self,
-      ih (fun y hm => same y (List.mem_cons_of_mem _ hm))]
-
-omit [Code C P] in
-theorem find_congr {α : Type} {f g : α → Bool} (xs : List α)
-    (same : ∀ x ∈ xs, f x = g x) : xs.find? f = xs.find? g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => simp only [List.find?_cons, same x List.mem_cons_self,
-      ih (fun y hm => same y (List.mem_cons_of_mem _ hm))]
-
 /-- The declared types of a stack's roots agree in stores that agree but at
 the running activation's `Written` bindings: an atomic statement's binding,
 which types an object's state, is a reference variable. -/
@@ -1160,7 +1108,7 @@ theorem rootTy_agree (d : RowContext C P Ty) {s u : Store} (agree : Agree d.b d.
   cases r <;> try rfl
   case state o =>
     unfold Realized.rootTy stackRootTy
-    apply findSome_congr
+    apply StateProof.listFindSome?_congr
     intro g hg
     cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with
     | none => rfl
@@ -1168,7 +1116,7 @@ theorem rootTy_agree (d : RowContext C P Ty) {s u : Store} (agree : Agree d.b d.
       simp only [Option.bind_some]
       have eq : b.atomicBinders.find? (fun x => s.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) =
           b.atomicBinders.find? (fun x => u.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) := by
-        apply find_congr
+        apply StateProof.listFind?_congr
         intro x atomic
         rw [agree (.binding g.act x)]
         intro y written eq
@@ -1322,7 +1270,7 @@ theorem rowTailSelections : RowTailSelections := by
   obtain ⟨_, hpost⟩ := tail_split (post := post) (e := .call fn args writes dest true) rfl pre ends
   -- The positions: the preparation's store is the one the row leaves.
   have total := tail_total d hsplit hpost
-  have stopEq := tail_stop d.toRowRun pre (.call fn args writes dest true)
+  have stopEq := RowRun.accesses_event d.toRowRun pre (.call fn args writes dest true)
   have final := RowPrefixReferencesProof.final_snapshot d
   obtain ⟨count, source, prepared, hsource, hprepared, matchArgs⟩ :=
     d.preparation_positions pre fn args writes dest post hsplit
@@ -1348,7 +1296,7 @@ theorem rowTailSelections : RowTailSelections := by
   have hmem : Arg.ref p ∈ args := List.mem_of_getElem? hp
   -- The selection the temporary holds after the operands and at the end.
   obtain ⟨v, x, hv, hx, sel⟩ := prepared_at matchArgs hp
-  have hvx : v.sel? = some x := selects_sel sel
+  have hvx : v.sel? = some x := Held.sel?_of_selects sel
   have away : ∀ y, (anchor x).root ≠ .binding d.f.act y := anchor_outside outside hv hvx
   have anchorEq : ∀ {u w : Store}, Agree d.b d.f.act u w → u.root? (anchor x).root = w.root? (anchor x).root :=
     fun h => h _ (fun y _ => away y)
@@ -1360,7 +1308,7 @@ theorem rowTailSelections : RowTailSelections := by
     simp [paramTys, d.body, param]
   obtain ⟨now, hnow, typedNow⟩ := any_witness (argument_at args _ _ i p t sources hp tyAt)
   obtain ⟨y, hy, ty⟩ := any_witness typedNow
-  have nd := fresh_noDeref hy
+  have nd := RowBinding.fresh_suffix hy
   have notState : ∀ z, p.root ≠ .state z := place_not_state d.toRowRun callMem (ref_place hmem)
   -- The stores agree between the positions.
   have takeLe := flatMap_take_le (argAccesses d.context (d.captures pre).input) args i
@@ -1384,7 +1332,7 @@ theorem rowTailSelections : RowTailSelections := by
     exact h
   cases hz : startSel d.context source d.f.act [] p with
   | none =>
-    rw [hz, foldl_none] at srcFold
+    rw [hz, foldl_bind_none] at srcFold
     cases srcFold
   | some z =>
     rw [hz] at srcFold

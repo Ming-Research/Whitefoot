@@ -45,7 +45,7 @@ namespace Kernel
 namespace JoinWords
 
 open ObjectPlaces JoinFrozen
-open StorePut (agrees_symm agrees_trans)
+open StorePut (agrees_symm PlaceFrame.chain)
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env}
 
@@ -64,10 +64,10 @@ theorem agreeAlong {env' : Env} {e : Machine P} {p : Place} {x : Machine P}
       stepAt c env' u src = some v → Reaches c env' v e → PlaceAgrees u.store v.store p) :
     PlaceAgrees x.store e.store p := by
   induction path with
-  | refl => exact agrees_refl _ _
+  | refl => exact PlaceFrame.same _ _
   | step u u' w src step rest ih =>
-    exact agrees_trans (h u u' src (.refl u) step rest)
-      (ih fun a v s' ra st rb => h a v s' (appendPath (.step u u' u' src step (.refl u')) ra) st rb)
+    exact PlaceFrame.chain (h u u' src (.refl u) step rest)
+      (ih fun a v s' ra st rb => h a v s' (Reaches.append (.step u u' u' src step (.refl u')) ra) st rb)
 
 /-! ## The word root of a step and of a path -/
 
@@ -116,7 +116,7 @@ theorem wordFrom (law : StepLaw (P := P) c) {env' : Env} {o : ObjId} {a b : Mach
     have liveU' : ObjectPlaces.life u' o ≠ some false :=
       fun d => live ((along law okU' rest).2.2.2 d)
     have pre : u'.trace.toList <+: w.trace.toList := tracePrefixInv rel.now rest
-    have split := eventsSplit rel.trace pre
+    have split := ObjectPlaces.eventsAppend rel.trace pre
     by_cases hD : ∃ e ∈ stepEvents u u', ∃ acc : Access, e.kind = .access acc ∧
         acc.writes = true ∧ acc.place.root = .word o
     · left
@@ -152,14 +152,14 @@ variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned →
 theorem reachStart (ready : JoinReady c env m y k st b ids n) :
     Reaches c env (Machine.start c) b.start := by
   obtain ⟨reachB, _, _, _, _, _, _, step, _⟩ := ready.wait.launch
-  exact appendPath reachB (.step _ _ _ (.strand _) step (.refl _))
+  exact Reaches.append reachB (.step _ _ _ (.strand _) step (.refl _))
 
 /-- The one-step law holds of a word at every machine between the launch and the join. -/
 theorem validAt (law : StepLaw (P := P) c) (ready : JoinReady c env m y k st b ids n)
     {u : Machine P} {o : ObjId} (ru : Reaches c env b.start u) :
     ObjectPlaces.Valid o (.word o) u :=
   (along law (initial (P := P) c (o := o) (r := .word o) (Or.inr rfl))
-    (appendPath (reachStart ready) ru)).1
+    (Reaches.append (reachStart ready) ru)).1
 
 /-- A step below the starter between the launch and the join keeps a word's root, unless the
 word's creator lies under one of the children of the launch: the step creates the word, or a
@@ -222,14 +222,14 @@ theorem isolatedOlder (roots : ObjectRootSteps)
     (pre : JoinPrefix c env T m st b ids after done rest q) :
     (q.obj? o).all Obj.live = true → PlaceAgrees after.store q.store p := by
   induction pre with
-  | launch => exact fun _ => agrees_refl _ _
+  | launch => exact fun _ => PlaceFrame.same _ _
   | extend done rest z q child key uz varied v current frames out prev pos inp con rep link ih =>
     intro liveOut
     have soloQ : StepsAlone c env.solo y (fun _ => True) start q :=
       StepsAlone.trans toAfter (joinPrefix_alone prev hid)
     have liveQ : (q.obj? o).all Obj.live = true :=
       liveBack roots toStart (StepsAlone.reaches soloQ) (StepsAlone.reaches rep.path) liveOut
-    exact agrees_trans (ih liveQ)
+    exact PlaceFrame.chain (ih liveQ)
       (agrees_of_root hp (Or.inr rfl) (rep.words o (hnc z inp.child) liveOut).symm)
 
 /-! ## A word created in a child's subtree -/
@@ -249,9 +249,9 @@ theorem wordChild (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
   obtain ⟨_, _, _, _, startB, _⟩ := inputs.paused.birth
   obtain ⟨reachB, _, _, _, _, _, _, step, toM⟩ := inputs.ready.wait.launch
   have reachBS : Reaches c env (Machine.start c) b.start :=
-    appendPath reachB (.step _ _ _ (.strand _) step (.refl _))
+    Reaches.append reachB (.step _ _ _ (.strand _) step (.refl _))
   have startBS : Reaches c env start b.start :=
-    appendPath startB (.step _ _ _ (.strand _) step (.refl _))
+    Reaches.append startB (.step _ _ _ (.strand _) step (.refl _))
   have mn : Reaches c env m next := .step m next next (.strand y) inputs.step (.refl next)
   have facts := inputs.facts
   have hms : MemberStart c env m y k start := memberStartAt inputs
@@ -278,7 +278,7 @@ theorem wordChild (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
         obtain ⟨j2, _, z2eq⟩ := launchIds inputs.launched hz2
         have eq := sameGeneration zeq z2eq hz'o hz2o
         exact hnot (by rw [eq]; exact hz2org)
-    · exact hout u' v' src (appendPath startBS ru) stp (appendPath rv mn) hin
+    · exact hout u' v' src (Reaches.append startBS ru) stp (Reaches.append rv mn) hin
   have main : ∀ done rest q, JoinPrefix c env T m st b ids after done rest q →
       done ++ rest = ids ∧
         (z ∈ done → (q.obj? o).all Obj.live = true → PlaceAgrees m.store q.store p) := by
@@ -302,7 +302,7 @@ theorem wordChild (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
           have same := sameGeneration zeq z'eq hzo hz'o
           have nd' : (done ++ z' :: rest).Nodup := by rw [hdone]; exact nd
           exact (List.pairwise_append.mp nd').2.2 z hd z' List.mem_cons_self same
-        exact agrees_trans agMQ
+        exact PlaceFrame.chain agMQ
           (agrees_of_root hp (Or.inr rfl) (rep.words o notOwn liveOut).symm)
       · -- the child itself
         have hzz' : z = z' := List.mem_singleton.mp hzz
@@ -326,7 +326,7 @@ theorem wordChild (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
             (outside z' inp.child hzo')
         have rootEq : v.store.root? (.word o) = uz.store.root? (.word o) := by
           have := hstore ⟨.word o, []⟩ (fun a n h => by cases h)
-          rwa [get_nil, get_nil] at this
+          rwa [Store.get?_root, Store.get?_root] at this
         have agUV : PlaceAgrees uz.store v.store p :=
           agrees_of_root hp (Or.inr rfl) rootEq.symm
         have invS : FrameStep.Inv b.start :=
@@ -338,7 +338,7 @@ theorem wordChild (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
         have agVO : PlaceAgrees v.store out.store p := by
           rcases wordFrom law invS reachUz okS (liveLife liveUz) rS with
             ⟨e, he, acc, hk, wr, hroot, hpath⟩ | quiet
-          · obtain ⟨i, hi, hrec⟩ := mem_stepEvents he
+          · obtain ⟨i, hi, hrec⟩ := ObjectPlaces.mem_stepEvents he
             have hrecV : v.trace[i]? = some e := by rw [htrace]; exact hrec
             exact rep.written p (by rw [hp]; exact fun h => h) apart
               (by rw [hp]; exact Or.inl hzo') i e acc hi hrecV hk (release_false hrecV hk wr)
@@ -356,10 +356,10 @@ theorem wordChild (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
                 cases hr
             have agVQ : PlaceAgrees v.store q.store p :=
               agrees_of_root hp (Or.inr rfl) (rV.trans rQ.symm)
-            exact agrees_trans agVQ
+            exact PlaceFrame.chain agVQ
               (rep.untouched p (by rw [hp]; exact fun h => h) apart
                 (by rw [hp]; exact Or.inl hzo') nf)
-        exact agrees_trans agMU (agrees_trans agUV agVO)
+        exact PlaceFrame.chain agMU (PlaceFrame.chain agUV agVO)
   exact (main ids [] u pre).2 hz liveU
 
 /-! ## A word no child creates -/
@@ -377,31 +377,31 @@ theorem wordOlder (roots : ObjectRootSteps)
   obtain ⟨_, _, _, _, startB, _⟩ := inputs.paused.birth
   obtain ⟨reachB, _, _, _, _, _, _, step, rest⟩ := inputs.ready.wait.launch
   have reachBS : Reaches c env (Machine.start c) b.start :=
-    appendPath reachB (.step _ _ _ (.strand _) step (.refl _))
+    Reaches.append reachB (.step _ _ _ (.strand _) step (.refl _))
   have startBS : Reaches c env start b.start :=
-    appendPath startB (.step _ _ _ (.strand _) step (.refl _))
-  have reachM : Reaches c env (Machine.start c) m := appendPath reachBS rest
+    Reaches.append startB (.step _ _ _ (.strand _) step (.refl _))
+  have reachM : Reaches c env (Machine.start c) m := Reaches.append reachBS rest
   have bm : Reaches c env b.before m := .step _ _ _ (.strand _) step rest
   have mn : Reaches c env m next := .step m next next (.strand y) inputs.step (.refl next)
-  have bn : Reaches c env b.before next := appendPath bm mn
+  have bn : Reaches c env b.before next := Reaches.append bm mn
   have liveM : (m.obj? o).all Obj.live = true := liveBack roots reachM (.refl m) mn liveN
   -- the actual machine from the launch to the join
   have out : ∀ (u' v' : Machine P) (src : StepSource), Reaches c env b.start u' →
       stepAt c env u' src = some v' → Reaches c env v' m → ¬ y <+: u'.originOf src.concerns →
       PlaceAgrees u'.store v'.store p :=
-    fun u' v' src ru stp rv hin => hout u' v' src (appendPath startBS ru) stp (appendPath rv mn) hin
+    fun u' v' src ru stp rv hin => hout u' v' src (Reaches.append startBS ru) stp (Reaches.append rv mn) hin
   have actual : PlaceAgrees b.start.store m.store p :=
     olderActual inputs.facts inputs.ready hp hnc (liveLife liveM) out rest
   -- the isolated pause against the actual machine before the launch
   have liveB : (b.before.obj? o).all Obj.live = true :=
     liveBack roots reachB (.refl b.before) bn liveN
   have toU : Reaches c env.solo n u :=
-    appendPath (.step n after after (.strand y) inputs.launch (.refl after))
+    Reaches.append (.step n after after (.strand y) inputs.launch (.refl after))
       (StepsAlone.reaches (joinPrefix_alone pre hid))
   have liveNn : (n.obj? o).all Obj.live = true :=
     liveBack roots toStart (StepsAlone.reaches inputs.paused.alone) toU liveU
   have outB : OutsidePreserves c env start b.before y p :=
-    fun u' v' src hu step' hv ho => hout u' v' src hu step' (appendPath hv bn) ho
+    fun u' v' src hu step' hv ho => hout u' v' src hu step' (Reaches.append hv bn) ho
   obtain ⟨tn, _, _, agreeN⟩ := inputs.paused.control
   have agBN : PlaceAgrees b.before.store n.store p :=
     agreeN p ((retained_obj (Or.inr hp)).mpr ⟨liveB, liveNn⟩) outB
@@ -414,8 +414,8 @@ theorem wordOlder (roots : ObjectRootSteps)
   -- the replay
   have replay : PlaceAgrees after.store u.store p :=
     isolatedOlder roots toStart toAfter hid hnc hp pre liveU
-  exact agrees_trans (agrees_symm actual)
-    (agrees_trans (agrees_symm launchAgrees) replay)
+  exact PlaceFrame.chain (agrees_symm actual)
+    (PlaceFrame.chain (agrees_symm launchAgrees) replay)
 
 end Join
 
@@ -430,12 +430,12 @@ theorem joinWordsAgree : JoinWordsAgree := by
   obtain ⟨liveN, liveU⟩ := ret'
   obtain ⟨before, s0, reach0, step0, startB, _⟩ := inputs.paused.birth
   have toStart : Reaches c env (Machine.start c) start :=
-    ObjectPlaces.appendPath reach0 (.step _ _ _ (.strand s0) step0 (.refl _))
+    Reaches.append reach0 (.step _ _ _ (.strand s0) step0 (.refl _))
   have toAfter : StepsAlone c env.solo y (fun _ => True) start after :=
     StepsAlone.trans inputs.paused.alone (.step _ _ _ trivial inputs.launch (.refl _))
   obtain ⟨reachB, _, _, _, _, _, _, step, rest⟩ := inputs.ready.wait.launch
   have reachM : Reaches c env (Machine.start c) m :=
-    ObjectPlaces.appendPath reachB (.step _ _ _ (.strand _) step rest)
+    Reaches.append reachB (.step _ _ _ (.strand _) step rest)
   have liveM : (m.obj? o).all Obj.live = true :=
     JoinFrozen.liveBack roots reachM (.refl m)
       (.step m next next (.strand y) inputs.step (.refl next)) liveN
@@ -444,10 +444,10 @@ theorem joinWordsAgree : JoinWordsAgree := by
       (fun cl hcl => JoinFrozen.apart_of hp (JoinFrozen.cellRoot inputs.available hcl).2)
   by_cases hchild : ∃ z ∈ ids, z <+: o.1
   · obtain ⟨z, hz, hzo⟩ := hchild
-    exact StorePut.agrees_trans (StorePut.agrees_symm unchanged)
+    exact PlaceFrame.chain (StorePut.agrees_symm unchanged)
       (JoinWords.wordChild roots absent fresh inputs toStart toAfter hz hzo hp liveM pre liveU hout)
   · have hnc : ∀ z ∈ ids, ¬ z <+: o.1 := fun z hz h => hchild ⟨z, hz, h⟩
-    exact StorePut.agrees_trans (StorePut.agrees_symm unchanged)
+    exact PlaceFrame.chain (StorePut.agrees_symm unchanged)
       (JoinWords.wordOlder roots inputs toStart toAfter hnc hp liveN pre liveU hout)
 
 end Kernel

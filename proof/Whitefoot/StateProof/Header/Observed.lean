@@ -242,7 +242,7 @@ theorem Mix.trans {y x z : Owned} (h1 : Mix y x z) : ∀ {o : Owned}, Mix o x y 
 /-- Setting one part to what mixes the two contents' parts there mixes them. -/
 theorem Mix.setPart {o x z : Owned} {i : Nat} {v : Option Owned} (h : o.setAt [i] v = some z)
     (hv : OMix (o.at? [i]) (x.at? [i]) v) : Mix o x z := by
-  have hself : z.at? [i] = v := (setAt_reads [] i o z v h).1
+  have hself : z.at? [i] = v := (Owned.setAt_reads [] i o z v h).1
   obtain ⟨kind, hother⟩ : SameParts o z ∧ ∀ j, j ≠ i → z.at? [j] = o.at? [j] := by
     clear hself hv
     cases o

@@ -26,16 +26,8 @@ private theorem asciiCons {b : Nat} {bs : Bytes} (hb : b < 128) (h : Ascii bs) :
   · exact hb
   · exact h x hx
 
-private theorem textChars (bs : Bytes) : (asciiText bs).toList = bs.map Char.ofNat := by
-  suffices h : ∀ s : String,
-      (bs.foldl (fun a b => a.push (Char.ofNat b)) s).toList = s.toList ++ bs.map Char.ofNat by
-    simpa [asciiText] using h ""
-  induction bs with
-  | nil => simp
-  | cons b bs ih => intro s; simp [List.foldl_cons, ih, String.toList_push]
-
 private theorem textBytes {bs : Bytes} (h : Ascii bs) : bytesOf (asciiText bs) = bs := by
-  rw [bytesOf, textChars, List.map_map]
+  rw [bytesOf, asciiText_toList, List.map_map]
   suffices h' : (bs.map (Char.toNat ∘ Char.ofNat)) = bs.map id by simpa using h'
   apply List.map_congr_left
   intro b hb
@@ -114,21 +106,6 @@ private theorem spanTake (p : Nat → Bool) (bs : Bytes) :
     spanWhile p (bs.take (spanWhile p bs)) = spanWhile p bs :=
   (spanSpec p bs).2.2 0
 
-/-- Outside the two-dot stop, a numeric run takes its next byte by a
-single test. Cutting a suffix cannot introduce a second dot. -/
-private theorem numericCons (prev b : Nat) (bs : Bytes)
-    (h : ¬ (b = 46 ∧ bs.head? = some 46)) :
-    numericRun prev (b :: bs) =
-      if isWordByte b || b == 46 || ((b == 43 || b == 45) && (prev == 101 || prev == 69)) then
-        numericRun b bs + 1 else 0 := by
-  cases bs with
-  | nil => simp [numericRun]
-  | cons c cs =>
-    by_cases hb : b = 46
-    · have hc : c ≠ 46 := fun hc => h ⟨hb, by simp [hc]⟩
-      simp [numericRun, hb, hc]
-    · simp [numericRun, hb]
-
 private theorem numericSpec (prev : Nat) (bs : Bytes) :
     Run bs (numericRun prev bs) ∧
     numericRun prev (bs.take (numericRun prev bs)) = numericRun prev bs := by
@@ -143,7 +120,7 @@ private theorem numericSpec (prev : Nat) (bs : Bytes) :
         simp only [List.head?_cons, Option.some.injEq] at h
         subst c
         exact ⟨Run.zero _, rfl⟩
-    rw [numericCons prev b bs hd]
+    rw [numericRun_cons prev b bs hd]
     split
     · rename_i h
       have hb : b < 128 := by
@@ -156,7 +133,7 @@ private theorem numericSpec (prev : Nat) (bs : Bytes) :
         cases k <;> cases bs <;> simp_all only [List.take_zero, List.take_nil,
           List.take_succ_cons, List.head?_nil, List.head?_cons, reduceCtorEq, and_false, not_false_eq_true]
       refine ⟨(ih b).1.cons hb, ?_⟩
-      rw [List.take_succ_cons, numericCons _ _ _ ht, ite_eq_left h, (ih b).2]
+      rw [List.take_succ_cons, numericRun_cons _ _ _ ht, ite_eq_left h, (ih b).2]
     · exact ⟨Run.zero _, rfl⟩
 
 /-- Every successful mode word still matches, with the same length, at
@@ -201,10 +178,10 @@ private theorem compoundSpec {bs : Bytes} (h : compoundPunct.contains (asciiText
   have ht := List.all_eq_true.mp table _ (List.contains_iff_mem.mp h)
   simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, bne_iff_ne, decide_eq_true_eq] at ht
   constructor
-  · simpa only [← String.length_toList, textChars, List.length_map] using ht.1
+  · simpa only [← String.length_toList, asciiText_toList, List.length_map] using ht.1
   intro b hb
   have hm : (Char.ofNat b).toNat ∈ bytesOf (asciiText bs) := by
-    rw [bytesOf, textChars]
+    rw [bytesOf, asciiText_toList]
     exact List.mem_map_of_mem (List.mem_map_of_mem hb)
   have hc := ht.2 _ hm
   rw [Char.ofNat] at hc
@@ -213,17 +190,6 @@ private theorem compoundSpec {bs : Bytes} (h : compoundPunct.contains (asciiText
   · exact False.elim (hc.1 rfl)
 
 /-! ## Quoted forms -/
-
-private theorem utfAscii {b : Nat} (hb : b < 128) (bs : Bytes) : utf8Length (b :: bs) = some 1 := by
-  simp only [utf8Length, ite_eq_left hb]
-
-private theorem asciiOfUtf {b len : Nat} {bs : Bytes}
-    (h : utf8Length (b :: bs) = some len) (hl : ¬ len > 1) : b < 128 := by
-  apply Classical.byContradiction
-  intro hb
-  simp only [utf8Length, ite_eq_right hb] at h
-  repeat' split at h
-  all_goals cases h <;> omega
 
 /-- At a successful scan, `k` bytes of interior remain from this cursor.
 Keeping those and the closing quote suffices, even with a shorter fuel
@@ -252,7 +218,7 @@ private theorem scanSpec {q o : Nat} (hq : q < 128) (fuel pos : Nat) (bs : Bytes
           | zero => omega
           | succ f =>
             rw [Nat.add_comm 1 extra, List.take_succ_cons]
-            simp only [scanQuoted, utfAscii hb, he, ↓reduceIte]
+            simp only [scanQuoted, utf8Length_ascii hb, he, ↓reduceIte]
         next hn =>
           split at h
           next he =>
@@ -267,7 +233,7 @@ private theorem scanSpec {q o : Nat} (hq : q < 128) (fuel pos : Nat) (bs : Bytes
                 split at h
                 · contradiction
                 next hl =>
-                  have hc := asciiOfUtf hu' hl
+                  have hc := ascii_of_utf8Length hu' hl
                   split at h
                   next ok =>
                     obtain ⟨k, hk, hr, replay⟩ := ih (pos + 2) cs (by omega) h
@@ -278,7 +244,7 @@ private theorem scanSpec {q o : Nat} (hq : q < 128) (fuel pos : Nat) (bs : Bytes
                     | succ f =>
                       rw [show k + 2 + 1 + extra = k + 1 + extra + 2 by omega,
                         List.take_succ_cons, List.take_succ_cons]
-                      simp only [scanQuoted, utfAscii hb, utfAscii hc, ite_eq_right hn, he, ok,
+                      simp only [scanQuoted, utf8Length_ascii hb, utf8Length_ascii hc, ite_eq_right hn, he, ok,
                         show ¬ (1 : Nat) > 1 by decide, ↓reduceIte]
                       exact replay extra f (by omega)
                   · contradiction
@@ -286,7 +252,7 @@ private theorem scanSpec {q o : Nat} (hq : q < 128) (fuel pos : Nat) (bs : Bytes
             split at h
             · contradiction
             next hl =>
-              have hb := asciiOfUtf hu hl
+              have hb := ascii_of_utf8Length hu hl
               split at h
               next ok =>
                 obtain ⟨k, hk, hr, replay⟩ := ih (pos + 1) bs (by omega) h
@@ -296,7 +262,7 @@ private theorem scanSpec {q o : Nat} (hq : q < 128) (fuel pos : Nat) (bs : Bytes
                 | zero => omega
                 | succ f =>
                   rw [Nat.add_right_comm (k + 1) 1 extra, List.take_succ_cons]
-                  simp only [scanQuoted, utfAscii hb, ite_eq_right hn, ite_eq_right he, ok,
+                  simp only [scanQuoted, utf8Length_ascii hb, ite_eq_right hn, ite_eq_right he, ok,
                     show ¬ (1 : Nat) > 1 by decide, ↓reduceIte]
                   exact replay extra f (by omega)
               · contradiction
@@ -524,7 +490,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
     by_cases hl : len > 1
     · rw [ite_eq_left hl]; exact True.intro
     rw [ite_eq_right hl]
-    have hb := asciiOfUtf hu hl
+    have hb := ascii_of_utf8Length hu hl
     have h1 : ¬ (1 : Nat) > 1 := by decide
     by_cases control : isControl b = true
     · rw [ite_eq_left control]; exact True.intro
@@ -561,7 +527,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
         apply tokenStep (hr.cons hb)
         have span : spanWhile isLowerCont (bs.take m) = m := spanTake _ _
         have hd : (bs.take m).drop m = [] := by simp
-        simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf, lower,
+        simp only [formAt, utf8Length_ascii hb, h1, control, noComment, nonspace, nonlf, lower,
           Bool.false_eq_true, ↓reduceIte, span, List.drop_succ_cons, hd, modeSuffix]
       | some k =>
         rw [List.drop_succ_cons] at hm
@@ -570,14 +536,14 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
         rw [Nat.add_right_comm m 1 k]
         apply tokenStep ((hr.append hs).cons hb)
         have span : spanWhile isLowerCont (bs.take (m + k)) = m := (spanSpec _ bs).2.2 k
-        simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf, lower,
+        simp only [formAt, utf8Length_ascii hb, h1, control, noComment, nonspace, nonlf, lower,
           Bool.false_eq_true, ↓reduceIte, span, List.drop_succ_cons, dropCut, he, Nat.add_right_comm m 1 k]
     rw [ite_eq_right notLower]
     by_cases notUpper : isUpperByte b = true
     · have upper := notUpper
       rw [ite_eq_left upper]
       apply tokenStep ((spanRun (p := isUpperCont) upperContAscii bs).cons hb)
-      simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
+      simp only [formAt, utf8Length_ascii hb, h1, control, noComment, nonspace, nonlf,
         notLower, upper, Bool.false_eq_true, ↓reduceIte, spanTake]
     rw [ite_eq_right notUpper]
     by_cases notLabel : (b == 64) = true
@@ -593,7 +559,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
           rw [List.take_succ_cons]
           have nc := noComment (spanWhile isLowerCont cs + 1)
           rw [List.take_succ_cons] at nc
-          simp only [formAt, utfAscii hb, h1, control, nc, nonspace, nonlf,
+          simp only [formAt, utf8Length_ascii hb, h1, control, nc, nonspace, nonlf,
             notLower, notUpper, label, hc, Bool.false_eq_true, ↓reduceIte, spanTake] <;> rfl
         · exact True.intro
     rw [ite_eq_right notLabel]
@@ -601,7 +567,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
     · have digit := notDigit
       rw [ite_eq_left digit]
       apply tokenStep ((numericSpec b bs).1.cons hb)
-      simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
+      simp only [formAt, utf8Length_ascii hb, h1, control, noComment, nonspace, nonlf,
         notLower, notUpper, notLabel, digit, Bool.false_eq_true, ↓reduceIte, (numericSpec b bs).2]
     rw [ite_eq_right notDigit]
     by_cases notNeg : (b == 45 && (bs.head?.map isDigitByte |>.getD false)) = true
@@ -617,7 +583,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
         apply tokenStep (((numericSpec c cs).1.cons (digitAscii hc)).cons hb)
         rw [List.take_succ_cons]
         simp only [List.head?_cons] at neg comment
-        simp only [formAt, utfAscii hb, h1, control, List.head?_cons, comment,
+        simp only [formAt, utf8Length_ascii hb, h1, control, List.head?_cons, comment,
           nonspace, nonlf, notLower, notUpper, notLabel, notDigit, neg,
           Bool.false_eq_true, ↓reduceIte, (numericSpec c cs).2] <;> rfl
     rw [ite_eq_right notNeg]
@@ -642,7 +608,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
       have hr : Run bs k := spanRun lowerAscii bs
       have span : spanWhile isLowerByte (bs.take k) = k := spanTake _ _
       apply tokenStep (hr.cons hb)
-      simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
+      simp only [formAt, utf8Length_ascii hb, h1, control, noComment, nonspace, nonlf,
         notLower, notUpper, notLabel, notDigit, noNeg, op, Bool.false_eq_true, ↓reduceIte, span]
     rw [ite_eq_right notOper]
     have noOp (k : Nat) (hk : b ≠ 45 ∨ 0 < k) :
@@ -671,7 +637,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
           have no := noOp (n + 1 + k) (.inr (by omega))
           have eq := replay k
           have span : spanWhile isWordByte ((bs.drop (n + 1)).take k) = k := spanTake _ _
-          simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
+          simp only [formAt, utf8Length_ascii hb, h1, control, noComment, nonspace, nonlf,
             notLower, notUpper, notLabel, notDigit, noNeg, no, quote, eq,
             Bool.false_eq_true, ↓reduceIte]
           rw [ite_eq_left chr, dropCut, span, width]
@@ -680,7 +646,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
           have no := noOp (n + 1) (.inr (by omega))
           have eq := replay 0
           simp only [Nat.add_zero] at eq
-          simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
+          simp only [formAt, utf8Length_ascii hb, h1, control, noComment, nonspace, nonlf,
             notLower, notUpper, notLabel, notDigit, noNeg, no, quote, eq, Bool.false_eq_true, ↓reduceIte]
           rw [ite_eq_right str] <;> rfl
     rw [ite_eq_right notQuote]
@@ -694,7 +660,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
       have no := noOp 1 (.inr (by decide))
       have he : (b :: bs.take 1).take 2 = (b :: bs).take 2 := by
         cases bs <;> rfl
-      simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
+      simp only [formAt, utf8Length_ascii hb, h1, control, noComment, nonspace, nonlf,
         notLower, notUpper, notLabel, notDigit, noNeg, no, notQuote,
         he, compound, Bool.false_eq_true, ↓reduceIte] <;> rfl
     · rw [ite_eq_right notCompound]
@@ -712,7 +678,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
         have nc := noComment 0
         have nn := noNeg 0
         have he : (b :: bs.take 0).take 2 = [b] := rfl
-        simp only [formAt, utfAscii hb, h1, control, nc, nonspace, nonlf,
+        simp only [formAt, utf8Length_ascii hb, h1, control, nc, nonspace, nonlf,
           notLower, notUpper, notLabel, notDigit, nn, no, notQuote, he,
           noCompound, notBang, single, Bool.false_eq_true, ↓reduceIte] <;> rfl
       · exact True.intro

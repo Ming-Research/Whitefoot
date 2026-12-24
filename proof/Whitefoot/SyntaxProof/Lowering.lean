@@ -21,11 +21,6 @@ theorem clean {p : Production} (hp : p ∈ grammar) :
     isProductionName p.name = true ∧ cleanRefs p.rhs = true := by
   simpa only [Bool.and_eq_true] using List.all_eq_true.mp cleanNames p hp
 
-theorem lookup_mem {m : String} {p : Production} (h : production? m = some p) :
-    p ∈ grammar ∧ p.name = m := by
-  unfold production? at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
-
 theorem find_prod {p : Production} : ∀ {ps : List Production},
     (ps.map Production.name).Nodup → p ∈ ps → ps.find? (·.name == p.name) = some p
   | [], _, hp => absurd hp List.not_mem_nil
@@ -53,16 +48,6 @@ An index outside the list cannot equal a member's index. In particular an
 unknown reference cannot be read as a rule's left side.
 -/
 
-theorem at_index {α : Type} [BEq α] [LawfulBEq α] {x : α} :
-    ∀ {l : List α}, x ∈ l → l[listIndex x l]? = some x
-  | [], h => absurd h List.not_mem_nil
-  | y :: ys, h => by
-    rw [listIndex]
-    by_cases he : (x == y) = true
-    · rw [ite_eq_left he, beq_iff_eq.mp he] <;> rfl
-    · rw [ite_eq_right he, List.getElem?_cons_succ]
-      exact at_index ((List.mem_cons.mp h).resolve_left (fun hxy => he (beq_iff_eq.mpr hxy)))
-
 theorem missing_index {α : Type} [BEq α] [LawfulBEq α] {x : α} :
     ∀ {l : List α}, x ∉ l → listIndex x l = l.length
   | [], _ => rfl
@@ -73,7 +58,7 @@ theorem missing_index {α : Type} [BEq α] [LawfulBEq α] {x : α} :
 
 theorem read_index {α : Type} [BEq α] [LawfulBEq α] {x : α} {l : List α}
     (h : listIndex x l < l.length) : l[listIndex x l]? = some x := by
-  apply at_index
+  apply getElem?_listIndex
   by_cases hm : x ∈ l
   · exact hm
   · rw [missing_index hm] at h
@@ -81,7 +66,7 @@ theorem read_index {α : Type} [BEq α] [LawfulBEq α] {x : α} {l : List α}
 
 theorem name_of_index {m n : String} (hm : m ∈ ntNames) (e : ntIndex m = ntIndex n) : m = n := by
   unfold ntIndex at e
-  have h := at_index hm
+  have h := getElem?_listIndex hm
   rw [e] at h
   exact Option.some.inj (h.symm.trans (read_index (List.getElem?_eq_some_iff.mp h).1))
 
@@ -90,10 +75,6 @@ theorem at_terminal {x : Terminal} (h : termIndex x < eofIndex) :
   have hx : grammarTerms[termIndex x]? = some x := read_index (x := x) (l := grammarTerms) h
   unfold termsArray
   rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, hx, Option.getD_some]
-
-theorem lhs_name {r : Rule} (hr : r ∈ bnf) : r.lhs ∈ ntNames := by
-  unfold ntNames
-  exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩)
 
 def idx : GramSym → ISym
   | .n m => .n (ntIndex m)
@@ -106,10 +87,6 @@ theorem indexed (r : Rule) : indexRule r = (ntIndex r.lhs, r.rhs.map idx) := by
   intro s _
   cases s <;> rfl
 
-theorem rule_index (i : Nat) : ruleAt i = (bnf.map indexRule)[i]?.getD (0, []) := by
-  unfold ruleAt iRules
-  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray]
-
 theorem in_range (i : Nat) : i < iRules.size ↔ i < (bnf.map indexRule).length := by
   rw [iRules, List.size_toArray]
 
@@ -117,13 +94,13 @@ theorem rule_at {i : Nat} (hi : i < iRules.size) : ∃ r ∈ bnf,
     ruleAt i = (ntIndex r.lhs, r.rhs.map idx) := by
   have h := (in_range i).mp hi
   obtain ⟨r, hr, e⟩ := List.mem_map.mp (List.getElem_mem h)
-  exact ⟨r, hr, by rw [rule_index, List.getElem?_eq_getElem h, Option.getD_some, ← e, indexed]⟩
+  exact ⟨r, hr, by rw [ruleAt_eq, List.getElem?_eq_getElem h, Option.getD_some, ← e, indexed]⟩
 
 theorem rule_has_index {r : Rule} (hr : r ∈ bnf) : ∃ i, i < iRules.size ∧
     ruleAt i = (ntIndex r.lhs, r.rhs.map idx) := by
   have hm : indexRule r ∈ bnf.map indexRule := List.mem_map.mpr ⟨r, hr, rfl⟩
   obtain ⟨i, h, e⟩ := List.mem_iff_getElem.mp hm
-  exact ⟨i, (in_range i).mpr h, by rw [rule_index, List.getElem?_eq_getElem h, Option.getD_some, e, indexed]⟩
+  exact ⟨i, (in_range i).mpr h, by rw [ruleAt_eq, List.getElem?_eq_getElem h, Option.getD_some, e, indexed]⟩
 
 /-- What a rule contributes to the flattened tree at its parent. -/
 def wrap (m : String) (ts : List Tree) : List Tree :=
@@ -132,7 +109,7 @@ def wrap (m : String) (ts : List Tree) : List Tree :=
 theorem flatten_rule {i : Nat} {m : String} (hm : m ∈ ntNames)
     (hi : (ruleAt i).1 = ntIndex m) (ks : List LTree) :
     (LTree.node i ks).flatten = wrap m (LTree.flattenList ks) := by
-  have h : ntNames[ntIndex m]? = some m := at_index hm
+  have h : ntNames[ntIndex m]? = some m := getElem?_listIndex hm
   have hname : ntArray.getD (ntIndex m) "" = m := by
     unfold ntArray
     rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, h, Option.getD_some]
@@ -191,7 +168,7 @@ theorem built_node {m : String} {ss : List GramSym} {ts : List Tree}
   obtain ⟨ks, hw, hs, rfl⟩ := hb
   obtain ⟨i, hi, he⟩ := rule_has_index hr
   have hl : (ruleAt i).1 = ntIndex m := by rw [he]
-  refine built_one (t := .node i ks) ?_ ?_ (flatten_rule (lhs_name hr) hl ks)
+  refine built_one (t := .node i ks) ?_ ?_ (flatten_rule (lhs_mem_ntNames hr) hl ks)
   · simp only [LTree.wf, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
     rw [he]
     exact ⟨⟨hi, hs⟩, hw⟩
@@ -257,7 +234,7 @@ theorem known_nt (m : String) : Known [.n m] := by
 
 theorem build_ref {m : String} {p : Production} {ts : List Tree}
     (hp : production? m = some p) (h : Builds p.rhs ts) : Built [.n m] [.node m ts] := by
-  obtain ⟨hm, rfl⟩ := lookup_mem hp
+  obtain ⟨hm, rfl⟩ := production?_mem hp
   obtain ⟨hr, ha⟩ := main_rule hm
   have hb := built_node hr (builds_here h p.name [] ha)
   rwa [wrap, ite_eq_left (clean hm).1] at hb
@@ -284,7 +261,7 @@ theorem build_shapes {e : Ebnf} {ts : List Tree} (h : Shapes e ts) : Builds e ts
     intro m q i ha
     simp only [fragment, lowerE] at ha ⊢
     have hx := ha.1 x List.mem_cons_self
-    have hi : termIndex x < eofIndex := (List.getElem?_eq_some_iff.mp (at_index hx)).1
+    have hi : termIndex x < eofIndex := (List.getElem?_eq_some_iff.mp (getElem?_listIndex hx)).1
     refine built_one (t := .leaf (termIndex x) tok) ?_ ?_ ?_
     · simp only [LTree.wf, Bool.and_eq_true, decide_eq_true_eq, at_terminal hi]
       exact ⟨hi, hs⟩
@@ -540,7 +517,7 @@ theorem read_tree (rules : SoundRules bnf) : ∀ (lt : LTree) (s : GramSym),
     obtain ⟨r, hr, hi⟩ := rule_at hw.1.1
     have hl : (ruleAt i).1 = ntIndex r.lhs := by rw [hi]
     simp only [LTree.sym, hl, idx, ISym.n.injEq] at hs
-    rw [← name_of_index (lhs_name hr) hs, flatten_rule (lhs_name hr) hl]
+    rw [← name_of_index (lhs_mem_ntNames hr) hs, flatten_rule (lhs_mem_ntNames hr) hl]
     apply rules r hr
     apply read_forest rules ks r.rhs hw.2
     rw [hw.1.2, hi]
@@ -754,7 +731,7 @@ theorem loweringExact : LoweringExact := by
   rintro ⟨lt, hw, hs, hf⟩
   have h := read_tree sound_bnf lt (.n m) hw hs
   rw [hf, Reads] at h
-  obtain ⟨hm, rfl⟩ := lookup_mem hp
+  obtain ⟨hm, rfl⟩ := production?_mem hp
   exact h.1 (clean hm).1
 
 end Kernel

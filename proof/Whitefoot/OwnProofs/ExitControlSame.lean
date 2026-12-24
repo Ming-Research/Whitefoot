@@ -20,11 +20,6 @@ open RootKept StoreSame
 variable {P : Type} {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
   {callers : List (Frame P)} {accs : List Access} {eff e : List Effect}
 
-theorem setStrand_store (m : Machine P) (st : Strand P) : (m.setStrand st).store = m.store := rfl
-
-theorem setCounts_store (m : Machine P) (o : StrandId) (k : Counts) :
-    (m.setCounts o k).store = m.store := rfl
-
 theorem goto_store {n : P} (h : applyControl env m1 st f callers (.goto n) accs eff = .next m₂ e) :
     m₂.store = m1.store := by
   simp only [applyControl] at h
@@ -38,7 +33,7 @@ theorem scopeExit_store {es : List Root} {rs : List (Place × (Owned → List Ob
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; first | rfl | simp only [setStrand_store, Machine.emit_store])
+    | (cases h; first | rfl | simp only [Machine.setStrand_store, Machine.emit_store])
 
 theorem join_store {n : P} (h : applyControl env m1 st f callers (.join n) accs eff = .next m₂ e) :
     m₂.store = m1.store := by
@@ -64,7 +59,7 @@ theorem atomicBegin_store {o : ObjId} {hd : Atomic} {n : P}
   · split at h
     · rename_i m' hb
       cases h
-      simp only [setStrand_store]
+      simp only [Machine.setStrand_store]
       exact StackOrder.begin_store hb
     · cases h
 
@@ -75,7 +70,7 @@ theorem atomicEnd_store {n : P}
   split at h
   · rename_i m' pend hc
     cases h
-    simp only [setStrand_store]
+    simp only [Machine.setStrand_store]
     exact StackOrder.complete_store _ hc
   · cases h
 
@@ -86,7 +81,7 @@ theorem call_same {entry resume : P} {args : List (String × Held)} {dests : Lis
     Same r m1.store m₂.store := by
   simp only [applyControl] at h
   cases h
-  simp only [setStrand_store, setCounts_store, Machine.emit_store]
+  simp only [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
   exact bindArgs_same _ _ _ hr
 
 /-- A start begins the started strand's first activation. -/
@@ -97,7 +92,7 @@ theorem start_same {entry n : P} {args : List (String × Held)} {dest : Option P
     Same r m1.store m₂.store := by
   simp only [applyControl] at h
   cases h
-  simp only [setStrand_store, setCounts_store, Machine.emit_store]
+  simp only [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
   exact bindArgs_same _ _ _ hr
 
 theorem create_ctl_same {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place}
@@ -109,7 +104,7 @@ theorem create_ctl_same {kind : ObjKind} {walk : Owned → List ObjId} {value : 
   split at h
   · rename_i m' hc
     cases h
-    simp only [setStrand_store, setCounts_store]
+    simp only [Machine.setStrand_store, Machine.setCounts_store]
     exact create_same hc new (by rw [Strand.reached_nil hred]; exact hp)
   · cases h
 
@@ -120,7 +115,7 @@ theorem share_ctl_same {o : ObjId} {dest : Place} {n : P} {r : Root}
   split at h
   · rename_i m' hc
     cases h
-    simp only [setStrand_store]
+    simp only [Machine.setStrand_store]
     exact share_same hc (by rw [Strand.reached_nil hred]; exact hp)
   · cases h
 
@@ -157,16 +152,16 @@ theorem ret_same {rs : List Owned} {r : Root}
     | (cases h; done)
     | (cases h
        refine Same.of_eq ?_
-       first | rfl | (simp only [setStrand_store, Machine.emit_store]; done))
+       first | rfl | (simp only [Machine.setStrand_store, Machine.emit_store]; done))
     | (rename_i hw
        cases h
-       simp only [setStrand_store]
+       simp only [Machine.setStrand_store]
        exact lifecycleWrite_same hw (.other fun eq => hact _ eq.symm))
     | (cases h
-       simp only [setStrand_store]
+       simp only [Machine.setStrand_store]
        exact drop_pairs_same ‹writePairs _ _ _ _ = .ok _› hact (pairs_ok hred hd))
     | (cases h
-       simp only [setStrand_store, Machine.lastReturn_store]
+       simp only [Machine.setStrand_store, Machine.lastReturn_store]
        split
        · exact Same.refl _ _
        · exact dropActivation_same _ _ hact)

@@ -138,7 +138,7 @@ private theorem shorter {b : Place} {es : List Place} {name : String} {write : B
         rw [ov_conc_fold, root, steps, List.foldl_append, ← ov_conc_fold q, hw,
           List.foldl_cons, ovStep_rowStep] at present
         change ts.foldl (ovStep tc val now) none = some v at present
-        rw [ov_none] at present
+        rw [ovStep_foldl_none] at present
         contradiction
   refine ⟨⟨cover.1.1, le⟩, ?_⟩
   have cut : (q.extend extra).take n = q.take n := by

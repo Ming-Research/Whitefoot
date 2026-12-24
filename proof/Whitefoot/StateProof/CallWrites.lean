@@ -60,24 +60,13 @@ theorem newInputs_mem {st T : State σ} {input : String → Option Held} {x : St
       exact ⟨n, hn, rfl, hh, _, _, _, _, hk, rfl⟩
     · cases h
 
-theorem lookup_some {β : Type} {x : String} {b : β} : ∀ {l : List (String × β)}, (x, b) ∈ l → ∃ c, l.lookup x = some c
-  | (y, d) :: l, h => by
-    rw [List.lookup_cons]
-    cases hb : x == y with
-    | true => exact ⟨d, rfl⟩
-    | false =>
-      rcases List.mem_cons.1 h with he | he
-      · cases he
-        simp at hb
-      · exact lookup_some he
-
 theorem newInputs_fresh {st T : State σ} {input : String → Option Held} :
     ∀ n ∈ st.nodes, (newInputs st T input).lookup n.name = none := by
   intro n hn
   cases hl : (newInputs st T input).lookup n.name with
   | none => rfl
   | some c =>
-    obtain ⟨_, _, _, h, _⟩ := newInputs_mem (mem_of_lookup _ hl)
+    obtain ⟨_, _, _, h, _⟩ := newInputs_mem (RelSubst.mem_of_lookup hl)
     rw [StateProof.has_of_mem hn] at h
     cases h
 
@@ -89,8 +78,8 @@ theorem newInputs_own {st T : State σ} (hT : WF T) (v : SValuation) {input : St
     refine List.mem_filterMap.2 ⟨n, hn, ?_⟩
     rw [hs, hk]
     rfl
-  obtain ⟨c, hc⟩ := lookup_some hm
-  obtain ⟨n', hn', hne, _, _, _, src', _, hk', hcc⟩ := newInputs_mem (mem_of_lookup _ hc)
+  obtain ⟨c, hc⟩ := Bounds.lookup_key hm
+  obtain ⟨n', hn', hne, _, _, _, src', _, hk', hcc⟩ := newInputs_mem (RelSubst.mem_of_lookup hc)
   have h1 := node?_of_mem hT.nodup hn'
   rw [hne, node?_of_mem hT.nodup hn] at h1
   cases h1
@@ -492,7 +481,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
         rw [h4, C.content _ hn, C.content _ (hvers r o hm)]
         exact h2
       obtain ⟨o, hroot, hafter0⟩ := I.ver t.src.root old hrv
-      have hm : (t.src.root, o) ∈ st.roots := mem_of_lookup _ hroot
+      have hm : (t.src.root, o) ∈ st.roots := RelSubst.mem_of_lookup hroot
       have hnewroot : RootAfter st S' info a a' u t.src.root o ver := by
           have hold : S.has old = true := has_of_tyOf hty
           obtain ⟨h1, h2⟩ := id hafter0
@@ -550,7 +539,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
             dsimp only at hrow
             rw [hg, Option.all_some] at hrow
             dsimp only at hrow
-            obtain ⟨⟨ws, r⟩, hgs, hrow⟩ := any_some hrow
+            obtain ⟨⟨ws, r⟩, hgs, hrow⟩ := any_witness hrow
             dsimp only at hrow
             rw [Bool.and_eq_true] at hrow
             have h3 := List.all_eq_true.1 hrow.2 (k, t) hx
@@ -560,7 +549,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
             rw [hw', Option.all_some, Bool.and_eq_true] at h3
             obtain ⟨hat, h3⟩ := h3
             have hat' : (windowPlaces params)[k]? = some z := of_decide_eq_true hat
-            obtain ⟨wk, hwk, hal⟩ := any_some h3
+            obtain ⟨wk, hwk, hal⟩ := any_witness h3
             unfold rowExecuted at hran
             rw [hop, Option.all_some, hgs, Option.all_some] at hran
             dsimp only at hran
@@ -630,8 +619,8 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
           exact ⟨o, hroot, hnewroot⟩
         · rw [hother r hr'] at hrn
           obtain ⟨o', hm', h2⟩ := I.ver r n hrn
-          exact ⟨o', hm', moved _ _ _ _ (has_of_isVer (I.inv.wf.rootsVer _ (mem_of_lookup _ hrn)))
-            (mem_of_lookup _ hm') h2 rfl rfl⟩
+          exact ⟨o', hm', moved _ _ _ _ (has_of_isVer (I.inv.wf.rootsVer _ (RelSubst.mem_of_lookup hrn)))
+            (RelSubst.mem_of_lookup hm') h2 rfl rfl⟩
 
 /-- What the writes leave of a root, in the form the windows keep. -/
 theorem became_after (laws : StateLaws σ) {st T : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u : SValuation}
@@ -662,7 +651,7 @@ theorem takes_written (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
   rw [hw] at hw'
   cases hw'
   obtain ⟨o, ho, _⟩ := Option.bind_eq_some_iff.1 hw
-  obtain ⟨c, K, _⟩ := root_capture laws hc hr R.same (mem_of_lookup _ ho)
+  obtain ⟨c, K, _⟩ := root_capture laws hc hr R.same (RelSubst.mem_of_lookup ho)
   obtain ⟨q, hq, hal⟩ := h3 z hz
   refine ⟨q, hq, takes_of (ownPaths_of (info := info) K) R.changed (K.stored _ _ _ hst) (K.after.symm.trans hp)
     ⟨e, he, t, ps, h1, h2, rfl, z, hz, hq⟩ hal⟩
@@ -721,7 +710,7 @@ theorem callWritesCovered : CallWritesCovered := by
       obtain ⟨o, hm, hty, hB⟩ := hreached.mem rv hrv
       exact ⟨o, hm, became_after laws hcu hr R C hm (hver _ _ hm) hty hB⟩, fun r n hrn => by
       obtain ⟨o, hm, hty, hB⟩ := hreached.ver r n hrn
-      exact ⟨o, hm, became_after laws hcu hr R C (mem_of_lookup _ hm) (hver _ _ (mem_of_lookup _ hm)) hty hB⟩⟩
+      exact ⟨o, hm, became_after laws hcu hr R C (RelSubst.mem_of_lookup hm) (hver _ _ (RelSubst.mem_of_lookup hm)) hty hB⟩⟩
   have hran : rowExecuted σ info.callee params result a.store a'.store = true := hret.2.2.2.2.2.2.2.2.1
   have hrow : rowAgrees σ st info u a a' params = true := by
     rw [rowAgrees_same he (Eq.trans (congrArg SValuation.place hu) rfl) (Eq.trans (congrArg SValuation.took hu) rfl)]

@@ -125,17 +125,12 @@ not has taken no step. -/
 def FreshSteps (a m : Machine P) : Prop :=
   ∀ t y, a.strand? t = none → m.strand? t = some y → y.steps = 0
 
-theorem strand?_of_strands {m n : Machine P} (e : n.strands = m.strands) (t : StrandId) :
-    n.strand? t = m.strand? t := by
-  unfold Machine.strand?
-  rw [e]
-
 theorem FreshSteps.refl (a : Machine P) : FreshSteps a a := fun _ _ ht hy => by
   rw [ht] at hy
   cases hy
 
 theorem FreshSteps.keep {a m n : Machine P} (h : FreshSteps a m) (e : n.strands = m.strands) :
-    FreshSteps a n := fun t y ht hy => h t y ht (by rw [← strand?_of_strands e t]; exact hy)
+    FreshSteps a n := fun t y ht hy => h t y ht (by rw [← strand?_congr e t]; exact hy)
 
 theorem FreshSteps.set {a m : Machine P} {s : StrandId} {x st : Strand P} (h : FreshSteps a m)
     (hx : a.strand? s = some x) (hid : st.id = s) : FreshSteps a (m.setStrand st) := by

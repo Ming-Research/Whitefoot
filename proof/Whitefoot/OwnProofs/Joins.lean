@@ -74,18 +74,11 @@ theorem read_new {α : Type} (xs : List α) (x : α) {j : Nat} (h : j < xs.lengt
     | zero => rfl
     | succ j => exact ih (Nat.lt_of_succ_lt_succ h)
 
-theorem filter_eq {α β : Type} {f g : α → Option β} (xs : List α)
-    (h : ∀ x ∈ xs, f x = g x) : xs.filterMap f = xs.filterMap g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.filterMap_cons, h x (by simp), ih (fun y hy => h y (by simp [hy]))]
-
 theorem input_step {j k : Nat} (h : j ≤ k) :
     input tc pr b extra (passStep tc pr b extra po k) j = input tc pr b extra po j := by
   unfold input incoming
   congr 1
-  apply filter_eq
+  apply WinFacts.filterMap_congr_mem
   intro i hi
   simp only [passStep, read_old _ _ (Nat.lt_of_lt_of_le (earlier hi) h)]
 
@@ -2640,5 +2633,33 @@ theorem edgeKeepsAgreement : EdgeKeepsAgreement := by
   simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
   have tr := Joins.edge_transfer hp hf hb hn he ho (Realized.ins_of_stateAt hb ha)
   exact tr.agrees (hp.outGood hj ho) hcarry hagree
+
+theorem RowEvent.accesses_append (xs ys : List RowEvent) :
+    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
+  simp only [RowEvent.accesses, List.filterMap_append]
+
+/-- A strand that redirects nothing reaches the place itself. -/
+theorem Strand.reached_nil {P : Type} {st : Strand P} (h : st.redirect = []) (p : Place) : st.reached p = p := by
+  unfold Strand.reached Strand.reach
+  split <;> rw [show st.redirect = [] from h] <;> rfl
+
+theorem Machine.emit_origins (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).origins = m.origins := by
+  unfold Machine.emit
+  split <;> rfl
+
+/-- A write's effect on the references leaves the live bindings. -/
+theorem writeEffect_live {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    (writeEffect c a p).live = a.live := by
+  unfold writeEffect
+  split
+  · rfl
+  · exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
+
+/-- Ending the references into a window leaves the live bindings. -/
+theorem endWindowRefs_live {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (w : Ty)
+    (k : Loc Ty → Loc Ty → Bool) : (endWindowRefs c a p w k).live = a.live := by
+  unfold endWindowRefs
+  exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
 
 end Kernel

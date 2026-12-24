@@ -112,7 +112,7 @@ theorem not_transfers_of_last {node : Node Ty} {e : Ev Ty}
   · rw [hnil] at hl
     simp at hl
   · rw [hl'] at hl steps
-    rw [Guards.dropLast_snoc] at steps
+    rw [List.dropLast_concat] at steps
     have hle : l = e := by simpa using hl
     subst hle
     unfold Node.transfers
@@ -173,23 +173,6 @@ theorem accessesMatch_partner {tc : TypeCells Ty} {val : Valuation} {entry : Sto
         exact ⟨x, List.mem_cons_self, now, hm⟩
       · obtain ⟨a', ha', now, hm⟩ := ih h.2 sa hsa
         exact ⟨a', List.mem_cons_of_mem _ ha', now, hm⟩
-
-/-- A copied target of an update has a primitive type. -/
-theorem land_update {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    (hg : resultsLandDead tc pr prog = true) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
-    (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
-    (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
-    {pre : List (Ev Ty)} {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    (h : node.evs = pre ++ [.update p f args ws]) (htc : targetConsumed (ctxAt tc (pr fn) b j) p = false) :
-    ∃ t, b.placeTy tc p = some t ∧ tc.primitive t = true := by
-  unfold resultsLandDead at hg
-  have hck := RowOwners.evs_check _ hg hb hj hi h
-  simp only [htc, Bool.false_or] at hck
-  cases hpt : b.placeTy tc p with
-  | none => simp [hpt] at hck
-  | some t =>
-    simp only [hpt, Option.map_some, Option.getD_some] at hck
-    exact ⟨t, rfl, hck⟩
 
 /-- No place a control writes after its row is at the root of an atomic statement's
 binding that holds a reference, which the row keeps. -/
@@ -272,7 +255,7 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
       have htc'' : targetConsumed (ctxAt R.tc (R.pr fn) b j) p = false := by
         rw [← hctx]
         exact htc'
-      obtain ⟨t, hpt, hprim⟩ := land_update hland body hn hi hsplit htc''
+      obtain ⟨t, hpt, hprim⟩ := RowOwners.land_update hland body hn hi hsplit htc''
       have hpt' : c.body.placeTy c.tc p = some t := by
         rw [hcb, hctc]
         exact hpt

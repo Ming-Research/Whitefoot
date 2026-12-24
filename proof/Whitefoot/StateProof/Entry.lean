@@ -119,21 +119,6 @@ theorem two_le_length {α : Type} {a b : α} : ∀ {l : List α}, a ∈ l → b 
   | [c], ha, hb, hne => absurd ((List.mem_singleton.1 ha).trans (List.mem_singleton.1 hb).symm) hne
   | _ :: _ :: _, _, _, _ => by simp
 
-theorem lookup_of_unique {β : Type} {k : String} {b : β} :
-    ∀ (l : List (String × β)), (k, b) ∈ l → (∀ e ∈ l, e.1 = k → e.2 = b) → l.lookup k = some b
-  | [], h, _ => by simp at h
-  | (k', b') :: l, h, hu => by
-    rw [List.lookup_cons]
-    cases hk : k == k' with
-    | true =>
-      have hb : b' = b := hu (k', b') List.mem_cons_self (beq_iff_eq.1 hk).symm
-      rw [hb]
-    | false =>
-      rcases List.mem_cons.1 h with h | h
-      · rw [(Prod.mk.inj h).1] at hk
-        simp at hk
-      · exact lookup_of_unique l h (fun e he => hu e (List.mem_cons_of_mem _ he))
-
 /-! ## Coverage as facts are added -/
 
 /-- A rewritten clause comes from a scoped one. -/
@@ -770,7 +755,7 @@ theorem entryRoots_apart {sig : EntrySig σ} (hf : sig.formed = true) (xs : List
     rw [hl] at hx
     simp at hx
   | some r =>
-    have hm := mem_of_lookup _ hl
+    have hm := RelSubst.mem_of_lookup hl
     rw [sh.names] at hm
     obtain ⟨p, hp, hpx⟩ := List.mem_map.1 hm
     have hxp : p.1 = x := (Prod.mk.inj hpx).1
@@ -793,7 +778,7 @@ theorem entryRoots_root_mem_ref {sig : EntrySig σ} (hf : sig.formed = true) {x 
 theorem entryRoots_rootVer {sig : EntrySig σ} (hf : sig.formed = true) :
     ∀ r ver, (entryRoots σ sig).rootVer r = some ver →
       ver = entryVerName r ∧ (entryRoots σ sig).isVer ver = true :=
-  fun _ _ h => entryRoots_root_mem hf (mem_of_lookup _ h)
+  fun _ _ h => entryRoots_root_mem hf (RelSubst.mem_of_lookup h)
 
 theorem entryRoots_names_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
     {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (entryRoots σ sig).names.lookup x = some x := by
@@ -1682,7 +1667,7 @@ theorem entryRoots_root_content {sig : EntrySig σ} {a : ArrivalAt σ} (ha : Ent
 /-- A name the entry's roots give a root is a parameter, its own root. -/
 theorem entryRoots_names_mem {sig : EntrySig σ} (hf : sig.formed = true) {x r : String}
     (h : (entryRoots σ sig).names.lookup x = some r) : r = x ∧ ∃ ty b, (x, ty, b) ∈ sig.params := by
-  have hm := mem_of_lookup _ h
+  have hm := RelSubst.mem_of_lookup h
   rw [(entryRoots_shape hf).names] at hm
   obtain ⟨⟨x', ty, b⟩, hp, hpe⟩ := List.mem_map.1 hm
   obtain ⟨h1, h2⟩ := Prod.mk.inj hpe
@@ -1782,7 +1767,7 @@ theorem entryRoots_frame {sig : EntrySig σ} {a : ArrivalAt σ}
       | none => rfl
       | some r =>
         exfalso
-        have hm := mem_of_lookup _ hl'
+        have hm := RelSubst.mem_of_lookup hl'
         rw [sh.names] at hm
         obtain ⟨q, hq, hqe⟩ := List.mem_map.1 hm
         exact hy ⟨q, List.mem_reverse.1 hq, (Prod.mk.inj hqe).1⟩

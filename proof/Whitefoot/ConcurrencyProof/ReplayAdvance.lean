@@ -62,14 +62,14 @@ theorem owedStrands {m n : Machine P} {st : Strand P} {p : Pending} {e : List Ef
 theorem foundAt {m n : Machine P} {s : StrandId} {old new : Strand P} (e : List Effect)
     (h : n.strands = setL m.strands new) (look : m.strand? s = some old) (same : new.id = old.id) :
     (commit n e).strand? s = some new :=
-  ReplaySteps.found look (same.trans (ReplaySteps.foundId look)) h
+  ReplaySteps.found look (same.trans (Lineage.foundId look)) h
 
 /-- The record a row's control sets, found after its commit. -/
 theorem foundRow {x n : Machine P} {s id : StrandId} {old new : Strand P} {store : Store}
     {evs : List RowEvent} (e : List Effect)
     (h : n.strands = setL (ReplaySteps.rowMachine x id store evs).strands new)
     (look : x.strand? s = some old) (same : new.id = old.id) : (commit n e).strand? s = some new :=
-  foundAt e h ((ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands x id store evs) s).trans look)
+  foundAt e h ((strand?_congr (ReplaySteps.rowMachine_strands x id store evs) s).trans look)
     same
 
 /-- A row keeps the activations. -/
@@ -120,37 +120,6 @@ theorem recordAt
   rw [← same]
   exact rec₀
 
-/-- The objects the starter's statement holds live along its run from `q`. -/
-theorem starterHeld (held : SoloHeldObjectsLive)
-    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
-    {w : Machine P} {inside : Machine P → Prop} (path : StepsAlone c env.solo b.starter.id inside q w)
-    {s : Strand P} (look : w.strand? b.starter.id = some s) (active : s.completed = false) :
-    ∀ o ∈ s.reach.holding, ∃ ob, w.obj? o = some ob ∧ ob.live = true := by
-  obtain ⟨birth, _⟩ := ReplayControl.starterBirth given
-  have lookY : w.strand? y = some s := by
-    rw [← given.paused.id]
-    exact look
-  exact held C P Q c env J V den T m given.facts given.ready.live y k start birth w
-    (ReplayControl.starterPath given path) s lookY active
-
-/-- The objects the child reaches through its starter's statement live along
-its run from varied copies, whose objects are its actual run's. -/
-theorem childHeld (held : SoloHeldObjectsLive)
-    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
-    {u : Machine P} (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u)
-    {t : Strand P} (look : u.strand? z = some t) (active : t.completed = false) :
-    ∀ o ∈ t.reach.holding, ∃ ob, u.obj? o = some ob ∧ ob.live = true := by
-  obtain ⟨key, birth, _, starts⟩ := ReplaySides.childBirth given
-  obtain ⟨u₀, path₀, strand₀, _, _, objects₀, _⟩ :=
-    ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal begun
-  intro o ho
-  obtain ⟨ob, hob, hl⟩ := held C P Q c env J V den T m given.facts given.ready.live z key b.start birth
-    u₀ path₀ t (strand₀.trans look) active o ho
-  refine ⟨ob, ?_, hl⟩
-  unfold Machine.obj? at hob ⊢
-  rw [← objects₀]
-  exact hob
-
 /-- The starter's redirects are those of the site's starter. -/
 theorem starterRedirect
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
@@ -162,7 +131,7 @@ theorem starterRedirect
   have same : s.redirect = current.redirect := by
     have h := congrArg Strand.redirect hs
     exact h
-  rw [same, ← ReplayPlaces.redirectOf current, given.input.running.2.2.2.2]
+  rw [same, ← Lineage.reachRedirect current, given.input.running.2.2.2.2]
 
 /-! ## A step the child owes -/
 
@@ -419,7 +388,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
   obtain ⟨_, rows, names⟩ := ReplayControl.starterRows given pathQ₁
   obtain ⟨now, _, _, notEnd⟩ := rows s₁ f (fs ++ rest) store' evs' ctl lookY modeS idle framesS row'
   have plainCtl : ctl.outsideCopies = true :=
-    ReplayPlaces.checkedControl (names s₁ f (fs ++ rest) store' evs' ctl lookY modeS idle framesS row')
+    ReplaySteps.checkedControl (names s₁ f (fs ++ rest) store' evs' ctl lookY modeS idle framesS row')
   have pathW : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) w w' :=
     path₁.trans (.step _ _ _ inside₁ stepW (.refl _))
   obtain ⟨m₂', e', ctlStepS, rfl⟩ := ReplaySteps.rowNextOf stepW look₁ idle modeS framesS row'
@@ -483,7 +452,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
       have named : ({ t with steps := t.steps + 1 } : Strand P).id.isEmpty = false := by
         show t.id.isEmpty = false
-        rw [ReplaySteps.foundId look, starts.2.2.2.2.1]
+        rw [Lineage.foundId look, starts.2.2.2.2.1]
         simp
       obtain ⟨⟨res, strandsU⟩, countsU, actsU⟩ := ReplayEffects.ret_last ctlStep crec.member named
       obtain ⟨childless, strandsW, countsW, actsW⟩ :=
@@ -539,7 +508,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
           rw [hfr, List.mem_singleton] at hf₀
           have eqf : a = f.act := eqa.symm.trans (congrArg Frame.act hf₀)
           have first := toFirst eqf
-          have idZ : t.id = z := ReplaySteps.foundId look
+          have idZ : t.id = z := Lineage.foundId look
           rw [eqf, first]
           show (t.id, 0) = (z, 0)
           rw [idZ]
@@ -576,8 +545,8 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       by
         have h := congrArg Strand.completed hs₀
         exact h.trans given.input.running.2.2.2.1
-    have liveU := childHeld held given (ReplayControl.snoc pos.begun trivial step) lookX active
-    have liveW := starterHeld held given pathQ' lookS' activeS
+    have liveU := ReplaySides.childHeld held given (ReplayControl.snoc pos.begun trivial step) lookX active
+    have liveW := ReplayControl.starterHeld held given pathQ' lookS' activeS
     obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
     have apart := JoinProtection.starterRedirectsApart given.facts given.ready.live
       given.ready.wait.launch starts

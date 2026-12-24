@@ -44,11 +44,11 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   intro C P Ty _ _ R m m' s st f callers store evs entry args dests resume hfrom hp hm hfr hres ended
   suffices all : R.AllShare m' from all ended
   have reach := hfrom.1
-  have live := live_of hfrom
+  have live := Realized.StepFrom.live hfrom
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
-  have run := running_of hfrom hp hm hfr
-  have sid := ExitOthers.strand_id hs
+  have run := Realized.StepFrom.running hfrom hp hm hfr
+  have sid := Lineage.foundId hs
   have reached : R.Reached m' :=
     ⟨reach.1, reach.2.1, Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1, reach.2.2.2⟩
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
@@ -96,7 +96,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have unread : ∀ r, (∀ x, r ≠ .binding A x) → (commit m1 e).store.root? r = store.root? r := by
     intro r free
     rw [stored]
-    exact bindArgs_other _ _ _ _ free
+    exact PlaceFrame.bind_root _ _ _ _ free
   have above : ∀ r, ExitFacts.accessible f.act r → ∀ x, r ≠ .binding A x := by
     intro r acc x eq
     subst eq
@@ -191,7 +191,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
       obtain ⟨y, hy, name⟩ := List.mem_map.mp mem
       have no := plain y hy
       rw [name] at no
-      have yes : (tempName "arg" i).startsWith "$arg" = true := Creation.argument_name i
+      have yes : (tempName "arg" i).startsWith "$arg" = true := SelfTransfer.TransferRow.arg_name i
       rw [yes] at no
       cases no
     refine Idle.prepared fun i held root => ?_

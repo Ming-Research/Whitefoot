@@ -320,13 +320,6 @@ theorem one_of_descriptor_fit {tc : TypeCells Ty} {store : Store} {holes : List 
       simp [selFitsExcept, he] at h
 
 omit [DecidableEq Ty] in
-private theorem select_none (tc : TypeCells Ty) (v : Valuation) (s : Store) (rest : List (StepR Ty)) :
-    rest.foldl (ovStep tc v s) none = none := by
-  induction rest with
-  | nil => rfl
-  | cons _ _ ih => exact ih
-
-omit [DecidableEq Ty] in
 /-- Successful resolution through a reference reads the same captured
 target as the leading referent step of `concretize`. On a non-reference
 value `selStep` can keep the place while `resolvePlace` fails. -/
@@ -349,11 +342,11 @@ theorem concretize_of_resolvePlace {tc : TypeCells Ty} {b : Body Ty} {v : Valuat
         cases hv : s.root? (.binding act x) with
         | none =>
           rw [hv] at h
-          cases (select_none tc v s rest).symm.trans h
+          cases (ovStep_foldl_none rest).symm.trans h
         | some held =>
           rw [hv] at h
           cases held with
-          | owned => cases (select_none tc v s rest).symm.trans h
+          | owned => cases (ovStep_foldl_none rest).symm.trans h
           | ref | range => exact h
       · exact h
 
@@ -571,5 +564,10 @@ theorem noReferenceInValues : NoReferenceInValues := by
       exact ⟨x, he⟩
 
 end
+
+theorem foldl_bind_none (f : Sel → StepR Ty → Option Sel) :
+    ∀ steps : List (StepR Ty), steps.foldl (fun acc s => acc.bind fun x => f x s) none = none
+  | [] => rfl
+  | _ :: rest => foldl_bind_none f rest
 
 end Kernel

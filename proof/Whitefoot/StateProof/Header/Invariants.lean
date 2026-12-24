@@ -441,7 +441,7 @@ theorem point_none {st : State σ} {a : ArrivalAt σ} {v : SValuation} {y : Stri
 
 theorem root_typed {st : State σ} (w : WF st) {r ver : String} (hv : st.rootVer r = some ver) :
     ∃ ty, st.tyOf ver = some ty := by
-  obtain ⟨n, _, hn, _⟩ := isVer_iff.1 (w.rootsVer (r, ver) (mem_of_lookup _ hv))
+  obtain ⟨n, _, hn, _⟩ := isVer_iff.1 (w.rootsVer (r, ver) (RelSubst.mem_of_lookup hv))
   exact ⟨_, tyOf_of_node? hn⟩
 
 /-- A name apart from the constants whose root has a version is none. -/
@@ -652,7 +652,7 @@ theorem inputBatch {derives : State σ → Obligation → Bool} {entering : Stat
         (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, ht⟩)))
     · refine sameReads_withBinder (n2 input hst).2 (fun r ev ty h1 h2 => ?_) fun b rl ru vl vu tl hc' cok => ?_
       · obtain ⟨ver, t1, t2, h3, h4, h5, h6⟩ :=
-          (HeaderSummary.headerFormed_of hf).incoming input hst r ev (mem_of_lookup _ h1)
+          (HeaderSummary.headerFormed_of hf).incoming input hst r ev (RelSubst.mem_of_lookup h1)
         obtain rfl := Option.some.inj (h2.symm.trans h4)
         exact ⟨ver, h3, by rw [hl.same_ty _ _ h6]; exact h5⟩
       · obtain ⟨p, q, hp, hq, hpq⟩ := hb b hc'

@@ -15,7 +15,7 @@ keep that property, because it is one `InputExpand` carries (`fns_carried`). -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef Site WTok TyW)
-open InputInventory (flatMap_congr')
+open InputInventory (EntryChange.flatMap_agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 variable {u0 : Modules.BoundUnit}
@@ -170,7 +170,7 @@ theorem formalSlots_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
       (formalSlots sc ts cs fs).map fun x => (onto (read p m).program x.1, x.2) := by
   unfold formalSlots
   rw [onto_d, List.map_flatMap]
-  refine flatMap_congr' fun g hg => ?_
+  refine EntryChange.flatMap_agree fun g hg => ?_
   by_cases hk : (g.kind == "fn") = true
   · simp only [ite_eq_left hk, List.map_cons, List.map_nil]
   · simp only [ite_eq_right hk]
@@ -685,7 +685,7 @@ theorem refineArguments_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : K
         run'_congr (F [] sc h hQ hP pt site (w.length + 1) [t] raws memo facts.1).1
       simp only [resolvedArgument, same]
     rw [full]
-    refine InputTyping.filterMap_congr_mem fun x hx => ?_
+    refine LayoutReports.filterMap_agree fun x hx => ?_
     obtain ⟨⟨ps1, actual⟩, hz, hf⟩ := List.mem_filterMap.mp (List.of_mem_zip hx).2
     have hm : actual ∈ expanded := (List.of_mem_zip hz).2
     have ey : actual = x.2 := by cases ps1 <;> simp at hf <;> exact hf
@@ -811,7 +811,7 @@ theorem rawArgsOf_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 
     rawArgsOf (onto (read p m).program sc) ((read p m).inventory pr l3) sc.d =
       rawArgsOf sc (Inventory.ofProgram pr l3 p) sc.d := by
   unfold rawArgsOf
-  refine append_eq (flatMap_congr' fun x hx => ?_) (flatMap_congr' fun y hy => ?_)
+  refine append_eq (EntryChange.flatMap_agree fun x hx => ?_) (EntryChange.flatMap_agree fun y hy => ?_)
   · obtain ⟨ordinal, pt, site, q, k, a, rest⟩ := x
     have hx' := (List.of_mem_zip hx).2
     dsimp only
@@ -923,13 +923,13 @@ theorem entryFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
           | none => simp only [Option.map_none]
           | some isc =>
             have kb := Reached.kept h.prog reach hs
-            have bsd : isc.d = i := scope_binding hs
+            have bsd : isc.d = i := BindingProjection.scopeOf_decl hs
             simp only [Option.map_some]
             cases happ : (expandArgs sc none sc.d.site args).1 with
             | none => simp only
             | some app =>
               dsimp only
-              refine InputTyping.filterMap_congr_mem fun e he => ?_
+              refine LayoutReports.filterMap_agree fun e he => ?_
               exact entryOne_onto P h kb bsd app he
         | _ => simp only
 

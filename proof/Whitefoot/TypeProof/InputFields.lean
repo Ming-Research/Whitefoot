@@ -63,7 +63,7 @@ theorem destr_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
     (hk : st.kind = .letDestr q bare bs rest src moved) :
     DestrReads (key p m) (NameScope.of pr l3 (read p m).program n f d) (NameScope.of pr l3 p n f d)
       (some i) q st.site := by
-  have hd := (decls_file (retained_decls h)).2
+  have hd := (mem_moduleDecls (retained_decl h)).2
   have all := C.source.paths f d hd
   simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at all
   have stmt := List.all_eq_true.mp all.2.2.2.2.2.2.2.2 st (List.of_mem_zip hs).2

@@ -20,9 +20,6 @@ open PartTypes (header_types)
 /-- Every type parameter a type names is below `n`. -/
 def ParamsBelow (n : Nat) (t : Ty) : Prop := ∀ i ∈ t.paramsIn, i < n
 
-theorem paramsInList_eq (ts : List Ty) : Ty.paramsInList ts = ts.flatMap Ty.paramsIn := by
-  induction ts <;> simp [Ty.paramsInList, *]
-
 theorem head_params {l : List Ty} {i : Nat} (h : i ∈ (l.headD .unit).paramsIn) :
     ∃ t ∈ l, i ∈ t.paramsIn := by
   cases l with
@@ -205,7 +202,7 @@ theorem params_strip (t : Ty) : (strip t).paramsIn = t.paramsIn := by
   induction t using tyInduction with
   | named d ts cs fs ih =>
     rw [strip_named, Ty.paramsIn, Ty.paramsIn, paramsInList_eq, paramsInList_eq, List.flatMap_map]
-    exact InputInventory.flatMap_congr' ih
+    exact EntryChange.flatMap_agree ih
   | run b t ih => rw [strip_run, Ty.paramsIn, Ty.paramsIn, ih]
   | _ => simp only [strip]
 
@@ -279,20 +276,6 @@ theorem nominalsFrom_mem {ms : List ModId} {decls : ModId → List (FileId × De
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp h
   exact ⟨List.mem_eraseDups.mp hn, (List.mem_filter.mp hy).1⟩
 
-private theorem lookup_some {l : List (FileId × Modules.RecordView)} {x : FileId} {r : Modules.RecordView}
-    (h : l.lookup x = some r) : (x, r) ∈ l := by
-  induction l with
-  | nil => cases h
-  | cons y ys ih =>
-    obtain ⟨a, b⟩ := y
-    simp only [List.lookup] at h
-    split at h
-    · rename_i hb
-      cases h
-      rw [eq_of_beq hb]
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih h)
-
 variable {p : Modules.Program}
 
 /-- A declaration of a record of a module's input is one of the program's. -/
@@ -305,7 +288,7 @@ theorem read_view_decls (hs : SourceFormat p) (m : ModId) (x : FileId) {d : Decl
     first | cases h | simp at h
   | some r =>
     rw [e] at h
-    have hit : hit p x = some r := entries_hit p m (x, r) (lookup_some e)
+    have hit : hit p x = some r := entries_hit p m (x, r) (FullArguments.stored e)
     rw [hit_eq hs] at hit
     rw [hit]
     exact h
@@ -314,7 +297,7 @@ theorem whole_params {pr : Modules.Params} {l3 : L3Params} (hs : SourceFormat p)
     FieldParams (Inventory.ofProgram pr l3 p) :=
   fieldParams_ofNominals hs.shape fun x hx => by
     have hx' : x ∈ nominalsFrom p.unitModules (moduleDecls p) := hx
-    exact (decls_file (nominalsFrom_mem hx').2).2
+    exact (mem_moduleDecls (nominalsFrom_mem hx').2).2
 
 theorem input_params {pr : Modules.Params} {l3 : L3Params} (hs : SourceFormat p) (m : ModId) :
     FieldParams ((read p m).inventory pr l3) :=
@@ -324,7 +307,7 @@ theorem input_params {pr : Modules.Params} {l3 : L3Params} (hs : SourceFormat p)
     have hd := (nominalsFrom_mem hx).2
     dsimp only at hd
     split at hd
-    · exact (decls_file hd).2
+    · exact (mem_moduleDecls hd).2
     · obtain ⟨d', hd', e⟩ := List.mem_map.mp hd
       cases e
       exact hd'

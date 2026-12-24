@@ -762,7 +762,7 @@ theorem version_read (hl : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v :
     (hu : readContent σ (evalAll σ v st) st.tyOf ver (path.canonical st.canon) = some (.owned u)) :
     ownedAt a.store q = some u := by
   obtain ⟨_, hpl, _, hroots, _⟩ := hc
-  obtain ⟨p0, hp0, hag⟩ := hroots (root, ver) (mem_of_lookup _ hv)
+  obtain ⟨p0, hp0, hag⟩ := hroots (root, ver) (RelSubst.mem_of_lookup hv)
   dsimp only at hp0 hag
   have hpv : v.place root = some p0 := by
     rw [hpl]
@@ -801,7 +801,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
     (hn : n ∈ T.nodes) (hk : n.kind = .val (.slot ver (st.rangeSource root ref) (path.canonical st.canon)))
     (hu : contentIn (evalAll σ v T) n.name = some (.owned u)) : ownedAt a.store q = some u := by
   obtain ⟨_, hpl, _, hroots, _⟩ := hc
-  obtain ⟨p0, hp0, hag⟩ := hroots (root, ver) (mem_of_lookup _ hv)
+  obtain ⟨p0, hp0, hag⟩ := hroots (root, ver) (RelSubst.mem_of_lookup hv)
   dsimp only at hp0 hag
   have hpv : v.place root = some p0 := by
     rw [hpl]
@@ -1585,7 +1585,7 @@ theorem constant_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State 
     · cases hd : st.known.lookup (State.constRootName k) with
       | none => rfl
       | some d =>
-        have h1 := (wf_known hw _ (mem_of_lookup _ hd)).1
+        have h1 := (wf_known hw _ (RelSubst.mem_of_lookup hd)).1
         have h2 : st.has (entryVerName (State.constRootName k)) = true := by
           unfold State.isVer at h1
           unfold State.has

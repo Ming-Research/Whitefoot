@@ -283,11 +283,7 @@ theorem simple_chain {start : Ty} {y : Ty} {ys : List Ty} (chain : Chain inv t y
         · exact hu e.symm
         · exact fresh hs
 
-theorem ty_beq_self : (t : Ty) → t.beq t = true := same_type
-
-theorem ty_beqList_self : (ts : List Ty) → Ty.beqList ts ts = true := same_types
-
-theorem ty_beq_refl (t : Ty) : (t == t) = true := ty_beq_self t
+theorem ty_beq_refl (t : Ty) : (t == t) = true := same_type t
 
 /-- A simple chain that returns to `start`, avoiding the path so far, is
 found by the walk of `layoutCycles` within its length. -/

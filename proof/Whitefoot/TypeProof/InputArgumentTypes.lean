@@ -12,7 +12,7 @@ read is one the declaration's record covers. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef Site WTok)
-open InputInventory (flatMap_congr')
+open InputInventory (EntryChange.flatMap_agree)
 open InputTyping (Reads CallReads CalleeOK)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
@@ -99,7 +99,7 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
     exact P.reads ret
   unfold initializerArgumentFaults
   dsimp only
-  apply flatMap_congr'
+  apply EntryChange.flatMap_agree
   intro c hc
   have CR := init_reads P h hc
   have bareAgree := argumentKinds_onto P.L fmt sp h none c.site (init_cov fmt h hc)
@@ -194,7 +194,7 @@ theorem judges_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
     (cov : ∀ x ∈ items, ∀ t ∈ x.2.1, TokCov sc.f (p.view sc.f) t) :
     items.flatMap (judge8 (onto (read p m).program sc) ((read p m).inventory pr l3) position) =
       items.flatMap (judge8 sc (Inventory.ofProgram pr l3 p) position) :=
-  flatMap_congr' fun x hx => by
+  EntryChange.flatMap_agree fun x hx => by
     obtain ⟨pt, w, s⟩ := x
     exact judge8_onto P h position (cov _ hx)
 
@@ -212,7 +212,7 @@ theorem signatureType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
     exact P.reads ret
   have shapes : argumentShapes (onto (read p m).program sc) parent w = argumentShapes sc parent w := by
     unfold argumentShapes
-    exact InputTyping.filterMap_congr_mem fun j _ => by
+    exact LayoutReports.filterMap_agree fun j _ => by
       rw [args_onto P.L P.C.source h none parent false 1 fun t ht => cov t (List.mem_of_mem_drop ht)]
   generalize (read p m).inventory pr l3 = ia at R ⊢
   generalize Inventory.ofProgram pr l3 p = ib at R ⊢
@@ -303,7 +303,7 @@ theorem checked8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p
     checked8 (onto (read p m).program sc) ((read p m).inventory pr l3) cs rs formals =
       checked8 sc (Inventory.ofProgram pr l3 p) cs rs formals := by
   unfold checked8
-  refine ModuleTables.foldl_congr _ fun acc x hx => ?_
+  refine PartTypes.foldl_congr_mem _ _ fun acc x hx => ?_
   obtain ⟨i, g⟩ := x
   exact constType8Faults_onto P h _ _ (cov g (List.of_mem_zip hx).2) acc
 
@@ -357,7 +357,7 @@ theorem rawJudge_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p
       rawJudge sc (Inventory.ofProgram pr l3 p) tokens := by
   have fmt := P.C.source
   unfold rawJudge
-  refine flatMap_congr' fun x hx => ?_
+  refine EntryChange.flatMap_agree fun x hx => ?_
   obtain ⟨pt, site, q, k, a, rest⟩ := x
   have restcov := raw_rest_cov fmt h (sub _ hx)
   dsimp only
@@ -401,7 +401,7 @@ theorem sigFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 
   have fmt := P.C.source
   unfold sigFaults
   rw [onto_d]
-  refine flatMap_congr' fun x hx => ?_
+  refine EntryChange.flatMap_agree fun x hx => ?_
   obtain ⟨i, site, par, isResult⟩ := x
   obtain ⟨s, mem⟩ := signature_root_item (List.of_mem_zip hx).2
   dsimp only

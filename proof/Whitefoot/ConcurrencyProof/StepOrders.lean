@@ -84,7 +84,7 @@ theorem handleEnds {s : StrandId} (reach : Reaches c env (Machine.start c) m)
     (stepEvents m (commit b es)).countP (fun e => e.kind == .handleEnd o) = es.count (.handleEnd o) := by
   have hr := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   obtain ⟨new, tr, each⟩ := orderedEvents (strandTally hr raw)
-  rw [stepEvents_append (n := commit b es) tr]
+  rw [ObjectPlaces.newEvents (n := commit b es) tr]
   exact (each (.handleEnd o) (by simp)).1
 
 /-- An ordered event a step makes, of any source but the host's termination,
@@ -96,7 +96,7 @@ theorem orderedOrigins {s : StepSource} (reach : Reaches c env (Machine.start c)
   have hr := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   obtain ⟨b, es, rfl, t, _⟩ := stepTally hr step no
   obtain ⟨new, tr, each⟩ := orderedEvents t
-  rw [stepEvents_append (n := commit b es) tr] at he
+  rw [ObjectPlaces.newEvents (n := commit b es) tr] at he
   exact (each x hx).2 e he q
 
 /-! ## The counts and the trace -/

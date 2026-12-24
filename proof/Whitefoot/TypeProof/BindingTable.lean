@@ -411,4 +411,38 @@ theorem binding_ok {xs : List TArg} (hit : stable sc ⟨u, v⟩ = some xs) :
   obtain ⟨m, done, _⟩ := complete (FullArguments.bound sc.p) sc u v (empty sc) ok
   exact ⟨m, done⟩
 
+/-- The scope `scopeOf` gives reads the declaration it was asked for. -/
+theorem scopeOf_decl {sc src : NameScope} {r : DeclRef} {b : DeclView} (h : scopeOf sc r b = some src) :
+    src.d = b := by
+  obtain ⟨⟨k0, g0⟩, _, e⟩ := Option.map_eq_some_iff.mp h
+  subst e
+  rfl
+
+/-- An indexed entry's value is one of the list's. -/
+theorem mem_of_indexed {α : Type} {xs : List α} {k : Nat} {a : α} (h : (k, a) ∈ Modules.indexed xs) :
+    a ∈ xs :=
+  (List.of_mem_zip h).2
+
+/-- Every list of a complete option list stands as a success among the
+results it collects. -/
+theorem mapM_toOption {ε α : Type} : ∀ {rs : List (Except ε α)} {gs : List α},
+    rs.mapM Except.toOption = some gs → ∀ g ∈ gs, Except.ok g ∈ rs
+  | [], gs, h, g, hg => by
+    rw [List.mapM_nil] at h
+    cases h
+    cases hg
+  | r :: rs, gs, h, g, hg => by
+    rw [List.mapM_cons] at h
+    cases r with
+    | error e => first | cases h | simp [Except.toOption] at h
+    | ok a =>
+      cases hr : rs.mapM Except.toOption with
+      | none => rw [hr] at h; first | cases h | simp [Except.toOption] at h
+      | some bs =>
+        rw [hr] at h
+        cases h
+        rcases List.mem_cons.mp hg with rfl | hg
+        · exact List.mem_cons_self
+        · exact List.mem_cons_of_mem _ (mapM_toOption hr g hg)
+
 end Kernel.L3.BindingProjection

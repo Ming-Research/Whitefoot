@@ -19,7 +19,7 @@ premises of one module (`Prem`) and the two readers that look names up alone,
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef Site ConstW)
-open InputInventory (flatMap_congr')
+open InputInventory (EntryChange.flatMap_agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
@@ -86,15 +86,15 @@ theorem constResolution_eq (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d :
       constResolution (NameScope.of pr l3 p n f d) := by
   unfold constResolution
   dsimp only [NameScope.of]
-  refine flatMap_congr' fun x _ => ?_
+  refine EntryChange.flatMap_agree fun x _ => ?_
   obtain ⟨root, pt, w, s⟩ := x
-  refine flatMap_congr' fun y _ => ?_
+  refine EntryChange.flatMap_agree fun y _ => ?_
   obtain ⟨i, tok⟩ := y
   cases tok with
   | const c =>
     dsimp only
-    refine flatMap_congr' fun u hu => ?_
-    exact lookupFault_eq (P.lookup_eq h (single_covered f _ u (constUses_single _ _ _ u hu)))
+    refine EntryChange.flatMap_agree fun u hu => ?_
+    exact lookupFault_eq (P.lookup_eq h (PartTypes.single_covered f _ u (constUses_single _ _ _ u hu)))
   | _ => rfl
 
 /-! ## `groupFaults` -/
@@ -117,13 +117,13 @@ theorem groupFaults_eq (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d : Dec
     (h : retained p m n f d) :
     groupFaults (NameScope.of pr l3 (read p m).program n f d) (NameScope.of pr l3 (read p m).program n f d).d =
       groupFaults (NameScope.of pr l3 p n f d) (NameScope.of pr l3 p n f d).d := by
-  have hd := (decls_file (retained_decls h)).2
+  have hd := (mem_moduleDecls (retained_decl h)).2
   show groupFaults (NameScope.of pr l3 (read p m).program n f d) d =
     groupFaults (NameScope.of pr l3 p n f d) d
   unfold groupFaults
   dsimp only
   refine append_eq (append_eq ?_ rfl) rfl
-  refine flatMap_congr' fun g hg => ?_
+  refine EntryChange.flatMap_agree fun g hg => ?_
   refine append_eq ?_ ?_
   · cases hb : g.bound with
     | none => rfl

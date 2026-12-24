@@ -111,7 +111,7 @@ theorem consumed {C : Type} [Code C P] {c : C} {env : Env} {n n₁ : Machine P} 
       rw [trace, ← len, List.drop_left] at he
       exact he
     exact ⟨e, he, a, ha, by rw [only e mem a ha]⟩
-  · exact absurd (by rw [FrameStep.put_acts put]) changed
+  · exact absurd (by rw [Store.put_acts put]) changed
 
 /-! ## The drop of an activation -/
 
@@ -340,10 +340,10 @@ theorem Near.position (near : Near c env m y st start n t) (birth : MemberStart 
   birth := birth
   alone := near.alone
   strand := look
-  id := ReplaySteps.foundId look
+  id := Lineage.foundId look
   counts := near.counts
   control := ⟨t, near.look, ⟨near.frames, near.completed, near.reach, near.queue, head, mode, near.run,
-    (ReplaySteps.foundId look).trans (ReplaySteps.foundId near.look).symm, member, near.member, result,
+    (Lineage.foundId look).trans (Lineage.foundId near.look).symm, member, near.member, result,
     near.result⟩, near.agree⟩
 
 /-- The run alone takes the object cleanup its queue leads with, against an
@@ -378,7 +378,7 @@ theorem Near.cleanup {u : Machine P} (facts : MemberFacts c env J V den T m) (li
       have before : MemberRetained u n t p := MemberEdits.retainedBack invU F.inv
         (.refl (c := c) (env := env) u) path (t := t)
         (t' := { t with steps := t.steps + 1, pending := pend ++ ys }) rfl retained
-      exact StorePut.agrees_trans (near.agree p before stable)
+      exact PlaceFrame.chain (near.agree p before stable)
         (StorePut.agrees_symm (cleaned.agrees (retainedLive (fun _ r => r.2) heldN before)))
   · have less := cleaned.less F.inv.dead cover
     show _ + (pend ++ ys).length < _
@@ -439,7 +439,7 @@ theorem Near.actual {m₁ : Machine P} (near : Near c env m y st start n t)
     have path : Reaches c env m m₁ := .step _ _ _ (.strand y) step (.refl _)
     have before : MemberRetained m n t p :=
       MemberEdits.retainedBack inv solo path (.refl (c := c) (env := env) n) (t' := t) rfl retained
-    exact StorePut.agrees_trans
+    exact PlaceFrame.chain
       (cleaned.agrees (retainedLive (fun _ r => r.1) (by rw [← near.reach]; exact heldM) before))
       (near.agree p before (MemberEdits.outsideBack path stable))
 
@@ -550,7 +550,7 @@ def Goes (c : C) (env : Env) (m : Machine P) (y : StrandId) (st : Strand P) (sta
 /-- The next record of a member whose step sets it. -/
 theorem nextLook {n' : Machine P} {e : List Effect} {x : Strand P} (look : m.strand? y = some st)
     (id : x.id = st.id) (h : n'.strands = Strands.setL m.strands x) : (commit n' e).strand? y = some x :=
-  ReplaySteps.found look (id.trans (ReplaySteps.foundId look)) h
+  ReplaySteps.found look (id.trans (Lineage.foundId look)) h
 
 /-- The actual member's object cleanup. -/
 theorem cleanupGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)

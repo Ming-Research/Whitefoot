@@ -23,9 +23,6 @@ names, or is no program nominal. -/
 def Origin (xs : List Ty) (t : Ty) : Prop :=
   ∀ e ∈ t.namedIn, e ∈ Ty.namedInList xs ∨ ∀ m k, e.1 ≠ DeclId.program m k
 
-private theorem namedInList_eq (ts : List Ty) : Ty.namedInList ts = ts.flatMap Ty.namedIn := by
-  induction ts <;> simp [Ty.namedInList, *]
-
 theorem origin_mem {xs : List Ty} {t : Ty} (h : t ∈ xs) : Origin xs t := by
   intro e he
   left

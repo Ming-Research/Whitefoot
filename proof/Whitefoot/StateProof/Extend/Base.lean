@@ -965,6 +965,14 @@ theorem nodeOk_unused (hl : StateLaws σ) (st : State σ) {base : String} (extra
   exact ⟨(unused_apart st base extra).2.2, noConst_of_space hl hp.1, hr, hk,
     readNamed_of_not_v (not_v_of_plain hp)⟩
 
+theorem versionReadName_ne_entry (ver : String) (p : SPath) (x : String) : versionReadName ver p ≠ entryVerName x := by
+  intro he
+  have h := congrArg String.toList he
+  unfold versionReadName entryVerName at h
+  rw [String.toList_append, String.toList_append, String.toList_append,
+    show "v ".toList = ['v', ' '] by decide, show "entry ".toList = ['e', 'n', 't', 'r', 'y', ' '] by decide] at h
+  exact absurd (List.cons.inj h).1 (by decide)
+
 end Extend
 end StateProof
 end Kernel

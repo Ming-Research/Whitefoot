@@ -75,18 +75,6 @@ theorem reads_of_agree (ex : a.placeExists q = b.placeExists q)
     Reads a b q :=
   ⟨⟨get q (ov_covers_refl q), Bool.eq_iff_iff.mp ex⟩, entry⟩
 
-theorem keyedRead_shape {v w : Option Held} (h : v.map Held.shape = w.map Held.shape) :
-    keyedRead v = keyedRead w := by
-  have key : ∀ u : Option Held, keyedRead u = true ↔ u.map Held.shape = some .map := by
-    intro u
-    cases u with
-    | none => simp [keyedRead]
-    | some u => cases u with
-      | owned u => cases u <;> simp [keyedRead, Held.shape]
-      | ref _ _ => simp [keyedRead, Held.shape]
-      | range _ _ _ => simp [keyedRead, Held.shape]
-  exact Bool.eq_iff_iff.mpr (by rw [key, key, h])
-
 /-- Two stores that agree at `q` still do once both hold one value at `p`. -/
 theorem Reads.put (h : Reads a b q) (left : a.put p x = some a') (right : b.put p x = some b')
     (liveL : a.placeExists p = true) (liveR : b.placeExists p = true) : Reads a' b' q := by
@@ -103,7 +91,7 @@ theorem Reads.put (h : Reads a b q) (left : a.put p x = some a') (right : b.put 
       rw [← hd, hr]
       exact congrArg keyedRead
         (below_of ((StateProof.get?_put_self left).trans (StateProof.get?_put_self right).symm) d)
-    · rw [keyedRead_shape (PlaceFrame.put_held left over), keyedRead_shape (PlaceFrame.put_held right over)]
+    · rw [StorePut.keyedRead_of_shape (PlaceFrame.put_held left over), StorePut.keyedRead_of_shape (PlaceFrame.put_held right over)]
       exact old
 
 /-- A write that one store takes is taken by another in which the place
@@ -194,7 +182,7 @@ theorem rowAlike {r : StrandReach} (row : Row P) {a b a' : Store} {acc evs : Lis
     obtain ⟨u, put'⟩ := put_reads at_ put (defined_exists d')
     have carry : ∀ q, Reads a b q → Reads t u q := fun q hq => hq.put put put' (defined_exists d) (defined_exists d')
     obtain ⟨b', run, al, ar, keep⟩ := ih h ok (fun z hz => carry _ (same z hz))
-    exact ⟨b', by simp only [execRow, d', g', put']; exact run, al.trans (put_acts put), ar.trans (put_acts put'),
+    exact ⟨b', by simp only [execRow, d', g', put']; exact run, al.trans (Store.put_acts put), ar.trans (Store.put_acts put'),
       fun q hq => keep q (carry q hq)⟩
   | write p v next ih =>
     simp only [execRow] at ok
@@ -207,7 +195,7 @@ theorem rowAlike {r : StrandReach} (row : Row P) {a b a' : Store} {acc evs : Lis
     obtain ⟨u, put'⟩ := put_reads at_ put (defined_exists d')
     have carry : ∀ q, Reads a b q → Reads t u q := fun q hq => hq.put put put' (defined_exists d) (defined_exists d')
     obtain ⟨b', run, al, ar, keep⟩ := ih ok (fun z hz => carry _ (same z hz))
-    exact ⟨b', by simp only [execRow, d', put']; exact run, al.trans (put_acts put), ar.trans (put_acts put'),
+    exact ⟨b', by simp only [execRow, d', put']; exact run, al.trans (Store.put_acts put), ar.trans (Store.put_acts put'),
       fun q hq => keep q (carry q hq)⟩
   | claim p update k ih =>
     simp only [execRow] at ok
@@ -234,8 +222,8 @@ theorem rowAlike {r : StrandReach} (row : Row P) {a b a' : Store} {acc evs : Lis
       have carry : ∀ q, Reads a b q → Reads t u q :=
         fun q hq => hq.put put put' (defined_exists d) (defined_exists d')
       obtain ⟨b', run, al, ar, keep⟩ := ih old ok (fun z hz => carry _ (same z hz))
-      exact ⟨b', by simp only [execRow, d', g', changed, put']; exact run, al.trans (put_acts put),
-        ar.trans (put_acts put'), fun q hq => keep q (carry q hq)⟩
+      exact ⟨b', by simp only [execRow, d', g', changed, put']; exact run, al.trans (Store.put_acts put),
+        ar.trans (Store.put_acts put'), fun q hq => keep q (carry q hq)⟩
   | outside why => simp [execRow] at ok
   | finish c =>
     simp only [execRow, RowResult.ok.injEq] at ok
@@ -262,7 +250,7 @@ theorem writeAlike {m n m' : Machine P} {s : StrandId} {hs : List ObjId} {p : Pl
   cases ok
   have d' := same.defined (acc := { kind := .write, place := p }) d
   obtain ⟨u, put'⟩ := put_reads same put (defined_exists d')
-  exact ⟨t, u, rfl, by simp only [lifecycleWrite, d', put']; rfl, put_acts put, put_acts put',
+  exact ⟨t, u, rfl, by simp only [lifecycleWrite, d', put']; rfl, Store.put_acts put, Store.put_acts put',
     fun q hq => hq.put put put' (defined_exists d) (defined_exists d')⟩
 
 theorem emit_nil (m : Machine P) (s : StrandId) : m.emit s [] = m := by
@@ -299,14 +287,14 @@ theorem writesAlike {s : StrandId} {hs : List ObjId} : ∀ (ps : List (Place × 
     obtain ⟨t', u', rfl, right', ta', ua', keep'⟩ := writesAlike ps
       (n := ({ n with store := u } : Machine P).emit s (written p v))
       (fun x hx => by
-        rw [emit_store, emit_store]
+        rw [Machine.emit_store, Machine.emit_store]
         exact keep _ (same x (List.mem_cons_of_mem _ hx))) ok
-    refine ⟨t', u', ?_, ?_, ta'.trans ((congrArg Store.acts (emit_store _ _ _)).trans ta),
-      ua'.trans ((congrArg Store.acts (emit_store _ _ _)).trans ua), fun q hq => keep' q ?_⟩
+    refine ⟨t', u', ?_, ?_, ta'.trans ((congrArg Store.acts (Machine.emit_store _ _ _)).trans ta),
+      ua'.trans ((congrArg Store.acts (Machine.emit_store _ _ _)).trans ua), fun q hq => keep' q ?_⟩
     · rw [emit_store_emit]; rfl
     · simp only [writePairs, right, right']
       rw [emit_store_emit]; rfl
-    · rw [emit_store, emit_store]
+    · rw [Machine.emit_store, Machine.emit_store]
       exact keep q hq
 
 /-! ## Alike events -/
@@ -654,11 +642,11 @@ theorem emit (h : Agree Z A T o m n) (y : StrandId) {ks ks' : List EvKind} (same
   · intro t ht
     rw [emit_eq m y ks h.recordL, emit_eq n y ks' h.recordR]; exact h.strands t ht
   · intro q hq
-    rw [emit_store, emit_store]; exact h.places q hq
+    rw [Machine.emit_store, Machine.emit_store]; exact h.places q hq
   · intro act ha
     have g := h.acts act ha
-    refine ⟨by rw [emit_store, emit_store]; exact g.live,
-      fun name => by rw [emit_store, emit_store]; exact g.roots name, fun name => ?_⟩
+    refine ⟨by rw [Machine.emit_store, Machine.emit_store]; exact g.live,
+      fun name => by rw [Machine.emit_store, Machine.emit_store]; exact g.roots name, fun name => ?_⟩
     rw [emit_ended, emit_ended]
     exact mem_notes same (g.ended name)
 
@@ -858,7 +846,7 @@ theorem claims_after (m₀ : Machine P) (y : StrandId) {o : ObjId} : ∀ (evs : 
 theorem grow_set (m : Machine P) {o : StrandId} {k : Counts} (h : (m.counts o).creations ≤ k.creations) :
     ∀ y, (m.counts y).creations ≤ ((m.setCounts o k).counts y).creations := by
   intro y
-  rw [counts_ite]
+  rw [Lineage.countsSet]
   split
   · rename_i e
     rw [e]
@@ -952,7 +940,7 @@ theorem write (h : Told s a m) {hs : List ObjId} {p : Place} {v : Held}
   split at ok <;> try contradiction
   rename_i t _ put
   cases ok
-  exact h.stores t y (put_acts put) (written_quiet p v)
+  exact h.stores t y (Store.put_acts put) (written_quiet p v)
 
 theorem drop (h : Told s a m) (d : Drops a s act) : Told s a (m.dropActivation act) := by
   refine ⟨h.numbered, h.grow, h.record, h.trace, h.objects, fun r no => ?_⟩
@@ -1114,14 +1102,14 @@ theorem close (h : Told s a m) {hs : List ObjId} {hd d : Place} {ps : List Pendi
   simp only [Kernel.close] at ok
   split at ok <;> try contradiction
   rename_i x t _ _ _ put
-  exact (h.stores t y (put_acts put) (by simp [EvKind.touchesObject])).endOne ok
+  exact (h.stores t y (Store.put_acts put) (by simp [EvKind.touchesObject])).endOne ok
 
 theorem release (h : Told s a m) {walk : Owned → List ObjId} {p : Place} {ps : List Pending}
     (ok : Kernel.release walk m y p = .ok (n, ps)) : Told s a n := by
   simp only [Kernel.release] at ok
   split at ok <;> try contradiction
   rename_i x t _ put
-  have base := h.stores t y (ks := [.access { kind := .consume, place := p }]) (put_acts put)
+  have base := h.stores t y (ks := [.access { kind := .consume, place := p }]) (Store.put_acts put)
     (by simp [EvKind.touchesObject])
   cases x with
   | owned v =>
@@ -1153,7 +1141,7 @@ theorem life (h : Told s a m) {o : ObjId} {r : Option Place} {ps : List Pending}
       split at ok <;> try contradiction
       rename_i t hput
       cases ok
-      exact base.stores t y ((put_acts hput).trans (setRoot_acts _ _ _)) (by simp [EvKind.touchesObject])
+      exact base.stores t y ((Store.put_acts hput).trans (setRoot_acts _ _ _)) (by simp [EvKind.touchesObject])
 
 theorem reduceOne (h : Told s a m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
     (ok : reduceCell m y r acts i cl = .ok n) : Told s a n := by

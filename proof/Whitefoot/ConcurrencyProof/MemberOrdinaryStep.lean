@@ -198,19 +198,6 @@ theorem Current.finish (cur : Current m u a) (stage : Stage m u a v)
         resume.member.trans plain⟩
     · exact ⟨d, idx.lookup _ (untouched (stage.keep d mem) eq), plain⟩
 
-theorem setCountsAt (u : Machine P) (x : StrandId) (c : Counts) (y : StrandId) :
-    (u.setCounts x c).counts y = if y = x then c else u.counts y := by
-  by_cases eq : y = x
-  · subst y
-    simp [Machine.setCounts, Machine.counts]
-  · have miss : (x == y) = false := by simp [Ne.symm eq]
-    have keep : ∀ p : StrandId × Counts, (p.1 == y) = true → (p.1 != x) = true := by
-      intro p he
-      simp [beq_iff_eq.mp he, eq]
-    simp only [Machine.setCounts, Machine.counts, List.find?_cons, miss,
-      ↓reduceIte, eq]
-    rw [own_find?_filter_of_keeps (fun p : StrandId × Counts => p.1 != x) (·.1 == y) keep]
-
 theorem Known.later (known : Known u x)
     (later : ∀ y, (u.counts y).started ≤ (v.counts y).started) : Known v x :=
   fun y i pre => Nat.lt_of_lt_of_le (known y i pre) (later y)
@@ -252,13 +239,13 @@ theorem Built.created {o : StrandId} (h : Built m u a v (some (o, (u.counts o).c
     Stage m u a (v.setCounts o { u.counts o with creations := (u.counts o).creations + 1 }) := by
   refine ⟨idx.data h.strands h.members ?_ ?_, h.refs, ?_, ?_, h.log, h.zero, ?_⟩
   · intro y
-    rw [setCountsAt, h.counts]
+    rw [Lineage.countsSet, h.counts]
     split
     · subst y; exact Nat.le_refl _
     · exact Nat.le_refl _
   · intro q present
     change v.obj? q ≠ none at present
-    rw [setCountsAt, h.counts]
+    rw [Lineage.countsSet, h.counts]
     by_cases eq : some (o, (u.counts o).creations) = some q
     · cases eq
       simp
@@ -283,13 +270,13 @@ theorem Stage.counts (stage : Stage m u a v) (o : StrandId) (c : Counts)
   refine ⟨stage.index.data rfl rfl ?_ ?_, stage.refs, stage.keep, stage.members,
     stage.log, stage.zero, stage.acts⟩
   · intro y
-    rw [setCountsAt]
+    rw [Lineage.countsSet]
     split
     · subst y; exact Nat.le_of_eq started.symm
     · exact Nat.le_refl _
   · intro q present
     have bound := stage.index.objects q present
-    rw [setCountsAt]
+    rw [Lineage.countsSet]
     split
     · rename_i same
       rw [same] at bound

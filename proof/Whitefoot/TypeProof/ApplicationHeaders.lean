@@ -43,18 +43,6 @@ private theorem first_record (unit : Modules.boundUnit p = .ok u) (mem : n ∈ u
     obtain ⟨_, records, _⟩ := bind_ok ok
     exact interface_first nonbundle records
 
-private theorem interface_file (notBundle : p.isBundleModule n = false) (hf : f ∈ p.recordsOf n)
-    (iface : Modules.isInterface f = true) : f = n.interfaceFile := by
-  have dir : f.1 = n.dir := by
-    simp only [Modules.Program.recordsOf, notBundle, Bool.false_eq_true, ↓reduceIte] at hf
-    rcases List.mem_append.mp hf with header | impl
-    · split at header
-      · rw [List.mem_singleton.mp header]; rfl
-      · contradiction
-    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp impl
-      rfl
-  exact Prod.ext dir (eq_of_beq iface)
-
 private def matchesFn (x : String) (d : DeclView) := d.name == x && d.kind == .func
 
 private def rowFn (x : String) (row : FileId × DeclView) := matchesFn x row.2
@@ -130,7 +118,7 @@ private theorem from_inventory (unit : Modules.boundUnit p = .ok u) (mem : n ∈
     obtain ⟨_, hd, pair⟩ := List.mem_map.mp hit
     cases pair
     obtain ⟨_, first⟩ := first_record unit mem nonbundle
-    rw [← interface_file nonbundle hg iface] at first
+    rw [← Resolution.interface_file nonbundle hg iface] at first
     rw [first, List.find?_cons_of_pos (here_of_mem hd eq)]
   · refine file_search (p.recordsOf n) eq kind ?_ found
     intro g
@@ -188,7 +176,7 @@ private theorem choose (unit : Modules.boundUnit p = .ok u) (home : m ∈ u.modu
     split at lookup
     next iface =>
       have hb : p.isBundleModule m = false := by simpa using (Bool.and_eq_true_iff.mp iface).2
-      rw [interface_file hb file (Bool.and_eq_true_iff.mp iface).1] at lookup
+      rw [Resolution.interface_file hb file (Bool.and_eq_true_iff.mp iface).1] at lookup
       exact from_interface (first_record unit home hb) lookup
     · rw [List.find?_map] at lookup
       obtain ⟨⟨g, a⟩, hit, rfl⟩ := Option.map_eq_some_iff.mp lookup
@@ -320,9 +308,6 @@ theorem callableHeaders (unit : Selection.InUnit u sc) : CallableHeaders sc := b
   · contradiction
   · contradiction
 
-theorem pureResult (x : Option CalleeIs) :
-    (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
-
 /-- A call's prelude callee is the target of the lookup of its name. -/
 theorem prelude_callee {cx : TCtx} {pt : Point} {k : Modules.CallW} {n : String}
     (h : (Id.run ((resolveCallee cx pt k).run {})).1 = some (.prelude n)) :
@@ -334,19 +319,19 @@ theorem prelude_callee {cx : TCtx} {pt : Point} {k : Modules.CallW} {n : String}
       simp only [typeCallee, hl] at h
       split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
     | ok x =>
-      simp only [typeCallee, hl, pureResult] at h
+      simp only [typeCallee, hl, Selection.pure_result] at h
       repeat' split at h
       all_goals cases h
   · split at h
-    · split at h <;> simp only [pureResult] at h <;> cases h
-    · split at h <;> simp only [pureResult] at h <;> cases h
+    · split at h <;> simp only [Selection.pure_result] at h <;> cases h
+    · split at h <;> simp only [Selection.pure_result] at h <;> cases h
     next n' dm cl hl =>
-      simp only [pureResult] at h
+      simp only [Selection.pure_result] at h
       cases h
       exact ⟨dm, cl, hl⟩
-    · simp only [pureResult] at h; cases h
+    · simp only [Selection.pure_result] at h; cases h
     · split at h
-      · simp only [pureResult] at h; cases h
+      · simp only [Selection.pure_result] at h; cases h
       · split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
 
 end Kernel.L3.ApplicationReports

@@ -145,7 +145,7 @@ theorem targets (ctx : JoinOrderInputs c env J V den T m y k st b ids n start af
 
 /-- The actual launch is reached from the start. -/
 theorem reachesStart (launch : b.Occurs c env m) : Reaches c env (Machine.start c) b.start :=
-  Lineage.append launch.1 (.step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 (.refl _))
+  Reaches.append launch.1 (.step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 (.refl _))
 
 /-- Everything the child's run appends to the trace is an event of its own
 strand under an origin the child is a prefix of. -/

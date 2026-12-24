@@ -250,7 +250,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       · cases ok
         refine .set look (HeldLive.launch_keeps _ _ _ _ _ _ _ _ (by
           unfold Machine.strand?
-          rw [Strands.setCounts_strands]
+          rw [OwnStep.setCounts_strands]
           exact hL)) (Strands.setStrand_strands _ _) rfl
           (.waits hp (fun _ => rfl) rfl rfl (headKids frames frames ?_))
         intro i hi
@@ -303,7 +303,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
           have ev : stepEvents u (m'.setStrand { ({ x with steps := x.steps + 1 } : Strand P) with
               holding := [], readOnly := false, frames := { f with point := next } :: callers,
               pending := pend ++ x.pending }) = old ++ new :=
-            StepCounts.stepEvents_append (by rw [← List.append_assoc, ← tr']; exact tr)
+            ObjectPlaces.newEvents (by rw [← List.append_assoc, ← tr']; exact tr)
           exact .inr ⟨e, by rw [ev]; exact List.mem_append_right _ he, .inr kind⟩
         · exact .inl ⟨fun h => (by cases h), fun h => absurd h hk⟩
       · exact .inl h
@@ -318,7 +318,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       · cases ok
         exact .set look hL (X := { x with
             steps := x.steps + 1, mode := .host (M.counts f.origin).hostCalls dest writes next none })
-          (by (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl) rfl
+          (by (rw [Strands.setStrand_strands, Machine.emit_strands, OwnStep.setCounts_strands]) <;> rfl) rfl
           (.waits hp (fun _ => rfl) rfl rfl fun i hi => .inl
             (less_kids (md := .host _ dest writes next none) rfl i hi))
   | input dest next =>
@@ -329,7 +329,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       split at ok
       · cases ok
       · cases ok
-        simp only [Strands.setCounts_strands, Machine.emit_strands]
+        simp only [OwnStep.setCounts_strands, Machine.emit_strands]
     refine ⟨x, x, look, ?_, .refl fx⟩
     show strandAt m₂.strands s = some x
     rw [same]
@@ -523,11 +523,11 @@ theorem sound (reach : Reaches c env (Machine.start c) m) : ∀ t y, m.strand? t
     by_cases live : src = .terminate
     · subst live
       have was := HeldLive.terminateStrands step
-      have old := ih t y ((strand?_same was t).symm.trans hy)
+      have old := ih t y ((strand?_congr was t).symm.trans hy)
       have rel := stepAt_rel inv step
       have growth : Growth m n := ⟨fun y => (rel.grow y).1, fun y => (rel.grow y).2,
-        fun t ⟨z, hz⟩ => ⟨z, (strand?_same was t).trans hz⟩,
-        fun t _ ⟨z, hz⟩ => ⟨z, (strand?_same was t).symm.trans hz⟩⟩
+        fun t ⟨z, hz⟩ => ⟨z, (strand?_congr was t).trans hz⟩,
+        fun t _ ⟨z, hz⟩ => ⟨z, (strand?_congr was t).symm.trans hz⟩⟩
       exact ⟨old.fit, fun i hi => (old.kids i hi).imp fun _ => Exists.imp fun _ h => ⟨h.1, growth.owner h.2⟩,
         fun p hp w hw => lives w (old.read p hp w hw)⟩
     · obtain ⟨x, X, look, mv⟩ := (moved inv (everyone reach) step).resolve_left live
@@ -591,7 +591,7 @@ theorem resultKept (reach : Reaches c env (Machine.start c) m) (step : stepAt c 
   · subst e
     by_cases live : src = .terminate
     · subst live
-      exact absurd (strand?_same (HeldLive.terminateStrands step) _) same
+      exact absurd (strand?_congr (HeldLive.terminateStrands step) _) same
     · obtain ⟨x, X, look, here, k⟩ := kept (inv_reaches reach (inv_start c)).record
         (fun x hx => (sound reach _ x hx).fit) step live
       rw [here, look, Option.map_some, Option.map_some, k.result]
@@ -721,7 +721,7 @@ theorem joinEvents (reach : Reaches c env (Machine.start c) m) (step : stepAt c 
     obtain ⟨more, tr⟩ := rel.trace
     rw [PlaceFrame.emit_trace m s _ inv.record, List.append_assoc] at tr
     refine ⟨{ strand := s, kind := .join i, origin := m.originOf s }, ?_, rfl⟩
-    have ev := StepCounts.stepEvents_append (m := m) (n := (m₄.emit s
+    have ev := ObjectPlaces.newEvents (m := m) (n := (m₄.emit s
       ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₄)))) tr.symm
     show _ ∈ stepEvents m (m₄.emit s ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₄)))
     rw [ev]

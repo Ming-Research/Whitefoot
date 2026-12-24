@@ -59,35 +59,6 @@ theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
   cases r <;> simp only [OwnRoot, ownRootB, List.isPrefixOf_iff_prefix] <;>
     first | exact apart _ | simp
 
-/-- The successful checked row ends with a control that names no copies. -/
-private theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
-    {pre evs : List RowEvent} {ctl : Control P}
-    (run : execRow r row.checkCopyNames s pre = .ok s' evs ctl) :
-    ctl.outsideCopies = true := by
-  induction row generalizing s pre with
-  | outside => cases run
-  | finish =>
-    simp only [Row.checkCopyNames] at run
-    split at run
-    · rename_i h
-      cases run
-      exact h
-    · cases run
-  | read p k ih | consume p k _ ih | claim p _ k ih =>
-    simp only [Row.checkCopyNames] at run
-    split at run
-    case isFalse => cases run
-    simp only [execRow] at run
-    repeat' first | exact ih _ run | split at run | cases run
-  | write p h next ih =>
-    simp only [Row.checkCopyNames] at run
-    split at run
-    case isFalse => cases run
-    simp only [execRow] at run
-    split at run
-    · exact ih run
-    · cases run
-
 /-- A cell of a site names a place outside the copies: the launch row's
 control passed the copy-name check. -/
 theorem originalCell {b : MemberSite P} {m : Machine P}
@@ -96,7 +67,7 @@ theorem originalCell {b : MemberSite P} {m : Machine P}
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, _, step, rest⟩ := site
   have check := facts.names b.before b.starter.id ⟨path, b.start, step, rest⟩
     b.starter b.frame fs b.store evs _ present mode pending frames row
-  have names := checkedControl check
+  have names := ReplaySteps.checkedControl check
   simp only [Control.outsideCopies, Bool.and_eq_true] at names
   apply List.all_eq_true.mp names.1
   exact List.mem_append_left _ (List.mem_map.mpr ⟨cl, mem, rfl⟩)
@@ -291,7 +262,7 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
   have last := path.point m ⟨facts.reached, .refl _⟩
   have here := List.mem_of_find?_eq_some hist.current
   intro u v src before step after outside
-  have reach := appendPath base before
+  have reach := Reaches.append base before
   have rest := Reaches.step _ _ _ _ step after
   have atU := path.point u ⟨reach, rest⟩
   have move := path.step u v src reach step after
@@ -347,7 +318,7 @@ theorem selectedSource {start m n next : Machine P} {y : StrandId}
     (source : MemberRowPlace c m n next t a ∨ MemberSavedPlace c env start m y t a) :
     ((∃ p, a.place = st.reached p) ∨ OwnRoot y a.place.root) ∧ Local m y a.place := by
   obtain ⟨_, s₀, init, first, tail, _⟩ := hist.birth
-  have last := path.point m ⟨appendPath (init.tail (s := .strand s₀) first) tail, .refl _⟩
+  have last := path.point m ⟨Reaches.append (init.tail (s := .strand s₀) first) tail, .refl _⟩
   have here := List.mem_of_find?_eq_some hist.current
   rcases source with row | saved
   · obtain ⟨f, fs, _, _, _, frames, _, _, place⟩ := row
@@ -477,6 +448,6 @@ theorem memberOrdinaryPlaces : MemberOrdinaryPlaces := by
   intro b ids n wait through targets cl mem u v src pre move post outside
   have step := wait.launch.2.2.2.2.2.2.2.1
   exact pendingFromBirth facts path hist b ids wait through targets cl mem
-    u v src (appendPath (through.tail (s := .strand _) step) pre) move post outside
+    u v src (Reaches.append (through.tail (s := .strand _) step) pre) move post outside
 
 end Kernel

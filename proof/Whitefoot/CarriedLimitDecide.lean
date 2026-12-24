@@ -82,7 +82,7 @@ theorem paths_eq (hsame : ∀ a b, base.sameTy a b = true ↔ a = b) (R : Repres
   unfold carriedPaths ofPair
   rw [← root_carried hsame R hle, List.filter_map]
   congr 1
-  refine filter_congr_mem ?_
+  refine List.filter_congr ?_
   intro h hh
   obtain ⟨m, hm, ho, -, hz, -⟩ := hit_facts R.sound R.pos hh
   have he : (h.node == v) = (!h.rpath.reverse.isEmpty && base.sameTy h.owner n.ty) := by
@@ -137,7 +137,7 @@ theorem pair_spec (R : Represents base inp T g) (hnd : (rootHits g).Nodup) (v : 
   have hroot : rootHits (restrict g fun a b => [(v, d.rank)].contains (a, b)) =
       ofPair g v d.rank := by
     rw [rootHits_restrict]
-    refine filter_congr_mem ?_
+    refine List.filter_congr ?_
     intro h _
     exact contains_one v d.rank h.node h.rank
   have h := root_over (restrict_sound R.sound fun a b => [(v, d.rank)].contains (a, b))

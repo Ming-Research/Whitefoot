@@ -32,12 +32,6 @@ namespace Kernel.Der.Decide
 
 /-! ## Lists -/
 
-theorem foldl_inv {α β : Type} (P : β → Prop) (f : β → α → β)
-    (hf : ∀ acc x, P acc → P (f acc x)) :
-    ∀ (l : List α) (acc : β), P acc → P (l.foldl f acc)
-  | [], _, h => h
-  | x :: l, acc, h => foldl_inv P f hf l (f acc x) (hf acc x h)
-
 theorem foldl_inv_eq {α β : Type} (P : β → Prop) {f : β → α → β} {l : List α} {acc res : β}
     (heq : l.foldl f acc = res) (h0 : P acc) (hf : ∀ a x, P a → P (f a x)) : P res := by
   rw [← heq]
@@ -96,17 +90,6 @@ theorem takeNthWhere_spec {α : Type} (p : α → Bool) (l : List α) :
         simp only [Option.some.injEq, Prod.mk.injEq] at ht
         obtain ⟨rfl, -⟩ := ht
         exact ih _ x' r' h' hr
-
-/-- What `below` gives is its first argument. -/
-theorem below_val {α : Type} {f : α → Nat} {a b : α} {x : {x : α // f x < f b}}
-    (h : below f a b = some x) : x.1 = a := by
-  unfold below at h
-  by_cases hf : f a < f b
-  · rw [dite_eq_left hf] at h
-    cases h
-    rfl
-  · rw [dite_eq_right hf] at h
-    cases h
 
 /-! ## The invariant of the decision -/
 

@@ -305,7 +305,7 @@ theorem nodes_spec (hsame : ∀ a b, base.sameTy a b = true ↔ a = b) (hcl : Cl
         omega
     | some u =>
       have hlt := get_lt hget
-      have hu : u ∈ seen := mem_of_getElem? _ _ _ hget
+      have hu : u ∈ seen := List.mem_of_getElem? hget
       have heq : nodesC inp (fuel + 1) i seen =
           tick .nodesBuilt (i + 1) >>= fun _ => stepsC base.sameTy 0 (inp.steps u) seen >>=
             fun q => tick .declsBuilt (inp.declares u).length >>= fun _ =>
@@ -431,7 +431,7 @@ theorem graph_facts (hsame : ∀ a b, base.sameTy a b = true ↔ a = b) (hcl : C
     obtain ⟨gs, hgs, he⟩ := hmem
     have := F.targets n hn gs hgs
     rw [show s = gs.step from (congrArg Prod.fst he).symm]
-    exact mem_of_getElem? _ _ _ this
+    exact List.mem_of_getElem? this
   have hall : ∀ U d, PartLeads base inp U d → U ∈ fin → d ∈ fin := by
     intro U d h
     induction h with

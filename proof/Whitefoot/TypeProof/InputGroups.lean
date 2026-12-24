@@ -89,7 +89,7 @@ theorem group_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
       groupScope (NameScope.of pr l3 (read p m).program n f d) g =
         some (r, NameScope.of pr l3 (read p m).program k g' d') ∧
       groupScope (NameScope.of pr l3 p n f d) g = some (r, NameScope.of pr l3 p k g' d') := by
-  have hd := (decls_file (retained_decls h)).2
+  have hd := (mem_moduleDecls (retained_decl h)).2
   cases hq : g.group with
   | none =>
     left
@@ -137,7 +137,7 @@ theorem params_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
       expandParams (NameScope.of pr l3 p n f d) d.header.generics := by
   unfold expandParams paramHeads
   rw [List.map_flatMap, List.map_flatMap]
-  refine InputInventory.flatMap_congr' fun x hx => ?_
+  refine EntryChange.flatMap_agree fun x hx => ?_
   obtain ⟨k, g⟩ := x
   have hg : g ∈ d.header.generics := (List.of_mem_zip hx).2
   dsimp only

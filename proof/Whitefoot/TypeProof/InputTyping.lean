@@ -531,14 +531,6 @@ theorem mapM_congr_mem {δ : Type} {xs : List γ} {f g : γ → Option δ} (h : 
   | cons x xs ih =>
     simp only [List.mapM_cons, h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
-theorem filterMap_congr_mem {δ : Type} {xs : List γ} {f g : γ → Option δ} (h : ∀ x ∈ xs, f x = g x) :
-    xs.filterMap f = xs.filterMap g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.filterMap_cons, h x List.mem_cons_self,
-      ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
 theorem mapM_mem {δ : Type} {f : γ → Option δ} :
     ∀ {xs : List γ} {ys : List δ}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
   | [], ys, h, y, hy => by
@@ -591,7 +583,7 @@ theorem boundFaultsEq (A : Agree key ia cx.inv) {xs : List XArg}
     (h : ∀ t ∈ XArg.types xs, Known key t) (site : Site) (ps : List XParam) :
     boundFaults (lift a ia cx) site ps xs = boundFaults cx site ps xs := by
   unfold boundFaults
-  apply filterMap_congr_mem
+  apply LayoutReports.filterMap_agree
   rintro ⟨p, x⟩ hx
   rcases p with ⟨n, b⟩ | ⟨n, u⟩ | ⟨n, sig⟩ <;> rcases x with t | ca | ⟨q, items⟩ | k | ⟨r, args, o⟩
   all_goals try rfl
@@ -783,15 +775,6 @@ theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Optio
     | split
     | intro _
     | dsimp only
-
-/-- The type arguments an operation reads are the list's type arguments. -/
-theorem opTypes {name : String} {xs : List XArg} {ts : List Ty}
-    (h : operationTypes name xs = some ts) : ∀ u ∈ ts, u ∈ XArg.types xs := by
-  unfold operationTypes at h
-  split at h
-  · cases h
-    exact fun _ hu => hu
-  · cases h
 
 theorem operandKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2) {us : List Ty}
@@ -1065,7 +1048,7 @@ theorem callKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
             refine resultOne (R.ops _ _ _ _ get ?_)
             intro u hu
             rcases List.mem_append.mp hu with ty | val
-            · exact C.targsKnown xs read u (opTypes written u ty)
+            · exact C.targsKnown xs read u (Scope.opTypes written u ty)
             · exact operandKnown R L atoms ops u val
     | member r iface name =>
       refine returnsBind (memberKnown ok) fun result hres => ?_
@@ -1232,10 +1215,6 @@ theorem jumpEq (R : Reads key a cx.sc ia cx.inv) {i : Nat} {label : Option Strin
     jumpTy (lift a ia cx) i label site = jumpTy cx i label site := by
   simp only [jumpTy, lift_sc, R.singleMk, R.d]
 
-theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → Prop}
-    (left : Returns yes P) (right : Returns no P) : Returns (if p then yes else no) P := by
-  split <;> assumption
-
 /-- The type a match selects by is its scrutinee's or that one's referent. -/
 theorem selectionKnown {inv : Inventory} {e : Modules.ExprW} {m : Option MT} {t : Ty} {through : Bool}
     (h : WhenSome (KnownMT key) m) (eq : m.bind (selection inv e) = some (t, through)) : Known key t := by
@@ -1310,7 +1289,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
   · rename_i t through eq
     have ht : Known key t := selectionKnown good eq
     try dsimp only
-    refine returnsIf (returnsAfter fun _ => ?_) ?_
+    refine Scope.returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
       refine returnsLoop (P := KnownLocals key) KnownLocals.nil ?_
       intro arm _ prior ok
@@ -1404,24 +1383,6 @@ structure StmtReads (key : DeclId → Prop) (a b : NameScope) (i : Nat) (s : Stm
   expr : ∀ e ∈ s.exprs, ExprSrc key a b (some i) e
   destr : ∀ q bare bs rest src moved, s.kind = .letDestr q bare bs rest src moved →
     DestrReads key a b (some i) q s.site
-
-theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call c ∈ s.exprs := by
-  let calls : ExprW → List CallW := fun
-    | .call x => [x]
-    | _ => []
-  have eq : s.calls = s.exprs.flatMap calls := by
-    unfold Modules.StmtW.calls Modules.StmtW.exprs
-    cases s.kind <;> simp [calls] <;> first
-      | rfl
-      | (congr 1; funext x; cases x <;> rfl)
-      | (split <;> rfl)
-  rw [eq, List.mem_flatMap]
-  constructor
-  · rintro ⟨e, he, get⟩
-    cases e <;> simp [calls] at get
-    subst_vars
-    exact he
-  · exact fun he => ⟨.call c, he, List.mem_cons_self⟩
 
 theorem writtenMem {d : Modules.DeclView} {x : Point × TyW × Site} (h : x ∈ d.writtenTypes) :
     x ∈ rawItems d := by
@@ -1523,7 +1484,7 @@ theorem Reads.stmt {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) {i
   expr _e he := {
     atoms := fun _x hx => suffixMem hs he hx
     calls := fun c hc => R.calls i c (List.mem_flatMap.mpr
-      ⟨(i, s), hs, List.mem_map.mpr ⟨c, (call_iff s c).mpr (hc ▸ he), rfl⟩⟩) }
+      ⟨(i, s), hs, List.mem_map.mpr ⟨c, (TypingState.call_iff s c).mpr (hc ▸ he), rfl⟩⟩) }
   destr := R.destrs i s hs
 
 theorem listed {xs : List String} {ms : List MT} {pt : Point} {scope : List Nat}
@@ -1647,7 +1608,7 @@ theorem statementFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key
     | some m => simp only [Option.bind_some, scrutineeFault_eq R.inv known]
   case ret es =>
     simp only [lift_sc, R.d]
-    refine InputInventory.flatMap_congr' fun x hx => ?_
+    refine EntryChange.flatMap_agree fun x hx => ?_
     have mem := paramMem (List.mem_append_right cx.sc.d.header.params (List.of_mem_zip hx).2)
     simp only [exprMTEq R L (E x.1 (List.of_mem_zip hx).1), R.written _ _ _ mem]
   all_goals rfl
@@ -1657,7 +1618,7 @@ theorem referencesEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.l
     checkReferences (lift a ia cx) (some i) s = checkReferences cx (some i) s := by
   have operands : s.exprs.flatMap (operandFaults (lift a ia cx) (some i)) =
       s.exprs.flatMap (operandFaults cx (some i)) :=
-    InputInventory.flatMap_congr' fun e he => operandFaultsEq R L ((R.stmt hs).expr e he)
+    EntryChange.flatMap_agree fun e he => operandFaultsEq R L ((R.stmt hs).expr e he)
   simp only [checkReferences, statementFaultsEq R L hs, operands]
 
 /-- A step after the same first run keeps both properties of the walk. -/
@@ -1820,7 +1781,7 @@ theorem headerType8Eq (R : Reads key a cx.sc ia cx.inv) {w : TyW} {s : Site} {t 
       headerType8Faults cx.sc cx.inv position root s w t := by
   have shapes : argumentShapes a s w = argumentShapes cx.sc s w := by
     unfold argumentShapes
-    exact filterMap_congr_mem fun j _ => by rw [R.suffixes _ _ _ mem j]
+    exact LayoutReports.filterMap_agree fun j _ => by rw [R.suffixes _ _ _ mem j]
   simp only [headerType8Faults, R.d, InputInventory.type8Fault_eq R.inv kt,
     InputInventory.argumentForms_eq R.inv kt, shapes]
 

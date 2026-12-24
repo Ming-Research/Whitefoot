@@ -82,13 +82,6 @@ theorem opens_length (b : Body Ty) : b.opensOnEntry.length = b.nodes.length := b
 theorem preds_lt {b : Body Ty} {k i : Nat} (h : i ∈ preds b k) : i < k :=
   List.mem_range.mp (List.mem_filter.mp h).1
 
-private theorem filterMap_eq {α β : Type} {f g : α → Option β} :
-    ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.filterMap f = l.filterMap g
-  | [], _ => rfl
-  | x :: xs, h => by
-    simp only [List.filterMap_cons, h x List.mem_cons_self,
-      filterMap_eq xs (fun y hy => h y (List.mem_cons_of_mem _ hy))]
-
 /-- The label of a node is what the pass computes from the labels of the
 nodes before it. -/
 theorem opens_get (b : Body Ty) {k : Nat} (hk : k < b.nodes.length) :
@@ -102,21 +95,13 @@ theorem opens_get (b : Body Ty) {k : Nat} (hk : k < b.nodes.length) :
   · simp [h0]
   · rw [ite_eq_right (by simpa using h0), ite_eq_right (by simpa using h0)]
     congr 1
-    apply filterMap_eq
+    apply WinFacts.filterMap_congr_mem
     intro i hi
     simp [preds_lt hi]
 
 theorem label_get {b : Body Ty} {k : Nat} (hk : k < b.nodes.length) :
     labelAt b k = into b b.opensOnEntry k := by
   simp [labelAt, opens_get b hk]
-
-private theorem mem_of_head {α : Type} {xs : List α} {y : α} (h : xs.head? = some y) : y ∈ xs := by
-  cases xs with
-  | nil => cases h
-  | cons z zs =>
-    simp only [List.head?_cons, Option.some.injEq] at h
-    subst h
-    exact List.mem_cons_self
 
 private theorem head_some {α : Type} {xs : List α} {y : α} (h : y ∈ xs) : ∃ z, xs.head? = some z := by
   cases xs with
@@ -218,7 +203,7 @@ theorem label_binder (b : Body Ty) : ∀ n k, k < n → ∀ {x : String},
       · rw [ite_eq_left (by simp [h0])] at h
         simp at h
       · rw [ite_eq_right (by simpa using h0)] at h
-        obtain ⟨i, hi, hv⟩ := List.mem_filterMap.mp (mem_of_head h)
+        obtain ⟨i, hi, hv⟩ := List.mem_filterMap.mp (List.mem_of_head? h)
         cases hli : (b.opensOnEntry[i]?).bind id with
         | none => simp [hli] at hv
         | some oi =>
@@ -300,20 +285,6 @@ theorem label_next {b : Body Ty} (closed : b.atomicsClosed = true) (edges : b.ed
     exact hk
 
 variable [DecidableEq Ty]
-
-theorem closed_of_formed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
-    b.atomicsClosed = true := by
-  simp only [programFormed, Bool.and_eq_true] at hf
-  have shape := List.all_eq_true.mp hf.2.2 b (List.mem_of_getElem? hb)
-  simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
-  exact shape.1.2
-
-theorem edges_of_formed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
-    b.edgesFormed = true := by
-  simp only [programFormed, Bool.and_eq_true] at hf
-  exact List.all_eq_true.mp hf.1.1.1.2 b (List.mem_of_getElem? hb)
 
 /-- A statement's binding is no parameter. -/
 theorem binder_not_param {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
@@ -526,8 +497,8 @@ theorem temp_empty {s : Store} {act : ActId} (empty : noPreparedRefs s act = tru
   have ok := List.all_eq_true.mp empty _ (ov_root?_mem get)
   cases held with
   | owned v => simp [Held.targets] at ht
-  | ref q _ => simp [Held.targets, Creation.argument_name] at ok
-  | range b es _ => simp [Held.targets, Creation.argument_name] at ok
+  | ref q _ => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
+  | range b es _ => simp [Held.targets, SelfTransfer.TransferRow.arg_name] at ok
 
 theorem no_prepared (d : RowRun C P Ty) (h : d.node.evs.any Ev.isTailCall = false) :
     noPreparedRefs d.store d.f.act = true := by
@@ -542,25 +513,6 @@ end Trace
 section Captures
 
 variable {Ty : Type} [DecidableEq Ty]
-
-private theorem distinct_binders {bs : List (String × Nat)} (hf : fieldBindersFormed bs = true) :
-    (bs.map Prod.fst).Nodup :=
-  of_decide_eq_true (Bool.and_eq_true_iff.mp hf).1
-
-omit [DecidableEq Ty] in
-private theorem bind_holder {a : AState Ty} {name : String} {ls : List (Loc Ty)}
-    {subjects : RefSubjects Ty} {capturedRange : Bool} {deps : List (SelectionDep Ty)}
-    {h : Holder Ty} (hm : h ∈ (a.bindRef name ls subjects capturedRange deps).holders) (hn : h.name = name) :
-    h.targets = ls ∧ h.dependencies = deps := by
-  simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
-  rcases hm with ⟨_, other⟩ | rfl
-  · simp [hn] at other
-  · exact ⟨rfl, rfl⟩
-
-omit [DecidableEq Ty] in
-private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
-    (l.extend xs).extend ys = l.extend (xs ++ ys) := by
-  cases l <;> simp [Loc.extend, RPlace.extend, List.append_assoc]
 
 omit [DecidableEq Ty] in
 /-- Extending a place by one step extends each location it resolves to. -/
@@ -580,7 +532,7 @@ theorem resolve_extend_step (a : AState Ty) (q : RPlace Ty) {step : StepR Ty} (h
         rw [List.map_map]
         apply List.map_congr_left
         intro l _
-        exact extend_append l rest [step]
+        exact RowBinding.extend_append l rest [step]
   | _ => rfl
 
 /-- The static output names exactly the locations of the written source in
@@ -617,7 +569,7 @@ theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
     | some _ => simp [check] at clean
     | none =>
       rw [check] at hm
-      obtain ⟨ht, hd⟩ := bind_holder hm eq
+      obtain ⟨ht, hd⟩ := RowBinding.bind_paths hm eq
       exact ⟨ht, fun P has => by rw [hd]; exact has, by simpa [Ev.referentFormed] using formed⟩
   | formRange name base lo hi =>
     have eq : h.name = name := by simpa [Ev.boundRefs] using hn
@@ -631,7 +583,7 @@ theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
       | some _ => simp [check] at clean
       | none =>
         rw [check] at hm
-        obtain ⟨htg, hd⟩ := bind_holder hm eq
+        obtain ⟨htg, hd⟩ := RowBinding.bind_paths hm eq
         exact ⟨htg, fun P has => by rw [hd]; exact has,
           extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
   | formEntries name m keys i =>
@@ -650,7 +602,7 @@ theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         rw [cm, ck] at hm
         have hm' : h ∈ (a.bindEntries c name m keys i).holders := hm
         unfold AState.bindEntries at hm'
-        obtain ⟨htg, hd⟩ := bind_holder hm' eq
+        obtain ⟨htg, hd⟩ := RowBinding.bind_paths hm' eq
         refine ⟨by rw [htg]; exact resolve_extend_step a m (by simp), fun P has => ?_,
           extended (by simp) fm.1⟩
         rw [hd]
@@ -658,7 +610,7 @@ theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         exact ⟨dd, List.mem_eraseDups.mpr (List.mem_append_left _ hdd), pd⟩
   | selectRef q tag bs =>
     have unique : (bs.map Prod.fst).Nodup :=
-      distinct_binders (Bool.and_eq_true_iff.mp typed).1
+      RowBinding.distinct_binders (Bool.and_eq_true_iff.mp typed).1
     simp only [evStep] at clean hm
     cases check : accessRejection c a q with
     | some _ => simp [check] at clean
@@ -692,20 +644,6 @@ theorem found_valid {hs : List (Holder Ty)} {r : String}
   cases hf : hs.find? (·.name == r) with
   | none => rw [hf] at h; simp at h
   | some g => rw [hf] at h; exact ⟨g, rfl, by simpa using h⟩
-
-theorem access_valid {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {r : String}
-    (h : accessRejection c st p = none) (hh : holderOf c p = some r) :
-    ∃ g, st.holders.find? (·.name == r) = some g ∧ g.invalid = none := by
-  unfold accessRejection at h
-  split at h
-  · cases h
-  · rw [hh] at h
-    cases hf : st.holders.find? (·.name == r) with
-    | none => simp [hf] at h
-    | some g =>
-      cases hi : g.invalid with
-      | some why => simp [hf, hi] at h
-      | none => exact ⟨g, rfl, hi⟩
 
 /-- The holder a formation reads through is valid in the state it is checked
 in. -/
@@ -1030,7 +968,7 @@ theorem keys_deps {c : Ctx Ty} {a : AState Ty} {y : String} {m keys : RPlace Ty}
       rw [cm, ck] at hg
       have hg' : g ∈ (a.bindEntries c y m keys i).holders := hg
       unfold AState.bindEntries at hg'
-      obtain ⟨htg, hd⟩ := bind_holder hg' hy
+      obtain ⟨htg, hd⟩ := RowBinding.bind_paths hg' hy
       obtain ⟨k, hk, pk⟩ : ∃ k ∈ resolve a keys ++ (dependenciesOf a keys).map (·.selector), P k := by
         rcases has with ⟨k, hk, pk⟩ | ⟨dd, hdd, pd⟩
         · exact ⟨k, List.mem_append_left _ hk, pk⟩
@@ -1117,12 +1055,6 @@ theorem lookup_of_find {f : RefCapture Ty → Option Sel} :
       have rest : cs.find? (·.name == r) = some b := by simpa [List.find?_cons, ne] using h
       simp only [List.map_cons, List.lookup, ne']
       exact lookup_of_find cs r b rest
-
-private theorem captureEvent_names (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (s : CaptureState Ty) (e : Ev Ty) :
-    (captureEvent c val act before s e).rev.map RefCapture.name =
-      e.boundRefs.reverse ++ s.rev.map RefCapture.name := by
-  simp [captureEvent, List.map_reverse, List.map_map, Function.comp_def]
 
 private theorem fold_names (c : Ctx Ty) (val : Valuation) (act : ActId)
     (before : Nat → Option Store) : ∀ (evs : List (Ev Ty)) (s : CaptureState Ty),
@@ -1860,16 +1792,6 @@ theorem tail_at (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (s : AState Ty) {st : AS
         exact ⟨[], f, ws, dd, es, rfl, rfl⟩
     all_goals exact step (by simpa [tailCallArgs] using h)
 
-theorem last_split {α : Type} : ∀ {l : List α} {a : α}, l.getLast? = some a → ∃ pre, l = pre ++ [a]
-  | [], _, h => by cases h
-  | [x], a, h => by
-    have e : x = a := by simpa using h
-    subst e
-    exact ⟨[], rfl⟩
-  | x :: y :: ys, a, h => by
-    obtain ⟨pre, eq⟩ := last_split (l := y :: ys) h
-    exact ⟨x :: pre, by rw [eq]; rfl⟩
-
 end Edges
 
 /-! ## What the row leaves at the node's successors -/
@@ -2166,7 +2088,7 @@ theorem call_args_origin (d : RowRun C P Ty) (tin : TrackedIn d) {entry : P}
   cases hl : d.node.evs.getLast? with
   | none => simp [callArgsMatch, hl] at cm
   | some e =>
-    obtain ⟨pre, split⟩ := last_split hl
+    obtain ⟨pre, split⟩ := ReleaseOwners.last_split hl
     have split' : d.node.evs = pre ++ e :: [] := split
     cases e
     case call f eargs ws dd tl =>

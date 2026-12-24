@@ -683,10 +683,6 @@ structure Unused (st : State σ) (x : String) : Prop where
   new : st.has x = false
   free : st.aliases.lookup x = none
 
-theorem has_eq_of_node? {st T : State σ} {x : String} (h : T.node? x = st.node? x) : T.has x = st.has x := by
-  unfold State.has
-  rw [h]
-
 theorem Unused.same {st T : State σ} {x : String} (h : Unused st x) (hn : T.nodes = st.nodes)
     (ha : T.aliases = st.aliases) : Unused T x := by
   have hq : T.node? x = st.node? x := by

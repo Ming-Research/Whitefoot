@@ -119,7 +119,7 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
           selected.places (p.below [Layout.slots, j]) (.inl hq))
   have stored : RowEdit.storageAt d.R.tc x.after (d.R.rootTy d.st.frames x.after) p =
       RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p := by
-    rw [EntryOccupancy.storageAt_root roots]
+    rw [RowShares.storage_rt roots]
     rcases edit with same | ⟨v, put⟩
     · rw [← same]
     · exact RowEdit.storageAt_put put (fun c => absurd c notP)
@@ -128,13 +128,13 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
     intro i ne
     refine (EntryOccupancy.word_head (edit.head ?_)).symm
     intro cover
-    rcases EntryOccupancy.cover_one cover with above | place
+    rcases RowHeldFit.covers_snoc cover with above | place
     · exact notP above
     obtain ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, window⟩, sa, atEvent, kind, written⟩ :=
       EntryOccupancy.word_write d x nr hT ne place
     have carried := RowShares.carried_of_unwritten atEvent (by simp [refWrites, Ev.boundRefs]) survives
     obtain ⟨G, entry⟩ := d.shares
-    have shared := RowShares.shared_of_witnesses
+    have shared := RowLastBinding.targetsShared_of_witnesses
       (RowShares.rowBoundaryWitnesses C P Ty d G entry pre s prior boundary)
     obtain ⟨y, places, _, apart⟩ := RowPop.window_noProper_selected k events boundary shared carried.1
       carried.2.2.1 carried.2.1 atEvent kind written selected
@@ -171,7 +171,7 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
   · exact any _ _
   obtain ⟨U, typed, fit⟩ := OuterEntry.held_fit_typed d mem valid selected.root
     (t := p.below [Layout.slots, j]) (by rw [selected.places]; exact hq)
-  have occ := EntriesTyped.occupied fit
+  have occ := FirstEvent.owned_fit fit
   by_cases const : ∃ c, (p.below [Layout.slots, j]).root = .constant c
   · obtain ⟨c, hc⟩ := const
     exact EntryOccupancy.filled_constant d hc occ
@@ -331,7 +331,7 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
     have sameKeys : ∀ q ∈ support.selectors, x.after.get? q = x.before.get? q := by
       intro q hq
       rw [write]
-      exact RowLastBinding.get?_setRoot_other _ _ _ (apart q hq)
+      exact Store.get?_setRoot_other _ _ (apart q hq)
     refine ⟨?_, fun _ out => ?_⟩
     · rw [heldEq]
       unfold KeySetsHeld selectorRootsLive at keys ⊢
@@ -346,7 +346,7 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       intro q hq
       have o := List.all_eq_true.mp outs q (by rw [← places]; exact hq)
       rw [write]
-      refine RowLastBinding.get?_setRoot_other _ _ _ (fun root => ?_)
+      refine Store.get?_setRoot_other _ _ (fun root => ?_)
       simp [outsideAct, root] at o
     rw [heldEq, heldFits_capture_same same sameKeys]
     exact fits outs

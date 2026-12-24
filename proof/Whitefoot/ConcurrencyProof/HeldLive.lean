@@ -411,7 +411,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                 steps := x.steps + 1
                 frames := { f' with point := next, children := f'.children ++ [S.id] } :: fs' })
               (by (rw [Strands.setStrand_strands, Machine.emit_strands,
-                    Strands.setCounts_strands]) <;> rfl)
+                    OwnStep.setCounts_strands]) <;> rfl)
               (Strands.strandAt_append_some (by rw [hM1s]; exact look))
               (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb)) ?_
             intro y hy
@@ -433,7 +433,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
               · cases raw
                 refine Records.grown look active (Strands.setStrand_strands _ _) (launch_keeps _ _ _ _ _ _ _ _ (by
                     unfold Machine.strand?
-                    rw [Strands.setCounts_strands, hM1s]
+                    rw [OwnStep.setCounts_strands, hM1s]
                     exact look)) (Follows.idle ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ => rfl)) ?_
                 intro y hy
                 rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h3, h4, h5, h6, h7, h8⟩
@@ -485,7 +485,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                   | (cases raw; done)
                   | contradiction
                   | (cases raw
-                     exact Strands.pick (by rw [Machine.emit_strands, Strands.setCounts_strands])
+                     exact Strands.pick (by rw [Machine.emit_strands, OwnStep.setCounts_strands])
                        ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, fun _ => rfl⟩)
               exact Records.set look active hM1s hs (Follows.idle same hh hb)
           | input dest next =>
@@ -497,7 +497,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
               split at raw
               · cases raw
               · cases raw
-                simp only [Strands.setCounts_strands, Machine.emit_strands]
+                simp only [OwnStep.setCounts_strands, Machine.emit_strands]
             exact Records.stay look active (hs.trans hM1s)
 
 /-- A step of the host that concerns strand `s` produces the outcome of the
@@ -637,7 +637,7 @@ theorem All.passed [Code C P] {c : C} {env : Env} {m u : Machine P}
     (counted : ∀ w, PassesThrough c env m w → HandlesCountedIn w) (path : PassesThrough c env m u) :
     All u :=
   All.along path.1 (OtherStep.Inv.start c)
-    (fun w p q => counted w ⟨p, Lineage.append q path.2⟩) (.initial c)
+    (fun w p q => counted w ⟨p, Reaches.append q path.2⟩) (.initial c)
 
 /-- Along a strand's run alone whose machines count their handles. -/
 theorem All.alone [Code C P] {c : C} {env : Env} {y : StrandId} {inside : Machine P → Prop}

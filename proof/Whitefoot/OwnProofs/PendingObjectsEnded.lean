@@ -38,11 +38,6 @@ def Dead (D : ObjId → Prop) (xs : List (Strand P)) : Prop :=
 theorem root_obj_eq {k k' : ObjKind} {o o' : ObjId} (h : k.root o = k'.root o') : o = o' := by
   cases k <;> cases k' <;> simp [ObjKind.root] at h <;> exact h
 
-/-- The root of an object is no binding. -/
-theorem root_ne_binding (k : ObjKind) (o : ObjId) (a : ActId) (x : String) :
-    k.root o ≠ Root.binding a x := by
-  cases k <;> simp [ObjKind.root]
-
 variable {D : ObjId → Prop} {xs : List (Strand P)} {x : Strand P} {ps qs : List Pending}
 
 theorem QueueEnded.nil : QueueEnded D [] := by
@@ -71,7 +66,7 @@ theorem QueueEnded.of_binding
   intro p w k o hm hp
   obtain ⟨a, x, hr⟩ := h p w hm
   rw [hp] at hr
-  exact (root_ne_binding k o a x hr).elim
+  exact (FrameStep.root_not_binding k o a x hr).elim
 
 /-- The releases a scope exit queues are of bindings. -/
 theorem QueueEnded.of_exit {rs : List (Place × (Owned → List ObjId))}
@@ -220,7 +215,7 @@ private theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → 
   case start =>
     simp only [applyControl] at hc
     cases hc
-    simp only [setStrand_strands, Machine.emit_strands, setCounts_strands]
+    simp only [setStrand_strands, Machine.emit_strands, OwnStep.setCounts_strands]
     apply Dead.empty
     · apply h.start; rfl
     · exact empty
@@ -304,7 +299,7 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
         · rename_i m₄ h₄
           cases step
           simp only [setStrand_strands, Machine.dropActivations, Machine.emit_strands,
-            joinResults_strands _ _ _ h₄, reduceCells_strands _ _ _ _ h₃]
+            OwnStep.joinResults_strands _ h₄, reduceCells_strands _ _ _ _ h₃]
           apply h.empty
           simp [Strand.goto, hfr]
         · cases step

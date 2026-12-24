@@ -143,7 +143,7 @@ theorem extend {r : Root} {o : ObjId} : ∀ (new : List Event) {t : History} {i 
       obtain ⟨targets, base, root⟩ := ends_nothing keeps hev
       refine ⟨targets, base, ?_⟩
       cases ev <;> exact root)
-    rw [ConsumeKeeps.append_cons_toArray]
+    rw [append_cons_toArray]
     exact ih (same.trans bound) still fun x hx => all x (List.mem_cons_of_mem _ hx)
 
 /-! ## The strands that wait -/
@@ -214,7 +214,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         have act : f.act = g.act := (Root.binding.inj (root.symm.trans same)).1
         have fid : f.act.1 = s :=
           (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans
-            (ExitOthers.strand_id found)
+            (Lineage.foundId found)
         obtain rfl := self (by rw [← act]; exact fid)
         obtain ⟨fn, j, b, node, point, body, atNode, place, guard, last⟩ := begins
         have binder : x ∈ b.atomicBinders := by
@@ -358,7 +358,7 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
         intro _ _ _ _ same
         rw [run] at same
         cases same
-      obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of reach (SharesKept.running_of h pending run stack) res
+      obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of reach (Realized.StepFrom.running h pending run stack) res
       have kind := controlMatches_realizable at'.control
       obtain ⟨n', _, control, eq'⟩ := rowStep_of_stepFrom h pending run stack res
       have same : n'.strands = n.strands := by
@@ -480,7 +480,7 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
     {evs : List RowEvent} {hd : Atomic} {n : P} (pending : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = g :: callers) (res : R.result m st g = .ok store evs (.atomicBegin o hd n))
     (begins : Pr.BeginAt R g x) : refValid m'.trace (.binding g.act x) = true := by
-  have running := SharesKept.running_of h pending mode frames
+  have running := Realized.StepFrom.running h pending mode frames
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of h.1 running res
   obtain ⟨fn', j', b', node', point, body, atNode, place, guard, last⟩ := begins
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at'.point.symm.trans point))

@@ -132,33 +132,6 @@ theorem op_len :
 
 end Listed
 
-/-- Two lists that each begin with descriptors and then a part that is no
-descriptor are one list exactly where their descriptors, those parts and
-their rests are. -/
-theorem split_desc :
-    ∀ (l1 l2 : List ObservedPart) (x y : ObservedPart) (r1 r2 : List ObservedPart),
-      (∀ p ∈ l1, p.descriptor = true) → (∀ p ∈ l2, p.descriptor = true) →
-      x.descriptor = false → y.descriptor = false →
-      l1 ++ x :: r1 = l2 ++ y :: r2 → l1 = l2 ∧ x = y ∧ r1 = r2
-  | [], [], x, y, r1, r2, _, _, _, _, h => by
-    simp only [List.nil_append, List.cons.injEq] at h
-    exact ⟨rfl, h.1, h.2⟩
-  | [], b :: l2, x, y, r1, r2, _, h2, hx, _, h => by
-    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
-    have hb := h2 b List.mem_cons_self
-    rw [← h.1, hx] at hb
-    cases hb
-  | a :: l1, [], x, y, r1, r2, h1, _, _, hy, h => by
-    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
-    have ha := h1 a List.mem_cons_self
-    rw [h.1, hy] at ha
-    cases ha
-  | a :: l1, b :: l2, x, y, r1, r2, h1, h2, hx, hy, h => by
-    simp only [List.cons_append, List.cons.injEq] at h
-    obtain ⟨e1, e2, e3⟩ := split_desc l1 l2 x y r1 r2 (fun p hp => h1 p (List.mem_cons_of_mem _ hp))
-      (fun p hp => h2 p (List.mem_cons_of_mem _ hp)) hx hy h.2
-    exact ⟨by rw [h.1, e1], e2, e3⟩
-
 /-! ## Equal observations, step by step -/
 
 /-- The observation of a value along the steps a term's read takes. -/
@@ -288,7 +261,7 @@ theorem op_index {z : Int} {rest : ObservationPath} {path : Path} {ty el : σ.Ty
   obtain ⟨d1, y1, r1, e1, hd1, hy1, hn1, hr1⟩ := shape w
   obtain ⟨d2, y2, r2, e2, hd2, hy2, hn2, hr2⟩ := shape w'
   rw [e1, e2] at h
-  obtain ⟨-, hy, hr⟩ := split_desc d1 d2 y1 y2 r1 r2 hd1 hd2 hy1 hy2 h
+  obtain ⟨-, hy, hr⟩ := StateProof.split_desc d1 d2 y1 y2 r1 r2 hd1 hd2 hy1 hy2 h
   have hs : w.bind (fun a => σ.slot ty a z) = w'.bind (fun a => σ.slot ty a z) := by
     have hn := congrArg ObservedPart.number hy
     rw [hn1, hn2] at hn

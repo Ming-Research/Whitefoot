@@ -13,16 +13,10 @@ namespace Kernel.Ordinary
 variable {P : Type} {m u v w : Machine P} {a b : Strand P} {o : StrandId}
   {args : List (String × Held)}
 
-theorem lastEdge {x y : StrandId} {i j : Nat} (h : x ++ [i] = y ++ [j]) : x = y ∧ i = j := by
-  have eq := congrArg List.reverse h
-  simp only [List.reverse_append, List.reverse_cons, List.reverse_nil, List.nil_append,
-    List.cons_append, List.cons.injEq] at eq
-  exact ⟨List.reverse_inj.mp eq.2, eq.1⟩
-
 def childId (v : Machine P) (o : StrandId) := o ++ [(v.counts o).started]
 
 theorem Known.fresh (v : Machine P) (o : StrandId) : ¬ Known v (childId v o) :=
-  fun h => Nat.lt_irrefl _ (h o _ (prefixSelf _))
+  fun h => Nat.lt_irrefl _ (h o _ (Lineage.self _))
 
 theorem Known.child (ok : Known v o)
     (counts : ∀ y, w.counts y =
@@ -30,13 +24,13 @@ theorem Known.child (ok : Known v o)
     Known w (childId v o) := by
   intro x i pre
   rw [counts]
-  rcases prefixChild pre with old | eq
+  rcases Lineage.lastChild pre with old | eq
   · have lt := ok x i old
     split
     · subst x
       exact Nat.lt_succ_of_lt lt
     · exact lt
-  · obtain ⟨rfl, rfl⟩ := lastEdge eq
+  · obtain ⟨rfl, rfl⟩ := Lineage.sameEdge eq
     simp
 
 private theorem extendIndex (idx : Index v) (origin : Known v o)
@@ -130,7 +124,7 @@ theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (know
     Stage m u a w := by
   have count (y : StrandId) : w.counts y =
       if y = o then { v.counts o with started := (v.counts o).started + 1 } else v.counts y := by
-    rw [← setCountsAt]
+    rw [← Lineage.countsSet]
     simp only [Machine.counts, counts]
   obtain ⟨refs, acts⟩ := stage.refs.bind (childId v o, 0) args places
   refine ⟨extendIndex stage.index known d key strands members count objects child,
@@ -185,14 +179,14 @@ theorem Current.stageOrigin (cur : Current m u a) (stage : Stage m u a v) :
     split
     · rename_i f fs frames
       exact (cur.ok.frames f (by rw [frames]; exact List.mem_cons_self)).above
-    · exact prefixSelf _
+    · exact Lineage.self _
 
 def Passes (m : Machine P) (s : StrandId) (entries : List (P × List (String × Held))) : Prop :=
   ∀ e ∈ entries, ∀ arg ∈ e.2, ∀ p ∈ arg.2.places, Local m s p
 
 private theorem firstFrame (m : Machine P) (s : StrandId) (entry : P) :
     FrameOK m s { point := entry, act := (s, 0), origin := s } :=
-  ⟨rfl, prefixSelf _, .refl, by simp, by simp⟩
+  ⟨rfl, Lineage.self _, .refl, by simp, by simp⟩
 
 theorem Current.spawn (cur : Current m u a) (stage : Stage m u a v)
     (same : v.strands = u.strands) (origin : u.originOf a.id = o) (entry : P)
@@ -238,7 +232,7 @@ theorem Current.spawn (cur : Current m u a) (stage : Stage m u a v)
     cases List.mem_singleton.mp hf
     exact firstFrame _ _ _
   · intro x i eq p destEq
-    have sameOrigin := (lastEdge (show o ++ [(v.counts o).started] = x ++ [i] from eq)).1
+    have sameOrigin := (Lineage.sameEdge (show o ++ [(v.counts o).started] = x ++ [i] from eq)).1
     rw [← sameOrigin]
     exact (loc p destEq).change rel.symm
 

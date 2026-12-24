@@ -75,14 +75,6 @@ theorem Body.labelsUpTo_getElem? (b : Body Ty) (n : Nat) :
       rw [List.getElem?_append_right (by simp [Body.labelsUpTo_length])]
       simp [Body.labelsUpTo_length]
 
-theorem filterMap_congr_mem {α β : Type} {f g : α → Option β} :
-    ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.filterMap f = l.filterMap g
-  | [], _ => rfl
-  | a :: l, h => by
-    have h1 : f a = g a := h a List.mem_cons_self
-    have h2 := filterMap_congr_mem l fun x hx => h x (List.mem_cons_of_mem _ hx)
-    simp only [List.filterMap_cons, h1, h2]
-
 omit [DecidableEq Ty] in
 /-- The label of node `j`, in terms of the labels of the nodes before it and
 their outputs. -/
@@ -104,7 +96,7 @@ theorem Body.label_eq (b : Body Ty) {j : Nat} (hj : j < b.nodes.length) :
   · rw [ite_eq_left hc, ite_eq_left hc]
   · rw [ite_eq_right hc, ite_eq_right hc]
     congr 1
-    apply filterMap_congr_mem
+    apply WinFacts.filterMap_congr_mem
     intro i hi
     have hlt : i < j := List.mem_range.mp (List.mem_filter.mp hi).1
     simp only [Body.predOut, hacc i hlt]

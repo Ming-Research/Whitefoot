@@ -510,7 +510,7 @@ theorem Arrived.sup (h : Arrived st J v entry now history bs) (laws : StateLaws 
       rw [← hm]
       exact List.mem_filterMap.2 ⟨b, hb, by rw [he]; rfl⟩
     obtain ⟨t, ht⟩ := lookup_key hmem
-    have hmem' := mem_of_lookup _ ht
+    have hmem' := RelSubst.mem_of_lookup ht
     rw [← hm] at hmem'
     obtain ⟨b', hb', e'⟩ := List.mem_filterMap.1 hmem'
     rw [Option.map_eq_some_iff] at e'
@@ -532,7 +532,7 @@ theorem Arrived.sup (h : Arrived st J v entry now history bs) (laws : StateLaws 
         | none => rfl
         | some t' =>
           exfalso
-          have hmem := mem_of_lookup _ hl
+          have hmem := RelSubst.mem_of_lookup hl
           rw [← hm] at hmem
           obtain ⟨b, hb, e⟩ := List.mem_filterMap.1 hmem
           rw [Option.map_eq_some_iff] at e

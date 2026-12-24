@@ -121,10 +121,6 @@ private theorem decl_located {u : NameUse} {r : DeclRef} {d : DeclView} {c : Dec
 private theorem enum_of {k : Modules.DeclKind} (h : (k != .enum) = false) : k = .enum := by
   cases k <;> first | rfl | cases h
 
-private theorem nominal_of {k : Modules.DeclKind} (h : (k == .struct || k == .enum) = true) :
-    k = .struct ∨ k = .enum := by
-  cases k <;> first | exact .inl rfl | exact .inr rfl | cases h
-
 private theorem variant_name {pr : Modules.Params} {p : Modules.Program} {m : Modules.ModId}
     {f : Modules.FileId} {dom : Modules.Domain} {x v : String} {r : DeclRef} {d : DeclView}
     (h : Modules.resolveName pr p m f dom x = some (.variant r d v)) :
@@ -246,8 +242,8 @@ private theorem row_header {d : Decl}
       obtain ⟨_, hy, e⟩ := List.mem_map.mp listed
       cases e
       obtain ⟨src, kind⟩ := List.mem_filter.mp hy
-      obtain ⟨hf, hd⟩ := ModuleInput.decls_file src
-      have known := declared_header (sc := sc) hf hd (nominal_of kind)
+      obtain ⟨hf, hd⟩ := ModuleInput.mem_moduleDecls src
+      have known := declared_header (sc := sc) hf hd (ModuleInput.nominal_accept kind)
       rw [ref] at known
       exact known
     · cases he

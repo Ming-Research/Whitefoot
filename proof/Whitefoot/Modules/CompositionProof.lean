@@ -432,40 +432,14 @@ private theorem entries_agree (m : ModId) : Agree (withEntries p es) p m :=
   .ofGraph (EntryChange.sameData p es) (fun f _ => EntryChange.viewEq p es f)
     fun n _ => EntryChange.viewEq p es n.interfaceFile
 
-private theorem definition_eq (r : DeclRef) : definitionOf (withEntries p es) r = definitionOf p r := by
-  cases r with
-  | prel _ => rfl
-  | decl n name => simp only [definitionOf, (entries_agree p es n).implEq, EntryChange.viewEq]
-
-private theorem calls_eq (pr : Params) (i : Inst) : callsOf pr (withEntries p es) i = callsOf pr p i := by
-  have fn (n : ModId) (f : FileId) (q : Path) :
-      resolveFn pr (withEntries p es) n f q = resolveFn pr p n f q := by
-    simp only [resolveFn, EntryChange.pathEq]
-  have step (n : ModId) (f : FileId) : stepOf pr (withEntries p es) n f i = stepOf pr p n f i := by
-    funext c
-    simp only [stepOf, fn]
-  simp only [callsOf, definition_eq, step]
-
-private theorem succs_eq (pr : Params) (i : Inst) : succsOf pr (withEntries p es) i = succsOf pr p i := by
-  simp only [succsOf, calls_eq]
-
-private theorem loop_eq (pr : Params) (n : Nat) (qs : List Nat) (vs : List (Inst × Option Nat)) :
-    closureLoop pr (withEntries p es) n qs vs = closureLoop pr p n qs vs := by
-  induction n generalizing qs vs with
-  | zero => cases qs <;> rfl
-  | succ n ih =>
-    cases qs with
-    | nil => rfl
-    | cons q qs => simp only [closureLoop, succs_eq, ih]
-
 private theorem types_eq (i : Inst) : typesOf (withEntries p es) i = typesOf p i := by
   unfold typesOf
-  rw [definition_eq]
+  rw [EntryChange.definitionOfEq]
 
 private theorem uses_eq (pr : Params) (fuel : Nat) (i : Inst) :
     usesHeapOnOwn pr fuel (withEntries p es) i = usesHeapOnOwn pr fuel p i := by
   unfold usesHeapOnOwn
-  rw [calls_eq, types_eq]
+  rw [EntryChange.callsOfEq, types_eq]
 
 private theorem answers_eq (pr : Params) (fuel : Nat) (vs : List (Inst × Option Nat)) :
     heapAnswers pr fuel (withEntries p es) vs = heapAnswers pr fuel p vs := by
@@ -473,11 +447,11 @@ private theorem answers_eq (pr : Params) (fuel : Nat) (vs : List (Inst × Option
 
 private theorem choose_eq (pr : Params) (vs : List (Inst × Option Nat)) (xs : List (Inst × Option Bool)) :
     chooseHeapReport pr (withEntries p es) vs xs = chooseHeapReport pr p vs xs := by
-  simp only [chooseHeapReport, succs_eq, declSite, definition_eq]
+  simp only [chooseHeapReport, EntryChange.succsOfEq, declSite, EntryChange.definitionOfEq]
 
 private theorem pending_eq (supplied : DeclRef → Bool) (m : ModId) :
     pendingDecls (withEntries p es) supplied m = pendingDecls p supplied m := by
-  simp only [pendingDecls, (entries_agree p es m).bundle, EntryChange.viewEq, definition_eq]
+  simp only [pendingDecls, (entries_agree p es m).bundle, EntryChange.viewEq, EntryChange.definitionOfEq]
 
 private theorem verdicts_eq (pr : Params) (sel : Select) {others : List ModuleJudgment}
     (ho : ∀ j ∈ others, ∀ m, j.judge (withEntries p es) m = j.judge p m) (ms : List ModId)
@@ -499,7 +473,7 @@ theorem entriesIndependent : EntriesIndependent := by
   dsimp only
   rintro ⟨ho, runs, ends⟩
   have root : (withEntries p es).ownRoot = p.ownRoot := (EntryChange.sameData p es).ownRootEq
-  have walk := loop_eq p es pr fuel [0] [(⟨entryFunction p.ownRoot e, [], []⟩, none)]
+  have walk := EntryChange.closureLoopEq p es pr fuel [0] [(⟨entryFunction p.ownRoot e, [], []⟩, none)]
   have ended : entryWalksEnd pr fuel left p e = entryWalksEnd pr fuel right (withEntries p es) e := by
     simp only [scheduleEnds, closure, root, walk] at ends
     simp only [entryWalksEnd, walkEntry, root, walk, answers_eq, ends]

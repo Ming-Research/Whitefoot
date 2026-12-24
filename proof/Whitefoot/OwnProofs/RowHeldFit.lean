@@ -317,19 +317,6 @@ theorem holdsFit_mk {s : Store} {t : Ty} {q : Place} {L : List Place} {v : Owned
 
 /-! ## Addresses -/
 
-theorem addressTy_below {s : Store} {rt : Root → Option Ty} {c : Place} {t u : Ty} {p : Path}
-    (ht : RowEdit.addressTy tc s rt c = some t) (hr : RowEdit.route tc s c t p = some u) :
-    RowEdit.addressTy tc s rt (c.below p) = some u := by
-  unfold RowEdit.addressTy at ht ⊢
-  cases hT : rt c.root with
-  | none => simp [hT] at ht
-  | some T =>
-    simp only [hT, Option.bind_some] at ht
-    show (rt c.root).bind (fun T => RowEdit.route tc s ⟨c.root, []⟩ T (c.path ++ p)) = some u
-    simp only [hT, Option.bind_some]
-    rw [RowEdit.route_append ht, root_path]
-    exact hr
-
 theorem route_field {s : Store} {c : Place} {t ft : Ty} {v : Owned} {i : Nat}
     (hg : s.get? c = some (.owned v)) (np : (tc.primitive t || tc.handle t) = false)
     (el : tc.elem t = none) (hp : partTy tc t v i = some ft) : RowEdit.route tc s c t [i] = some ft := by
@@ -624,7 +611,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
             exact absurd (RowKept.exempt hl (ov_covers_trans hcov (covers_app c [i] rest))) ex
           · rw [Nat.zero_add] at hf
             have hg' := get_part hg hw
-            have ht' := addressTy_below ht (route_field hg np' el hp)
+            have ht' := RowEdit.addressTy_below ht (route_field hg np' el hp)
             have fit' := fitsF_mono m ft w _ _ (fun _ hy => under_sub hy) hf
             have res := project_core law k rest (c.below [i]) ft u w m
               (by simp only [List.length_cons] at hk; omega) hg' ht' hr fit'
@@ -669,7 +656,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
                 exact absurd h0 slotHole
               · rw [Nat.zero_add] at hf
                 have hg' := get_entry hg hw
-                have ht' := addressTy_below ht (route_slot (s := s) (c := c) (j := j) np' el)
+                have ht' := RowEdit.addressTy_below ht (route_slot (s := s) (c := c) (j := j) np' el)
                 have fit' := fitsF_mono m e w _ _ (fun _ hy => under_sub2 hy) hf
                 have res := project_core law k tail (c.below [Layout.slots, j]) e u w m
                   (by simp only [List.length_cons] at hk; omega) hg' ht' hr fit'
@@ -731,7 +718,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
               exact absurd h0 slotHole
             · rw [Nat.zero_add] at hf
               have hg' := get_slot hg hxw
-              have ht' := addressTy_below ht (route_slot (s := s) (c := c) (j := j) np' el)
+              have ht' := RowEdit.addressTy_below ht (route_slot (s := s) (c := c) (j := j) np' el)
               have fit' := fitsF_mono m e w _ _ (fun _ hy => under_sub2 hy) hf
               have res := project_core law k tail (c.below [Layout.slots, j]) e u w m
                 (by simp only [List.length_cons] at hk; omega) hg' ht' hr fit'
@@ -896,7 +883,7 @@ theorem restore_core (law : LawfulCells tc)
             · rw [freeH' l hl] at hcov; contradiction
             · have hx := child i l hl hcov
               subst hx
-              have ht' := addressTy_below ht (route_field hg np el (by rw [hfs i]; exact hi))
+              have ht' := RowEdit.addressTy_below ht (route_field hg np el (by rw [hfs i]; exact hi))
               obtain ⟨hf, _⟩ := each _ hl (ov_covers_trans hq (ov_covers_below c [i]))
                 (fun z hz hc => child i z hz hc) freeH' ft ht'
               have noE : (exemptUnder (c.below [i]) H).contains [] = false := by
@@ -923,7 +910,7 @@ theorem restore_core (law : LawfulCells tc)
               | true =>
                 obtain ⟨d, hd, hdc⟩ := covers_of_exempt hc
                 rw [freeH' d hd] at hdc; contradiction
-            have ht' := addressTy_below ht (route_field hg np el (by rw [hfs i]; exact hi))
+            have ht' := RowEdit.addressTy_below ht (route_field hg np el (by rw [hfs i]; exact hi))
             have hg' := get_part hg hw
             have old' : ∃ m', fitsF tc m' ft w (exemptUnder (c.below [i]) (H ++ X)) = true := by
               simp only [Bool.or_eq_true] at old
@@ -1010,7 +997,7 @@ theorem restore_core (law : LawfulCells tc)
           obtain ⟨d, hd, hdc⟩ := covers_of_exempt hc
           rw [freeSlot j hj d hd] at hdc; contradiction
       have htj : ∀ j, RowEdit.addressTy tc s rt (c.below [Layout.slots, j]) = some e :=
-        fun j => addressTy_below ht (route_slot (s := s) (c := c) (j := j) np el)
+        fun j => RowEdit.addressTy_below ht (route_slot (s := s) (c := c) (j := j) np el)
       by_cases hkey : tc.keyed t = true
       · simp only [el, hkey, ↓reduceIte] at body ⊢
         split at body
@@ -1723,7 +1710,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
             have sub : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) (x.below [0]) =
                 some e := by
               rw [hxc, below_below]
-              exact addressTy_below tc' (route_slot np el)
+              exact RowEdit.addressTy_below tc' (route_slot np el)
             have tax := typed_route hT rfl hty sub
             have untyped := slots_untyped (s := d.store) tc' el
             rw [← hxc, tax] at untyped
@@ -1856,7 +1843,7 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
           have hzb := ok.1 z hz
           have tz : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) z = some e := by
             rw [hzb]
-            exact addressTy_below hbase (route_slot np he)
+            exact RowEdit.addressTy_below hbase (route_slot np he)
           have sameRoot : ∀ y ∈ es, y.root = base.root := by
             intro y hy
             rw [ok.1 y hy]

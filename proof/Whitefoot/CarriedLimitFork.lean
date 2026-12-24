@@ -240,7 +240,7 @@ theorem fork_count (hsame : ∀ a b, base.sameTy a b = true ↔ a = b) (hf : IsF
     intro q hq
     obtain ⟨r, hr, j, s, hj, -, -, rfl⟩ := mem_nextLevel.1 hq
     rw [(h r hr).last] at hj
-    exact hf.leaf s (mem_of_getElem? _ _ _ hj)
+    exact hf.leaf s (List.mem_of_getElem? hj)
   | k + 1, m, rs, hk, hm, h => by
     obtain ⟨m, rfl⟩ : ∃ j, m = j + 1 + 1 := ⟨m - 2, by omega⟩
     obtain ⟨h1, h2⟩ := from_struct hsame hf (by omega) rs h
@@ -338,7 +338,7 @@ theorem fork_paths (hsame : ∀ a b, base.sameTy a b = true ↔ a = b) (hcl : Cl
       induction h with
       | root => exact Or.inl ⟨n, Nat.le_refl n, rfl⟩
       | @step p tys U k s _ hk _ ih =>
-        have hs := mem_of_getElem? _ _ _ hk
+        have hs := List.mem_of_getElem? hk
         rcases ih with ⟨j, hj, rfl⟩ | ⟨j, hj, rfl⟩ | ⟨h, -⟩
         · cases j with
           | zero => exact Or.inr (Or.inr (hf.leaf s hs))
@@ -480,7 +480,7 @@ theorem fork_ways (hf : IsFork base inp f b n) :
           fork_down hf k (by omega)⟩
     · rintro ⟨hU, s, hs, hd⟩
       dsimp only at hU hs
-      have hmem := mem_of_getElem? _ _ _ hs
+      have hmem := List.mem_of_getElem? hs
       rcases fork_kinds hf hU (Or.inl ⟨n, Nat.le_refl n, rfl⟩) with
         ⟨j, hj, rfl⟩ | ⟨j, hj, rfl⟩ | ⟨h, -⟩
       · cases j with

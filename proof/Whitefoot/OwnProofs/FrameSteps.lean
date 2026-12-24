@@ -368,14 +368,6 @@ private theorem begin_silent {sid : StrandId} {o : ObjId} (he : beginStatement m
     | (cases he; done)
     | (cases he; exact emit_silent (by rfl) _ _ (by simp))
 
-private theorem owned_pair {xs : List Place} {ys : List Owned} :
-    ∀ q ∈ xs.zip (ys.map Held.owned), q.2.targets = none := by
-  intro q hq
-  obtain ⟨_, hy⟩ := List.of_mem_zip hq
-  obtain ⟨y, _, hy⟩ := List.mem_map.mp hy
-  rw [← hy]
-  rfl
-
 private theorem ret_silent {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {r : List Owned} {accs : List Access} {eff e : List Effect}
     (hc : applyControl env m st f callers (.ret r) accs eff = .next n e) : Silent m.trace n.trace := by
@@ -390,9 +382,9 @@ private theorem ret_silent {env : Env} {st : Strand P} {f : Frame P} {callers : 
          refine (drop_silent m st.id f.act).trans (pairs_silent he ?_)
          intro q hq
          first
-           | exact owned_pair q hq
+           | exact StackOrder.owned_pairs q hq
            | (simp at hq; done)
-           | (simp at hq; exact owned_pair q hq.2)
+           | (simp at hq; exact StackOrder.owned_pairs q hq.2)
            | (split at hq
               · exact owned_pair q hq
               · simp at hq))
@@ -474,7 +466,7 @@ theorem Args.trans {u v w : Store} {a : ActId} (h : Args u v a) (k : Args v w a)
 theorem Args.put {u v : Store} {p : Place} {w : Option Held} (put : u.put p w = some v)
     (fills : w = none → ∀ b i, p.root ≠ .binding b (tempName "arg" i)) (a : ActId) : Args u v a := by
   intro live
-  refine ⟨by rw [FrameStep.put_acts put]; exact live, fun i held => ?_⟩
+  refine ⟨by rw [Store.put_acts put]; exact live, fun i held => ?_⟩
   obtain ⟨x, rfl, whole, part⟩ := Occupancy.put_root put
   by_cases same : Root.binding a (tempName "arg" i) = p.root
   · rw [same, Store.root?_setRoot_self]
@@ -793,16 +785,6 @@ private theorem Others.start (k : Others T u t xs s) (new : Ready T u t st) :
 
 /-! ## The steps -/
 
-private theorem installed (x : Machine P) (y : Strand P) : (x.setStrand y).store = x.store := rfl
-
-private theorem counts_store (x : Machine P) (id : StrandId) (c : Counts) :
-    (x.setCounts id c).store = x.store := rfl
-
-private theorem emit_end (x : Machine P) (id : StrandId) (ks : List EvKind) :
-    (x.emit id ks).ended = x.ended := by
-  unfold Machine.emit
-  split <;> rfl
-
 private theorem commit_store (x : Machine P) (e : List Effect) : (commit x e).store = x.store := rfl
 
 private theorem origin_ne_child (o : StrandId) (k : Nat) : o ≠ o ++ [k] := by
@@ -834,7 +816,7 @@ private theorem returned {env : Env} {r : List Owned} {accs : List Access} {eff 
     repeat' split at hc
     all_goals first
       | (cases hc; done)
-      | (cases hc; rw [emit_end] at live; cases live)
+      | (cases hc; rw [Machine.emit_ended] at live; cases live)
       | (cases hc; rw [setStrand_strands]; exact rest.set rfl (Ready.run mode tail))
       | (cases hc; rw [setStrand_strands, Machine.lastReturn_strands]
          exact rest.set rfl (Ready.run mode tail))
@@ -894,7 +876,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     simp only [applyControl] at hc
     split at hc
     · cases hc
-      rw [installed, installed_trace, setStrand_strands]
+      rw [Machine.setStrand_store, installed_trace, setStrand_strands]
       split
       · exact old.set rfl (Ready.run mode (goes p land))
       · rw [Machine.emit_store, Machine.emit_strands]
@@ -913,8 +895,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
         (f.origin, (m.counts f.origin).acts) args :=
       bind_passed (by rfl) st.id _ args [] (by simp) uncalled
     have new := enter entry args dests p _ rfl after (by
-      rw [commit_store, installed, counts_store, Machine.emit_store]) passed
-    rw [commit_store, installed, counts_store, Machine.emit_store] at new
+      rw [commit_store, Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]) passed
+    rw [commit_store, Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store] at new
     let g : Frame P :=
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
     have k : ∀ a, a ≠ g.act → Kept m.store m.trace (bindArgs m.store g.act args)
@@ -928,8 +910,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       · exact fresh x (List.mem_cons_of_mem f hx)
     have frames : Stack T _ _ st.holding st.id (g :: { f with point := p } :: fs) :=
       ⟨⟨origin, origin, new⟩, (goes p land).kept fun x hx id => k x.act (mine x hx id)⟩
-    simp only [installed, installed_trace, counts_store, counts_trace, Machine.emit_store,
-      setStrand_strands, setCounts_strands, Machine.emit_strands]
+    simp only [Machine.setStrand_store, installed_trace, Machine.setCounts_store, counts_trace, Machine.emit_store,
+      setStrand_strands, OwnStep.setCounts_strands, Machine.emit_strands]
     exact (old.keep (fun z _ ne a ha _ => k a fun eq =>
       ne (ha.symm.trans ((congrArg Prod.fst eq).trans origin)))).set rfl (Ready.run mode frames)
   case start entry args dest p walk =>
@@ -944,8 +926,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
           (.start child :: bindEvents g.act args)).trace g.act args :=
       bind_passed (by rfl) st.id g.act args [.start child] (by simp) unstarted
     have new := born entry args dest p walk _ rfl after (by
-      rw [commit_store, installed, Machine.emit_store, counts_store]) passed
-    rw [commit_store, installed, Machine.emit_store, counts_store] at new
+      rw [commit_store, Machine.setStrand_store, Machine.emit_store, Machine.setCounts_store]) passed
+    rw [commit_store, Machine.setStrand_store, Machine.emit_store, Machine.setCounts_store] at new
     have k : ∀ a, a ≠ g.act → Kept m.store m.trace (bindArgs m.store g.act args)
         ((({ m with store := bindArgs m.store g.act args, strands := m.strands ++ [z] } : Machine P).setCounts
           f.origin { m.counts f.origin with started := (m.counts f.origin).started + 1 }).emit st.id
@@ -963,8 +945,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       (show Stack T m.store m.trace st.holding st.id
         ({ f with point := p, children := f.children ++ [child] } :: fs) from
         ⟨⟨id, origin, top⟩, below⟩).kept fun x hx id => k x.act (mine x hx id)
-    simp only [installed, installed_trace, counts_store, Machine.emit_store,
-      setStrand_strands, setCounts_strands, Machine.emit_strands]
+    simp only [Machine.setStrand_store, installed_trace, Machine.setCounts_store, Machine.emit_store,
+      setStrand_strands, OwnStep.setCounts_strands, Machine.emit_strands]
     exact ((old.keep (fun w hw _ a ha _ => k a fun eq =>
       unborn w hw (ha.symm.trans (congrArg Prod.fst eq)))).start born').set rfl (Ready.run mode frames)
   case join p =>
@@ -990,7 +972,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       have steps : StackOrder.Filled [] m.store y.store :=
         .put (.put .refl (Store.put_root _ _ _) rfl) (create_ok_store hy) rfl
       have k := fun a => kept_of steps (created_silent hy) (List.not_mem_nil (a := a))
-      rw [installed, installed_trace, counts_store, counts_trace, setStrand_strands, setCounts_strands,
+      rw [Machine.setStrand_store, installed_trace, Machine.setCounts_store, counts_trace, setStrand_strands, OwnStep.setCounts_strands,
         create_strands hy]
       exact (old.keep fun _ _ _ a _ _ => k a).set rfl
         (Ready.run mode ((goes p land).kept fun x _ _ => k x.act))
@@ -1002,7 +984,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       cases hc
       have k := fun a => kept_of (StackOrder.Filled.share (over := []) .refl hy) (shared_silent hy)
         (List.not_mem_nil (a := a))
-      rw [installed, installed_trace, setStrand_strands, OwnStep.share_strands hy]
+      rw [Machine.setStrand_store, installed_trace, setStrand_strands, OwnStep.share_strands hy]
       exact (old.keep fun _ _ _ a _ _ => k a).set rfl
         (Ready.run mode ((goes p land).kept fun x _ _ => k x.act))
     · cases hc
@@ -1016,7 +998,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
         have closed := T.closed after live (installed_at (OwnStep.begin_strands hy) found (by exact yid))
           (by exact Or.inr ⟨_, _, _, _, rfl⟩)
         have k := kept_same (StackOrder.begin_store hy) (begin_silent hy)
-        rw [installed, installed_trace, setStrand_strands, OwnStep.begin_strands hy]
+        rw [Machine.setStrand_store, installed_trace, setStrand_strands, OwnStep.begin_strands hy]
         refine (old.keep fun _ _ _ a _ _ => k a).set rfl ?_
         simp only [Ready, stack, resume, WaitTop]
         refine ⟨empty, ⟨⟨id, origin, T.keep (fun x _ => (k x.act).1) (.inl (k f.act).2) land.1⟩, ?_⟩,
@@ -1031,7 +1013,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       have closed := T.closed after live (installed_at (OwnStep.complete_strands _ hy) found (by exact yid))
         (by exact Or.inl rfl)
       have k := kept_same (StackOrder.complete_store _ hy) (complete_silent hy)
-      rw [installed, installed_trace, setStrand_strands, OwnStep.complete_strands _ hy]
+      rw [Machine.setStrand_store, installed_trace, setStrand_strands, OwnStep.complete_strands _ hy]
       refine (old.keep fun _ _ _ a _ _ => k a).set rfl (Ready.run mode ?_)
       refine ⟨⟨id, origin, T.keep (fun x _ => (k x.act).1) (.inl (k f.act).2) land⟩, ?_⟩
       exact (below.kept fun x _ _ => k x.act).reheld [] fun g hg =>
@@ -1062,7 +1044,7 @@ private theorem pending {p : Pending} (old : Others T m.store m.trace m.strands 
       have k : ∀ a, Kept m.store m.trace y.store y.trace a := fun a =>
         ⟨holds_of (Keeps.plain (StackOrder.Plain.release .refl hy)) (release_silent hy) a,
           .put (StackOrder.release_put hy) (fun _ => due_apart (due 0 _ _ rfl)) a⟩
-      rw [installed, installed_trace, setStrand_strands, release_strands hy]
+      rw [Machine.setStrand_store, installed_trace, setStrand_strands, release_strands hy]
       exact (old.keep fun _ _ _ a _ _ => k a).set rfl (Ready.run mode (frames.kept fun x _ _ => k x.act))
     · cases step
   | endOfLife o recv =>
@@ -1079,7 +1061,7 @@ private theorem pending {p : Pending} (old : Others T m.store m.trace m.strands 
           | (cases hy; done)
           | (cases hy; rw [Machine.emit_store] <;> rfl)
       have k := kept_same same (life_silent hy)
-      rw [installed, installed_trace, setStrand_strands, endOfLife_strands hy]
+      rw [Machine.setStrand_store, installed_trace, setStrand_strands, endOfLife_strands hy]
       exact (old.keep fun _ _ _ a _ _ => k a).set rfl (Ready.run mode (frames.kept fun x _ _ => k x.act))
     · cases step
   | drop act =>
@@ -1091,7 +1073,7 @@ private theorem pending {p : Pending} (old : Others T m.store m.trace m.strands 
       have k {a : ActId} (ne : a ≠ act) :=
         kept_of (over := [act]) (.drop (StackOrder.Filled.refl (s := m.store)) (List.mem_singleton_self act))
           (drop_silent m st.id act) fun mem => ne (List.mem_singleton.mp mem)
-      rw [installed, installed_trace, Machine.dropActivation_store, Machine.emit_store,
+      rw [Machine.setStrand_store, installed_trace, Machine.dropActivation_store, Machine.emit_store,
         setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands]
       refine (old.keep fun _ _ ne a ha _ => k fun eq => ne (ha.symm.trans ((congrArg Prod.fst eq).trans id))).set
         rfl (Ready.run mode (frames.kept fun x hx _ => ?_))
@@ -1205,8 +1187,8 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     cases hc
     by_cases eq : a = (f.origin, (m.counts f.origin).acts)
     · right
-      rw [installed, counts_store, Machine.emit_store]
-      rw [PlaceFrame.bind_acts, ← eq]
+      rw [Machine.setStrand_store, Machine.setCounts_store, Machine.emit_store]
+      rw [bindArgs_acts, ← eq]
       exact List.mem_cons_self
     · left
       rw [installed_trace, counts_trace]
@@ -1216,8 +1198,8 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     cases hc
     by_cases eq : a = (f.origin ++ [(m.counts f.origin).started], 0)
     · right
-      rw [installed, Machine.emit_store, counts_store]
-      rw [PlaceFrame.bind_acts, ← eq]
+      rw [Machine.setStrand_store, Machine.emit_store, Machine.setCounts_store]
+      rw [bindArgs_acts, ← eq]
       exact List.mem_cons_self
     · left
       rw [installed_trace]

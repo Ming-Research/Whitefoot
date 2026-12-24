@@ -199,7 +199,7 @@ theorem names_mapped (hl : StateLaws σ) {st0 : State σ} (ev : String → Optio
     have hself : ∀ r ver, t.names.lookup y = some r → t.rootVer r = some ver →
         ((nameStep ev (t, m) y).2.name y).isSome = true := by
       intro r ver hx hr
-      rw [PointReads.nameStep_resolved hx hr (wf_rootVer hw _ (mem_of_lookup _ hr)),
+      rw [PointReads.nameStep_resolved hx hr (rootVer_isVer hw _ (RelSubst.mem_of_lookup hr)),
         (PointReads.tail_grow ev _ _ y _).2.1.name]
       show (if (y == y) = true then some (PointReads.headName t r ver) else m.name y).isSome = true
       rw [beq_self_eq_true]
@@ -252,7 +252,7 @@ theorem plain_agrees {st : State σ} {a : ArrivalAt σ} {v : SValuation} {r ver 
     (hc : CoversUnder σ st a v) (hf : st.formal? r = none) (hv : st.rootVer r = some ver) :
     ∃ p, a.place r = some p ∧ a.store.get? p = contentIn (evalAll σ v st) ver ∧
       ∀ h ty, a.store.get? p = some h → st.tyOf ver = some ty → typedHeld σ h ty = true := by
-  obtain ⟨p, hp, hag⟩ := hc.2.2.2.1 (r, ver) (mem_of_lookup _ hv)
+  obtain ⟨p, hp, hag⟩ := hc.2.2.2.1 (r, ver) (RelSubst.mem_of_lookup hv)
   unfold RootAgreement at hag
   dsimp only at hag hp
   rw [hf] at hag
@@ -447,7 +447,7 @@ theorem endpoint_kept {entering : State σ} {h : HeaderInfo} {prev a : ArrivalAt
     intro x hx hc
     exact hw x hx (beq_iff_eq.1 hc)
   obtain ⟨_, _, _, hr⟩ := hk
-  have h1 := hr (r, ver) (mem_of_lookup _ hv) p hp
+  have h1 := hr (r, ver) (RelSubst.mem_of_lookup hv) p hp
   dsimp only at h1
   rw [hf] at h1
   dsimp only at h1
@@ -592,7 +592,7 @@ theorem headerSummaries_hasRoot {entering : State σ} {h : HeaderInfo} {r : Stri
 /-- The type of a root's version is the one `versionType` gives the root. -/
 theorem type_of_version {st : State σ} (w : WF st) {r ver : String} {ty : σ.Ty} (hv : st.rootVer r = some ver)
     (ht : st.tyOf ver = some ty) : st.versionType r [] = some ty := by
-  obtain ⟨⟨nm, kind, t⟩, v, hn, hk⟩ := isVer_iff.1 (w.rootsVer (r, ver) (mem_of_lookup _ hv))
+  obtain ⟨⟨nm, kind, t⟩, v, hn, hk⟩ := isVer_iff.1 (w.rootsVer (r, ver) (RelSubst.mem_of_lookup hv))
   have hk' : kind = .ver v := hk
   subst hk'
   have hn' : st.node? ver = some ⟨nm, .ver v, t⟩ := hn
@@ -611,7 +611,7 @@ theorem summaries_typed (hl : StateLaws σ) {entering : State σ} {h : HeaderInf
   obtain ⟨sv, hsv⟩ := Option.isSome_iff_exists.1
     (headerSummaries_hasRoot (entering := entering) (h := h) (r := r) (by rw [hv]; rfl))
   refine ⟨sv, hsv, ?_⟩
-  have hmem : (r, sv) ∈ (headerSummaries entering h).roots := mem_of_lookup _ hsv
+  have hmem : (r, sv) ∈ (headerSummaries entering h).roots := RelSubst.mem_of_lookup hsv
   cases hs : h.summaries.any (·.1 == r) with
   | true =>
     obtain ⟨⟨r', ts⟩, hp, he⟩ := List.any_eq_true.1 hs
@@ -931,7 +931,7 @@ theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w
         exact ht
       · have hh0 := hentryT _ hh
         obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.1 (hentry hh0)
-        obtain ⟨p', hp', hag⟩ := hc'.2.2.2.1 (b.root, v0) (mem_of_lookup _ hv0)
+        obtain ⟨p', hp', hag⟩ := hc'.2.2.2.1 (b.root, v0) (RelSubst.mem_of_lookup hv0)
         unfold RootAgreement at hag
         dsimp only at hag hp'
         rw [hbroot] at hag

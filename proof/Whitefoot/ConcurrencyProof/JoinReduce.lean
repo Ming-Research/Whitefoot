@@ -22,17 +22,14 @@ ancestors, but keeps what a later write to the other target needs
 
 open StorePut (Agrees)
 
-private theorem flipApart {p q : Place} (h : p.overlaps q = false) : q.overlaps p = false := by
-  simpa only [Place.overlaps, Bool.or_comm] using h
-
 private theorem ownWrite {s : Store} {p : Place} (existsP : s.placeExists p = true) (x : Owned)
     (fits : s.selectsEntry p = true → ∃ e, Sparse.pack (some x) = some e) :
     ∃ t, s.put p (some (.owned x)) = some t ∧ t.get? p = some (.owned x) ∧ t.acts = s.acts ∧
       ∀ q : Place, q.overlaps p = false → Agrees s t q := by
   obtain ⟨t, put⟩ := StorePut.putDefined (x := some x) existsP
     (fun v eq entry => Option.some.inj eq ▸ fits entry)
-  exact ⟨t, put, StateProof.get?_put_self put, PlaceFrame.put_acts put,
-    fun _ apart => Agrees.apart put (flipApart apart)⟩
+  exact ⟨t, put, StateProof.get?_put_self put, Store.put_acts put,
+    fun _ apart => Agrees.apart put (RowComparison.flip apart)⟩
 
 /-! ## One column of returned copies -/
 
@@ -258,13 +255,6 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
 
 /-! ## A suffix of the cells, starting at any column -/
 
-private theorem readEq {s t : Store} {p : Place} (h : PlaceAgrees s t p) :
-    s.get? p = t.get? p := h.2 p (ov_covers_refl p)
-
-private theorem compose {s t u : Store} {p : Place} (a : PlaceAgrees s t p)
-    (b : PlaceAgrees t u p) : PlaceAgrees s u p :=
-  ⟨a.1.trans b.1, fun q h => (a.2 q h).trans (b.2 q h)⟩
-
 private theorem Available.move {s t : Store} (a : Available T st ids s i cl)
     (target : Agrees s t (st.reached cl.cell))
     (col : returnedCopies s ids i = returnedCopies t ids i) : Available T st ids t i cl := by
@@ -300,7 +290,7 @@ private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : Lis
       exact readEq (frame (copyPlace (z, 0) k) (ov_overlaps_of_root
         (first.separate z hz (copyName k)).symm)).1
     have later (cl : Cell) (h : cl ∈ tail) :=
-      frame (st.reached cl.cell) (flipApart (separate cl h))
+      frame (st.reached cl.cell) (RowComparison.flip (separate cl h))
     have index (j : Nat) : i + (j + 1) = i + 1 + j := by omega
     have next : ∀ j cl, tail[j]? = some cl → Available T st ids mid.store (i + 1 + j) cl := by
       intro j cl hj
@@ -519,7 +509,7 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
       rw [store] at h
       change PlaceAgrees m.store (acts.foldl Store.dropActivation (n.emit y events).store) p
       rw [afterEvents]
-      exact compose h.1 (dropApart n.store ids p outside)
+      exact PlaceFrame.chain h.1 (dropApart n.store ids p outside)
     · intro j cl hj
       have e := ends j cl hj
       rw [store, Nat.zero_add] at e

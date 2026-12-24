@@ -59,14 +59,14 @@ theorem const_origin {t : Argument} (hp : Subterm b t) (ht : t = .constant v)
   | nominal id l y t hy hp ih =>
     rcases GeneratedProof.subst_head (d := .nominal id) (bs := l) hs with hm | ⟨zs, rfl, hz⟩
     · exact .inl ⟨_, hm, ht ▸ Subterm.nominal id l y t hy hp⟩
-    obtain ⟨x, hx, he⟩ := GeneratedProof.substituted_mem hz hy
+    obtain ⟨x, hx, he⟩ := subst_member hz hy
     rcases ih ht he with h | ⟨c, hw, hc⟩
     · exact .inl h
     · exact .inr ⟨c, .nominal id zs x _ hx hw, hc⟩
   | function r l y t hy hp ih =>
     rcases GeneratedProof.subst_head (d := .function r) (bs := l) hs with hm | ⟨zs, rfl, hz⟩
     · exact .inl ⟨_, hm, ht ▸ Subterm.function r l y t hy hp⟩
-    obtain ⟨x, hx, he⟩ := GeneratedProof.substituted_mem hz hy
+    obtain ⟨x, hx, he⟩ := subst_member hz hy
     rcases ih ht he with h | ⟨c, hw, hc⟩
     · exact .inl h
     · exact .inr ⟨c, .function r zs x _ hx hw, hc⟩
@@ -419,6 +419,9 @@ theorem field_consts_from (traced : ConstsTraced) {sel u} (passed : ModulesPass 
     {c : CArg} (hw : w ∈ sc.d.fields) (hi : ItemAt sc none w.site w.ty a)
     (hc : Subterm a (.constant c)) : ConstFrom sc c :=
   (traced_at traced passed scope).1 a (.inl ⟨w.site, field_use hw hi⟩) c hc
+
+theorem takeItems_zero (f : Nat) (ts : TyW) : takeItems f 0 ts = some ([], ts) := by
+  cases f <;> simp only [takeItems]
 
 end RootArguments
 open RootArguments

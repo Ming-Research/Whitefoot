@@ -15,11 +15,6 @@ open Modules (ModId FileId DeclRef DeclView Generic Site TyW WTok CallW)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
-theorem scope_binding {sc bsc : NameScope} {r : DeclRef} {b : DeclView} (loc : Kernel.scopeOf sc r b = some bsc) :
-    bsc.d = b := by
-  obtain ⟨⟨n, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
-  rfl
-
 theorem takes_onto (q : Modules.Program) (sc : NameScope) (t : FnArgTarget) :
     t.takesArguments (onto q sc) = t.takesArguments sc := by
   cases t <;> rfl
@@ -302,7 +297,7 @@ theorem expands_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Sup
     have reach := groupTarget_binding look ko gc go
     obtain ⟨bo, hbo, kbo, nb⟩ := nx.scope ko reach hs
     obtain ⟨by', hby, nb'⟩ := ny.scopeTo ko reach hbo
-    have bd : bo.d = b := scope_binding hbo
+    have bd : bo.d = b := BindingProjection.scopeOf_decl hbo
     have hb' : bo.d.bindsTo = some (target, items) := by rw [bd]; exact hb
     have tb : ReadPair pr l3 p m bsc by' := ⟨bo, kbo, nb, nb'⟩
     obtain ⟨dst', ht', dd⟩ := target_twin look fmt kbo hb' nb nb' ht

@@ -48,7 +48,7 @@ theorem Even.counts (h : Even m n) (o : StrandId) : n.counts o = m.counts o := b
   rw [h.1]
 
 theorem even_emit (m : Machine P) (y : StrandId) (ks : List EvKind) : Even m (m.emit y ks) :=
-  ⟨ReplaySteps.emitOrigins _ _ _, by rw [Machine.emit_store]⟩
+  ⟨Machine.emit_origins _ _ _, by rw [Machine.emit_store]⟩
 
 theorem even_write {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) : Even m n := by
@@ -56,14 +56,14 @@ theorem even_write {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
   simp only [lifecycleWrite] at ok
   split at ok
   · cases ok
-    exact ReplaySteps.emitOrigins _ _ _
+    exact Machine.emit_origins _ _ _
   · cases ok
 
 theorem even_create {y : StrandId} {hs : List ObjId} {x : ObjId} {k : ObjKind} {w : Owned → List ObjId}
     {v : Owned} {p : Place} (ok : Kernel.create m y hs x k w v p = .ok n) : Even m n := by
   refine ⟨?_, ReplayEffects.create_acts ok⟩
   simp only [Kernel.create] at ok
-  exact (even_write ok).1.trans (ReplaySteps.emitOrigins _ _ _)
+  exact (even_write ok).1.trans (Machine.emit_origins _ _ _)
 
 theorem even_share {y : StrandId} {hs : List ObjId} {x : ObjId} {p : Place}
     (ok : Kernel.share m y hs x p = .ok n) : Even m n := by
@@ -86,7 +86,7 @@ theorem even_begin {y : StrandId} {x : ObjId} (ok : beginStatement m y x = .ok n
   repeat' split at ok
   all_goals first
     | (cases ok; done)
-    | (cases ok; exact ReplaySteps.emitOrigins _ _ _)
+    | (cases ok; exact Machine.emit_origins _ _ _)
 
 theorem even_complete {y : StrandId} : ∀ {is : List ObjId} {m n : Machine P} {ps : List Pending},
     completeStatement m y is = .ok (n, ps) → Even m n
@@ -112,7 +112,7 @@ theorem even_close {y : StrandId} {hs : List ObjId} {h d : Place} {ps : List Pen
   refine ⟨?_, (StrandOrigins.calm_close ok).1.2⟩
   simp only [Kernel.close] at ok
   split at ok
-  · exact (ReplaySteps.endHandleMoves ok).1.trans (ReplaySteps.emitOrigins _ _ _)
+  · exact (ReplaySteps.endHandleMoves ok).1.trans (Machine.emit_origins _ _ _)
   · cases ok
   · cases ok
 
@@ -355,7 +355,7 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
       (({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
     rw [e]
-    refine h.even ⟨ReplaySteps.emitOrigins _ _ _, ?_⟩
+    refine h.even ⟨Machine.emit_origins _ _ _, ?_⟩
     show (Machine.emit _ _ _).store.acts = _
     rw [Machine.emit_store]
     exact acts

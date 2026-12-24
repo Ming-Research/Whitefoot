@@ -673,4 +673,77 @@ theorem holds_subst (σ : List (Atom × Affine)) (I : Interp) (l : Lit) :
 
 end Lit
 
+theorem foldl_inv {α β : Type} (P : β → Prop) (f : β → α → β)
+    (hf : ∀ acc x, P acc → P (f acc x)) :
+    ∀ (l : List α) (acc : β), P acc → P (l.foldl f acc)
+  | [], _, h => h
+  | x :: l, acc, h => foldl_inv P f hf l (f acc x) (hf acc x h)
+
+theorem scale_keys (P : Atom → Prop) (k : Int) (p : Affine) (hp : ∀ u ∈ p.coeffs, P u.1) :
+    ∀ u ∈ (Affine.scale k p).coeffs, P u.1 := by
+  intro u hu
+  unfold Affine.scale at hu
+  split at hu
+  · simp [Affine.ofConst] at hu
+  · obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hu
+    exact hp w hw
+
+theorem mem_dedup_aux {α : Type} [DecidableEq α] (l0 : List α) :
+    ∀ (l acc : List α), (∀ y ∈ acc, y ∈ l0) → (∀ y ∈ l, y ∈ l0) →
+      ∀ y ∈ l.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) acc, y ∈ l0
+  | [], _, hacc, _ => hacc
+  | x :: l, acc, hacc, hl => by
+    refine mem_dedup_aux l0 l (if acc.contains x then acc else acc ++ [x]) ?_
+      (fun y hy => hl y (List.mem_cons_of_mem _ hy))
+    intro y hy
+    by_cases hc : acc.contains x = true
+    · rw [ite_eq_left hc] at hy
+      exact hacc y hy
+    · rw [ite_eq_right hc] at hy
+      rcases List.mem_append.mp hy with hy | hy
+      · exact hacc y hy
+      · rw [List.mem_singleton] at hy
+        subst hy
+        exact hl _ List.mem_cons_self
+
+theorem mem_dedup {α : Type} [DecidableEq α] {l : List α} {x : α} (h : x ∈ dedup l) : x ∈ l :=
+  mem_dedup_aux l l [] (fun _ hy => by simp at hy) (fun _ hy => hy) x h
+
+theorem terms_congr (v w : Atom → Int) :
+    ∀ (l : List (Atom × Int)), (∀ u ∈ l, v u.1 = w u.1) → Affine.terms v l = Affine.terms w l
+  | [], _ => rfl
+  | u :: rest, h => by
+    simp only [Affine.terms_cons]
+    rw [h u List.mem_cons_self, terms_congr v w rest (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+
+theorem foldl_addTerm_keys (P : Atom → Prop) (q : List (Atom × Int)) :
+    ∀ l : List (Atom × Int), (∀ u ∈ l, P u.1) → (∀ u ∈ q, P u.1) →
+      ∀ t ∈ q.foldl (fun acc t => Affine.addTerm acc t.1 t.2) l, P t.1 := by
+  induction q with
+  | nil => intro l hl _; exact hl
+  | cons s rest ih =>
+    intro l hl hq
+    exact ih (Affine.addTerm l s.1 s.2) (Affine.addTerm_keys P l s.1 s.2 (hq s List.mem_cons_self) hl)
+      (fun u hu => hq u (List.mem_cons_of_mem _ hu))
+
+theorem add_keys (P : Atom → Prop) (p q : Affine) (hp : ∀ u ∈ p.coeffs, P u.1)
+    (hq : ∀ u ∈ q.coeffs, P u.1) : ∀ u ∈ (Affine.add p q).coeffs, P u.1 :=
+  foldl_addTerm_keys P q.coeffs p.coeffs hp hq
+
+/-- An expression's value depends only on the values of its atoms. -/
+theorem eval_congr {v w : Atom → Int} (p : Affine) (h : ∀ a ∈ p.atoms, v a = w a) :
+    p.eval v = p.eval w := by
+  rw [Affine.eval_eq, Affine.eval_eq,
+    terms_congr _ _ p.coeffs (fun u hu => h u.1 (List.mem_map_of_mem hu))]
+
+theorem below_val {α : Type} {f : α → Nat} {a b : α} {x : {x : α // f x < f b}}
+    (h : below f a b = some x) : x.1 = a := by
+  unfold below at h
+  by_cases hf : f a < f b
+  · rw [dite_eq_left hf] at h
+    cases h
+    rfl
+  · rw [dite_eq_right hf] at h
+    cases h
+
 end Kernel.Der

@@ -32,7 +32,7 @@ theorem found_params (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p 
   cases hs : scopeOf sc r i with
   | none => rfl
   | some dst =>
-    have sd : dst.d = i := scope_binding hs
+    have sd : dst.d = i := BindingProjection.scopeOf_decl hs
     have key := expandParams_onto P (Reached.kept h.prog reach hs)
     rw [sd] at key
     simpa using key

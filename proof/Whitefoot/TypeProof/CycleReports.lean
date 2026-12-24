@@ -290,14 +290,6 @@ theorem first_least {src : Source} {steps : List LayoutStep} {c : Candidate}
 
 /-! ## Agreement -/
 
-theorem filterMap_agree {α β : Type} {xs : List α} {f g : α → Option β}
-    (agree : ∀ a ∈ xs, f a = g a) : xs.filterMap f = xs.filterMap g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.filterMap_cons, List.filterMap_cons, agree x List.mem_cons_self,
-      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
-
 theorem eligible_congr {a b : Source} {steps : List LayoutStep}
     (h : ∀ key ∈ keys steps, a.records key = b.records key) :
     eligible a steps = eligible b steps := by
@@ -528,11 +520,6 @@ theorem no_steps {inv : Inventory} {c : Ty} (h : ownedStepTys inv c = []) :
     exact h
   · exact e
 
-theorem step_child {inv : Inventory} {t c : Ty} {i : Nat} {name : Option String}
-    (get : (layoutFieldSteps inv t)[i]? = some (c, name)) : c ∈ layoutStepTys inv t := by
-  rw [← RootCycles.fieldSteps_fst]
-  exact List.mem_map.mpr ⟨(c, name), List.mem_of_getElem? get, rfl⟩
-
 theorem named_of_step {inv : Inventory} {t c : Ty} (mem : c ∈ layoutStepTys inv t) :
     ∃ id ts cs fs, t = .named id ts cs fs := by
   cases t with
@@ -553,7 +540,7 @@ enters a type argument, or reaches a type with no layout step. -/
 theorem step_kind {inv : Inventory} (program : ProgramInventory inv) {t c : Ty} {i : Nat}
     {name : Option String} (get : (layoutFieldSteps inv t)[i]? = some (c, name)) :
     Written inv t i c ∨ sizeOf c < sizeOf t ∨ layoutStepTys inv c = [] := by
-  have mem := step_child get
+  have mem := LayoutSearch.CycleSearch.step_mem get
   obtain ⟨id, ts, cs, fs, rfl⟩ := named_of_step mem
   by_cases hf : (rowOf inv (.named id ts cs fs)).layout = .fieldsInSequence ∨
       (rowOf inv (.named id ts cs fs)).layout = .tagThenPayloads
@@ -711,7 +698,7 @@ theorem written_step {inv : Inventory} (program : ProgramInventory inv) {u : Ty}
       · exact lt
       · obtain ⟨s', hs', e⟩ := next s hs
         obtain ⟨name', h'⟩ := steps s' hs'
-        have mem := step_child h'
+        have mem := LayoutSearch.CycleSearch.step_mem h'
         rw [e, leaf] at mem
         exact absurd mem List.not_mem_nil
     have size := trace_size tr down

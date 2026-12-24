@@ -71,7 +71,7 @@ private theorem snapshot_at {ms : List M} (ex : Execution secondCaseLowered env 
   | i + 1, y, hy, hend => by
     obtain ⟨x, hx⟩ := prev_some hy
     obtain ⟨src, hsrc⟩ := (execution_steps ex).2 i x y hx hy
-    have hlive := running_of_stepAt hsrc
+    have hlive := Kernel.running_of_stepAt hsrc
     obtain ⟨n, k, hw, hc, hr, _⟩ := snapshot_at ex i x hx hlive
     cases n with
     | zero => rw [walk_zero] at hw; cases hw

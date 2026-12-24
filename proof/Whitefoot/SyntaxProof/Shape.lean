@@ -342,8 +342,6 @@ private theorem cat_has (f g : F2) (u v : List Nat) (hf : f.has u = true) (hg : 
     simp only [List.length_cons] at hu
     omega
 
-private theorem single_has (x : Nat) : (F2.single x).has [x] = true := testBit_bit x
-
 /-- The set of `SOURCE_END` twice at a position `e` of `n` symbols holds its
 string; stated for any `n` and `e`, so that no step unfolds the grammar's
 own counts. -/
@@ -355,15 +353,6 @@ private theorem endEnd_set_has (n e : Nat) (h : e < n) :
   rw [Array.set!_eq_setIfInBounds, Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds_self_of_lt h',
     Option.getD_some]
   exact testBit_bit e
-
-private theorem endEnd_has : endEnd.has [eofIndex, eofIndex] = true := by
-  have h : eofIndex < nLa := by
-    unfold eofIndex nLa
-    omega
-  have key := endEnd_set_has nLa eofIndex h
-  unfold endEnd
-  simp only [F2.has]
-  exact key
 
 private theorem shapeFirstStr_length (c : Nat) : (shapeFirstStr c).length ≤ 2 := by
   simp only [shapeFirstStr, shapeStrOf, List.length_take, List.length_cons, List.length_nil]

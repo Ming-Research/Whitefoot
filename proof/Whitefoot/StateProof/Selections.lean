@@ -1295,11 +1295,6 @@ theorem covers_split {b q : Place} (h : b.covers q = true) : ∃ r, q = ⟨b.roo
   obtain ⟨rfl, r, rfl⟩ := h
   exact ⟨r, rfl⟩
 
-theorem covers_append (b : Place) (r : Path) : b.covers ⟨b.root, b.path ++ r⟩ = true := by
-  unfold Place.covers
-  simp only [Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix]
-  exact ⟨by first | trivial | rfl, r, rfl⟩
-
 theorem relative_plain {src : RangeSource} (hs : src.projection = none) (b : Place) (parent : Option Held)
     (r : Path) : src.relative (some b) parent ⟨b.root, b.path ++ r⟩ = some r := by
   unfold RangeSource.relative
@@ -1811,7 +1806,7 @@ theorem Grow.canon {t s : State σ} (h : Grow t s) {y : String}
   cases hl : new.lookup y with
   | none => rfl
   | some z =>
-    obtain ⟨h1, h2⟩ := hn _ (mem_of_lookup _ hl)
+    obtain ⟨h1, h2⟩ := hn _ (RelSubst.mem_of_lookup hl)
     dsimp only at h1 h2
     rcases hy with hy | hy
     · rw [h1] at hy; cases hy

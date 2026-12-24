@@ -19,26 +19,13 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
 theorem idOf {s : StrandId} (look : u.strand? s = some st) : st.id = s := by
   simpa using List.find?_some look
 
-theorem prefixSelf (y : StrandId) : y <+: y := ⟨[], List.append_nil _⟩
-
-private theorem prefixEq (h : x <+: y) (len : y.length ≤ x.length) : x = y := by
-  rw [List.prefix_iff_eq_take.mp h, List.take_of_length_le len]
-
-theorem prefixChild {i : Nat} (h : x <+: y ++ [i]) : x <+: y ∨ x = y ++ [i] := by
-  rcases ov_prefix_total _ _ _ h (show y <+: y ++ [i] from ⟨_, rfl⟩) with pre | rev
-  · exact .inl pre
-  · by_cases len : x.length ≤ y.length
-    · rw [prefixEq rev len]
-      exact .inl (prefixSelf _)
-    · exact .inr (prefixEq h (by simp; omega))
-
 theorem Same.child {i : Nat} (notContext : ¬ IsContext m (y ++ [i])) :
     Same m y (y ++ [i]) := by
   intro x ctx
   constructor
   · exact fun h => ov_prefix_trans h ⟨_, rfl⟩
   · intro pre
-    rcases prefixChild pre with h | rfl
+    rcases Lineage.lastChild pre with h | rfl
     · exact h
     · exact (notContext ctx).elim
 
@@ -130,7 +117,7 @@ theorem State.initial (m : Machine P) (c : C) : State m (Machine.start c) := by
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro f hf
       cases List.mem_singleton.mp hf
-      exact ⟨rfl, prefixSelf _, .refl, by simp, by simp⟩
+      exact ⟨rfl, Lineage.self _, .refl, by simp, by simp⟩
     · simp [Copies, Strand.reach]
     all_goals simp
   · simp [Machine.start]
@@ -206,7 +193,7 @@ def Changes (u : Machine P) (origin : StrandId) (act : ActId) : Prop :=
 
 theorem Changes.above {act : ActId} (h : Changes u s act) : s <+: act.1 := by
   rcases h with eq | ⟨⟨i, eq⟩, _⟩ <;> rw [eq]
-  · exact prefixSelf _
+  · exact Lineage.self _
   · exact ⟨_, rfl⟩
 
 theorem State.changed (h : State m u) (ctx : ∀ x, IsContext u x → IsContext m x)
@@ -224,9 +211,9 @@ theorem State.changed (h : State m u) (ctx : ∀ x, IsContext u x → IsContext 
     obtain ⟨r, hr, plain, alive, related⟩ := (h.support _ mem active).1
     have link := related.symm.trans same
     have root := ctx r.id ⟨r, h.index.lookup _ hr, plain⟩
-    have pre := (link _ root).mp (prefixSelf _)
-    have rev := (link _ child).mpr (prefixSelf _)
-    have id := prefixEq pre rev.length_le
+    have pre := (link _ root).mp (Lineage.self _)
+    have rev := (link _ child).mpr (Lineage.self _)
+    have id := Lineage.equal pre rev.length_le
     exact inactive ⟨r, by rw [← id]; exact h.index.lookup r hr, alive⟩
 
 theorem State.write (h : State m u) (alive : HeldLive.All u) (counted : HandlesCountedIn u)
@@ -331,7 +318,7 @@ theorem along (adv : Advances c env m) (r : Machine P)
   | refl => exact ⟨start, .refl⟩
   | step a b d src step tail ih =>
     have reach := pre.tail step
-    have suffix := appendPath tail post
+    have suffix := Reaches.append tail post
     have one := adv r a b src pre step suffix start (compat b ⟨reach, suffix⟩)
     obtain ⟨last, keep⟩ := ih reach post one.state
     exact ⟨last, one.keeps.trans keep⟩
@@ -343,7 +330,7 @@ theorem keepsAlong (adv : Advances c env m) (pre : Reaches c env (Machine.start 
   have empty : ∀ t, PassesThrough c env m t → Compatible ({} : Machine P) t := by
     rintro t _ x k _ ⟨a, lookup, _⟩
     cases lookup
-  have start := (along adv {} empty (.refl _) pre (appendPath path post) (.initial _ _)).1
+  have start := (along adv {} empty (.refl _) pre (Reaches.append path post) (.initial _ _)).1
   exact (along adv {} empty pre path post start).2
 
 /-- A member registered on the path is no context of its endpoint. -/
@@ -354,7 +341,7 @@ theorem compatibleAlong (adv : Advances c env m) (t : Machine P) (path : PassesT
     cases lookup
   obtain ⟨pre, post⟩ := path
   intro x k listed
-  exact (along adv {} empty (.refl _) (appendPath pre post) (.refl _) (.initial _ _)).1.index.apart x k
+  exact (along adv {} empty (.refl _) (Reaches.append pre post) (.refl _) (.initial _ _)).1.index.apart x k
     ((keepsAlong adv pre post (.refl _)).members _ listed)
 
 /-- The invariants at every machine of the path, against its endpoint. -/

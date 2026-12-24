@@ -41,8 +41,8 @@ theorem nameFacts_of {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt 
     (hc : CoversUnder σ st a v) {xs : List String} (hh : HeldAt σ st a xs) {x r ver : String} (hx : x ∈ xs)
     (hr : st.names.lookup x = some r) (hv : st.rootVer r = some ver) :
     ∃ h ty, NameFacts st v (pointFrame σ st v a) x r ver h ty := by
-  have hmem : (r, ver) ∈ st.roots := mem_of_lookup _ hv
-  have hver : st.isVer ver = true := wf_rootVer hw _ hmem
+  have hmem : (r, ver) ∈ st.roots := RelSubst.mem_of_lookup hv
+  have hver : st.isVer ver = true := rootVer_isVer hw _ hmem
   obtain ⟨n, hn, hname⟩ := node_of_has (has_of_isVer hver)
   have hty : st.tyOf ver = some n.ty := by
     rw [← hname]
@@ -579,7 +579,7 @@ theorem name_grow (ev : String → Option String) {t : State σ} (hw : t.WellFor
     StepGrow t m (Extend.nameStep ev (t, m) x) x := by
   by_cases h : ∃ r ver, t.names.lookup x = some r ∧ t.rootVer r = some ver
   · obtain ⟨r, ver, hx, hr⟩ := h
-    rw [nameStep_resolved hx hr (wf_rootVer hw _ (mem_of_lookup _ hr))]
+    rw [nameStep_resolved hx hr (rootVer_isVer hw _ (RelSubst.mem_of_lookup hr))]
     have g0 := head_grow hx hr
     obtain ⟨g1, g2, g3⟩ := tail_grow ev (headState t r ver) (headMap m x (headName t r ver)) x (headName t r ver)
     refine ⟨g0.trans g1, g2.requests, g2.shadowed, g2.inputs, fun y hy => ?_, g2.deref, g2.entryDeref, g2.length,
@@ -634,7 +634,7 @@ theorem name_value (hl : StateLaws σ) (C : AroundPoint st s v a)
     exact N.version
   have hhas := has_of_isVer N.isVer
   have hts : Grow t s := (name_grow ev hinv.wf.wellFormed m x).grow.trans hg
-  have hver : t.isVer ver = true := wf_rootVer hinv.wf.wellFormed _ (mem_of_lookup _ hr)
+  have hver : t.isVer ver = true := rootVer_isVer hinv.wf.wellFormed _ (RelSubst.mem_of_lookup hr)
   rw [nameStep_resolved hx hr hver] at hg hown ⊢
   have g0 := head_grow hx hr
   have g1 := (tail_grow ev (headState t r ver) (headMap m x (headName t r ver)) x (headName t r ver)).1

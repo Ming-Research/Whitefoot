@@ -17,12 +17,12 @@ namespace RowBinding
 
 variable {Ty : Type} [DecidableEq Ty]
 
-private theorem distinct_binders {bs : List (String × Nat)} (hf : fieldBindersFormed bs = true) :
+theorem distinct_binders {bs : List (String × Nat)} (hf : fieldBindersFormed bs = true) :
     (bs.map Prod.fst).Nodup :=
   of_decide_eq_true (Bool.and_eq_true_iff.mp hf).1
 
 omit [DecidableEq Ty] in
-private theorem bind_paths {a : AState Ty} {name : String} {ls : List (Loc Ty)}
+theorem bind_paths {a : AState Ty} {name : String} {ls : List (Loc Ty)}
     {subjects : RefSubjects Ty} {capturedRange : Bool} {deps : List (SelectionDep Ty)}
     {h : Holder Ty} (hm : h ∈ (a.bindRef name ls subjects capturedRange deps).holders) (hn : h.name = name) :
     h.targets = ls ∧ h.dependencies = deps := by
@@ -32,7 +32,7 @@ private theorem bind_paths {a : AState Ty} {name : String} {ls : List (Loc Ty)}
   · exact ⟨rfl, rfl⟩
 
 omit [DecidableEq Ty] in
-private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
+theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
     (l.extend xs).extend ys = l.extend (xs ++ ys) := by
   cases l <;> simp [Loc.extend, RPlace.extend, List.append_assoc]
 
@@ -1004,7 +1004,7 @@ theorem direct_resolution {p : RPlace Ty} (nd : .deref ∉ p.steps) (b : Body Ty
   | _ => rfl
 
 omit [DecidableEq Ty] in
-private theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉ p.steps) :
+theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉ p.steps) :
     resolve a p = [.path p] := by
   rcases p with ⟨root, steps⟩
   cases root with
@@ -1295,13 +1295,6 @@ theorem root_types_kept {e : Ev Ty} {s u : Store} (ev : e ∈ d.node.evs)
       rw [eq]
 
 omit [DecidableEq Ty] in
-private theorem fold_none (f : Sel → StepR Ty → Option Sel) (steps : List (StepR Ty)) :
-    steps.foldl (fun (acc : Option Sel) s => acc.bind fun sel => f sel s) none = none := by
-  induction steps with
-  | nil => rfl
-  | cons a steps ih => exact ih
-
-omit [DecidableEq Ty] in
 /-- A walk that resolves a place starting at a reference parameter's root
 finds that root holding a reference. -/
 theorem refParam_present {step : Sel → StepR Ty → Option Sel} {b : Body Ty} {st : Store}
@@ -1314,7 +1307,7 @@ theorem refParam_present {step : Sel → StepR Ty → Option Sel} {b : Body Ty} 
   intro empty
   change steps.foldl (fun (acc : Option Sel) s => acc.bind fun sel => step sel s)
     (rootSel st act (.refParam name)) = some sel at h
-  rw [empty, fold_none step steps] at h
+  rw [empty, foldl_bind_none step steps] at h
   cases h
 
 end Conclusion
@@ -1460,7 +1453,7 @@ theorem fresh_suffix {c : Ctx Ty} {val : Valuation} {entry s : Store}
           cases start with
           | none => rfl
           | some x => cases x <;> rfl
-        rw [no, fold_none] at ok
+        rw [no, foldl_bind_none] at ok
         contradiction
       · exact ih _ ok rest
   rcases p with ⟨root, steps⟩

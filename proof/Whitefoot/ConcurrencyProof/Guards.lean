@@ -91,14 +91,6 @@ theorem same (trace : n.trace = m.trace) (record : n.record = m.record) (objects
 
 theorem refl : Log q m m := same rfl rfl rfl rfl
 
-theorem emit_objects (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).objects = m.objects := by
-  unfold Machine.emit
-  split <;> rfl
-
-theorem emit_record (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).record = m.record := by
-  unfold Machine.emit
-  split <;> rfl
-
 theorem emit_kinds (m : Machine P) (y : StrandId) (ks : List EvKind) (hr : m.record = true) :
     kinds (m.emit y ks) = kinds m ++ ks := by
   rw [FrameStep.emit_eq m y ks hr]
@@ -112,10 +104,10 @@ theorem emit_kinds (m : Machine P) (y : StrandId) (ks : List EvKind) (hr : m.rec
 
 theorem emit (y : StrandId) (ks : List EvKind) (no : q = true → ∀ k ∈ ks, isPoint k = false) :
     Log q m (m.emit y ks) := by
-  refine ⟨emit_record m y ks, fun f => by rw [Machine.emit_strands]; exact f, fun hr =>
+  refine ⟨Machine.emit_record m y ks, fun f => by rw [Machine.emit_strands]; exact f, fun hr =>
     ⟨ks, emit_kinds m y ks hr, no, fun w ob look => ⟨ob, ?_, .inl rfl⟩⟩⟩
   unfold Machine.obj? at look ⊢
-  rw [emit_objects]
+  rw [ReplaySteps.emit_objects]
   exact look
 
 /-- One event that is no effect. -/
@@ -125,7 +117,7 @@ theorem one (y : StrandId) (k : EvKind) (no : isPoint k = false) : Log q m (m.em
 theorem set {X : Strand P} (fx : Fine X) : Log q m (m.setStrand X) := by
   refine ⟨rfl, fun f y hy => ?_, fun _ => ⟨[], (List.append_nil _).symm, fun _ _ h => (by cases h),
     fun w ob look => ⟨ob, look, .inl rfl⟩⟩⟩
-  rcases FrameStep.setStrand_mem hy with rfl | old
+  rcases StepWalk.setStrand_mem hy with rfl | old
   · exact fx
   · exact f y old
 
@@ -499,7 +491,7 @@ theorem rowLog {q : Bool} {m : Machine P} {r : StrandReach} {row : Row P} {t : S
     cases e <;> rfl
   · have look' : (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).obj? w = some ob := by
       unfold Machine.obj? at look ⊢
-      rw [Log.emit_objects]
+      rw [ReplaySteps.emit_objects]
       exact look
     obtain ⟨ob', found, same | ⟨a, ha, cl, root⟩⟩ := count w ob look'
     · exact ⟨ob', found, .inl same⟩
@@ -1058,7 +1050,7 @@ theorem guardChangesOnlyByWrites : GuardChangesOnlyByWrites := by
   have local' : ∀ r ∈ reads, LocalTo [m.store] f.act st.redirect r.place := by
     intro r hr
     have := (stay.2.2.2 m st f fs o h seen next false reads ⟨reach, .refl _⟩ mem mode frames len test).2 r hr
-    rwa [FrameReach.Ready.redirected] at this
+    rwa [Lineage.reachRedirect] at this
   have same : ∀ r ∈ reads, ∀ v, m.store.get? r.place = some v → m'.store.get? r.place = some v := by
     intro r hr v got
     by_cases e : m'.store.get? r.place = m.store.get? r.place

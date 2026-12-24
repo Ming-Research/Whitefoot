@@ -122,19 +122,6 @@ theorem pr_frame (reach : R.Reached m) {a : ActId} {x : String} (h : Pr R m a x)
 
 /-! ## Labels along an edge -/
 
-theorem closed_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
-    b.atomicsClosed = true := by
-  have fm := Guards.atomicsFormed_of_form hf hb
-  simp only [Body.atomicsFormed, Bool.and_eq_true] at fm
-  exact fm.1.2
-
-theorem edges_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
-    b.edgesFormed = true := by
-  simp only [programFormed, Bool.and_eq_true] at hf
-  exact List.all_eq_true.mp hf.1.1.1.2 b (List.mem_of_getElem? hb)
-
 /-- The events of a formed node whose last event neither begins nor ends a statement
 begin or end none. -/
 theorem plain_of_formed {c : Ctx Ty} {a0 : AState Ty} {node : Node Ty}
@@ -145,7 +132,7 @@ theorem plain_of_formed {c : Ctx Ty} {a0 : AState Ty} {node : Node Ty}
   · rw [hnil]
     exact ⟨fun e he => (by cases he), fun e he => (by cases he)⟩
   · rw [hl] at steps
-    rw [Guards.dropLast_snoc] at steps
+    rw [List.dropLast_concat] at steps
     have hlast : node.evs.getLast? = some l := by rw [hl]; simp
     refine ⟨fun e he x h g heq => ?_, fun e he x heq => ?_⟩
     · rw [hl] at he

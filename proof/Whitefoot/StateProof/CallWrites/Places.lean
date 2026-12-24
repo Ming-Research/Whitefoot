@@ -102,7 +102,7 @@ theorem placeOf_order {c : Held} (ha : Apart c) {x y : Path} {z z' : Place} (hy 
   | ref p =>
     cases hy
     cases hx
-    exact (List.prefix_append_right_inj p.path).1 (covers_iff.1 h).2
+    exact (List.prefix_append_right_inj p.path).1 (ov_covers_iff.1 h).2
   | range b es =>
     cases y with
     | nil => cases hy
@@ -115,9 +115,9 @@ theorem placeOf_order {c : Held} (ha : Apart c) {x y : Path} {z z' : Place} (hy 
         have hij : i = j := by
           by_cases hij : i = j
           · exact hij
-          · obtain ⟨g1, g2⟩ := covers_iff.1 h
+          · obtain ⟨g1, g2⟩ := ov_covers_iff.1 h
             have h1 : e.covers ⟨e'.root, e'.path ++ r⟩ = true :=
-              covers_iff.2 ⟨g1, (List.prefix_append e.path t).trans g2⟩
+              ov_covers_iff.2 ⟨g1, (List.prefix_append e.path t).trans g2⟩
             have h2 := apart_of_covers (placesApart_get (ha b es _ rfl) he he' hij) h1
             unfold Place.overlaps at h2
             rw [covers_append e' r, Bool.true_or] at h2
@@ -125,7 +125,7 @@ theorem placeOf_order {c : Held} (ha : Apart c) {x y : Path} {z z' : Place} (hy 
         subst hij
         rw [he] at he'
         cases he'
-        obtain ⟨u, hu⟩ := (List.prefix_append_right_inj e.path).1 (covers_iff.1 h).2
+        obtain ⟨u, hu⟩ := (List.prefix_append_right_inj e.path).1 (ov_covers_iff.1 h).2
         exact ⟨u, by rw [List.cons_append, hu]⟩
 
 /-! ## What a returned call says of the store -/
@@ -182,7 +182,7 @@ theorem Changed.shape {W : Place → Prop} {s t : Store} (C : Changed W s t) {z 
   · obtain ⟨q, hw, hc⟩ := hq
     refine ancestors_shape (C.above q hw) hc fun he => ?_
     have := h q hw
-    rw [← he, covers_self] at this
+    rw [← he, ov_covers_refl] at this
     cases this
   · rw [C.value fun q hw => ?_]
     unfold Place.overlaps
@@ -201,7 +201,7 @@ theorem Changed.ranged {W : Place → Prop} {s t : Store} (C : Changed W s t) {z
   · obtain ⟨q, hw, hc⟩ := hq
     obtain ⟨hp, tg, ps, qs, h1, h2, _⟩ := ancestors_agg (C.above q hw) hc fun he => by
       have := h q hw
-      rw [← he, covers_self] at this
+      rw [← he, ov_covers_refl] at this
       cases this
     rw [h1, h2]
     refine ⟨rfl, fun ty => ?_⟩
@@ -235,9 +235,9 @@ theorem alike_kept {W : Place → Prop} {s t : Store} (C : Changed W s t) {c : H
     | false => rfl
     | true =>
       have h1 := partApart_covers (h q hq)
-      obtain ⟨a1, a2⟩ := covers_iff.1 hc
-      obtain ⟨b1, b2⟩ := covers_iff.1 (placeOf_mono hz' hx hy)
-      rw [covers_iff.2 ⟨b1.trans a1, a2.trans b2⟩] at h1
+      obtain ⟨a1, a2⟩ := ov_covers_iff.1 hc
+      obtain ⟨b1, b2⟩ := ov_covers_iff.1 (placeOf_mono hz' hx hy)
+      rw [ov_covers_iff.2 ⟨b1.trans a1, a2.trans b2⟩] at h1
       cases h1
   · rw [content_placeOf s hx, content_placeOf t hx]
     exact (C.value fun q hq => partApart_overlaps (h q hq) hp).symm
@@ -356,9 +356,9 @@ theorem alike_after {W : Place → Prop} {Q : Path → Prop} {F : Place → Prop
       | false => rfl
       | true =>
         have h3 := partApart_covers (hf q hq)
-        obtain ⟨b1, b2⟩ := covers_iff.1 hc
-        obtain ⟨c1, c2⟩ := covers_iff.1 (placeOf_mono hz' hx hy)
-        rw [covers_iff.2 ⟨c1.trans b1, b2.trans c2⟩] at h3
+        obtain ⟨b1, b2⟩ := ov_covers_iff.1 hc
+        obtain ⟨c1, c2⟩ := ov_covers_iff.1 (placeOf_mono hz' hx hy)
+        rw [ov_covers_iff.2 ⟨c1.trans b1, b2.trans c2⟩] at h3
         cases h3
     · exact value_after R C hp M T hx (a2 hpre) fun q hq => partApart_overlaps (hf q hq) hpre
 

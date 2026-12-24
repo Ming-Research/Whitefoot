@@ -200,32 +200,18 @@ theorem ownedStep_known {t u : Ty} (h : Known key t) (hu : u ∈ ownedStepTys ib
     | _ => simp [partsStepTys] at hu
   | _ => simp [ownedStepTys] at hu
 
-omit A in
-theorem find?_congr' {α : Type} {l : List α} {p q : α → Bool} (h : ∀ x ∈ l, p x = q x) :
-    l.find? p = l.find? q := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.find?_cons, h x List.mem_cons_self,
-      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
-
 theorem eqRepairPart_eq {t : Ty} (h : Known key t) (ctx : List Bound) :
     eqRepairPart ia ctx t = eqRepairPart ib ctx t := by
   have hfind : (ownedStepTys ia t).find? (fun u => !decideEq ia ctx u) =
       (ownedStepTys ib t).find? (fun u => !decideEq ib ctx u) := by
     rw [ownedStepTys_eq A h]
-    exact find?_congr' fun u hu => by rw [decideEq_eq A (ownedStep_known A h hu)]
+    exact EntryChange.find?_agree fun u hu => by rw [decideEq_eq A (ownedStep_known A h hu)]
   unfold eqRepairPart
   rw [decideEq_eq A h, hfind]
 
 theorem eqVerdict_eq {t : Ty} (h : Known key t) (ctx : List Bound) :
     eqVerdict ia ctx t = eqVerdict ib ctx t := by
   simp only [eqVerdict, decideEq_eq A h, eqRepairPart_eq A h]
-
-omit A in
-theorem placeSumsList_eq_map (inv : Inventory) (S : PlaceTable) (ts : List Ty) :
-    placeSumsList inv S ts = ts.map (placeSums inv S) := by
-  induction ts <;> simp [placeSumsList, *]
 
 theorem ownPlaceSum_eq {t : Ty} (h : Known key t) : ownPlaceSum ia t = ownPlaceSum ib t :=
   funext (ModuleTables.ownPlaceSum_eq (A.head h))
@@ -241,22 +227,13 @@ theorem placeSums_eq {t : Ty} (h : Known key t) :
   | named d ts cs fs ih =>
     obtain ⟨hd, args⟩ := known_named.mp h
     have hl : placeSumsList ia (placeSummaries ia) ts = placeSumsList ib (placeSummaries ib) ts := by
-      rw [placeSumsList_eq_map, placeSumsList_eq_map]
+      rw [FixedPoint.placesMap, FixedPoint.placesMap]
       exact List.map_congr_left fun u hu => ih u hu (args u hu)
     simp only [placeSums, hl, A.places d hd (capOf cs), ownPlaceSum_eq A h]
 
 theorem placeSumIn_eq {t : Ty} (h : Known key t) (s : ValuePlace) :
     placeSumIn ia (placeSummaries ia) t s = placeSumIn ib (placeSummaries ib) t s := by
   simp only [placeSumIn, placeSums_eq A h]
-
-omit A in
-theorem flatMap_congr' {α β : Type} {l : List α} {f g : α → List β} (h : ∀ x ∈ l, f x = g x) :
-    l.flatMap f = l.flatMap g := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.flatMap_cons, h x List.mem_cons_self,
-      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
 
 omit A in
 theorem noPlaceFormsList_eq (inv : Inventory) (ts : List Ty) :
@@ -271,14 +248,14 @@ theorem noPlaceForms_eq {t : Ty} (h : Known key t) : noPlaceForms ia t = noPlace
     obtain ⟨_, args⟩ := known_named.mp h
     simp only [noPlaceForms, noPlaceFormsList_eq, A.row _ h]
     congr 1
-    exact flatMap_congr' fun u hu => ih u hu (args u hu)
+    exact EntryChange.flatMap_agree fun u hu => ih u hu (args u hu)
 
 theorem argumentForms_eq {t : Ty} (h : Known key t) : argumentForms ia t = argumentForms ib t := by
   cases t with
   | named d ts cs fs =>
     obtain ⟨_, args⟩ := known_named.mp h
     simp only [argumentForms, noPlaceFormsList_eq]
-    exact flatMap_congr' fun u hu => noPlaceForms_eq A (args u hu)
+    exact EntryChange.flatMap_agree fun u hu => noPlaceForms_eq A (args u hu)
   | run b e => simp only [argumentForms, noPlaceForms_eq A (known_run.mp h)]
   | _ => rfl
 

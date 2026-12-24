@@ -22,21 +22,6 @@ private theorem actual_mem {xs : List Argument} {k : Kind} {j : Nat} {a : Argume
   obtain ⟨hm, hk⟩ := List.mem_filter.mp (List.mem_of_getElem? h)
   exact ⟨hm, beq_iff_eq.mp hk⟩
 
-private theorem subst_kind {xs : List Argument} {a b : Argument}
-    (h : substitute xs a = some b) : b.kind = a.kind := by
-  cases a with
-  | typeParam | fnParam =>
-    rw [substitute] at h
-    exact (actual_mem h).2
-  | nominal | function =>
-    rw [substitute] at h
-    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    rfl
-  | _ =>
-    rw [substitute] at h
-    · cases h; rfl
-    all_goals simp
-
 /-- Filtering by kind keeps the same positions on both sides. -/
 private theorem subst_actual {xs ys zs : List Argument} {j : Nat} {z : Argument}
     (h : substituteList xs ys = some zs) (hz : actual zs .fn j = some z) :
@@ -49,7 +34,7 @@ private theorem subst_actual {xs ys zs : List Argument} {j : Nat} {z : Argument}
   | cons a ys ih =>
     obtain ⟨b, bs, hb, hbs, rfl⟩ := subst_cons h
     unfold actual at hz ⊢
-    simp only [List.filter_cons, subst_kind hb] at hz ⊢
+    simp only [List.filter_cons, Selection.substitute_kind hb] at hz ⊢
     by_cases hk : (a.kind == Kind.fn) = true
     · rw [ite_eq_left hk] at hz ⊢
       cases j with
@@ -67,7 +52,7 @@ private theorem function_source {xs zs : List Argument} {a : Argument} {f : Decl
     (h : substitute xs a = some (.function f zs)) :
     (∃ ys, a = .function f ys ∧ substituteList xs ys = some zs) ∨
     ∃ j, a = .fnParam j ∧ actual xs .fn j = some (.function f zs) := by
-  have hk := subst_kind h
+  have hk := Selection.substitute_kind h
   cases a <;> simp only [Argument.kind, reduceCtorEq] at hk
   case fnParam j =>
     rw [substitute] at h
@@ -155,9 +140,6 @@ private theorem finds_record {α β : Type} {xs : List α} {g : α → Option β
       rw [ha] at h
       exact ⟨a, List.mem_cons_self, ha.trans h⟩
 
-private theorem func_kind {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
-  cases k <;> first | rfl | cases h
-
 /-- The very body selected by definitionOf belongs to the implementation
 records MOD-15 compares with the interface. -/
 theorem definitionRecord {n m : ModId} {name : String} {f : FileId} {d : DeclView}
@@ -172,7 +154,7 @@ theorem definitionRecord {n m : ModId} {name : String} {f : FileId} {d : DeclVie
   subst m f d
   have ok := List.find?_some hd
   simp only [Bool.and_eq_true, and_assoc] at ok
-  exact ⟨rfl, hf, List.mem_of_find?_eq_some hd, beq_iff_eq.mp ok.1, func_kind ok.2.1, ok.2.2⟩
+  exact ⟨rfl, hf, List.mem_of_find?_eq_some hd, beq_iff_eq.mp ok.1, Selection.func_of_beq ok.2.1, ok.2.2⟩
 
 private theorem decl_scope {m : ModId} {f : FileId} {d : DeclView}
     (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) (hd : d ∈ (p.view f).decls)
@@ -342,7 +324,7 @@ theorem entry_scope {u : BoundUnit} {r : DeclRef}
     simp only [Modules.Program.ownRoot, main, Modules.entryFunction, Invocation] at invoke ⊢
     obtain ⟨d, hd, name, _, empty⟩ := invoke
     rw [← name]
-    exact ⟨_, decl_scope hm hf hd (func_kind (Bool.and_eq_true_iff.mp empty).1), empty⟩
+    exact ⟨_, decl_scope hm hf hd (Selection.func_of_beq (Bool.and_eq_true_iff.mp empty).1), empty⟩
 
 /-! ## The invariant along a walk -/
 
@@ -367,7 +349,7 @@ private theorem entry_covered {u : BoundUnit} {r : DeclRef}
     rw [header, List.isEmpty_iff.mp hg]
     rfl
   constructor
-  · have seed := Generated.seed r sc scope (func_kind hk)
+  · have seed := Generated.seed r sc scope (Selection.func_of_beq hk)
     rw [noParams] at seed
     exact seed
   · intro g zs sub

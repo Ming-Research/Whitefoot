@@ -419,7 +419,7 @@ theorem Reading.suffix (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
   have shape := reading.shape
   unfold SourceRecord.shape at shape
   have stmts := (Bool.and_eq_true_iff.mp shape).2
-  have atoms := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stmts stmt (Scope.ofIndexed pos))).1
+  have atoms := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stmts stmt (BindingProjection.mem_of_indexed pos))).1
   have valid : SourceRecord.literal text w = true :=
     List.all_eq_true.mp atoms _ (List.mem_flatMap.mpr ⟨expr, he, lit⟩)
   have same : referentItems sc (some j) s w = [w] := by
@@ -878,12 +878,6 @@ private theorem unitResult {name : String} {l3 : L3Params} {sig : Modules.Sig} {
   have all : sig.results.all (fun p => decide (p.ty = ([.prim "unit"] : TyW))) = true := ground
   exact of_decide_eq_true (List.all_eq_true.mp all p hp)
 
-private theorem types_ty : ∀ us : List Ty, XArg.types (us.map XArg.ty) = us
-  | [] => rfl
-  | u :: us => by
-    have step : XArg.types ((u :: us).map XArg.ty) = u :: XArg.types (us.map XArg.ty) := rfl
-    rw [step, types_ty us]
-
 private theorem consts_ty : ∀ us : List Ty, XArg.consts (us.map XArg.ty) = []
   | [] => rfl
   | u :: us => by
@@ -917,7 +911,7 @@ theorem preludeOf (build : RootRows.Builders inv P C)
     rcases Scope.inferredTypes (first) has ops with four | tys
     · exact Or.inr (unitResult four given hx)
     · refine Or.inl ⟨?_, ?_⟩
-      · rw [types_ty]
+      · rw [InputTyping.types_ty]
         exact tys
       · rw [consts_ty]
         intro a ha

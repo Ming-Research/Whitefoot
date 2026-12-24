@@ -697,11 +697,6 @@ theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P),
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
 
-theorem emit_ended (n : Machine P) (x : StrandId) (ks : List EvKind) :
-    (n.emit x ks).ended = n.ended := by
-  unfold Machine.emit
-  split <;> rfl
-
 /-- A call's step leaves the machine running. -/
 theorem Realized.StepFrom.callEnded (h : R.StepFrom m s st m') (hp : st.pending = [])
     (hm : st.mode = .run) (hs : st.frames = f :: fs)
@@ -709,11 +704,11 @@ theorem Realized.StepFrom.callEnded (h : R.StepFrom m s st m') (hp : st.pending 
   have hend := (h.running hp hm hs).2.1
   have row : (m.afterRow st.id store evs).ended = m.ended := by
     unfold Machine.afterRow
-    rw [noteClaims_ended, emit_ended]
+    rw [noteClaims_ended, Machine.emit_ended]
   obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
   simp only [applyControl] at hc
   cases hc
-  simp only [commit, Machine.setStrand, Machine.setCounts, emit_ended, row, hend]
+  simp only [commit, Machine.setStrand, Machine.setCounts, Machine.emit_ended, row, hend]
 
 def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
@@ -994,7 +989,7 @@ private theorem CopyAt.of_qualified {tc : TypeCells Ty} {rt : Root → Option Ty
   | elems base es =>
     obtain ⟨_, a, _, _, he, _, elems⟩ := RowEdit.range_types typed
     intro q mem under u el
-    obtain rfl := Option.some.inj ((rangeElem_eq he).symm.trans el)
+    obtain rfl := Option.some.inj ((EntriesTyped.elem_of_rangeElem he).symm.trans el)
     exact one (elems q mem) under
 
 omit [Code C P] in
@@ -1527,15 +1522,6 @@ theorem RowContext.updateSource (d : RowContext C P Ty) {p : RPlace Ty} {fa : Na
       exact (OpenBelow.binder_unnamed d.reached d.running d.point d.body binder
         ⟨_, _, bound, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ named).elim
 
-/-- A place under no binding of an activation lies outside it. -/
-private theorem outside_of_root {act : ActId} {q : Place} (h : ∀ y, q.root ≠ .binding act y) :
-    outsideAct act q = true := by
-  unfold outsideAct
-  split
-  · rename_i a y hr
-    exact bne_iff_ne.mpr fun eq => h y (by rw [hr, eq])
-  · rfl
-
 /-- An update's destination is not rooted at a named constant: the row
 cover refuses a location that starts at one, and a place a reference
 parameter's `writes` entry selects is not one (`writesNotConstant`)
@@ -1642,7 +1628,7 @@ theorem RowContext.entryUpdateSlot (d : RowContext C P Ty)
   have target : dest ∈ heldTargets d.m.store (.binding d.f.act (entryName e.path.param)) := by
     rw [heldTargets_of_rootSel roots.symm]
     exact mem
-  exact d.entryWindow all selectedAt cut decl inRow target (outside_of_root notHere) (entryWrite he hw hz) cover
+  exact d.entryWindow all selectedAt cut decl inRow target (ExitHistory.outside notHere) (entryWrite he hw hz) cover
 
 /-- Slot membership of an update destination that a valid holder's
 selection reaches at the boundary before the event. Inside the activation,
@@ -1985,7 +1971,7 @@ private theorem SelectionAt.of_fit {tc : TypeCells Ty} {rt : Root → Option Ty}
     exact TargetAt.of_fit bound addr (fit q List.mem_cons_self _ addr)
   | elems base es =>
     obtain ⟨_, a, _, _, he, _, elems⟩ := RowEdit.range_types typed
-    exact ⟨(Bool.and_eq_true_iff.mp typed).2, a, rangeElem_eq he,
+    exact ⟨(Bool.and_eq_true_iff.mp typed).2, a, EntriesTyped.elem_of_rangeElem he,
       fun q hq => TargetAt.of_fit bound (elems q hq) (fit q hq _ (elems q hq))⟩
 
 /-- A target in the calling activation is reached from a live owner.
@@ -2136,8 +2122,8 @@ private theorem consumed_place {q : RPlace Ty} (callee : e.callee = some (fa, ws
   have operand : Leaf.use q .move ∈ ownOperands (callActuals e) :=
     List.mem_filterMap.mpr ⟨_, member, rfl⟩
   cases e with
-  | call => exact RowKeyEdits.operand_place (m := .move) operand
-  | update => exact RowKeyEdits.operand_place (m := .move) operand
+  | call => exact RowShares.operand_place (m := .move) operand
+  | update => exact RowShares.operand_place (m := .move) operand
   | _ => simp [Ev.callee] at callee
 
 /-- The call compared each key set a reference argument depends on with
@@ -2953,17 +2939,6 @@ theorem outside_root {act : ActId} {q : Place} (h : outsideAct act q = true) (y 
   intro eq
   simp [outsideAct, eq] at h
 
-/-- Holes of other roots exempt nothing. -/
-private theorem exempt_apart {q : Place} {holes : List Place} (apart : ∀ H ∈ holes, H.root ≠ q.root) :
-    exemptUnder q holes = [] := by
-  apply List.filterMap_eq_nil_iff.mpr
-  intro H hH
-  have outer : q.covers H = false :=
-    Bool.eq_false_iff.mpr fun c => apart H hH (ov_covers_iff.mp c).1
-  have inner : H.covers q = false :=
-    Bool.eq_false_iff.mpr fun c => apart H hH (ov_covers_iff.mp c).1.symm
-  simp [outer, inner]
-
 /-- Where no hole covers the place, no exemption is the place itself. -/
 private theorem exempt_free {q : Place} {holes : List Place}
     (apart : ∀ H ∈ holes, H.covers q = false) : (exemptUnder q holes).contains [] = false := by
@@ -3178,7 +3153,7 @@ private theorem RowContext.entryTargetAt (d : RowContext C P Ty) (row : RowEvent
         | none => simp [he] at entry
         | some a =>
           simp only [he, List.all_eq_true] at entry
-          simp only [bindingTyped, root', rangeElem_eq he, List.all_eq_true] at ty
+          simp only [bindingTyped, root', EntriesTyped.elem_of_rangeElem he, List.all_eq_true] at ty
           exact ⟨a, ty.1 E here, entry E here⟩
   · cases here
 
@@ -3199,7 +3174,7 @@ theorem RowContext.entryTarget (d : RowContext C P Ty)
     rw [outsideAct_of_root eq, outside] at inside
     cases inside
   have noDest : holdsFitExcept d.R.tc d.store t E d.ctl.pendingDest = holdsFitExcept d.R.tc d.store t E [] :=
-    holdsFitExcept_holes (by rw [exempt_apart apart]; rfl)
+    holdsFitExcept_holes (by rw [RowShape.exempt_none apart]; rfl)
   rw [← types]
   exact ⟨t, (CallFill.typed_root same.symm).trans typed,
     (holdsFitExcept_same (StateProof.get?_of_same_root _ same.symm)).trans (noDest.symm.trans fit)⟩

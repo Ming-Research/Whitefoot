@@ -88,17 +88,6 @@ private theorem findByText (ds : List (DeclId × Decl)) (id : DeclId) (d : Decl)
         distinct.1 (List.mem_map.mpr ⟨(id, d), later, eq.symm⟩)
       simp [ne, ih distinct.2 later]
 
-private theorem declarationMem {inv : Inventory} {id : DeclId} {d : Decl}
-    (found : inv.find? id = some d) : (id, d) ∈ inv.decls := by
-  unfold Inventory.find? at found
-  cases h : inv.decls.find? (·.1 == id) with
-  | none => simp [h] at found
-  | some x =>
-    have key : x.1 = id := by simpa using List.find?_some h
-    have val : x.2 = d := by simpa [h] using found
-    rw [← key, ← val]
-    exact List.mem_of_find?_eq_some h
-
 -- Program names contain a module separator. Check the two fixed inventories
 -- against the same primitive and run spellings the reader tests first.
 private theorem nominalHead {inv : Inventory} {id : DeclId} {d : Decl}
@@ -329,7 +318,7 @@ private theorem readPrefixes {inv : Inventory} (decls : L3.Declarations inv) (nt
       | named id ts cs fs =>
         obtain ⟨⟨d, found, arity, _, farity⟩, types, fns⟩ := L3.applied_named.mp app
         obtain ⟨stypes, _, sfns⟩ := L3.scoped_named.mp scope
-        have mem := declarationMem found
+        have mem := L3.find_mem found
         obtain ⟨prim, run⟩ := nominalHead decls.1 mem
         have lookup := findByText inv.decls id d decls.2.2.1 mem
         simp only [Ty.toTyRef, List.cons_append, List.length_cons, List.length_append,

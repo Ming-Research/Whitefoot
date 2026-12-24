@@ -33,10 +33,6 @@ variable {Ty : Type} [DecidableEq Ty] {P : Type}
 
 /-! ## Strands by identity -/
 
-theorem strand_id {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) :
-    st.id = s :=
-  (strandAt_some (xs := m.strands) h).2
-
 theorem strandAt_append_left {xs news : List (Strand P)} {i : StrandId} {y : Strand P}
     (h : strandAt xs i = some y) : strandAt (xs ++ news) i = some y :=
   FrameStep.find?_append_some h
@@ -491,7 +487,7 @@ theorem holdingChangePoints : HoldingChangePoints := by
   obtain ⟨st1, hs1, st', hlook, hcase⟩ := step_holds hreal hreach hsh hss
   have e1 : st1 = st := Option.some.inj (hs1.symm.trans hs)
   rw [e1] at hlook hcase
-  have hsid : st.id = s := strand_id hs
+  have hsid : st.id = s := Lineage.foundId hs
   refine ⟨⟨st', ?_, hcase⟩, ?_, ?_⟩
   · have := hlook.self
     rwa [hsid] at this

@@ -12,19 +12,13 @@ namespace Kernel
 section
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {y : StrandId}
 
-private theorem appendPath {a b d : Machine P} (ab : Reaches c env a b) (bd : Reaches c env b d) :
-    Reaches c env a d := by
-  induction ab with
-  | refl => exact bd
-  | step _ _ _ _ h _ ih => exact .step _ _ _ _ h (ih bd)
-
 /-- The paused birth survives the launch, intervening steps and commit. -/
 private theorem joinedBirth {k : MemberKey} {b : MemberSite P} {start next : Machine P}
     (birth : MemberStart c env b.before y k start) (launch : b.Occurs c env m)
     (step : stepBy c env m y = some next) : MemberStart c env next y k start := by
   obtain ⟨before, s, pre, first, path, fresh, mem, taken⟩ := birth
   obtain ⟨_, _, _, _, _, _, _, launched, later⟩ := launch
-  have toJoin := appendPath (path.tail (s := .strand b.starter.id) launched) later
+  have toJoin := Reaches.append (path.tail (s := .strand b.starter.id) launched) later
   exact ⟨before, s, pre, first, toJoin.tail (s := .strand y) step, fresh, mem, taken⟩
 
 private theorem appendSolo {a b d : Machine P} {inside : Machine P → Prop}

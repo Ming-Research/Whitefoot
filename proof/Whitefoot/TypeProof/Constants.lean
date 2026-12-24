@@ -72,7 +72,7 @@ private theorem floatValue (text s : String) (f : FloatFmt) (fmt : floatFormat? 
     HasType inv f.ty v := by
   have spelling : text ++ "_" ++ s = charsText (text.toList ++ '_' :: s.toList) := by
     apply String.toList_injective
-    rw [FloatLeast.text_chars, String.toList_append, String.toList_append, List.append_assoc]
+    rw [charsText_toList, String.toList_append, String.toList_append, List.append_assoc]
     rfl
   rw [spelling, FloatLeast.shape_body fmt] at ok
   obtain ⟨shape, h, val⟩ := Option.bind_eq_some_iff.mp ok

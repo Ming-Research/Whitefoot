@@ -153,14 +153,6 @@ theorem split_last {α : Type} : ∀ (l : List α), l = [] ∨ ∃ (pre : List �
     · exact Or.inr ⟨[], x, rfl⟩
     · exact Or.inr ⟨x :: pre, a, rfl⟩
 
-theorem dropLast_snoc {α : Type} (pre : List α) (a : α) : (pre ++ [a]).dropLast = pre := by
-  induction pre with
-  | nil => rfl
-  | cons x xs ih =>
-    cases xs with
-    | nil => rfl
-    | cons y ys => exact congrArg (List.cons x) ih
-
 omit [DecidableEq Ty] in
 theorem last_of_fold : ∀ (pre : List (Ev Ty)) (l : Ev Ty) (o out : Option String),
     (∀ e ∈ pre, (∀ x (hh : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin x hh g) ∧
@@ -190,7 +182,7 @@ theorem open_node {node : Node Ty} {x : String} {out : Option String}
   · rw [hnil] at he
     simp at he
   · rw [hl] at he h steps
-    rw [dropLast_snoc] at steps
+    rw [List.dropLast_concat] at steps
     have hlast := last_of_fold pre l (some x) out (fun e' he' => plain_of_not_ends (steps e' he')) h
     rcases List.mem_append.mp he with hpre | hmem
     · exact quiet_of_not_ends (steps e hpre)
@@ -223,7 +215,7 @@ theorem openAfter_last {node : Node Ty} {o out : Option String} {e : Ev Ty}
   · rw [hnil] at hl
     simp at hl
   · rw [hl'] at hl h steps
-    rw [dropLast_snoc] at steps
+    rw [List.dropLast_concat] at steps
     have hle : l = e := by simpa using hl
     subst hle
     exact last_of_fold pre l o out (fun e' he' => plain_of_not_ends (steps e' he')) h

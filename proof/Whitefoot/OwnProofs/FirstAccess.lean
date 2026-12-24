@@ -998,16 +998,6 @@ theorem live_fit (agree : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy
   simpa only [decl] using here
 
 omit [DecidableEq Ty] in
-theorem own_decl {b : Body Ty} {x : String} (own : b.isOwn x = true) : ∃ t, b.decl? x = some (t, .own) := by
-  unfold Body.isOwn at own
-  cases hd : b.decl? x with
-  | none => simp [hd] at own
-  | some d =>
-    obtain ⟨t, md⟩ := d
-    simp [hd] at own
-    exact ⟨t, by rw [own]⟩
-
-omit [DecidableEq Ty] in
 /-- A root of a running frame's own binding has a type only where the body
 declares it own. -/
 theorem decl_of_type (run : RunningFrame R.code R.env m s st f) (point : R.nodeOf f.point = some (fn, j))
@@ -1078,7 +1068,7 @@ theorem firstAccessesDefined (frames : FramesAgree) : FirstAccessesDefined := by
       exact RowTail.bindingLoc_place located.1
     have live_holds : ∀ {x : String}, x ∈ a.live → m.store.holds (Place.binding f.act x) = true := by
       intro x hx
-      obtain ⟨t, decl⟩ := own_decl (List.all_eq_true.mp owned x hx)
+      obtain ⟨t, decl⟩ := RowOwners.own_decl (List.all_eq_true.mp owned x hx)
       exact holds_of_holdsFitExcept_nil (live_fit agree hx decl)
     obtain ⟨pre, e, post, k, split, fold, head⟩ := first_event node.evs 0 first goes ends
     have mem : e ∈ node.evs := by rw [split]; simp

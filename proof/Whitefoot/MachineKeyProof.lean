@@ -131,7 +131,7 @@ private theorem Fixed.keep (h : Fixed hdr W m) (hs : n.strands = m.strands)
 
 private theorem Fixed.emit (h : Fixed hdr W m) (s : StrandId) (ks : List EvKind) :
     Fixed hdr W (m.emit s ks) :=
-  h.keep (Machine.emit_strands _ _ _) (emit_walks _ _ _)
+  h.keep (Machine.emit_strands _ _ _) (Machine.emit_walks _ _ _)
 
 private theorem Fixed.install (h : Fixed hdr W m) {x : Strand P}
     (hm : Header hdr x.frames x.mode) (hp : Queue W x.pending) (hw : ResultWalk W x.resultRelease) :
@@ -250,7 +250,7 @@ private theorem Fixed.life (h : Fixed hdr W m) {o : ObjId} {r : Option Place}
     | (rename_i walk lookup
        cases ok
        have eq := h.lookup (o := o) (w := walk) (by
-         simpa only [Machine.walk?, emit_walks, Machine.setObj] using lookup)
+         simpa only [Machine.walk?, Machine.emit_walks, Machine.setObj] using lookup)
        simpa [Queue] using eq)
 
 
@@ -281,7 +281,7 @@ private theorem Fixed.owed (h : Fixed hdr W m) {x st : Strand P} {p : Pending} {
     · cases ok
     · cases ok
       refine Fixed.install ?_ header tail walk
-      exact h.keep (Machine.emit_strands _ _ _) (emit_walks _ _ _)
+      exact h.keep (Machine.emit_strands _ _ _) (Machine.emit_walks _ _ _)
 
 variable [Code C P] {c : C}
 
@@ -315,7 +315,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   pending := fun _ hs ok _ hp hf _ hm hw h => h.owed hs ok hp hf hm hw.resultRelease
   row := fun _ _ h => h.keep
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-    (by rw [claims_walks, emit_walks])
+    (by rw [claims_walks, Machine.emit_walks])
   set := fun k hs _ _ _ _ _ src h => Fixed.set rows h (k h) hs src
   emit := fun k _ h => (k h).emit _ _
   ended := fun k h => (k h).keep rfl rfl
@@ -325,7 +325,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   call := by
     intro a m y o args k _ _ h
     exact (k h).keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
-      (by simp only [Machine.setCounts, emit_walks])
+      (by simp only [Machine.setCounts, Machine.emit_walks])
   start := by
     intro a m y o entry args dest walk k _ _ source h
     apply Fixed.emit
@@ -357,7 +357,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
     all_goals first
       | (cases ok; done)
       | (have keep := (k h).keep (by rw [endHandle_strands ok, Machine.emit_strands] <;> rfl)
-           (by rw [end_walks ok, emit_walks] <;> rfl) (n := n)
+           (by rw [end_walks ok, Machine.emit_walks] <;> rfl) (n := n)
          exact keep.install (by rw [run]; trivial) (by rw [hp]; exact ended ok)
            (hw.symm ▸ h.resultWalks x (List.mem_of_find?_eq_some hsx)))
   begin := fun k ok h => (k h).keep (OwnStep.begin_strands ok) (begin_walks ok)

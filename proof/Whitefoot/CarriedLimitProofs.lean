@@ -88,7 +88,7 @@ theorem below_le (hsame : ∀ a b, base.sameTy a b = true ↔ a = b) (R : Repres
   have heq : carriedBelow base inp T = ((rootHits g).filter fun h => !h.rpath.isEmpty).length := by
     unfold carriedBelow
     rw [← root_carried hsame R hle, List.filter_map, List.length_map]
-    refine congrArg List.length (filter_congr_mem fun h _ => ?_)
+    refine congrArg List.length (List.filter_congr fun h _ => ?_)
     show (!h.rpath.reverse.isEmpty) = _
     cases h.rpath <;> simp
   rw [heq]

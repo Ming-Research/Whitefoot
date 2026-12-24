@@ -68,7 +68,7 @@ theorem keptAlong {Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : 
       ∀ n, StepsAlone c env.solo y (fun _ => True) start n → Kept y t₀.within n := by
   obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := id birth
   have toStart : Reaches c env (Machine.start c) start :=
-    Lineage.append reached (.step _ _ _ (.strand s) step (.refl _))
+    Reaches.append reached (.step _ _ _ (.strand s) step (.refl _))
   obtain ⟨t₀, look₀, done₀, _, _, empty₀⟩ :=
     Birth.bornFree (src := .strand s) reached step mem absent taken
   have point := (Ordinary.onPath facts (Ordinary.advances facts live)).point start ⟨toStart, suffix⟩

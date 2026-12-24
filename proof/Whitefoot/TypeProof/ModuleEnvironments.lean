@@ -21,33 +21,12 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
 /-! ## Lists -/
 
-private theorem filterMap_mem {α β : Type} {f g : α → Option β} :
-    ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.filterMap f = l.filterMap g
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.filterMap_cons, List.filterMap_cons, h x List.mem_cons_self,
-      filterMap_mem fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
-private theorem flatMap_mem {α β : Type} {f g : α → List β} :
-    ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.flatMap f = l.flatMap g
-  | [], _ => rfl
-  | x :: xs, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, h x List.mem_cons_self,
-      flatMap_mem fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
 private theorem all_mem {α : Type} {f g : α → Bool} :
     ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.all f = l.all g
   | [], _ => rfl
   | x :: xs, h => by
     rw [List.all_cons, List.all_cons, h x List.mem_cons_self,
       all_mem fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
-private theorem foldl_mem {γ β : Type} {f g : γ → β → γ} :
-    ∀ (l : List β) (a : γ), (∀ a b, b ∈ l → f a b = g a b) → l.foldl f a = l.foldl g a
-  | [], _, _ => rfl
-  | b :: l, a, h => by
-    rw [List.foldl_cons, List.foldl_cons, h a b List.mem_cons_self]
-    exact foldl_mem l _ fun a' b' hb => h a' b' (List.mem_cons_of_mem _ hb)
 
 /-- Two folds agree while an invariant of the second one's accumulator
 holds at every step. -/
@@ -156,7 +135,7 @@ theorem consts_eq (h : InventoryAgreement pr l3 p m) {seed : ConstEnv} {items : 
   have inner : ∀ env : ConstEnv,
       items.foldl (passStep ((read p m).inventory pr l3)) env =
         items.foldl (passStep (Inventory.ofProgram pr l3 p)) env := fun env =>
-    foldl_mem items env fun env c hc => by
+    PartTypes.foldl_congr_mem items env fun env c hc => by
       unfold passStep
       rw [evalCV_agree h env c.value c.ty (k c hc)]
   simp only [inner]
@@ -297,7 +276,7 @@ theorem head_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {a
       typeCallee sc none q member sc.d.site := by
     have hs : (onto (read p m).program sc).p.stdRoot = sc.p.stdRoot := by
       rw [h.p_eq]
-      exact readStd p m
+      exact PartTypes.stdRoot_read p m
     unfold typeCallee
     rw [lookup_onto look h useCov, hs]
   have ex : expandArgs (onto (read p m).program sc) none sc.d.site args = expandArgs sc none sc.d.site args :=
@@ -480,7 +459,7 @@ theorem found_agree (look : Lookups pr l3 p m) {n : ModId} {decls : List (FileId
     identsFound pr l3 (read p m).program n (constsOf decls) = identsFound pr l3 p n (constsOf decls) := by
   have kept : ∀ x ∈ constsOf decls, retained p m n x.1 x.2 := fun x hx => ret x (List.mem_filter.mp hx).1
   unfold identsFound
-  apply flatMap_mem
+  apply flatMap_congr_mem
   intro x hx
   obtain ⟨f, d⟩ := x
   have hr := kept _ hx
@@ -488,7 +467,7 @@ theorem found_agree (look : Lookups pr l3 p m) {n : ModId} {decls : List (FileId
   apply List.map_congr_left
   intro y _
   try dsimp only
-  rw [(look.names n f d hr).2.2.2.2 _ (single_name_covered (u := cvalueIdentUse y d.site) rfl)]
+  rw [(look.names n f d hr).2.2.2.2 _ (PartTypes.single_covered _ _ (cvalueIdentUse y d.site) rfl)]
 
 /-- A module's const program over kept declarations reads alike, its
 other modules' consts taken from environments that agree on the modules
@@ -503,7 +482,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
   have kept : ∀ x ∈ constsOf decls, retained p m n x.1 x.2 := fun x hx => ret x (List.mem_filter.mp hx).1
   have hI : rawConsts pr l3 (read p m).program n (constsOf decls) = rawConsts pr l3 p n (constsOf decls) := by
     unfold rawConsts
-    apply filterMap_mem
+    apply filterMap_congr_mem
     intro x hx
     obtain ⟨f, d⟩ := x
     have kb : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, kept _ hx, rfl⟩
@@ -515,7 +494,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
   refine ⟨?_, ?_⟩
   · rw [program_items, program_items, hI, hF]
   · rw [program_visible, program_visible, hF]
-    apply filterMap_mem
+    apply filterMap_congr_mem
     intro e he
     apply seen_eq
     intro k name d' cls hl _
@@ -524,7 +503,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
     obtain ⟨⟨f, d⟩, hx, hy⟩ := List.mem_flatMap.mp he
     dsimp only at hy
     obtain ⟨y, -, rfl⟩ := List.mem_map.mp hy
-    exact look.reached n f d (kept _ hx) _ (single_name_covered (u := cvalueIdentUse y d.site) rfl)
+    exact look.reached n f d (kept _ hx) _ (PartTypes.single_covered _ _ (cvalueIdentUse y d.site) rfl)
       k name d' cls hl
 
 /-! ## The environments -/
