@@ -872,21 +872,21 @@ theorem pendingLog {q : EvKind → Prop} {p : Pending} (fs : Fine st) (h : pendi
     split at h
     · rename_i hr
       cases h
-      exact (Log.release hr).trans (.set fs)
+      exact (Log.release hr).trans (.set ⟨fs.held, fs.waits⟩)
     · cases h
   | endOfLife o r =>
     simp only [pendingStep] at h
     split at h
     · rename_i hr
       cases h
-      exact (Log.life hr).trans (.set fs)
+      exact (Log.life hr).trans (.set ⟨fs.held, fs.waits⟩)
     · cases h
   | drop act =>
     simp only [pendingStep] at h
     split at h
     · cases h
     · cases h
-      refine Log.put ?_ (by exact fs)
+      refine Log.put ?_ ⟨fs.held, fs.waits⟩
       exact (Log.emit _ _ (Log.exit _ _)).trans (.same rfl rfl rfl rfl)
 
 /-- The event by which the step of strand `s` at `m` adds a handle: the control
@@ -911,7 +911,7 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
   | cons p ps =>
     rw [hp] at h
     dsimp only at h
-    exact .inl (pendingLog (by exact fx) h)
+    exact .inl (pendingLog ⟨fx.held, fx.waits⟩ h)
   | nil =>
     rw [hp] at h
     cases hm : x.mode with
@@ -1051,7 +1051,7 @@ theorem sourceLog (fine : ∀ y ∈ m.strands, Fine y) {src : StepSource} (step 
       cases made
       have base : Log (Loud c m (.host s)) m u := (Log.one _ _ rfl).trans (.pairs hpairs)
       refine Log.trans (Log.trans ?_ (.set (.of ?_ fun _ _ _ _ e => by cases e))) (.commits _)
-      swap
+      rotate_left
       · exact (fine st (List.mem_of_find?_eq_some look)).held
       obtain ⟨ks, d, no, pairs⟩ := base
       refine ⟨ks, ⟨d.record, d.fine, fun rec => ?_, d.count⟩, no, pairs⟩
