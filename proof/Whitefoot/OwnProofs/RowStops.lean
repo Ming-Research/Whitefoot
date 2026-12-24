@@ -109,9 +109,10 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
         cases hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck w =>
           have same : w = why := by
-            first
-              | (cases step; rfl)
-              | (rw [hr] at step; cases step; rfl)
+            simp only [Strand.reach] at hr step
+            rw [hr] at step
+            cases step
+            rfl
           exact Row.not_stuck goes _ _ _ .entry _ (same ▸ hr) owned
         | ok store evs ctl =>
           simp only [hr] at hsite
