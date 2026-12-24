@@ -587,7 +587,7 @@ theorem start {site : Nat} {cells : List Cell} {r : StrandReach} (other : o.leng
         { n.counts o with started := (n.counts o).started + 1 }).quiet y
       (quiet_start (o ++ [(n.counts o).started]) (o ++ [(n.counts o).started], 0) args)
       (quiet_start (o ++ [(n.counts o).started]) (o ++ [(n.counts o).started], 0) args)
-    have rest := start other ms (i + 1) next (by
+    have rest := start (site := site) (cells := cells) (r := r) other ms (i + 1) next (by
       intro j le
       rw [StepWalk.counts_emit, StepWalk.counts_setCounts] at le
       exact fresh j (Nat.le_of_succ_le le))
@@ -643,11 +643,15 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
       split
       · split
         · rename_i few
-          rw [if_pos few]
-          exact .error _ _
+          split
+          · exact .error _ _
+          · rename_i many
+            exact absurd few many
         · rename_i few
-          rw [if_neg few]
-          exact (h.quiet y all all).write target _
+          split
+          · rename_i many
+            exact absurd many few
+          · exact (h.quiet y all all).write target _
       · exact .error _ _
     · have bad : ∃ w, reduceCell n y r acts i ⟨p, .op e op⟩ = .error w := by
         simp only [reduceCell]

@@ -172,7 +172,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
               cases raw
               rfl
             have child : u'.strand? (f.origin ++ [(M.counts f.origin).started]) =
-                some (FrameSample.begunStrand _ entry dest walk) := by
+                some (FrameSample.begunStrand (f.origin ++ [(M.counts f.origin).started]) entry dest walk) := by
               rw [done, eq]
               exact FrameSample.launched_child (st := { x with steps := x.steps + 1 }) new ne
             obtain ⟨S, hs, idS, _⟩ := Strands.start_strands raw
