@@ -60,6 +60,7 @@ theorem fill_same (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
   exact (settle_same _ _ E).trans (settle_same _ _ _)
 
 theorem envOf_same (st : State σ) (typed : List String) (facts : List Fact) (shown : Bool) (goal : Stated) :
@@ -126,6 +127,8 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
   unfold Env.facts at hg
   rcases List.mem_append.1 (Der.Elaborate.mem_dedup hg) with h | h
   · rcases List.mem_append.1 h with h | h
+    case inr => exact B.link_holds hJ (fun _ => reached_mem) g h hc
+    rcases List.mem_append.1 h with h | h
     · obtain ⟨p, hp, h⟩ := List.mem_flatMap.1 h
       obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
       obtain ⟨c, ls⟩ := p
@@ -190,20 +193,20 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     refine B.vers_hold hJ (fun jn hj => ?_) (reached_mem hn) ho d h
     obtain ⟨⟨k, i⟩, _, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
-        ((joinTr E (E.facts facts more) i k).toOption).join) from hj)
+        ((joinTr E (E.facts facts more) E.links i k).toOption).join) from hj)
     exact joinTr_id (ok_of_join h1)
   truths := by
     intro t ht
-    obtain ⟨n, hn, h⟩ := List.mem_flatMap.1
+    obtain ⟨n, _, h⟩ := List.mem_flatMap.1
       (show t ∈ E.reached.flatMap (fun n => orNone (truthTr E n)) from ht)
     obtain ⟨ts, ho, h⟩ := orNone_mem h
-    exact B.truth_holds hJ (reached_mem hn) ho t h
+    exact B.truth_holds hJ ho t h
   joins := by
     intro jn hj
     obtain ⟨⟨k, i⟩, hm, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
-        ((joinTr E (E.facts facts more) i k).toOption).join) from hj)
-    exact B.join_holds hJ (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
+        ((joinTr E (E.facts facts more) E.links i k).toOption).join) from hj)
+    exact B.join_holds hJ (B.link_holds hJ fun _ => reached_mem) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
 
 /-! ## The goal -/
 

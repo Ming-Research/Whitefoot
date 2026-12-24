@@ -597,26 +597,6 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
     · cases h
       intro l hl
       cases hl
-  · next r args =>
-    split at h
-    · next hc =>
-      obtain ⟨n, hver, h⟩ := bind_ok h
-      obtain ⟨a, ha, h⟩ := bind_ok h
-      obtain ⟨b, hb, h⟩ := bind_ok h
-      cases pure_ok h
-      intro l hl
-      rw [List.mem_singleton.1 hl]
-      refine eq_holds ?_
-      unfold Env.computed at hc
-      rw [Bool.and_eq_true] at hc
-      obtain ⟨_, hw, _⟩ := B.opened (c := []) rfl hn hc.1 hc.2
-      have hbv : J.val b = ((((contentValue (evalAll σ v E.st) name).bind Owned.tag?).getD 0 : Nat) : Int) := B.key_val hJ hb
-      rw [Der.Affine.eval_var, Der.Affine.eval_var, B.tag_val hJ hn hw hver ha, hbv]
-      dsimp only at hw
-      rw [hw, Option.bind_some]
-    · cases h
-      intro l hl
-      cases hl
   · next reads selection =>
     split at h
     · next hc =>
@@ -638,31 +618,89 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
     intro l hl
     cases hl
 
-/-- A computed truth value holds the variant the relation it states gives. -/
+/-- Where a computed truth value was computed it is the truth of the relation it
+states. -/
+theorem Base.opened_at (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {c : Cond}
+    (h : E.openedAt n = some c) (hv : v.holds c = true) :
+    ∃ b, contentValue (evalAll σ v E.st) n.name = some (Owned.bool b) ∧
+      evalRel σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) (E.states n) = some b := by
+  unfold Env.openedAt at h
+  split at h
+  · cases h
+  · next ho =>
+    have ho' : E.opens n = true := by simpa using ho
+    refine B.opened hv hn ho' ?_
+    split at h
+    · next hval =>
+      cases h
+      exact hval
+    · obtain ⟨f, hf, rfl⟩ := Option.map_eq_some_iff.1 h
+      have hf' := List.find?_some hf
+      rw [Bool.and_eq_true] at hf'
+      unfold Env.valued
+      rw [Bool.or_eq_true]
+      refine Or.inr (List.any_eq_true.2 ⟨f, List.mem_of_find?_eq_some hf, ?_⟩)
+      rw [Bool.and_eq_true, Bool.and_eq_true]
+      exact ⟨⟨hf'.1, List.all_eq_true.2 fun t ht => by simpa using ht⟩, hf'.2⟩
+
+/-- The atom of a relation has the variant the relation gives. -/
 theorem Base.truth_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
-    (hn : n ∈ E.st.nodes) {ts : List Der.TruthDef} (h : truthTr E n = .ok ts) : ∀ t ∈ ts, t.holds J := by
+    {ts : List Der.TruthDef} (h : truthTr E n = .ok ts) : ∀ t ∈ ts, t.holds J := by
   unfold truthTr at h
   split at h
-  · next hc =>
+  · obtain ⟨x, _, h⟩ := bind_ok h
     obtain ⟨tag, htag, h⟩ := bind_ok h
-    obtain ⟨x, hx, h⟩ := bind_ok h
     cases pure_ok h
     intro t ht
     rw [List.mem_singleton.1 ht]
-    unfold Env.computed at hc
-    rw [Bool.and_eq_true] at hc
-    obtain ⟨b, hw, hrel⟩ := B.opened (c := []) rfl hn hc.1 hc.2
-    have hlit := ((relTr_den B.laws (B.reading hJ (c := []) rfl false) _ x hx).truth b hrel).1
-    have htv : J.val tag = ((((contentValue (evalAll σ v E.st) n.name).bind Owned.tag?).getD 0 : Nat) : Int) := B.key_val hJ htag
-    rw [hw] at htv
-    cases b with
-    | true => exact Or.inl ⟨hlit.2 rfl, htv⟩
-    | false => exact Or.inr ⟨fun hh => Bool.false_ne_true (hlit.1 hh), htv⟩
+    exact B.holds_val hJ htag
   · cases h
     intro t ht
     cases ht
 
-/-- What a node's definition says where some branch was taken holds. -/
+/-- A truth value has the tag of its relation's atom where it was computed. -/
+theorem Base.tag_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
+    (hn : n ∈ E.st.nodes) {fs : List (List Lit × Lit)} (h : tagTr E n = .ok fs) :
+    ∀ g ∈ fs, (∀ c ∈ g.1, Lit.holds J c) → g.2.holds J := by
+  unfold tagTr at h
+  split at h
+  · next c hc =>
+    obtain ⟨ls, hls, h⟩ := bind_ok h
+    obtain ⟨x, hver, h⟩ := bind_ok h
+    obtain ⟨a, ha, h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    obtain ⟨tag, htag, h⟩ := bind_ok h
+    cases pure_ok h
+    intro g hg hcs
+    rw [List.mem_singleton.1 hg] at hcs ⊢
+    have hv := (B.cond_iff hJ hls).1 hcs
+    obtain ⟨b, hw, hrel⟩ := B.opened_at hn hc hv
+    have hlit := ((relTr_den B.laws (B.reading hJ hv false) _ y hy).truth b hrel).1
+    refine eq_holds ?_
+    rw [Der.Affine.eval_var, Der.Affine.eval_var, B.tag_val hJ hn hw hver ha]
+    rcases B.holds_val hJ htag with ⟨h1, h2⟩ | ⟨h1, h2⟩
+    · rw [h2, hlit.1 h1]
+      rfl
+    · cases b with
+      | true => exact absurd (hlit.2 rfl) h1
+      | false =>
+        rw [h2]
+        rfl
+  · cases h
+    intro g hg
+    cases hg
+
+theorem Base.link_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
+    (hr : ∀ n ∈ E.reached, n ∈ E.st.nodes) : ∀ g ∈ E.links, (∀ c ∈ g.1, Lit.holds J c) → g.2.holds J := by
+  intro g hg
+  obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 hg
+  cases ht : tagTr E n with
+  | error m => rw [ht] at h; cases h
+  | ok l =>
+    rw [ht] at h
+    exact B.tag_facts hJ (hr n hn) ht g h
+
+/-- What a read through a reference holds where some branch was taken. -/
 theorem Base.case_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
     (hn : n ∈ E.st.nodes) {fs : List (List Lit × Lit)} (h : caseFacts E n = .ok fs) :
     ∀ g ∈ fs, (∀ c ∈ g.1, Lit.holds J c) → g.2.holds J := by
@@ -675,40 +713,6 @@ theorem Base.case_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
   unfold caseFacts at h
   dsimp only at h
   split at h
-  · next r args =>
-    split at h
-    · next f hf =>
-      split at h
-      · next hc =>
-        rw [Bool.and_eq_true] at hc
-        obtain ⟨c, hcnd, h⟩ := bind_ok h
-        obtain ⟨x, hver, h⟩ := bind_ok h
-        obtain ⟨a, ha, h⟩ := bind_ok h
-        obtain ⟨y, hy, h⟩ := bind_ok h
-        cases pure_ok h
-        intro g hg hcs
-        rw [List.mem_singleton.1 hg] at hcs ⊢
-        have hv := (B.cond_iff hJ hcnd).1 hcs
-        have hf' := List.find?_some hf
-        rw [Bool.and_eq_true] at hf'
-        have hval : E.valued f.cond name = true := by
-          unfold Env.valued
-          rw [Bool.or_eq_true]
-          refine Or.inr (List.any_eq_true.2 ⟨f, List.mem_of_find?_eq_some hf, ?_⟩)
-          rw [Bool.and_eq_true, Bool.and_eq_true]
-          exact ⟨⟨hf'.1, List.all_eq_true.2 fun t ht => by simpa using ht⟩, hf'.2⟩
-        obtain ⟨b, hw, hrel⟩ := B.opened hv hn hc.1 hval
-        have hlit := ((relTr_den B.laws (B.reading hJ hv false) _ y hy).truth b hrel).1
-        have htag := B.tag_val hJ hn hw hver ha
-        show (Lit.holds J _ ∧ Lit.holds J _) ∨ (Lit.holds J _ ∧ ¬ Lit.holds J _)
-        cases b with
-        | true => exact Or.inl ⟨holds_isOne.2 htag, hlit.2 rfl⟩
-        | false =>
-          refine Or.inr ⟨eq_holds ?_, fun hh => Bool.false_ne_true (hlit.1 hh)⟩
-          rw [Der.Affine.eval_var, Der.Affine.eval_ofConst, htag]
-          rfl
-      · exact none_ h
-    · exact none_ h
   · next reads selection =>
     split at h
     · next hc =>

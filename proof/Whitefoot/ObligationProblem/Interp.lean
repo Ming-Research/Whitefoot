@@ -62,7 +62,10 @@ def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g
       | some y => g y
       | none => fun _ => 0
     | .ver (.cond c choice chosen other) => if v.holds c && choiceHolds M choice then g chosen else g other
-    | _ => fun _ => 0
+    | _ =>
+      match E.keptFields n with
+      | some k => fun q => if Der.isPrefix (stepsOf E.labels g (k.2.map .field)) q then 0 else g k.1 q
+      | none => fun _ => 0
 
 /-- What a node holds, over what the nodes it names hold. -/
 def nodeMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g : String → Mem) (n : SNode σ) : Mem :=
@@ -120,6 +123,25 @@ theorem copyOf_reads {E : Env σ} {n : SNode σ} {c : String × SPath} (h : E.co
       exact ⟨by simp [SNode.reads], fun y hy => by simp [SPath.subscripts] at hy⟩
     · cases h1
 
+theorem fields_subscripts : ∀ fs : List String, SPath.subscripts (fs.map .field) = []
+  | [] => rfl
+  | _ :: fs => fields_subscripts fs
+
+/-- The version a call's version keeps the content of is one it reads. -/
+theorem keptFields_reads {E : Env σ} {n : SNode σ} {k : String × List String} (h : E.keptFields n = some k) :
+    k.1 ∈ n.reads := by
+  unfold Env.keptFields at h
+  obtain ⟨h1, _⟩ := Option.filter_eq_some_iff.1 h
+  cases n with
+  | mk name kind ty =>
+    dsimp only at h1
+    split at h1
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h1
+      exact List.mem_cons_self
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h1
+      exact List.mem_cons_self
+    · cases h1
+
 theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option Held)} {g g' : String → Mem}
     {n : SNode σ} (h : ∀ y ∈ n.reads, g y = g' y) : fallback E v M g n = fallback E v M g' n := by
   unfold fallback
@@ -152,7 +174,12 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
           rw [h y (List.mem_of_getElem? hi)]
       · next c choice chosen other =>
         rw [h chosen List.mem_cons_self, h other (List.mem_cons_of_mem _ List.mem_cons_self)]
-      · rfl
+      · split
+        · next k hk =>
+          rw [h k.1 (keptFields_reads hk), stepsOf_congr (g := g) (g' := g') fun x hx => by
+            rw [fields_subscripts] at hx
+            cases hx]
+        · rfl
 
 theorem nodeMem_congr {E : Env σ} {v : SValuation} {M : List (String × Option Held)} {g g' : String → Mem}
     {n : SNode σ} (h : ∀ y ∈ n.reads, g y = g' y) : nodeMem E v M g n = nodeMem E v M g' n := by
@@ -240,8 +267,15 @@ def Env.versMem (E : Env σ) (v : SValuation) (M : List (String × Option Held))
   | some key => verMem E v M key
   | none => fun _ => 0
 
+/-- The domain predicates' truth at integers. -/
+def Env.domHolds (E : Env σ) (k : Nat) (zs : List Int) : Bool :=
+  match E.doms[k]? with
+  | some d => if d.made then (d.at zs).isSome else d.at zs == some true
+  | none => false
+
+open Classical in
 /-- The value of an atom, over the values of the atoms before it. -/
-def keyVal (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held))
+noncomputable def keyVal (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held))
     (val : Der.Atom → Int) : Key → Int
   | .read k p => E.versMem v M k (p.map (Der.Step.val val))
   | .term t => (evalInt σ.toRelSetting f t).getD 0
@@ -249,24 +283,21 @@ def keyVal (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : Lis
   | .join j => E.joinVal v j
   | .select x => E.selectVal v M x
   | .ex x => if (contentValue M x).isSome then 1 else 0
-  | .truth x => ((((contentValue M x).bind Owned.tag?).getD 0 : Nat) : Int)
+  | .holds l => if l.holds { val, mem := E.versMem v M, dom := E.domHolds } then 1 else 0
   | .cond c => if v.holds c then 1 else 0
 
-def valList (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held)) :
+noncomputable def valList (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held)) :
     List Key → List Int → List Int
   | [], acc => acc
   | k :: ks, acc => valList E f v M ks (acc ++ [keyVal E f v M (fun a => acc.getD a 0) k])
 
-def Env.val (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held))
+noncomputable def Env.val (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held))
     (a : Der.Atom) : Int := (valList E f v M E.keys []).getD a 0
 
-def Env.interp (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held)) : Interp where
+noncomputable def Env.interp (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held)) : Interp where
   val := E.val f v M
   mem := E.versMem v M
-  dom := fun k zs =>
-    match E.doms[k]? with
-    | some d => if d.made then (d.at zs).isSome else d.at zs == some true
-    | none => false
+  dom := E.domHolds
 
 theorem valList_prefix (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held)) :
     ∀ (ks : List Key) (acc : List Int) (a : Nat), a < acc.length →
@@ -284,6 +315,11 @@ theorem keyVal_congr {E : Env σ} {f : RelFrame σ.toRelSetting} {v : SValuation
   | read n p =>
     simp only [keyVal]
     rw [Der.Elaborate.path_congr fun a ha => h a (by simpa using List.all_eq_true.1 hk a ha)]
+  | holds l =>
+    simp only [keyVal]
+    rw [propext (Der.Elaborate.holds_congr (J := ⟨val', E.domHolds, E.versMem v M⟩)
+      (J' := ⟨val, E.domHolds, E.versMem v M⟩) rfl rfl l
+      fun a ha => h a (of_decide_eq_true (List.all_eq_true.1 hk a ha)))]
   | _ => rfl
 
 /-- Each atom of an ordered list has its key's value. -/

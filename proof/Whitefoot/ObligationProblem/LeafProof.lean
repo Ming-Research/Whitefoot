@@ -274,6 +274,36 @@ theorem leaf_put (laws : StateLaws σ) : ∀ (p q : List PathVal) (w w' y : Owne
     · rw [leaf_step hs hp' h2]
       exact leaf_put laws p q c c' y el1 el r hne h3 h4
 
+/-- Along a path that starts with another step than the part written, a value
+holds what it did. -/
+theorem leaf_off (laws : StateLaws σ) (hL : L.Nodup) {s s' : PathVal} {q : List PathVal} {w w' : Owned}
+    {y : Option Owned} {ty el1 : σ.Ty} {t1 r : Path} {o : ObservationStep} (hs : partStep L s = some o)
+    (hp : o.part σ w ty = some (t1, el1)) (hw : w.setAt (t1 ++ r) y = some w') (he : s ≠ s') :
+    leaf σ L (s' :: q) w' ty = leaf σ L (s' :: q) w ty := by
+  have hk := Writes.keeps_of_setAt laws ty (Writes.part_ne_nil hp) hw
+  have hsh : inTypeRange σ (.owned w') ty = inTypeRange σ (.owned w) ty := by
+    obtain ⟨i, rest, hi⟩ := List.exists_cons_of_ne_nil (Writes.part_ne_nil hp)
+    rw [hi] at hw
+    exact range_kept hw
+  simp only [leaf]
+  cases ho : partStep L s' with
+  | none =>
+    dsimp only
+    rw [endLeaf_kept laws hp hk hsh]
+  | some o' =>
+    dsimp only
+    rw [part_kept laws hp hk]
+    cases hp' : o'.part σ w ty with
+    | none => rfl
+    | some e =>
+      obtain ⟨t2, el2⟩ := e
+      dsimp only
+      rcases (Writes.step_apart laws hp).1 o' t2 el2 hp' with ⟨rfl, _⟩ | hap
+      · have hoo := laws.parts_distinct ty w o o' _ _ _ hp hp'
+        subst hoo
+        exact absurd (partStep_inj hL hs ho) he
+      · rw [hk.other t2 hap]
+
 /-- Along a path apart from the place written, a value holds what it did. -/
 theorem leaf_put_apart (laws : StateLaws σ) (hL : L.Nodup) : ∀ (p q : List PathVal) (w w' : Owned)
     (y : Option Owned) (ty el : σ.Ty) (t : Path),
@@ -283,37 +313,16 @@ theorem leaf_put_apart (laws : StateLaws σ) (hL : L.Nodup) : ∀ (p q : List Pa
   | _ :: _, [], _, _, _, _, _, _, _, _, _, h => by cases h
   | s :: p, s' :: q, w, w', y, ty, el, t, h, hw, h1, h2 => by
     obtain ⟨o, t1, el1, r, hs, hp, rfl, hc⟩ := reach_cons h hw
-    have hk := Writes.keeps_of_setAt laws ty (Writes.part_ne_nil hp) hw
-    have hsh : inTypeRange σ (.owned w') ty = inTypeRange σ (.owned w) ty := by
-      obtain ⟨i, rest, hi⟩ := List.exists_cons_of_ne_nil (Writes.part_ne_nil hp)
-      rw [hi] at hw
-      exact range_kept hw
     by_cases he : s = s'
     · subst he
       have h1' : isPrefix p q = false := by simpa [isPrefix] using h1
       have h2' : isPrefix q p = false := by simpa [isPrefix] using h2
       rcases hc with ⟨rfl, _⟩ | ⟨_, c, c', hc1, hc2, hc3, hc4⟩
       · cases h1'
-      · rw [leaf_step hs ((part_kept laws hp hk).trans hp) hc2, leaf_step hs hp hc1]
+      · have hk := Writes.keeps_of_setAt laws ty (Writes.part_ne_nil hp) hw
+        rw [leaf_step hs ((part_kept laws hp hk).trans hp) hc2, leaf_step hs hp hc1]
         exact leaf_put_apart laws hL p q c c' y el1 el r hc3 hc4 h1' h2'
-    · simp only [leaf]
-      cases ho : partStep L s' with
-      | none =>
-        dsimp only
-        rw [endLeaf_kept laws hp hk hsh]
-      | some o' =>
-        dsimp only
-        rw [part_kept laws hp hk]
-        cases hp' : o'.part σ w ty with
-        | none => rfl
-        | some e =>
-          obtain ⟨t2, el2⟩ := e
-          dsimp only
-          rcases (Writes.step_apart laws hp).1 o' t2 el2 hp' with ⟨rfl, _⟩ | hap
-          · have hoo := laws.parts_distinct ty w o o' _ _ _ hp hp'
-            subst hoo
-            exact absurd (partStep_inj hL hs ho) he
-          · rw [hk.other t2 hap]
+    · exact leaf_off laws hL hs hp hw he
 
 /-- The walk of a symbolic path is the reach of the concrete one. -/
 theorem walk_reach {idx : String → Option Int} {val : String → Int} (hidx : ∀ x z, idx x = some z → val x = z) :

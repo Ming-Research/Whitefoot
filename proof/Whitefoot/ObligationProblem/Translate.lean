@@ -43,8 +43,8 @@ inductive VerKey where
 
 /-- An atom: a read of a version, a term read as the integer it is, whether a
 term is an integer, as 1 or 0, the selector of a join, the selector of a conditional version, whether a node
-holds an owned value, as 1 or 0, the tag of a computed truth value, and
-whether a condition over the branches taken holds, as 1 or 0. -/
+holds an owned value, as 1 or 0, whether a literal over the atoms before it
+holds, as 1 or 0, and whether a condition over the branches taken holds, as 1 or 0. -/
 inductive Key where
   | read (ver : Nat) (path : List Der.Step)
   | term (t : Term)
@@ -52,7 +52,7 @@ inductive Key where
   | join (j : String)
   | select (x : String)
   | ex (x : String)
-  | truth (x : String)
+  | holds (l : Lit)
   | cond (c : Cond)
 
 def Key.same : Key → Key → Bool
@@ -62,7 +62,7 @@ def Key.same : Key → Key → Bool
   | .join j, .join j' => j == j'
   | .select x, .select x' => x == x'
   | .ex x, .ex x' => x == x'
-  | .truth x, .truth x' => x == x'
+  | .holds l, .holds l' => decide (l = l')
   | .cond c, .cond c' => decide (c = c')
   | _, _ => false
 
@@ -859,6 +859,56 @@ def writtenTr (E : Env σ) (ty : σ.Ty) (place : SPath) : WriteKind → Tr σ WV
     else .ok .own
   | _ => .ok .own
 
+def isField : SStep → Bool
+  | .field _ => true
+  | _ => false
+
+/-- The fields a path selects before any other step. -/
+def fieldSteps : SPath → List String
+  | .field f :: rest => f :: fieldSteps rest
+  | _ => []
+
+/-- The place and the type of the part fields of a type select. They are the
+same in every value of the type. -/
+def fieldsAt (σ : StateSetting) : σ.Ty → List String → Option (Path × σ.Ty)
+  | ty, [] => some ([], ty)
+  | ty, f :: fs =>
+    match σ.field ty f with
+    | some (i, el) => (fieldsAt σ el fs).map fun r => (i :: r.1, r.2)
+    | none => none
+
+/-- The path every place of an effect row lies at or below. -/
+def rowSteps (row : RowRegion) : SPath :=
+  match row.selection with
+  | .whole => row.path ++ row.suffix
+  | _ => row.path
+
+/-- The fields of a root, of type `ty`, above the place a plain reference with
+one target refers to, those of the path `more` below that included where the
+reference's own path has no other step. -/
+def Env.heldFields (E : Env σ) (src : RangeSource) (ty : σ.Ty) (more : SPath) : Option (List String) :=
+  match E.st.node? (E.holder src.ref) with
+  | some ⟨_, .val (.ref [⟨_, root, ver, path, .plain, none, _⟩]), _⟩ =>
+    if src.projection.isNone && root == src.root && (E.st.tyOf ver).any (σ.sameTy ty) then
+      if path.all isField then
+        if ((E.st.tyOf src.ref).bind σ.referent).any fun r =>
+            (fieldsAt σ ty (fieldSteps path)).any fun e => σ.sameTy r e.2 then
+          some (fieldSteps path ++ fieldSteps more)
+        else none
+      else some (fieldSteps path)
+    else none
+  | _ => none
+
+/-- The version a call's version has the content of apart from a place of
+fields, and the fields: what an effect row writes, and what an operation table
+row leaves in a window, lies at or below them. -/
+def Env.keptFields (E : Env σ) (n : SNode σ) : Option (String × List String) :=
+  (match n.kind with
+    | .ver (.region old _ src row) => (E.heldFields src n.ty (rowSteps row)).map (old, ·)
+    | .ver (.stored old _ _ t) => (E.heldFields t.src n.ty []).map (old, ·)
+    | _ => none).filter fun k =>
+      (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && (fieldsAt σ n.ty k.2).isSome
+
 /-- What a node's definition says of its content, where that has a form of a
 version's definition of the problem. -/
 def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
@@ -892,7 +942,13 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let o ← E.ver (.node other)
       return [(self, .joined a (some new :: List.replicate ((E.selectCases n.name).length - 1) (some o)))]
     else .error .none
-  | _ => return []
+  | _ =>
+    match E.keptFields n with
+    | some k => do
+      let p ← pathTr E (k.2.map .field)
+      let o ← E.ver (.node k.1)
+      return [(self, .write o p .own)]
+    | none => return []
 
 /-! ## Facts of nodes -/
 
@@ -905,8 +961,12 @@ def Env.opens (E : Env σ) (n : SNode σ) : Bool :=
       ((σ.rowCmp r).isSome && args.length == 2) || (σ.rowTruth r).isSome || σ.rowQuery r
     | _ => false
 
-/-- Whether such a value exists wherever the state holds. -/
-def Env.computed (E : Env σ) (n : SNode σ) : Bool := E.opens n && E.valued [] n.name
+/-- The condition under which such a value exists: none where it exists wherever
+the state holds, and otherwise that of the type fact that names it. -/
+def Env.openedAt (E : Env σ) (n : SNode σ) : Option Cond :=
+  if !E.opens n then none
+  else if E.valued [] n.name then some []
+  else (E.st.facts.find? fun f => f.source == .type && f.stated.names.contains n.name).map (·.cond)
 
 /-- The relation such a value states. -/
 def Env.states (E : Env σ) (n : SNode σ) : Rel := E.st.statedBy E.st.nodes.length n.name
@@ -955,9 +1015,9 @@ def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   | none => .ok []
 
 /-- What a node's definition says of its integers with no version written: a
-literal's value, a measure's, the tag of a construction, the atom that
-stands for the tag of a computed truth value, and, of a read through a
-reference that has a value, that one of its alternatives gives it. -/
+literal's value, a measure's, the tag of a construction, and, of a read
+through a reference that has a value, that one of its alternatives gives
+it. -/
 def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   match n.kind with
   | .val (.lit (.int b s z)) =>
@@ -978,12 +1038,6 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       let a ← E.endAt {} v [] .tag
       return [.eq (Affine.var a - Affine.ofConst (tag : Int))]
     else .ok []
-  | .val (.row ..) =>
-    if E.computed n then do
-      let v ← E.ver (.node n.name)
-      let a ← E.endAt {} v [] .tag
-      return [.eq (Affine.var a - Affine.var (← E.key (.truth n.name)))]
-    else .ok []
   | .val (.refRead reads _) =>
     if E.wholeReads n reads then do
       let v ← E.ver (.node n.name)
@@ -994,36 +1048,36 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   | .val (.extent _) | .val (.guarded _ (some _)) => countFacts E n
   | _ => .ok []
 
-/-- A computed truth value, valued with no condition, and the relation it
-states [STATE-2]. -/
+/-- The relation a computed truth value states, with the atom that is 1 where
+that holds and 0 where it does not [STATE-2]. The atom has a value whether or
+not the truth value was computed, so its definition has no condition. -/
 def truthTr (E : Env σ) (n : SNode σ) : Tr σ (List TruthDef) :=
-  if E.computed n then do
-    let tag ← E.key (.truth n.name)
-    let r ← relTr E {} (E.states n)
+  match E.openedAt n with
+  | some c => do
+    let r ← relTr E { cond := c } (E.states n)
+    let tag ← E.key (.holds r.lit)
     return [{ tag, yes := 1, no := 0, stated := r.lit }]
-  else .ok []
+  | none => .ok []
+
+/-- A computed truth value has the tag of that atom wherever it was computed. -/
+def tagTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
+  match E.openedAt n with
+  | some c => do
+    let ls ← condTr E c
+    let v ← E.ver (.node n.name)
+    let a ← E.endAt {} v [] .tag
+    let r ← relTr E { cond := c } (E.states n)
+    return [(ls, .eq (Affine.var a - Affine.var (← E.key (.holds r.lit))))]
+  | none => .ok []
 
 /-- Whether a condition leaves a join's input open to be the one taken. -/
 def agrees (t : Took) (c : Cond) : Bool := c.all fun u => u.join != t.join || u.input == t.input
 
-/-- What a node's definition says where some branch was taken: a truth value
-computed there is true exactly where the relation it states holds, and a read
-through a reference holds what one of the alternatives gives that are open
-under an input of a join. A join's selector may occur only in a fact's
+/-- What a read through a reference holds where some branch was taken: what one
+of the alternatives gives that are open under an input of a join. A join's selector may occur only in a fact's
 condition [DER-1], so there is one fact for each input. -/
 def caseFacts (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
   match n.kind with
-  | .val (.row ..) =>
-    match E.st.facts.find? fun f => f.source == .type && f.stated.names.contains n.name with
-    | some f =>
-      if E.opens n && !E.computed n then do
-        let c ← condTr E f.cond
-        let v ← E.ver (.node n.name)
-        let a ← E.endAt {} v [] .tag
-        let r ← relTr E { cond := f.cond } (E.states n)
-        return [(c, .bor (.band (isOne a) r.lit) (.band (.eq (Affine.var a - Affine.ofConst 0)) (.bnot r.lit)))]
-      else .ok []
-    | none => .ok []
   | .val (.refRead reads _) =>
     if E.wholeReads n reads then do
       let v ← E.ver (.node n.name)
@@ -1146,15 +1200,19 @@ def goalTr (E : Env σ) (shown : Bool) : Stated → Tr σ (Goal × List Lit)
 
 /-! ## The problem -/
 
-/-- The join an atom selects a case of. A join's own cases ask nothing, and one
-left out where the join's condition asks nothing of the branches holds no
-values; a conditional version's are its ways to be made. -/
-def joinTr (E : Env σ) (facts : List (List Lit × Lit)) (a : Nat) : Key → Tr σ (Option Der.Join)
+/-- The join an atom selects a case of. A join's case says of the truth values
+computed on its input alone what `tagTr` does (`links`), and holds no values
+where the join's condition asks nothing of the branches and leaves the input
+out; a conditional version's are its ways to be made. A choice is probed by its
+cases alone and never split [DER-1], so what a case says is written in it. -/
+def joinTr (E : Env σ) (facts links : List (List Lit × Lit)) (a : Nat) : Key → Tr σ (Option Der.Join)
   | .join j =>
     let live := (E.st.joins.filter fun e => e.1.isEmpty && e.2.1 == j).map (·.2.2)
     .ok (some {
       id := a, sel := a,
-      cases := (List.range (E.arity j + 1)).map fun i => if live.all (·.contains i) then [] else [Lit.bot],
+      cases := (List.range (E.arity j + 1)).map fun i =>
+        (if live.all (·.contains i) then [] else [Lit.bot]) ++
+          (links.filter fun l => decide (l.1 = [.eq (Affine.var a - Affine.ofConst (i : Int))])).map (·.2),
       names := facts.flatMap fun f => if (f.1.flatMap Lit.atoms).contains a then f.2.atoms else [] })
   | .select x => do
     let cases ← (E.selectCases x).mapM fun c => c.mapM (tookTr E)
@@ -1204,24 +1262,29 @@ def Env.fill (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ) : E
   let E := settleEach verTr ns E
   let E := settleEach nodeFacts ns E
   let E := settleEach truthTr ns E
+  let E := settleEach tagTr ns E
   let E := settleEach caseFacts ns E
   let E := settleEach exTr ns E
   let E := settleEach presentTr E.st.facts E
   let E := settleEach copiedTr E.st.facts E
-  settleEach (fun E k => joinTr E [] 0 k) E.keys E
+  settleEach (fun E k => joinTr E [] [] 0 k) E.keys E
 
 /-- What a translation gives, an empty list where it gives nothing. -/
 def orNone {α : Type} : Tr σ (List α) → List α
   | .ok l => l
   | .error _ => []
 
-/-- Whether a read's path names only atoms below a number. -/
+/-- Whether a read's path, or a literal, names only atoms below a number. -/
 def Key.below (i : Nat) : Key → Bool
   | .read _ p => (Der.pathAtoms p).all (· < i)
+  | .holds l => l.atoms.all (· < i)
   | _ => true
 
-/-- Whether each read's path names only atoms before it. -/
+/-- Whether each read's path and each literal names only atoms before it. -/
 def keysOrdered (ks : List Key) : Bool := ks.zipIdx.all fun e => e.1.below e.2
+
+/-- What ties the computed truth values to the relations they state. -/
+def Env.links (E : Env σ) : List (List Lit × Lit) := E.reached.flatMap fun n => orNone (tagTr E n)
 
 /-- The facts of a problem, each with its condition. -/
 def Env.facts (E : Env σ) (facts : List Fact) (more : List Lit) : List (List Lit × Lit) :=
@@ -1230,13 +1293,14 @@ def Env.facts (E : Env σ) (facts : List Fact) (more : List Lit) : List (List Li
       (facts.filterMap fun f => (givenFact E f).toOption) ++
       (E.st.facts.filterMap fun f => (presentTr E f).toOption) ++
       (E.st.facts.filterMap fun f => (copiedTr E f).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
-    (ns.flatMap fun n => orNone (exTr E n) ++ orNone (caseFacts E n)) ++
+    (ns.flatMap fun n => orNone (exTr E n) ++ orNone (caseFacts E n)) ++ E.links ++
     (more ++ orNone (typedFacts E) ++ ns.flatMap fun n => orNone (nodeFacts E n)).map ([], ·))
 
 /-- The problem of a goal in a state, under filled lists. -/
 def Env.problem (E : Env σ) (facts : List Fact) (goal : Goal) (more : List Lit) : Problem :=
   let ns := E.reached
   let fs := E.facts facts more
+  let ls := E.links
   { facts := fs,
     schemas := facts.filterMap fun f => (schemaTr E f).toOption,
     reads := E.keys.zipIdx.filterMap fun (k, i) => match k with
@@ -1244,7 +1308,7 @@ def Env.problem (E : Env σ) (facts : List Fact) (goal : Goal) (more : List Lit)
       | _ => none,
     vers := ns.flatMap fun n => orNone (verTr E n),
     truths := ns.flatMap fun n => orNone (truthTr E n),
-    joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E fs i k).toOption).join,
+    joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E fs ls i k).toOption).join,
     goal, next := localBase + 4096 }
 
 /-- A clause as a fact with no condition. -/

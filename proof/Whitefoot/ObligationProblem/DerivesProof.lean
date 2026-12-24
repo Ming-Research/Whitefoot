@@ -278,21 +278,6 @@ theorem root_present {f : RelFrame σ.toRelSetting} (hb : f.bound = []) {u : Rea
   · obtain ⟨e, _, _, h1, _⟩ := h
     exact ⟨e, h1⟩
 
-theorem mapM_mem {α β : Type} {g : α → Option β} : ∀ {xs : List α} {ys : List β}, xs.mapM g = some ys →
-    ∀ y ∈ ys, ∃ x ∈ xs, g x = some y
-  | [], ys, h, y, hy => by
-    cases h
-    cases hy
-  | x :: xs, ys, h, y, hy => by
-    rw [List.mapM_cons] at h
-    obtain ⟨y0, h0, h⟩ := rel_bind_some h
-    obtain ⟨zs, hzs, h⟩ := rel_bind_some h
-    cases h
-    rcases List.mem_cons.1 hy with rfl | hy
-    · exact ⟨x, List.mem_cons_self, h0⟩
-    · obtain ⟨x', h1, h2⟩ := mapM_mem hzs y hy
-      exact ⟨x', List.mem_cons_of_mem _ h1, h2⟩
-
 /-- What a clause of the form owes and what its checked rewrite does hold
 alike in frames that agree at its read uses. -/
 theorem means_stated (hL : StateLaws σ) {m : ReadMap} {s body : Stated} {avoid : List String}

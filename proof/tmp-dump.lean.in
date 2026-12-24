@@ -55,7 +55,7 @@ partial def at_ (a : Nat) : String := if a ≥ localBase then s!"%{a - localBase
   | some (.join j) => s!"join {j}"
   | some (.select x) => s!"select {x}"
   | some (.ex x) => s!"ex({x})"
-  | some (.truth x) => s!"truth({x})"
+  | some (.holds _) => s!"T{a}"
   | some (.cond c) => s!"cond({reprStr (c.map fun t => (t.join, t.input))})"
   | none => s!"a{a}"
 partial def ver (v : Nat) : String := match E.vers[v]? with
@@ -89,6 +89,7 @@ def show_ (p : Der.Problem) : List String :=
     | .write o pl w => s!"ver {ver E v} := write {ver E o} at {path E pl} val {match w with | .atom a => at_ E a | .read v p => ver E v ++ path E p | .own => "own"}"
     | .joined j vs => s!"ver {ver E v} := join {j} {vs.map fun o => (o.map (ver E)).getD "-"}") ++
   p.truths.map (fun t => s!"truth {at_ E t.tag} := {lit E t.stated}") ++
+  p.joins.map (fun j => s!"join {at_ E j.sel}: {j.cases.map fun c => c.map (lit E)}") ++
   p.reads.map (fun r => s!"read {at_ E r.atom}") ++
   p.ranges.map (fun r => s!"range {at_ E r.1} in {r.2.1}..{r.2.2}") ++
   [match p.goal with | .rel l => "goal " ++ lit E l | .clause s => "goal " ++ sch E s]
@@ -123,10 +124,5 @@ def dump (what : String) (st : State stSetting) (g : Stated) : IO Unit := do
           break
 end TmpDump
 open DerivedObligationsTesting DerivedObligations StateProbe RelProbe TmpDump
-#eval TmpDump.dump "138" ArmsFill.st (.rel (DerivedObligations.le ArmsFill.one (lit 3)))
 #eval TmpDump.dump "247" TruthValues.joined (.rel (.isV (n "b") false "True"))
-#eval TmpDump.dump "311" ArmWrite.st (.rel (DerivedObligations.le (DerivedObligations.at_ "xs" "j") (lit 5)))
-#eval TmpDump.dump "313" ArmWrite.st (ArmWrite.bounded 5)
-#eval TmpDump.dump "394" References.joined (.rel (DerivedObligations.le (deref "r") (lit 4)))
-#eval TmpDump.dump "380" References.st (.rel (DerivedObligations.le (.index (deref "q") (n "j")) (lit 5)))
 #eval TmpDump.dump "421" Calls.bumped (.rel (DerivedObligationsTesting.eq (DerivedObligationsTesting.hi (n "w")) (lit 7)))
