@@ -1048,13 +1048,14 @@ FramesAgree L4 open
 # ownershipStepsProgress_of (OwnProofs/ReleaseStops.lean) gives
 # OwnershipStepsProgress from the one open group, the rows (#1934).
 # OwnProofs/RowStops.lean: rowStopsExcluded_of gives RowStopsExcluded from the
-# four statements after it (OwnProofs/RowPart.lean): #1935, #1936, #1937, #1938.
-# OwnProofs/FirstAccess.lean proves the transfer's.
+# four statements after it (OwnProofs/RowPart.lean). Two are open: #1935 and
+# #1936. OwnProofs/FirstAccess.lean proves the transfer's and
+# OwnProofs/GuardReads.lean the guard's.
 RowStopsExcluded L4 open
 PartBoundariesHold L4 open
 LaterAccessesDefined L4 open
 TransferAccessesDefined L4 proved transferAccessesDefined
-GuardReadsDefined L4 open
+GuardReadsDefined L4 proved guardReadsDefined
 HandleStopsExcluded L4 proved handleStopsExcluded
 ReleaseStopsExcluded L4 proved releaseStopsExcluded
 MachineStopsExcluded L4 proved machineStopsExcluded
@@ -1159,8 +1160,15 @@ BindingsOrdered L12 proved bindingsOrdered
 HandlesOrdered L12 open
 FrozenWordsOrdered L12 open
 
+# #1949 ConcurrencyProof/HandleMoves.lean
+HandlesMove L12 open
+
+# #1950 ConcurrencyProof/HolderOrder.lean
+HoldersKeepOrder L12 open
+
 # #1932 ConcurrencyProof/StateOrder.lean
 StatesOrdered L12 open
+StatementUsesOrdered L12 open
 
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open
@@ -1172,6 +1180,22 @@ AlikeRespectsSteps L12 open
 
 # #833 ConcurrencyProof/Serial.lean
 SerialMatchesInOrder L12 open
+
+# What the seven share, ConcurrencyProof/SerialShared.lean
+LowerLocal L12 proved lowerLocal
+SitesApart L12 proved sitesApart
+RelatedByRegion L12 proved relatedByRegion
+OutsideKeepsOpen L12 proved outsideKeepsOpen
+OutsideKeepsBelow L12 proved outsideKeepsBelow
+OutsideRow L12 proved outsideRow
+OutsideStepLowers L12 proved outsideStepLowers
+SerialTurnKept L12 proved serialTurnKept
+MemberStands L12 proved memberStands
+MemberRowLowers L12 open
+MemberPendingLowers L12 open
+MemberCleanupLowers L12 open
+MemberRunsExtend L12 open
+MemberEffect L12 open
 
 # The seven parts of `SerialMatchesInOrder` between two adjacent levels of
 # nesting (`ConcurrencyProof/SerialLevels.lean`), one in each file
