@@ -1166,7 +1166,7 @@ HandlesOrdered L12 open
 FrozenWordsOrdered L12 open
 
 # #1949 ConcurrencyProof/HandleMoves.lean
-HandlesMove L12 open
+HandlesMove L12 proved handlesMove
 
 # #1950 ConcurrencyProof/HolderOrder.lean
 HoldersKeepOrder L12 open
