@@ -2,7 +2,7 @@ import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.RowSteps
 
-/-! # Ordinary writes within a step
+/-! # Ordinary accesses within a step
 
 A step can emit several groups of events before it replaces its strand.
 Keep the original strand, its rights and the original object table fixed
@@ -173,55 +173,57 @@ theorem Writable.object {st : Strand P} {o : ObjId} (zero : Zero u o) (k : ObjKi
 
 end
 
-/-- The predicate on writes is fixed at the start of the step. This
+/-- The predicate on accesses is fixed at the start of the step. This
 also covers two emissions separated by changes of store or object count. -/
-def Checks (W : Place → Prop) : EvKind → Prop
-  | .access a => a.writes = true → W a.place
+def Checks (W : Access → Prop) : EvKind → Prop
+  | .access a => W a
   | _ => True
 
-def Emits (o : StrandId) (W : Place → Prop) (l r : Array Event) : Prop :=
-  ∃ more, r.toList = l.toList ++ more ∧ ∀ e ∈ more, e.origin = o ∧ Checks W e.kind
+/-- The events between two traces are strand `s`'s, at origin `o`. -/
+def Emits (s o : StrandId) (W : Access → Prop) (l r : Array Event) : Prop :=
+  ∃ more, r.toList = l.toList ++ more ∧
+    ∀ e ∈ more, e.strand = s ∧ e.origin = o ∧ Checks W e.kind
 
 namespace Emits
 
-variable {o : StrandId} {W : Place → Prop} {l r t : Array Event}
+variable {s o : StrandId} {W : Access → Prop} {l r t : Array Event}
 
-theorem refl : Emits o W l l := ⟨[], (List.append_nil _).symm, by simp⟩
+theorem refl : Emits s o W l l := ⟨[], (List.append_nil _).symm, by simp⟩
 
-theorem trans (h : Emits o W l r) (g : Emits o W r t) : Emits o W l t := by
+theorem trans (h : Emits s o W l r) (g : Emits s o W r t) : Emits s o W l t := by
   obtain ⟨a, ha, ea⟩ := h
   obtain ⟨b, hb, eb⟩ := g
   exact ⟨a ++ b, by rw [hb, ha, List.append_assoc],
     fun e he => (List.mem_append.mp he).elim (ea e) (eb e)⟩
 
 theorem emit (m : Machine P) (s : StrandId) (ks : List EvKind)
-    (ok : ∀ k ∈ ks, Checks W k) : Emits (m.originOf s) W m.trace (m.emit s ks).trace := by
+    (ok : ∀ k ∈ ks, Checks W k) : Emits s (m.originOf s) W m.trace (m.emit s ks).trace := by
   unfold Machine.emit
   split
   · refine ⟨ks.map (fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)),
       by simp, ?_⟩
     intro e he
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-    exact ⟨rfl, ok k hk⟩
+    exact ⟨rfl, rfl, ok k hk⟩
   · exact .refl
 
-theorem events {u v : Machine P} (log : Emits o W u.trace v.trace)
-    {e : Event} (he : e ∈ stepEvents u v) : e.origin = o ∧ Checks W e.kind := by
+theorem events {u v : Machine P} (log : Emits s o W u.trace v.trace)
+    {e : Event} (he : e ∈ stepEvents u v) : e.strand = s ∧ e.origin = o ∧ Checks W e.kind := by
   obtain ⟨more, eq, ok⟩ := log
   apply ok
   unfold stepEvents at he
   rw [eq, show u.trace.size = u.trace.toList.length by simp, List.drop_append_length] at he
   exact he
 
-theorem keeps (log : Emits o W l r) : ∀ e ∈ l.toList, e ∈ r.toList := by
+theorem keeps (log : Emits s o W l r) : ∀ e ∈ l.toList, e ∈ r.toList := by
   obtain ⟨more, eq, _⟩ := log
   rw [eq]
   exact fun _ h => List.mem_append_left _ h
 
-/-- Marking the host's events changes neither their origins nor their
-kinds. -/
-theorem mark {u v : Machine P} (log : Emits o W u.trace v.trace) :
-    Emits o W u.trace (v.markHost u.trace.size).trace := by
+/-- Marking the host's events changes neither their strands, their origins
+nor their kinds. -/
+theorem mark {u v : Machine P} (log : Emits s o W u.trace v.trace) :
+    Emits s o W u.trace (v.markHost u.trace.size).trace := by
   obtain ⟨more, eq, ok⟩ := log
   refine ⟨more.map fun e => { e with byHost := true }, Machine.markHost_append eq, ?_⟩
   intro e he
@@ -277,7 +279,8 @@ theorem RowLocal.reference (loc : RowLocal m st f es ctl) {p : Place} {v : Held}
 theorem RowLocal.run (loc : RowLocal m st f es ctl) {s t : Store} {row : Row P}
     (refs : Refs m s) (run : execRow st.reach row s [] = .ok t es ctl) :
     Refs m t ∧ t.acts = s.acts ∧
-      ∀ k ∈ es.map RowEvent.toEvKind, Checks (Writable m u st) k := by
+      ∀ k ∈ es.map RowEvent.toEvKind, Checks (fun a =>
+        Local m st.id a.place ∧ (a.writes = true → Writable m u st a.place)) k := by
   have data : Refs m t ∧ t.acts = s.acts ∧
       ∀ a ∈ RowEvent.accesses es, a.writes = true → a.admitted st.writes = true := by
     refine execRow_induction _ _ _ _ _ _ run (fun t events => Refs m t ∧ t.acts = s.acts ∧
@@ -328,7 +331,7 @@ theorem RowLocal.run (loc : RowLocal m st f es ctl) {s t : Store} {row : Row P}
   | access a val =>
     have h : a ∈ RowEvent.accesses es := List.mem_filterMap.mpr ⟨_, he, rfl⟩
     have selected := loc.places a.place (List.mem_flatMap.mpr ⟨_, he, List.mem_cons_self⟩)
-    exact fun write => Writable.admitted selected write (data.2.2 a h write)
+    exact ⟨selected, fun write => Writable.admitted selected write (data.2.2 a h write)⟩
 
 end
 
@@ -339,6 +342,11 @@ variable {P : Type} {m u v t : Machine P} {st : Strand P} {o : ObjId}
 
 def Issued (m u : Machine P) (st : Strand P) (p : Place) : Prop :=
   Writable m u st p ∨ ∃ k : ObjKind, ∃ o, p.root = k.root o ∧ u.obj? o = none
+
+/-- An access a step makes: a place on the strand's side of each context
+boundary, which the strand may write where the access writes. -/
+def Allowed (m u : Machine P) (st : Strand P) (a : Access) : Prop :=
+  Local m st.id a.place ∧ (a.writes = true → Issued m u st a.place)
 
 /-- A release or an end of life keeps the right it was queued with. The
 activation a tail transfer replaced, or a returning context's last one,
@@ -357,7 +365,7 @@ structure Built (m u : Machine P) (st : Strand P) (v : Machine P)
   origins : v.origins = u.origins
   refs : Refs m v.store
   acts : v.store.acts = u.store.acts
-  log : Emits (u.originOf st.id) (Issued m u st) u.trace v.trace
+  log : Emits st.id (u.originOf st.id) (Allowed m u st) u.trace v.trace
   absent : ∀ o, new ≠ some o → u.obj? o = none → v.obj? o = none
   zero : ∀ o, Zero u o → Zero v o
 
@@ -374,7 +382,7 @@ theorem origin (h : Built m u st v new) : v.originOf st.id = u.originOf st.id :=
   simp only [Machine.originOf, Machine.strand?, h.strands]
 
 theorem emit (h : Built m u st v new) (ks : List EvKind)
-    (ok : ∀ k ∈ ks, Checks (Issued m u st) k) : Built m u st (v.emit st.id ks) new := by
+    (ok : ∀ k ∈ ks, Checks (Allowed m u st) k) : Built m u st (v.emit st.id ks) new := by
   have tail := Emits.emit v st.id ks ok
   rw [h.origin] at tail
   have log := h.log.trans tail
@@ -424,7 +432,7 @@ theorem row {f : Frame P} {s : Store} {es : List RowEvent} {ctl : Control P} {r 
   intro k hk
   have checked := checks k hk
   cases k <;> try trivial
-  exact fun write => .inl (checked write)
+  exact ⟨checked.1, fun write => .inl (checked.2 write)⟩
 
 theorem write (h : Built m u st v new) {p : Place} {val : Held}
     (loc : Local m st.id p) (owned : val.targets = none)
@@ -444,8 +452,8 @@ theorem write (h : Built m u st v new) {p : Place} {val : Held}
       cases hp : p.path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, owned, hp, RowEvent.toEvKind]
     rw [keys, List.mem_singleton] at mem
     subst k
-    exact fun _ => .inl (Writable.admitted (a := { kind := .write, place := p })
-      loc rfl (Bool.and_eq_true_iff.mp defined).2)
+    exact ⟨loc, fun _ => .inl (Writable.admitted (a := { kind := .write, place := p })
+      loc rfl (Bool.and_eq_true_iff.mp defined).2)⟩
   · cases run
 
 theorem share (h : Built m u st v) {p : Place}
@@ -510,7 +518,7 @@ theorem create (h : Built m u st v) {k : ObjKind} {w : Owned → List ObjId}
     (by simp only [List.mem_cons, List.not_mem_nil, or_false]
         rintro _ (rfl | rfl)
         · trivial
-        · exact fun _ => .inr ⟨k, o, rfl, fresh⟩)
+        · exact ⟨fun _ _ root => (by cases k <;> cases root), fun _ => .inr ⟨k, o, rfl, fresh⟩⟩)
   exact logged.write (val := .owned (.handle o)) loc rfl run
 
 end Built
@@ -639,7 +647,7 @@ theorem close (h : Built m u st v) {p d : Place} (handle : Local m st.id p)
     have target : Writable m u st d := Writable.admitted (a := { kind := .write, place := d })
       dest rfl admitted
     have next := (h.store refs acts).emit [.access { kind := .consume, place := p }, .close o]
-      (by simp [Checks, Issued, consume])
+      (by simp [Checks, Allowed, Issued, consume, handle])
     exact next.endHandle (by rintro _ eq; cases eq; exact target) run
   all_goals cases run
 
@@ -651,7 +659,7 @@ theorem release (h : Built m u st v) {p : Place} {w : Owned → List ObjId}
   · rename_i value s _ put
     obtain ⟨refs, acts⟩ := h.refs.put put (by simp)
     have next := (h.store refs acts).emit [.access { kind := .consume, place := p }]
-      (by simp [Checks, Issued, permit])
+      (by simp [Checks, Allowed, Issued, permit, permit.loc])
     cases value with
     | ref | range =>
       cases run
@@ -716,18 +724,23 @@ theorem endOfLife (h : Built m u st v) {r : Option Place} (z : Zero u o)
     have target := recv d rfl
     have root : Writable m u st ⟨ob.kind.root o, []⟩ := .object z _
     refine ⟨(next.store refs acts).emit _ ?_, by simp⟩
-    simp [Checks, Issued, target, root]
+    simp [Checks, Allowed, Issued, target, root, target.loc, root.loc]
 
-private theorem copyReads (acts : List ActId) (i : Nat) (W : Place → Prop) :
-    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }), Checks W k := by
+private theorem copyReads (acts : List ActId) (i : Nat) (same : ∀ a ∈ acts, Same m st.id a.1) :
+    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
+      Checks (Allowed m u st) k := by
   intro k hk
-  obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
-  simp [Checks, Access.writes]
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hk
+  refine ⟨?_, by simp [Access.writes]⟩
+  intro act name eq
+  change Root.binding a (copyName i) = .binding act name at eq
+  cases eq
+  exact same _ ha
 
 theorem reduce (h : Built m u st v) {acts : List ActId} {i : Nat} {cl : Cell}
-    (loc : Local m st.id (st.reached cl.cell))
+    (loc : Local m st.id (st.reached cl.cell)) (same : ∀ a ∈ acts, Same m st.id a.1)
     (run : reduceCell v st.id st.reach acts i cl = .ok t) : Built m u st t := by
-  have read := copyReads acts i (Issued m u st)
+  have read := copyReads (u := u) acts i same
   simp only [reduceCell] at run
   split at run
   · split at run
@@ -738,7 +751,7 @@ theorem reduce (h : Built m u st v) {acts : List ActId} {i : Nat} {cl : Cell}
             (by
               intro k hk
               rcases List.mem_cons.mp hk with rfl | mem
-              · simp [Checks, Access.writes]
+              · exact ⟨loc, by simp [Access.writes]⟩
               · exact read _ mem)
         exact ok.write loc rfl run
     · cases run
@@ -750,6 +763,7 @@ theorem reduce (h : Built m u st v) {acts : List ActId} {i : Nat} {cl : Cell}
 
 theorem reductions (h : Built m u st v) {acts : List ActId} {i : Nat} {cls : List Cell}
     (loc : ∀ cl ∈ cls, Local m st.id (st.reached cl.cell))
+    (same : cls ≠ [] → ∀ a ∈ acts, Same m st.id a.1)
     (run : reduceCells v st.id st.reach acts i cls = .ok t) : Built m u st t := by
   induction cls generalizing v i with
   | nil => cases run; exact h
@@ -757,8 +771,9 @@ theorem reductions (h : Built m u st v) {acts : List ActId} {i : Nat} {cls : Lis
     simp only [reduceCells] at run
     split at run
     · rename_i next step
-      exact ih (h.reduce (loc _ List.mem_cons_self) step)
-        (fun _ mem => loc _ (List.mem_cons_of_mem _ mem)) run
+      have here := same (List.cons_ne_nil _ _)
+      exact ih (h.reduce (loc _ List.mem_cons_self) here step)
+        (fun _ mem => loc _ (List.mem_cons_of_mem _ mem)) (fun _ => here) run
     · cases run
 
 theorem results (h : Built m u st v) {ids : List StrandId}
@@ -817,14 +832,11 @@ end Built
 /-- A guard test contributes only reads, even if it used state that
 ordinary row steps could write. -/
 theorem testReads {holding : List ObjId} {test : Test} {s : Store}
-    {b : Bool} {reads : List Access} (run : evalTest holding test s [] = .ok (b, reads))
-    (W : Place → Prop) : ∀ k ∈ reads.map EvKind.access, Checks W k := by
+    {b : Bool} {reads : List Access} (run : evalTest holding test s [] = .ok (b, reads)) :
+    ∀ a ∈ reads, a.writes = false := by
   suffices walk : ∀ t acc, evalTest holding t s acc = .ok (b, reads) →
-      (∀ a ∈ acc, a.writes = false) → ∀ a ∈ reads, a.writes = false by
-    intro k hk
-    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hk
-    have h := walk _ _ run (by simp) a ha
-    simp [Checks, h]
+      (∀ a ∈ acc, a.writes = false) → ∀ a ∈ reads, a.writes = false from
+    walk _ _ run (by simp)
   intro t
   induction t with
   | outside => intro _ bad; cases bad

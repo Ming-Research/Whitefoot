@@ -4,7 +4,9 @@
 //! Every admitted spawn starts a context [WAIT-2]; a call that is not spawned
 //! executes in its caller's context.
 
+use crate::semantic::model::{CheckedMovedJoin, CheckedWaiting};
 use crate::syntax::NodeId;
+use crate::syntax::views::ConditionalAlternative;
 use crate::{
     FixedTerminal, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
     TerminalPredicate,
@@ -182,7 +184,7 @@ impl DeclarationInventory<'_> {
     pub(super) fn plan_joins(
         &self,
         statements: &[NodeId],
-        awaits: &mut Vec<crate::semantic::model::CheckedContextAwait>,
+        waiting: &mut CheckedWaiting,
     ) -> Result<PendingReads, CheckStop> {
         let mut pending = PendingReads::new();
         for wrapper in statements {
@@ -190,7 +192,8 @@ impl DeclarationInventory<'_> {
                 if self.is_spawn(call)?
                     && let CallPosition::LetRightHandSide(start) = self.call_position(call)?
                 {
-                    awaits.push(self.bound_join(start, &mut pending)?);
+                    let plan = self.bound_join(start, &mut pending, &mut waiting.moved_joins)?;
+                    waiting.context_awaits.push(plan);
                 }
             }
         }
@@ -201,6 +204,7 @@ impl DeclarationInventory<'_> {
         &self,
         start: NodeId,
         pending: &mut PendingReads,
+        moved: &mut Vec<CheckedMovedJoin>,
     ) -> Result<crate::semantic::model::CheckedContextAwait, CheckStop> {
         let invalid = SemanticCompilerFailure::InvalidCanonicalTree;
         let declaration = self
@@ -220,17 +224,8 @@ impl DeclarationInventory<'_> {
         let mut join = None;
         for (offset, &later) in siblings[index + 1..].iter().enumerate() {
             let statement = self.tree.only_child(later)?;
-            let path = self.tree.path(later)?;
-            for usage in self.resolved.lexical_uses_under(path.components()) {
-                if !matches!(usage.target(), crate::ResolvedTarget::Source { declaration: id, .. } if id == declaration)
-                {
-                    continue;
-                }
-                let read = self
-                    .tree
-                    .node_with_path(usage.origin().node())
-                    .ok_or(invalid)?;
-                if let Some(rule) = self.proof_read_rule(read, later)? {
+            for (read, rule) in self.names_under(declaration, later)? {
+                if let Some(rule) = rule {
                     attached.push((read, rule));
                 } else {
                     plan.named = true;
@@ -239,7 +234,7 @@ impl DeclarationInventory<'_> {
             if self.tree.production(statement)? == Production::InvariantStmt {
                 continue;
             }
-            if plan.named || self.leaves_start_block(later)? {
+            if plan.named || !self.leaving_transfers(later)?.is_empty() {
                 plan.before = Some(u32::try_from(offset + 1).map_err(|_| invalid)?);
                 join = Some(self.node_location(self.tree.path(statement)?)?);
                 break;
@@ -258,7 +253,251 @@ impl DeclarationInventory<'_> {
                 pending.insert(read, (rule, site.clone()));
             }
         }
+        self.moved_joins(
+            declaration,
+            wrapper,
+            plan.before.map(|n| siblings[index + n as usize]),
+            moved,
+        )?;
         Ok(plan)
+    }
+
+    /// Each use of the binding `declaration` below `wrapper`, with the rule
+    /// that owns it where it stands in a proof.
+    fn names_under(
+        &self,
+        declaration: crate::DeclarationId,
+        wrapper: NodeId,
+    ) -> Result<Vec<(NodeId, Option<SemanticRule>)>, CheckStop> {
+        let mut names = Vec::new();
+        for usage in self
+            .resolved
+            .lexical_uses_under(self.tree.path(wrapper)?.components())
+        {
+            if !matches!(usage.target(), crate::ResolvedTarget::Source { declaration: id, .. } if id == declaration)
+            {
+                continue;
+            }
+            let read = self
+                .tree
+                .node_with_path(usage.origin().node())
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            names.push((read, self.proof_read_rule(read, wrapper)?));
+        }
+        Ok(names)
+    }
+
+    /// The nodes below `wrapper` for which [WAIT-3] joins a strand of its
+    /// block before it: each executable use of the strand's binding and each
+    /// transfer that leaves the block.
+    fn join_sites(
+        &self,
+        declaration: crate::DeclarationId,
+        wrapper: NodeId,
+    ) -> Result<Vec<NodeId>, CheckStop> {
+        let mut sites = self.leaving_transfers(wrapper)?;
+        sites.extend(
+            self.names_under(declaration, wrapper)?
+                .into_iter()
+                .filter_map(|(read, rule)| rule.is_none().then_some(read)),
+        );
+        Ok(sites)
+    }
+
+    /// [OP-5, WAIT-3] the deletions of one conditional's test and one of its
+    /// branches with which the strand `wrapper` starts under the binding
+    /// `declaration` would be joined after an executable statement it is
+    /// joined before. `joined` is the statement it is joined before, `None`
+    /// at its block's end.
+    fn moved_joins(
+        &self,
+        declaration: crate::DeclarationId,
+        wrapper: NodeId,
+        joined: Option<NodeId>,
+        moved: &mut Vec<CheckedMovedJoin>,
+    ) -> Result<(), CheckStop> {
+        let invalid = SemanticCompilerFailure::InvalidCanonicalTree;
+        // The start stands in a branch whose statements the deletion puts in
+        // the enclosing block.
+        let block = self.tree.parent(wrapper)?.ok_or(invalid)?;
+        if self.is_conditional(block)?
+            && let Some(whole) = self.replaced_statement(block)?
+        {
+            let delayed = match joined {
+                // The statement that delivers to the binding becomes the
+                // binding's value, which leaves no block.
+                Some(statement) => {
+                    self.tree.production(block)? == Production::ValueIf
+                        && self
+                            .join_sites(declaration, statement)?
+                            .into_iter()
+                            .try_fold(true, |all, site| {
+                                Ok::<_, CheckStop>(
+                                    all && self.tree.production(site)? == Production::GiveStmt,
+                                )
+                            })?
+                }
+                None => match self.next_executable(whole)? {
+                    Some(next) => self.leaving_transfers(next)?.is_empty(),
+                    None => false,
+                },
+            };
+            if delayed {
+                let keep = self
+                    .tree
+                    .conditional_blocks(block)?
+                    .then_statements
+                    .contains(&wrapper);
+                for condition_stays in [false, true] {
+                    moved.push(CheckedMovedJoin {
+                        link: self.link_path(block)?,
+                        keep,
+                        earlier: false,
+                        condition_stays,
+                    });
+                }
+            }
+        }
+        // The deletion takes away what makes a later statement of the
+        // start's block the joining one.
+        let Some(joined) = joined else {
+            return Ok(());
+        };
+        let mut links = self.tree.descendants_with(joined, Production::IfStmt)?;
+        links.extend(self.tree.descendants_with(joined, Production::ValueIf)?);
+        if links.is_empty() {
+            return Ok(());
+        }
+        let sites = self.join_sites(declaration, joined)?;
+        let mut below = std::collections::HashMap::<NodeId, usize>::new();
+        for &site in &sites {
+            let mut current = site;
+            loop {
+                *below.entry(current).or_default() += 1;
+                if current == joined {
+                    break;
+                }
+                current = self.tree.parent(current)?.ok_or(invalid)?;
+            }
+        }
+        let count = |node: NodeId| below.get(&node).copied().unwrap_or(0);
+        for link in links {
+            if count(link) == 0 {
+                continue;
+            }
+            let blocks = self.tree.conditional_blocks(link)?;
+            let alternative = match blocks.alternative {
+                ConditionalAlternative::Absent => Vec::new(),
+                ConditionalAlternative::Block(statements) => statements,
+                ConditionalAlternative::Chain(nested) => vec![nested],
+            };
+            let replaces_joined = self.replaced_statement(link)? == Some(joined);
+            let condition = self
+                .tree
+                .first_child_with(link, Production::Expr)?
+                .ok_or(invalid)?;
+            for (keep, kept) in [(true, blocks.then_statements), (false, alternative)] {
+                let without_condition = if replaces_joined {
+                    let mut first = None;
+                    for &statement in &kept {
+                        if self.is_executable(statement)? {
+                            first = Some(count(statement) == 0);
+                            break;
+                        }
+                    }
+                    match first {
+                        Some(delayed) => delayed,
+                        None => match self.next_executable(joined)? {
+                            Some(next) => self.join_sites(declaration, next)?.is_empty(),
+                            None => false,
+                        },
+                    }
+                } else {
+                    sites.len() - count(link)
+                        + kept
+                            .iter()
+                            .map(|&statement| count(statement))
+                            .sum::<usize>()
+                        == 0
+                };
+                // Left as a statement, the condition stands before the kept
+                // branch's statements.
+                let with_condition =
+                    count(condition) == 0 && (replaces_joined || without_condition);
+                for (condition_stays, delayed) in
+                    [(false, without_condition), (true, with_condition)]
+                {
+                    if delayed {
+                        moved.push(CheckedMovedJoin {
+                            link: self.link_path(link)?,
+                            keep,
+                            earlier: true,
+                            condition_stays,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn is_conditional(&self, node: NodeId) -> Result<bool, CheckStop> {
+        Ok(matches!(
+            self.tree.production(node)?,
+            Production::IfStmt | Production::ValueIf
+        ))
+    }
+
+    /// The statement that the branch kept of `link` replaces when its test is
+    /// deleted, or `None` for a later link, whose chain keeps the branch as a
+    /// block.
+    fn replaced_statement(&self, link: NodeId) -> Result<Option<NodeId>, CheckStop> {
+        let mut current = link;
+        loop {
+            current = self
+                .tree
+                .parent(current)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            if self.is_conditional(current)? {
+                return Ok(None);
+            }
+            if self.tree.production(current)? == Production::Stmt {
+                return Ok(Some(current));
+            }
+        }
+    }
+
+    /// The path [`crate::semantic::kernel::redundancy::Condition`] names the
+    /// conditional `link` by: a value chain's first link by its `let_stmt`.
+    fn link_path(&self, link: NodeId) -> Result<crate::NodePath, CheckStop> {
+        let named = match self.replaced_statement(link)? {
+            Some(statement) if self.tree.production(link)? == Production::ValueIf => {
+                self.tree.only_child(statement)?
+            }
+            _ => link,
+        };
+        Ok(self.tree.path(named)?.clone())
+    }
+
+    /// Whether a block's statement, or a chain's nested conditional, is
+    /// executable [WAIT-3].
+    fn is_executable(&self, statement: NodeId) -> Result<bool, CheckStop> {
+        Ok(self.tree.production(statement)? != Production::Stmt
+            || self.tree.production(self.tree.only_child(statement)?)? != Production::InvariantStmt)
+    }
+
+    /// The first executable statement after `wrapper` in its block.
+    fn next_executable(&self, wrapper: NodeId) -> Result<Option<NodeId>, CheckStop> {
+        let invalid = SemanticCompilerFailure::InvalidCanonicalTree;
+        let block = self.tree.parent(wrapper)?.ok_or(invalid)?;
+        let (siblings, _) = self.tree.statement_block(block, wrapper)?;
+        let index = siblings.iter().position(|&s| s == wrapper).ok_or(invalid)?;
+        for &later in &siblings[index + 1..] {
+            if self.is_executable(later)? {
+                return Ok(Some(later));
+            }
+        }
+        Ok(None)
     }
 
     fn proof_read_rule(
@@ -299,13 +538,12 @@ impl DeclarationInventory<'_> {
         Ok(None)
     }
 
-    /// A transfer to a loop or value initializer inside this later statement
-    /// does not leave the block that contains the start.
-    fn leaves_start_block(&self, wrapper: NodeId) -> Result<bool, CheckStop> {
+    /// The transfers below `wrapper` that leave its block. A transfer to a
+    /// loop or value initializer inside `wrapper` does not.
+    fn leaving_transfers(&self, wrapper: NodeId) -> Result<Vec<NodeId>, CheckStop> {
+        let mut leaving = Vec::new();
         for kind in [Production::ReturnStmt, Production::PropagateLetRhs] {
-            if !self.tree.descendants_with(wrapper, kind)?.is_empty() {
-                return Ok(true);
-            }
+            leaving.extend(self.tree.descendants_with(wrapper, kind)?);
         }
         for kind in [
             Production::BreakStmt,
@@ -325,7 +563,8 @@ impl DeclarationInventory<'_> {
                         .parent(current)?
                         .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
                     if current == wrapper {
-                        return Ok(true);
+                        leaving.push(transfer);
+                        break;
                     }
                     let owner = self.tree.production(current)?;
                     if kind == Production::GiveStmt {
@@ -346,6 +585,6 @@ impl DeclarationInventory<'_> {
                 }
             }
         }
-        Ok(false)
+        Ok(leaving)
     }
 }

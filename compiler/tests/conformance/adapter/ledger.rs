@@ -21,6 +21,7 @@
 //! fails nothing until the switch, which needs the count to be zero.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use whitefoot::{
@@ -394,9 +395,10 @@ fn named_entries() -> Option<Vec<String>> {
 /// (`.github/junit.py` reads these lines): that it started, what it said, and
 /// its verdict as a test named `ledger/<id>`, with the seconds the judging
 /// took (none for an entry with no target, which runs nothing). An entry the
-/// draft's rules cannot yet judge passes with what it said, as the ledger's
-/// whole walk lists it and fails nothing until the switch; an id no entry has
-/// is said and is no test.
+/// draft's rules cannot yet judge is `ignored`, so that its result reads as
+/// skipped with what it said and not as its target reached; it fails nothing,
+/// as the ledger's whole walk lists it and fails nothing until the switch. An
+/// id no entry has is said and is no test.
 fn judge_named(
     entries: &[Entry],
     map: &RuleMap,
@@ -428,7 +430,13 @@ fn judge_named(
                 "case ledger/{name} said has no target: a removed case runs nothing"
             ));
         }
-        let word = if report.failures.is_empty() { "ok" } else { "FAILED" };
+        let word = if !report.failures.is_empty() {
+            "FAILED"
+        } else if !report.unsupported.is_empty() {
+            "ignored"
+        } else {
+            "ok"
+        };
         // A removed entry runs nothing, so it has no seconds.
         let took = (report.judged > 0).then_some(took);
         say(corpus::result_line(&format!("ledger/{name}"), word, took));
@@ -468,12 +476,17 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
     for line in report.failures.iter().chain(&report.unsupported) {
         println!("{line}");
     }
-    println!(
-        "verdict ledger: {} entries with a target judged, {} failed, {} unsupported under the draft's rules",
+    // Written past libtest's capture, so that a passing run's log holds the
+    // counts too.
+    let counts = format!(
+        "verdict ledger: {} entries with a target judged, {} failed, {} unsupported under the draft's rules\n",
         report.judged,
         report.failures.len(),
         report.unsupported.len()
     );
+    std::io::stderr()
+        .write_all(counts.as_bytes())
+        .expect("write the ledger's counts");
     assert!(
         report.failures.is_empty(),
         "{} ledger entries miss their target under the draft's rules\n{}",
@@ -660,7 +673,7 @@ fn named_ledger_entries_are_judged_alone_and_said_by_name() {
         );
     };
     assert_eq!(tests.len(), 4, "{said:#?}");
-    ends_in_seconds(tests[0], "test ledger/gap ... ok");
+    ends_in_seconds(tests[0], "test ledger/gap ... ignored");
     ends_in_seconds(tests[1], "test ledger/merged ... ok");
     ends_in_seconds(tests[2], "test ledger/differs ... FAILED");
     assert_eq!(tests[3], "test ledger/gone ... ok", "{said:#?}");

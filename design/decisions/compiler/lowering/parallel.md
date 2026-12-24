@@ -54,8 +54,9 @@ No two members of an overlap group pair a released place with an overlapping bor
 - replaced: Ordering a loaded owner slot against every overlapping release, below it as well, was on main; the owner changed it, because storage below the slot lies in the block it points to, a release frees only its own subtree, and the rule serialized Snowghost's sibling-field swaps.
 
 ### decision permission-evidence-is-pair-scoped
-The planner records pair range questions proved at the pair's first statement and, per member, the earlier statements its obligations or separations rest on; permission reads only that evidence.
+Permission reads the recorded separations and what each proof rests on, and asks a certificate, a fixed number of times, which inner layers it holds beside; an answer only takes permission away.
 - rejected: an agent proposed a function-wide EFF-5 ledger of footprints; the owner rejected it, because a union of footprints loses the statement each came from, and the independence of adjacent pairs is not transitive.
+- rejected: an agent proposed recording ahead everything a proof of an outer certificate might need; the architect rejected it for the owner, because which layers overlap is not known yet when it is recorded, so a few programs would lose correct parallelism.
 
 ### decision permission-reads-whole-statement-footprints
 Permission uses each member's whole footprint, every arm of a call-rooted match included, and refuses exit-bearing or unclassified control flow; non-call members get no hand-out.
