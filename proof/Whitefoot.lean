@@ -307,6 +307,7 @@ import Whitefoot.ConcurrencyProof.CleanupMachines
 import Whitefoot.ConcurrencyProof.MemberSteps
 import Whitefoot.ConcurrencyProof.MemberBeside
 import Whitefoot.ConcurrencyProof.MemberCleanup
+import Whitefoot.ConcurrencyProof.MemberObjects
 import Whitefoot.ConcurrencyProof.MemberRowPairs
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables

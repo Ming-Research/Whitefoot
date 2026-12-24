@@ -171,8 +171,28 @@ theorem endOne {x : ObjId} {dest : Option Place} {ps : List Pending} (h : Adds R
        obtain rfl := List.mem_singleton.mp he
        exact put)
 
+/-- The end of a handle is of an object with a record, and gives none one. -/
+theorem end_there {x : ObjId} {dest : Option Place} {ps : List Pending}
+    (ok : endHandle n s x dest = .ok (u, ps)) : n.obj? x ≠ none ∧ ∀ o, u.obj? o ≠ none → n.obj? o ≠ none := by
+  simp only [endHandle] at ok
+  split at ok
+  · cases ok
+  · rename_i ob found
+    refine ⟨by rw [found]; simp, fun o there none => there ?_⟩
+    split at ok
+    · cases ok
+    · have ne : o ≠ x := by
+        rintro rfl
+        rw [found] at none
+        cases none
+      split at ok <;>
+        · cases ok
+          rw [HeldLive.obj?_emit, FrameStep.obj?_setObj_other _ _ ne]
+          exact none
+
 theorem endMany {xs : List ObjId} {ps : List Pending} (h : Adds R m n)
-    (put : ∀ x, R (.handleEnd x)) (ok : endHandles n s xs = .ok (u, ps)) : Adds R m u := by
+    (keys : ∀ o, n.obj? o ≠ none → m.obj? o ≠ none) (put : ∀ x, m.obj? x ≠ none → R (.handleEnd x))
+    (ok : endHandles n s xs = .ok (u, ps)) : Adds R m u := by
   induction xs generalizing n ps with
   | nil => cases ok; exact h
   | cons y ys ih =>
@@ -182,7 +202,8 @@ theorem endMany {xs : List ObjId} {ps : List Pending} (h : Adds R m n)
     split at ok <;> try contradiction
     rename_i w' b rest
     cases ok
-    exact ih (endOne h (put y) first) rest
+    have there := end_there first
+    exact ih (endOne h (put y (keys y there.1)) first) (fun o mem => keys o (there.2 o mem)) rest
 
 theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : Adds (Kept r.writeHolding) m n)
     (ok : reduceCell n s r acts i cl = .ok u) : Adds (Kept r.writeHolding) m u := by
@@ -241,29 +262,31 @@ end
 section
 variable {P : Type}
 
-/-- What a control appends other than a creation's events, run by the record
-`st`: an event that needs no source (`Kept`), the share or the beginning it names, the
-ends of the statements the strand holds, or the end of a handle. -/
-def Used (st : Strand P) (ctl : Control P) (k : EvKind) : Prop :=
+/-- What a control appends to the trace of `m` other than a creation's events,
+run by the record `st`: an event that needs no source (`Kept`), the share or the beginning it names, the
+ends of the statements the strand holds, or the end of a handle of an object
+that has a record or that the strand holds. -/
+def Used (m : Machine P) (st : Strand P) (ctl : Control P) (k : EvKind) : Prop :=
   Kept st.reach.writeHolding k ∨ (∃ o d next, ctl = .share o d next ∧ k = .share o) ∨
     (∃ o h next, ctl = .atomicBegin o h next ∧ k = .atomicBegin o) ∨
-    (∃ o ∈ st.holding, k = .atomicEnd o) ∨ ∃ o, k = .close o ∨ k = .handleEnd o
+    (∃ o ∈ st.holding, k = .atomicEnd o) ∨
+    ∃ o, (m.obj? o ≠ none ∨ o ∈ st.holding) ∧ (k = .close o ∨ k = .handleEnd o)
 
-theorem Used.not_create {st : Strand P} {ctl : Control P} {k : EvKind} (h : Used st ctl k) (o : ObjId) :
+theorem Used.not_create {m : Machine P} {st : Strand P} {ctl : Control P} {k : EvKind} (h : Used m st ctl k) (o : ObjId) :
     k ≠ .create o := by
-  rcases h with h | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, rfl | rfl⟩
+  rcases h with h | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl | rfl⟩
   · exact idle_not_create h.1 o
   all_goals exact fun e => nomatch e
 
 theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff es : List Effect}
     (made : ∀ kind walk value dest next, ctl ≠ .create kind walk value dest next)
-    (ok : applyControl env m st f callers ctl accs eff = .next n es) : Adds (Used st ctl) m n := by
-  have idle : ∀ k, Kept st.reach.writeHolding k → Used st ctl k := fun _ => Or.inl
-  have one : ∀ {k : EvKind}, Kept st.reach.writeHolding k → ∀ k' ∈ [k], Used st ctl k' := fun h k' hk => idle k' (single h k' hk)
-  have binds : ∀ act args, ∀ k ∈ bindEvents act args, Used st ctl k := fun act args k hk =>
+    (ok : applyControl env m st f callers ctl accs eff = .next n es) : Adds (Used m st ctl) m n := by
+  have idle : ∀ k, Kept st.reach.writeHolding k → Used m st ctl k := fun _ => Or.inl
+  have one : ∀ {k : EvKind}, Kept st.reach.writeHolding k → ∀ k' ∈ [k], Used m st ctl k' := fun h k' hk => idle k' (single h k' hk)
+  have binds : ∀ act args, ∀ k ∈ bindEvents act args, Used m st ctl k := fun act args k hk =>
     idle k (bind_idle act args k hk)
-  have h : Adds (Used st ctl) m m := .refl m
+  have h : Adds (Used m st ctl) m m := .refl m
   cases ctl with
   | goto next =>
     simp only [applyControl] at ok
@@ -345,12 +368,15 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
       split at done <;> try contradiction
       rename_i hd _ _ _
       simp only [Access.defined, Bool.and_eq_true] at hd
+      have there := (end_there done).1
+      rw [HeldLive.obj?_emit] at there
+      change m.obj? _ ≠ none at there
       refine Adds.set (endOne (Adds.emit (h.store _) fun k hk => ?_)
-        (.inr (.inr (.inr (.inr ⟨_, .inr rfl⟩)))) done) _
+        (.inr (.inr (.inr (.inr ⟨_, .inl there, .inr rfl⟩)))) done) _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
       rcases hk with rfl | rfl
       · exact idle _ ⟨idle_consume hd.2, by rintro _ ⟨⟩ o root; exact admitted_state hd.2 root⟩
-      · exact .inr (.inr (.inr (.inr ⟨_, .inl rfl⟩)))
+      · exact .inr (.inr (.inr (.inr ⟨_, .inl there, .inl rfl⟩)))
     · cases ok
   | scopeExit ends rel next =>
     simp only [applyControl] at ok
@@ -382,8 +408,8 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     · rename_i done
       cases ok
       have each : ∀ {os : List ObjId} {a b : Machine P} {ps : List Pending}, (∀ o ∈ os, o ∈ st.holding) →
-          Adds (Used st (.atomicEnd next)) m a → completeStatement a st.id os = .ok (b, ps) →
-          Adds (Used st (.atomicEnd next)) m b := by
+          Adds (Used m st (.atomicEnd next)) m a → completeStatement a st.id os = .ok (b, ps) →
+          Adds (Used m st (.atomicEnd next)) m b := by
         intro os
         induction os with
         | nil =>
@@ -399,7 +425,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
           rename_i rest
           cases ok
           refine ih (fun x hx => sub x (List.mem_cons_of_mem _ hx)) (endOne (h.emit fun k hk => ?_)
-            (.inr (.inr (.inr (.inr ⟨_, .inr rfl⟩)))) first) rest
+            (.inr (.inr (.inr (.inr ⟨_, .inr (sub o List.mem_cons_self), .inr rfl⟩)))) first) rest
           rw [List.mem_singleton.mp hk]
           exact .inr (.inr (.inr (.inl ⟨o, sub o List.mem_cons_self, rfl⟩)))
       exact (each (fun _ mem => mem) h done).set _
@@ -479,8 +505,8 @@ inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (b
       (split : reads = prior ++ a :: rest) (seen : ∀ b ∈ prior, .access b ∈ before) :
       Src c m x known before (.access a)
   | complete {o : ObjId} (held : o ∈ x.holding) : Src c m x known before (.atomicEnd o)
-  | close (o : ObjId) : Src c m x known before (.close o)
-  | handleEnd (o : ObjId) : Src c m x known before (.handleEnd o)
+  | close (o : ObjId) (there : m.obj? o ≠ none ∨ o ∈ x.holding) : Src c m x known before (.close o)
+  | handleEnd (o : ObjId) (there : m.obj? o ≠ none ∨ o ∈ x.holding) : Src c m x known before (.handleEnd o)
   | release {p walk rest} (owes : x.pending = .release p walk :: rest) :
       Src c m x known before (.access { kind := .consume, place := p })
   | life {o r rest} {ob : Obj} (owes : x.pending = .endOfLife o r :: rest) (found : m.obj? o = some ob)
@@ -740,7 +766,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
     have seen : ∀ a ∈ RowEvent.accesses evs, EvKind.access a ∈ evs.map RowEvent.toEvKind ++ before :=
       fun a ha => List.mem_append_left _ (row_seen ha)
     refine ⟨?_, .inr (.inl clean)⟩
-    rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨o, h, next, rfl, rfl⟩ | ⟨o, held, rfl⟩ | ⟨o, rfl | rfl⟩
+    rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨o, h, next, rfl, rfl⟩ | ⟨o, held, rfl⟩ | ⟨o, there, rfl | rfl⟩
     · exact (At.idle (c := c) hk).src
     · refine .share ran (HeldLive.counted_of_handles (handles o) ?_) seen
       simp only [applyControl] at raw
@@ -754,8 +780,13 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       exact ⟨ob, found, by simpa using positive⟩
     · exact .begin ran seen
     · exact .complete held
-    · exact .close o
-    · exact .handleEnd o
+    all_goals
+      have there : m.obj? o ≠ none ∨ o ∈ x.holding := there.imp (fun some none => some (by
+        have same := handles o
+        rw [none] at same
+        exact Option.map_eq_none_iff.mp same)) id
+    · exact .close o there
+    · exact .handleEnd o there
 
 /-- A step the strand owes. -/
 theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : List Pending}
@@ -768,7 +799,8 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
     split at raw <;> try contradiction
     rename_i v pend done
     cases raw
-    let S : EvKind → Prop := fun k => k = .access { kind := .consume, place := p } ∨ Kept x.reach.writeHolding k ∨ ∃ o, k = .handleEnd o
+    let S : EvKind → Prop := fun k => k = .access { kind := .consume, place := p } ∨ Kept x.reach.writeHolding k ∨
+      ∃ o, m.obj? o ≠ none ∧ k = .handleEnd o
     have adds : Adds S m v := by
       unfold Kernel.release at done
       split at done <;> try contradiction
@@ -779,15 +811,18 @@ theorem pendingPath {es : List Effect} {st : Strand P} {p : Pending} {rest : Lis
       repeat' split at done
       all_goals first
         | (cases done; exact changed)
-        | exact endMany changed (fun o => .inr (.inr ⟨o, rfl⟩)) done
-        | (refine endMany (Adds.emit changed fun k hk => ?_) (fun o => .inr (.inr ⟨o, rfl⟩)) done
+        | exact endMany changed (fun o there => by rw [HeldLive.obj?_emit] at there; exact there)
+            (fun o there => .inr (.inr ⟨o, there, rfl⟩)) done
+        | (refine endMany (Adds.emit changed fun k hk => ?_)
+            (fun o there => by rw [HeldLive.obj?_emit, HeldLive.obj?_emit] at there; exact there)
+            (fun o there => .inr (.inr ⟨o, there, rfl⟩)) done
            exact .inr (.inl (single (.plain fun _ => rfl) k hk)))
     refine pathOfAdds (adds.set _) fun before k all hk => ⟨?_, .inr (.inl (clean_of ?_ all))⟩
-    · rcases hk with rfl | hk | ⟨o, rfl⟩
+    · rcases hk with rfl | hk | ⟨o, there, rfl⟩
       · exact .release owes
       · exact (At.idle (c := c) hk).src
-      · exact .handleEnd o
-    · rintro k (rfl | hk | ⟨o, rfl⟩) y
+      · exact .handleEnd o (.inl there)
+    · rintro k (rfl | hk | ⟨o, _, rfl⟩) y
       · exact fun e => nomatch e
       · exact idle_not_create hk.1 y
       · exact fun e => nomatch e
