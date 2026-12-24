@@ -21,8 +21,9 @@ what each takes and who proves it.
    call, as the entry and the continuation say.
 4. `JoinsAndHeaders` (#1913): the machine's record keeps the edge a join took,
    and a loop's header is reached as its invariants' batches assume.
-5. `OthersAndAtomic` (#1914): other sources leave what a state reads as it
-   was, and an unheld object's state satisfies the invariants of its type.
+5. `OthersAndAtomic` and `ObjectStatesKept` (#1914): other sources leave what
+   a state reads as it was, and an unheld object's state satisfies the
+   invariants of its type.
 
 A machine's step from one point to the next passes symbolic points at which no
 machine stands: a call's continuation, invariant statements and a loop's

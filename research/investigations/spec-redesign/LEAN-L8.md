@@ -13,8 +13,8 @@ of the library `Whitefoot`: `StateSetting.lean`, `State.lean`,
 `StateStatements.lean`, and the symbolic code of a source,
 `StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`.
 `StateAcceptance.lean` and `StateJudgments.lean` judge a program by these
-states, `StateReading.lean`, `StateTypes.lean` and `StateRows.lean` say when the source is read
-truly, and `DescribeStatements.lean` states that the symbolic code describes
+states, `StateReading.lean`, `StateTypes.lean`, `StatePlaces.lean` and
+`StateRows.lean` say when the source is read truly, and `DescribeStatements.lean` states that the symbolic code describes
 the machine. Its
 proofs are in `proof/Whitefoot/StateProof/`: `Basics.lean` holds the lemmas
 every piece reads and the two statements proved so far, `Growing.lean` the
