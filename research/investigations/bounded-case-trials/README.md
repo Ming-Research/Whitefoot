@@ -170,8 +170,9 @@ level 0.
 ## What the basis reads of a combination
 
 DER-3's basis opens no definition, and reads a combination as the variant of
-its one truth value. That changed two answers from main (NOTE_RUN), of
-targets that nest a combination:
+its one truth value. That changed three answers for targets that nest a
+combination, from main at 90ff58f84 (run 51525066516) to the rule as built (run
+51520480085):
 
 | Facts | Asked | Main | Built |
 | --- | --- | --- | --- |
