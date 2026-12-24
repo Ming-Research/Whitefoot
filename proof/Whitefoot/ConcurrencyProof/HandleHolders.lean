@@ -448,7 +448,7 @@ theorem fold_lives : ∀ {es : List Event} {ob : Obj}, (∀ e ∈ es, ∀ r, e.k
     ob.live = true → (es.foldl (Obj.after o) ob).live = true
   | [], _, _, h => h
   | e :: es, ob, no, h => by
-    refine fold_lives (fun e' he => no e' (List.mem_cons_of_mem _ he)) ?_
+    refine fold_lives (es := es) (ob := Obj.after o ob e) (fun e' he => no e' (List.mem_cons_of_mem _ he)) ?_
     have last := no e List.mem_cons_self
     unfold Obj.after
     split

@@ -172,10 +172,8 @@ theorem ended_all : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
     split at ok <;> try contradiction
     rename_i rest
     cases ok
-    refine (ended_one (m := m) (y := y) (o := o) (r := none) (ks := [])
-      (fun _ h => (by cases h)) ?_).trans (ended_all rest)
-    rw [emit_none]
-    exact first
+    exact (ended_one (ks := []) (fun _ h => (by cases h))
+      ((congrArg (fun z => endHandle z y o none) (emit_none m y)).trans first)).trans (ended_all rest)
 
 theorem ended_statement : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
     completeStatement m y os = .ok (n, ps) → Drained m n
@@ -203,6 +201,7 @@ theorem closed_split {hs : List ObjId} {q d : Place} {ps : List Pending}
     intro z r
     unfold Machine.emit
     simp [r, Machine.originOf, Machine.strand?, Machine.noteBindings]
+    exact Array.ext' (by simp)
   intro rec
   rw [parts { m with store := t } rec] at ok
   refine (((Calm.same (n := { m with store := t }) rfl rfl fun _ => rfl).trans

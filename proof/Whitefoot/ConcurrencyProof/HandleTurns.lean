@@ -99,9 +99,11 @@ theorem first_allocated (w : Struct m) (hx : x ∈ m.strands) : Allocated m (x.i
 theorem bare_apart : ∀ {N : List FrameReach.Key}, (∀ e ∈ N, e.2 = []) →
     N.Pairwise fun e e' => ∀ i ∈ e.2, i ∉ e'.2
   | [], _ => .nil
-  | a :: _, bare => List.pairwise_cons.mpr ⟨fun _ _ i hi => by
-      rw [bare a List.mem_cons_self] at hi
-      cases hi, bare_apart fun e he => bare e (List.mem_cons_of_mem _ he)⟩
+  | a :: _, bare => by
+    refine List.pairwise_cons.mpr ⟨fun _ _ i hi => ?_,
+      bare_apart fun e he => bare e (List.mem_cons_of_mem _ he)⟩
+    rw [bare a List.mem_cons_self] at hi
+    cases hi
 
 theorem neat_turn (w : Struct m) (k : Neat m) (hx : x ∈ m.strands) (turn : Turn m x X new gone B)
     (id : X.id = x.id) :
@@ -323,7 +325,8 @@ theorem joined_runs {s : StrandId} (step : stepAt c env m (.strand s) = some n) 
   refine ⟨({ x with steps := x.steps + 1, mode := .run } : Strand P).goto next, ?_, fields.2.2.2⟩
   show strandAt b.strands s = _
   rw [hs]
-  exact Strands.strandAt_setL_self look (StepWalk.goto_id _ _).symm
+  exact Strands.strandAt_setL_self look
+    (StepWalk.goto_id ({ x with steps := x.steps + 1, mode := .run } : Strand P) next).symm
 
 /-! ## Places -/
 
@@ -578,7 +581,7 @@ theorem results_lose (reach : Reaches c env (Machine.start c) m) (step : stepAt 
 joins, and leaves its own record's frames. -/
 theorem join_turn (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
     {s : StrandId} (h : ∃ e ∈ stepEvents m n, e.kind = .join s) :
-    ∃ x X ids, m.strand? src.concerns = some x ∧
+    ∃ (x X : Strand P) (ids : List StrandId), m.strand? src.concerns = some x ∧
       Moved m n.strands n.store x X [] (ids.map fun i => ((i, 0) : ActId)) [] ∧
         FrameReach.keys X = FrameReach.keys x ∧ X.mode = .run ∧ x.mode.joins s = true ∧ s ∈ ids := by
   obtain ⟨e, he, kind⟩ := h
