@@ -191,7 +191,7 @@ SCRIPT
 # the record a stage's deadline leaves.
 group_owner_stop() {
     status=0
-    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" owner sh -c ': > "$1"; exec sleep 120' sh "$dir/owner-started" \
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" owner sh -c 'echo owner > "$1"; exec sleep 120' sh "$dir/owner-started" \
         > "$dir/owner-stop.log" 2>&1 &
     owner=$!
     trap 'kill -TERM "$owner" 2>/dev/null || :; wait "$owner" 2>/dev/null || :' EXIT
