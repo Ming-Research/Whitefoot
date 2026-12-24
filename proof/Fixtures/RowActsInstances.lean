@@ -85,16 +85,16 @@ def sig : EntrySig nested :=
 
 /-- The store as `pick` begins: `p` refers to the two arrays of `table`, the
 second first, and `b` holds 1 and 0. -/
-def entering (i k : Int) : Store :=
+def entering (i k : Nat) : Store :=
   [("k", Held.owned (u64V k)), ("i", .owned (u64V i)),
     ("b", .owned (OwnFixture.storage 2 2 0 [some (u64V 1), some (u64V 0)])), ("p", Nested.capture)].foldl
       (fun s x => s.setRoot (.binding act x.1) (some x.2)) (Nested.atByte 169)
 
-def arrival (i k : Int) : ArrivalAt nested :=
+def arrival (i k : Nat) : ArrivalAt nested :=
   { store := entering i k, entry := entering i k, history := [base.root, .binding act "p"],
     place := placesAt (entering i k) [] act referentBinding, took := fun _ => none }
 
-def valuation (i k : Int) : SValuation :=
+def valuation (i k : Nat) : SValuation :=
   { base := entryBaseOf (entering i k) act ["b", "i", "k"] ["p"], own := entryRunOf (entering i k) act ["p"],
     took := fun _ => none, place := (arrival i k).place }
 
@@ -111,7 +111,7 @@ structure Walked where
   undefined : List Bool
   deriving BEq, Repr
 
-def walked (i k : Int) : Option Walked := do
+def walked (i k : Nat) : Option Walked := do
   let src ← source
   let f ← src.fn? "pick"
   let s ← stmtAt f.body [0]
@@ -301,6 +301,43 @@ def otherValue {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
     | .declare y root x ver => .declare y root (if x == first then last else x) ver
     | act => act
   | _, _ => acts
+
+-- DIAGNOSTIC, removed before the merge.
+def trace : List String :=
+  (DeclaredPlaces.treeOf text).toList.flatMap fun tree =>
+    let c := DeclaredPlaces.symOf tree
+    let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
+      { src := readSource tree, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
+    let ks := carried { source := readSource tree, params := DeclaredPlaces.params } F
+    let read := fun (k : FactsCarry) (f : Frame SourcePt) =>
+      arrivalRead (sourceStateSettingOf (typeDeclsOf tree)) F.hist F.referent (some k.records) [] f k.prev
+    let value := fun (k : FactsCarry) (f : Frame SourcePt) =>
+      witnessValuation F.src (read k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
+    [s!"machines {ks.length}", s!"points {repr (ks.map fun k => (StatementInstances.atPoint k.prev).map (·.point))}"] ++
+    (ks.zip ks.tail).filterMap fun (k, k') => do
+      let f ← StatementInstances.atPoint k.prev
+      let f' ← StatementInstances.atPoint k'.prev
+      guard (f.point.fn == "main" && f.point.pos == [1])
+      match SymCode.into c (SPt.of f'.point) with
+      | .step r acts =>
+        let some st := stateAt c srcDerives r | return "no state"
+        let taken := (List.range (acts.length + 1)).map fun n =>
+          (StatementInstances.takeActs (value k' f') st (acts.take n) (read k f) (value k f)).isSome
+        let names := acts.map fun
+          | .read n r _ => s!"read {n} {r}" | .write r _ _ _ => s!"write {r}" | .declare y r x _ => s!"declare {y} {r} {x}"
+          | .leave r => s!"leave {r}" | _ => "other"
+        let ends := (StatementInstances.takeActs (value k' f') st acts (read k f) (value k f)).map fun (b, w) =>
+          (stateAt c srcDerives (SPt.of f'.point)).map fun to_ =>
+            (StatementInstances.coversB to_ b w, (StatementInstances.namesOf to_).map fun r =>
+              (r, b.place r == (read k' f').place r, (b.place r).all fun p =>
+                sameHeld (b.store.get? p) ((read k' f').store.get? p)))
+        return s!"{repr f.point} -> {repr f'.point} from {repr r}: {taken} {names} {repr ends}"
+      | _ => return "no step"
+
+#eval trace
+#eval [stepsOf id, stepsOf consumedFirst, stepsOf otherValue]
+#eval [Subscripts.walked 5 1, Subscripts.walked 0 1, Subscripts.walked 5 9]
+#eval Guard.tests
 
 -- The part is held, then taken apart: two steps, each its symbolic step.
 #guard stepsOf id == [some true, some true]
