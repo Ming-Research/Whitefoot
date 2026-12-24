@@ -855,4 +855,172 @@ private def onInner : StmtW :=
    ("an ordinary field, nested", readonlyBody inside [onStatus "free", onInner, pass "g" (rd "e" argAt) [1, 2]], "")].map
      fun (n, got, want) => (s!"{n}, inside {inside}", got, want))
 
+/-! ## Offsets and endpoints of every binding class [OP-4, TYPE-5, TYPE-7]
+
+`fn f<const N: u64, const K: u8>(a: &Array<u8, 4>, m: &ConcurrentHashMap<u64>, v: &Run<u8>, key: &[u8], ps: &KeySet,
+p64: &u64, n32: u32, n8: u8)`, with `const C: u64 = 1_u64;` and `const D: u8 = 1_u8;`. A subscript's offset is judged by
+[OP-4] and [TYPE-7], a range's endpoint by [TYPE-5] and [TYPE-7], whatever class of binding names it. -/
+
+private def classed (body : List StmtW) : String :=
+  let gs : List Generic := [{ name := "N", kind := "const", ty := tyP "u64" }, { name := "K", kind := "const", ty := tyP "u8" }]
+  let ps : List Param := [{ name := "a", kind := "&", ty := tyN "Array" [tyP "u8", cTerm (.num 4)] },
+    { name := "m", kind := "&", ty := tyN "ConcurrentHashMap" [tyP "u64"] }, { name := "v", kind := "&", ty := runU8 },
+    { name := "key", kind := "&", ty := sliceU8 }, { name := "ps", kind := "&", ty := tyN "KeySet" },
+    { name := "p64", kind := "&", ty := tyP "u64" }, { name := "n32", ty := tyP "u32" }, { name := "n8", ty := tyP "u8" }]
+  let f := unitDecl "f" gs 100 body ps
+  let d : ItemView := .decl { kind := .constDecl, name := "D", constTy := tyP "u8", cvalue := [.num 1 "u8"], site := cat 40 49 }
+  " ".intercalate ((reports (constructed [constU64 "C" [.num 1 "u64"] 20, d,
+    .decl { f with header := { f.header with row := writes "a" } }, mainWith []])).map placed).eraseDups
+private def offsetOf (x : String) (i : IndexW) : String := classed [bound "y" (borrowOf x [.index i])]
+private def endpoints (lo hi : IndexW) : String := classed [bound "y" (borrowOf "a" [.range lo hi])]
+#eval agree [
+  ("a const generic u64", offsetOf "a" (named "N" offsetAt), ""),
+  ("a const generic u8", offsetOf "a" (named "K" offsetAt), "OP-4 123..124"),
+  ("a named const u64", offsetOf "a" (named "C" offsetAt), ""),
+  ("a named const u8", offsetOf "a" (named "D" offsetAt), "OP-4 123..124"),
+  ("a loop's binder", classed [counted 0, bound "y" (borrowOf "a" [.index (named "i" offsetAt)]) [0]], ""),
+  ("a byte run in an array", offsetOf "a" (named "key" offsetAt), "OP-4 123..124"),
+  ("a key set's reference in an array", offsetOf "a" (named "ps" offsetAt), "OP-4 123..124"),
+  ("a key set's reference in a map", offsetOf "m" (named "ps" offsetAt), "TYPE-7 123..124"),
+  ("an element of a range", classed [bound "y" (borrowOf "a" [.range (number 0 "u64" endAt) (number 2 "u64" endAt),
+    .index (named "n8" offsetAt)])], "OP-4 123..124"),
+  ("a target's offset", classed [stmt (.assign (place "a" (cat 120 127) [.referent, .index (named "p64" offsetAt)])
+    (.atom (lit "1" "u8" (cat 143 145))) true) (cat 119 146)], "TYPE-7 123..124"),
+  ("endpoints, a const generic u8", endpoints (named "K" offsetAt) (named "N" endAt), "TYPE-5 123..124"),
+  ("endpoints, consts", endpoints (named "C" offsetAt) (named "N" endAt), ""),
+  ("endpoints, a loop's binder", classed [counted 0, bound "y" (borrowOf "a" [.range (number 0 "u64" offsetAt)
+    (named "i" endAt)]) [0]], ""),
+  ("both endpoints", endpoints (named "p64" offsetAt) (named "n32" endAt), "TYPE-7 123..124 TYPE-5 125..126"),
+  ("an endpoint, a byte run", endpoints (named "key" offsetAt) (number 3 "u64" endAt), "TYPE-5 123..124"),
+  ("a range of a range reference", classed [bound "y" (borrowOf "key" [.range (named "n32" offsetAt) (number 3 "u64" endAt)])],
+    "TYPE-5 123..124")]
+
+/-! ## More selected places [REF-4, TYPE-10, MSR-1, OP-4]
+
+A range step over a range reference keeps the origin's kind, and so does one over a run; the selector `all` of segmented
+storage forms a contiguous range over every element [REF-4]. -/
+
+private def pagesField (steps : List PStep) (want : TyW) : String :=
+  let g := unitDecl "g" [] 300 [] [{ name := "n", kind := "&", ty := want }]
+  let f := unitDecl "f" [] 100 [stmt (.call (callW (here "g") (cat 118 128) [("n", borrowOf "x" steps)])) (cat 118 129)]
+    [{ name := "x", kind := "&", ty := tyN "Book" }, { name := "v", kind := "&", ty := runU8 }]
+  " ".intercalate ((reports (constructed [structOf "Book" [("pages", tyN "Array" [tyP "u8", cTerm (.num 4)])] 10,
+    .decl g, .decl f, mainWith []])).map placed)
+private def range12 : PStep := .range (number 0 "u64" offsetAt) (number 1 "u64" endAt)
+#eval agree [
+  ("a source field named pages", pagesField [.field "pages", first64] (tyP "u8"), ""),
+  ("a range of that field", pagesField [.field "pages", range12] sliceU8, ""),
+  ("a range of a range reference", selected sliceU8 (borrowOf "key" [range12]), ""),
+  ("a range of a named page", selectedAfter [bound "q" (borrowOf "s" pageOf)] sliceU8 (borrowOf "q" [range12]), ""),
+  ("a range of a named range of pages", selectedAfter [bound "q" (borrowOf "s" [range12])] runU8 (borrowOf "q" [range12]), ""),
+  ("that range as contiguous", selectedAfter [bound "q" (borrowOf "s" [range12])] sliceU8 (borrowOf "q" [range12]),
+    "TYPE-5 120..127"),
+  ("a page's length borrowed", subscripted [bound "y" (borrowOf "s" (pageOf ++ [.field "len"]))], "MSR-1 120..127"),
+  ("a map selected by a key set", subscripted [stmt (.matchS (.atom (rd "m" (cat 120 127)
+    [.referent, .index (named "ks" offsetAt)])) []) (cat 118 129)], "OP-4 123..124"),
+  ("a segment as an argument", selected (tyP "u8") (rd "g" (cat 120 127) [.referent, first64]), "OP-4 123..124")]
+#eval agree [("every element of segments", selected sliceU8 (borrowOf "g" [.field "all"]), "")]
+
+/-! ## More writes through references [TYPE-2, SET-1, OWN-13, REF-1]
+
+Every measure and prelude readonly field, a prelude callee, deliveries and jumps, and places below a readonly field. -/
+
+private def swapped (a : AtomW) : StmtW :=
+  stmt (.call (callW (here "swap") (cat 150 158) [("first", a), ("second", .borrow (place "own" (cat 156 157)))]))
+    (cat 150 159)
+private def preludeBody (body : List StmtW) : String :=
+  let ps : List Param := [{ name := "a", ty := tyN "Array" [tyP "u8", cTerm (.num 4)] },
+    { name := "o", ty := tyN "Slots" [tyP "u8", cTerm (.num 4)] }, { name := "q", ty := tyN "Ring" [tyP "u8", cTerm (.num 4)] },
+    { name := "z", kind := "&", ty := tyN "Frozen" [tyP "u64"] }, { name := "k", ty := tyN "KeySet" }, { name := "c", ty := tyN "Bool" }]
+  let f := unitDecl "f" [] 100 (stmt (.letE "own" (.atom (one64 (cat 112 113)))) (cat 111 114) :: body) ps
+  " ".intercalate ((reports (constructed [callee "g" 300 (writes "n"), callee "h" 340 (readsOf "n"), .decl f, mainWith []])).map placed)
+private def fieldRef (x : String) (steps : List PStep) : StmtW := bound "r" (.borrow (place x (cat 122 125) steps))
+private def leaveAt (k : StmtKind) (scope : List Nat) : StmtW := stmt k (cat 135 136) scope
+#eval agree [
+  ("an array's len", preludeBody [fieldRef "a" [.field "len"], store "r" rValue], "TYPE-2 140..142"),
+  ("a window's cap", preludeBody [fieldRef "o" [.field "cap"], store "r" rValue], "TYPE-2 140..142"),
+  ("a ring's head", preludeBody [fieldRef "q" [.field "head"], pass "g" (rd "r" argAt)], "TYPE-2 153..154"),
+  ("a key set's bytes", preludeBody [fieldRef "k" [.field "bytes"], store "r" rValue], "TYPE-2 140..142"),
+  ("a frozen object's value", preludeBody [fieldRef "z" [.referent, .field "inner"], store "r" rValue], "TYPE-2 140..142"),
+  ("a prelude callee", preludeBody [fieldRef "o" [.field "len"], swapped (rd "r" argAt)], "TYPE-2 153..154"),
+  ("a prelude callee, an ordinary place", preludeBody [stmt (.letE "two" (.atom (one64 (cat 115 116)))) (cat 114 117),
+    fieldRef "two" [], swapped (rd "r" argAt)], ""),
+  ("a branch that breaks", preludeBody [bound "r" ordinary, stmt (.loop none 0) (cat 126 139), branches 1 2 [0],
+    rebound "r" (lenOf "o" []) [0, 1], leaveAt (.brk none) [0, 1], rebound "r" ordinary [0], store "r" rValue], "TYPE-2 140..142"),
+  ("a branch that returns", preludeBody [bound "r" ordinary, branches 0 1, rebound "r" (lenOf "o" []) [0],
+    leaveAt (.ret [.atom (lit "unit" "" (cat 135 136))]) [0], store "r" rValue], ""),
+  ("two iterations on", preludeBody [bound "r" ordinary, bound "q2" ordinary, counted 0, store "q2" rValue [0],
+    rebound "q2" (rd "r" (cat 132 133)) [0], rebound "r" (lenOf "o" []) [0]], "TYPE-2 140..142")]
+
+/-- `f(x: &Item, o: Item)`, its row writing `x` or pure, outside the module that declares
+`struct Item { readonly size: u64; readonly status: Status; readonly part: Part; readonly bytes: Array<u64, 4>; free: Status; }`. -/
+private def itemBody (row : List STok) (body : List StmtW) : String :=
+  let at' (a b : Nat) : Site := ⟨dataIface, a, b⟩
+  let field (name : String) (ty : TyW) (a : Nat) (readonly := true) : FieldView :=
+    { name, ty, isPublic := true, readonly, site := at' a (a + 2) }
+  let types : List ItemView := [
+    .decl { kind := .enum, name := "Status", isPublic := true, variants := ["Ready"], site := at' 20 24,
+            fields := [{ name := "count", ty := tyP "u64", isPublic := true, variant := some "Ready", site := at' 25 28 }] },
+    .decl { kind := .struct, name := "Part", isPublic := true, site := at' 30 34, fields := [field "n" (tyP "u64") 35 false] },
+    .decl { kind := .struct, name := "Item", isPublic := true, site := at' 40 44,
+            fields := [field "size" (tyP "u64") 45, field "status" (tyN "Status") 48, field "part" (tyN "Part") 51,
+              field "bytes" (tyN "Array" [tyP "u64", cTerm (.num 4)]) 54, field "free" (tyN "Status") 57 false] }]
+  let f := unitDecl "f" [] 100 (stmt (.letE "own" (.atom (one64 (cat 112 113)))) (cat 111 114) :: body)
+    [{ name := "x", kind := "&", ty := tyN "Item" }, { name := "o", ty := tyN "Item" }]
+  let partCallee := unitDecl "p" [] 380 [] [{ name := "n", kind := "&", ty := tyN "Part" }]
+  let users : List ItemView := [callee "g" 300 (writes "n"),
+    .decl { partCallee with header := { partCallee.header with row := [.lit "writes", .binder "n", .lit ".n"] } },
+    .decl { f with header := { f.header with row } }]
+  let own : FileId := (["data"], "item.wf")
+  let user : FileId := ([], "main.wf")
+  let aliases := caseAliases (cat 0 1) (cat 1 2) ++ [pathAlias "Item" true ["data", "Item"] user 2 3,
+    pathAlias "Status" true ["data", "Status"] user 3 4, pathAlias "Part" true ["data", "Part"] user 4 5]
+  let p := moduleProgram [[], ["data"]] [user, rootIface, graphFile, dataIface, own]
+    (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := types }), (own, { items := [] }), (user, { items := aliases ++ users ++ [mainWith []] }),
+      (rootIface, rootInterface rootIface)]
+  " ".intercalate ((reports p rootMod).map placed)
+private def ready (scrut : AtomW) (scope : List Nat := []) (inner : Nat := 0) : StmtW :=
+  stmt (.matchS (.atom scrut) [{ head := .variant "Ready" [("count", "c")] false, inner, site := cat 126 128 }]) (cat 118 170) scope
+private def below (steps : List PStep) : StmtW := fieldRef "x" (.referent :: steps)
+#eval agree [
+  ("a field below", itemBody (writes "x") [below [.field "part"], store "r" [.referent, .field "n"]], "TYPE-2 140..142"),
+  ("a borrow of a field below", itemBody (writes "x") [below [.field "part"],
+    pass "g" (.borrow (place "r" argAt [.referent, .field "n"]))], "TYPE-2 153..154"),
+  ("a row that writes a field below", itemBody (writes "x") [below [.field "part"], pass "p" (rd "r" argAt)], "TYPE-2 153..154"),
+  ("an element", itemBody (writes "x") [below [.field "bytes", first64], store "r" rValue], "TYPE-2 140..142"),
+  ("an element of a range", itemBody (writes "x") [below [.field "bytes", range12], store "r" [.referent, .index
+    (number 0 "u64" (cat 141 142))]], "TYPE-2 140..142"),
+  ("a selection through a binding", itemBody (writes "x") [below [.field "status"], ready (rd "r" (cat 120 125) rValue),
+    store "c" rValue [0]], "TYPE-2 140..142"),
+  ("a selection of a borrow", itemBody (writes "x") [ready (.borrow (place "x" (cat 120 125) [.referent, .field "status"])),
+    store "c" rValue [0]], "TYPE-2 140..142"),
+  ("a selection of an owned item's borrow", itemBody (writes "x") [ready (.borrow (place "o" (cat 120 125) [.field "status"])),
+    pass "g" (rd "c" argAt) [0]], "TYPE-2 153..154"),
+  ("an own-place selection", itemBody (writes "x") [ready (rd "o" (cat 120 125) [.field "status"]), store "c" [] [0]], ""),
+  ("a delivered binder", itemBody (writes "x") [stmt (.letValue "r" 0) (cat 118 136),
+    ready (rd "x" (cat 120 125) [.referent, .field "status"]) [0] 1, stmt (.give (.atom (rd "c" (cat 130 131)))) (cat 129 132) [0, 1],
+    store "r" rValue], "TYPE-2 140..142"),
+  ("the same name in a later match", itemBody (writes "x") [ready (rd "x" (cat 120 125) [.referent, .field "status"]),
+    ready (rd "x" (cat 120 125) [.referent, .field "free"]) [] 1, store "c" rValue [1]], ""),
+  -- Where TYPE-2 rejects the target, SET-1 forms no rejection.
+  ("an unwritten parameter", itemBody [.lit "pure"] [below [.field "size"], store "r" rValue], "TYPE-2 140..142"),
+  ("an unwritten parameter, an ordinary field", itemBody [.lit "pure"] [ready (rd "x" (cat 120 125) [.referent, .field "free"]),
+    store "c" rValue [0]], "SET-1 140..142")]
+
+/-! ## Const parameters of every declaration [CONST-1] -/
+
+private def constOn (kind : String) (gs : List Generic) : String :=
+  let d : ItemView := match kind with
+    | "fn" => .decl { unitDecl "k" gs 200 with site := cat 200 201 }
+    | _ => .decl { kind := .enum, name := "E", variants := ["A"], site := cat 200 230, header := { generics := gs } }
+  " ".intercalate (((reports (constructed [d, mainWith []])).map placed).eraseDups)
+private def constN (t : TyW) : Generic := { name := "n", kind := "const", ty := t, site := some (cat 212 224) }
+#eval agree (["fn", "enum"].flatMap fun kind => [
+  (s!"Bool, {kind}", constOn kind [constN (tyN "Bool")], "CONST-1 212..224"),
+  (s!"unit, {kind}", constOn kind [constN (tyP "unit")], "CONST-1 212..224"),
+  (s!"f64, {kind}", constOn kind [constN (tyP "f64")], "CONST-1 212..224"),
+  (s!"a type parameter, {kind}", constOn kind [{ name := "T", bound := some "Int" }, constN (tyN "T")], "CONST-1 212..224"),
+  (s!"i8, {kind}", constOn kind [constN (tyP "i8")], "")])
+
 end Kernel.Modules.Fixtures.DraftAgreement
