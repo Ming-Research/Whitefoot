@@ -582,53 +582,57 @@ end JoinedTwice
 
 /-! ## Three levels, and an inner join in each arm
 
-As `JoinedTwice`, with `x` the number of the arm that ran and each place's bound
-its own, so that a value of another arm would break the obligation [STATE-3,
-DER-1 steps 2 and 4]. -/
+Each `if` sets a flag of its own to 1 at the end of its first arm and to 2 at
+the end of its second, after any `if` inside. Tests of the flags then settle
+which input each join took: a join's cases are tried by the theory step alone,
+so one case at a time has to contradict a test itself [DER-1 step 4]. Each
+place has its own bound, so a value of another arm would break the
+obligation [STATE-3]. -/
 
 namespace JoinedDeep
 
-open JoinedTwice (arm)
-
 def fork : St := (stateAtEntry stSetting (sig [("m", u64, false), ("k", u64, false), ("h", u64, false),
       ("a", u64, false), ("b", u64, false), ("e", u64, false), ("g", u64, false)]
-    [.rel (le (n "a") (lit 9)), .rel (le (n "b") (lit 3)), .rel (le (n "e") (lit 2)), .rel (le (n "g") (lit 1))])).applyAll
+    [.rel (le (n "a") (lit 9)), .rel (le (n "b") (lit 3)), .rel (le (n "e") (lit 2)), .rel (le (n "g") (lit 7))])).applyAll
   (small ++ [.read "vk" "k" [], .row "inner" "<" ["vk", "ten"] T.bool, .read "vh" "h" [],
-    .row "inmost" "<" ["vh", "ten"] T.bool, .lit "one" (u 1) u64, .lit "two" (u 2) u64, .lit "three" (u 3) u64,
-    .lit "four" (u 4) u64, .lit "five" (u 5) u64])
-/-- `if c { yes } else { no }` in the state `at_`, joined at `j`. -/
+    .row "inmost" "<" ["vh", "ten"] T.bool, .lit "one" (u 1) u64, .lit "two" (u 2) u64, .lit "five" (u 5) u64,
+    .declare "J" "J" "five" "J0", .declare "K" "K" "five" "K0", .declare "H" "H" "five" "H0"])
+/-- `if c { yes; j = 1; } else { no; j = 2; }` in the state `st`. -/
 def both (j c : String) (st : St) (yes no : St → St) : St :=
-  join stSetting j st [yes (st.applyAll [.branch c true s!"{j} then"]), no (st.applyAll [.branch c false s!"{j} else"])]
-def takes (from_ num : String) (st : St) : St := st.applyAll (arm from_ num)
+  join stSetting s!"join {j}" st
+    [(yes (st.applyAll [.branch c true s!"{j} then"])).applyAll [.write j [] (.value "one") s!"{j}1"],
+     (no (st.applyAll [.branch c false s!"{j} else"])).applyAll [.write j [] (.value "two") s!"{j}2"]]
+/-- `r = &x; z = x;`. -/
+def takes (x : String) (st : St) : St := st.applyAll
+  [.form s!"r{x}" x [] (.ref u64) none, .declare "r" "r" s!"r{x}" s!"r at {x}",
+   .read s!"v{x}" x [], .declare "z" "z" s!"v{x}" s!"z at {x}"]
 /-- `if m < 10 { if k < 10 { if h < 10 { a } else { b } } else { e } } else { g }`. -/
 def deep : St :=
   both "J" "small" fork
-    (both "K" "inner" · (both "H" "inmost" · (takes "a" "one") (takes "b" "two")) (takes "e" "three")) (takes "g" "four")
+    (both "K" "inner" · (both "H" "inmost" · (takes "a") (takes "b")) (takes "e")) (takes "g")
 /-- `if m < 10 { if k < 10 { a } else { b } } else { if h < 10 { e } else { g } }`. -/
 def wide : St :=
-  both "J" "small" fork (both "K" "inner" · (takes "a" "one") (takes "b" "two"))
-    (both "H" "inmost" · (takes "e" "three") (takes "g" "four"))
-/-- The edge where `x` is the number `lo`, below the number `up`. -/
-def seen (st : St) (lo up : String) : St := References.read (st.applyAll
-  [.read "vx" "x" [], .row "below" "<" ["vx", up] T.bool, .branch "below" true "if",
-   .row "less" "<" ["vx", lo] T.bool, .branch "less" false "if2", .read "vz" "z" [], .declare "y" "y" "vz" "y0"])
-/-- Whether what the arm copied and what the reference reads are at most `z`. -/
-def bound (st : St) (z : Int) : List Bool := [derived st (.rel (le (n "y") (lit z))), derived st (.rel (le (n "c") (lit z)))]
+  both "J" "small" fork (both "K" "inner" · (takes "a") (takes "b")) (both "H" "inmost" · (takes "e") (takes "g"))
+/-- The edge where each flag is below 2 or not. -/
+def seen (st : St) (flags : List (String × Bool)) : St := References.read ((flags.foldl (fun st f => st.applyAll
+    [.read s!"flag {f.1}" f.1 [], .row s!"test {f.1}" "<" [s!"flag {f.1}", "two"] T.bool,
+     .branch s!"test {f.1}" f.2 s!"if {f.1}"]) st).applyAll
+  [.read "vz" "z" [], .declare "y" "y" "vz" "y0"])
+def copied (st : St) (z : Int) : Bool := derived st (.rel (le (n "y") (lit z)))
+def viaRef (st : St) (z : Int) : Bool := derived st (.rel (le (n "c") (lit z)))
 
-#guard deep.WellFormed && wide.WellFormed
-#guard bound (seen deep "two" "three") 3 == [true, true]
-#guard bound (seen deep "two" "three") 2 == [false, false]
-#guard bound (seen deep "three" "four") 2 == [true, true]
-#guard bound (seen deep "three" "four") 1 == [false, false]
-#guard bound (seen deep "four" "five") 1 == [true, true]
-#guard bound (seen deep "four" "five") 0 == [false, false]
-#guard bound (seen wide "two" "three") 3 == [true, true]
-#guard bound (seen wide "two" "three") 2 == [false, false]
-#guard bound (seen wide "three" "four") 2 == [true, true]
-#guard bound (seen wide "three" "four") 1 == [false, false]
--- Where either of the first two arms may have run, only the larger bound holds.
-#guard bound (seen wide "one" "three") 9 == [true, true]
-#guard bound (seen wide "one" "three") 8 == [false, false]
+/-- The innermost second arm ran: `b`. -/
+def second : St := seen deep [("J", true), ("K", true), ("H", false)]
+#guard copied second 3 && viaRef second 3
+#guard !viaRef second 2
+/-- The innermost `if` was not reached: `e`. -/
+def passed : St := seen deep [("J", true), ("K", false)]
+#guard copied passed 2 && viaRef passed 2
+#guard !viaRef passed 1
+/-- The `if` in the outer second arm: `e`. -/
+def other : St := seen wide [("J", false), ("H", true)]
+#guard copied other 2 && viaRef other 2
+#guard !viaRef other 1
 
 end JoinedDeep
 
