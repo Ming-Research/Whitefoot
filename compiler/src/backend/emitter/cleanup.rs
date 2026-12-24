@@ -273,7 +273,7 @@ pub(super) fn program_uses_shared(program: &IrProgram, cleanup: &CleanupPlan) ->
 /// The runtime's shared-object entries (`completion/bridge.h`).
 pub(super) fn shared_runtime_declarations() -> Module {
     let mut module = Module::default();
-    let declarations: [(&str, &str, &[&str]); 54] = [
+    let declarations: [(&str, &str, &[&str]); 56] = [
         ("wf__frozen_new", "ptr", &["i64"]),
         ("wf__frozen_share", "void", &["ptr"]),
         ("wf__frozen_release", "i32", &["ptr"]),
@@ -289,9 +289,11 @@ pub(super) fn shared_runtime_declarations() -> Module {
         ("wf__shared_acquire", "i32", &["ptr", "i32", "ptr"]),
         ("wf_snapshot_atomic_begin", "void", &[]),
         ("wf_snapshot_atomic_end", "void", &[]),
+        ("wf_snapshot_atomic_pause", "void", &["ptr"]),
+        ("wf_snapshot_atomic_resume", "void", &["ptr"]),
         ("wf__shared_unlock", "void", &["ptr", "i32"]),
         ("wf__shared_unlock_unwritten", "void", &["ptr", "i32"]),
-        ("wf__shared_take", "void", &["ptr", "i32"]),
+        ("wf__shared_take", "i32", &["ptr", "i32", "ptr"]),
         ("wf__shared_watch", "i32", &["ptr", "i32", "ptr", "ptr", "ptr"]),
         ("wf__shared_map_new", "ptr", &["i64", "i64", "i64"]),
         (
@@ -324,11 +326,11 @@ pub(super) fn shared_runtime_declarations() -> Module {
         (
             "wf__table_lock_entry",
             "ptr",
-            &["ptr", "ptr", "i64", "i32", "ptr"],
+            &["ptr", "ptr", "i64", "i32", "ptr", "ptr"],
         ),
         ("wf__table_unlock_entry", "void", &["ptr", "i32"]),
         ("wf__table_unlock_entry_unwritten", "void", &["ptr", "i32"]),
-        ("wf__atomic_group_take", "void", &["ptr", "i64"]),
+        ("wf__atomic_group_take", "i32", &["ptr", "i64", "ptr"]),
         ("wf__atomic_group_acquire", "i32", &["ptr", "i64", "ptr"]),
         (
             "wf__atomic_group_release",
@@ -351,7 +353,7 @@ pub(super) fn shared_runtime_declarations() -> Module {
         ("wf__table_hold_key", "i64", &["ptr", "ptr", "i64"]),
         ("wf__table_hold_keys", "i64", &["ptr", "ptr"]),
         ("wf__table_hold_whole", "void", &["ptr"]),
-        ("wf__table_hold_take", "void", &["ptr"]),
+        ("wf__table_hold_take", "i32", &["ptr", "i32", "ptr"]),
         ("wf__table_hold_slot", "ptr", &["ptr", "i64"]),
         (
             "wf__table_hold_release",

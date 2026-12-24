@@ -68,12 +68,14 @@ void wf_driver_service_test_resume(void *opaque) {
         CHECK(wf__driver_index() == 0u);
         wf_cmap_user *user = wf_cmap_user_at(handoff_map, wf__driver_index());
         wf_cmap_entry entry;
-        uint64_t *slot = wf_cmap_lock_entry(user, (const unsigned char *)"old", 3u, 0, &entry);
+        entry.stage = 0;
+        uint64_t *slot = wf_cmap_lock_entry(user, (const unsigned char *)"old", 3u, 0, &entry, frame);
+        CHECK(slot != NULL);
         *slot = 19u;
         atomic_store(&computing, 1u);
         while (!atomic_load(&release_compute)) wf_prim_yield();
         CHECK(wf__driver_index() == 0u && *slot == 19u);
-        wf_cmap_unlock_entry(user, &entry, 0, 1);
+        wf_cmap_unlock_entry(user, &entry, 1);
         CHECK(wf_driver_service == NULL);
         if (frame->handback == WF_HAND_BACK_COMPLETE) frame->done = 1;
         else if (frame->handback == WF_HAND_BACK_WAIT) {
@@ -87,9 +89,11 @@ void wf_driver_service_test_resume(void *opaque) {
         wf_cmap_user *user = wf_cmap_user_at(handoff_map, wf__driver_index());
         CHECK(user != wf_cmap_user_at(handoff_map, 0u));
         wf_cmap_entry entry;
-        uint64_t *slot = wf_cmap_lock_entry(user, (const unsigned char *)"new", 3u, 0, &entry);
+        entry.stage = 0;
+        uint64_t *slot = wf_cmap_lock_entry(user, (const unsigned char *)"new", 3u, 0, &entry, frame);
+        CHECK(slot != NULL);
         *slot = 23u;
-        wf_cmap_unlock_entry(user, &entry, 0, 1);
+        wf_cmap_unlock_entry(user, &entry, 1);
         CHECK(!atomic_load(&release_compute));
         atomic_fetch_add(&ran_timer, 1u);
         frame->done = 1;

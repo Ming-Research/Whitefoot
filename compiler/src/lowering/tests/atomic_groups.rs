@@ -148,7 +148,7 @@ fn a_proof_only_key_set_target_keeps_its_descriptor_and_hold() {
                     ..
                 } => filled.push(*hold),
                 IrInstruction::Define {
-                    operation: IrOperation::TableHoldTake { record },
+                    operation: IrOperation::TableHoldTake { record, .. },
                     ..
                 } => acquired.push(*record),
                 IrInstruction::Define {

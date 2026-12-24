@@ -190,13 +190,24 @@ static wf_cmap *map_new(void) {
     CHECK(map != NULL);
     return map;
 }
+/* Nothing else is inside a map here, so no take of these tests suspends. */
+static void *lock_key_entry(wf_cmap_user *user, unsigned char *key, wf_cmap_entry *entry) {
+    entry->stage = 0;
+    void *slot = wf_cmap_lock_entry(user, key, 1, 0, entry, NULL);
+    CHECK(slot != NULL);
+    return slot;
+}
+static void hold_map(wf_cmap_user *user) {
+    uint32_t stage = 0;
+    CHECK(wf_cmap_hold(user, &stage, NULL) == 0);
+}
 static void put(wf_cmap *map, unsigned char key, uint64_t value) {
     wf_cmap_user *user = wf_cmap_user_at(map, 0);
     wf_cmap_entry entry;
-    test_slot *slot = wf_cmap_lock_entry(user, &key, 1, 0, &entry);
+    test_slot *slot = lock_key_entry(user, &key, &entry);
     slot->tag = 1;
     slot->value = value;
-    wf_cmap_unlock_entry(user, &entry, 0, 1);
+    wf_cmap_unlock_entry(user, &entry, 1);
 }
 static wf_snapshot_owner *capture(wf_cmap *map, const wf_snapshot_type *type,
                                   uint64_t scratch, uint64_t quota) {
@@ -208,7 +219,7 @@ static wf_snapshot_owner *capture(wf_cmap *map, const wf_snapshot_type *type,
     wf_snapshot_atomic_begin();
     /* Ordinary retries may call begin twice; activation still ends once. */
     wf_snapshot_atomic_begin();
-    wf_cmap_hold(user);
+    hold_map(user);
     wf_snapshot_owner *job = wf_snapshot_capture(reserve, map, &cut, type,
         offsetof(test_slot, tag), sizeof(uint32_t), 0, offsetof(test_slot, value));
     wf_cmap_unhold(user);
@@ -286,9 +297,9 @@ static void captured_image_and_control(void) {
     wf_cmap_entry removed;
     unsigned char removed_key = 'c';
     wf_cmap_user *user = wf_cmap_user_at(map, 0);
-    test_slot *old = wf_cmap_lock_entry(user, &removed_key, 1, 0, &removed);
+    test_slot *old = lock_key_entry(user, &removed_key, &removed);
     old->tag = 0;
-    wf_cmap_unlock_entry(user, &removed, 0, 0);
+    wf_cmap_unlock_entry(user, &removed, 0);
     wf_snapshot_owner *job = capture(map, &integer, 65536, 65536);
     put(map, 'a', 99);
     unsigned char bytes[128];
@@ -405,7 +416,7 @@ static void read_interruptions_retain_job(void) {
     wf__context_root_begin();
     wf_completion_record *watched_record = wf__context_operation();
     void *cancel = wf__cancel_new();
-    wf__shared_take(cancel, 1);
+    CHECK(wf__shared_try_take(cancel, 1));
     wf__cancel_fire_held(cancel);
     started = wf_snapshot_read_start(job, window, sizeof(window), 0, 0,
                                     cancel, watched_record, &result);
@@ -515,15 +526,15 @@ static void complete_owned_closure(void) {
     wf_cmap_user *user = wf_cmap_user_at(map, 0);
     wf_cmap_entry entry;
     unsigned char key = 'k';
-    closure_slot *slot = wf_cmap_lock_entry(user, &key, 1, 0, &entry);
+    closure_slot *slot = lock_key_entry(user, &key, &entry);
     slot->tag = 1; slot->value = value;
-    wf_cmap_unlock_entry(user, &entry, 0, 1);
+    wf_cmap_unlock_entry(user, &entry, 1);
     uint32_t error;
     wf_snapshot_owner *reserve = wf_snapshot_prepare(65536, 20000, &error);
     CHECK(reserve != NULL && error == 0);
     uint64_t cut = 7;
     wf_snapshot_atomic_begin();
-    wf_cmap_hold(user);
+    hold_map(user);
     wf_snapshot_owner *job = wf_snapshot_capture(reserve, map, &cut, &closure_type,
         offsetof(closure_slot, tag), 4, 0, offsetof(closure_slot, value));
     wf_cmap_unhold(user);
