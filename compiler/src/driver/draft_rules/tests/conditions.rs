@@ -168,6 +168,24 @@ fn a_combination_of_known_parts_is_decided() {
     }
 }
 
+/// [DER-3, REL-2] a disjunction a requirement states decides the condition
+/// that states it again, though the one is written over numbers and the other
+/// over the values the body computes, of which neither part is known.
+#[test]
+fn a_disjunction_a_requirement_states_decides_its_condition() {
+    let probe = |parts: &str, test: &str| {
+        format!("fn probe(x: u64, y: u64) -> result: u64 pure contract {{\n  define below = x < 2_u64;\n  define above = y + 1_u64 > 5_u64;\n  requires y <= 100_u64;\n  requires bor(below, above);\n}} {{\n{parts}  if {test} {{\n    return 1_u64;\n  }}\n  return 2_u64;\n}}\n")
+    };
+    let parts = |bound: &str| format!("  let next = y + 1_u64;\n  let low = x < {bound};\n  let high = next > 5_u64;\n");
+    let source = probe(&parts("2_u64"), "bor(low, high)");
+    let (cited, rendered) = decided(&source);
+    assert_eq!(cited, "bor(low, high)");
+    assert_line(&rendered, "decided: True");
+    let (failure, _) = rejected(&format!("{source}{MAIN}"), RuleSet::Active);
+    assert_eq!(failure.rule_id(), Some("OP-5"), "{failure}");
+    assert_accepted(&format!("{}{MAIN}", probe(&parts("1_u64"), "bor(low, high)")), RuleSet::Draft);
+}
+
 /// [DER-3] a member not known leaves a conjunction undecided, and an
 /// exclusive disjunction is neither a conjunction nor a disjunction, so its
 /// members do not decide it.
