@@ -388,7 +388,7 @@ theorem row_leaves (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.Re
     have lt := (List.getElem?_eq_some_iff.mp hn).1
     let d : RowRun C P Ty :=
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := es, ctl, reached := reach, running := run, point, body
+        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     exact ordinary_leaves d H stack tin
@@ -448,7 +448,8 @@ theorem row_leaves (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.Re
 
 /-- The holding of the states a frame names, as a fact of the induction over
 a run. It reads neither the store nor the frame's own point. -/
-def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Tracking R where
+def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : Realized C P Ty) :
+    FrameSteps.Tracking R K where
   At _ t h g rest := NamesHeld R t h g rest
   Wait _ t h g rest := NamesHeld R t h g rest
   Closed := StateRuns.Closed R
@@ -567,7 +568,7 @@ private theorem uses_held {ts : List Place} {support : RefSupport} {holding : Li
 /-- Block L4 (#1625): each running or waiting frame uses only its strand's
 held states, from what each strand's holding is accounted for by. -/
 theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
-  intro H C P Ty _ _ R m s st reach live hs f hf
+  intro H C P Ty _ _ R _ m s st reach live hs f hf
   have named := named_held H reach live hs f hf
   refine ⟨?_, ?_⟩
   · intro d hd

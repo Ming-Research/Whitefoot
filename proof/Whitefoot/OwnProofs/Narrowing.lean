@@ -417,7 +417,7 @@ theorem Within.row {part : Body Ty} (of : Part R.tc b part) (old : Within chosen
     exact ordinary
       { R := R, m := m, strand := sid, st := st, f := f, fn := g, j := j, b := b
         node := node, input := input, output := _, store := t, events := evs, ctl := ctl
-        reached := reach, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
+        runs := reach.bare, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
         state := Realized.stateAt_of hb hi
         out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
         result := res } of old he hw slot ht hr bind hq
@@ -526,7 +526,7 @@ theorem EntriesFrom.calls {K : Machine P → Prop} (reach : R.ReachedWith K m) (
     { R := R, m := m, strand := sid, st := st, f := f, fn := g, j := j, b := body
       node := node, input := input, output := _, store := t, events := evs
       ctl := .call entry args dests resume
-      reached := reach, running := run, point := hn, body := hb, atNode := hnd, ordinary := ordinary
+      runs := reach.bare, running := run, point := hn, body := hb, atNode := hnd, ordinary := ordinary
       state := Realized.stateAt_of hb hi
       out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
       result := res } x bind).elim

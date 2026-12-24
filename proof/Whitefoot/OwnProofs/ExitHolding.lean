@@ -178,7 +178,7 @@ end Hold
 the binding of each open statement still referencing its object; a strand waiting at a
 guard holds nothing; and two strands hold no object in common. -/
 theorem atomicStackHolds : AtomicStackHolds := by
-  intro C P Ty _ _ R m s st hr _ hs
+  intro C P Ty _ _ R _ m s st hr _ hs
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   exact ⟨(Hold.hold_inv hr).sh st hmem,
     fun o h seen next hm => atomicModeHoldsNothing hr hmem hm,

@@ -144,11 +144,11 @@ theorem at_end (d : RowRun C P Ty) (reach : d.R.Reached d.m) :
   have no := List.all_eq_true.mp apart binder hb
   simp [here] at no
 
-/-- In the store before each access of a step. -/
-theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
-    StatesOpened d.context.body d.m.store x.before d.f.act := by
-  apply opened_of _ d.reached
-  intro noBegin
+/-- Where the step begins no statement, a reference a statement's binding
+holds before an access is the one it held when the step started. -/
+theorem binder_before (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) (x : RowAccess d.toRowRun) :
+    ∀ y ∈ d.b.atomicBinders, ∀ q ks, x.before.root? (.binding d.f.act y) = some (.ref q ks) →
+      d.m.store.root? (.binding d.f.act y) = some (.ref q ks) := by
   have count : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨pre, e, sa, position⟩ := x.positions.1
     have lt := (List.getElem?_eq_some_iff.mp (x.static_at position)).1
@@ -159,6 +159,11 @@ theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
       d.m.store.root? (.binding d.f.act y) = some (.ref q ks))
     (fun _ _ _ _ h => h) (fun a before y hy q ks h => before y hy q ks (binder_kept d noBegin a hy h))
     _ count x.path rfl
+
+/-- In the store before each access of a step. -/
+theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
+    StatesOpened d.context.body d.m.store x.before d.f.act :=
+  opened_of d.toRowRun d.reached fun noBegin => binder_before d noBegin x
 
 /-- At each event boundary of a step. -/
 theorem at_boundary (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}

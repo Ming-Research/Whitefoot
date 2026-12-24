@@ -1313,7 +1313,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
           obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
           let d : RowRun C P Ty :=
             { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
-              reached, running := run, point, body, atNode, ordinary := moves
+              runs := reached.bare, running := run, point, body, atNode, ordinary := moves
               state := Realized.stateAt_of body input
               out := Realized.outAt_of (R := R) body (pass.atNode lt).after
               result := ok }

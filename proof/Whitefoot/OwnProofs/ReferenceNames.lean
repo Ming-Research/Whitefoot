@@ -228,7 +228,7 @@ theorem row_names {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.
     have lt := (List.getElem?_eq_some_iff.mp hn).1
     let d : RowRun C P Ty :=
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := es, ctl, reached := reach, running := run, point, body
+        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     exact ordinary_names d before
@@ -358,7 +358,7 @@ theorem start_names {entry n : P} {args : List (String × Held)} {dest : Option 
 /-! ## The run -/
 
 /-- The names of references as a fact of the induction over a run. -/
-def nameTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
+def nameTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
   At u _ _ g _ := NamesAt R u g
   Wait _ _ _ _ _ := True
   Closed _ := True

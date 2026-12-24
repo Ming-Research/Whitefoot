@@ -12,7 +12,7 @@ alone: an owned value binds no reference.
 
 * The new strand's one frame agrees with the state on entry to its function,
   as a callee's does (`EntryBindings.agree`), also where the function's first
-  node is a loop head (`Realized.Reached.atEntry`).
+  node is a loop head (`Realized.ReachedWith.atEntry`).
 * The starting strand reads no binding of the new strand's activation: each
   reference one of its frames holds selects bindings of its own strand,
   constants or states (`StackOrder.targetsAfterRow`), and no frame of it is the

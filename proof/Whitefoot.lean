@@ -487,6 +487,7 @@ import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.StatesApart
+import Whitefoot.OwnProofs.StateWrites
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowPrefixes
@@ -639,6 +640,7 @@ import Whitefoot.OwnProofs.StateRuns
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.OpenBelow
+import Whitefoot.OwnProofs.WaitingAbove
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended

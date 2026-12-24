@@ -91,9 +91,11 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   from EFF-5, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1,
   `writesFromRows` from EFF-2 (part L6), and `callsTyped` from FN-1 (parts L3
   and L6) and GRAM-8 (part L2). `accepted` is acceptance's, so the field
-  takes it. That the objects atomic statements hold live is no field:
-  `reached_of_realizes` proves it with the count of handles, from `realizes`,
-  `holds`, `constants`, `handles`, `walks` and `starts`. #1877 owes the
+  takes it. That the objects atomic statements hold live, and that a
+  statement begins where its strand holds nothing and names no state, are no
+  fields: `reached_of_realizes` proves them with the count of handles, from
+  `realizes`, `holds`, `constants`, `handles`, `walks`, `starts`, `waits` and
+  `contents`. #1877 owes the
   conjuncts from the other judgments and the map between the two views' nodes; #1891 owes the calls
   that this chapter's rows are too coarse to separate. `measuresKept` follows
   from no judgment: it refuses a reference to a measure, which TYPE-2 allows
@@ -130,6 +132,17 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
   `ExitsWalkTheirType`, `StartsWalkTheirType`, `EdgeInputs`; part L2, #1225).
+- `waits`: the source says which of its functions wait, and its bodies begin
+  statements and call such functions only where WAIT-1 and SHARE-2 let them
+  (`WaitsFormed`). The source reading owes it (#762), from the declarations
+  and the judgments of those rules. That a body with an atomic statement is a
+  waiting function's stands in the active specification and not yet in the
+  draft (#1954).
+- `contents`: the states of the shared objects fit the types they were
+  created with where statements read them and hand them back
+  (`ContentsFit`): the type of the object a begin names (`beginType`, #1952),
+  and the state a guard reads and a row leaves (`guardFit` and `openFit`,
+  #1953). Whichever of the two merges last removes this field.
 
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
@@ -151,6 +164,8 @@ structure OwnershipPremises : Prop where
   walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)
   starts : RaceFreeRuns (R.code src) env → StartsWalkTheirType (w.realized src env)
   edges : RaceFreeRuns (R.code src) env → EdgeInputs (w.realized src env)
+  waits : ∃ waits, WaitsFormed waits (R.bodies src)
+  contents : RaceFreeRuns (R.code src) env → StateContentsFit (w.realized src env)
 
 /-! ## Chapter 9 -/
 

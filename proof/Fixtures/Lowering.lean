@@ -1245,6 +1245,15 @@ def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
             (next, acc.2 ++ check next)) (input, [])).2
         | _, _ => []
 
+/-- What a machine passed shows of one row: that it realizes its node
+(`stepRealizesAt`), begins a statement only where no frame of its strand names
+state (`rowOutsideState`) and leaves the open state whole (`rowStateFit`). -/
+def rowPassesAt (at? : Option (Ctx T × AState T × Node T)) (nodes : Nat → Nat → Option (Ctx T × AState T × Node T))
+    (val : Valuation) (prog : OwnProgram T) (nodeOf : Pt → Option (Nat × Nat)) (fn : Nat) (st : Store) (act : ActId)
+    (before : Nat → Option Store) (frames : List (Frame Pt)) (res : RowResult Pt) : Bool :=
+  stepRealizesAt at? val prog nodeOf fn st act before frames res &&
+    rowOutsideState at? nodes nodeOf st act frames res && rowStateFit at? st act res
+
 /-- The checks at a frame about to take a step: that it realizes its node
 (report the first failing clause among its actions, what it writes, what it leaves and
 the sources of its formations and state accesses), that it meets the step premises of
@@ -1267,8 +1276,8 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
   | some b =>
     let an := analyzeBody cells (L.pr fn) b
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
-    let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act
-      (rowStoreBefore L m st f) st.frames res
+    let realized := rowPassesAt (nodeAt? cells L.prog L.pr fn j) (nodeAt? cells L.prog L.pr) (valOf vals f.act) L.prog
+      some fn m.store f.act (rowStoreBefore L m st f) st.frames res
     let here := s!"function {fn} node {j}"
     let beginFindings : List Finding :=
       match res with

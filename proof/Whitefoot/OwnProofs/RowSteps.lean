@@ -761,13 +761,12 @@ theorem RowRun.open_state (d : RowRun C P Ty) (reach : d.R.Reached d.m) :
   simpa only [rowStateFit] using h
 
 /-- The holes used for projection are selected by reached parameters.
-At a state target this gives both endpoint lookups and rules out a
-write through a statement of the running frame. -/
+At a state target no binding of the frame's own statements names the state
+at either end of the row, and the row begins no statement. -/
 theorem RowContext.entry_state (d : RowContext C P Ty) {q : Place} {o : ObjId}
     (mem : q ∈ rowHoles d.m.store d.b d.f.act []) (root : q.root = .state o) :
     (d.b.stateApart d.f.act d.m.store o = true ∧ d.b.stateApart d.f.act d.store o = true) ∧
-    d.node.beginsAtomic = false ∧
-    ∀ sa ∈ nodeAccesses d.context d.input d.node.evs, ∀ l ∈ sa.locs, ∀ x, l.root ≠ .state x := by
+    d.node.beginsAtomic = false := by
   simp only [rowHoles, List.nil_append, List.mem_flatMap] at mem
   obtain ⟨⟨x, t, mode⟩, param, target⟩ := mem
   change q ∈ (if mode == .ref && d.b.inRow x then
@@ -780,7 +779,7 @@ theorem RowContext.entry_state (d : RowContext C P Ty) {q : Place} {o : ObjId}
     | some v =>
       have atTarget : q ∈ v.targets.getD [] := by simpa [heldTargets, saved] using target
       exact ⟨atomicSources_entry (d.outside_state d.reached).1 param saved (.inl atTarget) root,
-        atomicSources_noLocalState (d.outside_state d.reached).1 param saved (.inl atTarget) root⟩
+        atomicSources_noBegin (d.outside_state d.reached).1 param saved (.inl atTarget) root⟩
   · simp at target
 
 /-- The action and result checks with the context and input of this row. -/

@@ -71,7 +71,7 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
 
 /-- The fact as one of the induction over a run. It reads the store, and the
 points of the frames. -/
-def belowTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
+def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
   At u _ _ g rest := Below R u g rest
   Wait _ _ _ _ _ := True
   Closed _ := True

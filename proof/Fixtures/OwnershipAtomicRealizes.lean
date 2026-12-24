@@ -232,7 +232,7 @@ theorem firstAtomic_realizes (env : Env) :
   refine realizes_of_walk firstAtomic_static rfl
     (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
     firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
-    (realizedTest_parts firstAtomic) typedEnd_ok ?_ env
+    (realizedTest_parts firstAtomic) ?_ env
   -- This program supplies no positive answers, at any node.
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -244,8 +244,8 @@ theorem firstAtomic_premises (env : Env) (m : Machine Pt)
     (hr : Reaches firstAtomic env (Machine.start firstAtomic) m) :
     RunPremises firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
       (fun _ _ => Sym.own) m :=
-  runPremises_of_walk firstAtomic_realizes firstAtomic_walk (realizedTest_parts firstAtomic)
-    (realizedTest_live firstAtomic) typedEnd_raceFree (fun _ _ _ => rfl) firstAtomic_consts env m hr
+  runPremises_of_walk firstAtomic_realizes (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
+    (realizedTest_parts firstAtomic) (realizedTest_live firstAtomic) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl) firstAtomic_consts env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstRealized (env : Env) : Realized Lowered Pt T :=

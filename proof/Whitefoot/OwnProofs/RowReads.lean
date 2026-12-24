@@ -616,13 +616,15 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     rcases locs l hl with ⟨⟨h, hh⟩, _⟩ | ⟨_, rfl⟩
     rotate_left
     · exact absurd kroot (noState y)
-    have stateRoot : ∃ o, r = ⟨.state o, []⟩ := by
+    have stateRoot : ∃ o ks, r = ⟨.state o, []⟩ ∧
+        x.before.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) := by
       rw [kroot] at hr
       simp only [rootSel] at hr
       split at hr
-      · exact ⟨_, ov_mem_one.mp hr⟩
+      · rename_i o ks held
+        exact ⟨o, ks, ov_mem_one.mp hr, held⟩
       · exact absurd hr ov_mem_none
-    obtain ⟨o, rfl⟩ := stateRoot
+    obtain ⟨o, ks, rfl, held⟩ := stateRoot
     have wroot : x.access.place.root = .state o := sameRoot
     obtain ⟨sel, _, wmem, fresh, _⟩ := operand p hp
     obtain ⟨g, gm, valid, x0, hx0, places⟩ := H.through M bef hh ready noPart fresh
@@ -644,7 +646,13 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         rw [yroot] at eq
         have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hz
         rcases List.mem_append.mp hz' with hz' | hz'
-        · exact (d.entry_state hz' eq).2.2 sa mem l hl y (by rw [rootLoc, kroot])
+        · obtain ⟨post', left, right, events, inside, _⟩ := id ev
+          have binder := WriteSource.accessed_state d events (show sa ∈ _ by rw [inside]; simp) hl kroot
+          have before := StatesApart.binder_before d (d.entry_state hz' eq).2 x y binder _ _ held
+          have opened' := (d.entry_state hz' eq).1.1
+          unfold Body.stateApart at opened'
+          have no := List.all_eq_true.mp opened' y binder
+          simp [before] at no
         · obtain ⟨_, o', rfl, _⟩ := RowFormedStep.open_at H.before hz'
           obtain rfl : o' = o := Root.state.inj eq
           exact opened hz'

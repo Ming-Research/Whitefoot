@@ -1000,7 +1000,7 @@ theorem ReachedWith.bare {R : Realized C P Ty} {K : Machine P → Prop} {m : Mac
 
 /-- At a reached machine the objects atomic statements hold or have begun on
 live. -/
-theorem Reached.statementsLive {R : Realized C P Ty} {m : Machine P} (h : R.Reached m) : m.statementsLive :=
+theorem ReachedWith.statementsLive {R : Realized C P Ty} {m : Machine P} (h : R.ReachedWith R.facts m) : m.statementsLive :=
   h.known.statementsLive
 
 /-- A machine passed on the way to a reached one is reached. -/

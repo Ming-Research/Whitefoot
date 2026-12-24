@@ -11075,7 +11075,7 @@ private def savedRangeState : Option (List Bool) := do
   let foreign := bind input (1 :: f.act.1, f.act.2)
   let changed := conflict.setRoot saved (some (.range (other.below [1]) []))
   let check := fun before after =>
-    stepRealizesAt (some ({ c with body := b }, a, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 before
+    rowPassesAt (some ({ c with body := b }, a, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 before
       f.act (fun _ => some before) st.frames (.ok after events ctl)
   return [check input input, check foreign foreign, check conflict input,
     check input changed, check changed conflict]
@@ -11096,7 +11096,7 @@ private def holderAtBegin : Option (List Bool) := do
   let h : Holder T := { name := "v", targets := [.path ⟨.state "v", []⟩] }
   let check := fun invalid =>
     let input := { a with holders := a.holders ++ [{ h with invalid := invalid }] }
-    stepRealizesAt (some (c, input, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 entry f.act
+    rowPassesAt (some (c, input, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 entry f.act
       (stepStoreBefore l { m with store := entry }) st.frames (.ok s events ctl)
   return [check none, check (some "scope exit")]
 
@@ -11327,9 +11327,11 @@ def readPassedState : Lowered :=
 /-- Isolate the inputs of the state check at the reached begin, the
 frames below taken to hold no state but in the last case. A parameter that
 names the state refuses the begin whether or not the row reaches it, and with
-no parameter and no holder the begin is allowed. Two cases use a
-direct state location as a unit test of the premise alone, with and
-without the parameter. -/
+no parameter and no holder the begin is allowed. Three cases read a location
+rooted at the function's own statement. The check does not judge the location:
+its binding `w` names nothing here, so the read reaches no state, and a
+binding that names the parameter's state is refused by itself
+(`OwnershipHeldFit.lean`). -/
 private def stateSourceInputs : Option (List Bool) := do
   let l := shadowStateType false
   let (m, f, _) ← stepAt l (1, 0)
@@ -11343,7 +11345,7 @@ private def stateSourceInputs : Option (List Bool) := do
     check noParams noHolders node true, check c a localRead true, check noRow a localRead true,
     check noParams a localRead true, check noParams noHolders node false]
 
-#guard stateSourceInputs == some [false, false, false, true, false, false, true, false]
+#guard stateSourceInputs == some [false, false, false, true, true, true, true, false]
 
 
 /-! ## A release that consumes what a frame reads (#1631)

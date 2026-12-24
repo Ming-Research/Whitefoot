@@ -318,7 +318,7 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     have lt := (List.getElem?_eq_some_iff.mp hn).1
     let d : RowRun C P Ty :=
       { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
-        store := u, events := es, ctl, reached := reach, running := run, point, body
+        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     refine RowRoots.root_same d r ?_ hnone

@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.StateWrites
 
 /-!
 # Part L4, block D, part 4d (#1573): typed positions after a row
@@ -18,9 +19,9 @@ does not change:
   (`rowApartFrom_protected`);
 * a write in this activation has another root, since entry targets lie
   outside it (`passedRefsOutside`);
-* a write at a state's place reaches it through a parameter, or comes from a
-  statement of this node, which `atomicSources` excludes when an entry names
-  a state;
+* a write in the state an entry names reaches it through a parameter, since
+  no binding of the function's own statements names that state
+  (`WriteSource.state_write_covered`);
 * a stack binding's or a constant's declared type does not read the store.
   A state's does, through statement bindings. A row that reaches an entry's
   state begins no statement (`atomicSources`), and such a row writes no
@@ -290,7 +291,7 @@ theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : Stri
   cases hr : z.root with
   | state o =>
     obtain ⟨t, param⟩ := row_param d row
-    have noBegin := (atomicSources_noLocalState (d.outside_state d.reached).1 param saved (.inl hz) hr).1
+    have noBegin := atomicSources_noBegin (d.outside_state d.reached).1 param saved (.inl hz) hr
     exact congrFun (RowShares.access_types d noBegin a) _
   | binding a n => rfl
   | constant c => rfl
@@ -370,15 +371,10 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
             ⟨a, n, same.trans hr, ha⟩
         exact covered_protected d row saved hz he hcat hrr cover
     | state o =>
-      rcases stateWriteSource d.reached.1 d.running d.point d.body d.result mem wr (same.trans hr) with
-        ⟨e, he, hcat, r, hrr, cover⟩ | ⟨c, st0, node, hat, sa, hsa, l, hl, y, hy⟩
-      · exact covered_protected d row saved hz he hcat hrr cover
-      · rw [RowEditEvents.node_at d.toRowRun] at hat
-        simp only [Option.some.injEq, Prod.mk.injEq] at hat
-        obtain ⟨rfl, rfl, rfl⟩ := hat
-        obtain ⟨t, param⟩ := row_param d row
-        exact absurd hy ((atomicSources_noLocalState (d.outside_state d.reached).1 param saved
-          (.inl hz) hr).2 sa hsa l hl y)
+      obtain ⟨t, param⟩ := row_param d row
+      obtain ⟨e, he, hcat, r, hrr, cover⟩ :=
+        WriteSource.state_write_covered d w wr (same.trans hr) param saved (.inl hz) hr
+      exact covered_protected d row saved hz he hcat hrr cover
     | constant c => exact absurd (same.trans hr) (nc c)
     | frozen o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
     | word o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed

@@ -932,7 +932,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
     exact runRefs
       { R := R, m := m, strand := sid, st := st, f := f, fn := fn, j := j, b := b
         node := node, input := st0, output := _, store := t, events := evs, ctl := ctl
-        reached := h, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
+        runs := h.bare, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
         state := Realized.stateAt_of hb hi
         out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
         result := res } refs
@@ -2122,7 +2122,7 @@ end StackOrder
 
 /-- Block F (#1146): `WaitingStackOrder`, by induction over execution. -/
 theorem waitingStackOrder : WaitingStackOrder := by
-  intro C P Ty _ _ R m h
+  intro C P Ty _ _ R _ m h
   exact ⟨fun _ mem => StackOrder.atStrand h mem, fun _ _ _ _ _ _ => StackOrder.afterRow h⟩
 
 end Kernel

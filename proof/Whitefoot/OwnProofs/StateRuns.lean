@@ -436,8 +436,8 @@ private theorem lands_of {u : Store} {t : History} {h : List ObjId} {f : Frame P
     | trivial
 
 /-- The origins of state selections as a fact of the induction over a run. -/
-def stateTracking (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized C P Ty) :
-    FrameSteps.Tracking R where
+def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized C P Ty) :
+    FrameSteps.Tracking R K where
   At := Tracked R
   Wait := Waiting R
   Closed := Closed R
@@ -480,7 +480,7 @@ open ExitFacts StateRuns
 /-- Block L4 (#1642): the origins of the states every frame uses follow
 from the step of one row, by induction over the run. -/
 theorem frameStateOrigins_of_landing : StateOriginsLanding → FrameStateOrigins := by
-  intro L H C P Ty _ _ R m s st reach live hs f hf fn j b a pt hb ha
+  intro L H C P Ty _ _ R _ m s st reach live hs f hf fn j b a pt hb ha
   have mem := List.mem_of_find?_eq_some hs
   have ready := FrameSteps.ready (stateTracking H L R) reach live mem
   obtain ⟨holding, atomic, _⟩ := H C P Ty R m s st reach live hs

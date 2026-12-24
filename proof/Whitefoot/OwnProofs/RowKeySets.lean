@@ -395,16 +395,6 @@ theorem boundaries_keyed (d : RowContext C P Ty) {G : TargetMap}
 
 /-! ## A write -/
 
-/-- An access a row makes is admitted [EFF-5]. -/
-private theorem advance_admits {Q : Type} {r : StrandReach} {row next : Row Q} {s u : Store}
-    {a : Access} {added : List RowEvent} (step : RowAdvance r row s a added next u) :
-    ∃ holding, a.admitted holding = true := by
-  cases step with
-  | read _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-  | consume _ hd _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-  | write _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-  | claim _ hd _ _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-
 /-- An access that writes covers no key set of an argument: one outside the
 activation is under a `writes` entry, whose places are apart from the key
 set, and one through a statement's binding is excluded while an argument's
@@ -418,30 +408,24 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
   | true =>
     exfalso
     have root : q.root = x.access.place.root := (ov_covers_iff.mp hit).1
-    rcases outsideWriteSource d.reached.1 d.running d.point d.body d.result (RowKept.access_mem x) writes with
-      ⟨y, own⟩ | ⟨c, fixed⟩ | ⟨e, he, cat, p, hp, covers⟩ | ⟨⟨o, inState⟩, c, st0, node, hat, sa, hsa, l, hl, y, hy⟩
-    · rw [own] at root
-      simp [outsideAct, root] at outside
-    · have admits := advance_admits x.advance
-      simp [Access.admitted, fixed] at admits
-      simp [Access.writes, admits] at writes
+    rcases WriteSource.write_traced d x writes with ⟨e, he, cat, p, hp, covers⟩ | ⟨y, own⟩ | ⟨y, hy, o, ks, inState, held⟩
     · have miss := rows e he cat p hp
       rw [ov_covers_trans covers hit] at miss
       cases miss
-    · rw [RowEditEvents.node_at d.toRowRun] at hat
-      simp only [Option.some.injEq, Prod.mk.injEq] at hat
-      obtain ⟨rfl, rfl, rfl⟩ := hat
-      obtain ⟨param, hparam, held, get, mem⟩ := entry
+    · rw [own] at root
+      simp [outsideAct, root] at outside
+    · obtain ⟨param, hparam, value, get, mem⟩ := entry
       have sources := (d.outside_state d.reached).2
       simp only [atomicSelectors, Bool.and_eq_true] at sources
       have ok := List.all_eq_true.mp sources.2 param hparam
       rw [get] at ok
-      have each := List.all_eq_true.mp (show held.selectors.all _ = true from ok) q mem
-      simp only [root.trans inState, Bool.and_eq_true] at each
-      have quiet := each.1
-      simp only [Node.noLocalState, Bool.and_eq_true] at quiet
-      have none := List.all_eq_true.mp (List.all_eq_true.mp quiet.2 sa hsa) l hl
-      simp [hy] at none
+      have each := List.all_eq_true.mp (show value.selectors.all _ = true from ok) q mem
+      simp only [root.trans inState, Bool.and_eq_true, Bool.not_eq_true'] at each
+      have before := StatesApart.binder_before d each.1 x y hy _ _ held
+      have apart := each.2
+      unfold Body.stateApart at apart
+      have no := List.all_eq_true.mp apart y hy
+      simp [before] at no
 
 /-- A reference no record between an access and a later event boundary binds is
 held before the access if it is held at the boundary. -/

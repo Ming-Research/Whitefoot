@@ -3309,14 +3309,6 @@ def Node.beginsAtomic (node : Node Ty) : Bool :=
     | .atomicBegin .. => true
     | _ => false
 
-/-- A helper using state supplied by a caller neither begins a statement
-nor accesses a location rooted at a statement of its own. -/
-def Node.noLocalState (node : Node Ty) (c : Ctx Ty) (a : AState Ty) : Bool :=
-  !node.beginsAtomic && (nodeAccesses c a node.evs).all fun sa =>
-    sa.locs.all fun l => match l.root with
-      | .state _ => false
-      | _ => true
-
 /-- Whether activation `act` of body `b` holds no reference into state
 among those it can still use: the entry of each reference parameter, whether
 or not the row reaches it, each argument temporary of a reference parameter,
@@ -3346,18 +3338,18 @@ reference into state, the running one by `a` and those below it by
 `callers` (`callersOutsideState`). A state passed at a reference parameter,
 which the row need not reach, was opened by a statement of a caller that is
 still open, so this activation opens none [WAIT-1]: it
-excludes a begin or an access through a local statement. Compare its
-object with this activation's statement bindings on both sides of the row,
-using the input selection both times. A helper may still read or write
-through the parameter [SHARE-2, WAIT-1]. -/
+excludes a begin. Compare its object with this activation's statement
+bindings on both sides of the row, using the input selection both times:
+no binding names it, so no access reaches it through one
+(`OwnProofs/StateWrites.lean`). A helper may still read or write through the
+parameter [SHARE-2, WAIT-1]. -/
 def atomicSources (c : Ctx Ty) (entry after : Store) (act : ActId) (a : AState Ty)
     (node : Node Ty) (callers : Bool) : Bool :=
   let lookup := fun x => entry.root? (.binding act x)
-  let noLocalState := node.noLocalState c a
   (!node.beginsAtomic || (c.body.refsOutsideState act a entry && callers)) &&
     (c.body.params.all fun (x, _, m) => m != .ref || (lookup (entryName x)).all fun v =>
       v.allStates fun o =>
-        noLocalState && c.body.stateApart act entry o && c.body.stateApart act after o)
+        !node.beginsAtomic && c.body.stateApart act entry o && c.body.stateApart act after o)
 
 /-- Whether `test` holds of the object of every key set in state a held
 reference depends on [PRE-1]. -/
@@ -3370,13 +3362,13 @@ def Held.selectorStates (h : Held) (test : ObjId → Bool) : Bool :=
 statement cannot begin while a valid reference of the frame depends on a key
 set in state: the wait that precedes the begin may let another strand write
 it. A state holding a key set an entry of this activation depends on excludes
-a begin and an access through a local statement, as a state an entry selects
-does [SHARE-2, WAIT-1]. -/
+a begin and a statement binding that names the state, as a state an entry
+selects does [SHARE-2, WAIT-1]. -/
 def atomicSelectors (c : Ctx Ty) (entry : Store) (act : ActId) (a : AState Ty) (node : Node Ty) : Bool :=
   (!node.beginsAtomic || a.holders.all fun h => h.invalid.isSome ||
     (entry.root? (.binding act h.name)).all fun v => v.selectorStates fun _ => false) &&
   c.body.params.all fun x => (entry.root? (.binding act (entryName x.1))).all fun v =>
-    v.selectorStates fun o => node.noLocalState c a && c.body.stateApart act entry o
+    v.selectorStates fun o => !node.beginsAtomic && c.body.stateApart act entry o
 
 /-- `atomicSources` and `atomicSelectors` of the row a running frame runs,
 with the node and the state on entry to it given and `nodes` giving the same
@@ -3815,6 +3807,18 @@ structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCell
     rowStateFit (nodeAt? tc prog pr fn j) m.store f.act
       (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true
 
+/-- At machine `m` a row that begins a statement does so where no frame of its
+strand names state, and a row of a frame passed a state of its caller's
+reaches no state through a statement of its own (`rowOutsideState`)
+[SHARE-2, WAIT-1]. -/
+def OutsideState {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), RunningFrame c env m s st f →
+    nodeOf f.point = some (fn, j) →
+    rowOutsideState (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) nodeOf m.store f.act st.frames
+      (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true
+
 /-- What a proof about a run may take of a machine the run has passed, beside
 the realization, which speaks of rows alone: the facts about shared objects no
 single row shows. A fact added here reaches every such proof, and
@@ -3824,14 +3828,9 @@ structure MachineFacts {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCel
     (m : Machine P) : Prop where
   /-- The objects atomic statements hold or have begun on live. -/
   statementsLive : m.statementsLive
-  /-- A row that begins a statement does so where no frame of its strand names
-  state, and one of a frame passed a state of its caller's reaches no state
-  through a statement of its own (`atomicSources`, `atomicSelectors`)
-  [SHARE-2, WAIT-1]. -/
-  outsideState : ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), RunningFrame c env m s st f →
-    nodeOf f.point = some (fn, j) →
-    rowOutsideState (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) nodeOf m.store f.act st.frames
-      (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true
+  /-- The strand of a begin names no state, and a frame passed a state reaches
+  it through no statement of its own. -/
+  outsideState : OutsideState c env tc pr prog nodeOf m
   /-- The states of the objects fit their creation types. -/
   contents : ContentsFit c env tc pr prog nodeOf m
 
