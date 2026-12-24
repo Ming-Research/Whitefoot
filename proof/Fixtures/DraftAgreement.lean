@@ -726,26 +726,26 @@ A segment or a page is a borrow's complete place, a length's base or a further
 subscript's base, and a map is subscripted by a key set only as a borrow's
 complete place. `body` precedes a call whose argument has its parameter's type. -/
 
-private def positions (body : List StmtW) : String :=
+private def subscripted (body : List StmtW) : String :=
   selectedAfter body (tyP "u8") (.borrow (place "g" (cat 160 167) [.referent, .index (number 0 "u64" (cat 163 164)),
     .index (number 0 "u64" (cat 165 166))]))
 private def readOf (x : String) (steps : List PStep) : StmtW := bound "y" (rd x (cat 120 127) (.referent :: steps))
 private def range01 : PStep := .range (number 0 "u64" endAt) (number 1 "u64" (cat 126 127))
 private def pageOf : List PStep := [.field "pages", first64]
 #eval agree [
-  ("a segment read", positions [readOf "g" [first64]], "OP-4 123..124"),
-  ("a page read", positions [readOf "s" pageOf], "OP-4 123..124"),
-  ("a range of a segment", positions [bound "y" (borrowOf "g" [first64, range01])], "OP-4 123..124"),
-  ("a range of a page", positions [bound "y" (borrowOf "s" (pageOf ++ [range01]))], "OP-4 123..124"),
-  ("a segment assigned", positions [store "g" [.referent, first64]], "OP-4 123..124"),
-  ("a map read by a key set", positions [readOf "m" [.index (named "ks" offsetAt)]], "OP-4 123..124"),
-  ("a segment's length", positions [readOf "g" [first64, .field "len"]], ""),
-  ("a page's length", positions [readOf "s" (pageOf ++ [.field "len"])], ""),
-  ("a segment's length borrowed", positions [bound "y" (borrowOf "g" [first64, .field "len"])], "MSR-1 120..127"),
-  ("a segment borrowed", positions [bound "y" (borrowOf "g" [first64])], ""),
-  ("a segment's element borrowed", positions [bound "y" (borrowOf "g" [first64, first64])], ""),
-  ("a map borrowed by a key set", positions [bound "y" underSet], ""),
-  ("a range of a named segment", positions [bound "q" (borrowOf "g" [first64]), bound "y" (borrowOf "q" [range01])], "")]
+  ("a segment read", subscripted [readOf "g" [first64]], "OP-4 123..124"),
+  ("a page read", subscripted [readOf "s" pageOf], "OP-4 123..124"),
+  ("a range of a segment", subscripted [bound "y" (borrowOf "g" [first64, range01])], "OP-4 123..124"),
+  ("a range of a page", subscripted [bound "y" (borrowOf "s" (pageOf ++ [range01]))], "OP-4 123..124"),
+  ("a segment assigned", subscripted [store "g" [.referent, first64]], "OP-4 123..124"),
+  ("a map read by a key set", subscripted [readOf "m" [.index (named "ks" offsetAt)]], "OP-4 123..124"),
+  ("a segment's length", subscripted [readOf "g" [first64, .field "len"]], ""),
+  ("a page's length", subscripted [readOf "s" (pageOf ++ [.field "len"])], ""),
+  ("a segment's length borrowed", subscripted [bound "y" (borrowOf "g" [first64, .field "len"])], "MSR-1 120..127"),
+  ("a segment borrowed", subscripted [bound "y" (borrowOf "g" [first64])], ""),
+  ("a segment's element borrowed", subscripted [bound "y" (borrowOf "g" [first64, first64])], ""),
+  ("a map borrowed by a key set", subscripted [bound "y" underSet], ""),
+  ("a range of a named segment", subscripted [bound "q" (borrowOf "g" [first64]), bound "y" (borrowOf "q" [range01])], "")]
 
 /-! ## Writes that reach a measure or a readonly field [TYPE-2]
 
