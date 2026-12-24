@@ -281,7 +281,7 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
     let negated = "  define not_p = bnot(p);\n";
     let low = "  define low = x < 2_u64;\n";
     let off = "  let off = bnot(p);\n";
-    let held = "  let again = bor(q, p);\n  invariant held: again;\n";
+    let held = "  let again = bor(q, p);\n  invariant stated: again;\n";
     let wrong = [
         ("a disjunction", probe(either, "either", "", "bor(p, q)"), Some(true)),
         ("a negated disjunction", probe(either, "bnot(either)", "", "bor(p, q)"), Some(false)),
