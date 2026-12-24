@@ -376,7 +376,9 @@ private theorem slots_aside {tc : TypeCells Ty} {now : Store} {rt : Root → Opt
   obtain ⟨rfl, _⟩ := below_one_inj same
   rcases selected with ⟨j, mem⟩ | mem
   · rcases aside.1 _ mem with clear | ⟨k, _, eq⟩
-    · simp [machineRel, Place.below, List.isPrefixOf_iff_prefix] at clear
+    · simp [machineRel, Place.below] at clear
+      rw [List.isPrefixOf_iff_prefix.mpr (List.prefix_append _ _)] at clear
+      cases clear
     · have len := congrArg (fun p : Place => p.path.length) eq
       simp [Place.below] at len
   · have hit := aside.2 _ mem

@@ -5080,10 +5080,10 @@ def lenRef : Lowered :=
 #guard writesWordAt lenRef [1]
 #eval expectEq "lenRef's argument and the write through the parameter"
   ((checkRun lenRef).of "realizes", leavesAt lenRef (1, 0))
-  (["function 0 node 1: what it forms", "function 1 node 0"], some true)
-/- A descriptor word has no typed position (`typeAtPath`), so `f`'s frame,
-whose parameter's target is `w`'s `len` word, does not agree on entry, before
-its write: a reference to a descriptor word is outside the model. -/
+  (["function 1 node 0"], some true)
+/- `f`'s row writes through its parameter, so its frame must hold a part of the
+parameter's type there (`argTyped`): with the target at `w`'s `len` word it
+does not agree on entry, before its write. -/
 #eval expectEq "lenRef's frames that do not agree" (((checkRun lenRef).of "FrameAgrees").take 1)
   ["function 1 node 0"]
 
@@ -5208,12 +5208,12 @@ def summarizedMeasure : Lowered :=
 #guard writesWordAt summarizedMeasure [7]
 #eval expectEq "summarizedMeasure's two descriptor bindings and the write through the cover"
   ((checkRun summarizedMeasure).of "realizes", leavesAt summarizedMeasure (0, 7))
-  (["function 0 node 3: what it forms", "function 0 node 5: what it forms", "function 0 node 7"], some true)
-/- `r` holds a reference to `w`'s `len` word from node 3 on, a place of no
-typed position (`typeAtPath`), so the frame does not agree from node 4 on,
-before the write the loop's cover hides. -/
+  (["function 0 node 7"], some true)
+/- `r` holds a reference to a word of `w` from node 3 on, which its locations
+mark (`Loc.mayWord`), so the frame agrees until the write the loop's cover
+hides: that write changes the slot `s`'s location names. -/
 #eval expectEq "summarizedMeasure's frames that do not agree"
-  (((checkRun summarizedMeasure).of "FrameAgrees").take 1) ["function 0 node 4"]
+  (((checkRun summarizedMeasure).of "FrameAgrees").take 1) ["function 0 node 8"]
 
 /-! ### A write through a loop-carried element reference (#923)
 
@@ -5463,10 +5463,12 @@ form a reference: after an end take in one node, a binding (`bindAfterPop`)
 and a reference argument (`callAfterPop`); a subscript below a loop head's
 cover (`indexThroughCover`); and a formation at an entry target whose variant
 the row changed (`directEntryTarget`). Each met the judged premises, and the
-step whose event forms the reference does not realize its node. The two
+step whose event forms the reference does not realize its node. The last no
+longer meets them: no written place starts at a parameter's saved target
+(`Ev.projectionsFormed`). The two
 after an end take no longer meet them: the take writes the length that the
 row's entry fact describes, so the subscript is rejected [OP-4], in bounds or
-not. With the subscript in bounds the other two realize every step. The two instances
+not. With the subscript in bounds `indexThroughCover` realizes every step. The two instances
 after them, `structArm` and `writeAroundPrepare`, after whose rows a statement
 of part 4 is false, each miss a premise: the typing of an owned selection, and
 the node's form after a self-tail call or what a step leaves prepared for one.
@@ -5545,7 +5547,7 @@ def directEntryTarget : Lowered :=
   ([bindAfterPop 1, callAfterPop 1, indexThroughCover 3, directEntryTarget].map fun L =>
     (judgedPremisesHold L, firstUnrealized L))
   [(false, some "function 0 node 1: what it leaves"), (false, some "function 0 node 1: what it leaves"),
-   (true, some "function 0 node 4: what it leaves"), (true, some "function 1 node 1: what it forms")]
+   (true, some "function 0 node 4: what it leaves"), (false, some "function 1 node 1: what it forms")]
 #eval expectEq "the same programs with the subscript in bounds: the first unrealized step and the findings"
   ([bindAfterPop 0, callAfterPop 0, indexThroughCover 0].map fun L => (firstUnrealized L, (checkRun L).findings))
   [(some "function 0 node 1: what it leaves", [("realizes", "function 0 node 1: what it leaves")]),
@@ -7637,16 +7639,14 @@ def unusedSlotsArg : Lowered :=
 measuresKept excludes a reference to that word even for a reader. Main's
 check of each reference argument's fresh selection against its parameter's
 type where the call forms it (`rowSources`, `argumentSources`, 4e875a83a)
-refuses the call's step, and in each program below. The callee's read of the
-word through the parameter is refused too: a read's place has the type of the
-written place, and a stored length has no address type unless the place's last
-step names it (`RowEdit.editTyped`). -/
+takes the word (`RowEdit.selectionPlaced`), and refuses the call's step in
+each program below. -/
 #guard judgedPremisesHold ringLenArg
 #eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) ["measuresKept"]
 #eval expectEq "ringLenArg's unrealized steps" ((checkRun ringLenArg).of "realizes")
-  ["function 0 node 1: what it forms", "function 1 node 0"]
+  ([] : List String)
 #eval expectEq "ringLenArg's frame disagreements" ((checkRun ringLenArg).of "FrameAgrees")
-  ["function 1 node 0", "function 1 node 1"]
+  ([] : List String)
 #eval expectEq "ringLenArg's exit" (checkRun ringLenArg).exit (some 0)
 
 /-- Even matching the parameter type to the word cell cannot give a
@@ -10509,8 +10509,9 @@ whole window through `p`, the analysis holds `r` invalid. A place rooted
 at `r`'s target bypasses that variable. The lowering has no source
 spelling for such a root, so the row of the formation is given. A
 formation's root is judged as a slot path's (`slotRootTyped` in `evTyped`), so
-`callsTyped` refuses both programs [REF-1, EFF-1]; their runs meet every other
-premise, and at the vacant slot the binding leaves a slot its window's
+`callsTyped` refuses both programs [REF-1, EFF-1], and so does their form, since
+no written place starts at a saved target (`Ev.projectionsFormed`); their runs
+meet every other premise, and at the vacant slot the binding leaves a slot its window's
 descriptor does not count filled (`RowBindingOccupied`), which the walk of the
 row's event boundaries reports as `RowBoundarySelected` too. -/
 
@@ -10526,7 +10527,8 @@ def slotAtEntry (i : Nat) : Lowered :=
 
 def slotAtEntryFit (i : Nat) : Option (Bool × Bool × Bool) := do
   let L := slotAtEntry i
-  guard (judgedPremisesHold L && !validAt L 1 1 "r")
+  guard (accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog && !programFormed cells L.pr L.prog &&
+    !validAt L 1 1 "r")
   finalFit L L.pr 1 1 "s" ((Place.binding oneAct "w").below [Layout.slots, i])
 
 #eval expectEq "direct entry target, retained slot" (slotAtEntryFit 0) (some (false, true, true))
@@ -10560,12 +10562,12 @@ def coverWordWrite : List (List Bool) :=
 #eval expectEq "a window's len written under a cover's slot and range" coverWordWrite
   [[true, true, false], [true, true, false]]
 
-/-- The control: the callee forms `s` at the entry target of `p`, which its
+/-- The control: the callee forms `s = &p^`, at the entry target of `p`, which its
 row writes, and the given row binds `s` to the window `w` the call passed. -/
 def slotAtReachedEntry : Lowered :=
   let L := slotAtEntry 1
   let callee := L.prog.getD 1 {}
-  let ref := nd [.formRef "s" ⟨.refParam "p", []⟩] [2]
+  let ref := nd [.formRef "s" (via "p")] [2]
   { L with
     prog := [L.prog.getD 0 {}, { callee with locals := [("s", "Slots<u64>", .ref)], nodes := callee.nodes.set 1 ref }],
     patch := [((1, 1), fun _ =>
