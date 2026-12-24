@@ -179,6 +179,7 @@ import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.ReturnedOperations
 import Fixtures.SharedInputs
+import Fixtures.EmptyLoopOrder
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
