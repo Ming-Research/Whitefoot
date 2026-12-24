@@ -211,6 +211,11 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       Like Z K G L b.id (u.setStrand { a with frames := { f with point := p } :: fs })
         (v.setStrand { b with frames := { f with point := p } :: fs }) := fun p like =>
     like.setStrand (alike same) rfl k
+  have goAt : ∀ {u v : Machine P} (p : P), Like Z K G L b.id u v →
+      Like Z K G L b.id (u.setStrand { a with id := b.id, frames := { f with point := p } :: fs })
+        (v.setStrand { b with frames := { f with point := p } :: fs }) := fun p like =>
+    like.setStrand (alike same) rfl k
+  have inputs : (env.below L).inputs = (env.below (L + 1)).inputs := rfl
   cases ctl with
   | goto p =>
     simp only [applyControl] at ok ⊢
@@ -307,7 +312,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     · simp only [hr] at ok
       cases ok
       simp only [hl]
-      exact ⟨_, rfl, go p (like.setCounts _ _)⟩
+      exact ⟨_, rfl, goAt p (like.setCounts _ _)⟩
   | share o dest p =>
     simp only [applyControl] at ok ⊢
     rw [reachedSame same, writesSame same, id]
@@ -317,7 +322,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     · simp only [hr] at ok
       cases ok
       simp only [hl]
-      exact ⟨_, rfl, go p like⟩
+      exact ⟨_, rfl, goAt p like⟩
   | close handle dest p =>
     have at_ := use.places handle List.mem_cons_self
     simp only [applyControl] at ok ⊢
@@ -380,7 +385,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       exact ⟨_, rfl, ((h.setCounts _ _).emit k _).setStrand (alike same) rfl k⟩
     | false =>
       simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at ok ⊢
-      rw [h.counts, reachedSame same, writesSame same, id]
+      rw [h.counts, reachedSame same, writesSame same, id, inputs]
       rcases (((h.setCounts f.origin { n.counts f.origin with hostCalls := (n.counts f.origin).hostCalls + 1 }).emit k
         [.hostNow fn args (n.counts f.origin).hostCalls
           ((env.below (L + 1)).inputs.hostOutcome f.origin (n.counts f.origin).hostCalls)
@@ -393,10 +398,12 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
           obtain ⟨q, hq, eq⟩ := List.mem_map.mp (List.of_mem_zip hx).1
           rw [← eq]
           exact use.places q (List.mem_cons_of_mem _ hq))).out with ⟨_, er⟩ | ⟨u, v, like, hl, hr⟩
-      · simp only [er] at ok
+      · dsimp only at er
+        simp only [er] at ok
         cases ok
-      · simp only [hr] at ok
-        rw [show writePairs _ b.id b.writes _ = .ok u from hl]
+      · dsimp only at hl hr
+        simp only [hr] at ok
+        simp only [hl]
         rcases (like.write (y := b.id) (use.places dest List.mem_cons_self)
           ((env.below (L + 1)).inputs.hostOutcome f.origin (n.counts f.origin).hostCalls)).out with
           ⟨_, er⟩ | ⟨u', _, like, hl, hr⟩
@@ -404,12 +411,11 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
           cases ok
         · simp only [hr] at ok
           cases ok
-          dsimp only
-          rw [show lifecycleWrite u b.id b.writes _ _ = .ok u' from hl]
-          exact ⟨_, rfl, go p like⟩
+          simp only [hl]
+          exact ⟨_, rfl, goAt p like⟩
   | input dest p =>
     simp only [applyControl] at ok ⊢
-    rw [h.counts, reachedSame same, writesSame same, id]
+    rw [h.counts, reachedSame same, writesSame same, id, inputs]
     rcases (h.write (y := b.id) (use.places dest List.mem_cons_self)
       ((env.below (L + 1)).inputs.inputValue f.origin (n.counts f.origin).inputs)).out with
       ⟨_, er⟩ | ⟨u, _, like, hl, hr⟩
@@ -417,8 +423,8 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       cases ok
     · simp only [hr] at ok
       cases ok
-      rw [show lifecycleWrite m b.id b.writes _ _ = .ok u from hl]
-      exact ⟨_, rfl, go p (like.setCounts _ _)⟩
+      simp only [hl]
+      exact ⟨_, rfl, goAt p (like.setCounts _ _)⟩
   | endExecution fn args status =>
     simp only [applyControl] at ok ⊢
     rw [h.counts, memberSame same, id]
