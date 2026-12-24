@@ -17,13 +17,13 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::number::Num;
-use super::super::relation::{Atom, CompareAtom, CompareOp, DomainAtom, Relation, Sum, Written, compare};
+use super::super::relation::{Atom, CompareOp, DomainAtom, Relation, Sum, Written, compare};
 use super::super::state::facts::{Fact, Selected};
-use super::super::state::values::ValueId;
+use super::super::state::values::{Node, ValueId};
 use super::super::state::{Point, State, StateFailure, truth_tag};
 use super::super::truth::{self, Stated};
 use super::literal::Literal;
-use super::problem::Former;
+use super::problem::{AtomKey, Former, constant_of};
 use super::search::Problem;
 use super::theory::{Tags, Theory, TheoryWork, Unit};
 use crate::ir::IrBooleanOperation;
@@ -93,27 +93,38 @@ impl Terms {
     }
 
     /// `relation`, or its negation where not `positive`.
-    fn relation(&mut self, relation: &Relation<ValueId>, positive: bool) -> TermId {
+    fn relation(&mut self, state: &State<'_>, relation: &Relation<ValueId>, positive: bool) -> TermId {
         match relation {
             Relation::True | Relation::False => self.constant(matches!(relation, Relation::True) == positive),
-            Relation::Not(inner) => self.relation(inner, !positive),
+            Relation::Not(inner) => self.relation(state, inner, !positive),
             Relation::And(parts) | Relation::Or(parts) => {
                 let every = matches!(relation, Relation::And(_)) == positive;
-                let members = parts.iter().map(|part| self.relation(part, positive)).collect();
+                let members = parts.iter().map(|part| self.relation(state, part, positive)).collect();
                 self.combination(every, members)
             }
             Relation::Differ(both) => {
                 let [left, right] = both.as_ref();
-                let left = self.relation(left, positive);
-                let right = self.relation(right, true);
+                let left = self.relation(state, left, positive);
+                let right = self.relation(state, right, true);
                 self.id(Term::Differ([left, right]))
             }
             Relation::Atom(Atom::Compare(atom)) => {
-                let (same, opposite) = (relation.clone(), opposite(atom));
-                if positive { self.atom(same, opposite) } else { self.atom(opposite, same) }
+                let (holds, fails) = match atom.op() {
+                    CompareOp::Le => (Written::LessEqual, Written::Greater),
+                    CompareOp::Eq => (Written::Equal, Written::NotEqual),
+                    CompareOp::Ne => (Written::NotEqual, Written::Equal),
+                };
+                let sum = over_values(state, atom.terms(), atom.constant());
+                let of = |written| compare(&sum, written, &Sum::constant(Num::ZERO));
+                if positive { self.atom(of(holds), of(fails)) } else { self.atom(of(fails), of(holds)) }
             }
             Relation::Atom(Atom::Domain(atom)) => {
-                let of = |positive| Relation::Atom(Atom::Domain(DomainAtom { positive, ..atom.clone() }));
+                let operands = atom
+                    .operands
+                    .iter()
+                    .map(|operand| over_values(state, &operand.terms, &operand.constant).linear())
+                    .collect::<Vec<_>>();
+                let of = |positive| Relation::Atom(Atom::Domain(DomainAtom { positive, operands: operands.clone(), ..atom.clone() }));
                 self.atom(of(atom.positive == positive), of(atom.positive != positive))
             }
         }
@@ -158,9 +169,9 @@ impl Terms {
                 for part in parts {
                     let mut ways = Vec::with_capacity(part.guards.len() + 1);
                     for guard in &part.guards {
-                        ways.push(self.relation(guard, !agree));
+                        ways.push(self.relation(state, guard, !agree));
                     }
-                    ways.push(self.relation(&part.relation, agree));
+                    ways.push(self.relation(state, &part.relation, agree));
                     members.push(self.combination(!agree, ways));
                 }
                 Some(self.combination(agree, members))
@@ -184,7 +195,7 @@ impl Terms {
     fn stated(&mut self, state: &mut State<'_>, fact: &Fact) -> Result<Option<TermId>, StateFailure> {
         match fact {
             Fact::Relation(relation @ (Relation::Not(_) | Relation::And(_) | Relation::Or(_) | Relation::Differ(_))) => {
-                Ok(Some(self.relation(relation, true)))
+                Ok(Some(self.relation(state, relation, true)))
             }
             Fact::Selection { value, selected: Selected::Tag(tag) } => {
                 let Some(holds) = [true, false].into_iter().find(|holds| truth_tag(*holds) == *tag) else {
@@ -201,18 +212,21 @@ impl Terms {
     }
 }
 
-/// The comparison that holds where `atom` does not.
-fn opposite(atom: &CompareAtom<ValueId>) -> Relation<ValueId> {
-    let mut sum = Sum::constant(atom.constant().clone());
-    for (value, coefficient) in atom.terms() {
-        sum.add_term(*value, coefficient);
+/// `constant` and the `terms`, a literal among the values being its number
+/// and a sum its terms [REL-2], as [`Former::lin`] reads them: a relation is
+/// one term however it was written.
+fn over_values(state: &State<'_>, terms: &[(ValueId, Num)], constant: &Num) -> Sum<ValueId> {
+    let mut sum = Sum::constant(constant.clone());
+    for (value, coefficient) in terms {
+        if let Some(number) = constant_of(state, AtomKey::Value(*value)) {
+            sum.add_scaled(&Sum::constant(number), coefficient);
+        } else if let Node::Sum { terms, constant } = state.node(*value) {
+            sum.add_scaled(&over_values(state, terms, constant), coefficient);
+        } else {
+            sum.add_term(*value, coefficient);
+        }
     }
-    let written = match atom.op() {
-        CompareOp::Le => Written::Greater,
-        CompareOp::Eq => Written::NotEqual,
-        CompareOp::Ne => Written::Equal,
-    };
-    compare(&sum, written, &Sum::constant(Num::ZERO))
+    sum
 }
 
 /// The basis at a point, over what it is asked there. Each decision carries
@@ -253,7 +267,7 @@ impl Basis {
         let mut ids = Vec::with_capacity(asked.len());
         for asked in asked {
             let id = match asked {
-                Asked::Relation(relation) => Some(terms.relation(relation, true)),
+                Asked::Relation(relation) => Some(terms.relation(state, relation, true)),
                 Asked::Truth(value, holds) => terms.truth(state, *value, *holds)?,
             };
             let Some(id) = id else {
