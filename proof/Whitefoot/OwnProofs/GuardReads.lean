@@ -248,7 +248,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
       constant := fun y _ u hu => by
         have ty : R.rootTy st.frames m.store (.constant y) = some u := by
           simpa [RowEdit.addressTy, RowEdit.route] using hu
-        exact ⟨rfl, constantsHeld_fit (constantsHeld_reached reach.2.2.2 reach.2.2.1) ty⟩
+        exact ⟨rfl, constantsHeld_fit (constantsHeld_reached reach.2.2.2.1 reach.2.2.1) ty⟩
       held := fun y through => by
         obtain ⟨v, _, root, _⟩ := holds y (ready.1 y through)
         have full : m.store.holds (Place.binding f.act y) = true := by
