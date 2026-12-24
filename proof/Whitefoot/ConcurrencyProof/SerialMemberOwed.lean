@@ -15,7 +15,7 @@ held by a strand that waits (`memberCleanupLowers`).
 
 namespace Kernel.SerialMemberOwed
 
-open SerialSites SerialMember SerialMemberStart SerialMemberTwin SerialMemberStep
+open SerialSites SerialMember SerialMemberStart SerialMemberPlaces SerialMemberTwin SerialMemberStep
 
 /-! ## The releases a member owes -/
 
