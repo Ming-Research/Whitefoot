@@ -9901,13 +9901,14 @@ out-of-bounds ones, which the caller's step refuses.
 #### Composing the entry
 
 Two premises of the waiting link at a call are now proved:
-- `liveBeforeLast` gives the liveness of each binding root of a valid
+- `targetsBeforeLast` gives the liveness of each binding root of a valid
   holder before the call's event. It comes from main's `LiveTargets`
   (`pass_live`, then `TargetsLive.events` over the node's earlier events),
   with no `ValidRootsLive`.
-- `callProtect` gives the protection from `RowCallApart`, on a `RowContext`
-  built from the step. `waitsForCall` reads the protection only for holders
-  that survive the event, and over every resolution of the actual.
+- `RowContext.calledApart` gives the protection, on the `RowContext` of the
+  step's row. `RowContext.calledWrites` reads it only for holders that survive
+  the event, and over every resolution of the actual; `waitsForCall` takes the
+  protection from there.
 
 With these, a composition of `callResume`, `checkedEntry`, `calleeFrame`,
 `waitsForCall` and `callBelow` elaborated with four premises left as
@@ -10111,7 +10112,7 @@ The general statement for item 1519 assumes acceptance and program
 form. Its `validRootsLiveAfterPrefix` takes the two lists at an event
 split. The prefix case of `validRootsLive` supplies the remaining
 list from the prefix witness, using the same event induction.
-At a realized call, `liveBeforeLast` also has `callsTyped` to
+At a realized call, `targetsBeforeLast` also has `callsTyped` to
 obtain the formation facts for `LiveTargets`. It applies the existing
 event induction to the prefix before the call. This leaves the general
 statement independent of the call proof.

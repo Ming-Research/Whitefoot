@@ -245,6 +245,12 @@ theorem protected_apart {p : Place} (away : q.overlaps p = false) : Protected q 
   rw [ov_covers_trans hit cover] at away
   cases away
 
+/-- What a frame knows of the place `p` it saves for a return, or of one a later
+step writes, where a value of type `ty` is written at `q`: the two lie apart, or
+are one place of a primitive type. -/
+def Aside (tc : TypeCells Ty) (ty : Ty) (q p : Place) : Prop :=
+  q.overlaps p = false ∨ p = q ∧ tc.primitive ty = true
+
 namespace Write
 variable (h : Write tc rt s t tr tr' q ty v)
 include h
@@ -254,6 +260,14 @@ theorem typed : typedAt tc s rt ty q = true := (Bool.and_eq_true_iff.mp h.positi
 theorem address : RowEdit.addressTy tc s rt q = some ty := CallFill.address_of_typed h.fixed h.typed
 
 theorem value : t.get? q = some (.owned v) := StateProof.get?_put_self h.put
+
+theorem settled {p : Place} (aside : Aside tc ty q p) : Settled q t p := by
+  rcases aside with away | ⟨rfl, prim⟩
+  · exact ⟨protected_apart away, .inl away⟩
+  · refine ⟨protect fun _ => Nat.le_refl _, .inr fun w hw => ?_⟩
+    rw [h.value] at hw
+    obtain rfl := Option.some.inj hw
+    exact RowOwners.primitive_quiet h.law prim h.fit
 
 theorem chain : Chain (around q) tc rt s t :=
   .step .refl {

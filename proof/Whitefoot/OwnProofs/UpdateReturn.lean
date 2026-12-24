@@ -106,6 +106,41 @@ theorem callers_type (stack : d.st.frames = d.f :: callers) {x : Root} (out : Ro
       Option.bind_none]
   | _ => rfl
 
+/-- A place the frame `above` saves for its return is apart from one it may
+write below the frame that waits for it, or both are one binding of a primitive
+type. -/
+theorem saved_aside (h : Here d callers above g rest fn r b a)
+    (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) (hp : p ∈ above.dests) {u s : Store} {t : Ty}
+    (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true) (fixed : ∀ c, q.root ≠ .constant c)
+    (typedQ : Foot d.R (g :: rest) q.root → typedAt d.R.tc s (startTy d) ty q = true) :
+    Aside d.R.tc ty q p := by
+  have foot := dest_foot d.reached d.running h.suffix hp typed
+  by_cases prot : p ∈ protectedDest d.R.tc b g.act above.dests
+  · refine .inl ?_
+    rcases place with ⟨w, hw, cover⟩ | off
+    · have no := List.all_eq_true.mp (h.waits.allows w hw).2.2 p prot
+      have no := ov_apart_of_covers (by simpa using no) (ov_covers_refl p) cover
+      unfold Place.overlaps at no ⊢
+      rw [Bool.or_comm]
+      exact no
+    · exact ov_overlaps_of_root fun same => off (by rw [same]; exact foot)
+  obtain ⟨x, u', rfl, decl, prim⟩ := unprotected hp prot
+  cases over : q.overlaps (Place.binding g.act x) with
+  | false => exact .inl over
+  | true =>
+    have root : q.root = .binding g.act x := by
+      by_cases same : q.root = (Place.binding g.act x).root
+      · exact same
+      · rw [ov_overlaps_of_root same] at over
+        cases over
+    have typedQ := typedQ (by rw [root]; exact Foot.own x)
+    have whole := h.primitive_whole decl prim root typedQ
+    have address := CallFill.address_of_typed fixed typedQ
+    rw [whole] at address
+    have same : u' = ty := by
+      simpa [RowEdit.addressTy, Place.binding, h.own_type decl, RowEdit.route] using address
+    exact .inr ⟨whole.symm, same ▸ prim⟩
+
 /-! ### The write in the callers' stack -/
 
 /-- The machine `y` after the callee's activation has ended, and `m'` with the
@@ -243,45 +278,9 @@ theorem site (dead : ∀ x, x ∉ a.live → q.root ≠ .binding g.act x)
 
 /-- A place the frame above saves for its return is settled. -/
 theorem saved (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) (hp : p ∈ above.dests) {u : Store} {t : Ty}
-    (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true) : Settled q m'.store p := by
-  have foot := dest_foot d.reached d.running h.suffix hp typed
-  by_cases prot : p ∈ protectedDest d.R.tc b g.act above.dests
-  · have away : q.overlaps p = false := by
-      rcases place with ⟨w, hw, cover⟩ | off
-      · have no := List.all_eq_true.mp (h.waits.allows w hw).2.2 p prot
-        have no := ov_apart_of_covers (by simpa using no) (ov_covers_refl p) cover
-        unfold Place.overlaps at no ⊢
-        rw [Bool.or_comm]
-        exact no
-      · exact ov_overlaps_of_root fun same => off (by rw [same]; exact foot)
-    exact ⟨protected_apart away, .inl away⟩
-  obtain ⟨x, u', rfl, decl, prim⟩ := unprotected hp prot
-  cases over : q.overlaps (Place.binding g.act x) with
-  | false => exact ⟨protected_apart over, .inl over⟩
-  | true =>
-    have root : q.root = .binding g.act x := by
-      by_cases same : q.root = (Place.binding g.act x).root
-      · exact same
-      · rw [ov_overlaps_of_root same] at over
-        cases over
-    have out : RowEdits.Outside d q.root := by
-      rw [root]
-      exact h.outside (Foot.own x)
-    have typedQ : typedAt d.R.tc y.store (startTy d) ty q = true := by
-      rw [EntriesTyped.typedAt_root (k.types out).symm]
-      exact k.write.typed
-    have whole := h.primitive_whole decl prim root typedQ
-    have address := k.write.address
-    have declared : d.R.rootTy callers y.store (.binding g.act x) = some u' :=
-      (k.types (h.outside (Foot.own x))).trans (h.own_type decl)
-    have value := k.write.value
-    rw [whole] at address value ⊢
-    have same : u' = ty := by
-      simpa [RowEdit.addressTy, Place.binding, declared, RowEdit.route] using address
-    refine ⟨protect fun _ => Nat.le_refl _, .inr fun w hw => ?_⟩
-    rw [value] at hw
-    obtain rfl := Option.some.inj hw
-    exact RowOwners.primitive_quiet k.write.law prim (same ▸ k.write.fit)
+    (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true) : Settled q m'.store p :=
+  k.write.settled (saved_aside h place hp typed k.write.fixed fun foot =>
+    (EntriesTyped.typedAt_root (k.types (h.outside foot)).symm).trans k.write.typed)
 
 omit h in
 /-- The frames below `above` agree after the write, where the place written is
