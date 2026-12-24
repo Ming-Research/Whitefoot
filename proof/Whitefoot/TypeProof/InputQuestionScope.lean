@@ -14,7 +14,6 @@ namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView Site)
 open ModuleTables (Known)
-open InputTyping (LayoutReports.filterMap_agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {u0 : Modules.BoundUnit}
 

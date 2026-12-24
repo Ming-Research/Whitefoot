@@ -19,7 +19,6 @@ premises of one module (`Prem`) and the two readers that look names up alone,
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef Site ConstW)
-open InputInventory (EntryChange.flatMap_agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 

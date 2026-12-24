@@ -22,7 +22,7 @@ namespace MemberRowRun
 open StorePut (Agrees)
 open MemberEdits (Edited)
 open ReplayRows (mem_of_run defined_exists)
-open ChildWrites (accesses_single ObjectPlaces.accesses_ofWrite)
+open ChildWrites (accesses_single)
 
 variable {P : Type}
 

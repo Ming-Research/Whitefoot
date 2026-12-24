@@ -130,7 +130,7 @@ theorem after_grows {o : ObjId} {e : Event} (no : e.kind.objectUse ≠ some (o, 
 theorem fold_grows {o : ObjId} : ∀ {es : List Event}, (∀ e ∈ es, e.kind.objectUse ≠ some (o, false)) →
     ∀ ob : Obj, ob.handles ≤ (es.foldl (Obj.after o) ob).handles
   | [], _, _ => Nat.le_refl _
-  | e :: es, h, ob =>
+  | e :: _, h, ob =>
     Nat.le_trans (after_grows (h e List.mem_cons_self) ob)
       (fold_grows (fun e' he => h e' (List.mem_cons_of_mem _ he)) _)
 

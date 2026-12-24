@@ -1862,8 +1862,8 @@ theorem Known.construct_receives (K : Known pr l3 p m f d u) {member : Option St
 
 /-! ## The callee of a written call -/
 
-open ApplicationReports (atCall programInv Selection.pure_result prelude_callee emitted reportsResolved reportOnly
-  reportChecked afterStep mapResult)
+open ApplicationReports (atCall programInv prelude_callee emitted reportsResolved reportOnly reportChecked afterStep
+  mapResult)
 open TypingState (Reports)
 open Modules (CallW)
 

@@ -15,9 +15,9 @@ namespace Kernel.L3.InputTyping
 
 open Modules (AtomW ExprW CallW StmtW StmtKind Site indexed)
 open ModuleTables (Known known_named known_param)
-open InputInventory (Agree EntryChange.flatMap_agree findSome?_congr' fieldOf_known placeStep_known
-  partQuestions_eq resultSite_eq bindingTemplates_eq supplyingArgument_eq)
-open _root_.Kernel.L3.Scope (WhenSome BindingProjection.mem_of_indexed)
+open InputInventory (Agree findSome?_congr' fieldOf_known placeStep_known partQuestions_eq resultSite_eq
+  bindingTemplates_eq supplyingArgument_eq)
+open _root_.Kernel.L3.Scope (WhenSome)
 
 variable {key : DeclId → Prop} {a : NameScope} {ia : Inventory} {cx : TCtx}
 

@@ -2499,33 +2499,42 @@ theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes releasing :
 
 /-- The analysis's state on entry to an ordinary node, and what the program's
 form says of each of the node's events. -/
-theorem row_facts {C P : Type} [Code C P] (d : RowContext C P Ty) :
-    RInv (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input ∧
-      ∀ e ∈ d.node.evs, EvOk (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.R.prog d.fn e := by
-  obtain ⟨hacc, hform, _, htyped, _, _, _, _, hnames, _⟩ := d.reached.1
-  have ins := Realized.ins_of_stateAt d.body d.state
-  obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp d.atNode
-  obtain ⟨ex, hp⟩ := Joins.final_pass hacc hform d.body
+theorem node_facts {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {input : AState Ty} (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some input)
+    (ordinary : node.transfers = false) :
+    RInv (ctxAt R.tc (R.pr fn) b j) input ∧
+      ∀ e ∈ node.evs, EvOk (ctxAt R.tc (R.pr fn) b j) R.prog fn e := by
+  obtain ⟨hacc, hform, _, htyped, _, _, _, _, hnames, _⟩ := real
+  have ins := Realized.ins_of_stateAt body state
+  obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp atNode
+  obtain ⟨ex, hp⟩ := Joins.final_pass hacc hform body
   have eqi := Option.some.inj (Option.some.inj ((hp.atNode hj).before.symm.trans ins))
-  have hNF : LiveTargets.NodesFormed d.R.tc (d.R.pr d.fn) d.R.prog d.fn d.b := by
+  have hNF : LiveTargets.NodesFormed R.tc (R.pr fn) R.prog fn b := by
     intro k hk e he
-    obtain ⟨nd, hnd⟩ : ∃ nd, d.b.nodes[k]? = some nd := ⟨_, List.getElem?_eq_getElem hk⟩
+    obtain ⟨nd, hnd⟩ : ∃ nd, b.nodes[k]? = some nd := ⟨_, List.getElem?_eq_getElem hk⟩
     rw [hnd, Option.getD_some] at he
-    have hfk := Creation.formed_at hform d.body (hp.atNode hk).before hnd
-    have hty := callsTyped_at htyped d.body (List.mem_of_getElem? hnd) he
+    have hfk := Creation.formed_at hform body (hp.atNode hk).before hnd
+    have hty := callsTyped_at htyped body (List.mem_of_getElem? hnd) he
     simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hfk
     exact ⟨hfk.1.2 e he, hfk.1.1.1.1.1.2 e he, hty.1⟩
-  have htl := (LiveTargets.pass_live hp hform d.body hNF d.j hj).1
+  have htl := (LiveTargets.pass_live hp hform body hNF j hj).1
   rw [eqi] at htl
-  have hf := Creation.formed_at hform d.body ins d.atNode
+  have hf := Creation.formed_at hform body ins atNode
   simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hproj⟩, -⟩, hvals⟩, -⟩, href⟩, hlive⟩ := hf
-  refine ⟨⟨htl, hlive, FirstEvent.declared_at hnames htyped d.body hj ins⟩, fun e he => ?_⟩
-  have hnt := d.ordinary
+  refine ⟨⟨htl, hlive, FirstEvent.declared_at hnames htyped body hj ins⟩, fun e he => ?_⟩
+  have hnt := ordinary
   unfold Node.transfers at hnt
-  refine ⟨⟨href e he, hproj e he, (callsTyped_at htyped d.body (List.mem_of_getElem? d.atNode) he).1⟩,
+  refine ⟨⟨href e he, hproj e he, (callsTyped_at htyped body (List.mem_of_getElem? atNode) he).1⟩,
     hvals e he, ?_⟩
   simpa using List.any_eq_false.mp hnt e he
+
+/-- The same of a row's node. -/
+theorem row_facts {C P : Type} [Code C P] (d : RowContext C P Ty) :
+    RInv (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input ∧
+      ∀ e ∈ d.node.evs, EvOk (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.R.prog d.fn e :=
+  node_facts d.reached.1 d.body d.atNode d.state d.ordinary
 
 /-- Only live owners, argument temporaries and places owed release hold
 release work after an ordinary node's step, and its pending destination

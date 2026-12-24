@@ -27,7 +27,7 @@ namespace Kernel
 namespace MemberEdits
 
 open StorePut (Agrees)
-open ReplayEdits (agrees_left agrees_right agrees_of_root (StateProof.get?_of_same_root _))
+open ReplayEdits (agrees_left agrees_right agrees_of_root)
 
 /-! ## Two stores under the same edit -/
 

@@ -1047,16 +1047,22 @@ FramesAgree L4 open
 
 # #1878 OwnProofs/Stops.lean: the groups of chapter 7's stuck reasons.
 # ownershipStepsProgress_of_open (OwnProofs/HandleStops.lean) gives
-# OwnershipStepsProgress from the two open groups, the rows (#1893) and the
+# OwnershipStepsProgress from the two open groups, the rows (#1934) and the
 # releases (#1895).
+# OwnProofs/RowStops.lean: rowStopsExcluded_of gives RowStopsExcluded from the
+# four statements after it (OwnProofs/RowPart.lean): #1935, #1936, #1937, #1938.
 RowStopsExcluded L4 open
+PartBoundariesHold L4 open
+LaterAccessesDefined L4 open
+TransferAccessesDefined L4 open
+GuardReadsDefined L4 open
 HandleStopsExcluded L4 proved handleStopsExcluded
 ReleaseStopsExcluded L4 open
 MachineStopsExcluded L4 proved machineStopsExcluded
 UnadmittedStopsExcluded L4 proved unadmittedStopsExcluded
 OwnershipStepsProgress L4 open
-# OwnProofs/FirstAccess.lean: firstAccessesDefined takes FramesAgree.
-FirstAccessesDefined L4 open
+# OwnProofs/FirstAccess.lean
+FirstAccessesDefined L4 proved firstAccessesDefined
 
 # #798 DerivationProof/Solve.lean
 DerSolveEqsExact L9 proved derSolveEqsExact

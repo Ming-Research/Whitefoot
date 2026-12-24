@@ -12,7 +12,6 @@ read is one the declaration's record covers. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef Site WTok)
-open InputInventory (EntryChange.flatMap_agree)
 open InputTyping (Reads CallReads CalleeOK)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}

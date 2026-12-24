@@ -28,8 +28,7 @@ machinery over part L1's machine for part L12's replay.
 namespace Kernel
 namespace ReplayRows
 
-open ChildEvents (RowEvent.accesses_append)
-open ChildWrites (accesses_single ObjectPlaces.accesses_ofWrite)
+open ChildWrites (accesses_single)
 open StorePut (get?_append below_of apartAgrees)
 
 variable {P : Type}

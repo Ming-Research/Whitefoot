@@ -40,7 +40,7 @@ theorem step_reads (law : LawfulCells tc) (st : StoreEdits.Step k tc rt s p t)
   have misses : p.covers q = false := clear (st.protect _ kept)
   have none (z : Place) : ∀ b ∈ (keySelection q l).held.base, z.covers b = false := by
     intro b hb
-    simp [keySelection, Held.base] at hb
+    simp [Held.base] at hb
   have classified : RowEdit.classified tc s rt { kind := .write, place := p }
       (l.storageStep tc v s act (G.atKey q)) := by
     rcases st.form with whole | typed | ⟨q', T, len, storage, away⟩

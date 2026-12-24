@@ -45,7 +45,7 @@ namespace Kernel
 namespace JoinWords
 
 open ObjectPlaces JoinFrozen
-open StorePut (agrees_symm PlaceFrame.chain)
+open StorePut (agrees_symm)
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env}
 

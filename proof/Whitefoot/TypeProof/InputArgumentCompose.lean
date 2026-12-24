@@ -13,7 +13,6 @@ list. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView)
-open InputInventory (EntryChange.flatMap_agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 variable {u0 : Modules.BoundUnit}

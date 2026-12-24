@@ -34,7 +34,6 @@ namespace MemberRowControl
 open StorePut (Agrees)
 open MemberEdits (Edited)
 open MemberRowRun (definedSame)
-open ReplayPlaces (Lineage.reachRedirect)
 open ReplayTurn (none_of_absent)
 
 variable {P : Type} {u v v' : Machine P} {y : StrandId} {hs : List ObjId} {p : Place}

@@ -529,6 +529,7 @@ theorem bothLife {u u' w w' : Machine P} {es : List Event} {o : ObjId}
     exact acts' a n hr
 
 end ReplayEdits
+
 theorem bindArgs_exists_other (s : Store) (act : ActId) (args : List (String × Held)) {r : Root}
     (other : ∀ n, r ≠ .binding act n) : (bindArgs s act args).rootExists r = s.rootExists r := by
   cases r with
