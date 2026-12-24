@@ -38,7 +38,7 @@ condition of acceptance.
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates` | the rows of a creation and an atomic statement | #1225 |
-| `realizes`, `CapturesKept`, the identities of loop heads | `HeadDescriptionSelects`, for holders of one place, and `HeadIdentitiesKept` (L8, proved). The first takes that the two views, chapter 7's and chapter 8's, describe the same targets (`DescribesTarget`). The second takes that the state at each head covers its arrivals, which `StepStaysCovered` (L8, open) concludes, and `TransfersFormed` | #1880: that the two views describe the same targets; #1910: `TransfersFormed` |
+| `realizes`, `CapturesKept`, the identities of loop heads | `HeadDescriptionSelects`, for holders of one place, and `HeadIdentitiesKept` (L8, proved). The first takes that the two views, chapter 7's and chapter 8's, describe the same targets (`DescribesTarget`). The second takes that the state at each head covers its arrivals, which `StepStaysCovered` (L8, open) concludes, and `TransfersFormed` | #1880: that the two views describe the same targets; #893: `StepStaysCovered`; #1910: `TransfersFormed` |
 | `realizes`, `CapturesKept`, the symbols a formation captures (`Sym.at`) | the rows of a formation, each with symbols of its own | #1225 |
 | `realizes`, `CapturesKept`, the paths a loop head's summary holds no separate offsets of (a run's two ends, a cover's anchor, and paths below a captured range, a captured element or a whole parameter), and its form as a function of the machine and the frame | no statement; the two proved ones speak of the arrivals of a run | #1880 |
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
@@ -84,7 +84,7 @@ controls the relation does not admit are proved excluded.
 | `stops` | the obligation of each applied row and subscript, derived in a covering state | #1881 |
 
 `DescribedRunsCovered` (L8, proved) then covers every ready strand, given
-`StepStaysCovered` (L8, open).
+`StepStaysCovered` (L8, open), which #893 owes.
 
 ### Chapter 12: `ContextPremises`
 
