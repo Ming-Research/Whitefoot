@@ -530,6 +530,7 @@ structure Born (m : Machine P) (r : List (Place × Place)) (z : Strand P) : Prop
   live : z.completed = false
   result : z.result = none
   mode : z.mode = .run
+  holding : z.holding = []
   org : ∀ g ∈ z.frames, g.act.1 = g.origin
   redirect : ∀ d ∈ z.redirect, d ∈ r ∨ ∃ n, d.2.root = .binding (z.id, 0) n
 
@@ -672,7 +673,7 @@ theorem startMembers_strands (s o : StrandId) (site : Nat) (cells : List Cell) (
         ∀ d ∈ initial, d.2.places = [] := by
       unfold startNext
       rw [Machine.emit_strands, Machine.emit_store]
-      refine ⟨_, _, rfl, rfl, rfl, ⟨notReserved m o, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩, ?_⟩
+      refine ⟨_, _, rfl, rfl, rfl, ⟨notReserved m o, rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩, ?_⟩
       · intro g hg
         cases List.mem_singleton.mp hg
         rfl
@@ -1276,7 +1277,7 @@ theorem control (w : Ready m m1 x f fs)
     have born : ∀ z ∈ [S], Born m x.redirect z := by
       intro z hz
       cases List.mem_singleton.mp hz
-      refine ⟨fresh, rfl, rfl, rfl, rfl, rfl, ?_, fun d hd => by cases hd⟩
+      refine ⟨fresh, rfl, rfl, rfl, rfl, rfl, rfl, ?_, fun d hd => by cases hd⟩
       intro g hg
       cases List.mem_singleton.mp hg
       rfl

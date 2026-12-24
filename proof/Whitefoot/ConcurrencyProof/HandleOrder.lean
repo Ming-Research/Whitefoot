@@ -95,7 +95,7 @@ theorem origin (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
     exact ⟨s, x, before, eq, look, here, rest⟩
   · have mem := mem_events low hj
     rw [StepCounts.stepEvents_append tr] at mem
-    have := each e mem o
+    have := (each e mem).1 o
     rw [uses] at this
     cases this
 
