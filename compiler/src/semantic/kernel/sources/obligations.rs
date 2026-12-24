@@ -1,6 +1,7 @@
 //! The checker's obligation records this block answers: the goal each poses
 //! over the state's values, at the point the analysis phase owes it
-//! [OP-4, OP-17, REF-4]; the key each is known by in the draft's ledger; and
+//! [OP-4, OP-17, REF-4], a question about places by its judgments
+//! ([`super::separations`]); the key each is known by in the draft's ledger; and
 //! the one table of draft obligations the walk forms with no record (decision
 //! `draft-only-obligations-come-from-one-table`).
 
@@ -67,8 +68,18 @@ pub(crate) enum RecordKind {
     HeaderInvariant,
     /// [REL-3, PRF-1] a local invariant, owed at its point.
     LocalInvariant,
-    /// A kind another block answers: a condition or a separation.
-    Other,
+    /// [EFF-5] two accesses of one call.
+    CallSeparation,
+    /// [OP-11] an exchange's two places.
+    ExchangeSeparation,
+    /// [REF-2] a reference valid at its use through an event before it.
+    ReferencePreservation,
+    /// [HOLD-1] a write beside a block's protected regions.
+    HeldSeparation,
+    /// [SHARE-2] two targets of one atomic statement.
+    AtomicTargets,
+    /// A condition, which another block answers.
+    Condition,
 }
 
 impl RecordKind {
@@ -88,8 +99,26 @@ impl RecordKind {
             | Self::Postcondition
             | Self::HeaderInvariant
             | Self::LocalInvariant
-            | Self::Other => false,
+            | Self::CallSeparation
+            | Self::ExchangeSeparation
+            | Self::ReferencePreservation
+            | Self::HeldSeparation
+            | Self::AtomicTargets
+            | Self::Condition => false,
         }
+    }
+
+    /// Whether the record is a question about places, which a judgment of
+    /// [`CheckedFunction::separations`] stands behind.
+    pub(crate) const fn separation(self) -> bool {
+        matches!(
+            self,
+            Self::CallSeparation
+                | Self::ExchangeSeparation
+                | Self::ReferencePreservation
+                | Self::HeldSeparation
+                | Self::AtomicTargets
+        )
     }
 }
 
@@ -283,7 +312,17 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
             ObligationFamily::IntegerDomain => RecordKind::IntegerDomain,
             ObligationFamily::ConversionDomain => RecordKind::ConversionDomain,
             ObligationFamily::RangeFormation => RecordKind::RangeFormation(*conjunct),
-            _ => RecordKind::Other,
+            ObligationFamily::CallSeparation(query) => {
+                // A held region's question is of the same family.
+                let held = function
+                    .call_separations
+                    .get(*query as usize)
+                    .is_some_and(|question| question.held_use.is_some());
+                if held { RecordKind::HeldSeparation } else { RecordKind::CallSeparation }
+            }
+            ObligationFamily::ExchangeSeparation(_) => RecordKind::ExchangeSeparation,
+            ObligationFamily::ReferencePreservation(_) => RecordKind::ReferencePreservation,
+            ObligationFamily::AtomicTargetSeparation(_) => RecordKind::AtomicTargets,
         },
         // [TYPE-11] a construction's type invariants are requirements the
         // function owes itself.
@@ -299,11 +338,11 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
         {
             Some(postcondition) if postcondition.selector.generated => RecordKind::CarriedPostcondition,
             Some(_) => RecordKind::Postcondition,
-            None => RecordKind::Other,
+            None => RecordKind::Condition,
         },
         ObligationSubject::LoopInvariant { .. } => RecordKind::HeaderInvariant,
         ObligationSubject::SourceProof => RecordKind::LocalInvariant,
-        ObligationSubject::Condition => RecordKind::Other,
+        ObligationSubject::Condition => RecordKind::Condition,
     }
 }
 
@@ -437,7 +476,12 @@ pub(crate) fn record_goal(
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
         | RecordKind::RangeEndpoints
-        | RecordKind::Other => Ok(Err(Unsupported::NoInstruction)),
+        | RecordKind::CallSeparation
+        | RecordKind::ExchangeSeparation
+        | RecordKind::ReferencePreservation
+        | RecordKind::HeldSeparation
+        | RecordKind::AtomicTargets
+        | RecordKind::Condition => Ok(Err(Unsupported::NoInstruction)),
     }
 }
 

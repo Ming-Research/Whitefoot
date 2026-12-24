@@ -1208,7 +1208,7 @@ variant_names! {
         RecursiveNominalLayout, OwnershipJoin, OperationFamily,
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
-        UnjudgedTypeInvariant, UnjudgedConstantInvariant,
+        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedConstantInvariant,
     }
 }
 
