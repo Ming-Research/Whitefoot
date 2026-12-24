@@ -59,6 +59,7 @@ def positionB (n u : Machine P) (z : Strand P) : Bool :=
       z.completed == t.completed && z.redirect == t.redirect &&
       Probe.Determinism.listSame Probe.Determinism.pendingSame
         (z.pending.filter (Pending.programPlace n)) (t.pending.filter (Pending.programPlace u)) &&
+      t.pending.head?.all (Pending.programPlace u) &&
       n.origins.all fun (o, k) => !z.id.isPrefixOf o || Probe.Determinism.countsSame k (u.counts o)
   | none => false
 

@@ -562,6 +562,16 @@ def readAndClose : Script := ownObject .frozen
       .finish (.close (v a "h") (v a "x") (1, 2))),
     fun _ => .finish (.ret []) ]
 
+#eval ([("frozen", releaseOwn .frozen), ("word", releaseOwn .word), ("shared", releaseOwn .shared), ("close", readAndClose)].map
+  fun (nm, c) => (nm, [takeAll, takeAll.inOrder].map fun env =>
+    let S := oneSite [{ accesses := [{ use := .read, place := none }] }, { accesses := [] }]
+    let N := oneSite CleanupTransfer.noAccess
+    let ms := machinesOf c env
+    ([ms.all (sitesAtChoice env pathJudges S c), ms.all (sitesAtChoice env pathJudges N c), ms.all (rowsStayLocalAt c env),
+      ms.all handlesCountedAt, ms.all (cellsHoldAt c), firstFramesHold N c env, neverStuck c env,
+      ((explore c env 80 (Machine.start c)).map fun ms => !ms.isEmpty && ms.all (coveredInB N)) == some true], ms.length)))
+#eval [releaseOwn .frozen, releaseOwn .word, releaseOwn .shared, readAndClose].map fun c =>
+  match sharedReport c takeAll 0 with | .ok l => reprStr l | .error e => e
 #guard [ObjKind.frozen, .word, .shared].all fun kind =>
   choiceHoldsB pathJudges (oneSite CleanupTransfer.noAccess) (releaseOwn kind) takeAll &&
     sharedHolds (releaseOwn kind) takeAll 0 [.afterRelease, .ahead, .cleanup, .afterCleanup]
