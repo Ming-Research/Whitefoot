@@ -182,11 +182,14 @@ theorem misborrowed_not_reading (bound : List (String × Owned)) :
   revert all
   decide +kernel
 
-/-- The second case's setting, not knowing the element of an array. -/
-def elementless : StateSetting := { secondCaseStateSetting with element := fun _ => none }
+/-- The second case's setting with another element type and slot of each
+type. -/
+abbrev changed (element : MT → Option MT) (slot : MT → Owned → Int → Option Nat) : StateSetting :=
+  { secondCaseStateSetting with element := element, slot := slot }
 
-/-- The second case's reading over that setting, each type as it was. -/
-def misselected : SourceStateParams elementless :=
+/-- The second case's reading over such a setting, each type as it was. -/
+def changedReading (element : MT → Option MT) (slot : MT → Owned → Int → Option Nat) :
+    SourceStateParams (changed element slot) :=
   let sp := secondCaseStateParams secondCaseSource
   { entry := fun f => (sp.entry f).map fun sig => { fn := sig.fn, params := sig.params, contract := sig.contract, ctx := {} }
     declared := fun name => (sp.declared name).map fun d =>
@@ -199,6 +202,12 @@ def misselected : SourceStateParams elementless :=
     headerInvariants := fun _ _ => []
     localInvariant := fun _ _ => none
     rowReading := fun _ _ _ => none }
+
+/-- The second case's setting, not knowing the element of an array. -/
+abbrev elementless : StateSetting := changed (fun _ => none) secondCaseRelSetting.slot
+
+/-- The second case's reading over that setting. -/
+def misselected : SourceStateParams elementless := changedReading (fun _ => none) secondCaseRelSetting.slot
 
 /-- Whether an expression reads an element of the parameter `values`. -/
 def readsElement (f : SourceFn) (x : SPos × Tree) : Bool :=
@@ -229,12 +238,133 @@ theorem misselected_not_types : ¬ TypesRead secondCaseSource secondCaseParams m
     · rename_i ks heq
       have heq' : e = placeExpr (.node "place" ks) := heq
       subst heq'
-      obtain ⟨t, reached, _⟩ := types.parameter_place hf he hb hx (of_decide_eq_true hr)
+      obtain ⟨t, reached, _⟩ := types.parameter_place hf he hb hx rfl (of_decide_eq_true hr)
       have none_reached : reachedTy (σ := elementless) (some ty) true [.index "*"] = none := by
         show (elementless.referent ty).bind _ = none
         cases elementless.referent ty <;> rfl
       rw [none_reached] at reached
       exact absurd reached (by simp)
+    · exact absurd hr (by simp)
+
+/-! ## The places the rows and the setting select -/
+
+/-- The slot of an array's offset counted from the array's end. -/
+def endSlot (t : MT) (w : Owned) (z : Int) : Option Nat :=
+  match arrayOf? t with
+  | some (_, n) => secondCaseRelSetting.slot t w ((n : Int) - 1 - z)
+  | none => none
+
+/-- The second case's setting, finding each element of an array at the slot
+of the opposite one. Each type is as it was, and an offset outside the array
+still selects no slot. -/
+abbrev reversed : StateSetting := changed secondCaseRelSetting.element endSlot
+
+/-- The type of the array `values` refers to. -/
+def valuesTy : MT := .owned (arrayTy (.int 64 false) 4)
+
+/-- The one step below its base of a place that selects an element of the
+parameter `values`, if an expression is one. -/
+def elementStep? (f : SourceFn) (x : SPos × Tree) : Option Tree :=
+  match x.2.kids with
+  | [a] =>
+    match a.kids with
+    | [p] =>
+      match placeBase? f x.1 p with
+      | some ("values", true, [s]) => if x.2.prod == "expr" && a.prod == "atom" then some s else none
+      | _ => none
+    | _ => none
+  | _ => none
+
+/-- Whether a step is a subscript by one atom. -/
+def oneSubscript (s : Tree) : Bool :=
+  match s.kids with
+  | [.leaf _, .node _ _, .leaf _] => !hasNode s.kids "range_tail"
+  | _ => false
+
+/-- A reading whose setting finds an element at another slot than the rows is
+not true of the second case: `values^[0]` reads the array's first slot, and
+the setting would give the content of its last. -/
+theorem reversed_not_reading (bound : List (String × Owned)) :
+    ¬ StateReading secondCaseSource secondCaseParams (changedReading secondCaseRelSetting.element endSlot) bound := by
+  intro reading
+  have found : (secondCaseSource.fns.any fun f =>
+      ((changedReading secondCaseRelSetting.element endSlot).entry f).any (fun sig => sig.params.any fun p =>
+        p.1 == "values" && decide (@Eq MT p.2.1 (.ref (.one (arrayTy (.int 64 false) 4))))) &&
+      (typedExprs f).any fun x => (elementStep? f x).any oneSubscript) = true := by
+    decide +kernel
+  obtain ⟨f, hf, h⟩ := List.any_eq_true.mp found
+  obtain ⟨h₁, h₂⟩ := Bool.and_eq_true_iff.mp h
+  cases he : (changedReading secondCaseRelSetting.element endSlot).entry f with
+  | none => rw [he] at h₁; exact absurd h₁ (by simp)
+  | some sig =>
+    rw [he, Option.any_some] at h₁
+    obtain ⟨⟨b, ty, byRef⟩, hb, hn⟩ := List.any_eq_true.mp h₁
+    obtain ⟨hn, ht⟩ := Bool.and_eq_true_iff.mp hn
+    have hn' : b = "values" := eq_of_beq hn
+    have ht' : @Eq MT ty (.ref (.one (arrayTy (.int 64 false) 4))) := of_decide_eq_true ht
+    subst hn'
+    subst ht'
+    obtain ⟨⟨pos, e⟩, hx, hr⟩ := List.any_eq_true.mp h₂
+    obtain ⟨rootTy, given, places⟩ := reading.places.places f hf
+    have root := given.parameter he hb
+    unfold elementStep? at hr
+    split at hr
+    · rename_i a ha
+      split at hr
+      · rename_i p hp
+        split at hr
+        · rename_i s base
+          split at hr
+          · rename_i hprods
+            obtain ⟨he', ha'⟩ := Bool.and_eq_true_iff.mp hprods
+            have shape : e = placeExpr p := by
+              cases e with
+              | leaf t => exact absurd ha (by simp [Tree.kids])
+              | node pe ke =>
+                cases a with
+                | leaf t => exact absurd hp (by simp [Tree.kids])
+                | node pa ka =>
+                  have e₁ : ke = [.node pa ka] := ha
+                  have e₂ : ka = [p] := hp
+                  have e₃ : pe = "expr" := eq_of_beq he'
+                  have e₄ : pa = "atom" := eq_of_beq ha'
+                  rw [e₁, e₂, e₃, e₄]
+                  rfl
+            obtain ⟨t, reached, steps⟩ := places _ hx p shape _ _ _ base
+            have ht : t = valuesTy := by
+              unfold baseTy at reached
+              rw [root] at reached
+              exact (Option.some.inj reached).symm
+            subst ht
+            have bracketed : oneSubscript s = true := hr
+            have step := steps.1
+            unfold StepSelects at step
+            unfold oneSubscript at bracketed
+            split at bracketed
+            · rename_i hs
+              rw [hs] at step
+              have selects : SubscriptSelects secondCaseParams secondCaseSource reversed valuesTy s := step
+              have slots := selects directSubscript rfl
+              have plain : ¬ hasNode s.kids "range_tail" = true := by
+                rw [hs]
+                simpa using bracketed
+              rw [ite_eq_right plain] at slots
+              obtain ⟨n, h, c, len, _, _, each⟩ := slots (Prelude.arrayFilled 4 (.int 64 false 0))
+                (arrayFilled_typed (mtTyped_word.mpr (by decide +kernel)))
+              have four : reversed.measure valuesTy "len" (Prelude.arrayFilled 4 (.int 64 false 0)) = some 4 := by
+                decide +kernel
+              have hn : (n : Int) = 4 := Option.some.inj (len.symm.trans four)
+              obtain ⟨k, hk, path⟩ := each 0 (by omega)
+              have last : reversed.slot valuesTy (Prelude.arrayFilled 4 (.int 64 false 0)) ((0 : Nat) : Int) = some 3 := by
+                decide +kernel
+              have hk' : k = 3 := Option.some.inj (hk.symm.trans last)
+              subst hk'
+              have apart : [Layout.slots, 3] = [Layout.slots, 0] := path
+              exact absurd apart (by decide)
+            · exact absurd bracketed (by simp)
+          · exact absurd hr (by simp)
+        · exact absurd hr (by simp)
+      · exact absurd hr (by simp)
     · exact absurd hr (by simp)
 
 /-! ## The entries -/

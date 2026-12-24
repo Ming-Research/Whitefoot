@@ -1,5 +1,6 @@
 import Whitefoot.StateTypes
 import Whitefoot.StateCode
+import Whitefoot.Places
 
 /-!
 # The effect rows and calls a reading gives are those the source writes
@@ -13,10 +14,12 @@ effects its declaration writes, entry by entry. It ties a component to the
 calls the bodies make. What a declaration outside the source promises has no
 body to check, so it holds of what the rows return (`supplied`).
 
-An entry is compared by the tokens that write it. A step in brackets names an
-element or a segment and a step after a dot a field, a measure or a part of a
-window, so the condition also asks that the steps be typed at the
-parameter's referent.
+An entry is compared by the tokens that write it. The same tokens write
+several selections: a step in brackets an element or a segment, and a step
+after a dot a field, a measure, a part of a window or a page. The type of what
+the step is taken from says which one it is, by the cells REF-4 resolves a
+selection with (`σ.rangeCells`), so `RowRegion.Selects` asks for the one that
+type has, and that the setting's `rowSlots` give the slots those cells do.
 -/
 
 namespace Kernel
@@ -67,6 +70,78 @@ def writtenRanges (decl : Tree) : List (String × RangeMode) :=
       else none
     else none
 
+/-! ## The selection an entry writes -/
+
+/-- The part of a window a name after a dot writes [WIN-2]. -/
+def windowPart? : String → Option WinPart
+  | "next" => some .next
+  | "last" => some .last
+  | "filled" => some .filled
+  | "free" => some .free
+  | _ => none
+
+/-- The setting's slots of a selection are those the type's cells give, in
+every value of the type: `offs` gives the logical offsets from the value, its
+length and its capacity. A selection of no element has no slot, and an
+answer. -/
+def SlotsGiven (σ : StateSetting) (tc : TypeCells σ.Ty) (t : σ.Ty) (sel : SRowSelection) (idx : String → Option Int)
+    (offs : Owned → Nat → Nat → List Nat) : Prop :=
+  ∀ w, σ.typed w t = true → ∃ n h c : Nat, w.at? [Layout.len] = some (.int 64 false n) ∧
+    w.at? [Layout.head] = some (.int 64 false h) ∧ w.at? [Layout.cap] = some (.int 64 false c) ∧
+    σ.rowSlots t w sel idx = some ((offs w n c).map ((tc.subscript t).slot h c))
+
+/-- A selection is one its tokens write at the type `t`: a segment where a
+subscript of `t` selects one, a page where `t` is paged, a window's part where
+`t` is a window, and a name after a dot no field, a part no measure either.
+The slots of the last three are those the cells give, at any positions that
+are offsets. An interval takes offsets, and no path names every element by a
+step. -/
+def SRowSelection.SelectsAt (σ : StateSetting) (t : σ.Ty) : SRowSelection → Prop
+  | .whole | .interval .. => True
+  | .measure m => σ.field t m = none
+  | .segment i => ∃ tc, σ.rangeCells = some tc ∧ tc.segmented t = true ∧
+      ∀ (idx : String → Option Int) (k : Nat), idx i = some (k : Int) → SlotsGiven σ tc t (.segment i) idx fun w _ _ =>
+        ((tc.segmentExtent t w k).map fun (a, b) => offsets a b).getD []
+  | .page i => ∃ tc, σ.rangeCells = some tc ∧ 0 < tc.pageSize t ∧ σ.field t "pages" = none ∧
+      ∀ (idx : String → Option Int) (k : Nat), idx i = some (k : Int) → SlotsGiven σ tc t (.page i) idx fun _ n _ =>
+        offsets (k * tc.pageSize t) (min ((k + 1) * tc.pageSize t) n)
+  | .window p => ∃ tc part, σ.rangeCells = some tc ∧ tc.window t = true ∧ σ.field t p = none ∧
+      σ.hasMeasure t p = false ∧ windowPart? p = some part ∧
+      ∀ idx, SlotsGiven σ tc t (.window p) idx fun _ n c => partOffsets part n c
+  | .all => False
+
+/-- Each subscript of a path from the type `t` selects an element, and so is
+taken from a type whose subscript selects no segment. -/
+def SubscriptsElements (σ : StateSetting) : σ.Ty → SPath → Prop
+  | _, [] => True
+  | t, s :: rest => (∀ i, s = .index i → ∀ tc, σ.rangeCells = some tc → tc.segmented t = false) ∧
+      ∀ u, pathTy σ t [s] = some u → SubscriptsElements σ u rest
+
+/-- An entry's steps and its selection are the ones its tokens write at the
+types they are taken from, `t` being its parameter's referent's. -/
+def RowRegion.Selects (σ : StateSetting) (r : RowRegion) (t : σ.Ty) : Prop :=
+  SubscriptsElements σ t r.path ∧ ∀ base, pathTy σ t r.path = some base → r.selection.SelectsAt σ base ∧
+    match r.selection with
+    | .whole | .measure _ => SubscriptsElements σ base r.suffix
+    | _ => ∀ el, σ.element base = some el → SubscriptsElements σ el r.suffix
+
+/-- An entry that names a whole place below no subscript is read one way. -/
+theorem RowRegion.selects_plain {σ : StateSetting} {r : RowRegion} (whole : r.selection = .whole)
+    (path : r.path.subscripts = []) (suffix : r.suffix.subscripts = []) (t : σ.Ty) : r.Selects σ t := by
+  have plain : ∀ (p : SPath) (t : σ.Ty), p.subscripts = [] → SubscriptsElements σ t p := by
+    intro p
+    induction p with
+    | nil => exact fun _ _ => trivial
+    | cons s rest ih =>
+      intro t h
+      cases s with
+      | field f => exact ⟨fun _ e => nomatch e, fun u _ => ih u h⟩
+      | payload v f => exact ⟨fun _ e => nomatch e, fun u _ => ih u h⟩
+      | index i => exact absurd h (by simp [SPath.subscripts])
+  obtain ⟨p, sel, s⟩ := r
+  cases whole
+  exact ⟨plain p t path, fun base _ => ⟨trivial, plain s base suffix⟩⟩
+
 /-! ## The call graph -/
 
 /-- The functions of the source a function's statements call or start. -/
@@ -91,7 +166,8 @@ source's.
 - `writes`, `reads`: a function's row writes and reads what its declaration
   writes, entry by entry [EFF-1].
 - `placed`: each entry selects a place of the type its reference parameter
-  refers to.
+  refers to, by the selection its tokens write at that type, and the setting
+  gives that selection's slots (`RowRegion.Selects`).
 - `source`: a function of the source is no row of the operation table.
 - `ranges`: a parameter is entered as a reference to a run exactly where it is
   written as one, and of the kind written [REF-4].
@@ -112,7 +188,8 @@ structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) 
       ((writtenEffects d "reads").filter (·.1 == x)).map fun w => some w.2
   placed : ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → ∀ x r,
     ((x, r) ∈ σ.rowWrites f.name ∨ r ∈ σ.rowPaths f.name x) →
-      ∃ p ∈ sig.params, p.1 = x ∧ p.2.2 = true ∧ ∃ t, σ.referent p.2.1 = some t ∧ r.typedAt σ t = true
+      ∃ p ∈ sig.params, p.1 = x ∧ p.2.2 = true ∧ ∃ t, σ.referent p.2.1 = some t ∧ r.typedAt σ t = true ∧
+        r.Selects σ t
   source : ∀ f ∈ src.fns, σ.rowOp f.name = none
   ranges : ∀ d ∈ src.decls, d.prod = "fn_decl" → ∀ sig, sp.entry (readFn d) = some sig →
     sig.ranges = writtenRanges d

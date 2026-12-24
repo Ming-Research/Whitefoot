@@ -1,4 +1,5 @@
 import Whitefoot.StateRows
+import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
 import Whitefoot.Front
 
@@ -84,6 +85,8 @@ named constants hold at the start of an execution.
 - `types`: the types of the parameters, the results, the bindings, the
   expressions and the objects' states are those the source writes
   (`TypesRead`, `StateTypes.lean`).
+- `places`: the rows and the setting select the same places, fields, results
+  and released bindings (`PlacesRead`, `StatePlaces.lean`).
 - `rows`: the effect rows, the references to runs and the call graph are
   those the source writes, and what a declaration outside it promises holds of
   what the rows return (`RowsRead`, `StateRows.lean`).
@@ -126,6 +129,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   literals : ∀ d ∈ src.decls, ∀ t ∈ d.tokens, ∀ (v : Owned) (ty : σ.Ty),
     literalValue t = .ok v → sp.litTy v = some ty → σ.typed v ty = true
   types : TypesRead src prm sp
+  places : PlacesRead src prm sp
   rows : RowsRead src prm sp
   references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o

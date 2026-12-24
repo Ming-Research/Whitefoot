@@ -110,14 +110,22 @@ def borrowedRun (e : Tree) : Option RunBorrow :=
   | [.node "atom" [.node "borrow_expr" [_, p]]] => runBorrow? p
   | _ => none
 
+/-- The run a place's steps form before its last step, one a later subscript
+or a length goes on from, as a place of its own (`placeActs`, `measureActs`). -/
+def runWithin? (p : Tree) : Option Tree :=
+  ((List.range p.kids.length).find? fun k => (p.kids[k]?).any fun s => hasNode s.kids "range_tail").map fun k =>
+    Tree.node p.prod (p.kids.take (k + 1))
+
 /-- The expressions the acts of a statement may ask the type of: those it
-executes, each atom, call and place of them as one, and the place a run is
-taken of. -/
+executes, each atom, call and place of them as one, each run a place goes on
+from as a borrow of its own, and the place a run is taken of. -/
 def typedTrees (s : Tree) : List Tree :=
   let ns := ownNodes true ((s.tokens.length + 1) * 128) s
   let atoms := (ns.filter fun n => n.prod == "atom" || n.prod == "call").map atomExpr
-  ns.filter (·.prod == "expr") ++ atoms ++ (ns.filter (·.prod == "place")).map placeExpr ++
-    atoms.filterMap fun a => (borrowedRun a).map fun run => placeExpr run.base
+  let places := ns.filter (·.prod == "place")
+  let formed := (places.filterMap runWithin?).map borrowOf
+  ns.filter (·.prod == "expr") ++ atoms ++ places.map placeExpr ++ formed ++
+    (atoms ++ formed).filterMap fun a => (borrowedRun a).map fun run => placeExpr run.base
 
 /-- A statement up to its guard, if it has one. -/
 def beforeGuard (s0 : Tree) : Tree := .node s0.stmt.prod (s0.stmt.kids.takeWhile fun k => !k.isLeafOf "when")
@@ -182,8 +190,8 @@ def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (cal
 /-- The type the source fixes of an expression at a position, `rootTy` giving
 each binding's: a comparison's and a truth row's is `Bool`; any other infix
 row's its left operand's [OP-17]; a call's its callee's declared result
-[CALL-6]; an exchange's `unit`; a literal's its spelling's; and a place's what
-it reaches (`selectedTy`).
+[CALL-6]; an exchange's `unit`; a literal's its spelling's; a measure's `u64`
+[OP-15]; and any other place's what it reaches (`selectedTy`).
 
 The outer option is none where the form fixes no type, and the inner one
 where it fixes one that the reading does not give, which `TypesRead` refuses.
@@ -206,7 +214,9 @@ def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (root
     match literalValue t with
     | .ok v => some (sp.litTy v)
     | .error _ => none
-  | [.node "atom" [.leaf _, p]] | [.node "atom" [p]] => selectedTy rootTy f pos p
+  | [.node "atom" [.leaf _, p]] => selectedTy rootTy f pos p
+  | [.node "atom" [p]] =>
+    if (measured? prm src p).isSome then some (some (σ.int 64 false)) else selectedTy rootTy f pos p
   | _ => none
 
 /-- The bindings a statement introduces, each with the type its form gives
@@ -407,41 +417,50 @@ structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
   next : ∀ ty (w z : Owned), sp.litTy (.int 64 false 1) = some ty → σ.typed w ty = true →
     σ.apply (rowKeyOf "+" []) [w, .int 64 false 1] = some z → σ.typed z ty = true
 
-/-- A place below a parameter has a type: the setting knows each step from
-the type the function is entered with. -/
+/-- The types a function's equations give a parameter are its entry's. -/
+theorem AllGiven.parameter {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {f : SourceFn}
+    {rootTy : String → Option σ.Ty} (given : AllGiven (typeEquations prm sp src f rootTy)) {sig : EntrySig σ}
+    (he : sp.entry f = some sig) {b : String} {ty : σ.Ty} {byRef : Bool} (hb : (b, ty, byRef) ∈ sig.params) :
+    rootTy b = some ty := by
+  have hm : (some ty, rootTy b) ∈ typeEquations prm sp src f rootTy := by
+    unfold typeEquations
+    refine List.mem_append_left _ (List.mem_append_left _ ?_)
+    rw [he]
+    exact List.mem_map.mpr ⟨(b, ty, byRef), hb, rfl⟩
+  obtain ⟨t, h₁, h₂⟩ := given _ hm
+  exact h₂.trans h₁.symm
+
+/-- A place below a parameter that names no measure has a type: the setting
+knows each step from the type the function is entered with. -/
 theorem TypesRead.parameter_place {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     (types : TypesRead src prm sp) {f : SourceFn} (hf : f ∈ src.fns) {sig : EntrySig σ} (he : sp.entry f = some sig)
     {b : String} {ty : σ.Ty} {byRef : Bool} (hb : (b, ty, byRef) ∈ sig.params) {pos : SPos} {ks : List Tree}
-    (hx : (pos, placeExpr (.node "place" ks)) ∈ typedExprs f) {held : Bool} {path : SPath}
+    (hx : (pos, placeExpr (.node "place" ks)) ∈ typedExprs f) (hm : measured? prm src (.node "place" ks) = none)
+    {held : Bool} {path : SPath}
     (hp : placeParts f pos (.node "place" ks) = some (b, held, path)) :
     ∃ t, reachedTy (some ty) held path = some t ∧ sp.exprTy f pos (placeExpr (.node "place" ks)) = some t := by
   obtain ⟨rootTy, h⟩ := types.expressions f hf
-  have root : rootTy b = some ty := by
-    have hm : (some ty, rootTy b) ∈ typeEquations prm sp src f rootTy := by
-      unfold typeEquations
-      refine List.mem_append_left _ (List.mem_append_left _ ?_)
-      rw [he]
-      exact List.mem_map.mpr ⟨(b, ty, byRef), hb, rfl⟩
-    obtain ⟨t, h₁, h₂⟩ := h _ hm
-    exact h₂.trans h₁.symm
+  have root : rootTy b = some ty := h.parameter he hb
   have fixed : fixedType prm sp src rootTy f pos (placeExpr (.node "place" ks)) =
       some (reachedTy (some ty) held path) := by
     have read : fixedType prm sp src rootTy f pos (placeExpr (.node "place" ks)) =
-        selectedTy rootTy f pos (.node "place" ks) := by
+        if (measured? prm src (.node "place" ks)).isSome then some (some (σ.int 64 false))
+        else selectedTy rootTy f pos (.node "place" ks) := by
       first
         | rfl
         | simp [fixedType, placeExpr, Tree.kids]
-    rw [read]
+    rw [read, hm]
+    show selectedTy rootTy f pos (.node "place" ks) = _
     unfold selectedTy
     rw [hp, ← root]
     rfl
-  have hm : (reachedTy (some ty) held path, sp.exprTy f pos (placeExpr (.node "place" ks))) ∈
+  have mem : (reachedTy (some ty) held path, sp.exprTy f pos (placeExpr (.node "place" ks))) ∈
       typeEquations prm sp src f rootTy := by
     unfold typeEquations
     refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, hx, ?_⟩)
     show (fixedType prm sp src rootTy f pos (placeExpr (.node "place" ks))).map _ = _
     rw [fixed]
     rfl
-  exact h _ hm
+  exact h _ mem
 
 end Kernel

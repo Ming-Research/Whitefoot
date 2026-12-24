@@ -6,7 +6,7 @@ import Whitefoot.SecondCaseState
 # The rows the readings of the two whole programs give are their sources'
 
 `RowsRead.of_facts` proves the condition of a program without recursion whose
-types carry no invariant, from what the kernel decides of its declarations and
+types carry no invariant and whose rows name whole places, from what the kernel decides of its declarations and
 statements (`RowReadFacts`).
 -/
 
@@ -31,10 +31,14 @@ def readsRead (σ : StateSetting) (d : Tree) (x : String) : Bool :=
     decide ((σ.rowPaths (readFn d).name x).map RowRegion.rowTokens =
       ((writtenEffects d "reads").filter (·.1 == x)).map fun w => some w.2)
 
-/-- Whether an entry of a row selects a place of a reference parameter's
+/-- Whether an entry names a whole place below no subscript. -/
+def RowRegion.plain (r : RowRegion) : Bool :=
+  decide (r.selection = .whole) && r.path.subscripts.isEmpty && r.suffix.subscripts.isEmpty
+
+/-- Whether an entry of a row names a whole place of a reference parameter's
 referent. -/
 def regionPlaced (sig : EntrySig σ) (x : String) (r : RowRegion) : Bool :=
-  sig.params.any fun p => p.1 == x && (p.2.2 && (σ.referent p.2.1).any fun t => r.typedAt σ t)
+  r.plain && sig.params.any fun p => p.1 == x && (p.2.2 && (σ.referent p.2.1).any fun t => r.typedAt σ t)
 
 /-- Whether an entry has the reference parameters to runs its declaration
 writes. -/
@@ -55,7 +59,11 @@ structure RowReadFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
     decide (order.idxOf g < order.idxOf f.name)) = true
 
 theorem regionPlaced_spec {sig : EntrySig σ} {x : String} {r : RowRegion} (h : regionPlaced sig x r = true) :
-    ∃ p ∈ sig.params, p.1 = x ∧ p.2.2 = true ∧ ∃ t, σ.referent p.2.1 = some t ∧ r.typedAt σ t = true := by
+    ∃ p ∈ sig.params, p.1 = x ∧ p.2.2 = true ∧ ∃ t, σ.referent p.2.1 = some t ∧ r.typedAt σ t = true ∧
+      r.Selects σ t := by
+  obtain ⟨plain, h⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨plain, suffix⟩ := Bool.and_eq_true_iff.mp plain
+  obtain ⟨whole, path⟩ := Bool.and_eq_true_iff.mp plain
   obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
   obtain ⟨hx, h⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨hr, h⟩ := Bool.and_eq_true_iff.mp h
@@ -63,7 +71,8 @@ theorem regionPlaced_spec {sig : EntrySig σ} {x : String} {r : RowRegion} (h : 
   | none => rw [ht] at h; exact absurd h (by simp)
   | some t =>
     rw [ht] at h
-    exact ⟨p, hp, eq_of_beq hx, hr, t, ht, h⟩
+    exact ⟨p, hp, eq_of_beq hx, hr, t, ht, h, RowRegion.selects_plain (of_decide_eq_true whole)
+      (List.isEmpty_iff.mp path) (List.isEmpty_iff.mp suffix) t⟩
 
 /-- A relation that goes down in a measure goes down over any number of
 steps. -/

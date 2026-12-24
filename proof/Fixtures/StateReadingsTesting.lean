@@ -160,6 +160,86 @@ theorem entangled_not_reading (sp : SourceStateParams entangled) (bound : List (
     rw [nil] at hg
     exact absurd hg List.not_mem_nil
 
+/-- The lines of a program with an effect entry that a subscript ends, and one
+that a name after a dot ends. -/
+def entryLines : List String := [
+  "fn put(v: &Array<u64, 4>, i: u64) -> result: unit writes(v[i]) contract {",
+  "  requires i < 4_u64;",
+  "} {",
+  "  set v^[i] = 0_u64;",
+  "  return unit;",
+  "}",
+  "",
+  "fn size(v: &Array<u64, 4>) -> n: u64 reads(v.len) {",
+  "  return v^.len;",
+  "}",
+  "",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+/-- The items of its derivation tree, as a literal. -/
+def entryItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes entryLines))
+
+/-- Its source. -/
+def entrySource : Source := readSource (.node "program" (CTree.toTreeList entryItems))
+
+/-- The second case's setting with the cells `tc`, a write of `put` that ends
+in `written` and a read of `size` that ends in `length`. -/
+def selecting (tc : TypeCells MT) (written length : SRowSelection) : StateSetting :=
+  { secondCaseStateSetting with
+    rangeCells := some tc
+    rowWrites := fun fn => if fn == "put" then [("v", { path := [], selection := written })] else []
+    rowPaths := fun fn x => if fn == "size" && x == "v" then [{ path := [], selection := length }] else [] }
+
+/-- The tokens of `v[i]` and `v.len` are also those of a segment and of a part
+of a window, so comparing tokens refuses neither. -/
+theorem entries_same_tokens (tc : TypeCells MT) :
+    (entrySource.decls.all (writesRead (selecting tc (.segment "i") (.window "len")))) = true ∧
+      (entrySource.decls.all fun d => readsRead (selecting tc (.segment "i") (.window "len")) d "v") = true := by
+  constructor <;> decide +kernel
+
+/-- Each entry of a true reading selects what its tokens write at some type of
+its parameter's referent. -/
+theorem selects_of_reading {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} (reading : StateReading src prm sp bound) {name x : String} {r : RowRegion}
+    (found : (src.fns.any (·.name == name)) = true) (entry : (x, r) ∈ σ.rowWrites name ∨ r ∈ σ.rowPaths name x) :
+    ∃ t, r.Selects σ t := by
+  obtain ⟨f, hf, hn⟩ := List.any_eq_true.mp found
+  have hn' : f.name = name := eq_of_beq hn
+  subst hn'
+  obtain ⟨sig, he, _⟩ := reading.entry f hf
+  obtain ⟨_, _, _, _, t, _, _, h⟩ := reading.rows.placed f hf sig he x r entry
+  exact ⟨t, h⟩
+
+/-- A setting that reads `writes(v[i])` as a segment is that of no true
+reading where no type is one of segments, whatever types the reading gives:
+an array's subscript selects an element [EFF-1, REF-4]. -/
+theorem segment_not_reading (tc : TypeCells MT) (unsegmented : ∀ t, tc.segmented t = false) (length : SRowSelection)
+    (sp : SourceStateParams (selecting tc (.segment "i") length)) (bound : List (String × Owned)) :
+    ¬ StateReading entrySource secondCaseParams sp bound := by
+  intro reading
+  obtain ⟨t, _, h⟩ := selects_of_reading reading (name := "put") (x := "v")
+    (r := { path := [], selection := .segment "i" }) (by decide +kernel) (.inl (List.mem_singleton.mpr rfl))
+  obtain ⟨tc', cells, segmented, _⟩ := (h t rfl).1
+  have same : some tc = some tc' := cells
+  cases same
+  rw [unsegmented t] at segmented
+  exact absurd segmented (by decide)
+
+/-- Nor one that reads `reads(v.len)` as a part of a window: `len` is a
+measure [WIN-2]. -/
+theorem windowLength_not_reading (tc : TypeCells MT) (written : SRowSelection)
+    (sp : SourceStateParams (selecting tc written (.window "len"))) (bound : List (String × Owned)) :
+    ¬ StateReading entrySource secondCaseParams sp bound := by
+  intro reading
+  obtain ⟨t, _, h⟩ := selects_of_reading reading (name := "size") (x := "v")
+    (r := { path := [], selection := .window "len" }) (by decide +kernel) (.inr (List.mem_singleton.mpr rfl))
+  obtain ⟨_, part, _, _, _, _, named, _⟩ := (h t rfl).1
+  have none_ : (none : Option WinPart) = some part := named
+  exact absurd none_ (by simp)
+
 /-- The lines of a program whose function takes a reference to a run. -/
 def runLines : List String := [
   "fn first(xs: &[u64]) -> r: u64 pure {",

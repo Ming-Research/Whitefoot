@@ -248,9 +248,11 @@ import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
 import Whitefoot.StateJudgments
 import Whitefoot.StateTypes
+import Whitefoot.StatePlaces
 import Whitefoot.StateRows
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
+import Whitefoot.StatePlacesProof
 import Whitefoot.StateRowsProof
 import Whitefoot.StateReadingProof
 import Whitefoot.SecondCaseBodies
