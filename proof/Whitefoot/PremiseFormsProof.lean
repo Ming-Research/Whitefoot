@@ -108,9 +108,10 @@ theorem accessCovered_of_accessCoveredB {S : SitesOf Q} {m : Machine P} {y : Str
 
 theorem coveredIn_of_coveredInB {S : SitesOf Q} {m : Machine P} (h : coveredInB S m = true) :
     CoveredIn S.view S.denotes m := by
-  intro i e a y k he hk hrel hmem hpre
+  intro i e a y k he hk hrel hmem htaken hpre
   unfold coveredInB at h
-  have hm : memberCoveredB S m y k = true := List.all_eq_true.mp h (y, k) hmem
+  have hm : memberCoveredB S m y k = true := by
+    simpa [htaken] using List.all_eq_true.mp h (y, k) hmem
   unfold memberCoveredB at hm
   have hz : (e, i) ∈ m.trace.toList.zipIdx :=
     mem_zipIdx_zero (by rw [Array.getElem?_toList]; exact he)
@@ -725,11 +726,15 @@ steps as `env` does with every order open, a final machine that passes
 theorem finals_of_doneOrInnerStepB {c : C} {e env : Env} {m : Machine P}
     (h : doneOrInnerStepB c e.unordered m = true) (hno : NoExhaustion env)
     (hstep : ∀ s, stepStrand c env.unordered m s = stepStrand c e.unordered m s) (hf : Final c env m) :
-    MembersComplete m ∧ MembersReturned m := by
+    MembersComplete m ∧ MembersReturned m ∧
+      ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
+        ∀ st ∈ m.strands, st.mode.joins y = false := by
   unfold doneOrInnerStepB at h
   simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ⟨hc, hr⟩ | hin
-  · exact ⟨membersComplete_of_test hc, membersReturned_of_test hr⟩
+  rcases h with ⟨⟨hc, hr⟩, hj⟩ | hin
+  · refine ⟨membersComplete_of_test hc, membersReturned_of_test hr, fun y k hmem hk st hst => ?_⟩
+    have hx := List.all_eq_true.mp (List.all_eq_true.mp hj st hst) (y, k) hmem
+    simpa [hk] using hx
   · exfalso
     unfold innerStepB at hin
     obtain ⟨st, _, hst⟩ := List.any_eq_true.mp hin

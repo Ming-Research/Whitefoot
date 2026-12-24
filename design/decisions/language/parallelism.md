@@ -14,9 +14,10 @@ The draft judges two accesses disjoint under the facts before the first member a
 - rejected: an agent proposed using the branch conditions only for loops that carry `apart`; the overseer rejected it for the owner, because the same loop would be proved with `apart` and not run in parallel without it, two judgments of one thing.
 
 ### decision nested-layers-share-no-earlier-fact
-Under the draft, nested members overlap together only where nothing they rest on is a fact of a member before one of them, and the new checker keeps the outer loop's permission where they do not.
-- rejected: an agent proposed keeping the inner loop's permission; the owner rejected it, because an outer loop written with `apart` would then not run in parallel, and each of its iterations would hand out the inner loop's work again, which usually costs more.
-- rejected: an agent proposed that an outer loop's permission and `apart` never use an inner loop's invariant; the owner rejected it, because an `apart` left unproved rejects the program, so programs that are safe with only the outer loop in parallel would not compile.
+Overlapped layers that lie in one another rest on no fact an earlier member of any of them establishes, and where two cannot both overlap the outer one does.
+- rejected: an agent proposed keeping the inner layer's permission in such a conflict; the owner rejected it, because the outer loop would then not run in parallel, and the inner work would be handed out again in each of its iterations.
+- rejected: an agent proposed that an outer certificate never use a fact of a layer inside it; the owner rejected it, because it refuses programs that are correct in source order.
+- replaced: Denying a loop whose invariant separates two overlapped statements of its body was on main; the owner changed it, because the outer loop would then not run in parallel, and the inner work would be handed out again in each of its iterations.
 
 ### decision a-reference-variable-is-a-root-in-overlap
 In the draft's overlap judgment a reference variable is a root of its own: rebinding it writes it, and every use of its name reads it.

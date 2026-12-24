@@ -43,6 +43,9 @@ pub enum IrInvariant {
     /// An instruction kind, type form or table the function's phase does not
     /// admit.
     Phase,
+    /// A body uses a reference parameter that no entry of its function's
+    /// declared effects names.
+    UnnamedParameter,
 }
 
 /// Where a function broke an invariant.
@@ -186,6 +189,30 @@ pub(crate) fn validate_rewritten(function: &IrFunction) -> Result<(), IrViolatio
     dominance(function, &definitions)
 }
 
+/// [`IrInvariant::UnnamedParameter`]: no instruction, jump, return or work
+/// estimate names a reference parameter the declared effects leave out. A
+/// caller passes no storage for such a parameter
+/// ([`super::IrOperation::UnusedReference`]), so a use of one would read
+/// through that. It holds once the addresses nothing uses are removed.
+pub(crate) fn validate_unnamed_parameters(function: &IrFunction) -> Result<(), IrViolation> {
+    let unnamed = &function.unnamed_reference_parameters;
+    if unnamed.is_empty() {
+        return Ok(());
+    }
+    for (index, block) in function.blocks.iter().enumerate() {
+        let used = block
+            .instructions
+            .iter()
+            .flat_map(super::number::instruction_uses)
+            .chain(block.terminator.operands())
+            .find(|value| unnamed.contains(value));
+        if used.is_some() {
+            return Err(violation(IrInvariant::UnnamedParameter, Some(index), used));
+        }
+    }
+    Ok(())
+}
+
 /// [`IrInvariant::Origins`] of the run phase: each block's sources, if it
 /// has any, are one for each instruction, and each names a source node.
 fn sources(function: &IrFunction) -> Result<(), IrViolation> {
@@ -265,6 +292,7 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
             && function.whole_read_reference_parameters.is_empty()
             && function.whole_write_reference_parameters.is_empty()
             && function.box_keeping_reference_parameters.is_empty()
+            && function.unnamed_reference_parameters.is_empty()
             && function.source_signature.is_none()
             && function.source_calls.is_empty()
             && function.lock_ledger.is_empty()
