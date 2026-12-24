@@ -32,6 +32,28 @@ fn peek(counter: &u64) -> result: u64 pure {
 }
 ```
 
+## 结果的名字不能和参数、定义、别的结果相同
+
+结果的名字只给契约用。契约里一个名字只能指一样东西，所以结果不能和参数、契约里的 `define` 或同一个函数的另一个结果同名，也不能和这里看得见的常量同名，有没有 `ensures` 都一样。函数体看不见结果的名字，所以函数体里的 `let` 可以再用它。
+
+能过：
+
+```whitefoot
+fn split(total: u64) -> (half: u64, rest: u64) pure {
+  let half = total / 2_u64;
+  let rest = total % 2_u64;
+  return half, rest;
+}
+```
+
+被拒：结果和参数都叫 `total`，契约里也没有 `ensures`。
+
+```whitefoot reject FN-9
+fn keep(total: u64) -> total: u64 pure {
+  return total;
+}
+```
+
 ## 行里先写全部的读，再写全部的写，一条不能被另一条盖住
 
 `writes(p.x)` 已经包括对 `p.x` 的读，旁边再写 `reads(p.x)` 就是把一件事说两遍。同一件事只有一种写法，所以被盖住的条目要删掉。
