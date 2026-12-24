@@ -1,5 +1,6 @@
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.ContextParts
 
 /-!
 # The launches of a source's code
@@ -8,7 +9,9 @@ What the rows of a source's code with sites (`SiteCode`) give the statements
 about its launches. Only the row of a site launches one, and it reads no
 store (`siteCode_sitesAnyStore`), so a site has the view of its place at every
 machine from the one a frame stands at it. No row makes a self-tail transfer,
-so no member's first frame does (`siteCode_noTail`).
+so no member's first frame does (`siteCode_noTail`). Where a reader's sites
+are of call statements and its views have their members, each launch fits its
+view (`siteCode_launchesFit`).
 -/
 
 namespace Kernel
@@ -92,7 +95,8 @@ theorem SiteCode.launch_row {c : SiteCode} {r : StrandReach} {pt : SourcePt} {ac
       (Code.rowAt c pt act : Row SourcePt) = .finish (.overlap members cells next) := by
   rcases c.rowAt_straight pt act with straight | ⟨s, site, caller, phase, row⟩
   · exact (own_execRow_finishes r straight h).elim
-  · rcases siteRow_launches c.base.params c.base.source s act with ⟨why, stop⟩ | ⟨f, ms, next', fn, entries, launch⟩
+  · rcases siteRow_launches c.base.params c.base.source s act with
+      ⟨why, stop⟩ | ⟨f, ms, next', fn, entries, launch⟩
     · rw [row, stop] at h
       cases h
     · rw [row, launch] at h
@@ -129,8 +133,57 @@ theorem siteCode_noTail (c : SiteCode) (pt : SourcePt) (act : ActId) : (Code.row
       exact rfl
 
 /-- A member's first frame makes no self-tail transfer, whatever the views. -/
-theorem firstFramesMakeNoTail {Q : Type} (c : SiteCode) (V : Views Q) (env : Env) (m : Machine SourcePt) :
-    FirstFrameTailsIn c V env m :=
-  FirstFrameTailsIn.of_noTail fun pt act => siteCode_noTail c pt act
+theorem firstFramesMakeNoTail {Q : Type} (c : SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
+    FirstFramesMakeNoTail c env views :=
+  fun _ _ _ _ _ _ => FirstFrameTailsIn.of_noTail fun pt act => siteCode_noTail c pt act
+
+private theorem mapM_ok_length {A B E : Type} {f : A → Except E B} :
+    ∀ {l : List A} {ys : List B}, l.mapM f = .ok ys → ys.length = l.length
+  | [], ys, h => by
+    simp only [List.mapM_nil] at h
+    cases h
+    rfl
+  | x :: l, ys, h => by
+    simp only [List.mapM_cons] at h
+    cases first : f x with
+    | error e =>
+      rw [first] at h
+      cases h
+    | ok y =>
+      cases more : l.mapM f with
+      | error e =>
+        rw [first, more] at h
+        cases h
+      | ok zs =>
+        rw [first, more] at h
+        cases h
+        rw [List.length_cons, List.length_cons, mapM_ok_length more]
+
+/-- Each launch of a source's code fits the view of the place it is made
+from, where the reader's sites are of call statements and its views have their
+members. -/
+theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} (formed : SitesFormed c) (read : ViewsHaveTheirMembers c J views)
+    (den : Machine SourcePt → Frame SourcePt → Nat → Q → Place → Prop) :
+    LaunchesFitTheirViews c env J views den := by
+  intro _ m _ _ _ _ m₀ st f callers s' accs members cells next passed there mode pending frames row
+  obtain ⟨start, rest⟩ := passed
+  have site : AtSite c m₀ st f members cells next :=
+    ⟨strand?_of_nodup (OwnStep.strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
+  obtain ⟨s, _, here, caller, phase, _, entries, none, _⟩ := SiteCode.launch_row row
+  subst none
+  rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore c) views start rest site]
+  obtain ⟨⟨ms, view, length⟩, plain⟩ := read f.point s here caller phase
+  have two := (formed s (List.mem_of_find?_eq_some here)).1
+  have count : members.length = s.count := by
+    rw [mapM_ok_length entries]
+    simp [SourceSite.positions]
+  refine ⟨?_, fun i => ?_, fun i cl h => ?_⟩
+  · have more : s.count ≠ 1 := by omega
+    rw [view]
+    simp [SiteView.fitsLaunch, length, count, more]
+  · rw [plain i]
+    simp
+  · simp at h
 
 end Kernel

@@ -232,6 +232,7 @@ import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.LaunchViews
+import Whitefoot.ContextParts
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
@@ -384,6 +385,7 @@ import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
+import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
 import Whitefoot.ConcurrencyProof.StepSquare

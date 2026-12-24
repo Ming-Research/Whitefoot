@@ -3,6 +3,7 @@ import Whitefoot.SafetyMachine
 import Whitefoot.StateProof.Described
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.SourceLaunches
 import Whitefoot.ConcurrencyProof.MembersNeverWait
 
 /-!
@@ -51,10 +52,20 @@ def ChaptersGiveSafety : Prop :=
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
 
+/-- Every machine one step from one whose trace has no race is faithful to
+the views read at its launches. -/
+theorem ContextPremises.faithful (h : ContextPremises w src env) :
+    AfterRaceFree (R.code src) env fun m =>
+      StepsFaithful (R.code src) env (R.judges src) (viewsAt (R.code src) (R.views src) m)
+        (denotesAt (R.code src) env w.denotes m) m :=
+  .of_parts h.covered (siteCode_launchesFit h.sites h.views w.denotes) h.waits h.places h.counted
+    (firstFramesMakeNoTail _ _ _)
+
 /-- No execution has a race, by induction on its steps: the start's trace is
 empty, and a step from a machine with no race is faithful, so chapter 12's
 statement gives the next machine none. -/
-theorem racesExcluded (races : ChapterTwelveRaceFree) (choice : PermittedChoice (R.judges src) (R.views src) env)
+theorem racesExcluded (races : ChapterTwelveRaceFree)
+    (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (h : ContextPremises w src env) : RaceFreeRuns (R.code src) env := by
   have along : ∀ m n : Machine SourcePt, Reaches (R.code src) env m n →
       Reaches (R.code src) env (Machine.start (R.code src)) m → ¬ Race m.trace → ¬ Race n.trace := by
@@ -64,8 +75,10 @@ theorem racesExcluded (races : ChapterTwelveRaceFree) (choice : PermittedChoice 
     | step m m' n s hs _ ih =>
       intro start free
       have next := start.tail hs
-      exact ih next (races SiteCode SourcePt R.OverlapPlace (R.code src) env (R.judges src) (R.views src) w.denotes
-        m' h.separation choice (siteCode_startArgsAreValues _) next (h.faithful m m' s start free hs))
+      exact ih next (races SiteCode SourcePt R.OverlapPlace (R.code src) env (R.judges src)
+        (viewsAt (R.code src) (R.views src) m') (denotesAt (R.code src) env w.denotes m') m'
+        (h.separation m m' s start free hs) (LaunchViews.permittedChoice_viewsAt choice next)
+        (siteCode_startArgsAreValues _) next (h.faithful m m' s start free hs))
   intro m reach
   refine along _ m reach (.refl _) ?_
   intro race
@@ -104,7 +117,8 @@ theorem lastStep {C P : Type} [Code C P] {c : C} {env : Env} {a m : Machine P} (
 /-- No strand is stuck for a reason of chapter 12's: only a member whose next
 step waits would be, and `membersNeverWait` excludes it, the start having no
 member and every later machine being faithful. -/
-theorem contextStopsExcluded (choice : PermittedChoice (R.judges src) (R.views src) env)
+theorem contextStopsExcluded
+    (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (h : ContextPremises w src env) (free : RaceFreeRuns (R.code src) env) :
     StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
@@ -117,14 +131,15 @@ theorem contextStopsExcluded (choice : PermittedChoice (R.judges src) (R.views s
     have no : false = true := member
     cases no
   · have faithful := h.faithful x m from_ before (free x before) last
-    exact membersNeverWait SiteCode SourcePt R.OverlapPlace (R.code src) env (R.judges src) (R.views src)
-      w.denotes m choice reach faithful.sites faithful.stayLocal s waits
+    exact membersNeverWait SiteCode SourcePt R.OverlapPlace (R.code src) env (R.judges src)
+      (viewsAt (R.code src) (R.views src) m) (denotesAt (R.code src) env w.denotes m) m
+      (LaunchViews.permittedChoice_viewsAt choice reach) reach faithful.sites faithful.stayLocal s waits
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
     (covered : StepStaysCovered) (accepts : R.Accepts src)
     (supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
-    (choice : PermittedChoice (R.judges src) (R.views src) env)
+    (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (h : ChapterPremises w src env) (free : RaceFreeRuns (R.code src) env) :
     ∀ m : Machine SourcePt, Reaches (R.code src) env (Machine.start (R.code src)) m →
       ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why) := by

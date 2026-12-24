@@ -103,7 +103,7 @@ def reader (c : SourceCodeK) : Reader where
   typing _ := firstCaseTyping
   OverlapPlace := SitePlace
   judges _ := SiteCode.judges ⟨c, []⟩
-  views _ := SiteCode.views ⟨c, []⟩
+  views _ _ := .run []
   certified _ := []
   setting _ := firstCaseStateSetting
   stateParams _ := stateParamsOf c.params c.source
@@ -250,7 +250,7 @@ theorem trusted {c : SourceCodeK} (takes : entryTakesNothing c = true) :
     intro m₀ m s₀ s st₀ st f₀ f fn sig ty written _ entry
     cases entry
   choice := by
-    intro o n taken
+    intro _ _ _ _ _ _ _ _ taken
     cases taken
 
 /-! ## A reader that accepts too much -/
