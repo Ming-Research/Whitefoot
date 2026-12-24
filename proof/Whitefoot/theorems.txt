@@ -1201,7 +1201,7 @@ SerialPending L12 open
 # ConcurrencyProof/SerialLaunch.lean
 SerialLaunch L12 open
 # ConcurrencyProof/SerialJoin.lean
-SerialJoin L12 open
+SerialJoin L12 proved serialJoin
 # ConcurrencyProof/SerialOthers.lean
 SerialOthers L12 open
 # ConcurrencyProof/SerialBack.lean

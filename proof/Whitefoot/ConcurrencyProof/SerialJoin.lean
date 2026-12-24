@@ -1,14 +1,4 @@
-import Whitefoot.ConcurrencyProof.SerialLevels
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.StepCounts
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.MemberLineage.Paths
-import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-import Whitefoot.ConcurrencyProof.MemberLineage.Controls
+import Whitefoot.ConcurrencyProof.SerialLower
 
 /-!
 # Joins between two adjacent levels
@@ -18,6 +8,13 @@ that the level below executes in order that level takes no step: the join
 reduces the copies `LevelSite.lower` has already reduced and drops the
 activations it has already dropped. Every other join is a step of both. The
 strand below tells the two apart: it waits at the join too or it does not.
+
+A strand that waits at a join and has not completed is under no member of an
+open site (`apart_members`), since such a member overlaps nothing inside. So it
+is an open site's starter or outside every open site. The starter's join, once
+its members completed, is the site put back (`join_closes`): it leaves the list
+of open sites, and `outsideKeepsOpen` keeps the others. A join outside every
+open site is a step below too (`outsideStepLowers`).
 -/
 
 namespace Kernel
@@ -56,363 +53,11 @@ def SerialJoin : Prop :=
       ¬ AfterIncomplete m (m.originOf s) ∧
         ∃ m', stepAt c (env.below L) m (.strand s) = some m' ∧ LevelRelated c env T L m' n'
 
-/-! ## The strand that waits at a join
-
-These hold under one environment, whatever its choice, at a machine an
-execution that has not ended reaches. -/
-
 namespace SerialJoins
 
-open Strands (setL strandAt)
-
-section own
-variable {C P : Type} [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
-  {x X : Strand P}
-
-/-- What a step of a strand with record `x` at `u` was, where it leaves the
-strand the record `X`, waiting at a join: a step it owed, or a join row,
-which reduces no cell, or a site whose permission is taken. -/
-def Entered (c : C) (env : Env) (u : Machine P) (x X : Strand P) : Prop :=
-  ∀ ids cells next, X.mode = .joining ids cells next →
-    (x.pending ≠ [] ∧ X.mode = x.mode) ∨
-    (x.mode = .run ∧ x.pending = [] ∧ X.pending = [] ∧ X.origin = x.origin ∧
-      ∃ f fs store evs ctl, x.frames = f :: fs ∧
-        execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl ∧
-        ((cells = [] ∧ ctl.waits = true) ∨
-          ∃ entries, ctl = .overlap entries cells next ∧
-            env.overlap f.origin (u.counts f.origin).sites = true ∧ X.frames = x.frames ∧
-            X.reach = x.reach))
-
-/-- A strand's own step keeps the binding its result goes to, and leaves it
-at a join only as `Entered` says. -/
-theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x)
-    (now : u'.strand? s = some X) : X.resultTo = x.resultTo ∧ Entered c env u x X := by
-  have hid : x.id = s := ReplaySteps.foundId look
-  obtain ⟨m₂, e, raw⟩ := stepBy_next step
-  have done := ReplaySteps.commitOf step raw
-  have now' : m₂.strand? s = some X := by
-    rw [done] at now
-    exact now
-  obtain ⟨hend, ⟨x', look', active'⟩, room⟩ := stepStrand_next_shape raw
-  have active : x.completed = false := by
-    rw [← Option.some.inj (look'.symm.trans look)]
-    exact active'
-  have sets : ∀ (L : List (Strand P)) (Y : Strand P), m₂.strands = setL L Y → strandAt L s = some x →
-      Y.id = s → X = Y := by
-    intro L Y hs hL hY
-    have h : strandAt m₂.strands s = some Y := by
-      rw [hs]
-      exact Strands.strandAt_setL_self hL (hid.trans hY.symm)
-    exact Option.some.inj (now'.symm.trans h)
-  have quiet : ∀ (L : List (Strand P)) (Y : Strand P), m₂.strands = setL L Y → strandAt L s = some x →
-      Y.id = s → Y.resultTo = x.resultTo → (∀ i d p, Y.mode ≠ .joining i d p) →
-      X.resultTo = x.resultTo ∧ Entered c env u x X := by
-    intro L Y hs hL hY hr hm
-    rw [sets L Y hs hL hY]
-    exact ⟨hr, fun i d p h => absurd h (hm i d p)⟩
-  have goes : ∀ (st : Strand P) (p : P), (st.goto p).resultTo = st.resultTo := by
-    intro st p
-    unfold Strand.goto
-    split <;> rfl
-  cases hp : x.pending with
-  | cons p rest =>
-    rw [stepStrand_pending hend look active room hp] at raw
-    have owed : p :: rest ≠ [] := by simp
-    rcases ReplaySteps.pending_strands raw with ⟨pend, _, _, hs⟩ | ⟨act, _, hs⟩
-    · have h := sets _ _ hs look hid
-      exact ⟨(congrArg Strand.resultTo h :), fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, (congrArg Strand.mode h :)⟩⟩
-    · have h := sets _ _ hs look hid
-      exact ⟨(congrArg Strand.resultTo h :), fun _ _ _ _ => .inl ⟨by rw [hp]; exact owed, (congrArg Strand.mode h :)⟩⟩
-  | nil =>
-    cases hm : x.mode with
-    | joining ids cells next =>
-      exact quiet _ _ (ReplaySteps.joining_strands hend look active room hp hm raw) look
-        ((StepWalk.goto_id _ _).trans hid) (goes _ _)
-        (fun _ _ _ => by rw [HeldLive.goto_mode]; simp)
-    | host k dest writes next produced =>
-      exact quiet _ _ (ReplaySteps.resume_strands hend look active room hp hm raw) look
-        ((StepWalk.goto_id _ _).trans hid) (goes _ _)
-        (fun _ _ _ => by rw [HeldLive.goto_mode]; simp)
-    | atomic o hd seen next =>
-      simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
-      simp only [atomicStep] at raw
-      split at raw
-      · split at raw
-        · cases raw
-          exact quiet _ _ (Strands.setStrand_strands _ _) (by rw [Machine.emit_strands]; exact look) hid rfl
-            (fun _ _ _ => by simp)
-        · cases raw
-      · split at raw
-        · cases raw
-        · split at raw
-          · cases raw
-          · cases raw
-            exact quiet _ _ (Strands.setStrand_strands _ _) (by rw [Machine.emit_strands]; exact look)
-              ((StepWalk.goto_id _ _).trans hid) (goes _ _)
-              (fun _ _ _ => by rw [HeldLive.goto_mode]; simp)
-          · split at raw
-            · cases raw
-              exact quiet _ _ (Strands.setStrand_strands _ _) look hid rfl (fun _ _ _ => by simp)
-            · cases raw
-    | run =>
-      have still : ∀ i d p, x.mode ≠ .joining i d p := fun _ _ _ => by rw [hm]; simp
-      rw [stepStrand_row hend look active room hp hm] at raw
-      unfold rowStep at raw
-      split at raw
-      · cases raw
-      · rename_i f fs frames'
-        have frames : x.frames = f :: fs := frames'
-        split at raw
-        · cases raw
-        · rename_i store evs ctl row
-          have origin : x.origin = f.origin := by simp only [Strand.origin, frames]
-          obtain ⟨M, accs, eff, hMs, hMc, raw⟩ : ∃ (M : Machine P) (accs : List Access)
-              (eff : List Effect), M.strands = u.strands ∧ (∀ o, M.counts o = u.counts o) ∧
-              applyControl env M { x with steps := x.steps + 1 } f fs ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
-              fun o => by (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl, raw⟩
-          have here : strandAt M.strands s = some x := by
-            rw [hMs]
-            exact look
-          have stay : m₂.strands = M.strands → X.resultTo = x.resultTo ∧ Entered c env u x X := by
-            intro hs
-            have h : strandAt m₂.strands s = some x := by
-              rw [hs]
-              exact here
-            have eq : X = x := Option.some.inj (now'.symm.trans h)
-            rw [eq]
-            exact ⟨rfl, fun i d p h => absurd h (still i d p)⟩
-          cases ctl with
-          | goto p => exact quiet _ _ (Strands.goto_strands raw) here hid rfl still
-          | call entry args dests resume => exact quiet _ _ (Strands.call_strands raw) here hid rfl still
-          | ret results =>
-            rcases Strands.ret_strands raw with hs | ⟨_, _, _, hs⟩ | ⟨_, _, _, hs⟩ | ⟨_, _, _, hs⟩
-            · exact stay hs
-            · exact quiet _ _ hs here hid rfl still
-            · exact quiet _ _ hs here hid rfl still
-            · exact quiet _ _ hs here hid rfl still
-          | tail entry args rel => exact quiet _ _ (ReplaySteps.tail_strands raw) here hid rfl still
-          | start entry args dest p walk =>
-            obtain ⟨S, hs, _⟩ := Strands.start_strands raw
-            exact quiet _ _ hs (Strands.strandAt_append_some here) hid rfl still
-          | join p =>
-            have h := sets _ _ (Strands.join_strands raw) here hid
-            refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
-            rw [h] at mode
-            obtain ⟨_, none, _⟩ := Mode.joining.inj mode
-            exact ⟨hm, hp, (congrArg Strand.pending h).trans hp,
-              (congrArg Strand.origin h).trans origin.symm, f, fs, store, evs, _, frames, row,
-              .inl ⟨none.symm, rfl⟩⟩
-          | joinOne dest p =>
-            obtain ⟨i, y, _, _, _, hs⟩ := Strands.joinOne_strands raw
-            have h := sets _ _ hs here hid
-            refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
-            rw [h] at mode
-            obtain ⟨_, none, _⟩ := Mode.joining.inj mode
-            exact ⟨hm, hp, (congrArg Strand.pending h).trans hp,
-              (congrArg Strand.origin h).trans origin.symm, f, fs, store, evs, _, frames, row,
-              .inl ⟨none.symm, rfl⟩⟩
-          | overlap entries cs p =>
-            by_cases chosen : env.overlap f.origin (M.counts f.origin).sites = true
-            · simp only [applyControl] at raw
-              split at raw
-              · cases raw
-                have h := sets _ _ (Strands.setStrand_strands _ _)
-                  (HeldLive.launch_keeps _ _ _ _ _ _ _ _ (by
-                    unfold Machine.strand?
-                    rw [Strands.setCounts_strands]
-                    exact here)) hid
-                refine ⟨(congrArg Strand.resultTo h :), fun ids cells next mode => .inr ?_⟩
-                rw [h] at mode
-                obtain ⟨_, sameCells, sameNext⟩ := Mode.joining.inj mode
-                subst sameCells sameNext
-                exact ⟨hm, hp, (congrArg Strand.pending h).trans hp, (congrArg Strand.origin h :), f, fs,
-                  store, evs, _, frames, row, .inr ⟨entries, rfl, by rw [← hMc]; exact chosen,
-                    (congrArg Strand.frames h :), (congrArg Strand.reach h :)⟩⟩
-              · contradiction
-            · exact quiet _ _ (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr chosen) raw) here hid rfl still
-          | create kind walk value dest p =>
-            exact quiet _ _ (Strands.ctlCreate_strands raw) here hid rfl still
-          | share o dest p => exact quiet _ _ (Strands.ctlShare_strands raw) here hid rfl still
-          | close handle dest p =>
-            obtain ⟨_, _, _, hs⟩ := ReplaySteps.close_strands raw
-            exact quiet _ _ hs here hid rfl still
-          | scopeExit ends rel p =>
-            exact quiet _ _ (ReplaySteps.scopeExit_exact raw) here hid rfl still
-          | atomicBegin o hd p =>
-            exact quiet _ _ (Strands.ctlAtomicBegin_strands raw).2 here hid rfl (fun _ _ _ => by simp)
-          | atomicEnd p =>
-            obtain ⟨_, _, _, hs⟩ := ReplaySteps.atomicEnd_pend raw
-            exact quiet _ _ hs here hid rfl still
-          | host fn args waits dest writes p =>
-            cases hw : waits
-            · exact quiet _ _ (ReplaySteps.hostNow_strands hw raw) here hid rfl still
-            · subst hw
-              simp only [applyControl, ↓reduceIte] at raw
-              split at raw
-              · cases raw
-              · cases raw
-                exact quiet _ _ (Strands.setStrand_strands _ _)
-                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid rfl
-                  (fun _ _ _ => by simp)
-          | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid rfl still
-          | endExecution fn args status =>
-            apply stay
-            simp only [applyControl] at raw
-            split at raw
-            · cases raw
-            · cases raw
-              simp only [Strands.setCounts_strands, Machine.emit_strands]
-
-/-- The host's production leaves its strand at the host call, and keeps the
-binding its result goes to. -/
-theorem produced (step : stepAt c env u (.host s) = some u') (look : u.strand? s = some x)
-    (now : u'.strand? s = some X) :
-    X.resultTo = x.resultTo ∧ ∀ ids cells next, X.mode ≠ .joining ids cells next := by
-  simp only [stepAt] at step
-  split at step <;> try contradiction
-  unfold produceStep at step
-  split at step <;> try contradiction
-  rename_i a found
-  have same := Option.some.inj (found.symm.trans look)
-  subst same
-  split at step <;> try contradiction
-  rename_i k dest writes pt mode
-  split at step <;> try contradiction
-  dsimp only at step
-  split at step <;> try contradiction
-  rename_i b made
-  unfold produce at made
-  generalize hpairs : writePairs _ _ _ _ = result at made
-  cases result with
-  | error => contradiction
-  | ok w =>
-    change (Except.ok (w.markHost u.trace.size) : Except String (Machine P)) = .ok b at made
-    cases made
-    cases step
-    have strands : (w.markHost u.trace.size).strands = u.strands := by
-      show w.strands = u.strands
-      rw [writePairs_strands hpairs, Machine.emit_strands]
-    let Y : Strand P := { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) }
-    have h : ((w.markHost u.trace.size).setStrand Y).strand? s = some Y :=
-      ReplaySteps.found (m := w.markHost u.trace.size) (old := a) (by
-        unfold Machine.strand?
-        rw [strands]
-        exact look) (ReplaySteps.foundId look :) (Strands.setStrand_strands _ _)
-    have eq : X = Y := Option.some.inj (now.symm.trans h)
-    rw [eq]
-    exact ⟨rfl, fun _ _ _ => by simp [Y]⟩
-
-end own
-
-section
+section taken
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {a m n last : Machine P} {s : StrandId} {st : Strand P}
-
-theorem preserves (facts : MemberFacts c env J V den T last) (unended : last.ended = none) :
-    Lineage.Preserves c env last := by
-  apply Lineage.preservesOfRows facts.faithful.stayLocal unended
-  intro u v t turn mode pending run
-  exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
-    (Lineage.controls c env unended) mode pending run
-
-/-- An invariant of the machines an execution passes through on its way to
-`last`. -/
-theorem along {I : Machine P → Prop}
-    (step : ∀ m m' src, Reaches c env (Machine.start c) m → stepAt c env m src = some m' →
-      Reaches c env m' last → I m → I m') (path : Reaches c env a n) :
-    Reaches c env (Machine.start c) a → I a → Reaches c env n last → I n := by
-  induction path with
-  | refl => exact fun _ h _ => h
-  | step m m' m'' src first rest ih =>
-    exact fun before h after =>
-      ih (before.tail first) (step m m' src before first (Lineage.append rest after) h) after
-
-theorem start_strand (look : (Machine.start c : Machine P).strand? s = some st) :
-    st.mode = .run ∧ st.resultTo = none := by
-  have mem := List.mem_of_find?_eq_some look
-  rw [List.mem_singleton.mp mem]
-  exact ⟨rfl, rfl⟩
-
-/-- A record of a machine after a step is the one before it, of the strand
-the step concerns, or of a strand that begins running. -/
-theorem records (reach : Reaches c env (Machine.start c) m) {src : StepSource}
-    (step : stepAt c env m src = some n) (look : n.strand? s = some st) :
-    m.strand? s = some st ∨
-      (∃ x, src = .strand s ∧ m.strand? s = some x ∧ st.resultTo = x.resultTo ∧ Entered c env m x st) ∨
-      (∃ x, m.strand? s = some x ∧ st.resultTo = x.resultTo ∧
-        ∀ ids cells next, st.mode ≠ .joining ids cells next) ∨
-      (st.mode = .run ∧ m.strand? s = none) := by
-  have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
-  rcases StrandOrigins.moved inv (StrandOrigins.everyone reach) step with eq | ⟨x, y, look', moves⟩
-  · subst eq
-    exact .inl ((StrandOrigins.strand?_same (HeldLive.terminateStrands step) s).symm.trans look)
-  by_cases same : s = src.concerns
-  · subst same
-    cases src with
-    | strand t =>
-      obtain ⟨keeps, entered⟩ := own step look' look
-      exact .inr (.inl ⟨x, rfl, look', keeps, entered⟩)
-    | host t =>
-      obtain ⟨keeps, leaves⟩ := produced step look' look
-      exact .inr (.inr (.inl ⟨x, look', keeps, leaves⟩))
-    | terminate => exact .inl ((StrandOrigins.strand?_same (HeldLive.terminateStrands step) _).symm.trans look)
-  · rcases moves.others s st same look with old | ⟨begun, j, le, eq⟩
-    · exact .inl old
-    · refine .inr (.inr (.inr ⟨begun.mode, ?_⟩))
-      cases before : m.strand? s with
-      | none => rfl
-      | some z =>
-        have lt := inv.ids z (List.mem_of_find?_eq_some before) (m.originOf src.concerns) j (by
-          rw [ReplaySteps.foundId before, eq]
-          exact List.prefix_refl _)
-        omega
-
-/-- Where a strand that waits at a join came from: it is a context that
-joins contexts, and reduces no cell, or it reached a site whose permission is
-taken, with the frames and the reach it still has. It owes no step. -/
-def Source (c : C) (env : Env) (last : Machine P) (st : Strand P) : Prop :=
-  ∀ ids cells next, st.mode = .joining ids cells next → st.pending = [] ∧
-    ((cells = [] ∧ st.member = false) ∨
-      ∃ b : MemberSite P, b.Occurs c env last ∧ b.starter.id = st.id ∧ b.cells = cells ∧ b.next = next ∧
-        st.frames = b.starter.frames ∧ st.reach = b.starter.reach)
-
-theorem source (facts : MemberFacts c env J V den T n) (unended : n.ended = none) :
-    ∀ s st, n.strand? s = some st → Source c env n st := by
-  have steps := preserves facts unended
-  refine along (last := n) (I := fun m => ∀ s st, m.strand? s = some st → Source c env n st) ?_
-    facts.reached (.refl _) ?_ (.refl _)
-  · intro m m' src before step after old s st look
-    have state := steps.state ⟨before, .step _ _ _ src step after⟩
-    have advance := steps m m' src before step after state
-    rcases records before step look with same | ⟨x, eq, here, _, entered⟩ | ⟨_, _, _, never⟩ | ⟨run, _⟩
-    · exact old s st same
-    · subst eq
-      intro ids cells next mode
-      rcases entered ids cells next mode with ⟨owes, kept⟩ | ⟨run, idle, empty, _, f, fs, store, evs, ctl, frames, row, how⟩
-      · exact absurd (old s x here ids cells next (kept.symm.trans mode)).1 owes
-      · refine ⟨empty, ?_⟩
-        have hid : x.id = s := ReplaySteps.foundId here
-        have self : m.strand? x.id = some x := Lineage.lookupSelf here
-        obtain ⟨v, hv, keep⟩ := advance.strand s x here
-        have eq : v = st := Option.some.inj (hv.symm.trans look)
-        subst eq
-        rcases how with ⟨none, waits⟩ | ⟨entries, over, chosen, sameFrames, sameReach⟩
-        · obtain ⟨z, hz, live, _⟩ := advance.stepping
-          have eq : z = x := Option.some.inj (hz.symm.trans here)
-          subst eq
-          exact .inl ⟨none, keep.member.trans (state.contextOfWait self live
-            ⟨before, .step _ _ _ (.strand s) step after⟩ facts.faithful.sites facts.permitted run idle frames row waits)⟩
-        · subst over
-          refine .inr ⟨⟨m, x, f, entries, cells, next, store, m'⟩, ?_, keep.id.symm, rfl, rfl, sameFrames, sameReach⟩
-          exact ⟨before, self, run, idle, ⟨fs, frames⟩, ⟨evs, row⟩, chosen, by rw [hid]; exact step, after⟩
-    · exact fun ids cells next mode => absurd mode (never ids cells next)
-    · intro ids cells next mode
-      rw [run] at mode
-      cases mode
-  · intro s st look ids cells next mode
-    rw [(start_strand look).1] at mode
-    cases mode
+  {T : Place → Owned → Prop} {a m n : Machine P} {s : StrandId} {st : Strand P}
 
 /-- A member of a taken site has no binding its result goes to, so its join
 writes no result. -/
@@ -458,138 +103,6 @@ theorem results_none {r : StrandReach} {y : StrandId} : ∀ {ids : List StrandId
       simp only [unread z List.mem_cons_self x look]
       exact rest
 
-/-- A step after which a strand waiting at a join is late in its origin was
-taken where that origin was late: the members the step begins are new
-strands, so none of them is above the origin, and none belongs to a site
-whose starter still waits. -/
-theorem late_before (facts : MemberFacts c env J V den T last) (unended : last.ended = none)
-    {src : StepSource} (before : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
-    (after : Reaches c env n last) (look : m.strand? s = some st) (live : st.completed = false)
-    (late : AfterIncomplete n st.origin) : AfterIncomplete m st.origin := by
-  have steps := preserves facts unended
-  have path : PassesThrough c env last m := ⟨before, .step _ _ _ src step after⟩
-  have here := memberFactsRestrict C P Q c env J V den T last facts m path
-  have there := memberFactsRestrict C P Q c env J V den T last facts n ⟨before.tail step, after⟩
-  have open' := Lineage.openOfReaches after unended
-  have open_ := Lineage.openOfReaches (.step _ _ _ src step after) unended
-  have births := (memberBirths C P Q c env J V den T m n src here there open_ open' step).2.1
-  have state := steps.state path
-  have advance := steps m n src before step after state
-  have state' := advance.state
-  have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
-  have owner := (state.get look).owner
-  obtain ⟨k, ⟨y, pre, mem⟩, taken, z, k', z', mem', taken', origin, site, index, look', live'⟩ := late
-  -- The member above the origin was there before the step.
-  have known : (y, k) ∈ m.members := by
-    refine Classical.byContradiction fun new => ?_
-    have none := (births y k mem new taken).1
-    obtain ⟨w, hw, _⟩ := state'.taken y k ⟨mem, taken⟩
-    rcases StrandOrigins.moved inv (StrandOrigins.everyone before) step with eq | ⟨x, _, hx, moves⟩
-    · subst eq
-      have was := (StrandOrigins.strand?_same (HeldLive.terminateStrands step) y).symm.trans hw
-      rw [none] at was
-      cases was
-    · have ne : y ≠ src.concerns := by
-        intro eq
-        rw [← eq, none] at hx
-        cases hx
-      rcases moves.others y w ne hw with was | ⟨_, j, le, eq⟩
-      · rw [none] at was
-        cases was
-      · have lt := owner.used (m.originOf src.concerns) j (by rw [← eq]; exact pre)
-        omega
-  have present : Lineage.Present m y := by
-    obtain ⟨w, hw, _⟩ := state.taken y k ⟨known, taken⟩
-    exact ⟨w, hw⟩
-  obtain ⟨t, b, parent, ids, ht, unfinished, _, starts, _, wait, _⟩ :=
-    state.ancestor (Lineage.lookupSelf look) live ⟨known, taken⟩ (owner.longest y present pre)
-  -- Its starter still waits after the step, so the site has no new member.
-  have stays : n.strand? parent.id = some parent :=
-    advance.blocked parent wait.atParent wait.pending _ _ _ wait.mode t.id wait.listed
-      ⟨t, Lineage.lookupSelf ht, unfinished⟩
-  have known' : (z, k') ∈ m.members := by
-    refine Classical.byContradiction fun new => ?_
-    have none := (births z k' mem' new taken').1
-    have hz : z'.id = z := Lineage.foundId look'
-    obtain ⟨b', _, starts', _, parent', ids', wait'⟩ :=
-      state'.launch z' (Lineage.lookupSelf look') live' k' ⟨by rw [hz]; exact mem', taken'⟩
-    obtain ⟨_, i, edge⟩ := wait.edge (state.get wait.lookup)
-    obtain ⟨_, i', edge'⟩ := wait'.edge (state'.get wait'.lookup)
-    have at_ : parent.origin = k.origin :=
-      (Lineage.sameEdge (edge.symm.trans ((Lineage.foundId ht).trans starts.2.2.2.2.1))).1
-    have at' : parent'.origin = k'.origin :=
-      (Lineage.sameEdge (edge'.symm.trans starts'.2.2.2.2.1)).1
-    have own' := (state'.get wait'.atParent).owner
-    rw [at', origin, ← at_] at own'
-    have same : parent'.id = parent.id :=
-      own'.unique (state'.get stays).owner ⟨_, wait'.atParent⟩ ⟨_, stays⟩
-    have look2 := wait'.atParent
-    rw [same, stays] at look2
-    have eq := Option.some.inj look2
-    subst eq
-    have lists := (Mode.joining.inj (wait.mode.symm.trans wait'.mode)).1
-    have listed : z ∈ ids := by
-      rw [lists, ← hz]
-      exact wait'.listed
-    obtain ⟨⟨w, hw⟩, _⟩ := ((state.get wait.lookup).joining _ _ _ wait.mode).1 z listed
-    rw [none] at hw
-    cases hw
-  obtain ⟨w, hw, _⟩ := state.taken z k' ⟨known', taken'⟩
-  obtain ⟨v, hv, keep⟩ := advance.strand z w hw
-  have eq : v = z' := Option.some.inj (hv.symm.trans look')
-  subst eq
-  exact ⟨k, ⟨y, pre, known⟩, taken, z, k', w, known', taken', origin, site, index, hw, keep.completed live'⟩
-
-/-- In a serial execution that has not ended, a strand that waits at a join
-executes for no member after one that has not completed: it was not late when
-it reached the join, and no step has made it late since. -/
-theorem joining_not_late (facts : MemberFacts c env J V den T n) (unended : n.ended = none)
-    (path : SerialReaches c env (Machine.start c) n) :
-    ∀ s st ids cells next, n.strand? s = some st → st.completed = false →
-      st.mode = .joining ids cells next → ¬ AfterIncomplete n (n.originOf s) := by
-  have steps := preserves facts unended
-  have main : ∀ a b, SerialReaches c env a b → Reaches c env (Machine.start c) a → Reaches c env b n →
-      (∀ s st ids cells next, a.strand? s = some st → st.completed = false →
-        st.mode = .joining ids cells next → ¬ AfterIncomplete a st.origin) →
-      ∀ s st ids cells next, b.strand? s = some st → st.completed = false →
-        st.mode = .joining ids cells next → ¬ AfterIncomplete b st.origin := by
-    intro a b path
-    induction path with
-    | refl => exact fun _ _ h => h
-    | step m m' m'' src serial first rest ih =>
-      intro before after old
-      have after' := Lineage.append rest.reaches after
-      refine ih (before.tail first) after ?_
-      intro s st ids cells next look live mode late
-      have here := memberFactsRestrict C P Q c env J V den T n facts m ⟨before, .step _ _ _ src first after'⟩
-      have open_ := Lineage.openOfReaches (.step _ _ _ src first after') unended
-      rcases records before first look with same | ⟨x, eq, was, _, entered⟩ | ⟨_, _, _, never⟩ | ⟨run, _⟩
-      · exact old s st ids cells next same live mode
-          (late_before facts unended before first after' same live late)
-      · subst eq
-        rcases entered ids cells next mode with ⟨owes, kept⟩ | ⟨_, _, _, origin, _⟩
-        · exact owes (source here open_ s x was ids cells next (kept.symm.trans mode)).1
-        · obtain ⟨z, hz, unfinished, _⟩ :=
-            (steps m m' (.strand s) before first after'
-              (steps.state ⟨before, .step _ _ _ (.strand s) first after'⟩)).stepping
-          have eq : z = x := Option.some.inj (hz.symm.trans was)
-          subst eq
-          rw [origin] at late
-          have back := late_before facts unended before first after' was unfinished late
-          apply serial
-          show AfterIncomplete m (m.originOf s)
-          rw [show m.originOf s = z.origin by simp [Machine.originOf, was]]
-          exact back
-      · exact never ids cells next mode
-      · rw [run] at mode
-        cases mode
-  intro s st ids cells next look live mode
-  rw [show n.originOf s = st.origin by simp [Machine.originOf, look]]
-  refine main _ _ path (.refl _) (.refl _) ?_ s st ids cells next look live mode
-  intro s st ids cells next look _ mode
-  rw [(start_strand look).1] at mode
-  cases mode
-
 /-- Where the sites of origins of length `L` are the last ones taken, no
 unfinished member of one of them waits at a join. -/
 theorem member_runs {L : Nat} (facts : MemberFacts c (env.below (L + 1)) J V den T n)
@@ -615,380 +128,363 @@ theorem member_runs {L : Nat} (facts : MemberFacts c (env.below (L + 1)) J V den
     simp only [Env.below, Bool.and_eq_true, decide_eq_true_eq] at chosen
     omega
 
-/-- A ready join of members of taken sites whose reductions are defined takes
-a step: they leave no result to write. -/
-theorem ready_steps (facts : MemberFacts c env J V den T n) (unended : n.ended = none)
+/-- What a ready join leaves of `n`: the starter has the record `S`, and the
+store, the trace and the ends of bindings may differ, with `n`'s history. -/
+structure Closed (n v : Machine P) (S : Strand P) : Prop where
+  rest : v = { n with store := v.store, trace := v.trace, endedBindings := v.endedBindings,
+                      strands := (n.setStrand S).strands }
+  history : history v.trace = history n.trace
+
+theorem Closed.of_changed {w : Machine P} {W : Root → Prop} (h : Changed W n w) (acts : List ActId)
+    (S : Strand P) : Closed n ((w.dropActivations acts).setStrand S) S := by
+  refine ⟨?_, h.history⟩
+  have eq := h.rest
+  rw [eq]
+  rfl
+
+theorem commit_none (w : Machine P) : commit w [] = w := rfl
+
+/-- A ready join of members of taken sites whose reductions are defined at `n`
+takes a step, for the members leave no result to write. Its store is that of
+the reductions with the members' activations gone. -/
+theorem ready_step (facts : MemberFacts c env J V den T n) (unended : n.ended = none)
     {ids : List StrandId} {cells : List Cell} {next : P} (look : n.strand? s = some st)
     (live : st.completed = false) (idle : st.pending = []) (mode : st.mode = .joining ids cells next)
     (members : ∀ z ∈ ids, ∃ k, Lineage.Taken n z k) (done : waitingAtJoin n ids = none)
-    {r : Machine P} (reduced : reduceCells (n.emit s (ids.map EvKind.join)) s st.reach
-      (ids.map fun i => (i, 0)) 0 cells = .ok r) :
-    stepAt c env n (.strand s) = some (commit
-      (((r.emit s ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd r))).dropActivations
-        (ids.map fun i => (i, 0))).setStrand
-          (Strand.goto { st with steps := st.steps + 1, mode := .run } next)) []) := by
+    {q : Machine P} (reduced : reduceCells n s st.reach (ids.map fun i => (i, 0)) 0 cells = .ok q) :
+    ∃ v, stepAt c env n (.strand s) = some v ∧
+      StrandLocal.SameOn (fun _ => True) (q.dropActivations (ids.map fun i => (i, 0))).store v.store ∧
+      Closed n v (Strand.goto { st with steps := st.steps + 1, mode := .run } next) := by
   have room : n.exhausted env = false := by
     simp only [Machine.exhausted, List.any_eq_false]
     intro x _
     simp [facts.inexhaustible x.id x.steps]
-  have strands : r.strands = n.strands := by
-    rw [OwnStep.reduceCells_strands cells reduced, Machine.emit_strands]
-  have none : joinResults r s st.reach ids = .ok r := by
-    apply results_none
-    intro z hz x hx
-    obtain ⟨k, taken⟩ := members z hz
-    exact noResult facts unended z k taken x ((StrandOrigins.strand?_same strands z).symm.trans hx)
-  have reduced' := reduced
-  simp only [Strand.reach] at reduced' none
-  simp only [stepAt, stepBy, stepStrand, unended, look, live, room, idle, mode, done, Strand.reach,
-    Bool.false_eq_true, ↓reduceIte]
-  rw [reduced']
-  simp only [none]
-  simp [stepInTurn]
-
-end
-
-/-! ## What a join changes
-
-The store at the roots it names, the trace and the ends of bindings. The
-history gains nothing, since no event of a join is the host's. -/
-
-section change
-variable {P : Type} {m n u m' n' : Machine P} {s y y' : StrandId} {r : StrandReach} {acts : List ActId}
-  {ks : List EvKind}
-
-open StrandLocal (SameOn)
-
-/-- `n` is `m` but for the roots in `W`, the trace and the ends of bindings,
-with `m`'s history and activations. -/
-structure Changed (W : Root → Prop) (m n : Machine P) : Prop where
-  rest : n = { m with store := n.store, trace := n.trace, endedBindings := n.endedBindings }
-  history : history n.trace = history m.trace
-  acts : n.store.acts = m.store.acts
-  roots : ∀ x, ¬ W x → n.store.root? x = m.store.root? x
-
-theorem Changed.refl (W : Root → Prop) (m : Machine P) : Changed W m m := ⟨rfl, rfl, rfl, fun _ _ => rfl⟩
-
-theorem Changed.trans {W : Root → Prop} (a : Changed W m n) (b : Changed W n u) : Changed W m u := by
-  refine ⟨?_, b.history.trans a.history, b.acts.trans a.acts,
-    fun x h => (b.roots x h).trans (a.roots x h)⟩
-  have hb := b.rest
-  rw [a.rest] at hb
-  exact hb
-
-theorem Changed.mono {W W' : Root → Prop} (a : Changed W m n) (sub : ∀ x, W x → W' x) : Changed W' m n :=
-  ⟨a.rest, a.history, a.acts, fun x h => a.roots x fun w => h (sub x w)⟩
-
-/-- Events that are not the host's leave the history. -/
-theorem changed_emit (W : Root → Prop) (m : Machine P) (y : StrandId)
-    (quiet : ∀ k ∈ ks, StepCounts.hostKind k = false) : Changed W m (m.emit y ks) := by
-  have store := FrameStep.emit_store m y ks
-  refine ⟨?_, ?_, by rw [store], fun _ _ => by rw [store]⟩
-  · unfold Machine.emit
-    split <;> rfl
-  · unfold Machine.emit
-    split
-    · have none : (ks.map fun k => ({ strand := y, kind := k, origin := m.originOf y } : Event)).filter
-          Event.host = [] := by
-        rw [List.filter_eq_nil_iff]
-        intro e he
-        obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-        have q := quiet k hk
-        simp only [StepCounts.hostKind, Event.host] at q ⊢
-        simp [q]
-      simp only [Kernel.history, FrameStep.trace_toList_append, List.filter_append, none, List.append_nil]
-    · rfl
-
-theorem quiet_write (a : Access) (p : Place) (v : Held) :
-    ∀ k ∈ EvKind.ofWrite a p v, StepCounts.hostKind k = false := by
-  intro k hk
-  obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
-  cases e <;> rfl
-
-theorem changed_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) :
-    Changed (· = p.root) m n := by
-  simp only [lifecycleWrite] at ok
-  split at ok
-  · rename_i t _ put
-    cases ok
-    have first : Changed (· = p.root) m { m with store := t } := by
-      obtain ⟨h, rfl, _⟩ := FrameStep.put_root put
-      exact ⟨rfl, rfl, FrameStep.setRoot_acts _ _ _, fun x ne => Store.root?_setRoot_other _ _ ne⟩
-    exact first.trans (changed_emit _ _ _ (quiet_write _ _ _))
-  · cases ok
-
-theorem quiet_reads (acts : List ActId) (i : Nat) :
-    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
-      StepCounts.hostKind k = false := by
-  intro k hk
-  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
-  rfl
-
-theorem changed_cell {i : Nat} {cl : Cell} (ok : reduceCell m y r acts i cl = .ok n) :
-    Changed (· = (cl.cell.redirectBy r.redirect).root) m n := by
-  obtain ⟨p, family⟩ := cl
-  cases family with
-  | op e op =>
-    simp only [reduceCell] at ok
-    split at ok
-    · split at ok
-      · cases ok
-      · have write := changed_write ok
-        refine (changed_emit _ _ _ ?_).trans write
-        intro k hk
-        rcases List.mem_cons.mp hk with rfl | hk
-        · rfl
-        · exact quiet_reads acts i k hk
-    · cases ok
-  | mark x =>
-    simp only [reduceCell] at ok
-    split at ok
-    · have write := changed_write ok
-      exact (changed_emit _ _ _ (quiet_reads acts i)).trans write
-    · cases ok
-      exact changed_emit _ _ _ (quiet_reads acts i)
-
-/-- A join's reductions change the roots of the cells alone. -/
-theorem changed_cells : ∀ {cells : List Cell} {m n : Machine P} {i : Nat},
-    reduceCells m y r acts i cells = .ok n →
-      Changed (fun x => ∃ cl ∈ cells, x = (cl.cell.redirectBy r.redirect).root) m n
-  | [], m, n, i, ok => by
-    simp only [reduceCells, Except.ok.injEq] at ok
-    rw [ok]
-    exact .refl _ _
-  | cl :: cs, m, n, i, ok => by
-    cases h : reduceCell m y r acts i cl with
-    | error e => simp [reduceCells, h] at ok
-    | ok u =>
-      simp only [reduceCells, h] at ok
-      exact ((changed_cell h).mono fun x e => ⟨cl, List.mem_cons_self, e⟩).trans
-        ((changed_cells ok).mono fun x ⟨c, hc, e⟩ => ⟨c, List.mem_cons_of_mem _ hc, e⟩)
-
-/-! ### The same writes in two stores -/
-
-/-- A write reads only its place's root: where another store holds the same
-there, it sets that root to the same value. -/
-theorem put_like {a b a' : Store} {p : Place} {w : Option Held} (same : b.root? p.root = a.root? p.root)
-    (put : a.put p w = some a') : ∃ h, a' = a.setRoot p.root h ∧ b.put p w = some (b.setRoot p.root h) := by
-  cases path : p.path with
-  | nil =>
-    simp only [Store.put, path] at put ⊢
-    exact ⟨w, (Option.some.inj put).symm, rfl⟩
-  | cons i rest =>
-    obtain ⟨v, v', w', held, edit, eq⟩ := FrameStep.put_cons path put
-    refine ⟨_, eq, ?_⟩
-    simp only [Store.put, path, same, held] at put ⊢
-    cases w with
-    | none =>
-      obtain ⟨x, hx, back⟩ := WinFacts.map_some put
-      have eq' := congrArg (fun t : Store => t.root? p.root) (back.trans eq)
-      simp only [Store.root?_setRoot_self, Option.some.injEq, Held.owned.injEq] at eq'
-      show (v.setAt (i :: rest) none).map (fun w => b.setRoot p.root (some (.owned w))) = _
-      rw [hx, ← eq']
-      rfl
-    | some z =>
-      cases z with
-      | owned z =>
-        obtain ⟨x, hx, back⟩ := WinFacts.map_some put
-        have eq' := congrArg (fun t : Store => t.root? p.root) (back.trans eq)
-        simp only [Store.root?_setRoot_self, Option.some.injEq, Held.owned.injEq] at eq'
-        show (v.setAt (i :: rest) (some z)).map (fun w => b.setRoot p.root (some (.owned w))) = _
-        rw [hx, ← eq']
-        rfl
-      | ref _ => cases put
-      | range _ _ => cases put
-
-theorem same_setRoot {Z : Root → Prop} {a b : Store} (same : SameOn Z a b) (x : Root) (h : Option Held) :
-    SameOn Z (a.setRoot x h) (b.setRoot x h) := by
-  refine ⟨fun q hq => ?_, fun act name hq => ?_⟩
-  · by_cases e : q = x
-    · rw [e, Store.root?_setRoot_self, Store.root?_setRoot_self]
-    · rw [Store.root?_setRoot_other _ _ e, Store.root?_setRoot_other _ _ e]
-      exact same.root q hq
-  · rw [FrameStep.setRoot_acts, FrameStep.setRoot_acts]
-    exact same.act act name hq
-
-theorem same_write {Z : Root → Prop} (same : SameOn Z m.store m'.store) {hs : List ObjId} {p : Place} {v : Held}
-    (used : Z p.root) (ok : lifecycleWrite m y hs p v = .ok n) :
-    ∃ n', lifecycleWrite m' y' hs p v = .ok n' ∧ SameOn Z n.store n'.store := by
-  simp only [lifecycleWrite] at ok
-  split at ok
-  · rename_i t defined put
-    cases ok
-    obtain ⟨h, rfl, put'⟩ := put_like (same.root _ used) put
-    have defined' : ({ kind := .write, place := p } : Access).defined m'.store hs = true := by
-      obtain ⟨x, path⟩ := p
-      simp only [Access.defined, same.placeExists path used, same.holds path used] at defined ⊢
-      exact defined
-    refine ⟨({ m' with store := m'.store.setRoot p.root h } : Machine P).emit y'
-      (EvKind.ofWrite { kind := .write, place := p } p v), ?_, ?_⟩
-    · simp only [lifecycleWrite, defined', put']
-    · rw [FrameStep.emit_store, FrameStep.emit_store]
-      exact same_setRoot same _ h
-  · cases ok
-
-theorem any_like {α : Type} {f g : α → Bool} : ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.any f = l.any g
-  | [], _ => rfl
-  | a :: l, h => by
-    rw [List.any_cons, List.any_cons, h a List.mem_cons_self,
-      any_like l fun x hx => h x (List.mem_cons_of_mem _ hx)]
-
-/-- A reduction reads the cell and the copies: where another store holds the
-same at their roots, it is defined there and leaves the same. -/
-theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {i : Nat} {cl : Cell}
-    (target : Z (cl.cell.redirectBy r.redirect).root) (copies : ∀ a ∈ acts, Z (.binding a (copyName i)))
-    (ok : reduceCell m y r acts i cl = .ok n) :
-    ∃ n', reduceCell m' y' r acts i cl = .ok n' ∧ SameOn Z n.store n'.store := by
-  have cell : m'.store.get? (cl.cell.redirectBy r.redirect) = m.store.get? (cl.cell.redirectBy r.redirect) :=
-    same.get? _ target
-  have copy : ∀ a ∈ acts, m'.store.get? (copyPlace a i) = m.store.get? (copyPlace a i) :=
-    fun a ha => same.get? (r := .binding a (copyName i)) [] (copies a ha)
-  have emits : ∀ ks ks', SameOn Z (m.emit y ks).store (m'.emit y' ks').store := by
-    intro ks ks'
-    rw [FrameStep.emit_store, FrameStep.emit_store]
-    exact same
-  obtain ⟨p, family⟩ := cl
-  cases family with
-  | op e op =>
-    have values : (acts.filterMap fun a => match m'.store.get? (copyPlace a i) with
-        | some (.owned w) => some w
-        | _ => none) = acts.filterMap fun a => match m.store.get? (copyPlace a i) with
-        | some (.owned w) => some w
-        | _ => none :=
-      WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
-    simp only [reduceCell] at ok cell ⊢
-    split at ok
-    · rename_i held
-      split at ok
-      · cases ok
-      · rename_i count
-        obtain ⟨n', wrote, done⟩ := same_write (y' := y') (emits _
-          (EvKind.access { kind := .read, place := p.redirectBy r.redirect } ::
-            acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i })) target ok
-        rw [cell, held]
-        erw [values]
-        exact ⟨n', (ite_eq_right count).trans wrote, done⟩
-    · cases ok
-  | mark x =>
-    have marks : (acts.any fun a => (m'.store.get? (copyPlace a i)).isSome) =
-        acts.any fun a => (m.store.get? (copyPlace a i)).isSome :=
-      any_like _ fun a ha => by rw [copy a ha]
-    simp only [reduceCell] at ok ⊢
-    rw [marks]
-    split at ok
-    · rename_i test
-      simp only [test, ↓reduceIte]
-      exact same_write (emits _ _) target ok
-    · rename_i test
-      cases ok
-      simp only [test]
-      exact ⟨_, rfl, emits _ _⟩
-
-theorem same_cells {Z : Root → Prop} : ∀ {cells : List Cell} {m m' n : Machine P} {i : Nat},
-    SameOn Z m.store m'.store → (∀ cl ∈ cells, Z (cl.cell.redirectBy r.redirect).root) →
-    (∀ a ∈ acts, ∀ j, Z (.binding a (copyName j))) → reduceCells m y r acts i cells = .ok n →
-      ∃ n', reduceCells m' y' r acts i cells = .ok n' ∧ SameOn Z n.store n'.store
-  | [], m, m', n, i, same, _, _, ok => by
-    simp only [reduceCells, Except.ok.injEq] at ok
-    subst ok
-    exact ⟨m', rfl, same⟩
-  | cl :: cs, m, m', n, i, same, targets, copies, ok => by
-    cases h : reduceCell m y r acts i cl with
-    | error e => simp [reduceCells, h] at ok
-    | ok u =>
-      simp only [reduceCells, h] at ok
-      obtain ⟨u', h', same'⟩ := same_cell (y' := y') same (targets cl List.mem_cons_self)
-        (fun a ha => copies a ha i) h
-      obtain ⟨n', ok', done⟩ := same_cells same' (fun c hc => targets c (List.mem_cons_of_mem _ hc)) copies ok
-      exact ⟨n', by simp only [reduceCells, h', ok'], done⟩
-
-/-! ### The activations a join ends -/
-
-theorem dropped_other {x : Root} : ∀ {acts : List ActId} {m : Machine P},
-    (∀ a ∈ acts, ∀ name, x ≠ .binding a name) → (m.dropActivations acts).store.root? x = m.store.root? x
-  | [], _, _ => rfl
-  | a :: acts, m, h => by
-    show ((m.dropActivation a).dropActivations acts).store.root? x = _
-    rw [dropped_other fun b hb => h b (List.mem_cons_of_mem _ hb)]
-    exact FrameStep.root?_drop_other _ _ (h a List.mem_cons_self)
-
-theorem dropped_gone {a : ActId} {name : String} : ∀ {acts : List ActId} {m : Machine P}, a ∈ acts →
-    (m.dropActivations acts).store.root? (.binding a name) = none
-  | b :: acts, m, h => by
-    show ((m.dropActivation b).dropActivations acts).store.root? _ = none
-    by_cases later : a ∈ acts
-    · exact dropped_gone later
-    · have eq : a = b := (List.mem_cons.mp h).resolve_right later
-      subst eq
-      rw [dropped_other fun b hb name' e => later (by rw [(Root.binding.inj e).1]; exact hb)]
-      exact FrameStep.root?_drop_self _ _ _
-
-theorem same_dropped {Z : Root → Prop} (same : SameOn Z m.store m'.store) (acts : List ActId) :
-    SameOn Z (m.dropActivations acts).store (m'.dropActivations acts).store := by
-  refine ⟨fun x hx => ?_, fun act name hx => ?_⟩
-  · by_cases h : ∃ a ∈ acts, ∃ name, x = .binding a name
-    · obtain ⟨a, ha, name, rfl⟩ := h
-      rw [dropped_gone ha, dropped_gone ha]
-    · have away : ∀ a ∈ acts, ∀ name, x ≠ .binding a name := fun a ha name e => h ⟨a, ha, name, e⟩
-      rw [dropped_other away, dropped_other away]
-      exact same.root x hx
-  · rw [StrandOrigins.mem_dropAll, StrandOrigins.mem_dropAll, same.act act name hx]
-
-/-- The machine a join with no result to write leaves is the one its
-reductions at `n` leave, with the members' activations gone: it holds the
-same, and `n`'s objects, counts, members and history. -/
-theorem joined {q : Machine P} {cells : List Cell} {ids : List StrandId}
-    (ok : reduceCells n s r acts 0 cells = .ok q) :
-    ∃ u, reduceCells (n.emit s (ids.map EvKind.join)) s r acts 0 cells = .ok u ∧
-      ∀ st : Strand P,
-        let n' := ((u.emit s (acts.flatMap (activationEnd u))).dropActivations acts).setStrand st
-        SameOn (fun _ => True) (q.dropActivations acts).store n'.store ∧
-        history n'.trace = history n.trace ∧
-        n' = { n with store := n'.store, trace := n'.trace, endedBindings := n'.endedBindings,
-                      strands := (n.setStrand st).strands } := by
   have first : Changed (fun _ => True) n (n.emit s (ids.map EvKind.join)) := by
     refine changed_emit _ _ _ fun k hk => ?_
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
     rfl
-  have start : SameOn (fun _ => True) n.store (n.emit s (ids.map EvKind.join)).store := by
+  have start : StrandLocal.SameOn (fun _ => True) n.store (n.emit s (ids.map EvKind.join)).store := by
     rw [FrameStep.emit_store]
     exact ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩
-  obtain ⟨u, reduced, same⟩ := same_cells (y' := s) start (fun _ _ => trivial) (fun _ _ _ => trivial) ok
-  refine ⟨u, reduced, fun st => ?_⟩
-  have last : Changed (fun _ => True) u (u.emit s (acts.flatMap (activationEnd u))) := by
-    refine changed_emit _ _ _ fun k hk => ?_
-    obtain ⟨a, _, hk⟩ := List.mem_flatMap.mp hk
-    exact (StepCounts.plainExit u a k hk).2.1
-  have all := (first.trans ((changed_cells reduced).mono fun _ _ => trivial)).trans last
-  refine ⟨?_, all.history, ?_⟩
-  · have same' : SameOn (fun _ => True) q.store (u.emit s (acts.flatMap (activationEnd u))).store := by
-      rw [FrameStep.emit_store]
-      exact same
-    exact same_dropped same' acts
-  · generalize u.emit s (acts.flatMap (activationEnd u)) = w at all
-    have eq := all.rest
-    rw [eq]
+  obtain ⟨u, run, same⟩ := same_cells (y' := s) start (fun _ _ => trivial) (fun _ _ _ => trivial) reduced
+  have strands : u.strands = n.strands := by
+    rw [OwnStep.reduceCells_strands cells run, Machine.emit_strands]
+  have none : joinResults u s st.reach ids = .ok u := by
+    apply results_none
+    intro z hz x hx
+    obtain ⟨k, taken⟩ := members z hz
+    exact noResult facts unended z k taken x ((StrandOrigins.strand?_same strands z).symm.trans hx)
+  have step := FrameSample.stepAt_of (SerialLower.stepJoin unended look live room idle mode done run none)
+    (by simp [stepInTurn])
+  rw [commit_none] at step
+  have last : Changed (fun _ => True) u
+      (u.emit s ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd u))) :=
+    changed_emit _ _ _ (SerialLike.quiet_end u _)
+  refine ⟨_, step, ?_,
+    .of_changed ((first.trans ((changed_cells run).mono fun _ _ => trivial)).trans last) _ _⟩
+  have same' : StrandLocal.SameOn (fun _ => True) q.store
+      (u.emit s ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd u))).store := by
+    rw [FrameStep.emit_store]
+    exact same
+  exact same_dropped same' _
+
+theorem serial_tail {src : StepSource} (path : SerialReaches c env a m)
+    (early : ¬ AfterIncomplete m (m.originOf src.concerns)) (step : stepAt c env m src = some n) :
+    SerialReaches c env a n := by
+  induction path with
+  | refl => exact .step _ _ _ src early step (.refl _)
+  | step _ _ _ src' serial first _ ih => exact .step _ _ _ src' serial first (ih early step)
+
+end taken
+
+/-! ## A site whose members all completed -/
+
+section site
+open SerialSites
+variable {P : Type} {m n v : Machine P} {o : LevelSite P} {st S : Strand P}
+
+theorem split_done (clear : Lineage.Clear n o.ids) : (o.split n).2 = [] := by
+  cases rest : (o.split n).2 with
+  | nil => rfl
+  | cons z later =>
+    obtain ⟨mem, look⟩ := split_mem (o := o) (n := n) (x := z) (.inr (by rw [rest]; exact List.mem_cons_self))
+    rw [split_eq] at rest
+    exact (clear z.id mem ⟨z, look, first_drop rest⟩).elim
+
+theorem first_acts : ∀ {l : List StrandId}, (∀ z ∈ l, ∃ x, n.strand? z = some x) →
+    ((l.filterMap n.strand?).map fun x => ((x.id, 0) : ActId)) = l.map fun i => (i, 0)
+  | [], _ => rfl
+  | z :: l, h => by
+    obtain ⟨x, hx⟩ := h z List.mem_cons_self
+    rw [List.filterMap_cons_some hx, List.map_cons, List.map_cons,
+      first_acts fun y hy => h y (List.mem_cons_of_mem _ hy), Lineage.foundId hx]
+
+/-- Where every member completed, putting the site back reduces the copies of
+all, as the join does. -/
+theorem ended_all (present : ∀ z ∈ o.ids, ∃ x, n.strand? z = some x) (done : (o.split n).2 = []) :
+    ended o n = o.ids.map fun i => (i, 0) := by
+  have both : (o.split n).1 ++ (o.split n).2 = o.ids.filterMap n.strand? := by
+    rw [split_eq]
+    exact List.takeWhile_append_dropWhile
+  rw [done, List.append_nil] at both
+  unfold ended
+  rw [both]
+  exact first_acts present
+
+theorem goto_bare (st : Strand P) (k : Nat) (p : P) :
+    (Strand.goto { st with steps := k, mode := .run } p).bare = (Strand.goto { st with mode := .run } p).bare := by
+  cases st with
+  | mk id frames => cases frames <;> rfl
+
+theorem Closed.shared (h : Closed n v S) (shared : m.LevelShared n) : m.LevelShared v := by
+  obtain ⟨rest, same⟩ := h
+  generalize v.store = s, v.trace = t, v.endedBindings = e at rest same
+  subst rest
+  refine ⟨shared.objects, shared.walks, shared.counts, ?_, shared.ended, shared.taken, shared.record⟩
+  show (Kernel.history m.trace).map Event.proj = (Kernel.history t).map Event.proj
+  rw [same]
+  exact shared.history
+
+end site
+
+/-! ## The two kinds of join -/
+
+section levels
+open SerialSites
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+  {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {st x : Strand P}
+
+theorem related_of (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
+    (sites : n.LevelSites c env T L os) (holds : m.LevelAt L n os) : LevelRelated c env T L m n :=
+  ⟨shared, os, sites.distinct, fun o ho => ⟨(sites.sites o ho).level, (sites.sites o ho).isOpen⟩, sites.covers,
+    (relatedByRegion C P Q c env J T L m n os above sites).mpr holds⟩
+
+/-- A strand that waits at a join and has not completed is under no member of
+an open site: the member would be the strand itself or wait at a join for the
+strand's ancestor, and it waits at none. -/
+theorem apart_members (b : Between c env J T L m n n os) (ho : o ∈ os) (gx : n.strand? x.id = some x)
+    (lx : x.completed = false) {ids : List StrandId} {cells : List Cell} {next : P}
+    (mode : x.mode = .joining ids cells next) : ∀ z ∈ o.ids, ¬ z <+: x.id := by
+  intro z hz sub
+  obtain ⟨_, _, facts⟩ := b.all n b.reach
+  obtain ⟨st, w, _⟩ := b.waiter ho
+  obtain ⟨t, ht, member⟩ := w.present z hz
+  obtain ⟨k, taken⟩ := b.state.marked t (Lineage.lookupSelf ht) member
+  rw [Lineage.foundId ht] at taken
+  obtain ⟨i, e⟩ := key_child b.all b.reach b.live taken
+  obtain ⟨j, e'⟩ := w.members z hz
+  have level : n.levelMember L z = true :=
+    level_member.mpr ⟨k, taken, by rw [(Lineage.sameEdge (e.symm.trans e')).1]; exact w.level⟩
+  have runs : ∀ y : Strand P, n.strand? y.id = some y → y.completed = false → y.id = z →
+      ∀ js cs p, y.mode ≠ .joining js cs p := by
+    intro y hy ly id
+    exact member_runs facts b.live (by rw [id]; exact level) hy ly
+  refine runs x gx lx ?_ _ _ _ mode
+  refine b.state.climb (fun y => z <+: y.id → y.id = z) ?_ ?_ x gx lx sub
+  · intro y hy _ ctx pre
+    obtain ⟨t', ht', free⟩ := b.state.contexts y hy ctx z ⟨t, ht⟩ pre
+    rw [← Option.some.inj (ht.symm.trans ht'), member] at free
+    cases free
+  · intro y _ _ _ _ p js _ _ wait ih pre
+    have ok := b.state.get wait.lookup
+    rcases (wait.edge ok).parent ok.owner ⟨t, ht⟩ pre with up | eq
+    · exact absurd wait.mode (runs p wait.atParent wait.active (ih up) _ _ _)
+    · exact eq.symm
+
+/-- The join of an open site whose members all completed is a serial step, and
+the machine below, which holds the site put back, stays related with the other
+sites. -/
+theorem join_closes (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
+    (b : Between c env J T L m n n os) (ho : o ∈ os) (w : Waiter L o n st) (k : Known o n st)
+    (clear : Lineage.Clear n o.ids) :
+    ¬ AfterIncomplete n (n.originOf st.id) ∧
+      ∃ v, stepAt c (env.below (L + 1)) n (.strand st.id) = some v ∧ LevelRelated c env T L m v := by
+  obtain ⟨_, _, facts⟩ := b.all n b.reach
+  have sites := b.sites
+  have holds := b.holds
+  have early := joining_not_late facts b.live b.path st.id st _ _ _ w.look w.live w.mode
+  -- The site put back is the join's store and record.
+  obtain ⟨r, low, roots, acts, starter⟩ := holds.sites o ho
+  have done := split_done clear
+  obtain ⟨st₁, q, _, red, eq⟩ := lower_some.mp low
+  obtain ⟨st₂, q₀, look₂, cells, eq'⟩ := reduced_some.mp red
+  obtain rfl : st = st₂ := Option.some.inj (k.look.symm.trans look₂)
+  rw [ended_all (fun z hz => (w.present z hz).imp fun _ h => h.1) done] at cells eq'
+  have store : r.store = q.store := by
+    rw [eq, done]
     rfl
+  have here : r.strand? o.site.starter.id = some (stacked o st []) := by
+    have h := k.lower_starter low
+    rwa [done] at h
+  obtain ⟨v, step, same, closed⟩ := ready_step facts b.live w.look w.live w.idle w.mode
+    (fun z hz => by
+      obtain ⟨t, ht, member⟩ := w.present z hz
+      obtain ⟨l, taken⟩ := b.state.marked t (Lineage.lookupSelf ht) member
+      rw [Lineage.foundId ht] at taken
+      exact ⟨l, taken⟩)
+    (SerialLower.waiting_of_clear clear) cells
+  rw [← eq', ← store] at same
+  refine ⟨early, v, step, ?_⟩
+  -- What the join leaves of the strands and the members.
+  have strands := (congrArg Machine.strands closed.rest).trans rfl
+  have members : v.members = n.members := (congrArg Machine.members closed.rest).trans rfl
+  have self := (StrandOrigins.strand?_same strands st.id).trans (strand_self w.look (StepWalk.goto_id _ _))
+  have others : ∀ t, t ≠ st.id → v.strand? t = n.strand? t := fun t ne =>
+    (StrandOrigins.strand?_same strands t).trans
+      (strand_other _ _ fun e => ne (e.trans (StepWalk.goto_id _ _)))
+  have level : ∀ z, v.levelMember L z = n.levelMember L z := by
+    intro z
+    unfold Machine.levelMember
+    rw [members]
+  -- The other sites.
+  obtain ⟨rest, kept, distinct⟩ : ∃ rest : List (LevelSite P),
+      (∀ p, p ∈ rest ↔ p ∈ os ∧ p.site.starter.id ≠ o.site.starter.id) ∧
+        (rest.map (·.site.starter.id)).Nodup :=
+    ⟨os.filter fun p => p.site.starter.id != o.site.starter.id, fun p => by simp [List.mem_filter],
+      List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) sites.distinct⟩
+  have keeps : ∀ p ∈ rest, p.OpenAt c env T L v ∧ p.SameAt n v ∧
+      ∀ r, p.lower n = some r → ∃ r', p.lower v = some r' ∧ p.SameLowered r r' := by
+    intro p hp
+    obtain ⟨hp, ne⟩ := (kept p).mp hp
+    exact outsideKeepsOpen C P Q c env J T L n v p (.strand st.id) above (sites.sites p hp)
+      (fun h => by cases h) ⟨fun e => ne ((show st.id = _ from e).symm.trans w.id),
+        apart_members b hp w.look w.live w.mode⟩ early step
+  have only : ∀ p ∈ os, p ∈ rest ∨ p = o := by
+    intro p hp
+    by_cases e : p.site.starter.id = o.site.starter.id
+    · exact .inr (nodup_inj sites.distinct p hp o ho e)
+    · exact .inl ((kept p).mpr ⟨hp, e⟩)
+  obtain ⟨rootsOff, actsOff, _⟩ := k.lower_other low
+  have sites' : v.LevelSites c env T L rest := by
+    refine ⟨distinct, fun p hp => (keeps p hp).1, fun y hy z member waits => ?_⟩
+    rw [level] at member
+    rw [strands] at hy
+    rcases Strands.mem_setL (xs := n.strands) hy with ⟨rfl, _⟩ | ⟨old, ne⟩
+    · rw [HeldLive.goto_mode] at waits
+      cases waits
+    · obtain ⟨p, hp, id⟩ := sites.covers y old z member waits
+      exact ⟨p, (kept p).mpr ⟨hp, fun e =>
+        ne (id.symm.trans (e.trans (w.id.symm.trans (StepWalk.goto_id _ _).symm)))⟩, id⟩
+  refine related_of ⟨above.faithful, serial_tail (src := .strand st.id) above.outside early step⟩
+    (closed.shared shared) sites' ⟨fun p hp => ?_, fun x off => ?_, fun a off => ?_, fun t member => ?_,
+      fun t none other => ?_, fun x => ?_⟩
+  · obtain ⟨r₁, low₁, roots₁, acts₁, starter₁⟩ := holds.sites p ((kept p).mp hp).1
+    obtain ⟨r₂, low₂, same₂⟩ := (keeps p hp).2.2 r₁ low₁
+    refine ⟨r₂, low₂, fun x hx => (roots₁ x hx).trans (same₂.roots x hx).symm,
+      fun a ha => (acts₁ a ha).trans (same₂.acts a ha).symm, ?_⟩
+    rw [same₂.starter]
+    exact starter₁
+  · refine Eq.trans ?_ (same.root x trivial).symm
+    by_cases hx : o.region x
+    · exact roots x hx
+    · refine (holds.roots x fun p hp => ?_).trans (rootsOff x hx).symm
+      rcases only p hp with hp | rfl
+      · exact off p hp
+      · exact hx
+  · refine Iff.trans ?_ (same.act a "" trivial).symm
+    by_cases ha : o.actRegion a
+    · exact acts a ha
+    · refine (holds.acts a fun p hp => ?_).trans (actsOff a ha).symm
+      rcases only p hp with hp | rfl
+      · exact off p hp
+      · exact ha
+  · rw [level] at member
+    exact holds.gone t member
+  · rw [level] at none
+    by_cases e : t = st.id
+    · subst e
+      rw [self]
+      rw [here, ← w.id] at starter
+      exact starter.trans (congrArg some (goto_bare _ _ _).symm)
+    · rw [others t e]
+      refine holds.strands t none fun p hp id => ?_
+      rcases only p hp with hp | rfl
+      · exact other p hp id
+      · exact e (id.symm.trans w.id.symm)
+  · rw [members]
+    exact holds.members x
 
-end change
-
-/-- The binding a joined context's result goes to is one of the context that
-joins it, or no binding [WAIT-3]. -/
-theorem result_local {C Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {n : Machine P} {s z : StrandId} {st x : Strand P}
-    {ids : List StrandId} {cells : List Cell} {next : P} {d : Place}
-    (facts : MemberFacts c env J V den T n) (unended : n.ended = none) (look : n.strand? s = some st)
-    (mode : st.mode = .joining ids cells next) (listed : z ∈ ids) (child : n.strand? z = some x)
-    (dest : x.resultTo = some d) : Ordinary.Local n s d := by
-  have state := Ordinary.stateAlong (Ordinary.advances facts unended) ⟨facts.reached, .refl n⟩
-  have ok := state.strands st (List.mem_of_find?_eq_some look)
-  obtain ⟨i, edge⟩ := (ok.joining _ _ _ mode).1 z listed
-  have to := (state.strands x (List.mem_of_find?_eq_some child)).resultTo st.origin i
-    ((Lineage.foundId child).trans edge) d dest
-  intro act name root
-  rw [← Lineage.foundId look]
-  exact ok.sameOrigin.trans (to act name root)
+end levels
 
 end SerialJoins
+
+open SerialSites SerialJoins in
+theorem serialJoin : SerialJoin := by
+  intro C P Q _ c env J T L m n faithful pair
+  obtain ⟨shared, os, distinct, opens, cover, defined, together⟩ := pair.related
+  have above : LevelAbove c env J T L n := ⟨faithful, pair.outside⟩
+  have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
+  have holds : m.LevelAt L n os := (relatedByRegion C P Q c env J T L m n os above sites).mp ⟨defined, together⟩
+  have between : n.ended = none → Between c env J T L m n n os := fun live =>
+    ⟨everywhere faithful _, pair.outside, live, .refl n, pair.outside.reaches, sites, holds⟩
+  refine ⟨?_, ?_⟩
+  · rintro s ⟨live, x, ids, cells, next, look, active, _, mode, ready⟩ away
+    have b := between live
+    obtain rfl : x.id = s := Lineage.foundId look
+    by_cases here : ∃ o ∈ os, o.site.starter.id = x.id
+    · obtain ⟨o, ho, id⟩ := here
+      obtain ⟨st, w, k⟩ := b.waiter ho
+      have look' := w.look
+      rw [w.id, id, look] at look'
+      obtain rfl : x = st := Option.some.inj look'
+      refine join_closes above shared b ho w k ?_
+      rw [← (Mode.joining.inj (mode.symm.trans w.mode)).1]
+      exact Lineage.clear ready
+    · exfalso
+      obtain ⟨_, _, facts⟩ := b.all n b.reach
+      have none : n.levelMember L x.id = false := by
+        cases l : n.levelMember L x.id with
+        | false => rfl
+        | true => exact absurd mode (member_runs facts live l look active _ _ _)
+      have same := b.plain none fun o ho e => here ⟨o, ho, e⟩
+      rw [look] at same
+      cases found : m.strand? x.id with
+      | none =>
+        rw [found] at same
+        cases same
+      | some y =>
+        rw [found] at same
+        exact away ⟨y, ids, cells, next, found, (congrArg Strand.mode (Option.some.inj same) :).trans mode⟩
+  · rintro s n' early kind step ⟨y, ids, cells, next, lookM, mode⟩
+    have live : n.ended = none := by
+      cases was : n.ended with
+      | none => rfl
+      | some e =>
+        rw [endedTakesNoStep C P c (env.below (L + 1)) n (.strand s) (by rw [was]; rfl)] at step
+        cases step
+    have b := between live
+    have host : StepSource.strand s ≠ .terminate := fun h => by cases h
+    obtain ⟨x, look', active, idle⟩ := stepping b.all b.reach step host
+    have look : n.strand? s = some x := look'
+    obtain rfl : x.id = s := Lineage.foundId look
+    by_cases here : ∃ o ∈ os, o.site.starter.id = x.id
+    · exfalso
+      obtain ⟨o, ho, id⟩ := here
+      obtain ⟨st, w, k⟩ := b.waiter ho
+      have look₂ := w.look
+      rw [w.id, id, look] at look₂
+      obtain rfl : x = st := Option.some.inj look₂
+      obtain ⟨y', hy, bare, _⟩ := b.starter ho w k
+      obtain rfl : y = y' := Option.some.inj (lookM.symm.trans hy)
+      rw [split_done (idle _ _ _ w.mode w.idle)] at bare
+      have runs : y.mode = .run := (congrArg Strand.mode bare :).trans (HeldLive.goto_mode _ _)
+      rw [mode] at runs
+      cases runs
+    · have none := (b.back lookM).1
+      have same := b.plain none fun o ho e => here ⟨o, ho, e⟩
+      rw [lookM, look] at same
+      have waits : x.mode = .joining ids cells next :=
+        (congrArg Strand.mode (Option.some.inj same) :).symm.trans mode
+      obtain ⟨m', stepM, shared', sites', holds'⟩ := outsideStepLowers C P Q c env J T L m n n' os (.strand x.id)
+        faithful pair sites holds host
+        (fun o ho => ⟨fun e => here ⟨o, ho, e.symm⟩, apart_members b ho look active waits⟩) early
+        (fun launch => by
+          rw [kind] at launch
+          cases launch) step
+      refine ⟨fun late => early ?_, m', stepM,
+        related_of ⟨faithful, serial_tail (src := .strand x.id) pair.outside early step⟩ shared' sites' holds'⟩
+      rw [b.plain_origin none look idle] at late
+      rw [Machine.originOf, look]
+      exact b.late_above late
 
 end Kernel

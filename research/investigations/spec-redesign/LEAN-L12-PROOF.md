@@ -2666,7 +2666,7 @@ and `ReachableWellFormed`.
 | `SerialCalls` | A call, a return and a tail transfer match one step below. A member's last return is where the next member takes over. |
 | `SerialPending` | A release, an end of life and the drop of a replaced activation match the same step below. |
 | `SerialLaunch` | The step that reaches an overlap site matches the one below, which at a differing site pushes the members' frames. |
-| `SerialJoin` | Split by whether the same strand waits at a join below. It does not: a join whose joined strands all completed, none included (`Machine.JoinReady`), is defined and not late, and the machine below stays related without a step. It does: the same strand joins below too. |
+| `SerialJoin` | Split by whether the same strand waits at a join below. It does not: a join whose joined strands all completed, none included (`Machine.JoinReady`), is defined and not late, and the machine below stays related without a step. It does: the same strand joins below too. Proved from no open statement (`serialJoin`). |
 | `SerialOthers` | The host's steps, the resumption of a waiting host call and the rows that start or join contexts match one step below. |
 | `SerialBack` | Taking the six others: a step below is matched by steps above; a final below whose members returned leads to a final above with the same store; and where nothing serial is left above, nothing is below, and the states no strand holds, and at a settled machine the stores, agree. |
 
@@ -2686,7 +2686,7 @@ roots and activations that putting it back may change (`LevelSite.region`,
 | `OutsideKeepsBelow` | `outsideKeepsBelow`, `SerialBelow` | Such a step below changes nothing at the site. | #1864, #1866 |
 | `SerialTurnKept` | `serialTurnKept`, `SerialBelow` | A source that is not late has its turn below exactly where it has it above. | all |
 | `OutsideRow` | `outsideRow`, `SerialOutsideRow` | A row outside every open site makes the same events and control at both levels, before its control is applied. | #1861, #1862, #1864 |
-| `OutsideStepLowers` | `outsideStepLowers`, `SerialLower` | A whole step outside every open site is a step below and keeps the relation, but for a launch the two levels treat differently and the host's termination. | #1861, #1862, #1928, #1864, #1866 |
+| `OutsideStepLowers` | `outsideStepLowers`, `SerialLower` | A whole step outside every open site is a step below and keeps the relation, but for a launch the two levels treat differently and the host's termination. | #1861, #1862, #1928, #1864, #1865, #1866 |
 | `MemberStands` | `memberStands`, `SerialMember` | The starter below runs the member's frames, in its mode, owing what it owes. | #1861, #1862, #1928, #1864 |
 | `MemberRowLowers`, `MemberPendingLowers`, `MemberCleanupLowers`, `MemberRunsExtend`, `MemberEffect` | open, #1965 | A step of the running member below is the one its run `varied` takes, the runs alone go on to where they compare again, and the ordered effects are the same. | #1861, #1862, #1928, #1864, #1867 |
 
