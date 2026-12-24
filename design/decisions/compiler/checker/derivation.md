@@ -52,8 +52,3 @@ A join's choice is near through values that only grow along a branch, compared b
 ### decision computed-truth-values-split-every-case
 The new derivation decides a truth value the program computed by trying every case of what it states, as the draft's DER-1 has it, the same way as a condition a contract writes.
 - rejected: an agent proposed splitting no case of a computed truth value, taking one only where the known facts leave one; the owner rejected it, because programs the draft accepts would be rejected, and a contract's own conditions would still have the growth that rule avoids.
-
-### decision contradictory-contracts-are-judged-by-a-call
-The new checker judges a contract's contradiction once for each declaration, over a body that calls the declaration on its own parameters.
-- rejected: an agent proposed judging it at each exit of the function's body; the owner rejected it, because an interface member and a module's interface function have no body.
-- rejected: an agent proposed extending the active checker's closure with the requirements; the owner rejected it, because the closure has no range clause and no nested subscript, and it is deleted at the switch.
