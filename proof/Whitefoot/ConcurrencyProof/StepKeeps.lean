@@ -206,11 +206,18 @@ theorem last_bare {env : Env} {results : List Owned} {accs : List Access} {eff e
     | (cases ok; done)
     | (cases ok; left; simp only [Machine.emit_strands]; done)
     | (rename_i hw; have same := lifecycleWrite_strands hw; cases ok
-       exact .inr ⟨_, by rw [Strands.setStrand_strands, same], rfl, fun h => h⟩)
+       refine .inr ⟨_, (Strands.setStrand_strands _ _).trans (congrArg (setL · _) same), ?_, ?_⟩
+       · rfl
+       · exact fun h => h)
     | (cases ok
-       refine .inr ⟨_, by rw [Strands.setStrand_strands, Machine.lastReturn_strands], rfl, fun h => ?_⟩
-       first | rfl | exact h | simp_all)
+       refine .inr ⟨_, (Strands.setStrand_strands _ _).trans
+         (congrArg (setL · _) (Machine.lastReturn_strands _ _ _)), ?_, ?_⟩
+       · rfl
+       · intro h
+         first | rfl | exact h | simp_all)
 
+/-- The record a last return sets has no result where the strand had none and
+its result goes nowhere. -/
 theorem ret_bare {env : Env} {results : List Owned} {accs : List Access} {eff es : List Effect}
     (ok : applyControl env M x f callers (.ret results) accs eff = .next m₂ es) (last : callers = [])
     (look : strandAt M.strands s = some y) (id : y.id = x.id) (value : y.result = x.result)
