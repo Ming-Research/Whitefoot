@@ -2132,7 +2132,7 @@ fn nested_indexed_aliases_capture_enclosing_blocks_and_dense_families() {
                     definitions
                         .iter()
                         .find_map(|(result, operation)| {
-                            matches!(operation, IrOperation::SliceFromRun { run } if *run == cells)
+                            matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == cells)
                                 .then_some(*result)
                         })
                         .expect("the indexed range comes from the leaf's cells")
@@ -2592,6 +2592,8 @@ fn read(store: &Shared<ConcurrentHashMap<u8>>, keys: &KeySet) -> result: unit re
   atomic t = &store^ {
     let a = &t^[first];
     let b = &t^[second];
+    let through_first = a^;
+    let through_second = b^;
     let copied = t^[first];
     let es = &t^[keys^];
     let unused = es^.len;
