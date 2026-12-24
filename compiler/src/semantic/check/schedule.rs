@@ -45,6 +45,7 @@ impl Checker<'_, '_> {
                 constants: &self.types.checked_constants,
             },
             boundaries,
+            self.types.nominals_holding_handles(),
         );
     }
 

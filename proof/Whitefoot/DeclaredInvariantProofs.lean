@@ -95,7 +95,7 @@ theorem position_type {σ : RelSetting} {ctx : PlaceCtx σ} {x : String} {c : σ
     | true =>
       simp [hx] at h
     | false =>
-      rw [hx, if_neg Bool.false_ne_true] at h
+      rw [hx, ite_eq_right Bool.false_ne_true] at h
       obtain ⟨⟨y, ty⟩, hy, h⟩ := List.mem_flatMap.1 h
       obtain ⟨c', hc, he⟩ := List.mem_map.1 h
       obtain ⟨h1, h2⟩ := Prod.mk.inj he
