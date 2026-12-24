@@ -298,6 +298,11 @@ def strip (g : Gone) (st : Strand P) : Strand P :=
 /-- The machine without what is compared apart. -/
 def core (m : Machine P) : Machine P := { m with store := {}, objects := [], strands := [], trace := #[] }
 
+/-- `g` says nothing of object `o`, as of each that no origin has counted
+yet. -/
+def Unborn (g : Gone) (o : ObjId) : Prop :=
+  g.less o = 0 ∧ g.dead o = false ∧ ∀ k : ObjKind, g.root (k.root o) = false
+
 /-- Machine `a` is `b` without what `g` says it lacks, and their traces are
 `T` and `V`, with the same events after them. -/
 structure Fewer (g : Gone) (T V : Array Event) (a b : Machine P) : Prop where
@@ -308,8 +313,8 @@ structure Fewer (g : Gone) (T V : Array Event) (a b : Machine P) : Prop where
   strands : a.strands.map (strip g) = b.strands.map (strip g)
   core : core a = core b
   trace : ∃ es : Array Event, a.trace = T ++ es ∧ b.trace = V ++ es
-  /-- The end of life of an object that is not shared is not compared. -/
-  kinds : ∀ o, (∀ ob, b.obj? o = some ob → ob.kind ≠ .shared) → ∀ r, g.entry (.endOfLife o r) = true
+  /-- The end of life of an object `g` speaks of is not compared. -/
+  kinds : ∀ o, ¬ Unborn g o → ∀ r, g.entry (.endOfLife o r) = true
 
 namespace Fewer
 
@@ -490,26 +495,18 @@ namespace Fewer
 
 variable {g : Gone} {T V : Array Event} {a b : Machine P}
 
-theorem setObj (h : Fewer g T V a b) {o : ObjId} {x y y₀ : Obj} (less : ObjLess g o (some x) (some y))
-    (was : b.obj? o = some y₀) (kind : y.kind = y₀.kind) : Fewer g T V (a.setObj o x) (b.setObj o y) := by
-  refine ⟨h.fits, h.store, h.kept, fun i => ?_, h.strands, h.core, h.trace, fun i no r => h.kinds i ?_ r⟩
-  · rw [obj_set, obj_set]
-    rcases (h.obj i).out with ⟨ha, hb⟩ | ⟨x', y', ha, hb, l⟩
-    · rw [ha, hb]
-      trivial
-    · rw [ha, hb]
-      by_cases e : i = o
-      · subst e
-        simpa using less
-      · simpa [e] using l
-  · intro ob hob
+theorem setObj (h : Fewer g T V a b) {o : ObjId} {x y : Obj} (less : ObjLess g o (some x) (some y)) :
+    Fewer g T V (a.setObj o x) (b.setObj o y) := by
+  refine ⟨h.fits, h.store, h.kept, fun i => ?_, h.strands, h.core, h.trace, h.kinds⟩
+  rw [obj_set, obj_set]
+  rcases (h.obj i).out with ⟨ha, hb⟩ | ⟨x', y', ha, hb, l⟩
+  · rw [ha, hb]
+    trivial
+  · rw [ha, hb]
     by_cases e : i = o
     · subst e
-      rw [was] at hob
-      cases hob
-      rw [← kind]
-      exact no y (by rw [obj_set, was]; simp)
-    · exact no ob (by rw [obj_set, hob]; simp [e])
+      simpa using less
+    · simpa [e] using l
 
 theorem claims (h : Fewer g T V a b) (xs : List Access) : Fewer g T V (a.noteClaims xs) (b.noteClaims xs) := by
   unfold Machine.noteClaims
@@ -525,7 +522,7 @@ theorem claims (h : Fewer g T V a b) (xs : List Access) : Fewer g T V (a.noteCla
         exact h
       · simp only [ha, hb]
         obtain ⟨l₁, l₂, l₃, l₄, l₅, l₆⟩ := l
-        exact h.setObj ⟨l₁, congrArg (· + 1) l₂, l₃, l₄, l₅, l₆⟩ hb rfl
+        exact h.setObj ⟨l₁, congrArg (· + 1) l₂, l₃, l₄, l₅, l₆⟩
     · exact h
 
 end Fewer
@@ -633,10 +630,6 @@ theorem writePairs (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (ps : 
     · exact .error _ _
     · exact ih he
 
-/-- An object no origin has counted yet is none that `g` speaks of. -/
-def _root_.Kernel.MoreHandles.Unborn (g : Gone) (o : ObjId) : Prop :=
-  g.less o = 0 ∧ g.dead o = false ∧ ∀ k : ObjKind, g.root (k.root o) = false
-
 theorem create (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) {o : ObjId} (new : Unborn g o)
     (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) :
     Res True (Fewer g T V) (Kernel.create a s hs o kind w v d) (Kernel.create b s hs o kind w v d) := by
@@ -655,8 +648,7 @@ theorem create (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) {o : ObjId
       { b with store := b.store.setRoot (kind.root o) (some (.owned v)),
                objects := b.objects ++ [(o, { kind, handles := 1 })], walks := b.walks ++ [(o, w)] } := by
     refine ⟨h.fits, ?_, (goneRoots_setRoot (new.2.2 kind) _).trans h.kept, fun i => ?_, h.strands,
-      h.view fun m => ({ m with walks := m.walks ++ [(o, w)] } : Machine P), h.trace,
-      fun i no r => h.kinds i (fun ob hob => no ob ?_) r⟩
+      h.view fun m => ({ m with walks := m.walks ++ [(o, w)] } : Machine P), h.trace, h.kinds⟩
     · show a.store.setRoot (kind.root o) (some (.owned v)) =
         (b.store.setRoot (kind.root o) (some (.owned v))).without g.root
       rw [h.store, setRoot_without _ (new.2.2 kind)]
@@ -669,8 +661,6 @@ theorem create (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) {o : ObjId
         · simp [e, ObjLess]
       · rw [x, y]
         exact l
-    · rw [added, hob]
-      rfl
   exact (ha.emit s [.create o, .access { kind := .write, place := ⟨kind.root o, []⟩ }]).write
     s hs d (.owned (.handle o))
 
@@ -689,7 +679,7 @@ theorem share (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (o : ObjId)
       simp only [e, e', ↓reduceIte]
       have set : Fewer g T V (a.setObj o { x with handles := x.handles + 1 })
           (b.setObj o { y with handles := y.handles + 1 }) :=
-        h.setObj ⟨l₁, l₂, (by show y.handles + 1 = x.handles + 1 + _; omega), l₄, l₅, l₆⟩ hb rfl
+        h.setObj ⟨l₁, l₂, (by show y.handles + 1 = x.handles + 1 + _; omega), l₄, l₅, l₆⟩
       exact ((set.emit s [.share o]).write _ _ _ _).mono fun _ => trivial
 
 theorem beginAtomic (h : Fewer g T V a b) (s : StrandId) (o : ObjId) :
@@ -707,7 +697,7 @@ theorem beginAtomic (h : Fewer g T V a b) (s : StrandId) (o : ObjId) :
       simp only [e, e', ↓reduceIte]
       have set : Fewer g T V (a.setObj o { x with handles := x.handles + 1 })
           (b.setObj o { y with handles := y.handles + 1 }) :=
-        h.setObj ⟨l₁, l₂, (by show y.handles + 1 = x.handles + 1 + _; omega), l₄, l₅, l₆⟩ hb rfl
+        h.setObj ⟨l₁, l₂, (by show y.handles + 1 = x.handles + 1 + _; omega), l₄, l₅, l₆⟩
       exact .ok (set.emit s [.atomicBegin o])
 
 theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Place) :
@@ -731,27 +721,23 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
             [.handleEnd o])
           ((b.setObj o { y with handles := y.handles - 1, ended := y.ended + 1 }).emit s [.handleEnd o]) := by
         refine (h.setObj (x := { kind := y.kind, handles := xh - 1, ended := xe + 1, live := xl, claims := xc })
-          (y := { y with handles := y.handles - 1, ended := y.ended + 1 }) ⟨rfl, l₂, ?_, ?_, l₅, l₆⟩ hb rfl).emit _ _
+          (y := { y with handles := y.handles - 1, ended := y.ended + 1 }) ⟨rfl, l₂, ?_, ?_, l₅, l₆⟩).emit _ _
         · show y.handles - 1 = xh - 1 + g.less o
           omega
         · show xe + 1 = y.ended + 1 + g.less o
           omega
-      cases kind : y.kind == .shared with
-      | true =>
-        have same := (l₆ (eq_of_beq kind)).1
-        have hz : y.handles = xh := by rw [l₃, same]; rfl
+      by_cases none : g.less o = 0
+      · have hz : y.handles = xh := by rw [l₃, none]; rfl
         simp only [hz] at next
         simp only [hz]
         split <;> exact .ok ⟨next, rfl⟩
-      | false =>
-        have none : g.entry (.endOfLife o none) = true := h.kinds o (fun ob hob => by
-          rw [hb] at hob
-          cases hob
-          intro e
-          rw [e] at kind
-          cases kind) none
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        split <;> split <;> exact .ok ⟨next, by simp [none]⟩
+      · have kind : (y.kind == .shared) = false := by
+          cases e : y.kind == .shared with
+          | false => rfl
+          | true => exact absurd (l₆ (eq_of_beq e)).1 none
+        have hidden : g.entry (.endOfLife o none) = true := h.kinds o (fun plain => none plain.1) _
+        simp only [kind, Bool.false_eq_true, ↓reduceIte]
+        split <;> split <;> exact .ok ⟨next, by simp [hidden]⟩
 
 theorem handles_after {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : endHandle m s o r = .ok (n, ps)) (i : ObjId) :
@@ -846,21 +832,21 @@ theorem complete (h : Fewer g T V a b) (s : StrandId) (os : List ObjId) :
       · simp only [hm, hn]
         exact .ok ⟨hg, by simp only [List.filter_append]; rw [hp, hq]⟩
 
-/-- The end of life of a shared object, whose state goes to no gone root. -/
+/-- The end of life of an object `g` does not speak of, whose state goes to no
+gone root. -/
 theorem life (h : Fewer g T V a b) (s : StrandId) {o : ObjId} {r : Option Place}
-    (shared : ∀ ob, b.obj? o = some ob → ob.kind = .shared) (shown : ∀ d, r = some d → g.root d.root = false) :
+    (plain : Unborn g o) (shown : ∀ d, r = some d → g.root d.root = false) :
     Res True (Owing g T V) (endOfLife a s o r) (endOfLife b s o r) := by
   simp only [endOfLife]
   rcases (h.obj o).out with ⟨ha, hb⟩ | ⟨x, y, ha, hb, l⟩ <;> simp only [ha, hb]
   · exact .error _ _
-  · have kind := shared y hb
-    obtain ⟨l₁, l₂, l₃, l₄, l₅, l₆⟩ := l
+  · obtain ⟨l₁, l₂, l₃, l₄, l₅, l₆⟩ := l
     obtain ⟨xk, xh, xe, xl, xc⟩ := x
     dsimp only at l₁ l₂ l₃ l₄ l₅
     subst l₁
-    have alive : xl = y.live := by rw [l₅, (l₆ kind).2]; simp
+    have alive : xl = y.live := by rw [l₅, plain.2.1]; simp
     have he := (h.setObj (x := { kind := y.kind, handles := xh, ended := xe, live := false, claims := xc })
-      (y := { y with live := false }) ⟨rfl, l₂, l₃, l₄, by simp, l₆⟩ hb rfl).emit s [.endOfLife o r.isSome]
+      (y := { y with live := false }) ⟨rfl, l₂, l₃, l₄, by simp, l₆⟩).emit s [.endOfLife o r.isSome]
     have walks : ∀ i, ((a.setObj o { kind := y.kind, handles := xh, ended := xe, live := false, claims := xc }).emit
         s [.endOfLife o r.isSome]).walk? i =
         ((b.setObj o { y with live := false }).emit s [.endOfLife o r.isSome]).walk? i :=
@@ -876,7 +862,7 @@ theorem life (h : Fewer g T V a b) (s : StrandId) {o : ObjId} {r : Option Place}
         · exact .error _ _
       | some d =>
         have dest := shown d rfl
-        have root : g.root (y.kind.root o) = false := by rw [kind]; exact h.fits.state o
+        have root : g.root (y.kind.root o) = false := plain.2.2 y.kind
         dsimp only
         simp only [he.store, exists_without _ dest]
         split
@@ -1717,12 +1703,11 @@ theorem owedLife {o : ObjId} {r : Option Place} (kept : g.entry (.endOfLife o r)
     (shown : ∀ d, r = some d → g.root d.root = false) :
     Ans g T V clear (pendingStep a { st with steps := k, pending := ps } (.endOfLife o r))
       (pendingStep b st (.endOfLife o r)) := by
-  have shared : ∀ ob, b.obj? o = some ob → ob.kind = .shared := fun ob hob =>
-    Decidable.byContradiction fun ne => by
-      rw [h.kinds o (fun ob' h' => by rw [hob] at h'; cases h'; exact ne) r] at kept
-      cases kept
+  have plain : Unborn g o := Classical.byContradiction fun no => by
+    rw [h.kinds o no r] at kept
+    cases kept
   simp only [pendingStep]
-  rcases (h.life st.id shared shown).sure with ⟨_, _, hl, hr⟩ | ⟨⟨_, _⟩, ⟨_, _⟩, ⟨he, hp⟩, hl, hr⟩
+  rcases (h.life st.id plain shown).sure with ⟨_, _, hl, hr⟩ | ⟨⟨_, _⟩, ⟨_, _⟩, ⟨he, hp⟩, hl, hr⟩
   · simp only [hl, hr]
     exact .stops
   · simp only [hl, hr]

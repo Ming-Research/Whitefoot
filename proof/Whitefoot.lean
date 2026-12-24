@@ -313,6 +313,7 @@ import Whitefoot.ConcurrencyProof.CleanupReached
 import Whitefoot.ConcurrencyProof.CleanupSettle
 import Whitefoot.ConcurrencyProof.MoreHandles
 import Whitefoot.ConcurrencyProof.OwedEnds
+import Whitefoot.ConcurrencyProof.StepQueue
 import Whitefoot.ConcurrencyProof.CleanupBeside
 import Whitefoot.ConcurrencyProof.MemberSteps
 import Whitefoot.ConcurrencyProof.Reorder

@@ -63,9 +63,10 @@ def EvKind.endsLife : EvKind → Bool
   | .endOfLife _ _ => true
   | _ => false
 
-/-- Whether an event is an access that writes. -/
+/-- Whether an event is an access that writes, or frees what one consumed. -/
 def EvKind.writes : EvKind → Bool
   | .access a => a.writes
+  | .free _ => true
   | _ => false
 
 /-- Whether an event changes the record of an object that exists: it adds or
@@ -272,7 +273,8 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   set : ∀ {a m : Machine P} {x st : Strand P}, R a m → a.strand? s = some x → st.id = s →
     NoLifeOwed st.pending → FramesFrom x (a.originOf s) (m.counts (a.originOf s)).started st.frames →
     ReleasesAdmitted st → Advances x st → FunctionsFrom c x st → Q a (m.setStrand st)
-  /-- Events that change no object's record and write no place. -/
+  /-- Events that change no object's record, write no place and free
+  nothing. -/
   emit : ∀ {a m : Machine P} {y : StrandId} {ks : List EvKind}, R a m →
     (∀ k ∈ ks, k.touchesObject = false) → (∀ k ∈ ks, k.writes = false) → R a (m.emit y ks)
   /-- The end of the execution. -/
