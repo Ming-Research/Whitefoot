@@ -4,7 +4,7 @@ import Whitefoot.CarriedStatements
 /-!
 # The statements over the positions that carry invariants (part L11)
 
-Each statement is a closed `Prop` listed in `theorems.txt`; the proofs are in
+Each statement is a closed `Prop`; the proofs are in
 `DeclaredInvariantProofs.lean`. They say what the limit's verdict decides,
 that it judges every type REL-3's type invariant row reads an invariant from
 at a function's boundary, and that a position, a path and a declaration's
@@ -28,13 +28,13 @@ def CarryLimitRejectionDecides : Prop :=
             Ways base inp r.carrying r.refusal.item.owner r.refusal.ways
 
 /-- Every carried invariant that REL-3's type invariant row reads at a
-function's boundary is carried by a type `limitPositions` gives there, so the
+function's boundary is carried by a type `boundaryTypes` gives there, so the
 limit's verdict over those types covers each list the row reads. -/
 def BoundaryTypesCarry : Prop :=
   ∀ (base : RelSetting) (inp : CarryInputs base) (ctx : PlaceCtx inp.setting) (x : String)
     (c : Lifted base.Ty) (k : PlaceKind),
     (x, c, k) ∈ invariantPositions inp.setting ctx →
-      ∃ T : base.Ty, (x, T) ∈ limitPositions inp ctx ∧ c ∈ carried base inp T
+      ∃ T : base.Ty, (x, T) ∈ boundaryTypes inp.setting ctx ∧ c ∈ carried base inp T
 
 /-- DIAG-2's identity of a carried obligation at a function's boundary: two
 entries of REL-3's type invariant row with one parameter or result, one kind,

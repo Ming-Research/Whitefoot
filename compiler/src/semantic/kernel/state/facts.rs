@@ -17,9 +17,9 @@ use super::super::derive::{self, search::Work};
 use super::super::relation::{Atom, RangeClause, Read, Relation, Root, Version};
 use super::values::{Step, ValueId};
 use super::{EdgeId, Point, State, StateFailure};
-use crate::ir::{IrBlockId, IrRootId, IrRootKey, IrValueId};
+use crate::ir::{IrBlockId, IrParameterOf, IrRootId, IrRootKey, IrValueId};
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedMeasure, CheckedType};
+use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
 
 /// What each root a range clause reads stands for, by the version it is read
 /// at [CALL-6].
@@ -81,8 +81,10 @@ pub(crate) enum Fact {
         fact: Box<Fact>,
     },
     /// `fact` holds where `guard` holds: a result fact after "when G:"
-    /// [OP-17], or a routed postcondition where its result holds its variant
-    /// [CALL-6]. The derivation judges the guard wherever the fact is read.
+    /// [OP-17], a routed postcondition where its result holds its variant
+    /// [CALL-6], or a join's bound of a part in a payload where the joined
+    /// holder is of the part's variant [STATE-4]. The derivation judges the
+    /// guard wherever the fact is read.
     When { guard: Box<Fact>, fact: Box<Fact> },
     /// For each integer `j >= 0`, `then <= 0` where `when <= 0`: a result
     /// fact "for each integer j >= 0" [OP-17], which the derivation
@@ -104,9 +106,9 @@ pub(crate) enum Fact {
     /// relation, which a certificate adds to its target's problem alone
     /// [PRF-1]; no source publishes one.
     Instance(Instance),
-    /// A bound a join records, with no condition [STATE-4]. It gives a later
-    /// join no state form; a bound the join also carries does, as a
-    /// [`Carried`] form.
+    /// A bound a join records [STATE-4]; a payload's is under a `When`. It
+    /// gives a later join no state form; a bound the join also carries does,
+    /// as a [`Carried`] form.
     Bound { relation: Relation<ValueId> },
 }
 
@@ -543,6 +545,26 @@ impl State<'_> {
         parameters.into_iter().map(|value| self.class(value)).collect()
     }
 
+    /// Whether each parameter of `block` is a reference: the content of a
+    /// reference variable, or a delivered value formed as one.
+    pub(crate) fn parameter_references(&mut self, block: IrBlockId) -> Result<Vec<bool>, StateFailure> {
+        let form = self.form;
+        let Some(body) = form.blocks.get(block.index()) else {
+            return Ok(Vec::new());
+        };
+        let mut found = HashMap::new();
+        let mut references = Vec::with_capacity(body.parameters.len());
+        for ((value, _), role) in body.parameters.iter().zip(&body.parameter_roles) {
+            references.push(match role.of {
+                IrParameterOf::Content(root) => {
+                    matches!(form.analysis.roots.get(root.index()).map(|root| root.key), Some(IrRootKey::Holder(_)))
+                }
+                IrParameterOf::Delivered => self.reference_named(*value, &mut found)?.is_some(),
+            });
+        }
+        Ok(references)
+    }
+
     /// The roots that hold a binding's storage.
     pub(crate) fn binding_roots(&self) -> Vec<IrRootId> {
         self.form
@@ -553,6 +575,15 @@ impl State<'_> {
             .filter(|(_, root)| matches!(root.key, IrRootKey::Storage(CheckedPlaceRoot::Binding(_))))
             .filter_map(|(index, _)| u32::try_from(index).ok().map(IrRootId))
             .collect()
+    }
+
+    /// The binding `root` is the storage or the reference of, `None` for a
+    /// constant. A binding's number is its place among the declarations.
+    pub(crate) fn root_binding(&self, root: IrRootId) -> Option<BindingId> {
+        match self.form.analysis.roots.get(root.index())?.key {
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) | IrRootKey::Holder(binding) => Some(binding),
+            IrRootKey::Storage(CheckedPlaceRoot::Constant(_)) => None,
+        }
     }
 
     /// Of `measures`, those the storage `root` names has [MSR-1]: a value's

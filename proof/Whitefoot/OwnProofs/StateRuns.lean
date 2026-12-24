@@ -441,7 +441,7 @@ def stateTracking (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized
   At := Tracked R
   Wait := Waiting R
   Closed := Closed R
-  keep hk k := fun fn j b a pt hb ha => tracked_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
+  keep hk _ k := fun fn j b a pt hb ha => tracked_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   keepWait hk k := fun fn j b a pt hb ha => origins_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   children _ k := k
   childrenWait _ k := k
@@ -456,7 +456,7 @@ def stateTracking (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized
     exact closed_stack _ stack g hg
   initial reach := by
     intro fn j b a pt hb ha
-    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.2.1
+    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
     refine ⟨fun h _ _ o sel => ?_, fun _ _ _ _ o sel => ?_, binders_closed reach hb ha⟩

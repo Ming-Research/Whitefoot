@@ -211,25 +211,27 @@ structure FormsOver (T fork : State σ) (rem : List (Nat × State σ)) (bs : Lis
 
 theorem raw_ok {T : State σ} {bs : List Bounded} (hv : ∀ b ∈ bs, T.isVal b.v = true) {r : Rel} (hr : RelOk T r)
     {sources : List Rel} {barred : List String} {f : Form}
-    (hf : f ∈ (r.asBounds σ.toRelSetting).filterMap fun l =>
+    (hf : f ∈ (r.asBounds σ.toRelSetting).flatMap fun l =>
       let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
       let hits := named.filter (·.2.2 != 0)
-      if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) ||
-          barred.any (fun x => l.coeffOf x != 0) then none
-      else some ({ F := Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
-                   state := true, const := -l.k, sources } : Form)) : LinOk T f.F := by
-  obtain ⟨l, hl, he⟩ := List.mem_filterMap.1 hf
+      if hits.any (fun (_, _, c) => c != 1 && c != -1) || barred.any (fun x => l.coeffOf x != 0) then []
+      else (stateChoices hits).map fun choice =>
+        ({ F := Lin.rename (choice.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
+           state := true, const := -l.k, sources } : Form)) : LinOk T f.F := by
+  obtain ⟨l, hl, he⟩ := List.mem_flatMap.1 hf
   dsimp only at he
   split at he
   · cases he
   · have hlo := asBounds_ok hr hl
-    rw [← Option.some.inj he]
+    obtain ⟨hs, hc, he⟩ := List.mem_map.1 he
+    have hsub : ∀ q ∈ hs, q ∈ Bounds.hitsOf bs l := (Bounds.choice_mem hc).2
+    rw [← he]
     intro p hp
-    have hp' : p ∈ l.terms.map fun p => (Lin.renameAtom (Bounds.renOf bs l) p.1, p.2) := hp
+    have hp' : p ∈ l.terms.map fun p => (Lin.renameAtom (Bounds.renOf hs) p.1, p.2) := hp
     obtain ⟨q, hq, e⟩ := List.mem_map.1 hp'
     rw [← e]
-    show TermOk T (Lin.renameAtom (Bounds.renOf bs l) q.1)
-    rcases Bounds.ren_atom bs l q.1 with ⟨_, _, b, hb, _, h3, _⟩ | h3
+    show TermOk T (Lin.renameAtom (Bounds.renOf hs) q.1)
+    rcases Bounds.ren_atom hsub q.1 with ⟨_, _, b, hb, _, h3, _⟩ | h3
     · rw [h3]
       exact termOk_name (hv b hb)
     · rw [h3]

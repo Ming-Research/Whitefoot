@@ -136,6 +136,20 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 `rel6-neg-a-derived-const-argument-*`), a header invariant's subscript (`rel4-pos-a-header-invariant-reads-a-fixed-row`)
 and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 
+#1103 let the new checker decide functions that owe the invariants a type carries. 32 lines of section 4.2 then moved into
+`t3.jsonl`, their rows deleted below: `inv1-pos-generic-arena-invariant-automatic`, four `inv2-neg-*` and 27 `type11-*`.
+Four of them moved with another target than the line had, since the redesigned rules do not give the first one.
+`FAMILY-VERDICTS.md`, stage II, says why, and accounts for every line about a type invariant.
+
+`type11-neg-shared-close-function-actual` stays below, since a function formal's contract stops as unsupported.
+
+#1825 gives a construction's result what it was given, a close's state and a range's elements the invariants their
+type carries, and a caller the fields it reads of an unchanged element. Four lines of section 4.2 then moved into
+`t3.jsonl`: `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element`, `type11-neg-range-parameter-element-broken`,
+`type11-pos-shared-close-state-own-invariant`, and `type11-pos-loop-reference-restored` with the target reject OP-17 in
+place of its run: its loop writes through a rebound reference, and a header keeps nothing of a written place but what
+its own invariants state [STATE-5].
+
 #1774 lets the new checker judge the subscripts a postcondition reads, at each exit that selects the clause.
 `fn9-neg-formal-subscript-offset-rebound` and `fn9-neg-range-formal-subscript-offset-rebound` of section 4.1 then reach
 accept and are in `t3.jsonl`, with the new pair `fn9-*-routed-entry-subscript-saved-*-the-append`, and
@@ -182,11 +196,10 @@ manifest, wait in section 4.1.
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 
-### 4.2 New cases (99)
+### 4.2 New cases (65)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element` | `new-case` | accept | the new checker rejects at [REL-6]: DER-1 opens no unchanged atom into the reads below it; waits for #1825 |
 | `eff5-neg-ordinary-element-contract-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-neg-ordinary-element-selector-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-pos-ordinary-element-contract-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
@@ -225,19 +238,16 @@ manifest, wait in section 4.1.
 | `fn9-pos-readonly-field-below-subscript-relation` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `fn9-pos-routed-element-forwarded-error-exclusion` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `inv1-neg-a-header-invariant-over-an-unbounded-reference-payload` | `new-case` | reject REL-6 | waits for the front end to form the clause, which it refuses under the active rules (#480) |
-| `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
+| `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-pos-a-header-invariant-over-a-reference-payload` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
-| `inv1-pos-concrete-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `inv1-pos-generic-arena-invariant-automatic` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
+| `inv1-pos-concrete-arena-invariant-written-instance` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
+| `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | rejected at [INV-1]'s formation (the affine sides overflow i128) before any checker judges it; waits for the draft's exact sides (C5, [REL-2]) |
-| `inv2-neg-a-broken-element-at-the-exit` | `new-case` | reject REL-6 | waits for #1103 |
-| `inv2-neg-clear-of-a-broken-element` | `new-case` | reject REL-6 | waits for #1103 |
-| `inv2-neg-one-of-two-fields-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
-| `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
 | `msr3-pos-an-entry-former-around-an-element-s-length` | `new-case` | accept | the active entry former takes a parameter alone and refuses the clause at [MSR-3]; waits for the switch (item 480) |
+| `prf1-pos-a-step-naming-an-inactive-type-invariant` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
+| `prf1-pos-a-step-naming-an-invariant-over-a-const-parameter` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
@@ -253,38 +263,8 @@ manifest, wait in section 4.1.
 | `rel3-neg-no-later-postcondition-after-a-generic-route` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the routed postcondition over a `copy` parameter; waits for the switch (item 480) |
 | `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
-| `type11-neg-atomic-recursive-value` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-construction-operand-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-container-element-broken-across-iterations` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-container-element-mutated` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-give-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-move-up-list-keeps-debt` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-option-payload-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-payload-field-check-redundant` | `new-case` | reject OP-5 | C7 invariants (INV-2) with C3 |
-| `type11-neg-range-parameter-element-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-shared-close-function-actual` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-shared-close-generic-wrapper` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-shared-close-result-given-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-shared-close-result-stored-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-swap-below-level-becomes-cover` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-unknown-position-whole-container` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-pos-container-element` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-enum-payload-struct-field` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-generic-arena` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-generic-storage-result` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-generic-type-parameter-datum` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-grow-keeps-length-sealed` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-joined-reference-call-write-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-joined-reference-store-restores` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-joined-reference-swap-write-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-loop-reference-restored` | `new-case` | run 3 | C7 invariants (INV-2) with C3 |
-| `type11-pos-option-payload-field` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-reference-two-targets-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-release-broken` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-shared-close-state-own-invariant` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-stored-field-holder` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-swap-broken-then-restore` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-swap-elements` | `new-case` | accept | C7 invariants (INV-2) with C3 |
+| `type11-neg-payload-field-check-redundant` | `new-case` | reject OP-5 | C8 redundancy: no check outside a certificate is judged redundant yet [OP-5] |
+| `type11-neg-shared-close-function-actual` | `new-case` | reject REL-6 | a function formal's contract stops as `Unsupported::FormalContract`; waits for the switch (#480) |
 
 ## 5. The cases of PR #484, PR #540 and PR #481 on the redesigned rules
 

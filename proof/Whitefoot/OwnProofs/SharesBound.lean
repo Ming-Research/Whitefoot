@@ -136,7 +136,7 @@ section Step
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A stack has the types it had where its first frame moves within its
 function and activation. -/
 theorem rootTy_top {f' : Frame P} (act : f'.act = f.act) {fn j k : Nat}
@@ -228,7 +228,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     rangesWellFormed m'.store = true ∧ ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
   have reach := hfrom.1
   have law : LawfulCells R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
     exact law
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have order := StackOrder.activationOrder reach mem
@@ -281,9 +281,9 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       rw [← name, Creation.argument_machine] at user
       cases user
     have away := RowTail.anchor_outside outside before sel x
-    rw [types, RowTail.typed_congr (s := m'.store) (u := u) (by
+    rw [types, arg_moved (u := m'.store) (s := u) rfl (by
       rw [set]
-      exact Store.root?_setRoot_other _ _ away)]
+      exact Store.root?_setRoot_other _ _ (by cases z <;> exact away))]
     exact (prepared fn' j' b' point' body').1 i y t param held z before sel
   refine ⟨wf', moved_lands (G := G) hfrom hfr own stack act point body atNode left next edge wf'
     (fun y hy valid kept => ?_) (apart_kept refs apart) temps fun g hg => ?_⟩

@@ -45,13 +45,18 @@ my $path_coverage = 'receipt_coverage::every_accepted_analysis_is_taken_from_its
 
 # These tests read kernel_corpus::corpus(), or the active and draft pair
 # runs in pinned_repairs::harness. Each initializer is shared per process.
+# `--self-test` reads the driver tests' sources and requires every test that
+# calls corpus(), directly or through a function of its file, to be named.
 my @corpus_readers = qw(
+    driver::tests::kernel_corpus::a_wrong_answer_about_places_is_found
     driver::tests::kernel_corpus::apart_certificates_keep_their_verdict
     driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new
     driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new
+    driver::tests::kernel_corpus::the_access_list_covers_the_old_checkers_footprints
     driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus
     driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them
     driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus
+    driver::tests::kernel_corpus::the_questions_about_places_are_answered_as_the_active_checker_answers_them
     driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus
     driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus
     driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed
@@ -113,6 +118,7 @@ sub parse_corpus_part {
 # parts, never which tests run. Refresh the durations from the engine's
 # per-test times of a full run when the parts drift apart.
 my @heavy = (
+    ['driver::tests::decided_conditions::no_condition_the_new_checker_decides_is_contradicted_by_a_run', 36061],
     ['semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure', 24576],
     ['driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone', 22334],
     ['semantic::tests::kernel_derive::probes::a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles', 17891],
@@ -344,6 +350,59 @@ sub run_corpus {
         @test, '--', @times, '--exact', map { ('--skip', $_) } @assigned);
 }
 
+# The names, as libtest lists them, of the tests under the driver's tests
+# directory that call kernel_corpus::corpus(), directly or through functions
+# of their own file. A call of a method or of a longer name is none.
+sub corpus_callers {
+    my ($root) = @_;
+    my @files = find_sources($root, '');
+    @files or die "test shards: no test sources under $root\n";
+    my @callers;
+    for my $file (@files) {
+        open my $handle, '<', "$root/$file" or die "test shards: read $root/$file: $!\n";
+        my @lines = <$handle>;
+        close $handle;
+        my (%body, %test);
+        my $marked = 0;
+        for my $at (0 .. $#lines) {
+            my $line = $lines[$at];
+            $marked = 1 if $line =~ /^\s*#\[test\]/;
+            next unless $line =~ /^(\s*)(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)/;
+            my ($indent, $name) = ($1, $2);
+            my $end = $at;
+            $end++ while $end < $#lines && $lines[$at] !~ /\}\s*$/ && $lines[$end] !~ /^$indent\}\s*$/;
+            # The lines after the signature's name, so that a definition is
+            # no call of itself.
+            (my $first = $line) =~ s/\bfn\s+\w+//;
+            $body{$name} = join '', $first, @lines[$at + 1 .. $end];
+            $test{$name} = 1 if $marked;
+            $marked = 0;
+        }
+        my %uses = (corpus => 1);
+        my $grew = 1;
+        while ($grew) {
+            $grew = 0;
+            for my $name (keys %body) {
+                next if $uses{$name};
+                next unless grep { $body{$name} =~ /(?<![.\w])$_\s*\(/ } keys %uses;
+                $uses{$name} = $grew = 1;
+            }
+        }
+        (my $module = $file) =~ s/\.rs$//;
+        $module =~ s{/}{::}g;
+        push @callers, map { "driver::tests::${module}::$_" } grep { $uses{$_} } sort keys %test;
+    }
+    return @callers;
+}
+
+sub find_sources {
+    my ($root, $under) = @_;
+    opendir my $handle, "$root/$under" or die "test shards: list $root/$under: $!\n";
+    my @entries = sort grep { !/^\./ } readdir $handle;
+    closedir $handle;
+    return map { -d "$root/$under$_" ? find_sources($root, "$under$_/") : /\.rs$/ ? ("$under$_") : () } @entries;
+}
+
 # The same orchestration against a stand-in for cargo and libtest, which
 # reports what libtest would for the arguments it was given. Only `command`
 # starts real children, to check the pipe, the status and the signal.
@@ -376,6 +435,15 @@ sub self_test {
         dies_with(sub { parse_corpus_part($bad) }, qr/corpus part is|a shard is/, "corpus part '$bad'");
     }
     check(join(',', parse_corpus_part('walk-2/3')) eq 'walk,2,3', 'a walk part names its shard');
+
+    # Every test that reads the shared corpus is kept with its readers, or
+    # the part it lands in builds the corpus a second time.
+    (my $here = $0) =~ s{[^/]*$}{};
+    my %listed_reader = map { $_ => 1 } @corpus_readers;
+    my @callers = corpus_callers("${here}../compiler/src/driver/tests");
+    check(@callers > 0, 'the source scan finds tests that call corpus()');
+    my @unlisted = grep { !$listed_reader{$_} } @callers;
+    check(!@unlisted, "a test calls corpus() and \@corpus_readers does not name it: @unlisted");
 
     # Stand-in cargo: listings by target, and libtest's own exact or substring
     # selection over the listed names, recorded with the environment variable.

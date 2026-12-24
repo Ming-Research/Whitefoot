@@ -302,8 +302,8 @@ def agrees (t : Kernel.Ty) : Bool := (stepsOf l3inv t).map PartStep.ty == ownedS
 #guard l3Steps (Ty.prelude "Segments" [pairTy]) == ["index"]
 #guard (stepsOf l3inv (Ty.prelude "Segments" [pairTy])).map PartStep.ty == [Ty.run false pairTy]
 #guard (stepsOf l3inv (Ty.run false pairTy)).map PartStep.ty == [pairTy]
--- The run a `&Run<T>` names is no segment, and has no step.
-#guard l3Steps (Ty.run true pairTy) == []
+-- The run a `&Run<T>` names has the same one step.
+#guard (stepsOf l3inv (Ty.run true pairTy)).map PartStep.ty == [pairTy]
 -- A map's entry is no step: its subscript takes a key.
 #guard l3Steps (Ty.prelude "ConcurrentHashMap" [pairTy]) == []
 #guard !(ownedStepTys l3inv (Ty.prelude "ConcurrentHashMap" [pairTy])).isEmpty

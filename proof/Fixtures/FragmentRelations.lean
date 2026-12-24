@@ -1,4 +1,5 @@
 import Whitefoot.Contract
+import Whitefoot.StateSetting
 import Whitefoot.RelRead
 import Whitefoot.State
 import Fixtures.Provisional
@@ -69,9 +70,14 @@ structure TypeDecls where
   steps through anything else is taken as a write of the whole referent
   [EFF-1]. -/
   writes : List (String × List (String × List String)) := []
-  /-- Each function with the reference parameters its effect row reads below,
-  each taken as a read of the whole referent [EFF-1]. -/
-  reads : List (String × List String) := []
+  /-- Each function with what its effect row reads: a reference parameter, the
+  fields' names on the way to the place below its referent, and the measure of
+  that place where the entry ends in one. An entry that steps through anything
+  else is taken as a read of the whole referent [EFF-1]. -/
+  reads : List (String × List (String × List String × Option String)) := []
+  /-- Each type that carries an invariant [INV-2], with the clause over its
+  binder. A tree declares none here: a fixture that needs one gives it. -/
+  invariants : List (Whitefoot.Ty × String × Stated) := []
 
 /-- A field's index among declared fields, with its type. -/
 def fieldAmong (fs : List (String × Whitefoot.Ty)) (f : String) : Option (Nat × Whitefoot.Ty) :=
@@ -92,6 +98,16 @@ def TypeDecls.field (d : TypeDecls) : Whitefoot.Ty → String → Option (Nat ×
 def TypeDecls.payloadField (d : TypeDecls) : Whitefoot.Ty → String → String → Option (Nat × Whitefoot.Ty)
   | .named [e], v, f => ((d.enums.lookup e).bind fun vs => vs.lookup v).bind fun fs => fieldAmong fs f
   | _, _, _ => none
+
+/-- The fields of a declared struct, or of the variants of a declared enum, as
+declared, each with its type. -/
+def TypeDecls.partSteps (d : TypeDecls) : Whitefoot.Ty → List (SStep × Whitefoot.Ty)
+  | .named [n] =>
+    match d.structs.lookup n, d.enums.lookup n with
+    | some fs, _ => fs.map fun (f, ty) => (.field f, ty)
+    | none, some vs => vs.flatMap fun (v, fs) => fs.map fun (f, ty) => (.payload v f, ty)
+    | none, none => []
+  | _ => []
 
 /-- The type of a run of elements of an integer type, which the fragment's
 types do not have: what a reference `&[T]` refers to [REF-4]. No type's name
@@ -179,8 +195,8 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
   rowQuery _ := false
   rowValue _ _ _ _ := none
   constant _ := none
-  Carried := Unit
-  carries _ := []
+  Carried := Nat
+  carries ty := (List.range d.invariants.length).filter fun k => (d.invariants[k]?).any (·.1 == ty)
 
 /-- The setting of the fragment's cases, which declare no struct or enum. -/
 abbrev fragmentSetting : RelSetting := fragmentSettingOf {}
@@ -240,11 +256,20 @@ def typeDeclsOf (tree : Tree) : TypeDecls :=
     | [")"] => some []
     | "." :: f :: rest => if structs.any (·.2.any (·.1 == f)) then (fieldSteps rest).map (f :: ·) else none
     | _ => none
+  let whole := fun (rest : List String) => (fieldSteps rest).getD []
+  -- `len`, where no field has that name, is the measure of the place before it.
+  let measured := fun (rest : List String) =>
+    let before := rest.take (rest.length - 3)
+    if rest.drop before.length == [".", "len", ")"] && !structs.any (·.2.any (·.1 == "len")) then
+      match fieldSteps (before ++ [")"]) with
+      | some fs => (fs, some "len")
+      | none => ([], none)
+    else (whole rest, none)
   let effects := fun (kind : String) => (decls.filter (·.prod == "fn_decl")).map fun f =>
     ((readFn f).name, (((f.kids.find? (·.prod == "effects")).toList.flatMap Tree.kids).filterMap fun e =>
       match e.prod, e.tokens.map (·.text) with
-      | "effect", k :: _ :: x :: rest => if k == kind then some (x, (fieldSteps rest).getD []) else none
-      | _, _ => none).eraseDups)
+      | "effect", k :: _ :: x :: rest => if k == kind then some (x, rest) else none
+      | _, _ => none))
   { structs := structs ++ (decls.filter (·.prod == "fn_decl")).filterMap fun f =>
       match resultTys f with
       | fs@(_ :: _ :: _) => some (s!"({(readFn f).name})", fs)
@@ -254,8 +279,8 @@ def typeDeclsOf (tree : Tree) : TypeDecls :=
         (typeName v.kids, match v.kids.find? (·.prod == "vfield_list") with
           | some fl => fields fl.kids "vfield"
           | none => [])),
-    writes := effects "writes",
-    reads := (effects "reads").map fun (f, es) => (f, (es.map (·.1)).eraseDups) }
+    writes := (effects "writes").map fun (f, es) => (f, (es.map fun (x, rest) => (x, whole rest)).eraseDups),
+    reads := (effects "reads").map fun (f, es) => (f, (es.map fun (x, rest) => (x, measured rest)).eraseDups) }
 
 /-- The parameters a `fn_decl` node declares, with their types; a reference
 to a run of integers by the run's type, and one to a type `refTy` has no
@@ -279,10 +304,15 @@ def paramTys (decl : Tree) : List (String × Whitefoot.Ty) :=
   | none => []
 
 /-- The type a place step selects from a type: an element, a field, a
-payload field, a reference's referent or a run of elements. -/
+payload field, a reference's referent, a run of elements, or the length of an
+array or a run [MSR-1]. -/
 def stepTy (d : TypeDecls) (t : Whitefoot.Ty) (s : Tree) : Option Whitefoot.Ty :=
   match t, s.kids with
-  | _, [.leaf o, .leaf f] => if o.text == "." then (d.field t f.text).map (·.2) else none
+  | _, [.leaf o, .leaf f] =>
+    if o.text != "." then none
+    else match d.field t f.text with
+      | some (_, ty) => some ty
+      | none => if (elementTy t).isSome && f.text == "len" then some (oldInt 64 false) else none
   | _, [.leaf o, .leaf v, .leaf _, .leaf f] =>
     if o.text == "." then (d.payloadField t v.text f.text).map (·.2) else none
   | _, [.leaf o] => if o.text == "^" then referentTy t else none
@@ -451,6 +481,32 @@ def fnInfos (tree : Tree) (src : Source) (d : TypeDecls := {}) : List FnInfo :=
         else acc
       | none => acc
     { fn := f, decl, params, results := resultTys decl, tys }
+
+/-- The byte at which a node begins. -/
+def startOf (t : Tree) : Option Nat := t.tokens.head?.map (·.start)
+
+/-- How the measure a place's step names is read [TYPE-12, OP-15], from the
+type of the place the step is taken of: an array's length is the constant its
+type gives, a run's the number of its elements. A source's steps are told
+apart by the byte each begins at. -/
+def measureIn (src : Source) (step : Tree) : Option MeasureRead :=
+  let tree : Tree := .node "program" (src.decls.map fun d => .node "item" [d])
+  let d := typeDeclsOf tree
+  (fnInfos tree src d).findSome? fun fi =>
+    let depth := (fi.fn.body.map (·.tokens.length)).sum + 1
+    (positionsIn depth fi.fn.body []).findSome? fun pos => do
+      let s ← stmtAt fi.fn.body pos
+      (ownNodes true (s.tokens.length * 4 + 8) s).findSome? fun p => do
+        guard (p.prod == "place")
+        let i ← p.kids.findIdx? (startOf · == startOf step)
+        guard (0 < i)
+        match ← atomTy (fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d with
+        | .array _ n => some (.constant n)
+        | ty => (runElement ty).map fun _ => .elements
+
+/-- The provisional parameters with the measures of the fragment's types. -/
+def measuring : RowParams :=
+  { params with measure := fun src s => if s.tokens.any (·.text == "len") then measureIn src s else none }
 
 /-- A relation of a case, where it is written: its function, the place, the
 position of its loop or its invariant statement (the body for a contract

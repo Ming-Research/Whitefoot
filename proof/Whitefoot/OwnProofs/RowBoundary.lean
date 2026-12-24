@@ -128,7 +128,7 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
     intro i ne
     refine (EntryOccupancy.word_head (edit.head ?_)).symm
     intro cover
-    rcases EntryOccupancy.cover_one cover with above | place
+    rcases cover_one cover with above | place
     · exact notP above
     obtain ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, window⟩, sa, atEvent, kind, written⟩ :=
       EntryOccupancy.word_write d x nr hT ne place
@@ -136,9 +136,14 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
     obtain ⟨G, entry⟩ := d.shares
     have shared := RowShares.shared_of_witnesses
       (RowShares.rowBoundaryWitnesses C P Ty d G entry pre s prior boundary)
-    obtain ⟨y, places, _, apart⟩ := RowPop.window_noProper_selected k events boundary shared carried.1
+    obtain ⟨y, places, base, apart⟩ := RowPop.window_noProper_selected k events boundary shared carried.1
       carried.2.2.1 carried.2.1 atEvent kind written selected
-    have no := apart.1 k.window (by simp [Sel.places]) _ (by rw [places]; exact hq)
+    have no : machineRel.properPrefix k.window (p.below [Layout.slots, j]) = false := by
+      rcases (RowPop.aside_of places base apart).1 _ hq with no | ⟨i, _, eq⟩
+      · exact no
+      · rw [window] at eq
+        have len := congrArg (fun p : Place => p.path.length) eq
+        simp [Place.below] at len
     have yes : machineRel.properPrefix p (p.below [Layout.slots, j]) = true := by
       simp [machineRel, Place.below, List.isPrefixOf_iff_prefix]
     rw [window, yes] at no
@@ -175,6 +180,15 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
   by_cases const : ∃ c, (p.below [Layout.slots, j]).root = .constant c
   · obtain ⟨c, hc⟩ := const
     exact EntryOccupancy.filled_constant d hc occ
+  rcases Bool.or_eq_true_iff.mp typed with typed | word
+  case inr =>
+    -- a descriptor word is no slot of a storage
+    cases hT : RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p with
+    | none => exact EntryOccupancy.slotFilled_none hT
+    | some T =>
+      have at' := wordPos_of_typed (fun c hc => const ⟨c, hc⟩) word
+      rw [RowEdit.wordPos_slot hT] at at'
+      cases at'
   obtain ⟨u, hu, _⟩ := RowKept.typed_walk typed (fun c hc => const ⟨c, hc⟩)
   have whole : ∀ T, RowKept.startTy d p.root = some T →
       holdsFitExcept d.R.tc d.m.store T ⟨p.root, []⟩ [] = true →
@@ -214,7 +228,7 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
       simpa only [declared] using bound
     exact whole u hu (by rw [root]; exact fitT)
   · rcases List.mem_append.mp ht with hole | opened
-    · obtain ⟨V, tv, fv⟩ := EntryOccupancy.entry_fit d hole
+    · obtain ⟨V, tv, fv⟩ := EntryOccupancy.entry_above d hole cover ne occ
       exact EntryOccupancy.filled_of_fit
         (CallFill.address_of_typed (fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩) tv) fv (by simp)
         cover ne occ
@@ -282,8 +296,12 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       RowOccupied.BoundaryOccupied d pre s ∧ RowOccupied.EntryInnerFilled d s)
     {h : Holder Ty} (survives : x.SurvivesTo h) (binds : BindsRoot (.binding d.f.act h.name) x.added) :
     ∃ w, Sound d h w x.after (x.prior ++ x.added) := by
+  have here := (occupied pre s prior cut (by
+    have at0 : (d.captures pre).accesses = (RowEvent.accesses prior).length :=
+      (d.toRowRun.position_of_boundary _ _ _ cut).2.1
+    omega)).1
   have present := RowFormedStep.rowFormedStep C P Ty d pre e post s prior split cut shaped entryKeys
-    selected x lo hi
+    selected here x lo hi
   obtain ⟨w, chosen⟩ :=
     RowLastBinding.rowLastBinding_at rowSharingInduction d x h present x.matched survives binds
   obtain ⟨ts, support, record⟩ := id binds
@@ -326,7 +344,7 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       have t := chosen.places
       rw [heldEq, ht, ← places] at t
       exact (Option.some.inj t).symm
-    obtain ⟨_, _, apart, keys, fits⟩ := RowFormedStep.formed_present d split cut shaped entryKeys selected x lo hi mem
+    obtain ⟨_, _, apart, keys, fits⟩ := RowFormedStep.formed_present d split cut shaped entryKeys selected here x lo hi mem
       record ht hb
     have sameKeys : ∀ q ∈ support.selectors, x.after.get? q = x.before.get? q := by
       intro q hq
@@ -348,7 +366,7 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       rw [write]
       refine RowLastBinding.get?_setRoot_other _ _ _ (fun root => ?_)
       simp [outsideAct, root] at o
-    rw [heldEq, RowLastBinding.heldFits_congr same sameKeys]
+    rw [heldEq, heldFits_capture_same same sameKeys]
     exact fits outs
 
 end Selection

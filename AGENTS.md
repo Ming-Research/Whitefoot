@@ -275,8 +275,9 @@ program execution.
   of a ready pull request, the event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
   marking a pull request ready reuses a successful manual run of the same
-  workflow for its head. The gate also requires the same merge base with
-  main. `gate.yml` runs the selected groups
+  workflow for its head. A push to one of the engine's trial branches
+  (`wf-try/**`) starts none of the three. The gate also requires the same
+  merge base with main. `gate.yml` runs the selected groups
   on Linux only while macOS is off (wf-gate-no-macos), and on macOS as well in
   a manual run started with `-f macos=true`, which a compiler release requires
   of its commit. Author dispatches, checked main pushes, the weekly run and releases
@@ -330,7 +331,7 @@ program execution.
   `.github/check-spec-next.py`, that workflow or its scripts for proof checking
   and cache cleanup, drafts included,
   and on such a push to `main` (both Lean models' sentence coverage, their
-  proofs, the draft model's theorem table, each model's run over the
+  proofs, the draft model's theorem check, each model's run over the
   conformance cases in its fragment, and the draft model's grammar data
   against the draft's fences and its lexical, grammar and GIVE-1 judgment of
   every case against the overlay, and the restored-cache regression with Lake
@@ -395,6 +396,10 @@ on:
   push:
     branches: ['wf-try/**']
 ```
+
+A temporary workflow that runs compiled programs on Linux first runs
+`sudo sysctl -w kernel.core_pattern=core`, as the gate does: the runner's
+image pipes core dumps, which a core file limit of zero does not stop.
 
 Name the file in `run_tests`, for example `{"workflows":["tmp-example.yml"]}`.
 GitHub starts matching workflows when the engine pushes the commit to a
