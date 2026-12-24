@@ -340,21 +340,30 @@ def refInCell : Script := ⟨[
 
 def cellSites : Sites := oneSite [accumulatorView, accumulatorView]
 
+/-- `accumulatorView` of the part of `C` that `refInCell` lists. -/
+def partView : Member Path' :=
+  { accesses := accumulatorView.accesses.map fun u => { u with place := some ["C", "0"] } }
+
+def partSites : Sites := oneSite [partView, partView]
+
+#eval (premisesBesideFirstFrames addJudges partSites refInCell takeAll 40, firstFramesHold partSites refInCell takeAll 40,
+  (explore refInCell takeAll 80 (Machine.start refInCell)).map fun ms => ms.map (coveredInB partSites))
+
 /-- The first member's run alone from the launch after two steps of the root,
 its copy holding `x`: what it shows, whether it returned, and its copy. -/
-def contributed (c : Script) (x : Owned) : Option (List String × Bool × Option String) :=
+def contributed (c : Script) (x : Owned) : Option (List Event × Bool × Option String) :=
   (afterSteps c takeAll [[], []]).map fun m =>
     let start := { m with store := m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned x)) }
     let last := runStrand c takeAll.solo [0] 20 start
-    (last.trace.toList.map fun e => reprStr e, (last.strand? [0]).any (·.completed),
+    (last.trace.toList, (last.strand? [0]).any (·.completed),
       (last.store.get? (copyPlace ([0], 0) 0)).map renderHeld)
 
 -- The premises that have a decidable form hold of both.
 #guard premisesHold addJudges cellSites takenCell takeAll
 #guard obligationsSoundB addJudges cellSites takenCell takeAll 8
 #guard (machinesOf takenCell takeAll).all (copyNamesAt takenCell)
-#guard premisesHold addJudges cellSites refInCell takeAll
-#guard obligationsSoundB addJudges cellSites refInCell takeAll 8
+#guard premisesHold addJudges partSites refInCell takeAll
+#guard obligationsSoundB addJudges partSites refInCell takeAll 8
 #guard (machinesOf refInCell takeAll).all (copyNamesAt refInCell)
 -- The runs alone from 0 and from 5 make the same events, return and add 1.
 #guard [takenCell, refInCell].all fun c =>
@@ -369,8 +378,5 @@ def contributed (c : Script) (x : Owned) : Option (List String × Bool × Option
 -- The parts hold of the first; `SerialRows` fails of the second.
 #guard partsHold takenCell takeAll 0 [.rows, .calls, .launch, .join]
 #guard (match levelReport refInCell takeAll 0 with | .error e => (e.splitOn "rows not matched").length == 2 | _ => false)
-#eval levelReport takenCell takeAll 0 |>.toOption |>.map (·.map reprStr)
-#eval (match levelReport takenCell takeAll 0 with | .error e => e | .ok _ => "ok")
-#eval (match levelReport refInCell takeAll 0 with | .error e => e | .ok _ => "ok")
 
 end Probe.NestingLevels
