@@ -1947,28 +1947,30 @@ def hiAt (k : Nat) : Path := [Layout.slots, k, 1]
 /-- The numbers of the slots a content has. -/
 def slotNumbers (o : Owned) : List Nat := ((o.at? [Layout.slots]).map Owned.partNumbers).getD []
 
+/-- The parts that `hi` below a subscript names, in any setting whose arrays
+hold their elements in one slot sequence. -/
+theorem hi_parts {σ : StateSetting} {arrTy el fieldTy : σ.Ty} (o : Owned) (hsl : σ.slotsPath arrTy = [Layout.slots])
+    (hel : σ.element arrTy = some el) (hf : σ.field el "hi" = some (1, fieldTy)) :
+    ChangedPlace.partsIn σ false o arrTy { path := [.index "i", .field "hi"] } = (slotNumbers o).map hiAt := by
+  rw [StateProof.HeaderPlaces.partsIn_path (c := { path := [.index "i", .field "hi"] }) rfl
+    fun x hx => SStep.noConfusion (Option.some.inj hx)]
+  unfold slotNumbers
+  simp only [wildParts, slotsBelow, hsl, hel, Bool.false_eq_true, if_false, Option.bind_some, hf]
+  cases o.at? [Layout.slots] with
+  | none => rfl
+  | some c =>
+    show List.map (·.1) (c.partNumbers.flatMap _) = List.map hiAt c.partNumbers
+    generalize c.partNumbers = L
+    induction L with
+    | nil => rfl
+    | cons k L ih =>
+      rw [List.flatMap_cons, List.map_append, ih]
+      rfl
+
 /-- The overlay takes `hi` in each slot of the content it starts from. -/
 theorem over_eq (o w : Owned) :
-    headerOverlay cx false o w ty pats = ((slotNumbers o).map hiAt).foldl (takeFrom w) o := by
-  have hsl : cx.slotsPath ty = [Layout.slots] := rfl
-  have hel : cx.element ty = some T.pair := rfl
-  have hp : ChangedPlace.partsIn cx false o ty { path := [.index "i", .field "hi"] } = (slotNumbers o).map hiAt := by
-    rw [StateProof.HeaderPlaces.partsIn_path (c := { path := [.index "i", .field "hi"] }) rfl
-      fun x hx => SStep.noConfusion (Option.some.inj hx)]
-    unfold slotNumbers
-    simp only [wildParts, slotsBelow, hsl, hel, Bool.false_eq_true, if_false, Option.bind_some, field_hi]
-    cases o.at? [Layout.slots] with
-    | none => rfl
-    | some c =>
-      show List.map (·.1) (c.partNumbers.flatMap _) = List.map hiAt c.partNumbers
-      generalize c.partNumbers = L
-      induction L with
-      | nil => rfl
-      | cons k L ih =>
-        rw [List.flatMap_cons, List.map_append, ih]
-        rfl
-  show (ChangedPlace.partsIn cx false o ty { path := [.index "i", .field "hi"] }).foldl (takeFrom w) o = _
-  rw [hp]
+    headerOverlay cx false o w ty pats = ((slotNumbers o).map hiAt).foldl (takeFrom w) o :=
+  congrArg (List.foldl (takeFrom w) o) (hi_parts (σ := cx) o rfl rfl field_hi)
 
 /-- What is above every `hi` keeps its shape. -/
 theorem fold_shape (w : Owned) (x : Path) (hx : x.length < 3) : ∀ (L : List Nat) (o : Owned),
