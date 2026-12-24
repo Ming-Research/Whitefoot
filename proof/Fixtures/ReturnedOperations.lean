@@ -134,7 +134,7 @@ def pairRead (src : Source) : SourceStateParams firstCaseStateSetting :=
   { sp with declared := fun name =>
       if name == "pair" then
         some { params := ["v"], contract := { params := ["v"], result := "", requires := [], ensures := [] },
-               resultTy := wordMT }
+               resultTy := MT.owned (.int 64 false) }
       else sp.declared name }
 
 /-- What the end of `pair` holds for each result of a list whose expressions
