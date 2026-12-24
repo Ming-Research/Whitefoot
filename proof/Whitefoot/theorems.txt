@@ -427,9 +427,8 @@ PartTypesFinite L3 open
 # from HeapProjection, PartTypesFinite, ModuleVerdictSources and SuccessfulRootsHold.
 HeapWalkDecides L3 open
 LayoutCyclesBelow L3 open
-# #1069 TypeProof/Cells.lean proves rowCellsLawful_of_bounds from
-# SlotMapInjective and ExtentBounds (#1067).
-RowCellsLawful L3 open
+# #1069 TypeProof/Cells.lean, composed with #1067's two results in #1943.
+RowCellsLawful L3 proved rowCellsLawful
 ActualCellsLawful L3 open
 ActualEntryChecks L3 open
 
