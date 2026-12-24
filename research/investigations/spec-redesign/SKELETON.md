@@ -621,16 +621,16 @@ program's, with host effects ordered by HOST-1, which stands apart in L12.
   family, OP, and the other rules pass unlisted; the new list does not allow
   that. With every part written it takes only `rule` entries, and each line
   outside has its reason.
-- The theorem table `proof/Whitefoot/theorems.txt` has one line per
-  statement: `STATEMENT PART proved THEOREM` or `STATEMENT PART open`. Each
-  statement is a `Prop` definition; a `proved` theorem's type is exactly that
-  statement; every theorem uses only Lean's three standard axioms, so an open
-  statement has no `sorry` placeholder.
+- Each statement is a `Prop` definition. It is proved when a theorem's type is
+  exactly that statement, and open when it has its file under
+  `proof/Whitefoot/open/`; `lake exe theorems` fails on a statement with
+  neither or both. Every theorem uses only Lean's three standard axioms, so an
+  open statement has no `sorry` placeholder.
 
 **P14's check.** The top theorems instantiate this project's machine and
 acceptance judgment, and every hypothesis inside them is proved.
 
-L1 builds the table's check, its `lake exe` target, the `StandardAxioms`
+L1 builds the statements' check, its `lake exe` target, the `StandardAxioms`
 prefix for the new library and the `proof.yml` path change to `spec/next/**`,
 a protected workflow. L1 delivers runnable fragments first; the full matrix of
 run cases is checked once the L parts it needs exist.
@@ -738,7 +738,7 @@ names the checker block whose merge moves it into the ledger (T6's is
 | C10 | one shared object per atomic statement in the new checker, from PR 523's code, with a map a field of a shared state |
 | the wiring C item | the comparison of this design, its observation record, and the two decisions above |
 | C13 | the overlay written into the manifest, with no owed case; the design tree brought to the new language, below; the repair of a `Bool` written alone, and for item 742 the changes to the manual and the safety claims, both in `MANUAL-AFTER-SWITCH.md` |
-| L1 | the theorem table's check, the `pending` line, the new library's axioms prefix, and the `proof.yml` path change |
+| L1 | the theorem check, the `pending` line, the new library's axioms prefix, and the `proof.yml` path change |
 | S7 | chapter 10's hand-offs in `CHAPTER-10.md`: the exclusions' destinations, the collected items' examples for T2 and T3, the map's ambiguous ids by case kind for T2, T3 and C5, the grammar split and the construct table's cells for S2 |
 | S8 | chapter 11's hand-offs in `CHAPTER-11.md`: the owner's answers and where each is written, 352 section 5's six examples traced to their rules, the collected items' examples for T1 to T3, the map's ambiguous ids by case kind, the certificate grammar for S2, the sources that use the retired step forms, and the repair C12 owes |
 
@@ -908,7 +908,7 @@ it merges makes the change:
 | `ledger-pairs-only-permission-regressions` | deleted: there is no ledger |
 | `acceptance-follows-numbered-rules`, `invariant-rejections-carry-payloads`, `new-permission-reports-only-in-tests`, `fast-checks-never-run-a-whole-walk`, `conformance-cases-are-only-runnable`, `manual-states-only-what-the-current-compiler-checks` | rewritten: the words on the draft, its tests and its ledger go, and what stands is what the one checker does |
 | `python-checks-spec-document-integrity`, `linked-bodies-share-the-callable-abi`, `each-rule-states-one-judgment`, `each-rejecting-rule-states-its-stage`, `one-node-rejections-cite-the-first-defined-rule`, `relation-subscripts-are-rejected-at-rel-6`, `a-rule-lists-its-rejection-conditions` | still true, of the specification and the compiler's lock choice, without "redesigned" or "draft" |
-| `generic-certificate-judged-once`, `inactive-steps-state-nothing`, `declared-operations-owe-their-requirements`, `contract-truth-is-written-with-is`, `different-roots-do-not-overlap`, `a-reference-variable-is-a-root-in-overlap`, `unchanged-places-survive-row-calls`, `table-calls-give-their-rows-values`, `carried-invariants-are-limited-by-their-ways`, `map-entries-carry-no-invariant`, `supplied-callables-promise-no-invariants`, `range-clauses-judged-at-symbolic-instances`, `expansion-limit-grows-with-written-code`, `join-state-forms-read-only-unconditional-comparisons`, `join-choices-are-probed-never-split`, `near-values-only-grow`, `computed-truth-values-split-every-case`, `construct-rows-run-on-the-lean-machine`, `l3-layout-reports-keep-the-whole-cycle` | still true, without the words "in the draft", "the draft's" and "under the draft's rules"; `range-clauses-judged-at-symbolic-instances` and `expansion-limit-grows-with-written-code` lose what they say of the active rules |
+| `generic-certificate-judged-once`, `inactive-steps-state-nothing`, `declared-operations-owe-their-requirements`, `contract-truth-is-written-with-is`, `different-roots-do-not-overlap`, `a-reference-variable-is-a-root-in-overlap`, `unchanged-places-survive-row-calls`, `table-calls-give-their-rows-values`, `carried-invariants-are-limited-by-their-ways`, `map-entries-carry-no-invariant`, `supplied-callables-promise-no-invariants`, `range-clauses-judged-at-symbolic-instances`, `expansion-limit-grows-with-written-code`, `join-state-forms-read-only-unconditional-comparisons`, `join-choices-are-probed-never-split`, `near-values-only-grow`, `computed-truth-values-split-every-case`, `construct-rows-run-on-the-lean-machine`, `l3-layout-reports-keep-the-whole-cycle`, `range-references-carry-element-invariants`, `constructions-hold-what-they-are-given` | still true, without the words "in the draft", "the draft's" and "under the draft's rules"; `range-clauses-judged-at-symbolic-instances` and `expansion-limit-grows-with-written-code` lose what they say of the active rules |
 | `readonly-subscripted-terms`, `postcondition-places-at-returns`, `unchanged-by-whole-selection-read`, `loop-carried-location-summaries`, `loop-reference-places-computed-in-the-state`, `pure-licence-covers-only-repeatable-calls`, `map-reserve-release-writes-the-meter`, `a-whole-hold-counts-its-own-entries`, `a-map-with-one-user-is-written-without-key-records`, `a-map-clear-releases-values-after-the-hold` | rewritten to the half they give the draft; the active half becomes a `replaced` line where the two differ by choice |
 | the entries of `design/decisions/compiler/checker/` that say "beside the active checker", "the new checker" or "the new derivation" | reworded for the one checker; those of `facts.md` and `entailment.md` go with the old one, as the list above says |
 | `draft-only-obligations-come-from-one-table` | deleted: the switch gives each such obligation its record and drops the table, as its first line says |
@@ -917,7 +917,7 @@ it merges makes the change:
 | `a-length-zero-array-still-closes-a-type-cycle` | rewritten to the draft's half: a type that contains itself through an array is refused at every constant length [TYPE-2]; what it says of the active rules goes |
 | `a-map-reserve-release-never-waits` | rewritten: "a draft statement's direct call" becomes any statement's direct call |
 | `redundant-deletion-is-library-code-until-the-switch` | rewritten: the request is one a user can reach, once the one checker reports redundant source |
-| `accesses-are-judged-where-both-are-made`, `the-host-layer-is-modeled-once`, `syntax-attribution-is-outside-the-lean-model`, `draft-lines-before-a-rule-form-a-lead-block`, `machine-records-what-ownership-reads`, `header-summary-naming-a-dead-local-invalidates` | still true, of the specification and its one Lean model, without "the draft's" or `spec/next/` |
+| `accesses-are-judged-where-both-are-made`, `the-host-layer-is-modeled-once`, `syntax-attribution-is-outside-the-lean-model`, `draft-lines-before-a-rule-form-a-lead-block`, `machine-records-what-ownership-reads`, `header-summary-naming-a-dead-local-invalidates`, `open-lean-statements-have-files-of-their-own`, `lean-proofs-use-merged-results-as-they-are` | still true, of the specification and its one Lean model, without "the draft's" or `spec/next/` |
 | `soundness-proof-is-checked-in-the-same-work`, `lean-models-and-fixtures-share-a-precompiled-library` | rewritten: one specification and one model |
 | `references-are-compared-on-one-graph-of-places`, `relation-values-are-shared`, `over-ceiling-goal-moves-its-computation-out`, `separation-repairs-only-for-refuted-pairs` | still true, with "the new checker" or "the new derivation" reworded for the one checker |
 | `manual-reserved-word-table-follows-the-active-specification` | still true: the table then lists the words the new active specification reserves |
