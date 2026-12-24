@@ -572,6 +572,11 @@ In L12's rearrangement a frozen or word object's handles end in any order and ma
 - replaced: keeping the order in which each object's handles end was on main; the architect changed it for the owner, because the member that cleans an object up when overlapped need not be the one that does in order.
 - rejected: an agent proposed making an object's cleanup a machine step of its own instead of the last holder's; the architect rejected it for the owner, because the machine's match to the specification and the merged frame, counting and determinism proofs would be partly redone.
 
+### decision moved-cleanup-proof-has-four-parts
+L12's `CleanupTransfers` follows from four parts joined by shared statements: cleanups alone, a cleanup beside a step, steps of equivalent machines, and two steps with their cleanup.
+- replaced: one block for the whole proof was on main; the architect changed it for the owner, because corrected statements would wait for 5,000 to 7,000 lines, by a guess, while the reordering proof was written against false ones.
+- rejected: an agent proposed the corrected statements in one item and the four proofs in turn in another; the architect rejected it for the owner, because one part held up would hold up the rest and one review would cover all of them.
+
 ### decision taken-member-steps-defined-is-open-beside-the-amended-permission
 `TakenMemberStepsDefined` takes `ObligationsSound` in `MemberFacts` and its row is open, while the compiler already refuses the overlaps the amended PAR-1 and PAR-2 refuse.
 - rejected: an agent proposed proving the frame statements in the change that amends the overlap permission, so that the row is proved there; the owner rejected it, because the frame blocks would join that change, one waiting for the model of calls and effects, and the compiler fix would wait too.
