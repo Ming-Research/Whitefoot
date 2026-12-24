@@ -664,8 +664,10 @@ def ClauseReadsAvailable : Prop :=
 
 /-- What an activation's first arrival and a call's return are of the symbolic
 code. A call is one that runs a body or one a row makes in place, of an
-operation table's row for one: each has a continuation, so `RowsTake` speaks
-of neither.
+operation table's row for one. Each has a continuation. `RowsTake` gives there
+only the evaluation of the call's arguments (`calls`), and its other fields
+speak of points that make no call. This structure says what the call then
+gives.
 
 - `enters`: the first arrival of an activation is reached from a run at its
   function's entry, whose arrival meets `EntryArrival`.

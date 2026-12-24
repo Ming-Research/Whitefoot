@@ -186,8 +186,8 @@ read premise of `DerivesSound`.
     (`callRejections`) and the second at each end (`exitRejections`);
   - the reads of an entry's clauses, available in the entry frame
     (`ReadUse.available`, in `EntryArrival`): `ClauseReadsAvailable` states
-    it (open, #1911). It includes that a passed range has no more elements
-    than its length's type counts ("The reads of the entry's clauses");
+    it (open; #2001, with `ReferencesSelect` of #1999). It includes that a
+    passed range has no more elements than its length's type counts ("The reads of the entry's clauses");
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
     at the exit in the exit's view (`exitView`: the result binder reads the
@@ -2293,8 +2293,9 @@ call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
 runs a body, and one a row makes in place, of an operation table's row for
-one. Each has a `.continuation` point, and `RowTakesActs` (#1911) speaks
-only of the points that make no call. The composition (item 893) takes the
+one. Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
+its parts are #1998, #1999 and #2000) gives only the evaluation of the call's
+arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
 For `writesAlike` and `shownAlike` the argument carries one invariant along the
