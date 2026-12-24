@@ -1210,7 +1210,7 @@ def joinTr (E : Env σ) (facts links : List (List Lit × Lit)) (a : Nat) : Key �
     let live := (E.st.joins.filter fun e => e.1.isEmpty && e.2.1 == j).map (·.2.2)
     .ok (some {
       id := a, sel := a,
-      cases := (List.range (E.arity j + 1)).map fun i =>
+      cases := (List.range (E.arity j + 1)).map fun (i : Nat) =>
         (if live.all (·.contains i) then [] else [Lit.bot]) ++
           (links.filter fun l => decide (l.1 = [.eq (Affine.var a - Affine.ofConst (i : Int))])).map (·.2),
       names := facts.flatMap fun f => if (f.1.flatMap Lit.atoms).contains a then f.2.atoms else [] })
