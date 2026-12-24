@@ -812,12 +812,6 @@ theorem same_write {Z : Root → Prop} (same : SameOn Z m.store m'.store) {hs : 
       exact same_setRoot same _ h
   · cases ok
 
-theorem any_like {α : Type} {f g : α → Bool} : ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.any f = l.any g
-  | [], _ => rfl
-  | a :: l, h => by
-    rw [List.any_cons, List.any_cons, h a List.mem_cons_self,
-      any_like l fun x hx => h x (List.mem_cons_of_mem _ hx)]
-
 /-- A reduction reads the cell and the copies: where another store holds the
 same at their roots, it is defined there and leaves the same. -/
 theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {i : Nat} {cl : Cell}
@@ -857,7 +851,7 @@ theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {i : Na
   | mark x =>
     have marks : (acts.any fun a => (m'.store.get? (copyPlace a i)).isSome) =
         acts.any fun a => (m.store.get? (copyPlace a i)).isSome :=
-      any_like _ fun a ha => by rw [copy a ha]
+      own_any_congr fun a ha => by rw [copy a ha]
     simp only [reduceCell] at ok ⊢
     rw [marks]
     split at ok

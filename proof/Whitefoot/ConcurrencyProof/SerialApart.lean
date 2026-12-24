@@ -116,20 +116,6 @@ end store
 section machine
 variable {P : Type} {m n : Machine P} {s : StrandId} {st x : Strand P}
 
-theorem strand_other (m : Machine P) (st : Strand P) (h : s ≠ st.id) :
-    (m.setStrand st).strand? s = m.strand? s := by
-  show Strands.strandAt (Strands.setL m.strands st) s = Strands.strandAt m.strands s
-  rw [Strands.strandAt_setL]
-  cases look : Strands.strandAt m.strands s with
-  | none => rfl
-  | some x =>
-    have ne : x.id ≠ st.id := by rw [(Strands.strandAt_some look).2]; exact h
-    simp [ne]
-
-theorem strand_self (look : m.strand? s = some x) (id : st.id = s) :
-    (m.setStrand st).strand? s = some st :=
-  ReplaySteps.found look id rfl
-
 theorem changed_fields {W : Root → Prop} (h : Changed W m n) : n.strands = m.strands ∧ n.objects = m.objects ∧
     n.origins = m.origins ∧ n.members = m.members ∧ n.ended = m.ended := by
   have e := h.rest
@@ -415,7 +401,7 @@ theorem Known.lower_other (k : Known o n st) (low : o.lower n = some r) :
   · show a ∈ (placed o q.store (o.split n).2).acts ↔ _
     rw [placed_acts]
     exact acts a ha
-  · rw [strand_other _ _ (by rw [stacked_id, Machine.strand?_id look]; exact hs)]
+  · rw [FrameStep.strand?_setStrand_other _ (by rw [stacked_id, Machine.strand?_id look]; exact hs)]
     exact strand?_congr strands s
 
 theorem Known.lower_starter (k : Known o n st) (low : o.lower n = some r) :
@@ -424,8 +410,8 @@ theorem Known.lower_starter (k : Known o n st) (low : o.lower n = some r) :
   cases Option.some.inj (k.look.symm.trans look)
   have here : q.strand? o.site.starter.id = some st :=
     (strand?_congr (k.reduced_other red).2.2.1 _).trans look
-  exact strand_self (m := { q with store := placed o q.store (o.split n).2 }) here
-    ((stacked_id _ _ _).trans (Machine.strand?_id look))
+  exact FrameStep.strand?_setStrand_self { q with store := placed o q.store (o.split n).2 }
+    ((stacked_id _ _ _).trans (Machine.strand?_id look)) here
 
 theorem Known.lower_same (k : Known o n st) (same : o.SameAt n n') (low : o.lower n = some r) :
     ∃ r', o.lower n' = some r' ∧ o.SameLowered r r' := by
@@ -444,8 +430,8 @@ theorem Known.lower_same (k : Known o n st) (same : o.SameAt n n') (low : o.lowe
   · rw [eq]
     exact last.act a "" ha
   · rw [k.lower_starter low]
-    exact strand_self (m := { q' with store := placed o q'.store (o.split n).2 }) here
-      ((stacked_id _ _ _).trans (Machine.strand?_id look))
+    exact FrameStep.strand?_setStrand_self { q' with store := placed o q'.store (o.split n).2 }
+      ((stacked_id _ _ _).trans (Machine.strand?_id look)) here
 
 end lower
 
@@ -958,16 +944,6 @@ theorem merged_at (mem : y ∈ parts) (rest : ∀ w ∈ parts, w = y ∨ w = bas
 theorem merged_base (rest : ∀ w ∈ parts, w = base) : Merged base parts v ↔ v = base :=
   ⟨fun h => h.1 rest, fun e => ⟨fun _ => e, fun w hw ne => absurd (rest w hw) ne⟩⟩
 
-theorem nodup_inj {β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup → ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
-  | [], _, _, h, _, _, _ => by cases h
-  | c :: l, nodup, a, ha, b, hb, eq => by
-    obtain ⟨new, rest⟩ := List.nodup_cons.mp nodup
-    rcases List.mem_cons.mp ha with here | here <;> rcases List.mem_cons.mp hb with there | there
-    · rw [here, there]
-    · exact absurd (List.mem_map.mpr ⟨b, there, by rw [← eq, here]⟩) new
-    · exact absurd (List.mem_map.mpr ⟨a, here, by rw [eq, there]⟩) new
-    · exact nodup_inj rest a here b there eq
-
 end merge
 
 end SerialSites
@@ -1000,7 +976,7 @@ theorem relatedByRegion : RelatedByRegion := by
       (∀ x, o.region x → ¬ p.region x) ∧ ∀ a, o.actRegion a → ¬ p.actRegion a := by
     intro o ho p hp
     by_cases same : o.site.starter.id = p.site.starter.id
-    · exact .inl (nodup_inj sites.distinct o ho p hp same)
+    · exact .inl (StateProof.eq_of_name _ sites.distinct ho hp same)
     · exact .inr ⟨same, (sitesApart C P Q c env J T L n o p above (sites.sites o ho) (sites.sites p hp) same).2⟩
   have starter : ∀ o ∈ os, n.levelMember L o.site.starter.id = false := by
     intro o ho

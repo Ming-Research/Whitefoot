@@ -667,7 +667,7 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
     simp only [reduceCell]
     rw [show (acts.any fun a => (m.store.get? (copyPlace a i)).isSome) =
       acts.any fun a => (n.store.get? (copyPlace a i)).isSome from
-        SerialJoins.any_like acts fun a ha => by rw [copy a ha]]
+        own_any_congr fun a ha => by rw [copy a ha]]
     split
     · exact (h.quiet y reads reads).write target _
     · exact .ok (h.quiet y reads reads)

@@ -99,15 +99,10 @@ theorem member_nonroot (starts : b.Starts z k) : z ≠ [] := by
   rw [starts.2.2.2.2.1]
   simp
 
-/-- A member's launch, as the start of its runs alone. -/
-theorem member_start (occ : b.Occurs c env n) (starts : b.Starts z k) : MemberStart c env n z k b.start :=
-  ⟨b.before, b.starter.id, occ.1, occ.2.2.2.2.2.2.2.1, occ.2.2.2.2.2.2.2.2, starts.2.2.2.2.2.1,
-    starts.2.2.2.2.2.2, starts.2.2.1⟩
-
 /-- A member has its record and its first activation at its launch. -/
 theorem born (occ : b.Occurs c env n) (starts : b.Starts z k) :
     (∃ t, b.start.strand? z = some t ∧ ReplayControl.ChildRecord z t) ∧ (z, 0) ∈ b.start.store.acts := by
-  have birth := member_start occ starts
+  have birth := ReplaySides.startOf occ starts
   obtain ⟨reach, look, _, _, _, _, _, step, _⟩ := occ
   obtain ⟨t, look', _⟩ := Birth.bornFrame (src := .strand b.starter.id) reach step starts.2.2.2.2.2.2
     starts.2.2.2.2.2.1 starts.2.2.1
@@ -130,7 +125,7 @@ theorem born (occ : b.Occurs c env n) (starts : b.Starts z k) :
 invariant. -/
 theorem copies_inv (occ : b.Occurs c env n) (starts : b.Starts z k) (legal : b.CopyStarts T z s) :
     FrameStep.Inv ({ b.start with store := s } : Machine P) := by
-  have inv := (ReplayCleanup.birthSafe (member_start occ starts)).2
+  have inv := (ReplayCleanup.birthSafe (ReplaySides.startOf occ starts)).2
   rcases legal.1 with eq | ⟨init, eq⟩
   · rw [eq]
     exact inv

@@ -1050,7 +1050,7 @@ private theorem childFree (facts : MemberFacts c env J V den T m)
   fun z hz name eq => older facts wait hc z hz (z, 0) name eq (Lineage.self _)
 
 /-- No step removes a membership. -/
-private theorem membersKept {u w : Machine P} (reach : Reaches c env (Machine.start c) u)
+theorem membersKept {u w : Machine P} (reach : Reaches c env (Machine.start c) u)
     (path : Reaches c env u w) : ∀ x ∈ u.members, x ∈ w.members := by
   induction path with
   | refl => exact fun _ h => h

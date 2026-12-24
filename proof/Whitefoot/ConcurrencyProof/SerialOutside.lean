@@ -229,15 +229,6 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
       rw [JoinFrozen.overlaps_root over]
       exact hr
 
-/-- A step leaves the record of a strand it does not concern. -/
-theorem record_kept (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
-    {s : StrandId} (look : u.strand? s = some x) (ne : s ≠ src.concerns) : v.strand? s = some x := by
-  by_cases same : v.strand? s = u.strand? s
-  · rw [same, look]
-  · have none := ((frameRecords C P c env u v src reach step).1 s ne same).1
-    rw [look] at none
-    cases none
-
 /-- The step keeps each open site it is outside of, as `OutsideKeepsOpen`
 says. -/
 theorem outside_keeps (all : Everywhere (P := P) c env J T) (path : SerialReaches c env (Machine.start c) n)
@@ -261,13 +252,13 @@ theorem outside_keeps (all : Everywhere (P := P) c env J T) (path : SerialReache
     apart (by rw [id]; exact same z ctx)
   have away : ∀ z ∈ o.ids, z ≠ src.concerns := fun z hz eq => out.2 z hz (by rw [eq]; exact Lineage.self _)
   have starter : v.strand? o.site.starter.id = some st :=
-    record_kept reach step (by rw [← w.id]; exact w.look) (Ne.symm out.1)
+    StrandSteps.otherKeeps reach step (by rw [← w.id]; exact w.look) (Ne.symm out.1)
   have here : n.strand? o.site.starter.id = some st := by rw [← w.id]; exact w.look
   have members : ∀ z ∈ o.ids, v.strand? z = n.strand? z := by
     intro z hz
     obtain ⟨x, hx⟩ := site.ordered.2 z hz
     rw [hx]
-    exact record_kept reach step hx (away z hz)
+    exact StrandSteps.otherKeeps reach step hx (away z hz)
   have same : o.SameAt n v := ⟨kept.1, kept.2, starter.trans here.symm, members⟩
   refine ⟨?_, same⟩
   obtain ⟨st', look', idle', mode', frames'⟩ := site.waiting

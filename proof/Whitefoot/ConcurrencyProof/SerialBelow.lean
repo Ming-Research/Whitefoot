@@ -100,14 +100,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
 
 /-! ## Taken members and their launches -/
 
-theorem members_kept (reach : Reaches c env (Machine.start c) a) (path : Reaches c env a n) :
-    ∀ d ∈ a.members, d ∈ n.members := by
-  induction path with
-  | refl => exact fun _ h => h
-  | step a b d src first _ ih =>
-    exact fun e he => ih (reach.tail first) e
-      ((FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) first).members e he)
-
 /-- Each taken record is of a member of a launch on the way. -/
 theorem launched (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) u)
     (live : u.ended = none) :
@@ -417,7 +409,7 @@ theorem first (ho : o ∈ os) (listed : x.id ∈ o.ids) (gx : u.strand? x.id = s
       intro w k s
       refine h.stands.taken.mpr ⟨?_, s.2.2.1⟩
       have occ := site.launch
-      exact members_kept (occ.1.tail (s := .strand o.site.starter.id) occ.2.2.2.2.2.2.2.1)
+      exact JoinProtection.membersKept (occ.1.tail (s := .strand o.site.starter.id) occ.2.2.2.2.2.2.2.1)
         occ.2.2.2.2.2.2.2.2 _ s.2.2.2.2.2.2
     rw [rest] at inside
     rcases List.mem_cons.mp inside with rfl | after
@@ -567,7 +559,7 @@ theorem outsideKeepsBelow : OutsideKeepsBelow := by
     exact at_)
   refine ⟨kept.1, kept.2, ?_⟩
   rw [← w.id, look₀]
-  exact record_kept reach step look₀ (by rw [w.id]; exact free o ho)
+  exact StrandSteps.otherKeeps reach step look₀ (by rw [w.id]; exact free o ho)
 
 open SerialSites in
 theorem serialTurnKept : SerialTurnKept := by
