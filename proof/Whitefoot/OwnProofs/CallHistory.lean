@@ -1581,7 +1581,7 @@ theorem RowContext.entrySlot (d : RowContext C P Ty)
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some found
   have stack := d.reached.stack ended found
   have agree := all.2 ended d.strand d.st found
-  have fits := OpenStates.openFit d.reached d.history d.st mem
+  have fits := (OpenStates.openFit d.reached d.history d.st mem).1
   have typed : ∀ younger g older, d.st.frames = younger ++ g :: older → ∀ t, OpenStates.OpenAs d.R g t →
       ∀ o ∈ d.st.holding, d.R.rootTy d.st.frames d.m.store (.state o) = some t :=
     fun younger g older split t opened o ho => OpenStates.state_type d.reached mem
