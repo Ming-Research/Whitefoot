@@ -962,16 +962,48 @@ def AllAgree (R : Realized C P Ty) (m : Machine P) : Prop :=
 /-- What every machine of a realized run has: the code realizes the program,
 the state's facts hold where proved, the run reaches the machine, and the
 store the execution started with holds the program's named constants
-(`constantsHeld`), so the machine's store does (`constantsHeld_reached`). -/
+(`constantsHeld`), so the machine's store does (`constantsHeld_reached`), and
+the objects atomic statements hold or have begun on live at each machine
+passed on the way to this one (`StatementObjectsLiveTo`). Of a later machine
+it says nothing, so a step to one is given `Reached` of the machine it leads
+to as well (`StepFrom`). `reached_of_realizes` proves it of every machine a
+realized run reaches whose rows keep the handles. -/
 def Reached (R : Realized C P Ty) (m : Machine P) : Prop :=
   RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val ∧
     ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val ∧ Reaches R.code R.env (Machine.start R.code) m ∧
-    constantsHeld R.tc R.prog (Machine.start R.code).store = true
+    constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧ StatementObjectsLiveTo R.code R.env m
 
 /-- The part of the run premises used before reasoning about the trace. -/
 theorem reached_of_premises {R : Realized C P Ty} {m : Machine P} (h : R.premises m) : R.Reached m := by
-  obtain ⟨hreal, hproves, hreach, _, _, hconst⟩ := h
-  exact ⟨hreal, hproves, hreach, hconst⟩
+  obtain ⟨hreal, hproves, hreach, _, _, hconst, hlive⟩ := h
+  exact ⟨hreal, hproves, hreach, hconst, hlive⟩
+
+/-- At a reached machine the objects atomic statements hold or have begun on
+live. -/
+theorem Reached.statementsLive {R : Realized C P Ty} {m : Machine P} (h : R.Reached m) : m.statementsLive :=
+  h.2.2.2.2 m h.2.2.1 (.refl _)
+
+/-- A machine passed on the way to a reached one is reached. -/
+theorem Reached.earlier {R : Realized C P Ty} {m₀ m : Machine P} (h : R.Reached m)
+    (reach : Reaches R.code R.env (Machine.start R.code) m₀) (path : Reaches R.code R.env m₀ m) : R.Reached m₀ :=
+  ⟨h.1, h.2.1, reach, h.2.2.2.1, h.2.2.2.2.earlier path⟩
+
+/-- The machine a step to a reached one is taken from is reached. -/
+theorem Reached.before {R : Realized C P Ty} {m m' : Machine P} {src : StepSource} (h : R.Reached m')
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (step : stepAt R.code R.env m src = some m') :
+    R.Reached m :=
+  h.earlier reach (.step _ _ _ src step (.refl _))
+
+/-- What the start has and each step between reached machines keeps holds at
+a reached machine. -/
+theorem Reached.invariant {R : Realized C P Ty} {m : Machine P} (h : R.Reached m) (Q : Machine P → Prop)
+    (start : Q (Machine.start R.code))
+    (keep : ∀ (m₁ m₂ : Machine P) (src : StepSource), R.Reached m₁ → R.Reached m₂ → Q m₁ →
+      stepAt R.code R.env m₁ src = some m₂ → Q m₂) : Q m := by
+  refine reaches_invariant (fun x => R.Reached x → Q x) (fun _ => start) ?_ h.2.2.1 h
+  intro m₁ m₂ src path old step after
+  have here := after.before path step
+  exact keep m₁ m₂ src here after (old here) step
 
 /-- Frame `f` of `m` has a map of what its target identities stand for under
 which the state on entry to its node reads below them, and the key sets its
@@ -1021,10 +1053,16 @@ theorem AgreedRun.share {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m
   cases h <;> assumption
 
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
-invariants hold, as at every machine before it (`AgreedRun`), to `m'`. -/
+invariants hold, as at every machine before it (`AgreedRun`), to `m'`, on the
+way to which statements' objects live (`StatementObjectsLiveTo`), as at `m`. -/
 def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m ∧
-    R.AgreedRun m
+    R.AgreedRun m ∧ StatementObjectsLiveTo R.code R.env m'
+
+/-- A step leads to a reached machine. -/
+theorem StepFrom.next_reached {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : R.Reached m' :=
+  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2.1, h.2.2.2.2.2.2⟩
 
 /-- The running frame of a machine at which `AllShare` holds has a map under
 which it and the state on entry to its node share what they name. -/
@@ -3144,15 +3182,12 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m := by
-  obtain ⟨hreal, hproves, hreach, hconst⟩ := hp
-  refine reaches_invariant (fun m => R.AgreedRun m)
-    (.start (hStart C P Ty R hreal) (sStart C P Ty R hreal)) ?_ hreach
-  intro m₁ m₂ src hr history hstep
+  have hreal := hp.1
+  refine hp.invariant (fun m => R.AgreedRun m) (.start (hStart C P Ty R hreal) (sStart C P Ty R hreal)) ?_
+  intro m₁ m₂ src hreached hafter history hstep
+  have hr := hreached.2.2.1
   have hq : R.AllAgree m₁ ∧ R.AllShare m₁ := ⟨history.agree, history.share⟩
   suffices both : R.AllAgree m₂ ∧ R.AllShare m₂ from .step src history hstep both.1 both.2
-  have hreached : R.Reached m₁ := by
-    unfold Realized.Reached
-    exact ⟨hreal, hproves, hr, hconst⟩
   cases src with
   | host s =>
     exact ⟨hHost C P Ty R m₁ m₂ (.host s) hreached hq.1 (by intro _ h; cases h) hstep,
@@ -3166,7 +3201,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
     have hfrom : R.StepFrom m₁ s st m₂ := by
       unfold Realized.StepFrom
-      exact ⟨hreached, hq.1, hs, hstep, hq.2, history⟩
+      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter.2.2.2.2⟩
     by_cases hpend : st.pending = []
     · by_cases hrow : st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
           R.result m₁ st f = .ok store evs ctl
