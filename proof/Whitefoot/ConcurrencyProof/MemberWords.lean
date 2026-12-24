@@ -89,14 +89,14 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
   | idle h =>
     rw [h o] at uses
     cases uses
-  | row ran split all =>
+  | @row f _ _ _ _ prior _ rest ran split all =>
     have sources := (faith.1 u x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
     have here := sources.1 _ _ _ split
     have links := HandleOrder.links_of sources
     have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) a
       (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
     have both := here
-    refine .selected (y := x) look (fun _ h => .inl h) (source := ReadIn _) ?_ (reads all)
+    refine .selected (y := x) (f := f) look (fun _ h => .inl h) (source := ReadIn prior) ?_ (reads all)
       (fun q t' h r => links q t' (by unfold ReadIn at h ⊢; rw [split]; exact List.mem_append_left _ h) r) ?_
       (fun r => ReplayMatch.word_shared adm r) fun r => ?_
     · rcases root with r | r <;>
@@ -129,7 +129,8 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     have links := HandleOrder.links_of sources
     have k := HandleOrder.test_kind _ tested (fun _ h => absurd h List.not_mem_nil) a
       (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
-    refine .selected (y := { x with holding := [o'] }) look (fun i h => .inr ?_) (source := ReadIn _) ?_ (reads sn)
+    refine .selected (y := { x with holding := [o'] }) (f := f) look (fun i h => .inr ?_)
+      (source := ReadIn prior) ?_ (reads sn)
       (fun q t' h r => links q t' (by unfold ReadIn at h ⊢; rw [split]; exact List.mem_append_left _ h) r) ?_
       (fun r => by simp [Access.shared, r, k]) (fun _ => by simp [Access.writes, k])
     · have eq : i = o' := by simpa [Strand.reach] using h
@@ -149,7 +150,8 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
       obtain ⟨shared, _⟩ := kind_of_root root
       rw [cleans_release look active owes found dead zero rfl shared] at own
       cases own
-    · rcases root with r | r <;> simp [Access.admitted, r] at adm
+    · have r : p.root = .frozen o ∨ p.root = .word o := root
+      rcases r with r | r <;> simp [Access.admitted, r] at adm
   | @emptied o' b ob found after =>
     exfalso
     obtain ⟨l, d, low', _, hd, dk⟩ := seen _ after
@@ -338,23 +340,22 @@ theorem selects_none {f : Frame P} {source : Place → Prop} {os : List ObjId}
     (sel : SelectsHandle u.store y f source o) (listed : o ∈ os) : False := by
   unfold Machine.handlesConfined at closed
   have entry {p : Place} {h : Held} {i : ObjId} (get : u.store.get? p = some h) (has : i ∈ h.handleList)
-      (mem : i ∈ os) : (match p.root with
-        | .binding .. => ownRootB z p.root
-        | .state t | .frozen t | .word t => os.contains t
-        | .constant _ => false) = true := by
+      (mem : i ∈ os) : (∀ act name, p.root = .binding act name → z <+: act.1) ∧
+        ∀ t, p.root = .state t ∨ p.root = .frozen t → t ∈ os := by
     obtain ⟨w, stored, contains⟩ := Store.handleAtRoot get has
     have info := List.all_eq_true.mp closed i mem
     simp only [Bool.and_eq_true] at info
     have here := List.all_eq_true.mp info.1.1.2 (p.root, w) stored
-    simpa [contains] using here
+    constructor
+    · intro act name r
+      simpa [contains, r, ownRootB, List.isPrefixOf_iff_prefix] using here
+    · rintro t (r | r) <;> simpa [contains, r] using here
   induction sel with
   | @selected p h i source' _ get has root =>
     have here := entry get has listed
     rcases root with ⟨act, name, at'⟩ | ⟨t, at', held⟩
-    · rw [at'] at here
-      exact noRead p source' act name at' (List.isPrefixOf_iff_prefix.mp (by simpa [ownRootB] using here))
-    · rw [at'] at here
-      have inside : t ∈ os := by simpa using here
+    · exact noRead p source' act name at' (here.1 act name at')
+    · have inside : t ∈ os := here.2 t (.inl at')
       obtain ⟨h', mem, out, own⟩ := away t held
       have container := List.all_eq_true.mp closed t inside
       simp only [Bool.and_eq_true] at container
@@ -365,9 +366,7 @@ theorem selects_none {f : Frame P} {source : Place → Prop} {os : List ObjId}
         | true => exact absurd (List.isPrefixOf_iff_prefix.mp b) out
       rcases own with own | own <;> simp [out', own] at none
   | @frozen t p h i _ source' root get has ih =>
-    have here := entry get has listed
-    rw [root] at here
-    exact ih (by simpa using here)
+    exact ih ((entry get has listed).2 t (.inr root))
 
 section
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
@@ -471,9 +470,9 @@ theorem Beside.wordOutside (B : Beside c env m z k s t) (facts : MemberFacts c e
             have has : o ∈ v.handleList := by simpa [get] using here
             obtain ⟨w', stored', contains⟩ := Store.handleAtRoot get has
             have own := stores _ stored'
-            simp only [contains, rq, ownRootB, Bool.not_true, Bool.false_or] at own
-            have own := List.isPrefixOf_iff_prefix.mp own
-            have look' : u.store.root? (.binding f.act name) = some held := 
+            have own : z <+: act'.1 := by
+              simpa [contains, rq, ownRootB, List.isPrefixOf_iff_prefix] using own
+            have look' : u.store.root? (.binding f.act name) = some held :=
               Store.root?_of_mem (reachableWellFormed C P c env u reach).2.1 stored
             have running : u.ended = none := by
               cases h : u.ended with
