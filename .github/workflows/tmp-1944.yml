@@ -1,0 +1,37 @@
+name: tmp-1944
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  CARGO: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline
+  WHITEFOOT_CHECK_TIMEOUT: 2700
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Corpus
+        run: |
+          perl .github/run-check.pl conformance-run $CARGO --test corpus > "$RUNNER_TEMP/out.txt" 2>&1 && echo passed || echo failed
+          grep -v ' ok$\|destinations: \|RUNNING\|Updating' "$RUNNER_TEMP/out.txt" | tail -80 | cut -c1-400
+          grep -q 'test result: ok' "$RUNNER_TEMP/out.txt"
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Unit
+        run: |
+          perl .github/run-check.pl compiler/test-unit $CARGO --lib > "$RUNNER_TEMP/out.txt" 2>&1 && echo passed || echo failed
+          grep -v ' ok$\|destinations: \|RUNNING\|Updating' "$RUNNER_TEMP/out.txt" | tail -80 | cut -c1-400
+          grep -q 'test result: ok' "$RUNNER_TEMP/out.txt"
