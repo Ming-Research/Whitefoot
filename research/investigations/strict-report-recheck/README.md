@@ -58,7 +58,7 @@ that the function keeps the active verdict for another reason.
 | 13 `jump_to^` in a header invariant | refuses the clause | refuses the clause | the front end's formation |
 | 14, 25 a measure or payload written directly as a subscript | accepts; the control rejects, OP-4 | same | repair 4; unsupported (CompositeValues) before |
 | 25 the same measure subscript in a guard and in the read after it | rejects, OP-4 | accepts; the control rejects | repair 4; the active checker compares no fact on it, because a measure offset is no ENT-2 term |
-| 15 page length in `ensures` | unsupported | same | the subscript of a postcondition is unanswered; see below |
+| 15 page length in `ensures` | unsupported | accepts; the control rejects | reached since #1774, which answers a postcondition's subscripts; see below |
 | 17 `bor(x < 2, x > 2)` | rejects | new proves; the control stays open | #1664 |
 | 17 product of two elements | rejects | rejects, OP-17, decided by the new checker | the draft's own rule: see below |
 | 18 rebound cursor | rejects | not decided | #1664 |
@@ -108,9 +108,9 @@ may remove elements keeps a reference whose bound its postconditions prove
 outright. No verdict changed.
 
 The Lean model of the draft ended every reference at such a call. It now asks
-for the bound after it, for an element and a range reference. A page reference
-still ends there, because the model's page step does not hold the extent
-captured at formation (`callKeeps` in `proof/Whitefoot/References.lean`).
+for the bound after it, for an element and a range reference, and since #1812
+for a page reference, whose captured extent must still be filled (`callKeeps`
+in `proof/Whitefoot/References.lean`).
 
 ## The product of two elements (item 17)
 
@@ -218,12 +218,12 @@ do. A use of the reference after its formation is #1755's.
 
 ### The page length in a postcondition (item 15)
 
-The new checker now has a value for a page's length in a relation: TYPE-9's
-extent, as REF-4 gives it to a page reference. The program still stops,
-because the subscript `pages[k]` of the postcondition is a record the new
-checker does not answer, so the function keeps the active result. It answers
-the subscripts of requirements, invariants and certificate steps since #1669,
-which left those of postconditions to later work.
+The new checker has a value for a page's length in a relation: TYPE-9's
+extent, as REF-4 gives it to a page reference. At the time of this recheck the
+program still stopped, because the new checker did not answer the subscript
+`pages[k]` of the postcondition, so the function kept the active result. Since
+#1774 it answers the subscripts of postconditions at each exit that selects
+the clause, and decides the program.
 `15-page-length-ensures-pos` with its `ensures` is the minimal example.
 
 ## One definition of accesses (item 16)
@@ -262,7 +262,7 @@ the verdict, in its ledger.
 | 1b | `state4-pos-a-disequality-from-a-bound-on-each-side` | `state4-neg-a-disequality-one-side-does-not-give` |
 | 2 | `par2-pos-tag-of-its-own-element-through-a-reference` | `par2-neg-tag-of-a-fixed-element-through-a-reference` |
 | 3 | `op4-pos-a-field-of-an-element-as-a-subscript` | `op4-neg-a-nested-field-subscript-after-an-element-write` |
-| 4 | `op4-pos-an-element-length-through-a-range` (T3) | `op4-neg-an-element-length-through-a-range-after-its-write` |
+| 4 | `op4-pos-an-element-length-through-a-range` | `op4-neg-an-element-length-through-a-range-after-its-write` |
 | 5 | `type5-pos-nominal-of-the-same-binding` | `type5-neg-nominal-of-another-binding` |
 | 6 | `fn8-pos-exact-sum-publishes-its-equality` | `fn8-neg-wrapping-sum-publishes-no-equality` |
 | 7 | `fn8-pos-element-bound-proved-at-a-call` | `fn8-neg-element-bound-too-weak-at-a-call` |
@@ -275,14 +275,14 @@ the verdict, in its ledger.
 | 14, 25 | `op4-pos-payload-written-as-a-subscript`, `op4-pos-measure-written-as-a-subscript`, `op4-pos-element-written-as-a-subscript`, `op4-pos-a-measure-subscript-repeated-under-its-guard` | `op4-neg-payload-subscript-after-its-write`, `op4-neg-measure-subscript-after-an-append`, `op4-neg-element-subscript-after-its-write`, `op4-neg-a-measure-subscript-after-its-window-changed` |
 | 15 | `rel4-pos-a-page-length-in-an-ensures` (T3) | `rel4-neg-a-page-length-in-an-ensures-unbounded` |
 | 16 | `par1-pos-one-reference-writes-two-fields` | `par1-neg-rebind-then-write-through-the-reference` |
-| 17 disjunction | `range2-neg-ordinary-disjunction`, rejected by the active rules; the line that accepts it under the draft is in `../spec-redesign/T2-TARGETS.md` and waits for #1664 | `rel6-neg-disjunction-not-derived` |
+| 17 disjunction | `range2-neg-ordinary-disjunction`, rejected by the active rules and accepted under the draft | `rel6-neg-disjunction-not-derived` |
 | 17 product | `op2-pos-product-of-elements-each-stated-by-an-invariant` | `op2-neg-product-of-elements-known-from-a-range-fact` |
-| 18 | `state5-pos-a-rebound-cursor-keeps-other-range-facts` (T3) | `state5-neg-a-rebound-cursor-writes-the-elements-of-a-fact` (T3) |
-| 19 | `fn4-pos-row-subscript-by-ordinal`, `der1-pos-a-call-writes-a-sibling-field-in-one-range` (T3) | `fn4-neg-row-subscript-of-another-parameter`, `rel6-neg-a-call-writes-the-field-of-a-range-fact` (T3) |
+| 18 | `state5-pos-a-rebound-cursor-keeps-other-range-facts` | `state5-neg-a-rebound-cursor-writes-the-elements-of-a-fact` |
+| 19 | `fn4-pos-row-subscript-by-ordinal`, `der1-pos-a-call-writes-a-sibling-field-in-one-range` | `fn4-neg-row-subscript-of-another-parameter`, `rel6-neg-a-call-writes-the-field-of-a-range-fact` |
 | 20 | `op17-pos-a-sum-of-element-fields`, `rel2-pos-an-element-field-in-an-ensures` (T3), `rel2-pos-an-element-field-in-a-local-invariant` (T3) | `op4-neg-a-sum-of-element-fields-after-the-index-changed` |
 | 21 | `op4-pos-a-conversion-result-kept-in-a-field`, `op4-pos-a-conversion-result-of-a-sum` | `op4-neg-a-conversion-result-in-a-field-may-be-the-length` |
 | 22 | `ref1-pos-payload-through-the-same-subscript` | `ref1-neg-payload-through-a-rewritten-subscript`, `ref1-neg-payload-through-a-replaced-element` |
-| 23 | `inv2-pos-clear-after-the-element-is-repaired`, `state3-pos-a-subscript-below-a-reference-payload`, `inv2-pos-a-field-invariant-gives-a-range-requirement` (T3) | `op4-neg-a-subscript-below-a-reference-payload-past-its-length`, and T3: `inv2-neg-clear-of-a-broken-element`, `inv2-neg-a-broken-element-at-the-exit`, `rel6-neg-a-field-invariant-too-weak-for-a-range-requirement` |
+| 23 | `inv2-pos-clear-after-the-element-is-repaired`, `state3-pos-a-subscript-below-a-reference-payload`, `inv2-pos-a-field-invariant-gives-a-range-requirement` | `op4-neg-a-subscript-below-a-reference-payload-past-its-length`, `rel6-neg-a-field-invariant-too-weak-for-a-range-requirement`, and T3: `inv2-neg-clear-of-a-broken-element`, `inv2-neg-a-broken-element-at-the-exit` |
 | 24 | `ref4-pos-a-range-of-a-segment-under-its-length` | `ref4-neg-a-range-of-a-segment-past-its-length` |
 | 26 | `fn8-pos-readonly-field-below-subscript-requirement`, `fn8-pos-writable-field-below-subscript-requirement` (T3) | `ent2-neg-requirement-readonly-field-unbounded-subscript`, `fn8-neg-writable-field-below-subscript-requirement` |
 | 27 | `ref2-pos-first-element-reference-formed-again-after-take-back` | `ref2-neg-first-element-reference-after-take-back` |

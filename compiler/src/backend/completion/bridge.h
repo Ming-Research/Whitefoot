@@ -363,8 +363,8 @@ void *wf__context_operation(void);
 int wf__context_wait(void *operation, void *frame);
 
 /* [WAIT-2] a host operation its start answered: answers 1 when the running
- * context has yielded to another ready context and its frame suspends, and 0
- * when it continues. */
+ * context yields, because the runtime asked its run to or moved its driver
+ * to another thread, and its frame suspends, and 0 when it continues. */
 int wf__context_pass(void *frame);
 
 /* [WAIT-3] a context start: `wf__context_prepare` makes the context and
@@ -511,6 +511,30 @@ void wf__keyed_table_clear(void *table, uint64_t tag_offset, uint32_t tag_width,
  * short lock is busy. It changes no entry, waits for no holder, helps no
  * move, and needs no hold [SHARE-1]. */
 uint64_t wf__keyed_table_release_reserve(void *table);
+
+/* Maps as ordinary values. A map is one pointer to a table that knows where
+ * a slot's tag lies and which value is None. The `own` operations write a
+ * table no other context reaches meanwhile, or one the caller's statement
+ * holds whole for writing (concurrent_map.h, wf_cmap_own_entry, which says
+ * what `access` holds); `wf__map_own_entries` makes the entries of a set's
+ * keys, each then found by `wf__table_entries_slot` at WF_TABLE_READ_FIRST.
+ * `wf__map_settle` removes the entries such writes left None, before
+ * statements may reach the table; `wf__map_take_contents` answers a new
+ * table with the table's entries and leaves it empty in its place.
+ * `wf__map_clear` empties a table: `release`, its drop helper, runs on the
+ * table that takes the old entries, at once, or when the running statement
+ * ends if it is between `wf__statement_begin`, once it holds a unit of its
+ * object, and `wf__statement_end`, once it has given up every one. The
+ * statement keeps `cleared`, one pointer, in its frame between the two. */
+void *wf__map_new(uint64_t slot_size, uint64_t slot_align, uint64_t capacity, uint64_t tag_offset,
+                  uint32_t tag_width, uint64_t none_tag);
+void *wf__map_own_entry(void *table, const unsigned char *key, uint64_t length, uint32_t access);
+void wf__map_own_entries(void *table, const struct wf_key_set *set, uint32_t access);
+void wf__map_settle(void *table);
+void *wf__map_take_contents(void *table);
+void wf__map_clear(void *table, void (*release)(void *));
+void wf__statement_begin(void **cleared);
+void wf__statement_end(void **cleared);
 
 /* One key: locks the entry, or reads it beside other readers when `read`
  * is nonzero, and returns its `Option<V>` slot, filled with zeros, `None`,
@@ -693,6 +717,8 @@ void wf__guard_measure_next_acquire(void);
 /* Tests may replace the guard-age clock; production reads the platform's
  * monotonic clock only for registration and object notification sweeps. */
 uint64_t wf__guard_clock_ns(void);
+/* The handoff monitor's clock, which a test may replace. */
+uint64_t wf__monitor_clock_ns(void);
 
 /* Emitted heap storage uses the optional heap.c unit; accounting and reads
  * are always available without allocator references. Resident observation

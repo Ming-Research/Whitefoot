@@ -31,7 +31,7 @@ use crate::{
 use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
-use super::super::kernel::certificate::recording::{NoFact, TypeInvariantName, WrittenCertificate};
+use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
@@ -44,7 +44,7 @@ use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticR
 use super::super::model::{
     CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
-    ConstOperation, FloatType, IntegerType, MeasureCell, WindowShape,
+    ConstOperation, FloatType, IntegerType, MeasureCell, MovedClause, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::GenericParameter;
@@ -236,6 +236,44 @@ impl Checker<'_, '_> {
         self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
     }
 
+    /// The active formation's `outcome` of one clause of `function`, whose
+    /// contract is kept under `node`. Under the draft's rules a clause it
+    /// stops at as unimplemented, and which the new formation formed, joins
+    /// `moved` and gives `None`; a rejection by an active rule never does.
+    /// Without `moved` every stop stands.
+    pub(super) fn unless_moved<T>(
+        &self,
+        moved: Option<&mut Vec<MovedClause>>,
+        function: crate::semantic::model::FunctionId,
+        place: RelationPlace,
+        node: &crate::NodePath,
+        outcome: Result<T, CheckStop>,
+    ) -> Result<Option<T>, CheckStop> {
+        let (stop, moved) = match (outcome, moved) {
+            (Err(CheckStop::Unsupported(stop)), Some(moved))
+                if self.types.declarations.rule_set() == crate::RuleSet::Draft =>
+            {
+                (stop, moved)
+            }
+            (outcome, _) => return outcome.map(Some),
+        };
+        let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(contract) = contracts.move_clause(function, place, node) else {
+            return Err(CheckStop::Unsupported(stop));
+        };
+        let Ok(Formed::Plain(relation)) = &contract.formed else {
+            return Err(CheckStop::Unsupported(stop));
+        };
+        moved.push(MovedClause {
+            place,
+            node: node.clone(),
+            relation: relation.clone(),
+            subscripts: contract.subscripts.clone(),
+            stop,
+        });
+        Ok(None)
+    }
+
     /// Keeps the certificate written after a local invariant of `function`
     /// in the unit's contract table [PRF-1].
     pub(super) fn keep_certificate(&self, function: crate::semantic::model::FunctionId, certificate: WrittenCertificate) {
@@ -259,7 +297,10 @@ impl Checker<'_, '_> {
     /// Keeps a contract's or an invariant's relation `new`, formed at
     /// `node`, in the unit's contract table, keyed by `selector` where it is
     /// given: a function's under its id, a type invariant's under the type
-    /// its binder is a value of [REL-3].
+    /// its binder is a value of [REL-3]. A range clause that a concrete
+    /// instance of a generic function leaves inactive is owed nowhere and
+    /// holds nowhere, so the table keeps its node alone, for a certificate's
+    /// step that names it [PRF-1].
     fn keep_contract(
         &self,
         site: &RelationSite<'_>,
@@ -272,14 +313,22 @@ impl Checker<'_, '_> {
         let Ok(path) = tree.path(node) else {
             return;
         };
+        if matches!(new, Err(FormationFailure::Refused { .. })) && self.is_range(node) && !self.at_symbolic_instance(site) {
+            if let Some(function) = site.function {
+                let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+                contracts.add_inactive(function.id, path.clone());
+            }
+            return;
+        }
         let contract = |result_list: bool| Contract {
             node: selector.map_or(path, |selector| &selector.block).clone(),
             route: selector.and_then(|selector| selector.route),
             ordinal: selector.map_or(0, |selector| selector.ordinal),
             result_list,
             spelling: relation_spelling(tree, node),
+            range: self.is_range(node),
+            moved: false,
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
-            unformed: new.as_ref().err().map(NoFact::of),
             type_bound: text.type_bound.clone(),
             reads: text.reads.clone(),
             names: text.names.clone(),
@@ -316,12 +365,7 @@ impl Checker<'_, '_> {
         elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
     ) -> Recorded {
         let tree = &self.types.declarations.tree;
-        let range = tree
-            .production(node)
-            .is_ok_and(|production| production == Production::RangeClause)
-            || tree
-                .first_child_with(node, Production::RangeClause)
-                .is_ok_and(|range| range.is_some());
+        let range = self.is_range(node);
         let home = site.function.and_then(|function| {
             match self
                 .types
@@ -344,6 +388,16 @@ impl Checker<'_, '_> {
             type_bound,
             elsewhere,
         }
+    }
+
+    /// Whether the relation at `node` is a range clause.
+    fn is_range(&self, node: NodeId) -> bool {
+        let tree = &self.types.declarations.tree;
+        tree.production(node)
+            .is_ok_and(|production| production == Production::RangeClause)
+            || tree
+                .first_child_with(node, Production::RangeClause)
+                .is_ok_and(|range| range.is_some())
     }
 
     /// Whether the site judges its function at the symbolic instance: no
@@ -1264,6 +1318,17 @@ impl Env for Environment<'_, '_> {
                 }
             }
         }
+    }
+
+    fn argument(&self, ty: CheckedType) -> bool {
+        self.site.function.is_some_and(|function| {
+            !function.substitution.is_symbolic()
+                && function
+                    .substitution
+                    .entries()
+                    .iter()
+                    .any(|(_, argument)| matches!(argument, super::generics::GenericArgument::Type(given) if *given == ty))
+        })
     }
 
     fn parts(&self, ty: CheckedType) -> Parts {

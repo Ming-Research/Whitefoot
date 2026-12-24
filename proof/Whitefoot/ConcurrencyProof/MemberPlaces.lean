@@ -30,28 +30,35 @@ private theorem preserves (frame : MemberPlaceFrame) {start m : Machine P} {y : 
   exact frame C P c env u v s p (appendPath reached before) step
     (apart u v s before step after outside)
 
+/-- No outside step changes a binding of an activation below the member. -/
+theorem MemberHistory.bindingOutside {start m : Machine P} {y : StrandId} {k : MemberKey}
+    {st : Strand P} (hist : MemberHistory c env start m y k st) (frame : MemberPlaceFrame)
+    {a : ActId} (own : y <+: a.1) (name : String) :
+    OutsidePreserves c env start m y (Place.binding a name) := by
+  obtain ⟨_, starter, path, step, _⟩ := hist.birth
+  apply preserves frame (path.tail (s := .strand starter) step)
+  intro u v s before move after outside
+  obtain ⟨same, apart⟩ := (hist.outside u v s before move after outside).2 a own
+  rintro (⟨e, he, b, hb, _, overlap⟩ | ⟨act, label, root, changed⟩)
+  · rw [apart e he b hb name] at overlap
+    cases overlap
+  · change Root.binding a name = Root.binding act label at root
+    cases root
+    exact changed same
+
 /-- The member's own frame is protected before we know which of its
 references the next row uses. -/
 private theorem bindingsAgree (frame : MemberPlaceFrame) {start m n : Machine P}
     {y : StrandId} {k : MemberKey} {st : Strand P} (hist : MemberHistory c env start m y k st)
     (pos : MemberPosition c env m y k st start n) : MemberBindingsAgree m n st := by
   intro f fs frames name
-  obtain ⟨_, starter, path, step, rest, _⟩ := pos.birth
+  obtain ⟨_, _, _, _, rest, _⟩ := pos.birth
   obtain ⟨t, ht, _, _, acts, _⟩ := hist.live m rest (.refl m)
   have eq : t = st := Option.some.inj (ht.symm.trans pos.strand)
   subst t
   have own := (acts f (by rw [frames]; exact List.mem_cons_self)).1
   obtain ⟨solo, _, _, agree⟩ := pos.control
-  apply agree (Place.binding f.act name) (by trivial)
-  apply preserves frame (path.tail (s := .strand starter) step)
-  intro u v s before move after outside
-  obtain ⟨same, apart⟩ := (hist.outside u v s before move after outside).2 f.act own
-  rintro (⟨e, he, a, ha, _, overlap⟩ | ⟨act, label, root, changed⟩)
-  · rw [apart e he a ha name] at overlap
-    cases overlap
-  · change Root.binding f.act name = Root.binding act label at root
-    cases root
-    exact changed same
+  exact agree (Place.binding f.act name) (by trivial) (hist.bindingOutside frame own name)
 
 /-- The need and the conditional store comparison refer to the same
 isolated strand, even if the need has no access event. -/

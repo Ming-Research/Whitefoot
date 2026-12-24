@@ -81,8 +81,9 @@ execution takes the steps of every source (`Execution`), so another strand's
 step and the host's production of an outcome reach a run only by
 `SymRun.others`, which leaves what the state at the run's point reads as it
 was. A run's entry takes its requirements as holding and a run's
-continuation its callee's postconditions, so this is SAFE-2's assembly's
-conclusion, by induction on the execution: the construct table's parts
+continuation its callee's postconditions, so this is a conclusion of its own,
+by induction on the execution, which SAFE-2's composition takes as a premise
+(`StatePremises`, `SafetyPremises.lean`): the construct table's parts
 (L2, L5) prove that each machine row taken from an arrival is its symbolic
 step's acts, `StepStaysCovered` covers the earlier arrivals, part L7's
 `OwedInstancesHold` gives the written requirements at each call, and

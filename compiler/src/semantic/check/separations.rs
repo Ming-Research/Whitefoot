@@ -163,6 +163,8 @@ pub(super) struct ComparedEntry {
     pub(super) argument: usize,
     /// A key set the argument depends on [SHARE-2].
     pub(super) key_set: bool,
+    /// An entry of the callee's declared row through a reference argument.
+    pub(super) declared: bool,
 }
 
 /// The rule of one judgment that left pairs of places open.
@@ -231,6 +233,7 @@ pub(super) fn block_step(unstable: &HashSet<CapturedValue>, step: PlaceStep) -> 
     Some(match step {
         PlaceStep::Descendant(_) => return None,
         PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
+        PlaceStep::Entries(value) => PlaceStep::Entries(stable(value)),
         PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
         PlaceStep::Range(range) => PlaceStep::Range(super::super::places::CapturedRange {
             start: stable(range.start),
@@ -354,6 +357,7 @@ impl TypeContext<'_> {
                 left_spelling: left,
                 right_spelling: right,
                 one_argument: false,
+                declared_entries: false,
             }
         };
         let spelled = |place: &ResolvedPlace| self.render_resolved_place(place, &pairs.names);
@@ -418,6 +422,9 @@ impl TypeContext<'_> {
                         one_argument: left.argument == rights[at].argument
                             && !left.key_set
                             && !rights[at].key_set,
+                        declared_entries: left.argument != rights[at].argument
+                            && left.declared
+                            && rights[at].declared,
                         ..question(occasion, positions, spelled(&one)?, spelled(&other)?)
                     });
                 }

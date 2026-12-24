@@ -115,7 +115,7 @@ def secondCaseRelSetting : RelSetting where
   rowQuery := opRowQuery
   rowValue r targs tys vs :=
     match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
-    | some ts, some us => opRowValue NanRule.canonical r ts us vs
+    | some ts, some us => opRowValue r ts us vs
     | _, _ => none
   constant _ := none
   Carried := Unit
@@ -146,7 +146,10 @@ def secondCaseStateSetting : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra secondCaseRelSetting
-    theorySup := IntervalTheory.sup secondCaseRelSetting }
+    theorySup := IntervalTheory.sup secondCaseRelSetting
+    -- No type of the program has a field, a payload field or a `Box`'s content.
+    partSteps := fun _ => []
+    partDepth := 0 }
 
 /-- The derivation of the program's states: the stand-in of
 `IntervalTheory.lean`, until the one derivation replaces it (#1205). -/

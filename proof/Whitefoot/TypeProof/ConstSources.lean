@@ -467,7 +467,7 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
 
 private def key (a : ConstSlot) := (a.root, a.head, a.position)
 
-private theorem indices_unique {α : Type} (xs : List α) :
+theorem indices_unique {α : Type} (xs : List α) :
     ((indexed xs).map Prod.fst).Nodup := by
   have proj : ∀ (ns : List Nat) (ys : List α), ns.length = ys.length →
       (ns.zip ys).map Prod.fst = ns := by
@@ -735,7 +735,7 @@ private theorem application_mem (app : ConstApplication sc root head pt s dom q 
       · simp [slotsAt, take, paramsAt, noGroup, show (Modules.Domain.typeName == .typeName) = true from rfl]
 
 -- A slot's root and head fix the entire application, including its domain.
-private theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
+theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
     {q' : Modules.Path} {items' : List TyW}
     (app : ConstApplication sc root head pt s dom q items)
     (other : ConstApplication sc root head pt' s' dom' q' items') :
@@ -1593,7 +1593,7 @@ private theorem binding_trace {src : NameScope} {target : Modules.Path} {args : 
       | some (.direct k c) => some (src, k, c)
       | some (.binding _ next k) => bindingConstFrom n (FullArguments.key src :: seen) next k
       | _ => none := by
-    rw [bindingConstFrom, if_neg fresh, written]
+    rw [bindingConstFrom, ite_eq_right fresh, written]
     rfl
   generalize (constSteps src none 1 args)[j]? = next at step ⊢
   constructor
@@ -1721,10 +1721,10 @@ private theorem filter_shorter {ds : List FullArguments.Key} {k : FullArguments.
   | cons x xs ih =>
     by_cases h : x = k
     · subst h
-      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp [List.filter_cons]
+      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp
       rw [drop, List.length_cons]
       exact Nat.lt_succ_of_le (List.length_filter_le _ _)
-    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [List.filter_cons, h]
+    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [h]
       rcases List.mem_cons.mp mem with e | t
       · exact (h e.symm).elim
       · rw [keep, List.length_cons, List.length_cons]

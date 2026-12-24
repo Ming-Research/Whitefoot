@@ -2,6 +2,7 @@ import Fixtures.FirstCaseExecution
 import Fixtures.SourceStates
 import Whitefoot.FactsStep
 import Whitefoot.SourceSites
+import Whitefoot.StateAcceptance
 
 /-!
 # Runs over field places, payload places and payload binders (#1678)
@@ -71,14 +72,22 @@ def treeOf (text : String) : Option Tree :=
 
 /-! ## The check of a run -/
 
+/-- The provisional parameters with a release of each binding `names` holds,
+wherever it leaves scope [STOR-3]: the stand-in for part L4's releases, whose
+values here hold no handle. -/
+def releasing (names : List String) : RowParams :=
+  { params with release := fun _ act gone =>
+      (gone.filter fun b => names.contains (b.takeWhile (· != '@')).toString).map fun b =>
+        (Place.binding act b, fun _ => []) }
+
 /-- The setting's code of a tree. `checkedTy` types an infix expression of a
 checked row, whose result is an enum the fixture's typing has no name for. -/
-def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) :
+def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) (prm : RowParams := params) :
     SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
   let src := readSource tree
   let d := typeDeclsOf tree
   let sp := sourceParams src (fnInfos tree src d) d
-  Kernel.srcCode params { sp with
+  Kernel.srcCode prm { sp with
     exprTy := fun f pos e =>
       if e.tokens.any (·.text == "+checked") then checkedTy else sp.exprTy f pos e } src
 
@@ -88,7 +97,7 @@ def machines (code : SourceCode) : List (Machine SourcePt) :=
 
 /-- A call's result is a value of its own [CALL-6]: read it from the
 returning row, as `SecondCaseWalk.advance` does. -/
-def returnedWitness {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : FactsCarry)
+def returnedWitness {C : Type} [Code C SourcePt] {σ : StateSetting} (code : C) (c : SrcCode σ) (k : FactsCarry)
     (sa : StepArrival SourcePt) : Option (ActId × Wit) := do
   let .back := sa.how | none
   let act := sa.frame.act
@@ -100,13 +109,11 @@ def returnedWitness {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k 
   let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
   return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
 
-/-- What fails of STATE-1 along the run of `main` under a symbolic code. -/
-def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) : List String :=
-  let src := readSource tree
-  let code := codeOf src
-  let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
-    { src, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
-  let ms := machines code
+/-- What fails of STATE-1 along the run of a code's `main`, at the run's
+machines as `alter` gives them. -/
+def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
+    (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
+  let ms := (machines code).map alter
   let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf v == some 0) then []
     else ["the run does not end with status 0"]
   match ms with
@@ -114,16 +121,41 @@ def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tr
   | m :: rest =>
     let last := rest.foldl (init := factsStart F m) fun k next =>
       let arrivals := stepArrivals k.prev next
-      let results := arrivals.filterMap (returnedWitness code c k)
+      let results := arrivals.filterMap (returnedWitness code F.sym k)
       let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
       factsFrom F k.records wits k.problems arrivals next
     ended ++ last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
 
+/-- What fails of STATE-1 along the run of `main` under a symbolic code, at
+the run's machines as `alter` gives them. -/
+def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) (prm : RowParams := params)
+    (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
+  let src := readSource tree
+  runProblemsOf { source := src, params := prm }
+    ({ src, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding } :
+      FactsSpec (sourceStateSettingOf (typeDeclsOf tree))) alter
+
+/-- What fails of a symbolic code beside its run: the first two of its
+transfers that are not formed (`SrcCode.premiseProblems`), which
+`StepStaysCovered` takes as a premise and the comparison of a run alone does
+not see, and each point a run may reach from which the code does not go on
+(`incompleteFlow`), the runs not taken among them. -/
+def codeProblems {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ)
+    (derives : State σ → Obligation → Bool) : List String :=
+  let states := Kernel.statesOf c derives
+  (c.premiseProblems derives fun q => states.lookup q).1.take 2 ++
+    (incompleteFlow prm src c states).map fun p => s!"{p.fn} at {p.pos}, phase {p.phase}: the code does not go on"
+
 /-- The first two problems of a run, so that a report names every program. -/
-def problems (what text : String) (checkedTy : Option Whitefoot.Ty := none) : List String :=
+def problems (what text : String) (checkedTy : Option Whitefoot.Ty := none) (prm : RowParams := params) : List String :=
   match treeOf text with
-  | some tree => ((runProblems tree (symOf tree checkedTy)).take 2).map (s!"{what}: " ++ ·)
+  | some tree => ((runProblems tree (symOf tree checkedTy prm) prm).take 2).map (s!"{what}: " ++ ·)
   | none => [s!"{what}: part L2's syntactic stages reject its source"]
+
+/-- A program's `codeProblems`. -/
+def unfinished (what text : String) (prm : RowParams := params) : List String :=
+  (treeOf text).toList.flatMap fun tree =>
+    (codeProblems prm (readSource tree) (symOf tree none prm) srcDerives).map (s!"{what}: " ++ ·)
 
 /-! ## The runs -/
 
@@ -360,7 +392,7 @@ private def borrowOf (place : String) : Option (List String × String × List St
 def headerWrites (text : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn := "main", pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p))
+    | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p.path ++ p.word.toList))
     | _ => none
 
 -- An element below a field is written at any subscript [STATE-5].
@@ -782,8 +814,8 @@ private def loopProblems : List String :=
 /-! ### References to a run [REF-4]
 
 Element 0 of the run `v[1..3]` is `v[1]`, so no edge may take the run for the
-whole of `v`. The symbolic code has no edge for the `let` that forms a run, so
-these read the later statement's own edges. -/
+whole of `v`. These read the later statement's own edges; `PartEdges.lean`
+compares programs that form, read and write a run with their symbolic code. -/
 
 private def runDecl := "fn clear(part: &[u64]) -> result: unit writes(part) {\n  set part^[0_u64] = 9_u64;\n  return unit;\n}\n\n"
 

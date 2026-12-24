@@ -143,7 +143,9 @@ carried forms, its own carried forms hold and the stores hold each named
 const at its folded value, by which a form's coefficients are computed
 [REL-2]: the theory step's supremum of a bounded form bounds it in every
 remaining input, and a state form whose margin is at most 0 is bounded by the fact or carried form it comes from
-and the bounds the join records of its places' moves. The bounds this join
+and the bounds the join records of its places' moves. A bound of a payload's
+part holds where the joined value holds the variant that has the payload,
+the bound's route. The bounds this join
 records are its facts of the join's source that no input holds, since no
 input holds a fact of a name the join gives a bound (`joinFormed`). -/
 def JoinBoundsHold : Prop :=
@@ -156,6 +158,8 @@ def JoinBoundsHold : Prop :=
     basisContradictory σ st = false →
     (∀ fact ∈ (join σ j fork inputs).facts, fact.source = .join →
       (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
+      fact.Selected
+        (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history) →
       Holds σ.toRelSetting
         (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history)
         fact.stated) ∧
@@ -164,7 +168,7 @@ def JoinBoundsHold : Prop :=
 /-- The arrivals at a loop's header, one per iteration: the arrival on
 entering the loop, which the entering state covers, and each arrival from a
 next-header input whose state covers it, which differs from the previous
-header arrival only at the places the header lists as written and keeps the
+header arrival only at the places the header lists as changed and keeps the
 input each join the entering state names took, with the counted binder at the lower
 endpoint's value and then at the previous binder plus one, below the upper
 endpoint. The incoming state supplies a path for each live holder.
@@ -734,7 +738,8 @@ def EdgeActsCovered : Prop :=
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- A call's writes keep the returned arrival covered: the state with each
-written root's new version (`callWritten`) covers the arrival after the
+written root's new version, a table row's values in it (`callValued`), covers
+the arrival after the
 return under a valuation that keeps every node of the state before the call
 and gives each version the writes make what the store holds of the written
 root after the return (`CallInputs`), and the writes make only nodes whose
@@ -744,8 +749,8 @@ def CallWritesCovered : Prop :=
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
     CoversUnder σ st a v → CallReturned σ st info v a a' params result →
-    ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
-      ∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
+    ∃ w, CoversUnder σ (callValued σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
+      ∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
 
 /-- What the statement of a call's reads asks of one clause of its
 continuation, with the variant its route names: where the return frame's
@@ -773,14 +778,14 @@ def CallReadMapAgrees : Prop :=
     StateLaws σ → st.WellFormed = true → info.formedIn st = true →
     CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
     ResultEntry σ info result →
-    CoversUnder σ (callWritten σ st info) a' w → KeepsInputs st v w →
-    (∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
+    CoversUnder σ (callValued σ st info) a' w → KeepsInputs st v w →
+    (∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
     let s := (callReadMap σ st info).1
     let m := (callReadMap σ st info).2
     let f := returnFrame σ params result a.store a'.store a'.history
     ∃ w', CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
       contentIn (evalAll σ w' s) info.result = some result.held ∧
-      (∀ n ∈ (callWritten σ st info).nodes, w'.own n.name = w.own n.name) ∧
+      (∀ n ∈ (callValued σ st info).nodes, w'.own n.name = w.own n.name) ∧
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
       ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c
@@ -831,13 +836,13 @@ def KeepsHeaderValues (σ : StateSetting) (entering : State σ) (h : HeaderInfo)
   ∀ x, (headerSummaries entering h).has x = true → w'.own x = w.own x
 
 /-- STATE-5's overlay leaves a formal's observations of a content those of
-the content it takes the written places from: where the two contents are
+the content it takes the changed places from: where the two contents are
 observed alike in each region, so are the overlay of the first by the second,
-at any written places, and the second. A range's contents have its elements' type and one
+at any changed places, and the second. A range's contents have its elements' type and one
 length. -/
 def HeaderOverlayObserved : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (d : FormalReads) (memo : List (String × Option Held)) (entry : Store)
-    (ty : σ.Ty) (o x : Owned) (pats : List SPath),
+    (ty : σ.Ty) (o x : Owned) (pats : List ChangedPlace),
     StateLaws σ → (d.mode.isSome = true → (σ.element ty).isSome = true ∧ o.partCount = x.partCount) →
     observedEach st d memo entry ty (some o) = observedEach st d memo entry ty (some x) →
       observedEach st d memo entry ty (some (headerOverlay σ d.mode.isSome o x ty pats)) =
@@ -846,8 +851,8 @@ def HeaderOverlayObserved : Prop :=
 /-- STATE-5's header versions: at every arrival at the header, each root of
 the header's state that no summary gives agrees with the arrival's stores
 under a valuation that gives the overlaid roots what the arrival has for
-them. A root no step of the loop writes keeps the entering version, and a
-written one takes the written places from its own value. -/
+them. A root no step of the loop changes keeps the entering version, and a
+changed one takes the changed places from its own value. -/
 def HeaderIterationsKept : Prop :=
   ∀ (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ)) (input : State σ)
     (a : ArrivalAt σ) (v w : SValuation),

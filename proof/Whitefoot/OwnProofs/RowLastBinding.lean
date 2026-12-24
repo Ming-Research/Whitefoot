@@ -169,10 +169,11 @@ theorem RowAccess.valid_at_bind {d : RowRun C P Ty} (x : RowAccess d) {r : Root}
     Creation.append_nil]
   exact refValid_push_bind _ _ rfl
 
+omit [DecidableEq Ty] in
 /-- The access that writes the binder of an atomic begin is the last access of the row. -/
 theorem atomic_right_nil {L : List (SAccess Ty)} {r w sa : SAccess Ty} {left right : List (SAccess Ty)}
     (inside : L ++ [r, w] = left ++ sa :: right)
-    (reads : ∀ y ∈ L ++ [r], y.kind = .read) (wk : w.kind = .write) (hs : sa.kind = .write) :
+    (reads : ∀ y ∈ L ++ [r], y.kind = .read) (_wk : w.kind = .write) (hs : sa.kind = .write) :
     right = [] := by
   cases right with
   | nil => rfl
@@ -315,57 +316,6 @@ theorem placeExists_setRoot_other (s : Store) (r : Root) (v : Option Held) {q : 
   unfold Store.placeExists
   rw [rootEx, get?_setRoot_other s r v (q := ⟨q.root, q.path.dropLast⟩) ne]
   simp only [holds]
-
-omit [DecidableEq Ty] in
-theorem holdsFitExcept_congr {tc : TypeCells Ty} {u s : Store} {t : Ty} {q : Place} {holes : List Place}
-    (same : u.get? q = s.get? q) : holdsFitExcept tc u t q holes = holdsFitExcept tc s t q holes := by
-  unfold holdsFitExcept
-  rw [same]
-
-theorem selFitsExcept_congr {tc : TypeCells Ty} {u s : Store} {t : Ty} {holes : List Place} {sel : Sel}
-    (same : ∀ q ∈ sel.places, u.get? q = s.get? q) :
-    selFitsExcept tc u holes t (some sel) = selFitsExcept tc s holes t (some sel) := by
-  cases sel with
-  | one q =>
-    simp only [selFitsExcept]
-    exact holdsFitExcept_congr (same q (by simp [Sel.places]))
-  | elems b es =>
-    simp only [selFitsExcept]
-    cases hr : tc.rangeElem? t with
-    | none => rfl
-    | some e =>
-      have each : ∀ q ∈ es, holdsFitExcept tc u e q holes = holdsFitExcept tc s e q holes :=
-        fun q hq => holdsFitExcept_congr (same q hq)
-      rw [Bool.eq_iff_iff]
-      simp only [List.all_eq_true]
-      exact ⟨fun h q hq => by rw [← each q hq]; exact h q hq,
-        fun h q hq => by rw [each q hq]; exact h q hq⟩
-
-/-- The fit of a held selection reads only the values at its places and at
-the key sets it depends on. -/
-theorem heldFits_congr {tc : TypeCells Ty} {u s : Store} {holes : List Place} {b : Body Ty}
-    {x : String} {sel : Sel} {ks : List Place} (same : ∀ q ∈ sel.places, u.get? q = s.get? q)
-    (sameKeys : ∀ q ∈ ks, u.get? q = s.get? q) :
-    heldFits tc u holes b x (sel.capture ks) = heldFits tc s holes b x (sel.capture ks) := by
-  have hs : (sel.capture ks).sel? = some sel := by cases sel <;> rfl
-  have hk : (sel.capture ks).selectors = ks := by cases sel <;> rfl
-  have live : selectorRootsLive u (sel.capture ks) = selectorRootsLive s (sel.capture ks) := by
-    unfold selectorRootsLive
-    rw [hk, Bool.eq_iff_iff]
-    simp only [List.all_eq_true]
-    exact ⟨fun h q hq => by rw [← sameKeys q hq]; exact h q hq,
-      fun h q hq => by rw [sameKeys q hq]; exact h q hq⟩
-  unfold heldFits
-  rw [hs, live]
-  cases hd : b.decl? x with
-  | none => rfl
-  | some p =>
-    rcases p with ⟨t, m⟩
-    cases m
-    · rfl
-    · show (selFitsExcept tc u holes t (some sel) && selectorRootsLive s (sel.capture ks)) =
-        (selFitsExcept tc s holes t (some sel) && selectorRootsLive s (sel.capture ks))
-      rw [selFitsExcept_congr same]
 
 /-- What a record of a reference tells of the reference it writes. -/
 theorem capture_record {ts : List Place} {support : RefSupport} {sel : Sel}
@@ -598,7 +548,7 @@ theorem qualified_parts {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
     | ref =>
       cases hs : held.sel? with
       | none => simp [hd, hs] at h
-      | some sel => exact ⟨t, sel, by simp [hd], by simp [hs], by simpa [hd, hs] using h⟩
+      | some sel => exact ⟨t, sel, by simp, by simp, by simpa [hd, hs] using h⟩
 
 /-- A reference variable that holds a qualified selection of existing places has typed
 positions. -/
@@ -854,7 +804,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
       intro q hq
       rw [write]
       exact get?_setRoot_other _ _ _ (pres.2.1 q hq)
-    exact (heldFits_congr same sameKeys).trans (pres.2.2 outside')
+    exact (heldFits_capture_same same sameKeys).trans (pres.2.2 outside')
 
 /-- The last binding of a holder valid at a later event boundary selects a
 valid, existing, typed place at the cut just after its write, from the induction on the row's

@@ -40,7 +40,7 @@ def treeOf (s : String) : Option Tree :=
   | _ => none
 
 def gaugeView : Modules.DeclView :=
-  { kind := .struct, name := "Gauge", site := cat 2 40, generic := true,
+  { kind := .struct, name := "Gauge", site := cat 2 40,
     header := { generics := [{ name := "T", bound := some "Int" },
       { name := "n", kind := "const", ty := tyP "u64" }] },
     fields := [{ name := "level", ty := tyP "u64", site := cat 20 25 },
@@ -230,6 +230,15 @@ def payloadOf : Ty → String → String → Option (Nat × Ty)
     ((inv.declOf t).bind fun d => d.variants.find? (·.name == v)).bind fun x => partOf ts cs fs x.fields f
   | _, _, _ => none
 
+/-- The declared fields and payload fields of a type, each with its type. -/
+def stepsOf : Ty → List (SStep × Ty)
+  | t@(.named _ ts cs fs) =>
+    match inv.declOf t with
+    | some d => (d.fields.map fun x => (SStep.field x.name, x.ty.subst ts cs fs)) ++
+        d.variants.flatMap fun v => v.fields.map fun x => (SStep.payload v.name x.name, x.ty.subst ts cs fs)
+    | none => []
+  | _ => []
+
 def variantsOf (t : Ty) : Option (List String) :=
   match inv.variantNames t with
   | some [] => none
@@ -277,7 +286,9 @@ def bare : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("g", .rel (.cmp .eq (u 0) (u 0)))
     theoryContra := fun _ => false
-    theorySup := fun _ _ => none }
+    theorySup := fun _ _ => none
+    partSteps := stepsOf
+    partDepth := 16 }
 
 /-- The setting with the carried set of the table read from the source. -/
 def program8 : StateSetting :=

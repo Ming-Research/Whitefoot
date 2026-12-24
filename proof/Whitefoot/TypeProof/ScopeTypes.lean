@@ -238,6 +238,12 @@ theorem fieldHas {P : Ty → Prop} {t ft : Ty} {name : String} {v : Option Strin
   · exact h
   · trivial
 
+theorem armHas {P : Ty → Prop} {m : MT} (h : Has P m) (through : Bool) : Has P (armMode through m) := by
+  cases m with
+  | owned t => cases through <;> exact h
+  | ref k => exact h
+  | unread r => trivial
+
 abbrev Mode (inv : Inventory) (ctx : List Bound) (nc : Nat) :=
   Has (ArgumentType inv ctx nc)
 
@@ -358,12 +364,17 @@ structure Items (sc : NameScope) (inv : Inventory) : Prop where
   valid : ∀ s a, ArgumentUse sc s a → ∀ u, typePart a = some u → domain sc inv u
   fns : ∀ s a, ArgumentUse sc s a → ∀ g, fnPart a = some g → FnType inv (boundsOf sc sc.d) (ncOf sc) g
 
-/-- Complete records close the bindings each use reads. -/
-theorem items (ea : ExpandedArguments) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
-    (source : SourceFormat sc.p) (checked : CheckedScope sc inv) : Items sc inv := by
-  obtain ⟨hm, hd, same, _, clean, eq⟩ := checked
+/-- The checks of one declaration, selected from those of every program. -/
+theorem applicationOf (ea : ExpandedArguments) (checked : CheckedScope sc inv) :
+    ApplicationChecks sc := by
+  obtain ⟨hm, hd, same, _, clean, _⟩ := checked
   have application := (ea.1 sc.pr sc.l3 sc.p sc.m hm clean).2 _ _ hd
-  rw [← same] at application
+  rwa [← same] at application
+
+/-- Complete records close the bindings each use reads. -/
+theorem itemsOf (application : ApplicationChecks sc) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
+    (source : SourceFormat sc.p) (checked : CheckedScope sc inv) : Items sc inv := by
+  obtain ⟨_, hd, _, _, _, eq⟩ := checked
   have valid := source.genericParams (sc := sc) hd
   have uses := (application.kinds pass).uses
   refine ⟨(application.complete pass source.shape).1,
@@ -382,11 +393,15 @@ theorem items (ea : ExpandedArguments) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
       rw [fullArgument, nconst] at full
       exact constScope full
 
-private theorem Items.list (items : Items sc inv) (ea : ExpandedArguments)
+theorem items (ea : ExpandedArguments) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
+    (source : SourceFormat sc.p) (checked : CheckedScope sc inv) : Items sc inv :=
+  itemsOf (applicationOf ea checked) pass source checked
+
+private theorem Items.list (items : Items sc inv) (encoding : ArgumentEncoding)
     {ws : List TyW} {as : List Argument} (exp : Expands sc pt s ws as)
     (use : ∀ a ∈ as, ArgumentUse sc s a) :
     ∃ xs, fromMemo sc pt s [] ws = some xs ∧ ∀ x ∈ xs, Fits sc inv x := by
-  obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
+  obtain ⟨_, faithful⟩ := encoding
   obtain ⟨xs, ok, types, consts, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
   refine ⟨xs, congrArg Prod.fst ok, ?_⟩
   intro x hx
@@ -409,13 +424,13 @@ private def ExpandedItem (sc : NameScope) (P : Ty → Prop) (pt : Point) (s : Si
   ∃ xs m, (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run [] = (.ok xs, m) ∧
     ∀ u, XArg.ty u ∈ xs → P u
 
-private theorem Items.body {P : Ty → Prop} (items : Items sc inv) (ea : ExpandedArguments)
+private theorem Items.body {P : Ty → Prop} (items : Items sc inv) (encoding : ArgumentEncoding)
     {w : TyW} (written : WrittenItem sc pt s w)
     (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) :
     ∀ v, referentItems sc pt s w = [v] → ExpandedItem sc P pt s v := by
   intro v single
   obtain ⟨as, exp, _⟩ := items.expand pt s w written
-  obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
+  obtain ⟨_, faithful⟩ := encoding
   have one := exp
   rw [single] at one
   obtain ⟨xs, read, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ one
@@ -433,7 +448,7 @@ private theorem Items.body {P : Ty → Prop} (items : Items sc inv) (ea : Expand
 
 /-! ## The state threaded through the place and statement walks -/
 
-open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield Next)
+open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield returnsLoop Next)
 open Modules (PlaceW AtomW ExprW CallW StmtW indexed)
 
 variable {α β : Type} {cx : TCtx}
@@ -441,18 +456,6 @@ variable {α β : Type} {cx : TCtx}
 def WhenSome (P : α → Prop) : Option α → Prop
   | none => True
   | some x => P x
-
-theorem loop {xs : List α} {start : β} {f : α → β → TM (ForInStep β)} {P : β → Prop}
-    (init : P start) (step : ∀ x ∈ xs, ∀ y, P y → Returns (f x y) (Next P)) :
-    Returns (forIn xs start f) P := by
-  induction xs generalizing start with
-  | nil => rw [List.forIn_nil]; exact returnsPure init
-  | cons x xs ih =>
-    rw [List.forIn_cons]
-    refine returnsBind (step x List.mem_cons_self start init) fun r hr => ?_
-    cases r with
-    | done => exact False.elim hr
-    | yield y => exact ih hr fun a ha => step a (List.mem_cons_of_mem _ ha)
 
 /-- Properties of values that survive place selection and binding. A
 run can occur at the head of a place, even when it cannot be a value. -/
@@ -582,8 +585,8 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
     · cases initial
       exact constPlace (roots.item _ _ _ get)
     · cases initial
-  refine returnsBind (loop (P := placeOK P) base ?_) ?_
-  · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
+  refine returnsBind (returnsLoop (P := placeOK P) base ?_) ?_
+  · rintro step _ ⟨⟨mt, root⟩, ok, k⟩ valid
     change PlaceMode P mt at valid
     dsimp only
     split
@@ -628,13 +631,13 @@ private theorem placeValue {t : Ty} (h : Target P t)
   cases t <;> first | exact h | exact (no _ _ rfl).elim
 
 private theorem readValue {pl : PlaceTy} (h : PlaceMode P pl.mt)
-    (no : ∀ b u r w, pl = ⟨.owned (.run b u), r, w⟩ → False) : Has P pl.mt := by
-  obtain ⟨mt, r, w⟩ := pl
+    (no : ∀ b u r, pl = ⟨.owned (.run b u), r⟩ → False) : Has P pl.mt := by
+  obtain ⟨mt, r⟩ := pl
   cases mt with
   | ref => exact h
   | unread => trivial
   | owned t =>
-    exact placeValue h fun b u eq => by subst t; exact no b u r w rfl
+    exact placeValue h fun b u eq => by subst t; exact no b u r rfl
 
 set_option maxHeartbeats 1200000 in
 theorem atom {a : AtomW} (rules : Rules cx.inv P) (locals : Valid P cx.locals)
@@ -743,12 +746,20 @@ def Constructed (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (pt : Point
 private theorem construction {id : DeclId} {v : Option String}
     (source : Constructed P cx.sc cx.inv pt c id) :
     Returns (constructionTy cx pt c id v) (WhenSome (Has P)) := by
-  unfold constructionTy
+  suffices typed : Returns (constructedTy cx pt c id v) (WhenSome (Has P)) by
+    unfold constructionTy
+    refine returnsBind typed fun result ok => ?_
+    repeat' first
+      | exact returnsPure ok
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | split
+      | dsimp only
+  unfold constructedTy
   split
-  · exact returnsPure True.intro
+  · exact returnsAfter fun _ => returnsPure True.intro
   rename_i d found
   split
-  · refine returnsAfter fun _ => ?_
+  · refine returnsAfter fun _ => returnsAfter fun _ => ?_
     dsimp only
     split
     · exact returnsAfter fun _ => returnsPure True.intro
@@ -1043,7 +1054,7 @@ theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs
     rcases c with rfl | rfl <;> exact (four (by decide)).elim
   split
   · intro rest
-    try simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    try simp only [Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at rest
     obtain ⟨b, hb, e, he, rfl⟩ := rest
     have pb := (own wmem (contentShape hb)).2
@@ -1053,7 +1064,7 @@ theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs
     obtain rfl := List.mem_singleton.mp hu
     exact first pb
   · intro rest
-    try simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    try simp only [Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at rest
     obtain ⟨x, hx, rfl⟩ := rest
     have both := own wmem (headShape hx)
@@ -1063,8 +1074,13 @@ theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs
     · obtain rfl := List.mem_singleton.mp hu
       exact both.2
 
-private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarations inv)
-    (rows : RowsInDomain sc.l3) :
+/-- The declaration supplies every callee but an operation and a prelude
+function, whose results come from their own tables. -/
+private theorem CallSource.factsOf (h : CallSource sc inv pt c)
+    (op : ∀ name, resolved sc inv pt c = some (.op name) →
+      CallFacts (domain sc inv) sc inv last pt c (some (.op name)))
+    (prel : ∀ name, resolved sc inv pt c = some (.prelude name) →
+      CallFacts (domain sc inv) sc inv last pt c (some (.prelude name))) :
     CallFacts (domain sc inv) sc inv last pt c (resolved sc inv pt c) := by
   have sig := h.results
   cases get : resolved sc inv pt c with
@@ -1072,12 +1088,8 @@ private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarati
   | some target =>
     rw [get] at sig
     cases target with
-    | op name =>
-      intro xs read ts written us _ vals t result
-      refine (rows inv decls.1).1 _ _ _ _ _ _ result ?_
-      intro u hu
-      exact (List.mem_append.mp hu).elim
-        (fun ht => (projection (φ := []) (fitsOf h.params read) (by simp)).types u (opTypes written u ht)) (vals u)
+    | op name => exact op name get
+    | prelude name => exact prel name get
     | construct id v =>
       intro d found args read hdr known fault φ fns
       obtain ⟨fnsOk, len⟩ := fnsOf h.bare read fns
@@ -1085,17 +1097,26 @@ private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarati
       have counts := h.arity id d hdr found known
       rw [faultFree fault, (actualCounts args).1, (actualCounts args).2, ← len] at counts
       exact ArgumentType.named ⟨d, found, counts.1, .inl counts.2.1, counts.2.2⟩ ok.types ok.consts fnsOk
-    | prelude n =>
-      intro ps given xs φ args agree
-      have types := (rows inv decls.1).2 n ps given
-      have results : ∀ x ∈ ps.results, modes (preludeScope n ps) inv (paramMT (preludeScope n ps) x) :=
-        fun x hx => signatureMode types x (List.mem_append_right _ hx)
-      rcases args with ⟨read, fns⟩ | ⟨⟨ms, us, has, ops, rfl⟩, rfl⟩
-      · exact supplied results h.params xs read agree φ fns
-      · exact suppliedBy results (inferredFits has ops) agree (by simp)
     | source m f d =>
       exact supplied (dst := NameScope.of sc.pr sc.l3 sc.p m f d) (rs := d.header.results) sig h.params
     | formal | member => exact sig
+
+private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarations inv)
+    (rows : RowsInDomain sc.l3) :
+    CallFacts (domain sc inv) sc inv last pt c (resolved sc inv pt c) := by
+  refine h.factsOf (fun name _ => ?_) (fun n _ => ?_)
+  · intro xs read ts written us _ vals t result
+    refine (rows inv decls.1).1 _ _ _ _ _ _ result ?_
+    intro u hu
+    exact (List.mem_append.mp hu).elim
+      (fun ht => (projection (φ := []) (fitsOf h.params read) (by simp)).types u (opTypes written u ht)) (vals u)
+  · intro ps given xs φ args agree
+    have types := (rows inv decls.1).2 n ps given
+    have results : ∀ x ∈ ps.results, modes (preludeScope n ps) inv (paramMT (preludeScope n ps) x) :=
+      fun x hx => signatureMode types x (List.mem_append_right _ hx)
+    rcases args with ⟨read, fns⟩ | ⟨⟨ms, us, has, ops, rfl⟩, rfl⟩
+    · exact supplied results h.params xs read agree φ fns
+    · exact suppliedBy results (inferredFits has ops) agree (by simp)
 
 private def CallResult (P : Ty → Prop) (out : Option (List MT) × Bool) :=
   WhenSome (Results P) out.1
@@ -1139,7 +1160,7 @@ private theorem inferred {n : String} (rules : Rules cx.inv P) (locals : Valid P
   split
   · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
   try dsimp only
-  refine returnsBind (loop (P := fun (st : List Ty × Bool) =>
+  refine returnsBind (returnsLoop (P := fun (st : List Ty × Bool) =>
     ∃ ms : List MT, (∀ m ∈ ms, Has P m) ∧ st.1 = ms.map Prelude.actualType) ?_ ?_) ?_
   · exact ⟨[], by simp, rfl⟩
   · rintro ⟨_, a⟩ ha ⟨ts, typed⟩ ⟨ms, has, eq⟩
@@ -1427,6 +1448,23 @@ private theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → 
     (left : Returns yes P) (right : Returns no P) : Returns (if p then yes else no) P := by
   split <;> assumption
 
+/-- The type a match selects by is its scrutinee's or that one's referent. -/
+theorem selectionHas {P : Ty → Prop} {inv : Inventory} {e : Modules.ExprW} {m : Option MT} {t : Ty} {through : Bool}
+    (h : WhenSome (Has P) m) (eq : m.bind (selection inv e) = some (t, through)) : P t := by
+  rcases m with _ | (u | (u | ⟨p, u⟩) | r)
+  · cases eq
+  · simp only [Option.bind_some, selection, Option.some.injEq, Prod.mk.injEq] at eq
+    obtain ⟨rfl, _⟩ := eq
+    exact h
+  · simp only [Option.bind_some, selection] at eq
+    split at eq
+    · simp only [Option.some.injEq, Prod.mk.injEq] at eq
+      obtain ⟨rfl, _⟩ := eq
+      exact h
+    · cases eq
+  · cases eq
+  · cases eq
+
 set_option maxHeartbeats 1100000 in
 private theorem matchArms {i scope e arms}
     (rules : Rules cx.inv P) (ext : Extends cx last)
@@ -1436,30 +1474,27 @@ private theorem matchArms {i scope e arms}
   try simp only [bind_pure]
   refine returnsBind (expression rules ext locals source) fun out good => ?_
   split
-  · rename_i t
-    have ht : P t := good
+  · rename_i t through eq
+    have ht : P t := selectionHas good eq
     try dsimp only
     refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
-      refine loop (P := Valid P) noLocals ?_
+      refine returnsLoop (P := Valid P) noLocals ?_
       intro a _ prior ok
       try dsimp only
       cases a.head with
       | variant name binds site =>
         try dsimp only
-        generalize (match t with
-          | .named d _ _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
-              if decl.kind == DeclKind.enum then some (d, decl) else none
-          | _ => none) = enumDecl
+        generalize enumOf cx.inv t = enumDecl
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (loop ok ?_)
+          · refine returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split
             · rename_i ft ro owner get
-              exact returnsPure (valid.append (Valid.one (fieldHas (rules.field ht get))))
+              exact returnsPure (valid.append (Valid.one (armHas (fieldHas (rules.field ht get)) through)))
             · exact returnsAfter fun _ => returnsPure valid
         · exact returnsPure ok
       | _ =>
@@ -1470,7 +1505,6 @@ private theorem matchArms {i scope e arms}
           | dsimp only
           | split
   · exact returnsAfter fun _ => returnsPure noLocals
-  · exact returnsPure noLocals
 
 private theorem listed {xs : List String} {ms : List MT} {pt : Point} {scope}
     (ok : Results P ms) : Valid P ((xs.zip ms).map fun (x, mt) =>
@@ -1512,7 +1546,7 @@ private theorem bodyLoop {f : Nat × StmtW → TCtx × Pending → TM (ForInStep
       Returns (f (i, s) (cx, p)) (Next fun acc => Good P sc inv last acc.1)) :
     Returns (forIn (indexed sc.d.stmts) (TCtx.of sc inv, []) f)
       (fun acc => Good P sc inv last acc.1) := by
-  refine loop (initial h) ?_
+  refine returnsLoop (initial h) ?_
   rintro ⟨i, s⟩ hi ⟨⟨sc', inv', b, ls⟩, p⟩ good
   change sc' = sc ∧ inv' = inv ∧ b = boundsOf sc sc.d ∧ _ at good
   obtain ⟨rfl, rfl, rfl, valid⟩ := good
@@ -1540,6 +1574,7 @@ private theorem body (rules : Rules inv P) (h : Inputs P sc inv last) :
     have expressions := h.expr i s mem
     unfold Modules.StmtW.exprs at expressions
     try dsimp only
+    refine returnsAfter fun _ => ?_
     cases k : s.kind <;> rw [k] at expressions
     case letE x e =>
       refine returnsBind (ifExtended fun ext => expression (cx := cx) rules ext (ok ext)
@@ -1681,9 +1716,9 @@ private theorem PlacedIn.header {P : Ty → Prop} {qs : List LocatedQuestion}
       exact hr _ (List.mem_map.mpr ⟨_, hz, rfl⟩) u eq
 
 /-- A binding keeps each question and changes only its site and origin. -/
-private theorem PlacedIn.bindings {P : Ty → Prop} {cx : TCtx} {i : Nat} {kind : Modules.StmtKind}
+private theorem PlacedIn.bindings {P : Ty → Prop} {cx : TCtx} {S : PlaceTable} {i : Nat} {kind : Modules.StmtKind}
     {sub : Ty → Ty} {bindings : List LocatedQuestion} (h : PlacedIn P bindings) :
-    PlacedIn P (bindingSites cx i kind sub bindings) := by
+    PlacedIn P (bindingSites cx S i kind sub bindings) := by
   intro x hx u eq
   unfold bindingSites at hx
   repeat' split at hx
@@ -1779,7 +1814,7 @@ operands, their parts and the parts of call results. -/
 theorem questionsIn {P : Ty → Prop} {cx : TCtx} (R : QuestionReads P cx) :
     ∀ x ∈ type9Questions cx.sc cx, ∀ u, x.1.placed = .value u → P u := by
   change PlacedIn P (type9Questions cx.sc cx)
-  simp only [type9Questions, declarationQuestions]
+  simp only [type9Questions, type9QuestionsIn, declarationQuestions]
   refine PlacedIn.append (PlacedIn.header (PlacedIn.append ?_ ?_) ?_ ?_) (PlacedIn.flatMap ?_)
   · refine PlacedIn.flatMap fun f hf => ?_
     have hv := R.fields f hf
@@ -1857,7 +1892,7 @@ theorem questionsIn {P : Ty → Prop} {cx : TCtx} (R : QuestionReads P cx) :
       · cases e
         exact R.raw _ _ _ _ hq u eq
       · cases e
-    · simp only [intermediateQuestions]
+    · simp only [intermediateQuestions, exchangeOperand]
       intro y hy u eq
       split at hy
       · have hm : ∀ q b bs r p, stmt.kind = .letDestr q b bs r p true →
@@ -1959,11 +1994,11 @@ theorem placements (decides : PlacementDecides) (decls : Declarations inv) {sc :
   have ok := clear q s mem
   have v := valid q s mem u eq
   refine ⟨v, ((decides inv decls).2 u q.site v.1).mp ?_⟩
-  cases e : (placeSumAt inv u q.site).refused with
-  | none => simp [decidePlacement, e]
+  cases e : (placeSumIn inv (placeSummaries inv) u q.site).refused with
+  | none => simp [decidePlacement, placeSumAt, e]
   | some w =>
     obtain ⟨x, site⟩ := w
-    simp [judgeType9, firstReject, eq, e, Verdict.toRejection] at ok
+    simp [judgeType9, judgeType9In, firstReject, eq, e, Verdict.toRejection] at ok
 
 /-! ## The two parameter numberings -/
 
@@ -2398,13 +2433,13 @@ this part and a reference-only outer run. -/
 def Referent (P : Ty → Prop) (t : Ty) : Prop :=
   P t ∨ ∃ b u, t = .run b u ∧ P u
 
-theorem readReferent {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+theorem readReferent {w : TyW} (encoding : ArgumentEncoding) (unique : LookupUnique)
     (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok t)
     (param : ∀ k, domain sc inv (.param k) → P (.param k))
     (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) :
     Referent P t := by
-  have h := items.body ea written project
+  have h := items.body encoding written project
   unfold referentItems at h
   split at h
   · obtain ⟨u, rfl, ok⟩ := elab_contiguous_inv read
@@ -2416,16 +2451,16 @@ theorem readReferent {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
     · exact .inl (ordinary unique checked param (h _ rfl) read)
   · exact .inl (ordinary unique checked param (h _ rfl) read)
 
-theorem readOrdinary {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+theorem readOrdinary {w : TyW} (encoding : ArgumentEncoding) (unique : LookupUnique)
     (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok t)
     (same : referentItems sc pt s w = [w])
     (param : ∀ k, domain sc inv (.param k) → P (.param k))
     (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) : P t :=
-  ordinary unique checked param (items.body ea written project w same) read
+  ordinary unique checked param (items.body encoding written project w same) read
 
-theorem writtenReferent {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
-    (lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
+theorem writtenReferent {w : TyW} (encoding : ArgumentEncoding) (unique : LookupUnique)
+    (_lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : WrittenItem sc pt s w)
     (unit : P .unit) (param : ∀ k, domain sc inv (.param k) → P (.param k))
     (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) :
@@ -2434,7 +2469,7 @@ theorem writtenReferent {w : TyW} (ea : ExpandedArguments) (unique : LookupUniqu
   cases e : elabTy sc pt default w with
   | error => exact .inl unit
   | ok u =>
-    refine readReferent ea unique checked items written ?_ param project
+    refine readReferent encoding unique checked items written ?_ param project
     have same := PartTypes.type_site sc pt default s w
     rw [e] at same
     cases h : elabTy sc pt s w <;> rw [h] at same <;> cases same
@@ -2445,17 +2480,17 @@ private theorem domainOfReferent (h : Referent (domain sc inv) t) : domain sc in
   · exact h
   · exact ArgumentType.run.mpr elem
 
-private theorem readType {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+private theorem readType {w : TyW} (encoding : ArgumentEncoding) (unique : LookupUnique)
     (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok t) :
     domain sc inv t :=
-  domainOfReferent (readReferent ea unique checked items written read (fun _ h => h)
+  domainOfReferent (readReferent encoding unique checked items written read (fun _ h => h)
     fun a item => items.valid s a (.inr (.inl ⟨pt, w, written, item⟩)))
 
-private theorem writtenType {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+private theorem writtenType {w : TyW} (encoding : ArgumentEncoding) (unique : LookupUnique)
     (lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : WrittenItem sc pt s w) : domain sc inv (elabTy! sc pt w) :=
-  domainOfReferent (writtenReferent ea unique lr checked items written ArgumentType.unit
+  domainOfReferent (writtenReferent encoding unique lr checked items written ArgumentType.unit
     (fun _ h => h) fun a item => items.valid s a (.inr (.inl ⟨pt, w, written, item⟩)))
 
 /-- Stripping a referent changes a successful reading only at the
@@ -2480,7 +2515,7 @@ theorem bare_referent {q : Modules.Path} (items : Items sc inv)
     referentItems sc pt s [.name q 0] = [[.name q 0]] := by
   obtain ⟨xs, exp, element, _⟩ := items.expand pt s _ written
   revert exp
-  simp only [referentItems, List.length_nil, takeItems]
+  simp only [referentItems, takeItems]
   split
   · rename_i found
     intro exp
@@ -2494,7 +2529,7 @@ theorem bare_referent {q : Modules.Path} (items : Items sc inv)
 reads the whole run. Reading a run as one type leaves the binding memo
 alone. Keep the remaining items together, so every repeated binding
 sees exactly the entries supplied by its earlier siblings. -/
-private theorem argumentStream {ws : List TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+private theorem argumentStream {ws : List TyW} (encoding : ArgumentEncoding) (unique : LookupUnique)
     (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : ∀ w ∈ ws, WrittenItem sc pt s w) :
     ∃ vs as, Expands sc pt s vs as ∧ (∀ a ∈ as, ArgumentUse sc s a) ∧
@@ -2544,7 +2579,7 @@ private theorem argumentStream {ws : List TyW} (ea : ExpandedArguments) (unique 
       · intro x hx
         rcases List.mem_append.mp hx with first | later
         · obtain rfl := List.mem_singleton.mp first
-          exact .inr (readType ea unique checked items source ty)
+          exact .inr (readType encoding unique checked items source ty)
         exact valid x later
       · intro ok
         exact (same (referent_eq ty (fun b u eq =>
@@ -2605,11 +2640,11 @@ private theorem expandedUses {ws : List TyW} {xs : List Argument} (ex : Expands 
         (expandedReferent first).symm ▸ first, head⟩)
     · exact ih rest (fun v hv => written v (List.mem_cons_of_mem _ hv)) a tail
 
-private theorem writtenArguments {ws : List TyW} (ea : ExpandedArguments) (unique : LookupUnique)
+private theorem writtenArguments {ws : List TyW} (encoding : ArgumentEncoding) (unique : LookupUnique)
     (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : ∀ w ∈ ws, WrittenItem sc pt s w) : arguments sc inv pt s ws := by
-  obtain ⟨vs, as, exp, uses, keep⟩ := argumentStream ea unique checked items written
-  obtain ⟨ys, ok, valid⟩ := items.list ea exp uses
+  obtain ⟨vs, as, exp, uses, keep⟩ := argumentStream encoding unique checked items written
+  obtain ⟨ys, ok, valid⟩ := items.list encoding exp uses
   change WhenSome _ (fromMemo sc pt s [] ws)
   cases h : fromMemo sc pt s [] ws with
   | none => trivial
@@ -2621,7 +2656,7 @@ private theorem writtenArguments {ws : List TyW} (ea : ExpandedArguments) (uniqu
     unfold writtenFns at fns
     obtain ⟨zs, got, rfl⟩ := Option.map_eq_some_iff.mp fns
     have ex := FullArguments.reads.1 _ _ _ _ _ got
-    obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
+    obtain ⟨_, faithful⟩ := encoding
     obtain ⟨args, eq, kinds⟩ := faithful.expandedKinds ex
     have same : args = xs := Option.some.inj
       ((show fromMemo sc pt s [] ws = some args from congrArg Prod.fst eq).symm.trans h)
@@ -2648,17 +2683,19 @@ private structure Readings (sc : NameScope) (inv : Inventory) : Prop where
   groups : groupFaults sc sc.d = []
   arity : HeaderArity sc inv
 
-private theorem readings (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
-    (checked : CheckedScope sc inv) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
+private theorem readings (encoding : ArgumentEncoding) (application : ApplicationChecks sc)
+    (unique : LookupUnique) (lr : LookupByRoleOnly) (checked : CheckedScope sc inv)
+    (pass : ArgumentsPass sc.pr sc.l3 sc.p)
     (source : SourceFormat sc.p) (decls : Declarations inv) : Readings sc inv := by
   have arity : HeaderArity sc inv := by
     obtain ⟨_, _, _, _, _, eq⟩ := checked
     subst eq
     intro _ _ _ found known
     exact PartTypes.construction_arity decls rfl rfl rfl found known
-  have uses := items ea pass source checked
-  refine ⟨fun h => writtenType ea unique lr checked uses h, fun h => readType ea unique checked uses h,
-    fun h => writtenArguments ea unique checked uses h, ?_, arity⟩
+  have uses := itemsOf application pass source checked
+  refine ⟨fun h => writtenType encoding unique lr checked uses h,
+    fun h => readType encoding unique checked uses h,
+    fun h => writtenArguments encoding unique checked uses h, ?_, arity⟩
   have clean := ((pass sc.m checked.1).2.2 sc.f sc.d checked.2.1).2.2
   rw [← checked.2.2.1] at clean
   exact (argumentChecks clean).1
@@ -2726,7 +2763,7 @@ theorem constantApplied (ea : ExpandedArguments) (unique : LookupUnique) (lr : L
     (checked : CheckedScope sc inv) (formed : Formed sc.pr sc.l3 sc.p) :
     Applied inv (elabTy! sc none sc.d.constTy) := by
   have decls : Declarations inv := checked.2.2.2.2.2.symm ▸ formed.declarations
-  exact (readings ea unique lr checked formed.arguments formed.source decls).constant.1
+  exact (readings ea.2.2.2.2.2 (applicationOf ea checked) unique lr checked formed.arguments formed.source decls).constant.1
 
 theorem formalItem {g : Generic}
     (mem : g ∈ sc.d.header.generics) {sig : Modules.FnSigW} (get : g.fnSig = some sig)
@@ -2794,12 +2831,12 @@ theorem writtenCallItem {i c} (hc : (i, c) ∈ sc.d.writtenCalls)
 outermost position. Thus a successful call reads exactly the expanded
 arguments that give rise to its requests. -/
 theorem callExpansion {i c} (hc : (i, c) ∈ sc.d.writtenCalls)
-    (ea : ExpandedArguments) (unique : LookupUnique) (checked : CheckedScope sc inv)
+    (encoding : ArgumentEncoding) (unique : LookupUnique) (checked : CheckedScope sc inv)
     (items : Items sc inv) (clean : writtenType8Faults sc inv = [])
     {ws xs} (mem : ∀ w ∈ ws, w ∈ c.bare ++ c.targs)
     (ok : (expandArgs sc (some i) c.site ws).1 = some xs) :
     ∃ as, Expands sc (some i) c.site ws as ∧ ∀ a ∈ as, ArgumentUse sc c.site a := by
-  obtain ⟨vs, as, exp, uses, keep⟩ := argumentStream ea unique checked items
+  obtain ⟨vs, as, exp, uses, keep⟩ := argumentStream encoding unique checked items
     (fun w hw => writtenCallItem hc w (mem w hw))
   obtain ⟨_, _, _, same⟩ := keep [] xs ok
   refine ⟨as, ?_, uses⟩
@@ -3331,12 +3368,22 @@ theorem inputsOf
   · intro i stmt mem q bare bs rest src moved eq
     exact roots i stmt mem src (.inr ⟨q, bare, bs, rest, moved, eq⟩)
 
-private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.l3)
+/-- The inputs of an open declaration. The callers give the results of its
+operations and prelude calls. -/
+private theorem inputs (decls : Declarations inv)
     (reads : Readings sc inv) (groups : Introductions sc inv)
     (constants : ∀ s dst, (s, dst) ∈ constantSources sc → ∀ m n, constantScope sc m n = some dst →
       Readings dst inv ∧ dst.d.header.generics = [])
-    (calls : ∀ i c, (i, c) ∈ sc.d.writtenCalls → CallSource sc inv (some i) c) :
-    Inputs (domain sc inv) sc inv (typeDecl sc inv).2 := by
+    (calls : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ c, ExprW.call c ∈ stmt.exprs →
+      (i, c) ∈ sc.d.writtenCalls → last.sc = sc ∧ last.inv = inv →
+      CallFacts (domain sc inv) sc inv last (some i) c (resolved sc inv (some i) c))
+    (binary : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ op l r site,
+      ExprW.infix op l r site ∈ stmt.exprs → last.sc = sc ∧ last.inv = inv → ∀ x y,
+      ((atomTy last (some i) l).run {}).1 = some (.owned x) →
+      ((atomTy last (some i) r).run {}).1 = some (.owned y) →
+      domain sc inv x → domain sc inv y →
+      ∀ t, sc.l3.opResult op [] [x, y] = some t → domain sc inv t) :
+    Inputs (domain sc inv) sc inv last := by
   have roots (i : Nat) (stmt : StmtW) (mem : (i, stmt) ∈ indexed sc.d.stmts)
       (p : PlaceW) (use : WritesRoot stmt p) : Roots (domain sc inv) sc (some i) p := by
     refine ⟨fun n => (domainRules sc decls).target (constParameter reads groups n), ?_⟩
@@ -3345,9 +3392,12 @@ private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.l3)
     obtain rfl := declaredTy_some read
     obtain ⟨other, none⟩ := constants _ dst (constantRead mem use get target) m n target
     exact (domainRules sc decls).target (closed none other.constant)
-  refine inputsOf reads.header roots (fun _ _ pos _ he _ _ _ ha => reads.suffix pos he ha)
-    (fun i _ _ c _ hc _ => (calls i c hc).facts decls rows) ?_
-  intro i stmt pos op l r site he ctx x y _ _ left right t get
+  exact inputsOf reads.header roots (fun _ _ pos _ he _ _ _ ha => reads.suffix pos he ha) calls binary
+
+/-- The rows give the result of an infix operation. -/
+private theorem rowBinary (decls : Declarations inv) (rows : RowsInDomain sc.l3) {op : String} {x y t : Ty}
+    (left : domain sc inv x) (right : domain sc inv y)
+    (get : sc.l3.opResult op [] [x, y] = some t) : domain sc inv t := by
   refine (rows inv decls.1).1 _ _ op [] [x, y] t get ?_
   intro u hu
   simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hu
@@ -3519,6 +3569,75 @@ private theorem introductions (origin : RecordAt sc sc) (fmt : SourceFormat sc.p
   rw [← boundsLength] at nt
   exact ⟨hg, kind, other, nt, nc⟩
 
+/-- Close the inputs over the declarations a scope reads: its constants,
+its callees and the interfaces it introduces. -/
+private theorem inputsAt (res : LookupExtendsResolve) (origin : RecordAt sc sc)
+    (fmt : SourceFormat sc.p) (inventory : inv = Inventory.ofProgram sc.pr sc.l3 sc.p)
+    (decls : Declarations inv) (known : ∀ dst, RecordAt sc dst → Readings dst inv)
+    (calls : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ c, ExprW.call c ∈ stmt.exprs →
+      last.sc = sc ∧ last.inv = inv → CallSource sc inv (some i) c →
+      CallFacts (domain sc inv) sc inv last (some i) c (resolved sc inv (some i) c))
+    (binary : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ op l r site,
+      ExprW.infix op l r site ∈ stmt.exprs → last.sc = sc ∧ last.inv = inv → ∀ x y,
+      ((atomTy last (some i) l).run {}).1 = some (.owned x) →
+      ((atomTy last (some i) r).run {}).1 = some (.owned y) →
+      domain sc inv x → domain sc inv y →
+      ∀ t, sc.l3.opResult op [] [x, y] = some t → domain sc inv t) :
+    Inputs (domain sc inv) sc inv last := by
+  subst inventory
+  obtain ⟨_, v⟩ := origin.selected
+  have reads := known sc origin
+  have groups := introductions origin fmt reads known
+  refine inputs decls reads groups ?_ (fun i stmt pos c he hc ctx => calls i stmt pos c he ctx ?_) binary
+  · intro s dst mem n name target
+    obtain ⟨src, kind⟩ := constantRecord (sc := sc) target (by
+      simp only [Modules.Program.unitModules, v.formed]
+      exact (v.constant mem).home)
+    exact ⟨known dst src, src.noGenerics fmt (.inl kind)⟩
+  · refine fromCall reads groups hc ?_ (fun _ _ _ get _ _ _ _ group _ src => memberScope res get group src)
+    intro n file decl get
+    exact known _ (callRecord v hc get)
+
+/-- An accepted declaration's values lie in its scope once the results
+supplied to its operations and prelude calls do. The checks of the unit's
+own declarations are the only application checks read. -/
+theorem valuesOf (encoding : ArgumentEncoding) (unique : LookupUnique) (lr : LookupByRoleOnly)
+    (res : LookupExtendsResolve) (inventory : InventorySources)
+    {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u) (applications : UnitApplications pr l3 p)
+    (decls : Declarations (Inventory.ofProgram pr l3 p)) (pass : ArgumentsPass pr l3 p)
+    {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
+    let sc := NameScope.of pr l3 p m f d
+    let inv := Inventory.ofProgram pr l3 p
+    let last := (typeDecl sc inv).2
+    (∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ c, ExprW.call c ∈ stmt.exprs →
+      last.sc = sc ∧ last.inv = inv →
+      (∀ xs, (expandArgs sc (some i) c.site c.targs).1 = some xs →
+        (∀ u ∈ XArg.types xs, domain sc inv u) ∧ ∀ a ∈ XArg.consts xs, ConstScoped (ncOf sc) a) →
+      (∀ name, resolved sc inv (some i) c = some (.op name) →
+        CallFacts (domain sc inv) sc inv last (some i) c (some (.op name))) ∧
+      ∀ name, resolved sc inv (some i) c = some (.prelude name) →
+        CallFacts (domain sc inv) sc inv last (some i) c (some (.prelude name))) →
+    (∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ op l r site,
+      ExprW.infix op l r site ∈ stmt.exprs → last.sc = sc ∧ last.inv = inv → ∀ x y,
+      ((atomTy last (some i) l).run {}).1 = some (.owned x) →
+      ((atomTy last (some i) r).run {}).1 = some (.owned y) →
+      domain sc inv x → domain sc inv y →
+      ∀ t, sc.l3.opResult op [] [x, y] = some t → domain sc inv t) →
+    ∀ t, ValueType last t → domain sc inv t := by
+  intro sc inv last supply binary
+  have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
+  have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
+  have known (dst : NameScope) (src : RecordAt sc dst) : Readings dst inv := by
+    obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
+    exact readings encoding (applications n hn file decl mem) unique lr
+      ((scopes n hn).2.2 file decl mem).2 pass passed.source decls
+  refine values (domainRules sc decls)
+    (inputsAt res current passed.source rfl decls known (fun i stmt pos c he ctx source => ?_) binary)
+  obtain ⟨op, prel⟩ := supply i stmt pos c he ctx fun xs read =>
+    have ok := projection (φ := []) (fitsOf source.params read) (by simp)
+    ⟨ok.types, ok.consts⟩
+  exact source.factsOf op prel
+
 /-- All three conclusions concern the original declaration. The only
 TYPE-9 input from part 4 is the absence of a rejection. -/
 theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
@@ -3535,27 +3654,18 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   have original := reports pr l3 sel p u passed
   have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
   have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
-  obtain ⟨_, v⟩ := current.selected
   have known (dst : NameScope) (src : RecordAt sc dst) :
       Readings dst inv ∧ CheckedScope dst inv ∧ ConstLookups dst [] := by
     obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
     have checked := ((scopes n hn).2.2 file decl mem).2
     have names := (consts pr l3 p n hn file decl mem).1
     rw [(original n hn).2.staged] at names
-    exact ⟨readings ea unique lr checked pass passed.source decls, checked, names⟩
+    exact ⟨readings ea.2.2.2.2.2 (applicationOf ea checked) unique lr checked pass passed.source decls, checked, names⟩
   have reads := (known sc current).1
-  have groups := introductions current passed.source reads fun dst src => (known dst src).1
-  have localInputs : Inputs (domain sc inv) sc inv (typeDecl sc inv).2 := by
-    refine inputs decls rows reads groups ?_ ?_
-    · intro s dst mem n name target
-      obtain ⟨src, kind⟩ := constantRecord (sc := sc) target (by
-        simp only [Modules.Program.unitModules, v.formed]
-        exact (v.constant mem).home)
-      exact ⟨(known dst src).1, src.noGenerics passed.source (.inl kind)⟩
-    · intro i c hc
-      refine fromCall reads groups hc ?_ (fun _ _ _ get _ _ _ _ group _ src => memberScope res get group src)
-      intro n file decl get
-      exact (known _ (callRecord v hc get)).1
+  have localInputs : Inputs (domain sc inv) sc inv (typeDecl sc inv).2 :=
+    inputsAt res current passed.source rfl decls (fun dst src => (known dst src).1)
+      (fun _ _ _ _ _ _ source => source.facts decls rows)
+      fun _ _ _ _ _ _ _ _ _ _ _ _ _ left right _ get => rowBinary decls rows left right get
   have typed := values (domainRules sc decls) localInputs
   have clear := ((original m hm).2.declarations f d hd).type9
   have valid := questions decls localInputs reads.field
@@ -3577,9 +3687,10 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
 /-- A const parameter, written or introduced, has a type in its
 declaration's domain. This reads the declaration checks alone, with no
 typing input, so the value proof can use it at any defined instance. -/
-theorem constParamDomain (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
+theorem constParamDomain (encoding : ArgumentEncoding) (unique : LookupUnique) (lr : LookupByRoleOnly)
     (inventory : InventorySources) {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
     (decls : Declarations (Inventory.ofProgram pr l3 p)) (pass : ArgumentsPass pr l3 p)
+    (applications : UnitApplications pr l3 p)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) (name : String) :
     domain (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)
       ((constParamTy (NameScope.of pr l3 p m f d) name).getD Ty.u64) := by
@@ -3589,7 +3700,8 @@ theorem constParamDomain (ea : ExpandedArguments) (unique : LookupUnique) (lr : 
   have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
   have known (dst : NameScope) (src : RecordAt sc dst) : Readings dst inv := by
     obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
-    exact readings ea unique lr ((scopes n hn).2.2 file decl mem).2 pass passed.source decls
+    have checked := ((scopes n hn).2.2 file decl mem).2
+    exact readings encoding (applications n hn file decl mem) unique lr checked pass passed.source decls
   have reads := known sc current
   exact constParameter reads (introductions current passed.source reads known) name
 

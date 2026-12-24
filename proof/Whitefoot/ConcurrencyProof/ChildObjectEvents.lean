@@ -28,7 +28,7 @@ theorem clean_cleanup {m : Machine P} {p : Place} (h : OtherStep.Clean m p) :
   obtain ⟨i, a, ha, da, za, rfl⟩ := h
   refine ⟨i, ?_, ?_⟩
   · cases hk : a.kind <;> simp [Machine.cleanupObject?, ObjKind.root, ha, da, za, hk]
-  · cases hk : a.kind <;> simp [ObjKind.root, hk]
+  · cases hk : a.kind <;> simp [ObjKind.root]
 
 theorem cleanup_clean {m : Machine P} {p : Place} {o : ObjId} (h : m.cleanupObject? p = some o) :
     OtherStep.Clean m p := by
@@ -183,13 +183,10 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
     · omega
     · exact (each e mem a o kind hroot).2
   rcases branch with ⟨p, rest, hp, raw⟩ | ⟨hp, raw⟩
-  · cases p with
-    | release q w =>
-      simp only [pendingStep] at raw
-      split at raw <;> try contradiction
-      rename_i m' qs run
-      cases raw
-      obtain ⟨es, tr, nonacc⟩ := release_shape valid.record run
+  · rcases pendingRun valid.record (shx.noReceiver hp) raw with
+      ⟨q, w, m', qs, es, rfl, tr, nonacc, _⟩ | ⟨o', m', ob, w, rfl, tr, _, _, _⟩ |
+      ⟨act, m', completed, rfl, adds⟩
+    · try dsimp only at tr
       have len : x.trace.toList.length = x.trace.size := by simp
       have seen' : m'.trace[i]? = some e := seen
       have at_i : (x.trace.toList ++ (⟨t.id, EvKind.access ⟨.consume, q, false, false⟩,
@@ -229,20 +226,11 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
           rw [take_eq]
           exact hlast
       · exact Or.inl ((nonacc _ hmem a kind).elim)
-    | endOfLife o' r =>
-      have noRecv : ∀ o r', Pending.endOfLife o' r = Pending.endOfLife o r' → r' = none := by
-        intro o2 r2 h
-        cases h
-        cases r with
-        | none => rfl
-        | some r0 => exact absurd (by rw [hp]; exact List.mem_cons_self) (shx.noRecv o' r0)
-      have adds := pendingFine (z := t.id) noRecv (by intro p w h; cases h) raw
-      obtain ⟨es, tr, each⟩ := adds
-      exact Or.inl (finish tr each)
-    | drop act =>
-      have adds := pendingFine (z := t.id) (by intro o r h; cases h) (by intro p w h; cases h) raw
-      obtain ⟨es, tr, each⟩ := adds
-      exact Or.inl (finish tr each)
+    · refine Or.inl (finish tr fun e he => ?_)
+      obtain rfl := List.mem_singleton.mp he
+      exact Fine.of_nonAcc fun _ h => nomatch h
+    · obtain ⟨es, tr, each⟩ := adds
+      exact Or.inl (finish tr fun e he => Fine.of_nonAcc (each e he))
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
     obtain ⟨calm, src, words, notEnd⟩ :=
       rows t f fs store evs ctl found (mode t found) hp frames row

@@ -15,18 +15,15 @@ namespace DeclaredPlaces
 
 open Kernel Fixture
 
-/-- A program, whether each step of its run is compared with the symbolic
-code, and what bindings of `main` hold: each by its name and its statement. A
-result list and a propagation have no edge there, so their runs, and that of a
-starting call given a part, are the machine's alone. -/
+/-- A program, and what bindings of `main` hold in its run, each by its name
+and its statement. -/
 private structure Trial where
   what : String
   text : String
-  compared : Bool := true
   holds : List (String × SPos × Int) := []
 
 private def Trial.failures (t : Trial) : List String :=
-  (if t.compared then problems t.what t.text else []) ++
+  problems t.what t.text ++ unfinished t.what t.text ++
     t.holds.filterMap fun (x, pos, n) =>
       if endHolds t.text x pos n then none else some s!"{t.what}: {x} never holds {n}"
 
@@ -98,7 +95,7 @@ private def movedParameter := program (purseDecl ++ "fn unpack(purse: Purse) -> 
     "  let t = move purse.token;\n  return t.number;\n}\n\n")
   ["  let s = make_purse(first: 6_u64);", "  let x = unpack(purse: move s);", "  let y = x;"]
 
-/-! The value forms, a result list and `propagate`, on the machine alone. -/
+/-! The value forms, a result list and `propagate`. -/
 
 private def given (k : String) := withPurse [s!"  let k = {k};", "  let t = if k == 0_u64 {", "    give move s.token;", "  } else {",
   "    give raise(old: move s.token);", "  }", "  let n = t.number;"]
@@ -138,10 +135,10 @@ private def moves : List Trial := [
   { what := "part delivered through a call", text := given "1_u64", holds := [("n", [3], 7)] },
   { what := "part moved to a value conditional", text := valueIf, holds := [("y", [2], 1)] },
   { what := "part moved to a value match", text := valueMatch, holds := [("y", [2], 6)] },
-  { what := "part moved in result lists", text := resultList, compared := false,
+  { what := "part moved in result lists", text := resultList,
     holds := [("x", [2], 8), ("n", [3], 6), ("y", [6], 7), ("z", [7], 4)] },
-  { what := "part moved to a propagation", text := propagated, compared := false, holds := [("x", [1], 6)] },
-  { what := "part moved to a starting call", text := movedToStart, compared := false, holds := [("n", [2], 6)] }]
+  { what := "part moved to a propagation", text := propagated, holds := [("x", [1], 6)] },
+  { what := "part moved to a starting call", text := movedToStart, holds := [("n", [2], 6)] }]
 
 /-- Each owner a part moves out of ends right after its last part is taken,
 before the value is used; an update's owner never does. -/
@@ -317,9 +314,7 @@ private def parameterLoop := program (pairDecl ++ "fn settle(slot: &Pair) -> res
 the root's element at the run's start, not the root's element 0 [REF-4]. -/
 
 /-- What the edge of `let x = part^[0_u64];` reads, where `part` is `borrow`:
-by root and path length. It is read off the statement's own edges, as the
-symbolic code has no edge for the `let` that forms a run and so no point
-after it. -/
+by root and path length, read off the statement's own edges. -/
 private def readBelow (borrow : String) : Option (List (String × Nat)) := do
   let tree ← treeOf (program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);", s!"  let part = {borrow};",
     "  let x = part^[0_u64];", "  let y = x;"])
@@ -336,7 +331,7 @@ private def otherReferences : List String :=
   expect "the header lists a part of a parameter's referent"
     ((treeOf parameterLoop).any fun tree =>
       match SymCode.into (symOf tree) { fn := "settle", pos := [1], tag := "header" } with
-      | .header _ _ h => h.writes.map (fun (r, p) => (r, pathText p)) == [(referentName "slot", [".left"])]
+      | .header _ _ h => h.writes.map (fun (r, p) => (r, pathText p.path ++ p.word.toList)) == [(referentName "slot", [".left"])]
       | _ => false) ++
   expect "a call through a binder outside a loop replaces the payload's value"
     (derivedValues (program (choiceDecl ++ bumpDecl) ([taken, "  let r = &m;"] ++ takenArm "r^" ["      bump(slot: a);"] ++

@@ -330,12 +330,8 @@ fn main() -> status: std::process::ExitStatus pure {
         .filter(|line| line.contains("load i64, ptr ") && line.contains("!tbaa !15"))
         .collect::<Vec<_>>();
     assert!(
-        !lengths.is_empty(),
-        "range formation currently loads the complete source window length: {append}"
-    );
-    assert!(
-        lengths.iter().all(|line| !line.contains("!alias.scope")),
-        "the implicit full-length load is outside reads(source.inner[lo..hi]): {append}"
+        lengths.is_empty(),
+        "the source window's length is outside reads(source.inner[lo..hi]): {append}"
     );
     assert!(
         !append.contains("!noalias"),
@@ -343,8 +339,8 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     // One window reaches source and target. EFF-5 admits that sharing because
     // the contract reads nothing through source (lo and hi are fixed by value)
-    // and WIN-2 separates the read run from next; it does not separate the
-    // range's implicit full-length load from target's len write. sink, a
+    // and WIN-2 separates the read run from next. The range takes its length
+    // from lo and hi, so no load reads the len that target writes. sink, a
     // distinct Box written as a whole root, opens the owner-scope plan, so
     // whether source receives a scope rests on its read row alone: source is
     // readonly, and only its narrow row keeps its loads unscoped and sink's
@@ -983,4 +979,41 @@ fn storage_alias_definitions_survive_cached_fragment_roundtrips() {
             }
         }
     }
+}
+
+/// Forming a reference is not a read [EFF-2], so `form`, whose row is pure,
+/// loads nothing: a caller compared no argument with the pointer in `r.b`.
+#[test]
+fn a_reference_nothing_reads_through_loads_no_box_pointer() {
+    let source = br#"struct Two {
+  a: u64;
+  b: Box<u64>;
+}
+
+fn touch(x: &u64) -> result: unit pure {
+  return unit;
+}
+
+fn put(p: &Box<u64>, fresh: Box<u64>) -> result: unit writes(p) {
+  set p^ = move fresh;
+  return unit;
+}
+
+fn form(r: &Two) -> result: unit pure {
+  touch(x: &r^.b.inner);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let first = box_new::<u64>(value: 1_u64);
+  let second = box_new::<u64>(value: 2_u64);
+  let two = Two(a: 3_u64, b: move first);
+  put(p: &two.b, fresh: move second);
+  form(r: &two);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    let llvm = compile(source);
+    let form = emitted_function(&llvm, "form");
+    assert!(!form.contains("= load "), "{form}");
 }

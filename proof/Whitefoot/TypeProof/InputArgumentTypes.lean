@@ -122,7 +122,7 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
     case construct id v =>
       dsimp only
       rw [bareAgree]
-      rw [ok.2]
+      rw [ok.2, InputTyping.variantFault_eq R.inv ok.1]
     all_goals rfl
 
 /-! ## TYPE-8 -/
@@ -200,97 +200,23 @@ theorem judges_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
 
 /-! ## Nested signature types -/
 
-theorem fault8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (root : Nat)
-    (parent : Site) (tok : Nat) (w : Modules.TyW) (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    (do
-      let (items, _) ← takeItems (w.length + 1) 1 w
-      let item ← items.head?
-      let site := ((onto (read p m).program sc).d.sitesAt root tok parent).argument
-      let .ok t := formTy (onto (read p m).program sc) none site item | none
-      type8Fault ((read p m).inventory pr l3) "type argument" site t : Option Modules.Rejection) =
-    (do
-      let (items, _) ← takeItems (w.length + 1) 1 w
-      let item ← items.head?
-      let site := (sc.d.sitesAt root tok parent).argument
-      let .ok t := formTy sc none site item | none
-      type8Fault (Inventory.ofProgram pr l3 p) "type argument" site t : Option Modules.Rejection) := by
-  have fmt := P.C.source
-  have R : Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
-      (Inventory.ofProgram pr l3 p) := by
-    obtain ⟨n, f, d, ret, rfl⟩ := h
-    exact P.reads ret
-  -- Abstract inventories keep the kernel from unfolding them to compare.
-  generalize (read p m).inventory pr l3 = ia at R ⊢
-  generalize Inventory.ofProgram pr l3 p = ib at R ⊢
-  simp only [onto_d]
-  cases htk : takeItems (w.length + 1) 1 w with
-  | none => simp only [Option.bind_eq_bind, Option.bind_none]
-  | some y =>
-    obtain ⟨items, tl⟩ := y
-    simp only [Option.bind_eq_bind, Option.bind_some]
-    cases hh : items.head? with
-    | none => simp only [Option.bind_none]
-    | some item =>
-      simp only [Option.bind_some]
-      have icov : ∀ t ∈ item, TokCov sc.f (p.view sc.f) t := fun t ht =>
-        cov t ((take_sub _ _ _ htk).2 item (List.mem_of_mem_head? hh) t ht)
-      rw [form_onto P h none _ icov]
-      cases he : formTy sc none (sc.d.sitesAt root tok parent).argument item with
-      | error _ => dsimp only
-      | ok t =>
-        have known : ModuleTables.Known (key p m) t := by
-          obtain ⟨n, f, d, ret, rfl⟩ := h
-          exact covered_form_known P.C P.L ret (fun tok ht => tokCov_covered rfl (icov tok ht)) he
-        simp only [InputInventory.type8Fault_eq R.inv known]
-
-theorem nested8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (root : Nat)
-    (parent : Site) :
-    ∀ (n tok : Nat) (w : Modules.TyW), (∀ t ∈ w, TokCov sc.f (p.view sc.f) t) →
-      signatureType8Faults.nested (onto (read p m).program sc) ((read p m).inventory pr l3) root parent tok w n =
-        signatureType8Faults.nested sc (Inventory.ofProgram pr l3 p) root parent tok w n := by
-  intro n
-  induction n with
-  | zero => intro tok w _; simp only [signatureType8Faults.nested]
-  | succ n ih =>
-    intro tok w cov
-    cases w with
-    | nil => simp only [signatureType8Faults.nested]
-    | cons head rest =>
-      have covr : ∀ t ∈ rest, TokCov sc.f (p.view sc.f) t := fun t ht => cov t (List.mem_cons_of_mem _ ht)
-      have covw : ∀ t ∈ head :: rest, TokCov sc.f (p.view sc.f) t := cov
-      cases head
-      case fnArg q' k a =>
-        simp only [signatureType8Faults.nested]
-        cases htk : takeItems (rest.length + 1) (a + k) rest with
-        | none => rfl
-        | some y =>
-          obtain ⟨its, tail⟩ := y
-          dsimp only
-          exact ih _ tail (fun t ht => covr t ((take_sub _ _ _ htk).1 t ht))
-      all_goals
-        simp only [signatureType8Faults.nested]
-        rw [ih (tok + 1) rest covr]
-        congr 1
-        congr 1
-        exact fault8_onto P h root parent tok _ covw
-
 /-- A nested signature type's TYPE-8 reports. -/
 theorem signatureType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (root : Nat) (parent : Site) (position : Option String) {w : Modules.TyW}
     (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
     signatureType8Faults (onto (read p m).program sc) ((read p m).inventory pr l3) root parent position w =
       signatureType8Faults sc (Inventory.ofProgram pr l3 p) root parent position w := by
-  have fmt := P.C.source
   have R : Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
-  have tailcov : ∀ x ∈ w.tail, TokCov sc.f (p.view sc.f) x := fun x hx => cov x (List.mem_of_mem_tail hx)
-  have nested := nested8_onto P h root parent w.tail.length 1 w.tail tailcov
-  generalize (read p m).inventory pr l3 = ia at R nested ⊢
-  generalize Inventory.ofProgram pr l3 p = ib at R nested ⊢
+  have shapes : argumentShapes (onto (read p m).program sc) parent w = argumentShapes sc parent w := by
+    unfold argumentShapes
+    exact InputTyping.filterMap_congr_mem fun j _ => by
+      rw [args_onto P.L P.C.source h none parent false 1 fun t ht => cov t (List.mem_of_mem_drop ht)]
+  generalize (read p m).inventory pr l3 = ia at R ⊢
+  generalize Inventory.ofProgram pr l3 p = ib at R ⊢
   unfold signatureType8Faults
-  dsimp only
   rw [form_onto P h none parent cov]
   cases he : formTy sc none parent w with
   | error _ => dsimp only
@@ -298,16 +224,8 @@ theorem signatureType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
     have known : ModuleTables.Known (key p m) t := by
       obtain ⟨n, f, d, ret, rfl⟩ := h
       exact covered_form_known P.C P.L ret (fun tok ht => tokCov_covered rfl (cov tok ht)) he
-    dsimp only
-    have outer : (position.bind fun pos => type8Fault ia pos
-        ((onto (read p m).program sc).d.sitesAt root 0 parent).argument t).toList =
-        (position.bind fun pos => type8Fault ib pos (sc.d.sitesAt root 0 parent).argument t).toList := by
-      cases position with
-      | none => simp only [Option.bind_none]
-      | some pos => simp only [Option.bind_some, onto_d, InputInventory.type8Fault_eq R.inv known]
-    have forms : argumentForms ia t = argumentForms ib t := InputInventory.argumentForms_eq R.inv known
-    simp only [outer, forms]
-    rw [nested]
+    simp only [headerType8Faults, onto_d, shapes, InputInventory.type8Fault_eq R.inv known,
+      InputInventory.argumentForms_eq R.inv known]
 
 /-! ## Const parameters' types -/
 

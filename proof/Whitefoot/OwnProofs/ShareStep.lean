@@ -15,12 +15,40 @@ program, what `Creation.Installed.agrees` asks of the binding that receives a
 handle, whichever event ends the node: the binding is an own-mode one of a
 handle type, which is no primitive, so the write leaves valid no reference
 into it but one to the whole binding, and no atomic statement is named by it.
-Of the two, the proof of `CreateStepAgrees` uses `Creation.Installed.agrees`
-alone: it takes the conditions on the binding from `Creation.destination`,
-which asks for a sequential program.
+`createStepAgrees` (`RowStepsAgree.lean`) uses both.
 -/
 
 namespace Kernel
+
+open Creation in
+/-- The own-mode binding a node's last event writes and binds receives the
+value, and no valid reference of the node's output names an atomic statement's
+state by it. -/
+theorem Creation.receiver_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+    (reach : R.Reached m) {frames callers : List (Frame P)} {f : Frame P} (stack : frames = f :: callers)
+    {fn j : Nat} {b : Body Ty} {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) {out : AState Ty}
+    (left : R.outAt fn j = some out) {name : String} {ty : Ty} (decl : b.decl? name = some (ty, .own))
+    {c : Ctx Ty} (written : ∃ u, out = (writeEffect c u (wholeOf name)).bind name) (store : Store) :
+    Receiver (R.rootTy frames store) b out f.act name ty ∧ Joins.Good (· ≠ SRoot.state name) out := by
+  have real := reach.1
+  refine ⟨⟨decl, ?_, declared_name real.2.2.2.2.2.2.2.2.1 body decl, ?_⟩, ?_⟩
+  · rw [stack]
+    simp [Realized.rootTy, stackRootTy, point, body, decl]
+  · obtain ⟨u, shape⟩ := written
+    rw [shape]
+    simp only [AState.bind]
+    split
+    · rename_i yes
+      simpa using yes
+    · simp
+  · have lt := (List.getElem?_eq_some_iff.mp atNode).1
+    obtain ⟨_, pass⟩ := Joins.final_pass_for (allow := (· ≠ SRoot.state name)) real.1 real.2.1 body
+      (fun _ e => by cases e) (formation_roots_own real.2.2.2.1 body decl)
+    have eq := Realized.outAt_of (R := R) body (pass.atNode lt).after
+    rw [left] at eq
+    rw [Option.some.inj eq]
+    exact (pass.goodAt lt).2
 
 open Creation in
 /-- The binding a handle is written to at the end of a node: it is declared
@@ -40,69 +68,15 @@ theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (
     cases eq : d.R.tc.primitive ty with
     | false => rfl
     | true => exact Bool.noConfusion (handle.symm.trans (lawful.primitive_not_handle ty eq))
-  have good : Joins.Good (· ≠ SRoot.state name) d.output := by
-    have lt := (List.getElem?_eq_some_iff.mp d.atNode).1
-    obtain ⟨_, pass⟩ := Joins.final_pass_for (allow := (· ≠ SRoot.state name)) real.1 real.2.1 d.body
-      (fun _ e => by cases e) (formation_roots_own real.2.2.2.1 d.body decl)
-    have eq := Realized.outAt_of (R := d.R) d.body (pass.atNode lt).after
-    rw [d.out] at eq
-    rw [Option.some.inj eq]
-    exact (pass.goodAt lt).2
+  obtain ⟨receives, good⟩ := receiver_at d.reached frames d.point d.body d.atNode d.out decl out store
   obtain ⟨u, shape⟩ := out
-  refine ⟨⟨decl, ?_, declared_name real.2.2.2.2.2.2.2.2.1 d.body decl, ?_⟩, fun _ _ => whole_of_paths ?_⟩
-  · rw [frames]
-    simp [Realized.rootTy, stackRootTy, d.point, d.body, decl]
-  · rw [shape]
-    simp only [AState.bind]
-    split
-    · rename_i yes
-      simpa using yes
-    · simp
-  · intro h hm hv l hl
-    have path := good.holders.paths h hm l hl
-    refine ⟨path.1, by rw [Joins.known_root]; exact path.2, fun hr => survives (c := d.context) path.1 hr ?_⟩
-    rw [shape] at hm
-    exact valid_after_write (c := d.context) (st := u) decl np hm hv hl
+  refine ⟨receives, fun _ _ => whole_of_paths fun h hm hv l hl => ?_⟩
+  have path := good.holders.paths h hm l hl
+  refine ⟨path.1, by rw [Joins.known_root]; exact path.2, fun hr => survives (c := d.context) path.1 hr ?_⟩
+  rw [shape] at hm
+  exact valid_after_write (c := d.context) (st := u) decl np hm hv hl
 
 namespace RowControl
-
-/-- Some object is named nowhere in a store. -/
-theorem unnamed_object (u : Store) : ∃ o : ObjId, u.root? (.state o) = none ∧
-    ∀ r x ts, u.root? r = some x → x.targets = some ts → Creation.Away o ts x.base := by
-  have bound : ∀ rs : List Root, ∃ k : Nat, ∀ n, k ≤ n → Root.state ([], n) ∉ rs := by
-    intro rs
-    induction rs with
-    | nil => exact ⟨0, by simp⟩
-    | cons r rs ih =>
-      obtain ⟨k, free⟩ := ih
-      cases r with
-      | state q =>
-        refine ⟨max k (q.2 + 1), fun n le mem => ?_⟩
-        rcases List.mem_cons.mp mem with same | mem
-        · have eq : ([], n) = q := Root.state.inj same
-          have low := Nat.le_trans (Nat.le_max_right k (q.2 + 1)) le
-          rw [← eq] at low
-          exact Nat.lt_irrefl n low
-        · exact free n (Nat.le_trans (Nat.le_max_left _ _) le) mem
-      | _ =>
-        refine ⟨k, fun n le mem => ?_⟩
-        rcases List.mem_cons.mp mem with same | mem
-        · cases same
-        · exact free n le mem
-  obtain ⟨k, free⟩ := bound (u.roots.flatMap fun z =>
-    z.1 :: ((z.2.targets.getD []).map Place.root ++ z.2.base.toList.map Place.root))
-  have absent := free k (Nat.le_refl k)
-  refine ⟨([], k), ?_, fun r x ts hr ht => ⟨fun q hq same => ?_, fun q hq same => ?_⟩⟩
-  · cases found : u.root? (.state ([], k)) with
-    | none => rfl
-    | some x =>
-      exact (absent (List.mem_flatMap.mpr ⟨_, ov_root?_mem found, List.mem_cons_self⟩)).elim
-  · apply absent
-    refine List.mem_flatMap.mpr ⟨_, ov_root?_mem hr, List.mem_cons_of_mem _ (List.mem_append_left _ ?_)⟩
-    exact List.mem_map.mpr ⟨q, by rw [ht]; exact hq, same⟩
-  · apply absent
-    refine List.mem_flatMap.mpr ⟨_, ov_root?_mem hr, List.mem_cons_of_mem _ (List.mem_append_right _ ?_)⟩
-    exact List.mem_map.mpr ⟨q, by rw [hq]; exact List.mem_singleton_self q, same⟩
 
 /-- What a share does to the machine: the strands stay, the handle is written
 to its place, and the trace gains the share and the write. -/
@@ -217,12 +191,10 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     exact trivial
   rw [target] at after below
   -- no reference names some object, which stands for the one a creation makes
-  obtain ⟨u, absent, away⟩ := unnamed_object d.store
-  have tracked : Creation.Tracked u d.store mid := by
-    refine Creation.Tracked.push ⟨absent, fun r x ts hr ht => ⟨away r x ts hr ht, ?_⟩⟩ _
-      (by intro _ _ _ same; cases same)
+  obtain ⟨u, free⟩ := Creation.tracked_unused (u := d.store) (t := (rowMachine d).trace) fun r x ts hr ht => by
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result _ _ _ hr ht
     exact ⟨i, last⟩
+  have tracked : Creation.Tracked u d.store mid := free.push _ (by intro _ _ _ same; cases same)
   have outside : passedRefsOutside d.store d.f.act = true := by
     have parts := after
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at parts
@@ -230,21 +202,8 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have order := StackOrder.activationOrder d.reached mem
   rw [frames] at order
   have older : ∀ g ∈ callers, g.act.2 < d.f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
-  have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store := by
-    refine RowShares.stackRootTy_put put ?_
-    -- the binding is own-mode, and an atomic statement binds a reference
-    intro _ w hw c hc x hx same
-    obtain ⟨act, name_eq⟩ := Root.binding.inj same
-    have running : w = d.f := by
-      rw [frames] at hw
-      rcases List.mem_cons.mp hw with same | hw
-      · exact same
-      · exact absurd (older w hw) (by rw [← act]; exact Nat.lt_irrefl _)
-    rw [running, d.point, Option.bind_some] at hc
-    obtain rfl := Option.some.inj (d.body.symm.trans hc)
-    obtain ⟨t, reference⟩ := Guards.binder_ref d.reached.1.2.2.2.1 d.body hx
-    rw [name_eq, Guards.not_own_of_ref reference] at own
-    cases own
+  have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store :=
+    WaitingCreate.landed_types d.reached mem frames rfl d.point d.body own put
   refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
     (fun _ t x old new => none_started h eq strands rfl t x old new)
   show d.R.StackAgrees m' (pendingPlaces d.st.pending) _
@@ -254,16 +213,16 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   · -- the running frame
     rw [types]
     have install : Creation.Installed u d.f.act name d.store m'.store mid (.handle o) :=
-      ⟨.inl store, tracked, outside, receives.user⟩
+      ⟨store, tracked, outside, receives.user⟩
     exact install.agrees receives (by simp [fitsTy, fitsF, handle]) (whole _ _)
-      (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after) sid a (.inr trace)
+      (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after) sid a trace
   · -- the frames that wait
     let between : Machine P := { rowMachine d with store := d.store, trace := mid }
     have held : (d.R.valuedAt d.m).SuspendedAgree between d.st.frames [Place.binding d.f.act name] d.f callers :=
       waits_inert d (n := rowMachine d) (m' := between)
         (Machine.afterRow_store d.m d.strand d.store d.events).symm event below
     refine localWriteBelow (R := d.R) (x := between) (s := sid) (a := a) (name := name) (v := .handle o)
-      (d := Place.binding d.f.act name) rfl receives.user store trace ?_ ?_ ?_ ranges types older held
+      (d := Place.binding d.f.act name) (fun _ h => List.mem_singleton.mp h) rfl receives.user store trace ?_ ?_ ?_ ranges types older held
     · rintro ⟨r, x⟩ hx low
       cases x with
       | owned => exact True.intro

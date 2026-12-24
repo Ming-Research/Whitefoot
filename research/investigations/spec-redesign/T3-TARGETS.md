@@ -18,29 +18,20 @@ A case belongs to the T item of the family of the first rule its manifest line c
 grep -v '^#' tests/conformance/manifest.jsonl | jq -r 'select(.id) | ((.rules // [])[0] // "-") | split("-")[0]' | sort | uniq -c
 ```
 
-gives FN 390, INV 71, PRF 40 and HOLD 23: 524 cases. The owed count is the summary line of
-`python3 -I .github/check-spec-next.py` ("manifest cases still owe a ledger entry"):
+gives FN 390, INV 71, PRF 40 and HOLD 23: 524 cases. This item gave 375 of them that owed a ledger entry one, and
+seven that did not. The seven are removed entries of retired step spellings whose rule
+ids were never ambiguous (`prf1-neg-duplicate-use`, `-duplicate-named-and-relation`, `-duplicate-scaled-use`,
+`-mismatched-coefficient-vector`, `-redundant-mixed-bound`, `-certified-image-after-replacement` and
+`prf1-pos-binder-multiplicity`), so they were never owed.
 
-| | Before the item | After |
-| --- | --- | --- |
-| all manifest cases owed (X) | 1280 | 905 |
-| FN | 335 | 28 |
-| INV | 71 | 12 |
-| PRF | 13 | 8 |
-| HOLD | 16 | 12 |
-
-N1, the T3-family cases that left the owed set, is 375 (1280 - 905: the difference is wholly in the four families, as
-`python3 -I` over both revisions shows). The ledger holds an entry for 382 manifest cases: the other seven are removed
-entries of retired step spellings whose rule ids were never ambiguous (`prf1-neg-duplicate-use`,
-`-duplicate-named-and-relation`, `-duplicate-scaled-use`, `-mismatched-coefficient-vector`, `-redundant-mixed-bound`,
-`-certified-image-after-replacement` and `prf1-pos-binder-multiplicity`), so they were never owed. N2, the rows of #490
-already on the branch, is 0: #490's rows are not merged yet (section 8). The 48 FN, INV and PRF cases still owed each
-have a ready line below (acceptance 2); the 12 HOLD cases still owed are #490's rows.
+Which cases have an entry now is in the ledger, `tests/conformance/next/ledger/`, and the lines still waiting for the
+checker are in `T3-READY-LINES.jsonl` (section 4). `python3 -I .github/check-spec-next.py` counts the manifest cases
+that still owe an entry.
 
 ## 2. What the ledger holds
 
-`tests/conformance/next/ledger/t3.jsonl` has 479 entries. The ledger test judged each one that has a target under
-the draft's rules and found every one at its target.
+When this item was written `tests/conformance/next/ledger/t3.jsonl` had 479 entries; later work has added more. The
+ledger test judged each of the 479 that has a target under the draft's rules and found every one at its target.
 
 | Class | Entries | What they are |
 | --- | --- | --- |
@@ -55,8 +46,8 @@ The classes of the conclusion's section 6, over the ledger and the ready lines t
 
 | Section 6 kind | Class | Ledger | Ready lines | Cases |
 | --- | --- | --- | --- | --- |
-| reject to accept: a contract shape that could not be written | `relation-shape-widened` | 2 (they stay reject) | 12 | the five `fn9-neg-*` shape cases, `fn9-neg-aggregate-field-result-selector`, `fn9-neg-enum-field-without-data`, four `inv1-neg-*` factor cases and `fn8-neg-requires-noncopy-cvt-local` |
-| reject to accept: values keep their facts | `transfer-keeps-facts` | 0 | 4 | `fn9-neg-return-call-result`, `fn9-neg-return-subscript-element`, `fn9-neg-formal-subscript-offset-rebound`, `fn9-neg-range-formal-subscript-offset-rebound` |
+| reject to accept: a contract shape that could not be written | `relation-shape-widened` | 2 (they stay reject) | 14 | the five `fn9-neg-*` shape cases, `fn9-neg-aggregate-field-result-selector`, `fn9-neg-enum-field-without-data`, four `inv1-neg-*` factor cases, `inv1-neg-` and `prf1-neg-nested-subscript-offset`, and `fn8-neg-requires-noncopy-cvt-local` |
+| reject to accept: values keep their facts | `transfer-keeps-facts` | 4 | 0 | `fn9-neg-return-call-result`, `fn9-neg-return-subscript-element`, `fn9-neg-formal-subscript-offset-rebound`, `fn9-neg-range-formal-subscript-offset-rebound` |
 | reject to accept: the one derivation proves what the fast steps did not | `derivation-stronger` | 0 | 6 | `fn8-neg-guard-through-rebound-local-holder`, `fn8-neg-old-holder-guard-through-original-target`, `fn8-neg-disjunctive-guard-through-rebound-alias`, `inv1-neg-l0-join-missing`, `inv1-neg-l0-three-term`, `inv1-neg-l0-scaled` |
 | accept to reject, kind 1: a redundant test or certificate | `now-redundant` | 1 | 15 | `prf1-pos-explicit-affine-proof`, `-one-proof-many-consumers`, `-proof-to-postcondition`, `-measure-named-field-factor`, `-reprove-replacement-image`, `-full-use-capacity`, the reject `prf1-neg-fact-killed-by-write`, whose certificate is redundant before its later failure, and the eight removed weighted-premise accepts of section 9, whose certificates are redundant by the basis |
 | accept to reject, kind 2: over the ceiling | `over-ceiling` | 0 | 0 | none: DER-2's two ceilings are 4096 atoms and 256 instances, and no T3 case has a problem near them |
@@ -117,6 +108,17 @@ The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`). #842 al
 reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cases below and the redesigned target of
 `fn9-neg-enum-generic-nondata-instance` wait here, each row saying for what.
 
+#1664 let the new checker decide functions with range clauses. Four lines then reached their targets and moved into
+`t3.jsonl`, their rows deleted below: `inv1-neg-false-target-with-range-fact`,
+`inv1-neg-header-invariant-moving-index-write`, `range3-neg-written-err-propagated-route` and
+`type11-pos-measure-read-sealed`.
+Seven that the later recheck of over-strict reports left waiting moved too:
+`op4-pos-an-element-length-through-a-range`,
+`der1-pos-a-call-writes-a-sibling-field-in-one-range`, `rel6-neg-a-call-writes-the-field-of-a-range-fact` and the two
+`state5-*-a-rebound-cursor-*` lines, and `inv2-pos-a-field-invariant-gives-a-range-requirement` with its control
+`rel6-neg-a-field-invariant-too-weak-for-a-range-requirement`, whose type invariant has no range clause (run
+51303130671).
+
 #1656 cites REL-6 for a subscript a contract or an invariant reads whose bound is not derived, and OP-4 for one the body
 evaluates. Ten lines of section 4.1 with target REL-6 then reached it: `fn8-neg-formal-requirement-place-unbounded-subscript`,
 eight `fn9-neg-*` lines whose postcondition reads a subscript, and `inv1-neg-a-subscript-inside-an-invariant-owes-its-bound`.
@@ -134,7 +136,21 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 `rel6-neg-a-derived-const-argument-*`), a header invariant's subscript (`rel4-pos-a-header-invariant-reads-a-fixed-row`)
 and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 
-### 4.1 Cases of the manifest (30)
+#1774 lets the new checker judge the subscripts a postcondition reads, at each exit that selects the clause.
+`fn9-neg-formal-subscript-offset-rebound` and `fn9-neg-range-formal-subscript-offset-rebound` of section 4.1 then reach
+accept and are in `t3.jsonl`, with the new pair `fn9-*-routed-entry-subscript-saved-*-the-append`, and
+`rel4-pos-a-page-length-in-an-ensures` moved there from section 4.2. It adds
+`msr3-pos-an-entry-former-around-an-element-s-length`, which waits in section 4.2.
+
+A contract clause whose subscript is itself read through a subscript is one the active formation stops at as unsupported,
+and the new checker judges it alone: `rel4-pos-` and `rel4-neg-a-nested-subscript-in-a-requires*` and `-in-an-ensures*`
+are in `t3.jsonl`.
+
+An invariant's measure below such a subscript is invalid under the active rules [ENT-2, INV-1, PRF-1] and legal under the
+draft's [REL-2]. `inv1-neg-nested-subscript-offset` and `prf1-neg-nested-subscript-offset`, which #1774 adds to the
+manifest, wait in section 4.1.
+
+### 4.1 Cases of the manifest (27)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -145,20 +161,18 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `fn9-neg-aggregate-field-result-selector` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-enum-field-without-data` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-enum-generic-nondata-instance` | `relation-shape-widened` | run 0 | the entry in `t3.jsonl` keeps the reached [REL-6] beside an obligation pair; the active formation refuses the routed postcondition at the Bool instance at [FN-9]; waits for the switch (item 480) [REL-3, OP-16] |
-| `fn9-neg-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
-| `fn9-neg-range-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
 | `fn9-neg-readonly-field-below-subscript-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-scaled-result-field-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-an-affine-factor-is-not-a-measure-former` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-box-content-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `inv1-neg-false-target-with-range-fact` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `inv1-neg-forward-proof-name` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-before-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-head-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `inv1-neg-header-invariant-moving-index-write` | `renumbered` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-len-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
+| `inv1-neg-nested-subscript-offset` | `relation-shape-widened` | accept | the front end stops at it as unsupported; waits for the new checker to judge a local invariant without the active formation's record |
 | `prf1-neg-explicit-factor-one` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-neg-literal-factor-zero` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
+| `prf1-neg-nested-subscript-offset` | `relation-shape-widened` | accept | the front end stops at it as unsupported; waits for the new checker to judge a local invariant without the active formation's record |
 | `prf1-pos-active-scaled-header-reference` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-in-header-body` | C8 redundancy (the basis of C3) |
 | `prf1-pos-chained-weighted-certificates` | `now-redundant` | removed, replaced by `prf1-pos-chained-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-explicit-factor` | `now-redundant` | removed, replaced by `prf1-pos-explicit-factor-without-certificate` | C8 redundancy (the basis of C3) |
@@ -167,13 +181,12 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `prf1-pos-scaled-certificate-after-exhaustion` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-after-exhaustion` | C8 redundancy (the basis of C3) |
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
-| `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (106)
+### 4.2 New cases (99)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `der1-pos-a-call-writes-a-sibling-field-in-one-range` | `new-case` | accept | waits for #1664 |
+| `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element` | `new-case` | accept | the new checker rejects at [REL-6]: DER-1 opens no unchanged atom into the reads below it; waits for #1825 |
 | `eff5-neg-ordinary-element-contract-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-neg-ordinary-element-selector-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-pos-ordinary-element-contract-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
@@ -215,7 +228,7 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
-| `inv1-pos-a-header-invariant-over-a-reference-payload` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) and #1664 for the range fact |
+| `inv1-pos-a-header-invariant-over-a-reference-payload` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
 | `inv1-pos-concrete-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-automatic` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
@@ -223,9 +236,8 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `inv2-neg-a-broken-element-at-the-exit` | `new-case` | reject REL-6 | waits for #1103 |
 | `inv2-neg-clear-of-a-broken-element` | `new-case` | reject REL-6 | waits for #1103 |
 | `inv2-neg-one-of-two-fields-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
-| `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103; the derivation also gives no answer yet for a range clause over storage a write has replaced part of (`compiler/src/semantic/kernel/derive/problem/clauses.rs`) |
-| `inv2-pos-a-field-invariant-gives-a-range-requirement` | `new-case` | accept | waits for #1664 and #1103 |
-| `op4-pos-an-element-length-through-a-range` | `new-case` | accept | waits for #1664 |
+| `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
+| `msr3-pos-an-entry-former-around-an-element-s-length` | `new-case` | accept | the active entry former takes a parameter alone and refuses the clause at [MSR-3]; waits for the switch (item 480) |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
@@ -236,16 +248,11 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-an-element-field-in-a-local-invariant` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
-| `rel2-pos-an-element-field-in-an-ensures` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480), and for the subscript of a postcondition, which the new checker does not answer yet |
+| `rel2-pos-an-element-field-in-an-ensures` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
 | `rel2-pos-ensures-sum-of-two-entry-lengths` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `rel3-neg-no-later-postcondition-after-a-generic-route` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the routed postcondition over a `copy` parameter; waits for the switch (item 480) |
 | `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
-| `rel4-pos-a-page-length-in-an-ensures` | `new-case` | accept | waits for the subscript of a postcondition, which the new checker does not answer yet; the active stop PageLengthPostcondition does not reach a function the new checker decides |
-| `rel6-neg-a-call-writes-the-field-of-a-range-fact` | `new-case` | reject REL-6 | waits for #1664 |
-| `rel6-neg-a-field-invariant-too-weak-for-a-range-requirement` | `new-case` | reject REL-6 | waits for #1664 and #1103 |
-| `state5-neg-a-rebound-cursor-writes-the-elements-of-a-fact` | `new-case` | reject REL-6 | waits for #1664 |
-| `state5-pos-a-rebound-cursor-keeps-other-range-facts` | `new-case` | accept | waits for #1664 |
 | `type11-neg-atomic-recursive-value` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-construction-operand-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-container-element-broken-across-iterations` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
@@ -271,7 +278,6 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `type11-pos-joined-reference-store-restores` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-joined-reference-swap-write-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-loop-reference-restored` | `new-case` | run 3 | C7 invariants (INV-2) with C3 |
-| `type11-pos-measure-read-sealed` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-option-payload-field` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-reference-two-targets-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-release-broken` | `new-case` | accept | C7 invariants (INV-2) with C3 |
@@ -342,15 +348,10 @@ lines between items, [FORM-2]); all seven were rewritten in canonical form and w
 
 HOLD-1 and `held_clause` do not enter the redesigned specification (the recommendation of `held-contracts`); the owner's
 answer is not in this branch's record, so this item follows the recommendation. #490's rows (the 17 `hold-*` cases and
-`snapshot-pos-function-actual`, `snapshot-pos-forwarded-capture`) are not on this branch, so N2 is 0 and the 12 owed
-`hold-*` rejects stay owed until #490 merges. They agree with this item's four rows if #490 writes them as removed with
-an empty `replaced_by` and the class `capability-retired`: each source writes `requires held(...)`, which chapter 10's
-`requires_clause` does not derive, and the first rule HOLD-1 retires whole. If the owner's answer differs from the
-recommendation, only those 19 rows change, and the four rows here with them.
-
-#490 wrote its 19 rows in that form (the owner chose it in that work's question retired-syntax-ledger), and its merge
-of this item adds them to `t3.jsonl` beside the four rows here, which it had also written and drops in favour of this
-item's: the file then has 498 entries, and the 12 `hold-*` rejects are no longer owed.
+`snapshot-pos-function-actual`, `snapshot-pos-forwarded-capture`) are in `t3.jsonl` beside this item's four, removed
+with an empty `replaced_by` and the class `capability-retired` (the owner chose that form in #490's question
+retired-syntax-ledger): each source writes `requires held(...)`, which chapter 10's `requires_clause` does not derive,
+and the first rule HOLD-1 retires whole.
 
 ## 9. The retired step spellings: a finding of this item
 
@@ -411,7 +412,7 @@ The same standard, and what the other item's ledger says:
 | `inv1-neg-proof-names-redundant-after-l0-header` | t5: `renumbered`, reject PRF-1 | a certificate the header and the exhaustion decide | (a): `prf1-neg-certificate-redundant-after-header-bound` and `-after-exhaustion` ask it; t5's entry is a disagreement (the source stops at GRAM-4) |
 | `inv1-pos-scaled-operation-and-mode-proof-names` | t5: `renumbered`, run 0 | proof-only names `cvt` and `checked` beside a `cvt` call, with scaled certificates | (c): the scaled targets are linear (certificate-free they are accepted), and I found no rule of the new specification that reserves an operation name against an invariant's label (REL-5 asks only that names in one header be distinct), so the question may not survive; T5 decides. t5's entry is a disagreement |
 | `op5-neg-redundant-explicit-use-published` | t5: `renumbered`, reject OP-5 | the test after a certificate that states its comparison is redundant | (a): the target, once derived, is a fact [STATE-2] that decides the test [OP-5]; the case wants named multiplicities (`const two: u8 = 2_u8;`, `use two times (...)`) in the new spelling. t5's entry is a disagreement |
-| `op5-pos-redundant-comparison-not-l0` | none (T5 lists it as owed) | a certificate whose target is nonlinear through definitions does not decide the later test | (a): the basis has no definitions, so the test is not decided and the accept stands; the case wants its steps respelled |
+| `op5-pos-redundant-comparison-not-l0` | none (T5-TARGETS.md, "Pending lines") | a certificate whose target is nonlinear through definitions does not decide the later test | (a): the basis has no definitions, so the test is not decided and the accept stands; the case wants its steps respelled |
 | `mod6-pos-grow-vector-boundary` | t8: `renumbered`, run 17 | the boundary of a generic push through a supplied function, run to 17 | (a): in `fill`, `use counted;` and `use 2 times (index < half);` restate the header's facts, which the basis already has; the step that matters is `use (2_u64 * half <= count);`, because the `/` row's facts are not in the basis. t8's entry is a disagreement (the source stops at GRAM-4) |
 | `msr4-neg-shift-quotient-amount-replaced`, `-multiplier-not-one`, `-other-amount`, `msr4-neg-wrapping-shift-quotient-bound`, `msr4-pos-shift-quotient-digit-stored-as-byte` | none | MSR-4's shift quotient and the power atom; the step `use 10 times remainder_bound` is incidental | (a): the certificate's target is proved by the one derivation from the definitions, so the question stands with the block replaced by `;`; the T1 and T4 items decide whether each OP-6 reject keeps its ground |
 | `gram4-neg-multiplied-use-relation-bare`, `gram4-neg-typed-multiplicity` | none | the retired spellings themselves | they already reject at GRAM-4; the kept id is the rule's |

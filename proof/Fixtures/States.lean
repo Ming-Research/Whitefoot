@@ -106,7 +106,9 @@ def stSetting : StateSetting :=
     component := fun f => [f]
     carriedClause := tCarried
     theoryContra := IntervalTheory.contra RelProbe.setting
-    theorySup := IntervalTheory.sup RelProbe.setting }
+    theorySup := IntervalTheory.sup RelProbe.setting
+    partSteps := tPartSteps
+    partDepth := 1 }
 
 abbrev St := State stSetting
 
@@ -271,7 +273,7 @@ def enterActs : List (Act stSetting) := [.lit "zero" (u 0) u64, .declare "prev" 
 
 def entering : St := (stateAtEntry stSetting (sig [("i", u64, false)])).applyAll enterActs
 
-def h : HeaderInfo := { name := "L", writes := [("prev", []), ("i", [])] }
+def h : HeaderInfo := { name := "L", writes := [("prev", { path := [] }), ("i", { path := [] })] }
 
 def hdr : St := header stSetting derives entering h
 

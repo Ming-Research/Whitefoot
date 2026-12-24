@@ -103,6 +103,14 @@ fn owed_of_results(walk: &Walk<'_>, state: &State<'_>, ty: CheckedType) -> Resul
     Ok(owed)
 }
 
+/// Notes whether one of `owed`, which the function owes or takes, is written
+/// as a range clause.
+fn note_range(walk: &mut Walk<'_>, owed: &[Owed]) {
+    walk.sources.range_invariant |= owed
+        .iter()
+        .any(|owed| matches!(owed.carried.invariant.formed, Ok(FormedRelation::Forall(_))));
+}
+
 /// The checked type of an analysis-phase value.
 fn value_type(state: &State<'_>, value: IrValueId) -> Option<CheckedType> {
     state
@@ -194,12 +202,12 @@ fn carrying_variant(lifted: &FormedRelation<Read>) -> Option<(Read, u32)> {
 
 /// [REL-6] what an exit's goal of a value that is `variant` assumes: the
 /// variant, and what holds of the value where it holds it.
-fn where_carried(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId, variant: u32) -> Result<Vec<Fact>, StateFailure> {
+fn where_carried(state: &mut State<'_>, point: Point, value: ValueId, variant: u32) -> Result<Vec<Fact>, StateFailure> {
     let mut assuming = vec![Fact::Selection {
         value,
         selected: Selected::Tag(variant),
     }];
-    assuming.extend(where_variant(walk, state, point, value, variant)?);
+    assuming.extend(where_variant(state, point, value, variant)?);
     Ok(assuming)
 }
 
@@ -261,6 +269,7 @@ fn formed(
         guarded,
         site,
         clause: Some(owed.carried.invariant.spelling.clone()),
+        relation: None,
         drafts: Vec::new(),
     }))
 }
@@ -297,7 +306,7 @@ fn draft_unclaimed(
                     && let Some((holder, variant)) = lifted(owed).ok().as_ref().and_then(carrying_variant)
                     && let Some(value) = binder.resolve(state, &holder)?
                 {
-                    formed.goal.assuming = where_carried(walk, state, site.point, value, variant)?;
+                    formed.goal.assuming = where_carried(state, site.point, value, variant)?;
                 }
                 let declared = owed.identity.declared_node(walk.context.function);
                 let at = declared
@@ -312,7 +321,7 @@ fn draft_unclaimed(
                 };
                 walk.draft_carried(state, derivation, site.point, formed, carried)?;
             }
-            Err(unsupported) => walk.sources.unformed.push(unsupported),
+            Err(unsupported) => walk.open(site.point, unsupported),
         }
     }
     Ok(())
@@ -354,7 +363,9 @@ pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>, at: Point) -> Re
             version: Version::Entry,
             referent,
         };
-        for owed in owed_of(walk, state, parameter.ty, &subject, Position::Parameter(ordinal), &[])? {
+        let owed = owed_of(walk, state, parameter.ty, &subject, Position::Parameter(ordinal), &[])?;
+        note_range(walk, &owed);
+        for owed in owed {
             match fact(state, &owed, &binder, at)? {
                 Ok(fact) => state.add(at, fact),
                 Err(unsupported) => walk.sources.unformed.push(unsupported),
@@ -537,6 +548,7 @@ pub(crate) fn launch(
         index: point.index + 1,
     };
     let owed = call_requirements(walk, state, call)?;
+    note_range(walk, &owed);
     let before = Binder::Call {
         call,
         before: point,
@@ -576,7 +588,9 @@ pub(crate) fn deliver(
         }),
     };
     let mut facts = Vec::new();
-    for owed in call_postconditions(walk, state, call, result)? {
+    let owed = call_postconditions(walk, state, call, result)?;
+    note_range(walk, &owed);
+    for owed in owed {
         match fact(state, &owed, &binder, after)? {
             Ok(fact) => facts.push(fact),
             Err(unsupported) => walk.sources.unformed.push(unsupported),
@@ -663,7 +677,7 @@ pub(crate) fn exit_goal(
             if !may_hold(state, point, routed, route.tag)? {
                 return Ok(Ok(None));
             }
-            where_carried(walk, state, point, routed, route.tag)?
+            where_carried(state, point, routed, route.tag)?
         }
         (None, _) => Vec::new(),
     };
@@ -704,6 +718,7 @@ pub(crate) fn exit(
     value: IrValueId,
 ) -> Result<(), StateFailure> {
     let owed = exit_postconditions(walk, state)?;
+    note_range(walk, &owed);
     if owed.is_empty() {
         return Ok(());
     }
@@ -798,25 +813,43 @@ pub(crate) fn construction_goal(
 }
 
 /// [REL-3, SHARE-2] an atomic statement's hold of a shared object's state,
-/// `content`: each edge that leaves the block owes the invariants the
-/// state's type carries, at edges the state does not model yet (#477). The
+/// `content`: each invariant the state's type carries, a fact at `after`,
+/// where the statement goes on [STATE-2], and owed on each edge that leaves
+/// the block, at edges the state does not model yet (#477). The
 /// active checker records the type's own affine invariants at each such
 /// edge, listed as unsupported; the analysis phase marks the
 /// edges only by those records, so the invariants it records none for, a
 /// part's or a range one, are listed once for the hold.
 pub(crate) fn hold(
     walk: &mut Walk<'_>,
-    state: &State<'_>,
+    state: &mut State<'_>,
+    after: Point,
     content: IrValueId,
     target: u32,
-) -> Result<(), StateFailure> {
-    let unrecorded = held(walk, state, content, target)?
+) -> Result<Vec<Fact>, StateFailure> {
+    let owed = held(walk, state, content, target)?;
+    if owed
         .iter()
-        .any(|owed| !owed.carried.path.is_empty() || matches!(owed.carried.invariant.formed, Ok(FormedRelation::Forall(_))));
-    if unrecorded {
-        walk.sources.unformed.push(Unsupported::AtomicExit);
+        .any(|owed| !owed.carried.path.is_empty() || matches!(owed.carried.invariant.formed, Ok(FormedRelation::Forall(_))))
+    {
+        walk.open(after, Unsupported::AtomicExit);
     }
-    Ok(())
+    let value = state.class(content)?;
+    let binder = Binder::Body {
+        at: after,
+        results: Some(Results {
+            value,
+            list: false,
+            route: None,
+        }),
+    };
+    let mut facts = Vec::new();
+    for item in &owed {
+        if let Ok(formed) = fact(state, item, &binder, after)? {
+            facts.push(formed);
+        }
+    }
+    Ok(facts)
 }
 
 /// The invariants the state `content` of an atomic statement's target of this
@@ -833,20 +866,6 @@ fn held(walk: &Walk<'_>, state: &State<'_>, content: IrValueId, target: u32) -> 
     owed_of(walk, state, ty, &subject, Position::Target(target), &[])
 }
 
-#[cfg(test)]
-pub(crate) fn held_entry_facts(walk: &Walk<'_>, state: &mut State<'_>, point: Point, content: IrValueId) -> Result<Vec<Fact>, StateFailure> {
-    let owed = held(walk, state, content, 0)?;
-    let value = state.class(content)?;
-    let binder = Binder::Body { at: point, results: Some(Results { value, list: false, route: None }) };
-    let mut facts = Vec::new();
-    for item in &owed {
-        if let Ok(formed) = fact(state, item, &binder, point)? {
-            facts.push(formed);
-        }
-    }
-    Ok(facts)
-}
-
 /// [REL-3, INV-2] at a formation of a value of `nominal`, each invariant
 /// its type carries that no record answered is a draft-only goal over the
 /// formed value.
@@ -859,6 +878,7 @@ pub(crate) fn construction(
     nominal: NominalId,
 ) -> Result<(), StateFailure> {
     let owed = formed_value(walk, state, nominal)?;
+    note_range(walk, &owed);
     if owed.is_empty() {
         return Ok(());
     }

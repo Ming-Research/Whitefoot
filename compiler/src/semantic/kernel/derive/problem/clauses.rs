@@ -2,39 +2,78 @@
 //! instance a certificate's step states at written values [PRF-2], over the
 //! problem's atoms.
 //!
-//! A clause's read whose path has subscripts is a read of a version along
-//! that path, its subscripts left out, at the subscripts the clause writes:
-//! the version and path are those the state gives the read at the clause's
-//! point with every subscript of unknown value, so a read of the problem of
-//! the same version along the same path is one the clause's reads select
-//! [DER-1]. Every other read is the atom of the value it names at the
-//! clause's point. Each conclusion holds where its own reads and the reads of
-//! the ranges and guards are defined [REL-4]: each subscript within its
-//! length, the constant the length's cell fixes where it fixes one [MSR-1],
-//! and each payload read where its variant is held.
+//! A clause's subscripted read keeps the version it is read at, whatever left
+//! that version: an instance reads it at its own subscripts, and step 2 opens
+//! the value there [DER-1, STATE-3]. A read of the problem selects the
+//! clause's read where it is that read at some subscripts. Which subscripts
+//! those can be shows in the reads the clause's read comes down to, once its
+//! definitions by cases are opened: one names the subscript in its own path,
+//! at the place itself or, below a slice or a row that moves elements, a
+//! fixed distance from it. A read with no subscript is the atom of the value
+//! it names at the clause's point. Each conclusion holds where its own reads
+//! and the reads of the ranges and guards are defined [REL-4]: each subscript
+//! within its length, the constant the length's cell fixes where it fixes one
+//! [MSR-1], and each payload read where its variant is held.
 //!
-//! A clause whose read names a value the state gives no such read for, such
-//! as an element of storage some subscripts of which a write has replaced
-//! since that version, or whose relation is no conjunction of comparisons,
-//! stops the judgment as unsupported. Leaving a clause out would also
-//! leave its instances out of the structural ceilings.
+//! A clause one of whose reads the state names no value for, or whose
+//! relation is no conjunction of comparisons, stops the judgment as
+//! unsupported. Leaving a clause out would also leave its instances out of
+//! the structural ceilings.
 
+use std::collections::{BTreeSet, HashSet};
+
+use super::super::super::number::Num;
 use super::super::super::relation::{
-    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Relation, Root, Step as ReadStep,
+    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Relation, Root, Shared, Step as ReadStep,
 };
 use super::super::super::state::facts::{ClauseRoots, Instance};
-use super::super::super::state::values::ValueId;
-use super::super::super::state::{Point, StateFailure};
-use super::super::instances::{Clause, Conclusion, Key, Template, TemplateLiteral};
-use super::super::literal::{Lin, Literal, Rel};
-use super::super::super::number::Num;
-use super::{AtomKey, Former, Guards};
 use super::super::super::state::fixed_measure;
-use crate::semantic::model::{CheckedMeasure, CheckedType, MeasureCell};
+use super::super::super::state::values::{Node, Step, ValueId};
+use super::super::super::state::{Point, StateFailure};
+#[cfg(test)]
+use super::super::super::tallies::{self, Tally};
+use super::super::instances::{
+    Clause, Conclusion, Key, Reads, SelectionKey, Template, TemplateLiteral,
+};
+use super::super::literal::{Lin, Literal, Rel};
+use super::super::search::Problem;
+use super::{AtomKey, Former, Guards};
+use crate::semantic::model::{CheckedMeasure, MeasureCell};
 
 /// The clauses step 1 instantiates, and the instances the facts state at
 /// written values, each with its values' expressions.
 pub(crate) type RangeClauses = (Vec<Clause>, Vec<(Clause, Vec<Lin>)>);
+
+/// The first of the arbitrary integers that stand for a clause's subscripts
+/// while its read is formed; those before it are a posed clause's bound
+/// variables.
+const PLACES: u32 = 2;
+
+/// A subscripted read of a clause and how a read of the problem selects it.
+#[derive(Clone, Debug)]
+pub(super) struct ClauseRead {
+    read: Read,
+    at: Point,
+    roots: ClauseRoots,
+    /// The read at arbitrary subscripts.
+    value: ValueId,
+    /// The iteration it is read in; 0 where it is one read in both.
+    copy: u8,
+    /// Whether the read is one of its version's own reads, with no definition
+    /// by cases: a read of its version along its path then is one of its
+    /// reads.
+    direct: bool,
+    forms: Vec<ReadForm>,
+}
+
+/// One read a clause's read comes down to, and, for each subscript of the
+/// clause's read, where that read's path names it and by how much more.
+#[derive(Clone, Debug)]
+struct ReadForm {
+    base: u32,
+    own: Vec<Option<(usize, ValueId)>>,
+}
 
 impl Former<'_, '_> {
     /// [PRF-1] the first repetition among named range steps. Compare the
@@ -53,8 +92,7 @@ impl Former<'_, '_> {
         let mut seen = std::collections::BTreeMap::new();
         for (index, clause, tuple) in formed {
             let mut rules = self
-                .problem
-                .instance(&clause, &tuple)
+                .instance(&clause, &tuple)?
                 .into_iter()
                 .map(|mut rule| {
                     rule.guards.sort_unstable();
@@ -168,6 +206,7 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         check: &ReadCheck<Read>,
     ) -> Result<Option<Clause>, StateFailure> {
+        self.clause_offsets.clear();
         let mut goal = match prefix {
             Some((clause, scope)) => {
                 let Some(goal) = self.prefix(clause, at, roots, scope)? else { return Ok(None) };
@@ -197,6 +236,7 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         for_repetition: bool,
     ) -> Result<Option<Clause>, StateFailure> {
+        self.clause_offsets.clear();
         let Some(mut formed) = self.prefix(clause, at, roots, clause.binders.len())? else {
             return Ok(None);
         };
@@ -381,17 +421,27 @@ impl Former<'_, '_> {
         position: usize,
         condition: ReadCondition,
     ) -> Result<Option<TemplateLiteral>, StateFailure> {
-        let prefix = || Read { steps: read.steps[..position].to_vec(), ..read.clone() };
+        let prefix = || Read {
+            steps: read.steps[..position].to_vec(),
+            ..read.clone()
+        };
         let literal = match (&read.steps[position], condition) {
             (ReadStep::Index(offset), ReadCondition::Nonnegative) => {
-                let Some(subscript) = self.linear(at, roots, offset)? else { return Ok(None) };
+                let Some(subscript) = self.subscript(at, roots, offset)? else {
+                    return Ok(None);
+                };
                 let mut lin = Template::constant(Num::ZERO);
                 add_scaled(&mut lin, &subscript, &Num::from(-1));
                 TemplateLiteral { lin, rel: Rel::Le }
             }
             (ReadStep::Index(offset), ReadCondition::BelowLength) => {
-                let Some(length) = self.length(at, roots, prefix())? else { return Ok(None) };
-                let Some(mut lin) = self.linear(at, roots, offset)? else { return Ok(None) };
+                let Some(length) = self.length(at, roots, prefix())? else {
+                    return Ok(None);
+                };
+                let Some(subscript) = self.subscript(at, roots, offset)? else {
+                    return Ok(None);
+                };
+                let mut lin = Template::clone(&subscript);
                 add_scaled(&mut lin, &length, &Num::from(-1));
                 lin.constant = lin.constant.plus(&Num::ONE);
                 TemplateLiteral { lin, rel: Rel::Le }
@@ -444,6 +494,8 @@ impl Former<'_, '_> {
     fn linear(&mut self, at: Point, roots: &ClauseRoots, linear: &Linear<Read>) -> Result<Option<Template>, StateFailure> {
         let mut template = Template::constant(linear.constant.clone());
         for (read, coefficient) in &linear.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
             let Some(term) = self.read(at, roots, read)? else {
                 return Ok(None);
             };
@@ -452,9 +504,25 @@ impl Former<'_, '_> {
         Ok(Some(template))
     }
 
+    /// [`Self::linear`] of a subscript, formed once in the clause however
+    /// many reads hold it.
+    fn subscript(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        offset: &Shared<Linear<Read>>,
+    ) -> Result<Option<Shared<Template>>, StateFailure> {
+        if let Some(formed) = self.clause_offsets.get(&offset.address()) {
+            return Ok(formed.clone());
+        }
+        let formed = self.linear(at, roots, offset)?.map(Shared::new);
+        self.clause_offsets.insert(offset.address(), formed.clone());
+        Ok(formed)
+    }
+
     /// One read of a clause over the problem's atoms: a bound variable, a
-    /// read along a subscripted path at its subscripts, or the atom of the
-    /// value any other read names at `at`.
+    /// subscripted read at its subscripts, or the atom of the value any other
+    /// read names at `at`.
     fn read(&mut self, at: Point, roots: &ClauseRoots, read: &Read) -> Result<Option<Template>, StateFailure> {
         if let Root::Bound(bound) = read.root {
             return Ok(read.steps.is_empty().then(|| Template::key(Key::Bound(bound))));
@@ -464,62 +532,261 @@ impl Former<'_, '_> {
         {
             return Ok(None);
         }
+        // A whole selection is the value it selects [MSR-3], whatever its
+        // type.
         let mut selection;
-        let whole = read.steps.last() == Some(&ReadStep::WholeSelection);
-        let read = if whole {
+        let read = if read.steps.last() == Some(&ReadStep::WholeSelection) {
             selection = read.clone();
             selection.steps.pop();
             &selection
         } else {
             read
         };
-        let indexes = read
-            .steps
-            .iter()
-            .filter_map(|step| match step {
-                ReadStep::Index(offset) => Some(offset),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let Some(value) = self.unbound_read(at, roots, read)? else {
-            return Ok(None);
+        let mut subscripts = Vec::new();
+        for step in &read.steps {
+            if let ReadStep::Index(offset) = step {
+                let Some(subscript) = self.subscript(at, roots, offset)? else {
+                    return Ok(None);
+                };
+                subscripts.push(subscript);
+            }
+        }
+        if subscripts.is_empty() {
+            let value = self.state.clause_read(at, roots, read, &[])?;
+            return Ok(match value {
+                Some(value) => Some(lin_template(&self.lin(AtomKey::Value(value))?)),
+                None => None,
+            });
+        }
+        let places = self.clause_read_places.get(&(at, read.clone())).cloned().unwrap_or_default();
+        let known = places.into_iter().find(|place| {
+            let (value, copy) = (self.clause_reads[*place].value, self.clause_reads[*place].copy);
+            copy == self.copy_of(self.copy, AtomKey::Value(value)) && self.clause_reads[*place].roots == *roots
+        });
+        let base = match known {
+            Some(known) => known,
+            None => match self.clause_place(at, roots, read, subscripts.len())? {
+                Placed::Unnamed => return Ok(None),
+                // A fixed measure below a subscript is one value [MSR-1]. Its
+                // selection still owes the subscript's bounds.
+                Placed::Fixed(value) => return Ok(Some(lin_template(&self.lin(AtomKey::Value(value))?))),
+                Placed::Read(place) => {
+                    let known = self.clause_reads.len();
+                    self.clause_reads.push(place);
+                    self.clause_read_places.entry((at, read.clone())).or_default().push(known);
+                    known
+                }
+            },
         };
-        // An integer selection is its own whole read [MSR-3]. A frame
-        // over an aggregate needs projected reads of the two versions.
-        if whole && !matches!(self.state.type_of(value), Some(CheckedType::Integer(_))) {
-            return Ok(None);
-        }
-        let key = AtomKey::Value(value);
-        // A fixed measure below a subscript can already be a constant
-        // [MSR-1]. Its selection still owes the subscript's bounds.
-        if indexes.is_empty() || self.constant_of(key).is_some() {
-            return Ok(Some(lin_template(&self.lin(key)?)));
-        }
-        let Some((base, path)) = self.read_base(self.copy, value) else {
-            return Ok(None);
-        };
-        // The read's own subscripts are the last of its path's; those before
-        // them come from where its root's reference points.
-        let unspecified = self.state.unspecified();
-        let Some(own) = path.len().checked_sub(indexes.len()) else {
-            return Ok(None);
-        };
-        if path[..own].contains(&unspecified) || path[own..].iter().any(|index| *index != unspecified) {
-            return Ok(None);
-        }
-        let mut subscripts = Vec::with_capacity(path.len());
-        for index in &path[..own] {
-            subscripts.push(lin_template(&self.lin(AtomKey::Value(*index))?));
-        }
-        for offset in indexes {
-            let Some(subscript) = self.linear(at, roots, offset)? else {
-                return Ok(None);
-            };
-            subscripts.push(subscript);
-        }
-        let base = self.base_id(base);
-        self.read_keys.insert(base, key);
+        let base = u32::try_from(base).map_err(|_| StateFailure("too many clause reads".to_owned()))?;
         Ok(Some(Template::key(Key::Read { base, subscripts })))
+    }
+
+    /// What `read` comes down to at `count` arbitrary subscripts.
+    fn clause_place(&mut self, at: Point, roots: &ClauseRoots, read: &Read, count: usize) -> Result<Placed, StateFailure> {
+        let mut places = Vec::with_capacity(count);
+        for position in 0..count {
+            let position = u32::try_from(position).map_err(|_| StateFailure("too many subscripts".to_owned()))?;
+            places.push(self.state.binder(PLACES + position)?);
+        }
+        let Some(value) = self.state.clause_read(at, roots, read, &places)? else {
+            return Ok(Placed::Unnamed);
+        };
+        let mut forms = Vec::new();
+        let mut varies = false;
+        let mut seen = BTreeSet::new();
+        let mut pending = vec![value];
+        while let Some(value) = pending.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            match self.state.node(value).clone() {
+                Node::Cond { conditions, then, otherwise } => {
+                    for operand in conditions.iter().flat_map(super::Condition::operands) {
+                        varies |= self.place_in(operand, &places)?.is_some();
+                    }
+                    pending.extend([otherwise, then]);
+                    continue;
+                }
+                Node::Select { arms, .. } => {
+                    pending.extend(arms.into_iter().rev());
+                    continue;
+                }
+                Node::ReadBack { read, written } => {
+                    varies |= self.places_in(&read.path, &places)?;
+                    pending.push(written);
+                    continue;
+                }
+                // It names no read, and a problem that opens it is over the
+                // atoms' ceiling [DER-2]. It varies where what it is formed
+                // of does.
+                Node::OverCeiling(unread) => {
+                    for path in unread.paths() {
+                        varies |= self.places_in(path, &places)?;
+                    }
+                    pending.extend_from_slice(unread.values());
+                    continue;
+                }
+                _ => {}
+            }
+            let Some((base, indexes)) = self.read_base(self.copy, value)? else {
+                continue;
+            };
+            let mut own = vec![None; count];
+            for (position, index) in indexes.into_iter().enumerate() {
+                if let Some((place, beyond)) = self.place_in(index, &places)? {
+                    varies = true;
+                    own[place].get_or_insert((position, beyond));
+                }
+            }
+            if own.iter().any(Option::is_some) {
+                let base = self.base_id(base);
+                forms.push(ReadForm { base, own });
+            }
+        }
+        if !varies {
+            return Ok(Placed::Fixed(value));
+        }
+        let direct = !matches!(
+            self.state.node(value),
+            Node::Cond { .. } | Node::Select { .. } | Node::ReadBack { .. } | Node::OverCeiling(_)
+        );
+        Ok(Placed::Read(ClauseRead {
+            read: read.clone(),
+            at,
+            roots: roots.clone(),
+            value,
+            copy: self.copy_of(self.copy, AtomKey::Value(value)),
+            direct,
+            forms,
+        }))
+    }
+
+    /// Whether a subscript of `path` is one of `places`, or a fixed distance
+    /// from one.
+    fn places_in(&mut self, path: &[Step], places: &[ValueId]) -> Result<bool, StateFailure> {
+        for value in path.iter().flat_map(Step::values) {
+            if self.place_in(value, places)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Which of `places` `index` is, and what it adds to it.
+    fn place_in(&mut self, index: ValueId, places: &[ValueId]) -> Result<Option<(usize, ValueId)>, StateFailure> {
+        if let Some(place) = places.iter().position(|place| *place == index) {
+            return Ok(Some((place, self.state.sum(&[], &Num::ZERO)?)));
+        }
+        let Node::Sum { terms, constant } = self.state.node(index).clone() else {
+            return Ok(None);
+        };
+        let found = terms.iter().find_map(|(value, coefficient)| {
+            let place = places.iter().position(|place| place == value)?;
+            (*coefficient == Num::ONE).then_some((place, *value))
+        });
+        let Some((place, value)) = found else {
+            return Ok(None);
+        };
+        let beyond = terms.into_iter().filter(|(term, _)| *term != value).collect::<Vec<_>>();
+        Ok(Some((place, self.state.sum(&beyond, &constant)?)))
+    }
+}
+
+/// What a clause's subscripted read is.
+enum Placed {
+    /// The state names no value for it.
+    Unnamed,
+    /// One value whatever its subscripts.
+    Fixed(ValueId),
+    Read(ClauseRead),
+}
+
+impl Reads for Former<'_, '_> {
+    fn problem(&mut self) -> &mut Problem {
+        &mut self.problem
+    }
+
+    fn read(&mut self, read: u32, subscripts: &[Lin]) -> Result<Lin, StateFailure> {
+        let place = self.clause_reads[read as usize].clone();
+        let mut values = Vec::with_capacity(subscripts.len());
+        for subscript in subscripts {
+            values.push(self.value_of(subscript, place.copy)?);
+        }
+        let value = self
+            .state
+            .clause_read(place.at, &place.roots, &place.read, &values)?
+            .ok_or_else(|| StateFailure(format!("a range clause's read {:?} names no value at an instance", place.read)))?;
+        self.lin_at(place.copy, AtomKey::Value(value))
+    }
+
+    /// A read of the problem that a clause's read comes down to gives the
+    /// clause's subscripts. Where the clause's version is defined by cases,
+    /// they select an instance only where the problem names the clause's read
+    /// at them, whichever values were formed before. A clause of one iteration
+    /// is read at the other's subscripts as that iteration's values.
+    fn selected(&mut self, read: u32, position: usize) -> Result<Vec<Lin>, StateFailure> {
+        let place = self.clause_reads[read as usize].clone();
+        let mut out = Vec::new();
+        for form in &place.forms {
+            if form.own[position].is_none() {
+                continue;
+            }
+            for index in 0..self.named_reads.len() {
+                let (base, (copy, key)) = self.named_reads[index];
+                let AtomKey::Value(value) = key else { continue };
+                if base != form.base {
+                    continue;
+                }
+                let Some((_, indexes)) = self.read_base(copy, value)? else {
+                    continue;
+                };
+                let across = place.copy != 0 && place.copy != copy;
+                let read_in = if across { place.copy } else { copy };
+                let mut own = Vec::with_capacity(form.own.len());
+                for found in &form.own {
+                    own.push(match found {
+                        Some((at, beyond)) => {
+                            let index = if across { self.state.in_iteration(copy, indexes[*at])? } else { indexes[*at] };
+                            Some(self.state.sum(&[(index, Num::ONE), (*beyond, Num::from(-1))], &Num::ZERO)?)
+                        }
+                        None => None,
+                    });
+                }
+                let Some(selected) = own[position] else { continue };
+                if !place.direct {
+                    let Some(own) = own.into_iter().collect::<Option<Vec<_>>>() else {
+                        continue;
+                    };
+                    let Some(whole) = self.state.clause_read(place.at, &place.roots, &place.read, &own)? else {
+                        continue;
+                    };
+                    let key = AtomKey::Value(whole);
+                    let named = (self.copy_of(read_in, key), key);
+                    if !self.keys.contains_key(&named) {
+                        continue;
+                    }
+                }
+                out.push(self.lin_at(read_in, AtomKey::Value(selected))?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// A read with no definition by cases selects by its forms alone.
+    fn selection(&self, read: u32, position: usize) -> Option<SelectionKey> {
+        let place = &self.clause_reads[read as usize];
+        place.direct.then(|| {
+            place
+                .forms
+                .iter()
+                .filter_map(|form| form.own[position].map(|(at, beyond)| (form.base, at, beyond)))
+                .collect()
+        })
+    }
+
+    fn define(&mut self) -> Result<(), StateFailure> {
+        self.open_values()
     }
 }
 
@@ -549,23 +816,39 @@ fn literal_template(literal: &Literal) -> TemplateLiteral {
 
 /// Whether `linear` reads a bound variable, in a term or below one.
 fn names_bound(linear: &Linear<Read>) -> bool {
-    linear.terms.iter().any(|(read, _)| read_names_bound(read))
+    linear_names_bound(linear, &mut HashSet::new())
 }
 
-fn read_names_bound(read: &Read) -> bool {
-    matches!(read.root, Root::Bound(_))
-        || matches!(&read.root, Root::Apply(application) if application.operands.iter().any(names_bound))
-        || read
-            .steps
+/// [`names_bound`], where `walked` holds the shared values already found to
+/// read none.
+fn linear_names_bound(linear: &Linear<Read>, walked: &mut HashSet<usize>) -> bool {
+    linear
+        .terms
+        .iter()
+        .any(|(read, _)| read_names_bound(read, walked))
+}
+
+fn read_names_bound(read: &Read, walked: &mut HashSet<usize>) -> bool {
+    if matches!(read.root, Root::Bound(_)) {
+        return true;
+    }
+    if let Root::Apply(application) = &read.root
+        && walked.insert(application.address())
+        && application
+            .operands
             .iter()
-            .any(|step| matches!(step, ReadStep::Index(offset) if names_bound(offset)))
+            .any(|operand| linear_names_bound(operand, walked))
+    {
+        return true;
+    }
+    read.steps.iter().any(|step| {
+        matches!(step, ReadStep::Index(offset) if walked.insert(offset.address()) && linear_names_bound(offset, walked))
+    })
 }
 
 /// Each read `linear` names, the reads of their subscripts after them.
 fn linear_reads(linear: &Linear<Read>, reads: &mut Vec<Read>) {
-    for (read, _) in &linear.terms {
-        read_reads(read, reads);
-    }
+    linear_reads_in(linear, reads, &mut HashSet::new());
 }
 
 /// Each read `relation` names, the reads of their subscripts after them.
@@ -591,18 +874,36 @@ fn relation_reads(relation: &Relation<Read>, reads: &mut Vec<Read>) {
     }
 }
 
+/// `read`, then each read one of its subscripts or its root's operands
+/// names, those below a shared value the first time it is met.
 fn read_reads(read: &Read, reads: &mut Vec<Read>) {
+    read_reads_in(read, reads, &mut HashSet::new());
+}
+
+fn linear_reads_in(linear: &Linear<Read>, reads: &mut Vec<Read>, walked: &mut HashSet<usize>) {
+    for (read, _) in &linear.terms {
+        #[cfg(test)]
+        tallies::add(Tally::Walk);
+        read_reads_in(read, reads, walked);
+    }
+}
+
+fn read_reads_in(read: &Read, reads: &mut Vec<Read>, walked: &mut HashSet<usize>) {
     if !reads.contains(read) {
         reads.push(read.clone());
     }
-    if let Root::Apply(application) = &read.root {
+    if let Root::Apply(application) = &read.root
+        && walked.insert(application.address())
+    {
         for operand in &application.operands {
-            linear_reads(operand, reads);
+            linear_reads_in(operand, reads, walked);
         }
     }
     for step in &read.steps {
-        if let ReadStep::Index(offset) = step {
-            linear_reads(offset, reads);
+        if let ReadStep::Index(offset) = step
+            && walked.insert(offset.address())
+        {
+            linear_reads_in(offset, reads, walked);
         }
     }
 }

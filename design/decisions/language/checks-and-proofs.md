@@ -36,7 +36,7 @@ Beside affine facts, requirements, postconditions, loop header invariants and st
 - rejected: an agent proposed quantifiers decided by search; the owner rejected it, because binding each fact to the storage version it was stated over lets a fixed derivation establish it again after a write.
 
 ### decision readonly-subscripted-terms
-A subscripted place is a fact-language term when its last step selects a readonly integer field, a measure or a writer's field alike, and each offset is a tracked place or a constant.
+Under the active rules a subscripted place is a term when it ends at a readonly integer field, a measure or a writer's, and each offset is a tracked place or a constant; the draft admits any offset.
 - rejected: an agent proposed admitting every subscripted integer place; the owner rejected it, because its facts would die at almost every element write not proved distinct.
 - rejected: an agent proposed admitting only the prelude's measures below a subscript; the owner rejected it, because a writer's readonly field changes by exactly the events that change a measure, and an arena tree could otherwise state no relation about one element's field.
 - rejected: an agent proposed a let-bound copy of the field instead of a term; the owner rejected it, because a copy is cut off from the storage it was read from, so a requirement cannot relate an element's field to another storage.
@@ -45,6 +45,7 @@ A subscripted place is a fact-language term when its last step selects a readonl
 ### decision one-proved-separation
 Index and range separation is proved by the ordinary automatic families and written proof steps, an unproved pair stays overlapping, and a counted loop's `apart` certificate separates iterations.
 - rejected: an agent proposed a separate alias solver, or separation that depends on the checker; the owner rejected it, because access and parallel permission must use the same proved distinctness.
+- rejected: an agent proposed separating two places by several subscripts taken together; the overseer rejected it for the owner, because the pairs of paths to compare multiply with nested branches, 30,720 at 7 levels (data: `research/investigations/shared-reference-targets/README.md`).
 
 ### decision result-field-postconditions
 An ensures clause may name an integer field or measure reached from a result, or from a routed variant field, through struct fields and Box contents; the caller reads it at its destination.

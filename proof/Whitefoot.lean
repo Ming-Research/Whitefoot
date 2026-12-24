@@ -163,12 +163,14 @@ import Whitefoot.StateProof.Bounds.Contents
 import Whitefoot.StateProof.Bounds.Fold
 import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
+import Whitefoot.StateProof.JoinParts
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
+import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.CallWrites.Observed
@@ -176,6 +178,7 @@ import Whitefoot.StateProof.CallWrites.Mixed
 import Whitefoot.StateProof.CallWrites.Places
 import Whitefoot.StateProof.CallWrites.Fold
 import Whitefoot.StateProof.CallWrites.Roots
+import Whitefoot.StateProof.CallWrites.Stored
 import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
@@ -216,6 +219,8 @@ import Whitefoot.ForgetProof
 import Whitefoot.WalkClosure
 import Whitefoot.MachineKey
 import Whitefoot.MachineKeyProof
+import Whitefoot.Levels
+import Whitefoot.LevelsProof
 import Whitefoot.FirstCaseProof.Fixed
 import Whitefoot.WalkTests
 import Whitefoot.OpenOrders
@@ -259,15 +264,28 @@ import Whitefoot.FirstCaseProof.Mutant
 import Whitefoot.FirstCaseProof.Division
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
+import Whitefoot.ConcurrencyProof.FrameReads
 import Whitefoot.ConcurrencyProof.FrameRows
 import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.FrameSites
+import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
+import Whitefoot.ConcurrencyProof.StrandOrder
+import Whitefoot.ConcurrencyProof.StateOrder
+import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.Exchange
+import Whitefoot.ConcurrencyProof.SerialLevels
+import Whitefoot.ConcurrencyProof.SerialRows
+import Whitefoot.ConcurrencyProof.SerialCalls
+import Whitefoot.ConcurrencyProof.SerialPending
+import Whitefoot.ConcurrencyProof.SerialLaunch
+import Whitefoot.ConcurrencyProof.SerialJoin
+import Whitefoot.ConcurrencyProof.SerialOthers
+import Whitefoot.ConcurrencyProof.SerialBack
 import Whitefoot.ConcurrencyProof.Serial
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
@@ -294,6 +312,7 @@ import Whitefoot.ConcurrencyProof.MemberLineage.Paths
 import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 import Whitefoot.ConcurrencyProof.MemberLineage.History
 import Whitefoot.ConcurrencyProof.MemberLineage
+import Whitefoot.ConcurrencyProof.MembersNeverWait
 import Whitefoot.ConcurrencyProof.MemberPlaceSources
 import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
 import Whitefoot.ConcurrencyProof.MemberOrdinaryData
@@ -325,6 +344,10 @@ import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.ConcurrencyProof.ReplayTurn
 import Whitefoot.ConcurrencyProof.ReplayMatch
 import Whitefoot.ConcurrencyProof.ReplayEdits
+import Whitefoot.ConcurrencyProof.MemberEdits
+import Whitefoot.ConcurrencyProof.MemberParents
+import Whitefoot.ConcurrencyProof.MemberRowRun
+import Whitefoot.ConcurrencyProof.MemberRowControl
 import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.ReplayAdvance
@@ -362,6 +385,16 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
+import Whitefoot.ConcurrencyProof.FrameReach
+import Whitefoot.ConcurrencyProof.StrandOrigins
+import Whitefoot.ConcurrencyProof.StepActs
+import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.ConcurrencyProof.StepOrders
+import Whitefoot.ConcurrencyProof.StepKeeps
+import Whitefoot.ConcurrencyProof.StepSquare
+import Whitefoot.ConcurrencyProof.WordAccess
+import Whitefoot.ConcurrencyProof.IndependentReads
+import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.FactsStep
 import Whitefoot.FactsClosure
@@ -373,7 +406,7 @@ import Whitefoot.WaitRestoration
 import Whitefoot.WaitingChild
 import Whitefoot.WaitingChildKept
 import Whitefoot.RelayCase
-import Whitefoot.RelayWalk
+import Whitefoot.RelayLevels
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.ReferentOperand
@@ -515,6 +548,7 @@ import Whitefoot.OwnProofs.LiveSelectors
 import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.ReleaseWork
 import Whitefoot.OwnProofs.RowOwners
+import Whitefoot.OwnProofs.StackNext
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
@@ -567,6 +601,7 @@ import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
+import Whitefoot.OwnProofs.RowSelection
 import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.WaitingCreate
@@ -580,9 +615,19 @@ import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.ReleaseOwners
+import Whitefoot.OwnProofs.ReleaseWalks
 import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.OwnProofs.StrandJoins
+import Whitefoot.OwnProofs.ReturnPlaces
+import Whitefoot.OwnProofs.HandleMoves
+import Whitefoot.OwnProofs.StrandCount
+import Whitefoot.OwnProofs.CountRows
+import Whitefoot.OwnProofs.CountControls
+import Whitefoot.OwnProofs.CountReturns
+import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.Reachability
 import Whitefoot.OwnProofs.TerminalHandles
+import Whitefoot.OwnProofs.HandlesAtEnd
 import Whitefoot.OwnProofs.StateOrigins
 import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StateRuns
@@ -596,10 +641,14 @@ import Whitefoot.OwnProofs.RowControl
 import Whitefoot.OwnProofs.RowStatements
 import Whitefoot.OwnProofs.StartStep
 import Whitefoot.OwnProofs.ShareStep
+import Whitefoot.OwnProofs.OtherStrands
+import Whitefoot.OwnProofs.RowStepsAgree
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
 import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.SharesKept
+import Whitefoot.OwnProofs.WaitingValid
+import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.StepShares
@@ -609,7 +658,9 @@ import Whitefoot.OwnProofs.StepSharesOwed
 import Whitefoot.OwnProofs.SavedKeys
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
+import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.EntryKeySets
+import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
@@ -621,6 +672,7 @@ import Whitefoot.OpWindows
 import Whitefoot.OpTable
 import Whitefoot.OpMeaning
 import Whitefoot.OpJudgments
+import Whitefoot.ExchangeOf
 import Whitefoot.OpStatements
 import Whitefoot.OpProof.Common
 import Whitefoot.OpProof.DomainFailure
@@ -646,6 +698,7 @@ import Whitefoot.Match
 import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
+import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
@@ -673,6 +726,7 @@ import Whitefoot.Modules.Acyclic
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Modules.HeapComponents
 import Whitefoot.Modules.GraphFacts
+import Whitefoot.Modules.ScopedReads
 import Whitefoot.Modules.Locality
 import Whitefoot.Modules.ResolutionProof
 import Whitefoot.Modules.CompositionProof
@@ -731,6 +785,7 @@ import Whitefoot.TypeProof.ApplicationTrace
 import Whitefoot.TypeProof.ApplicationChecks
 import Whitefoot.TypeProof.ArgumentKinds
 import Whitefoot.TypeProof.ArgumentHeaders
+import Whitefoot.TypeProof.ConstructionHeaders
 import Whitefoot.TypeProof.ArgumentParamScopes
 import Whitefoot.TypeProof.ArgumentFunctionKinds
 import Whitefoot.TypeProof.ArgumentTypes
@@ -759,6 +814,8 @@ import Whitefoot.TypeProof.ArgumentResolution
 import Whitefoot.TypeProof.ArgumentProjection
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
+import Whitefoot.TypeProof.EntryReports
+import Whitefoot.TypeProof.EntryComposition
 import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
@@ -768,6 +825,7 @@ import Whitefoot.TypeProof.RootBoundary
 import Whitefoot.TypeProof.RootReceivers
 import Whitefoot.TypeProof.RootProjection
 import Whitefoot.TypeProof.RootRows
+import Whitefoot.TypeProof.ValueSources
 import Whitefoot.TypeProof.RootValues
 import Whitefoot.TypeProof.RootFields
 import Whitefoot.TypeProof.TypingState
@@ -775,6 +833,11 @@ import Whitefoot.TypeProof.TypingPrefix
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.ReadCongruence
+import Whitefoot.TypeProof.ViewHeaders
+import Whitefoot.TypeProof.ViewResolution
+import Whitefoot.TypeProof.ViewSlots
+import Whitefoot.TypeProof.ViewValues
+import Whitefoot.TypeProof.Views
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
@@ -828,6 +891,7 @@ import Whitefoot.TypeProof.RecursionGraph
 import Whitefoot.TypeProof.RecursionReads
 import Whitefoot.TypeProof.RecursionSources
 import Whitefoot.TypeProof.ExpansionModules
+import Whitefoot.TypeProof.ExpansionPasses
 import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InputArgumentReports
@@ -879,6 +943,7 @@ import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.ConstExpansions
+import Whitefoot.TypeProof.ConstReceivers
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
@@ -898,8 +963,23 @@ import Whitefoot.TypeProof.BoundaryRoots
 import Whitefoot.TypeProof.BoundaryScopes
 import Whitefoot.TypeProof.BoundarySlots
 import Whitefoot.TypeProof.BoundaryTypes
+import Whitefoot.TypeProof.ViewSources
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
+import Whitefoot.StuckOwners
+import Whitefoot.Attempts
+import Whitefoot.StopStatements
+import Whitefoot.OwnProofs.AttemptsRealized
+import Whitefoot.OwnProofs.TransferArguments
+import Whitefoot.OwnProofs.FirstAccess
+import Whitefoot.OwnProofs.ObjectWalks
+import Whitefoot.OwnProofs.Stops
+import Whitefoot.OwnProofs.HandleStops
+import Whitefoot.TargetLayout
+import Whitefoot.Safety
+import Whitefoot.SafetyMachine
+import Whitefoot.SafetyPremises
+import Whitefoot.SafetyProof
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
@@ -958,7 +1038,15 @@ come from `Prelude.decls` in `Types.lean` and the function records in
 `Sparse.lean` proves stability of map entries. `Prelude/Maps.lean` and
 `Prelude/MapRows.lean` give key-set and scan behavior, including the
 inputs an execution can choose. Part L14 covers chapter 1's safety
-statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
+statement and STOR-6. `Safety.lean` states the three theorems for every
+program, over a reader that gives each chapter's view of it, with the trusted
+base they rest on. `SafetyPremises.lean` lists what each chapter's statements
+still take, `StuckOwners.lean` the part that excludes each stuck reason, and
+`SafetyProof.lean` proves that the chapters' statements give the three
+theorems for an entry that takes nothing. `SafetyMachine.lean` proves what
+the machine alone gives them, and `TargetLayout.lean` states what target
+qualification gives [STOR-6]. The statement was first made of one program,
+`tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
 whose arrivals are those of `Arrivals.lean` and whose symbolic code is
 `FirstCaseState.lean`'s, with the kernel's checks of
@@ -984,6 +1072,11 @@ variant's division, read from its state there, in
 `FirstCaseFacts.lean`. The two kernel proofs in `FirstCaseProof/FactsClosure.lean`
 and `FirstCaseProof/DivisionClosure.lean` establish coverage for the first case
 and the guarded variant. `FirstCaseWhole.lean` joins these results.
+`RelayCase.lean` is a second program whose root context meets a started
+context waiting at its guard, there in two frames. The kernel takes each of
+its distinct machines once, level by level (`Levels.lean`, sound by
+`LevelsProof.lean`), in `RelayLevels.lean`, and `WaitingChildKept.lean` proves
+of both programs that the root context's steps keep the waiting context.
 
 The first case of automatic overlap is
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`

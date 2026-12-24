@@ -14,7 +14,7 @@ use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
 use crate::semantic::kernel::relation::{
     Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear,
-    Read, Refusal, Relation, Root, Step, Version,
+    Read, Refusal, Relation, Root, Shared, Step, Version,
 };
 use crate::semantic::model::{CheckedType, IntegerType};
 
@@ -117,7 +117,7 @@ fn unversioned(read: &Read) -> Read {
     };
     Read {
         root: match &read.root {
-            Root::Apply(application) => Root::Apply(Box::new(Application {
+            Root::Apply(application) => Root::Apply(Shared::new(Application {
                 row: application.row.clone(),
                 operands: application.operands.iter().map(linear).collect(),
             })),
@@ -127,7 +127,7 @@ fn unversioned(read: &Read) -> Read {
             .steps
             .iter()
             .map(|step| match step {
-                Step::Index(offset) => Step::Index(linear(offset)),
+                Step::Index(offset) => Step::Index(Shared::new(linear(offset))),
                 other => other.clone(),
             })
             .collect(),
@@ -151,14 +151,14 @@ fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
         constant: Num::from(3_i128),
     };
     let applied = Read {
-        root: Root::Apply(Box::new(Application {
+        root: Root::Apply(Shared::new(Application {
             row: SelectedRow {
                 family: "example",
                 types: Vec::new(),
             },
             operands: vec![linear(nested.clone())],
         })),
-        steps: vec![Step::Index(linear(nested))],
+        steps: vec![Step::Index(Shared::new(linear(nested)))],
         version: Version::Entry,
         domain: DomainSide::HoldsWhereDefined,
     };
@@ -171,7 +171,7 @@ fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
     let Step::Index(offset) = &result.steps[0] else {
         panic!("the index step is kept");
     };
-    for sum in [&application.operands[0], offset] {
+    for sum in [&application.operands[0], &**offset] {
         assert_eq!((&sum.constant, &sum.terms[0].1), (&Num::from(3_i128), &Num::from(2_i128)));
         let read = &sum.terms[0].0;
         assert_eq!(read.version, Version::AtPoint, "nested version cleared");
@@ -217,19 +217,19 @@ fn site_comparison_normalizes_the_original_only_when_needed() {
         let linear = Linear::term;
         let read = Read {
             root: Root::Parameter(0),
-            steps: vec![Step::Index(linear(Read {
+            steps: vec![Step::Index(Shared::new(linear(Read {
                 root: Root::Parameter(1),
                 steps: Vec::new(),
                 version,
                 domain: index_domain,
-            }))],
+            })))],
             version,
             domain: DomainSide::ProvedBefore,
         };
         Formed::Plain(Relation::Atom(Atom::Domain(DomainAtom {
             row: row.clone(),
             operands: vec![linear(Read {
-                root: Root::Apply(Box::new(Application {
+                root: Root::Apply(Shared::new(Application {
                     row,
                     operands: vec![linear(read)],
                 })),
@@ -404,6 +404,39 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
             "{site:?}"
         );
     }
+}
+
+/// [MSR-3] `entry(..)` around a place and around the parameter it starts at
+/// name one read. The active checker refuses a subscript inside the former
+/// before it forms the relation, so the test of that spelling is the
+/// formation's own, in `semantic::kernel::relation::tests`.
+#[test]
+fn an_entry_former_around_a_place_and_around_its_root_form_one_read() {
+    let clause = |written: &str| {
+        let items = format!(
+            "fn grown(rows: &Slots<u8, 8>) -> r: unit writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures {written} <= rows^.len;\n}} {{\n  place_back(window: rows, value: 0_u8);\n  return unit;\n}}\n"
+        );
+        record_in(&items, written).new
+    };
+    let (whole, root) = (clause("entry(rows^.len)"), clause("entry(rows)^.len"));
+    assert_eq!(plain(&whole), plain(&root));
+    assert!(reads(plain(&root)).iter().any(|read| read.version == Version::Entry));
+}
+
+/// [REL-2] a field of a subscripted element forms under a postcondition's
+/// environment. The active checker admits the read in a range clause alone.
+#[test]
+fn a_postcondition_forms_a_read_of_an_element_s_field() {
+    let record = record_in(
+        "struct Node {\n  first: u64;\n  count: u64;\n}\n\nfn least(nodes: &Array<Node, 4>) -> result: u64 pure contract {\n  requires forall small(k in 0_u64..4_u64): nodes^[k].count <= 9_u64;\n} {\n  return 0_u64;\n}\n",
+        "nodes^[k].count <= 9_u64",
+    );
+    let conclusions = conclusions(at_site(&record, Site::Ensures));
+    let found = conclusions
+        .iter()
+        .flat_map(reads)
+        .any(|read| matches!(read.steps.as_slice(), [Step::Referent, Step::Index(_), Step::Field(1)]));
+    assert!(found, "{conclusions:?}");
 }
 
 /// [REL-1] a domain atom keeps its row at the types its selection fixed, and
@@ -853,20 +886,8 @@ fn line(case: &Path, record: &FormationRecord) -> String {
 
 /// The relations the active checker forms that the new formation stops at
 /// a compiler limit: by case, a fragment of the relation's spelling, and the
-/// limit. Each is a value equality of more parts than one relation holds,
-/// which waits for an unexpanded equality conclusion.
-const EXPECTED_LIMITS: [(&str, &str, Limit); 2] = [
-    (
-        "range3-neg-aggregate-atom-ceiling.wf",
-        "targets^[k] == value",
-        Limit::EqualityParts,
-    ),
-    (
-        "range3-pos-vacuous-aggregate-expansion.wf",
-        "targets^[k] == value",
-        Limit::EqualityParts,
-    ),
-];
+/// limit.
+const EXPECTED_LIMITS: [(&str, &str, Limit); 0] = [];
 
 /// [REL-1] the two expressive powers are both kept: every relation the
 /// active checker forms, in any conformance case and at any instance, the

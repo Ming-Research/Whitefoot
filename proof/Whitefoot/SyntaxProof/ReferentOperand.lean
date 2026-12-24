@@ -78,6 +78,22 @@ private theorem reading {p : Place} {g : Held → Row P} {g' : Held → Row Q}
     apply other
     decide
 
+private theorem runBase {held : Bool} {p : Place} {g : Held → Row P} {g' : Held → Row Q}
+    {k : α → Row P} {l : α → Row Q} (next : ∀ h, Through R keep k l (g h) (g' h)) :
+    Through R keep k l (withRunBase held p g) (withRunBase held p g') := by
+  cases held with
+  | true => exact reading next
+  | false => exact next _
+
+private theorem run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P} {l : Held → Row Q} :
+    Through R keep k l (withRun sub? base lo hi k) (withRun sub? base lo hi l) := by
+  simp only [withRun]
+  repeat' first
+    | exact doneAt _
+    | (apply reading; intro)
+    | (apply outside; decide)
+    | split
+
 private theorem consuming {p : Place} {k : Held → Row P} {l : Held → Row Q} (move : keep ≠ true) :
     Through R keep k l (.consume p k) (.consume p l) := by
   intro s acc
@@ -97,7 +113,7 @@ private theorem literalFailure {t : Tok} {why : String} (h : literalValue t = .e
 
 /-- The induction follows `withAtom`, `withPlace` and `withSteps` together.
 Only a move consumes. Both sorts of subscript recurse through the offset. -/
-private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List (String × String))
+private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (R : StrandReach) (keep : Bool) (fuel : Nat) :
     (∀ a (k : Held → Row P) (l : Held → Row Q), (keep = true → atomKeepsStore fuel a = true) →
       Through R keep k l (withAtom prm src act scope fuel a k) (withAtom prm src act scope fuel a l)) ∧
@@ -126,10 +142,19 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
           simpa [atomKeepsStore, kids] using safe h
         exact via (place p _ _ (fun h => (move h).elim)) (fun _ => consuming move)
       · rename_i x p kids
-        refine via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) ?_)
-          (fun q => doneAt (Held.ref q))
-        intro h
-        simpa only [atomKeepsStore, kids] using safe h
+        cases found : runBorrow? p with
+        | none =>
+          refine via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) ?_)
+            (fun q => doneAt (Held.ref q))
+          intro h
+          simpa only [atomKeepsStore, kids, found] using safe h
+        | some r =>
+          have parts (h : keep = true) : placeKeepsStore n (r.holder.getD r.base) = true ∧
+              atomKeepsStore n r.lo = true ∧ atomKeepsStore n r.hi = true := by
+            simpa only [atomKeepsStore, kids, found, Bool.and_eq_true] using safe h
+          exact via (place (r.holder.getD r.base) _ _ fun h => (parts h).1) fun _ => runBase fun _ =>
+            via (atom r.lo _ _ fun h => (parts h).2.1) fun _ =>
+              via (atom r.hi _ _ fun h => (parts h).2.2) fun _ => run
       · refine via (place _ _ _ ?_) (fun _ => reading (fun v => doneAt v))
         intro h
         have ok := safe h
@@ -216,7 +241,7 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
 
 /-- A single referent step has precisely two reads, with no intervening
 write. The whole referent must be a plain reference's target. -/
-private theorem referent (prm : Params) (src : Source) (act : ActId) (scope : List (String × String))
+private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (fuel : Nat) (b : Tree) (k : Held → Row P) (R : StrandReach) (s : Store) (acc : List RowEvent)
     (r : String) (site : referentAtom? scope b = some r) :
     let res := execRow R (withAtom prm src act scope fuel b k) s acc
@@ -237,7 +262,11 @@ private theorem referent (prm : Params) (src : Source) (act : ActId) (scope : Li
   | succ n =>
     by_cases borrow : name = "borrow_expr"
     · subst name
-      cases n <;> simp only [withAtom, kids, withPlace, step, execRow] <;>
+      have whole : runBorrow? suffix = none := by
+        unfold runBorrow?
+        rw [step]
+        rfl
+      cases n <;> simp only [withAtom, kids, whole, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
     have plain : withAtom prm src act scope (n + 1) b k =
         withPlace prm src act scope n (.node name [.node "pbase" [.leaf x], suffix])
@@ -354,7 +383,7 @@ private theorem reportStep (c : SourceCodeK) (env : Env) (m : Machine SourcePt) 
       simpa only [stepStrand, he, hs, hc, hx, Bool.false_eq_true, ↓reduceIte, hp, hm] using stop
     exact reportRow c env m { st with steps := st.steps + 1 } f callers sp hf row
 
-private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Params)
+private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : RowParams)
     (info : PosLookup) (fn : SourceFn) (act : ActId) (pos : SPos) (ph : Nat)
     (established : List String) (target : Option Arrival)
     (R : StrandReach) (s : Store) (acc : List RowEvent) (sp : String) :
@@ -363,22 +392,19 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Par
   split
   · rw [execRow, Reports]
     apply different; decide
-  · split
+  · dsimp only
+    split
     · rw [execRow, Reports]
-      apply different; decide
-    · dsimp only
-      split
-      · rw [execRow, Reports]
-        rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
-        simp [applyControl] at stop
-      · rw [execRow, Reports]
-        rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
-        simp only [applyControl] at stop
-        split at stop <;> try contradiction
-        exact different _ (by decide) sp (Stop.stuck.inj (StrandStep.stop.inj stop))
+      rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
+      simp [applyControl] at stop
+    · rw [execRow, Reports]
+      rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
+      simp only [applyControl] at stop
+      split at stop <;> try contradiction
+      exact different _ (by decide) sp (Stop.stuck.inj (StrandStep.stop.inj stop))
 
 /-- The continuation of the right side of an assignment. -/
-private def assign (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
+private def assign (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
     (jump : Row P) (v : Held) : Row P :=
   match pi.stmt.kids.find? (·.prod == "place") with
   | some p => withPlace prm src act pi.scope pi.fuel p (fun q => .write q v jump)
@@ -406,11 +432,11 @@ private theorem noPartMoves {scope refScope : List (String × String)} {fuel : N
     have operands : (rowExprs s).flatMap operandsOf = [a, b] := by simp [rowExprs, kind, he, operandsOf, kids]
     unfold endedOwners updateOperands
     rw [operands]
-    cases isInPlaceUpdate s.kids <;> simp [List.filterMap_cons, first, second] <;> rfl
+    cases isInPlaceUpdate s.kids <;> simp [first, second] <;> rfl
   simp only [partMove?, none_ended]
 
 set_option maxHeartbeats 1000000 in
-private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
+private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) (fn : SourceFn) (pi : PosInfo)
     (e a op b : Tree) (hf : src.fn? pt.fn = some fn) (hi : info fn pt.pos = some pi)
     (ordinary : pt.caller = none) (phase : pt.phase = 0) (kind : pi.stmt.prod = "set_stmt")
@@ -420,12 +446,13 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (sr
       withExpr prm src act pi.scope pi.fuel e
         (assign prm src act pi (edge mk prm info fn act pt.pos 0 [] pi.next)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
+  have object : objectOf prm src e = none := by simp only [objectOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
   simp only [sourceRowWith, ordinary, hf, hi, moves]
-  simp only [stmtRow, phase, kind, update, he, call, beq_self_eq_true, ↓reduceIte]
+  simp only [stmtRow, phase, kind, update, he, call, object, beq_self_eq_true, ↓reduceIte]
   rfl
 
-private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
+private theorem assign_not_report (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
     (R : StrandReach) (sp : String) (jump : Row P)
     (next : ∀ s acc, ¬ Reports sp (execRow R jump s acc)) (v : Held) (s : Store)
     (acc : List RowEvent) : ¬ Reports sp (execRow R (assign prm src act pi jump v) s acc) := by
@@ -447,7 +474,7 @@ private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (p
 end ReferentOperand
 
 theorem stepStuckAtDomain : StepStuckAtDomain := by
-  intro c n sp r env m s f st route ready hs direct site stop
+  intro c sp r env m s f st route ready hs direct site stop
   have report := reportStep c env m s st f sp ready hs stop
   unfold referentOperandSite? at site
   split at site <;> try contradiction
@@ -493,11 +520,11 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   rw [same keep, noCopies] at ref got
   have held : rootHeld m.store f.act (referentName r) = some (.owned vb) := by
     simp only [Place.redirectBy, List.find?_nil] at ref got
-    simp [rootHeld, placesAt, referentBinding_referentName, ref, got]
+    simp [rootHeld, rootHeldBy, placesAt, referentBinding_referentName, ref, got]
   rcases outcome with ⟨why, fail, eq⟩ | ⟨v, es, _, eq⟩
   · rw [eq, Reports] at report
     rw [spelling, route, report] at fail
-    obtain ⟨o, ts, resolved⟩ := (tableDomainFailure n sp [] [va, vb]).mp fail
+    obtain ⟨o, ts, resolved⟩ := (tableDomainFailure sp [] [va, vb]).mp fail
     exact ⟨va, vb, o, ts, events, first, held, resolved⟩
   · rw [eq] at report
     refine False.elim (assign_not_report c.params c.source f.act pi st.reach sp jump ?_
@@ -505,11 +532,11 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
     exact fun _ _ => edge_not_report _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem divisionStuckOnlyAtZero : DivisionStuckOnlyAtZero := by
-  intro c n r env m s f st route ready hs direct site stop
+  intro c r env m s f st route ready hs direct site stop
   obtain ⟨va, vb, o, ts, _, _, held, row⟩ :=
-    stepStuckAtDomain c n "/" r env m s f st route ready hs direct site stop
-  have fail := (tableDomainFailure n "/" [] [va, vb]).mpr ⟨o, ts, row⟩
-  obtain ⟨t, a, b, eq, _, _, domain⟩ := (divisionDomainFailure n [va, vb]).mp fail
+    stepStuckAtDomain c "/" r env m s f st route ready hs direct site stop
+  have fail := (tableDomainFailure "/" [] [va, vb]).mpr ⟨o, ts, row⟩
+  obtain ⟨t, a, b, eq, _, _, domain⟩ := (divisionDomainFailure [va, vb]).mp fail
   obtain ⟨rfl, rest⟩ := List.cons.inj eq
   obtain ⟨rfl, _⟩ := List.cons.inj rest
   exact ⟨t, a, b, held, domain, fun h => (divDomain_unsigned h a b).mp domain⟩

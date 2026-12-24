@@ -312,10 +312,10 @@ def keySet : TypeRow :=
     form := "`KeySet`", parts := .noStep,
     measures := [.lenBounded, .bytesBounded], release := .storage, layout := .pair 16 8 }
 
--- spec TYPE-12 23a3cf0e4fa3f5e5
+-- spec TYPE-12 755de6eb03ae03b1
 def entries : TypeRow :=
   { frozen with
-    form := "`Entries<V>`", parts := .entriesReached, subscript := [.entryOffset],
+    form := "`Entries<V>`", parts := .entriesReached, subscript := [.entryOffset, .injective],
     measures := [.lenExact], release := .no, layout := .pair 24 8 }
 
 -- spec TYPE-12 2759cb27f8e78c0e
@@ -673,9 +673,10 @@ def offsetOwed : SubscriptCell → Nat → Nat → Prop
 `i div b`. -/
 def pageOf (b i : Nat) : Nat × Nat := (i / b, i % b)
 
--- spec TYPE-12 63adbe1c37266ecf
+-- spec TYPE-12 de18bbe5511c48b5
 /-- The slot map is injective below `len`: distinct offsets select distinct
-slots. -/
+slots. The entries of one key set are the slots of one reference here, one for
+each of the set's distinct keys. -/
 def SlotsInjective (slot : Nat → Nat) (len : Nat) : Prop :=
   ∀ i j, i < len → j < len → slot i = slot j → i = j
 
@@ -690,7 +691,7 @@ def SlotsContiguous (slot : Nat → Nat) (len : Nat) : Prop :=
 -- spec TYPE-12 9d920f1bab8988ce
 -- spec TYPE-12 1f763cf381df95c6
 -- spec TYPE-12 518b2edf968ec58b
--- spec TYPE-12 70de44009590e3a7
+-- spec TYPE-12 491ce6a5338873c6
 -- spec TYPE-12 56eb3a4d164e545c
 -- spec TYPE-12 1008a7f2ffed77d9
 -- spec TYPE-12 b141425461671952

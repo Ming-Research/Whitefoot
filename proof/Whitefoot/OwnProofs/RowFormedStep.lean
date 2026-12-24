@@ -256,7 +256,7 @@ theorem acts_boundary (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store} {prio
 theorem boundaryHoles_nil (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) : boundaryHoles d pre = [] := by
   unfold boundaryHoles
-  rw [if_pos (by simp [split])]
+  rw [ite_eq_left (by simp [split])]
 
 /-- The accesses before the node's end are the row's. -/
 private theorem captures_total (d : RowContext C P Ty) :
@@ -836,6 +836,7 @@ theorem captured_selectors (d : RowContext C P Ty) : ∀ (n : Nat) (pre : List (
     · exact ih before (by simpa using len) cut0 earlier
         (event_keeps d split cut0 cut mem free root targets) targets
 
+omit [DecidableEq Ty] in
 /-- The set an entries formation reads its keys from is held where it reads
 them [PRE-1]. -/
 theorem selecting_held {c : Ctx Ty} {val : Valuation} {act : ActId} {cs : CaptureState Ty} {now : Store}
@@ -1054,7 +1055,7 @@ theorem formed_present (d : RowContext C P Ty)
     simp only [decl, hs, Bool.and_eq_true]
     refine ⟨?_, List.all_eq_true.mpr fun q hq => (sets q hq).1⟩
     refine selFits_iff.mpr ⟨v, hv, fun q hq => ?_⟩
-    rw [RowLastBinding.holdsFitExcept_congr (under q hq q.path)]
+    rw [holdsFitExcept_same (under q hq q.path)]
     exact (good q hq v (addr q hq)).2 (outs q hq)
 
 end Row

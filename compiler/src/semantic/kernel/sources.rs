@@ -27,7 +27,7 @@ pub(crate) mod measures;
 pub(crate) mod obligations;
 pub(crate) mod operations;
 pub(crate) mod payloads;
-mod respell;
+mod range_text;
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +43,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrTerminator,
     IrValueId,
 };
-use crate::semantic::analysis_form::AnalysisInputs;
+use crate::semantic::analysis_form::{AnalysisInputs, Taken};
 use crate::semantic::RelationPlace;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
@@ -53,7 +53,7 @@ use super::derive::{Outcome, Shortcuts, add};
 use super::invariant;
 use super::state::Types;
 use derivation::{Derivation, One};
-use obligations::{DraftKind, ObligationKey, RecordKind};
+use obligations::{DraftKind, ExitRecords, ObligationKey, RecordKind};
 use operations::{IntegerStep, Mode};
 use payloads::{Origin, Payload};
 
@@ -76,6 +76,22 @@ pub(crate) enum Claim {
     /// One instance of a range clause at written values, as a named
     /// certificate step states it [PRF-2].
     Instance(Instance),
+}
+
+impl Claim {
+    /// The values the claim names; none for a range clause and a selection,
+    /// whose reads name none yet.
+    pub(crate) fn named(&self) -> Vec<ValueId> {
+        match self {
+            Self::Relation(relation) => {
+                let mut values = Vec::new();
+                super::state::facts::relation_keys(relation, &mut values);
+                values
+            }
+            Self::Instance(instance) => instance.named(),
+            Self::Clause { .. } | Self::Defined(_) => Vec::new(),
+        }
+    }
 }
 
 /// One goal the derivation judges [DER-1]: the claim, where every fact of
@@ -112,7 +128,8 @@ pub(crate) struct Answer {
     pub(crate) order: usize,
 }
 
-/// A postcondition record's answer at one exit [REL-6].
+/// The answer at one exit of a postcondition's record or of the record of a
+/// subscript it reads [REL-6].
 #[derive(Clone, Debug)]
 pub(crate) enum ExitAnswer {
     Judged { point: Point, answer: Box<Answer> },
@@ -183,8 +200,10 @@ pub(crate) enum Unsupported {
 }
 
 /// A goal the walk formed with no checker record, where it is posed and how
-/// the derivation answered it. It decides no verdict: the corpus audit and
-/// the report of goals proved in a contradictory state read it.
+/// the derivation answered it. A goal of a clause without a record, a range
+/// clause or one the active formation stops at, decides its function's
+/// verdict as a record's answer does; the corpus audit and the report of
+/// goals proved in a contradictory state read the others.
 #[derive(Clone, Debug)]
 #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the sources' tests read where a draft goal is posed and its answer"))]
 pub(crate) struct Drafted {
@@ -194,6 +213,20 @@ pub(crate) struct Drafted {
     /// a goal of any other kind.
     pub(crate) carried: Option<CarriedAt>,
     pub(crate) answer: Answer,
+    /// What owes the goal of a clause without a record, which its rejection
+    /// names [REL-6].
+    pub(crate) owed: Option<OwedBy>,
+}
+
+/// What owes the goal of a clause without a record.
+#[derive(Clone, Debug)]
+pub(crate) struct OwedBy {
+    /// The construct that owes it, or the subscript whose bound it is.
+    pub(crate) site: NodePath,
+    /// The node the clause is formed from.
+    pub(crate) clause: NodePath,
+    /// The statement of the exit a postcondition's goal is owed at.
+    pub(crate) exit: Option<NodePath>,
 }
 
 /// The identity of a carried invariant's goal [DIAG-2]: its key, and for one
@@ -236,10 +269,20 @@ pub(crate) struct Sources {
     /// postcondition no exit selects, where the entry state is not
     /// contradictory: condition 7 of [REL-5] fails for each.
     pub(crate) unselected: Vec<u32>,
+    /// The clause of each postcondition without a record no exit selects,
+    /// where the entry state is not contradictory, for which condition 7
+    /// fails too.
+    pub(crate) unselected_clauses: Vec<NodePath>,
+    /// Whether the function owes or takes a type invariant written as a
+    /// range clause [INV-2].
+    pub(crate) range_invariant: bool,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
     pub(crate) unformed: Vec<Unsupported>,
+    /// Each obligation with no record that the walk of an iteration judged
+    /// alone could not form or judge: the point it is owed at, and why.
+    pub(crate) unjudged: Vec<(Point, Unsupported)>,
     /// Each local invariant's certificate the walk judged, in the order it
     /// judged them: a record answered as not proved whose certificate is
     /// rejected has its rejection here.
@@ -318,28 +361,37 @@ pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
     pub(crate) contracts: &'c ContractTable,
     pub(crate) names: &'c Names,
+    /// What a contract restated into a function may not take. A walk whose
+    /// rejections reach no one has none, and offers no restatement.
+    pub(crate) taken: Option<&'c (dyn Fn(FunctionId) -> Taken + Sync)>,
     pub(crate) vacuity: Vacuity,
-    /// The loop two of whose iterations are judged alone [PAR-3].
+    /// The loops an iteration of each of which is judged alone [PAR-1].
     pub(crate) alone: Option<Alone>,
 }
 
-/// A counted loop whose iteration the walk judges by what it establishes
-/// itself [PAR-1]. A fact that rests on an obligation of the iteration holds
-/// only where the walk derives that obligation too, since one it does not
-/// derive may rest on the iterations before.
+/// Counted loops an iteration of each of which the walk judges by what it
+/// establishes itself [PAR-1]. A fact that rests on an obligation of the
+/// iteration holds only where the walk derives that obligation too, since one
+/// it does not derive may rest on the iterations before.
 pub(crate) struct Alone {
-    /// The loop's header, whose own invariants rest on the iterations before
-    /// [PAR-2] and are no facts.
-    pub(crate) header: IrBlockId,
-    /// The invariants of loops inside it that an earlier walk did not derive
-    /// at a next-header input, by the node each is written at: no facts.
+    /// The loops' headers, whose own invariants rest on the iterations before
+    /// [PAR-2] and are no facts of their bodies.
+    pub(crate) headers: Vec<IrBlockId>,
+    /// The invariants of other loops inside them that an earlier walk did not
+    /// derive at a next-header input, by the node each is written at: no
+    /// facts.
     pub(crate) withheld: Vec<NodePath>,
+    /// The headers' own invariants that hold once their loop has ended, when
+    /// every iteration of it has completed.
+    pub(crate) kept_after: Vec<NodePath>,
 }
 
 impl Context<'_> {
     /// Whether `block` belongs to an iteration judged alone.
     pub(crate) fn judged_alone(&self, state: &State<'_>, block: IrBlockId) -> bool {
-        self.alone.as_ref().is_some_and(|alone| state.dominates(alone.header, block))
+        self.alone
+            .as_ref()
+            .is_some_and(|alone| alone.headers.iter().any(|header| state.dominates(*header, block)))
     }
 }
 
@@ -355,9 +407,6 @@ pub(crate) enum Vacuity {
     Unasked,
 }
 
-/// The interval of each operand of a checked row, `None` where it has none.
-pub(crate) type Hulls = Vec<Option<(i128, i128)>>;
-
 /// The fact sources of one function, judged under `derivation`.
 pub(crate) fn form(
     state: &mut State<'_>,
@@ -365,17 +414,6 @@ pub(crate) fn form(
     context: &Context<'_>,
 ) -> Result<Sources, StateFailure> {
     Walk::new(state, context)?.run(state, derivation)
-}
-
-#[cfg(test)]
-pub(crate) fn form_for_wait_restoration(
-    state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
-    context: &Context<'_>,
-) -> Result<Sources, StateFailure> {
-    let mut walk = Walk::new(state, context)?;
-    walk.atomic_guard_facts = true;
-    walk.run(state, derivation)
 }
 
 /// The fact sources of one function over its state, judged by the one
@@ -415,6 +453,7 @@ pub(crate) fn judged<'f>(
         function,
         contracts: inputs.contracts,
         names: &names,
+        taken: Some(inputs.names.taken),
         vacuity,
         alone: None,
     };
@@ -475,19 +514,13 @@ pub(crate) struct Walk<'c> {
     /// The place steps a record has claimed: block, instruction, step and
     /// conjunct.
     pub(crate) claimed: HashSet<(usize, usize, usize, u8)>,
-    /// How many exits owe each postcondition record.
-    exits: HashMap<u32, usize>,
+    /// The records the function's reachable exits answer.
+    exits: ExitRecords,
     /// Why a record of this block's kinds stopped.
     stops: HashMap<u32, Unsupported>,
     /// Where each value a read or an operation gave comes from, in walk
     /// order.
     pub(crate) origins: HashMap<ValueId, Vec<Origin>>,
-    /// The operands' intervals of each checked row's result, read in the
-    /// state before its step [OP-17], whose `Ok` edge reads them; the hull
-    /// of each step's where several steps give the one value. A step whose
-    /// row publishes nothing gives none, and `None` is a value only such
-    /// steps give.
-    pub(crate) checked: HashMap<ValueId, Option<Hulls>>,
     /// The source spelling of a value no read of the body gave, at the one
     /// point where the construct that names it is judged: the length of a
     /// subscripted place, spelled from the subscript's read [OP-4].
@@ -498,10 +531,10 @@ pub(crate) struct Walk<'c> {
     /// The carried invariants a record answered at a site: the site's block
     /// and index, and which of the site's obligations each is.
     pub(crate) carried: HashSet<(usize, usize, invariant::identity::CarriedIdentity)>,
+    /// The node of each postcondition without a record some exit selects.
+    pub(crate) selected_clauses: HashSet<NodePath>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
-    #[cfg(test)]
-    atomic_guard_facts: bool,
 }
 
 impl<'c> Walk<'c> {
@@ -515,28 +548,14 @@ impl<'c> Walk<'c> {
     fn new(state: &mut State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
         state.note_sources();
         let function = context.function;
-        // A record owes an answer at each reachable exit, the exits the walk
-        // visits.
-        let mut exits: HashMap<u32, usize> = HashMap::new();
-        for (index, block) in state.form().blocks.iter().enumerate() {
-            let id = IrBlockId::from_index(index).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
-            if !state.reachable(id) {
-                continue;
-            }
-            for instruction in &block.instructions {
-                if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { record, .. })) =
-                    instruction
-                {
-                    *exits.entry(*record).or_default() += 1;
-                }
-            }
-        }
         let answers = function
             .obligations
             .iter()
             .map(|record| match obligations::kind(function, record) {
                 RecordKind::Other => Slot::Other,
-                RecordKind::Postcondition | RecordKind::CarriedPostcondition => Slot::Exits(Vec::new()),
+                RecordKind::Postcondition
+                | RecordKind::CarriedPostcondition
+                | RecordKind::RelationBounds(RelationPlace::Postcondition) => Slot::Exits(Vec::new()),
                 _ => Slot::Unanswered,
             })
             .collect();
@@ -550,16 +569,14 @@ impl<'c> Walk<'c> {
             guards: HashMap::new(),
             judged: 0,
             claimed: HashSet::new(),
-            exits,
+            exits: ExitRecords::of(state, function)?,
             stops: HashMap::new(),
             origins: HashMap::new(),
-            checked: HashMap::new(),
             spelled: HashMap::new(),
             named: HashMap::new(),
             carried: HashSet::new(),
+            selected_clauses: HashSet::new(),
             batches: HashMap::new(),
-            #[cfg(test)]
-            atomic_guard_facts: false,
         })
     }
 
@@ -569,17 +586,26 @@ impl<'c> Walk<'c> {
             return Ok(());
         };
         let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+        // Every fact of the block's inputs is published by now, and no value
+        // after the join has been asked for: the arms the join leaves out
+        // decide which values it keeps [STATE-4].
+        state.enter(block)?;
         // The carried requirements hold after the written ones, which the
         // walk adds as it reaches their instructions.
-        let entry = (state.order().first() == Some(&block)).then(|| invariant::boundary::entry_index(ir));
+        let first = state.order().first() == Some(&block);
+        let entry = first.then(|| invariant::boundary::entry_index(ir));
+        let requirements = if first { contracts::unrecorded_requirements(self, state, ir) } else { Vec::new() };
+        let mut requirements = requirements.into_iter().peekable();
         if let Some(inputs) = form.analysis.loops.get(&id.0) {
             loops::header(state, derivation, block)?;
             invariant::header::base(self, state, derivation, id, inputs)?;
         }
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
+            while let Some((_, contract)) = requirements.next_if(|(from, _)| *from == index) {
+                contracts::unrecorded_requirement(self, state, derivation, point, contract)?;
+            }
             if entry == Some(index) {
-                contracts::range_requirements(self, state, point);
                 invariant::boundary::entry(self, state, point)?;
             }
             match instruction {
@@ -595,13 +621,16 @@ impl<'c> Walk<'c> {
             }
         }
         let end = Point::at(block, ir.instructions.len())?;
+        for (_, contract) in requirements {
+            contracts::unrecorded_requirement(self, state, derivation, end, contract)?;
+        }
         if entry == Some(ir.instructions.len()) {
-            contracts::range_requirements(self, state, end);
             invariant::boundary::entry(self, state, end)?;
         }
-        branches::terminator(self, state, end, &ir.terminator)?;
+        branches::terminator(state, end, &ir.terminator)?;
         invariant::header::next(self, state, derivation, id)?;
         if let IrTerminator::Return { value, .. } = &ir.terminator {
+            contracts::unrecorded_exits(self, state, derivation, end, *value)?;
             invariant::boundary::exit(self, state, derivation, end, *value)?;
         }
         Ok(())
@@ -654,17 +683,13 @@ impl<'c> Walk<'c> {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
             }
             IrAnalysisInstruction::Hold { new_content, target, .. } => {
-                invariant::boundary::hold(self, state, *new_content, *target)?;
-                #[cfg(test)]
-                if self.atomic_guard_facts {
-                    let after = Point { index: point.index + 1, ..point };
-                    let facts = invariant::boundary::held_entry_facts(self, state, after, *new_content)?;
-                    Self::publish(state, after, facts);
-                }
+                let after = Point { index: point.index + 1, ..point };
+                let facts = invariant::boundary::hold(self, state, after, *new_content, *target)?;
+                Self::publish(state, after, facts);
                 Ok(())
             }
-            #[cfg(test)]
-            IrAnalysisInstruction::Await { guard } if self.atomic_guard_facts => {
+            // [STATE-2] the block is entered only where its guard is true.
+            IrAnalysisInstruction::Await { guard } => {
                 let value = state.class(*guard)?;
                 let facts = super::truth::facts(state, value, true)?;
                 let after = Point { index: point.index + 1, ..point };
@@ -724,9 +749,13 @@ impl<'c> Walk<'c> {
         {
             // The header's batch answers it as the walk enters the header.
             Some(RecordKind::HeaderInvariant) => return Ok(()),
-            // The relation that reads the subscript answers its bound.
+            // The relation that reads the subscript answers its bound: a
+            // postcondition's at the exits, whatever its record's place in
+            // the body.
             Some(
-                RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
+                RecordKind::RelationBounds(
+                    RelationPlace::Postcondition | RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant,
+                )
                 | RecordKind::CertificateBounds,
             ) => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
@@ -830,7 +859,7 @@ impl<'c> Walk<'c> {
         drafted: obligations::Formed,
     ) -> Result<Option<Outcome>, StateFailure> {
         let Some(judged) = derivation.judge(state, point, &drafted.goal)? else {
-            self.sources.unformed.push(Unsupported::RangeClause);
+            self.open(point, Unsupported::RangeClause);
             return Ok(None);
         };
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
@@ -841,6 +870,11 @@ impl<'c> Walk<'c> {
             point,
             carried,
             answer,
+            owed: drafted.site.zip(drafted.relation).map(|(site, clause)| OwedBy {
+                site,
+                clause,
+                exit: kind.at_exit().then(|| obligations::exit_statement(state, point)).flatten().cloned(),
+            }),
         };
         if obligations::DRAFT_ONLY_KINDS.contains(&entry.kind) {
             self.sources.draft_only.push(entry);
@@ -872,7 +906,9 @@ impl<'c> Walk<'c> {
         })
     }
 
-    /// Answers a postcondition record at one exit [REL-6].
+    /// Answers at one exit a postcondition's record and the records of the
+    /// subscripts it reads there [REL-4, REL-6]. The contract says what the
+    /// exit owes, and each answer is then filed under its record.
     fn exit(
         &mut self,
         state: &mut State<'_>,
@@ -884,35 +920,73 @@ impl<'c> Walk<'c> {
         if !matches!(self.sources.answers.get(record as usize), Some(Slot::Exits(_))) {
             return Ok(());
         }
-        let answer = match contracts::exit_goal(self, state, point, record, value)? {
-            Ok(None) => ExitAnswer::NotSelected { point },
-            Ok(Some(formed)) => {
-                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
-                    self.stops.insert(record, Unsupported::RangeClause);
-                    return Ok(());
-                };
-                let payload = payloads::payload(self, state, point, &formed, &judged)?;
-                let contradictory = self.vacuous(state, derivation, point, &judged.outcome)?;
-                ExitAnswer::Judged {
-                    point,
-                    answer: Box::new(Answer {
-                        goal: formed.goal,
-                        outcome: judged.outcome,
-                        contradictory,
-                        payload,
-                        order: self.next_order(),
-                    }),
+        let function = self.context.function;
+        let reads = self.exits.reads_at(state, function, point, record).to_vec();
+        match contracts::clause_at_exit(self, state, point, record, value)? {
+            Err(unsupported) => {
+                for record in reads.into_iter().chain([record]) {
+                    self.stop(record, unsupported.clone());
                 }
             }
-            Err(unsupported) => {
-                self.stops.insert(record, unsupported);
-                return Ok(());
+            Ok(None) => {
+                for record in reads.into_iter().chain([record]) {
+                    self.file(record, ExitAnswer::NotSelected { point });
+                }
             }
-        };
+            Ok(Some(owed)) => {
+                for (node, formed) in owed.reads {
+                    let answer = self.at_exit(state, derivation, point, formed)?;
+                    let read = reads
+                        .iter()
+                        .copied()
+                        .find(|read| function.obligations.get(*read as usize).is_some_and(|entry| entry.site == node));
+                    match (read, answer) {
+                        (Some(read), Ok(answer)) => self.file(read, ExitAnswer::Judged { point, answer: Box::new(answer) }),
+                        (Some(read), Err(unsupported)) => self.stop(read, unsupported),
+                        (None, Ok(answer)) => self.sources.unrecorded.push(Drafted {
+                            kind: DraftKind::PostconditionReads,
+                            point,
+                            carried: None,
+                            answer,
+                            owed: None,
+                        }),
+                        (None, Err(unsupported)) => self.open(point, unsupported),
+                    }
+                }
+                match self.at_exit(state, derivation, point, owed.instance)? {
+                    Ok(answer) => self.file(record, ExitAnswer::Judged { point, answer: Box::new(answer) }),
+                    Err(unsupported) => self.stop(record, unsupported),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Files one exit's answer under `record`.
+    fn file(&mut self, record: u32, answer: ExitAnswer) {
         if let Some(Slot::Exits(exits)) = self.sources.answers.get_mut(record as usize) {
             exits.push(answer);
         }
-        Ok(())
+    }
+
+    /// The answer to one goal owed at the exit `point`; why it has none,
+    /// where the goal is not formed or the derivation declines it.
+    fn at_exit(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        formed: Result<obligations::Formed, Unsupported>,
+    ) -> Result<Result<Answer, Unsupported>, StateFailure> {
+        let formed = match formed {
+            Ok(formed) => formed,
+            Err(unsupported) => return Ok(Err(unsupported)),
+        };
+        let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+            return Ok(Err(Unsupported::RangeClause));
+        };
+        let payload = payloads::payload(self, state, point, &formed, &judged)?;
+        self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Ok)
     }
 
     /// Whether a goal with `outcome` at `point` is proved in a contradictory
@@ -953,6 +1027,15 @@ impl<'c> Walk<'c> {
             self.sources.unformed.push(why.clone());
         }
         self.stops.insert(record, why);
+    }
+
+    /// Lists an obligation with no record, owed at `point`, that the walk
+    /// could not form or judge for `why`.
+    pub(crate) fn open(&mut self, point: Point, why: Unsupported) {
+        if self.context.alone.is_some() {
+            self.sources.unjudged.push((point, why.clone()));
+        }
+        self.sources.unformed.push(why);
     }
 
     /// The outcomes of the records of `kind` that guard the instruction at
@@ -1015,9 +1098,8 @@ impl<'c> Walk<'c> {
             } => {
                 let (family, mode) = operations::integer_row(*operation);
                 if mode == Mode::Checked {
-                    // Its facts hold on the `Ok` edge, over the intervals
-                    // before this step.
-                    return self.note_checked(state, derivation, point, result, arguments);
+                    // Its facts hold where its result is `Ok`.
+                    return Self::publish_checked(state, derivation, point, result, arguments);
                 }
                 if mode == Mode::Defined || matches!(family, operations::Family::Compare(_)) {
                     // Their facts hold on the edges that test them.
@@ -1093,6 +1175,11 @@ impl<'c> Walk<'c> {
                 let result = state.class(result)?;
                 operations::reinterpret_facts(source, destination, operand, result, interval)
             }
+            IrOperation::NumericConversion {
+                mode: IrConversionMode::Checked,
+                value,
+                ..
+            } => return Self::publish_checked(state, derivation, point, result, std::slice::from_ref(value)),
             IrOperation::ValueEquality { .. } => {
                 // What it states is read where its truth is.
                 let result = state.class(result)?;
@@ -1127,10 +1214,9 @@ impl<'c> Walk<'c> {
         Ok(())
     }
 
-    /// Keeps the intervals of the checked row's operands `arguments` before
-    /// its step at `point`, for the `Ok` edge of its result [OP-17].
-    fn note_checked(
-        &mut self,
+    /// Publishes what the checked row at `point` gives where its result holds
+    /// `Ok`, under that condition [OP-17].
+    fn publish_checked(
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
         point: Point,
@@ -1143,21 +1229,11 @@ impl<'c> Walk<'c> {
             intervals.push(derivation.interval(state, point, operand)?);
         }
         let result = state.class(result)?;
-        let silent = Self::row_silent(state, derivation, point)?;
-        let kept = self.checked.entry(result).or_insert(None);
-        if silent {
+        if Self::row_silent(state, derivation, point)? {
             return Ok(());
         }
-        match kept {
-            Some(hulls) => {
-                for (hull, interval) in hulls.iter_mut().zip(&intervals) {
-                    *hull = hull
-                        .zip(*interval)
-                        .map(|(hull, interval)| (hull.0.min(interval.0), hull.1.max(interval.1)));
-                }
-            }
-            None => *kept = Some(intervals),
-        }
+        let facts = branches::checked_facts(state, result, &intervals)?;
+        Self::publish(state, Point { block: point.block, index: point.index + 1 }, facts);
         Ok(())
     }
 
@@ -1194,6 +1270,7 @@ impl<'c> Walk<'c> {
                 guarded: None,
                 site: None,
                 clause: None,
+                relation: None,
                 drafts: Vec::new(),
             },
         )?;
@@ -1203,8 +1280,10 @@ impl<'c> Walk<'c> {
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
         self.collect(state)?;
-        if !self.sources.unselected.is_empty() && Self::uninhabited(state, derivation)? {
+        let unselected = !self.sources.unselected.is_empty() || !self.sources.unselected_clauses.is_empty();
+        if unselected && Self::uninhabited(state, derivation)? {
             self.sources.unselected.clear();
+            self.sources.unselected_clauses.clear();
         }
         Ok(self.sources)
     }
@@ -1218,7 +1297,8 @@ impl<'c> Walk<'c> {
         let Some(block) = state.form().blocks.get(entry) else {
             return Ok(false);
         };
-        let point = Point::at(entry, invariant::boundary::entry_index(block))?;
+        let entered = payloads::entry_point(state).map_or(0, |entry| entry.index);
+        let point = Point::at(entry, invariant::boundary::entry_index(block).max(entered))?;
         derivation.contradictory(state, point)
     }
 
@@ -1226,31 +1306,16 @@ impl<'c> Walk<'c> {
     /// exit selects that condition 7 of [REL-5] asks an exit for: a routed
     /// postcondition of a type invariant [INV-2] may have none. Every return
     /// owes every postcondition, so one owed nowhere is that of a body no
-    /// return of which is reachable, and no exit selects it either.
+    /// return of which is reachable, and no exit selects it either. The
+    /// record of a subscript a postcondition reads belongs to one exit, and
+    /// is answered where that exit selects another variant or is not reached.
     fn collect(&mut self, state: &State<'_>) -> Result<(), StateFailure> {
         let function = self.context.function;
-        let vacuous = |record: u32| {
-            function
-                .obligations
-                .get(record as usize)
-                .and_then(|entry| match entry.subject {
-                    ObligationSubject::Postcondition { relation_ordinal } => {
-                        function.postconditions.get(relation_ordinal as usize)
-                    }
-                    _ => None,
-                })
-                .is_some_and(|postcondition| postcondition.selector.vacuous_when_unselected())
+        let needs_exit = |record: u32| {
+            obligations::postcondition(function, record)
+                .is_some_and(|postcondition| !postcondition.selector.vacuous_when_unselected())
         };
-        let form = state.form();
-        let origin_of = |point: Point| -> Option<&NodePath> {
-            let node = form
-                .blocks
-                .get(point.block.index())?
-                .origins
-                .get(point.index)?
-                .node;
-            form.analysis.nodes.get(node.index())
-        };
+        let statement = |exit: &ExitAnswer| obligations::exit_statement(state, exit.point()).map(NodePath::components);
         for (record, slot) in self.sources.answers.iter_mut().enumerate() {
             let record = u32::try_from(record).map_err(|_| StateFailure("too many records".to_owned()))?;
             match slot {
@@ -1259,16 +1324,12 @@ impl<'c> Walk<'c> {
                     self.sources.unanswered.push((record, why));
                 }
                 Slot::Exits(exits) => {
-                    exits.sort_by(|left, right| {
-                        origin_of(left.point())
-                            .map(NodePath::components)
-                            .cmp(&origin_of(right.point()).map(NodePath::components))
-                    });
-                    let owed = self.exits.get(&record).copied().unwrap_or(0);
-                    if exits.len() < owed {
+                    exits.sort_by(|left, right| statement(left).cmp(&statement(right)));
+                    let owed = self.exits.owed.get(&record).copied().unwrap_or(0);
+                    if exits.len() < owed || self.stops.contains_key(&record) {
                         let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
                         self.sources.unanswered.push((record, why));
-                    } else if !vacuous(record)
+                    } else if needs_exit(record)
                         && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. }))
                     {
                         self.sources.unselected.push(record);
@@ -1284,6 +1345,14 @@ impl<'c> Walk<'c> {
                 Slot::Other | Slot::One(_) | Slot::Certified => {}
             }
         }
+        self.sources.unselected_clauses = self
+            .context
+            .contracts
+            .postconditions(self.context.function.id)
+            .iter()
+            .filter(|contract| !contract.recorded() && !self.selected_clauses.contains(&contract.node))
+            .map(|contract| contract.node.clone())
+            .collect();
         Ok(())
     }
 }
