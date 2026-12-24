@@ -2059,6 +2059,7 @@ Rejection: none.
 Rejection: none.
 
 [DER-3] The basis of a relation at a point decides it when the theory step of the one derivation [DER-1] finds the relation's negation contradictory with the facts of the state at the point and the ranges of the types of the values they name, with no instance formed, no definition opened, no join probed and no case split.
+The basis also decides a relation that a fact of the state at the point states under no condition, a conjunction each of whose members it decides, and a disjunction one of whose members it decides, a negated combination being read as the combination of its members' negations.
 A branch condition is redundant by its basis [OP-5], and so is a certificate [PRF-1], so a derivation made stronger decides no further redundancy.
 Rejection: none.
 

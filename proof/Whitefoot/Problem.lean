@@ -202,20 +202,43 @@ def ways : Lit → List (List Lit)
   | .inSet e s => s.map (fun c => [.eq (e - Affine.ofConst c)])
   | l => [[l]]
 
-/-- Every literal a way of this literal, or of a way's literals in turn, can
-add, at the polarity `pol`. -/
-def clos (pol : Bool) : Lit → List Lit
-  | .band a b => (if pol then .band a b else .bor (neg a) (neg b)) :: (clos pol a ++ clos pol b)
-  | .bor a b => (if pol then .bor a b else .band (neg a) (neg b)) :: (clos pol a ++ clos pol b)
-  | .bxor a b =>
-    (if pol then .bxor a b else .bxor (neg a) b) ::
-      (clos true a ++ clos false a ++ clos true b ++ clos false b)
-  | .bnot a => (if pol then .bnot a else a) :: clos (!pol) a
-  | .excl e s =>
-    if pol then [.excl e s] else .inSet e s :: s.map (fun c => .eq (e - Affine.ofConst c))
-  | .inSet e s =>
-    if pol then .inSet e s :: s.map (fun c => .eq (e - Affine.ofConst c)) else [.excl e s]
-  | l => [if pol then l else neg l]
+/-- A bound on how often a literal's ways can be taken in turn: each literal of
+a way is smaller, and a negation is no larger. -/
+def size : Lit → Nat
+  | .band a b | .bor a b | .bxor a b => size a + size b + 1
+  | .bnot a => size a + 1
+  | .excl .. | .inSet .. => 1
+  | .le _ | .eq _ | .ne _ | .dom .. | .same .. => 0
+
+theorem size_neg (l : Lit) : l.neg.size ≤ l.size := by
+  induction l with
+  | band a b iha ihb => simp only [neg, size]; omega
+  | bor a b iha ihb => simp only [neg, size]; omega
+  | bxor a b iha _ => simp only [neg, size]; omega
+  | bnot a _ => simp only [neg, size]; omega
+  | _ => exact Nat.le_refl _
+
+/-- The literal, and every literal a way of it, or of a way's literals in
+turn, can add. -/
+def clos : Lit → List Lit
+  | .band a b => .band a b :: (clos a ++ clos b)
+  | .bor a b => .bor a b :: (clos a ++ clos b)
+  | .bxor a b => .bxor a b :: ((clos a ++ clos (neg b)) ++ (clos (neg a) ++ clos b))
+  | .bnot a => .bnot a :: clos (neg a)
+  | .inSet e s => .inSet e s :: s.map (fun c => .eq (e - Affine.ofConst c))
+  | .excl e s => [.excl e s]
+  | .le e => [.le e]
+  | .eq e => [.eq e]
+  | .ne e => [.ne e]
+  | .dom p c b => [.dom p c b]
+  | .same v p v' p' b => [.same v p v' p' b]
+termination_by l => l.size
+decreasing_by
+  all_goals simp only [size]
+  all_goals first
+    | omega
+    | (have := size_neg a; omega)
+    | (have := size_neg b; omega)
 
 /-- The atoms a literal names. -/
 def atoms : Lit → List Atom

@@ -2,12 +2,13 @@ import Whitefoot.DerivationProof.Affine
 import Whitefoot.DerivationStatements
 
 /-!
-# The proofs of DER-1 step 4 and of the basis
+# The proof of DER-1 step 4
 
 The proof of `DerDecisionSound`, that the decision closes no branch a
 valuation makes true where the theory step is sound, and of
-`DerBasisWithinDerivation`, from `DerContradictionMonotone`, that what the
-basis decides the derivation proves.
+`allClosed_of_theory`, from `DerContradictionMonotone`, that the decision
+closes a problem whose own literals the theory step finds contradictory,
+which `Basis.lean` reads.
 `research/investigations/spec-redesign/LEAN-L9.md`, "The pieces of the
 proofs", names the statements this file may take as premises.
 
@@ -22,10 +23,10 @@ first member of its set above the value, sorted or not (`Decide.gaps_cover`).
 A branch made true is never closed, so the decision closes no problem a
 valuation makes true.
 
-The basis's literals and reads are the completed problem's root literals and
-the first of its reads (`Decide.elaborate_grows`), and settling only adds
-literals (`Decide.settle_ext`), so a set the basis finds contradictory stays
-so at the root once settled, and the decision closes it at its first test.
+A problem's own literals and reads are the completed problem's root literals
+and the first of its reads (`Decide.elaborate_grows`), and settling only adds
+literals (`Decide.settle_ext`), so a contradictory set stays so at the root
+once settled, and the decision closes it at its first test.
 -/
 
 namespace Kernel.Der.Decide
@@ -750,7 +751,7 @@ theorem settle_ext_lt (c : Ctx) {base : Branch} :
 theorem settle_ext (c : Ctx) (b : Branch) : Ext b (c.settle b) :=
   settle_ext_lt c (b.measure + 1) b (by omega) ⟨[], (List.append_nil _).symm⟩
 
-/-! ## The basis within the derivation -/
+/-! ## A problem contradictory at its root -/
 
 theorem decideBranch_true_of_closed {c : Ctx} {items : List Item} {b0 : Branch}
     (h : c.closed (c.settle b0) = true) : c.decideBranch items b0 = true := by
@@ -758,15 +759,16 @@ theorem decideBranch_true_of_closed {c : Ctx} {items : List Item} {b0 : Branch}
   try dsimp only
   rw [ite_eq_left h]
 
-/-- Where contradiction is monotone, a problem the basis decides is closed
-at the root of the derivation's decision. -/
-theorem allClosed_of_basis (hM : DerContradictionMonotone) (s : Strategy) (p : Problem)
-    (hb : basis s.theory p = true) : (elaborate p .negated).allClosed s = true := by
+/-- Where contradiction is monotone, a problem whose facts and obligation's
+negation the theory step finds contradictory is closed at the root of the
+derivation's decision. -/
+theorem allClosed_of_theory (hM : DerContradictionMonotone) (s : Strategy) (p : Problem)
+    (hb : theory s.theory (St.init p .negated).1.reads
+      ((St.init p .negated).1.bounds ++ (St.init p .negated).1.lits) = true) :
+    (elaborate p .negated).allClosed s = true := by
   obtain ⟨⟨rs, hrs⟩, hlits, hbounds⟩ := elaborate_grows p .negated
   obtain ⟨xs, hxs⟩ := settle_ext ((elaborate p .negated).ctx s) (elaborate p .negated).root
-  have hb' : theory s.theory (St.init p .negated).1.reads
-      ((St.init p .negated).1.bounds ++ (St.init p .negated).1.lits) = true := hb
-  have hm := hM s.theory _ rs _ xs hb'
+  have hm := hM s.theory _ rs _ xs hb
   rw [List.append_assoc, ← hrs, ← hbounds, ← hlits] at hm
   show ((elaborate p .negated).ctx s).decideBranch (itemUniverse (elaborate p .negated).st)
     (elaborate p .negated).root = true
@@ -798,13 +800,5 @@ theorem derDecisionSound : DerDecisionSound := by
   have ht : (e.ctx s).decideBranch (itemUniverse e.st) e.root = true := hall
   rw [hf] at ht
   exact Bool.false_ne_true ht
-
-/-- DER-3, where contradiction is monotone: what the basis decides, the
-derivation proves, unless the problem is over a ceiling. -/
-theorem derBasisWithinDerivation_of_monotone :
-    DerContradictionMonotone → DerBasisWithinDerivation := by
-  intro hM s p _ hb hceil
-  have hall := Der.Decide.allClosed_of_basis hM s p hb
-  simp only [derive, hceil, hall, ite_true]
 
 end Kernel

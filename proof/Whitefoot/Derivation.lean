@@ -122,7 +122,7 @@ def St.atomCount (st : St) : Nat :=
     st.insts.flatMap (fun i => i.prem ++ [i.concl]) ++
     st.defs.flatMap (fun d => d.cases.flatMap id) ++
     st.choices.flatMap (fun c => c.cases.flatMap id)
-  let excls := dedup ((lits.flatMap (Lit.clos true)).filterMap (fun l => match l with
+  let excls := dedup ((lits.flatMap Lit.clos).filterMap (fun l => match l with
     | .excl e s => some (e, s)
     | _ => none))
   (distinctSorted all).length + excls.foldl (fun n x => n + 1 + (dedup x.2).length) 0
@@ -438,7 +438,7 @@ def Elab.ceiling (e : Elab) : Option Ceiling := ceilingOf e.atomCount e.mostInst
 /-- Every literal of facts and instances, each with every literal its ways
 can add. -/
 def implLits (ims : List Impl) : List Lit :=
-  (ims.flatMap (fun i => i.prem ++ [i.concl])).flatMap (Lit.clos true)
+  (ims.flatMap (fun i => i.prem ++ [i.concl])).flatMap Lit.clos
 
 /-- Every literal of the problem as steps 1 and 2 have completed it so far:
 the facts with no condition and the obligation's, the join bounds and type
@@ -447,7 +447,7 @@ instances, and the cases of the definitions and join choices opened, each
 with every literal its ways can add. -/
 def St.allLits (st : St) : List Lit :=
   (st.lits ++ st.bounds ++ st.defs.flatMap (fun d => d.cases.flatMap id) ++
-    st.choices.flatMap (fun c => c.cases.flatMap id)).flatMap (Lit.clos true) ++
+    st.choices.flatMap (fun c => c.cases.flatMap id)).flatMap Lit.clos ++
     implLits st.facts ++ implLits st.insts
 
 -- spec DER-1 8dcea450081a8a95
@@ -684,7 +684,7 @@ def itemUniverse (st : St) : List Item :=
   let src := st.lits ++ st.facts.map (·.concl) ++ st.insts.map (·.concl) ++
     st.defs.flatMap (fun d => d.cases.flatMap id) ++
     st.choices.flatMap (fun ch => ch.cases.flatMap id)
-  let lits := dedup (src.flatMap (Lit.clos true))
+  let lits := dedup (src.flatMap Lit.clos)
   let pairs := readPairs st.reads
   dedup (lits.filterMap itemOf ++
     pairs.flatMap (fun pr => (subDiffs pr.1 pr.2).map Item.ne) ++
@@ -783,14 +783,53 @@ def deriveCanon (p : Problem) : Outcome := derive Strategy.canon p
 
 /-! ## DER-3: the basis -/
 
+/-- Whether one question of the basis finds `m` contradictory with the state:
+`m` is the negation of a fact that holds with no condition, so that fact
+states what is asked, or the theory step finds `m` contradictory with those
+facts, the join bounds and the type ranges. -/
+def refutes (ch : TheoryChoice) (reads : List Read) (bounds facts : List Lit) (m : Lit) : Bool :=
+  facts.any (fun k => k.neg == m) || theory ch reads (bounds ++ facts ++ [m])
+
+/-- Whether `m`, a relation's negation, is contradictory by `ask` or by its
+members: a conjunction where one member is, the negation of a disjunction one
+of whose members is decided; and a disjunction where each member is, the
+negation of a conjunction each of whose members is decided. A membership is
+the disjunction of its equalities, and an exclusive disjunction, which is
+neither, is asked whole. No case is split: each member is asked on its own. -/
+def refutesParts (ask : Lit → Bool) : Lit → Bool
+  | .band a b => ask (.band a b) || (refutesParts ask a || refutesParts ask b)
+  | .bor a b => ask (.bor a b) || (refutesParts ask a && refutesParts ask b)
+  | .bnot a => ask (.bnot a) || refutesParts ask a.neg
+  | .inSet e s => ask (.inSet e s) || s.all (fun c => ask (.eq (e - Affine.ofConst c)))
+  | .bxor a b => ask (.bxor a b)
+  | .excl e s => ask (.excl e s)
+  | .le e => ask (.le e)
+  | .eq e => ask (.eq e)
+  | .ne e => ask (.ne e)
+  | .dom p c b => ask (.dom p c b)
+  | .same v p v' p' b => ask (.same v p v' p' b)
+termination_by l => l.size
+decreasing_by
+  all_goals simp only [Lit.size]
+  all_goals first
+    | omega
+    | (have := Lit.size_neg a; omega)
+
 -- spec DER-3 b67f2bc7bf4337c4
+-- spec DER-3 0021ce12063df7de
 /-- The basis decides an obligation when the theory step finds its negation
 contradictory with the facts of the state that hold with no condition, the
-join bounds and the type ranges: no instance formed, no definition opened,
-no join probed and no case split. -/
+join bounds and the type ranges, when one of those facts states it, or when
+its members decide it: no instance formed, no definition opened, no join
+probed and no case split. -/
 def basis (ch : TheoryChoice) (p : Problem) : Bool :=
-  let (st, _) := St.init p .negated
-  theory ch st.reads (st.bounds ++ st.lits)
+  match p.goal with
+  | .rel l =>
+    refutesParts (refutes ch (St.init p .absent).1.reads (St.init p .absent).1.bounds
+      (St.init p .absent).1.lits) l.neg
+  | .clause _ =>
+    theory ch (St.init p .negated).1.reads
+      ((St.init p .negated).1.bounds ++ (St.init p .negated).1.lits)
 
 -- spec DER-3 f4c8c5a8315dfd13
 /-- A branch condition [OP-5] and a certificate [PRF-1] are redundant when

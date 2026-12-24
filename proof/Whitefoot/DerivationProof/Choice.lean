@@ -41,7 +41,8 @@ The route, in the sections below:
   took or a case `L`'s solutions decide (`pick`), so neither strategy closes
   every branch unless the other does (`allClosed_imp`). A pair of reads open
   at a branch is open at the root (`pair_open_root`), so its cases name only
-  near values, and the disequalities of `L`'s literals are items (`NO`).
+  near values, and the combinations, exclusions and disequalities of `L`'s
+  literals are items (`NO`).
 -/
 
 namespace Kernel.Der.Order
@@ -1349,139 +1350,109 @@ theorem decide_false_of {c : Ctx} {items : List Item} {b0 : Branch}
 
 /-! ## The items of the problem -/
 
-/-- Every `ne` literal a literal can reach through its ways and negations, at
-the polarity `pol`, is an item of `U`. -/
-def NO (U : List Item) : Lit → Bool → Prop
-  | .ne e, pol => pol = true → Item.ne e ∈ U
-  | .eq e, pol => pol = false → Item.ne e ∈ U
-  | .band a b, pol => NO U a pol ∧ NO U b pol
-  | .bor a b, pol => NO U a pol ∧ NO U b pol
-  | .bxor a b, _ => NO U a true ∧ NO U a false ∧ NO U b true ∧ NO U b false
-  | .bnot a, pol => NO U a (!pol)
-  | .le _, _ => True
-  | .excl _ _, _ => True
-  | .inSet _ _, _ => True
-  | .dom _ _ _, _ => True
-  | .same _ _ _ _ _, _ => True
+/-- A literal is one of those its ways can add. -/
+theorem clos_self (l : Lit) : l ∈ l.clos := by
+  cases l <;> rw [Lit.clos] <;> exact List.mem_cons_self
 
-theorem NO_neg (U : List Item) :
-    ∀ l : Lit, (NO U l.neg true ↔ NO U l false) ∧ (NO U l.neg false ↔ NO U l true)
-  | .le _ => by simp [Lit.neg, NO]
-  | .eq _ => by simp [Lit.neg, NO]
-  | .ne _ => by simp [Lit.neg, NO]
-  | .excl _ _ => by simp [Lit.neg, NO]
-  | .inSet _ _ => by simp [Lit.neg, NO]
-  | .dom _ _ _ => by simp [Lit.neg, NO]
-  | .same _ _ _ _ _ => by simp [Lit.neg, NO]
-  | .band a b => by
-    obtain ⟨ha1, ha2⟩ := NO_neg U a
-    obtain ⟨hb1, hb2⟩ := NO_neg U b
-    simp [Lit.neg, NO, ha1, ha2, hb1, hb2]
-  | .bor a b => by
-    obtain ⟨ha1, ha2⟩ := NO_neg U a
-    obtain ⟨hb1, hb2⟩ := NO_neg U b
-    simp [Lit.neg, NO, ha1, ha2, hb1, hb2]
-  | .bxor a b => by
-    obtain ⟨ha1, ha2⟩ := NO_neg U a
-    simp only [Lit.neg, NO, ha1, ha2]
-    constructor <;> constructor <;> rintro ⟨h1, h2, h3, h4⟩ <;> exact ⟨h2, h1, h3, h4⟩
-  | .bnot a => by
-    simp [Lit.neg, NO]
-
-/-- A way of a literal whose reachable `ne` literals are items has only such
-literals. -/
-theorem NO_ways {U : List Item} : ∀ (l : Lit), NO U l true → ∀ w ∈ Lit.ways l, ∀ m ∈ w, NO U m true
-  | .band a b, h, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_singleton] at hw
+/-- What the ways of a literal of a way can add, the ways of the whole can. -/
+theorem clos_ways (l : Lit) : ∀ w ∈ Lit.ways l, ∀ m ∈ w, ∀ x ∈ m.clos, x ∈ l.clos := by
+  have single : ∀ w ∈ [[l]], ∀ m ∈ w, ∀ x ∈ m.clos, x ∈ l.clos := by
+    intro w hw m hm x hx
+    rw [List.mem_singleton] at hw
     subst hw
+    rw [List.mem_singleton] at hm
+    subst hm
+    exact hx
+  cases l with
+  | le e => exact single
+  | eq e => exact single
+  | ne e => exact single
+  | excl e s => exact single
+  | dom p c b => exact single
+  | same v p v' p' b => exact single
+  | band a b =>
+    intro w hw m hm x hx
+    have hw' : w ∈ [[a, b]] := hw
+    rw [List.mem_singleton] at hw'
+    subst hw'
+    rw [Lit.clos]
     simp only [List.mem_cons, List.mem_nil_iff, or_false] at hm
     rcases hm with rfl | rfl
-    · exact h.1
-    · exact h.2
-  | .bor a b, h, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_cons, List.mem_nil_iff, or_false] at hw
-    rcases hw with rfl | rfl
-    · rw [List.mem_singleton] at hm; subst hm; exact h.1
-    · rw [List.mem_singleton] at hm; subst hm; exact h.2
-  | .bxor a b, h, w, hw, m, hm => by
-    obtain ⟨h1, h2, h3, h4⟩ := h
-    simp only [Lit.ways, List.mem_cons, List.mem_nil_iff, or_false] at hw
-    rcases hw with rfl | rfl
+    · exact List.mem_cons_of_mem _ (List.mem_append_left _ hx)
+    · exact List.mem_cons_of_mem _ (List.mem_append_right _ hx)
+  | bor a b =>
+    intro w hw m hm x hx
+    have hw' : w ∈ [[a], [b]] := hw
+    rw [Lit.clos]
+    simp only [List.mem_cons, List.mem_nil_iff, or_false] at hw'
+    rcases hw' with rfl | rfl
+    · rw [List.mem_singleton] at hm
+      subst hm
+      exact List.mem_cons_of_mem _ (List.mem_append_left _ hx)
+    · rw [List.mem_singleton] at hm
+      subst hm
+      exact List.mem_cons_of_mem _ (List.mem_append_right _ hx)
+  | bxor a b =>
+    intro w hw m hm x hx
+    have hw' : w ∈ [[a, Lit.neg b], [Lit.neg a, b]] := hw
+    rw [Lit.clos]
+    simp only [List.mem_cons, List.mem_nil_iff, or_false] at hw'
+    rcases hw' with rfl | rfl
     · simp only [List.mem_cons, List.mem_nil_iff, or_false] at hm
       rcases hm with rfl | rfl
-      · exact h1
-      · exact (NO_neg U b).1.2 h4
+      · exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ hx))
+      · exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _ hx))
     · simp only [List.mem_cons, List.mem_nil_iff, or_false] at hm
       rcases hm with rfl | rfl
-      · exact (NO_neg U a).1.2 h2
-      · exact h3
-  | .bnot a, h, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_singleton] at hw
-    subst hw
+      · exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_left _ hx))
+      · exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_right _ hx))
+  | bnot a =>
+    intro w hw m hm x hx
+    have hw' : w ∈ [[Lit.neg a]] := hw
+    rw [List.mem_singleton] at hw'
+    subst hw'
     rw [List.mem_singleton] at hm
     subst hm
-    exact (NO_neg U a).1.2 h
-  | .inSet e s, _, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_map] at hw
-    obtain ⟨k, _, rfl⟩ := hw
+    rw [Lit.clos]
+    exact List.mem_cons_of_mem _ hx
+  | inSet e s =>
+    intro w hw m hm x hx
+    have hw' : w ∈ s.map (fun c => [Lit.eq (e - Affine.ofConst c)]) := hw
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hw'
     rw [List.mem_singleton] at hm
     subst hm
-    simp [NO]
-  | .le e, h, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
-    rw [List.mem_singleton] at hm; subst hm; exact h
-  | .eq e, h, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
-    rw [List.mem_singleton] at hm; subst hm; exact h
-  | .ne e, h, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
-    rw [List.mem_singleton] at hm; subst hm; exact h
-  | .excl e s, h, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
-    rw [List.mem_singleton] at hm; subst hm; exact h
-  | .dom p cs pos, h, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
-    rw [List.mem_singleton] at hm; subst hm; exact h
-  | .same v q v' q' pos, h, w, hw, m, hm => by
-    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
-    rw [List.mem_singleton] at hm; subst hm; exact h
+    rw [Lit.clos, List.mem_singleton] at hx
+    subst hx
+    rw [Lit.clos]
+    exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨k, hk, rfl⟩)
 
-/-- A literal every `ne` literal of whose closure at `pol` is an item reaches
-only items. -/
-theorem NO_clos {U : List Item} :
-    ∀ (x : Lit) (pol : Bool), (∀ e, Lit.ne e ∈ Lit.clos pol x → Item.ne e ∈ U) → NO U x pol
-  | .le _, _, _ => by simp [NO]
-  | .eq e, pol, h => by
-    intro hp
-    subst hp
-    exact h e (by simp [Lit.clos, Lit.neg])
-  | .ne e, pol, h => by
-    intro hp
-    subst hp
-    exact h e (by simp [Lit.clos])
-  | .excl _ _, _, _ => by simp [NO]
-  | .inSet _ _, _, _ => by simp [NO]
-  | .dom _ _ _, _, _ => by simp [NO]
-  | .same _ _ _ _ _, _, _ => by simp [NO]
-  | .band a b, pol, h =>
-    ⟨NO_clos a pol (fun e he => h e (by
-        simp only [Lit.clos]; exact List.mem_cons_of_mem _ (List.mem_append_left _ he))),
-      NO_clos b pol (fun e he => h e (by
-        simp only [Lit.clos]; exact List.mem_cons_of_mem _ (List.mem_append_right _ he)))⟩
-  | .bor a b, pol, h =>
-    ⟨NO_clos a pol (fun e he => h e (by
-        simp only [Lit.clos]; exact List.mem_cons_of_mem _ (List.mem_append_left _ he))),
-      NO_clos b pol (fun e he => h e (by
-        simp only [Lit.clos]; exact List.mem_cons_of_mem _ (List.mem_append_right _ he)))⟩
-  | .bxor a b, pol, h => by
-    have hm : ∀ e, Lit.ne e ∈ Lit.clos true a ++ Lit.clos false a ++ Lit.clos true b ++
-        Lit.clos false b → Item.ne e ∈ U := fun e he => h e (by
-      simp only [Lit.clos]; exact List.mem_cons_of_mem _ he)
-    refine ⟨NO_clos a true (fun e he => hm e ?_), NO_clos a false (fun e he => hm e ?_),
-      NO_clos b true (fun e he => hm e ?_), NO_clos b false (fun e he => hm e ?_)⟩ <;>
-      simp only [List.mem_append] <;> simp [he]
-  | .bnot a, pol, h =>
-    NO_clos a (!pol) (fun e he => h e (by simp only [Lit.clos]; exact List.mem_cons_of_mem _ he))
+/-- Every combination, exclusion and disequality among the literals a literal's
+ways can add is an item of `U`. -/
+def NO (U : List Item) (l : Lit) : Prop := ∀ m ∈ l.clos, ∀ it, itemOf m = some it → it ∈ U
+
+theorem NO_le {U : List Item} (e : Affine) : NO U (.le e) := by
+  intro m hm it h
+  rw [Lit.clos, List.mem_singleton] at hm
+  subst hm
+  simp [itemOf, Lit.isComb] at h
+
+theorem NO_eq {U : List Item} (e : Affine) : NO U (.eq e) := by
+  intro m hm it h
+  rw [Lit.clos, List.mem_singleton] at hm
+  subst hm
+  simp [itemOf, Lit.isComb] at h
+
+theorem NO_ne {U : List Item} {e : Affine} (he : Item.ne e ∈ U) : NO U (.ne e) := by
+  intro m hm it h
+  rw [Lit.clos, List.mem_singleton] at hm
+  subst hm
+  have h1 : some (Item.ne e) = some it := h
+  exact Option.some.inj h1 ▸ he
+
+/-- A way of a literal whose reachable items are in `U` has only such
+literals. -/
+theorem NO_ways {U : List Item} (l : Lit) (h : NO U l) : ∀ w ∈ Lit.ways l, ∀ m ∈ w, NO U m :=
+  fun w hw m hm x hx => h x (clos_ways l w hw m hm x hx)
 
 /-- The literals the items of a completed problem are drawn from. -/
 def srcLits (st : St) : List Lit :=
@@ -1491,7 +1462,7 @@ def srcLits (st : St) : List Lit :=
 
 theorem mem_universe (st : St) (it : Item) :
     it ∈ itemUniverse st ↔
-      (∃ l ∈ dedup ((srcLits st).flatMap (Lit.clos true)), itemOf l = some it) ∨
+      (∃ l ∈ dedup ((srcLits st).flatMap Lit.clos), itemOf l = some it) ∨
       (∃ pr ∈ readPairs st.reads, ∃ d ∈ subDiffs pr.1 pr.2, it = Item.ne d) ∨
       (∃ d ∈ st.defs, it = Item.defn d.atom) ∨
       (∃ pr ∈ readPairs st.reads, it = Item.pair pr.1 pr.2) := by
@@ -1519,13 +1490,11 @@ theorem itemOf_pair {l : Lit} {r r' : Read} : itemOf l ≠ some (Item.pair r r')
   · simp
   · split <;> simp
 
-theorem src_NO (st : St) : ∀ x ∈ srcLits st, NO (itemUniverse st) x true := by
-  intro x hx
-  apply NO_clos
-  intro e he
-  refine (mem_universe st _).2 (Or.inl ⟨Lit.ne e, ?_, itemOf_ne e⟩)
+theorem src_NO (st : St) : ∀ x ∈ srcLits st, NO (itemUniverse st) x := by
+  intro x hx m hm it h
+  refine (mem_universe st it).2 (Or.inl ⟨m, ?_, h⟩)
   rw [FM.mem_dedup]
-  exact List.mem_flatMap.2 ⟨x, hx, he⟩
+  exact List.mem_flatMap.2 ⟨x, hx, hm⟩
 
 theorem pair_of_universe {st : St} {r r' : Read} (h : Item.pair r r' ∈ itemUniverse st) :
     (r, r') ∈ readPairs st.reads := by
@@ -2363,7 +2332,7 @@ theorem src_defn {st : St} {d : Def} (hd : d ∈ st.defs) {cs : List Lit} (hcs :
 /-- Every literal settling can add to a branch of the completed problem's
 root reaches only disequalities that are items. -/
 theorem root_NO (st : St) :
-    RootGood (fun l => NO (itemUniverse st) l true) ⟨st.lits, st.choices, st.facts ++ st.insts⟩ :=
+    RootGood (fun l => NO (itemUniverse st) l) ⟨st.lits, st.choices, st.facts ++ st.insts⟩ :=
   ⟨fun _ hch _ hcs l hl => src_NO st l (src_choice hch hcs hl),
     fun _ hi => src_NO st _ (src_concl hi)⟩
 
@@ -2371,17 +2340,17 @@ theorem root_NO (st : St) :
 only items reaches only items. -/
 theorem items_NO {c : Ctx} {st : St} (hdefs : c.defs = st.defs) {R : Branch} :
     ∀ (b : Branch) (sol : Sol) (it : Item), it ∈ itemUniverse st →
-      TB c (fun l => NO (itemUniverse st) l true) R b → c.isOpen b sol it = true →
-      ∀ cs ∈ c.itemCases sol it, ∀ l ∈ cs, NO (itemUniverse st) l true
+      TB c (fun l => NO (itemUniverse st) l) R b → c.isOpen b sol it = true →
+      ∀ cs ∈ c.itemCases sol it, ∀ l ∈ cs, NO (itemUniverse st) l
   | b, _, .comb l, _, ht, hopen, cs, hcs, m, hm => by
     have h1 : b.lits.contains l = true := hopen
     exact NO_ways l (ht.good l (List.contains_iff_mem.1 h1)) cs hcs m hm
   | _, _, .excl e s, _, _, _, cs, hcs, m, hm => by
-    obtain ⟨k, rfl | rfl⟩ := gap_lits e s cs hcs m hm <;> trivial
+    obtain ⟨k, rfl | rfl⟩ := gap_lits e s cs hcs m hm <;> exact NO_le _
   | _, _, .ne e, _, _, _, cs, hcs, m, hm => by
     have h1 : cs ∈ [[Lit.le (e + 1)], [Lit.le (1 - e)]] := hcs
     simp only [List.mem_cons, List.mem_nil_iff, or_false] at h1
-    rcases h1 with rfl | rfl <;> (rw [List.mem_singleton] at hm; subst hm; trivial)
+    rcases h1 with rfl | rfl <;> (rw [List.mem_singleton] at hm; subst hm; exact NO_le _)
   | _, _, .defn a, _, _, _, cs, hcs, m, hm => by
     obtain ⟨d, hf, hcs'⟩ := itemCases_defn hcs
     have hd : d ∈ st.defs := by rw [← hdefs]; exact List.mem_of_find?_eq_some hf
@@ -2392,18 +2361,16 @@ theorem items_NO {c : Ctx} {st : St} (hdefs : c.defs = st.defs) {R : Branch} :
       hcs
     rcases List.mem_cons.1 h1 with rfl | h2
     · obtain ⟨d, _, rfl⟩ := List.mem_map.1 hm
-      intro h
-      cases h
+      exact NO_eq d
     · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 h2
       rw [List.mem_singleton] at hm
       subst hm
-      intro _
-      exact ne_of_pair hpr (mem_pairDiffs.1 hd).1
+      exact NO_ne (ne_of_pair hpr (mem_pairDiffs.1 hd).1)
 
 /-- An open leaf of one strategy's tree: settled, not closed, its literals
 reaching only items, and each item closed at it or split on its way. -/
 structure Leaf (c : Ctx) (U : List Item) (R L : Branch) (solL : Sol) : Prop where
-  base : Base c (fun l => NO U l true) R L solL
+  base : Base c (fun l => NO U l) R L solL
   items : ∀ x ∈ U, c.isOpen L solL x = false ∨ Split c L x
 
 /-! ## The walk -/
@@ -2607,7 +2574,8 @@ theorem pick_ne {c c' : Ctx} {U : List Item} {R L : Branch} {solL : Sol} (hL : L
         have hopenL : c.isOpen L solL (.ne e') = true := by
           show (L.lits.contains (Lit.ne e') && !(solL.apply e').isConst) = true
           rw [List.contains_iff_mem.2 hl, hk'] <;> rfl
-        have hU' : Item.ne e' ∈ U := hL.base.tracks.good _ hl rfl
+        have hU' : Item.ne e' ∈ U :=
+          hL.base.tracks.good _ hl _ (clos_self _) _ (itemOf_ne e')
         rcases hL.items _ hU' with hcl2 | ⟨_, _, cs', _, _, hcs', hcsL'⟩
         · rw [hopenL] at hcl2
           cases hcl2
@@ -2815,8 +2783,8 @@ other does. -/
 theorem allClosed_imp (H : Prem) (e : Elab) (s s' : Strategy) (h : e.allClosed s = false) :
     e.allClosed s' = false := by
   have hA := ctx_alike H e s s'
-  have hR : RootGood (fun l => NO (itemUniverse e.st) l true) e.root := root_NO e.st
-  have hT : TB (e.ctx s) (fun l => NO (itemUniverse e.st) l true) e.root e.root :=
+  have hR : RootGood (fun l => NO (itemUniverse e.st) l) e.root := root_NO e.st
+  have hT : TB (e.ctx s) (fun l => NO (itemUniverse e.st) l) e.root e.root :=
     tracks_root _ (fun l hl => src_NO e.st l (src_lits hl))
   have h' : (e.ctx s).decideBranch (itemUniverse e.st) e.root = false := h
   obtain ⟨L, solL, hbase, hsub, hitems⟩ := open_leaf H hR (items_NO (c := e.ctx s) (st := e.st) rfl)

@@ -5,6 +5,7 @@ import Whitefoot.DerivationProof.Elaborate
 import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
+import Whitefoot.DerivationProof.Basis
 import Whitefoot.DerivationStatements
 
 /-!
@@ -96,7 +97,8 @@ theorem derChoiceFree : DerChoiceFree :=
 /-- DER-3: what the basis decides, the derivation proves, unless the problem is
 over a ceiling. -/
 theorem derBasisWithinDerivation : DerBasisWithinDerivation :=
-  derBasisWithinDerivation_of_monotone derContradictionMonotone
+  derBasisWithinDerivation_of ⟨derTheorySetMonotone, derSolvedSetMonotone, derInertLiterals⟩
+    derContradictionMonotone
 
 /-- DER-1, the outcome: an obligation proved holds, and one refuted fails, for
 every valuation that makes the state true. -/
@@ -132,17 +134,35 @@ theorem derBasisSound : DerBasisSound := by
   obtain ⟨J, hG, _⟩ := Elaborate.elaborate_ext (u := .negated) hW hM hg
   obtain ⟨⟨rs, hrs⟩, hlits, hbounds⟩ := Decide.elaborate_grows p .negated
   obtain ⟨hreads, hl, _⟩ := hG.holds
-  have hb' : theory ch (St.init p .negated).1.reads
-      ((St.init p .negated).1.bounds ++ (St.init p .negated).1.lits) = true := hb
-  refine derTheorySound ch _ _ J hb' ?_ ?_
-  · intro r hr
-    exact hreads r (by rw [hrs]; exact List.mem_append_left _ hr)
-  · intro l hlm
-    have hmem : l ∈ (elaborate p .negated).st.lits ++ (elaborate p .negated).st.bounds := by
-      rw [hlits, hbounds]
-      rcases List.mem_append.1 hlm with h | h
-      · exact List.mem_append_right _ h
-      · exact List.mem_append_left _ h
-    exact hl l hmem
+  have hreads' : ReadsCoherent J (St.init p .negated).1.reads := fun r hr =>
+    hreads r (by rw [hrs]; exact List.mem_append_left _ hr)
+  have hbounds' : ∀ l ∈ (St.init p .negated).1.bounds, l.holds J := fun l h =>
+    hl l (List.mem_append_right _ (by rw [hbounds]; exact h))
+  have hlits' : ∀ l ∈ (St.init p .negated).1.lits, l.holds J := fun l h =>
+    hl l (List.mem_append_left _ (by rw [hlits]; exact h))
+  unfold basis at hb
+  split at hb
+  · rename_i l hgoal
+    obtain ⟨hr0, hb0, hl0, hneg⟩ := Basis.init_negated hgoal
+    rw [hr0] at hreads'
+    rw [hb0] at hbounds'
+    refine Basis.refutesParts_sound (I := J) (fun m hm hh => ?_) (l.neg.size + 1) l.neg
+      (Nat.lt_succ_self _) hb (hlits' _ hneg)
+    unfold refutes at hm
+    rcases Bool.or_eq_true_iff.1 hm with hany | hth
+    · obtain ⟨k, hk, hkm⟩ := List.any_eq_true.1 hany
+      have hkm' : k.neg = m := beq_iff_eq.1 hkm
+      subst hkm'
+      exact (Lit.holds_neg J k).1 hh (hlits' k (hl0 k hk))
+    · refine derTheorySound ch _ _ J hth hreads' (fun x hx => ?_)
+      rcases List.mem_append.1 hx with hx | hx
+      · rcases List.mem_append.1 hx with hx | hx
+        · exact hbounds' x hx
+        · exact hlits' x (hl0 x hx)
+      · rw [List.mem_singleton] at hx
+        subst hx
+        exact hh
+  · exact derTheorySound ch _ _ J hb hreads' (fun x hx =>
+      (List.mem_append.1 hx).elim (hbounds' x) (hlits' x))
 
 end Kernel

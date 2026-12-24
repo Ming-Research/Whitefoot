@@ -851,116 +851,83 @@ theorem neg_atoms {P : Atom → Prop} (l : Lit) : (∀ a ∈ l.atoms, P a) → �
     intro h x hx
     exact h x hx
 
-theorem clos_single {P : Atom → Prop} {l m : Lit} (pol : Bool) (h : ∀ a ∈ l.atoms, P a)
-    (hm : m ∈ [if pol then l else l.neg]) : ∀ a ∈ m.atoms, P a := by
-  rw [List.mem_singleton] at hm
-  subst hm
-  cases pol
-  · exact neg_atoms l h
-  · exact h
-
-/-- Every literal a literal's ways can add names only its atoms. -/
-theorem clos_atoms {P : Atom → Prop} (l : Lit) :
-    ∀ (pol : Bool), (∀ a ∈ l.atoms, P a) → ∀ m ∈ Lit.clos pol l, ∀ a ∈ m.atoms, P a := by
-  induction l with
-  | le e => exact fun pol h m hm => clos_single pol h hm
-  | eq e => exact fun pol h m hm => clos_single pol h hm
-  | ne e => exact fun pol h m hm => clos_single pol h hm
-  | dom q c b => exact fun pol h m hm => clos_single pol h hm
-  | same v q v' q' b => exact fun pol h m hm => clos_single pol h hm
-  | excl e s =>
-    intro pol h m hm
-    cases pol
-    · change m ∈ Lit.inSet e s :: s.map (fun c => Lit.eq (e - Affine.ofConst c)) at hm
+theorem clos_atoms_lt {P : Atom → Prop} :
+    ∀ (n : Nat) (l : Lit), l.size < n → (∀ a ∈ l.atoms, P a) →
+      ∀ m ∈ Lit.clos l, ∀ a ∈ m.atoms, P a
+  | 0, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, l, hn, h => by
+    intro m hm
+    have single : ∀ {x : Lit}, (∀ a ∈ x.atoms, P a) → m ∈ [x] → ∀ a ∈ m.atoms, P a := by
+      intro x hx hmx
+      rw [List.mem_singleton] at hmx
+      subst hmx
+      exact hx
+    cases l with
+    | le e => rw [Lit.clos] at hm; exact single h hm
+    | eq e => rw [Lit.clos] at hm; exact single h hm
+    | ne e => rw [Lit.clos] at hm; exact single h hm
+    | dom q c b => rw [Lit.clos] at hm; exact single h hm
+    | same v q v' q' b => rw [Lit.clos] at hm; exact single h hm
+    | excl e s => rw [Lit.clos] at hm; exact single h hm
+    | inSet e s =>
+      rw [Lit.clos] at hm
       rcases List.mem_cons.mp hm with hm | hm
       · subst hm
         exact h
       · obtain ⟨c, _, rfl⟩ := List.mem_map.mp hm
         exact ap_sub h (ap_ofConst c)
-    · change m ∈ [Lit.excl e s] at hm
-      rw [List.mem_singleton] at hm
-      subst hm
-      exact h
-  | inSet e s =>
-    intro pol h m hm
-    cases pol
-    · change m ∈ [Lit.excl e s] at hm
-      rw [List.mem_singleton] at hm
-      subst hm
-      exact h
-    · change m ∈ Lit.inSet e s :: s.map (fun c => Lit.eq (e - Affine.ofConst c)) at hm
+    | band l1 l2 =>
+      have h1 : ∀ a ∈ l1.atoms, P a := fun a ha => h a (List.mem_append_left _ ha)
+      have h2 : ∀ a ∈ l2.atoms, P a := fun a ha => h a (List.mem_append_right _ ha)
+      simp only [Lit.size] at hn
+      rw [Lit.clos] at hm
       rcases List.mem_cons.mp hm with hm | hm
       · subst hm
         exact h
-      · obtain ⟨c, _, rfl⟩ := List.mem_map.mp hm
-        exact ap_sub h (ap_ofConst c)
-  | band l1 l2 ih1 ih2 =>
-    intro pol h m hm
-    have h1 : ∀ a ∈ l1.atoms, P a := fun a ha => h a (List.mem_append_left _ ha)
-    have h2 : ∀ a ∈ l2.atoms, P a := fun a ha => h a (List.mem_append_right _ ha)
-    change m ∈ (if pol then Lit.band l1 l2 else Lit.bor l1.neg l2.neg) ::
-      (Lit.clos pol l1 ++ Lit.clos pol l2) at hm
-    rcases List.mem_cons.mp hm with hm | hm
-    · subst hm
-      cases pol
-      · intro a ha
-        change a ∈ l1.neg.atoms ++ l2.neg.atoms at ha
-        rcases List.mem_append.mp ha with ha | ha
-        · exact neg_atoms l1 h1 a ha
-        · exact neg_atoms l2 h2 a ha
-      · exact h
-    · rcases List.mem_append.mp hm with hm | hm
-      · exact ih1 pol h1 m hm
-      · exact ih2 pol h2 m hm
-  | bor l1 l2 ih1 ih2 =>
-    intro pol h m hm
-    have h1 : ∀ a ∈ l1.atoms, P a := fun a ha => h a (List.mem_append_left _ ha)
-    have h2 : ∀ a ∈ l2.atoms, P a := fun a ha => h a (List.mem_append_right _ ha)
-    change m ∈ (if pol then Lit.bor l1 l2 else Lit.band l1.neg l2.neg) ::
-      (Lit.clos pol l1 ++ Lit.clos pol l2) at hm
-    rcases List.mem_cons.mp hm with hm | hm
-    · subst hm
-      cases pol
-      · intro a ha
-        change a ∈ l1.neg.atoms ++ l2.neg.atoms at ha
-        rcases List.mem_append.mp ha with ha | ha
-        · exact neg_atoms l1 h1 a ha
-        · exact neg_atoms l2 h2 a ha
-      · exact h
-    · rcases List.mem_append.mp hm with hm | hm
-      · exact ih1 pol h1 m hm
-      · exact ih2 pol h2 m hm
-  | bxor l1 l2 ih1 ih2 =>
-    intro pol h m hm
-    have h1 : ∀ a ∈ l1.atoms, P a := fun a ha => h a (List.mem_append_left _ ha)
-    have h2 : ∀ a ∈ l2.atoms, P a := fun a ha => h a (List.mem_append_right _ ha)
-    change m ∈ (if pol then Lit.bxor l1 l2 else Lit.bxor l1.neg l2) ::
-      (Lit.clos true l1 ++ Lit.clos false l1 ++ Lit.clos true l2 ++ Lit.clos false l2) at hm
-    rcases List.mem_cons.mp hm with hm | hm
-    · subst hm
-      cases pol
-      · intro a ha
-        change a ∈ l1.neg.atoms ++ l2.atoms at ha
-        rcases List.mem_append.mp ha with ha | ha
-        · exact neg_atoms l1 h1 a ha
-        · exact h2 a ha
-      · exact h
-    · rcases List.mem_append.mp hm with hm | hm
+      · rcases List.mem_append.mp hm with hm | hm
+        · exact clos_atoms_lt n l1 (by omega) h1 m hm
+        · exact clos_atoms_lt n l2 (by omega) h2 m hm
+    | bor l1 l2 =>
+      have h1 : ∀ a ∈ l1.atoms, P a := fun a ha => h a (List.mem_append_left _ ha)
+      have h2 : ∀ a ∈ l2.atoms, P a := fun a ha => h a (List.mem_append_right _ ha)
+      simp only [Lit.size] at hn
+      rw [Lit.clos] at hm
+      rcases List.mem_cons.mp hm with hm | hm
+      · subst hm
+        exact h
+      · rcases List.mem_append.mp hm with hm | hm
+        · exact clos_atoms_lt n l1 (by omega) h1 m hm
+        · exact clos_atoms_lt n l2 (by omega) h2 m hm
+    | bxor l1 l2 =>
+      have h1 : ∀ a ∈ l1.atoms, P a := fun a ha => h a (List.mem_append_left _ ha)
+      have h2 : ∀ a ∈ l2.atoms, P a := fun a ha => h a (List.mem_append_right _ ha)
+      have s1 := Lit.size_neg l1
+      have s2 := Lit.size_neg l2
+      simp only [Lit.size] at hn
+      rw [Lit.clos] at hm
+      rcases List.mem_cons.mp hm with hm | hm
+      · subst hm
+        exact h
       · rcases List.mem_append.mp hm with hm | hm
         · rcases List.mem_append.mp hm with hm | hm
-          · exact ih1 true h1 m hm
-          · exact ih1 false h1 m hm
-        · exact ih2 true h2 m hm
-      · exact ih2 false h2 m hm
-  | bnot l1 ih1 =>
-    intro pol h m hm
-    change m ∈ (if pol then Lit.bnot l1 else l1) :: Lit.clos (!pol) l1 at hm
-    rcases List.mem_cons.mp hm with hm | hm
-    · subst hm
-      cases pol
-      · exact h
-      · exact h
-    · exact ih1 (!pol) h m hm
+          · exact clos_atoms_lt n l1 (by omega) h1 m hm
+          · exact clos_atoms_lt n l2.neg (by omega) (neg_atoms l2 h2) m hm
+        · rcases List.mem_append.mp hm with hm | hm
+          · exact clos_atoms_lt n l1.neg (by omega) (neg_atoms l1 h1) m hm
+          · exact clos_atoms_lt n l2 (by omega) h2 m hm
+    | bnot l1 =>
+      have s1 := Lit.size_neg l1
+      simp only [Lit.size] at hn
+      rw [Lit.clos] at hm
+      rcases List.mem_cons.mp hm with hm | hm
+      · subst hm
+        exact h
+      · exact clos_atoms_lt n l1.neg (by omega) (neg_atoms l1 h) m hm
+
+/-- Every literal a literal's ways can add names only its atoms. -/
+theorem clos_atoms {P : Atom → Prop} (l : Lit) (h : ∀ a ∈ l.atoms, P a) :
+    ∀ m ∈ Lit.clos l, ∀ a ∈ m.atoms, P a :=
+  clos_atoms_lt (l.size + 1) l (Nat.lt_succ_self _) h
 
 theorem mapSub_atoms {P Q : Atom → Prop} {f : Affine → Affine}
     (hf : ∀ e, (∀ a ∈ e.atoms, Q a) → ∀ a ∈ (f e).atoms, P a) {path : List Step}
@@ -2729,7 +2696,7 @@ theorem implLits_lb {n : Nat} {ims : List Impl}
     · rw [List.mem_singleton] at hmi
       subst hmi
       exact (h i hi).2
-  exact clos_atoms m true hmb l hlm
+  exact clos_atoms m hmb l hlm
 
 theorem allLits_lb {n : Nat} {st : St} (hB : Bnd n st) : LB n st.allLits := by
   intro l hl
@@ -2747,7 +2714,7 @@ theorem allLits_lb {n : Nat} {st : St} (hB : Bnd n st) : LB n st.allLits := by
         · obtain ⟨c, hc, hmc⟩ := List.mem_flatMap.mp hm
           obtain ⟨cs, hcs, hmcs⟩ := List.mem_flatMap.mp hmc
           exact hB.choices c hc cs hcs m hmcs
-      exact clos_atoms m true hmb l hlm
+      exact clos_atoms m hmb l hlm
     · exact implLits_lb (fun i hi => hB.impls i (List.mem_append_left _ hi)) l hl
   · exact implLits_lb (fun i hi => hB.impls i (List.mem_append_right _ hi)) l hl
 
