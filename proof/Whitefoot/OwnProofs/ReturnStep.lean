@@ -40,7 +40,7 @@ variable {d : RowContext C P Ty} {callers rest : List (Frame P)} {above g : Fram
   {a : AState Ty} {L : List Place}
 
 /-- The node of a return begins no atomic statement. -/
-private theorem return_quiet (d : RowContext C P Ty) {results : List Owned} (ctl : d.ctl = .ret results) :
+theorem return_quiet (d : RowContext C P Ty) {results : List Owned} (ctl : d.ctl = .ret results) :
     d.node.beginsAtomic = false := by
   have acts := d.toRowRun.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -158,10 +158,10 @@ end Trace
 
 /-- The machine once the running activation has ended, before a result is
 written. -/
-private abbrev ended (d : RowContext C P Ty) : Machine P :=
+abbrev ended (d : RowContext C P Ty) : Machine P :=
   (RowControl.rowMachine d).emit d.strand (activationEnd (RowControl.rowMachine d) d.f.act)
 
-private abbrev dropped (d : RowContext C P Ty) : Machine P :=
+abbrev dropped (d : RowContext C P Ty) : Machine P :=
   { ended d with store := d.store.dropActivation d.f.act }
 
 variable {d : RowContext C P Ty} {g : Frame P} {fs : List (Frame P)} {m' : Machine P} {results : List Owned}
@@ -180,7 +180,7 @@ private theorem dropped_logged (d : RowContext C P Ty) : ∀ r w ts, (dropped d)
 
 /-- The callers agree once the activation has ended, but at the place its
 result goes to. -/
-private theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret results)
+theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret results)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f (g :: fs)) (nd : (d.store.roots.map (·.1)).Nodup) :
     (d.R.valuedAt d.m).FrameAgreesAt (dropped d) (g :: fs) g d.f.dests [] ∧
       (d.R.valuedAt d.m).PendingHeld (dropped d) g fs d.f.dests d.f ∧

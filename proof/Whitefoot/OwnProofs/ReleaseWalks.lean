@@ -173,7 +173,7 @@ private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
           | some us =>
             simp only [ht] at shape
             simp only [ht, Option.getD_some]
-            exact fields_walk ih 0 _ _ shape
+            exact fields_walk ih 0 _ _ (Bool.and_eq_true_iff.mp shape).2
       | some e =>
         simp only [he, pathsUnder, List.filterMap_nil] at shape
         cases hk : tc.keyed t with

@@ -525,6 +525,10 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed the comparison of stuck rows alone; the architect rejected it for the owner, because one too strict for correct code would show only in the construct table's proof, and later proofs would treat completed and stuck rows apart.
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
+### decision l4-release-stops-extend-the-run-inductions-there-are
+The run facts part L4's release stops need are parts of the inductions that count handles, follow joins, track frames and fit open states.
+- rejected: an agent proposed inductions of their own, leaving the merged proofs as they were; the architect rejected it for the owner, because each change of a machine step would edit about four more case splits and the parts on rows and handles would need a bridge to the same facts.
+
 ### decision l4-frame-invariant-says-only-live-bindings-own
 Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding, an argument temporary or a place owed a release, and none where a control writes later.
 - rejected: an agent proposed an invariant of the release block's own, proved for each kind of step, leaving the shared invariant unchanged; the owner rejected it, because that block would redo the three frame blocks' case proofs for one fact, a second similar structure to maintain.

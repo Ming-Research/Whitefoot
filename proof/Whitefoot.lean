@@ -704,6 +704,7 @@ import Whitefoot.OwnProofs.StateRuns
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.OpenBelow
+import Whitefoot.OwnProofs.WritableStates
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
@@ -730,6 +731,7 @@ import Whitefoot.OwnProofs.SavedKeys
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.ReturnStep
+import Whitefoot.OwnProofs.ReturnWrites
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.Numeric
@@ -1051,6 +1053,7 @@ import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.RowStops
 import Whitefoot.OwnProofs.HandleStops
+import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine

@@ -436,7 +436,7 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_clear reach run reach' agree ended old running hfr res S hss
-    · obtain ⟨st', hstr, hid, _, _, _, hfr'⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', hstr, hid, _, _, _, hfr', _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       refine still_clear (st := st) old mem hstr hid
         (StackOrder.joining_store hend hs hcomp hexh hp hmode .refl (StackOrder.result_plain reach) hss) fun held => ?_
       rw [hfr] at held

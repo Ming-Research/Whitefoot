@@ -140,8 +140,8 @@ theorem field_exists {q : Place} {t : Ty} {v : Owned} {L : List Place} {i : Nat}
         cases hh : (f :: fs)[tag]? with
         | none => simp [hv, hh] at body
         | some ts =>
-          simp only [hv, hh] at body
-          exact ⟨ts, body, by simpa [partTy, hv, hh] using hp⟩
+          simp only [hv, hh, Bool.and_eq_true] at body
+          exact ⟨ts, body.2, by simpa [partTy, hv, hh] using hp⟩
     obtain ⟨fs, hpf, hfi⟩ := hfs
     apply child_exists pq hg
     rw [partsFit_length 0 fs parts hpf]

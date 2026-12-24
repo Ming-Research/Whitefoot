@@ -1079,12 +1079,12 @@ a map, a key set or an entries view, whose values only the prelude's own
 bodies make [PRE-1], of a storage type, as a window's constructor gives one
 (`storagePartsTyped`), or of a struct, or of the variant of an enum its tag
 names, each operand of its field's type; or an operation of result type `t`, whose value realization checks is of `t`'s
-shape (`writesMatchSources`). The heap flag an aggregate carries is not read:
-no shape reads it (`fitsF`). -/
+shape (`writesMatchSources`). An enum's aggregate carries no heap flag, and
+no other shape reads the flag (`fitsF`). -/
 def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
   | .leaf l => leafTyped tc b t l
   | .op u _ => u == t
-  | .agg _ tag parts =>
+  | .agg heap tag parts =>
     !tc.primitive t && !tc.handle t && (tc.entryView t).isNone && !tc.keyed t && !tc.keySet t &&
     match tc.elem t with
     | some e => storagePartsTyped tc b t e parts
@@ -1092,7 +1092,7 @@ def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
       let fields : Option (List Ty) :=
         match tc.variants t with
         | [] => some (tc.fields t)
-        | vs => vs[tag]?
+        | vs => if heap then none else vs[tag]?
       match fields with
       | some fs => parts.length == fs.length && (parts.zip fs).all fun (l, f) => leafTyped tc b f l
       | none => false
