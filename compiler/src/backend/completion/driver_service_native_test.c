@@ -26,7 +26,7 @@ static uint64_t group[2] = {1u, 0u};
 void wf_driver_service_test_resume(void *opaque) {
     native_service_frame *frame = opaque;
     CHECK(wf_driver_service == NULL);
-    CHECK((wf_context_outside & WF_DRIVER_PHASE_MASK) == WF_DRIVER_OUTSIDE);
+    CHECK((wf__run_departed & WF_DRIVER_PHASE_MASK) == WF_DRIVER_OUTSIDE);
     if (frame->kind == FRAME_COMPUTE) {
         CHECK(wf_executor_index == 0u);
         atomic_store(&computing, 1u);

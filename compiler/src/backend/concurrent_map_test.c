@@ -256,10 +256,22 @@ void wf__hold_resumed(void) {
 
 void wf__hold_wake(void *context) { atomic_store(&((test_context *)context)->woken, 1); }
 
+/* The word of the driver whose run a test asks to yield, which moves it. */
+static _Thread_local uint64_t run_word;
+static const uint64_t word_none;
+_Thread_local const uint64_t *wf__run_word = &word_none;
+_Thread_local uint64_t wf__run_departed;
+static void ask_to_pass(void) {
+    self.pass = 1;
+    run_word = 1;
+    wf__run_word = &run_word;
+}
+
 int wf__context_pass(void *frame) {
     (void)frame;
     int pass = self.pass;
     self.pass = 0;
+    run_word = 0;
     return pass;
 }
 
@@ -5763,14 +5775,14 @@ static void first_takes_pass(void) {
     wf_cmap_user *user = wf_cmap_user_at(map, 0);
     wf_table_entry entry;
     entry.inner.stage = 0;
-    self.pass = 1;
+    ask_to_pass();
     if (wf__table_lock_entry(map, (const unsigned char *)"k", 1, WF_TABLE_FIRST, &entry, NULL) != NULL ||
         self.pass != 0 || atomic_load(&user->active) != 0)
         fail("a first take of an entry did not let other contexts run (marked)", (uint64_t)atomic_load(&user->active), 0);
     if (wf__table_lock_entry(map, (const unsigned char *)"k", 1, WF_TABLE_FIRST, &entry, NULL) == NULL)
         fail("a first take of an entry suspended again", 0, 0);
     wf__table_unlock_entry(&entry, 1);
-    self.pass = 1;
+    ask_to_pass();
     (void)test_table_entry(map, (const unsigned char *)"k", 1, 0, &entry);
     if (self.pass != 1)
         fail("a later take of an entry let other contexts run", 0, 0);

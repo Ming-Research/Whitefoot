@@ -229,7 +229,7 @@ static inline wf_cmap_user *table_user(wf_cmap *map) { return wf_cmap_user_at(ma
  * object, so it lets the driver's other contexts run when the monitor asks:
  * once, while the statement holds nothing and no take is under way. */
 static inline int first_passes(uint32_t flags, uint32_t stage, void *frame) {
-    return (flags & WF_TABLE_FIRST) != 0 && stage == 0 && wf__context_pass(frame);
+    return __builtin_expect(wf__run_word_moved(), 0) && (flags & WF_TABLE_FIRST) != 0 && stage == 0 && wf__context_pass(frame);
 }
 
 void *wf__table_lock_entry(void *table, const unsigned char *key, uint64_t length, uint32_t flags,
@@ -249,9 +249,13 @@ void *wf__table_lock_entry(void *table, const unsigned char *key, uint64_t lengt
 }
 
 /* Ends an entry's lock and answers whether it held a cell a write could
- * have reached. A read writes nothing, whatever `present` says. */
+ * have reached. A read writes nothing, whatever `present` says. The running
+ * thread's user is the one the statement entered as, unless it suspended
+ * since or held the map. */
 static int unlock_entry(wf_table_entry *entry, uint32_t present) {
-    wf_cmap_user *u = table_user(entry->map);
+    wf_cmap_user *u = entry->inner.marked;
+    if (__builtin_expect(u == NULL || u->index != wf__driver_index(), 0))
+        u = table_user(entry->map);
     if (entry->inner.reads) {
         wf_cmap_unread_entry(u, &entry->inner);
         return 0;

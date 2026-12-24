@@ -366,6 +366,15 @@ int wf__context_wait(void *operation, void *frame);
  * context yields, because the runtime asked its run to or moved its driver
  * to another thread, and its frame suspends, and 0 when it continues. */
 int wf__context_pass(void *frame);
+/* The service word of the driver whose role the running context's thread
+ * departed with, a word that never moves before a first departure, and what
+ * the word was then. While they agree wf__context_pass answers 0, so a wait
+ * that is asked for often looks here before it makes the call. */
+extern _Thread_local const uint64_t *wf__run_word;
+extern _Thread_local uint64_t wf__run_departed;
+static inline int wf__run_word_moved(void) {
+    return __atomic_load_n(wf__run_word, __ATOMIC_RELAXED) != wf__run_departed;
+}
 
 /* [WAIT-3] a context start: `wf__context_prepare` makes the context and
  * returns an argument block of `bytes` from its arena, and

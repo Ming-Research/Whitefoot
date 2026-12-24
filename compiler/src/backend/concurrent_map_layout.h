@@ -95,6 +95,7 @@ struct wf_cmap_user {
     _Atomic int active;
     wf_cmap *map;
     _Atomic int busy;
+    unsigned index; /* its place in the map's users */
     free_entry *free[ENTRY_CLASSES];
     char *cursor;
     size_t room;
