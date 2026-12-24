@@ -1,5 +1,10 @@
 # Part L8 of the Lean model: the checker's state
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L8/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 496 (L8) models the state of chapter 11 of `spec/next/kernel-spec.md`:
 STATE-1, STATE-3, STATE-6, STATE-2, STATE-4 and STATE-5, and CALL-6, which
 `proof/Whitefoot/coverage.txt` gives to this part. The part is ten files
@@ -117,8 +122,8 @@ so no node may take that name.
 L7's `Derivation` has three fields. L8 fills two of them in
 `stateDerivation σ derives`: `State` is L8's `State σ`, and `models` is
 `Models`, STATE-1's meaning of a state for an L7 frame. `derives` stays a
-parameter, which part L9 gives as `ObligationProblem.derives` (`LEAN-L9.md`,
-"The problem of a state's obligation"). Every place where STATE-5, CALL-6 or
+parameter, which part L9 gives as `ObligationProblem.derives`
+([LEAN-L9/1205.md](LEAN-L9/1205.md)). Every place where STATE-5, CALL-6 or
 the local invariant row asks whether a state is contradictory or an
 obligation is derived asks `derives`; `contradictoryIn derives st` is `derives st .falsum`. `stateDerivation` is the adapter for `headerRejection`. STATE-4 asks no derivation: it leaves out
 an input at whose end the basis decides `1 <= 0` [DER-3], which
@@ -4558,51 +4563,6 @@ loop's body declares, which is no root of the entering state, so
 `HeaderInfo.formedIn` failed. `srcHeaderOf` resolved the roots a loop's
 body sets in the scope at each set; it now lists only the roots in scope at
 the header [STATE-5] (commit f20d581d0).
-
-### The premises the one derivation needs (#1205)
-
-Two premises enter with part L9's derivation, which reads more of a state
-than the interval theory the fixtures used before it.
-
-- **References point where the state records.** A header's summary of a
-  rebound reference takes the reference's content as an input. A valuation
-  may then give the summary a content its targets do not name, every fact of
-  the state still holds, and what the state says of the referent is false of
-  what the frame reads (`Rebound` in `Fixtures/ObligationProblems.lean`). So
-  soundness takes `FrameSources`. At an arrival the state covers it is
-  `ReadSources` (`frameSources_of_covers`). A header's two batches take it in
-  `SymRun` and `HeaderArrival`, a local invariant had it already, and an exit
-  takes `ExitSources`. #1911 owes `ReadSources` along a run, #1912 `ExitSources`
-  and #1880 `FrameSources` at the frames chapter 7 asks about.
-- **The stores hold the constants as folded.** A state computes with the
-  folded value of a named constant, so a contradictory state can cover an
-  arrival whose store holds another (`FoldedConst`). `storesFold_of_run`
-  gives this along a run from the entry's own premise, so no assembly owes it
-  again.
-
-`Runs.lean` decides both at each local invariant and loop header its runs
-pass.
-
-### A measure a relation reads
-
-STATE-2's row for a read of a measure states the cell's facts of it. A
-relation of the state, such as `requires xs.len <= 8`, names a measure that
-no step may ever read. The model takes the row to cover it: the cell states
-its facts in every state, and the relation reads the measure as a step does.
-Each point's rule therefore ends by making such a measure a value of the
-state, with its facts, those of the measures these name in turn, and the
-relation stated of the value (`State.readMeasures`). A join can then bound it
-as it bounds a measure a step read [STATE-4]. The bounds of the parts of a
-joined value (`verParts`) read a measure a relation names too, but only what
-the input's facts state: where one input bounds a capacity through the cell of
-its length alone, the join records a bound only with this reading (`Capacity` in
-`Fixtures/DerivedObligations.lean`). `MeasuresCover` proves that this
-keeps the state well formed and each covered arrival covered, where each
-value measured has its type (`MeasuresTyped`). The induction along a run
-(#1967) owes that premise.
-
-A problem adds the same facts for the measures its own goal names
-(`measureClosure`), under the condition that the measure has a value.
 
 ### What the checks leave open
 

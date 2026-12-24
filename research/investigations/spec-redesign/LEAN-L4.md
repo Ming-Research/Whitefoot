@@ -1,5 +1,10 @@
 # Part L4 of the Lean model: the blocks of its proofs and the frame invariant
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L4/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 492 (L4) models chapter 7 of `spec/next/kernel-spec.md`, places,
 ownership, release and references, and states its 21 statements in
 `proof/Whitefoot/OwnStatements.lean`. Item 506 split their proofs into nine
@@ -23,9 +28,8 @@ record of the day it names; it is deleted with `spec/next/` at the switch
 ## The blocks
 
 Each block writes its proofs in its own file under `proof/Whitefoot/OwnProofs/`,
-each a theorem of namespace `Kernel` whose type is the statement, and changes
-only its own group of `proof/Whitefoot/theorems.txt`, whose comment names the
-item and the file. A block takes another block's statement as a premise by
+each a theorem of namespace `Kernel` whose type is the statement, and removes
+only its own statements' files under `proof/Whitefoot/open/`. A block takes another block's statement as a premise by
 taking it as a hypothesis of its theorem (`theorem rowEventsAgree (hB :
 OverlapSound) : RowEventsAgree`), so the blocks are proved at once, each
 without waiting for another's merge; item 814 applies the theorems to each
@@ -3195,7 +3199,7 @@ a write. Item 1083 leaves that answer unchanged.
 
 Who discharges what the corrections add. `CapturesKept` constrains the
 valuation. Parts L8 and L9 supply the integers of the identities of loop
-heads and prove what it asks of them ("The identities' values" below); what
+heads and prove what it asks of them ([LEAN-L4/1205.md](LEAN-L4/1205.md)); what
 it asks of the symbols a formation captures needs that the lowering gives
 each formation its own (`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
 `ProvesHolds` in `RunPremises` and `Reached`, so that one definition changes
@@ -12529,8 +12533,8 @@ alternative where the strand holds nothing.
 strand's holding, and no two strands hold one object. It is stated in
 `OwnProofs/ExitStacks.lean` and proved by #1584.
 
-**The proof is four further items**, joined by their statements
-(decision l4-state-origins-are-proved-in-four-parts), because the whole is
+**The proof is four further items**, joined by their statements,
+because the whole is
 estimated at 2000 to 3500 lines: #1070's history for local roots took the
 eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
 -l`).
@@ -12751,8 +12755,7 @@ at `eb010b748`).
 `ExitLanding.lean`, `ExitFrames.lean`, 1073 lines, `wc -l`) with labels, the
 statement's binding, entry records and the waiting readings added: an
 estimate of 1500 to 2000 lines, a guess from that comparison. The proof is
-three items, joined by their statements (decision
-l4-state-selection-origin-is-proved-in-three-parts); the next section holds
+three items, joined by their statements; the next section holds
 the statements and what this first item proves.
 
 ### Where a frame's state selections come from (#1628): the statements
@@ -15189,54 +15192,6 @@ here. The other option let a projection keep its suffix below an outer
 holder's target. It accepts such programs, and changes how the draft, the
 compiler and the model pass a holder's identity.
 
-### The identities' values (#1205)
-
-`Whitefoot/HeaderIdentities.lean` reads an identity as a value of part L8's
-state. A head gives each variable the loop may rebind a summary of targets,
-which name a value of the state for each subscript of a known path, and
-`identityIn` takes from it the value a target names at the identity's
-position. `identityVal` gives each identity
-the integer that value has under the state's valuation. Two statements then
-prove both clauses of `CapturesCarried` for these identities.
-
-- `HeadDescriptionSelects`: on each arrival at the head, under these
-  integers, the description of a valid variable the loop may rebind selects
-  what the variable holds, and is typed where `HeaderLayouts` asks. It takes
-  that the two views describe the same targets (`DescribesTarget`): for each
-  target of the summary, a location of the holder names the same storage by
-  the same offsets. It speaks of variables that hold one place. A summary
-  holds a run as the one reference its variable has (#1835), so the state has
-  a value for the run's length (`rangeLength`) and none for its two ends.
-- `HeadIdentitiesKept`: along a run no step changes an identity's value until
-  the next arrival at its own head. It takes that the head's state covers its
-  arrivals, which `StepStaysCovered` concludes and which is still open.
-  `HeadIdentitiesReadAlike` says that every later state that keeps the
-  head's values reads the same integers.
-
-`Fixtures/HeaderIdentities.lean` reads one loop in both views: chapter 7's
-analysis gives `r` at the head as `xs` followed by a range of the two
-identities, and chapter 8's summary holds the run `r` has. A re-slice of `r`
-is answered from the state's length of that run, and refused without the
-loop's bound on it.
-
-What `CapturesKept` still asks and no statement gives:
-
-- the symbols a formation captures (`Sym.at`), which need that the lowering
-  gives each formation its own and the map between the two views' nodes;
-- the ends of a run, a cover's anchor, and paths below a captured range, a
-  captured element or a whole parameter. The summary holds each as one
-  captured value, so the state has no value for the separate offsets, and
-  `DescribesTarget` holds of none;
-- its form: `val` is a function of the machine and the frame, where these
-  statements speak of the arrivals of a run.
-
-#762 reads both views from one source. #1225's rows owe the symbols of
-formations, and #1880 the second and third points. #1880 also owes that
-chapter 7's descriptions and the summaries of chapter 8's state have the same
-targets. The run harness
-(`arriveSyms`) still chooses the identities' values by search, since it runs
-chapter 7's view with no state beside it.
-
 ## Realization for several strands (#1221): what the reading found
 
 Read on main at `f1b778535` (2026-12-15), before any change of the relation.
@@ -16266,6 +16221,11 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
 A fact these proofs may meet has its own owner: that a callee which can write a
 shared object's state has below it a call layer that opened the object with a
 writable handle is proved for #1895. A part that needs it takes it as a premise.
+
+The rows' stops were one item before. They are four so that the corrected
+premise reaches main first and the four proofs proceed and are reviewed at
+once; the price is that `RowStopsExcluded` waits for all four and that four
+more items need planning and review.
 
 ## What the rows ask of part L4 for a measure (#1843)
 

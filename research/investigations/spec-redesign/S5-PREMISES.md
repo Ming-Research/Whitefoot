@@ -5,8 +5,7 @@ SAFE-3 of one accepted program from `ChapterPremises`
 (`proof/Whitefoot/SafetyPremises.lean`) and four open statements:
 `OwnershipStepsProgress`, `CallStepsProgress`, `StepStaysCovered` and
 `ChapterTwelveRaceFree`. This record says of each premise what gives it: a
-statement of
-`proof/Whitefoot/theorems.txt` (named with its status there), an item that
+statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
 them. It is deleted when item 516, which composes the final theorem, merges.
@@ -15,6 +14,23 @@ An item "owes" a premise when its result is a proof of it for the code and
 the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
 then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
+
+## How the work is divided
+
+One item lists what gives each premise, in this record, and corrects the
+premise on overlapped members' ends; seven other parts prove the premises no
+chapter gives. Two other divisions were not taken: every part in one item in
+stages, where the parts would queue and other items would start from the wrong
+premise until all of it merged; and two further items, one for ownership,
+calls, syntax and types and one for facts and concurrency, where unrelated
+parts would still queue within each and each review would be larger.
+
+The stuck reasons of chapter 7 are five statements: the machine's and the
+unadmitted controls' are proved with their composition, and the rows, the
+handles and the releases are an item each. Proving every group in one item was
+not taken: the three groups could only be proved one after another, and the new
+premises would reach main last, so that other work built on the old ones would
+be redone.
 
 ## The premises
 
@@ -42,7 +58,7 @@ condition of acceptance.
 | `realizes`, `CapturesKept`, the symbols a formation captures (`Sym.at`) | the rows of a formation, each with symbols of its own | #1225 |
 | `realizes`, `CapturesKept`, the paths a loop head's summary holds no separate offsets of (a run's two ends, a cover's anchor, and paths below a captured range, a captured element or a whole parameter), and its form as a function of the machine and the frame | no statement; the two proved ones speak of the arrivals of a run | #1880 |
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
-| `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
+| `realizes`, `LawfulCells` | L3's type property table; no statement of the model gives them | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its five premises: `RunningCovered`, `LocalDerivationSound`, `QueryAgrees`, `LocalValuesSound` and `HeadersAgree` (below) | #1880 |
 | `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |

@@ -12,7 +12,7 @@ obligation that DER-1 derives is a near one that is false at some arrival, which
 must not be derived. The source text above a state is a sketch of it.
 
 `limit` marks an obligation DER-1 derives and this translation does not yet;
-the text above it says what is missing (LEAN-L9.md, "What has no
+the text above it says what is missing (LEAN-L9/1205.md, "What has no
 translation"). Its expected outcome is `derived`: once the missing part is
 there its guard fails, and is to be written with `derived`.
 -/

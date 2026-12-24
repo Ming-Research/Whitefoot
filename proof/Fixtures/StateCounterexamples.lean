@@ -52,6 +52,9 @@ new binding, and `WriteGaps` what `WriteKeepsCovered` takes: the parameters
 of the referents still roots, a layout whose parts lie apart, a declared
 write of contents, and captured elements that lie apart; and that a range's
 written version has the part and the content the store has.
+
+A new group of instances goes in a new file under `Fixtures/`, imported by
+`Fixtures.lean`, not at the end of this one.
 -/
 
 namespace StateCounter
@@ -10874,4 +10877,5 @@ end WholeMeasure
 
 end CallWriteGaps
 
+-- A new group of instances goes in a new file under `Fixtures/`, not here.
 end StateCounter
