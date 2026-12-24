@@ -278,11 +278,8 @@ theorem address_congr {idx idx' : String → Option Int} (src : RangeSource)
     src.address σ idx b parent cap ty version path =
     src.address σ idx' b parent cap ty version path := by
   have whole : ∀ w t, walkPath σ idx w t path = walkPath σ idx' w t path := fun w t => walkPath_congr w t path h
-  rcases cap with _ | c
-  on_goal 2 => cases c
-  case some.ref p ks => simp only [RangeSource.address, whole]
-  all_goals
-    clear whole
+  have elements : src.elementAddress σ idx b parent cap ty version path =
+      src.elementAddress σ idx' b parent cap ty version path := by
     cases path with
     | nil => rfl
     | cons step rest =>
@@ -292,8 +289,12 @@ theorem address_congr {idx idx' : String → Option Int} (src : RangeSource)
         have hx := h x List.mem_cons_self
         have hw : ∀ w t, walkPath σ idx w t rest = walkPath σ idx' w t rest :=
           fun w t => walkPath_congr w t rest (fun y hy => h y (List.mem_cons_of_mem _ hy))
-        simp only [RangeSource.address, hx, hw]
+        simp only [RangeSource.elementAddress, hx, hw]
       | _ => rfl
+  unfold RangeSource.address
+  split
+  · simp only [RangeSource.placeAddress, whole]
+  · exact elements
 
 /-- A range's address and the part its version's path ends at. -/
 theorem rangeAddress_spec {st : State σ} {v : SValuation} {src : RangeSource} {path : SPath} {p : Place} {q : Path}

@@ -471,21 +471,10 @@ def RangeSource.versionPath (src : RangeSource) (base : Option Place)
 /-- Resolve an offset once, before walking the suffix in the requested
 version. The two paths end in the same suffix. As a walked path does
 (`walkPath`), the version's path names a part the version has, which may
-hold no value. The capture is a run, whose offset the path begins with, or a
-reference to one place, which the path continues. -/
-def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
+hold no value. -/
+def RangeSource.elementAddress (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
     (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
     (version : Option Owned) (path : SPath) : Option (Place × Path) := do
-  if let some (.ref p _) := capture then
-    let q ← src.versionPath base parent p
-    let el ← ty.bind σ.referent
-    let w ← version
-    if path.isEmpty then
-      guard (q.isEmpty || (w.setAt q none).isSome)
-      return (p, q)
-    let child ← w.at? q
-    let (tail, _) ← walkPath σ idx child el path
-    return (⟨p.root, p.path ++ tail⟩, q ++ tail)
   let .index x :: rest := path | none
   let z ← idx x
   guard (0 ≤ z)
@@ -500,6 +489,30 @@ def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String �
   let child ← w.at? q
   let (tail, _) ← walkPath σ idx child el rest
   return (⟨p.root, p.path ++ tail⟩, q ++ tail)
+
+/-- The same for a path that continues the one place `p` of a reference. -/
+def RangeSource.placeAddress (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
+    (base : Option Place) (parent : Option Held) (p : Place) (ty : Option σ.Ty)
+    (version : Option Owned) (path : SPath) : Option (Place × Path) := do
+  let q ← src.versionPath base parent p
+  let el ← ty.bind σ.referent
+  let w ← version
+  if path.isEmpty then
+    guard (q.isEmpty || (w.setAt q none).isSome)
+    return (p, q)
+  let child ← w.at? q
+  let (tail, _) ← walkPath σ idx child el path
+  return (⟨p.root, p.path ++ tail⟩, q ++ tail)
+
+/-- The place and the version's path a path below a capture leads to. The
+capture is a run, whose offset the path begins with, or a reference to one
+place, which the path continues. -/
+def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
+    (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
+    (version : Option Owned) (path : SPath) : Option (Place × Path) :=
+  match capture with
+  | some (.ref p _) => src.placeAddress σ idx base parent p ty version path
+  | _ => src.elementAddress σ idx base parent capture ty version path
 
 /-- Read the immutable version in capture order. Preserve vacant slots
 so that absence below one index cannot change any later offset. -/

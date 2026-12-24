@@ -1370,9 +1370,9 @@ theorem address_of {src : RangeSource} {idx : String → Option Int} {base : Opt
       exact hw.1.symm
     subst hr0
     rw [List.append_nil, List.append_nil]
-    simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, setAt_of_at hk hc]
+    simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, setAt_of_at hk hc]
   | cons t rest =>
-    simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw]
+    simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw]
 
 /-- The version of a projected root: its capture is a range, whose elements
 the version lists in the capture's order. -/
@@ -1502,44 +1502,44 @@ theorem address_slot {src : RangeSource} {c : String} (hs : src.projection = som
       V.at? [z.toNat] = some c' ∧ walkPath σ idx c' el rest = some (r, ty') ∧ c'.at? r = some u ∧
       q = ⟨q0.root, q0.path ++ r⟩ := by
   cases path with
-  | nil => simp [RangeSource.address] at h
+  | nil => simp [RangeSource.address, RangeSource.elementAddress] at h
   | cons step rest =>
     cases step with
-    | field _ => simp [RangeSource.address] at h
-    | payload _ _ => simp [RangeSource.address] at h
+    | field _ => simp [RangeSource.address, RangeSource.elementAddress] at h
+    | payload _ _ => simp [RangeSource.address, RangeSource.elementAddress] at h
     | index x =>
       cases hz : idx x with
-      | none => simp [RangeSource.address, hz] at h
+      | none => simp [RangeSource.address, RangeSource.elementAddress, hz] at h
       | some z =>
         by_cases h0 : 0 ≤ z
         · cases hq : es[z.toNat]? with
-          | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq] at h
+          | none => simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq] at h
           | some q0 =>
             have hrel := relative_projected hs base (b := b) (ks := ks) hn hq
             cases rest with
             | nil =>
               have h1 : q0 = q ∧ [z.toNat] = k := by
                 cases hg : (V.setAt [z.toNat] none).isSome with
-                | true => simpa [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg] using h
+                | true => simpa [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg] using h
                 | false =>
-                  simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg, option_failure] at h
+                  simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg, option_failure] at h
               obtain ⟨rfl, rfl⟩ := h1
               exact ⟨x, [], z, q0, u, [], el, rfl, hz, h0, hq, hu, rfl, by simp [Owned.at?],
                 by rw [List.append_nil]⟩
             | cons t rest =>
               cases hc : V.at? [z.toNat] with
-              | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc] at h
+              | none => simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc] at h
               | some c' =>
                 cases hw : walkPath σ idx c' el (t :: rest) with
-                | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] at h
+                | none => simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] at h
                 | some r =>
                   obtain ⟨r, ty'⟩ := r
                   have h1 : (⟨q0.root, q0.path ++ r⟩ : Place) = q ∧ [z.toNat] ++ r = k := by
-                    simpa [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] using h
+                    simpa [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] using h
                   obtain ⟨rfl, rfl⟩ := h1
                   rw [List.singleton_append, at_cons, hc] at hu
                   exact ⟨x, t :: rest, z, q0, c', r, ty', rfl, hz, h0, hq, hc, hw, hu, rfl⟩
-        · simp [RangeSource.address, hz, h0, guard, option_failure] at h
+        · simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, option_failure] at h
 
 /-- Two typed versions that one observation cannot tell apart both hold the
 slot its path selects. -/
