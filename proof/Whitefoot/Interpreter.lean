@@ -653,10 +653,10 @@ def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
   m.strands.any fun x => !x.completed && env.exhaust x.id x.steps
 
 -- spec SHARE-3 60b70ff63f40e83f
--- spec SHARE-3 479219d99562fc1d
+-- spec SHARE-3 277f656123a3f1c4
 -- spec SHARE-3 8a040f393bd3b2a1
 -- spec SHARE-3 00281fad6c0fb3d0
--- spec SHARE-3 5c4440f7a1faebb5
+-- spec SHARE-3 59f67006ee97ef9e
 /-- A step of a begun atomic statement on object `o` with header `h`, whose
 guard has read the one-word cells' values `seen` so far. Each word the guard
 reads is a read of its own, a shared effect, before the statement's point;
@@ -666,7 +666,9 @@ the statement takes effect there, a shared effect, and holds the object until
 it completes. Between a word's read and the point another strand may claim
 the word; a test that is false then reads the words again, and one that is
 false with every word's claims unchanged waits, the strand stopping until a
-step of another strand changes the state its test reads or claims a word. -/
+step of another strand changes the state its test reads or claims a word. A
+source's header names no word [SHARE-2], so its statement goes to the point at
+once and its false guard waits for a change of the object's state alone. -/
 def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
     (seen : List (Held × Nat)) (next : P) : StrandStep P :=
   let s := st.id
@@ -1000,7 +1002,7 @@ inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ src, stepAt c env m src = none
 
--- spec WAIT-2 448d358cdfa11c0d
+-- spec WAIT-2 5c09d209bdddff87
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
 gives the source, a strand or one of the host's steps, that tries to step, is
 fair when each source that can step at some turn either steps or stops being
@@ -1122,7 +1124,7 @@ def AtStatement (m : Machine P) (s : StrandId) (o : ObjId) (h : Atomic) (next : 
 
 /-- The value at `m` of the guard of a statement on `o` with the header `h`:
 its test on the object's state and on the values the one-word cells it reads
-hold then [SHARE-3]; false where such a cell holds no value or the test is
+hold then; false where such a cell holds no value or the test is
 not defined. A header with no guard has the test that is true. -/
 def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
   match h.words.mapM m.store.get? with
@@ -1132,14 +1134,15 @@ def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
     | .error _ => false
   | none => false
 
--- spec WAIT-2 448d358cdfa11c0d
+-- spec WAIT-2 5c09d209bdddff87
 /-- An unbounded execution `ms` is free of starvation under `drivers` drivers
 when, while at most that many contexts compute for ever (`BoundedComputing`)
 and every statement's block ends (`BlocksEnd`), each atomic statement that has
 begun, and that has no guard or whose guard is true in its object's state and
-in the one-word cells it reads at every turn from some turn on, takes effect:
-at some later turn its strand is no longer at that statement, unless the
-execution has ended [EXEC-8] or met exhaustion [SCOPE-3] by then.
+in the words its header names, none for a source's statement [SHARE-2], at
+every turn from some turn on, takes effect: at some later turn its strand is no
+longer at that statement, unless the execution has ended [EXEC-8] or met
+exhaustion [SCOPE-3] by then.
 
 Unlike `Fair`, it is conditional: of an execution in which more contexts than
 drivers compute for ever, or in which a block never ends, it asks nothing, as

@@ -771,9 +771,9 @@ both, unless each only adds a handle to it; each spares what the other
 read or changed that its events alone do not show (`StepLabel.Spares`); and
 where one claims a word, the other accesses no part of that word. The last
 compares the cell and not the places: a claim raises the count of claims of
-the whole cell, which a guard's read of any part of its word records
-[SHARE-3], as `GuardReads.Keeps` takes it. Code whose accesses are of whole
-words has it from the overlap. -/
+the whole cell, which the model's step rule records at a guard's read of any
+part of its word, as `GuardReads.Keeps` takes it; a source's guard reads none
+[SHARE-2]. Code whose accesses are of whole words has it from the overlap. -/
 def StepLabel.Independent (x y : StepLabel) : Prop :=
   x.source.concerns ≠ y.source.concerns ∧
   (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (a b : Access),
