@@ -202,7 +202,7 @@ while (1) {
             # own stop line goes through its output pipe, which this stop may
             # cut, so the owner prints the line on its own output.
             chomp(my $stage = read_file("$lock/stop"));
-            warn "== STOP $stage: deadline exceeded ==\n" if length $stage;
+            warn "== STOP $stage: deadline exceeded ==\n";
         }
         warn "== STOP $label: ", ($cancelled == 124 ? 'deadline exceeded' : 'interrupted'), " ==\n";
         # Deadlines and external interrupts stop the entire owned command.
