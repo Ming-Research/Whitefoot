@@ -164,6 +164,10 @@ StoreChangeKeepsCovered L8 proved storeChangeKeepsCovered
 # #1684 StateProof/Writes.lean, over StateProof/Writes/
 WriteKeepsCovered L8 proved writeKeepsCovered
 
+# #1205 StateProof/Measures.lean: the measures a state's relations read become
+# values of the state, for the composition of the runs (#1838)
+MeasuresCover L8 proved measuresCover
+
 # #1688 StateProof/ReadMap.lean
 ReadMapMeans L8 proved readMapMeans
 
@@ -1067,6 +1071,13 @@ DerBasisWithinDerivation L9 proved derBasisWithinDerivation
 TheoryFieldsSound L9 proved theoryFieldsSound
 ValueDerivationSound L9 proved valueDerivationSound
 StateDerivationSound L9 proved stateDerivationSound
+
+# #1205 HeaderIdentities.lean and StateAnswers.lean: the integers a loop
+# head's identities have in the state, and the questions that name them
+HeadDescriptionSelects L8 proved StateProof.Identities.headDescriptionSelects
+HeadIdentitiesKept L8 proved StateProof.Identities.headIdentitiesKept
+HeadIdentitiesReadAlike L8 proved StateProof.Identities.headIdentitiesReadAlike
+HeadAnswersAgree L8 proved StateProof.Identities.headAnswersAgree
 
 # #514 Concurrency.lean, ConcurrencyLemmas.lean, ConcurrencyProof/Observables.lean
 AccumulationRecombines L12 proved accumulationRecombines

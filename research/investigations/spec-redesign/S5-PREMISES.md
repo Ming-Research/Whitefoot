@@ -60,12 +60,12 @@ condition of acceptance.
 
 | Premise | What gives it | Owner |
 | --- | --- | --- |
-| `laws`: `theory_sound`, `theory_sup`, `sup_holds` | L9's theory step | #1205 |
+| `laws`: `theory_sound`, `theory_sup`, `sup_holds` | `theoryFieldsSound`, where the setting's fields are `ObligationProblem.contra` and `ObligationProblem.sup` | proved (#1205) |
 | `laws`: `row_facts`, `row_cmp`, `row_truth`, `row_query`, `row_facts_names`, `row_facts_stable`, `projection_row_slots` | L5's operation table | #1880 |
 | `laws`: `measure_facts_names`, `measure_facts_stable`, `measures`, `measure_inside`, `element_len` | L3's measures | #1880 |
 | `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
-| `sound` | `DerivesSound`: L9's composition | #1205 |
+| `sound` | `stateDerivationSound`, where the derivation is `ObligationProblem.derives` | proved (#1205) |
 | `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed | #1881 |
 | `describes` | `Describes`: no statement. It needs `ReadUse.available`, `ReturnSelectionSource`, `writesAlike`, `shownAlike` and `PlaceApart` at each step | #1881, for executions that take no overlap permission; #893 for the others, once the owner has chosen what SAFE-2 says of them |
 | `stops` | the obligation of each applied row and subscript, derived in a covering state | #1881 |
@@ -121,7 +121,9 @@ owners read their conclusions, and they take these.
 | `CallTakesNothing` | that the deduplicated call's step only reads, reads no one-word cell's word and ends no argument whose release does work (parts L3 and L4) | none: a hypothesis on the second call, met where the statement is used |
 | `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | none: `ForwardedFailureReturned` takes it of the path it speaks of |
 | `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1877 |
-| `LocalDerivationSound` | `DerivesSound`, at the frames of the run | #1205 |
+| `LocalDerivationSound` | `stateDerivationSound`, at the frames of the run, given that each reference read points where the state records (`FrameSources`) | #1838 |
+| `LocalValuesSound` | `localValuesSound` | proved (#1205) |
+| `HeadersAgree` | `headAnswersAgree`, given the identities' integers (`identityVal`) and that the described range has the length the holder captured | #1838 |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1877 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
 
@@ -134,7 +136,7 @@ owners read their conclusions, and they take these.
 | #1897 | `measuresKept`: chapter 7's proofs cover references to a measure such as a length | none |
 | #1878 | the premise on stuck rows that `StopsExcluded .ownership` needs, and the three statements it follows from | #1893, #1894, #1895: the proofs of the three; #814: the statements of L4 they use; #1225: that the rows meet the premise |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
-| #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
+| #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #893: what takes the setting as a parameter |
 | #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
 | #1882 | `covered`, `sites`, `stayLocal` and `firstFrame` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
 

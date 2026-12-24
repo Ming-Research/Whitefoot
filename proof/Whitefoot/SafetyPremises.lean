@@ -106,7 +106,16 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   overlapped run, self-tail transfer, host call, host input or end of the
   execution (#1888), and no closing of a shared handle and no creation of a
   frozen object or a one-word cell (no item yet), so it is false of a program
-  that reaches one.
+  that reaches one. Of `CapturesKept`, `HeadDescriptionSelects` and
+  `HeadIdentitiesKept` prove what it asks of the identities of loop heads,
+  read from the state (`identityVal`), where the two views describe the same
+  targets. It is still owed for the symbols a formation captures
+  (`Sym.at`), which need that the lowering gives each formation its own; for
+  the paths a summary holds no separate offsets of, a cover's and those
+  below a captured range or a whole parameter's; and as a function of the
+  machine and the frame, where those statements speak of a run. #762 reads
+  both views from one source, and #1838 owes the map between them and each
+  premise with no source.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads and #1877 connects).

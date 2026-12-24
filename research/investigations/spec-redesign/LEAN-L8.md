@@ -15,8 +15,8 @@ and 9b share, each piece has a
 file for its proofs, and `proof/Whitefoot/CoverCheck.lean` proves that a
 cover check reporting no problem gives cover. Its fixtures are
 `proof/Fixtures/States.lean`, `SourceStates.lean`, `FirstCaseStates.lean`,
-`SecondCase.lean` and `StateCounterexamples.lean`. The fixtures share
-`proof/Whitefoot/IntervalTheory.lean` with the second whole program.
+`SecondCase.lean` and `StateCounterexamples.lean`. The fixtures and the two
+whole programs use part L9's derivation (`ObligationProblem.derives`).
 `proof/Runs.lean` decides STATE-1 and the premises the statements take during the runs of
 the fragment's cases on part L2's construct-table rows and of the first
 concurrent case's two schedules. This note records how the part meets the
@@ -94,6 +94,10 @@ needs one takes `StateLaws` whole.
 | `parts` | a part of a value of a type, along `walkPath`, is a value of the part's type | L3 |
 | `measures` | a measure's facts hold of the value it measures | L3 |
 | `const_bounds` | a named const's bounds hold its folded value | L3 |
+| `parts_distinct` | two steps that name one part of a value are one step, so a write at one offset leaves every other element as it was | L3 |
+| `part_present` | a value of a type holds a value at each part a step reaches | L3 |
+| `slot_inside` | each offset below the measure `len` selects a slot | L3 |
+| `measure_present` | a value of a type has each measure of the type, in the range of the measure's type | L3 |
 | `same_ty`, `same_ty_refl` | a successful `sameTy` establishes equality and comparing a type with itself succeeds | L3 |
 | `const_names` | a named const's name holds none of the characters a transfer puts in each name it makes: a space, `#`, `?`, `^`, `&` | L3 |
 | `int_no_referent` | an integer type has no referent, so formation refuses a referent selection of a range clause's bound variable | L3 |
@@ -111,12 +115,10 @@ so no node may take that name.
 L7's `Derivation` has three fields. L8 fills two of them in
 `stateDerivation σ derives`: `State` is L8's `State σ`, and `models` is
 `Models`, STATE-1's meaning of a state for an L7 frame. `derives` stays a
-parameter, which part L9 gives once the map `toProblem` from an L8 state and
-an L7 obligation to an L9 `Problem` exists, with the normalization from L7's
-relations to L9's literals (`LEAN-L9.md`, "What the other parts hand to this
-one"). Every place where STATE-5, CALL-6 or the local invariant row asks
-whether a state is contradictory or an obligation is derived asks
-`derives`; `contradictoryIn derives st` is `derives st .falsum`. `stateDerivation` is the adapter for `headerRejection`. STATE-4 asks no derivation: it leaves out
+parameter, which part L9 gives as `ObligationProblem.derives` (`LEAN-L9.md`,
+"The problem of a state's obligation"). Every place where STATE-5, CALL-6 or
+the local invariant row asks whether a state is contradictory or an
+obligation is derived asks `derives`; `contradictoryIn derives st` is `derives st .falsum`. `stateDerivation` is the adapter for `headerRejection`. STATE-4 asks no derivation: it leaves out
 an input at whose end the basis decides `1 <= 0` [DER-3], which
 `basisContradictory` reads as the setting's theory step on the input's facts
 with no condition, the type ranges among them, and it bounds its forms by
@@ -124,8 +126,11 @@ the theory step's suprema (`theorySup`).
 
 L8 asks for `DerivesSound σ derives`. An obligation that is derived must
 hold in every frame described by the state in which its `rootReads` reach
-values (`frameReads`). The lemma `derivesSound_derivationSound` supplies
-L7's `DerivationSound` for `StateProof.readsDerivation`. Its states pair an
+values (`frameReads`), each reference it reads through points where the state
+records (`FrameSources`), and the stores hold the named constants as the
+setting folds them (`ConstantsInStore`). `StateDerivationSound` proves it of
+`ObligationProblem.derives` for every setting that meets the laws. The lemma
+`derivesSound_derivationSound` supplies L7's `DerivationSound` for `StateProof.readsDerivation`. Its states pair an
 L8 state with a list of reads. It requires the list to contain the
 obligation's reads when deriving it, and every listed read to reach a value
 in every frame described by the pair. Restriction to a sublist gives the
@@ -150,7 +155,7 @@ read premise of `DerivesSound`.
   declarations and the relations give it comes in as `SourceStateParams`
   (`StateSource.lean`). The fragment's runs instantiate it from the
   fragment's readers (`Fixtures/SourceStates.lean`) and the first case from
-  stand-ins read from its tree (`FirstCaseState.lean`). No statement proves
+  parameters read from its tree (`FirstCaseState.lean`). No statement proves
   its steps faithful to the rows (the construct table's half of
   `Describes`).
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
@@ -406,6 +411,11 @@ Every statement over a state takes that the state is well formed
 it needs what the setting's parts give.
 
 Their premises on the derivation, statement by statement:
+- `StoresFold a`, that the arrival's stores hold each named constant as
+  folded: `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
+  `ExitDerivedGivesReturn` and `ExitDerivedGivesInvariants`, and a header's
+  edges in `HeaderArrival` and `SymRun`. The exits also take `ExitSources`,
+  and the header's edges `ReadSources` for both batches.
 - `DerivesSound σ derives` (including the read premise above):
   `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `HeaderCoversEveryIteration`, `StepStaysCovered`, `DescribedRunsCovered`
@@ -4322,33 +4332,57 @@ loop's body declares, which is no root of the entering state, so
 body sets in the scope at each set; it now lists only the roots in scope at
 the header [STATE-5] (commit f20d581d0).
 
-### The stand-in derivation
+### The premises the one derivation needs (#1205)
 
-`proof/Whitefoot/IntervalTheory.lean` stands in for DER-1 in the state and
-source fixtures and in the second whole program until L9's derivation runs
-through `toProblem`. Its theory step gives each atom the
-interval its one-atom bounds give and finds a set contradictory when an
-interval is empty or a bound of several atoms has a least value above zero
-over that box. Its derivation derives a goal when the state's facts with no
-condition, its literal values' equalities with their constants and the
-premises are contradictory with the goal's negation. It derives no `defined`
-obligation but a measure of a name whose type has it. It finds less than
-DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#which-frame-the-proof-needs)
-checks its derived bounds in the named frames of the actual arrivals.
-Item 510's `ModelsUnder` requires each readable name with a content in the
-frame. The second case leaves soundness on arbitrary states and frames
-to the general derivation proof.
+Two premises enter with part L9's derivation, which reads more of a state
+than the interval theory the fixtures used before it.
 
-The stand-in leaves the following checks open.
+- **References point where the state records.** A header's summary of a
+  rebound reference takes the reference's content as an input. A valuation
+  may then give the summary a content its targets do not name, every fact of
+  the state still holds, and what the state says of the referent is false of
+  what the frame reads (`Rebound` in `Fixtures/ObligationProblems.lean`). So
+  soundness takes `FrameSources`. At an arrival the state covers it is
+  `ReadSources` (`frameSources_of_covers`). A header's two batches take it in
+  `SymRun` and `HeaderArrival`, a local invariant had it already, and an exit
+  takes `ExitSources`. #1838 supplies it to a run.
+- **The stores hold the constants as folded.** A state computes with the
+  folded value of a named constant, so a contradictory state can cover an
+  arrival whose store holds another (`FoldedConst`). `storesFold_of_run`
+  gives this along a run from the entry's own premise, so no assembly owes it
+  again.
+
+`Runs.lean` decides both at each local invariant and loop header its runs
+pass.
+
+### A measure a relation reads
+
+STATE-2's row for a read of a measure states the cell's facts of it. A
+relation of the state, such as `requires xs.len <= 8`, names a measure that
+no step may ever read. The model takes the row to cover it: the cell states
+its facts in every state, and the relation reads the measure as a step does.
+Each point's rule therefore ends by making such a measure a value of the
+state, with its facts, those of the measures these name in turn, and the
+relation stated of the value (`State.readMeasures`). A join can then bound it
+as it bounds a measure a step read [STATE-4]. `MeasuresCover` proves that this
+keeps the state well formed and each covered arrival covered, where each
+value measured has its type (`MeasuresTyped`). That premise is owed to #1838,
+which composes the runs.
+
+A problem adds the same facts for the measures its own goal names
+(`measureClosure`), under the condition that the measure has a value.
+
+### What the checks leave open
+
 - that the bound a join records is the one the specification names: the
   runs check that each recorded bound holds, not that it is the supremum
   DER-1's theory step gives;
-- that a fact enters where only DER-1's stronger steps derive it, such as
-  the local invariant above: a header's or local invariant's fact and a
-  contradictory route are checked only where the stand-in derives them, and
-  an input a join leaves out only where the stand-in's theory step finds
-  its facts contradictory;
-- conditional facts, which the stand-in does not read.
+- a loop's header version has no definition in a problem, so what a loop
+  leaves unchanged below a written root is not derived after the head
+  (#1903);
+- the length of a range just formed: its formation states the length of a
+  value of its own (`formRange`), while each later `r^.len` reads the element
+  count of the reference, and no fact relates the two.
 
 ### Time
 
@@ -4416,7 +4450,7 @@ blank nor only comment, doc comments included in the comments.
 | Lean lines per counted line | 27.9 (31.4 per line that states behavior) |
 | Lean lines per rule | 215 |
 | statements of part L8 | 13, one proved, 122 lines in `StateStatements.lean` |
-| fixture and tool lines beside the library (`States.lean`, `SourceStates.lean`, `IntervalTheory.lean`, and what `Runs.lean` gained over main's) | 1,065 |
+| fixture and tool lines beside the library (`States.lean`, `SourceStates.lean`, the interval theory since removed, and what `Runs.lean` gained over main's) | 1,065 |
 
 Chapter 11's state is denser per counted line than chapter 10 (17.3)
 because its lines state transfers over a representation the model defines

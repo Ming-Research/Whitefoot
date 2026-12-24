@@ -175,7 +175,7 @@ give:
 - the meaning of a `call` term or a `defined` row, an operation table row,
   which is part L5's.
 
-Parts L2, L5 and L8 are not on main. What joins them:
+What joins them:
 
 - **L7's derivation interface.** L7 states the derivation it needs in
   `proof/Whitefoot/Contract.lean`:
@@ -185,46 +185,54 @@ Parts L2, L5 and L8 are not on main. What joins them:
     describes.
 
   Its statements `FormalBindingRefines` and `OwedInstancesHold`
-  (`RelStatements.lean`) take `DerivationSound σ D` as a premise. L9 fills
-  the structure once L8 gives a map, here called `toProblem`, from a state
-  and an `Obligation` to a `Problem`:
-  - `derives st o` is `derive s (toProblem st o) == .proved`;
-  - `models` is L8's STATE-1 meaning of a state.
+  (`RelStatements.lean`) take `DerivationSound σ D` as a premise. Part L8's
+  `stateDerivation` fills the structure with the derivation of the next
+  section.
 
-  `DerOutcomesHold` gives `DerivationSound` together with a statement that
-  this map keeps the meaning: every frame `models` admits gives an `Interp`
-  that is a `Model` of the problem, under which the problem's goal holding
-  gives `ObligationHolds`.
-- **The normalization from L7's relations.** It writes L7's `Rel` and `Term`
-  as L9's `Lit` and `Affine`:
-  - a `Rel.cmp` on integers by DER-1 line 2's rewriting (`ofCmp`);
-  - a value equality, a `Rel.cmp` whose sides are not integers, as its parts'
-    comparisons (`valueEq`);
-  - `Rel.isV` as a tag comparison (`variantLit`);
-  - `Rel.truth1` and `Rel.truth2` as the truth rows;
-  - the result of a comparison, a domain query or a truth row [OP-17] that a
-    problem reaches by its tag as a `TruthDef`, with the relation it states
-    [STATE-2] normalized as above, which step 2 opens by two cases;
-  - `Rel.bare`, a domain query, as a domain atom (`Lit.dom`);
-  - `Rel.defined` by the domain of the row it names;
-  - `Rel.unchanged` as `Lit.same`;
-  - a `Stated.range` clause as a `Schema`, or as the goal `Goal.clause`;
-  - each read `Term` as a `Read`, and each integer `Term` as an `Affine`.
+### The problem of a state's obligation (#1205)
 
-  The normalization needs a statement that it keeps the meaning.
-- **L8's theory step.** Item 496's plan takes DER-1's theory step as a
-  setting `theoryContra` over a list of relations. In its `StateLaws`, it
-  assumes that a contradictory set has no frame. L9's `theory` takes
-  `List Lit` and the reads. Through the normalization above,
-  `DerTheorySound` gives L8's premise. L8's fixture `SourceStates` runs a
-  stand-in interval theory until then; it is where the fragment's cases
-  first run through this theory end to end.
-- **The problem of an obligation.** No item's plan maps L8's state to an L9
-  `Problem` for obligations that need instances, definitions or joins: its
-  facts with their conditions as selector equalities, its versions as
-  `VerDef`s, its joins with their bypass cases and the values their inputs'
-  facts name, and its range facts as `Schema`s. That map, and the
-  normalization above, are reported for items of their own.
+`Whitefoot/ObligationProblem/` holds the map from part L8's state and an
+obligation to a `Problem`, and `ObligationProblem.derives`, which asks
+`deriveCanon` of it. `Translate.lean` gives the map:
+
+- a `Rel.cmp` on integers by DER-1 line 2's rewriting (`cmpLit`), a value
+  equality as its parts' comparisons, `Rel.isV` as a comparison of the tag,
+  and `Rel.truth1` and `Rel.truth2` as the truth rows;
+- a computed comparison that is read by its tag as a `TruthDef`;
+- a domain query and `Rel.defined` as domain atoms;
+- a range clause as a `Schema`, or as the goal `Goal.clause`;
+- each value and version of the state as a version of the problem, its writes,
+  joins and constructions as `VerDef`s, and each read as a `Read`;
+- a fact's condition as comparisons with the joins' selectors, and a fact
+  routed on a result's variant under that variant;
+- a goal with the condition under which its reads are defined, so that an
+  undefined read is not derived.
+
+`StateDerivationSound` proves `DerivesSound` of it for every setting that
+meets `StateLaws`. `ValueDerivationSound` is the same for a clause over the
+state's own values, which answers chapter 7's questions about a loop head's
+identities. `TheoryFieldsSound` proves the laws of a setting's `theoryContra`
+and `theorySup` where they are `contra` and `sup` (`Theory.lean`), which run
+DER-1's theory step on the relations. `Fixtures/DerivedObligations.lean` has a
+derived obligation and a false neighbour for each form above.
+
+What the translation does not say:
+
+- **Which alternative a joined read takes.** A read through a reference with
+  several targets holds what one of them holds, and the problem states that
+  disjunction. It does not say which goes with which input of the join. A
+  selector may occur only in a fact's condition (`Problem.WellFormed`), so the
+  disjunction cannot name it.
+- **Element counts.** Each selection of a range adds a count of its own to
+  the state. The problem states that the counts of one reference, or of one
+  reference through one choice of a loop head, are equal (`countFacts`).
+- **The definedness of a range inside later ranges.** `r^` alone, where `r` is
+  a range, is no value, so its definedness is taken from the reference
+  (`rangeReferent`), which the obligation's premise says is valid. Under the
+  binder of an earlier range of the same clause it is not derived.
+- **What has no translation.** A comparison of two values neither of which is
+  known to be an integer, and `unchanged` of a reference's referent, are left
+  out where they are facts and refused where they are the goal.
 - **A loop's header version.** `verTr` gives a header version no definition,
   so a problem does not say that a part no step of the body changes is what it
   was when the loop was entered [STATE-5]. The definition would be a write of
@@ -234,7 +242,7 @@ Parts L2, L5 and L8 are not on main. What joins them:
   `overlayPart` takes the whole of a part where one side holds none, so the
   two versions can then differ outside every changed place. Its soundness
   needs L8 to rule those contents out first, in the overlay or in what a
-  valuation of a header is.
+  valuation of a header is (#1903).
 - **L5 and L11.** A result fact's family and `when G:` clause (OP-17) and an
   invariant carried to a part (INV-2) are `Schema`s: a family names its value
   in `family` and has the one bound variable `j >= 0`.
@@ -242,7 +250,7 @@ Parts L2, L5 and L8 are not on main. What joins them:
 ## Which problems stand in for which cases
 
 No conformance case runs through L9 alone: forming a problem from a program
-needs parts L2, L7 and L8. Until L2 and L8 exist,
+needs parts L2, L7 and L8.
 `proof/Fixtures/Derivation.lean` writes the deciding obligation of these
 cases by hand and checks its outcome with `#guard`, under three strategies:
 

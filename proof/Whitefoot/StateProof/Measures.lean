@@ -636,4 +636,17 @@ theorem measuresCover {σ : StateSetting} (hl : StateLaws σ) {st : State σ} (h
   exact ⟨h.wf.wellFormed, h.quiet.adds.extends, fun a v hc ht => h.covers hc ht⟩
 
 end StateProof
+
+/-- The measures a state's relations read, added as values
+(`State.readMeasures`), leave the state well formed and extended, and leave
+each arrival it covers covered under the same valuation, where each value
+measured has its type (`MeasuresTyped`). -/
+def MeasuresCover : Prop :=
+  ∀ (σ : StateSetting) (st : State σ), StateLaws σ → st.WellFormed = true →
+    st.readMeasures.WellFormed = true ∧ st.Extends st.readMeasures ∧
+      ∀ (a : ArrivalAt σ) (v : SValuation), CoversUnder σ st a v →
+        StateProof.Extend.MeasuresTyped σ st.readMeasures v → CoversUnder σ st.readMeasures a v
+
+theorem measuresCover : MeasuresCover := fun _ _ hl hw => StateProof.measuresCover hl hw
+
 end Kernel

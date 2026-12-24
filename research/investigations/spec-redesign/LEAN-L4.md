@@ -3194,9 +3194,10 @@ Changing the answer to yes for an exact path would leave block D's part
 a write. Item 1083 leaves that answer unchanged.
 
 Who discharges what the corrections add. `CapturesKept` constrains the
-valuation, which parts L8 and L9 supply, and they discharge it as they do
-`ProvesHolds`, given that the lowering gives each formation its own symbols
-(`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
+valuation. Parts L8 and L9 supply the integers of the identities of loop
+heads and prove what it asks of them ("The identities' values" below); what
+it asks of the symbols a formation captures needs that the lowering gives
+each formation its own (`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
 `ProvesHolds` in `RunPremises` and `Reached`, so that one definition changes
 and every statement has it, as the cells' premise of item 815, part L3's to
 discharge, is; `StartAgrees` then takes it and does not read it. The
@@ -15179,6 +15180,46 @@ On 2026-12-22 the owner chose to leave REF-1 as it is and to record the loss
 here. The other option let a projection keep its suffix below an outer
 holder's target. It accepts such programs, and changes how the draft, the
 compiler and the model pass a holder's identity.
+
+### The identities' values (#1205)
+
+`Whitefoot/HeaderIdentities.lean` reads an identity as a value of part L8's
+state. A head gives each variable the loop may rebind a summary of targets
+whose selectors name fresh values, and `identityIn` takes from it the value a
+target names at the identity's position. `identityVal` gives each identity
+the integer that value has under the state's valuation. Two statements then
+prove both clauses of `CapturesCarried` for these identities.
+
+- `HeadDescriptionSelects`: on each arrival at the head, under these
+  integers, the description of a valid variable the loop may rebind selects
+  what the variable holds, and is typed where `HeaderLayouts` asks. It takes
+  that the two views describe the same targets (`DescribesTarget`): for each
+  target of the summary, a location of the holder names the same storage by
+  the same offsets and ends in the same selector.
+- `HeadIdentitiesKept`: along a run no step changes an identity's value until
+  the next arrival at its own head. It takes that the head's state covers its
+  arrivals, which `StepStaysCovered` concludes and which is still open.
+  `HeadIdentitiesReadAlike` says that every later state that keeps the
+  head's values reads the same integers.
+
+`Fixtures/HeaderIdentities.lean` reads one loop in both views: chapter 7's
+analysis gives `r` at the head as `xs` followed by a range of the two
+identities, which are the two values chapter 8's summary names.
+
+What `CapturesKept` still asks and no statement gives:
+
+- the symbols a formation captures (`Sym.at`), which need that the lowering
+  gives each formation its own and the map between the two views' nodes;
+- a cover's anchor, a range below a captured range and a range over a whole
+  parameter. The summary holds each as one captured value, so the state has
+  no value for the separate offsets, and `DescribesTarget` holds of none;
+- its form: `val` is a function of the machine and the frame, where these
+  statements speak of the arrivals of a run.
+
+#762 reads both views from one source, and #1838 owes the map between them
+and each premise with no source. The run harness (`arriveSyms`) still chooses
+the identities' values by search, since it runs chapter 7's view with no
+state beside it.
 
 ## Realization for several strands (#1221): what the reading found
 

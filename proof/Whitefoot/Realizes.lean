@@ -3817,7 +3817,9 @@ as `CapturesKept` requires, every machine an execution reaches keeps live
 the objects its strands' atomic statements hold or have begun on
 (`StatementObjectsLive`), and the type cells it is judged under are lawful
 (`LawfulCells`). The valuation is given with the
-code, and parts L8 and L9 discharge `CapturesKept` as they do `ProvesHolds`;
+code. Parts L8 and L9 discharge what `CapturesKept` asks of the identities of
+loop heads (`HeadDescriptionSelects`, `HeadIdentitiesKept`); what remains of
+it is listed at `OwnershipPremises.realizes` (`SafetyPremises.lean`);
 part L12's `HeldObjectsLive` gives `StatementObjectsLive` of an execution
 that counts every handle, and part L3 discharges `LawfulCells`. Each is a
 conjunct here, beside the others every statement takes, so that every
