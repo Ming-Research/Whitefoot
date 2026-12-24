@@ -506,6 +506,64 @@ structure StateSetting extends RelSetting where
   contradictory with a set of relations, where one exists [DER-1] (L9).
   `TheorySup` states that it is that least integer. -/
   theorySup : List Rel → Term → Option Int
+  /-- The steps to the parts one step below a value of a type, each with the
+  type it leads to, in STATE-4's order: a struct's fields or the fields of an
+  enum's variants, as declared, then a `Box`'s content [TYPE-12] (L3). -/
+  partSteps : Ty → List (SStep × Ty)
+  /-- The most such steps below one another in a value of a type of the
+  program, with at most one of them into a payload (L3). -/
+  partDepth : Nat
+  /-- How many of the integers and measures of a joined value's type a join
+  bounds [STATE-4]. A fixture lowers it. -/
+  partCeiling : Nat := 512
+
+/-- The measures a type has, in the order of its Measures cell [TYPE-12]. -/
+def StateSetting.partMeasures (σ : StateSetting) (ty : σ.Ty) : List String :=
+  ["len", "cap", "head", "pages.len", "bytes"].filter (σ.hasMeasure ty)
+
+/-- Whether a step enters a payload. -/
+def SStep.isPayload : SStep → Bool
+  | .payload _ _ => true
+  | _ => false
+
+/-- The steps below a value of a type, none into a payload where one is
+entered above. -/
+def StateSetting.partsBelow (σ : StateSetting) (entered : Bool) (ty : σ.Ty) : List (SStep × σ.Ty) :=
+  (σ.partSteps ty).filter fun s => !(entered && s.1.isPayload)
+
+/-- How many integers and measures a type has along at most `depth` steps, an
+integer type itself. -/
+def StateSetting.partCount (σ : StateSetting) : Nat → Bool → σ.Ty → Nat
+  | 0, _, ty => if σ.isInteger ty then 1 else (σ.partMeasures ty).length
+  | depth + 1, entered, ty =>
+    if σ.isInteger ty then 1
+    else (σ.partsBelow entered ty).foldl (fun k s => k + σ.partCount depth (entered || s.1.isPayload) s.2)
+      (σ.partMeasures ty).length
+
+/-- How many integers and measures a joined value's type has before the first
+at or below a path, and a measure there, in STATE-4's order; none for a path
+no part has. -/
+def StateSetting.partPlace (σ : StateSetting) : Bool → σ.Ty → SPath → Option String → Option Nat
+  | _, _, [], none => some 0
+  | entered, ty, [], some m =>
+    ((σ.partMeasures ty).findIdx? (· == m)).map fun k =>
+      (σ.partsBelow entered ty).foldl
+        (fun k s => k + σ.partCount σ.partDepth (entered || s.1.isPayload) s.2) k
+  | entered, ty, s :: rest, m =>
+    let below := σ.partsBelow entered ty
+    (below.findIdx? (·.1 == s)).bind fun k => (below[k]?).bind fun at_ =>
+      (σ.partPlace (entered || s.isPayload) at_.2 rest m).map fun place =>
+        (below.take k).foldl (fun k s => k + σ.partCount σ.partDepth (entered || s.1.isPayload) s.2) place
+
+-- spec STATE-4 98713d0603ac465f
+/-- Whether a join bounds what a path, and a measure there, reads of a joined
+value of a type: each measure below a subscript, and of the integers and
+measures the type has along the paths of parts, in their order, the first
+`partCeiling`. For a path to a value that is no integer, the first of those
+below it. -/
+def StateSetting.boundsPart (σ : StateSetting) (ty : σ.Ty) (p : SPath) (m : Option String) : Bool :=
+  p.any (fun s => match s with | .index _ => true | _ => false) ||
+    (σ.partPlace false ty p m).any fun place => decide (place < σ.partCeiling)
 
 -- spec STATE-3 0aa549764f4f36aa
 /-- The places a call of an operation table row changes, of those its effect

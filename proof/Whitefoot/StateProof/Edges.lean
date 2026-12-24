@@ -399,113 +399,15 @@ theorem ownedAt_put {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p 
     (ho : p.overlaps z = false) : ownedAt t z = ownedAt s z := by
   simp only [ownedAt, get?_put_apart hw ho]
 
-/-! ## The parts of an observation, step by step
+/-! ## The parts of an observation
 
-Each lemma gives the parts one step of an observation's path adds, with the
-layout it reads named, so the induction of `observe_put` compares the parts
-of two stores part by part. -/
-
-/-- The descriptors a layout lookup depends on, as an observation lists them. -/
-def depParts (σ : StateSetting) (ty : σ.Ty) (vp : Path) (a : Owned) (q : LayoutQuery) : List ObservedPart :=
-  (layoutPaths σ ty a q).map fun r =>
-    { path := vp ++ r, value := a.at? r, support := true, descriptor := true }
-
-/-- What follows an element's subscript, given the slot it selects. -/
-def slotParts (σ : StateSetting) (idx : String → Option Int) (rest : ObservationPath) (vp : Path)
-    (ty el : σ.Ty) (a : Owned) : Option Nat → List ObservedPart
-  | some k => { path := vp, support := true, number := some (Int.ofNat k) } ::
-      observePath σ idx rest (vp ++ σ.toRelSetting.slotPath ty k) el (a.at? (σ.toRelSetting.slotPath ty k)) false
-  | none => [{ path := vp, support := true }]
-
-/-- What follows a payload step, given the scrutinee's tag. -/
-def payloadParts (σ : StateSetting) (idx : String → Option Int) (rest : ObservationPath) (vp : Path)
-    (ty : σ.Ty) (vn f : String) (tag : Option Nat) (a : Owned) : List ObservedPart :=
-  match σ.variants ty, σ.payloadField ty vn f with
-  | some vs, some (i, el) =>
-    if tag.isSome && indexIn vn vs == tag then observePath σ idx rest (vp ++ [i]) el (a.at? [i]) false else []
-  | _, _ => []
-
-/-- The positions a group selects: an interval's offsets, any other
-selector's slots. -/
-def groupAt (σ : StateSetting) (idx : String → Option Int) (ty : σ.Ty) (a : Owned) :
-    SRowSelection → Option (List Nat)
-  | .interval lo hi => do
-    let l ← idx lo
-    let h ← idx hi
-    if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
-  | sel => σ.rowSlots ty a sel idx
-
-/-- The descriptors a group's positions depend on. -/
-def groupDeps (σ : StateSetting) (ty : σ.Ty) (vp : Path) (a : Owned) : SRowSelection → List ObservedPart
-  | .interval _ _ => []
-  | sel => depParts σ ty vp a (.rowSlots sel)
-
-/-- What follows a group, given its positions. -/
-def groupParts (vp : Path) (at_ : Nat → List ObservedPart) : Option (List Nat) → List ObservedPart
-  | none => [{ path := vp, support := true, typed := false }]
-  | some offs => { path := vp, support := true } :: offs.flatMap at_
+The steps of an observation's path are `Selections.lean`'s (`step_field` to
+`step_group`), whose parts name the layout they read (`layoutWords`), so the
+induction of `observe_put` compares the parts of two stores part by part. -/
 
 section Steps
 
 variable (idx : String → Option Int) (rest : ObservationPath) (vp : Path) (ty : σ.Ty)
-
-theorem obs_nil (w : Option Owned) : observePath σ idx [] vp ty w false =
-    [{ path := vp, value := w, typed := w.all fun x => typedHeld σ (.owned x) ty }] := by
-  simp [observePath]
-
-theorem obs_field (f : String) (w : Option Owned) : observePath σ idx (.field f :: rest) vp ty w false =
-    match σ.field ty f with
-    | some (i, el) =>
-      if w.isSome then observePath σ idx rest (vp ++ [i]) el (w.bind fun x => x.at? [i]) false
-      else [{ path := vp, support := true }]
-    | none => [{ path := vp, support := true }] := by
-  simp only [observePath] <;> rfl
-
-theorem obs_payload (vn f : String) (a : Owned) :
-    observePath σ idx (.payload vn f :: rest) vp ty (some a) false =
-      { path := vp, support := true, number := a.tag?.map Int.ofNat } ::
-        payloadParts σ idx rest vp ty vn f a.tag? a := by
-  simp only [observePath, payloadParts, Option.bind_some]
-  cases σ.variants ty with
-  | none => rfl
-  | some vs =>
-    cases σ.payloadField ty vn f with
-    | none => rfl
-    | some e =>
-      obtain ⟨i, el⟩ := e
-      dsimp only
-      split <;> rfl
-
-theorem obs_measure (m : String) (a : Owned) : observePath σ idx (.measure m :: rest) vp ty (some a) false =
-    depParts σ ty vp a (.measure m) ++
-      [{ path := vp ++ (σ.measurePath ty a m).getD [], number := σ.measure ty m a,
-         support := (σ.measurePath ty a m).isNone, backed := (σ.measurePath ty a m).isSome }] := by
-  simp only [observePath, depParts, Bool.false_eq_true, ↓reduceIte, Option.bind_some] <;> rfl
-
-theorem obs_index_none (z : Int) (a : Owned) (he : σ.element ty = none) :
-    observePath σ idx (.index z :: rest) vp ty (some a) false = [{ path := vp, support := true }] := by
-  simp only [observePath, he] <;> rfl
-
-theorem obs_index (z : Int) (a : Owned) {el : σ.Ty} (he : σ.element ty = some el) :
-    observePath σ idx (.index z :: rest) vp ty (some a) false =
-      depParts σ ty vp a (.slot z) ++ slotParts σ idx rest vp ty el a (σ.slot ty a z) := by
-  cases hk : σ.slot ty a z <;>
-    simp only [observePath, depParts, slotParts, he, hk, Bool.false_eq_true, ↓reduceIte, Option.bind_some] <;> rfl
-
-theorem obs_every (a : Owned) : observePath σ idx (.every :: rest) vp ty (some a) false =
-    depParts σ ty vp a (.measure "len") ++
-      ({ path := vp, support := true, number := σ.measure ty "len" a } ::
-        (List.range ((σ.measure ty "len" a).getD 0).toNat).flatMap fun i =>
-          observePath σ idx (.index (Int.ofNat i) :: rest) vp ty (some a) false) := by
-  simp only [observePath, depParts, Bool.false_eq_true, ↓reduceIte, Option.bind_some] <;> rfl
-
-theorem obs_group (sel : SRowSelection) (a : Owned) :
-    observePath σ idx (.group sel :: rest) vp ty (some a) false =
-      groupDeps σ ty vp a sel ++
-        groupParts vp (selectedParts σ idx rest vp ty (some a) false sel) (groupAt σ idx ty a sel) := by
-  cases hg : groupAt σ idx ty a sel <;> cases sel <;> dsimp only [groupAt] at hg <;>
-    simp only [observePath, depParts, groupDeps, groupParts, hg, Bool.false_eq_true, ↓reduceIte,
-      Option.bind_some] <;> rfl
 
 /-- An observation of a place with no value lists the place itself. -/
 theorem observe_none (step : ObservationStep) :
@@ -513,10 +415,13 @@ theorem observe_none (step : ObservationStep) :
   cases step with
   | missing => simp [observePath]
   | field f =>
-    rw [obs_field]
-    cases σ.field ty f with
-    | none => simp
-    | some e => simp
+    cases hf : σ.field ty f with
+    | none =>
+      rw [step_field_none idx f rest vp ty none false hf]
+      simp [absentPart]
+    | some e =>
+      rw [step_field idx f rest vp ty e.2 e.1 none false hf]
+      simp [absentPart]
   | payload vn f =>
     simp only [observePath, Option.bind_none, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     split <;> simp
@@ -531,7 +436,7 @@ end Steps
 theorem observe_head (idx : String → Option Int) : ∀ (obs : ObservationPath) (vp : Path) (ty : σ.Ty) (w : Option Owned),
     ∃ part ∈ observePath σ idx obs vp ty w false, ∃ s, part.path = vp ++ s
   | [], vp, ty, w => by
-    rw [obs_nil]
+    rw [observe_nil]
     exact ⟨_, List.mem_cons_self, [], (List.append_nil vp).symm⟩
   | step :: rest, vp, ty, none => by
     obtain ⟨part, hm, hp⟩ := observe_none idx rest vp ty step
@@ -545,36 +450,38 @@ theorem observe_head (idx : String → Option Int) : ∀ (obs : ObservationPath)
       intro z
       cases he : σ.element ty with
       | none =>
-        rw [obs_index_none idx rest vp ty z a he]
+        rw [step_index_none idx z rest vp ty (some a) false he]
         exact here List.mem_cons_self rfl
       | some el =>
-        rw [obs_index idx rest vp ty z a he]
-        cases σ.slot ty a z with
+        rw [step_index idx z rest vp ty el (some a) false he]
+        cases slotOf σ false ty (some a) z with
         | none => exact here (List.mem_append_right _ List.mem_cons_self) rfl
         | some k => exact here (List.mem_append_right _ List.mem_cons_self) rfl
     cases step with
     | missing => exact here (part := { path := vp, support := true, typed := false }) (by simp [observePath]) rfl
     | field f =>
-      rw [obs_field]
-      cases σ.field ty f with
-      | none => exact here List.mem_cons_self rfl
+      cases hf : σ.field ty f with
+      | none =>
+        rw [step_field_none idx f rest vp ty (some a) false hf]
+        exact here List.mem_cons_self rfl
       | some e =>
         obtain ⟨i, el⟩ := e
+        rw [step_field idx f rest vp ty el i (some a) false hf]
         obtain ⟨part, hm, s, hs⟩ := observe_head idx rest (vp ++ [i]) el (a.at? [i])
         exact ⟨part, hm, [i] ++ s, by rw [hs, List.append_assoc]⟩
     | payload vn f =>
-      rw [obs_payload]
+      rw [step_payload]
       exact here List.mem_cons_self rfl
     | measure m =>
-      rw [obs_measure]
+      rw [step_measure]
       exact ⟨_, List.mem_append_right _ List.mem_cons_self, _, rfl⟩
     | index z => exact at_ z
     | every =>
-      rw [obs_every]
+      rw [step_every]
       exact here (List.mem_append_right _ List.mem_cons_self) rfl
     | group sel =>
-      rw [obs_group]
-      cases groupAt σ idx ty a sel with
+      rw [step_group]
+      cases positionsOf σ idx false ty (some a) sel with
       | none => exact here (List.mem_append_right _ List.mem_cons_self) rfl
       | some offs => exact here (List.mem_append_right _ List.mem_cons_self) rfl
 
@@ -631,15 +538,19 @@ the descriptors. -/
 theorem deps_put (laws : StateLaws σ) {s t : Store} {p z : Place} {h : Option Held} (hw : s.put p h = some t)
     {a b : Owned} (hs : ownedAt s z = some a) (ht : ownedAt t z = some b) (tag : a.tag? = b.tag?)
     (size : a.partCount = b.partCount) {ty : σ.Ty} {vp : Path} (q : LayoutQuery)
-    (hd : PartsApart p vp z (depParts σ ty vp a q)) :
-    SameLayout σ ty a b q ∧ depParts σ ty vp b q = depParts σ ty vp a q := by
+    (hd : PartsApart p vp z (layoutWords σ false vp ty (some a) q)) :
+    SameLayout σ ty a b q ∧
+      layoutWords σ false vp ty (some b) q = layoutWords σ false vp ty (some a) q := by
+  have words : ∀ c, layoutWords σ false vp ty (some c) q = (layoutPaths σ ty c q).map fun r =>
+      ({ path := vp ++ r, value := c.at? r, support := true, descriptor := true } : ObservedPart) :=
+    fun _ => rfl
+  rw [words] at hd
   have ho : ∀ r ∈ layoutPaths σ ty a q, p.overlaps ⟨z.root, z.path ++ r⟩ = false := by
     intro r hr
     exact partApart_overlaps (hd _ (List.mem_map.2 ⟨r, hr, rfl⟩) r rfl) rfl
   have hl := layout_put laws ty q hw hs ht tag size ho
   refine ⟨hl, ?_⟩
-  unfold depParts
-  rw [← hl.1]
+  rw [words, words, ← hl.1]
   apply List.map_congr_left
   intro r hr
   have he := ownedAt_put hw (ho r hr)
@@ -657,7 +568,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
   induction obs with
   | nil =>
     intro vp ty z H
-    rw [obs_nil] at H
+    rw [observe_nil] at H
     have ho := partApart_overlaps (H _ List.mem_cons_self [] (List.append_nil vp).symm) rfl
     rw [List.append_nil] at ho
     rw [ownedAt_put hw ho]
@@ -689,20 +600,23 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
             observePath σ idx (.index i :: rest) vp ty (some a) false := by
         intro i hi
         cases he : σ.element ty with
-        | none => rw [obs_index_none idx rest vp ty i b he, obs_index_none idx rest vp ty i a he]
+        | none =>
+          rw [step_index_none idx i rest vp ty (some b) false he, step_index_none idx i rest vp ty (some a) false he]
         | some el =>
-          rw [obs_index idx rest vp ty i a he] at hi
+          rw [step_index idx i rest vp ty el (some a) false he] at hi
           obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.slot i)
             (partsApart_mono hi fun _ hx => List.mem_append_left _ hx)
-          have hsl : σ.slot ty b i = σ.slot ty a i := Eq.symm hl.2
-          rw [obs_index idx rest vp ty i b he, obs_index idx rest vp ty i a he, hd, hsl]
-          cases hk : σ.slot ty a i with
+          have hsl : slotOf σ false ty (some b) i = slotOf σ false ty (some a) i := Eq.symm hl.2
+          rw [step_index idx i rest vp ty el (some b) false he, step_index idx i rest vp ty el (some a) false he,
+            hd, hsl]
+          cases hk : slotOf σ false ty (some a) i with
           | none => rfl
           | some k =>
             rw [hk] at hi
-            have hu := under (σ.toRelSetting.slotPath ty k) el
-              (partsApart_mono hi fun _ hx => List.mem_append_right _ (List.mem_cons_of_mem _ hx))
-            simp only [slotParts, hu]
+            exact congrArg (fun l => layoutWords σ false vp ty (some a) (.slot i) ++
+                ({ absentPart vp with number := some (Int.ofNat k) } :: l))
+              (under (slotAt σ false ty k) el
+                (partsApart_mono hi fun _ hx => List.mem_append_right _ (List.mem_cons_of_mem _ hx)))
       have stored : ∀ k, PartsApart p vp z (storedParts σ idx rest vp ty (some a) false k) →
           storedParts σ idx rest vp ty (some b) false k = storedParts σ idx rest vp ty (some a) false k := by
         intro k hk
@@ -723,20 +637,21 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
       cases step with
       | missing => simp only [observePath]
       | field f =>
-        rw [obs_field] at H
-        rw [obs_field, obs_field]
         cases hf : σ.field ty f with
-        | none => rfl
+        | none =>
+          rw [step_field_none idx f rest vp ty (some b) false hf, step_field_none idx f rest vp ty (some a) false hf]
         | some e =>
           obtain ⟨i, el⟩ := e
-          rw [hf] at H
+          rw [step_field idx f rest vp ty el i (some a) false hf] at H
+          rw [step_field idx f rest vp ty el i (some b) false hf, step_field idx f rest vp ty el i (some a) false hf]
           exact under [i] el H
       | payload vn f =>
-        rw [obs_payload] at H
-        rw [obs_payload, obs_payload, ← tag]
+        rw [step_payload] at H
+        rw [step_payload, step_payload]
+        simp only [Option.bind_some] at H ⊢
+        rw [← tag]
         congr 1
         have H' := partsApart_mono H fun _ hx => List.mem_cons_of_mem _ hx
-        unfold payloadParts at H' ⊢
         cases hv : σ.variants ty with
         | none => rfl
         | some vs =>
@@ -751,100 +666,46 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
               exact under [i] el H'
             · rfl
       | measure m =>
-        rw [obs_measure] at H
+        rw [step_measure] at H
         obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.measure m)
           (partsApart_mono H fun _ hx => List.mem_append_left _ hx)
         have h1 : σ.measurePath ty a m = σ.measurePath ty b m := hl.2.1
         have h2 : σ.measure ty m a = σ.measure ty m b := hl.2.2
-        rw [obs_measure, obs_measure, hd, h1, h2]
+        rw [step_measure, step_measure, hd]
+        simp only [Option.bind_some]
+        rw [h1, h2]
       | index i => exact index i H
       | every =>
-        rw [obs_every] at H
+        rw [step_every] at H
         obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.measure "len")
           (partsApart_mono H fun _ hx => List.mem_append_left _ hx)
-        have h2 : σ.measure ty "len" b = σ.measure ty "len" a := Eq.symm hl.2.2
-        rw [obs_every, obs_every, hd, h2]
+        have h2 : countOf σ false ty (some b) = countOf σ false ty (some a) := Eq.symm hl.2.2
+        rw [step_every, step_every, hd, h2]
         congr 2
         exact flatMap_same _ fun i hi => index _ (partsApart_mono H fun _ hx =>
           List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hx⟩)))
       | group sel =>
-        rw [obs_group] at H
-        have hg : groupAt σ idx ty b sel = groupAt σ idx ty a sel ∧
-            groupDeps σ ty vp b sel = groupDeps σ ty vp a sel := by
+        rw [step_group] at H
+        have hg : positionsOf σ idx false ty (some b) sel = positionsOf σ idx false ty (some a) sel ∧
+            positionWords σ false vp ty (some b) sel = positionWords σ false vp ty (some a) sel := by
           have hdeps := partsApart_mono H fun _ hx => List.mem_append_left _ hx
           cases sel with
           | interval lo hi => exact ⟨rfl, rfl⟩
           | whole | measure _ | page _ | segment _ | window _ | all =>
             obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.rowSlots _) hdeps
             exact ⟨Eq.symm (hl.2 idx), hd⟩
-        rw [obs_group, obs_group, hg.1, hg.2]
+        rw [step_group, step_group, hg.1, hg.2]
         congr 1
-        cases ho : groupAt σ idx ty a sel with
+        cases ho : positionsOf σ idx false ty (some a) sel with
         | none => rfl
         | some offs =>
           rw [ho] at H
-          simp only [groupParts]
+          show absentPart vp :: offs.flatMap _ = absentPart vp :: offs.flatMap _
           congr 1
           exact flatMap_same _ fun i hi => selected sel i (partsApart_mono H fun _ hx =>
             List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hx⟩)))
 
 /-! ## A range's projection across a put -/
-
-section Projected
-
-variable (idx : String → Option Int) (rest : ObservationPath) (ty : σ.Ty)
-
-theorem pobs_field (f : String) (a : Owned) : observePath σ idx (.field f :: rest) [] ty (some a) true =
-    match σ.field ty f with
-    | some (i, el) => observePath σ idx rest [i] el (a.at? [i]) false
-    | none => [{ path := [], support := true }] := by
-  simp only [observePath] <;> rfl
-
-theorem pobs_payload (vn f : String) (a : Owned) :
-    observePath σ idx (.payload vn f :: rest) [] ty (some a) true =
-      { path := [], support := true, number := a.tag?.map Int.ofNat } ::
-        payloadParts σ idx rest [] ty vn f a.tag? a := by
-  simp only [observePath, payloadParts, Option.bind_some]
-  cases σ.variants ty with
-  | none => rfl
-  | some vs =>
-    cases σ.payloadField ty vn f with
-    | none => rfl
-    | some e =>
-      obtain ⟨i, el⟩ := e
-      dsimp only
-      split <;> rfl
-
-theorem pobs_measure (m : String) (a : Owned) : observePath σ idx (.measure m :: rest) [] ty (some a) true =
-    [{ path := [], support := true, number := some (Int.ofNat a.partCount), backed := false, typed := m == "len" }] := by
-  simp only [observePath, ↓reduceIte, Option.map_some]
-
-theorem pobs_index (z : Int) (a : Owned) {el : σ.Ty} (he : σ.element ty = some el) :
-    observePath σ idx (.index z :: rest) [] ty (some a) true =
-      if 0 ≤ z ∧ z.toNat < a.partCount then
-        { path := [], support := true, number := some (Int.ofNat z.toNat) } ::
-          observePath σ idx rest [z.toNat] el (a.at? [z.toNat]) false
-      else [{ path := [], support := true }] := by
-  by_cases hc : 0 ≤ z ∧ z.toNat < a.partCount
-  · rw [ite_eq_left hc]
-    simp only [observePath, he, ite_eq_left hc, ↓reduceIte, Option.bind_some] <;> rfl
-  · rw [ite_eq_right hc]
-    simp only [observePath, he, ite_eq_right hc, ↓reduceIte] <;> rfl
-
-theorem pobs_every (a : Owned) : observePath σ idx (.every :: rest) [] ty (some a) true =
-    { path := [], support := true, number := some (Int.ofNat a.partCount) } ::
-      (List.range a.partCount).flatMap fun i =>
-        observePath σ idx (.index (Int.ofNat i) :: rest) [] ty (some a) true := by
-  simp only [observePath, ↓reduceIte, Option.bind_some] <;> rfl
-
-theorem pobs_group (sel : SRowSelection) (a : Owned) :
-    observePath σ idx (.group sel :: rest) [] ty (some a) true =
-      groupParts [] (selectedParts σ idx rest [] ty (some a) true sel)
-        (groupAt σ idx (σ.projectionTy ty) a sel) := by
-  cases hg : groupAt σ idx (σ.projectionTy ty) a sel <;> cases sel <;> dsimp only [groupAt] at hg <;>
-    simp only [observePath, groupParts, hg, ↓reduceIte, Option.bind_some] <;> rfl
-
-end Projected
 
 /-- The observation of a range's captured elements across a put, each part
 an element's or below one. -/
@@ -880,6 +741,10 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
       refine observe_put laws hw idx rest [i] el' q fun part hm s' hp => hu part hm _ ?_
       have hp' : part.path = i :: s' := hp
       simp only [physicalObservation, hp', hi, Option.map_some]
+  -- A range's projection reads no layout.
+  have bare : ∀ w q, layoutWords σ true [] ty w q = [] := by
+    intro w q
+    cases w <;> rfl
   cases obs with
   | nil =>
     simp only [observePath, he, ↓reduceIte, hcount]
@@ -903,13 +768,18 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
         observePath σ idx (.index i :: rest) [] ty (some (projectRange t es)) true =
           observePath σ idx (.index i :: rest) [] ty (some (projectRange s es)) true := by
       intro i hi
-      rw [pobs_index idx rest ty i _ he] at hi
-      rw [pobs_index idx rest ty i _ he, pobs_index idx rest ty i _ he, hcount]
-      split
-      · rename_i hc
-        rw [ite_eq_left hc] at hi
-        rw [under rest i.toNat el fun part hm => hi part (List.mem_cons_of_mem _ hm)]
-      · rfl
+      have hs : slotOf σ true ty (some (projectRange t es)) i = slotOf σ true ty (some (projectRange s es)) i := by
+        simp only [slotOf, Option.bind_some, ↓reduceIte, hcount]
+      rw [step_index idx i rest [] ty el _ true he, bare, List.nil_append] at hi
+      rw [step_index idx i rest [] ty el (some (projectRange t es)) true he,
+        step_index idx i rest [] ty el (some (projectRange s es)) true he, bare, bare, List.nil_append,
+        List.nil_append, hs]
+      cases hk : slotOf σ true ty (some (projectRange s es)) i with
+      | none => rfl
+      | some k =>
+        rw [hk] at hi
+        exact congrArg (fun l => { absentPart [] with number := some (Int.ofNat k) } :: l)
+          (under rest k el fun part hm => hi part (List.mem_cons_of_mem _ hm))
     have stored : ∀ k, (∀ part ∈ storedParts σ idx rest [] ty (some (projectRange s es)) true k, ∀ z,
           physicalObservation (.range b es ks) part = some z → PartApart p z part) →
         storedParts σ idx rest [] ty (some (projectRange t es)) true k =
@@ -933,22 +803,22 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
     cases step with
     | missing => simp only [observePath]
     | field f =>
-      rw [pobs_field] at H
-      rw [pobs_field, pobs_field]
       cases hf : σ.field ty f with
-      | none => rfl
+      | none => rw [step_field_none idx f rest [] ty _ true hf, step_field_none idx f rest [] ty _ true hf]
       | some e =>
         obtain ⟨i, el'⟩ := e
-        rw [hf] at H
+        rw [step_field idx f rest [] ty el' i _ true hf] at H
+        rw [step_field idx f rest [] ty el' i (some (projectRange t es)) true hf,
+          step_field idx f rest [] ty el' i (some (projectRange s es)) true hf]
         exact under rest i el' H
     | payload vn f =>
-      rw [pobs_payload] at H
-      rw [pobs_payload, pobs_payload]
+      rw [step_payload] at H
+      rw [step_payload, step_payload]
+      simp only [Option.bind_some] at H ⊢
       have htag : (projectRange t es).tag? = (projectRange s es).tag? := rfl
       rw [htag]
       congr 1
       have H' := fun part hm => H part (List.mem_cons_of_mem _ hm)
-      unfold payloadParts at H' ⊢
       cases hv : σ.variants ty with
       | none => rfl
       | some vs =>
@@ -962,28 +832,35 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
             rw [ite_eq_left hc] at H'
             exact under rest i el' H'
           · rfl
-    | measure m => rw [pobs_measure, pobs_measure, hcount]
+    | measure m =>
+      rw [step_length, step_length]
+      simp only [Option.map_some, hcount]
     | index i => exact index i H
     | every =>
-      rw [pobs_every] at H
-      rw [pobs_every, pobs_every, hcount]
+      have hn : countOf σ true ty (some (projectRange t es)) = countOf σ true ty (some (projectRange s es)) := by
+        simp only [countOf, Option.bind_some, ↓reduceIte, hcount]
+      rw [step_every, bare, List.nil_append] at H
+      rw [step_every, step_every, bare, bare, List.nil_append, List.nil_append, hn]
       congr 1
       exact flatMap_same _ fun i hi => index _ fun part hm =>
         H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hm⟩))
     | group sel =>
-      rw [pobs_group] at H
-      have hg : groupAt σ idx (σ.projectionTy ty) (projectRange t es) sel =
-          groupAt σ idx (σ.projectionTy ty) (projectRange s es) sel := by
+      have noWords : ∀ w, positionWords σ true [] ty w sel = [] := by
+        intro w
+        cases sel <;> first | rfl | exact bare w _
+      rw [step_group, noWords, List.nil_append] at H
+      have hg : positionsOf σ idx true ty (some (projectRange t es)) sel =
+          positionsOf σ idx true ty (some (projectRange s es)) sel := by
         cases sel with
         | interval lo hi => rfl
         | whole | measure _ | page _ | segment _ | window _ | all =>
           exact laws.projection_row_slots ty el _ _ _ idx he hcount
-      rw [pobs_group, pobs_group, hg]
-      cases ho : groupAt σ idx (σ.projectionTy ty) (projectRange s es) sel with
+      rw [step_group, step_group, noWords, noWords, List.nil_append, List.nil_append, hg]
+      cases ho : positionsOf σ idx true ty (some (projectRange s es)) sel with
       | none => rfl
       | some offs =>
         rw [ho] at H
-        simp only [groupParts]
+        show absentPart [] :: offs.flatMap _ = absentPart [] :: offs.flatMap _
         congr 1
         exact flatMap_same _ fun i hi => selected sel i fun part hm =>
           H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hm⟩))
