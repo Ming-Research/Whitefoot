@@ -172,7 +172,8 @@ theorem Keeps.handle {x : ObjId} {d : Option Place} (ok : endHandle m y x d = .o
   rename_i ob found
   split at ok <;> try contradiction
   have keep : Keeps o m ((m.setObj x { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit y
-      [.handleEnd x]) := Keeps.emitted (Keeps.object found rfl) _ _
+      [.handleEnd x]) := Keeps.emitted
+        (Keeps.object found (v := { ob with handles := ob.handles - 1, ended := ob.ended + 1 }) rfl) _ _
   split at ok
   · cases ok
     refine ⟨keep, fun p w mem => ?_, fun z e mem => ?_⟩
@@ -229,7 +230,7 @@ theorem Keeps.begin {x : ObjId} (ok : beginStatement m y x = .ok n) : Keeps o m 
   rename_i ob found
   split at ok <;> try contradiction
   cases ok
-  exact Keeps.emitted (Keeps.object found rfl) _ _
+  exact Keeps.emitted (Keeps.object found (v := { ob with handles := ob.handles + 1 }) rfl) _ _
 
 theorem Keeps.share {x : ObjId} {p : Place} (ok : Kernel.share m y hs x p = .ok n) : Keeps o m n := by
   unfold Kernel.share at ok

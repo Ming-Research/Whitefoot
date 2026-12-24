@@ -395,7 +395,7 @@ theorem life_some {s : StrandId} {z : ObjId} {d : Place} {pend : List Pending}
     exact Machine.emit_strands _ _ _
   · intro x q kind
     have first : KindIs ((m.setObj z { ob with live := false }).emit s [.endOfLife z true]) x q :=
-      (Keeps.emitted (Keeps.object (o := x) found rfl) _ _).kinds x q kind
+      (Keeps.emitted (Keeps.object (o := x) found (v := { ob with live := false }) rfl) _ _).kinds x q kind
     obtain ⟨b, look, e⟩ := first
     exact ⟨b, (ReplayOwed.emit_obj _ _ _ _).trans look, e⟩
 
@@ -778,7 +778,7 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
             rename_i ob found
             split at life <;> try contradiction
             have first : ((u.setObj z { ob with live := false }).emit x.id [.endOfLife z d.isSome]).obj? o = none :=
-              (Keeps.emitted (Keeps.object (o := o) found rfl) _ _).absent gone
+              (Keeps.emitted (Keeps.object (o := o) found (v := { ob with live := false }) rfl) _ _).absent gone
             split at life
             · split at life <;> try contradiction
               cases life
