@@ -800,7 +800,8 @@ theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place}
   rw [S.hM1s] at h2
   obtain ⟨_, _, at_, _⟩ := S.rf.edge
   exact set_keys_one (st := st) h2 rfl others
-    (stay.head (f' := { f with point := n }) rfl fun _ key => key.moved rfl S.rf.point S.rf.body at_)
+    (stay.head (f' := { f with point := n }) rfl fun _ key =>
+      key.moved (f := f) (f' := { f with point := n }) rfl S.rf.point S.rf.body at_)
 
 /-- A row and its control keep the key sets of every frame's arguments. -/
 theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)

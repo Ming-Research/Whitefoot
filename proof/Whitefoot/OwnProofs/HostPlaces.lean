@@ -112,6 +112,8 @@ structure HostCall (d : RowContext C P Ty) (dest : Place) (writes : List Place) 
         (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] v = true ∧
       variantsProved (fun q => q.holds d.R.tc (d.R.val d.m d.f) d.store d.f.act) p = true ∧
       ∃ x t m, cb.params[0]? = some (x, t, m) ∧ fitsTy d.R.tc t v = true
+  passed : ∀ name args waits n, d.ctl = .host name args waits dest writes n →
+    hostPassed d.context (d.R.val d.m d.f) d.store d.f.act e args = some hs
 
 /-- An update's comparison names the place its target resolves to. -/
 theorem update_place {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId} {st0 sa : AState Ty}
@@ -129,25 +131,32 @@ theorem update_place {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId
 
 /-- A reference with no target strictly inside a place, and no base at or below
 it, selects nothing strictly inside it. -/
-theorem inside_clear {q : Place} {w : Held}
-    (targets : ∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false)
+theorem inside_none {q : Place} {w : Held}
+    (targets : ∀ p ∈ w.targets.getD [], q.covers p = true → ¬ q.path.length < p.path.length)
     (base : ∀ p, w.base = some p → q.covers p = false) : w.selectsInside q = false := by
   cases w with
   | owned => rfl
   | range o es ks => exact base o rfl
   | ref x ks =>
-    have no := targets x (by simp [Held.targets])
     cases cover : q.covers x with
     | false => simp [Held.selectsInside, cover]
     | true =>
       obtain ⟨root, pre⟩ := ov_covers_iff.mp cover
       by_cases lt : q.path.length < x.path.length
-      · rw [RowEditClass.proper_of_prefix root.symm lt pre] at no
-        cases no
+      · exact (targets x (by simp [Held.targets]) cover lt).elim
       · have back : x.covers q = true := ov_covers_iff.mpr ⟨root.symm, by
           rw [pre.eq_of_length (Nat.le_antisymm pre.length_le (Nat.le_of_not_lt lt))]
           exact List.prefix_refl _⟩
         simp [Held.selectsInside, covers_antisymm back cover]
+
+theorem inside_clear {q : Place} {w : Held}
+    (targets : ∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false)
+    (base : ∀ p, w.base = some p → q.covers p = false) : w.selectsInside q = false :=
+  inside_none (fun p mem cover lt => by
+    obtain ⟨root, pre⟩ := ov_covers_iff.mp cover
+    have no := targets p mem
+    rw [RowEditClass.proper_of_prefix root.symm lt pre] at no
+    cases no) base
 
 /-- What the relation asks of a host call is what a call checks. -/
 theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {waits : Bool} {dest : Place}
@@ -161,7 +170,7 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
   have passed := (stepLeaves_parts d.toRowRun.stepChecks.2).callArgsMatch
   rw [ctl] at matched passed
   obtain ⟨_, control⟩ := controlMatches_host matched
-  obtain ⟨e, f, ws, cb, eargs, lead, vs, last, callee, body, _, _, all⟩ :=
+  obtain ⟨e, f, ws, cb, eargs, lead, vs, last, callee, body, _, gives, all⟩ :=
     host_passes (c := d.context) matched passed
   obtain ⟨accept, _, _, types, _⟩ := d.reached.1
   have typed := typed_last_event types d.body d.atNode last
@@ -173,7 +182,10 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
     obtain ⟨check, len⟩ := checked (c := d.context) (st := d.m.store) (lead := []) typed.1.1 kept
       (call_actuals accepted) (fun _ _ _ h => by cases h) all.matched
     refine ⟨⟨_, f, ws', cb, _, last, rfl, body, by simp [Ev.calledRow, body, callActuals, callOffset], check, len,
-      ⟨_, _, _, _, ctl⟩, all.written, all.holds, all.apart, all.typed, .inl ?_⟩⟩
+      ⟨_, _, _, _, ctl⟩, all.written, all.holds, all.apart, all.typed, .inl ?_, fun _ _ _ _ same => by
+        rw [ctl] at same
+        cases same
+        exact gives⟩⟩
     rcases control with ⟨f', eargs', ws, y, last', _, place⟩ | ⟨_, _, _, _, last', _⟩
     · obtain ⟨rfl, rfl, rfl, rfl, _⟩ := Ev.call.inj (Option.some.inj (last.symm.trans last'))
       exact ⟨_, y, rfl, place⟩
@@ -195,7 +207,10 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
         | succ k => simp at hw) all.matched
     refine ⟨⟨_, f, ws', cb, _, last, rfl, body, by simp [Ev.calledRow, body, callActuals, callOffset], check, len,
       ⟨_, _, _, _, ctl⟩, all.written, all.holds, all.apart, all.typed, .inr ⟨p, eargs, v, rfl, update_place hit, hit,
-        tags, x, u, _, own, ?_⟩⟩⟩
+        tags, x, u, _, own, ?_⟩, fun _ _ _ _ same => by
+        rw [ctl] at same
+        cases same
+        exact gives⟩⟩
     have same : t = u := by simpa [own] using first.symm
     rw [← same]
     exact fit

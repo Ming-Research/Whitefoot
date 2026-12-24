@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.HostNow
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.OwnProofs.ShareStep
@@ -27,6 +28,7 @@ namespace Kernel
 namespace HostSteps
 
 open RowControl StepShares SharesKept
+open HostSites (open_strand)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -47,13 +49,6 @@ theorem ended_of {env : Env} {m1 m2 : Machine P} {st : Strand P} {f : Frame P} {
 /-! ## An input -/
 
 variable (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P}
-
-theorem open_strand {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    (h : R.StepFrom m s st m') : st.completed = false := by
-  obtain ⟨_, _, hu⟩ := stepBy_next h.2.2.2.1
-  obtain ⟨x, found, live⟩ := (stepStrand_next_shape hu).2.1
-  obtain rfl := Option.some.inj (h.2.2.1.symm.trans found)
-  exact live
 
 /-- What the row's control is judged by. -/
 theorem matched_control : controlMatches d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f) d.input d.node.evs
@@ -180,6 +175,7 @@ theorem waiting_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fr
 end HostSteps
 
 open HostSteps RowControl StepShares SharesKept
+open HostSites (open_strand)
 
 theorem endExecutionStepAgrees : EndExecutionStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs name args status hfrom hp hm hfr hres
@@ -235,7 +231,7 @@ theorem hostCallStepAgrees : HostCallStepAgrees := by
   refine ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames below ctl => ?_
   cases waits with
   | true => exact waiting_agrees d h frames below ctl
-  | false => sorry
+  | false => exact HostSites.now_agrees h frames below ctl
 
 theorem hostCallStepShares : HostCallStepShares := by
   intro C P Ty _ _ R m m' s st f callers store evs name args waits dest writes n hfrom hp hm hfr hres
@@ -261,7 +257,9 @@ theorem hostCallStepShares : HostCallStepShares := by
         exact (Machine.emit_store _ _ _).trans (Machine.afterRow_store m s store evs)
     exact allShare_moved hfrom hp hm hfr hres at' ordinary stored strands id rfl next (RowControl.edge_cases edge)
       fun _ _ _ eq => by cases eq
-  | false => sorry
+  | false =>
+    exact HostSites.of_row (Goal := fun R => R.AllShare (commit m1 e)) hfrom hp hm hfr hres (fun _ e => by cases e)
+      fun d h frames below ctl => HostSites.now_shares h frames below ctl
 
 theorem hostResumeAgrees : HostResumeAgrees := by
   sorry
@@ -271,7 +269,9 @@ theorem hostResumeShares : HostResumeShares := by
 
 theorem stepsKeepStates : StepsKeepStates := by
   intro C P Ty _ _ R m m' src reach history step
-  exact OpenStates.steps_fit reach history step sorry sorry sorry
+  exact OpenStates.steps_fit reach history step
+    (fun s st f callers store evs name args waits d ws n from_ run stack res =>
+      HostSites.call_fits from_ run stack res) sorry sorry
 
 theorem hostStepsAgree : HostStepsAgree := by
   intro C P Ty _ _ R m m' src reach history hsrc hstep

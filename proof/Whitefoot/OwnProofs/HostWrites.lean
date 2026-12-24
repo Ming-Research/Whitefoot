@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.HostCalls
+import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.ShareStep
 import Whitefoot.OwnProofs.StackWrites
 import Whitefoot.OwnProofs.StepSharesReturns
@@ -26,7 +27,7 @@ kind, so neither changes what a frame agrees with (`Level.still`).
 namespace Kernel
 namespace HostWrites
 
-open StoreEdits RowKept WaitingWrites WaitingKept UpdateReturn SharesKept
+open RowControl StoreEdits RowKept WaitingWrites WaitingKept UpdateReturn SharesKept
 open Realized (OpenAs StatesFit)
 
 /-! ## The trace -/
@@ -118,7 +119,6 @@ abbrev Frames.held (T : Frames P Ty) (R : Realized C P Ty) : Realized C P Ty :=
 variable {R : Realized C P Ty} {T : Frames P Ty} {N N' m₀ : Machine P} {s : StrandId} {h : List ObjId}
   {q q' : Place} {ty ty' : Ty} {v : Owned} {L L₀ : List Place}
 
-omit [Code C P] [DecidableEq Ty] in
 theorem Frames.At.body {g : Frame P} {b : Body Ty} {a : AState Ty} (here : T.At R g b a) (S : T.Static R) :
     g ∈ T.all ∧ ∃ fn r, R.nodeOf g.point = some (fn, r) ∧ R.prog[fn]? = some b := by
   rcases here with ⟨rfl, rfl, _⟩ | ⟨mem, fn, r, point, body, _⟩
@@ -212,7 +212,7 @@ theorem law_of : LawfulCells R.tc := by
 theorem written (law : LawfulCells R.tc) (at' : Level R T N L) (place : Lands R T N.store q ty)
     (fit : fitsTy R.tc ty v = true) (ok : lifecycleWrite N s h q (.owned v) = .ok N') :
     Write R.tc (R.rootTy T.all N.store) N.store N'.store N.trace N'.trace q ty v := by
-  obtain ⟨put, trace⟩ := ShareStep.owned_write at'.record ok
+  obtain ⟨put, trace⟩ := owned_write at'.record ok
   refine { law, put, fixed := place.fixed, position := place.position, fit, ranges := at'.rests.ranges, nd := ?_
            recorded := at'.recorded, trace := ⟨_, _, trace⟩ }
   obtain ⟨z, eq⟩ := resultRoot put

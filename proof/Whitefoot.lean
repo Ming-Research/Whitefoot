@@ -642,6 +642,8 @@ import Whitefoot.OwnProofs.HostWrites
 import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.OwnProofs.WaitingValid
+import Whitefoot.OwnProofs.HostSites
+import Whitefoot.OwnProofs.HostNow
 import Whitefoot.OwnProofs.HostSteps
 import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.OwnProofs.CountHost
