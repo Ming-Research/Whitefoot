@@ -67,7 +67,8 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_loads_nothing(&module, "form");
 }
 
-/// The bounds of one segment and of every segment.
+/// The bounds of one segment and of every segment. The row names the lengths
+/// the formations read [REF-4]; the emitted code loads none that nothing uses.
 #[test]
 fn unused_segment_references_load_no_bounds() {
     let module = compile(
@@ -75,7 +76,7 @@ fn unused_segment_references_load_no_bounds() {
   return unit;
 }
 
-fn form(r: &Segments<u64>) -> result: unit pure contract {
+fn form(r: &Segments<u64>) -> result: unit reads(r) contract {
   requires 0_u64 < r^.len;
 } {
   touch(part: &r^[0_u64]);
