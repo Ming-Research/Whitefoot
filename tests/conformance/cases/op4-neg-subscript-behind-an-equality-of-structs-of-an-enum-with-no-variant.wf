@@ -2,7 +2,7 @@ enum Never {
 }
 
 struct Wrap {
-  held: Never;
+  kept: Never;
 }
 
 fn never() -> r: Wrap pure {
