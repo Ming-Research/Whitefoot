@@ -635,6 +635,36 @@ theorem bareResult (reach : Reaches c env (Machine.start c) m) (ht : m.strand? t
         · exact ih t y old to
         · exact bg.result
 
+/-- A member's result goes nowhere, so it has none. -/
+theorem memberResult (reach : Reaches c env (Machine.start c) m) (ht : m.strand? t = some y)
+    (member : y.member = true) : y.result = none := by
+  refine bareResult reach ht ?_
+  suffices all : ∀ t y, m.strand? t = some y → y.member = true → y.resultTo = none from all t y ht member
+  refine reaches_invariant (c := c) (env := env)
+    (fun m : Machine P => ∀ t y, m.strand? t = some y → y.member = true → y.resultTo = none) ?_ ?_ reach
+  · intro t y hy _
+    have mem : y ∈ (Machine.start c : Machine P).strands := List.mem_of_find?_eq_some hy
+    rw [show y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } from
+      List.mem_singleton.mp mem]
+  · intro m n src reach ih step t y hy isMember
+    have inv := inv_reaches reach (inv_start c)
+    by_cases live : src = .terminate
+    · subst live
+      exact ih t y ((strand?_same (HeldLive.terminateStrands step) t).symm.trans hy) isMember
+    · by_cases e : t = src.concerns
+      · subst e
+        obtain ⟨x, X, look, here, k⟩ := kept inv.record (fun x hx => (sound reach _ x hx).fit) step live
+        obtain rfl : X = y := Option.some.inj (here.symm.trans hy)
+        rcases HeldLive.stepRecords step with ⟨x', X', look', _, here', fol, _⟩ | same
+        · obtain rfl : x' = x := Option.some.inj (look'.symm.trans look)
+          obtain rfl : X' = X := Option.some.inj (here'.symm.trans hy)
+          exact k.result.trans (ih _ x' look (fol.same.member.symm.trans isMember))
+        · exact ih _ X ((strand?_same same _).symm.trans hy) isMember
+      · obtain ⟨x, X, look, mv⟩ := (moved inv (everyone reach) step).resolve_left live
+        rcases mv.others t y e hy with old | ⟨bg, _⟩
+        · exact ih t y old isMember
+        · exact bg.unbound isMember
+
 /-- No strand is to be joined by two: at a reached machine a strand that two
 strands' frames started, or two joins wait for, is one strand's. -/
 theorem kidsApart (reach : Reaches c env (Machine.start c) m) (hs : m.strand? s = some x)

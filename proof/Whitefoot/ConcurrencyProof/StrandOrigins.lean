@@ -99,6 +99,8 @@ structure Begun (b : Machine P) (t : StrandId) (y : Strand P) : Prop where
   completed : y.completed = false
   live : (t, 0) ∈ b.store.acts
   result : y.result = none
+  /-- A member's result goes to no place: its site's join reads its copies. -/
+  unbound : y.member = true → y.resultTo = none
 
 /-- Machine `b`, built by a step from `a`, has every strand `a` has, and each
 other strand it has is one that origin `o` started in the step. -/
@@ -342,7 +344,7 @@ theorem mem_dropAll {act : ActId} : ∀ {acts : List ActId} {m : Machine P},
 /-! ## Strands a step starts -/
 
 theorem Begun.mono (h : Begun b t y) (keep : ∀ act ∈ b.store.acts, act ∈ n.store.acts) : Begun n t y :=
-  ⟨h.frames, h.pending, h.mode, h.completed, keep _ h.live, h.result⟩
+  ⟨h.frames, h.pending, h.mode, h.completed, keep _ h.live, h.result, h.unbound⟩
 
 theorem Carries.append (h : Carries o a m) (le : (a.counts o).started ≤ (m.counts o).started)
     {z : Strand P} (strands : b.strands = m.strands ++ [z])
@@ -408,7 +410,7 @@ theorem startNext_begun (m : Machine P) (y o : StrandId) (site : Nat) (cells : L
     rw [Machine.emit_strands]
     rfl
   · rfl
-  · exact ⟨⟨entry, rfl⟩, rfl, rfl, rfl, live, rfl⟩
+  · exact ⟨⟨entry, rfl⟩, rfl, rfl, rfl, live, rfl, fun _ => rfl⟩
 
 theorem present_append {z : Strand P} (strands : b.strands = m.strands ++ [z]) :
     (∀ t, Present m t → Present b t) ∧ Present b z.id := by
@@ -804,7 +806,8 @@ theorem startOne_facts (m : Machine P) (y o : StrandId) (entry : P) (args : List
     rw [Machine.emit_strands]
     rfl
   · rfl
-  · exact ⟨⟨entry, rfl⟩, rfl, rfl, rfl, (by rw [acts]; exact List.mem_cons_self), rfl⟩
+  · exact ⟨⟨entry, rfl⟩, rfl, rfl, rfl, (by rw [acts]; exact List.mem_cons_self), rfl,
+      fun h => (by cases h)⟩
 
 /-- The members an overlap site runs in order: their activations are new and
 exist, and they are numbered from the origin's count of starts. -/
