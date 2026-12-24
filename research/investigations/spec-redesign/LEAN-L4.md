@@ -1375,7 +1375,8 @@ closed scopes and transfers, remains due from #1225.
 
 **Use in the proofs.** The shared `atomicSources` of parts 4d and 6c2a
 checks both boundaries with `Held.allStates` and `Body.stateApart`.
-`RowContext.atomic_sources` gives it at a row.
+`RowRun.outside_state` gives it at a row, and `RowContext.entry_state` what it
+says of a member of `E` rooted in state.
 `atomicSources_holder` rules out a valid holder naming state at a begin.
 `atomicSources_entry` projects both comparisons for an entry target or
 base, and `atomicSources_noBegin` excludes a begin. Until #1943 the check
