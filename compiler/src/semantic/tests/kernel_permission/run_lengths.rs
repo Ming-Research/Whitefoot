@@ -56,3 +56,27 @@ fn a_loop_is_judged_where_a_passed_slices_length_comes_from_its_header() {
     );
     only_loop(&functions, "run");
 }
+
+/// [EFF-1, EFF-5, REF-4] a row that reads only the `len` of a slice reads a
+/// value its argument holds, so the call is apart from a write of the
+/// elements; the same row over a window reads storage a call may shorten. A
+/// rebinding of the argument's variable stays in order with the call [REF-1].
+#[test]
+fn a_call_that_reads_a_length_is_apart_from_a_write_only_where_the_length_is_the_references() {
+    let functions = concrete(&format!(
+        "{HELPERS}fn size(part: &[u64]) -> result: u64 reads(part.len) {{\n  return part^.len;\n}}\n\nfn count(cells: &Slots<u64, 8>) -> result: u64 reads(cells.len) {{\n  return cells^.len;\n}}\n\nfn slice(cells: &[u64]) -> result: u64 writes(cells) contract {{\n  requires 4_u64 <= cells^.len;\n}} {{\n  let part = &cells^[0_u64..4_u64];\n  wipe(cells: part, at: 0_u64);\n  let seen = size(part: part);\n  return seen;\n}}\n\nfn window(cells: &Slots<u64, 8>) -> result: u64 writes(cells) contract {{\n  requires 0_u64 < cells^.len;\n}} {{\n  shrink(cells: cells);\n  let seen = count(cells: cells);\n  return seen;\n}}\n\nfn moved(cells: &[u64]) -> result: u64 reads(cells.len) contract {{\n  requires 4_u64 <= cells^.len;\n}} {{\n  let part = &cells^[0_u64..4_u64];\n  set part = &cells^[0_u64..2_u64];\n  let seen = size(part: part);\n  return seen;\n}}\n"
+    ));
+    for (name, first, granted) in [("slice", "wipe(", true), ("window", "shrink(", false), ("moved", "set part", false)] {
+        assert_eq!(grants(&functions, name, first, "let seen"), granted, "{name}: {}", report(&functions, name));
+    }
+}
+
+/// [PAR-2, REF-1] an iteration that reads the length of a slice the iteration
+/// before it chose reads the variable that one wrote.
+#[test]
+fn iterations_that_choose_the_slice_whose_length_the_next_reads_are_not_apart() {
+    let functions = concrete(
+        "fn lengths(v: &[u64], out: &[u64]) -> result: unit reads(v), writes(out) contract {\n  requires v^.len == out^.len;\n} {\n  let n = v^.len;\n  let part = &v^[0_u64..n];\n  for (i in 0_u64..n) {\n    let seen = part^.len;\n    set out^[i] = seen;\n    set part = &v^[0_u64..i];\n  }\n  return unit;\n}\n",
+    );
+    assert_ne!(kind(&only_loop(&functions, "lengths").verdict), "granted", "{}", report(&functions, "lengths"));
+}

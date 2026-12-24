@@ -1,0 +1,38 @@
+struct Leaf {
+  near: Slots<u64, 4>;
+}
+
+struct Box1 {
+  pair: Leaf;
+}
+
+struct Shelf {
+  pair: Leaf;
+  box1: Box1;
+}
+
+fn probe(root: &Shelf, n: u64) -> result: u64 writes(root) contract {
+  requires 1_u64 <= root^.pair.near.len;
+  requires 1_u64 <= root^.box1.pair.near.len;
+} {
+  if root^.pair.near[0_u64] != 2_u64 {
+    return 0_u64;
+  }
+  let x = &root^.pair.near;
+  for (i in 0_u64..n) {
+    if 0_u64 < x^.len {
+      set x^[0_u64] = 0_u64;
+    }
+    if 1_u64 <= root^.box1.pair.near.len {
+      set x = &root^.box1.pair.near;
+    }
+  }
+  if 0_u64 < root^.pair.near.len {
+    return 10_u64 / root^.pair.near[0_u64];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

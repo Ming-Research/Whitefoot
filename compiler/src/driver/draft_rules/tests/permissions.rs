@@ -273,3 +273,52 @@ fn the_products_of_a_certificate_grow_at_most_five_fold_when_its_steps_double() 
         before = Some(products);
     }
 }
+
+/// [PAR-1, SHARE-2, REF-4] the `len` of the entries a key set selects is a
+/// value of the reference, and the reference depends on that key set: a read
+/// of it keeps its order with a write of the set, and not with one of another.
+#[test]
+fn the_length_of_selected_entries_depends_on_their_key_set() {
+    for (row, written, overlap) in [("reads(keys), writes(other)", "other", true), ("reads(other), writes(keys)", "keys", false)] {
+        let record = judged(
+            &format!("{NODES}fn probe(root: &Node, keys: &KeySet, other: &KeySet) -> result: u64 reads(root), {row} {{\n  let size = other^.len;\n  let entries = &root^.users[keys^];\n  let count = entries^.len;\n  fill(keys: {written});\n  return count;\n}}\n"),
+            "probe",
+        );
+        assert_eq!(overlaps(&record, "let count = entries", "fill(keys:"), overlap, "{written}: {}", report(&record));
+    }
+}
+
+/// [PAR-3, OWN-7] the multiplied step separates each row from the others and
+/// from nothing else: a round that also reads the first element after its row
+/// reads the next round's, and one that reads the last before its row reads
+/// the round before's, whichever of the two iterations is the lower.
+#[test]
+fn a_multiplied_step_leaves_a_read_of_a_neighbouring_row_overlapping() {
+    let fill = "    fill(out: &bits^[start..end], value: i);\n";
+    let after = with(ROWS, fill, &format!("    if end < total {{\n      let seen = bits^[end];\n    }}\n{fill}"));
+    let before = with(ROWS, fill, &format!("{fill}    if 1_u64 <= start {{\n      let last = start - 1_u64;\n      let seen = bits^[last];\n    }}\n"));
+    for source in [after, before] {
+        let record = judged(&source, "probe");
+        let counted = certified(&record);
+        assert!(matches!(counted.apart, Some(Apart::Rejects { .. })), "{source}\n{}", report(&record));
+        assert!(!matches!(counted.verdict, Verdict::Granted), "{source}\n{}", report(&record));
+    }
+}
+
+/// [PRF-1, STATE-5] a step's multiplicity is the value its name has where the
+/// loop is entered. A width a round changes is another value in the body, so
+/// the body's product is not the step's: with widths 5 and then 1 the first
+/// two rows are 0..5 and 1..2.
+#[test]
+fn a_width_the_loop_changes_gives_no_product_for_a_multiplied_step() {
+    for (change, holds) in [("", true), ("    set width = 1_u64;\n", false)] {
+        let source = format!(
+            "{}fn probe(bits: &[u64], words: u64, count: u64) -> r: unit writes(bits) contract {{\n  requires words <= 1000_u64;\n  requires count <= 1000_u64;\n}} {{\n  let width = words;\n  for (\n    i in 0_u64..count,\n    invariant narrow: width <= 1000_u64,\n    apart(a, b) {{\n      use width times (a + 1_u64 <= b);\n    }}\n  ) {{\n    let start = width * i;\n    let end = start + width;\n    if end <= bits^.len {{\n      fill(out: &bits^[start..end], value: i);\n    }}\n{change}  }}\n  return unit;\n}}\n",
+            ROWS.split_once("fn probe").expect("the helper comes first").0,
+        );
+        let record = judged(&source, "probe");
+        let counted = certified(&record);
+        assert_eq!(counted.apart == Some(Apart::Holds), holds, "{source}\n{}", report(&record));
+        assert_eq!(matches!(counted.verdict, Verdict::Granted), holds, "{source}\n{}", report(&record));
+    }
+}

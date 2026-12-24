@@ -1,0 +1,14 @@
+fn probe(a: &Slots<u64>, b: &Slots<u64>, flag: Bool) -> result: unit reads(a), reads(b) {
+  let r = a;
+  if flag {
+    set r = b;
+  }
+  let count = r^.len;
+  let most = a^.cap;
+  invariant bound: count <= most;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
