@@ -46,10 +46,10 @@ jobs:
           run() {
             echo "=== $1"
             /usr/bin/time -f "wall %es rss %MkB" lake lean "$1" > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
-            grep -v 'depends on axioms' "$RUNNER_TEMP/p.log" | head -n 30 | cut -c1-200
+            grep -E '(error|^wall |^exit | ms$|^(facts|neverStuck|handles|finals|pieces|tree [a-z]+): |^  [A-Za-z])' "$RUNNER_TEMP/p.log" | grep -v 'depends on axioms' | head -n 60 | cut -c1-200
           }
           run Scratch/Cleanup.lean
-          for pair in Whitefoot/Prelude/ReadProof:ReadProof Whitefoot/TypeProof/InputQuestionInventory:InputInventory Fixtures/ViewSources:ViewSources Fixtures/ViewShared:ViewShared; do
+          for pair in Whitefoot/TypeProof/InputQuestionInventory:InputInventory; do
             run "${pair%:*}.lean"
             run "Scratch/${pair#*:}.lean"
           done
