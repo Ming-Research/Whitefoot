@@ -45,12 +45,21 @@ jobs:
         working-directory: proof
         run: |
           perl ../.github/run-check.pl two-build lake build Fixtures.OwnershipCounterexamples Fixtures.StateCounterexamples
-      - name: Object code and shared library of the two files, built again
+      - name: Lean step and C compile, with and without closed term extraction
         working-directory: proof
         run: |
           for m in OwnershipCounterexamples StateCounterexamples; do
-            ls -l .lake/build/ir/Fixtures/$m.c* ; find .lake/build -name "*Fixtures_$m.so*" | xargs ls -l
-            rm -f .lake/build/ir/Fixtures/$m.c.o* ; find .lake/build -name "*Fixtures_$m.so*" -delete
-            perl ../.github/run-check.pl "$m-dynlib" lake build -v "Fixtures.$m:dynlib" > "$RUNNER_TEMP/$m.log" 2>&1
-            grep -E "(Built|Replayed) Fixtures.$m|== END|^user|^sys" "$RUNNER_TEMP/$m.log" | cut -c1-120
+            python3 -I - "$m" > "$RUNNER_TEMP/$m.sh" <<'PY'
+          import json, sys
+          t = json.load(open(".lake/build/lib/lean/Fixtures/%s.trace" % sys.argv[1]))
+          for e in t["log"]:
+              if "/bin/lean " in e["message"]:
+                  print(e["message"].lstrip(".> "))
+          PY
+            for v in true false; do
+              sed -e "s#-o [^ ]*#-o $RUNNER_TEMP/$m.olean#" -e "s#-i [^ ]*#-i $RUNNER_TEMP/$m.ilean#" -e "s#-c [^ ]*#-c $RUNNER_TEMP/$m-$v.c#" -e "s#\$# -Dcompiler.extract_closed=$v#" "$RUNNER_TEMP/$m.sh" > "$RUNNER_TEMP/$m-$v.sh"
+              perl ../.github/run-check.pl "$m-lean-$v" bash "$RUNNER_TEMP/$m-$v.sh"
+              ls -l "$RUNNER_TEMP/$m-$v.c"
+              perl ../.github/run-check.pl "$m-cc-$v" lake env leanc -c -O3 -DNDEBUG "$RUNNER_TEMP/$m-$v.c" -o "$RUNNER_TEMP/$m-$v.o"
+            done
           done
