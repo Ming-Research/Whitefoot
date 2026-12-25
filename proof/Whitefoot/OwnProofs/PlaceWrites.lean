@@ -8,7 +8,7 @@ takes the value (`Usable.place_goes`). Every place but a part of a map takes any
 owned value. A part of a map takes a value that fits an entry's type
 (`source_value`, `ReturnWrites.pack_of_fits`), and at such a part the type
 written is an entry's, by what the boundary before the event holds
-(`Usable.entry`).
+(`part_entry`).
 
 `assign_goes` is the assignment. Its target is judged after its operands, which
 took none of what it uses (`after_usable`), and what it writes is the value its
@@ -198,12 +198,15 @@ theorem found_fit (I : Inside d pre post e) {n : Nat} {v : Held}
 
 /-! ## The write of a place -/
 
-namespace Usable
-variable {I : Inside d pre post e} {b : AState Ty} {gone left' : List String} {K : List Place} {p : RPlace Ty}
-
 /-- A part of a map the strand writes as the place `p` has an entry's type,
-where the boundary before the event held a value there. -/
-theorem entry (U : Usable I b gone left' K p) {l : Loc Ty} (hl : l ∈ resolve (d.after pre) p)
+where the boundary before the event held a value there. The reference variable
+`p` goes through is valid at the boundary, and the binding `p` is rooted at is
+live there. -/
+theorem part_entry (I : Inside d pre post e) {p : RPlace Ty}
+    (refs : ∀ x, d.b.isRef x = true → d.store.root? (.binding d.f.act x) = I.s₁.root? (.binding d.f.act x))
+    (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
+    (own : ∀ y, ownRoot d.context p = some y → y ∈ (d.after pre).live) {l : Loc Ty} (hl : l ∈ resolve (d.after pre) p)
+    (binder : ∀ y, l.known.root = .state y → y ∈ d.b.atomicBinders)
     (plain : holderOf d.context p = none → .deref ∉ p.steps)
     (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true) {W : Place}
     (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act l
@@ -211,26 +214,28 @@ theorem entry (U : Usable I b gone left' K p) {l : Loc Ty} (hl : l ∈ resolve (
     (address : RowEdit.addressTy d.R.tc I.s₁ (d.R.rootTy d.st.frames I.s₁) W = some u)
     (full : ∃ w, I.s₁.get? W = some (.owned w)) {m : Sparse} (deep : W.path ≠ [])
     (parent : I.s₁.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) : ReturnWrites.Entry d.R.tc u := by
-  refine entry_write (d := d.cut I.path₁) I.S I.B (now := d.store) U.carries.refs (U.located hl plain).2 under conc
+  refine entry_write (d := d.cut I.path₁) I.S I.B (now := d.store) refs binder under conc
     (fun y root => ?_) (fun o root => ?_) address full deep parent
   · have known := matched_root (d := d.cut I.path₁) I.S (u := d.store) under conc root
     obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
     rw [show W.root = .binding d.f.act y from root] at top
     have decl := decl_of_root d top
-    rcases RowShape.resolve_cases I.inv.declared I.inv.targets (fun r hr => U.valid r (.inl hr)) hl with
-      ⟨_, live⟩ | ⟨none_, rfl⟩
+    rcases RowShape.resolve_cases I.inv.declared I.inv.targets (fun r hr => valid r hr) hl with ⟨_, live⟩ | ⟨none_, rfl⟩
     · exact live y ((RowKept.root_known l).trans known)
     · have root : p.root = .binding y := known
-      have own : d.context.body.isOwn y = true := by
+      have owned : d.context.body.isOwn y = true := by
         have decl : d.context.body.decl? y = some (T, .own) := decl
         simp [Body.isOwn, decl]
-      exact U.operands.restricts.live y (U.ready.2 y (by simp [ownRoot, root, own, plain none_]))
+      exact own y (by simp [ownRoot, root, owned, plain none_])
   · rcases origin with ⟨x, at_⟩ | ⟨x, _, at_⟩ | ⟨x, z, through, hz, q, hq, at_⟩
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    · obtain ⟨_, src⟩ := state_src I.ordinary I.path₁ I.S I.B U.carries.refs (U.valid x (.inl through)) hz hq
+    · obtain ⟨_, src⟩ := state_src I.ordinary I.path₁ I.S I.B refs (valid x through) hz hq
       obtain ⟨g, _, src⟩ := src o (at_.symm.trans root)
       exact ⟨g.targets, src⟩
+
+namespace Usable
+variable {I : Inside d pre post e} {b : AState Ty} {gone left' : List String} {K : List Place} {p : RPlace Ty}
 
 /-- What the access that writes the place itself matches: the type at its
 address is the place's. -/
@@ -287,7 +292,9 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
     simp [Body.isOwn, decl]
   have root := same _ off
   have types := types_since plain same
-  refine U.entry (m := m) hl direct (under l hl) conc origin ?_ ?_ deep ?_
+  refine part_entry (m := m) I U.carries.refs (fun x hx => U.valid x (.inl hx))
+    (fun y hy => U.operands.restricts.live y (U.ready.2 y hy)) hl (U.located hl direct).2 direct (under l hl) conc origin
+    ?_ ?_ deep ?_
   · rw [← address]
     exact RowTail.addressTy_congr root.symm (congrFun types.symm _)
   · obtain ⟨w, get⟩ := full
@@ -572,7 +579,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
                 ((nodeAccesses d.widths d.context d.input pre).length +
                   (resolveAccesses d.widths d.context (d.after pre) q).length) = some v := by
               have h := gives
-              rw [leafValue, length, Nat.add_sub_assoc (Nat.succ_le_succ (Nat.zero_le _)), Nat.add_sub_cancel] at h
+              rw [leafValue, length] at h
               exact h
             obtain ⟨w, rfl, fit⟩ := found_fit (p := q) (kind := kind) (mark := false) (key := none) I
               (n := (resolveAccesses d.widths d.context (d.after pre) q).length) (v := v) (by
