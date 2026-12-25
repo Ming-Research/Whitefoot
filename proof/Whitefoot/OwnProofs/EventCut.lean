@@ -594,6 +594,17 @@ theorem Carries.on_way {gone : List String} {K : List Place} {s u : Store} (C : 
 
 variable {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent} {pre : List (Ev Ty)}
 
+/-- The object an atomic statement's binding names at a boundary is the one it
+named when the row started. -/
+theorem binder_before (S : CutRow.Standing d pre) {y : String} (binder : y ∈ d.b.atomicBinders) {q : Place}
+    {ks : List Place} (bound : d.store.root? (.binding d.f.act y) = some (.ref q ks)) :
+    d.m.store.root? (.binding d.f.act y) = some (.ref q ks) := by
+  refine WriteSource.binder_start S.row.toRowRun binder (fun p guard mem => ?_) S.row.finalBoundary ?_
+  · have goes := S.goes mem
+    simp [Ev.endsStep] at goes
+  · exact (S.kept.stores.root _ (CutRow.Standing.named_lasting d
+      (Guards.binder_not_machine d.reached.1.2.2.2.2.2.2.2.2.1 d.body binder))).trans bound
+
 /-- At a boundary, each place a valid reference selects above a place an access
 names is on the way there: the location the access matches is under the row, so
 what the reference does not hold whole is at or under a reached entry target.
@@ -653,13 +664,8 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
       obtain rfl : r = ⟨.state o, []⟩ := ov_mem_one.mp hr
       have qr : q.root = .state o := qr
       have binder := placed.2 y kroot
-      have start : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) := by
-        refine WriteSource.binder_start S.row.toRowRun binder (fun p guard mem => ?_) S.row.finalBoundary ?_
-        · have goes := S.goes mem
-          simp [Ev.endsStep] at goes
-        · refine (S.kept.stores.root _ (CutRow.Standing.named_lasting d
-            (Guards.binder_not_machine d.reached.1.2.2.2.2.2.2.2.2.1 d.body binder))).trans ?_
-          exact (binders y (binder_ref d binder)).symm.trans bound
+      have start : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) :=
+        binder_before S binder ((binders y (binder_ref d binder)).symm.trans bound)
       by_cases opened : (⟨.state o, []⟩ : Place) ∈ (d.b.openState d.j d.m.store d.f.act).toList
       · have no := off _ (List.mem_append_right _ opened)
         rw [ov_covers_iff.mpr ⟨qr, List.nil_prefix⟩] at no

@@ -63,6 +63,15 @@ theorem src_holding (S : CutRow.Standing d pre) {ts : List (Loc Ty)} {ds : List 
       (by rw [stack]; exact List.mem_cons_self) o (.inl named)
   · exact held
 
+/-- No `writes` entry of the row selects a place of a constant. -/
+theorem not_constant (d : RowPart C P Ty) {z : Place} (write : z ∈ writeEntryPlaces d.m.store d.b d.f.act) (c : String) :
+    z.root ≠ .constant c := by
+  obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
+  have below := d.reached.stack d.running.2.1 d.running.2.2.1
+  rw [stack] at below
+  exact writesNotConstant d.reached callers [] d.f _ (OpenStates.running_agrees d.history d.running stack).2 below
+    d.fn d.j d.b d.point d.body z write c
+
 section Cut
 variable (ordinary : d.node.transfers = false)
   (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
@@ -148,11 +157,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
   | constant c =>
     exfalso
     rcases source with ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, _, root, _⟩
-    · have below := d.reached.stack d.running.2.1 d.running.2.2.1
-      rw [stack] at below
-      exact writesNotConstant d.reached callers [] d.f _ (OpenStates.running_agrees d.history d.running stack).2 below
-        d.fn d.j d.b d.point d.body z (WriteSource.entry_place mem writes hz) c
-        ((ov_covers_iff.mp cover).1.symm.trans at_)
+    · exact not_constant d (WriteSource.entry_place mem writes hz) c ((ov_covers_iff.mp cover).1.symm.trans at_)
     · cases at_.symm.trans root
     · cases at_.symm.trans root
   | word =>
@@ -203,13 +208,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
             have opens := binder y known
             rw [known, same] at bound
             have bound : d.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) := bound
-            have start : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) := by
-              refine WriteSource.binder_start S.row.toRowRun opens (fun p guard mem => ?_) S.row.finalBoundary ?_
-              · have goes := S.goes mem
-                simp [Ev.endsStep] at goes
-              · refine (S.kept.stores.root _ (CutRow.Standing.named_lasting (d.cut path₁)
-                  (Guards.binder_not_machine d.reached.1.2.2.2.2.2.2.2.2.1 d.body opens))).trans ?_
-                exact (refs y (binder_ref d opens)).symm.trans bound
+            have start := binder_before S opens ((refs y (binder_ref d opens)).symm.trans bound)
             exact OpenBelow.binder_unnamed d.reached d.running d.point d.body opens
               ⟨_, [⟨.state o, []⟩], start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ (.inl named)
         · -- the statement open at the node lets it write
