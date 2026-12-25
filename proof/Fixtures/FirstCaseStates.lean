@@ -125,7 +125,7 @@ def stepsThrough {C P : Type} [Code C P] (c : C) (env : Env) : List StrandId →
     | some m' => m :: stepsThrough c env ss m'
     | none => [m]
 
-/-- An execution that passes the second schedule: the root context's nine
+/-- An execution that passes the second schedule: the root context's ten
 steps through its atomic statement, then the started context's begin, then
 `run`'s picks to the end. -/
 def secondMachines : List (Machine SourcePt) :=
@@ -324,9 +324,9 @@ private def checkClosureFailure (name : String) (c : SrcCode σ1) (ms : List (Ma
     (point : SourcePt) (reason : String) : IO Unit := do
   let F := factsOf c
   let env := firstCaseEnv.unordered
-  let fix := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles
+  let fix := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk
   let node := envFreeNoCopies firstCaseCode
-  let .closed keys := factsClosure F firstCaseCode env fix Machine.sameKeyB 128
+  let .closed keys := factsClosure F firstCaseCode env fix Machine.sameKeyB 256
     | throw (IO.userError s!"{name} exhausted the closure's fuel")
   if closedFacts F firstCaseCode env node fix Machine.sameKeyB keys then
     throw (IO.userError s!"{name} passed the closure")
@@ -432,7 +432,7 @@ def bodyRootsEnd (c : SrcCode σ1) : Bool :=
   let rs := rootsAt c (sp "main" [2])
   rs.contains (binderName "cell" [0]) &&
     [binderName "handle" [1, 0, 0], binderName "pending" [1, 0, 1], binderName "index" [1, 0],
-      binderName "%lower" [1], binderName "%upper" [1]].all (!rs.contains ·)
+      hiddenName "lower" [1], hiddenName "upper" [1]].all (!rs.contains ·)
 
 #guard stateRootEnds firstCaseSym && bodyRootsEnd firstCaseSym
 #guard !stateRootEnds noLeave && !bodyRootsEnd noLeave
@@ -440,7 +440,7 @@ def bodyRootsEnd (c : SrcCode σ1) : Bool :=
 -- Both hidden captures must reach the update through the body and the join.
 #guard [sp "main" [1, 0, 0], sp "main" [1, 0, 1] 5, sp "main" [1] 3].all fun p =>
   let roots := rootsAt firstCaseSym p
-  roots.contains (binderName "%lower" [1]) && roots.contains (binderName "%upper" [1])
+  roots.contains (hiddenName "lower" [1]) && roots.contains (hiddenName "upper" [1])
 
 /-- The counted loop's header: its binder's next root is the binder's own,
 its state has the binder's lower bound, and its next input, the update,
