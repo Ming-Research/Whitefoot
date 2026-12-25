@@ -138,6 +138,8 @@ private theorem finishBegin {o : ObjId} {h : Atomic} {next : P} (words : h.words
   simp only [Control.outsideCopies, Control.places, Control.passes, words, List.flatMap_nil, List.append_nil,
     List.all_nil, Bool.and_self]
 
+private theorem finishing {c : Control P} (h : RowPlain (.finish c)) : RowPlain (.finish c) := h
+
 private theorem plain_ite {c : Prop} [Decidable c] {a b : Row P} (yes : RowPlain a) (no : RowPlain b) :
     RowPlain (if c then a else b) := by
   split
@@ -758,44 +760,70 @@ local macro "value_plain" : tactic => `(tactic|
     | exact owned_plain _
     | exact ref_plain rfl)
 
-set_option maxHeartbeats 16000000 in
+set_option maxHeartbeats 32000000 in
 private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : SourcePt} {pi : PosInfo}
     (hc : pi.stmt.Clean) (hs : ScopePlain pi.scope) :
     RowPlain (stmtRow mk prm src posInfo pt act f pi) := by
   have fns : Fns src := rd.source
   simp only [stmtRow]
   refine plain_ite (plain_edge hf rd taken_plain noReleases noNames) ?_
+  -- Each alternative first matches the row's head without unfolding, so that
+  -- one that does not apply fails at once.
   repeat' first
-    | exact .outside _
-    | exact .finish rfl rfl
-    | exact finishRet
-    | exact finishBegin rfl
-    | exact plain_edge hf rd (by names_plain) (by owed_plain) (by names_plain)
-    | exact finishExit (endsPlain (return_plain hf)) (rd.release _ _ _ (return_plain hf))
-    | exact finishExit noEnds (oneRelease (by place_plain))
-    | exact finishExit resultEnds (oneRelease (by place_plain))
-    | exact finishJoinOne (by place_plain)
-    | exact plain_callRow hs (call fns (by assumption) (by tree_clean)) (by dests_plain)
-    | exact plain_updateRow hs (update fns hc (by assumption))
-    | exact plain_apply (by assumption) (by place_plain)
-    | exact finishStart (by assumption) (by dest_plain)
-    | (refine plain_propagate ?_ ?_ _ <;> intros)
-    | refine plain_writeAll (armWrites hc rfl (through := none) destNone) ?_
-    | refine plain_writeAll (armWrites hc rfl (through := some _) (destSome (by assumption))) ?_
-    | refine plain_writeAll (keptWrites (by assumption)) ?_
-    | refine plain_writeAll (keptWrites (consValues (by value_plain) noValues)) ?_
-    | refine plain_writeAll (partWrites hc) ?_
-    | refine .write (by place_plain) (by value_plain) ?_
-    | (refine plain_takeList ?_; intro _ _)
-    | (refine plain_takeHeld keptTaken ?_; intro _)
-    | (refine plain_takeOne (by place_plain) ?_; intro _ _)
-    | (refine .consume (by place_plain) ?_; intro _ _)
-    | (refine .read (by place_plain) ?_; intro _ _)
-    | (refine plain_withArgs hs (spawn fns (by assumption) (by tree_clean)) ?_; intro _ _)
-    | (refine plain_withPlace hs ?_; intro _ _)
-    | (refine plain_withAtom hs ?_; intro _ _)
-    | (refine plain_withExpr hs ?_; intro _ _)
-    | (refine plain_withExprs hs ?_; intro _ _)
+    | with_reducible exact .outside _
+    | (with_reducible refine finishing ?_
+       first
+         | exact finishRet
+         | exact finishJoinOne (by place_plain)
+         | exact finishStart (by assumption) (by dest_plain)
+         | exact finishExit (endsPlain (return_plain hf)) (rd.release _ _ _ (return_plain hf))
+         | exact finishExit noEnds (oneRelease (by place_plain))
+         | exact finishExit resultEnds (oneRelease (by place_plain))
+         | exact finishBegin rfl
+         | exact .finish rfl rfl)
+    | (with_reducible refine plain_edge hf rd ?_ ?_ ?_
+       · names_plain
+       · owed_plain
+       · names_plain)
+    | (with_reducible refine plain_callRow hs ?_ ?_
+       · exact call fns (by assumption) (by tree_clean)
+       · dests_plain)
+    | (with_reducible refine plain_updateRow hs ?_
+       exact update fns hc (by assumption))
+    | (with_reducible refine plain_apply ?_ ?_
+       · assumption
+       · place_plain)
+    | (with_reducible refine plain_propagate ?_ ?_ _ <;> intros)
+    | (with_reducible refine plain_writeAll ?_ ?_
+       · first
+           | exact armWrites hc rfl (through := none) destNone
+           | exact armWrites hc rfl (through := some _) (destSome (by assumption))
+           | exact keptWrites (by assumption)
+           | exact keptWrites (consValues (by value_plain) noValues)
+           | exact partWrites hc)
+    | (with_reducible refine .write ?_ ?_ ?_
+       · place_plain
+       · value_plain)
+    | (with_reducible refine plain_takeList ?_; intro _ _)
+    | (with_reducible refine plain_takeHeld ?_ ?_
+       · exact keptTaken
+       intro _)
+    | (with_reducible refine plain_takeOne ?_ ?_
+       · place_plain
+       intro _ _)
+    | (with_reducible refine .consume ?_ ?_
+       · place_plain
+       intro _ _)
+    | (with_reducible refine .read ?_ ?_
+       · place_plain
+       intro _ _)
+    | (with_reducible refine plain_withArgs hs ?_ ?_
+       · exact spawn fns (by assumption) (by tree_clean)
+       intro _ _)
+    | (with_reducible refine plain_withPlace hs ?_; intro _ _)
+    | (with_reducible refine plain_withAtom hs ?_; intro _ _)
+    | (with_reducible refine plain_withExpr hs ?_; intro _ _)
+    | (with_reducible refine plain_withExprs hs ?_; intro _ _)
     | dsimp only
     | split
 
