@@ -97,6 +97,7 @@ theorem read_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) :
       rw [read_ty hT t e b r' h2 h1]
       exact h3
   | .lit .., _, _, _, _, hr => by simp [readAt] at hr
+  | .flt .., _, _, _, _, hr => by simp [readAt] at hr
   | .measure .., _, _, _, _, hr => by simp [readAt] at hr
   | .row .., _, _, _, _, hr => by simp [readAt] at hr
   | .add .., _, _, _, _, hr => by simp [readAt] at hr
@@ -160,6 +161,7 @@ theorem entry_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) 
     obtain ⟨r, hr⟩ := read_of_value hv
     exact read_ty hT _ true a r h hr
   | .lit .., _, _, _, hv => by rw [rel_evalVal_entry_lit] at hv; cases hv
+  | .flt .., _, _, _, hv => by rw [rel_evalVal_entry_flt] at hv; cases hv
   | .row .., _, _, _, hv => by rw [rel_evalVal_entry_row] at hv; cases hv
   | .add .., _, _, _, hv => by rw [rel_evalVal_entry_add] at hv; cases hv
   | .sub .., _, _, _, hv => by rw [rel_evalVal_entry_sub] at hv; cases hv
@@ -171,6 +173,7 @@ theorem val_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) :
     ∀ (t : Term) (a : τ.Ty) (v : Val), typeOf τ T t = some a →
       evalVal τ f t = some v → typeOf τ f.tyOf t = some a
   | .lit .., _, _, h, _ => by simpa only [typeOf] using h
+  | .flt .., _, _, h, _ => by simpa only [typeOf] using h
   | .name x, a, v, h, hv => by
     simp only [typeOf] at h ⊢
     have hs : ∃ b, f.tyOf x = some b := by
@@ -629,6 +632,15 @@ theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bo
   have D := termTr_den laws R t y hy
   split at h
   · next v p ty hs =>
+    have hk : t.isRow = false := by
+      cases t with
+      | row q tys args =>
+        unfold termTr at hy
+        obtain ⟨_, _, hy⟩ := bind_ok hy
+        obtain ⟨_, _, hy⟩ := bind_ok hy
+        cases pure_ok hy
+        cases hs
+      | _ => rfl
     have A := D.part hs
     split at h
     · next n hi hr =>
@@ -636,13 +648,13 @@ theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bo
       cases pure_ok h
       obtain ⟨vs, hvs, hn⟩ := rel_bind_some hi
       refine ⟨fun b hb => ⟨?_, ?_⟩, fun hns ds hds hh => ?_, D.2⟩
-      · simp only [evalRel] at hb
+      · rw [RelSubst.evalRel_isV _ t neg vn hk] at hb
         cases h1 : readAt σ.toRelSetting f false t with
         | none => simp [h1] at hb
         | some r =>
           obtain ⟨c, ty0, e⟩ := r
           obtain ⟨_, rfl, h2⟩ := A.read c ty0 e h1
-          simp only [h1, hvs] at hb
+          simp only [h1, Option.bind_some, RelSubst.isVOf, hvs] at hb
           cases h3 : c.value? with
           | none => simp [h3] at hb
           | some w =>
@@ -659,13 +671,13 @@ theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bo
                 simp only [Der.variantLit, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Lit.holds,
                   Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var, Der.Affine.eval_ofConst, h5',
                   beq_iff_eq, bne_iff_ne, ne_eq] <;> omega
-      · simp only [evalRel] at hb
+      · rw [RelSubst.evalRel_isV _ t neg vn hk] at hb
         cases h1 : readAt σ.toRelSetting f false t with
         | none => simp [h1] at hb
         | some r =>
           obtain ⟨c, ty0, e⟩ := r
           have hty := (A.read c ty0 e h1).2.1
-          simp only [h1, hty, hvs] at hb
+          simp only [h1, Option.bind_some, RelSubst.isVOf, hty, hvs] at hb
           cases h3 : c.value? with
           | none => simp [h3] at hb
           | some w =>
@@ -689,7 +701,8 @@ theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bo
           cases w with
           | agg hp tag ps =>
             refine ⟨if neg then tag != n else tag == n, ?_⟩
-            simp only [evalRel, h1, h2, hvs, hn, Owned.tag?]
+            rw [RelSubst.evalRel_isV _ t neg vn hk]
+            simp only [h1, Option.bind_some, RelSubst.isVOf, h2, hvs, hn, Owned.tag?]
           | _ => cases h3
     · cases h
   · cases h
@@ -801,6 +814,7 @@ theorem relTr_den (laws : StateLaws σ) (R : RelReading E C f I) :
     · cases h
   | .unchanged _, _, h => by unfold relTr at h; cases h
   | .bare (.lit ..), _, h => by unfold relTr at h; cases h
+  | .bare (.flt ..), _, h => by unfold relTr at h; cases h
   | .bare (.name _), _, h => by unfold relTr at h; cases h
   | .bare (.entry _), _, h => by unfold relTr at h; cases h
   | .bare (.field ..), _, h => by unfold relTr at h; cases h

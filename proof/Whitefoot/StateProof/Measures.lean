@@ -297,6 +297,7 @@ theorem nameMeasures_val (hφ : Names f φ) : ∀ (t : Term) (u : Val), evalVal 
       exact h
     · cases h
   | .lit .., _, h => h
+  | .flt .., _, h => h
   | .name _, _, h => h
   | .entry _, _, h => h
   | .field .., _, h => h
@@ -382,6 +383,7 @@ theorem nameMeasures_termReads : ∀ (t : Term), ∀ s ∈ (t.nameMeasures φ).r
     · exact (nameMeasures_termReads a s h').imp (fun h => List.mem_append_left b.reads h) id
     · exact (nameMeasures_termReads b s h').imp (fun h => List.mem_append_right a.reads h) id
   | .lit .., _, h => Or.inl h
+  | .flt .., _, h => Or.inl h
   | .name _, _, h => Or.inl h
   | .entry _, _, h => Or.inl h
   | .field .., _, h => Or.inl h
@@ -445,6 +447,7 @@ theorem nameMeasures_termStable : ∀ (t : Term), t.stable = true → (t.nameMea
     rw [nameMeasures_termStable a h'.1, nameMeasures_termStable b h'.2]
     rfl
   | .lit .., h => h
+  | .flt .., h => h
   | .name _, h => h
   | .entry _, h => h
   | .field .., h => h

@@ -25,6 +25,7 @@ variable {σ : StateSetting}
 mutual
 theorem shaped_of {V : List String} : ∀ t : Term, shapedB V t = true → Shaped V t
   | .lit .., _ => trivial
+  | .flt .., _ => trivial
   | .name _, _ => trivial
   | .entry t, h => by
     simp only [shapedB, Bool.and_eq_true] at h
@@ -160,12 +161,14 @@ theorem read_of_val : ∀ (t : Term) (x : Val), evalVal τ f t = some x → t.ha
   | .measure .., _, _, _, hm => by cases hm
   | .entry (.measure ..), _, _, _, hm => by cases hm
   | .lit .., _, _, hs, _ => by cases hs
+  | .flt .., _, _, hs, _ => by cases hs
   | .name _, _, _, hs, _ => by cases hs
   | .row .., _, _, hs, _ => by cases hs
   | .add .., _, _, hs, _ => by cases hs
   | .sub .., _, _, hs, _ => by cases hs
   | .mul .., _, _, hs, _ => by cases hs
   | .entry (.lit ..), _, _, hs, _ => by cases hs
+  | .entry (.flt ..), _, _, hs, _ => by cases hs
   | .entry (.name _), _, _, hs, _ => by cases hs
   | .entry (.row ..), _, _, hs, _ => by cases hs
   | .entry (.add ..), _, _, hs, _ => by cases hs

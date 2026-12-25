@@ -18,7 +18,7 @@ variable {σ : StateSetting}
 mutual
 /-- `Shaped`, decided. -/
 def shapedB (V : List String) : Term → Bool
-  | .lit .. | .name _ => true
+  | .lit .. | .flt .. | .name _ => true
   | .entry t => t.isRead && shapedB V t
   | .field t _ | .payload t _ _ | .measure t _ => shapedB V t
   | .deref t => (bareName t).all (!V.contains ·) && shapedB V t

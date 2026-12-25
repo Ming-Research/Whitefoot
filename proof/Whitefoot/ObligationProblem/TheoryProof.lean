@@ -697,6 +697,7 @@ theorem leaves_int {f : RelFrame σ} : ∀ (t : Term), (∀ u ∈ leaves t, (eva
     obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 (leaves_int b fun u hu => h u (List.mem_append_right _ hu))
     rw [evalInt_mul.2 ⟨x, y, hx, hy, rfl⟩]
     rfl
+  | .flt .., h => h _ List.mem_cons_self
   | .name _, h => h _ List.mem_cons_self
   | .entry _, h => h _ List.mem_cons_self
   | .field .., h => h _ List.mem_cons_self

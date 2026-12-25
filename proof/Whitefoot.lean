@@ -850,6 +850,7 @@ import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
 import Whitefoot.DerivationProof.Compose
+import Whitefoot.DerivationProof.Evaluate
 import Whitefoot.ObligationProblem.TheoryProof
 import Whitefoot.ObligationProblem.LeafProof
 import Whitefoot.ObligationProblem.TermProof

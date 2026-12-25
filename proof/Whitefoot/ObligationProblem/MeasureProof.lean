@@ -102,10 +102,15 @@ theorem rel_valued : ∀ (r : Rel) (b : Bool), evalRel τ f r = some b → Value
         | some w => exact (term_valued h1).append (term_valued h2)
     · cases h
   | .isV t neg vn, b, h => by
-    simp only [evalRel] at h
-    split at h
-    · next c ty e hr => exact RelSubst.readsDef_read f t false _ hr
-    · cases h
+    cases hk : t.isRow with
+    | true =>
+      cases hv : evalVal τ f t with
+      | some x => exact term_valued hv
+      | none => cases hty : typeOf τ f.tyOf t <;> simp [evalRel, variantOperand, hk, hty, hv] at h
+    | false =>
+      rw [RelSubst.evalRel_isV f t neg vn hk] at h
+      obtain ⟨r, hr, _⟩ := rel_bind_some h
+      exact RelSubst.readsDef_read f t false _ hr
   | .unchanged t, b, h => by
     simp only [evalRel] at h
     split at h
@@ -128,6 +133,7 @@ theorem rel_valued : ∀ (r : Rel) (b : Bool), evalRel τ f r = some b → Value
       · cases h
     · cases h
   | .bare (.lit ..), _, h => by simp only [evalRel] at h; cases h
+  | .bare (.flt ..), _, h => by simp only [evalRel] at h; cases h
   | .bare (.name _), _, h => by simp only [evalRel] at h; cases h
   | .bare (.entry _), _, h => by simp only [evalRel] at h; cases h
   | .bare (.field ..), _, h => by simp only [evalRel] at h; cases h

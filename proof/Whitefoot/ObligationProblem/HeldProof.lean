@@ -423,6 +423,7 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
       simp only [stepIndex, he, hv, hk, h2, Option.map_some]
     · cases h
   | .lit .., _, h => by unfold heldType at h; cases h
+  | .flt .., _, h => by unfold heldType at h; cases h
   | .name _, _, h => by unfold heldType at h; cases h
   | .entry _, _, h => by unfold heldType at h; cases h
   | .payload .., _, h => by unfold heldType at h; cases h

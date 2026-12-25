@@ -8,7 +8,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Install Lean
@@ -36,7 +36,7 @@ jobs:
           path: proof/.lake
           key: ${{ steps.start.outputs.key }}
           restore-keys: ${{ steps.start.outputs.restore_keys }}
-      - name: Build the translation with a trace of each problem
-        run: python3 .github/tmp-derive-probe.py patch && cd proof && lake build Fixtures.DerivedObligations 2>&1 | tail -5
+      - name: Build the evaluation and what the guards import
+        run: cd proof && lake build Whitefoot.DerivationProof.Evaluate Fixtures.DerivedObligations 2>&1 | grep -vE '^. \[[0-9/]+\] (Built|Replayed)' | tail -150; exit ${PIPESTATUS[0]}
       - name: Time each guard
-        run: python3 .github/tmp-derive-probe.py run
+        run: python3 .github/tmp-derive-probe.py

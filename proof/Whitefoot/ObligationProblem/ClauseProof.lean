@@ -259,6 +259,7 @@ theorem read_has : ∀ (t : Term) (r : ReadSoFar τ), readAt τ f false t = some
   | .entry _, _, _, _, _, hx => by cases hx
   | .deref _, _, _, _, _, hx => by cases hx
   | .lit .., _, _, _, _, hx => by cases hx
+  | .flt .., _, _, _, _, hx => by cases hx
   | .measure .., _, h, _, _, _ => by rw [rel_readAt_measure] at h; cases h
   | .row .., _, h, _, _, _ => by rw [rel_readAt_row] at h; cases h
   | .add .., _, h, _, _, _ => by rw [rel_readAt_add] at h; cases h
@@ -338,6 +339,7 @@ theorem val_has : ∀ (t : Term) (v : Val), evalVal τ f t = some v → ∀ x �
       exact (List.mem_append.1 hx).elim (val_has a y hy x) (val_has b z hz x)
     · cases h
   | .lit .., _, _, _, hx => by cases hx
+  | .flt .., _, _, _, hx => by cases hx
   | .entry _, _, _, _, hx => by cases hx
   | .deref _, _, _, _, hx => by cases hx
 

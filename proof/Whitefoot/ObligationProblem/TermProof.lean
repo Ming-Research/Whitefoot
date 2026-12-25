@@ -977,6 +977,7 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     refine ⟨⟨fun v h => ?_, fun _ _ _ _ _ => ⟨z, rfl⟩⟩, fun l hl => by cases hl⟩
     cases h
     exact ⟨fun _ => ⟨_, rfl⟩, fun z hz => by cases hz; exact Der.Affine.eval_ofConst _ _⟩
+  | .flt .., _, h => by unfold termTr at h; cases h
   | .name x, r, h => name_den R h
   | .field t fl, r', h => by
     unfold termTr at h
@@ -1503,6 +1504,7 @@ theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
           · rw [List.mem_singleton.1 hl, holds_isOne, R.measured hb (hw w h2).1, h3]
             rfl
   | .lit .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
+  | .flt .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
   | .entry _, _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
   | .deref _, _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
   | .row .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl

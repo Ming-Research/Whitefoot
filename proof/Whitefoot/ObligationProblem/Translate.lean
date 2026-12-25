@@ -1,5 +1,6 @@
 import Whitefoot.ObligationProblem.Theory
 import Whitefoot.ObligationProblem.Leaf
+import Whitefoot.DerivationProof.Evaluate
 
 /-!
 # A state and an obligation as a problem of the derivation (parts L8 and L9)
@@ -454,7 +455,7 @@ def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
     let e ← opaqueTerm E C (.row r tys args)
     let need ← opaqueNeed E C (.row r tys args)
     return ⟨.num e, false, true, need, []⟩
-  | .entry _ | .deref _ => .error .none
+  | .flt .. | .entry _ | .deref _ => .error .none
 
 /-- A relation's translation: its literal, the literals under which it has a
 truth value, those that hold wherever its terms' versions are values of their
@@ -588,7 +589,7 @@ def madeTr (E : Env σ) (C : Ctx) : MadeAs → Term → Tr σ (List Lit)
         let b ← E.endAt C v p (.measured m)
         return x ++ [isOne b]
     | .num _ => return []
-  | _, .lit .. | _, .entry _ | _, .deref _ | _, .row .. | _, .add .. | _, .sub .. | _, .mul .. => .ok []
+  | _, .lit .. | _, .flt .. | _, .entry _ | _, .deref _ | _, .row .. | _, .add .. | _, .sub .. | _, .mul .. => .ok []
 
 /-- `madeTr` where the problem has every atom it names. A goal needs what it
 says and states none of it. -/
@@ -833,7 +834,7 @@ def evaluated : Term → List String
   | .field t _ | .payload t _ _ | .measure t _ => evaluated t
   | .index t i | .add t i | .sub t i | .mul t i => evaluated t ++ evaluated i
   | .row _ _ args => evaluatedEach args
-  | .lit .. | .entry _ | .deref _ => []
+  | .lit .. | .flt .. | .entry _ | .deref _ => []
 
 def evaluatedEach : Terms → List String
   | .nil => []
@@ -1482,7 +1483,7 @@ def problemOf (st : State σ) (typed : List String) (ps : List Stated) (shown : 
   | .error _ => none
 
 /-- Whether a problem is formed and the one derivation proves it. -/
-def proves (p : Problem) : Bool := decide p.WellFormed && decide (Der.deriveCanon p = .proved)
+def proves (p : Problem) : Bool := decide p.WellFormed && Der.provedBy p
 
 /-- That the range of a clause's bound variable `k` has integers for its ends
 wherever the variables before it lie in theirs: each end compared with

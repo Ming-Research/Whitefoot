@@ -107,7 +107,9 @@ theorem route_valued (R : RelReading E C f I) (hb : C.bound = [])
               some (.held e.root (.owned (.agg hp tag ps)), ty, false) := by
             simp only [readAt, hb', he, hw, h2]
           have hv1 : (Cursor.held e.root (.owned (.agg hp tag ps))).value? = some (.agg hp tag ps) := rfl
-          exact ⟨if false then tag != n else tag == n, by simp only [evalRel, hr1, hv1, hvs, hin, Owned.tag?]⟩
+          refine ⟨if false then tag != n else tag == n, ?_⟩
+          rw [RelSubst.evalRel_isV _ _ _ _ rfl]
+          simp only [hr1, Option.bind_some, RelSubst.isVOf, hv1, hvs, hin, Owned.tag?]
         | _ => cases h4
     · cases h
 
