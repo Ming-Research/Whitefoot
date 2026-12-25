@@ -126,7 +126,7 @@ theorem waits_not (member : st.member = true) (kind : ctl.serialKind = .rows) (k
   case endExecution fn args s => exact absurd rfl (goes fn args s)
   case atomicBegin i hd k =>
     obtain ⟨_, strands⟩ := Strands.ctlAtomicBegin_strands h
-    have new := ReplaySteps.found look rfl strands
+    have new := ReplaySteps.found (new := { st with mode := .atomic i hd [] k }) look rfl strands
     obtain rfl := Option.some.inj (now.symm.trans new)
     cases mode
   case host fn args waiting d ws k =>
@@ -136,6 +136,24 @@ theorem waits_not (member : st.member = true) (kind : ctl.serialKind = .rows) (k
   all_goals first
     | rfl
     | cases kind
+
+/-- A control names the places it releases. -/
+theorem goes_places {k : P} {rel : List (Place × (Owned → List ObjId))} (goes : goesOn ctl = some (k, rel)) :
+    ∀ q ∈ rel, q.1 ∈ ctl.places := by
+  intro q hq
+  cases ctl
+  case scopeExit ends rel₀ k' =>
+    obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj goes)
+    exact List.mem_append_right _ (List.mem_map.mpr ⟨q, hq, rfl⟩)
+  case host fn args waiting d ws k' =>
+    cases waiting
+    · obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj goes)
+      cases hq
+    · cases goes
+  all_goals first
+    | (cases goes; done)
+    | (obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj goes)
+       cases hq)
 
 theorem run_strands (d : Deed) (m : Machine P) (o : StrandId) : (d.run m o).strands = m.strands := by
   cases d with
@@ -388,22 +406,8 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
     simp only [reached] at releases
     rw [pendingY, empty, List.map_nil, List.nil_append, List.nil_append, ← releases, List.map_map]
     refine List.map_congr_left fun q hq => ?_
-    have mem : q.1 ∈ ctl'.places := by
-      cases ctl'
-      case scopeExit ends rel₀ k' =>
-        obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj goV)
-        exact List.mem_append_right _ (List.mem_map.mpr ⟨q, hq, rfl⟩)
-      case host fn args waiting d ws k' =>
-        cases waiting
-        · obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj goV)
-          cases hq
-        · cases goV
-      all_goals first
-        | (cases goV; done)
-        | (obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj goV)
-           cases hq)
     exact congrArg (Pending.release · q.2) (names_below h layer redirectY
-      (List.all_eq_true.mp (Bool.and_eq_true_iff.mp plain).1 q.1 (List.mem_append_left _ mem)))
+      (List.all_eq_true.mp (Bool.and_eq_true_iff.mp plain).1 q.1 (List.mem_append_left _ (goes_places goV q hq))))
   have acts := held_same framesX empty (x.steps + 1) pt' x.reached rel
   refine member_lowers (x' := { x with
       steps := x.steps + 1
@@ -450,7 +454,8 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
         pending := (x.pending ++ rel.map fun q => Pending.release (x.reached q.1) q.2).map
           (Pending.onStack o.site x.id) }
     rw [owed]
-  · refine (FrameStep.strand?_setStrand_other uM fun eq => ne (eq.trans idY)).trans ?_
+  · refine Eq.trans (FrameStep.strand?_setStrand_other uM ?_) ?_
+    · exact fun eq => ne (eq.trans idY)
     exact StrandOrigins.strand?_same (doesM.strands.trans ((run_strands _ _ _).trans
       (ReplaySteps.rowMachine_strands _ _ _ _))) s
 
