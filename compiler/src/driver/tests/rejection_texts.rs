@@ -218,3 +218,26 @@ fn a_canonical_gap_quotes_the_line_its_offending_bytes_are_in() {
             "{inline}"
         );
 }
+
+/// [EFF-5, REF-4] a repair names a form its reader can write. The callee's
+/// clause reads the length of a range the enclosing function forms from its
+/// parameter, and no clause of that function can name it: a clause forms no
+/// range. So either the call is accepted, that length being the difference of
+/// two endpoints the formation captured, or its repair is not to state the
+/// callee's clause.
+#[test]
+fn the_unnamed_length_of_a_formed_range_is_not_repaired_by_a_clause_no_one_can_write() {
+    let source = |contract: &str| {
+        format!(
+            "fn note(part: &[u64], out: &u64) -> result: unit writes(out) contract {{\n  requires part^.len <= 4_u64;\n}} {{\n  set out^ = 1_u64;\n  return unit;\n}}\n\nfn outer(v: &Array<u64, 8>, out: &u64) -> result: unit writes(out){contract} {{\n  note(part: &v^[0_u64..4_u64], out: out);\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        )
+    };
+    let stated = source(" contract {\n  requires v^[0_u64..4_u64].len <= 4_u64;\n}");
+    let detail = rejection("stated.wf", stated.as_bytes());
+    assert!(detail.contains("[TYPE-5]"), "no clause names a formed range's length: {detail}");
+    let bare = source("");
+    if let Err(failure) = compile(&[SourceInput::new("bare.wf", bare.as_bytes())], CompilerLimits::default()) {
+        let detail = failure.to_string();
+        assert!(!detail.contains("state the callee's clause"), "{detail}");
+    }
+}
