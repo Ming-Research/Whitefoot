@@ -13,7 +13,8 @@ starter's store beside the member's run (`beside_puts`, `writes_stack`).
 
 namespace Kernel.SerialRowStore
 
-open SerialBeside ReplayKeep SerialRowShared (goesOn)
+open SerialBeside ReplayKeep
+open SerialRowShared (goesOn)
 
 variable {P : Type} {l m n u : Machine P} {y : StrandId} {hs : List ObjId} {ws ws' : List (Place × Held)}
 
