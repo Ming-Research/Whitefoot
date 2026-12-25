@@ -1,5 +1,9 @@
 # How much of the Lean check depends on a proof edit?
 
+Splitting the widely imported files was estimated later and is not worth it:
+[Would splitting the most edited Lean files shorten the
+builds?](lean-split-estimate.md)
+
 ## Comparison fixed before the first trial (2026-12-19)
 
 Use the two models after #1226 (`80de6beda`), including the changes already
