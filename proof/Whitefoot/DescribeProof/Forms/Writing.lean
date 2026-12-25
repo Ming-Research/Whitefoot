@@ -43,14 +43,14 @@ theorem writing_written {q : PlaceAt} {x ver : String} {act : Act σ} (writes : 
   | some ref =>
     simp only [PlaceAt.writing, through, Option.some.injEq] at writes
     subst writes
-    exact ⟨is.2 ref through, value.symm⟩
+    exact ⟨is.2 ref through, by simp [WriteGives, value]⟩
   | none =>
     cases root : q.root with
     | none => simp [PlaceAt.writing, through, root] at writes
     | some r =>
       simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at writes
       subst writes
-      exact ⟨is.1 r root, value.symm⟩
+      exact ⟨is.1 r root, by simp [WriteGives, value]⟩
 
 end Place
 
