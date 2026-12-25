@@ -13,24 +13,34 @@ fn main() -> status: std::process::ExitStatus pure {
 const PROGRAMS: &[(&str, &str)] = &[
     (
         "cleared reference, statement: dead",
-        r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe() -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
   clear(window: &bytes.inner);
-  invariant kept: 0_u8 <= old^;
+  invariant kept: 0_u8 <= old^.value;
   return 0_u8;
 }
 ",
     ),
     (
         "cleared reference, r^ == r^: dead",
-        r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe() -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
   clear(window: &bytes.inner);
-  invariant kept: old^ == old^;
+  invariant kept: old^.value == old^.value;
   return 0_u8;
 }
 ",
@@ -38,12 +48,13 @@ const PROGRAMS: &[(&str, &str)] = &[
     (
         "cleared reference, range clause: dead",
         r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+  let bytes = box_slots_new::<Array<u8, 2>>(capacity: 4_u64);
+  let pair = array_filled::<u8, 2>(value: 65_u8);
+  place_back(window: &bytes.inner, value: pair);
   let old = &bytes.inner[0_u64];
   clear(window: &bytes.inner);
   loop (
-    invariant forall kept(k in 0_u64..1_u64): 0_u8 <= old^
+    invariant forall kept(k in 0_u64..2_u64): 0_u8 <= old^[k]
   ) {
     break;
   }
@@ -53,13 +64,18 @@ const PROGRAMS: &[(&str, &str)] = &[
     ),
     (
         "cleared reference, loop entered: dead",
-        r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe() -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
   clear(window: &bytes.inner);
   loop (
-    invariant kept: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^.value
   ) {
     break;
   }
@@ -69,14 +85,19 @@ const PROGRAMS: &[(&str, &str)] = &[
     ),
     (
         "cleared reference, counted loop entered: dead",
-        r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe() -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
   clear(window: &bytes.inner);
   for (
     i in 0_u64..3_u64,
-    invariant kept: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^.value
   ) {
     let seen = i;
   }
@@ -86,13 +107,18 @@ const PROGRAMS: &[(&str, &str)] = &[
     ),
     (
         "cleared reference, loop repeated: dead",
-        r"fn probe(stop: Bool) -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe(stop: Bool) -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
   let done = stop;
   loop (
-    invariant kept: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^.value
   ) {
     if done {
       break;
@@ -148,21 +174,16 @@ fn probe() -> result: u8 pure {
 ",
     ),
     (
-        "moved struct, range clause: dead",
-        r"nodrop struct Token {
-  value: u8;
-}
-
-fn close(input: Token) -> observed: u8 pure {
-  let Token(value: prior) = move input;
-  return prior;
+        "moved array, range clause: dead",
+        r"fn take(input: Box<Array<u8>>) -> result: u8 pure {
+  return 0_u8;
 }
 
 fn probe() -> result: u8 pure {
-  let token = Token(value: 1_u8);
-  let first = close(input: move token);
+  let boxed = box_array_filled::<u8>(count: 2_u64, value: 0_u8);
+  let taken = take(input: move boxed);
   loop (
-    invariant forall kept(k in 0_u64..1_u64): 0_u8 <= token.value
+    invariant forall kept(k in 0_u64..2_u64): 0_u8 <= boxed.inner[k]
   ) {
     break;
   }
@@ -214,29 +235,37 @@ fn probe() -> result: u8 pure {
     ),
     (
         "reference to an ended local, after its block: dead",
-        r"fn probe(again: Bool) -> result: u8 pure {
-  let a = 1_u8;
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe(again: Bool) -> result: u8 pure {
+  let a = Cell(value: 1_u8);
   let r = &a;
   if again {
-    let t = 2_u8;
+    let t = Cell(value: 2_u8);
     set r = &t;
   }
-  invariant kept: 0_u8 <= r^;
+  invariant kept: 0_u8 <= r^.value;
   return 0_u8;
 }
 ",
     ),
     (
         "reference to an ended inner local, outer block's end: dead",
-        r"fn probe(again: Bool, other: Bool) -> result: u8 pure {
-  let a = 1_u8;
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe(again: Bool, other: Bool) -> result: u8 pure {
+  let a = Cell(value: 1_u8);
   let r = &a;
   if again {
     if other {
-      let t = 2_u8;
+      let t = Cell(value: 2_u8);
       set r = &t;
     }
-    invariant kept: 0_u8 <= r^;
+    invariant kept: 0_u8 <= r^.value;
   }
   return 0_u8;
 }
@@ -244,13 +273,18 @@ fn probe() -> result: u8 pure {
     ),
     (
         "cleared reference, block's end: dead",
-        r"fn probe(again: Bool) -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe(again: Bool) -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   if again {
     let old = &bytes.inner[0_u64];
     clear(window: &bytes.inner);
-    invariant kept: 0_u8 <= old^;
+    invariant kept: 0_u8 <= old^.value;
   }
   return 0_u8;
 }
@@ -279,22 +313,32 @@ fn probe(again: Bool) -> result: u8 pure {
     ),
     (
         "cleared reference, statement: control",
-        r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe() -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
-  invariant kept: 0_u8 <= old^;
+  invariant kept: 0_u8 <= old^.value;
   return 0_u8;
 }
 ",
     ),
     (
         "cleared reference, r^ == r^: control",
-        r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe() -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
-  invariant kept: old^ == old^;
+  invariant kept: old^.value == old^.value;
   return 0_u8;
 }
 ",
@@ -302,11 +346,12 @@ fn probe(again: Bool) -> result: u8 pure {
     (
         "cleared reference, range clause: control",
         r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+  let bytes = box_slots_new::<Array<u8, 2>>(capacity: 4_u64);
+  let pair = array_filled::<u8, 2>(value: 65_u8);
+  place_back(window: &bytes.inner, value: pair);
   let old = &bytes.inner[0_u64];
   loop (
-    invariant forall kept(k in 0_u64..1_u64): 0_u8 <= old^
+    invariant forall kept(k in 0_u64..2_u64): 0_u8 <= old^[k]
   ) {
     break;
   }
@@ -316,12 +361,17 @@ fn probe(again: Bool) -> result: u8 pure {
     ),
     (
         "cleared reference, loop entered: control",
-        r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe() -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
   loop (
-    invariant kept: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^.value
   ) {
     break;
   }
@@ -331,13 +381,18 @@ fn probe(again: Bool) -> result: u8 pure {
     ),
     (
         "cleared reference, counted loop entered: control",
-        r"fn probe() -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe() -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
   for (
     i in 0_u64..3_u64,
-    invariant kept: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^.value
   ) {
     let seen = i;
   }
@@ -347,13 +402,18 @@ fn probe(again: Bool) -> result: u8 pure {
     ),
     (
         "cleared reference, loop repeated: control",
-        r"fn probe(stop: Bool) -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe(stop: Bool) -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
   let done = stop;
   loop (
-    invariant kept: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^.value
   ) {
     if done {
       break;
@@ -408,24 +468,19 @@ fn probe() -> result: u8 pure {
 ",
     ),
     (
-        "moved struct, range clause: control",
-        r"nodrop struct Token {
-  value: u8;
-}
-
-fn close(input: Token) -> observed: u8 pure {
-  let Token(value: prior) = move input;
-  return prior;
+        "moved array, range clause: control",
+        r"fn take(input: Box<Array<u8>>) -> result: u8 pure {
+  return 0_u8;
 }
 
 fn probe() -> result: u8 pure {
-  let token = Token(value: 1_u8);
+  let boxed = box_array_filled::<u8>(count: 2_u64, value: 0_u8);
   loop (
-    invariant forall kept(k in 0_u64..1_u64): 0_u8 <= token.value
+    invariant forall kept(k in 0_u64..2_u64): 0_u8 <= boxed.inner[k]
   ) {
     break;
   }
-  let first = close(input: move token);
+  let taken = take(input: move boxed);
   return 0_u8;
 }
 ",
@@ -474,29 +529,37 @@ fn probe() -> result: u8 pure {
     ),
     (
         "reference to an ended local, after its block: control",
-        r"fn probe(again: Bool) -> result: u8 pure {
-  let a = 1_u8;
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe(again: Bool) -> result: u8 pure {
+  let a = Cell(value: 1_u8);
   let r = &a;
   if again {
-    let t = 2_u8;
+    let t = Cell(value: 2_u8);
     set r = &a;
   }
-  invariant kept: 0_u8 <= r^;
+  invariant kept: 0_u8 <= r^.value;
   return 0_u8;
 }
 ",
     ),
     (
         "reference to an ended inner local, outer block's end: control",
-        r"fn probe(again: Bool, other: Bool) -> result: u8 pure {
-  let a = 1_u8;
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe(again: Bool, other: Bool) -> result: u8 pure {
+  let a = Cell(value: 1_u8);
   let r = &a;
   if again {
     if other {
-      let t = 2_u8;
+      let t = Cell(value: 2_u8);
       set r = &a;
     }
-    invariant kept: 0_u8 <= r^;
+    invariant kept: 0_u8 <= r^.value;
   }
   return 0_u8;
 }
@@ -504,12 +567,17 @@ fn probe() -> result: u8 pure {
     ),
     (
         "cleared reference, block's end: control",
-        r"fn probe(again: Bool) -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+        r"struct Cell {
+  value: u8;
+}
+
+fn probe(again: Bool) -> result: u8 pure {
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   if again {
     let old = &bytes.inner[0_u64];
-    invariant kept: 0_u8 <= old^;
+    invariant kept: 0_u8 <= old^.value;
   }
   return 0_u8;
 }
@@ -539,19 +607,24 @@ fn probe(again: Bool) -> result: u8 pure {
     ),
     (
         "block with no binding ends in a call, other arm clears: control",
-        r"fn zero(p: &u8) -> result: unit writes(p) {
+        r"struct Cell {
+  value: u8;
+}
+
+fn zero(p: &u8) -> result: unit writes(p) {
   set p^ = 0_u8;
   return unit;
 }
 
 fn probe(again: Bool) -> result: u8 pure {
-  let bytes = box_slots_new::<u8>(capacity: 4_u64);
-  place_back(window: &bytes.inner, value: 65_u8);
+  let bytes = box_slots_new::<Cell>(capacity: 4_u64);
+  let cell = Cell(value: 65_u8);
+  place_back(window: &bytes.inner, value: cell);
   let old = &bytes.inner[0_u64];
   let x = 0_u8;
   if again {
     zero(p: &x);
-    invariant kept: 0_u8 <= old^;
+    invariant kept: 0_u8 <= old^.value;
   } else {
     clear(window: &bytes.inner);
   }
