@@ -1,0 +1,28 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+nocopy struct Bound {
+  n: u64;
+}
+
+fn keep(old: Bound, seen: &[u8]) -> result: Bound pure {
+  return move old;
+}
+
+fn turn(i: u64, j: u64) -> result: unit pure contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+} {
+  let v = slots_new::<Bound, 2>();
+  let a = Bound(n: 1_u64);
+  place_back(window: &v, value: move a);
+  let b = Bound(n: 1_u64);
+  place_back(window: &v, value: move b);
+  if v[j].n <= 2_u64 {
+    set v[i] = keep(old: move v[i], seen: &names[0_u64..v[j].n]);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
