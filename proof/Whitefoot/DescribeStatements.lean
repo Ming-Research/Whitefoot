@@ -21,8 +21,8 @@ what each takes and who proves it.
    of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first and the third into parts (#1998, #2000, #2001, #2009, #2010), and the last
-   is #2002.
+   divides the first into parts (#1998, #2000, #2009, #2010),
+   `ClauseReadStatements.lean` the third (#2001), and the last is #2002.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
    the entry and the continuation say. `EntryReturnStatements.lean` divides it
    into four parts (#1992 to #1995), three of which take that a call's writes
@@ -825,25 +825,21 @@ def AcceptedOperationsDefined : Prop :=
   StepStaysCovered → AcceptedCodeFormed → ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     StateLaws (R.setting src) → DerivesSound (R.setting src) (R.derives src) → ¬ R.SiteReached src
 
-/-- What the clauses read is there where they are read (`ReadUse.available`,
-`ReadsAvailable`, `ReadsHeld`).
-
-- `entry`: at an activation's entry, for the clauses its entry state adds.
-- `returns`: at a call's return, for the clauses its continuation adds, in the
-  machine in which the call ended (`CallEnds`). At another the reference a
-  clause reads through may be no longer valid, or not yet made.
-- `enters`, `goesOn`: at a loop's header, on entering it and for a further
-  iteration, for its endpoints and its invariants. Each reference the
-  invariants read through also points where the state each batch is derived in
-  records (`ReadSources`).
-- `invariants`: at an invariant statement, for its relation. -/
-structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+/-- At an activation's entry what the clauses its entry state adds read is
+available (`ReadUse.available`). -/
+structure EntryReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   entry : ∀ act p sig (a : ArrivalAt (R.setting src)), SymCode.into (R.symbolic src) p = .entry sig →
     R.AtMachine src (m :: prior) act a → sig.formed = true → a.entry = a.store →
     EntryMeets (R.setting src) sig a →
     ConstantsInStore (R.setting src).toRelSetting (entryFrame (R.setting src) sig a) →
     ∀ u ∈ entryUses (R.setting src) sig, u.available (R.setting src) (entryFrame (R.setting src) sig a)
+
+/-- At a call's return what the clauses its continuation adds read is
+available, in the machine in which the call ended (`CallEnds`). At another the
+reference a clause reads through may be no longer valid, or not yet made. -/
+structure ReturnReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop where
   returns : ∀ s act made earlier g strand store events c,
     CallRow R src prior s act made earlier g strand store events c →
     ∀ q before after (info : CallInfo (R.setting src)) st (a1 a2 : ArrivalAt (R.setting src))
@@ -862,6 +858,16 @@ structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)
+
+/-- What the invariants read is there (`ReadsAvailable`, `ReadsHeld`).
+
+- `enters`, `goesOn`: at a loop's header, on entering it and for a further
+  iteration, for its endpoints and its invariants. Each reference the
+  invariants read through also points where the state each batch is derived in
+  records (`ReadSources`).
+- `invariants`: at an invariant statement, for its relation. -/
+structure InvariantReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop where
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ q p acts h st (a a' : ArrivalAt (R.setting src)) inputs out,
     SymCode.into (R.symbolic src) q = .header p acts h → R.stateAt src p = some st →
@@ -894,6 +900,13 @@ structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     R.OnTheWay src m prior s f p a inputs q a' (FromInput (st.applyAll acts) a' out) →
     ReadsAvailable (R.setting src) (st.applyAll acts) a' [.rel inv.rel] out ∧
       ReadsHeld (R.setting src) (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel])
+
+/-- What the clauses read is there where they are read: those of an entry, of
+a return, and of the invariants at a loop's header and at an invariant
+statement. `ClauseReadStatements.lean` divides it into parts. -/
+structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop
+    extends EntryReads R src m prior, ReturnReads R src m prior, InvariantReads R src m prior
 
 /-- Each clause is read where its state covers the arrival, and what bounds a
 subscript in it is a fact of that state (#2001). -/
