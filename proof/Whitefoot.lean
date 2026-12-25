@@ -1098,6 +1098,7 @@ import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.History
+import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.Walks

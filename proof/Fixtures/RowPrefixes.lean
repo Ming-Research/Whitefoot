@@ -1,5 +1,6 @@
 import Fixtures.RowActsInstances
 import Whitefoot.SecondCase
+import Whitefoot.DescribeProof.Complete
 
 /-!
 # Which writes the execution of a row reaches
@@ -10,7 +11,8 @@ that the row came to stand before the write or the walk (`RowWrites`,
 reason are equal whatever they did before. `writesOf` computes the writes and
 consumptions execution reaches, `rowWrites_iff` proves it right, and the rows
 here are one that completes, one that stops before its write and one that
-stops after it.
+stops after it. The last two parts are of the store a row comes to a walk
+in (`KeepsComplete`) and of a release a row leaves to its strand (`RowReleases`).
 -/
 
 namespace RowPrefixes
@@ -251,5 +253,60 @@ theorem after_writes_only {acc : List RowEvent} {p : Place} (h : RowWrites {} af
   have one : written {} after_ firstStore = [place "x"] := by decide +kernel
   rw [one] at at_
   exact List.mem_singleton.mp at_
+
+/-! ## The store at a walk, and the arrival's -/
+
+/-- `i` holding `n`, and `x` a value of two parts. -/
+def holding (n : Nat) : Store :=
+  (({} : Store).setRoot (place "i").root (some (.owned (u64V n)))).setRoot (place "x").root
+    (some (.owned (.agg false 0 (.full (u64V 1) (.full (u64V 2) .nil)))))
+
+/-- `holding 5` with the first part of `x` consumed. -/
+def moved : Option Store := (holding 5).put { place "x" with path := [0] } none
+
+/-- A row that consumed first has a store that meets the condition. -/
+theorem moved_keeps {s : Store} (h : moved = some s) : KeepsComplete s (holding 5) :=
+  DescribeProof.KeepsComplete.of_consume h
+
+#guard moved.isSome
+-- What is left of `x` is not complete, and is not what `x` was; its other part is.
+#guard (moved.bind (·.get? (place "x"))).map Held.complete == some false
+#guard (moved.bind (·.get? { place "x" with path := [1] })) == some (.owned (u64V 2))
+
+/-- An arrival at which the index has another value is refused. -/
+theorem other_index_refused : ¬ KeepsComplete (holding 5) (holding 0) := by
+  intro h
+  exact absurd (h (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+
+/-- So is the other direction, in which the arrival lacks what the row has. -/
+theorem lacking_refused : ¬ KeepsComplete (holding 5) {} := by
+  intro h
+  exact absurd (h (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+
+/-! ## A release the row leaves to its strand -/
+
+/-- A row that writes `ret` and leaves the releases of `b`, which stays in
+scope, and of `c`, whose scope it ends. -/
+def leaving : Row SourcePt := .write (place "ret") (.owned .unit)
+  (.finish (.scopeExit [(place "c").root] [(place "b", fun _ => []), (place "c", fun _ => [])] { fn := "f", pos := [] }))
+
+def began : Store := { acts := [([], 0)] }
+
+/-- The strand owes the release of `b`, -/
+theorem leaving_releases : ∃ acc, RowReleases {} leaving began acc (place "b") :=
+  ⟨_, _, _, _, _, _, [], [], rfl, rfl, rfl⟩
+
+/-- which is no write or consumption the row makes. -/
+theorem leaving_writes_only {acc : List RowEvent} {p : Place} (h : RowWrites {} leaving began acc p) :
+    p = place "ret" := by
+  have at_ := written_iff.mp ⟨acc, h⟩
+  have one : written {} leaving began = [place "ret"] := by decide +kernel
+  rw [one] at at_
+  exact List.mem_singleton.mp at_
+
+-- The release of `c` is not among those owed: the end of its scope says it.
+#guard (match execRow {} leaving began [] with
+  | .ok _ _ (.scopeExit gone rel _) => (RowEvent.accesses (owedConsumes {} gone rel)).map (·.place) == [place "b"]
+  | _ => false)
 
 end RowPrefixes
