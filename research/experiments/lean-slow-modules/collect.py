@@ -14,7 +14,7 @@ scale = {"ms": 0.001, "s": 1, "m": 60}
 failures, seen = 0, collections.Counter()
 
 def api(path, raw=False):
-    r = subprocess.run(["gh", "api", path], capture_output=True)
+    r = subprocess.run(["gh", "api", *(["--allow-escape-sequences"] if raw else []), path], capture_output=True)
     if r.returncode:
         global failures
         failures += 1
