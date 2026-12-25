@@ -754,6 +754,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # The job's 60 minutes: the build ends by minute 54, which leaves the rest
+      # to upload what it made (.github/proof-check.sh).
+      - name: Set the build's deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 59 * 60 ))" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
@@ -853,6 +858,12 @@ jobs:
       contents: read
       actions: read
     steps:
+      # The job's 90 minutes: the build ends by minute 75 and the later stages
+      # by minute 80, which leaves 10 to save the build directory and report
+      # (.github/proof-check.sh).
+      - name: Set the stages' deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
@@ -944,7 +955,8 @@ jobs:
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
       # Every stage may take 15 minutes and the build the later of 21 minutes
-      # and 5 minutes past its budget, in a job of 90 that is above both
+      # and 5 minutes past its budget, both cut by the deadline the job's first
+      # step set; after a stopped build no later stage starts
       # (research/investigations/test-economy/proof-build-cache.md, "The
       # build's time limit in the fast check").
       - name: proof
@@ -955,15 +967,19 @@ jobs:
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
 
-      # What is left after the parts is little, but the whole build was broad, and
-      # it is kept as one.
+      # What is left after the parts is little, but the whole build was broad and
+      # is kept as one. The count of modules finished is of the last machine's
+      # build alone, which can finish none after the parts finished many; without
+      # it the build is kept by what is left (.github/proof-sources.pl `keep`).
       - name: Say that a divided build was broad
         if: ${{ !cancelled() && steps.join.outcome == 'success' && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
         run: |
           echo wide > "$RUNNER_TEMP/proof-logs/build-class"
+          rm -f "$RUNNER_TEMP/proof-logs/finished"
 
-      # A cold or broad build is kept by its sources, one per tree of `proof/`,
-      # and a failed one too, with the modules it finished.
+      # A cold or broad build is kept by its sources, under one passed entry per
+      # tree of `proof/`; a failed or stopped one too, with the modules it
+      # finished, again when it finished more (.github/proof-sources.pl `keep`).
       - name: Name the build to keep
         id: keep
         if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}

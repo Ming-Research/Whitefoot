@@ -23,13 +23,20 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
-unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT
+unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 stage=${stage#--no-build }
 case $stage in "build --wfail"*) stage=build ;; esac
+# FAKE_LAKE_COVERAGE_BUILDS names modules the coverage check builds.
+if [ "$stage" = "exe coverage" ]; then
+    for stem in ${FAKE_LAKE_COVERAGE_BUILDS:-}; do
+        : > ".lake/build/ir/$stem.setup.json"
+        : > ".lake/build/lib/lean/$stem.trace"
+    done
+fi
 if [ "$stage" = build ]; then
     # Lake writes a module's setup file before it builds the module and its
     # trace once the module has passed.
@@ -39,6 +46,11 @@ if [ "$stage" = build ]; then
     for stem in ${FAKE_LAKE_FINISHED:-}; do
         : > ".lake/build/lib/lean/$stem.trace"
     done
+    # A build that reports FAKE_LAKE_FAILED and never ends.
+    if [ -n "${FAKE_LAKE_HANG:-}" ]; then
+        [ -z "${FAKE_LAKE_FAILED:-}" ] || echo "✖ [2/3] Building $FAKE_LAKE_FAILED (1s)"
+        exec sleep "$FAKE_LAKE_HANG"
+    fi
     [ -z "${FAKE_LAKE_BUILD_STATUS:-}" ] || exit "$FAKE_LAKE_BUILD_STATUS"
     echo "✔ [1/3] Built WhitefootProof.Syntax (0.2s)"
 fi
@@ -671,6 +683,30 @@ grep -q '^proof-check: estimated rebuild 12.000 s of ' "$work/after-failed.txt" 
     || fail "the restore of a failed build's directory did not estimate from the kept timings: $(grep '^proof-check: estimated' "$work/after-failed.txt")"
 [ "$(wc -l < "$record" | tr -d ' ')" -eq 9 ] || fail "the passing build after a failed one did not record every module"
 [ ! -e "$work/logs-after-failed/unfinished" ] || fail "a passing build left the seconds of unfinished modules"
+# A build stopped at its limit: the modules Lake began and neither finished nor
+# reported failed are named, B here and not H, and the check names the stages
+# that did not run.
+printf 'label fast macos windows\n' > "$work/no-budgets"
+keep_build
+for changed in B F I; do echo "-- changed" >> "$tree/proof/$changed.lean"; done
+BUDGET_TABLE=$work/no-budgets WHITEFOOT_PROOF_BUILD_TIMEOUT=3 FAKE_LAKE_FINISHED="F G I" FAKE_LAKE_BEGUN="B H" \
+    FAKE_LAKE_FAILED=H FAKE_LAKE_HANG=60 run_model hung
+grep -q '^proof-build-cached 124$' "$work/logs-hung/stages" || fail "the hung build was not stopped at its limit: $(cat "$work/logs-hung/stages")"
+[ "$(grep -c '^proof-check: compiling when the build was stopped: ' "$work/logs-hung/proof-build-cached.log")" -eq 1 ] \
+    && grep -Eq '^proof-check: compiling when the build was stopped: B\.lean \(begun [0-9]+ s before\)$' "$work/logs-hung/proof-build-cached.log" \
+    || fail "the stopped build did not name B alone: $(grep 'compiling\|being elaborated' "$work/hung.txt")"
+[ "$(tail -n 3 "$work/hung.txt" | sed 's/begun [0-9]* s/begun N s/')" = "proof-check: compiling when the build was stopped: B.lean (begun N s before)
+proof check failed in: proof-build-cached (exit 124)
+proof check did not run: proof-theorems, proof-conformance, proof-runs, proof-syntax" ] \
+    || fail "a stopped check does not end with the module, the failure and what did not run: $(tail -n 3 "$work/hung.txt")"
+[ "$(cat "$work/logs-hung/finished")" = 3 ] || fail "the stopped build finished 3 modules it had to make, not $(cat "$work/logs-hung/finished")"
+
+# A module a stage before the build made is finished: it stays in the record.
+keep_build
+echo "-- changed" >> "$tree/proof/A.lean"
+FAKE_LAKE_COVERAGE_BUILDS=A run_model before-build build
+grep -q ' A\.lean$' "$record" || fail "a module built before the build stage was left out of the record: $(cut -d' ' -f2 "$record" | tr '\n' ' ')"
+
 # A failed build of a directory with no record cannot tell what was up to date,
 # so only what it finished is recorded.
 keep_build
@@ -991,7 +1027,53 @@ status=0
 FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=137 bash "$script" "$work/logs-stopped" > "$work/stopped.txt" 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "a check whose build was stopped exited $status, not 1"
 [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe conformance,exe runs,exe syntax," ] \
-    || fail "the stages after a stopped build did not finish it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+    || fail "the stages after a killed build did not finish it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+
+# A build stopped at its time limit (run-check.pl's status 124) is not finished
+# by the later stages: they are not started, since each would spend its own limit
+# on it, and the job's limit then cancels the run before the finished modules are
+# saved (item 2052).
+: > "$FAKE_LAKE_LOG"
+status=0
+FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=124 bash "$script" "$work/logs-deadline" > "$work/deadline.txt" 2>&1 || status=$?
+[ "$status" -eq 1 ] || fail "a check whose build reached its time limit exited $status, not 1"
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail," ] \
+    || fail "a stage ran after a build stopped at its time limit: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+grep -qx 'proof-check: no module was being elaborated when the build was stopped' "$work/deadline.txt" \
+    || fail "a stopped build that elaborated nothing did not say so"
+
+# WHITEFOOT_PROOF_DEADLINE cuts every stage's limit, the build's margin over its
+# budget and its floor included, and the build ends 300 s before it.
+# within VALUE MOST: VALUE is MOST or up to 30 s less, as the clock has moved.
+within() {
+    [ -n "$1" ] && [ "$1" -le "$2" ] && [ "$1" -ge $(( $2 - 30 )) ]
+}
+limit_of() {
+    sed -n "s/^== START $2 (limit \([0-9]*\)s).*/\1/p" "$1"
+}
+rm -rf proof/.lake
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 700 )) WHITEFOOT_TIME_BUDGET_FILE=$work/margin-budgets WHITEFOOT_CPUINFO=$work/margin-cpuinfo \
+    FAKE_LAKE_FAILS= bash "$script" "$work/logs-capped" > "$work/capped.txt" 2>&1 || fail "a check with a far deadline exited non-zero"
+within "$(limit_of "$work/capped.txt" proof-build-unestimated)" 400 \
+    || fail "the deadline did not end the build 300 s before it: $(limits "$work/capped.txt")"
+for label in proof-coverage proof-theorems proof-syntax; do
+    within "$(limit_of "$work/capped.txt" "$label")" 700 || fail "the deadline did not cut $label: $(limits "$work/capped.txt")"
+done
+# With no time left for the build, neither it nor a later stage starts; with
+# none left at all, no stage does.
+for case_of in "200 exe_coverage, proof-build-unestimated, proof-theorems, proof-conformance, proof-runs, proof-syntax" \
+    "-1 - proof-coverage, proof-build-unestimated, proof-theorems, proof-conformance, proof-runs, proof-syntax"; do
+    read -r left ran unrun <<< "$case_of"
+    : > "$FAKE_LAKE_LOG"
+    status=0
+    WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + left )) FAKE_LAKE_FAILS= bash "$script" "$work/logs-late" > "$work/late.txt" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || fail "a check with $left s to its deadline exited $status, not 1"
+    said=$(tr '\n' ',' < "$FAKE_LAKE_LOG")
+    [ "${said:--}" = "${ran/_/ }" ] || fail "with $left s to the deadline the stages run were: $said"
+    [ "$(tail -n 1 "$work/late.txt")" = "proof check did not run: $unrun" ] \
+        || fail "with $left s to the deadline the check did not name what did not run: $(tail -n 1 "$work/late.txt")"
+done
 
 # Which kept build a check starts from (.github/proof-sources.pl select), over a
 # small history. The numbers are the seconds of each module, and Left and Right
@@ -1114,7 +1196,9 @@ entries fast:head formal:main1
 start_case expect_start 'the same sources' fast 'full fast:head formal:main1'
 start_case expect_start 'the same sources built by the fast check, formal' formal 'none formal:main1'
 entries fast:head:9 formal:main1
-start_case expect_start 'a failed build of the same sources' fast 'partial fast:head-partial-9 formal:main1'
+start_case expect_start 'a failed build of the same sources' fast 'partial-9 fast:head-partial-9 formal:main1'
+entries fast:head:9 fast:head:5
+start_case expect_start 'two failed builds of the same sources' fast 'partial-5 fast:head-partial-5 fast:head-partial-9'
 entries fast:other fast:main2 formal:main2 formal:other
 start_case expect_start "no build of this history, one of main's" fast 'none formal:main2'
 entries fast:other fast:main2
@@ -1146,12 +1230,13 @@ entries fast:head formal:main1
 start_case expect_start 'a history that cannot be fetched, the same sources' fast 'full fast:head'
 cd "$starts"
 
-# What the workflows keep: expect_keep CASE USE KEPT MATCHED STATUS CLASS UNFINISHED KEY
+# What the workflows keep: expect_keep CASE USE KEPT MATCHED STATUS CLASS UNFINISHED KEY [FINISHED]
 # with `-` for a file the driver did not leave and for no key.
 expect_keep() {
     local logs=$work/keep-logs matched='' got=''
     rm -rf "$logs" "$work/keep-output"
     mkdir "$logs"
+    [ -z "${9:-}" ] || echo "$9" > "$logs/finished"
     [ "$5" = - ] || printf 'proof-coverage 0\nproof-build-cached %s\nproof-theorems 1\n' "$5" > "$logs/stages"
     [ "$6" = - ] || echo "$6" > "$logs/build-class"
     [ "$7" = - ] || echo "$7" > "$logs/unfinished"
@@ -1173,8 +1258,18 @@ start_case expect_keep 'a narrow fast build' fast none formal:main1 0 narrow - -
 start_case expect_keep 'a failed wide fast build' fast none formal:main1 1 wide 9 fast:head-partial-9
 start_case expect_keep 'a failed narrow fast build' fast none formal:main1 1 narrow 9 -
 start_case expect_keep "a failed build of a driver that leaves no record" fast none formal:main1 1 wide - -
-start_case expect_keep 'a second failed build of the same sources' fast partial fast:head-partial-9 1 wide 5 -
-start_case expect_keep 'a passed build over a failed one' fast partial fast:head-partial-9 0 wide - fast:head
+start_case expect_keep 'a second failed build that finished more' fast partial-9 fast:head-partial-9 1 wide 5 fast:head-partial-5 2
+start_case expect_keep 'a second failed build that finished no more' fast partial-9 fast:head-partial-9 1 wide 9 - 2
+# Started from another tree's build, the most complete one of this tree counts.
+start_case expect_keep "beside one of these sources, finished more" fast partial-9 formal:main1 124 wide 5 fast:head-partial-5 2
+start_case expect_keep "beside one of these sources, finished as much" fast partial-9 formal:main1 124 wide 9 - 2
+start_case expect_keep "beside one of these sources, finished less" fast partial-9 fast:main1-partial-30 124 wide 12 - 2
+start_case expect_keep 'a restored one of these sources that was not listed' fast none fast:head-partial-9 124 wide 12 - 2
+start_case expect_keep 'a stopped narrow fast build' fast none formal:main1 124 narrow 9 fast:head-partial-9 1
+start_case expect_keep 'a failed cold fast build' fast none - 1 cold 9 fast:head-partial-9 1
+start_case expect_keep 'a stopped build that finished nothing' fast none formal:main1 124 narrow 9 - 0
+start_case expect_keep 'a narrow pass after a failed build' fast none fast:main1-partial-9 0 narrow - fast:head
+start_case expect_keep 'a passed build over a failed one' fast partial-9 fast:head-partial-9 0 wide - fast:head
 start_case expect_keep 'a restored build of the same sources that was not listed' fast none formal:head 0 wide - -
 # After the parts of a divided build little is left to the last machine, whose
 # own class is then narrow; the fast workflow's step says what the whole was.
@@ -1184,6 +1279,12 @@ broad_build() {
     echo narrow > "$work/proof-logs/build-class"
     RUNNER_TEMP=$work bash -e "$work/fast-broad.sh"
     expect_keep 'a joined build' fast none formal:main1 0 "$(cat "$work/proof-logs/build-class")" - fast:head
+    # The last machine finished none of what the parts left, and they finished
+    # the rest.
+    echo 0 > "$work/proof-logs/finished"
+    RUNNER_TEMP=$work bash -e "$work/fast-broad.sh"
+    expect_keep 'a joined build that failed' fast none formal:main1 1 "$(cat "$work/proof-logs/build-class")" 9 fast:head-partial-9 \
+        "$(cat "$work/proof-logs/finished" 2> /dev/null || true)"
 }
 start_case broad_build
 [ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice of a kept build failed"
@@ -1546,6 +1647,11 @@ expect_budget part proof-build-part 50
 FAKE_LAKE_BUILD_STATUS=1 BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_TARGETS='+H' WHITEFOOT_PROOF_ESTIMATE=1 run_model part-failed
 [ "$(cat "$work/logs-part-failed/stages")" = 'proof-build-part 1' ] || fail 'a failed part did not fail its stage'
 grep -q '^proof check failed in: proof-build-part (exit 1)$' "$work/part-failed.txt" || fail 'a failed part did not say so'
+# A part's build too ends 300 s before the deadline, whatever its budget gives it.
+WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 700 )) BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_TARGETS='+H' \
+    WHITEFOOT_PROOF_ESTIMATE=1000 run_model part-capped
+within "$(limit_of "$work/part-capped.txt" proof-build-part)" 400 \
+    || fail "the deadline did not end a part's build 300 s before it: $(limits "$work/part-capped.txt")"
 cd "$work/checkout"
 
 # The memory limit of each stage. Where the host can give it (Linux with

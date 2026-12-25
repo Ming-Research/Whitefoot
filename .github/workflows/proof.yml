@@ -287,6 +287,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      # The job's 60 minutes: the build ends by minute 54, which leaves the rest
+      # to upload what it made (.github/proof-check.sh).
+      - name: Set the build's deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 59 * 60 ))" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
@@ -371,7 +376,8 @@ jobs:
     if: ${{ !cancelled() && needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     # The build is stopped by its own limit, the later of 30 minutes and 5
-    # minutes past its budget (.github/proof-check.sh); this is above both.
+    # minutes past its budget, and by the deadline the first step sets, which
+    # ends every stage before this limit (.github/proof-check.sh).
     timeout-minutes: 90
     # Set where a stage was stopped for memory; the job `Test results` says it.
     # `recurs` is set where Lean rejected the code, which a second run would
@@ -384,6 +390,12 @@ jobs:
       contents: read
       actions: read
     steps:
+      # The job's 90 minutes: the build ends by minute 75 and the later stages
+      # by minute 80, which leaves 10 to save the build directory and report
+      # (.github/proof-check.sh).
+      - name: Set the stages' deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+
       # The pull request's head, the revision a merge would take.
       - uses: actions/checkout@v7
         with:
@@ -452,9 +464,11 @@ jobs:
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
       # the proofs, the draft model's theorem check, the conformance comparison,
       # the run of the draft's machine and the draft's syntax check. Each runs
-      # under run-check.pl with its own label, a failed one does not stop the
-      # others, and the step ends with a summary of the failures. The fast
-      # workflow's check `proof` runs the same script.
+      # under run-check.pl with its own label. A failed one does not stop the
+      # others, except that after a build stopped at its time limit no later
+      # stage starts, and none starts once the deadline leaves it no time. The
+      # step ends with a summary of the failures and of the stages that did not
+      # run. The fast workflow's check `proof` runs the same script.
       - name: Lean models and proofs
         id: models
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"

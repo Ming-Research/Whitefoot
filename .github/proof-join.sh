@@ -70,5 +70,9 @@ for part in "$RUNNER_TEMP"/parts/*/; do
   [ -d "$part" ] || continue
   tar -xf "$part/part.tar.zst" -I zstd -C proof
 done
-echo "Modules left, and their seconds: $(perl "$RUNNER_TEMP/proof-start.pl" partial "$BEGAN" "$RUNNER_TEMP/parts.plan")"
+# The log would tell a failed module from one a build was stopped in, which only
+# the lines after the first say.
+left=$(perl "$RUNNER_TEMP/proof-start.pl" partial "$BEGAN" "$BEGAN" "$RUNNER_TEMP/parts.plan" /dev/null)
+read -r modules seconds _ <<< "${left%%$'\n'*}"
+echo "Modules left, and their seconds: $modules $seconds"
 echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
