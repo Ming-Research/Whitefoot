@@ -158,17 +158,21 @@ theorem exists_of_put (live : s.rootExists p.root = true) (put : s.put p h = som
 
 variable {α : Type} {to : α → Place} {v : α → Option Held}
 
+/-- A place apart from another covers no place under it. -/
+theorem uncovered {x q p : Place} (apart : x.overlaps q = false) (cover : q.covers p = true) :
+    x.covers p = false := by
+  cases hit : x.covers p with
+  | false => rfl
+  | true =>
+    have off := ov_apart_of_covers apart (ov_covers_refl _) cover
+    rw [ReplayKeep.overlaps_of_covers hit] at off
+    cases off
+
 /-- Writes apart from a place leave it as it was. -/
-theorem fold_apart : ∀ (l : List α) (s : Store), (∀ c ∈ l, (to c).overlaps p = false) →
-    PlaceAgrees s (l.foldl (fun s c => putAt s (to c) (v c)) s) p
-  | [], s, _ => (StorePut.Agrees.refl s p).1
-  | c :: l, s, off => by
-    have first : PlaceAgrees s (putAt s (to c) (v c)) p := by
-      unfold putAt
-      cases put : s.put (to c) (v c) with
-      | none => exact (StorePut.Agrees.refl s p).1
-      | some t => exact StorePut.apartAgrees put (off c List.mem_cons_self)
-    exact StorePut.agrees_trans first (fold_apart l _ fun d hd => off d (List.mem_cons_of_mem _ hd))
+theorem fold_apart (l : List α) (s : Store) (off : ∀ c ∈ l, (to c).overlaps p = false) :
+    PlaceAgrees s (l.foldl (fun s c => putAt s (to c) (v c)) s) p :=
+  PlaceFrame.observe_agrees _ _ _ fun _ cover =>
+    (fold_observe (to := to) (v := v) l s fun c hc => uncovered (off c hc) cover).symm
 
 /-- Writes at places apart from each other, each of which succeeds alone, leave
 each place with what was written there. -/
@@ -301,17 +305,6 @@ theorem activations_held (x : Strand P) : x.activations = StrandOrigins.heldOf x
   | nil => rfl
   | cons p ps ih => cases p <;> simp [StrandOrigins.dropsOf, ih]
 
-theorem while_holds {α : Type} {q : α → Bool} : ∀ (l : List α) (a : α), a ∈ l.takeWhile q → q a = true
-  | [], _, h => by simp at h
-  | b :: l, a, h => by
-    rw [List.takeWhile_cons] at h
-    split at h
-    · rename_i hb
-      rcases List.mem_cons.mp h with rfl | h
-      · exact hb
-      · exact while_holds l a h
-    · simp at h
-
 /-- The activations of the members that completed are not the running
 member's. -/
 theorem not_ended (h : Runner c env J T L n os o x st k) {a : ActId} (own : x.id <+: a.1) :
@@ -320,7 +313,7 @@ theorem not_ended (h : Runner c env J T L n os o x st k) {a : ActId} (own : x.id
   obtain ⟨w, hw, rfl⟩ := List.mem_map.mp mem
   have over : w.completed = true := by
     rw [split_eq] at hw
-    exact while_holds _ _ hw
+    exact List.all_eq_true.mp List.all_takeWhile w hw
   obtain ⟨hz, look⟩ := split_mem (.inl hw)
   obtain ⟨i, e⟩ := h.waiter.members _ hz
   obtain ⟨j, e'⟩ := h.waiter.members _ h.listed

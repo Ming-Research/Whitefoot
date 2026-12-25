@@ -121,19 +121,6 @@ theorem put_held (live : s.placeExists p = true) (entry : s.selectsEntry p = t.s
     rw [put]
     rfl
 
-/-- Writes that do not cover a place leave what it shows. -/
-theorem fold_observe {α : Type} {to : α → Place} {v : α → Option Held} : ∀ (l : List α) (s : Store),
-    (∀ c ∈ l, (to c).covers p = false) →
-    (l.foldl (fun s c => putAt s (to c) (v c)) s).observe p = s.observe p
-  | [], _, _ => rfl
-  | c :: l, s, off => by
-    have first : (putAt s (to c) (v c)).observe p = s.observe p := by
-      unfold putAt
-      cases put : s.put (to c) (v c) with
-      | none => rfl
-      | some t => exact (PlaceFrame.put_observe put (off c List.mem_cons_self)).symm
-    exact (fold_observe l _ fun d hd => off d (List.mem_cons_of_mem _ hd)).trans first
-
 end store
 
 section
@@ -476,7 +463,7 @@ theorem parent_free {i : Nat} {cl : Cell} (hi : o.site.cells[i]? = some cl)
       simp only [List.length_append, List.length_dropLast] at len
       omega
     · have apart := ReplayKeep.targetsApart (near S.run).apart hj hi same
-      rw [covers_overlaps (ov_covers_trans cover (StorePut.parentCovers _))] at apart
+      rw [ReplayKeep.overlaps_of_covers (ov_covers_trans cover (StorePut.parentCovers _))] at apart
       cases apart
 
 /-- What the copies hold in the run after the step can be put into the cells:
@@ -530,7 +517,7 @@ theorem fits : ∀ r, o.reduced n' = some r → ∀ i cl, o.site.cells[i]? = som
       exfalso
       rw [S.plain hy cover free] at cover
       have apart := (S.places hy).1.apart hc
-      rw [covers_overlaps (ov_covers_trans cover (StorePut.parentCovers _))] at apart
+      rw [ReplayKeep.overlaps_of_covers (ov_covers_trans cover (StorePut.parentCovers _))] at apart
       cases apart
 
 end Stepped

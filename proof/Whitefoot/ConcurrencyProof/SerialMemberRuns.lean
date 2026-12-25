@@ -341,9 +341,6 @@ theorem freed_apart (h : Runner c env J T L n os o x st k) {r : Root} (freed : n
       rw [dead] at alive
       cases alive
 
-theorem covers_overlaps {p q : Place} (h : p.covers q = true) : p.overlaps q = true := by
-  simp [Place.overlaps, h]
-
 /-- The cells and the copies of the members that completed hold after the
 member's step what they held. -/
 theorem alike (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (first : (o.split n).2 = x :: later)
@@ -365,18 +362,12 @@ theorem alike (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (first : (
       · exact (freed_apart h freed).2 o mem cl hc root.symm
       · exact off _ ((logged h first B he kind).1.apart hc)
     refine ⟨PlaceFrame.observe_agrees _ _ _ fun q cover => ?_, StorePut.selectsEntry_of_observe ?_⟩
-    · refine keeps q (ov_covers_iff.mp cover).1 fun y off => ?_
-      cases hit : y.covers q with
-      | false => rfl
-      | true =>
-        have apart := ov_apart_of_covers off (ov_covers_refl _) cover
-        rw [covers_overlaps hit] at apart
-        cases apart
+    · exact keeps q (ov_covers_iff.mp cover).1 fun y off => uncovered off cover
     · refine keeps _ rfl fun y off => ?_
       cases hit : y.covers ⟨(o.site.starter.reached cl.cell).root, (o.site.starter.reached cl.cell).path.dropLast⟩ with
       | false => rfl
       | true =>
-        rw [covers_overlaps (ov_covers_trans hit (StorePut.parentCovers _))] at off
+        rw [ReplayKeep.overlaps_of_covers (ov_covers_trans hit (StorePut.parentCovers _))] at off
         cases off
   · intro act ha j
     obtain ⟨z, hz, rfl⟩ := ended_mem ha

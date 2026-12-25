@@ -18,53 +18,12 @@ variable {P : Type} {m n : Machine P} {y : StrandId} {r : StrandReach} {acts : L
 
 /-! ## What the reductions leave below a place -/
 
-theorem agrees_write {hs : List ObjId} {p q : Place} {v : Held} (ok : lifecycleWrite m y hs p v = .ok n)
-    (away : p.overlaps q = false) : PlaceAgrees m.store n.store q := by
-  simp only [lifecycleWrite] at ok
-  split at ok
-  · rename_i t _ put
-    cases ok
-    rw [FrameStep.emit_store]
-    exact StorePut.apartAgrees put away
-  · cases ok
-
-theorem agrees_cell {i : Nat} {cl : Cell} {q : Place} (ok : reduceCell m y r acts i cl = .ok n)
-    (away : (cl.cell.redirectBy r.redirect).overlaps q = false) : PlaceAgrees m.store n.store q := by
-  obtain ⟨p, family⟩ := cl
-  cases family with
-  | op e op =>
-    simp only [reduceCell] at ok
-    split at ok
-    · split at ok
-      · cases ok
-      · have kept := agrees_write ok away
-        rwa [FrameStep.emit_store] at kept
-    · cases ok
-  | mark x =>
-    simp only [reduceCell] at ok
-    split at ok
-    · have kept := agrees_write ok away
-      rwa [FrameStep.emit_store] at kept
-    · cases ok
-      rw [FrameStep.emit_store]
-      exact (StorePut.Agrees.refl m.store q).1
-
 /-- A join's reductions leave each place apart from the cells the same in both
 stores. -/
-theorem agrees_cells {q : Place} : ∀ {cells : List Cell} {m n : Machine P} {i : Nat},
-    reduceCells m y r acts i cells = .ok n →
-    (∀ cl ∈ cells, (cl.cell.redirectBy r.redirect).overlaps q = false) → PlaceAgrees m.store n.store q
-  | [], m, n, i, ok, _ => by
-    simp only [reduceCells, Except.ok.injEq] at ok
-    rw [ok]
-    exact (StorePut.Agrees.refl n.store q).1
-  | cl :: cs, m, n, i, ok, away => by
-    cases h : reduceCell m y r acts i cl with
-    | error e => simp [reduceCells, h] at ok
-    | ok u =>
-      simp only [reduceCells, h] at ok
-      exact StorePut.agrees_trans (agrees_cell h (away cl List.mem_cons_self))
-        (agrees_cells ok fun c hc => away c (List.mem_cons_of_mem _ hc))
+theorem agrees_cells {q : Place} {cells : List Cell} {i : Nat} (ok : reduceCells m y r acts i cells = .ok n)
+    (away : ∀ cl ∈ cells, (cl.cell.redirectBy r.redirect).overlaps q = false) : PlaceAgrees m.store n.store q :=
+  PlaceFrame.observe_agrees _ _ _ fun _ cover =>
+    (kept_cells ok fun cl hc => SerialMemberStart.uncovered (away cl hc) cover).symm
 
 end Kernel.SerialJoins
 

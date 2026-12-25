@@ -11,7 +11,8 @@ same roots. A member that runs may write beside a cell in the cell's own root,
 so its machines before and after a step agree at the cells and at the copies
 alone. The reductions read no more (`like_cells`), so what a site put back
 starts from is the same after such a step (`Known.reduced_like`), and they
-leave what no cell covers (`kept_cells`).
+leave what no cell covers (`kept_cells`), as writes at other places do
+(`fold_observe`).
 -/
 
 namespace Kernel.SerialJoins
@@ -194,6 +195,19 @@ namespace Kernel.SerialSites
 open SerialJoins
 
 variable {P : Type} {n n' r : Machine P} {o : LevelSite P} {st : Strand P}
+
+/-- Writes that do not cover a place leave what it shows. -/
+theorem fold_observe {α : Type} {p : Place} {to : α → Place} {v : α → Option Held} : ∀ (l : List α) (s : Store),
+    (∀ c ∈ l, (to c).covers p = false) →
+    (l.foldl (fun s c => putAt s (to c) (v c)) s).observe p = s.observe p
+  | [], _, _ => rfl
+  | c :: l, s, off => by
+    have first : (putAt s (to c) (v c)).observe p = s.observe p := by
+      unfold putAt
+      cases put : s.put (to c) (v c) with
+      | none => rfl
+      | some t => exact (PlaceFrame.put_observe put (off c List.mem_cons_self)).symm
+    exact (fold_observe l _ fun d hd => off d (List.mem_cons_of_mem _ hd)).trans first
 
 /-- A root exists in both stores where its activation does. -/
 theorem exists_like {s t : Store} {r : Root}
