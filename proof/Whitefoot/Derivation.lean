@@ -294,30 +294,10 @@ of a disequality among them, whose own are items no more. -/
 def Elab.gains (e : Elab) (pairs : List (Read × Read)) : List Lit :=
   e.source pairs ++ (e.source pairs).flatMap (fun l => ((litCases l).getD []).flatten)
 
-/-- Whether two cases may be of one input: their first literals, each the
-selector's equality with its case's number, do not differ by a constant. -/
-def oneInput (w w' : List Lit) : Bool :=
-  match w.head?, w'.head? with
-  | some (.eq e), some (.eq e') => !((e - e').coeffs.isEmpty && (e - e').const != 0)
-  | _, _ => true
-
-/-- Two choices of one join as one: the cases of each input give the values
-of both, and the choice names what either names. -/
-def Choice.with (c d : Choice) : Choice :=
-  { c with names := c.names ++ d.atom :: d.names,
-           cases := c.cases.flatMap (fun w => (d.cases.filter (oneInput w)).map (w ++ ·)) }
-
-def addToJoin (c : Choice) : List Choice → List Choice
-  | [] => [c]
-  | d :: ds => if d.join == c.join then d.with c :: ds else d :: addToJoin c ds
-
-/-- The one choice of each join, whose cases give all of its joined values. -/
-def byJoin (cs : List Choice) : List Choice := cs.foldl (fun acc c => addToJoin c acc) []
-
 /-- What the decision reads of the completed problem under a strategy, the
 pairs of reads that are items being `pairs`. -/
 def Elab.ctxWith (e : Elab) (s : Strategy) (pairs : List (Read × Read)) : Ctx :=
-  ⟨s, e.st.reads, e.st.bounds, e.st.facts, e.st.insts, e.st.defs.map (·.cases), byJoin e.st.choices, pairs,
+  ⟨s, e.st.reads, e.st.bounds, e.st.facts, e.st.insts, e.st.defs.map (·.cases), e.st.choices, pairs,
     e.gains pairs⟩
 
 /-- What the decision reads of the completed problem under a strategy. -/
@@ -343,7 +323,7 @@ settled, in increasing order. -/
 def Elab.undecided (e : Elab) (s : Strategy) : List Nat :=
   match (e.ctx s).close false (fun _ => false) e.st.lits with
   | none => []
-  | some ls => ((byJoin e.st.choices).filter (fun ch => !(e.ctx s).decided ls ch)).foldl (fun acc ch =>
+  | some ls => (e.st.choices.filter (fun ch => !(e.ctx s).decided ls ch)).foldl (fun acc ch =>
       insertSorted ch.join acc) []
 
 -- spec DER-2 9c6eeaabad4794fd

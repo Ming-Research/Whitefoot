@@ -55,3 +55,16 @@ of the ledger, the active corpus or the compiler's library tests changes with
 the bounds, or with the trials of the key's content, `all` and rule names. Two
 pinned diagnostics change their wording with the key's content: a key is named
 as a value a parameter held at entry.
+
+## One choice per join in the Lean model
+
+Commit `d533d9a3f` of this work's history tries it and was reverted after it.
+The completed problem keeps one choice per joined value; where the decision
+reads the choices (`Elab.ctxWith`, `Elab.undecided`), those of one join become
+one, whose cases each join the cases of one input. `St`, `elaborate` and every
+statement of `DerivationStatements.lean` stay as they are. One theorem's proof
+changes (`derDecisionSound`), by four new lemmas. The Lean build with every
+fixture passes, the three-arms problem is derived for the bound 6 and not for
+5 in all seven orders, and the theorem, conformance, run and syntax stages
+pass (run 51765506052, whose one failure is that the trial's fixture was not
+listed in `Fixtures.lean`).
