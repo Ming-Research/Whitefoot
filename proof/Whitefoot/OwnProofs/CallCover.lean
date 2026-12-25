@@ -94,6 +94,14 @@ end
 theorem Held.sel?_of_sameRef {a b : Held} (h : a.sameRef b = true) : a.sel? = b.sel? := by
   cases a <;> cases b <;> simp_all [Held.sameRef, Held.targets, Held.base, Held.sel?]
 
+theorem Held.targets_of_sameRef {a b : Held} (h : a.sameRef b = true) : a.targets = b.targets := by
+  simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at h
+  exact h.1.2
+
+theorem Held.base_of_sameRef {a b : Held} (h : a.sameRef b = true) : a.base = b.base := by
+  simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at h
+  exact h.2
+
 /-- What a value is the same reference as is a reference. -/
 theorem Held.isSome_of_sameRef {a b : Held} (h : a.sameRef b = true) : b.targets.isSome = true := by
   simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at h
@@ -165,13 +173,15 @@ theorem Ev.callee_some {e : Ev Ty} {f : Nat} {ws : List (RPlace Ty)} (h : e.call
   all_goals simp [Ev.callee] at h
 
 /-- A reference an argument list binds at position `i` is what the
-argument's place selects at the call [REF-1, REF-4]. -/
+argument's place selects at the call, and one of the place's locations holds
+it [REF-1, REF-4]. -/
 theorem argsMatch_ref {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId} {sa : AState Ty}
     {tys : List Ty} {as : List (Arg Ty)} {hs : List Held}
     (hm : argsMatch c val store act sa tys as hs = true) {i : Nat} {h : Held}
     (hi : hs[i]? = some h) (ht : h.targets.isSome = true) :
     ∃ p sel, as[i]? = some (.ref p) ∧ resolveFormation c val store act [] p = some sel ∧
-      h.selects sel = true := by
+      h.selects sel = true ∧ ∃ ts, h.targets = some ts ∧
+        ∃ l ∈ resolve sa p, argLocHolds c.tc val store act l ts h.base = true := by
   induction as generalizing tys hs i with
   | nil => cases tys <;> cases hs <;> simp [argsMatch] at hm hi
   | cons arg as ih =>
@@ -199,13 +209,18 @@ theorem argsMatch_ref {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActI
             simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
             subst hi
             have hsel := (Bool.and_eq_true_iff.mp checks).2
+            have hloc := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
+              (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checks).1).1).1).2
+            obtain ⟨ts, hts⟩ := Option.isSome_iff_exists.mp ht
+            simp only [hts] at hloc
             cases hr : resolveFormation c val store act [] p with
             | none =>
               rw [hr] at hsel
               simp at hsel
             | some sel =>
               rw [hr] at hsel
-              exact ⟨p, sel, by simp, hr, by simpa using (Bool.and_eq_true_iff.mp hsel).1⟩
+              exact ⟨p, sel, by simp, hr, by simpa using (Bool.and_eq_true_iff.mp hsel).1, ts, hts,
+                List.any_eq_true.mp hloc⟩
           | succ i =>
             simp only [List.getElem?_cons_succ] at hi ⊢
             exact ih rest hi
@@ -319,8 +334,9 @@ theorem call_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P 
 
 /-- At a realized call or update of callee `cb`, the reference parameter at
 position `k` of `cb` takes at its entry binding a reference to what its
-argument's place `p` selects in the store the row leaves, and the call
-substitutes `p` into the parameter's row entries (`callArgsMatch`). -/
+argument's place `p` selects in the store the row leaves, one of the
+locations of `p` before the event holds it, and the call substitutes `p` into
+the parameter's row entries (`callArgsMatch`). -/
 private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {store : Store}
     {act : ActId} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat} {ws : List (RPlace Ty)}
@@ -330,7 +346,9 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
     {k : Nat} {x : String} {t : Ty} (hk : cb.params[k]? = some (x, t, .ref)) :
     ∃ h p sel sub, (entryName x, h) ∈ args ∧ h.sel? = some sel ∧
       resolveFormation c val store act [] p = some sel ∧ e.calledRow prog = some (sub, ws) ∧
-      ∀ r ∈ cb.row, r.path.param = x → ∃ i, (i, r.cat, r.path.subst p) ∈ sub := by
+      (∀ r ∈ cb.row, r.path.param = x → ∃ i, (i, r.cat, r.path.subst p) ∈ sub) ∧ p ∈ e.refArgs ∧
+      ∃ ts, h.targets = some ts ∧
+        ∃ l ∈ resolve (stateBeforeLast c st0 evs) p, argLocHolds c.tc val store act l ts h.base = true := by
   have hnames' := hnames
   unfold Body.boundNames at hnames'
   have hE := drop_names _ _ hnames'
@@ -349,10 +367,11 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
     obtain ⟨y, hk', h, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
       (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
       (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk
-    obtain ⟨p, sel, hea, hres, hsel⟩ := argsMatch_ref hargs (i := k)
+    obtain ⟨p, sel, hea, hres, hsel, ts, hts, loc⟩ := argsMatch_ref hargs (i := k)
       (by rw [List.getElem?_map, hAk] <;> rfl) (Held.isSome_of_sameRef hsame)
     refine ⟨h, p, sel, substRow cb eargs 0, List.mem_of_mem_drop hmem, ?_, hres,
-      by simp [Ev.calledRow, hcb], ?_⟩
+      by simp [Ev.calledRow, hcb], ?_, List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? hea, rfl⟩, ts,
+      (Held.targets_of_sameRef hsame).trans hts, by rw [Held.base_of_sameRef hsame]; exact loc⟩
     · rw [Held.sel?_of_sameRef hsame]
       exact Held.sel?_of_selects hsel
     · intro r hr hx
@@ -376,22 +395,22 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
         simp [Held.targets] at hown
       | succ k =>
         simp only [List.getElem?_cons_succ] at hAk
-        obtain ⟨p, sel, hea, hres, hsel⟩ := argsMatch_ref hargs (i := k) (by simp [hAk])
+        obtain ⟨p, sel, hea, hres, hsel, ts, hts, loc⟩ := argsMatch_ref hargs (i := k) (by simp [hAk])
           (Held.isSome_of_sameRef hsame)
         refine ⟨h, p, sel, substRow cb eargs 1, List.mem_of_mem_drop hmem, ?_, hres,
-          by simp [Ev.calledRow, hcb], ?_⟩
+          by simp [Ev.calledRow, hcb], ?_, List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? hea, rfl⟩, ts,
+          (Held.targets_of_sameRef hsame).trans hts, by rw [Held.base_of_sameRef hsame]; exact loc⟩
         · rw [Held.sel?_of_sameRef hsame]
           exact Held.sel?_of_selects hsel
         · intro r hr hx
           exact ⟨k, substRow_mem hea hk hr hx⟩
     · contradiction
 
-/-- At a realized call or update, each `writes` entry of the callee selects,
-from the value the call binds to its parameter's entry binding, exactly what
-one of the call's written paths selects in the store the calling row leaves,
-under the caller's valuation: the call's substituted path, whose index
-positions are those of its argument's place, evaluated at the call [EFF-5]. -/
-theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+/-- At a realized call or update, the parameter of each `writes` entry of the
+callee takes at its entry binding a reference that one of the locations of its
+argument's place holds, and the entry substituted with that place is in the
+call's row [EFF-5]. -/
+theorem call_writes {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
     {callee : Nat} {writes : List (RPlace Ty)}
@@ -402,15 +421,20 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
     (hcallee : e.callee = some (callee, writes)) :
     ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
       (args.map Prod.fst).Nodup ∧
-      ∀ r ∈ cb.row, r.cat = .writes → ∃ h w, (entryName r.path.param, h) ∈ args ∧ w ∈ writes ∧
-        concretize R.tc (R.val m₀ g₀) store₀ g₀.act w = rowSels r.path.steps h.sel? := by
+      ∃ a, R.stateAt fn' j' = some a ∧
+      ∀ r ∈ cb.row, r.cat = .writes → ∃ h p sel sub i, (entryName r.path.param, h) ∈ args ∧ h.sel? = some sel ∧
+        resolveFormation (ctxAt R.tc (R.pr fn') b' j') (R.val m₀ g₀) store₀ g₀.act [] p = some sel ∧
+        e.calledRow R.prog = some (sub, writes) ∧ (i, .writes, r.path.subst p) ∈ sub ∧ p ∈ e.refArgs ∧
+        ∃ ts, h.targets = some ts ∧
+          ∃ l ∈ resolve (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) p,
+            argLocHolds R.tc (R.val m₀ g₀) store₀ g₀.act l ts h.base = true := by
   obtain ⟨fn, j, hn0, hz⟩ := realizes_at hreal hrun
   rw [hnode] at hn0
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn0)
   unfold Realized.result at hres
   rw [hres] at hz
   obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
-  obtain ⟨b'', hb'', _, hnd, rfl⟩ := nodeAt?_some hat
+  obtain ⟨b'', hb'', hi, hnd, rfl⟩ := nodeAt?_some hat
   rw [hb] at hb''
   obtain rfl := Option.some.inj hb''
   rw [hn] at hnd
@@ -432,7 +456,7 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
       rw [hnames]
       have h := List.all_eq_true.mp hnamesF cb (List.mem_of_getElem? hcb)
       exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
-    refine ⟨cb, rfl, hentry, hnames, hnd, ?_⟩
+    refine ⟨cb, rfl, hentry, hnames, hnd, st0, Realized.stateAt_of hb hi, ?_⟩
     intro r hr hw
     have hon : rowsOnRefParams R.prog = true := by
       unfold programFormed at hform
@@ -443,14 +467,38 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
     simp only [Bool.and_eq_true, beq_iff_eq] at hx
     obtain ⟨rfl, rfl⟩ := hx
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hmem
-    obtain ⟨h, p, sel, sub, hm, hsel, hfo, hcr, hsub⟩ := ref_param_arg hlast hcallee hcb hnames hcam hk
+    obtain ⟨h, p, sel, sub, hm, hsel, hfo, hcr, hsub, harg, loc⟩ := ref_param_arg hlast hcallee hcb hnames hcam hk
     obtain ⟨i, hi⟩ := hsub r hr rfl
     rw [hw] at hi
-    refine ⟨h, r.path.subst p, hm,
-      writes_of_rows hwrites (List.mem_of_getElem? hb) (List.mem_of_getElem? hn)
-        (Ev.mem_of_getLast? hlast) hcr hi, ?_⟩
-    rw [concretize_subst, hsel]
-    exact congrArg (rowSels r.path.steps) (concretize_of_resolveFormation hfo)
+    exact ⟨h, p, sel, sub, i, hm, hsel, hfo, hcr, hi, harg, loc⟩
+
+/-- At a realized call or update, each `writes` entry of the callee selects,
+from the value the call binds to its parameter's entry binding, exactly what
+one of the call's written paths selects in the store the calling row leaves,
+under the caller's valuation: the call's substituted path, whose index
+positions are those of its argument's place, evaluated at the call [EFF-5]. -/
+theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+    {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
+    {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
+    {callee : Nat} {writes : List (RPlace Ty)}
+    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
+    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
+    (hb : R.prog[fn']? = some b') (hn : b'.nodes[j']? = some node') (hlast : node'.evs.getLast? = some e)
+    (hcallee : e.callee = some (callee, writes)) :
+    ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
+      (args.map Prod.fst).Nodup ∧
+      ∀ r ∈ cb.row, r.cat = .writes → ∃ h w, (entryName r.path.param, h) ∈ args ∧ w ∈ writes ∧
+        concretize R.tc (R.val m₀ g₀) store₀ g₀.act w = rowSels r.path.steps h.sel? := by
+  obtain ⟨cb, hcb, hentry, hnames, hnd, _, _, all⟩ := call_writes hreal hrun hnode hres hb hn hlast hcallee
+  obtain ⟨_, _, _, _, _, _, hwrites, _⟩ := hreal
+  refine ⟨cb, hcb, hentry, hnames, hnd, fun r hr hw => ?_⟩
+  obtain ⟨h, p, sel, sub, i, hm, hsel, hfo, hcr, hi, _⟩ := all r hr hw
+  refine ⟨h, r.path.subst p, hm,
+    writes_of_rows hwrites (List.mem_of_getElem? hb) (List.mem_of_getElem? hn)
+      (Ev.mem_of_getLast? hlast) hcr hi, ?_⟩
+  rw [concretize_subst, hsel]
+  exact congrArg (rowSels r.path.steps) (concretize_of_resolveFormation hfo)
 
 /-- At a realized call or update of callee `cb`, the reference parameter at
 position `k` takes a value bound under its own name, and its entry binding

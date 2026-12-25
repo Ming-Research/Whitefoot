@@ -34,14 +34,6 @@ variable {C P : Type} {m n m' a b : Machine P} {s y : StrandId}
 
 /-! ## More operations on two steps side by side -/
 
-/-- Events alike but for the order of the roots a scope's end names. -/
-theorem emitAlike (h : Pair Z A T o a b ks m n) (hy : T y) {new new' : List EvKind} (same : KindsAlike new new') :
-    Pair Z A T o a b (ks ++ new) (m.emit y new) (n.emit y new') :=
-  ⟨h.agree.emit y same, h.preL.trans (emit_grows h.agree.recordL y new),
-    h.preR.trans (emit_grows h.agree.recordR y new'),
-    stepEvents_alike h.preL h.preR h.agree.recordL h.agree.recordR h.events same (h.agree.origin hy), by
-    rw [stepEvents_emit h.preL h.agree.recordL, List.map_append, h.kinds, emitted_kinds]⟩
-
 /-- The writes of places in order. -/
 theorem writes (h : Pair Z A T o a b ks m n) (hy : T y) {hs : List ObjId} {ps : List (Place × Held)}
     (hp : ∀ x ∈ ps, Z x.1) (ok : writePairs m y hs ps = .ok m') :
@@ -181,41 +173,7 @@ theorem here_of (e : m'.strands = m.strands) (here : (m.strand? y).isSome = true
   rw [e]
   exact here
 
-/-! ## What a return leaves in its activation -/
-
-/-- Two machines that agree on an activation find the same of the values its
-bindings hold. -/
-theorem heldAlike {act : ActId} (h : SameAct m n act) (um : (m.store.roots.map (·.1)).Nodup)
-    (un : (n.store.roots.map (·.1)).Nodup) (copies : List Place) (q : Held → Bool) :
-    (m.store.held act copies).any q = (n.store.held act copies).any q := by
-  have one : ∀ {m n : Machine P}, SameAct m n act → (m.store.roots.map (·.1)).Nodup →
-      (m.store.held act copies).any q = true → (n.store.held act copies).any q = true := by
-    intro m n h um some
-    obtain ⟨v, hv, qv⟩ := List.any_eq_true.mp some
-    refine List.any_eq_true.mpr ⟨v, ?_, qv⟩
-    unfold Store.held at hv ⊢
-    obtain ⟨⟨r, x⟩, mem, eq⟩ := List.mem_filterMap.mp hv
-    refine List.mem_filterMap.mpr ⟨(r, x), ?_, eq⟩
-    cases r with
-    | binding z name =>
-      have hz : z = act := by
-        dsimp only at eq
-        split at eq
-        · rename_i c
-          exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp c).1
-        · cases eq
-      subst hz
-      exact mem_roots_of_root? ((h.roots name).symm.trans (Store.root?_of_mem um mem))
-    | _ => simp at eq
-  exact Bool.eq_iff_iff.mpr ⟨one h um,
-    one ⟨h.live.symm, fun x => (h.roots x).symm, fun x => (h.ended x).symm⟩ un⟩
-
 /-! ## The control of a row -/
-
-theorem plain_nil : ∀ k ∈ ([] : List EvKind), Plain k := fun _ h => absurd h List.not_mem_nil
-
-theorem plain_append {ks ks' : List EvKind} (h : ∀ k ∈ ks, Plain k) (h' : ∀ k ∈ ks', Plain k) :
-    ∀ k ∈ ks ++ ks', Plain k := fun k hk => (List.mem_append.mp hk).elim (h k) (h' k)
 
 theorem begun_mem (m : Machine P) (act : ActId) (args : List (String × Held)) (y : StrandId) (ks : List EvKind) :
     act ∈ (({ m with store := bindArgs m.store act args } : Machine P).emit y ks).store.acts := by
@@ -574,19 +532,6 @@ section Step
 variable [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {e : List Effect}
 
-/-- A step's host events are as many as the places of the order of host
-effects it takes. -/
-theorem hostCount {y : StrandId} (t : StepCounts.Tally y m m₁ e) :
-    ((stepEvents m (commit m₁ e)).filter Event.host).length = e.count .host := by
-  obtain ⟨new, tr, same, _⟩ := t.events
-  have host : new.countP Event.host = e.count .host := by
-    have own := t.own
-    rw [← same] at own ⊢
-    exact StepCounts.events_count own (x := .host) (by simp)
-  have ev : stepEvents m (commit m₁ e) = new := by
-    show m₁.trace.toList.drop m.trace.size = new
-    rw [tr, ← Array.length_toList, List.drop_left]
-  rw [ev, ← List.countP_eq_length_filter, host]
 
 /-- A running strand that owes nothing executes its row. -/
 theorem stepRun (going : m.ended = none) (hs : m.strand? st.id = some st) (active : st.completed = false)
@@ -733,7 +678,7 @@ theorem strandRepeats (rm : Reaches c env.unordered (Machine.start c) m)
   obtain ⟨going, ⟨st, hs, active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st.id = s := Machine.strand?_id hs
   have turn' : stepInTurn env.unordered n st.id e = true := turnAlike (fun i hi => ag.terminates i (by
-    rw [hostCount (StepCounts.strandTally im.record hn)]
+    rw [StepCounts.hostCount (StepCounts.strandTally im.record hn)]
     exact hi)) turn
   unfold stepClass at rows
   simp only [hs] at rows
@@ -792,7 +737,7 @@ theorem produceRepeats (rm : Reaches c env.unordered (Machine.start c) m)
   have count : ((stepEvents m m').filter Event.host).length = [Effect.host].count .host := by
     obtain ⟨u, eq, t⟩ := StepCounts.produceTally im.record step
     rw [eq]
-    exact hostCount t
+    exact StepCounts.hostCount t
   unfold produceStep at step
   split at step
   · cases step

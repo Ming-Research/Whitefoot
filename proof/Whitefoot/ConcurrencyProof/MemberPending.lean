@@ -607,7 +607,7 @@ theorem releaseGoes (facts : MemberFacts c env J V den T m) (live : m.ended = no
   have inv : OtherStep.Inv m := OtherStep.Inv.path facts.reached (OtherStep.Inv.start c)
   obtain ⟨nn, eN, hstepN, stepN⟩ := ReplayCleanup.owedExists F.live near.look activeN owesN F.defined
   obtain ⟨held, pn, getN, putN, strandsN, endsN, addsN⟩ := releasedStep hstepN
-  have existsN : n.store.placeExists p = true := ReplayRelease.existsOfGet F.frame.bound getN
+  have existsN : n.store.placeExists p = true := StorePut.existsOfGet F.frame.bound getN
   have need : MemberNeeds c env n y p :=
     ⟨t, near.look, releaseStorage (F.inv.owes t (List.mem_of_find?_eq_some near.look))
         (by rw [owesN]; exact List.mem_cons_self) program,

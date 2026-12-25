@@ -274,10 +274,8 @@ Two parts need no definition that main lacks, and neither reads the other.
 - **New general lemmas,** for any code: a list of strands whose steps are
   all defined reaches the machine it ends in; and a step only adds events to
   the trace, so the trace of a machine is a prefix of the trace of every
-  machine reached from it. Main has no proved theorem of the second:
-  `EventsStayWithTheirStrand` is open, and `Trace` of
-  [Locality.lean](../../../proof/Whitefoot/ConcurrencyProof/MemberLineage/Locality.lean)
-  is stated under that proof's own premises. Clause 3 follows from it alone.
+  machine reached from it. Part L1's `stepsAppendToTheTrace` proves the
+  second for one step. Clause 3 follows from it alone.
 - **Proof of 1 and 2.** Two schedules written out, each followed by the
   kernel. The kernel followed a whole execution in 0.6 s in measurement 1.
 - **Wrong results that must fail.** Each schedule fails the other clause's
@@ -707,8 +705,8 @@ pending steps (each by its kind and the place, object or activation it
 names), completion, held objects or mode's shape changed. A program
 with a step that changes only a count fails the check, which is sound and
 names the edge. The general relation, a step from machines alike but for
-their traces giving machines alike but for their traces, would repeat
-`ForgetProof.lean`'s proof over every operation of a step with counts kept.
+their traces giving machines alike but for their traces, would need one more
+instance of the walk in `StepCongr.lean`, with counts kept.
 
 Measurement 4's walk, `factsWalk` and `FactsWalk.lean`, stood at
 `3d4017055`; the closure replaced it, and the check of one step it shared

@@ -112,9 +112,9 @@ theorem stepArrivals_congr {a a' b b' : Machine P} (ha : a.strands = a'.strands)
   rw [ha, hb, he]
 
 /-- The records after arrivals read the machine's store only. -/
-theorem arrivalsInto_store [BEq P] {joinOf : P → Option String} {preds : P → List P}
+theorem arrivalsInto_store [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
     {w : ArrivalState P} {as : List (StepArrival P)} {m m' : Machine P} (h : m.store = m'.store) :
-    arrivalsInto joinOf preds w as m = arrivalsInto joinOf preds w as m' := by
+    arrivalsInto joinOf preds opens w as m = arrivalsInto joinOf preds opens w as m' := by
   unfold arrivalsInto arrivalStep
   rw [h]
 
@@ -377,15 +377,15 @@ variable {σ : StateSetting} {C : Type} [Code C SourcePt]
 /-- The key of an execution's start `m`. -/
 def startKey (F : FactsSpec σ) (m : Machine SourcePt) : FactsKey :=
   { m := m.dropTrace,
-    records := arrivalsInto F.sym.joinOf F.sym.preds [] (startArrivals m) m,
-    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds [] (startArrivals m) m) m [] (startArrivals m)).1 }
+    records := arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens [] (startArrivals m) m,
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens [] (startArrivals m) m) m [] (startArrivals m)).1 }
 
 /-- The key a step from `M`, the machine the checks read of key `e`, to `x`
 reaches. -/
 def edgeKey (F : FactsSpec σ) (e : FactsKey) (M x : Machine SourcePt) : FactsKey :=
   { m := x.dropTrace,
-    records := arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals M x) x,
-    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals M x) x) x e.wits
+    records := arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals M x) x,
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals M x) x) x e.wits
       (stepArrivals M x)).1 }
 
 /-- The checks at key `e` of the set `S`, on the machine `fix` gives of it:
@@ -473,7 +473,7 @@ def FactsClosureCovered : Prop :=
     (∀ m n, same m n = true → fix m = fix n) →
     (∀ m t, fix { m with trace := t } = { fix m with trace := t }) →
     (∀ env m, Reaches c env (Machine.start c) m → fix m = m) →
-    ∀ env : Env, CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.referent SPt.of
+    ∀ env : Env, CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.sym.opens F.referent SPt.of
 
 /-! ## What a passing set proves -/
 
@@ -531,7 +531,7 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
     (ex : Execution c env.unordered ms) :
     ∀ (i : Nat) (m : Machine SourcePt), (fromStart ms)[i]? = some m → m.ended = none →
       ∃ e ∈ S, fix e.m = m.dropTrace ∧
-        (arrivalRecords F.sym.joinOf F.sym.preds (fromStart ms))[i]? = some e.records
+        (arrivalRecords F.sym.joinOf F.sym.preds F.sym.opens (fromStart ms))[i]? = some e.records
   | 0, m, hm, _ => by
     have h0 := (execution_steps ex).1
     rw [h0] at hm
@@ -572,12 +572,12 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
     · have sa : stepArrivals m m' = stepArrivals m.dropTrace x :=
         stepArrivals_congr rfl (congrArg Machine.strands hdt : x.dropTrace.strands = m'.dropTrace.strands).symm
           (by rw [hxend, hend'])
-      have ai : arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) m' =
-          arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) x :=
+      have ai : arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) m' =
+          arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) x :=
         arrivalsInto_store (congrArg Machine.store hdt : x.dropTrace.store = m'.dropTrace.store).symm
       rw [arrivalRecords_succ hm hm' hr, hre']
-      show some (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m m') m') =
-        some (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) x)
+      show some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m m') m') =
+        some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) x)
       rw [sa, ai]
 
 /-- Each machine of an execution under any environment with every order
@@ -624,7 +624,7 @@ theorem closedFacts_covered (hS : closedFacts F c ({} : Env).unordered node fix 
     (h1 : ∀ m n, same m n = true → fix m = fix n)
     (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
     (h3 : ∀ env m, Reaches c env (Machine.start c) m → fix m = m) (env : Env) :
-    CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.referent SPt.of := by
+    CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.sym.opens F.referent SPt.of := by
   intro ms ex x hx
   obtain ⟨i, m, s, f, hm, hr, rfl⟩ := mem_readyArrivals_of hx
   have hend : m.ended = none := by

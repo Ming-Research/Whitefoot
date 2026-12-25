@@ -25,7 +25,8 @@ consumed entry read the same; `Agrees` adds that, and then a write that
 succeeds in one store succeeds in the other (`Agrees.putDefined`). The join's
 reductions (`JoinReduce.lean`), a member's own rows (`MemberRowRun.lean`,
 `MemberRowControl.lean`) and a release a member owes (`MemberPending.lean`)
-write by these.
+write by these. A place that holds a value exists (`existsOfGet`), which a
+release reads of the place it consumes.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's store.
@@ -442,6 +443,39 @@ theorem Agrees.put {a b a' b' : Store} {x p : Place} {h : Option Held} (same : A
     have parent := PlaceFrame.get?_below (r := x.root) (l := x.path) top d
     unfold Store.selectsEntry
     rw [root, ← hd, parent]
+
+/-! ## A place that holds a value -/
+
+/-- A place that holds a value exists, where every binding that holds one
+belongs to an activation that exists. -/
+theorem existsOfGet {t : Store} (bound : FrameStep.Bound t) {p : Place} {h : Held} (g : t.get? p = some h) :
+    t.placeExists p = true := by
+  have root : ∀ r, (t.root? r).isSome = true → t.rootExists r = true := by
+    intro r hr
+    cases r with
+    | binding act name => exact List.contains_iff_mem.mpr (bound act name hr)
+    | _ => rfl
+  obtain ⟨r, path⟩ := p
+  cases path with
+  | nil =>
+    have e : t.root? r = some h := g
+    have live := root r (by rw [e]; rfl)
+    simp [Store.placeExists, live]
+  | cons i l =>
+    cases h with
+    | owned v => exact (rel_placeExists_of_get root g).1
+    | ref =>
+      exfalso
+      simp only [Store.get?] at g
+      cases hr : t.root? r with
+      | none => simp [hr] at g
+      | some z => cases z <;> simp [hr] at g
+    | range =>
+      exfalso
+      simp only [Store.get?] at g
+      cases hr : t.root? r with
+      | none => simp [hr] at g
+      | some z => cases z <;> simp [hr] at g
 
 end StorePut
 

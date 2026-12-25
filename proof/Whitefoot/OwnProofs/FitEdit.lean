@@ -768,11 +768,14 @@ theorem source_fit {b : Body Ty} {t : Ty} {src : Src Ty} {vs : List (Option Held
           exact build _ typed
         | cons a l =>
           simp only [hv] at typed ⊢
-          cases hs : (a :: l)[tag]? with
-          | none => simp [hs] at typed
-          | some fs =>
-            simp only [hs] at typed ⊢
-            exact build _ typed
+          cases heap with
+          | true => simp at typed
+          | false =>
+            cases hs : (a :: l)[tag]? with
+            | none => simp [hs] at typed
+            | some fs =>
+              simp only [hs, Bool.false_eq_true, ↓reduceIte] at typed ⊢
+              exact build _ typed
     · cases gives
 
 /-- What an arm's binder takes from a fitting operand fits the binder's

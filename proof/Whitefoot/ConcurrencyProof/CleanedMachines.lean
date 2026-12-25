@@ -250,15 +250,15 @@ theorem known {y : ObjId} {b : Obj} (h : r.obj? y = some b) : ∃ a, q.obj? y = 
     exact ⟨a, ha⟩
 
 /-- An object with no handle has none after the step. -/
-theorem handles_zero {y : ObjId} (zero : q.handlesOf y = 0) : r.handlesOf y = 0 := by
+theorem handles_zero {y : ObjId} (zero : q.outstanding y = 0) : r.outstanding y = 0 := by
   cases hr : r.obj? y with
-  | none => simp [Machine.handlesOf, hr]
+  | none => simp [Machine.outstanding, hr]
   | some b =>
     obtain ⟨a, ha⟩ := k.known hr
     have l := k.life y
     rw [ha, hr] at l
-    rw [MoreHandles.handlesOf_some ha] at zero
-    rw [MoreHandles.handlesOf_some hr]
+    rw [outstanding_some ha] at zero
+    rw [outstanding_some hr]
     exact l.2.1 zero
 
 /-- The step's events are of the strand that owes the cleanup. -/

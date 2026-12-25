@@ -327,13 +327,7 @@ theorem Quiet.ends (h : Quiet Z A T o a b m n) (hy : T y) {acts : List ActId} (h
     Quiet Z A T o a b ((m.emit y (acts.flatMap (activationEnd m))).dropActivations acts)
       ((n.emit y (acts.flatMap (activationEnd n))).dropActivations acts) := by
   have same := activationEnds_alike um un fun act mem => h.pair.agree.acts act (ha act mem)
-  have p : Pair Z A T o a b ((stepEvents a m).map (·.kind) ++ acts.flatMap (activationEnd m))
-      (m.emit y (acts.flatMap (activationEnd m))) (n.emit y (acts.flatMap (activationEnd n))) :=
-    ⟨h.pair.agree.emit y same, h.pair.preL.trans (emit_grows h.pair.agree.recordL y _),
-      h.pair.preR.trans (emit_grows h.pair.agree.recordR y _),
-      stepEvents_alike h.pair.preL h.pair.preR h.pair.agree.recordL h.pair.agree.recordR h.pair.events same
-        (h.pair.agree.origin hy),
-      by rw [stepEvents_emit h.pair.preL h.pair.agree.recordL, List.map_append, emitted_kinds]⟩
+  have p := h.pair.emitAlike hy same
   refine .of (p.silent (p.agree.drops acts) rfl rfl) (fun k hk => ?_)
     ((Machine.emit_members m y _).trans h.membersL) ((Machine.emit_members n y _).trans h.membersR)
   rcases List.mem_append.mp hk with hk | hk

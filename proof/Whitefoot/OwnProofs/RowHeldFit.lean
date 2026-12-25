@@ -560,8 +560,8 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
               cases hh : (f :: fs)[tag]? with
               | none => simp [hv, hh] at body
               | some ts =>
-                simp only [hv, hh] at body
-                exact ⟨ts, body, by simpa [partTy, hv, hh] using hp⟩
+                simp only [hv, hh, Bool.and_eq_true] at body
+                exact ⟨ts, body.2, by simpa [partTy, hv, hh] using hp⟩
           obtain ⟨fs, hpf, hfi⟩ := hfs
           rcases partsFitF_at 0 fs parts i ft hpf hfi with e | ⟨w, hw, hf⟩
           · rw [Nat.zero_add] at e
@@ -900,8 +900,8 @@ theorem restore_core (law : LawfulCells tc)
         cases hh : (f :: fs)[tag]? with
         | none => simp [el, hv, hh] at body
         | some ts =>
-          simp only [el, hv, hh] at body ⊢
-          exact pt _ (fun i => by simp [partTy, hv, hh]) body
+          simp only [el, hv, hh, Bool.and_eq_true] at body ⊢
+          exact ⟨body.1, pt _ (fun i => by simp [partTy, hv, hh]) body.2⟩
     | some e =>
       -- the slots part itself is neither a hole nor an entry target
       have slotsHeld : ∃ w, s.get? (c.below [Layout.slots]) = some (.owned w) ∧ slotsPart w = true := by

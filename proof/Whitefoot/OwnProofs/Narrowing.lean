@@ -61,7 +61,7 @@ theorem Part.rows {tc : TypeCells Ty} {b part : Body Ty} (h : Part tc b part) {e
   | whole => exact he
   | structural => exact (List.mem_filter.mp he).1
 
-private theorem has_targets {steps : List RowStep} {h : Held} {q : Place}
+theorem has_targets {steps : List RowStep} {h : Held} {q : Place}
     (hq : q ∈ ovPlaces (rowSels steps h.sel?)) : ∃ ts, h.targets = some ts := by
   cases h with
   | owned => simp [Held.sel?, rowSels_none, ovPlaces] at hq
@@ -84,7 +84,7 @@ theorem Within.entry (h : Within chosen b act s) (tc : TypeCells Ty) (v : Valuat
 omit [DecidableEq Ty] in
 /-- Resolution replaces only an initial dereference. Appending the row
 steps therefore extends the resolved path or the suffix of its cover. -/
-private theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
+theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
     (hl : l ∈ resolve a p) (path : RowPath) :
     l.extend (path.steps.map RowStep.toStepR) ∈ resolve a (path.subst p) := by
   obtain ⟨root, steps⟩ := p
@@ -109,7 +109,7 @@ private theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
 
 /-- A captured prefix suffices for an exact path. For a cover the anchor
 stays fixed and the row steps can only descend from a captured target. -/
-private theorem extend_selection {tc : TypeCells Ty} {v : Valuation} {l : Loc Ty} {held : Held}
+theorem extend_selection {tc : TypeCells Ty} {v : Valuation} {l : Loc Ty} {held : Held}
     {ts : List Place} {steps : List RowStep} {q : Place} (ht : held.targets = some ts)
     (hl : locHolds tc v s act l ts held.base = true)
     (hq : q ∈ ovPlaces (rowSels steps held.sel?)) :

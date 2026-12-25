@@ -275,7 +275,9 @@ private theorem fields_at {t u : Ty} {heap tag ps} {n i : Nat} {s : StepR Ty}
       | nil => simp [heq] at hv
       | cons f fs =>
         rw [heq] at hv
-        simpa only [heq, hv] using hf.2
+        have shape := hf.2
+        simp only [heq, hv, Bool.and_eq_true] at shape
+        exact shape.2
     · intro x pre ss
       simp only [siblingReleases.go, stepTy, hv, Option.bind_some, hu, Option.getD_some]
       rfl

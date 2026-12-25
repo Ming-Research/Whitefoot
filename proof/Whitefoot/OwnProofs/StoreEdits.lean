@@ -340,6 +340,11 @@ theorem Chain.storage (h : Chain k tc rt s t) {q : Place} {i : Nat} {l : Path} (
   | refl => rfl
   | step _ st ih => exact (st.storage kept).trans ih
 
+theorem Chain.last (h : Chain k tc rt s t) (kept : k.kept z) : lastPart t z = lastPart s z := by
+  induction h with
+  | refl => rfl
+  | step _ st ih => exact (st.edit.last (st.protect z kept)).trans ih
+
 theorem Chain.filled (h : Chain k tc rt s t) (kept : k.kept z) :
     slotFilled tc t rt z = slotFilled tc s rt z := by
   induction h with

@@ -173,7 +173,10 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
     fun _ => RowTail.storageAt_congr (h.root _ hz) rfl
   have hde : ∀ path, descriptor s' ⟨d.root, path⟩ = descriptor s ⟨d.root, path⟩ :=
     fun _ => descriptor_same h (q := ⟨d.root, _⟩) hz
-  simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde]
+  have hla : lastPart s' d = lastPart s d := by
+    unfold lastPart
+    rw [h.get? _ hz]
+  simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde, hla]
 
 /-- A waiting frame keeps ready the places the frame above it saved for its
 return, where the store agrees at every root the strand reads and the states

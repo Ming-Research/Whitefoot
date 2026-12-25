@@ -384,7 +384,7 @@ theorem tested {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
   intro t reads alone none test r hr
   have b := h.between
   obtain ⟨_, _, facts⟩ := b.all n b.reach
-  obtain ⟨some', le, _⟩ := Guards.fine_reaches b.reach x h.mem o hd seen next mode
+  obtain ⟨some', le, _⟩ := (Guards.fine_reaches b.reach x h.mem).waits o hd seen next mode
   have len : seen.length = hd.words.length := Nat.le_antisymm le (List.getElem?_eq_none_iff.mp none)
   obtain ⟨f, fs, frames⟩ := List.exists_cons_of_ne_nil some'
   have frame := h.ok.frames f (by rw [frames]; exact List.mem_cons_self)
