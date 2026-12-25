@@ -101,7 +101,7 @@ theorem goes_places {k : P} {rel : List (Place × (Owned → List ObjId))} (goes
   cases ctl
   case scopeExit ends rel₀ k' =>
     obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj goes)
-    exact List.mem_append_right _ (List.mem_map.mpr ⟨q, hq, rfl⟩)
+    exact List.mem_map.mpr ⟨q, hq, rfl⟩
   case host fn args waiting d ws k' =>
     cases waiting
     · obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj goes)
