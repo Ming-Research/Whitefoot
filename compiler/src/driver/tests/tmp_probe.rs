@@ -16,6 +16,7 @@ fn verdicts() {
         .collect();
     files.sort();
     for file in files {
+        println!();
         let source = std::fs::read(&file).expect("a probe reads");
         let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let verdict = |rules| {
@@ -25,7 +26,7 @@ fn verdicts() {
             )
         };
         println!("PROBE {name}\n  ACTIVE {}\n  DRAFT {}", verdict(RuleSet::Active), verdict(RuleSet::Draft));
-        for (label, flag) in [("KEYTRIAL", &trial::KEY_CONTENT), ("ALLTRIAL", &trial::ALL_SAME)] {
+        for (label, flag) in [("KEYTRIAL", &trial::KEY_CONTENT), ("ALLTRIAL", &trial::ALL_SAME), ("RULETRIAL", &trial::RULE_NAMES)] {
             flag.store(true, Ordering::Relaxed);
             println!("  {label} ACTIVE {}\n  {label} DRAFT {}", verdict(RuleSet::Active), verdict(RuleSet::Draft));
             flag.store(false, Ordering::Relaxed);

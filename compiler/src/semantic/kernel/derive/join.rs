@@ -59,6 +59,8 @@ pub(crate) mod trial {
     pub(crate) static ADDED: AtomicUsize = AtomicUsize::new(0);
     /// A map's key offset is the content of the bytes it names.
     pub(crate) static KEY_CONTENT: AtomicBool = AtomicBool::new(false);
+    /// What a rule under a join's condition names counts as named there.
+    pub(crate) static RULE_NAMES: AtomicBool = AtomicBool::new(false);
     /// Two `all` runs of one base are one step.
     pub(crate) static ALL_SAME: AtomicBool = AtomicBool::new(false);
 }

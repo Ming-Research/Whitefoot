@@ -202,7 +202,13 @@ impl State<'_> {
             }
             IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. } => {
                 match self.place_value(point, *place)? {
-                    Some(class) => Ok(class),
+                    Some(class) => {
+                        #[cfg(test)]
+                        if crate::semantic::kernel::derive::join::trial::KEY_CONTENT.load(std::sync::atomic::Ordering::Relaxed) {
+                            println!("READ {value:?} is {class:?} {:?}", self.values.node(class));
+                        }
+                        Ok(class)
+                    }
                     None => Ok(self.values.intern(Node::Opaque(value))),
                 }
             }
@@ -1795,6 +1801,21 @@ impl State<'_> {
                 #[allow(unused_mut)]
                 let mut value = self.subscript(offset, subscripts)?;
                 if self.types.is_map(at) {
+                    #[cfg(test)]
+                    if crate::semantic::kernel::derive::join::trial::KEY_CONTENT.load(std::sync::atomic::Ordering::Relaxed)
+                        && let (Subscripts::Classes, Offset::Ir(key)) = (subscripts, offset)
+                    {
+                        let naming = self.naming_of(key)?;
+                        let found = naming.is_some();
+                        let point = self.graph.defs.get(key.index()).copied().flatten();
+                        let held = match (naming, point) {
+                            (Some(naming), Some(Def::Instruction { block, index })) => {
+                                self.held(naming, Point::at(block, index)?, &[])?
+                            }
+                            _ => None,
+                        };
+                        println!("KEY {key:?} named {found} held {:?} node {:?} plain {:?}", held, held.map(|held| self.values.node(held).clone()), self.values.node(value).clone());
+                    }
                     #[cfg(test)]
                     if crate::semantic::kernel::derive::join::trial::KEY_CONTENT.load(std::sync::atomic::Ordering::Relaxed)
                         && let (Subscripts::Classes, Offset::Ir(key)) = (subscripts, offset)
