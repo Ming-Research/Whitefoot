@@ -179,3 +179,48 @@ fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
     });
     assert!(short > 0 && 2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
 }
+
+/// [FN-3, SHARE-2] a refusal that names such a type grows with the chain too.
+#[test]
+fn a_refusal_over_a_chain_grows_with_its_length_and_not_its_paths() {
+    let [short, long] = [8, 16].map(|depth| {
+        with_semantics(holding("B", depth).as_bytes(), |outcome| match outcome {
+            SemanticOutcome::SourceIssue { .. } => format!("{outcome:?}").len(),
+            other => panic!("one object may be written twice: {other:?}"),
+        })
+    });
+    assert!(2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
+}
+
+/// [FN-2, FN-3] a generic function that holds an object over its own formal
+/// group, called with a chain: the instance's names of the type grow with the
+/// chain, and one object named from inside and outside has one name.
+#[test]
+fn a_generic_function_s_object_over_a_chain_has_the_name_its_caller_gives_it() {
+    let [short, long] = [8, 16].map(|depth| {
+        let source = format!(
+            "{HEAD}struct Kept<interface Work<T>> {{\n  value: T;\n}}\n\n{}fn inner<interface Work<F>>(one: &Shared<Kept<Work<F>>>, given: F) -> result: unit reads(one) waits {{\n  atomic a = &one^ {{\n    set a^.value = given;\n  }}\n  return unit;\n}}\n\nfn outer(one: &Shared<Kept<B{depth}>>) -> result: unit reads(one) waits {{\n  inner::<B{depth}>(one: one, given: 1_u8);\n  atomic a = &one^ {{\n    set a^.value = 2_u8;\n  }}\n  return unit;\n}}\n\n{}",
+            chain("B", "same", depth),
+            main(&["same".to_owned()])
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::Complete(checked) = outcome else {
+                panic!("the program checks: {outcome:?}");
+            };
+            let names = checked
+                .data
+                .executable_functions()
+                .filter(|function| ["inner", "outer"].contains(&function.name.as_str()))
+                .flat_map(|function| function.body.iter().flatten())
+                .filter_map(|statement| match statement {
+                    CheckedStatement::Atomic { targets, .. } => Some(targets[0].ledger_state.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(names.len(), 2, "{names:?}");
+            assert_eq!(names[0], names[1]);
+            names[0].len()
+        })
+    });
+    assert!(2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
+}
