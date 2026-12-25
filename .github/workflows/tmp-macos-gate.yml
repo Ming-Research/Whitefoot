@@ -1,0 +1,85 @@
+name: tmp-macos-gate
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+jobs:
+  groups:
+    name: ${{ matrix.group }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { group: static, os: macos-15 }
+          - { group: unit, os: macos-15 }
+          - { group: corpus, os: macos-15 }
+          - { group: unit, os: ubuntu-24.04 }
+          - { group: corpus, os: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: true
+      - name: Run the group
+        env:
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
+          WHITEFOOT_CHECK_TIMEOUT: 2100
+          GROUP: ${{ matrix.group }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo sysctl -w kernel.core_pattern=core; fi
+          sh .github/host-toolchain.sh start
+          rustup component add clippy rustfmt
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          started=$(date +%s)
+          status=0
+          make check-group GROUP="$GROUP" > group.log 2>&1 || status=$?
+          echo "group seconds: $(($(date +%s) - started)), status $status"
+          grep -E 'skipped|latenesses|test result:|FAILED|panicked|^make.*Error|== END check' group.log | cut -c 1-300 | head -80
+          if [ "$status" -ne 0 ]; then tail -n 60 group.log | cut -c 1-300; fi
+          exit "$status"
+  repeat:
+    name: corpus binary four more times (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the whole corpus test binary
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2100
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+          failed=0
+          for run in 1 2 3 4; do
+            perl .github/run-check.pl corpus-repeat cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus > run.log 2>&1 || failed=1
+            echo "== run $run"
+            grep -E 'latenesses|a_periodic_sleeping|test result:|FAILED|panicked' run.log | cut -c 1-300
+          done
+          exit "$failed"
+  mutant:
+    name: lone timer writer with no service after a fairness yield (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remove the service pass and run the test
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+          bridge=compiler/src/backend/completion/bridge.c
+          line='if (next->disposition == WF_HAND_BACK_FAIR) wf_driver_reap(driver);'
+          test "$(grep -cF "$line" "$bridge")" = 1
+          sed -i '' 's/if (next->disposition == WF_HAND_BACK_FAIR) wf_driver_reap(driver);/(void)0;/' "$bridge"
+          test "$(grep -cF "$line" "$bridge")" = 0
+          status=0
+          perl .github/run-check.pl mutant cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus programs::contexts::a_periodic_sleeping_reader_progresses_beside_one_busy_writer > mutant.log 2>&1 || status=$?
+          echo "test status with the defect: $status"
+          grep -E 'latenesses|median lateness|test result:|panicked|native ring|running 1 test' mutant.log | cut -c 1-600
