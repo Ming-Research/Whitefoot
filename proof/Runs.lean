@@ -1923,8 +1923,8 @@ def main : IO UInt32 := do
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
   problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
-    matchCornerProbeProblems.toArray ++ repeatedEdgeProblems.toArray ++ declaredTypeProbeProblems.toArray ++ payloadValueProblems.toArray ++
-    referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray ++
+    matchCornerProbeProblems.toArray ++ repeatedEdgeProblems.toArray ++ declaredTypeProbeProblems.toArray ++
+    payloadValueProblems.toArray ++ referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray ++
     callAtLoopEndProblems.toArray
   let mut runCases := 0
   let mut ran := 0
