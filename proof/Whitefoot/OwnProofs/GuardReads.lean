@@ -308,7 +308,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   obtain ⟨ground, parts, steps, rooted, valid⟩ := judged g inside
   have found : There (ctxAt R.tc (R.pr fn) b j) m.store f.act (boundSoFar f.act []) g q := by
     rcases List.mem_append.mp member with resolving | itself
-    · exact resolved_there (acc := { kind := .read, place := q }) law (ground q) roots parts steps rooted
+    · exact resolved_there (acc := { kind := .read, place := q }) law (fun _ => ground q) roots parts steps rooted
         (by simp) resolving matched held
     · rw [List.mem_singleton.mp itself] at held
       exact (place_itself (acc := { kind := .read, place := q }) law (ground q) (by simp) parts rooted held).1

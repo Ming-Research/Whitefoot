@@ -624,6 +624,9 @@ section Reads
 variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {sa : SAccess Ty} {s : Store}
   {rt : Root → Option Ty} {act : ActId} {gone : List Place} {W : Place}
 
+/-- Whether an access is the read of a byte of a map's key. -/
+def KeyByte (sa : SAccess Ty) : Prop := ∃ k i n, sa.key = some ⟨k, i, some n⟩
+
 /-- The places the resolution of `p` starts from are on the way to `W`. -/
 theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt act refs gone W p)
     (plain : holderOf c p = none → .deref ∉ p.steps)
@@ -709,9 +712,11 @@ theorem key_there {val : Valuation} {entry : Store} {acc : Access} {prior : List
         | range => simp [get] at held
 
 /-- Each read of a place's resolution is at a place that exists and holds a
-value, where no descriptor word it reads is at or under a place of `gone`. -/
-theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuation} {entry : Store} {dests : List Place} {acc : Access}
-    {prior : List RowEvent} (ground : Ground c s rt act (boundSoFar act prior) gone acc.place p) (roots : RootsExist s)
+value, where no descriptor word it reads is at or under a place of `gone`. The
+read of a key's byte needs nothing of the store (`key_there`). -/
+theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuation} {entry : Store}
+    {dests : List Place} {acc : Access} {prior : List RowEvent}
+    (ground : ¬ KeyByte sa → Ground c s rt act (boundSoFar act prior) gone acc.place p) (roots : RootsExist s)
     (parts : namesPart p = false) (typed : stepsTyped c.tc c.body p = true)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (beside : ∀ ls m w, sa = wordRead ls (p.take m) w → (∃ e, p.steps[m]? = some e ∧ e.isSlot = true) →
@@ -725,6 +730,10 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
     intro x locs there
     rw [at_binding matched locs]
     exact ⟨.inl ⟨x, rfl⟩, there⟩
+  have keyless : sa.key = none → ¬ KeyByte sa := by
+    rintro none_ ⟨_, _, _, eq⟩
+    rw [none_] at eq
+    cases eq
   unfold resolveAccesses at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
@@ -733,7 +742,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
   · cases through : holderOf c p with
     | some r =>
       simp only [through, List.mem_singleton] at head
-      exact bound (congrArg SAccess.locs head) (ground.held r through)
+      exact bound (congrArg SAccess.locs head) ((ground (keyless (by rw [head]))).held r through)
     | none => rcases root with ⟨y, hy⟩ | ⟨y, hy⟩ <;> simp [through, hy] at head
   · obtain ⟨n, _, inside⟩ := List.mem_flatMap.mp later
     cases hs : below[n]? with
@@ -746,11 +755,13 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
         unfold symRead at h
         split at h
         · rename_i y x found
-          exact bound (congrArg SAccess.locs (List.mem_singleton.mp h)) (ground.syms e ms i hi _ found)
+          have h := List.mem_singleton.mp h
+          exact bound (congrArg SAccess.locs h) ((ground (keyless (by rw [h]))).syms e ms i hi _ found)
         · cases h
       have word : e.isSlot = true → ∀ ls w, sa = wordRead ls (p.take (d + n)) w →
           There c s act (boundSoFar act prior) p acc.place := by
         intro slot ls w eq
+        have ground := ground (keyless (by rw [eq]; rfl))
         have beside := beside ls (d + n) w eq ⟨e, by rw [cut, written_at, written]; exact hs, slot⟩
         rw [eq] at held
         simp only [accessHeld, wordRead] at held
@@ -808,7 +819,11 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
         | some y =>
           simp only [found, Option.map_some, List.mem_cons] at inside
           rcases inside with h | h
-          · exact bound (congrArg SAccess.locs h) (ground.syms _ ms i (by simp [StepR.syms]) y found)
+          · have plain : ¬ KeyByte sa := by
+              rintro ⟨_, _, _, eq⟩
+              rw [h] at eq
+              cases eq
+            exact bound (congrArg SAccess.locs h) ((ground plain).syms _ ms i (by simp [StepR.syms]) y found)
           · obtain ⟨_, _, eq⟩ := List.mem_map.mp h
             rw [← eq] at held
             exact key_there roots (by rw [written]; exact List.mem_of_getElem? hs)

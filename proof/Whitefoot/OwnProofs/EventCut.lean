@@ -42,6 +42,7 @@ structure Operands (c : Ctx Ty) (a b : AState Ty) (gone : List String) : Prop wh
   res : ∀ p, resolve b p = resolve a p
   dead : ∀ y ∈ gone, c.body.isOwn y = true ∧ y ∉ b.live
 
+omit [DecidableEq Ty] in
 theorem Operands.start (inv : RowOwners.RInv c a) (nodup : a.live.Nodup) : Operands c a a [] :=
   ⟨.refl a, inv, nodup, fun _ => rfl, fun _ h => by cases h⟩
 
@@ -123,7 +124,7 @@ theorem operands_all : ∀ (xs : List (Arg Ty)) {b : AState Ty} {gone : List Str
     Operands c a b gone → (∀ x ∈ xs, Rooted x) → (RowEditEvents.argsFrom c xs b rs).2 = [] →
     Operands c a (RowEditEvents.argsFrom c xs b rs).1 (gone ++ xs.flatMap (takes c)) ∧
       ∀ x ∈ xs, ∀ p, x = .own (.use p .move) → ∃ z, ownRoot c p = some z
-  | [], b, gone, rs, h, _, _ => ⟨by simpa using h, fun _ hx => by cases hx⟩
+  | [], b, gone, rs, h, _, _ => ⟨by simpa [RowEditEvents.argsFrom] using h, fun _ hx => by cases hx⟩
   | x :: xs, b, gone, rs, h, rooted, clean => by
     have step : (FirstEvent.argStep c (b, []) x).2 = [] ∧ ∃ rs',
         RowEditEvents.argsFrom c (x :: xs) b rs =
@@ -182,6 +183,7 @@ through no reference. -/
 def Strikes (sa : SAccess Ty) (y : String) : Prop :=
   ∃ q : RPlace Ty, sa.locs = [Loc.path q] ∧ q.root = .binding y ∧ .deref ∉ q.steps
 
+omit [DecidableEq Ty] in
 theorem strikes_binding (y : String) (kind : AccessKind) (mark : Bool) (key : Option KeyRead) :
     Strikes (⟨kind, [bindingLoc y], mark, none, key⟩ : SAccess Ty) y := ⟨⟨.binding y, []⟩, rfl, rfl, by simp⟩
 
@@ -277,26 +279,26 @@ theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written
     rw [here]
     exact h
   case index t j =>
-    refine ⟨_, List.mem_append_right _ (List.mem_flatMap.mpr ⟨n, List.mem_range.mpr lt, ?_⟩), rfl,
-      List.mem_singleton_self (bindingLoc x.2)⟩
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨n, List.mem_range.mpr lt, ?_⟩), rfl, List.mem_singleton_self (bindingLoc x.2)⟩
     dsimp only at here ⊢
     rw [here]
     exact List.mem_append_left _ (read j hi.symm)
   case segment t j =>
-    refine ⟨_, List.mem_append_right _ (List.mem_flatMap.mpr ⟨n, List.mem_range.mpr lt, ?_⟩), rfl,
-      List.mem_singleton_self (bindingLoc x.2)⟩
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨n, List.mem_range.mpr lt, ?_⟩), rfl, List.mem_singleton_self (bindingLoc x.2)⟩
     dsimp only at here ⊢
     rw [here]
     exact List.mem_append_left _ (read j hi.symm)
   case page t j =>
-    refine ⟨_, List.mem_append_right _ (List.mem_flatMap.mpr ⟨n, List.mem_range.mpr lt, ?_⟩), rfl,
-      List.mem_singleton_self (bindingLoc x.2)⟩
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨n, List.mem_range.mpr lt, ?_⟩), rfl, List.mem_singleton_self (bindingLoc x.2)⟩
     dsimp only at here ⊢
     rw [here]
     exact List.mem_append_left _ (List.mem_append_left _ (read j hi.symm))
   case range t lo high =>
-    refine ⟨_, List.mem_append_right _ (List.mem_flatMap.mpr ⟨n, List.mem_range.mpr lt, ?_⟩), rfl,
-      List.mem_singleton_self (bindingLoc x.2)⟩
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨n, List.mem_range.mpr lt, ?_⟩), rfl, List.mem_singleton_self (bindingLoc x.2)⟩
     dsimp only at here ⊢
     rw [here]
     refine List.mem_append_left _ (List.mem_append.mpr ?_)
@@ -311,19 +313,18 @@ end Static
 section Locations
 variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
 
-/-- Whether an access is the read of a byte of a map's key. -/
-def KeyByte (sa : SAccess Ty) : Prop := ∃ k i n, sa.key = some ⟨k, i, some n⟩
-
 /-- `x` is the binding a captured value of the place `p` is of. -/
 def Captured (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
   ∃ s ∈ p.steps, ∃ i ∈ s.syms, ∃ y, c.body.syms.find? (·.1 == i) = some y ∧ y.2 = x
 
+omit [DecidableEq Ty] in
 /-- A read of a resolution, but of a key's byte, is of a whole binding, or at
 the locations of a place with the root and the reference variable of the one
 resolved. -/
 theorem resolve_locs (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte sa) :
     (∃ x, sa.locs = [bindingLoc x] ∧ (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
-      (∃ e ∈ p.steps, e.isSlot = true) ∧ ∃ q : RPlace Ty, q.root = p.root ∧ holderOf c q = holderOf c p ∧ sa.locs = resolve st q := by
+      (∃ e ∈ p.steps, e.isSlot = true) ∧
+        ∃ q : RPlace Ty, q.root = p.root ∧ holderOf c q = holderOf c p ∧ sa.locs = resolve st q := by
   unfold resolveAccesses at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
@@ -481,8 +482,7 @@ theorem roots_since {gone : List String} {N : Nat} {row₁ : Row P} {s₁ : Stor
   induction path with
   | entry =>
     intro le _ R _
-    rw [(RowPrefix.same_cut d.f.point .entry path₁ (by simp only [RowEvent.accesses, List.filterMap_nil,
-      List.length_nil] at le ⊢; omega)).1]
+    rw [(RowPrefix.same_cut d.f.point .entry path₁ (Nat.le_zero.mp le).symm).1]
   | @step row s acc a added next t path move ih =>
     intro le small R off
     by_cases here : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc₁).length
@@ -503,8 +503,8 @@ theorem binder_ref (d : RowPart C P Ty) {x : String} (atomic : x ∈ d.b.atomicB
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body hn mem).1
   simp only [evTyped] at typed
   split at typed
-  · rename_i decl
-    simp [Body.isRef, decl]
+  · rename_i _ _ found _
+    simp [Body.isRef, found]
   · cases typed
 
 /-- The declared types of the stack's roots are the same in two stores that
@@ -540,7 +540,7 @@ theorem types_since {gone : List String} {s u : Store} (plain : ∀ y ∈ gone, 
         cases ref
       rw [eq]
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 theorem placeAt_congr {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {v : Ty} {q : Place}
     (root : u.root? q.root = s.root? q.root) (types : rt' q.root = rt q.root)
     (h : RowFormedStep.PlaceAt tc s rt v q) : RowFormedStep.PlaceAt tc u rt' v q := by
@@ -601,7 +601,7 @@ The statement's bindings are read in the store `u` before the access. -/
 theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
     (binders : ∀ x, d.b.isRef x = true → u.root? (.binding d.f.act x) = d.store.root? (.binding d.f.act x))
     {gone : List String} {l : Loc Ty} (placed : Placed d.context gone l) {write : Bool}
-    (under : underRow d.R.tc (d.R.pr d.fn) d.b.row write l = true) {W : Place}
+    (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row write l = true) {W : Place}
     (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store u d.f.act l.known.root) d.f.act l W = true)
     {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none) {held : Held} {ts : List Place}
     (stored : d.store.root? (.binding d.f.act g.name) = some held) (targets : held.targets = some ts) {q : Place}
@@ -714,7 +714,7 @@ theorem decl_of_root (d : RowPart C P Ty) {u : Store} {x : String} {t : Ty}
 /-- An access under the row at a place of a binding of the activation matches
 a location rooted at that binding. -/
 theorem matched_root (S : CutRow.Standing d pre) {u : Store} {l : Loc Ty} {write : Bool}
-    (under : underRow d.R.tc (d.R.pr d.fn) d.b.row write l = true) {W : Place}
+    (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row write l = true) {W : Place}
     (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store u d.f.act l.known.root) d.f.act l W = true)
     {y : String} (root : W.root = .binding d.f.act y) : l.known.root = .binding y := by
   obtain ⟨r, hr, cover⟩ := rootCovers (RowOwners.plain_of_under under) conc
@@ -763,7 +763,7 @@ theorem ground_at (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
     (dead : ∀ y ∈ left, y ∉ b.live) (C : Carries d s₁ d.store left K) {p : RPlace Ty}
     (ready : FirstEvent.Ready d.context b p) (captured : CapturesLeft d (d.after pre) left K p) {W : Place}
     (beside : ∀ g ∈ K, g.covers W = false) {l : Loc Ty} (placed : Placed d.context left l) {write : Bool}
-    (under : underRow d.R.tc (d.R.pr d.fn) d.b.row write l = true)
+    (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row write l = true)
     (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act l
       W = true) :
     Ground d.context d.store (d.R.rootTy d.st.frames d.store) d.f.act (boundSoFar d.f.act d.events) K W p := by
