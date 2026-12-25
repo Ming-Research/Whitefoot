@@ -68,6 +68,13 @@ signature says nothing of it, so their runs still compare the entry. The cases
 `op5-pos-a-map-entry-tested-after-a-write-of-an-unstated-value` hold the two
 forms.
 
+A key keeps its value across a write whose constant positions do not meet its
+bytes. The state now reads any element that way, as it already did across a
+write at another constant index, so a test of such an element against the value
+it was given is decided too. Two cases of the active corpus test one:
+`own7-pos-two-row-ranges-separate` and `share-pos-key-set-read-key`. The draft
+refuses them at OP-5, and each has a pair, `<case>-test-undecided`, that runs.
+
 The work of the draft's checker over the corpus, on main at `f7ebb7c35` and
 with the change, over the same cases:
 
