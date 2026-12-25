@@ -410,7 +410,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   ownership : OwnershipPremises w src env
   calls : CallPremises w src env
   contexts : ContextPremises w src env
-  rows : RowPremises (R := R) src env
+  rows : RowPremises w src env
 
 /-- What a piece takes of one execution that reaches no parallel group: every
 machine before the newest is described. -/

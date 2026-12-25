@@ -196,7 +196,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro owned progress covered races typedRows formedRows R src permits env accepts base ⟨w, h⟩
   have free := racesExcluded races base.choice h.contexts
-  refine ⟨fun m reach => stuckExcluded owned progress covered typedRows formedRows accepts base.supplied base.choice h free m reach,
+  refine ⟨fun m reach => stuckExcluded owned progress covered typedRows formedRows accepts base.supplied
+      base.choice h free m reach,
     ?_,
     fun m reach => free m reach⟩
   intro ms ex x hx

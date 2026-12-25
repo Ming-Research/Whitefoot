@@ -57,7 +57,7 @@ theorem formStopsExcluded (formed : FormedRowsEnd) {code : SiteCode} (env : Env)
 /-! ## Rows whose reads give what their walks take -/
 
 section
-variable {T P : Type} [DecidableEq T] {tc : TypeCells T}
+variable {T P : Type} {tc : TypeCells T}
 
 /-- A row that goes on by the kinds of a tape, whose reads give them, is
 stuck for no reason of chapter 6's. -/
@@ -120,7 +120,7 @@ theorem TestGoes.stuck {tape : Tape T} {test : Test} (goes : TestGoes tc tape te
     split at stuck
     · cases stuck
       decide +kernel
-    · rename_i h _ defined got
+    · rename_i h defined got _
       obtain ⟨admits, rest⟩ := ans h defined got
       exact ih h admits rest stuck
     · cases stuck
@@ -263,6 +263,7 @@ theorem typingStopsExcluded (rows : TypedRowsEnd) (typed : SourceTyped x code tc
     exact ((rows T x tc code f.point f.act _ typed.sound).2.1
       (typed.guards f.point fn j c a node kw at_ found) o hd next _ may).stuck answers test owner
 
+omit [DecidableEq T] in
 /-- The operand a row dispatches on is of a value kind only where it is an
 owned value of the type. -/
 theorem Kind.admits_value {t : T} {h : Held} (admits : (Kind.value t).admits tc h) :
