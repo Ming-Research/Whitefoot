@@ -1,0 +1,30 @@
+fn fire(source: std::time::CancelSource) -> result: unit pure waits {
+  std::time::cancel_fire(source: &source);
+  return unit;
+}
+
+fn wait_for(ready: &Shared<u8>, stops: &Array<SharedRead<std::time::CancelState>, 2>, i: u64, j: u64) -> result: u8 reads(ready), reads(stops) waits contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+} {
+  atomic work = &ready^, first = &stops^[i], second = &stops^[j] when band(first^.fired, second^.fired) {
+    return work^;
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let again = shared_read_share::<std::time::CancelState>(shared: &stop);
+  let handles = slots_new::<SharedRead<std::time::CancelState>, 2>();
+  place_back(window: &handles, value: move stop);
+  place_back(window: &handles, value: move again);
+  let stops = slots_into_array::<SharedRead<std::time::CancelState>, 2>(values: move handles);
+  let ready = shared_new::<u8>(value: 2_u8);
+  spawn fire(source: move source);
+  let same = wait_for(ready: &ready, stops: &stops, i: 1_u64, j: 1_u64);
+  let other = wait_for(ready: &ready, stops: &stops, i: 0_u64, j: 1_u64);
+  let code = same +wrap other;
+  return std::process::exit_status(code: code);
+}

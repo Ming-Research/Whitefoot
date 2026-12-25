@@ -104,6 +104,18 @@ commit `122c98e51` (run 49541640341), printed
 The criterion is met with a wide margin, so the statements can be kernel
 theorems.
 
+**On the corrected rows (#1942).** The rows now give a call's `unit` result a
+binding and a release, and hold a return's result while the edge releases.
+The walk that takes the site passes 1934 machines with 252 ends, its longest
+execution 17 steps. The one that overlaps nothing passes 18, and the code
+without a site 17. `overlapCaseParams` lists no release on an edge that leaves
+a scope: every binding of the case holds a `u64` or `unit`, whose release has
+no other effect. With those releases listed, the walk that takes the site
+passes 40 328 machines, over the criterion's 20 000 (both counts by a
+temporary probe, commit `9889cc9b3`, run 51506434873). So these statements
+are not about code that lists every release the realization asks for;
+realizing overlapped calls is #1890's.
+
 ## Findings
 
 These findings describe the original probe, before the
@@ -605,11 +617,12 @@ checks. No host effect has occurred and the machine records the trace.
 The kernel checks both closures. The native guards in
 `proof/Fixtures/OverlapStall.lean` originally counted 6 machines in order
 and 14 taking the site. With the member call and return rows they check
-7 and 52 respectively. Fuel bounds the gathering alone. The witness for
+7 and 52, and with the release of the value an assignment displaces 9
+and 117. Fuel bounds the gathering alone. The witness for
 the later member uses the original machine. The root initializes the two
 bindings and starts the members. The first calls `spin`, enters the loop
-and writes once. The second calls `store`, writes and returns from both
-frames (`stallSchedule`, `stepsAlong_reaches`).
+and writes once. The second calls `store`, writes, releases the value it
+displaced and returns from both frames (`stallSchedule`, `stepsAlong_reaches`).
 
 The returning case supplies a control under both choices. The root reaches
 the sum before the execution ends. The closure with `starterHeld` fails

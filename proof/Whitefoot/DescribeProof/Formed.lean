@@ -254,7 +254,7 @@ theorem entry_dead (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
       simp [partMove?, endedOwners, rowExprs, inv]
     have kind : testKind? s0.stmt = none := by simp [testKind?, valueForm?, inv]
     simp only [listed, moved]
-    simp [stmtEdges, kind, inv, next, mkEdge]
+    simp [stmtEdges, leavePhase, kind, inv, next, mkEdge]
 
 /-! ## A function's edges -/
 
