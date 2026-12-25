@@ -218,7 +218,7 @@ theorem dest_empty (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -237,7 +237,7 @@ theorem dest_empty (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
         | ref | range => rfl
         | owned v =>
           show v.handles.count o = 0
-          rw [no_handles (RowOwners.primitive_quiet (RowEdits.lawful d.toRowRun) prim (shape v value))]
+          rw [no_handles (RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value))]
           rfl
 
 /-- What a host call's premise says of the values one row passes. -/

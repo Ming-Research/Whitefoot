@@ -115,7 +115,7 @@ def Writable (R : Realized C P Ty) (g : Frame P) : Prop :=
 
 section Row
 
-variable (d : RowRun C P Ty)
+variable (d : RowWhole C P Ty)
 
 /-- A row that keeps its entry targets leaves those a location selects from as
 they were when it started. -/
@@ -163,7 +163,7 @@ theorem state_source (same : CallScope.EntriesFrom d.m.store d.store d.f.act)
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  rcases WriteSource.location_source d under here (entry_selection d same nd here) with
+  rcases WriteSource.location_source d.toRowRun under here (entry_selection d same nd here) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root'⟩ | ⟨y, o', known, root', ks, bound⟩
   · exact .inl (input.entry (recordedAt d.reached) mem writes hz cover root)
   · cases root'.symm.trans root
@@ -172,7 +172,7 @@ theorem state_source (same : CallScope.EntriesFrom d.m.store d.store d.f.act)
         have eq := root'.symm.trans root
         cases eq
         rfl
-      have start := WriteSource.binder_start d (binder y known) (fun p g begins => plain _ _ _ begins) d.finalBoundary bound
+      have start := WriteSource.binder_start d.toRowRun (binder y known) (fun p g begins => plain _ _ _ begins) d.finalBoundary bound
       exact (OpenBelow.binder_unnamed d.reached d.running d.point d.body (binder y known)
         ⟨_, [⟨.state o', []⟩], start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩
         (StateHeld.ordinary_names d (.inl named))).elim
@@ -221,9 +221,9 @@ theorem location_binder {pre : List (Ev Ty)} {e : Ev Ty} (he : d.node.evs = pre 
     (mem : p ∈ e.places) {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) (steps : List (StepR Ty)) :
     ∀ y, (l.extend steps).known.root = .state y → y ∈ d.b.atomicBinders := by
   intro y known
-  have good := RowBinding.state_good (d := d) (pre := pre) ⟨[e], he.symm⟩
+  have good := RowBinding.state_good (d := d.toRowRun) (pre := pre) ⟨[e], he.symm⟩
   have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
-    (fun name eq => (RowTail.place_not_state d (by rw [he]; simp) mem name eq).elim) hl
+    (fun name eq => (RowTail.place_not_state d.toRowRun (by rw [he]; simp) mem name eq).elim) hl
   refine state y ?_
   rw [← LiveTargets.root_extend l steps, ← Joins.known_root]
   exact known
@@ -356,7 +356,7 @@ theorem argument_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = 
 theorem call_keeps {entry n : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests n) : CallScope.EntriesFrom d.m.store d.store d.f.act ∧
       ∀ y p g, Ev.atomicBegin y p g ∉ d.node.evs := by
-  refine ⟨CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result), fun y p g begins => ?_⟩
+  refine ⟨CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran), fun y p g begins => ?_⟩
   cases (StateHeld.call_edge d ctl).2 _ begins
 
 /-- The place an update saves for its result lies in a state that the row's
@@ -397,7 +397,7 @@ theorem written_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
       ∀ q ∈ ovPlaces (rowSels r.path.steps h.sel?), ∀ o, q.root = .state o →
         S ∨ ∃ x, labelAt d.b d.j = some (some x) ∧ d.b.readsOnly d.R.tc x = false := by
   obtain ⟨same, plain⟩ := call_keeps d ctl
-  have res := d.result
+  have res := d.ran
   rw [ctl] at res
   obtain ⟨_, fa, e, ws, _, _, enter', last, hcallee, _⟩ :=
     callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode (by rw [← ctl]; exact StateHeld.ordinary_control d)
@@ -451,7 +451,7 @@ private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
   obtain ⟨fn, j, b, _, rf⟩ := Hold.row_facts reach run res
   obtain ⟨node, a, o', atNode, ordinary, state, out⟩ :=
     ExitOthers.row_node reach run res (fun _ h => by cases h) rf.point rf.body
-  let d : RowRun C P Ty :=
+  let d : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o'
       store := u, events := es, ctl := .call entry args dests n, reached := reach, running := run
       point := rf.point, body := rf.body, atNode, ordinary, state, out, result := res }

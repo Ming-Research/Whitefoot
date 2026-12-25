@@ -72,7 +72,7 @@ private theorem param_index {ps : List (String × Ty × BindMode)}
 
 /-- Each row entry names a reference parameter, the first parameter of
 its name [EFF-1, TYPE-6]. -/
-private theorem entry_param (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) :
+private theorem entry_param (d : RowDone C P Ty) {e : RowEntry} (he : e ∈ d.b.row) :
     ∃ i t, d.b.params.findIdx? (·.1 == e.path.param) = some i ∧
       d.b.params[i]? = some (e.path.param, t, .ref) := by
   have rows : rowsOnRefParams d.R.prog = true :=
@@ -89,7 +89,7 @@ private theorem entry_param (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d
   obtain ⟨i, hi, hg⟩ := param_index (List.nodup_append.mp hd).1 hm
   exact ⟨i, u, hi, hg⟩
 
-private theorem entry_param_at (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) {i : Nat}
+private theorem entry_param_at (d : RowDone C P Ty) {e : RowEntry} (he : e ∈ d.b.row) {i : Nat}
     (hi : d.b.params.findIdx? (·.1 == e.path.param) = some i) :
     ∃ t, d.b.params[i]? = some (e.path.param, t, .ref) := by
   obtain ⟨k, t, hk, ht⟩ := entry_param d he
@@ -152,7 +152,7 @@ private theorem tail_event {e : Ev Ty} (h : Ev.isTailCall e = true) :
 
 /-- With no self-tail call in the node, no argument temporary holds a
 target, so its pair selects nothing. -/
-private theorem temps_unprepared (d : RowContext C P Ty)
+private theorem temps_unprepared (d : RowDone C P Ty)
     (empty : noPreparedRefs d.store d.f.act = true) (e e' : RowPath) (i j : Nat) :
     pairApart d.store d.f.act e e' (tempName "arg" i) (tempName "arg" j) = true := by
   have none : (d.store.root? (.binding d.f.act (tempName "arg" i))).bind Held.sel? = none := by
@@ -172,7 +172,7 @@ private theorem temps_unprepared (d : RowContext C P Ty)
 /-- At a self-tail call, the temporaries hold the selections made at the
 boundary before the call, which the call's comparison keeps apart. -/
 private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses)
-    (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+    (d : RowDone C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : List String}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post)
     {e e' : RowEntry} (he : e ∈ d.b.row) (hw : e.cat = .writes) (he' : e' ∈ d.b.row)
@@ -232,7 +232,7 @@ private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBound
     simp [overlapsLoc] at judged
     exact judged
   have apart := RowComparison.heldApart (c := d.context) (e := e.path) (e' := e'.path) facts roots
-    (fun p q answer => d.grounded p q answer) (StatesApart.at_boundary d cut) lx ry dx dy sx sy hjudge
+    (fun p q answer => d.grounded p q answer) (StatesApart.at_boundary d.toRowContext cut) lx ry dx dy sx sy hjudge
   unfold pairApart
   rw [hv, hv']
   exact apart

@@ -115,13 +115,13 @@ theorem rootAligned_pending (reach : R.Reached m) (live : m.ended = none)
 
 /-- The roots the analysis keeps for the references a row leaves, of every
 kind. -/
-theorem rootTracked_row (d : RowRun C P Ty) : RootTracks d.store d.f.act d.output := by
+theorem rootTracked_row (d : RowWhole C P Ty) : RootTracks d.store d.f.act d.output := by
   obtain ⟨_, live, found, _, mode, callers, frames⟩ := d.running
   have ready := ready_at d.reached live (List.mem_of_find?_eq_some found)
   have frame := frames_of (ready.running mode) d.f (by rw [frames]; exact List.mem_cons_self)
   exact run_tracks d (frame.2.2 d.fn d.j d.b d.input d.point d.body d.state)
 
-theorem tracked_row (d : RowRun C P Ty) : Tracks d.store d.f.act d.output :=
+theorem tracked_row (d : RowWhole C P Ty) : Tracks d.store d.f.act d.output :=
   (rootTracked_row d).tracks
 
 theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)

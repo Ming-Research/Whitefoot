@@ -12,7 +12,7 @@ it calls does not read those bindings, so it holds of a host call as it does of
 an ordinary one (`HostCall`). From it come, for each place the host writes, the
 entry that writes it, where the calling frame has the place from, and what the
 references still valid after the call have at it (`HostCall.writes_from`), as
-`RowContext.calledWrites` gives them of an ordinary callee's writes.
+`RowDone.calledWrites` gives them of an ordinary callee's writes.
 
 The last part gives what each of the three steps that write for a host call
 leaves of the store: the call itself where it does not wait, the host's
@@ -86,7 +86,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 function `cb`, the values `hs` it passes, what a call checks of them
 (`CheckedCall`), and the places it names for the outcome and the values the
 host gives [HOST-2, OP-12]. -/
-structure HostCall (d : RowContext C P Ty) (dest : Place) (writes : List Place) where
+structure HostCall (d : RowDone C P Ty) (dest : Place) (writes : List Place) where
   e : Ev Ty
   f : Nat
   ws : List (RPlace Ty)
@@ -159,22 +159,22 @@ theorem inside_clear {q : Place} {w : Held}
     cases no) base
 
 /-- What the relation asks of a host call is what a call checks. -/
-theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {waits : Bool} {dest : Place}
+theorem host_call (d : RowDone C P Ty) {name : String} {args : List Owned} {waits : Bool} {dest : Place}
     {writes : List Place} {n : P} (ctl : d.ctl = .host name args waits dest writes n) :
     Nonempty (HostCall d dest writes) := by
   have matched : controlMatches d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f) d.input d.node.evs
       d.store d.f.act d.ctl = true := by
-    have acts := d.toRowRun.stepChecks.1
+    have acts := d.toRowWhole.stepChecks.1
     simp only [stepActs, Bool.and_eq_true] at acts
     exact acts.2
-  have passed := (stepLeaves_parts d.toRowRun.stepChecks.2).callArgsMatch
+  have passed := (stepLeaves_parts d.toRowWhole.stepChecks.2).callArgsMatch
   rw [ctl] at matched passed
   obtain ⟨_, control⟩ := controlMatches_host matched
   obtain ⟨e, f, ws, cb, eargs, lead, vs, last, callee, body, _, gives, all⟩ :=
     host_passes (c := d.context) matched passed
   obtain ⟨accept, _, _, types, _⟩ := d.reached.1
   have typed := typed_last_event types d.body d.atNode last
-  have accepted := accepted_last_event accept d.toRowRun.nodeAtRow last
+  have accepted := accepted_last_event accept d.toRowWhole.nodeAtNode last
   rcases all.kind with ⟨⟨ws', d', rfl⟩, rfl⟩ | ⟨p, ws', v, t, rfl, rfl, first, fit, hit, tags, x, u, own⟩
   · obtain rfl : ws' = ws := (Prod.mk.inj (Option.some.inj callee)).2
     simp only [evTyped, body, Bool.and_eq_true] at typed
@@ -232,7 +232,7 @@ theorem call_live {c : Ctx Ty} {a : AState Ty} {fa : Nat} {args : List (Arg Ty)}
   · simp
 
 namespace HostCall
-variable {d : RowContext C P Ty} {dest : Place} {writes : List Place} (h : HostCall d dest writes)
+variable {d : RowDone C P Ty} {dest : Place} {writes : List Place} (h : HostCall d dest writes)
 include h
 
 /-- The entry of the host function's row that writes a place, the argument it
@@ -285,7 +285,7 @@ theorem opened {q : Place} (mem : q ∈ dest :: writes) (o : ObjId) (root : q.ro
     StateHeld.Opened d.R d.f ∨ StateHeld.Names d.m.trace d.f o := by
   obtain ⟨_, _, _, _, ctl⟩ := h.control
   obtain ⟨_, stack⟩ := d.running.2.2.2.2.2
-  exact ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).hosts _ _ _ _ _ _ ctl o
+  exact ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).hosts _ _ _ _ _ _ ctl o
     ⟨q, mem, root⟩).imp_left And.right
 
 theorem mem_writes {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.cb h.hs) : y.1 ∈ writes := by
@@ -399,7 +399,7 @@ theorem written_keys {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.
     obtain ⟨u, holds, work⟩ := UpdateReturn.selector_work live cover
     obtain rfl := Option.some.inj (value.symm.trans holds)
     have work : v.releaseWork = true := work
-    rw [RowOwners.primitive_quiet (RowEdits.lawful d.toRowRun) prim fit] at work
+    rw [RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim fit] at work
     cases work
   | false => exact (((h.writes_from mem).2 t type prim).2 z hz valid w root).2.2 o ho
 
@@ -416,7 +416,7 @@ theorem source {q : Place} (mem : q ∈ dest :: writes) :
     · have last := h.last
       rw [ev] at last
       rw [h.output, ev]
-      refine UpdateReturn.target_source d.toRowRun last ?_
+      refine UpdateReturn.target_source d.toRowWhole last ?_
         (fun x w ts saved _ => (KeySetCalls.entries_same d x).symm.trans saved) (h.opened mem)
       obtain ⟨_, _, _, _, ctl⟩ := h.control
       rw [ctl, same]
@@ -436,7 +436,7 @@ end HostCall
 
 section Below
 
-variable (d : RowContext C P Ty) {callers : List (Frame P)} {live : List String} {q z : Place}
+variable (d : RowDone C P Ty) {callers : List (Frame P)} {live : List String} {q z : Place}
 
 /-- A place the running frame may write is under one its row writes, or in a
 root no frame below it names. -/
@@ -482,7 +482,7 @@ theorem with_control {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : 
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned}
     {waits : Bool} {dest : Place} {writes : List Place} {n : P}
     {Q : Realized C P Ty → Machine P → Frame P → Strand P → Store → Prop}
-    (use : ∀ d : RowContext C P Ty, d.st.frames = d.f :: callers → d.ctl = .host name args waits dest writes n →
+    (use : ∀ d : RowDone C P Ty, d.st.frames = d.f :: callers → d.ctl = .host name args waits dest writes n →
       Q d.R d.m d.f d.st d.store)
     (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers)
@@ -491,7 +491,7 @@ theorem with_control {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : 
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := OpenStates.running_agrees run running stack
   obtain ⟨node, _, o, atNode, ordinary, _, out⟩ :=
     ExitOthers.row_node reach running res (fun _ h => by cases h) point body
-  let d : RowContext C P Ty :=
+  let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs
       ctl := .host name args waits dest writes n, reached := reach, running, point, body, atNode, ordinary, state
       out, result := res, agrees, shared := Realized.shares_of_running run.share running point body state
@@ -503,7 +503,7 @@ theorem with_call {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Str
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned}
     {waits : Bool} {dest : Place} {writes : List Place} {n : P}
     {Q : Realized C P Ty → Machine P → Frame P → Strand P → Store → Prop}
-    (use : ∀ d : RowContext C P Ty, d.st.frames = d.f :: callers → HostCall d dest writes →
+    (use : ∀ d : RowDone C P Ty, d.st.frames = d.f :: callers → HostCall d dest writes →
       Q d.R d.m d.f d.st d.store)
     (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers)

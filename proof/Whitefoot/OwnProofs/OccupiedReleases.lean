@@ -1374,7 +1374,7 @@ private def PopSlots (kw : KeyWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (es
     let n := (nodeAccessesFrom kw c k a pre).length + (resolveAccesses kw c before p).length
     ∃ z, as[n + 3]? = some z ∧ z.kind = .consume ∧ z.place.path ≠ []
 
-private theorem pop_slots {C : Type} [Code C P] (d : RowContext C P Ty) :
+private theorem pop_slots {C : Type} [Code C P] (d : RowDone C P Ty) :
     PopSlots d.widths d.context d.input 0 d.node.evs (RowEvent.accesses d.events) := by
   intro pre p y post he
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨_, he.symm⟩
@@ -1471,7 +1471,7 @@ private theorem call_present {a : AState Ty} {k : Nat} {fn : Nat} {args : List (
 /-- A binding live just before an ordinary call still holds a value in
 the store that enters the callee if none of the arguments moves it.
 The destination itself need not be dead. -/
-theorem present_at_call {C : Type} [Code C P] (d : RowContext C P Ty)
+theorem present_at_call {C : Type} [Code C P] (d : RowDone C P Ty)
     {fn : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dest : List String} {x : String}
     (last : d.node.evs = d.node.evs.dropLast ++ [.call fn args ws dest false])
     (tail : d.node.evs.any Ev.isTailCall = false)
@@ -1505,7 +1505,7 @@ theorem present_at_call {C : Type} [Code C P] (d : RowContext C P Ty)
   have nd : d.input.live.Nodup := by
     rw [(pass.atNode lt).before] at ins
     exact Option.some.inj (Option.some.inj ins) ▸ (pass.goodAt lt).1.liveNodup
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched : Matched d.context (d.R.val d.m d.f) d.m.store d.snapshot d.f.act
       (RowEvent.accesses d.events) (nodeAccesses d.widths d.context d.input d.node.evs) d.ctl.pendingDest :=

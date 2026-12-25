@@ -40,13 +40,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-! ## The callers' types after the row -/
 
 section Pop
-variable {d : RowContext C P Ty} {callers rest : List (Frame P)} {above g : Frame P} {fn r : Nat} {b : Body Ty}
+variable {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g : Frame P} {fn r : Nat} {b : Body Ty}
   {a : AState Ty} {L : List Place}
 
 /-- The node of a return begins no atomic statement. -/
-theorem return_quiet (d : RowContext C P Ty) {results : List Owned} (ctl : d.ctl = .ret results) :
+theorem return_quiet (d : RowDone C P Ty) {results : List Owned} (ctl : d.ctl = .ret results) :
     d.node.beginsAtomic = false := by
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have control := acts.2
   rw [ctl] at control
@@ -62,7 +62,7 @@ theorem return_quiet (d : RowContext C P Ty) {results : List Owned} (ctl : d.ctl
 
 /-- The callers give a root they name the type the whole stack gave it. -/
 private theorem same_type (h : Here d callers above g rest fn r b a) {x : Root} (foot : Foot d.R (g :: rest) x) :
-    d.R.rootTy callers d.store x = startTy d x := by
+    d.R.rootTy callers d.store x = startTy d.toRowContext x := by
   rw [row_types h.stack fun _ hx => hx]
   exact callers_type h.stack (h.outside foot)
 
@@ -75,14 +75,14 @@ private def unedited : StoreEdits.Limits where
 /-- A caller that agrees with the store the row left under the types of the
 whole stack agrees with it under those of the callers. -/
 private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet : d.node.beginsAtomic = false)
-    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
+    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
     (nd : (d.store.roots.map (·.1)).Nodup) {tr : History}
     (old : frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy d.st.frames d.store) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy callers d.store) b g.act L [] a = true := by
-  rw [RowShares.boundary_types d quiet d.finalBoundary] at old
-  have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d) (d.R.rootTy callers d.store) d.store d.store
+  rw [RowShares.boundary_types d.toRowContext quiet d.finalBoundary] at old
+  have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d.toRowContext) (d.R.rootTy callers d.store) d.store d.store
       tr tr b g.act a L L :=
-    { law := RowEdits.lawful d.toRowRun
+    { law := RowEdits.lawful d.toRowWhole
       chain := .refl
       nd
       ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
@@ -101,7 +101,7 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       resolved := h.resolved
       named := by
         intro x q ks held
-        rcases CallScope.row_reference d.reached d.running d.result held rfl with prior | ⟨⟨n, eq⟩, _⟩
+        rcases CallScope.row_reference d.reached d.running d.ran held rfl with prior | ⟨⟨n, eq⟩, _⟩
         · exact reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) prior rfl
         · exact ((h.outside (Foot.own x)).own n eq).elim
       known := by
@@ -162,23 +162,23 @@ end Trace
 
 /-- The machine once the running activation has ended, before a result is
 written. -/
-abbrev ended (d : RowContext C P Ty) : Machine P :=
+abbrev ended (d : RowDone C P Ty) : Machine P :=
   (RowControl.rowMachine d).emit d.strand (activationEnd (RowControl.rowMachine d) d.f.act)
 
-abbrev dropped (d : RowContext C P Ty) : Machine P :=
+abbrev dropped (d : RowDone C P Ty) : Machine P :=
   { ended d with store := d.store.dropActivation d.f.act }
 
-variable {d : RowContext C P Ty} {g : Frame P} {fs : List (Frame P)} {m' : Machine P} {results : List Owned}
+variable {d : RowDone C P Ty} {g : Frame P} {fs : List (Frame P)} {m' : Machine P} {results : List Owned}
 
-private theorem row_record (d : RowContext C P Ty) : (RowControl.rowMachine d).record = true :=
+private theorem row_record (d : RowDone C P Ty) : (RowControl.rowMachine d).record = true :=
   afterRow_record (ExitHistory.recording d.reached) _ _ _
 
 /-- The trace after the activation ends records what each binding left
 selects. -/
-private theorem dropped_logged (d : RowContext C P Ty) : ∀ r w ts, (dropped d).store.root? r = some w →
+private theorem dropped_logged (d : RowDone C P Ty) : ∀ r w ts, (dropped d).store.root? r = some w →
     w.targets = some ts → ∃ i, lastBind (dropped d).trace r = some (i, ts, w.support) := by
   intro r w ts held targets
-  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result r w ts
+  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran r w ts
     (Store.root?_of_dropActivation held) targets
   exact ⟨i, (end_last (row_record d) d.strand r).trans last⟩
 
@@ -197,15 +197,15 @@ theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret result
   have lower := callers_lower stack
   have closed : EarlierRefs d.f.act.2 (RowControl.rowMachine d).store := by
     rw [store]
-    exact earlierAfterRow d.reached d.running d.result _
+    exact earlierAfterRow d.reached d.running d.ran _
   have keys : KeysBelow d.f.act.2 (RowControl.rowMachine d).store := by
     rw [store]
-    exact keysAfterRow d.reached d.running d.result _
+    exact keysAfterRow d.reached d.running d.ran _
   have valid : KeepsHeldValid d.f.act.2 (RowControl.rowMachine d).store (RowControl.rowMachine d).trace
       (dropped d).trace := by
     refine closed.endValid (act := d.f.act) keys (row_record d) (fun r w ts held targets => ?_) d.strand
     rw [store] at held
-    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result r w ts held targets
+    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran r w ts held targets
     exact ⟨i, last⟩
   have view : BelowView d.f.act.2 (RowControl.rowMachine d).store (dropped d).store := by
     rw [store]
@@ -266,7 +266,7 @@ theorem source_fixed (stack : d.st.frames = d.f :: g :: fs)
     cases eq
 
 /-- The callers, the first at the state `a` of its body `b`. -/
-abbrev callerFrames (d : RowContext C P Ty) (g : Frame P) (fs : List (Frame P)) (b : Body Ty) (a : AState Ty) :
+abbrev callerFrames (d : RowDone C P Ty) (g : Frame P) (fs : List (Frame P)) (b : Body Ty) (a : AState Ty) :
     HostWrites.Frames P Ty where
   f := g
   callers := fs
@@ -386,7 +386,7 @@ theorem ended_lands {q : Place} (hq : q ∈ d.f.dests) {t : Ty}
     obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector ho
     exact SavedKeys.callers_clear d.reached d.history d.running.2.1 d.running.2.2.1 stack h hh o
       ⟨fn, r, b, a, z, w, point, body, state, mem, valid,
-        SavedKeys.RefsFrom.row d.reached d.running d.result ne _ w ts (Store.root?_of_dropActivation root) targets, ho⟩
+        SavedKeys.RefsFrom.row d.reached d.running d.ran ne _ w ts (Store.root?_of_dropActivation root) targets, ho⟩
       q hq
   refine { fixed, position, site := ?_, aside := fun above h rest suf p hp => ?_ }
   · rintro h b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point', body', state'⟩)
@@ -541,7 +541,7 @@ theorem returnAgrees : ReturnAgrees := by
       ExitOthers.row_node reach run hr (fun _ e => by cases e) point body
     rw [state] at state'
     obtain rfl := Option.some.inj state'
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
         reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
         shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
