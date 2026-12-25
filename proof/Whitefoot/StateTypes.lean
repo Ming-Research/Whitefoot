@@ -329,7 +329,7 @@ def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
     else
       match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
       | some [lo, hi] => (bindsIn s0 0).map (fun x => (binderName x (pos ++ [0]), operandTy sp f pos lo)) ++
-          [(binderName "%lower" pos, operandTy sp f pos lo), (binderName "%upper" pos, operandTy sp f pos hi)]
+          [(hiddenName "lower" pos, operandTy sp f pos lo), (hiddenName "upper" pos, operandTy sp f pos hi)]
       | _ => []
   let states : List (String × Option σ.Ty) :=
     if s.prod != "atomic_stmt" then []
