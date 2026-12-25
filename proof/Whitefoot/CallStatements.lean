@@ -353,7 +353,9 @@ def ForwardedFailureReturned : Prop :=
       ((ctl = .ret [v] ∧ CallerReceives st fr v m₁) ∨
        ∃ q ends rel sink next,
          ctl = .scopeExit ends rel sink ∧ WritesThen [q] [.owned v] (onErr (.owned v)) ctl ∧
-         r.site sink = some (f.name, b.returnSink) ∧ ConsumesToReturn [q] [] (Code.rowAt c sink fr.act) ∧
+         r.site sink = some (f.name, b.returnSink) ∧
+         TakesToReturn (r.states f.name b.returnSink).tc.copy ([q].zip f.boundary.results) []
+           (Code.rowAt c sink fr.act) ∧
          m₁.store.get? (st.reached q) = some (.owned v) ∧ m₁.strand? s = some next ∧
          next.pending = rel.map (fun x => Pending.release (st.reached x.1) x.2) ∧
          FailureAtSink c env m₁ s st fr sink q v)

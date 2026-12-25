@@ -190,18 +190,21 @@ theorem walk_kept [Code C P] {c : C} {env : Env} {src : StepSource} (h : Sound a
   exact (told.objects o ob found).2
 
 /-- The events `es` of a step that is no cleanup are its strand's own. -/
-theorem after_events [Code C P] {c : C} {env : Env} {src : StepSource} (h : Sound a) (good : a.Cleanable)
+theorem after_events [Code C P] {c : C} {env : Env} {src : StepSource} (rec : a.record = true)
+    (inv : OtherStep.Inv a)
+    (lives : ∀ (s : StrandId), ∀ e ∈ strandEvents a.trace s, ∀ (o : ObjId) (toClose : Bool),
+      e.kind = .endOfLife o toClose → ∃ ob, a.obj? o = some ob ∧ ob.live = false)
     (step : stepAt c env a src = some n) (open_ : src ≠ .terminate) (head : a.sourceCleans src = false)
     (tr : n.trace.toList = a.trace.toList ++ es) :
     (∀ s, n.ownEvents s = a.ownEvents s ++ es.filter fun e => e.source == .strand s) ∧
       ∀ k, n.cleanupEvents.count k = a.cleanupEvents.count k := by
-  obtain ⟨es', tr', first, ends, b, by_⟩ := StepQueue.plain step h.frame.record h.other open_ head
+  obtain ⟨es', tr', first, ends, b, by_⟩ := StepQueue.plain step rec inv open_ head
   obtain rfl : es' = es := List.append_cancel_left (tr'.symm.trans tr)
-  have life := (h.other.step step).life
+  have life := (inv.step step).life
   have agree : ∀ s, ∀ e ∈ strandEvents a.trace s, ∀ o r, e.kind = .endOfLife o r → Agree n a o := by
     intro s e he o r kind
-    obtain ⟨ob, found, dead⟩ := good.lives e (List.mem_filter.mp he).1 o r kind
-    have zero := h.other.dead o ob found dead
+    obtain ⟨ob, found, dead⟩ := lives s e he o r kind
+    have zero := inv.dead o ob found dead
     have p := life o
     rw [found] at p
     cases hn : n.obj? o with

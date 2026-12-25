@@ -223,6 +223,7 @@ def missingCell : RowParams where
   release := fun _ _ _ => []
   step := fun _ _ => none
   outcome := Fixture.outcome
+  copyResult := Fixture.copyResult
 
 #eval show IO Unit from do
   let src := "fn pick(a: Ring<u64, 2>) -> result: u64 pure {\n  let x = a[0_u64];\n  return x;\n}\n"
