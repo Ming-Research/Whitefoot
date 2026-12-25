@@ -651,7 +651,7 @@ def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) :
 
 /-- A read as a clause makes it, and, where its term names none of its
 binders, the same read outside them. -/
-def ReadUse.forms (u : ReadUse) : List ReadUse :=
+def _root_.Kernel.ReadUse.forms (u : ReadUse) : List ReadUse :=
   if u.term.names.any fun x => u.scope.any (·.var == x) then [u] else [u, { u with scope := [] }]
 
 /-- A contract occurrence can reuse its own activation's descriptor
