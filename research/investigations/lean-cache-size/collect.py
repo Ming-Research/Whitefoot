@@ -7,7 +7,8 @@ REPO = sys.argv[2]
 
 
 def api(path):
-    return subprocess.run(["gh", "api", f"repos/{REPO}/{path}"], check=True,
+    extra = ["--allow-escape-sequences"] if path.endswith("/logs") else []
+    return subprocess.run(["gh", "api", *extra, f"repos/{REPO}/{path}"], check=True,
                           capture_output=True).stdout.decode("utf-8", "replace")
 
 

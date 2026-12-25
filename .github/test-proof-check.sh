@@ -1089,7 +1089,9 @@ start_case expect_start 'a failed build of the same sources' fast 'partial fast:
 # The driver writes its record and names its key from a checkout of `merge`.
 git checkout -q tree/merge
 mkdir -p proof/.lake/build/lib/lean proof/.lake/build/ir "$work/partial-logs"
-for stem in Base Left Right Far; do touch -t 202001010000 "proof/.lake/build/lib/lean/$stem.trace"; done
+for stem in Base Left Right Far; do
+    touch -t 202001010000 "proof/.lake/build/ir/$stem.setup.json" "proof/.lake/build/lib/lean/$stem.trace"
+done
 echo '5000 Solo.lean' > "$work/partial-logs/plan"
 printf 'proof-build-cached 1\n' > "$work/partial-logs/stages"
 echo wide > "$work/partial-logs/build-class"

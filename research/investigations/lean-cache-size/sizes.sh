@@ -26,9 +26,19 @@ measure() {
     began=$(date +%s)
     targets > "$RUNNER_TEMP/$label.log" 2>&1 || status=$?
     echo "$label: status=$status seconds=$(($(date +%s) - began)) built=$(grep -c ' Built ' "$RUNNER_TEMP/$label.log" || true) replayed=$(grep -c ' Replayed ' "$RUNNER_TEMP/$label.log" || true)"
-    grep ' Built ' "$RUNNER_TEMP/$label.log" | sed -E 's/.* Built ([^ ]+).*/\1/' | head -8 | tr '\n' ' '; echo
+    { grep ' Built ' "$RUNNER_TEMP/$label.log" || true; } | sed -E 's/.* Built ([^ ]+).*/\1/' | head -8 | tr '\n' ' '; echo
 }
 del() { find .lake/build -type f -regextype posix-extended -regex "$1" -delete; }
+echo "== the olean files compressed harder before the cache compresses them"
+(cd .lake && find . -name '*.olean' -print0 | sort -z | xargs -0 tar -cf "$RUNNER_TEMP/olean.tar")
+for level in 3 9 15 19; do
+    began=$(date +%s%3N)
+    bytes=$(zstd -q -T0 -$level --long=27 -c "$RUNNER_TEMP/olean.tar" | tee "$RUNNER_TEMP/olean.zst" | wc -c)
+    packed=$(date +%s%3N)
+    zstd -q -d --long=27 -c "$RUNNER_TEMP/olean.zst" > /dev/null
+    echo "olean level=$level bytes=$bytes compress_ms=$((packed - began)) decompress_ms=$(($(date +%s%3N) - packed))"
+done
+rm "$RUNNER_TEMP/olean.tar" "$RUNNER_TEMP/olean.zst"
 measure nothing true
 measure no-bin del '.*/build/bin/.*'
 measure no-native-libs del '.*\.(so|a)'
