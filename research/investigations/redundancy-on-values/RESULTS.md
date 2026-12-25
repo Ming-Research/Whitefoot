@@ -188,8 +188,9 @@ decides of both kinds of length against a program's run.
 
 ### Ready lines of class `now-redundant`
 
-This work wrote 31 lines, now in `tests/conformance/next/ready/` with those of
-other works:
+There were 31 lines, which #1956 moved into
+`tests/conformance/next/ledger/` when the draft's rules came to judge every
+condition:
 
 - 15 cases that the active checker accepts and the new checker rejects at a
   decided test [OP-5, DER-3], each with its pair
@@ -198,6 +199,11 @@ other works:
   `op5-pos-redundant-comparison-transport`, settled by the draft's OP-5 basis
   (one value per row at equal operands [OP-17]). Its pair is the existing
   `op5-pos-redundant-same-value-test-deleted`, a t5 line.
+
+The fact sources decide one more test in the pairs of
+`const2-pos-whole-array-copy-patch` and `const2-pos-whole-struct-copy`, so the
+ledger pairs these two with `<case>-test-undecided`, which passes each tested
+value through a function that promises nothing of it.
 
 Each pair is the case with its decided tests deleted as the repair directs,
 with the dead branches and the statements left unreachable deleted too. One
@@ -331,7 +337,7 @@ the rewritten program.
 | starts a call with a binding that no later statement of the branch names, so that the branch's end, or the delivery of a value `if`, joins it | `a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left`, `a_strand_joined_only_because_the_kept_branch_delivers_is_listed_and_left` | move the statements out and name the binding where the branch ended |
 | declares, in its own block, a name that a later statement of the enclosing block declares at any depth, or that the `let` taking its value declares, so that the name would be declared twice where it is visible [TYPE-6] | `a_kept_branch_whose_name_competes_is_listed_and_left`, `of_two_tests_whose_names_compete_one_is_deleted` | rename it throughout the branch |
 | (any kept branch) the statement that holds the test joins a call started before it, and with the test deleted no longer does, or does after the kept branch's first statement: only the test or a dead branch names the call's binding or returns, or the kept branch does so in a later statement | `a_test_whose_branches_join_an_earlier_strand_is_listed_and_left`, `a_kept_branch_that_joins_an_earlier_strand_later_is_listed_and_left`, `a_test_inside_the_joining_statement_is_judged_by_what_stays_in_it` | name the binding in front of that statement |
-| (any kept branch) the condition calls a function, whose writes, waits and postconditions the deletion would remove; no judgment of today decides such a condition, since the stand-in relates only integer comparisons | `a_decided_condition_that_calls_a_function_is_listed_and_left` | bind the call's result in front of the test |
+| (any kept branch) the condition calls a function, whose writes, waits and postconditions the deletion would remove; no source of today reaches this, since a postcondition over a `Bool` result is refused at FN-9 before any checker judges it | `a_decided_condition_that_calls_a_function_is_listed_and_left` | bind the call's result in front of the test |
 
 The kinds that delay a release or a join, or lose a call, change what a program does, not only when memory is freed.
 In the conformance case `stor3-run-a-handle-is-released-where-its-block-ends`,
@@ -380,8 +386,6 @@ that join is then named first.
 
 ## Rerun
 
-#471's fact sources replace the stand-in. Until they do, the missing-fact
-disagreements above stand, and so do the not-posed counts. The rerun is the
-same corpus test with `WHITEFOOT_REDUNDANCY_RECORD` set. It should include
-both `op4` cases of the previous section once the state reads a reference's
-length as [REF-4] states.
+#1956 replaced the stand-in by the fact sources and judged the conditions
+again: [FORMAL-SOURCES.md](FORMAL-SOURCES.md). The missing-fact disagreements
+and the not-posed counts above are those of the stand-in.
