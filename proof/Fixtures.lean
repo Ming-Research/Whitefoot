@@ -19,6 +19,7 @@ import Fixtures.DispatchValues
 import Fixtures.ExactFit
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
+import Fixtures.FirstCaseTyped
 import Fixtures.TypeStops
 import Fixtures.Dedup
 import Fixtures.MemberEnds

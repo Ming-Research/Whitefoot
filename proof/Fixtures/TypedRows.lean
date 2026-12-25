@@ -16,9 +16,8 @@ programs, at rows their runs reach, and there each statement's conclusion too
   a `u64`;
 - a return whose expression applies an operation of the parameters.
 
-What a row's reads give is written by hand (its tape): a counted loop's
-endpoint is a binding chapter 7's view has no name for until #1942 changes the
-row, so no view of the whole program gives the tapes yet.
+What a row's reads give is written by hand here (its tape). `FirstCaseTyped.lean`
+takes the tapes of the second program from chapter 7's view of it.
 -/
 
 namespace Probe.TypedRows
