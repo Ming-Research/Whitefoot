@@ -1092,7 +1092,10 @@ import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.Rows
+import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.CallerRecords
+import Whitefoot.DescribeProof.Entries
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
