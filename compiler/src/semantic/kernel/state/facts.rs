@@ -116,7 +116,8 @@ pub(crate) enum Fact {
     Instance(Instance),
     /// A bound a join records [STATE-4]; a payload's is under a `When`. It
     /// gives a later join no state form; a bound the join also carries does,
-    /// as a [`Carried`] form.
+    /// as a [`Carried`] form. A measure's bound by the one beside it, given
+    /// where a value that is no read of its own is read [STATE-2], is one too.
     Bound { relation: Relation<ValueId> },
 }
 

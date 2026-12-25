@@ -19,6 +19,16 @@ fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], 
     Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
 }
 
+/// [STATE-2] a measure is at most the one beside it that bounds it. As where
+/// the derivation gives the bound itself (`Former::measured`), it holds of the
+/// value alone: it reaches no other value and gives a join no state form, so
+/// a chain of reads and joins carries nothing for each earlier read.
+fn at_most(measure: ValueId, bound: ValueId) -> Fact {
+    Fact::Bound {
+        relation: relation(&sum(&[(measure, 1)], 0), Written::LessEqual, &sum(&[(bound, 1)], 0)),
+    }
+}
+
 /// The facts of the read at `point` of `place` into `result`.
 pub(crate) fn read(
     state: &mut State<'_>,
@@ -42,7 +52,7 @@ pub(crate) fn read(
             && let Some(greater) = measure.bounded_by(measured)
             && let Some(bound) = state.place_measure(point, place, prefix.len(), greater)?
         {
-            facts.push(holds(&[(value, 1)], Written::LessEqual, &[(bound, 1)], 0));
+            facts.push(at_most(value, bound));
         }
     }
     let after = Point {
@@ -92,7 +102,7 @@ pub(crate) fn relation_reads(
         };
         let point = at(read);
         if state.first_bounded(point, measured, bound) {
-            state.add(point, holds(&[(measured, 1)], Written::LessEqual, &[(bound, 1)], 0));
+            state.add(point, at_most(measured, bound));
         }
     }
     Ok(())

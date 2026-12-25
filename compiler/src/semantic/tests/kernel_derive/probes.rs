@@ -1349,6 +1349,27 @@ fn box_steps(k: usize) -> (String, usize) {
     measure_steps(BOXED, "inner.len", k)
 }
 
+/// [`box_steps`] with each length read by the program before its goal: the
+/// program's read states the bound of a joined length [STATE-2], as a
+/// relation's does.
+fn box_reads(k: usize) -> (String, usize) {
+    let (source, goals) = box_steps(k);
+    let mut out = String::new();
+    for line in source.lines() {
+        if let Some((name, limit)) = line
+            .trim_start()
+            .strip_prefix("invariant ")
+            .and_then(|stated| stated.split_once(": x.inner.len <= "))
+        {
+            out.push_str(&format!("  let read_{name} = x.inner.len;\n  invariant {name}: read_{name} <= {limit}\n"));
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    (out, goals)
+}
+
 /// The lengths the chains over a value's parts are judged at. At these the
 /// forms STATE-4 leaves out show their growth already: 13.4-fold where a
 /// binding's own integer takes the relative forms, 6.04-fold where a form
@@ -1358,6 +1379,12 @@ const PART_LENGTHS: [usize; 3] = [8, 16, 32];
 #[test]
 fn a_boxed_length_s_steps_grows_at_most_five_fold_when_they_double() {
     grows_at_most_five_fold_over("q-box-steps", box_steps, PART_LENGTHS);
+}
+
+#[test]
+fn a_boxed_length_a_program_reads_at_each_step_grows_at_most_five_fold_when_they_double() {
+    assert_eq!(box_reads(2).0.matches("let read_goal").count(), 2);
+    grows_at_most_five_fold_over("q-box-reads", box_reads, PART_LENGTHS);
 }
 
 #[test]
