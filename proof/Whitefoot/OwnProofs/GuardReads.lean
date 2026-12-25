@@ -70,7 +70,7 @@ places exist and fit. -/
 theorem holder_good (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
     (shared : frameShared tc val s rt b act G a) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
     ∃ v sel, s.root? (.binding act z.name) = some v ∧ v.sel? = some sel ∧ v.targets = some sel.places ∧
-      ∀ d ∈ sel.places, s.placeExists d = true ∧ FormedFit.Good tc s rt [] d := by
+      ∀ d ∈ sel.places, s.placeExists d = true ∧ Sound tc s rt [] d := by
   obtain ⟨v, ts, root, targets, _, exist, _, fits⟩ := holder_of_frameAgrees agree mem valid
   obtain ⟨⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩, _⟩ := SharesKept.holder_of_frame shared mem valid
   have same : w.held = v := Option.some.inj (known.symm.trans root)
@@ -163,14 +163,14 @@ theorem guardReadsDefined : GuardReadsDefined := by
   -- what each reference variable the guard may read holds
   have holds : ∀ y, FirstEvent.Valid (a.bindRef x [.path ⟨.state x, []⟩]).holders y →
       ∃ v sel, m.store.root? (.binding f.act y) = some v ∧ v.sel? = some sel ∧ ∀ d ∈ sel.places,
-        m.store.placeExists d = true ∧ Sound R.tc m.store (R.rootTy st.frames m.store) d ∧
+        m.store.placeExists d = true ∧ Sound R.tc m.store (R.rootTy st.frames m.store) [] d ∧
           ExitFacts.stateHeld [o] d.root := by
     rintro y ⟨z, found, valid⟩
     have name : z.name = y := by simpa using List.find?_some found
     rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with old | new
     · have old : z ∈ a.holders := (List.mem_filter.mp old).1
       obtain ⟨v, sel, root, selects, places, good⟩ := holder_good agree shared old valid
-      refine ⟨v, sel, name ▸ root, selects, fun d hd => ⟨(good d hd).1, fun _ => (good d hd).2, ?_⟩⟩
+      refine ⟨v, sel, name ▸ root, selects, fun d hd => ⟨(good d hd).1, (good d hd).2, ?_⟩⟩
       have away := (((stateRootsHeld C P Ty R m s st reach live hs f top).2 fn j b a point body state).1 z old valid
         v sel.places root places).1 d hd
       rw [free] at away
@@ -228,7 +228,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have begun := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
     (show Ev.atomicBegin x p guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)).1
   have judged : ∀ q ∈ guard,
-      Ground (ctxAt R.tc (R.pr fn) b j) m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) q ∧
+      Ground (ctxAt R.tc (R.pr fn) b j) m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) [] q ∧
       namesPart q = false ∧ stepsTyped R.tc b q = true ∧
       ((∃ y, q.root = .binding y) ∨ ∃ y, q.root = .constant y) ∧
       ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
@@ -273,12 +273,6 @@ theorem guardReadsDefined : GuardReadsDefined := by
         rw [root, Option.bind_some, selects] at hz
         obtain rfl := Option.some.inj hz
         exact (good d hd).2.1
-      keys := fun y key z hz d hd => by
-        obtain ⟨v, sel, root, selects, good⟩ := holds y (valid y (.inr key))
-        have hz : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := hz
-        rw [root, Option.bind_some, selects] at hz
-        obtain rfl := Option.some.inj hz
-        exact (good d hd).1
       syms := fun e he i hi y hy => by
         have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
           ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
@@ -314,10 +308,10 @@ theorem guardReadsDefined : GuardReadsDefined := by
   obtain ⟨ground, parts, steps, rooted, valid⟩ := judged g inside
   have found : There (ctxAt R.tc (R.pr fn) b j) m.store f.act (boundSoFar f.act []) g q := by
     rcases List.mem_append.mp member with resolving | itself
-    · exact resolved_there (acc := { kind := .read, place := q }) law ground parts steps rooted
-        resolving matched held
+    · exact resolved_there (acc := { kind := .read, place := q }) law ground roots parts steps rooted
+        (by simp) resolving matched held
     · rw [List.mem_singleton.mp itself] at held
-      exact place_itself (acc := { kind := .read, place := q }) law ground parts rooted held
+      exact (place_itself (acc := { kind := .read, place := q }) law ground (by simp) parts rooted held).1
   obtain ⟨origin, exist, full⟩ := found
   have admits : ({ kind := .read, place := q } : Access).admitted [o] = true := by
     unfold Access.admitted
