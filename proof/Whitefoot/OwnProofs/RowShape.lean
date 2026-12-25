@@ -48,8 +48,8 @@ theorem Whole.occupied {u : Store} {T t : Ty} {Z q : Place} (h : Whole d u T Z) 
 /-- A descriptor word under a whole place fits the word's type where the places
 above it hold values. -/
 theorem Whole.word {u : Store} {T S : Ty} {Z q : Place} {i : Nat} (h : Whole d u T Z)
-    (st : RowEdit.storageAt d.R.tc u (RowKept.startTy d) q = some S) (hi : i < Layout.slots)
-    (cov : Z.covers (q.below [i]) = true) (ex : u.placeExists (q.below [i]) = true) :
+    (st : RowEdit.storageAt d.R.tc u (RowKept.startTy d) q = some S) (dense : d.R.tc.keyed S = false)
+    (hi : i < Layout.slots) (cov : Z.covers (q.below [i]) = true) (ex : u.placeExists (q.below [i]) = true) :
     holdsFitExcept d.R.tc u d.R.tc.word (q.below [i]) [] = true := by
   rcases h.over_word st hi cov with cq | ⟨rfl, rfl⟩
   · have tq := (RowEdit.storage_facts st).1
@@ -62,7 +62,7 @@ theorem Whole.word {u : Store} {T S : Ty} {Z q : Place} {i : Nat} (h : Whole d u
       rw [cut] at held
       exact held
     have here : u.holds q = true := by simpa using up q.path.length (Nat.le_refl _)
-    exact word_fit (RowEditAccess.lawful d) st hi (project (RowEditAccess.lawful d) h.1 (h.address cq tq) tq cq
+    exact word_fit (RowEditAccess.lawful d) st dense hi (project (RowEditAccess.lawful d) h.1 (h.address cq tq) tq cq
       (fun n lt => up n (Nat.le_of_lt lt)) (.inl here))
   · exact h.1
 
@@ -170,7 +170,7 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
           exact FitEdit.fit_of_get hw fit
         · obtain ⟨z, i, S, at', hi, st⟩ := wordPos_iff.mp word
           rw [eq, at']
-          exact whole.word st hi (by rw [← at']; exact cov) (by rw [← at']; exact there)
+          exact whole.word st.1 st.2 hi (by rw [← at']; exact cov) (by rw [← at']; exact there)
       have kept := keep v x.access.place (.held gm valid hg hx0 m) here ⟨fit, addrS⟩
       obtain ⟨w', _, hw', _⟩ := kept.value
       exact .inl ⟨w', hw'⟩

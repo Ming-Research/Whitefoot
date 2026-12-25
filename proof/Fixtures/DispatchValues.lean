@@ -277,12 +277,12 @@ theorem matchRow (a : ActId) : MatchRow code real (0, 1) a .byte arms true (real
 
 /-- What the premise is for: at the match no reached row is undefined for a
 reason chapter 9 excludes, the want of an arm among them. -/
-theorem matchStands {m : Machine Pt} {st : Strand Pt} {fr : Frame Pt} (run : Reaches code {} (Machine.start code) m)
-    (mem : st ∈ m.strands) (live : st.completed = false) (owes : st.pending = []) (mode : st.mode = .run)
-    (head : st.frames.head? = some fr) (point : fr.point = (0, 1)) {why : String}
+theorem matchStands {m : Machine Pt} {s : StrandId} {st : Strand Pt} {fr : Frame Pt} (run : Reaches code {} (Machine.start code) m)
+    (going : m.ended = none) (look : m.strand? s = some st) (live : st.completed = false) (owes : st.pending = [])
+    (mode : st.mode = .run) (head : st.frames.head? = some fr) (point : fr.point = (0, 1)) {why : String}
     (stuck : execRow st.reach (Code.rowAt code fr.point fr.act) m.store [] = .stuck why) : ¬ L6Stuck why := by
-  have typed := valuesWellTyped m st fr "main" 1 mainFn body .byte run mem live owes mode head (by simp [real, point])
-    main_named rfl (by decide) (by decide) rfl
+  have typed := valuesWellTyped m s st fr "main" 1 mainFn body .byte run going look live owes mode head
+    (by simp [real, point]) main_named rfl (by decide) (by decide) rfl
   rw [point] at stuck typed
   exact matchDefined cellsMatch.exact (Option.isNone_iff_eq_none.mp (by decide +kernel)) (matchRow fr.act) typed stuck
 
