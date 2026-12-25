@@ -9,9 +9,11 @@ was written before the readings.
 
 **Result.** A split into two files each saves 2.7% to 5.4% of the module
 seconds the merges rebuild, and 2.1% to 3.1% when merges that landed together
-are counted as one build. One file for every declaration, which nobody would
-keep, saves 5.5% to 9.6%. The files are not split. Nor are ten other widely
-imported files, each of which would save at most 2.2% at that limit.
+are counted as one build. Moving out just the declarations that changed saves
+2.6% to 3.4%. One file for every declaration, which nobody would keep, saves
+5.5% to 9.6% with the other imports as they are. The files are not split. Nor
+are ten other widely imported files, each of which would save at most 2.2%
+that way.
 
 ## Method
 
@@ -42,7 +44,29 @@ and the files' own imports. "Two files" puts the declarations that more than
 450 modules reach, and all they use, in one file and the rest in another.
 Cuts at 300 and 600 save about the same or less. The [data](lean-split-estimate-2026-12-24.tsv)
 has a row for each merge, with the seconds of each graph (`terms` is the upper
-end, `names` the lower).
+end, `names` the lower). Commit `7af861192` holds the program that makes it,
+`lean-split-estimate.py` beside this record, with the probe's output and the
+module timings it reads. In a checkout of that commit it takes about 35 s and
+prints the same file.
+
+## Which declarations change
+
+An edit counts when a merge changed the text of a declaration that was there
+before. The uses are the modules whose terms name the declaration, and its
+reach the modules rebuilt if it alone changed in a file of its own.
+
+| File | Declarations | Changed | In two merges or more | Most often: merges, users, reach |
+| --- | ---: | ---: | ---: | --- |
+| `OwnProofs/Interface` | 272 | 81 | 10 | `RowTailSelections`: 3, 4, 157 |
+| `StateStatements` | 67 | 14 | 4 | `ValueActsCovered`: 4, 1, 77 |
+| `StateSources` | 144 | 21 | 10 | `Act.formedIn`: 5, 13, 601; `State.perform`: 5, 19, 601; `Act`: 4, 60, 601 |
+| `Concurrency` | 155 | 13 | 4 | `MemberReordering`: 2, 3, 15 |
+| `Realizes` | 307 | 81 | 11 | `LawfulCells`: 2, 147, 997; `Loc.elems`: 2, 110, 716 |
+| `ConcurrencyLemmas` | 232 | 24 | 5 | `StepLabel.Independent`: 2, 3, 39 |
+
+Most declarations that changed did so once, so there is no small fixed set to
+move out. Of those that changed most, the ones of `StateSources` and
+`Realizes` are what most modules behind the file need in any case.
 
 ## Savings
 
@@ -52,7 +76,15 @@ end, `names` the lower).
 | The six files' changes cost nothing | 436,394 | 10.1% | 3,945 |
 | One file for every declaration of the six | 439,071 to 459,135 | 5.5% to 9.6% | 3,940 to 3,968 |
 | Two files for each of the six | 459,332 to 472,418 | 2.7% to 5.4% | 3,940 to 4,029 |
+| Two files, the declarations changed in these merges and all that use them apart | 469,341 to 473,216 | 2.6% to 3.4% | 4,013 to 4,037 |
+| The same for those changed in two merges or more | 470,211 to 473,206 | 2.6% to 3.2% | 4,013 to 4,037 |
+| One file for every declaration of the six, and exact imports everywhere | 416,210 to 439,967 | 9.4% to 14.3% | 3,652 to 3,908 |
 | Two files for `Concurrency` and `ConcurrencyLemmas` alone | | 1.0% to 3.6% | 3,945 to 4,035 |
+
+The two splits by change are made knowing which declarations these merges
+changed, which a split made beforehand would not. They still save less than the
+split by reach at its upper end, because a declaration that uses a changed one
+has to move with it.
 
 Four to 14 of the 117 merges would save over 1,000 module seconds with two
 files each, and 11 of the 14 change one of the two concurrency files. Splitting
@@ -81,8 +113,8 @@ The probe also covers `Interpreter`, `Modules.View`, `PropertyTable`,
 at most 2.2% (`Interpreter`), counting uses at the upper end. For all sixteen
 files together it saves 12.5% to 19.0%, the median merge falling from 4,048 s
 to between 3,744 and 3,936 s, and 15.3% to 22.9% if every module also imported
-exactly what it uses. These are limits: two files for each of the six keep
-about half of theirs. The columns `seconds_sixteen_*` have each merge.
+exactly what it uses. Nobody would keep a file for every declaration: two files
+for each of the six, cut by reach, get about half of what it saves there. The columns `seconds_sixteen_*` have each merge.
 
 ## The works in progress
 
