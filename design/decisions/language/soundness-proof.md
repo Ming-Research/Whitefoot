@@ -264,12 +264,17 @@ At the entry's return with a handle-free status, L4 says the handles given are t
 - rejected: an agent proposed promising full release only for programs with no cycle at the end; the overseer rejected it for the owner, because one cycle would leave a program with no promise at all, not even for its other handles.
 - rejected: an agent proposed forbidding droppable shared types that can hold their own handle; the overseer rejected it for the owner, because shared lists and graphs accepted today would be refused, with a separate change to the specification and its verdicts.
 
-### decision l4-first-concurrent-instance-is-a-hand-transcription
-Part L4's first concurrent case of realization is `tests/programs/bound_context_block_end.wf` transcribed by hand into chapter 7's bodies and run through the fixtures' lowering.
-- rejected: an agent proposed first making the construct table's code realize the relation and checking the case's own code; the architect rejected it for the owner, because the generalized relation would get its first concurrent case only once that gap, which concurrency does not cause, closes.
+### decision l4-assignments-release-the-old-value-of-every-type
+In the Lean model, an assignment over a target that holds a value reads the old value, writes the new one and releases the old one, by one rule for all types.
+- rejected: an agent proposed that the realization relation neither read nor release an old value with copy; the architect rejected it for the owner, because the relation would split by type and many merged ownership proofs would be redone, for fewer steps in the model.
+
+### decision l4-first-concurrent-instance-is-the-generated-code
+Part L4's first concurrent case of realization is the code the construct table generates for `tests/programs/bound_context_block_end.wf`, judged against chapter 7 bodies written by hand.
+- replaced: a hand transcription of the case run through the fixtures' lowering was on main; the architect changed it for the owner, because the proof of the generated code says the same of the code itself, and the old check cost about 124 s and a second text to maintain.
+- rejected: an agent proposed keeping the transcription's check beside the new proof; the architect rejected it for the owner, because it nearly duplicates that proof, though an independent text might show an error in the other.
 
 ### decision l4-first-case-walk-is-checked-by-the-kernel-in-subtrees
-Part L4's walk of the transcribed first case is checked by the kernel as its top to depth 16 and 102 subtree theorems joined by a generic lemma, so its instance theorem has no premise.
+The kernel checks the first case's one walk, for safety, progress and realization, as its top and subtree theorems joined by a generic lemma, so the realization theorem has no premise.
 - rejected: an agent proposed checking the walk only by native evaluation and stating the theorem on the walk's truth; the architect rejected it for the owner, because the item's "proved" would not be reached and an item of its own would have to supply it.
 - rejected: an agent proposed first proving the environment and race checks once to cut the cost per machine, then choosing again; the architect rejected it for the owner, because it takes one or two more rounds and new generic lemmas, its result is uncertain, and failing returns to the others.
 
@@ -444,7 +449,7 @@ The first concurrent case reads symbolic code from the source and states coverag
 - rejected: an agent proposed extending symbolic execution with steps by other strands and using the general statement for the case; the overseer rejected it for the owner, because this would change the shared statements of part L8 and require its unfinished proofs.
 
 ### decision lean-facts-closure-keeps-arrivals-with-the-machine
-The Lean facts closure groups machines with their step counts, arrival records and witnesses, then checks each normalized machine and every outgoing edge.
+The Lean facts closure groups machines with their step counts, arrival records and witnesses, then checks each normalized machine and every outgoing edge once, in six parts by place in the list.
 - rejected: an agent proposed splitting the checks by initial scheduling choices; the architect rejected it for the owner, because this keeps the cost of checking repeated states and would require larger build budgets (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
 
 ### decision first-concurrent-case-uses-the-merge-build-for-limits

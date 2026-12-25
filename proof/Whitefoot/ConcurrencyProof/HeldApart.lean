@@ -128,9 +128,9 @@ theorem movesWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   launch := fun h _ _ => Moves.launch _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := fun h _ ok _ _ _ => h.same (by rw [OwnStep.setCounts_strands, create_strands ok])
-  share := fun h ok _ => h.same (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.same (OwnStep.share_strands ok)
   close := fun h ok hs hid _ _ _ _ _ _ _ take => (h.same (OwnStep.close_strands ok)).set hs hid take
-  begin := fun h ok => h.same (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.same (OwnStep.begin_strands ok)
   complete := fun h ok hs hid _ _ _ _ _ take =>
     (h.same (OwnStep.complete_strands _ ok)).set hs hid take
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)

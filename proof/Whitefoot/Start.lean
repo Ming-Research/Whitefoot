@@ -171,6 +171,17 @@ theorem _root_.Kernel.ObjKind.root_ne_constant (k : ObjKind) (o : ObjId) (x : St
     k.root o ≠ .constant x := by
   cases k <;> simp [ObjKind.root]
 
+/-- The handles a root of the start holds are among the start's. -/
+theorem Holds.handles_mem {r : Root} {h : Held} (held : s.Holds r h) {o : ObjId} (has : o ∈ h.handleList) :
+    o ∈ s.handles := by
+  unfold handles
+  cases held with
+  | arg hx => exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, hx, has⟩)
+  | caller hx => exact List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, hx, has⟩))
+  | object get =>
+    exact List.mem_append_right _ (List.mem_append_right _
+      (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? get, has⟩))
+
 /-- No root of the start is a named constant's. -/
 theorem Holds.ne_constant {r : Root} {h : Held} (held : s.Holds r h) (x : String) : r ≠ .constant x := by
   cases held with

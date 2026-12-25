@@ -1,6 +1,6 @@
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.OverlapCase
-import Whitefoot.WalkClosure
+import Whitefoot.FirstCaseProof.Fixed
 import Whitefoot.WalkTests
 
 /-!
@@ -20,7 +20,10 @@ prefix, and the statement that the execution runs on says nothing of it.
 
 The two finite sets checked below cover arbitrary prefixes by
 `closes_reaches`. They keep host events and forget other events, so the
-comparison makes no assertion about races on the variant's traces.
+comparison makes no assertion about races on the variant's traces. They
+compare machines but for the release walks in them and put the code's walk
+back (`MachineKey.lean`), since the loop's assignment owes the release of the
+value it displaced at some of them.
 -/
 
 namespace Kernel
@@ -98,6 +101,25 @@ def OverlapStallLaterMemberRuns : Prop :=
 
 /-! ## The two closures -/
 
+theorem overlapCase_walks (src : Source) : overlapCaseParams.Walks src firstCaseWalk :=
+  have h := firstCase_walks src
+  { create := h.create, release := fun _ _ _ _ he => (List.not_mem_nil he).elim, remaining := h.remaining,
+    resultRelease := h.resultRelease, displaced := h.displaced, discarded := h.discarded,
+    handleWalk := h.handleWalk }
+
+/-- Put the release walk of the variant's code back in a kept machine. -/
+def stallFix : Machine SourcePt → Machine SourcePt :=
+  Machine.fixUp (atomicHeaderAt overlapCaseParams overlapStallSource) firstCaseWalk
+
+private theorem stallFix_reached {env : Env} (x : Machine SourcePt)
+    (hx : Reaches overlapStallCode env.unordered (Machine.start overlapStallCode) x) :
+    stallFix x.forget = x.forget := by
+  have fixed : Machine.fixUp (atomicHeaderAt overlapCaseParams overlapStallSource) firstCaseWalk x = x :=
+    codeFixed_of_rows (siteRowsFixed overlapStallCode (overlapCase_walks _))
+      (fun _ h => absurd h List.not_mem_nil) _ x hx
+  unfold stallFix
+  rw [fixUp_forget, fixed]
+
 theorem overlapStallSites_derived : OverlapStallSites := by
   unfold OverlapStallSites
   decide +kernel
@@ -143,11 +165,13 @@ private theorem stallNode_checked {e : Env} (m : Machine SourcePt) (h : stallNod
   (Bool.and_eq_true_iff.mp h).1
 
 private theorem stall_inOrder :
-    closes overlapStallCode ({} : Env).unordered (stallNode {}) 7 = true := by
+    closes overlapStallCode ({} : Env).unordered (stallNode {})
+      stallFix Machine.sameKeyB 16 = true := by
   decide +kernel
 
 private theorem stall_taken :
-    closes overlapStallCode overlapTaken.unordered (stallNode overlapTaken) 52 = true := by
+    closes overlapStallCode overlapTaken.unordered (stallNode overlapTaken)
+      stallFix Machine.sameKeyB 256 = true := by
   decide +kernel
 
 /-- What the test at a machine gives. -/
@@ -161,7 +185,7 @@ private theorem stallNode_facts {e : Env} {m : Machine SourcePt} (h : stallNode 
 /-- The closure under the choice an environment takes at the site, which
 names no termination. -/
 private theorem stall_closes (env : Env) : ∃ (e : Env) (fuel : Nat),
-    closes overlapStallCode e.unordered (stallNode e) fuel = true ∧ e.inputs.termination = none ∧
+    closes overlapStallCode e.unordered (stallNode e) stallFix Machine.sameKeyB fuel = true ∧ e.inputs.termination = none ∧
       env.overlap [] 0 = e.overlap [] 0 := by
   cases hk : env.overlap [] 0 with
   | false => exact ⟨{}, _, stall_inOrder, rfl, rfl⟩
@@ -170,7 +194,8 @@ private theorem stall_closes (env : Env) : ∃ (e : Env) (fuel : Nat),
 theorem overlapStallRunsOn : OverlapStallRunsOn := by
   intro env m hr hb
   obtain ⟨e, _, hc, h0, hk⟩ := stall_closes env
-  obtain ⟨hs, hm⟩ := closes_reaches hc h0 stallNode_checked hk hr
+  obtain ⟨hs, hm⟩ := closes_reaches hc h0 stallNode_checked (fun _ _ h => fixUp_of_sameKeyB _ _ h)
+    stallFix_reached hk hr
   rcases hm with ⟨ht, hf⟩ | ⟨_, _, _, hx⟩
   · obtain ⟨hh, he, hhist, _, _, hnext, _⟩ := stallNode_facts ht
     refine ⟨he, by rw [← Machine.history_forget]; exact hhist, hs, ?_, starterHeld_of_forget hh⟩
@@ -183,7 +208,8 @@ theorem overlapStallRunsOn : OverlapStallRunsOn := by
 theorem overlapStallHostHistory : OverlapStallHostHistory := by
   intro env m hr
   obtain ⟨e, _, hc, h0, hk⟩ := stall_closes env
-  rcases (closes_reaches hc h0 stallNode_checked hk hr).2 with ⟨ht, _⟩ | ⟨x, _, ht, hxt⟩
+  rcases (closes_reaches hc h0 stallNode_checked (fun _ _ h => fixUp_of_sameKeyB _ _ h)
+    stallFix_reached hk hr).2 with ⟨ht, _⟩ | ⟨x, _, ht, hxt⟩
   · obtain ⟨_, he, hh, _⟩ := stallNode_facts ht
     refine ⟨Machine.start overlapStallPlainCode, Reaches.refl _, he.symm, ?_⟩
     rw [← Machine.history_forget m, hh]
@@ -205,8 +231,9 @@ theorem overlapStallHostHistory : OverlapStallHostHistory := by
 
 /-- The root initializes both bindings and starts the members. The first
 member calls, enters the loop and writes once. The second calls, writes,
-returns from the call and finishes its member frame. -/
-private def stallSchedule : List StrandId := [[], [], [], [0], [0], [0], [1], [1], [1], [1]]
+releases the value it displaced, returns from the call and finishes its member
+frame. -/
+private def stallSchedule : List StrandId := [[], [], [], [0], [0], [0], [1], [1], [1], [1], [1]]
 
 private theorem stall_schedule_finishes_store :
     ((stepsAlong overlapStallCode overlapTaken.unordered stallSchedule (Machine.start overlapStallCode)).any
@@ -227,7 +254,8 @@ theorem overlapStallLaterMemberRuns : OverlapStallLaterMemberRuns := by
         simp [hp, hs] at hw
         exact ⟨m, stepsAlong_reaches _ _ _ hp, ⟨st, hs, hw.1⟩, hw.2⟩
   · intro env m hr
-    rcases (closes_reaches stall_inOrder rfl stallNode_checked (env := env.inOrder) rfl hr).2 with
+    rcases (closes_reaches stall_inOrder rfl stallNode_checked
+        (fun _ _ h => fixUp_of_sameKeyB _ _ h) stallFix_reached (env := env.inOrder) rfl hr).2 with
       ⟨ht, _⟩ | ⟨x, _, ht, hxt⟩
     · exact (stallNode_facts ht).2.2.2.2.2.2 rfl
     · rw [(terminate_shape hxt).2.2.2.1]

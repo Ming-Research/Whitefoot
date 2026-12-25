@@ -2173,7 +2173,8 @@ private theorem controlOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)
         (fun _ h => by simp at h) (p := p) (by simp [Control.places]) e
         { st with frames := { f with point := pt } :: fs } rfl run
 
-private def Operands (r : StrandReach) (es : List RowEvent) : Prop :=
+/-- Each access is at a place the row names, reached through the redirects. -/
+def Operands (r : StrandReach) (es : List RowEvent) : Prop :=
   ∀ a ∈ RowEvent.accesses es, ∃ p : Place, a.place = p.redirectBy r.redirect
 
 private theorem addOperand {r : StrandReach} {es : List RowEvent} {a : Access}
@@ -2188,7 +2189,7 @@ private theorem addOperand {r : StrandReach} {es : List RowEvent} {a : Access}
   · obtain rfl := List.mem_singleton.mp new
     exact ⟨p, eq⟩
 
-private theorem rowOperands {r : StrandReach} {row : Row P} {store result : Store}
+theorem rowOperands {r : StrandReach} {row : Row P} {store result : Store}
     {es evs : List RowEvent} {ctl : Control P} (h : Operands r es)
     (exec : execRow r row store es = .ok result evs ctl) :
     result.acts = store.acts ∧ Operands r evs := by

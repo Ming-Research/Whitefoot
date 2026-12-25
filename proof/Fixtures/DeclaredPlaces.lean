@@ -116,8 +116,8 @@ def returnedWitness {C : Type} [Code C SourcePt] {σ : StateSetting} (code : C) 
   let name ← edge.result
   let f ← sa.stepped
   let st ← k.prev.strand? sa.strand
-  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
-  return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
+  let .ok _ _ (.ret vs) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+  return (act, { w with own := (name, .owned (packResults vs)) :: w.own.filter (·.1 != name) })
 
 /-- The witnesses before a step's arrivals, with the result of each call that
 returns in it. -/
@@ -588,7 +588,7 @@ private def movedArgument := program (purseDecl ++
 -- What is left of the owner is released before the callee, the arm or the
 -- return uses the part [WIN-3].
 #guard consumed movedArgument ["s", "old"] == [("s", 1), ("s", 0), ("old", 0)]
-#guard consumed (matchMoved "make_folder" "o.ticket") ["o", "%held0"] == [("o", 1), ("o", 0), ("%held0", 0)]
+#guard consumed (matchMoved "make_folder" "o.ticket") ["o", "#held0"] == [("o", 1), ("o", 0), ("#held0", 0)]
 
 def payDecl := purseDecl ++ "fn pay(count: u64, token: Token) -> made: u64 pure {\n" ++
   "  return count +wrap token.number;\n}\n\n"
@@ -634,7 +634,7 @@ private def movedResult := program (purseDecl ++ "fn token_of(first: u64) -> mad
     "  let s = make_purse(first: first);\n  return move s.token;\n}\n\n")
   ["  let t = token_of(first: 6_u64);", "  let n = t.number;"]
 #guard endHolds movedResult "n" [1] 6
-#guard consumed movedResult ["s", "%held0"] == [("s", 1), ("s", 0), ("%held0", 0)]
+#guard consumed movedResult ["s", "#held0"] == [("s", 1), ("s", 0), ("#held0", 0)]
 
 /-- A payload field moved out of the value that holds it. -/
 private def movedPayload := program (folderDecl ++ "nocopy enum Pouch {\n  Empty();\n  Full(pass: Ticket, rank: u64);\n}\n\n" ++
@@ -653,8 +653,8 @@ private def payloadTakenApart := program (purseDecl ++
   ["  let u = fill(first: 6_u64);", "  let Token(number: n, ..) = move u.Full.pass;", "  let x = n;"]
 #guard endHolds takenApart "x" [2] 6
 #guard endHolds payloadTakenApart "x" [2] 6
-#guard consumed takenApart ["s", "%held0"] == [("s", 1), ("s", 0), ("%held0", 0)]
-#guard consumed payloadTakenApart ["u", "%held0"] == [("u", 1), ("u", 0), ("%held0", 0)]
+#guard consumed takenApart ["s", "#held0"] == [("s", 1), ("s", 0), ("#held0", 0)]
+#guard consumed payloadTakenApart ["u", "#held0"] == [("u", 1), ("u", 0), ("#held0", 0)]
 
 /-- The owner is built again from the part it lost [SET-1]. -/
 private def movedAndRebuilt := program purseDecl ["  let s = make_purse(first: 6_u64);",

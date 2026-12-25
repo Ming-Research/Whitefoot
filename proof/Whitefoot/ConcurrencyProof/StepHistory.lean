@@ -193,11 +193,11 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := fun h _ ok _ _ _ => h.keep (by rw [Strands.setCounts_strands, create_strands ok])
-  share := fun h ok _ => h.keep (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.keep (OwnStep.share_strands ok)
   close := by
     intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _ _ _ _
     exact (hm.keep (OwnStep.close_strands ok)).put (.lives fun q hq => close_queue ok q (hp ▸ hq))
-  begin := fun h ok => h.keep (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.keep (OwnStep.begin_strands ok)
   complete := by
     intro a m n y os pend x st hm ok _ _ hp _ _ _ _ _
     exact (hm.keep (OwnStep.complete_strands _ ok)).put (.lives fun q hq => complete_queue ok q (hp ▸ hq))

@@ -205,11 +205,11 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     intro a m n y hs o k w v p h _ ok _ _ _
     have strands := create_strands ok
     exact h.same strands
-  share := fun h ok _ => h.same (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.same (OwnStep.share_strands ok)
   close := by
     intro a m n y hs p d pend x st h ok _ id owes _ _ _ _ _ _ _
     exact (h.same (OwnStep.close_strands ok)).set id (by rw [owes]; exact ends_rootless (close_ends ok))
-  begin := fun h ok => h.same (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.same (OwnStep.begin_strands ok)
   complete := by
     intro a m n y os pend x st h ok _ id owes _ _ _ _ _
     exact (h.same (OwnStep.complete_strands os ok)).set id (by rw [owes]; exact ends_rootless (complete_ends ok))
@@ -661,7 +661,7 @@ theorem ended_mem {t : List Event} {o : ObjId} {e : Event} {b : Bool} (he : e �
 cleanups can be done of, where they own what they release. -/
 theorem _root_.Kernel.cleanable_of {m : Machine P} (inv : Inv m) (safe : Reachability.Safe m)
     (owes : ∀ t ∈ m.strands, ∀ x ∈ t.pending, OtherStep.Owed m t x) (distinct : m.Distinct)
-    (counted : HandlesCountedIn m) (noShared : FrozenHoldsNoShared m) (owned : CleanupOwned m)
+    (counted : StoredHandlesCounted m) (noShared : FrozenHoldsNoShared m) (owned : CleanupOwned m)
     (recorded : m.record = true) : m.Cleanable := by
   have balance : ∀ o, Reachability.Balance (m.obj? o) (Reachability.ended m.trace.toList o)
       (Reachability.total m.strands o) := safe.2.2.2.2.2
@@ -682,7 +682,7 @@ theorem _root_.Kernel.cleanable_of {m : Machine P} (inv : Inv m) (safe : Reachab
     follows := fun st hst before after p walk o eq root => ?_
     done := inv.done
     recorded := recorded
-    lives := fun e he o b kind => ?_ }
+    lives := fun s e own o b kind => ?_ }
   · obtain ⟨ob, hob, kind⟩ : ∃ ob, m.obj? o = some ob ∧ ob.kind ≠ .shared := by
       unfold Machine.unshared at un
       cases hob : m.obj? o with
@@ -760,7 +760,8 @@ theorem _root_.Kernel.cleanable_of {m : Machine P} (inv : Inv m) (safe : Reachab
     rw [none]
     intro x hx
     cases hx
-  · have pos : 0 < Reachability.ended m.trace.toList o := List.length_pos_of_mem (ended_mem he kind)
+  · have pos : 0 < Reachability.ended m.trace.toList o :=
+      List.length_pos_of_mem (ended_mem (List.mem_filter.mp own).1 kind)
     have most := (balance o).1
     cases hob : m.obj? o with
     | none =>
@@ -781,7 +782,7 @@ theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : M
     (premises : CleanupPremises c env) (reached : Reaches c env.unordered (Machine.start c) m) : m.Cleanable :=
   cleanable_of (inv_reaches reached) (Reachability.reached reached)
     (OtherStep.Inv.path reached (OtherStep.Inv.start c)).owes (distinct_of_reaches reached)
-    (premises.counted m reached) (premises.noShared m reached) (premises.owned m reached)
+    (premises.counted m reached).stored (premises.noShared m reached) (premises.owned m reached)
     (FrameStep.inv_reaches reached (FrameStep.inv_start c)).record
 
 end CleanupReached

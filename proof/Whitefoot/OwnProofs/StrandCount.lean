@@ -81,7 +81,8 @@ private theorem sum_congr {f g : Strand P → Nat} :
     have ih := sum_congr fun y hy => h y (List.mem_cons_of_mem x hy)
     simp only [List.map_cons, List.sum_cons, ih, h x List.mem_cons_self]
 
-private theorem sum_zero {f : Strand P → Nat} :
+/-- A list whose terms are zero sums to zero. -/
+theorem sum_zero {f : Strand P → Nat} :
     ∀ {xs : List (Strand P)}, (∀ y ∈ xs, f y = 0) → (xs.map f).sum = 0
   | [], _ => rfl
   | x :: xs, h => by

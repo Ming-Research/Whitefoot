@@ -238,7 +238,7 @@ theorem State.changed (h : State m u) (ctx : ∀ x, IsContext u x → IsContext 
 
 theorem State.write (h : State m u) (alive : HeldLive.All u) (counted : HandlesCountedIn u)
     {a : Strand P} (ha : a ∈ u.strands) (active : a.completed = false)
-    {p : Place} (issued : Issued m u a p)
+    {p : Place} (issued : Issuable m u a p)
     (mem : st ∈ u.strands) (live : st.completed = false) (ord : OrdinaryRoot p.root)
     (loc : Local m st.id p) (held : ∀ o, p.root = .state o → o ∈ st.reach.holding) :
     Same m st.id a.id := by
@@ -318,7 +318,7 @@ theorem Move.during (h : Move m u v s) (prior : State m u) (alive : HeldLive.All
     have ok := (log.events he).2.2
     rw [kind] at ok
     rw [← idOf look]
-    exact prior.write alive counted (List.mem_of_find?_eq_some look) active (ok.2 write)
+    exact prior.write alive counted (List.mem_of_find?_eq_some look) active (Issued.issuable (ok.2 write))
       hb unfinished ord loc held
 
 /-- A step of a strand, or the host's production of a waiting strand's

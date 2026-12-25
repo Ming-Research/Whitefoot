@@ -230,7 +230,7 @@ structure StrandReach where
   readOnly : Bool := false
   redirect : List (Place × Place) := []
 
--- spec SHARE-2 0949f363800acf0b
+-- spec SHARE-2 18ef00b7a68701b6
 /-- The objects a write, consumption or claim is admitted under: a statement
 whose handle is read-only holds its object's state for reads only. -/
 def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
@@ -278,7 +278,7 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
   | .outside why, _, _ => .stuck why
   | .finish c, s, acc => .ok s acc c
 
--- spec SHARE-3 277f656123a3f1c4
+-- spec SHARE-3 e21f139e01feccd2
 /-- Evaluate a guard's test at an atomic statement's point, on the store as
 it is then, for a statement that holds `holding`: its reads, each defined as
 a row's read is, and the value it gives. A one-word cell's word is read only

@@ -583,12 +583,12 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.inOrder _ _ _ _
   create := fun h _ ok _ _ _ => (h.create ok).counts _ _
-  share := fun h ok _ => h.share ok
+  share := fun h ok _ _ => h.share ok
   close := by
     intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _ _ _ _
     obtain ⟨g, q⟩ := hm.close ok
     exact g.install (by rw [hp]; exact q)
-  begin := fun h ok => h.beginAtomic ok
+  begin := fun h ok _ => h.beginAtomic ok
   complete := by
     intro a m n y os pend x st hm ok _ _ hp _ _ _ _ _
     obtain ⟨g, q⟩ := hm.complete ok
