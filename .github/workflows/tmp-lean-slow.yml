@@ -40,21 +40,8 @@ jobs:
         run: |
           perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/build.log"; exit 1; }
           grep -E 'Built .*(Prelude.ReadProof|InputQuestionInventory)|END tmp-lean-build|^error|warning' "$RUNNER_TEMP/build.log"
-      - name: Time base against candidate
+      - name: Name the slow command
+        working-directory: proof
         run: |
-          grep -m1 'model name' /proc/cpuinfo
-          mkdir -p proof/Scratch
-          for path in Whitefoot/Prelude/ReadProof Whitefoot/TypeProof/InputQuestionInventory; do
-            name=$(basename "$path")
-            git show "origin/main:proof/$path.lean" > "proof/Scratch/Base$name.lean"
-            cp "proof/$path.lean" "proof/Scratch/New$name.lean"
-          done
-          cd proof
-          for round in warm-up 1 2 3; do
-            for name in ReadProof InputQuestionInventory; do
-              for side in Base New; do
-                /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean "Scratch/$side$name.lean" > "$RUNNER_TEMP/p.log" 2>&1 || { echo "exit $?"; grep -A8 error "$RUNNER_TEMP/p.log" | head -n 20; }
-                echo "round $round $side $name $(tail -n 1 "$RUNNER_TEMP/t")"
-              done
-            done
-          done
+          lake lean Fixtures/CleanupTransfer.lean -- -Dtrace.profiler=true -Dtrace.profiler.threshold=1500 > "$RUNNER_TEMP/p.log" 2>&1
+          grep -B3 -A2 -E '^\[Elab.command\] \[' "$RUNNER_TEMP/p.log" | cut -c1-200
