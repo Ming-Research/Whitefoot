@@ -93,11 +93,11 @@ theorem release_alike (h : Alike G L S m n) (below : Kernel.release walk m s p =
     (h.store (fun _ no => no.elim) fun _ no => no.elim).quietBoth s s' (SerialLike.quiet_one rfl)
       (SerialLike.quiet_one rfl)
   have both : Alike G L S u v := by
-    rcases mid with rfl | ⟨_, rfl⟩ <;> rcases mid' with rfl | ⟨_, rfl⟩
+    rcases mid with rfl | ⟨k, rfl⟩ <;> rcases mid' with rfl | ⟨k', rfl⟩
     · exact first
-    · have more := first.quietBoth s s' none (SerialLike.quiet_one (k := .free _) rfl)
+    · have more := first.quietBoth s s' none (SerialLike.quiet_one (k := .free k') rfl)
       rwa [emit_nil] at more
-    · have more := first.quietBoth s s' (SerialLike.quiet_one (k := .free _) rfl) none
+    · have more := first.quietBoth s s' (SerialLike.quiet_one (k := .free k) rfl) none
       rwa [emit_nil] at more
     · exact first.quietBoth s s' (SerialLike.quiet_one rfl) (SerialLike.quiet_one rfl)
   rw [← names] at ends'
@@ -448,8 +448,8 @@ theorem member_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runn
     rw [stack, ← framesY]
     rfl
   · rw [eqU]
-    exact (FrameStep.strand?_setStrand_other u fun eq => ne (eq.trans idY)).trans
-      (StrandOrigins.strand?_same strandsU s)
+    refine (FrameStep.strand?_setStrand_other u ?_).trans (StrandOrigins.strand?_same strandsU s)
+    exact fun eq => ne (eq.trans idY)
 
 end running
 
