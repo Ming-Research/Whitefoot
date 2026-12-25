@@ -858,7 +858,6 @@ def guardOrder : Env :=
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], []]) 24)
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], [0], [0], [0]]) 24)
 #guard rules guardReadsAgain guardOrder 40 == some [true, false, true, true]
-#eval rules guardReadsAgain guardOrder 40
 
 /-- The root calls a function that writes `x`, starts a context with a
 reference to `x` and ends the scope of `x`, its own binding, while the context
@@ -885,7 +884,6 @@ def writeBesideScopeEnd : Script := ⟨[
   (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [], [0]] 16)
   (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [0], []] 16)
 #guard rules writeBesideScopeEnd rootReturns 16 == some [false, true, true, true]
-#eval rules writeBesideScopeEnd rootReturns 16
 
 /-- The root shares an object while a context ends another handle of it: both
 steps change the object's count of handles. -/
@@ -907,7 +905,6 @@ def shareBesideHandleEnd : Script := ⟨[
 #guard locally shareBesideHandleEnd 24
 #guard pairs shareBesideHandleEnd 24 != 0
 #guard rules shareBesideHandleEnd {} 24 == some [true, true, true, true]
-#eval rules shareBesideHandleEnd {} 24
 
 /-! ## 9. A race that the host's termination hides
 
@@ -945,7 +942,6 @@ def terminatesFirst : Env :=
 
 #guard safe membersCross terminatesFirst.unordered 12
 #guard rules membersCross terminatesFirst 12 == some [true, true, true, true]
-#eval rules membersCross terminatesFirst 12
 -- The two members' steps are both allowed and neither is after the other.
 #guard (allStates membersCross terminatesFirst 12).any fun ms =>
   ms.any fun m => !commutesAt membersCross terminatesFirst m
