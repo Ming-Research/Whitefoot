@@ -162,7 +162,7 @@
 {"cell": "path/run/shrink/index/index", "refuse": ["ref2-neg-run-slot-through-index-after-a-user-pop-through-index"], "accept": ["ref2-pos-before-run-shrink-through-index"]}
 {"cell": "path/run/write/index/range", "refuse": ["ref2-neg-run-element-through-range-after-a-write-through-index"], "accept": ["ref2-pos-before-run-write-through-index"]}
 {"cell": "path/run/removal/index/range", "refuse": ["ref2-neg-run-slot-through-range-after-a-take-through-index"], "accept": ["ref2-pos-before-run-take-through-index"]}
-{"cell": "path/run/shrink/index/range", "refuse": ["ref2-neg-slot-below-a-range-after-user-pop-of-its-window"], "accept": ["ref2-pos-before-run-shrink-through-index"]}
+{"cell": "path/run/shrink/index/range", "refuse": ["ref2-neg-slot-below-a-range-after-user-pop-of-its-window", "ref2-neg-box-content-below-a-range-after-user-pop-of-its-window"], "accept": ["ref2-pos-before-run-shrink-through-index"]}
 {"cell": "path/run/write/index/subrange", "refuse": ["ref2-neg-run-element-through-subrange-after-a-write-through-index"], "accept": ["ref2-pos-before-run-write-through-index"]}
 {"cell": "path/run/removal/index/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-take-through-index"], "accept": ["ref2-pos-before-run-take-through-index"]}
 {"cell": "path/run/shrink/index/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-user-pop-through-index"], "accept": ["ref2-pos-before-run-shrink-through-index"]}
