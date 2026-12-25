@@ -1,4 +1,5 @@
-import Whitefoot.DescribeProof.Forms.Acts
+import Whitefoot.DescribeProof.Forms.Taken
+import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.ValuesFor

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Stores
 

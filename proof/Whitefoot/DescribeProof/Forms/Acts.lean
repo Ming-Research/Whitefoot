@@ -149,10 +149,8 @@ theorem versions_leave {st : State σ} {root : String} (own : st.formal? root = 
   have contents : evalAll σ v (st.leave root) = evalAll σ v st := evalAll_of_nodes v rfl
   have captures : capturesOf (st.leave root) (evalAll σ v st) = capturesOf st (evalAll σ v st) := by
     refine filterMap_left_out (fun x : String × String => x.1 != root) _ _ (fun x ne => ?_) (fun x eq => ?_) st.roots
-    · dsimp only
-      rw [leave_formal? (by simpa using ne)]
+    · rw [leave_formal? (by simpa using ne)]
     · have eq : x.1 = root := by simpa using eq
-      dsimp only
       rw [eq, own]
       rfl
   rw [versionsFollow_eq] at h ⊢
