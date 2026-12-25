@@ -32,7 +32,7 @@ namespace ReleasedOwners
 open Kernel Fixture DeclaredPlaces
 
 /-- The setting of a source's types with REF-2's validity over the trace. -/
-def tracedOf (d : TypeDecls) : StateSetting := (sourceStateSettingOf d).withOwnership
+abbrev tracedOf (d : TypeDecls) : StateSetting := (sourceStateSettingOf d).withOwnership
 
 instance (d : TypeDecls) : DecidableEq (tracedOf d).Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
 
@@ -54,7 +54,7 @@ def tracedParams (tree : Tree) : SourceStateParams (tracedOf (typeDeclsOf tree))
 
 /-- The history after an act of these edges: the event the machine records for
 it. The places written and consumed here are whole bindings. -/
-def recorded {σ : StateSetting} (act : ActId) : Act σ.withOwnership → History → History
+def recorded {d : TypeDecls} (act : ActId) : Act (tracedOf d) → History → History
   | .write root _ kind _, t =>
     t.push ⟨[], .access { kind := match kind with | .consumed => .consume | _ => .write,
                           place := Place.binding act root }, [], false⟩
@@ -117,12 +117,13 @@ def stepsOf (prm : RowParams) (text : String) : List (Option Step) :=
         let taken := fun (acts : List (Act σ)) =>
           StatementInstances.takeActsWith (recorded f.act) (value k' f') st acts (read k f) (value k f)
         let (b, _) ← taken acts
-        let releases := acts.zipIdx.filterMap fun
-          | (.write root _ .consumed _, i) => some (root, i)
+        let releases : List (String × Nat) := acts.zipIdx.filterMap fun (act, i) =>
+          match act with
+          | .write root _ .consumed _ => some (root, i)
           | _ => none
         let partWay ← releases.zipIdx.mapM fun ((_, i), n) => do
           let (x, _) ← taken (acts.take i)
-          let keeps := fun es => keepsValid (st.applyAll (acts.take i)) f.act (traceWith es) x
+          let keeps := fun (es : List RowEvent) => keepsValid (st.applyAll (acts.take i)) f.act (traceWith es) x
           return (keeps (owed.take n), keeps [])
         return {
           placed := (RowEvent.accesses owed).map (·.place) == releases.map fun (root, _) => Place.binding f.act root
@@ -141,7 +142,7 @@ def parted : String := program purseDecl ["  let s = make_purse(first: 6_u64);",
 #guard stepsOf (releasing ["b", "c"]) released ==
   [some { placed := true, moment := true, withoutOwed := false, partWay := [(true, true), (true, false)] }]
 -- The row that takes `s.token` out leaves the release of the rest of `s`.
-#guard stepsOf params parted ==
+#guard stepsOf DeclaredPlaces.params parted ==
   [some { placed := true, moment := true, withoutOwed := false, partWay := [(true, true)] }]
 
 end ReleasedOwners
