@@ -144,7 +144,7 @@ def main(root):
 GOOD_DECLARATION = """
 [ci.fast]
 workflow = "fast.yml"
-runners = ["14900k"]
+runners = ["bigbox"]
 
 [ci.measure.alpha]
 workflow = "measure.yml"
@@ -185,7 +185,7 @@ on:
     inputs:
       runner:
         required: false
-        default: '14900k'
+        default: 'bigbox'
 jobs:
   fast:
     runs-on: [self-hosted, "${{ inputs.runner }}"]
@@ -258,6 +258,33 @@ class DeclarationTests(unittest.TestCase):
         self.assertEqual(check(self.tree(extra={"other.yml": text})), [])
         text = "name: other\non: push\njobs:\n  job:\n    runs-on: [self-hosted, nucleus]\n"
         self.assertEqual(check(self.tree(extra={"other.yml": text})), [])
+
+    def test_a_reserved_machine_is_refused_in_any_other_workflow(self):
+        head = "name: other\non: push\njobs:\n  job:\n"
+        forms = {
+            "a list": "    runs-on: [self-hosted, lean-14900k]\n",
+            "a group block": "    runs-on:\n      group: lean-14900k\n",
+            "a labels block": "    runs-on:\n      labels:\n        - lean-14900k\n",
+            "the old label": "    runs-on: [self-hosted, 14900k]\n",
+            "upper case": "    runs-on: [self-hosted, Lean-14900K]\n",
+        }
+        for form, text in forms.items():
+            with self.subTest(form=form):
+                problems = check(self.tree(extra={"other.yml": head + text}))
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("reserved", problems[0])
+
+    def test_the_trial_workflow_and_a_comment_may_name_the_reserved_machine(self):
+        trial = "name: trial\non:\n  workflow_dispatch:\njobs:\n  job:\n    runs-on:\n      group: lean-14900k\n      labels: [lean-14900k]\n"
+        other = "name: other\non: push\njobs:\n  job:\n    # not lean-14900k\n    runs-on: ubuntu-24.04  # nor 14900k\n    env:\n      file: lean-14900k-trial.yml\n"
+        self.assertEqual(check(self.tree(extra={"lean-14900k-trial.yml": trial, "other.yml": other})), [])
+        old = trial.replace("labels: [lean-14900k]", "labels: [14900k]")
+        self.assertEqual(len(check(self.tree(extra={"lean-14900k-trial.yml": old}))), 1)
+
+    def test_a_declaration_that_lists_a_reserved_machine_is_refused(self):
+        problems = check(self.tree(declaration=GOOD_DECLARATION.replace('runners = ["nuc"]', 'runners = ["nuc", "lean-14900k"]')))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("reserved", problems[0])
 
     def test_a_resolution_without_its_metric_is_refused(self):
         problems = check(self.tree(declaration=GOOD_DECLARATION.replace("resolution = { wall", "resolution = { total")))
