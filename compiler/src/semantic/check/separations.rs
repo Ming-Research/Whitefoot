@@ -17,7 +17,7 @@ use super::super::goal::GoalExpression;
 use super::super::model::{
     BindingId, CheckedCallAccess, CheckedCallSeparation, CheckedCallSeparationPositions,
     CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
-    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 use super::super::place_graph::Side;
@@ -142,9 +142,9 @@ pub(super) struct EventSite<'p> {
 pub(super) struct Preservation {
     pub(super) site: NodePath,
     pub(super) happened: CheckedReferenceEvent,
-    /// The variable that held the reference when the event reached it, which
-    /// is not the one used where the reference was copied since.
-    pub(super) holder: BindingId,
+    /// What held the reference when the event reached it: a variable is not
+    /// the one used where the reference was copied since.
+    pub(super) holder: CheckedReferenceHolder,
     pub(super) event: &'static str,
     /// What makes a use the event leaves unproved valid again.
     pub(super) repair: &'static str,

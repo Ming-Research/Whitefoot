@@ -39,7 +39,7 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
-    CheckedRangeSource, CheckedShared, CheckedTargetDomainObligation, CheckedType, EventNames,
+    CheckedRangeSource, CheckedReferenceHolder, CheckedShared, CheckedTargetDomainObligation, CheckedType, EventNames,
     WindowShape,
 };
 use super::super::place_graph::Side;
@@ -1166,7 +1166,7 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
     ) -> Result<TypedExpression, CheckStop> {
-        self.check_place_borrow_through(
+        let formed = self.check_place_borrow_through(
             context,
             carrier,
             site,
@@ -1176,7 +1176,12 @@ impl<'unit> Checker<'_, 'unit> {
             false,
             None,
             LexicalUseRole::PlaceBase,
-        )
+        )?;
+        // [OP-12, REF-2] the storage an update took holds no value to name.
+        if let Some(reference) = &formed.reference {
+            self.check_commit_places_live(&reference.paths, site)?;
+        }
+        Ok(formed)
     }
 
     /// [SHARE-2] the borrow of a place without its last step, which the
@@ -2905,7 +2910,7 @@ impl<'unit> TypeContext<'unit> {
             let preservation = Rc::new(Preservation {
                 site: asked.path.clone(),
                 happened: asked.event.clone(),
-                holder,
+                holder: CheckedReferenceHolder::Variable(holder),
                 event: "a call left the reference's captured window bound unproved",
                 repair: REF2_FORM_AGAIN,
                 rule: PreservationRule::WindowBound,
@@ -3228,7 +3233,7 @@ impl<'unit> TypeContext<'unit> {
             let preservation = Rc::new(Preservation {
                 site: asked.path.clone(),
                 happened: asked.event.clone(),
-                holder,
+                holder: CheckedReferenceHolder::Variable(holder),
                 event: event.phrase(),
                 repair: event.repair(),
                 rule: PreservationRule::Prefix {

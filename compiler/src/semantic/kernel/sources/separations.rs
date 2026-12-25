@@ -29,7 +29,7 @@ use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{
     CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep, CheckedFunction, CheckedIntegerOperation, CheckedPreservation,
-    CheckedReferenceEvent, CheckedSeparationJudgment, CheckedValue, IntegerType,
+    CheckedReferenceEvent, CheckedReferenceHolder, CheckedSeparationJudgment, CheckedValue, IntegerType,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::place_render::PlaceSelector;
@@ -276,11 +276,7 @@ fn posed(
                 }
                 CheckedReferenceEvent::Target => state.place_side(next_write(state, point)?, point)?,
             };
-            let (Some(written), Some(named), Some(sets)) = (
-                written,
-                state.holder_side(*holder, point)?,
-                state.holder_key_sets(*holder, point)?,
-            ) else {
+            let (Some(written), Some((named, sets))) = (written, held(state, point, *holder)?) else {
                 return Ok(None);
             };
             let asked = |key_sets, right| Compared {
@@ -319,9 +315,9 @@ fn posed(
                 return Ok(None);
             };
             let position = *argument as usize;
-            let (Some(written), Some(named)) = (
+            let (Some(written), Some((named, _))) = (
                 state.argument_side(made.call, position, &below, made.before)?,
-                state.holder_side(*holder, made.after)?,
+                held(state, made.after, *holder)?,
             ) else {
                 return Ok(None);
             };
@@ -336,6 +332,35 @@ fn posed(
         }
         CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => Ok(None),
     }
+}
+
+/// The places the reference `holder` holds at `point` names, and the key sets
+/// it follows, if any; `None` where one is not known.
+fn held(
+    state: &mut State<'_>,
+    point: Point,
+    holder: CheckedReferenceHolder,
+) -> Result<Option<(Side, Option<Side>)>, StateFailure> {
+    let (named, sets) = match holder {
+        CheckedReferenceHolder::Variable(holder) => {
+            (state.holder_side(holder, point)?, state.holder_key_sets(holder, point)?)
+        }
+        CheckedReferenceHolder::Argument(position) => {
+            let made = next_call(state, point)?;
+            let access = CheckedCallAccess::Below {
+                argument: position,
+                steps: Some(Vec::new()),
+            };
+            let sets = CheckedCallAccess::KeySets { argument: position };
+            (accessed(state, &made, &access, true)?.flatten(), accessed(state, &made, &sets, true)?)
+        }
+        CheckedReferenceHolder::Key(position) => {
+            let made = next_call(state, point)?;
+            let access = CheckedCallAccess::KeyBytes { argument: position };
+            (accessed(state, &made, &access, true)?.flatten(), Some(None))
+        }
+    };
+    Ok(named.zip(sets))
 }
 
 /// The place `access` of the call reads or writes: no side where it names

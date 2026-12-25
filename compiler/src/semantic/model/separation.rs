@@ -75,7 +75,7 @@ pub(crate) enum CheckedSeparationJudgment {
     /// [REF-2].
     Preserved {
         event: CheckedReferenceEvent,
-        holder: BindingId,
+        holder: CheckedReferenceHolder,
         bound: CheckedPreservation,
         /// What the event did, as a rejection says it.
         happened: &'static str,
@@ -85,6 +85,17 @@ pub(crate) enum CheckedSeparationJudgment {
     Held,
     /// The handle places of two targets of an atomic statement [SHARE-2].
     AtomicTargets,
+}
+
+/// What holds a reference whose validity is judged.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CheckedReferenceHolder {
+    Variable(BindingId),
+    /// The call's argument at this position, which is the reference.
+    Argument(u32),
+    /// A map subscript of the call's argument at this position, whose key is
+    /// the reference [OP-4].
+    Key(u32),
 }
 
 /// What a rendered place reads of a binding.

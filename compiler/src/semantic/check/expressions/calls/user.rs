@@ -524,6 +524,8 @@ impl<'unit> Checker<'_, 'unit> {
             ));
             if ordinal == 0 {
                 self.note_update_take(&call, &argument.accesses, bindings)?;
+            } else {
+                self.note_update_formed_references(parameter_position(ordinal)?, atom, &argument)?;
             }
             let ordinal_index =
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
@@ -621,7 +623,7 @@ impl<'unit> Checker<'_, 'unit> {
         // [EFF-5] would otherwise report against that row.
         let atomic_target =
             self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
-        let after_take = self.judge_update_reference_uses(bindings)?;
+        let after_take = self.judge_update_reference_uses(&call, bindings)?;
         // [OP-11] an exchange's two arguments may name one place and it has no
         // body that relies on what its contract reads, so it compares none.
         let contract_reads = if Checker::is_swap_row(signature) {

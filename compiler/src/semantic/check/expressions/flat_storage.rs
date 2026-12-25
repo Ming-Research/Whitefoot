@@ -1792,9 +1792,6 @@ impl<'unit> Checker<'_, 'unit> {
                     offset.effects.add_read(path);
                 }
                 if !set_place && !keys.is_empty() {
-                    // [OP-12] the key may be formed here, inside the storage
-                    // the update took.
-                    self.check_commit_places_live(&keys, offset_node)?;
                     // A key formed here selects the bytes it names, which are
                     // this subscript's read and no place it stands for.
                     offset
