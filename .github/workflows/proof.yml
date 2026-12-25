@@ -42,7 +42,7 @@
 # The log names the CPU model.
 #
 # A build estimated at 300 seconds or more on one machine is divided over up to
-# eight (decision `wide-lean-checks-build-on-eight-machines` in
+# eight, except in the engine's check of a waiting work before its turn (decision `wide-lean-checks-build-on-eight-machines` in
 # design/decisions/development/verification.md):
 #
 #   scope   chooses the kept build to start from and divides the modules to
@@ -244,6 +244,12 @@ jobs:
       # `began` is before any part makes a file. A commit whose proof-check.sh
       # cannot build a part is built on one machine. `part_jobs` names each
       # part's job for the check of the stage files.
+      # So is a waiting work that the engine checks before its turn: several are
+      # checked at once, and their parts would take the runners a lot's check
+      # needs. The engine gives such a commit the subject below (`message` of its
+      # act `precheck`); under another subject the check is only divided. The
+      # early run of the next lot, "Run of W... before its turn", is divided, as
+      # that lot's check waits for it.
       - name: Divide the build over the machines
         id: split
         if: ${{ steps.scope.outputs.run == 'true' }}
@@ -251,7 +257,10 @@ jobs:
           KEY: ${{ steps.start.outputs.key }}
         run: |
           echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
-          if grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
+          subject=$(git log -1 --format=%s)
+          if [[ $subject == 'Check of W'*' before its turn'* ]]; then
+            echo "One machine builds it all: a waiting work's check before its turn."
+          elif grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
             GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" 8 300
             cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
             sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split" |

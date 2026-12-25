@@ -334,7 +334,7 @@ Lean checks start from the kept build in their history, else main's, with least 
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision wide-lean-checks-build-on-eight-machines
-A formal Lean check estimated at 300 s or more builds on eight standard machines divided by import closure, and one last job joins their products and judges the whole; a smaller one uses one machine.
+A lot's Lean check estimated at 300 s or more builds on eight machines by import closure, and a last job joins and judges the whole; a smaller one, or a waiting work's check before its turn, uses one.
 - replaced: Building every formal Lean check on one machine was on main; the architect changed it for the owner, because a whole check is estimated at about 690 s on eight machines against 1,120 s (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed a machine of their own for the test fixtures; the architect rejected it for the owner, because it still builds 82% to 90% of the work, 850 s against 960 s undivided (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed four machines; the architect rejected it for the owner, because the whole check is estimated at about 810 s against 690 s on eight, with the same parts to maintain (data: `research/investigations/test-economy/lean-split-build.md`).

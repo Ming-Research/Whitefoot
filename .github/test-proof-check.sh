@@ -114,6 +114,9 @@ for workflow in ('proof', 'map-sanitizers'):
         [steps] = junit['results_job_steps'](text, 'proof')
         [step] = [step for step in steps if step[0].strip() == "- name: Put the parts' products together"]
         (Path(sys.argv[1]) / 'proof-join.sh').write_text(junit['step_run'](step))
+        [steps] = junit['results_job_steps'](text, 'scope')
+        [step] = [step for step in steps if step[0].strip() == '- name: Divide the build over the machines']
+        (Path(sys.argv[1]) / 'proof-divide.sh').write_text(junit['step_run'](step))
         [steps] = junit['results_job_steps'](text, 'part')
         [step] = [step for step in steps if step[0].strip() == '- name: Pack what this machine made']
         (Path(sys.argv[1]) / 'proof-pack.sh').write_text(junit['step_run'](step))
@@ -1228,6 +1231,32 @@ expect_split 'a rebuild under the limit' "proof-lake-v2-Linux-cfg-$far_tree" 2 4
 expect_split 'nothing to rebuild' "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" 2 0 '[]' '[]' '[]'
 rm proof/whitefoot-times
 expect_split 'no module timings' '' 2 5 '[]' '[]' '[]'
+
+# The workflow's own step: a waiting work's check before its turn is not divided,
+# and the next lot's early run and any other commit are. A module takes 100 times
+# as long as above, so that the build is over the step's limit.
+expect_divided() {
+    local want=$1 runner=$work/divide-step
+    rm -rf "$runner"
+    mkdir "$runner"
+    cp "$sources" "$runner/proof-start.pl"
+    git commit -q --allow-empty -m "$2"
+    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY='' bash -e "$work/proof-divide.sh" > "$runner/log" 2>&1 \
+        || fail "the division of '$2' failed: $(cat "$runner/log")"
+    grep -q '^began=[0-9]' "$runner/output" || fail "'$2' has no time to begin from"
+    [ "$(grep -c '^part_jobs="Lean part (0)": "success", ' "$runner/output")" = "$want" ] \
+        || fail "'$2' was divided wrongly: $(cat "$runner/log" "$runner/output")"
+}
+divided_times
+sed 's/^[0-9]*/&00/' proof/whitefoot-times > "$work/long-times"
+mv "$work/long-times" proof/whitefoot-times
+mkdir -p .github
+cp "$script" .github/proof-check.sh
+expect_divided 1 'Land a lot (#1)'
+expect_divided 1 'Run of W12 before its turn; never merged'
+expect_divided 0 'Check of W12 before its turn; never merged'
+git reset -q --hard HEAD~3
+rm -r .github proof/whitefoot-times
 
 # The machines' products put together, with the workflow's own steps: the parts
 # above over a build of `far`, or over nothing. Each part's files are packed as

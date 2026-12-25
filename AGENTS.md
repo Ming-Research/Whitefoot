@@ -365,7 +365,8 @@ program execution.
   `proof.yml` kept.
   A formal Lean check whose build is estimated at 300 s or more on one machine
   builds on eight; one last job puts their products together, runs the whole
-  build and every other stage, and is the check's verdict.
+  build and every other stage, and is the check's verdict. A waiting work's
+  check before its turn builds on one machine, to leave runners to the lots.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
