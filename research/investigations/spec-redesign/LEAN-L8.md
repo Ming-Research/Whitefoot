@@ -490,7 +490,7 @@ Three assumptions that these statements share are stronger since #1205:
   in `Step.lean`, whose `execRow` puts `some v`), and an operand that holds no
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
-  acts gives it for a row's writes (#1998, #1999), and the steps about a call
+  acts gives it for a row's writes (#1998, #2000), and the steps about a call
   for theirs (#1912).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's

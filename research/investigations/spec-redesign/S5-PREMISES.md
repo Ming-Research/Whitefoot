@@ -182,7 +182,7 @@ needs. Each goes to the item whose statement or proof has what gives it.
 | `ReadSources`, both batches of a header and an invariant statement | `ClauseReadsAvailable` concludes it | #2001 |
 | `ExitSources` | the callee's run to its end, where `EntriesAndReturns` derives the postconditions a return gives. No statement changes: its proof meets the premise | #1912 |
 | `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1880 |
-| `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, those that evaluate a call's arguments among them, `EntriesAndReturns` for what a call gives | #1998, #1999, #1912 |
+| `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes: `ExpressionsTakeActs` for those an expression makes, a call's arguments among them, and `FormsTakeActs` for those of a statement's form, since `WritesTakeActs` assumes it (`WrittenAt`); `EntriesAndReturns` for what a call gives | #1998, #2000, #1912 |
 | `TransfersFormed` | `Accepts.complete`, whose part `unformedSteps` asks it at every point of the order, with the order | #1910 |
 | `MeasuresTyped` | the types of the values a covered state names, along the induction that proves `StepStaysCovered`, whose every point ends with the measures its relations read | #1967 |
 
