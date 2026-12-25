@@ -1,0 +1,63 @@
+# Temporary (#1917): lists the library theorems with the same elaborated type.
+# Removed before the full check.
+name: tmp-duplicate-theorems
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Restore the kept module timings
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+
+      - name: Restore the kept Lake build directory
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+
+      - name: Build the draft model
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 3600
+        run: perl ../.github/run-check.pl tmp-duplicate-build lake build +Whitefoot
+
+      - name: List the theorems with one type
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 3600
+        run: perl ../.github/run-check.pl tmp-duplicate-list sh -c 'lake env lean ../.github/tmp-duplicate-theorems.lean | tee ../dup.log'
