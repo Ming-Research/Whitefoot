@@ -14,7 +14,9 @@ At each step that reaches one of them, the conclusion of the part of
 and the trace there:
 
 - `EntryReads`: at the called function's first arrival;
-- `ReturnReads`: at its return, in the machine in which the call ended;
+- `ReturnReads`: at its return, in the machine in which the call ended, its
+  trace with the entry target `RefArgsRealized` asks a call to bind
+  (`withEntryTargets`);
 - `InvariantRoots` and `InvariantReads`: at each invariant statement passed, at
   the loop's header as it is entered and as it is gone round to.
 
@@ -126,8 +128,6 @@ theorem availableB_sound {f : RelFrame σ.toRelSetting} {u : ReadUse} (h : avail
       obtain ⟨w, hw, typed, parts⟩ := h
       exact ⟨_, ty, w, he, valid, hty, hw, typed, parts⟩
 
-variable [DecidableEq σ.Ty]
-
 /-- `ReadSources`, for the setting that folds no constant. -/
 def sourcesB (st : State σ) (v : SValuation) (a : ArrivalAt σ) (us : List ReadUse) : Bool :=
   let f := pointFrame σ st v a
@@ -170,6 +170,23 @@ def allEnded (s : Store) (t : History) : History := t.push ⟨[], .scopeEnd (s.r
 /-- The arrival with every reference ended. -/
 def ended (a : ArrivalAt (tracedOf d)) : ArrivalAt (tracedOf d) :=
   { a with history := allEnded a.store a.history }
+
+/-- The trace with the entry target of each of an activation's reference
+parameters, bound beside the parameter and ended with it, which
+`RefArgsRealized` asks of a call. The rows of a source's call bind the
+parameter alone (`callRow`), so a run of them has no such binding. The body
+here binds no parameter again. -/
+def withEntryTargets (act : ActId) (params : List String) (t : History) : History :=
+  t.foldl (init := #[]) fun t e =>
+    match e.kind with
+    | .refBind (.binding a n) targets support =>
+      if a == act && params.contains n then
+        (t.push e).push { e with kind := .refBind (.binding a (entryName n)) targets support }
+      else t.push e
+    | .scopeEnd rs => t.push { e with kind := .scopeEnd (rs.flatMap fun r => match r with
+        | .binding a n => if a == act && params.contains n then [r, .binding a (entryName n)] else [r]
+        | _ => [r]) }
+    | _ => t.push e
 
 /-- The arrival with nothing in its stores. -/
 def emptied (a : ArrivalAt (tracedOf d)) : ArrivalAt (tracedOf d) :=
@@ -276,15 +293,18 @@ def shownAt (c : SrcCode (tracedOf d)) (derives : State (tracedOf d) → Obligat
       { name := info.contract.result, root := .binding act info.contract.result, held := .owned value,
         ty := info.resultTy }
     let ss := info.returnClauses.map (·.1)
+    let bound := withEntryTargets act (params.map (·.name))
     let reads := fun (now : Store) (t : History) =>
       (ss.flatMap Stated.readUses).all (availableB (returnFrame σ params result a1.store now t))
     return [{ text := s!"{text}, return of {info.callee}", through := readThrough ss
               covered := covers S a1 w && EntryReturnInstances.argsB S info w params
-              holds := [reads atEnd.1 atEnd.2]
-              -- The last is the machine in which the caller goes on, where the
-              -- callee's bindings have ended.
-              wrong := [reads atEnd.1 (allEnded atEnd.1 atEnd.2), reads { atEnd.1 with roots := [] } atEnd.2,
-                reads atEnd.1 next] }]
+              holds := [reads atEnd.1 (bound atEnd.2)]
+              -- The last two are the machine in which the caller goes on, where
+              -- the callee's bindings have ended, and a call that binds no
+              -- entry target.
+              wrong := [reads atEnd.1 (allEnded atEnd.1 (bound atEnd.2)),
+                reads { atEnd.1 with roots := [] } (bound atEnd.2), reads atEnd.1 (bound next),
+                reads atEnd.1 atEnd.2] }]
   | _ => .ok []
 
 end OnWay
@@ -376,7 +396,20 @@ def errors (steps : List (Except String (List Shown))) : List String :=
     | .ok _ => none
     | .error e => some e
 
-#eval show IO Unit from do
-  throw (IO.userError s!"{errors shown} {repr (all shown)} WRONG {errors shownWrong} {repr (all shownWrong)}")
+-- Each step can be checked, and each place that reads a clause is reached.
+#guard errors shown == []
+#guard (all shown).map (·.text) == ["bump [0] 0, entry", "main [7] 0, return of bump", "main [7] 0, invariant before",
+  "main [7] 2, the header entered", "main [7] 2, the header gone round to", "main [7] 2, the header gone round to",
+  "main [9] 0, invariant held"]
+-- Everywhere a clause reads through a reference, the hypotheses hold of the
+-- arrival, and so does every conclusion.
+#guard (all shown).all fun s => s.through && s.covered && s.holds.all id
+-- No conclusion holds of a wrong arrival.
+#guard (all shown).all fun s => s.wrong.all (!·)
+-- With the invariant on the ended reference, its relation is formed as before
+-- and the rest fails there, and only there.
+#guard errors shownWrong == []
+#guard (all shownWrong).filterMap (fun s => if s.holds.all id then none else some (s.text, s.holds)) ==
+  [("main [9] 0, invariant held", [true, false, false])]
 
 end ClauseReadInstances
