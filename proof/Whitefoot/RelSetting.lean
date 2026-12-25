@@ -116,8 +116,8 @@ structure RelSetting where
   type of one of its owned parts declares, lifted to the path that reaches
   that part (L11). -/
   Carried : Type
-  /-- The invariants a type carries, in the carried set's order: by path, a
-  shorter path first, then in the declaring type's order [INV-2] (L11). -/
+  /-- The invariants a type carries, in the carried set's order [INV-2]
+  (L11). -/
   carries : Ty → List Carried
 
 /-- The nonempty machine path to a physical slot of this type. -/

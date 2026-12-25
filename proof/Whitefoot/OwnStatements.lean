@@ -9,8 +9,8 @@ The sentences of chapter 7 that state a consequence rather than a judgment,
 each written as a closed `Prop`. A statement about runs speaks of any code
 that realizes an accepted program (`RealizesProgram`), in a run that keeps
 its trace, where the state's facts hold where proved (`ProvesHolds`, which
-parts L8 and L9 discharge) and which has no race (part L12). `theorems.txt`
-lists each with its part and whether it is proved.
+parts L8 and L9 discharge) and which has no race (part L12). `lake exe
+theorems` says which are proved.
 -/
 
 namespace Kernel
@@ -185,10 +185,10 @@ def SameOrDisjointSound : Prop :=
 descendant of R, on either side of the judgment. -/
 def CoverSound : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (a : RPlace Ty)
-    (t : Nat × String) (s : List (StepR Ty)) (q : RPlace Ty),
+    (t : Nat × String) (s : List (StepR Ty)) (crossed : Bool) (q : RPlace Ty),
     q.root = a.root → (q.steps <+: a.steps ∨ a.steps <+: q.steps) →
-      judgeLoc tc pr (.cover a t s) (.path q) ≠ .disjoint ∧
-        judgeLoc tc pr (.path q) (.cover a t s) ≠ .disjoint
+      judgeLoc tc pr (.cover a t s crossed) (.path q) ≠ .disjoint ∧
+        judgeLoc tc pr (.path q) (.cover a t s crossed) ≠ .disjoint
 
 /-- WIN-2, line 2: the fixed answers about a window's named parts agree with
 the logical offsets the parts select at a `len` within `cap`: parts the
@@ -719,8 +719,8 @@ deeper than the caller's frame (`ReachesAbove`), a self-tail transfer of the
 callee keeping the depth, and the callee's step is that of the strand's
 running frame one level above the caller's. The call's written paths are its
 callee's `writes` entries, substituted with its arguments (`writesFromRows`,
-a premise of `RealizesProgram` that follows from EFF-5's judgment once #762
-reads chapter 7's and chapter 9's views from one program). Each selects its
+a premise of `RealizesProgram` and a clause of the two views' agreement,
+`viewsAgree`). Each selects its
 places in the store the calling row leaves, under the caller's valuation
 there: EFF-5 gives each index of a substituted path its value once, at the
 call. -/
@@ -744,8 +744,8 @@ a binding of another activation (`OutsideActivation`) is under a place a
 `writes` entry of its function's effect row names there. A write rooted at
 an object's state is not among these. The `rowsCover` premise of
 `RealizesProgram` checks resolution [REF-1] and coverage [EFF-1, EFF-2].
-Deriving it from the resolved accesses that part L6 judges requires #762
-to read chapter 7's and chapter 9's views from one program. The same
+`rowsCover_of_views` derives it from the accesses part L6 judges where the
+two views of the program agree. The same
 selected place gives the cover below an entry target in `WritesUnderRow`. -/
 def EffectCover : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)

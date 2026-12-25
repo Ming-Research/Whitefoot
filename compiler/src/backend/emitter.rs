@@ -1838,8 +1838,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// (compiler/backend-facts).
     ///
     /// A reference is a local name for a path that is live where it is used
-    /// [REF-1, REF-2], so it is `nonnull` and `dereferenceable` for the
-    /// referent's own extent; [REF-3] keeps it from escaping, so nothing in
+    /// [REF-1, REF-2], so it is `nonnull`, and `dereferenceable` for the
+    /// referent's own extent where the declared effects name the parameter: a
+    /// caller passes a pointer to no storage for one they do not, which the
+    /// body never uses [EFF-2]. [REF-3] keeps it from escaping, so nothing in
     /// the callee captures it; and `noalias` holds because every place the
     /// call writes is reached only through the parameter whose row entry
     /// names it. [EFF-5] runs at every call and rejects any program in which
@@ -1922,6 +1924,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         // extends past its statically typed header states only the header it
         // is sure of, which is the direction `dereferenceable` needs.
         if let Some(referent) = referent
+            && self.names_parameter(index)
             && let Ok(layout) = crate::target::validate_static_storage(
                 self.target,
                 self.program,
@@ -1933,6 +1936,14 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 .map_err(|_| BackendFailure::TextEmission)?;
         }
         Ok(facts)
+    }
+
+    /// Whether an entry of the declared effects names the `index`th
+    /// parameter, a reference.
+    fn names_parameter(&self, index: usize) -> bool {
+        self.function.parameters().get(index).is_some_and(|(value, _)| {
+            !self.function.unnamed_reference_parameters.contains(value)
+        })
     }
 
     fn is_overlap_join_site(&self, value: IrValueId) -> bool {
@@ -2141,7 +2152,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.entry_prelude
                     .push_str(&contexts::context_group_prelude(self.function));
                 self.entry_prelude
-                    .push_str(&shared::record_prelude(self.function));
+                    .push_str(&shared::record_prelude(self.program, self.function));
             }
         }
         let reachable = self.enclosing_blocks(&reachable);
@@ -2888,7 +2899,9 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::SliceFromBuffer { buffer } => {
                 self.emit_slice_from_buffer(result, ty, *buffer)
             }
-            IrOperation::SliceFromRun { run } => self.emit_slice_from_run(result, ty, *run),
+            IrOperation::SliceFromRun { run, measured } => {
+                self.emit_slice_from_run(result, ty, *run, *measured)
+            }
             IrOperation::SliceRange { slice, start, end } => {
                 self.emit_slice_range(result, ty, *slice, *start, *end, None)
             }
@@ -2984,13 +2997,13 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 wrote,
             } => self.emit_atomic_group_target(result, *record, *index, *object, *hold, *wrote),
             IrOperation::AtomicGroupTake { record } => {
-                self.emit_atomic_group_call(result, *record, None, true)
+                self.emit_atomic_group_take(result, *record, "wf__atomic_group_take")
             }
             IrOperation::AtomicGroupAcquire { record } => {
-                self.emit_atomic_group_acquire(result, *record)
+                self.emit_atomic_group_take(result, *record, "wf__atomic_group_acquire")
             }
             IrOperation::AtomicGroupRelease { record, nominal } => {
-                self.emit_atomic_group_call(result, *record, *nominal, false)
+                self.emit_atomic_group_release(result, *record, *nominal)
             }
             IrOperation::TableHoldRead { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_read")
@@ -3024,6 +3037,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 read,
                 inserts,
                 stable_absence,
+                first,
             } => self.emit_table_lock_entry(
                 result,
                 *record,
@@ -3032,6 +3046,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 *read,
                 *inserts,
                 *stable_absence,
+                *first,
             ),
             IrOperation::TableEntrySlot { nominal, record } => {
                 self.emit_table_entry_slot(result, *nominal, *record)
@@ -3106,8 +3121,8 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::TableHoldWhole { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_whole")
             }
-            IrOperation::TableHoldTake { record } => {
-                self.emit_table_hold_call(result, *record, "wf__table_hold_take")
+            IrOperation::TableHoldTake { record, first } => {
+                self.emit_table_hold_take(result, *record, *first)
             }
             IrOperation::TableHoldSlot {
                 nominal,
@@ -3175,6 +3190,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::AddressOf { value, referent } => {
                 self.emit_address_of(result, ty, *value, *referent)
             }
+            IrOperation::UnusedReference => self.emit_unused_reference(result, ty),
             IrOperation::ConstantAddress { constant } => {
                 let global = self
                     .program

@@ -327,7 +327,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (ctl : d.ctl = .start entry args dest n walk) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
   have live := d.running.2.1
-  have next := next_reached h
+  have next := h.next_reached
   obtain ⟨fa, cb, given⟩ := start_args d ctl
   obtain ⟨S, X, mc, e, eq, strands, ⟨sid, spend, smode, sframes⟩, ⟨xid, xpend, xframes⟩, stored, new, grows,
     kinds⟩ := start_machine d h frames ctl
@@ -485,7 +485,8 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     have record : m'.record = true := ExitHistory.recording next
     have made := (given.bindings fresh).agree (rt := d.R.rootTy [started d entry] m'.store)
       (rt' := d.R.rootTy [started d entry] m'.store) (tc := d.R.tc) unborn
-      ⟨fun _ _ hp => given.passes hp, fun _ _ hp => given.no_ref hp, fun _ _ hp => given.no_ref hp⟩
+      ⟨fun _ _ hp => given.passes hp, fun _ _ hp => given.no_ref hp, fun _ _ hp => given.no_ref hp,
+        fun _ _ hp => given.no_ref hp⟩
       (fun _ _ hp => given.no_ref hp) ranges (fun _ _ => rfl)
       (by unfold rowsApartHeld; rw [given.no_row]; rfl) m' d.strand record (d.R.val m' (started d entry))
     have still : (m'.emit d.strand []).trace = m'.trace := by

@@ -418,11 +418,11 @@ def inputEnv : Env := { takeAll with inputs := { inputValue := byOrigin } }
 identity run determines the contribution. Compare the control, trace and
 non-cell store as well as the returned copies. -/
 def twoStarts (c : Script) (sched : List StrandId) (y : StrandId) (family : Family)
-    (w : Option Held) (fuel : Nat := 4) : Bool :=
-  (afterSteps c takeAll sched).any fun m =>
+    (w : Option Held) (fuel : Nat := 4) (env : Env := takeAll) : Bool :=
+  (afterSteps c env sched).any fun m =>
     let p := copyPlace (y, 0) 0
     let finish := fun (s : Machine Pt) =>
-      (alone c takeAll.solo y fuel s).find? fun x => (x.strand? y).any (·.completed)
+      (alone c env.solo y fuel s).find? fun x => (x.strand? y).any (·.completed)
     match finish m, finish { m with store := m.store.setRoot p.root w } with
     | some u, some v =>
       let a := u.store.get? p
@@ -451,8 +451,8 @@ def innerAdds (c : Script) := twoStarts c [[], [1]] [1, 1] (.op (u8 0) addCodes)
 /-- The launch check at one actual row. Use an explicit expected target
 and access kinds so a missing reduction cannot pass vacuously. -/
 def targetAt (c : Script) (S : Sites) (sched : List StrandId) (y : StrandId)
-    (p : Place) (kinds : List AccessKind) : Bool :=
-  (afterSteps c takeAll sched).any fun m =>
+    (p : Place) (kinds : List AccessKind) (env : Env := takeAll) : Bool :=
+  (afterSteps c env sched).any fun m =>
     (m.strand? y).any fun st =>
       match st.frames with
       | f :: _ =>
@@ -517,6 +517,27 @@ def addSites := joinSites [accumulatorView, accumulatorView]
       (stepEvents m n).any (fun e => e.kind == .access { kind := .write, place := copy }) &&
       heldSame (n.store.get? copy) (some (.owned (u8 3))) &&
       heldSame (n.store.get? (v ([], 0) "C")) (some (.owned (u8 7)))
+/-! ### The levels between the taken choice and the one that overlaps nothing
+
+`nestedAdd` meets the premises of `ChoiceFaithful` at each choice between:
+level 2 takes both sites, level 1 the outer one alone, and level 0 none. At
+each taken site the join's accesses reach the target and a member run alone
+adds one contribution to whatever its copy starts from. `nestedAccumulation`
+combines with an operation that is not associative, so it meets neither the
+cells' laws nor their contributions. -/
+
+#guard [2, 1, 0].all fun L => premisesHold addJudge addSites nestedAdd (Env.below endsCovered L)
+#guard levelMatched nestedAdd endsCovered 1
+#guard levelMatched nestedAdd endsCovered 0
+#guard [2, 1].all fun L =>
+  targetAt nestedAdd addSites [[]] [] (v ([], 0) "C") [.read, .write] (Env.below takeAll L)
+#guard targetAt nestedAdd addSites [[], []] [0] (copyPlace ([0], 0) 0) [.read, .write] (Env.below takeAll 2)
+#guard [2, 1].all fun L =>
+  twoStarts nestedAdd [[], []] [0] addFamily (some (.owned (u8 7))) 6 (Env.below takeAll L) &&
+    twoStarts nestedAdd [[], []] [1] addFamily (some (.owned (u8 10))) 4 (Env.below takeAll L)
+#guard ([(0, 7), (1, 8)] : List (Nat × Int)).all fun (i, w) =>
+  twoStarts nestedAdd [[], [], [0]] [0, i] addFamily (some (.owned (u8 w))) 4 (Env.below takeAll 2)
+
 #guard exitOf (run nestedAdd) == some 13
 #guard exitOf (run nestedAdd takeAll) == some 13
 

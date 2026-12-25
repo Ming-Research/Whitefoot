@@ -45,12 +45,17 @@ theorem stateOrigin_keep (q : Quiet act t t') : stateOrigin held t act b j o →
 
 theorem tracked_keep (k : FrameSteps.Holds u t v t' act) (h : trackedAt u t held act b j a) :
     trackedAt v t' held act b j a := by
-  obtain ⟨holders, temps, binders⟩ := h
+  obtain ⟨holders, temps, binders, targets⟩ := h
   refine ⟨fun g hg valid o sel => ?_, fun i x ty par o sel =>
-    stateOrigin_keep k.2 (temps i x ty par o (k.1 _ (.state o) sel)), binders⟩
-  rcases holders g hg valid o (k.1 g.name (.state o) sel) with e | right
-  · exact .inl (entryRecords_keep k.2 e)
-  · exact .inr right
+    stateOrigin_keep k.2 (temps i x ty par o (k.1 _ (.state o) sel)), binders, fun g hg valid o sel => ?_⟩
+  · rcases holders g hg valid o (k.1 g.name (.state o) sel) with e | right
+    · exact .inl (entryRecords_keep k.2 e)
+    · exact .inr right
+  · obtain ⟨uses, i, ts, base, last, sl⟩ := sel
+    rcases targets g hg valid o ⟨k.1 g.name (.state o) uses, i, ts, base, (k.2 _).symm.trans last, sl⟩ with
+      e | right
+    · exact .inl (entryRecords_keep k.2 e)
+    · exact .inr right
 
 theorem origins_keep (k : FrameSteps.Holds u t v t' act) (h : originsAt u t held act b j a) :
     originsAt v t' held act b j a := by
@@ -67,12 +72,15 @@ theorem origin_reheld (c : ∀ x, labelAt b j ≠ some (some x)) :
 
 theorem tracked_reheld (c : ∀ x, labelAt b j ≠ some (some x)) (h : trackedAt u t held act b j a) :
     trackedAt u t held' act b j a := by
-  obtain ⟨holders, temps, binders⟩ := h
+  obtain ⟨holders, temps, binders, targets⟩ := h
   refine ⟨fun g hg valid o sel => ?_, fun i x ty par o sel => origin_reheld c (temps i x ty par o sel),
-    binders⟩
-  rcases holders g hg valid o sel with e | ⟨x, l, _, _⟩
-  · exact .inl e
-  · exact (c x l).elim
+    binders, fun g hg valid o sel => ?_⟩
+  · rcases holders g hg valid o sel with e | ⟨x, l, _, _⟩
+    · exact .inl e
+    · exact (c x l).elim
+  · rcases targets g hg valid o sel with e | ⟨x, l, _, _⟩
+    · exact .inl e
+    · exact (c x l).elim
 
 end
 
@@ -333,9 +341,10 @@ theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Pl
     have lt := top.2.2
     rw [← eq] at lt
     exact Nat.lt_irrefl _ lt
-  refine ⟨?_, ?_, binders_closed reach hb ha⟩
-  · intro h hh valid o sel
-    left
+  have origin : ∀ h ∈ a.holders, h.invalid = none → ∀ o,
+      selectsState N.store (f.origin, (m.counts f.origin).acts) h.name o →
+        entryRecords N.trace (f.origin, (m.counts f.origin).acts) cb o := by
+    intro h hh valid o sel
     obtain ⟨t, par⟩ := entry_params reach hb ha h hh valid
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp par
     obtain ⟨hx, hy, memx, memy, same⟩ := copies k h.name t hk
@@ -350,6 +359,8 @@ theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Pl
     obtain ⟨i, _, last, _⟩ := recordedAt reachN _ _ _ gety (tseq.trans ht)
     refine ⟨h.name, i, ts, hy.support, last, ?_⟩
     simpa only [Held.support, keyseq, baseeq] using selts
+  refine ⟨fun h hh valid o sel => .inl (origin h hh valid o sel), ?_, binders_closed reach hb ha,
+    fun h hh valid o sel => .inl (origin h hh valid o sel.1)⟩
   · intro i x t par o sel
     rw [hN] at sel
     have noarg := ReleaseOwners.no_argument (by
@@ -384,8 +395,9 @@ theorem start_entry {entry n : P} {args : List (String × Held)} {dest : Option 
       (congrArg Prod.fst eq).trans top.1
     have len := congrArg List.length same
     simp at len
-  refine ⟨?_, ?_, binders_closed reach hb ha⟩
-  · intro h hh valid o sel
+  have empty : ∀ h ∈ a.holders, h.invalid = none → ∀ o,
+      ¬ selectsState N.store (f.origin ++ [(m.counts f.origin).started], 0) h.name o := by
+    intro h hh valid o sel
     obtain ⟨t, par⟩ := entry_params reach hb ha h hh valid
     have mem : h.name ∈ args.map Prod.fst := by
       rw [names, Body.boundNames]
@@ -398,6 +410,8 @@ theorem start_entry {entry n : P} {args : List (String × Held)} {dest : Option 
     cases get
     rw [show w.targets = none from passed _ hw] at ht
     cases ht
+  refine ⟨fun h hh valid o sel => (empty h hh valid o sel).elim, ?_, binders_closed reach hb ha,
+    fun h hh valid o sel => (empty h hh valid o sel.1).elim⟩
   · intro i x t par o sel
     rw [hN] at sel
     have noarg := ReleaseOwners.no_argument (by
@@ -441,7 +455,7 @@ def stateTracking (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized
   At := Tracked R
   Wait := Waiting R
   Closed := Closed R
-  keep hk k := fun fn j b a pt hb ha => tracked_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
+  keep hk _ k := fun fn j b a pt hb ha => tracked_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   keepWait hk k := fun fn j b a pt hb ha => origins_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   children _ k := k
   childrenWait _ k := k
@@ -456,10 +470,15 @@ def stateTracking (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized
     exact closed_stack _ stack g hg
   initial reach := by
     intro fn j b a pt hb ha
-    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.2.1
+    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
-    refine ⟨fun h _ _ o sel => ?_, fun _ _ _ _ o sel => ?_, binders_closed reach hb ha⟩
+    refine ⟨fun h _ _ o sel => ?_, fun _ _ _ _ o sel => ?_, binders_closed reach hb ha,
+      fun h _ _ o sel => ?_⟩
+    rotate_left 2
+    · obtain ⟨⟨held, ts, get, ht, _⟩, _⟩ := sel
+      obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
+      cases ht
     all_goals
       obtain ⟨held, ts, get, ht, _⟩ := sel
       obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get

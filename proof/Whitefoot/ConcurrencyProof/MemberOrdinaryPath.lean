@@ -62,16 +62,20 @@ structure FrameOK (m : Machine P) (s : StrandId) (f : Frame P) : Prop where
 
 /-- A waiting host call keeps the places its row selected: the outcome's
 destination and those the host writes through the arguments. A produced
-outcome is a value [HOST-3]. -/
+outcome is a value [HOST-3]. A join that reduces cells awaits members, which
+stay on the strand's side of each context boundary. -/
 structure StrandOK (m : Machine P) (st : Strand P) : Prop where
   frames : ∀ f ∈ st.frames, FrameOK m st.id f
   copies : Copies m st.id st.reach
   host : ∀ k p ws next produced, st.mode = .host k p ws next produced →
     Local m st.id p ∧ (∀ w ∈ ws, Local m st.id w) ∧ ∀ val, produced = some val → val.targets = none
   joining : ∀ ids cells next, st.mode = .joining ids cells next →
-    (∀ y ∈ ids, ∃ i, y = st.origin ++ [i]) ∧ (∀ cl ∈ cells, Local m st.id cl.cell)
+    (∀ y ∈ ids, ∃ i, y = st.origin ++ [i]) ∧ (∀ cl ∈ cells, Local m st.id cl.cell) ∧
+      (cells ≠ [] → ∀ y ∈ ids, Same m st.id y)
   resultTo : ∀ x i, st.id = x ++ [i] → ∀ p, st.resultTo = some p → Local m x p
   result : ∀ val, st.result = some val → val.targets = none
+  atomic : ∀ o h seen next, st.mode = .atomic o h seen next →
+    st.frames ≠ [] ∧ seen.length ≤ h.words.length
 
 theorem StrandOK.sameOrigin (ok : StrandOK m st) : Same m st.id st.origin := by
   unfold Strand.origin
@@ -127,7 +131,7 @@ theorem State.initial (m : Machine P) (c : C) : State m (Machine.start c) := by
     exact .owned _ _ _
   · intro a ha
     cases List.mem_singleton.mp ha
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro f hf
       cases List.mem_singleton.mp hf
       exact ⟨rfl, prefixSelf _, .refl, by simp, by simp⟩
@@ -272,7 +276,7 @@ structure Move (m u v : Machine P) (s : StrandId) : Prop where
   members : ∀ x ∈ u.members, x ∈ v.members
   contexts : ∀ x, IsContext u x → IsContext v x
   trace : ∃ a, u.strand? s = some a ∧ a.completed = false ∧
-    Emits (u.originOf s) (Issued m u a) u.trace v.trace
+    Emits s (u.originOf s) (Allowed m u a) u.trace v.trace
   acts : ∀ act, ¬ (act ∈ u.store.acts ↔ act ∈ v.store.acts) → Changes u (u.originOf s) act
 
 structure Keeps (u v : Machine P) : Prop where
@@ -297,7 +301,7 @@ theorem Move.during (h : Move m u v s) (prior : State m u) (alive : HeldLive.All
   · intro e he
     have mem := rest.events e (List.mem_of_mem_drop he)
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
-    exact ⟨(log.events he).1, i, by simpa only [Array.getElem?_toList] using hi⟩
+    exact ⟨(log.events he).2.1, i, by simpa only [Array.getElem?_toList] using hi⟩
   · intro act changed
     have change := h.acts act changed
     refine ⟨change.above, ?_⟩
@@ -308,10 +312,10 @@ theorem Move.during (h : Move m u v s) (prior : State m u) (alive : HeldLive.All
     rw [← idOf look]
     exact context.trans origin.symm
   · intro e he d kind write b hb unfinished ord loc held
-    have ok := (log.events he).2
+    have ok := (log.events he).2.2
     rw [kind] at ok
     rw [← idOf look]
-    exact prior.write alive counted (List.mem_of_find?_eq_some look) active (ok write)
+    exact prior.write alive counted (List.mem_of_find?_eq_some look) active (ok.2 write)
       hb unfinished ord loc held
 
 /-- A step of a strand, or the host's production of a waiting strand's
@@ -360,6 +364,35 @@ theorem compatibleAlong (adv : Advances c env m) (t : Machine P) (path : PassesT
 /-- The invariants at every machine of the path, against its endpoint. -/
 theorem stateAlong (adv : Advances c env m) (path : PassesThrough c env m u) : State m u :=
   (along adv m (compatibleAlong adv) (.refl _) path.1 path.2 (.initial _ _)).1
+
+/-- Each access of the trace of `u` is at a place on the side of its strand of
+each context boundary. -/
+def Logged (m u : Machine P) : Prop :=
+  ∀ e ∈ u.trace.toList, ∀ a, e.kind = .access a → Local m e.strand a.place
+
+theorem loggedAlong (adv : Advances c env m) (pre : Reaches c env (Machine.start c) u)
+    (path : Reaches c env u v) (post : Reaches c env v m) (start : Logged m u) : Logged m v := by
+  induction path with
+  | refl => exact start
+  | step a b d src step tail ih =>
+    have suffix := appendPath tail post
+    have state := stateAlong adv ⟨pre, .step _ _ _ _ step suffix⟩
+    obtain ⟨t, look, _, more, eq, events⟩ := (adv m a b src pre step suffix state
+      (compatibleAlong adv b ⟨pre.tail step, suffix⟩)).trace
+    refine ih (pre.tail step) post ?_
+    intro e he x kind
+    rw [eq] at he
+    rcases List.mem_append.mp he with old | new
+    · exact start e old x kind
+    · obtain ⟨strand, _, ok⟩ := events e new
+      rw [kind] at ok
+      rw [strand, ← idOf look]
+      exact ok.1
+
+/-- Every access an execution made on the way to the endpoint. -/
+theorem logged (adv : Advances c env m) (reach : Reaches c env (Machine.start c) m) :
+    Logged m m :=
+  loggedAlong adv (.refl _) reach (.refl _) (by simp [Logged, Machine.start])
 
 theorem onPath (facts : MemberFacts c env J V den T m) (adv : Advances c env m) :
     OnPath c env m := by

@@ -2,19 +2,23 @@
 //! questions they become [EFF-5, OP-11, REF-2, OP-10, HOLD-1, SHARE-2].
 //!
 //! A judgment of two sets of places keeps the sets and its rule
-//! ([`OpenPairs`]) and lists no path. The active flow takes one question for
-//! each pair of paths, so once a body is checked [`Checker::separations`]
-//! lists those pairs, and only those, in the order in which a comparison of
-//! listed paths meets them. That part serves the active flow alone and goes
-//! with it.
+//! ([`OpenPairs`]) and lists no path. Once a body is checked,
+//! [`Checker::separations`] publishes each judgment once, in its rule's
+//! terms, which the new checker answers over the places its own state gives.
+//! The active flow takes one question for each pair of paths, so the same
+//! call lists those pairs, and only those, in the order in which a
+//! comparison of listed paths meets them, each with the judgments it belongs
+//! to. That part serves the active flow alone and goes with it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::super::goal::GoalExpression;
 use super::super::model::{
-    BindingId, CheckedCallSeparation, CheckedCallSeparationPositions, CheckedHeldProtectionUse,
-    CheckedMode, CheckedReferencePreservationUse, CheckedSeparationOccasion, CheckedType,
+    BindingId, CheckedCallAccess, CheckedCallSeparation, CheckedCallSeparationPositions,
+    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
+    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 use super::super::place_graph::Side;
 use super::super::places::compare::{
@@ -26,15 +30,7 @@ use super::super::places::{
 };
 use super::references::InvalidationEvent;
 use super::{CheckStop, Checker, LocalBinding, TypeContext};
-use crate::{DeclarationId, NodePath};
-
-/// What a rendered place reads of a binding.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct NamedBinding {
-    pub(super) declaration: DeclarationId,
-    pub(super) ty: CheckedType,
-    pub(super) mode: CheckedMode,
-}
+use crate::{DeclarationId, NodePath, RuleSet, SemanticCompilerFailure};
 
 /// The bindings in scope where a place is rendered.
 pub(super) trait BindingNames {
@@ -52,11 +48,6 @@ impl BindingNames for HashMap<DeclarationId, LocalBinding> {
             })
     }
 }
-
-/// The bindings the places of one judgment name, as they stood there: a
-/// question may be asked where some of them have left scope.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(super) struct EventNames(BTreeMap<BindingId, NamedBinding>);
 
 impl BindingNames for EventNames {
     fn named(&self, binding: BindingId) -> Option<NamedBinding> {
@@ -139,11 +130,21 @@ pub(super) enum PreservationRule {
     WindowBound,
 }
 
+/// An event that may end references, where its preservations are proved.
+pub(super) struct EventSite<'p> {
+    pub(super) path: &'p NodePath,
+    pub(super) event: CheckedReferenceEvent,
+}
+
 /// What one event leaves to prove for a reference to stay valid, asked only
 /// where the reference is used.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Preservation {
     pub(super) site: NodePath,
+    pub(super) happened: CheckedReferenceEvent,
+    /// The variable that held the reference when the event reached it, which
+    /// is not the one used where the reference was copied since.
+    pub(super) holder: BindingId,
     pub(super) event: &'static str,
     pub(super) rule: PreservationRule,
     /// The written places that may end a reference, or the window.
@@ -158,6 +159,8 @@ pub(super) struct Preservation {
 /// One side of a comparison of a call's entries.
 #[derive(Clone, Debug)]
 pub(super) struct ComparedEntry {
+    /// The entry in the call's own terms.
+    pub(super) stated: CheckedCallAccess,
     pub(super) place: Places,
     pub(super) contract_indices: Vec<(CapturedValue, GoalExpression)>,
     pub(super) argument: usize,
@@ -204,10 +207,59 @@ pub(super) struct OpenPairs {
     pub(super) names: EventNames,
 }
 
+impl OpenPairs {
+    /// The judgment in its rule's terms.
+    fn judgment(&self) -> CheckedSeparation {
+        let judgment = match &self.rule {
+            OpenRule::Call {
+                exchange,
+                left,
+                rights,
+            } => CheckedSeparationJudgment::Call {
+                exchange: *exchange,
+                left: left.stated.clone(),
+                rights: rights.iter().map(|right| right.stated.clone()).collect(),
+                names: self.names.clone(),
+            },
+            OpenRule::Preserved { preservation, .. } => CheckedSeparationJudgment::Preserved {
+                event: preservation.happened.clone(),
+                holder: preservation.holder,
+                happened: preservation.event,
+                bound: match preservation.rule {
+                    PreservationRule::Prefix { include_equal, .. } => {
+                        CheckedPreservation::Prefix { include_equal }
+                    }
+                    PreservationRule::WindowBound => CheckedPreservation::WindowBound,
+                },
+            },
+            OpenRule::Held { .. } => CheckedSeparationJudgment::Held,
+            OpenRule::Atomic { .. } => CheckedSeparationJudgment::AtomicTargets,
+        };
+        CheckedSeparation {
+            site: self.site.clone(),
+            judgment,
+        }
+    }
+}
+
+/// Which positions of two entries of a call a proof can answer: under the
+/// draft's rules, where the new checker names every value the call read,
+/// each whose values were evaluated, and otherwise each whose values the
+/// active proof families name.
+const fn answerable(rules: RuleSet) -> &'static dyn Fn(CheckedCallSeparationPositions) -> bool {
+    match rules {
+        RuleSet::Draft => &CheckedCallSeparationPositions::captures_its_values,
+        RuleSet::Active => &CheckedCallSeparationPositions::names_its_values,
+    }
+}
+
 /// Whether a position of a call's entries is a question a proof can answer.
-pub(super) fn call_comparison(exchange: bool) -> (Comparison<'static>, fn(Meeting) -> bool) {
+pub(super) fn call_comparison(
+    exchange: bool,
+    rules: RuleSet,
+) -> (Comparison<'static>, fn(Meeting) -> bool) {
     let comparison = Comparison {
-        admits: &CheckedCallSeparationPositions::names_its_values,
+        admits: answerable(rules),
         ..Comparison::of(Known::CallEntry)
     };
     if exchange {
@@ -260,9 +312,14 @@ type Positions = (Vec<CheckedCallSeparationPositions>, Option<ResolvedPlace>);
 
 /// The positions a proof of a call's pair can answer, and the window one of
 /// them reads.
-fn named_positions(left: &ResolvedPlace, right: &ResolvedPlace) -> Option<Positions> {
+fn named_positions(
+    left: &ResolvedPlace,
+    right: &ResolvedPlace,
+    rules: RuleSet,
+) -> Option<Positions> {
     let (mut positions, window) = separable_by_position(left, right)?;
-    positions.retain(|position| position.names_its_values());
+    let answerable = answerable(rules);
+    positions.retain(|position| answerable(*position));
     // The window is read only by a position beside its part.
     let window = window.filter(|_| {
         positions.iter().any(|position| {
@@ -305,16 +362,36 @@ fn beside_each(
 }
 
 impl Checker<'_, '_> {
-    /// The active flow's questions for a body's open pairs, one for each pair
-    /// of paths. A preservation of one reference is asked once at each use.
+    /// A body's judgments left to a proof, each once, and the active flow's
+    /// questions for them, one for each pair of paths. A preservation of one
+    /// reference is asked once at each use: a question that repeats an
+    /// earlier one is that question, which then belongs to both judgments.
     pub(super) fn separations(
         &self,
         open: &[OpenPairs],
-    ) -> Result<Vec<CheckedCallSeparation>, CheckStop> {
+    ) -> Result<(Vec<CheckedSeparation>, Vec<CheckedCallSeparation>), CheckStop> {
         counted::records(open.len());
+        let mut judgments = Vec::<CheckedSeparation>::new();
+        let mut at_site = HashMap::<&NodePath, Vec<u32>>::new();
         let mut questions = Vec::new();
+        let mut belongs = Vec::<Vec<u32>>::new();
         let mut asked = HashMap::<(String, String), Vec<usize>>::new();
         for pairs in open {
+            let judgment = pairs.judgment();
+            let known = at_site.entry(&pairs.site).or_default();
+            let number = match known
+                .iter()
+                .find(|known| judgments.get(**known as usize) == Some(&judgment))
+            {
+                Some(known) => *known,
+                None => {
+                    let number = u32::try_from(judgments.len())
+                        .map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
+                    known.push(number);
+                    judgments.push(judgment);
+                    number
+                }
+            };
             let mut found = Vec::new();
             self.types.questions(pairs, &mut found)?;
             for question in found {
@@ -325,15 +402,24 @@ impl Checker<'_, '_> {
                             question.right_spelling.clone(),
                         ))
                         .or_default();
-                    if same.iter().any(|at| questions.get(*at) == Some(&question)) {
+                    if let Some(at) = same.iter().find(|at| questions.get(**at) == Some(&question)) {
+                        if let Some(belongs) = belongs.get_mut(*at)
+                            && !belongs.contains(&number)
+                        {
+                            belongs.push(number);
+                        }
                         continue;
                     }
                     same.push(questions.len());
                 }
                 questions.push(question);
+                belongs.push(vec![number]);
             }
         }
-        Ok(questions)
+        for (question, belongs) in questions.iter_mut().zip(belongs) {
+            question.judgments = belongs;
+        }
+        Ok((judgments, questions))
     }
 }
 
@@ -355,6 +441,7 @@ impl TypeContext<'_> {
                 left_spelling: left,
                 right_spelling: right,
                 one_argument: false,
+                judgments: Vec::new(),
             }
         };
         let spelled = |place: &ResolvedPlace| self.render_resolved_place(place, &pairs.names);
@@ -364,7 +451,8 @@ impl TypeContext<'_> {
                 left,
                 rights,
             } => {
-                let (comparison, met) = call_comparison(*exchange);
+                let rules = self.declarations.rule_set();
+                let (comparison, met) = call_comparison(*exchange, rules);
                 let open = |meeting: Meeting| met(meeting) && meeting.admitted();
                 let found = rights.iter().map(|right| {
                     left.place.pairs(
@@ -378,7 +466,7 @@ impl TypeContext<'_> {
                 });
                 for (at, one, other) in beside_each(found, Side::Left) {
                     let (mut one, mut other) = (one.path.place.clone(), other.path.place.clone());
-                    let Some(positions) = named_positions(&one, &other) else {
+                    let Some(positions) = named_positions(&one, &other, rules) else {
                         continue;
                     };
                     // [OWN-7] positions below different range frames are

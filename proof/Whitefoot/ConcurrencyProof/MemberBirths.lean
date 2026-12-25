@@ -483,7 +483,7 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept
   pending := fun h hs ok hid _ _ _ _ _ => h.pending (by rw [hid]; exact present hs) ok
   row := fun h _ => h.same (by rw [(claims _ _).1, index_emit] <;> rfl)
   set := fun h hs hid _ _ _ _ _ => h.set (by rw [hid]; exact present hs)
-  emit := fun h _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same (by rfl)
   drop := fun h _ => h.same (by rfl)
   write := fun h ok => h.same (write_index ok)
@@ -516,7 +516,7 @@ private theorem source {src : StepSource} (h : Bounded m) (ok : stepAt c env m s
   StepWalk.source (walk c env src.concerns) (hostWalk src.concerns) (Kept.refl h) ok
 
 /-- The host's production adds no key. -/
-private theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = some n) :
+theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = some n) :
     n.members = m.members := by
   simp only [stepAt] at ok
   split at ok
@@ -532,7 +532,7 @@ private theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = som
   · cases ok
 
 /-- The host's termination adds no key. -/
-private theorem terminate_members (ok : stepAt c env m .terminate = some n) :
+theorem terminate_members (ok : stepAt c env m .terminate = some n) :
     n.members = m.members := by
   simp only [stepAt] at ok
   split at ok
@@ -749,5 +749,19 @@ theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Ma
   obtain ⟨_, st, lookup, _, _, pending, _, member, _, _, frame⟩ :=
     (source bound e).added y k mem new taken
   exact ⟨st, lookup, member, pending, frame⟩
+
+open Birth in
+/-- A taken member that a step of a reachable machine adds had no strand
+before it. -/
+theorem Birth.bornAbsent {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    m.strand? y = none := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  exact absent ((source bound e).added y k mem new taken).1
 
 end Kernel

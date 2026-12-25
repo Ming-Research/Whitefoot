@@ -15,6 +15,8 @@ of the invariant, the shape of what a holder selects among them
 
 namespace Kernel
 
+variable {kw : KeyWidths}
+
 /-- The bindings an event writes a reference to: the reference variables it
 binds and an atomic statement's binding, which its begin binds to the
 object's state [SHARE-2]. -/
@@ -201,7 +203,8 @@ end
 section
 variable {Ty : Type}
 
-private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
+/-- A row's access and the static access at its index match. -/
+theorem accessesMatch_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dest : List Place} (pre : List Access) (a : Access) (post : List Access) :
     ∀ (before : Nat → Option Store) (ss : List (SAccess Ty)),
       accessesMatch tc val entry before act dest (pre ++ a :: post) ss = true →
@@ -227,7 +230,7 @@ private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} 
 /-- The access a step makes after the records `acc ++ pre` is at the written
 place of the static access at its index (`accessHeld`), in the store before
 it, given the walk of the held accesses from the records `acc` on. -/
-private theorem held_at [DecidableEq Ty] {rt : Store → Root → Option Ty} {c : Ctx Ty} {val : Valuation} {entry : Store}
+theorem accessesHeld_at [DecidableEq Ty] {rt : Store → Root → Option Ty} {c : Ctx Ty} {val : Valuation} {entry : Store}
     {before : Nat → Option Store} {act : ActId}
     {a : Access} {v : Option Held} {post : List RowEvent} {sa : SAccess Ty} (pre : List RowEvent) :
     ∀ (acc : List RowEvent) (ss : List (SAccess Ty)),
@@ -280,11 +283,11 @@ private theorem in_event_or_rest {α : Type} (xs ys : List α) (i : Nat) (x : α
       · exact .inr ⟨j, hj, by simp only [List.length_cons]; omega⟩
 
 private theorem event_at [DecidableEq Ty] (c : Ctx Ty) (es : List (Ev Ty)) (k : Nat) (st : AState Ty)
-    (i : Nat) (sa : SAccess Ty) (h : (nodeAccessesFrom c k st es)[i]? = some sa) :
+    (i : Nat) (sa : SAccess Ty) (h : (nodeAccessesFrom kw c k st es)[i]? = some sa) :
     ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (left right : List (SAccess Ty)),
       es = pre ++ e :: post ∧
-      evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) st) (k + pre.length) e = left ++ sa :: right ∧
-      i = (nodeAccessesFrom c k st pre).length + left.length := by
+      evAccesses kw c (pre.foldl (fun s ev => (evStep c s ev).1) st) (k + pre.length) e = left ++ sa :: right ∧
+      i = (nodeAccessesFrom kw c k st pre).length + left.length := by
   induction es generalizing k st i with
   | nil => simp [nodeAccessesFrom] at h
   | cons e es ih =>
@@ -502,8 +505,8 @@ theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
           cases hh : (f :: fs)[tag]? with
           | none => simp [he, hv, hh] at body
           | some ts =>
-            simp only [he, hv, hh] at body ⊢
-            exact pm _ body
+            simp only [he, hv, hh, Bool.and_eq_true] at body ⊢
+            exact ⟨body.1, pm _ body.2⟩
       | some e =>
         have sl := sub_pathsUnder hps Layout.slots
         cases hk : tc.keyed t with
@@ -544,6 +547,76 @@ theorem holdsFit_get {s : Store} {t : Ty} {q : Place} {L : List Place}
   · rename_i v hv
     exact ⟨v, hv, h⟩
   · contradiction
+
+/-- Whether a place's value fits reads the store only at the place. -/
+theorem holdsFitExcept_same {u s : Store} {t : Ty} {q : Place} {holes : List Place}
+    (same : u.get? q = s.get? q) : holdsFitExcept tc u t q holes = holdsFitExcept tc s t q holes := by
+  unfold holdsFitExcept
+  rw [same]
+
+/-- Whether a selection fits reads the store only at the places it selects. -/
+theorem selFitsExcept_same {u s : Store} {t : Ty} {holes : List Place} {sel : Sel}
+    (same : ∀ q ∈ sel.places, u.get? q = s.get? q) :
+    selFitsExcept tc u holes t (some sel) = selFitsExcept tc s holes t (some sel) := by
+  cases sel with
+  | one q =>
+    simp only [selFitsExcept]
+    exact holdsFitExcept_same (same q (by simp [Sel.places]))
+  | elems b es =>
+    simp only [selFitsExcept]
+    cases hr : tc.rangeElem? t with
+    | none => rfl
+    | some e =>
+      have each : ∀ q ∈ es, holdsFitExcept tc u e q holes = holdsFitExcept tc s e q holes :=
+        fun q hq => holdsFitExcept_same (same q hq)
+      rw [Bool.eq_iff_iff]
+      simp only [List.all_eq_true]
+      exact ⟨fun h q hq => by rw [← each q hq]; exact h q hq,
+        fun h q hq => by rw [each q hq]; exact h q hq⟩
+
+/-- Whether a held selection's key roots are live reads the store only at
+those keys. -/
+theorem selectorRootsLive_same {u s : Store} {held : Held}
+    (same : ∀ q ∈ held.selectors, u.get? q = s.get? q) :
+    selectorRootsLive u held = selectorRootsLive s held := by
+  unfold selectorRootsLive
+  rw [Bool.eq_iff_iff]
+  simp only [List.all_eq_true]
+  exact ⟨fun h q hq => by rw [← same q hq]; exact h q hq,
+    fun h q hq => by rw [same q hq]; exact h q hq⟩
+
+/-- The fit of what a binding holds reads only the values at the places it
+selects and at the key sets it depends on. -/
+theorem heldFits_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {held : Held}
+    (same : ∀ sel, held.sel? = some sel → ∀ q ∈ sel.places, u.get? q = s.get? q)
+    (sameKeys : ∀ q ∈ held.selectors, u.get? q = s.get? q) :
+    heldFits tc u holes b x held = heldFits tc s holes b x held := by
+  have fit : ∀ t, selFitsExcept tc u holes t held.sel? = selFitsExcept tc s holes t held.sel? := by
+    intro t
+    cases hs : held.sel? with
+    | none => rfl
+    | some sel => exact selFitsExcept_same (same sel hs)
+  unfold heldFits
+  cases hd : b.decl? x with
+  | none => rfl
+  | some p =>
+    rcases p with ⟨t, m⟩
+    cases m
+    · rfl
+    · show (selFitsExcept tc u holes t held.sel? && selectorRootsLive u held) =
+        (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
+      rw [fit t, selectorRootsLive_same sameKeys]
+
+/-- `heldFits_same` at a captured selection. -/
+theorem heldFits_capture_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {sel : Sel}
+    {ks : List Place} (same : ∀ q ∈ sel.places, u.get? q = s.get? q)
+    (sameKeys : ∀ q ∈ ks, u.get? q = s.get? q) :
+    heldFits tc u holes b x (sel.capture ks) = heldFits tc s holes b x (sel.capture ks) := by
+  have hs : (sel.capture ks).sel? = some sel := by cases sel <;> rfl
+  have hk : (sel.capture ks).selectors = ks := by cases sel <;> rfl
+  refine heldFits_same (fun other h => ?_) (by rw [hk]; exact sameKeys)
+  obtain rfl := Option.some.inj (hs.symm.trans h)
+  exact same
 
 /-- A held place's fit holds with more holes. -/
 theorem holdsFit_mono {s : Store} {t : Ty} {q : Place} {L L' : List Place} (hL : ∀ d ∈ L, d ∈ L')
@@ -615,10 +688,10 @@ theorem captureFold_positions (c : Ctx Ty) (val : Valuation) (act : ActId)
     (before : Nat → Option Store) (s : CaptureState Ty) (pre : List (Ev Ty)) :
     let a := pre.foldl (captureEvent c val act before) s
     a.index = s.index + pre.length ∧
-    a.accesses = s.accesses + (nodeAccessesFrom c s.index s.input pre).length ∧
+    a.accesses = s.accesses + (nodeAccessesFrom (keyWidths val) c s.index s.input pre).length ∧
     a.input = pre.foldl (fun st e => (evStep c st e).1) s.input ∧
-    ∀ tail, nodeAccessesFrom c s.index s.input (pre ++ tail) =
-      nodeAccessesFrom c s.index s.input pre ++ nodeAccessesFrom c a.index a.input tail := by
+    ∀ tail, nodeAccessesFrom (keyWidths val) c s.index s.input (pre ++ tail) =
+      nodeAccessesFrom (keyWidths val) c s.index s.input pre ++ nodeAccessesFrom (keyWidths val) c a.index a.input tail := by
   induction pre generalizing s with
   | nil => simp [nodeAccessesFrom]
   | cons e pre ih =>
@@ -631,7 +704,7 @@ theorem captureFold_positions (c : Ctx Ty) (val : Valuation) (act : ActId)
     · exact Nat.add_assoc _ _ _
     · intro tail
       rw [List.append_assoc]
-      exact congrArg (fun xs => evAccesses c s.input s.index e ++ xs) (ha tail)
+      exact congrArg (fun xs => evAccesses (keyWidths val) c s.input s.index e ++ xs) (ha tail)
 
 end
 
@@ -679,7 +752,7 @@ theorem RowRun.entry_state (d : RowRun C P Ty) {q : Place} {o : ObjId}
     (mem : q ∈ rowHoles d.m.store d.b d.f.act []) (root : q.root = .state o) :
     (d.b.stateApart d.f.act d.m.store o = true ∧ d.b.stateApart d.f.act d.store o = true) ∧
     d.node.beginsAtomic = false ∧
-    ∀ sa ∈ nodeAccesses d.context d.input d.node.evs, ∀ l ∈ sa.locs, ∀ x, l.root ≠ .state x := by
+    ∀ sa ∈ nodeAccesses d.widths d.context d.input d.node.evs, ∀ l ∈ sa.locs, ∀ x, l.root ≠ .state x := by
   simp only [rowHoles, List.nil_append, List.mem_flatMap] at mem
   obtain ⟨⟨x, t, mode⟩, param, target⟩ := mem
   change q ∈ (if mode == .ref && d.b.inRow x then
@@ -709,15 +782,15 @@ theorem RowRun.stepChecks (d : RowRun C P Ty) :
 
 theorem RowRun.capturePositions (d : RowRun C P Ty) (pre : List (Ev Ty)) :
     let a := d.captures pre
-    a.index = pre.length ∧ a.accesses = (nodeAccesses d.context d.input pre).length ∧
+    a.index = pre.length ∧ a.accesses = (nodeAccesses d.widths d.context d.input pre).length ∧
     a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
-    ∀ tail, nodeAccesses d.context d.input (pre ++ tail) =
-      nodeAccesses d.context d.input pre ++ nodeAccessesFrom d.context a.index a.input tail := by
+    ∀ tail, nodeAccesses d.widths d.context d.input (pre ++ tail) =
+      nodeAccesses d.widths d.context d.input pre ++ nodeAccessesFrom d.widths d.context a.index a.input tail := by
   simpa only [Nat.zero_add, RowRun.captures, capturesThrough, nodeAccesses] using
     captureFold_positions d.context (d.R.val d.m d.f) d.f.act d.snapshot ⟨d.input, 0, 0, []⟩ pre
 
 theorem RowRun.access_count (d : RowRun C P Ty) :
-    (RowEvent.accesses d.events).length = (nodeAccesses d.context d.input d.node.evs).length := by
+    (RowEvent.accesses d.events).length = (nodeAccesses d.widths d.context d.input d.node.evs).length := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   exact accessesMatch_length acts.1.2
@@ -778,9 +851,9 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
     rw [he, hadd]
     simp only [List.append_assoc, List.cons_append]
   rw [hacc] at hm
-  obtain ⟨sa, hi, hs⟩ := access_at _ _ _ _ _ hm
+  obtain ⟨sa, hi, hs⟩ := accessesMatch_at _ _ _ _ _ hm
   rw [hrecs] at hheld
-  have hh := held_at x.prior [] _ hheld hi
+  have hh := accessesHeld_at x.prior [] _ hheld hi
   rw [List.nil_append] at hh
   have hb := x.path.storeBefore
   rw [hb, Option.any_some] at hs hh

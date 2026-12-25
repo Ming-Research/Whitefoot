@@ -1,4 +1,4 @@
-import Whitefoot.ModuleInputs
+import Whitefoot.ExpansionLimit
 import Whitefoot.TypeProof.EntryChecks
 
 /-! # Chapter 6 on a module's own records and reachable interfaces
@@ -49,7 +49,13 @@ theorem sameReports (pr : Modules.Params) (l3 : L3Params)
     (p q : Modules.Program) (m : ModId) (same : read p m = read q m) :
     j.judge p m = j.judge q m := by
   simp only [chapter6Judgments, List.mem_cons, List.not_mem_nil, or_false] at hj
-  rcases hj with rfl | rfl | rfl <;> simp only [judgment, same]
+  rcases hj with rfl | rfl | rfl | rfl
+  · simp only [judgment, same]
+  · simp only [judgment, same]
+  · simp only [judgment, same]
+  · simp only [ExpansionLimit.judgment, ExpansionLimit.reports, ExpansionLimit.siteOf,
+      ExpansionLimit.readsRefusal, ExpansionLimit.moduleRefusal, ExpansionLimit.interfaceRefusal,
+      ExpansionLimit.wholeRefusal, ExpansionLimit.moduleTemplates, ExpansionLimit.ownTemplates, same]
 
 theorem readsOnly_of (determined : ModuleInputDetermined) (pr : Modules.Params) (l3 : L3Params) :
     ∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly closureScope j := by
@@ -165,6 +171,7 @@ structure LocalChecks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program
   prefixes : Modules.mod10StdPrefix p m = []
   inventory : type6Inventory pr l3 (read p m).program m = []
   clean : Clean ((read p m).checks pr l3)
+  expansion : ExpansionLimit.reports pr l3 p m = []
 
 /-- Selection and the checks on every supplier are available together.
 In particular a binding in another interface has its own FN-3 check. -/
@@ -197,9 +204,11 @@ theorem checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
   have inv := six _ List.mem_cons_self
   have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  have limit := six (ExpansionLimit.judgment pr l3) (by simp [chapter6Judgments])
+  simp only [ExpansionLimit.judgment] at limit
   let i := read p m
   have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) i.nominals i.order) res sem
-  exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged⟩
+  exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged, limit⟩
 
 /-! ## The readers of one module
 

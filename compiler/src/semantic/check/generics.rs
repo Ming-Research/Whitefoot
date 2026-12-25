@@ -2,8 +2,15 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::{HashMap, HashSet};
 
+mod expansion_limit;
 mod finiteness;
 mod operands;
+mod written_uses;
+
+#[cfg(test)]
+pub(in crate::semantic::check) use expansion_limit::count_instance;
+#[cfg(test)]
+pub(crate) use expansion_limit::take_expansion_work;
 
 use crate::syntax::NodeId;
 use crate::{
@@ -1348,6 +1355,7 @@ impl<'unit> Checker<'_, 'unit> {
                     });
             }
         }
+        self.form_generic_invariants(check_context)?;
         self.install_call_requirements(check_context, &mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
         let callees = self.types.entailment_callees(&phase_a)?;

@@ -5,7 +5,7 @@
 
 use super::super::super::model::CheckedType;
 use super::super::number::Num;
-use super::{Linear, Read, Relation, Step, Sum, Written, compare};
+use super::{Linear, Read, Relation, Shared, Step, Sum, Written, compare};
 
 /// The most parts one value equality lists: an equality of more has more
 /// atoms than a problem holds [DER-2].
@@ -118,7 +118,7 @@ impl Expansion<'_> {
             Parts::Array(length, element) => {
                 for index in 0..length {
                     let before = self.parts.len();
-                    let step = Step::Index(Linear::constant(i128::from(index)));
+                    let step = Step::Index(Shared::new(Linear::constant(i128::from(index))));
                     self.expand(&below(left, &step), &below(right, &step), element, guards)?;
                     // Every element has the parts of the first, so an
                     // element with none leaves the whole array with none.

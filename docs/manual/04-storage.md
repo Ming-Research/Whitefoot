@@ -92,7 +92,7 @@ fn get(b: &[i32], i: u64) -> result: i32 reads(b) {
 
 ## 计数循环的上界不能超过长度
 
-计数循环的变量取遍区间里每个值，每个值都要是合法下标。
+计数循环的变量取遍区间里每个值，每个值都要是合法下标。循环体永远走不到下一次迭代时也一样：变量不会因此被当成第一个值，只对第一个值证得出的下标会被拒。改法是要求 `count` 不超过长度，或者用 `if k < data^.len` 围住读取。
 
 能过：
 
@@ -117,6 +117,46 @@ fn scan(data: Array<u8, 8>) -> result: u8 pure {
     set total = total +wrap byte;
   }
   return total;
+}
+```
+
+能过：循环体停在死循环里，`count` 不超过长度。
+
+```whitefoot
+fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {
+  requires count <= data^.len;
+} {
+  for (k in 0_u64..count) {
+    let v = data^[k];
+    loop @spin {
+      let idle = v;
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：只知道至少有一个元素，`k` 却可以是区间里任何一个值。
+
+```whitefoot reject OP-4
+fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {
+  requires 1_u64 <= data^.len;
+} {
+  for (k in 0_u64..count) {
+    let v = data^[k];
+    loop @spin {
+      let idle = v;
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
 }
 ```
 

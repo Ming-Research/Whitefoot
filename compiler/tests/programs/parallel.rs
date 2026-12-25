@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 use super::support::{
     build_program, build_program_from_fragments, build_program_with_guard_counters, compile_program,
     compile_program_with_overlap, compile_program_without_overlap, fixture_directory,
+    program_permission_ledger, read_program,
 };
 use crate::support::run_command;
 use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
@@ -621,6 +622,37 @@ fn contexts_take_turns_appending_to_one_parked_file() {
     }
 }
 
+/// [EFF-2, PAR-1] a function forms a reference below one parameter's `Box`,
+/// replaces the whole owner through another parameter for the same place, and
+/// passes the reference on, in ordinary calls and in calls handed to other
+/// workers, to a callee that reads nothing through it. Reading a pointer to
+/// form that reference would read storage the replacement freed, which a run
+/// built for a sanitizer reports.
+#[test]
+fn a_reference_nothing_reads_through_is_formed_without_reading_freed_storage() {
+    let name = "unused_reference_handed_out.wf";
+    let plain = build_program(&compile_program(name));
+    let parallel = build_program(&compile_program_with_overlap(name));
+    for (program, workers) in [(&plain, None), (&parallel, Some("4"))] {
+        let output = program.run_with_settings(workers, &[]);
+        assert_eq!(output.status.code(), Some(0), "{workers:?}: {output:?}");
+    }
+}
+
+/// [EFF-2, PAR-1] the same for a reference that a self tail call, a branch, a
+/// loop, a loop in a loop and a guarded call pass on, each after the owner it
+/// was formed below is replaced through another parameter.
+#[test]
+fn an_unused_reference_is_passed_on_by_every_route_without_reading_freed_storage() {
+    let name = "unused_reference_routes.wf";
+    let plain = build_program(&compile_program(name));
+    let parallel = build_program(&compile_program_with_overlap(name));
+    for (program, workers) in [(&plain, None), (&parallel, Some("4"))] {
+        let output = program.run_with_settings(workers, &[]);
+        assert_eq!(output.status.code(), Some(0), "{workers:?}: {output:?}");
+    }
+}
+
 /// Runs one program on one driver and on four, `rounds` times each, and
 /// requires status 0, which each program gives only when every count it
 /// checks is the one every order of its atomic statements gives.
@@ -1093,6 +1125,18 @@ fn a_loop_that_selects_a_held_maps_entries_to_write_runs_in_place() {
     assert_eq!(split, [("fill", false), ("fill_beside", false)]);
 }
 
+/// [PAR-2, SHARE-2] a loop that selects a held map's entries by a key set of
+/// its round's own element of a window is split where no round writes a set,
+/// and runs in place where each writes its own.
+#[test]
+fn loops_over_a_window_of_key_sets_give_the_sequential_result() {
+    let parallel = compile_program_with_overlap("key_set_window_loops.wf");
+    let failed = failed_forms("key_set_window_loops.wf", &parallel, 3);
+    let split = split_loops(&parallel, ["own_set", "last_set", "read_own_set"]);
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(split, [("own_set", false), ("last_set", false), ("read_own_set", true)]);
+}
+
 /// Whether the function `name` of `module` takes a lock before its split
 /// loop.
 fn locks_before_split(module: &str, name: &str) -> bool {
@@ -1160,4 +1204,58 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
         [("beside_alias", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
     );
     assert_eq!(split, [("looked_up_in_rounds", true)]);
+}
+
+/// Another context closes one object and then a second, and in order the
+/// second object's handle in `name` ends first, so the context never receives
+/// the first object's state alone, status 1. The members that end the two
+/// handles touch nothing else in common, so the ledger denies them for the
+/// handle, and running them overlapped would give that status. Status 0 says
+/// that both handles ended after the context closed its own, and 3, which a
+/// loaded machine can give, that both ended before.
+///
+/// `statement` is the text that begins the one line where those members
+/// stand, and `denied` how the ledger names them there: the program holds
+/// other members denied for a handle.
+fn handles_end_in_order(name: &str, statement: &str, denied: &str) {
+    let source = String::from_utf8(read_program(name)).expect("the program is text");
+    let lines = (1..)
+        .zip(source.lines())
+        .filter(|(_, text)| text.trim_start().starts_with(statement))
+        .map(|(line, _)| line)
+        .collect::<Vec<u32>>();
+    let [line] = lines[..] else {
+        panic!("{statement} begins {lines:?}");
+    };
+    let site = format!("{name}:{line}  {denied}");
+    let ledger = program_permission_ledger(name);
+    assert!(
+        ledger
+            .iter()
+            .any(|entry| entry.contains(&site) && entry.contains("whose type holds a shared handle")),
+        "{site}: {ledger:#?}"
+    );
+    let program = build_program(&compile_program_with_overlap(name));
+    let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
+    assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
+}
+
+/// [PAR-1, SHARE-1]
+#[test]
+fn statements_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order(
+        "parallel/handle_ends_in_two_calls.wf",
+        "let long = end_after(",
+        "pair(end_after, end_after)",
+    );
+}
+
+/// [PAR-2, SHARE-1]
+#[test]
+fn iterations_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order(
+        "parallel/handle_ends_in_iterations.wf",
+        "for (i in 0_u64..1024_u64) {",
+        "loop  denied",
+    );
 }

@@ -1024,8 +1024,9 @@ private theorem Inv.commit_ok {eff : List Effect} (h : Inv m) : Inv (commit m ef
 private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (hseq : R.prog.sequential = true) (wf : ReachableWellFormed) (hr : RowsKeepHandles R)
     (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x) (prem : R.premises m) : Inv m := by
-  obtain ⟨real, proves, path, _, _, consts⟩ := prem
-  refine reaches_invariant Inv ?_ ?_ path
+  have reach := Realized.reached_of_premises prem
+  obtain ⟨real, proves, _, _, _, consts, _⟩ := prem
+  refine reach.invariant Inv ?_ ?_
   · let st : Strand P := {id := [], frames := [{point := Code.entry R.code, act := ([], 0), origin := []}]}
     have hc : Clean st := ⟨rfl, rfl, rfl, rfl, rfl⟩
     refine Or.inl ⟨st, rfl, hc, rfl, ⟨st, rfl, hc⟩, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_⟩
@@ -1037,7 +1038,8 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
          intro o ho
          simp [Held.handleList, Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem hx)] at ho)
       | simp [Machine.start, Machine.obj?, st, Unreceived, Below]
-  · intro x y src pathx inv step
+  · intro x y src here _ inv step
+    have pathx := here.2.2.1
     cases src
     case host s =>
       obtain ⟨t, ht, mode, _⟩ := reached_shape hseq real pathx
@@ -1080,7 +1082,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         | nil => simp [rowStep, hf] at hs
         | cons f fs =>
           have premx : R.premises x := ⟨real, proves, pathx,
-            (ReleaseTrace.of_reaches (R := R) wf real pathx).1, h.no_race, consts⟩
+            (ReleaseTrace.of_reaches (R := R) wf real pathx).1, h.no_race, consts, here.2.2.2.2⟩
           rw [hp, hf] at h
           exact row hseq hr owners premx hc hp hf ⟨pathx, hend, hst, hp, hc.mode, fs, hf⟩ h hs
     · simp [hend] at finished

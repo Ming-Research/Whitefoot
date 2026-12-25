@@ -92,7 +92,7 @@ the physical types of their declarations in that store. -/
 private theorem RowContext.qualifiedAfter (d : RowContext C P Ty) :
     ∀ y ∈ d.output.holders, y.invalid = none →
       ∀ v, d.store.root? (.binding d.f.act y.name) = some v →
-        v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y.name = true := by
+        v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y = true := by
   obtain ⟨G, shared⟩ := d.shares
   have witnesses := RowShares.rowBoundaryWitnesses C P Ty d G shared
   have cut := d.finalBoundary
@@ -204,7 +204,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
     (decl : b.decl? name = some (t, .own)) (point : R.nodeOf f.point = some (fn, j))
     (qualified : R.tc.primitive t = true → ∀ y ∈ o.holders, y.invalid = none →
       ∀ v, store.root? (.binding f.act y.name) = some v →
-        v.qualified R.tc store (R.rootTy st.frames store) b y.name = true)
+        v.qualified R.tc store (R.rootTy st.frames store) b y = true)
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true)
     (bound : m'.store = bindArgs store fresh args) (hlt : f.act.2 < fresh.2) :
@@ -290,7 +290,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
       node.evs store f.act (.call entry args dests resume) = true)
     (qualified : ∀ y ∈ o.holders, y.invalid = none → ∀ v, store.root? (.binding f.act y.name) = some v →
-      v.qualified R.tc store (R.rootTy st.frames store) b y.name = true)
+      v.qualified R.tc store (R.rootTy st.frames store) b y = true)
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true) :
     let row := m.afterRow st.id store evs
@@ -311,7 +311,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
   · intro d hd
     obtain ⟨y, t, _, rfl, decl, result⟩ := site d hd
     refine ⟨fa, 0, cb, t, hen, hcb, result, ?_⟩
-    simp [pendingPosition, slotFilled, typedAt, typeUnder, Place.binding, Realized.rootTy,
+    simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, Realized.rootTy,
       stackRootTy, hk, hb, decl, ov_covers_refl]
 
 /-- The saved position is checked in the calling store. Binding
@@ -449,7 +449,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
       (fun y _ _ => hr y)
   have passed : PassedReady ctx (.call fa actuals ws name false) before G :=
     ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTarget row dests hole out
+      (fun E hole out => ctx.entryTarget dests hole out
         (RowContext.callTypesKept (d := ctx) he hc cut) (same E.root (outside_root out)))
       (fun H hH out => by rw [dests H hH] at out; cases out)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
@@ -535,7 +535,8 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     ctx.updateNotConstant all he cut good shared ok pend sel matched root
   have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
     rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
-    · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩, slotB⟩
+    · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,
+        Bool.and_eq_true_iff.mpr ⟨slotB, CallFill.last_of_get read.read⟩⟩
     · exact posT
   have sameT : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = mid.root? r :=
     fun r hr => call.writtenRoot (d := ctx) he hc snapshot r (fun y _ _ => hr y)
@@ -544,7 +545,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ctx.reached.1.2.1).2).1
   have passed : PassedReady ctx (.update p fa actuals ws) before G := by
     refine ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTargetUpdate row (RowContext.callTypesKept (d := ctx) he hc cut) pend read sameT
+      (fun E hole out => ctx.entryTargetUpdate (RowContext.callTypesKept (d := ctx) he hc cut) pend read sameT
         fit posT posB nc written hole out) ?_
     intro H hH out
     rw [pend, List.mem_singleton] at hH

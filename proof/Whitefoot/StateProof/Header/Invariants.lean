@@ -597,7 +597,7 @@ theorem batch_derived {derives : State σ → Obligation → Bool} {h : HeaderIn
     dsimp only at hr
     intro s hs o ho
     have h1 : (rejectAt (stateDerivation σ derives) s h.name h.batch).map Sum.inr =
-        (none : Option (Failure ⊕ Rejection6)) := RelSubst.findSome_none hr s hs
+        (none : Option (Failure ⊕ Rejection6)) := List.findSome?_eq_none_iff.1 hr s hs
     have h2 := Option.map_eq_none_iff.1 h1
     unfold rejectAt at h2
     have h3 : firstUnderived (stateDerivation σ derives) s h.batch = none := Option.map_eq_none_iff.1 h2

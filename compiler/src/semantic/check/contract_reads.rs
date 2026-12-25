@@ -4,12 +4,15 @@
 
 use super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
-use crate::semantic::{RelationPlace, SemanticUnsupported};
+use crate::semantic::{RelationPlace, SemanticUnsupported, UnsupportedSemanticFeature};
+use crate::semantic::kernel::invariant::limit::CarriedSet;
+use crate::semantic::kernel::invariant::{Subject, carried_reads, positions};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::{Linear, Read, Root, Selected, Step};
+use crate::semantic::kernel::relation::{Linear, Read, Root, Selected, Step, Version};
 use crate::semantic::kernel::sources::contracts::read_reads;
+use crate::semantic::kernel::state::Types;
 use crate::semantic::kernel::state::facts::relation_keys;
-use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, MovedClause};
+use crate::semantic::model::{CheckedCallOffset, CheckedCallStep, CheckedEffectStep, CheckedMeasure, MovedClause};
 use crate::semantic::places::{CaptureId, CapturedTerm, CapturedValue, PlaceStep};
 use crate::semantic::range_facts::{
     CheckedRangeClause, CheckedRangePlace, CheckedRangeProjection, CheckedRangeRoot,
@@ -20,8 +23,8 @@ use crate::semantic::range_facts::{
 pub(super) struct ContractReadPath {
     pub(super) root: DeclarationId,
     pub(super) steps: Vec<ContractReadStep>,
-    /// The active formation's stop of a clause only the new one forms, where
-    /// the read selects below `steps` at a position these steps cannot state:
+    /// The stop of a clause only the new formation forms, where the read
+    /// selects below `steps` at a position these steps cannot state:
     /// it is separated from a written place by its root or a field above that
     /// position, and otherwise the call returns this stop.
     pub(super) stop: Option<SemanticUnsupported>,
@@ -51,10 +54,15 @@ impl Checker<'_, '_> {
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
         let mut cursor = 0;
+        let mut nominals = self.types.nominals.len();
         while cursor < self.types.view.functions.len() {
             let id = self.types.view.functions[cursor];
             let signature = self.types.signatures[id.0 as usize].clone();
-            let reads = self.contract_read_footprint(check_context, &signature)?;
+            if self.types.nominals.len() != nominals {
+                nominals = self.types.nominals.len();
+                self.form_generic_invariants(check_context)?;
+            }
+            let reads = self.contract_reads_apart(check_context, &signature)?;
             self.types.signatures[id.0 as usize].contract_reads = Some(reads);
             cursor += 1;
         }
@@ -69,6 +77,17 @@ impl Checker<'_, '_> {
         if let Some(reads) = &signature.contract_reads {
             return Ok(reads.clone());
         }
+        // The signature was formed after the unit's inventory, and so may an
+        // instance of a generic struct one of its parameters holds.
+        self.form_generic_invariants(check_context)?;
+        self.contract_reads_apart(check_context, signature)
+    }
+
+    fn contract_reads_apart(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        signature: &FunctionSignature,
+    ) -> Result<Vec<ContractReadPath>, CheckStop> {
         // Contract formation owns ordinary body scratch (captures, anchors,
         // range clauses). Give it a separate frame, restoring the caller's
         // scratch on every result, including a source or capability failure.
@@ -234,7 +253,93 @@ impl Checker<'_, '_> {
                 &mut reads,
             );
         }
+        self.collect_carried(signature, &mut reads)?;
         Ok(reads)
+    }
+
+    /// [INV-2, REL-3] under the draft's rules, the reads of each invariant the
+    /// callee's reference parameters take that the active TYPE-11 clauses do
+    /// not state: one a part of the referent or an element of the run carries,
+    /// and one the active formation has no form of. A parameter the callee
+    /// writes promises them again at the exit.
+    fn collect_carried(
+        &self,
+        signature: &FunctionSignature,
+        reads: &mut Vec<ContractReadPath>,
+    ) -> Result<(), CheckStop> {
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            return Ok(());
+        }
+        let promises = !self.supplied_definition(signature)?;
+        let types = Types {
+            nominals: &self.types.nominals,
+            elements: &self.types.elements,
+            derived_consts: &self.types.derived_consts,
+            constants: &self.types.checked_constants,
+        };
+        let taken = positions::taken(signature.parameters.iter().map(|parameter| (parameter.mode, parameter.ty)));
+        for (taken, parameter) in taken.zip(&signature.parameters) {
+            if !taken.referent() {
+                continue;
+            }
+            let set = self
+                .types
+                .contracts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .carried(taken.owner, types);
+            // A type over the limit is refused at this position [INV-2].
+            let CarriedSet::Within(set) = &*set else {
+                continue;
+            };
+            let subject = Subject {
+                root: Root::Parameter(taken.ordinal),
+                version: Version::AtPoint,
+                referent: true,
+            };
+            let referent = match taken.owner {
+                positions::Owner::Value(ty) => Selected::Value(ty),
+                positions::Owner::Run(element) => Selected::Run(element),
+            };
+            let exit = promises && super::ensures::parameter_has_exit_state(signature, parameter);
+            for carried in set {
+                let node = &carried.invariant.node;
+                if carried.path.is_empty()
+                    && self.types.type_invariants.get(&carried.declaring).is_some_and(|formed| {
+                        carried.invariant.range || formed.iter().any(|invariant| invariant.clause == *node)
+                    })
+                {
+                    continue;
+                }
+                let mut formed = Vec::new();
+                for read in carried_reads(carried, &subject) {
+                    read_reads(&read, &mut formed);
+                }
+                for state in [ClauseState::Entry, ClauseState::Exit] {
+                    if matches!(state, ClauseState::Exit) && !exit {
+                        continue;
+                    }
+                    for read in &formed {
+                        let (Root::Parameter(ordinal), [Step::Referent, steps @ ..]) =
+                            (&read.root, read.steps.as_slice())
+                        else {
+                            continue;
+                        };
+                        let stated = self.stated_steps(signature, state, referent, steps)?;
+                        let stop = if stated.whole || stated.widened {
+                            None
+                        } else {
+                            Some(SemanticUnsupported {
+                                feature: UnsupportedSemanticFeature::UnresolvedPlace,
+                                node: self.types.declarations.node_location(node)?,
+                            })
+                        };
+                        add_stopped_read(signature, *ordinal, stated.steps, stop, reads);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The reads of a clause only the new formation formed: each its relation
@@ -303,6 +408,7 @@ impl Checker<'_, '_> {
             steps: Vec::new(),
             selected: None,
             whole: false,
+            widened: false,
         };
         for step in steps {
             let (step, next) = match (step, selected) {
@@ -365,6 +471,7 @@ impl Checker<'_, '_> {
                         Selected::Holder { .. } => return Ok(stated),
                     };
                     let Some(position) = self.stated_position(signature, state, offset, page)? else {
+                        stated.widened = state.widens_position(names_bound(offset), false);
                         return Ok(stated);
                     };
                     stated.steps.push(position);
@@ -466,6 +573,15 @@ impl Checker<'_, '_> {
     }
 }
 
+/// Whether `offset` reads a bound variable, in a term or below one.
+fn names_bound(offset: &Linear<Read>) -> bool {
+    let mut reads = Vec::new();
+    for (read, _) in &offset.terms {
+        read_reads(read, &mut reads);
+    }
+    reads.iter().any(|read| matches!(read.root, Root::Bound(_)))
+}
+
 /// The steps of one read of a clause only the new formation formed, as the
 /// footprint states them.
 struct StatedSteps {
@@ -475,6 +591,9 @@ struct StatedSteps {
     selected: Option<Selected>,
     /// Whether the steps state the whole read.
     whole: bool,
+    /// Whether the steps end before a position the footprint widens, so that
+    /// they state all it reads [EFF-5].
+    widened: bool,
 }
 
 fn add_read(
@@ -1345,5 +1464,148 @@ pub(super) fn has_result(term: &CheckedRangeTerm) -> bool {
         CheckedRangeTerm::ValueProjection { indices, .. } => indices.iter().any(has_result),
         CheckedRangeTerm::Sum { terms, .. } => terms.iter().any(|(_, term)| has_result(term)),
         _ => false,
+    }
+}
+
+/// One step of a declared row as a call takes it: each offset the value of
+/// the argument the row's parameter names.
+fn row_call_step(signature: &FunctionSignature, step: CheckedEffectStep) -> Option<CheckedCallStep> {
+    let argument = |declaration: DeclarationId| {
+        signature
+            .parameters
+            .iter()
+            .position(|parameter| parameter.declaration == declaration)
+            .and_then(|position| u32::try_from(position).ok())
+            .map(CheckedCallOffset::Argument)
+    };
+    Some(match step {
+        CheckedEffectStep::Field(field) => CheckedCallStep::Field(field),
+        CheckedEffectStep::Deref => CheckedCallStep::Deref,
+        CheckedEffectStep::Payload { variant, field } => CheckedCallStep::Payload { variant, field },
+        CheckedEffectStep::Index(parameter) => CheckedCallStep::Index(argument(parameter)?),
+        CheckedEffectStep::Page(parameter) => CheckedCallStep::Page(argument(parameter)?),
+        CheckedEffectStep::Range { start, end } => CheckedCallStep::Range {
+            start: argument(start)?,
+            end: argument(end)?,
+        },
+        CheckedEffectStep::Part(part) => CheckedCallStep::Part(part),
+        CheckedEffectStep::Measure(measure) => CheckedCallStep::Measure(measure),
+    })
+}
+
+/// The steps of a declared row entry as a call takes them.
+pub(super) fn row_call_steps(
+    signature: &FunctionSignature,
+    steps: &[CheckedEffectStep],
+) -> Option<Vec<CheckedCallStep>> {
+    steps
+        .iter()
+        .map(|step| row_call_step(signature, *step))
+        .collect()
+}
+
+/// A place step whose offsets are literals or const generics as a call takes
+/// it; `None` for any other offset.
+fn captured_call_step(step: PlaceStep) -> Option<CheckedCallStep> {
+    let offset = |captured: CapturedValue| {
+        let goal = match captured.term {
+            CapturedTerm::Literal(value) => range_constant_goal(i128::from(value)),
+            CapturedTerm::Const(declaration) => {
+                GoalExpression::Datum(GoalDatum::Literal(CheckedValue::ConstGeneric {
+                    declaration,
+                    ty: crate::semantic::model::IntegerType::U64,
+                }))
+            }
+            _ => return None,
+        };
+        Some(CheckedCallOffset::Computed {
+            goal,
+            captures: Vec::new(),
+        })
+    };
+    Some(match step {
+        PlaceStep::Field(field) => CheckedCallStep::Field(field),
+        PlaceStep::Deref => CheckedCallStep::Deref,
+        PlaceStep::Payload { variant, field } => CheckedCallStep::Payload { variant, field },
+        PlaceStep::Index(captured) => CheckedCallStep::Index(offset(captured)?),
+        PlaceStep::Page(captured) => CheckedCallStep::Page(offset(captured)?),
+        PlaceStep::Range(range) => CheckedCallStep::Range {
+            start: offset(range.start)?,
+            end: offset(range.end)?,
+        },
+        PlaceStep::Part(part) => CheckedCallStep::Part(part),
+        PlaceStep::Measure(measure) => CheckedCallStep::Measure(measure),
+        // No parameter of a call is a selection of entries or a descent.
+        PlaceStep::Entries(_) | PlaceStep::Descendant(_) => return None,
+    })
+}
+
+impl TypeContext<'_> {
+    /// The steps the contract read `read` takes below its argument at
+    /// `call`, each offset an expression over the callee's parameters.
+    pub(super) fn contract_call_steps(
+        &self,
+        read: &ContractReadPath,
+        signature: &FunctionSignature,
+        call: NodeId,
+    ) -> Option<Vec<CheckedCallStep>> {
+        let mut steps = Vec::with_capacity(read.steps.len());
+        let mut position = 0;
+        for step in &read.steps {
+            match step {
+                ContractReadStep::Row(step) => steps.push(row_call_step(signature, *step)?),
+                ContractReadStep::Captured(step) => steps.push(captured_call_step(*step)?),
+                ContractReadStep::FormalPath(place) => {
+                    for step in self.captured_places.formal(*place) {
+                        steps.push(captured_call_step(step)?);
+                    }
+                }
+                ContractReadStep::Projected(projection) => {
+                    let (ordinal, place, ty, page) = match projection {
+                        GoalProjection::FormalPlaceSubscript { ordinal, place, ty } => {
+                            (*ordinal, *place, *ty, false)
+                        }
+                        GoalProjection::FormalPlacePage { ordinal, place, ty } => {
+                            (*ordinal, *place, *ty, true)
+                        }
+                        _ => return None,
+                    };
+                    let mut projections =
+                        crate::semantic::goal::formal_offset_projections(place, &self.captured_places)?;
+                    if signature.parameters.get(ordinal as usize)?.mode.is_reference() {
+                        projections.insert(0, GoalProjection::Deref);
+                    }
+                    let offset = CheckedCallOffset::Computed {
+                        goal: GoalExpression::Datum(GoalDatum::Parameter {
+                            ordinal,
+                            projections,
+                            ty,
+                        }),
+                        captures: Vec::new(),
+                    };
+                    steps.push(if page {
+                        CheckedCallStep::Page(offset)
+                    } else {
+                        CheckedCallStep::Index(offset)
+                    });
+                }
+                ContractReadStep::Computed(term, definitions) => {
+                    let mut captures = Vec::new();
+                    let goal = range_term_goal(
+                        term,
+                        signature,
+                        definitions,
+                        call,
+                        &mut position,
+                        &mut captures,
+                    )?;
+                    steps.push(CheckedCallStep::Index(CheckedCallOffset::Computed {
+                        goal,
+                        captures,
+                    }));
+                }
+            }
+        }
+        Some(steps)
     }
 }

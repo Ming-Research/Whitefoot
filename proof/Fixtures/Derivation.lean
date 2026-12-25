@@ -146,6 +146,54 @@ def sameGoal : Problem :=
 #guard outcome { facts := [], goal := .rel (.same 1 [.sel 0] 1 [.sel 0] true), next := 0 } == some .proved
 #guard outcome { facts := [], goal := .rel (.same 1 [] 2 [] true), next := 0 } == some (.undecided [])
 
+-- What an unchanged atom that a fact states gives below its place [DER-1].
+-- `kept new old` is `forall (k in 0..n): xs[k] unchanged` between two
+-- versions, and `seven ver` is `forall (k in 0..n): xs[k].0 == 7`. Atoms: 0
+-- `n`, 1 `i`, 2 the read the goal names; placeholders 10 `k` and 11
+-- `xs[k].0`.
+def kept (new old : Nat) : Schema :=
+  { vars := [⟨10, 0, some (v 0)⟩],
+    concls := [(.same new [.sub (v 10)] old [.sub (v 10)] true, [])], reads := [] }
+
+def seven (ver : Nat) : Schema :=
+  { vars := [⟨10, 0, some (v 0)⟩], concls := [(.eq (v 11 - 7), [])],
+    reads := [⟨11, ver, [.sub (v 10), .sel 0]⟩] }
+
+def inRange : List (List Lit × Lit) := [([], ofCmp .le 0 (v 1)), ([], ofCmp .lt (v 1) (v 0))]
+
+-- The goal reads the field after the call alone. The first round instantiates
+-- `kept` there and adds the field before the call, at which the second round
+-- instantiates `seven`.
+def keptField : Problem :=
+  { facts := inRange, schemas := [kept 2 1, seven 1], reads := [⟨2, 2, [.sub (v 1), .sel 0]⟩],
+    goal := .rel (.eq (v 2 - 7)), next := 12 }
+
+#guard outcome keptField == some .proved
+-- Without the atom nothing relates the two versions.
+#guard outcome { keptField with schemas := [seven 1] } == some (.undecided [])
+-- The same through a fact with no bound variable, over the whole of `xs`.
+#guard outcome { keptField with facts := inRange ++ [([], .same 2 [] 1 [] true)], schemas := [seven 1] } ==
+  some .proved
+
+-- Two calls, each keeping the elements: the second round reaches the version
+-- between them, and no third round instantiates `seven` before both.
+def keptTwice : Problem :=
+  { keptField with schemas := [kept 3 2, kept 2 1, seven 1], reads := [⟨2, 3, [.sub (v 1), .sel 0]⟩] }
+
+#guard outcome keptTwice == some (.undecided [])
+#guard outcome { keptTwice with schemas := [kept 3 2, seven 2] } == some .proved
+
+-- An unchanged atom that is to be derived is not opened: that a field is
+-- equal in both versions proves no element unchanged, and a negated atom
+-- states nothing of a field. Atoms 3 and 4: the field in each version.
+def sameField : Problem :=
+  { facts := [([], .eq (v 3 - v 4))], reads := [⟨3, 1, [.sel 0]⟩, ⟨4, 2, [.sel 0]⟩],
+    goal := .rel (.same 2 [] 1 [] true), next := 5 }
+
+#guard outcome sameField == some (.undecided [])
+#guard outcome { sameField with facts := [([], .same 2 [] 1 [] false)], goal := .rel (.eq (v 3 - v 4)) } ==
+  some (.undecided [])
+
 /-! ## Exclusions -/
 
 -- The gaps of `{1, 2, 4}`: below 1, between 2 and 4, above 4; the gap

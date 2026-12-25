@@ -200,14 +200,16 @@ theorem waiting (r : RowStart m u a f fs) {gs : List (Frame P)}
     (stack : Stack m v a.id gs) (origin : ({ a with frames := gs } : Strand P).origin = f.origin)
     (ids : List StrandId) (cells : List Cell) (next : P)
     (children : ∀ x ∈ ids, ∃ i, x = f.origin ++ [i])
-    (targets : ∀ cl ∈ cells, Local m a.id cl.cell) :
+    (targets : ∀ cl ∈ cells, Local m a.id cl.cell)
+    (family : cells ≠ [] → ∀ x ∈ ids, Same m a.id x) :
     Resume m u a v { a with steps := a.steps + 1, frames := gs, mode := .joining ids cells next } := by
   refine r.cur.noChange (fun g hg => (stack g hg).1) ?_ (by simp [r.pending])
     rfl rfl rfl rfl
-  refine ⟨fun g hg => (stack g hg).2, r.cur.ok.copies, by simp, ?_, r.cur.ok.resultTo, r.cur.ok.result⟩
+  refine ⟨fun g hg => (stack g hg).2, r.cur.ok.copies, by simp, ?_, r.cur.ok.resultTo,
+    r.cur.ok.result, by simp⟩
   intro children' cs k eq
   cases eq
-  refine ⟨?_, targets⟩
+  refine ⟨?_, targets, family⟩
   intro x hx
   obtain ⟨i, hi⟩ := children x hx
   exact ⟨i, hi.trans (congrArg (fun y => y ++ [i]) origin.symm)⟩
@@ -219,7 +221,7 @@ theorem join (r : RowStart m u a f fs) (data : Built m u a v) (ids keep : List S
       mode := .joining ids [] next
       frames := { f with children := keep } :: fs }) a.id := by
   have stage := data.stage r.cur.state.index
-  refine r.cur.finish stage (r.waiting ?_ rfl _ _ _ ?_ (by simp)) (.none data.strands)
+  refine r.cur.finish stage (r.waiting ?_ rfl _ _ _ ?_ (by simp) (by simp)) (.none data.strands)
   · have stack := r.stack stage
     intro g hg
     rcases List.mem_cons.mp hg with eq | old
@@ -254,7 +256,7 @@ theorem overlap {out : List Effect} {accs : List Access}
       obtain ⟨final, children, new⟩ := (r.cur.taken r.pending r.origin cells next site run).2
         compat stage pass
       refine r.cur.finish final (r.waiting (r.cur.stack final) ?_ ids cells next
-        children ?_) ?_
+        (fun x hx => (children x hx).1) ?_ (fun _ x hx => (children x hx).2)) ?_
       · change a.origin = f.origin
         exact r.cur.origin.symm.trans r.origin
       · exact fun cl hc => loc.control _ (List.mem_map.mpr ⟨cl, hc, rfl⟩)
@@ -501,7 +503,10 @@ theorem atomicBegin (r : RowStart m u a f fs) (data : Built m u a v)
   have stage := data.stage r.cur.state.index
   refine r.cur.finish stage ?_ (.none data.strands)
   refine ⟨rfl, rfl, rfl, r.cur.known stage, ?_, by simp [r.pending], ?_⟩
-  · exact ⟨r.cur.ok.frames, r.cur.ok.copies, by simp, by simp, r.cur.ok.resultTo, r.cur.ok.result⟩
+  · exact ⟨r.cur.ok.frames, r.cur.ok.copies, by simp, by simp, r.cur.ok.resultTo, r.cur.ok.result,
+      fun _ _ _ _ eq => by
+        cases eq
+        exact ⟨by rw [r.frames]; exact List.cons_ne_nil _ _, Nat.zero_le _⟩⟩
   · exact fun d hd o ha hb => r.cur.state.exclusive _ r.cur.mem d hd o ha hb
 
 /-- A waiting host call advances the origin's count of host calls and
@@ -509,7 +514,7 @@ keeps, in the strand's mode, the places its row selected. -/
 theorem hostWait (r : RowStart m u a f fs) (data : Built m u a v) (cnt : Counts)
     (started : cnt.started = (v.counts f.origin).started)
     (created : cnt.creations = (v.counts f.origin).creations)
-    {ks : List EvKind} (events : ∀ k ∈ ks, Checks (Issued m u a) k)
+    {ks : List EvKind} (events : ∀ k ∈ ks, Checks (Allowed m u a) k)
     (k : Nat) (dest : Place) (writes : List Place) (pt : P)
     (places : ∀ p ∈ dest :: writes, Local m a.id p) :
     Move m u (((v.setCounts f.origin cnt).emit a.id ks).setStrand
@@ -519,7 +524,8 @@ theorem hostWait (r : RowStart m u a f fs) (data : Built m u a v) (cnt : Counts)
   have stage := counted.emit r.cur ks events
   refine r.cur.finish stage (r.cur.noChange (r.cur.known stage) ?_ (by simp [r.pending])
     rfl rfl rfl rfl) (.none ?_)
-  · refine ⟨r.cur.ok.frames, r.cur.ok.copies, ?_, by simp, r.cur.ok.resultTo, r.cur.ok.result⟩
+  · refine ⟨r.cur.ok.frames, r.cur.ok.copies, ?_, by simp, r.cur.ok.resultTo, r.cur.ok.result,
+      by simp⟩
     intro k' p ws pt' produced eq
     cases eq
     exact ⟨places _ List.mem_cons_self, fun x hx => places x (List.mem_cons_of_mem _ hx), by simp⟩
@@ -747,7 +753,20 @@ private theorem strandMove (values : StartArgsAreValues c) (rows : RowsStayLocal
           simpa only [pending, active] using cur.host mode pending write
         · cases step
     | atomic o h seen k =>
-      refine cur.atomicStep (o := o) (header := h) (seen := seen) (next := k) (eff := eff) pending ?_
+      obtain ⟨framed, bound⟩ := cur.ok.atomic _ _ _ _ mode
+      obtain ⟨g, gs, frames⟩ := List.exists_cons_of_ne_nil framed
+      have frame := cur.ok.frames g (by rw [frames]; exact List.mem_cons_self)
+      refine cur.atomicStep (o := o) (header := h) (seen := seen) (next := k) (eff := eff) pending
+        mode ?_ ?_ ?_
+      · intro p word act name root
+        have source := rows.2.2.1 u a g gs o h seen k p taken cur.mem mode pending frames word
+        simp [Machine.guardWordSource, root] at source
+      · intro b reads full run x hx
+        obtain ⟨before, w, one, rest⟩ := taken
+        have path : PassesThrough c env last u := ⟨before, .step _ _ _ (.strand a.id) one rest⟩
+        exact cur.state.refs.selected (by rw [frame.act]; exact frame.same) cur.ok.copies
+          ((rows.2.2.2 u a g gs o h seen k b reads path cur.mem mode frames
+            (Nat.le_antisymm bound (List.getElem?_eq_none_iff.mp full)) run).2 x hx)
       simpa only [stepStrand, ready, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
         pending, mode] using step
     | joining ids cells k =>
@@ -812,7 +831,8 @@ private theorem produceMove (rows : RowsStayLocalIn c env last) {s : StrandId}
     let resumed : Strand P :=
       { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) }
     have ok : StrandOK m resumed := by
-      refine ⟨cur.ok.frames, cur.ok.copies, ?_, by simp [resumed], cur.ok.resultTo, cur.ok.result⟩
+      refine ⟨cur.ok.frames, cur.ok.copies, ?_, by simp [resumed], cur.ok.resultTo, cur.ok.result,
+        by simp [resumed]⟩
       intro k' p ws pt' produced eq
       cases eq
       exact ⟨target, places, fun val h => by cases h; exact outcome⟩

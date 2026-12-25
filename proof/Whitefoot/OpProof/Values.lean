@@ -11,9 +11,8 @@ meet them:
 
 - the values of a type: an integer in its range, a float's encoding of a value
   of its format (`hasType_int`, `hasType_float`, `hasType_of_isValueOf`), and the
-  variants of the prelude's `Bool`, `Result`, `Overflow`, `DivError` and
-  `NarrowError` at a program's inventory (`hasType_bool`, `hasType_ok`,
-  `hasType_err`);
+  variants of the prelude's `Result`, `Overflow`, `DivError` and `NarrowError`
+  at a program's inventory (`hasType_overflow`, `hasType_ok`, `hasType_err`);
 - the variant a name holding a `Bool` is, by its value (`isV_bool`);
 - the Result type each Operand types cell gives at the operand types of the
   values its row decodes;
@@ -35,41 +34,9 @@ namespace Values
 
 /-! ## The values of a type -/
 
-theorem IntTy.lo_of_unsigned {t : IntTy} (h : t.signed = false) : t.lo = 0 := by
-  simp [IntTy.lo, h]
-
-theorem IntTy.hi_of_unsigned {t : IntTy} (h : t.signed = false) : t.hi = ((2 ^ t.bits : Nat) : Int) - 1 := by
-  simp [IntTy.hi, h]
-
-theorem IntTy.lo_of_signed {t : IntTy} (h : t.signed = true) : t.lo = -((2 ^ (t.bits - 1) : Nat) : Int) := by
-  simp [IntTy.lo, h]
-
-theorem IntTy.hi_of_signed {t : IntTy} (h : t.signed = true) :
-    t.hi = ((2 ^ (t.bits - 1) : Nat) : Int) - 1 := by
-  simp [IntTy.hi, h]
-
-/-- The natural 2^n, as an integer, is the integer 2^n. -/
-theorem natCast_two_pow (n : Nat) : ((2 ^ n : Nat) : Int) = (2 : Int) ^ n :=
-  Int.natCast_pow 2 n
-
-/-- `inRange` bounds an integer above strictly by 2^(K - 1) or 2^K, where
-the type's M is that power less one. -/
-theorem inRange_of_mem {t : IntTy} {z : Int} (h : t.mem z = true) : inRange t.bits t.signed z = true := by
-  obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp h
-  have e1 := natCast_two_pow (t.bits - 1)
-  have e2 := natCast_two_pow t.bits
-  unfold inRange
-  cases hs : t.signed
-  · rw [IntTy.lo_of_unsigned hs] at h1
-    rw [IntTy.hi_of_unsigned hs] at h2
-    exact decide_eq_true ⟨by omega, by omega⟩
-  · rw [IntTy.lo_of_signed hs] at h1
-    rw [IntTy.hi_of_signed hs] at h2
-    exact decide_eq_true ⟨by omega, by omega⟩
-
 theorem hasType_int (inv : Inventory) {t : IntTy} {z : Int} (h : t.mem z = true) :
     HasType inv t.ty (t.val z) :=
-  HasType.int t.bits t.signed z (inRange_of_mem h)
+  HasType.int t.bits t.signed z ((inRange_iff t z).mpr h)
 
 theorem hasType_float (inv : Inventory) {f : FloatFmt} {x : Nat} (h : isFloatValue f x = true) :
     HasType inv f.ty (f.val x) :=
@@ -137,56 +104,6 @@ theorem NumTy.ofTy?_ty {t : Ty} {d : NumTy} (h : NumTy.ofTy? t = some d) : d.ty 
 
 /-! ## The prelude's enums at a program's inventory -/
 
-/-- A list's first element a predicate meets stays first after another list
-is appended. -/
-theorem find?_append_of_some {α : Type} {p : α → Bool} {a : α} :
-    ∀ (l₁ l₂ : List α), l₁.find? p = some a → (l₁ ++ l₂).find? p = some a
-  | [], _, h => by simp at h
-  | x :: xs, l₂, h => by
-    cases hx : p x with
-    | true =>
-      simp only [List.find?, hx] at h
-      simp only [List.cons_append, List.find?, hx]
-      exact h
-    | false =>
-      simp only [List.find?, hx] at h
-      simp only [List.cons_append, List.find?, hx]
-      exact find?_append_of_some xs l₂ h
-
-/-- A prelude declaration is the one a program's inventory finds. -/
-theorem Inventory.of_find?_prelude (own : List (String × Decl)) {n : String} {decl : Decl}
-    (h : Prelude.decls.find? (fun x => x.1 == DeclId.prelude n) = some (DeclId.prelude n, decl)) :
-    (Inventory.of own).find? (.prelude n) = some decl := by
-  exact (congrArg (Option.map (·.2)) (find?_append_of_some _ _ (find?_append_of_some _ _ h))).trans rfl
-
-/-- A declaration identity no row of the property table names. -/
-theorem namedRow_none {d : DeclId} {cs : List CArg} (h : (namedRow d cs).isNone = true) :
-    namedRow d cs = none := by
-  cases hr : namedRow d cs with
-  | none => rfl
-  | some r => rw [hr] at h; cases h
-
-/-- An enum no row of the property table names takes the enum row. -/
-theorem rowOf_enum {inv : Inventory} {d : DeclId} {ts : List Ty} {cs : List CArg} {fas : List FnTy} {decl : Decl}
-    (hn : namedRow d cs = none) (hf : inv.find? d = some decl) (hk : decl.kind = .enum) :
-    (rowOf inv (.named d ts cs fas)).parts = .payloadFieldsOwned := by
-  simp only [rowOf, hn, hf, classRow, hk] <;> rfl
-
-/-- A prelude enum's variant with no payload field. -/
-theorem hasType_tag (own : List (String × Decl)) {n : String} {decl : Decl} {tag : Nat} {v : Variant}
-    (hd : Prelude.decls.find? (fun x => x.1 == DeclId.prelude n) = some (DeclId.prelude n, decl))
-    (hn : namedRow (.prelude n) [] = none) (hk : decl.kind = .enum)
-    (hv : (decl.variantsByTag (.prelude n))[tag]? = some v) (hfl : v.fields = []) :
-    HasType (Inventory.of own) (Ty.prelude n) (tagValue tag) := by
-  have hf := Inventory.of_find?_prelude own hd
-  refine HasType.enum_ (.prelude n) [] [] [] decl tag v .nil hf (rowOf_enum hn hf hk) hv ?_
-  rw [hfl]
-  exact PartsTyped.nil
-
-theorem prelude_bool : Prelude.decls.find? (fun x => x.1 == DeclId.prelude "Bool") =
-    some (DeclId.prelude "Bool",
-      { kind := .enum, variants := [{ name := "True" }, { name := "False" }] }) := by rfl
-
 /-- The variant names of `Bool` in the order of a value's tag, `False` at 0
 and `True` at 1, at every program's inventory. -/
 theorem variantNames_bool (own : List (String × Decl)) :
@@ -213,9 +130,6 @@ theorem prelude_divError : Prelude.decls.find? (fun x => x.1 == DeclId.prelude "
 theorem prelude_narrowError : Prelude.decls.find? (fun x => x.1 == DeclId.prelude "NarrowError") =
     some (DeclId.prelude "NarrowError", { kind := .enum, variants := [{ name := "NarrowError" }] }) := by rfl
 
-theorem namedRow_bool : namedRow (.prelude "Bool") [] = none :=
-  namedRow_none (by decide +kernel)
-
 theorem namedRow_result : namedRow (.prelude "Result") [] = none :=
   namedRow_none (by decide +kernel)
 
@@ -227,13 +141,6 @@ theorem namedRow_divError : namedRow (.prelude "DivError") [] = none :=
 
 theorem namedRow_narrowError : namedRow (.prelude "NarrowError") [] = none :=
   namedRow_none (by decide +kernel)
-
-/-- `True()` and `False()` are values of `Bool`. -/
-theorem hasType_bool (own : List (String × Decl)) (b : Bool) :
-    HasType (Inventory.of own) Ty.bool (Owned.bool b) := by
-  cases b
-  · exact hasType_tag own (tag := 0) prelude_bool namedRow_bool rfl rfl rfl
-  · exact hasType_tag own (tag := 1) prelude_bool namedRow_bool rfl rfl rfl
 
 /-- A name that holds a `Bool` is `True` exactly where its value is true, and
 `False` exactly where it is false, whatever types the program declares
@@ -351,14 +258,6 @@ theorem HasType.float_ty {inv : Inventory} {ty : Ty} {w x : Nat} (h : HasType in
     ty = .float w := by
   cases h
   rfl
-
-theorem OperandsTyped.one {inv : Inventory} {tys : List Ty} {a : Owned} (h : OperandsTyped inv tys [a]) :
-    ∃ t, tys = [t] := by
-  obtain ⟨hl, _⟩ := h
-  rcases tys with _ | ⟨u, _ | ⟨_, _⟩⟩
-  · simp only [List.length_cons, List.length_nil] at hl <;> omega
-  · exact ⟨u, rfl⟩
-  · simp only [List.length_cons, List.length_nil] at hl <;> omega
 
 theorem OperandsTyped.flt1 {inv : Inventory} {tys : List Ty} {f : FloatFmt} {x : Nat}
     (h : OperandsTyped inv tys [f.val x]) : tys = [f.ty] := by
@@ -551,50 +450,11 @@ theorem intValueOf_some {t : IntTy} {a : Owned} {x : Int} (h : intValueOf t a = 
 
 /-! ## The integer rows' values in their type's range -/
 
-theorem pow2_pos (k : Nat) : 0 < 2 ^ k :=
-  Nat.two_pow_pos k
-
-theorem IntTy.lo_le_zero (t : IntTy) : t.lo ≤ 0 := by
-  cases t <;> simp [IntTy.lo, IntTy.signed, IntTy.bits] <;> omega
-
-theorem IntTy.zero_le_hi (t : IntTy) : 0 ≤ t.hi := by
-  cases t <;> simp [IntTy.hi, IntTy.signed, IntTy.bits] <;> omega
-
-theorem IntTy.lo_unsigned {t : IntTy} (h : t.signed = false) : t.lo = 0 := by
-  simp [IntTy.lo, h]
-
 theorem IntTy.lo_signed {t : IntTy} (h : t.signed = true) : t.lo ≤ -2 := by
   cases t <;> simp [IntTy.lo, IntTy.signed, IntTy.bits] at h ⊢ <;> omega
 
-theorem IntTy.hi_signed {t : IntTy} (h : t.signed = true) : t.hi = -t.lo - 1 := by
-  cases t <;> simp [IntTy.lo, IntTy.hi, IntTy.signed, IntTy.bits] at h ⊢ <;> omega
-
-theorem IntTy.bits_le (t : IntTy) : t.bits ≤ 64 := by
-  cases t <;> decide
-
 theorem IntTy.mem_of_le {t : IntTy} {z : Int} (h1 : t.lo ≤ z) (h2 : z ≤ t.hi) : t.mem z = true :=
   IntTy.mem_iff.mpr ⟨h1, h2⟩
-
-theorem clampTo_mem (t : IntTy) (z : Int) : t.mem (clampTo t z) = true := by
-  have h1 := IntTy.lo_le_zero t
-  have h2 := IntTy.zero_le_hi t
-  rw [IntTy.mem_iff]
-  unfold clampTo
-  constructor <;> omega
-
-theorem min_mem {t : IntTy} {x y : Int} (hx : t.mem x = true) (hy : t.mem y = true) :
-    t.mem (min x y) = true := by
-  obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp hx
-  obtain ⟨h3, h4⟩ := IntTy.mem_iff.mp hy
-  rw [IntTy.mem_iff]
-  constructor <;> omega
-
-theorem max_mem {t : IntTy} {x y : Int} (hx : t.mem x = true) (hy : t.mem y = true) :
-    t.mem (max x y) = true := by
-  obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp hx
-  obtain ⟨h3, h4⟩ := IntTy.mem_iff.mp hy
-  rw [IntTy.mem_iff]
-  constructor <;> omega
 
 theorem inot_mem {t : IntTy} {x : Int} (hx : t.mem x = true) : t.mem (t.hi + t.lo - x) = true := by
   obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp hx
@@ -604,7 +464,7 @@ theorem inot_mem {t : IntTy} {x : Int} (hx : t.mem x = true) : t.mem (t.hi + t.l
 reads as 0, where the Domain a != m holds. -/
 theorem unaryValue_mem {t : IntTy} {a : Int} (o : Op) (hs : t.signed = true) (ha : t.mem a = true)
     (hd : unaryDomain t a = true) : t.mem (unaryValue o a) = true := by
-  have hhi := IntTy.hi_signed hs
+  have hhi := IntTy.lo_eq_of_signed hs
   have h1 := IntTy.lo_le_zero t
   have hne : a ≠ t.lo := by simpa [unaryDomain] using hd
   obtain ⟨ha1, ha2⟩ := IntTy.mem_iff.mp ha
@@ -642,9 +502,9 @@ theorem divValue_mem {t : IntTy} {a b : Int} (hd : divDomain t a b = true) (ha :
   simp only [divValue, tquot]
   generalize a.natAbs / b.natAbs = Q at hQA hQ12 ⊢
   cases hs : t.signed
-  · have hlo : t.lo = 0 := IntTy.lo_unsigned hs
+  · have hlo : t.lo = 0 := IntTy.lo_of_unsigned hs
     by_cases ha0 : a < 0 <;> by_cases hb0' : b < 0 <;> simp [ha0, hb0'] <;> omega
-  · have hhi := IntTy.hi_signed hs
+  · have hhi := IntTy.lo_eq_of_signed hs
     have hlo := IntTy.lo_signed hs
     have hov' := hov hs
     by_cases ha0 : a < 0 <;> by_cases hb0' : b < 0 <;> simp [ha0, hb0'] <;> omega
@@ -709,145 +569,6 @@ theorem exactValue_mem {o : Op} {t : IntTy} {a b : Int} (hd : exactDomain o t a 
   case div => exact divValue_mem hd ha hb
   case rem => exact remValue_mem ha
   all_goals exact absurd (show false = true from hd) Bool.false_ne_true
-
-/-- floor(a / d) lies between 0 and a. -/
-theorem fdivNat_bounds (a : Int) {d : Nat} (hd : 0 < d) :
-    (0 ≤ a → 0 ≤ fdivNat a d ∧ fdivNat a d ≤ a) ∧
-      (a < 0 → a ≤ fdivNat a d ∧ fdivNat a d ≤ 0) := by
-  unfold fdivNat
-  constructor
-  · intro ha
-    rw [ite_eq_left ha]
-    have h1 := Nat.div_le_self a.toNat d
-    have h2 : (a.toNat : Int) = a := Int.toNat_of_nonneg ha
-    generalize a.toNat / d = q at h1 ⊢
-    omega
-  · intro ha
-    rw [ite_eq_right (by omega)]
-    obtain ⟨M, hM⟩ : ∃ M, (-a).toNat = M + 1 := ⟨(-a).toNat - 1, by omega⟩
-    have h2 : (((-a).toNat : Nat) : Int) = -a := Int.toNat_of_nonneg (by omega)
-    rw [hM] at h2 ⊢
-    have e : M + 1 + d - 1 = M + d := by omega
-    rw [e]
-    have e2 : (M + d) / d = M / d + 1 := Nat.add_div_right M hd
-    rw [e2]
-    have h3 := Nat.div_le_self M d
-    generalize M / d = q at h3 ⊢
-    omega
-
-theorem fdivNat_mem {t : IntTy} {a : Int} {d : Nat} (hd : 0 < d) (ha : t.mem a = true) :
-    t.mem (fdivNat a d) = true := by
-  have h1 := IntTy.lo_le_zero t
-  have h2 := IntTy.zero_le_hi t
-  obtain ⟨ha1, ha2⟩ := IntTy.mem_iff.mp ha
-  have hb := fdivNat_bounds a hd
-  rw [IntTy.mem_iff]
-  by_cases h : 0 ≤ a
-  · have := hb.1 h; omega
-  · have := hb.2 (by omega); omega
-
-/-- floor(z / D) <= C - 1 where z < C * D. -/
-theorem fdivNat_le_pred {z : Int} {D C : Nat} (hD : 0 < D) (hC : 0 < C) (h : z < ((C * D : Nat) : Int)) :
-    fdivNat z D ≤ (C : Int) - 1 := by
-  unfold fdivNat
-  split
-  · have h1 : z.toNat < C * D := by omega
-    have h2 : z.toNat / D < C := (Nat.div_lt_iff_lt_mul hD).2 h1
-    omega
-  · generalize ((-z).toNat + D - 1) / D = q
-    omega
-
-/-- -c <= floor(z / D) where -(c * D) <= z. -/
-theorem neg_le_fdivNat {z : Int} {D c : Nat} (hD : 0 < D) (h : -((c * D : Nat) : Int) ≤ z) :
-    -(c : Int) ≤ fdivNat z D := by
-  unfold fdivNat
-  split
-  · generalize z.toNat / D = q
-    omega
-  · have h1 : (-z).toNat + D - 1 < (c + 1) * D := by
-      rw [Nat.add_mul, Nat.one_mul]
-      omega
-    have h2 : ((-z).toNat + D - 1) / D < c + 1 := (Nat.div_lt_iff_lt_mul hD).2 h1
-    omega
-
-/-- x * y < D * D where x, y < D. -/
-theorem mul_lt_mul_self {x y D : Nat} (hx : x < D) (hy : y < D) : x * y < D * D := by
-  have h := Nat.mul_le_mul (Nat.succ_le_of_lt hx) (Nat.succ_le_of_lt hy)
-  have e : Nat.succ x * Nat.succ y = x * y + x + y + 1 := by
-    simp only [Nat.succ_eq_add_one, Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one]
-    omega
-  omega
-
-theorem IntTy.one_le_bits (t : IntTy) : 1 ≤ t.bits := by
-  cases t <;> decide
-
-/-- `imulhi`'s value floor(a * b / 2^K) lies in T's range: |a * b| is below
-2^K * 2^K when T is unsigned and at most 2^(K - 1) * 2^(K - 1) when it is
-signed. -/
-theorem mulhiValue_mem {t : IntTy} {a b : Int} (ha : t.mem a = true) (hb : t.mem b = true) :
-    t.mem (mulhiValue t a b) = true := by
-  obtain ⟨ha1, ha2⟩ := IntTy.mem_iff.mp ha
-  obtain ⟨hb1, hb2⟩ := IntTy.mem_iff.mp hb
-  have hab := Int.natAbs_mul a b
-  have hD : 0 < 2 ^ t.bits := pow2_pos _
-  rw [IntTy.mem_iff]
-  unfold mulhiValue
-  cases hs : t.signed
-  · rw [IntTy.lo_of_unsigned hs] at ha1 hb1 ⊢
-    rw [IntTy.hi_of_unsigned hs] at ha2 hb2 ⊢
-    have hz0 := Int.mul_nonneg ha1 hb1
-    generalize 2 ^ t.bits = D at hD ha2 hb2 ⊢
-    have hX : a.natAbs < D := by omega
-    have hY : b.natAbs < D := by omega
-    have hP := mul_lt_mul_self hX hY
-    generalize a.natAbs * b.natAbs = Q at hab hP
-    generalize hM : D * D = M at hP
-    generalize a * b = z at hab hz0 ⊢
-    refine ⟨?_, fdivNat_le_pred hD hD ?_⟩
-    · have := neg_le_fdivNat (z := z) (c := 0) hD (by rw [Nat.zero_mul]; omega)
-      omega
-    · rw [hM]
-      omega
-  · rw [IntTy.lo_of_signed hs] at ha1 hb1 ⊢
-    rw [IntTy.hi_of_signed hs] at ha2 hb2 ⊢
-    have hK := IntTy.one_le_bits t
-    have hDN : 2 ^ t.bits = 2 ^ (t.bits - 1) * 2 := by
-      rw [← Nat.pow_succ]
-      congr 1
-      omega
-    have hN : 0 < 2 ^ (t.bits - 1) := pow2_pos _
-    rw [hDN] at hD ⊢
-    generalize 2 ^ (t.bits - 1) = N at hN hD ha1 ha2 hb1 hb2 ⊢
-    have hX : a.natAbs ≤ N := by omega
-    have hY : b.natAbs ≤ N := by omega
-    have hP := Nat.mul_le_mul hX hY
-    have hNN := Nat.mul_pos hN hN
-    have hND : N * (N * 2) = 2 * (N * N) := by
-      rw [Nat.mul_comm N 2]
-      exact Nat.mul_left_comm N 2 N
-    generalize a.natAbs * b.natAbs = Q at hab hP
-    generalize N * N = M at hP hNN hND
-    generalize a * b = z at hab ⊢
-    refine ⟨neg_le_fdivNat hD ?_, fdivNat_le_pred hD hN ?_⟩
-    · rw [hND]
-      omega
-    · rw [hND]
-      omega
-
-theorem popcountK_le : ∀ (k n : Nat), popcountK k n ≤ k
-  | 0, _ => Nat.le_refl 0
-  | k + 1, n => by
-    have := popcountK_le k (n / 2)
-    have h2 : n % 2 < 2 := Nat.mod_lt _ (by decide)
-    simp only [popcountK]
-    omega
-
-theorem ctzK_le : ∀ (k n : Nat), ctzK k n ≤ k
-  | 0, _ => Nat.le_refl 0
-  | k + 1, n => by
-    have := ctzK_le k (n / 2)
-    simp only [ctzK]
-    split <;> omega
 
 theorem clzK_le (k n : Nat) : clzK k n ≤ k := by
   unfold clzK
@@ -928,7 +649,7 @@ theorem floorLog_start {x : Ratio} (hden : 0 < x.den) :
       congr 1
       omega
     calc x.num * 2 ^ (b - (a + 1)) < 2 ^ (a + 1) * 2 ^ (b - (a + 1)) :=
-          Nat.mul_lt_mul_of_pos_right hn (pow2_pos _)
+          Nat.mul_lt_mul_of_pos_right hn (Nat.two_pow_pos _)
       _ = 2 ^ b := e3
       _ ≤ x.den := hd
 
@@ -943,7 +664,7 @@ theorem scale_below {num den p : Nat} {u w : Int}
   have h1 : num * 2 ^ w.toNat * 2 ^ (-u).toNat < 2 ^ p * (den * 2 ^ (-w).toNat) * 2 ^ (-u).toNat := by
     calc num * 2 ^ w.toNat * 2 ^ (-u).toNat = (num * 2 ^ (-u).toNat) * 2 ^ w.toNat := by
           rw [Nat.mul_assoc, Nat.mul_comm (2 ^ w.toNat), ← Nat.mul_assoc]
-      _ < (2 ^ u.toNat * den) * 2 ^ w.toNat := Nat.mul_lt_mul_of_pos_right hb (pow2_pos _)
+      _ < (2 ^ u.toNat * den) * 2 ^ w.toNat := Nat.mul_lt_mul_of_pos_right hb (Nat.two_pow_pos _)
       _ = den * (2 ^ u.toNat * 2 ^ w.toNat) := by
           ac_rfl
       _ ≤ den * (2 ^ p * 2 ^ (-u).toNat * 2 ^ (-w).toNat) := Nat.mul_le_mul_left _ hpow
@@ -978,7 +699,7 @@ theorem roundBinary_m_lt {f : FloatFmt} {neg : Bool} {x : Ratio} {b : FloatBits}
   have hsc := scale_below (p := f.prec) (w := -q0) hlg (by omega)
   rw [Int.neg_neg] at hsc
   have hdlt : x.num * 2 ^ (-q0).toNat / (x.den * 2 ^ q0.toNat) < 2 ^ f.prec :=
-    (Nat.div_lt_iff_lt_mul (Nat.mul_pos hden (pow2_pos _))).2 hsc
+    (Nat.div_lt_iff_lt_mul (Nat.mul_pos hden (Nat.two_pow_pos _))).2 hsc
   simp only [ofBinary_one, Int.neg_neg, pow2] at h
   generalize x.num * 2 ^ (-q0).toNat / (x.den * 2 ^ q0.toNat) = dd at hdlt h
   generalize x.num * 2 ^ (-q0).toNat % (x.den * 2 ^ q0.toNat) = rr at h
@@ -1020,17 +741,17 @@ theorem isNaNBits_false_iff (f : FloatFmt) (b : Nat) :
       · exact Or.inr h2
       · have hd : decode f b = .nan := by
           simp only [decode, beq_iff_eq]
-          rw [if_pos h1, if_neg h2]
+          rw [ite_eq_left h1, ite_eq_right h2]
         simp [isNaNBits, hd] at h
     · exact Or.inl h1
   · intro h
     have hd : decode f b ≠ .nan := by
       simp only [decode, beq_iff_eq]
       by_cases h1 : b / 2 ^ f.mbits % 2 ^ f.ebits = 2 ^ f.ebits - 1
-      · rw [if_pos h1, if_pos (h.resolve_left fun k => k h1)]
+      · rw [ite_eq_left h1, ite_eq_left (h.resolve_left fun k => k h1)]
         intro e
         cases e
-      · rw [if_neg h1]
+      · rw [ite_eq_right h1]
         split <;> (intro e; cases e)
     unfold isNaNBits
     split
@@ -1087,7 +808,7 @@ theorem roundBits_value (f : FloatFmt) (neg : Bool) (n : Nat) {d : Nat} (e : Int
   have hden : 0 < (if 0 ≤ e then (⟨n * 2 ^ e.toNat, d⟩ : Ratio) else ⟨n, d * 2 ^ (-e).toNat⟩).den := by
     split
     · exact hd
-    · exact Nat.mul_pos hd (pow2_pos _)
+    · exact Nat.mul_pos hd (Nat.two_pow_pos _)
   simp only [roundBits]
   split
   · rename_i b hb
@@ -1300,16 +1021,6 @@ theorem floatToFloatBits_value (g f : FloatFmt) (b : Nat) : isFloatValue f (floa
 
 /-! ## Two's complements and the conversions' values -/
 
-theorem emodNat_lt (z : Int) {n : Nat} (hn : 0 < n) : emodNat z n < n := by
-  unfold emodNat
-  split
-  · exact Nat.mod_lt _ hn
-  · exact Nat.mod_lt _ hn
-
-/-- A K-bit two's complement is below 2^K. -/
-theorem twos_below (t : IntTy) (z : Int) : twos t z < 2 ^ t.bits :=
-  emodNat_lt z (pow2_pos _)
-
 /-- `cvt`'s value at a pair where its Domain holds is a value of Dst. -/
 theorem cvtValue_isValueOf (s d : NumTy) (a : Owned) (hd : cvtDomain s d a = true)
     (ha : isValueOf s a = true) : isValueOf d (cvtValue s d a) = true := by
@@ -1446,7 +1157,7 @@ theorem exactShift_typed : RowResultsTyped rowIshl ∧ RowResultsTyped rowIshr :
     obtain rfl := admitsShift_rt
       (show admitsShift id (Inventory.of own) [] o targs [t.ty, Ty.u32] = some rt from hadm)
     subst hv
-    exact hasType_int _ (fdivNat_mem (pow2_pos k) hx)
+    exact hasType_int _ (fdivNat_mem hx (Nat.two_pow_pos k))
 
 /-- A total row of two operands of one integer type, whose value is in the
 type's range. -/
@@ -1540,7 +1251,7 @@ theorem rowIshlWrap_typed : RowResultsTyped rowIshlWrap := by
 theorem rowIshrWrap_typed : RowResultsTyped rowIshrWrap := by
   refine shiftTotal_typed _ _ _ ?_
   intro t x k hx
-  exact fdivNat_mem (pow2_pos _) hx
+  exact fdivNat_mem hx (Nat.two_pow_pos _)
 
 theorem rowAddSat_typed : RowResultsTyped rowAddSat := by
   refine int2Total_typed _ _ _ _ ?_
@@ -1570,7 +1281,7 @@ theorem rowImax_typed : RowResultsTyped rowImax := by
 theorem rowImulhi_typed : RowResultsTyped rowImulhi := by
   refine int2Total_typed _ _ _ _ ?_
   intro t x y hx hy
-  exact mulhiValue_mem hx hy
+  exact mulhi_mem hx hy
 
 theorem rowIand_typed : RowResultsTyped rowIand := by
   refine int2Total_typed _ _ _ _ ?_
@@ -1751,31 +1462,6 @@ theorem rowEq_typed : RowResultsTyped rowEq := by
   simp only [rowEq]
   split <;> exact key _
 
-/-- The integer reinterpretation's operand, at its written pair. -/
-theorem reinterpretInt_decode {o : Op} {targs : List Ty} {vs : List Owned} {s d : IntTy} {x : Int}
-    (h : rowReinterpretInt.decode o targs vs = some (s, d, x)) :
-    intPair? targs = some (s, d) ∧ vs = [s.val x] ∧ s.mem x = true := by
-  cases hp : intPair? targs with
-  | none => simp [rowReinterpretInt, hp] at h
-  | some p =>
-    obtain ⟨s', d'⟩ := p
-    rcases vs with _ | ⟨a, _ | ⟨b, rest⟩⟩
-    · simp [rowReinterpretInt, hp] at h
-    · simp only [rowReinterpretInt, hp] at h
-      by_cases hr : reinterpretIntPair s' d' = true
-      · rw [ite_eq_left hr] at h
-        cases hi : intValueOf s' a with
-        | none => rw [hi] at h; cases h
-        | some x' =>
-          rw [hi] at h
-          have h' : s' = s ∧ d' = d ∧ x' = x := by simpa using h
-          obtain ⟨rfl, rfl, rfl⟩ := h'
-          obtain ⟨rfl, hm⟩ := intValueOf_some hi
-          exact ⟨rfl, rfl, hm⟩
-      · rw [ite_eq_right hr] at h
-        cases h
-    · simp [rowReinterpretInt, hp] at h
-
 /-- The integer reinterpretation's Result type is its written Dst. -/
 theorem reinterpretInt_admits {inv : Inventory} {o : Op} {targs tys : List Ty} {s d : IntTy} {rt : Ty}
     (hp : intPair? targs = some (s, d)) (h : rowReinterpretInt.admits inv [] o targs tys = some rt) :
@@ -1792,7 +1478,7 @@ theorem rowReinterpretInt_typed : RowResultsTyped rowReinterpretInt := by
   intro own o targs tys rt vs v hadm _ hev
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨s, dd, x⟩ := d
-  obtain ⟨hp, _, _⟩ := reinterpretInt_decode hd
+  obtain ⟨hp, _, _⟩ := rowReinterpretInt_decode hd
   obtain rfl := reinterpretInt_admits hp hadm
   subst hv
   exact hasType_int _ (wrap_mem dd _)
@@ -1847,7 +1533,7 @@ theorem reinterpretFloat_value_typed (own : List (String × Decl)) {s d : NumTy}
         have hw : t.bits = f.width := by simpa [reinterpretFloatPair] using hr
         have hlt : twos t x < 2 ^ f.width := by
           rw [← hw]
-          exact twos_below t x
+          exact twos_lt t x
         exact hasType_float _ (floatOfBits_value hlt)
       | _ => simp [isValueOf] at ha
   | float g =>

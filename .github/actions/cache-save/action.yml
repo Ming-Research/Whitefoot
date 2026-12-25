@@ -1,0 +1,31 @@
+name: Keep a cache and say when it was not kept
+description: actions/cache/save only warns where it cannot save, so look the key up again and warn in the job summary where it is absent.
+inputs:
+  path:
+    description: The paths to keep, as actions/cache takes them.
+    required: true
+  key:
+    description: The cache's key.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/save@v6
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+
+    - uses: actions/cache/restore@v6
+      id: kept
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+        lookup-only: true
+
+    - if: steps.kept.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        KEY: ${{ inputs.key }}
+      run: |
+        echo "::warning::The cache $KEY was not saved."
+        echo "**The cache \`$KEY\` was not saved:** a run that needs it builds its content again." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,20 @@
+nocopy struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn turn(part: &Slots<Sealed, 4>, left: u64, right: u64) -> result: unit writes(part) contract {
+  requires left < part^.len;
+  requires right < part^.len;
+} {
+  if part^[left].value <= 30_u64 {
+    if part^[right].value <= 30_u64 {
+      swap(first: &part^[left], second: &part^[right]);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

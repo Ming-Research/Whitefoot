@@ -89,6 +89,28 @@ impl TypeContext<'_> {
         Ok(part)
     }
 
+    /// [PAR-1] the first part of `ty`, `ty` included, that is a handle of a
+    /// shared object, a `Shared` or a `SharedRead`, in the same walk with a
+    /// map's entries as parts. The state behind a handle is no part of it, and
+    /// a decision cell is no shared object.
+    pub(super) fn first_shared_handle_part(
+        &self,
+        ty: CheckedType,
+    ) -> Result<Option<String>, CheckStop> {
+        self.first_part(ty, true, false, |types, ty| {
+            let CheckedType::Nominal(id) = ty else {
+                return Ok(false);
+            };
+            Ok(matches!(
+                types.nominal(id)?.kind,
+                CheckedNominalKind::Shared {
+                    shape: CheckedShared::Object,
+                    ..
+                }
+            ) && !types.is_decision_cell(id)?)
+        })
+    }
+
     /// [SHARE-1] the first part of `state`, `state` included, that is the
     /// handle `handle`, in the frozen walk extended through the state behind
     /// each object handle: a value of `state` could then hold a handle to the
@@ -144,7 +166,9 @@ impl TypeContext<'_> {
     /// a map is only ever a shared object's state or a `swap`'s exchange
     /// [TYPE-9], never a part of frozen content, and the frozen walk stops at
     /// the `Shared` handle that holds one. With `object_states` the walk goes
-    /// on through the state behind each object handle.
+    /// on through the state behind each object handle. A frozen object's
+    /// content is no part of its handle [PROV-6]; each `Frozen<T>` instance has
+    /// its own content judged [SHARE-1].
     fn first_part(
         &self,
         ty: CheckedType,
@@ -172,6 +196,7 @@ impl TypeContext<'_> {
                         }
                     }
                     CheckedNominalKind::Opaque => {}
+                    CheckedNominalKind::Box { content, .. } if content.is_frozen() => {}
                     CheckedNominalKind::Box { content, .. } => {
                         pending.push((content.read(), format!("{path}.inner")))
                     }

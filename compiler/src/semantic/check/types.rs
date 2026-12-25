@@ -1458,12 +1458,11 @@ impl<'unit> DeclarationInventory<'unit> {
         let [terminal] = self.tree.direct_token_indices(operator)? else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
-        match self.tree.token_bytes(*terminal)? {
-            b"+" => Ok(ConstOperation::Add),
-            b"-" => Ok(ConstOperation::Subtract),
-            b"*" => Ok(ConstOperation::Multiply),
-            b"/" => Ok(ConstOperation::Divide),
-            b"%" => Ok(ConstOperation::Remainder),
+        let spelling = self.tree.token_bytes(*terminal)?;
+        if let Some(operation) = ConstOperation::of(spelling) {
+            return Ok(operation);
+        }
+        match spelling {
             b"+wrap" | b"+checked" | b"+sat" | b"-wrap" | b"-checked" | b"-sat" | b"*wrap"
             | b"*checked" | b"*sat" | b"/checked" | b"%checked" => self.issue_node(
                 SemanticRule::Const1,
