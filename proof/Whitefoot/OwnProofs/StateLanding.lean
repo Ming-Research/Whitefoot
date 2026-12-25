@@ -1251,12 +1251,12 @@ theorem capture_matched (d : RowWhole C P Ty) {pre : List (Ev Ty)} (hp : pre <+:
   obtain ⟨ts, sup, m⟩ := matchRefRecords_each _ _ h.2 b mem
   exact targets_of_match m
 
-theorem captures_snoc (d : RowWhole C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) :
+theorem captures_snoc (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) :
     d.captures (pre ++ [e]) =
       captureEvent d.context (d.R.val d.m d.f) d.f.act d.snapshot (d.captures pre) e := by
   simp only [RowRun.captures, capturesThrough, List.foldl_append, List.foldl_cons, List.foldl_nil]
 
-theorem event_formed (d : RowWhole C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) :
+theorem event_formed (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) :
     e.referentFormed d.context = true ∧ Joins.FormationRoot (fun _ => True) e := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have lt := (List.getElem?_eq_some_iff.mp d.atWhole).1
