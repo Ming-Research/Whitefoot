@@ -111,7 +111,7 @@ theorem target_valid (he : d.node.evs = pre ++ .update p fn args ws :: post) :
 
 /-- The place an update's target selects, which its call saves as the
 destination of the result, is in a state only with an origin. -/
-private theorem target_origin (tin : TrackedIn d) (last : d.node.evs.getLast? = some (.update p fn args ws))
+private theorem target_origin (tin : TrackedIn d.toRowRun) (last : d.node.evs.getLast? = some (.update p fn args ws))
     {sel : Sel} (res : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some sel)
     {o : ObjId} (u : SelUses sel o) : stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
   obtain ⟨pre, split⟩ := last_split last
@@ -258,7 +258,7 @@ theorem call_edge {entry n : P} {args : List (String × Held)} {dests : List Pla
     exact ⟨follow last.1.2, others heq rfl⟩
   · contradiction
 
-private theorem ordinary_uses (tin : TrackedIn d) {entry n : P} {args : List (String × Held)}
+private theorem ordinary_uses (tin : TrackedIn d.toRowRun) {entry n : P} {args : List (String × Held)}
     {dests : List Place} (ctl : d.ctl = .call entry args dests n) {o : ObjId}
     (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
       ∃ q ∈ dests, q.root = .state o) :
@@ -292,7 +292,7 @@ private theorem ordinary_uses (tin : TrackedIn d) {entry n : P} {args : List (St
         · contradiction
       · contradiction
 
-private theorem ordinary_calls (tin : TrackedIn d) {entry n : P} {args : List (String × Held)}
+private theorem ordinary_calls (tin : TrackedIn d.toRowRun) {entry n : P} {args : List (String × Held)}
     {dests : List Place} (ctl : d.ctl = .call entry args dests n) {o : ObjId}
     (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
       ∃ q ∈ dests, q.root = .state o) :
@@ -309,7 +309,7 @@ private theorem ordinary_calls (tin : TrackedIn d) {entry n : P} {args : List (S
   · exact .inr named
 
 private theorem ordinary_leaves (H : AtomicStackHolds) {callers : List (Frame P)}
-    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d) :
+    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) :
     RowLeaves d.R d.m d.strand d.st d.f callers d.store d.events d.ctl where
   names _ named := ordinary_names d named
   ends _ ctl := ordinary_ends d H frames ctl
