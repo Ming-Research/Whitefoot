@@ -297,6 +297,7 @@ import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.SerialShared
 import Whitefoot.ConcurrencyProof.SerialJoins
 import Whitefoot.ConcurrencyProof.SerialApart
+import Whitefoot.ConcurrencyProof.SerialOrder
 import Whitefoot.ConcurrencyProof.SerialOutside
 import Whitefoot.ConcurrencyProof.SerialBelow
 import Whitefoot.ConcurrencyProof.SerialOutsideRow
@@ -355,6 +356,12 @@ import Whitefoot.ConcurrencyProof.MemberStepsApart
 import Whitefoot.ConcurrencyProof.OwedReceivers
 import Whitefoot.ConcurrencyProof.MemberWords
 import Whitefoot.ConcurrencyProof.Reorder
+import Whitefoot.ConcurrencyProof.ReorderEvents
+import Whitefoot.ConcurrencyProof.ReorderItems
+import Whitefoot.ConcurrencyProof.ReorderTree
+import Whitefoot.ConcurrencyProof.ReorderPairs
+import Whitefoot.ConcurrencyProof.ReorderOrders
+import Whitefoot.ConcurrencyProof.ReorderRuns
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles
