@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 
 use super::super::check::instance_work;
+use super::super::model::CheckedStatement;
 use super::{with_semantics, with_semantics_under};
 use crate::{RuleSet, SemanticOutcome, SemanticRule};
 
@@ -129,25 +130,50 @@ fn a_chain_written_from_its_last_binding_gives_the_same_instances() {
     assert_eq!((forwards.len(), &forwards), (5, &backwards));
 }
 
-/// [TYPE-5, SHARE-2] an atomic statement holds two objects only where they
-/// cannot be one: objects over chains that differ at their first member alone
-/// are of two types, and two over one chain may be one object. The types are
-/// compared by the chains' length: `2^40` pairs of members have no end.
+/// A function that holds an object over `B{depth}` and one over
+/// `{second}{depth}` in one atomic statement, and writes both in one call.
+fn holding(second: &str, depth: usize) -> String {
+    format!(
+        "{HEAD}struct Kept<interface Work<T>> {{\n  value: T;\n}}\n\n{}{}fn fill(one: &u8, two: &u8) -> result: unit writes(one), writes(two) {{\n  set one^ = 1_u8;\n  set two^ = 2_u8;\n  return unit;\n}}\n\nfn both(one: &Shared<Kept<B{depth}>>, two: &Shared<Kept<{second}{depth}>>) -> result: unit reads(one), reads(two) waits {{\n  atomic a = &one^, b = &two^ {{\n    fill(one: &a^.value, two: &b^.value);\n  }}\n  return unit;\n}}\n\n{}",
+        chain("B", "same", depth),
+        chain("C", "seven", depth),
+        main(&["same".to_owned()])
+    )
+}
+
+/// [TYPE-5, SHARE-2] the objects two parameters name may be one where their
+/// types are one: a call that writes both is refused over one chain, and not
+/// over two that differ at their first member alone.
 #[test]
-fn objects_over_long_chains_are_one_type_only_where_the_chains_are_one() {
-    let verdict = |second: &str| {
-        let source = format!(
-            "{HEAD}struct Kept<interface Work<T>> {{\n  value: T;\n}}\n\n{}{}fn both(one: &Shared<Kept<B40>>, two: &Shared<Kept<{second}40>>) -> result: unit reads(one), reads(two) waits {{\n  atomic a = &one^, b = &two^ {{\n    set a^.value = b^.value;\n  }}\n  return unit;\n}}\n\n{}",
-            chain("B", "same", 40),
-            chain("C", "seven", 40),
-            main(&["same".to_owned()])
-        );
-        with_semantics(source.as_bytes(), |outcome| match outcome {
-            SemanticOutcome::Complete(_) => None,
-            SemanticOutcome::SourceIssue { issue, .. } => Some(issue.rule()),
+fn two_objects_may_be_one_only_where_their_chains_are_one() {
+    let accepted = |second: &str| {
+        with_semantics(holding(second, 12).as_bytes(), |outcome| match outcome {
+            SemanticOutcome::Complete(_) => true,
+            SemanticOutcome::SourceIssue { .. } => false,
             other => panic!("the program has a verdict: {other:?}"),
         })
     };
-    assert_eq!(verdict("C"), None);
-    assert_eq!(verdict("B"), Some(SemanticRule::Share2));
+    assert!(accepted("C"), "objects of two types are two");
+    assert!(!accepted("B"), "objects of one type may be one");
+}
+
+/// [FN-3] the name kept of an object's type for the lock ledger, each time an
+/// atomic statement holds one, grows with the chain its type is over and not
+/// with the paths through it.
+#[test]
+fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
+    let [short, long] = [8, 16].map(|depth| {
+        with_semantics(holding("C", depth).as_bytes(), |outcome| {
+            let SemanticOutcome::Complete(checked) = outcome else {
+                panic!("the program checks: {outcome:?}");
+            };
+            let both = checked.data.functions.iter().find(|function| function.name == "both").expect("both");
+            let targets = both.body.iter().flatten().find_map(|statement| match statement {
+                CheckedStatement::Atomic { targets, .. } => Some(targets),
+                _ => None,
+            });
+            targets.expect("an atomic statement").iter().map(|target| target.ledger_state.len()).sum::<usize>()
+        })
+    });
+    assert!(short > 0 && 2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
 }

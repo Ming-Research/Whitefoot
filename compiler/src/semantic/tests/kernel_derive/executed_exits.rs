@@ -23,7 +23,7 @@ impl Stream {
 }
 
 /// What a test, a call or a goal reads: a parameter that only branches test,
-/// one that calls state facts of, a variable, or an element of the array,
+/// one that calls state facts of, a variable, or `y`, an element of the array,
 /// every one of which holds one value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Place {
@@ -151,7 +151,7 @@ impl std::fmt::Display for Place {
             Self::N(at) => write!(out, "n{at}"),
             Self::A(at) => write!(out, "a{at}"),
             Self::V(at) => write!(out, "v{at}"),
-            Self::Element => write!(out, "c^[x]"),
+            Self::Element => write!(out, "y"),
         }
     }
 }
@@ -180,7 +180,7 @@ fn written(statements: &[Statement], within: usize, calls: &mut usize, out: &mut
                 *calls += 1;
                 let (name, _, _, elements) = CALLEES[*callee];
                 let argument = if elements { "c: c".to_owned() } else { format!("v: {at}") };
-                writeln!(out, "{pad}let u{calls} = {name}({argument});")
+                writeln!(out, "{pad}let k{calls} = {name}({argument});")
             }
             Statement::If(test, then, other) => {
                 let _ = writeln!(out, "{pad}if {test} {{");
@@ -335,7 +335,7 @@ impl Program {
                 "fn {name}({head} contract {{\n  ensures {argument} {written} r;\n  ensures r {written} {bound}_u64;\n}} {{\n{body}  loop {{\n    continue;\n  }}\n}}\n\n"
             );
         }
-        items.push_str("fn probe(c: &Array<u64, 4>, x: u64, n0: u64, n1: u64, n2: u64, a0: u64, a1: u64) -> result: unit reads(c) contract {\n  requires x < 4_u64;\n} {\n  invariant pa0: a0 <= 9_u64;\n  invariant pa1: a1 <= 9_u64;\n  let v0 = 0_u64;\n  let v1 = 0_u64;\n");
+        items.push_str("fn probe(c: &Array<u64, 4>, x: u64, n0: u64, n1: u64, n2: u64, a0: u64, a1: u64) -> result: unit reads(c) contract {\n  requires x < 4_u64;\n} {\n  invariant pa0: a0 <= 9_u64;\n  invariant pa1: a1 <= 9_u64;\n  let y = c^[x];\n  let v0 = 0_u64;\n  let v1 = 0_u64;\n");
         written(&body, 1, &mut 0, &mut items);
         items.push_str("  return unit;\n}\n");
         Self { items, body }
