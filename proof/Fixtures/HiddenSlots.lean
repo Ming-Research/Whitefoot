@@ -72,7 +72,12 @@ def released : String := program purseDecl ["  let s = make_purse(first: 6_u64);
 def releasedAt (agree : Bool) : Found :=
   { pos := [1], phase := 4, slots := [("%ret", "[1].0 value")], full := ["%ret"], covered := true, agree }
 
-#guard found (releasing ["s"]) released id == [releasedAt true]
-#guard found (releasing ["s"]) released (fun _ => .owned (.int 64 false 8)) == [releasedAt false]
+/-- The machines between the releases and the end of the return. The call
+that gives `s` leaves its result in a slot too, at an earlier machine. -/
+def returning (change : Held → Held) : List Found :=
+  (found (releasing ["s"]) released change).filter (·.phase == 4)
+
+#guard returning id == [releasedAt true]
+#guard returning (fun _ => .owned (.int 64 false 8)) == [releasedAt false]
 
 end HiddenSlots
