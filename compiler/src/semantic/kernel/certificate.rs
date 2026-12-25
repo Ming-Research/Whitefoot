@@ -582,10 +582,7 @@ pub(crate) fn judge_owed(
             },
             Some((factor, multiplicity)) => {
                 let Some(bound) = &step.bound else {
-                    return Ok(Outcome::Unsupported(format!(
-                        "the multiplied step {} compares no integers",
-                        written.spelling
-                    )));
+                    return Ok(underived(format!("the multiplied step {} compares no integers", written.spelling)));
                 };
                 match fold(state, derivation, point, bound, factor)? {
                     Folded::Relation(relation) => Fact::Relation(relation),
