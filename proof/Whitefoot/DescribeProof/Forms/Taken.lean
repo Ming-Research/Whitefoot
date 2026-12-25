@@ -107,12 +107,21 @@ theorem Along.inRow (h : Along R src m prior s f st0 inputs done a held) {acts :
   obtain ⟨after, edge⟩ := edge
   exact ⟨st0, done, after, inputs, edge, h.state, rfl, h.stands, h.taken⟩
 
+/-- A site that is undefined after the acts of a walk is so after all the acts
+of the edge up to it: the walk's last act is the last of those. -/
+theorem undefined_after {σ : StateSetting} {st : State σ} {v : SValuation} {pre rest : List (Act σ)} {act : Act σ}
+    (before : List (Act σ)) (h : UndefinedBefore σ st v pre rest act) :
+    UndefinedBefore σ st v (before ++ pre) rest act := by
+  rcases h with here | ⟨names, past, ⟨init, last, eq, gives⟩, apart⟩
+  · exact .inl here
+  · exact .inr ⟨names, past, ⟨before ++ init, last, by rw [eq, List.append_assoc], gives⟩, apart⟩
+
 /-- An act of the edge that no store admits after those taken is a site the
 program reaches, whatever the acts `rest` between them are. -/
 theorem Along.site (h : Along R src m prior s f st0 inputs done a held) {rest : List (Act (R.setting src))}
     {act : Act (R.setting src)} (edge : OnEdge R src f st0 (done ++ rest ++ [act]))
     (undefined : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
-      UndefinedBefore (R.setting src) (st0.applyAll done) v rest act) : R.SiteReached src := by
+      UndefinedBefore (R.setting src) (st0.applyAll done) v done rest act) : R.SiteReached src := by
   obtain ⟨after, edge⟩ := edge
   exact ⟨SPt.of f.point, st0, _, done, rest, after, act, R.reading src m prior s f, a, inputs, held, edge, h.state,
     standing_run h.stands, by simp, h.taken, undefined⟩
@@ -193,12 +202,14 @@ theorem walked {α : Type} {says : ArrivalAt (R.setting src) → SValuation → 
   · subst eq
     rcases took owner with ⟨pre, rest, act, post, b, out, rfl, taken, undefined⟩ |
         ⟨pre, rest, b, out, rfl, taken, ne, undefined⟩
-    · refine (along.step taken).site (rest := rest) (act := act) ?_ (by rw [applyAll_append]; exact undefined)
+    · refine (along.step taken).site (rest := rest) (act := act) ?_ (by
+        rw [applyAll_append]
+        exact fun v holds covers => undefined_after done (undefined v holds covers))
       exact OnEdge.before (ys := post) (by simpa using edge)
     · obtain ⟨act, p, mem, place, used⟩ := uses ne
       refine (along.step taken).site (rest := rest) (act := act) (by simpa using used) ?_
       rw [applyAll_append]
-      exact fun v holds covers => undefined v holds covers act p mem place
+      exact fun v holds covers => undefined_after done (undefined v holds covers act p mem place)
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
 they give its value has it. -/

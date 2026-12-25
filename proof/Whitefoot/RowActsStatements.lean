@@ -63,11 +63,11 @@ def WalkTaken {α : Type} (st : State σ) (acts : List (Act σ)) (a : ArrivalAt 
       ∀ v, out v → CoversUnder σ (st.applyAll acts) a1 v → says a1 v x
   | .stops why => stuckOwner why = some .operations →
       (∃ pre rest act post a1 out, acts = pre ++ rest ++ act :: post ∧ ActsTaken σ st pre a a1 held out ∧
-        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v → UndefinedBefore σ (st.applyAll pre) v rest act) ∨
+        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v → UndefinedBefore σ (st.applyAll pre) v pre rest act) ∨
       ∃ pre rest a1 out, acts = pre ++ rest ∧ ActsTaken σ st pre a a1 held out ∧ target ≠ [] ∧
         ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v →
           ∀ act p, p ∈ target → act.place? = some p →
-            UndefinedBefore σ (st.applyAll pre) v rest act
+            UndefinedBefore σ (st.applyAll pre) v pre rest act
 
 /-- The paths by which an act can use a place: below its root, and through the
 reference it is reached by. -/
