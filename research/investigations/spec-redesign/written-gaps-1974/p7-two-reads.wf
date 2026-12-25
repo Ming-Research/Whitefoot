@@ -1,0 +1,13 @@
+fn f(p: &Box<Paged<u64>>) -> r: unit reads(p) contract {
+  requires 0_u64 < p^.inner.pages.len;
+} {
+  let old = p^.inner.pages[0_u64].len;
+  let part = &p^.inner.pages[0_u64];
+  let n = part^.len;
+  invariant same: n <= old;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

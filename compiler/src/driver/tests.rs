@@ -32,7 +32,6 @@ mod restated_requirement;
 mod shortcut_study;
 mod split_advice;
 mod split_advice_corners;
-mod tmp_probe;
 mod wait_sites;
 mod wait_restoration_census;
 #[cfg(unix)]

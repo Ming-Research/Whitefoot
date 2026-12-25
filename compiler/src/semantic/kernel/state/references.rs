@@ -18,7 +18,6 @@ use super::types::{Named, Types};
 use super::values::{Node, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootKey, IrStep, IrValueId};
-use crate::ir::IrRootId;
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedMeasure, CheckedType, IntegerType};
 
@@ -39,15 +38,6 @@ impl State<'_> {
         }
         let class = self.reference_class(reference)?;
         self.measure_of_reference(class, measure, &mut HashMap::new()).map(Some)
-    }
-
-    /// Trial (#1974): the length of the run reference the variable `root`
-    /// holds at `point`; `None` where it holds none there.
-    pub(crate) fn held_length(&mut self, root: IrRootId, point: Point) -> Result<Option<ValueId>, StateFailure> {
-        match self.content_at(root, point) {
-            Some(content) => self.reference_measure(content, CheckedMeasure::Length),
-            None => Ok(None),
-        }
     }
 
     /// The `len` of a page or a segment the formation `formed` selects: the

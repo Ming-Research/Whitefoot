@@ -1903,15 +1903,10 @@ impl<'unit> Checker<'_, 'unit> {
                 // Bounds no program states: two unknown values never prove
                 // equality or order, so no range or index is proved apart from
                 // this one [OWN-7].
-                #[allow(unused_mut)]
-                let mut bound = CapturedValue::unknown();
-                if crate::semantic::kernel::derive::join::trial::on(&crate::semantic::kernel::derive::join::trial::ALL_SAME, "ALL") {
-                    bound = CapturedValue::new(
-                        crate::semantic::places::CaptureId::source(u32::MAX - 7),
-                        crate::semantic::places::CapturedTerm::Opaque,
-                    );
-                }
-                crate::semantic::CheckedSegmentSelect::All(CapturedRange { start: bound, end: bound })
+                crate::semantic::CheckedSegmentSelect::All(CapturedRange {
+                    start: CapturedValue::unknown(),
+                    end: CapturedValue::unknown(),
+                })
             };
         let step = segment.place_step();
         let (root, path) = base.place();

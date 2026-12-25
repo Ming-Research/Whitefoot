@@ -26,7 +26,6 @@ mod reads;
 pub(crate) mod redundancy;
 mod shared_facts;
 mod stopped_joins;
-mod tmp_1974;
 mod truth_tables;
 mod truths;
 mod window_measures;

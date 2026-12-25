@@ -1,0 +1,51 @@
+# Written proof gaps, reproduced (#1974)
+
+What the research of #1974 saw on main at `8d1aee757`. Each program here was
+compiled by both rule sets: *active* is the checker of `spec/kernel-spec.md`,
+*draft* the one of `spec/next/kernel-spec.md`. The programs that become
+conformance cases move to `tests/conformance/next/cases/`; this record keeps
+the rest and the work counts.
+
+A *trial* is an experimental change of the draft's checker behind a flag. The
+trials are in commit `c9618aaca` of this work's history and were removed after
+it.
+
+| program | active | draft | draft with the trial |
+|---|---|---|---|
+| `p2-range-same`, `p2-range-le` | PRF-1 | PRF-1, a repeated step | |
+| `p2-range-swap` | PRF-1 | REL-6: not judged a repeat | |
+| `p4-loop-unchanged` | RANGE-1 | REL-5 condition 2 | |
+| `p5-three-arms-holds` | INV-1 | accepted | |
+| `p5-three-arms-fails` | INV-1 | REL-6 | |
+| `p5-name-range` | accepted | accepted | |
+| `p5-guarded-range`, `p5-differ-range` | accepted | REL-6 | REL-6 (rule names) |
+| `p5-guarded-restated` | accepted | accepted | |
+| `p6-map-twice` | OP-2 | OP-17 | accepted (key content) |
+| `p6-field-twice`, `p6-field-twice-nested`, `p6-keyset-twice` | TYPE-9 | OP-17 | accepted (key content) |
+| `p6-field-written-between`, `p6-key-bytes-written-between`, `p6-key-param-bytes-written-between`, `p6-other-key` | TYPE-9 | OP-17 | OP-17 |
+| `p6-shared-two-statements` | OP-2 | OP-17 | OP-17 |
+| `p7-two-reads`, `p7-index-after-call` | INV-1, FN-8 | accepted | |
+| `p7-after-growth` | refused | REL-6 | |
+| `p8-all-take-back`, `p8-all-user`, `p8-all-user-held` | EFF-5 | EFF-5 | accepted (`all`), by active too |
+| `p8-two-maybe-one`, `p8-all-and-segment` | EFF-5 | EFF-5 | EFF-5 |
+| `p8-range-user` | accepted | accepted | |
+
+## The lengths of joined references
+
+A reference variable takes `ps` or `qs` in the arms of each branch, whose
+lengths are at least `ys^.len`, and a later relation needs the joined lengths.
+Without bounds on those lengths the relation over two or more of them is
+open; with bounds it is proved. The counts are calls of the theory step.
+
+| joins | without bounds | with bounds | the same program over integers |
+|---|---|---|---|
+| 4 | 12 | 57 | 57 |
+| 8 | 20 | 113 | 113 |
+| 16 | 36 | 225 | 225 |
+| 32 | 68 | 449 | 449 |
+
+Over the 3,546 cases of the corpus the joins bound 85 such lengths. No verdict
+of the ledger, the active corpus or the compiler's library tests changes with
+the bounds, or with the trials of the key's content, `all` and rule names. Two
+pinned diagnostics change their wording with the key's content: a key is named
+as a value a parameter held at entry.

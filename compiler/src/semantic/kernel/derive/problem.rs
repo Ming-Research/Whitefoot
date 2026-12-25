@@ -1305,20 +1305,6 @@ impl<'s, 'f> Former<'s, 'f> {
     /// bypassed, bypassed that earlier join; taking another input, it did
     /// not.
     pub(crate) fn bypasses(&mut self) -> Result<(), StateFailure> {
-        if super::join::trial::on(&super::join::trial::RULE_NAMES, "RULES") {
-            let mut added = Vec::new();
-            for rule in &self.problem.rules {
-                for selector in rule.condition.iter().flat_map(Literal::atoms) {
-                    if let (copy, AtomKey::Selector(join)) = &self.atom_keys[selector as usize] {
-                        let named = rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::atoms).collect::<Vec<_>>();
-                        added.push(((*copy, *join), named));
-                    }
-                }
-            }
-            for (key, named) in added {
-                self.join_names.entry(key).or_default().extend(named);
-            }
-        }
         for ((copy, join), cases) in std::mem::take(&mut self.joins) {
             let join = IrBlockId(join);
             let arms = self.state.arm_sources(join).len();

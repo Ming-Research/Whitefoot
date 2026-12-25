@@ -746,18 +746,13 @@ impl State<'_> {
 
     /// `steps` with each subscript its class.
     fn by_classes(&mut self, steps: &[Raw]) -> Result<RawPath, StateFailure> {
+        let mut class = |offset| match offset {
+            Offset::Ir(value) => self.class(value).map(Offset::Value),
+            Offset::Value(_) => Ok(offset),
+        };
         steps
             .iter()
             .map(|step| -> Result<Raw, StateFailure> {
-                if let Raw::Index(Offset::Ir(value)) = *step
-                    && let Some(content) = self.trial_key(value)?
-                {
-                    return Ok(Raw::Index(Offset::Value(content)));
-                }
-                let mut class = |offset| match offset {
-                    Offset::Ir(value) => self.class(value).map(Offset::Value),
-                    Offset::Value(_) => Ok(offset),
-                };
                 Ok(match *step {
                     Raw::Index(offset) => Raw::Index(class(offset)?),
                     Raw::Page(offset) => Raw::Page(class(offset)?),

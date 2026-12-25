@@ -50,24 +50,6 @@
 
 mod parts;
 
-/// Trial (#1974): whether joins bound the lengths of reference variables, and
-/// the lengths they then took that a join made.
-pub(crate) mod trial {
-    use std::sync::atomic::{AtomicBool, AtomicUsize};
-    pub(crate) static BOUND_LENGTHS: AtomicBool = AtomicBool::new(false);
-    pub(crate) static ADDED: AtomicUsize = AtomicUsize::new(0);
-    /// A map's key offset is the content of the bytes it names.
-    pub(crate) static KEY_CONTENT: AtomicBool = AtomicBool::new(false);
-    /// What a rule under a join's condition names counts as named there.
-    pub(crate) static RULE_NAMES: AtomicBool = AtomicBool::new(false);
-    /// Two `all` runs of one base are one step.
-    pub(crate) static ALL_SAME: AtomicBool = AtomicBool::new(false);
-    static ASKED: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| std::env::var("WF1974").unwrap_or_default());
-    pub(crate) fn on(flag: &AtomicBool, name: &str) -> bool {
-        flag.load(std::sync::atomic::Ordering::Relaxed) || ASKED.contains(name)
-    }
-}
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -753,21 +735,6 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             if let Some(measured) = state.value_at(entry, root, &path)? {
                 named.extend(x0);
                 joined.push((measured, x0, Some(value), Some((root, path.to_vec()))));
-            }
-        }
-    }
-    if trial::on(&trial::BOUND_LENGTHS, "LENGTHS") {
-        for root in state.holder_roots() {
-            let x0 = match fork_end {
-                Some(end) => state.held_length(root, end)?,
-                None => None,
-            };
-            named.extend(x0);
-            if let Some(length) = state.held_length(root, entry)? {
-                if state.joined_inputs(length)?.is_some_and(|(selected, _)| selected == join) {
-                    trial::ADDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                }
-                joined.push((length, x0, Some(length), Some((root, vec![Step::Measure(crate::semantic::model::CheckedMeasure::Length)]))));
             }
         }
     }

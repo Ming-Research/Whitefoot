@@ -759,18 +759,6 @@ impl State<'_> {
             .collect()
     }
 
-    /// Trial (#1974): the roots of reference variables.
-    pub(crate) fn holder_roots(&self) -> Vec<IrRootId> {
-        self.form
-            .analysis
-            .roots
-            .iter()
-            .enumerate()
-            .filter(|(_, root)| matches!(root.key, IrRootKey::Holder(_)))
-            .filter_map(|(index, _)| u32::try_from(index).ok().map(IrRootId))
-            .collect()
-    }
-
     /// The binding `root` is the storage or the reference of, `None` for a
     /// constant. A binding's number is its place among the declarations.
     pub(crate) fn root_binding(&self, root: IrRootId) -> Option<BindingId> {
