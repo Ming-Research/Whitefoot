@@ -86,7 +86,9 @@ static void test_heap_change(int64_t delta) {
 #define WF_CMAP_TAKE(bytes) test_take((size_t)(bytes))
 #define WF_CMAP_GIVE(block, bytes) test_give((block), (size_t)(bytes))
 #define WF_CMAP_GRANTED(bytes) test_granted((size_t)(bytes))
-#define WF_CMAP_YIELD() sched_yield()
+/* The times the running thread gave up its processor inside the map. */
+static _Thread_local uint64_t yields;
+#define WF_CMAP_YIELD() ((void)(yields++, sched_yield()))
 #define WF_CMAP_EXHAUSTED() abort()
 #define WF_CMAP_HEAP_CHANGE(delta) test_heap_change(delta)
 struct wf_cmap;
@@ -468,7 +470,14 @@ static void fail(const char *what, unsigned long long a, unsigned long long b) {
     exit(1);
 }
 
+/* Set for a statement whose wait for a held cell must keep its thread:
+ * what it yielded before it gave up, plus one. */
+static _Atomic uint64_t yields_at_give_up;
+static _Thread_local int watch_give_up;
+
 static void gave_up(wf_cmap_user *u) {
+    if (watch_give_up)
+        atomic_store(&yields_at_give_up, yields + 1);
     if (really_waited <= patience_of(u))
         fail("a statement gave up before it had waited its patience (waited, patience)", really_waited, patience_of(u));
 }
@@ -1389,6 +1398,71 @@ static void reads_block_moves(void) {
     if (entry.cell == NULL || read[0] != 7)
         fail("a moved entry was lost (found, value)", entry.cell != NULL, read[0]);
     wf_cmap_unread_entry(u, &entry);
+    wf_cmap_destroy(move_map);
+}
+
+/* A wait that patience bounds keeps its thread: each yield hands the
+ * processor to another thread for as long as the host likes, so a wait counted
+ * in pauses would no longer be bounded, and the driver's other contexts would
+ * wait with it. A mover leaves a locked cell's block, and a writer gives up on
+ * a reader, without yielding. */
+static void *move_past_a_held_cell(void *arg) {
+    (void)arg;
+    wf_cmap_user *u = wf_cmap_user_at(move_map, 1), *marked;
+    uint32_t stage = 0;
+    if (enter_keyed(u, &marked, &stage, NULL))
+        fail("a statement did not enter a map nothing holds", stage, 0);
+    table *t = use_current(u);
+    start_move(move_map, t);
+    uint64_t before = yields;
+    if (finish_move(move_map, t))
+        fail("a move finished while a cell of its table was held", 0, 0);
+    if (yields != before)
+        fail("a mover yielded its thread while it waited for a held cell (yields)", yields - before, 0);
+    leave_keyed(move_map, marked);
+    return NULL;
+}
+
+static void *write_past_a_reader(void *arg) {
+    (void)arg;
+    wf_cmap_user *u = wf_cmap_user_at(move_map, 1);
+    unsigned char k[16];
+    uint64_t k_length = counted_key(5, k);
+    wf_cmap_entry entry;
+    yields = 0;
+    watch_give_up = 1;
+    uint64_t *slot = test_lock_entry(u, k, k_length, 0, &entry);
+    slot[0] = 8;
+    wf_cmap_unlock_entry(u, &entry, 1);
+    return NULL;
+}
+
+static void bounded_waits_keep_their_thread(void) {
+    move_map = wf_cmap_create_entries(8, 8, 0);
+    wf_cmap_user *u = wf_cmap_user_at(move_map, 0);
+    unsigned char k[16];
+    uint64_t k_length = counted_key(5, k);
+    wf_cmap_entry entry;
+    uint64_t *slot = test_lock_entry(u, k, k_length, 0, &entry);
+    slot[0] = 7;
+    pthread_t other;
+    pthread_create(&other, NULL, move_past_a_held_cell, NULL);
+    pthread_join(other, NULL);
+    wf_cmap_unlock_entry(u, &entry, 1);
+    test_hold(u);
+    wf_cmap_unhold(u);
+    const uint64_t *read = test_read_entry(u, k, k_length, &entry);
+    if (read == NULL || read[0] != 7)
+        fail("a moved entry was lost (found, value)", read != NULL, read != NULL ? read[0] : 0);
+    atomic_store(&yields_at_give_up, 0);
+    pthread_create(&other, NULL, write_past_a_reader, NULL);
+    while (atomic_load(&yields_at_give_up) == 0)
+        sched_yield();
+    wf_cmap_unread_entry(u, &entry);
+    pthread_join(other, NULL);
+    if (atomic_load(&yields_at_give_up) != 1)
+        fail("a writer yielded its thread while it waited for a reader (yields)",
+             atomic_load(&yields_at_give_up) - 1, 0);
     wf_cmap_destroy(move_map);
 }
 
@@ -6306,6 +6380,7 @@ int main(int argc, char **argv) {
         entries_held(1, 0);
         reads_follow_moves();
         reads_block_moves();
+        bounded_waits_keep_their_thread();
         readers_are_bounded();
         entries_shared_reads(0);
         entries_shared_reads(1);
