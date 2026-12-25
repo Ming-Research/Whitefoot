@@ -1789,8 +1789,11 @@ impl Analyzer<'_, '_> {
                     );
                 }
                 // [TYPE-11, ENT-2] the rebinding the checker found under the
-                // draft's rules, whose one target is the statement's.
-                let rebound = targets.iter().find_map(|target| {
+                // draft's rules, of the target whose state carries the
+                // invariants. A state that settles once carries none, so
+                // rebinding its binding leaves nothing unproved.
+                let mut carrying = targets.iter().filter(|target| !target.invariants.is_empty());
+                let rebound = carrying.find_map(|target| {
                     target.rebound.as_ref().map(|rebinding| ReboundBinding {
                         name: self.input.binding_name(target.binding),
                         rebinding: rebinding.clone(),
