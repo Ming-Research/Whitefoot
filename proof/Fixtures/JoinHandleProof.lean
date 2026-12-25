@@ -500,32 +500,35 @@ theorem launch_solo {m m' : Machine Pt} {s y : StrandId} {k : MemberKey}
   · exact absurd (by simpa using known) fresh
   · exact solo
 
+theorem soloRow_node {y : StrandId} {n : Machine Pt} (hnode : soloNode y n = true) : SoloRow prog takeEnv n y := by
+  obtain ⟨_, hnames, _, hinput, hrow, _, _⟩ := soloNode_parts hnode
+  cases hs : n.strand? y with
+  | none =>
+    intro st f fs store evs ctl hst
+    rw [hs] at hst
+    cases hst
+  | some st =>
+    have hid : st.id = y := id_of_strand? hs
+    have hloc : soloLocations prog takeEnv.solo n st = true := by
+      rw [hs] at hrow
+      simpa [Option.all] using hrow
+    have hin : rowReadsInputs prog n st = false := by
+      have h1 := List.all_eq_true.mp hinput st (mem_of_strand? hs)
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
+      exact h1.2
+    have row := soloRow_of_soloLocations (env := takeEnv) hloc
+      (copyNamesApart_of_copyNamesAt hnames st.id) (hid.symm ▸ hs) hin
+    rw [hid] at row
+    exact row
+
 theorem obligations : ObligationsSound prog judges caseViews casePlaces takeEnv (mach readyS) := by
   intro y k start hstart _ n hn
   obtain ⟨before, s, hbefore, hstep, hrest, hfresh, hmem, _⟩ := hstart
   have parts := node_parts (passes ⟨hbefore, .step _ _ _ (.strand s) hstep hrest⟩)
   have solo := launch_solo parts.2.2.2.2.2.2.2.2.1 hstep hmem hfresh
   have hnode := soloWalk_alone hn solo
-  obtain ⟨hstuck, hnames, hcov, hinput, hrow, _, _⟩ := soloNode_parts hnode
-  refine ⟨not_stuck_of_stuckB hstuck, ?_, copyNamesApart_of_copyNamesAt hnames y, ?_⟩
-  · cases hs : n.strand? y with
-    | none =>
-      intro st f fs store evs ctl hst
-      rw [hs] at hst
-      cases hst
-    | some st =>
-      have hid : st.id = y := id_of_strand? hs
-      have hloc : soloLocations prog takeEnv.solo n st = true := by
-        rw [hs] at hrow
-        simpa [Option.all] using hrow
-      have hin : rowReadsInputs prog n st = false := by
-        have h1 := List.all_eq_true.mp hinput st (mem_of_strand? hs)
-        simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
-        exact h1.2
-      have row := soloRow_of_soloLocations (env := takeEnv) hloc
-        (copyNamesApart_of_copyNamesAt hnames st.id) (hid.symm ▸ hs) hin
-      rw [hid] at row
-      exact row
+  obtain ⟨hstuck, hnames, hcov, _⟩ := soloNode_parts hnode
+  refine ⟨not_stuck_of_stuckB hstuck, soloRow_node hnode, copyNamesApart_of_copyNamesAt hnames y, ?_⟩
   · intro i e a hi hpre hkind hrel z k' hmem' htaken hz
     exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' htaken (prefix_trans hz hpre)
 
@@ -570,8 +573,8 @@ theorem siteFacts (b : MemberSite Pt) (hocc : b.Occurs prog takeEnv (mach readyS
       subst es et
       have hu' : StepsAlone prog takeEnv.solo y (fun _ => True) b.start u := hu
       have hnode := soloWalk_alone hu' solo
-      refine ⟨copyNamesApart_of_copyNamesAt (soloNode_parts hnode).2.1 y, u, hu, rfl, rfl, rfl,
-        rfl, rfl, fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
+      refine ⟨⟨copyNamesApart_of_copyNamesAt (soloNode_parts hnode).2.1 y, (soloRow_node hnode).endsNoStatement⟩,
+        u, hu, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
         fun _ _ _ i cl hcl => by simp [hnil] at hcl⟩
 
 theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyValue (mach readyS) where
