@@ -621,8 +621,8 @@ def coversOf (name : String) : Nat × Nat :=
     fun n => (coversOf n).2 == 0)
 
 -- Both checks read one run of each accepted case.
-#eval do
-  let found := acceptedRuns.map fun e => (e.1, targetFindings e.2.1.low)
+#eval show IO Unit from do
+  let found : List (String × List Finding) := acceptedRuns.map fun e => (e.1, targetFindings e.2.1.low)
   expectNone "accepted cases where the invariant or a statement at a step fails"
     (found.filterMap fun e =>
       let bad := e.2.filter fun f => failingKinds.contains f.1
@@ -634,9 +634,9 @@ def coversOf (name : String) : Nat × Nat :=
 
 -- The checks of the run programs read one checked run and one run of the
 -- invariant of each.
-#eval do
-  let checked := runPrograms.map fun e => (e.1, e.2, checkRun e.2)
-  let ran := runPrograms.map fun e => (e.1, targetFindings e.2)
+#eval show IO Unit from do
+  let checked : List (String × Lowered × Report) := runPrograms.map fun e => (e.1, e.2, checkRun e.2)
+  let ran : List (String × List Finding) := runPrograms.map fun e => (e.1, targetFindings e.2)
   let foundIn (name : String) : List Finding := ((ran.find? (·.1 == name)).map (·.2)).getD []
   let verdictIn (name : String) := (checked.find? (·.1 == name)).map fun e => verdictOf e.2.1 e.2.2
   expectNone "run programs that are not accepted, realized throughout and ended with status 0"
@@ -676,8 +676,8 @@ The check of the invariant, and of an edge's statement, fails in
 had: `x` is rebound around the loop, so from the second arrival its cover of
 the head's identity reads below a selection it no longer holds. -/
 
-#eval do
-  let kept := targetFindings freshTarget (renew := false)
+#eval show IO Unit from do
+  let kept : List Finding := targetFindings freshTarget (renew := false)
   expectEq "freshTarget, the map not taken anew: the first frame with a variable that reads below no target"
     ((findingsOfKind kept "TargetsShared").head?) (some "function 0 node 8: x")
   expectEq "freshTarget, the map not taken anew: the first edge that loses the invariant"
