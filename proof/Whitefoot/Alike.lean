@@ -147,7 +147,7 @@ theorem host_of_shapes {l l' : List Event} (h : l.map Event.shape = l'.map Event
 and how their histories interleave the strands: the same value at each root,
 the same activations, binding ends, objects, walks, strands, counts and members, the same
 end and counts of ordered effects, and each strand's events alike
-(`EventsAlike`).The record of launches (`Machine.launches`) is left out: its
+(`EventsAlike`). The record of launches (`Machine.launches`) is left out: its
 order is the order of the launches, which this relation sets aside. -/
 structure Machine.Alike {P : Type} (m n : Machine P) : Prop where
   store : SameStore m.store n.store
