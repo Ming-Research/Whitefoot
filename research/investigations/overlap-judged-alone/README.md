@@ -15,14 +15,13 @@ program (a corpus case, or `firn`, `halo`, `snowghost` at the commits
 `.github/measure-programs.pin` names), its file where it has several, the
 function, the difference, the line of each statement (of a run, its first) and
 the cause. Rows equal in all of these are other instances or other places on one
-line. The counts below have the rules of #1972 (last section): the corpus's are of
-CI run 51770267986 with main at `f7ebb7c35`, the programs' of run 51759360236 with
-main at `8d1aee757`. The rows leave out a corpus judgment repeated for another
-instance, so the corpus counts are a little larger.
+line. The counts below have the rules of #1972 (last section) and are of CI run
+51788630479 with main at `c5ea12b7a`. The rows leave out a corpus judgment
+repeated for another instance, so the corpus counts are a little larger.
 
 | | Both grant | Only the active | Only the new |
 |---|---:|---:|---:|
-| Corpus, pairs | 3,684 | 5 | 393 |
+| Corpus, pairs | 3,707 | 5 | 397 |
 | Corpus, loops | 195 | 2 | 38 |
 | Firn, pairs | 6,408 | 2 | 716 |
 | Firn, loops | 43 | 0 | 25 |
@@ -35,7 +34,7 @@ A run is counted where it is not inside one run of the other checker:
 
 | | Active's runs inside | Active's not inside | New's inside | New's not inside |
 |---|---:|---:|---:|---:|
-| Corpus | 2,552 | 39 | 2,505 | 341 |
+| Corpus | 2,575 | 39 | 2,528 | 345 |
 | Firn | 3,935 | 33 | 3,831 | 589 |
 | Halo | 1,805 | 10 | 1,752 | 262 |
 | Snowghost | 6,960 | 52 | 6,756 | 952 |
@@ -73,7 +72,7 @@ The cause is the active checker's own denial, after `active:`.
 | `IndexedReduction`, `NotAReduction`, `SharedWrite`, `AccumulatorRead`, `ManyAccumulators` | an iteration's branch conditions, and accumulation as [PAR-4] reads it |
 
 `active-rejects-the-program` marks loops of cases the active checker rejects, so
-it has no permission to compare (136 rows).
+it has no permission to compare (137 rows).
 `active-rests-on-a-statement-further-back` is the reverse of the cause above.
 
 ## Work
@@ -309,14 +308,13 @@ pairs and one loop of Snowghost and none of Halo. The loops are
 counter in a row, and every other pair has a local `invariant` as a member or
 inside one. No pair or loop it granted there is lost. The changes are the
 same against main at `d044fed1f`, whose derivation tries cases two deep (run
-51741955630), at `8d1aee757` (run 51759360236) and, for the corpus, at `f7ebb7c35`
-(run 51770267986). Main refuses since `8d1aee757` 15 more
-pairs of the corpus, all inside atomic statements with several targets: two
+51741955630), at `8d1aee757` (run 51759360236) and at `c5ea12b7a` (run
+51788630479). Main refuses since `8d1aee757` 15 more pairs of the corpus, all inside atomic statements with several targets: two
 targets may name one object [SHARE-2], so a write through one may reach the other's
 state. Two updates by one row through two targets stay granted, for they
 accumulate one cell if the objects are one. Neighbouring statements that both
 execute are the row "local" of the table above, with four more in Firn and, at
-`f7ebb7c35`, 4,244 in the corpus where the active checker has 3,327.
+`c5ea12b7a`, 4,308 in the corpus where the active checker has 3,350.
 
 ## Reproduce
 

@@ -596,8 +596,11 @@ ref1-pos-join-path-set.wf		pick_cell	run of 3: new, in none of the other's	7	act
 ref2-neg-bystander-loop-backedge.wf		inspect_loop	loop: active no verdict, new refused	25	active-rejects-the-program
 ref2-neg-entries-formed-again-each-round-beside-an-unproved-key-set.wf		call	loop: active no verdict, new refused	10	active-rejects-the-program
 ref2-neg-entries-kept-from-the-round-before-while-this-rounds-index-differs.wf		call	loop: active no verdict, new refused	9	active-rejects-the-program
+ref2-neg-loop-carried-field-through-all-after-segment-element-replaced.wf		probe	loop: active no verdict, new refused	20	active-rejects-the-program
 ref2-neg-loop-rebound-alias-read-after-write.wf		stale_alias	loop: active no verdict, new refused	9	active-rejects-the-program
 ref2-neg-loop-rebound-index-alias-read-after-write.wf		stale_alias	loop: active no verdict, new refused	9	active-rejects-the-program
+ref2-pos-box-payload-through-all-read-before-segment-element-replaced.wf		probe	pair: active refused, new granted	21-22	active: UnresolvedFootprint
+ref2-pos-box-payload-through-all-read-before-segment-element-replaced.wf		probe	run of 2: new, in none of the other's	21	active: UnresolvedFootprint
 ref2-pos-bystander-preservation.wf		inspect_join	pair: active refused, new granted	76-79	active: UnclassifiedForm a match statement
 ref2-pos-bystander-preservation.wf		inspect_join	run of 2: new, in none of the other's	76	active: UnclassifiedForm a match statement
 ref2-pos-bystander-preservation.wf		inspect_loop	loop: active refused, new granted	90	active: SharedWrite
@@ -611,8 +614,14 @@ ref2-pos-entries-after-another-key-set-of-the-window-is-written.wf		call	pair: a
 ref2-pos-entries-after-another-key-set-of-the-window-is-written.wf		call	run of 2: new, in none of the other's	11	active: Footprint
 ref2-pos-entries-length-formed-again-in-each-round.wf		restored	pair: active refused, new granted	22-23	active: Footprint
 ref2-pos-entries-length-formed-again-in-each-round.wf		restored	run of 2: new, in none of the other's	22	active: Footprint
+ref2-pos-field-through-a-page-read-before-paged-element-replaced.wf		probe	pair: active refused, new granted	19-20	active: UnresolvedFootprint
+ref2-pos-field-through-a-page-read-before-paged-element-replaced.wf		probe	run of 2: new, in none of the other's	19	active: UnresolvedFootprint
+ref2-pos-field-through-all-in-a-slots-element-read-before-segment-element-replaced.wf		probe	pair: active refused, new granted	23-24	active: UnresolvedFootprint
+ref2-pos-field-through-all-in-a-slots-element-read-before-segment-element-replaced.wf		probe	run of 2: new, in none of the other's	23	active: UnresolvedFootprint
 ref2-pos-first-element-reference-formed-again-after-take-back.wf		probe	pair: active refused, new granted	5-6	active: RestsOnFirst
 ref2-pos-first-element-reference-formed-again-after-take-back.wf		probe	run of 3: new, in none of the other's	4	active: RestsOnFirst
+ref2-pos-loop-carried-field-through-all-read-before-segment-element-replaced.wf		probe	pair: active refused, new granted	26-27	active: Footprint
+ref2-pos-loop-carried-field-through-all-read-before-segment-element-replaced.wf		probe	run of 2: new, in none of the other's	26	active: Footprint
 ref2-pos-loop-rebound-alias-read-before-write.wf		stale_alias	pair: active refused, new granted	11-12	active: Footprint
 ref2-pos-loop-rebound-alias-read-before-write.wf		stale_alias	pair: active refused, new granted	12-13	active: UnclassifiedForm a match statement
 ref2-pos-loop-rebound-alias-read-before-write.wf		stale_alias	run of 2: new, in none of the other's	11	active: Footprint
