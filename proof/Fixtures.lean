@@ -176,6 +176,7 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.HandlePremises
 import Fixtures.DrainedSteps
+import Fixtures.DrainedStepsForms
 import Fixtures.DrainedStepsMore
 import Fixtures.CleanupMachines
 import Fixtures.ExchangeCounts
@@ -197,6 +198,7 @@ import Fixtures.MemberOrigins
 import Fixtures.RaceParts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
+import Fixtures.SerialCalls
 import Fixtures.SerialOwed
 import Fixtures.SerialShared
 import Fixtures.MemberTransfer

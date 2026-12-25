@@ -40,7 +40,7 @@ use super::super::number::Num;
 use super::held::Held;
 use super::literal::{AtomId, Lin, Literal, Rel, gaps};
 use super::points::{KEPT, Point, Trail};
-use super::theory::{AtomKind, Tags, TheoryWork};
+use super::theory::{AtomKind, Solved, Tags, TheoryWork};
 
 /// How deeply the trials of cases nest [DER-1].
 pub(crate) const TRIAL_LEVELS: u8 = 2;
@@ -70,12 +70,24 @@ pub(crate) struct Choice {
 /// no condition from the start [DER-1].
 #[derive(Clone, Debug)]
 pub(crate) struct Rule {
-    /// What the joins the fact is under must have taken: asked of the theory
-    /// step and never assumed.
+    /// What the joins the fact is under must have taken, `condition` and
+    /// `under`, one of the problem's conditions: asked of the theory step and
+    /// never assumed.
     pub(crate) condition: Vec<Literal>,
+    pub(crate) under: Option<usize>,
     pub(crate) guards: Vec<Literal>,
     pub(crate) conclusions: Vec<Literal>,
 }
+
+impl Rule {
+    fn unconditional(&self) -> bool {
+        self.condition.is_empty() && self.under.is_none()
+    }
+}
+
+/// Alternatives, one of which must be entailed: a literal and, with one, the
+/// condition of that number among the problem's, which comes before this one.
+pub(crate) type Condition = Vec<(Literal, Option<usize>)>;
 
 /// A literal of the problem, and whether it makes the values it names
 /// reached: a join's bound and a type's range do not.
@@ -92,6 +104,7 @@ pub(crate) struct Problem {
     pub(crate) given: Vec<Given>,
     pub(crate) choices: Vec<Choice>,
     pub(crate) rules: Vec<Rule>,
+    pub(crate) conditions: Vec<Condition>,
     /// Each named combination's truth value, with the choices that define it.
     pub(crate) named: Vec<(AtomId, Vec<usize>)>,
 }
@@ -152,6 +165,9 @@ struct Branch<'p> {
     closed: Vec<bool>,
     /// The rules whose condition is entailed, with the trials that rests on.
     live: Vec<Option<Tags>>,
+    /// The problem's conditions that are entailed, with the trials that rests
+    /// on.
+    entailed: Vec<Option<Tags>>,
     reached: BTreeSet<AtomId>,
     /// Integer points at which every literal is true; `None` where the theory
     /// step is asked everything.
@@ -468,7 +484,7 @@ impl<'p> Run<'p> {
         {
             reached.extend(given.literal.atoms());
         }
-        for rule in problem.rules.iter().filter(|rule| rule.condition.is_empty()) {
+        for rule in problem.rules.iter().filter(|rule| rule.unconditional()) {
             for literal in rule.guards.iter().chain(&rule.conclusions) {
                 reached.extend(literal.atoms());
             }
@@ -500,8 +516,9 @@ impl<'p> Run<'p> {
             live: problem
                 .rules
                 .iter()
-                .map(|rule| rule.condition.is_empty().then(Tags::default))
+                .map(|rule| rule.unconditional().then(Tags::default))
                 .collect(),
+            entailed: vec![None; problem.conditions.len()],
             reached,
             points,
             near,
@@ -517,7 +534,13 @@ impl<'p> Run<'p> {
         if !self.paired {
             return;
         }
-        let pairs = self.open_pairs(root, false);
+        // Where the open pairs are not to be kept, each read's first partner
+        // names the same reads.
+        let pairs = if self.closed.is_some() {
+            self.open_pairs(root, false)
+        } else {
+            self.open_reads(root)
+        };
         if let Some(closed) = &mut self.closed {
             closed.clone_from(&pairs);
         }
@@ -637,6 +660,54 @@ impl<'p> Run<'p> {
         Ok(true)
     }
 
+    /// Finds which conditions of the rules not yet live the literals entail,
+    /// each condition asked once however many rules and conditions name it.
+    fn settle_conditions(&mut self, branch: &mut Branch<'p>) {
+        let problem = self.problem;
+        let conditions = &problem.conditions;
+        let mut asked = vec![false; conditions.len()];
+        for (index, rule) in problem.rules.iter().enumerate() {
+            if let Some(under) = rule.under
+                && !branch.closed[index]
+                && branch.live[index].is_none()
+            {
+                asked[under] = true;
+            }
+        }
+        // A condition names only earlier ones: each is asked after all that
+        // name it, where the literal beside it is entailed, and answered
+        // before them.
+        let mut waiting = Vec::new();
+        for number in (0..conditions.len()).rev() {
+            if !asked[number] || branch.entailed[number].is_some() {
+                continue;
+            }
+            let mut further = Vec::new();
+            for (literal, next) in &conditions[number] {
+                #[cfg(test)]
+                super::super::state::conditions::counted::add(1);
+                let Some(known) = self.follows(branch, literal, false).filter(|known| known.holds) else {
+                    continue;
+                };
+                let Some(next) = next else {
+                    branch.entailed[number] = Some(known.tags);
+                    break;
+                };
+                asked[*next] = true;
+                further.push((known.tags, *next));
+            }
+            waiting.push((number, further));
+        }
+        for (number, further) in waiting.into_iter().rev() {
+            if branch.entailed[number].is_none() {
+                branch.entailed[number] = further.into_iter().find_map(|(mut tags, next)| {
+                    tags.union(branch.entailed[next].as_ref()?);
+                    Some(tags)
+                });
+            }
+        }
+    }
+
     /// Adds each guard of an instance that follows from the literals and the
     /// negation of each that contradicts them, and the conclusions of each
     /// instance whose guards all hold; whether it added any.
@@ -650,6 +721,7 @@ impl<'p> Run<'p> {
         // again only after that.
         let mut asked: HashMap<Literal, Option<(bool, Tags)>> = HashMap::new();
         let mut found = Vec::new();
+        self.settle_conditions(branch);
         'rules: for (index, rule) in problem.rules.iter().enumerate() {
             if branch.closed[index] {
                 continue;
@@ -661,6 +733,12 @@ impl<'p> Run<'p> {
                         Some(known) if known.holds => because.union(&known.tags),
                         _ => continue 'rules,
                     }
+                }
+                if let Some(under) = rule.under {
+                    let Some(tags) = &branch.entailed[under] else {
+                        continue;
+                    };
+                    because.union(tags);
                 }
                 branch.live[index] = Some(because);
                 // It is an open item from here on.
@@ -975,56 +1053,90 @@ impl<'p> Run<'p> {
         })
     }
 
-    /// Each two reads of one version whose solved subscripts differ and are
-    /// held apart at no position, or the first two alone [DER-1]: a position
-    /// is held apart when its difference is constant, or is up to sign the
-    /// difference of the two sides of a disequality or a strict comparison
-    /// among the literals. Reads at equal solved subscripts count once.
-    fn open_pairs(&self, branch: &Branch<'p>, first: bool) -> Vec<(AtomId, AtomId)> {
-        let solved = branch.held.solved();
-        let mut by_base: BTreeMap<u32, Vec<(Vec<Lin>, AtomId)>> = BTreeMap::new();
+    /// For each version, the first read at each tuple of solved subscripts.
+    fn classes(&self, solved: &Solved) -> BTreeMap<u32, Vec<(Vec<Lin>, AtomId)>> {
+        let mut by_base: BTreeMap<u32, BTreeMap<Vec<Lin>, AtomId>> = BTreeMap::new();
         for (index, kind) in self.problem.atoms.iter().enumerate() {
             let AtomKind::Read { base, subscripts } = kind else {
                 continue;
             };
-            let reduced = subscripts
-                .iter()
-                .map(|subscript| solved.substituted(subscript).0)
-                .collect::<Vec<_>>();
-            let classes = by_base.entry(*base).or_default();
-            if !classes.iter().any(|(tuple, _)| *tuple == reduced) {
-                classes.push((reduced, AtomId::try_from(index).unwrap_or(AtomId::MAX)));
+            let reduced = subscripts.iter().map(|subscript| solved.substituted(subscript).0).collect::<Vec<_>>();
+            by_base
+                .entry(*base)
+                .or_default()
+                .entry(reduced)
+                .or_insert(AtomId::try_from(index).unwrap_or(AtomId::MAX));
+        }
+        let in_order = |classes: BTreeMap<Vec<Lin>, AtomId>| {
+            let mut classes = classes.into_iter().collect::<Vec<_>>();
+            classes.sort_by_key(|(_, read)| *read);
+            classes
+        };
+        by_base.into_iter().map(|(base, classes)| (base, in_order(classes))).collect()
+    }
+
+    /// Pairs among those of [`Self::open_pairs`] that name each read one of
+    /// them names. Two tuples whose subscripts differ by constants alone are
+    /// held apart, so only tuples of two different variable parts are
+    /// compared, each until one is found open.
+    fn open_reads(&self, branch: &Branch<'p>) -> Vec<(AtomId, AtomId)> {
+        type Group = Vec<(Vec<Lin>, AtomId)>;
+        let mut by_base = Vec::new();
+        for classes in self.classes(branch.held.solved()).into_values() {
+            let mut groups: BTreeMap<Vec<Lin>, Group> = BTreeMap::new();
+            for (tuple, read) in classes {
+                let parts = tuple
+                    .iter()
+                    .map(|subscript| Lin { terms: subscript.terms.clone(), constant: Num::default() })
+                    .collect();
+                groups.entry(parts).or_default().push((tuple, read));
+            }
+            if groups.len() > 1 {
+                by_base.push(groups.into_values().collect::<Vec<_>>());
             }
         }
+        let mut pairs = Vec::new();
+        if by_base.is_empty() {
+            return pairs;
+        }
+        let separated = Separated::of(&branch.held);
+        for groups in by_base {
+            let mut named = BTreeSet::new();
+            for (position, group) in groups.iter().enumerate() {
+                for (left, left_read) in group {
+                    if named.contains(left_read) {
+                        continue;
+                    }
+                    let partner = groups
+                        .iter()
+                        .enumerate()
+                        .filter(|(other, _)| *other != position)
+                        .flat_map(|(_, other)| other)
+                        .find(|(right, _)| separated.leaves_open(left, right));
+                    if let Some((_, right_read)) = partner {
+                        named.extend([*left_read, *right_read]);
+                        pairs.push((*left_read, *right_read));
+                    }
+                }
+            }
+        }
+        pairs
+    }
+
+    /// Each two reads of one version whose solved subscripts differ and are
+    /// held apart at no position, or the first two alone [DER-1]. Reads at
+    /// equal solved subscripts count once.
+    fn open_pairs(&self, branch: &Branch<'p>, first: bool) -> Vec<(AtomId, AtomId)> {
+        let by_base = self.classes(branch.held.solved());
         let mut pairs = Vec::new();
         if by_base.values().all(|classes| classes.len() < 2) {
             return pairs;
         }
-        // A bound `e <= 0` is the strict comparison `e - 1 < 0`, whose sides
-        // differ by `e - 1`.
-        let separated = branch
-            .held
-            .exclusions()
-            .filter(|exclusion| exclusion.literal.rel == Rel::Ne)
-            .map(|exclusion| exclusion.solved.up_to_sign())
-            .chain(
-                branch
-                    .held
-                    .bounds()
-                    .map(|bound| solved.substituted(&bound.plus_constant(&Num::from(-1_i128))).0.up_to_sign()),
-            )
-            .collect::<BTreeSet<_>>();
+        let separated = Separated::of(&branch.held);
         for classes in by_base.values() {
             for (position, (left, left_read)) in classes.iter().enumerate() {
                 for (right, right_read) in &classes[position + 1..] {
-                    if left.len() != right.len() {
-                        continue;
-                    }
-                    let held_apart = left.iter().zip(right).any(|(left, right)| {
-                        let difference = left.minus(right);
-                        left != right && (difference.is_constant() || separated.contains(&difference.up_to_sign()))
-                    });
-                    if !held_apart {
+                    if separated.leaves_open(left, right) {
                         pairs.push((*left_read, *right_read));
                         if first {
                             return pairs;
@@ -1037,7 +1149,39 @@ impl<'p> Run<'p> {
     }
 }
 
+/// The differences, up to sign, that the literals hold to be nonzero: of the
+/// two sides of a disequality or a strict comparison among them [DER-1].
+struct Separated(BTreeSet<Lin>);
+
+impl Separated {
+    fn of(held: &Held<'_>) -> Self {
+        let unequal = held
+            .exclusions()
+            .filter(|exclusion| exclusion.literal.rel == Rel::Ne)
+            .map(|exclusion| exclusion.solved.up_to_sign());
+        // A bound `e <= 0` is the strict comparison `e - 1 < 0`, whose sides
+        // differ by `e - 1`.
+        let strict = held
+            .bounds()
+            .map(|bound| held.solved().substituted(&bound.plus_constant(&Num::from(-1_i128))).0.up_to_sign());
+        Self(unequal.chain(strict).collect())
+    }
+
+    /// Whether reads at two different tuples of solved subscripts are held
+    /// apart at no position: at each the difference is zero, or is neither
+    /// constant nor held to be nonzero.
+    fn leaves_open(&self, left: &[Lin], right: &[Lin]) -> bool {
+        #[cfg(test)]
+        counted::PAIRS_COMPARED.set(counted::PAIRS_COMPARED.get() + 1);
+        left.len() == right.len()
+            && !left.iter().zip(right).any(|(left, right)| {
+                let difference = left.minus(right);
+                left != right && (difference.is_constant() || self.0.contains(&difference.up_to_sign()))
+            })
+    }
+}
+
 #[cfg(test)]
 mod counted;
 #[cfg(test)]
-pub(crate) use counted::AtLevel;
+pub(crate) use counted::{AtLevel, take_pairs_compared};

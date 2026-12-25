@@ -49,9 +49,10 @@ use super::super::sources::obligations::{self, DraftKind, RecordKind};
 use super::super::sources::{self, Context, Slot, Unsupported, Vacuity, Walk};
 use super::super::state::{Contradicted, Point, State, StateFailure};
 use super::members::{Extent, Tree};
-use super::{Body, Program, Resting, Sourced};
+use super::{Read, Resting};
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrRegionId};
+use crate::semantic::RelationPlace;
 use crate::semantic::model::CheckedLoopId;
 use crate::semantic::obligations::ObligationRecord;
 
@@ -135,8 +136,7 @@ pub(super) struct Pause {
 /// One function whose members are judged alone.
 #[derive(Clone, Copy)]
 pub(super) struct Alone<'a, 'f> {
-    pub(super) program: &'a Program<'f>,
-    pub(super) body: &'f Body,
+    pub(super) read: Read<'f>,
     pub(super) tree: &'a Tree<'f>,
     /// Where the walk of the whole function in order found the facts
     /// contradictory, where it was walked for that.
@@ -144,28 +144,19 @@ pub(super) struct Alone<'a, 'f> {
 }
 
 impl<'f> Alone<'_, 'f> {
-    fn read(&self) -> &'f Sourced {
-        &self.body.sourced
-    }
-
     /// A state no walk went over.
     pub(super) fn fresh(&self) -> Result<Start<'f>, StateFailure> {
-        let mut state = self.unwalked()?;
+        let mut state = self.read.state()?;
         if let Some(known) = self.contradicted.get() {
             state.contradictory_only_in(Rc::clone(known));
         }
         Ok(Start { state, unformed: Vec::new() })
     }
 
-    fn unwalked(&self) -> Result<State<'f>, StateFailure> {
-        let body = self.body;
-        State::new(&body.form, body.function.id, self.program.callees, self.program.types)
-    }
-
     /// Walks the whole function in order, for where its facts are
     /// contradictory.
     pub(super) fn in_order(&self) -> Result<Contradicted, StateFailure> {
-        let mut state = self.unwalked()?;
+        let mut state = self.read.state()?;
         let context = self.context_of(sources::Alone::default());
         if let Some(extent) = self.tree.whole(&state) {
             let mut walk = Walk::partial(&mut state, &context);
@@ -188,11 +179,10 @@ impl<'f> Alone<'_, 'f> {
     }
 
     fn context_of(&self, alone: sources::Alone) -> Context<'f> {
-        let read = self.read();
         Context {
-            function: &self.body.function,
-            contracts: &read.contracts,
-            names: &read.names,
+            function: self.read.function,
+            contracts: self.read.contracts,
+            names: self.read.names,
             taken: None,
             vacuity: Vacuity::Unasked,
             alone: Some(alone),
@@ -377,7 +367,7 @@ impl<'f> Alone<'_, 'f> {
     /// The node each header invariant of the loop `id` of `region` is written
     /// at.
     pub(super) fn invariants(&self, region: IrRegionId, id: CheckedLoopId) -> Vec<NodePath> {
-        let function = &self.body.function;
+        let function = self.read.function;
         let Some(node) = self.tree.node(region) else {
             return Vec::new();
         };
@@ -400,8 +390,8 @@ impl<'f> Alone<'_, 'f> {
     }
 
     /// The first obligation of the member whose statements are `statements`
-    /// that `judged` does not derive, its certificates apart: each record's,
-    /// each goal posed with no record, and each invariant of a loop inside it
+    /// that `judged` does not derive, its certificates and local invariants
+    /// apart: each record's, each goal posed with no record, and each invariant of a loop inside it
     /// that was withheld; those at `settled` are judged elsewhere. A fact that
     /// a source could not form leaves the state weaker, so what is derived
     /// without it stands.
@@ -411,7 +401,7 @@ impl<'f> Alone<'_, 'f> {
         statements: &[IrRegionId],
         settled: &[NodePath],
     ) -> Result<Option<Resting>, StateFailure> {
-        let function = &self.body.function;
+        let function = self.read.function;
         let Some(extent) = self.tree.extent(judged.state, statements) else {
             return Ok(None);
         };
@@ -438,6 +428,9 @@ impl<'f> Alone<'_, 'f> {
                 continue;
             }
             let kind = obligations::kind(function, record);
+            if of_local_invariant(kind) {
+                continue;
+            }
             if kind.separation() {
                 if let Some(resting) = self.paths_apart(walk, &origins, record)? {
                     return Ok(Some(resting));
@@ -450,7 +443,7 @@ impl<'f> Alone<'_, 'f> {
                 Slot::Inputs(inputs) => {
                     stopped.is_none() && inputs.iter().all(|(_, answer)| answer.outcome == Outcome::Proved)
                 }
-                // The local invariant's record covers it.
+                // A step of a certificate, which its target's judgment covers.
                 Slot::Certified => true,
                 // The draft's exchange owes no invariant [REL-3, OP-11], and
                 // whether a test is redundant is no obligation of the
@@ -504,7 +497,7 @@ impl<'f> Alone<'_, 'f> {
     }
 
     fn instruction(&self, point: Point) -> Option<&'f IrInstruction> {
-        self.body.form.blocks[point.block.index()].instructions.get(point.index)
+        self.read.form.blocks[point.block.index()].instructions.get(point.index)
     }
 
     /// What the separation `record` asks rests on: none where no path of
@@ -516,7 +509,7 @@ impl<'f> Alone<'_, 'f> {
         origins: &[(Point, NodePath)],
         record: &ObligationRecord,
     ) -> Result<Option<Resting>, StateFailure> {
-        let Some(separation) = sources::separations::question(&self.body.function, record) else {
+        let Some(separation) = sources::separations::question(self.read.function, record) else {
             return Err(StateFailure(format!("the separation at {:?} is not the function's", record.site)));
         };
         if !origins.iter().any(|(_, origin)| origin.components().starts_with(separation.site.components()))
@@ -536,7 +529,10 @@ impl<'f> Alone<'_, 'f> {
 pub(super) fn copied<'f>(state: &State<'f>) -> State<'f> {
     #[cfg(test)]
     counted::add(0, state.value_count());
-    state.clone()
+    let copy = state.clone();
+    #[cfg(test)]
+    state.count_copied_facts(&copy);
+    copy
 }
 
 /// What a walk hands over where it stops: the state, each fact a source could
@@ -576,6 +572,19 @@ fn go_over<'f>(
         counted::add(part.indices.len(), 0);
     }
     Ok(())
+}
+
+/// Whether a record is a local invariant's or is of its proof: erased before
+/// lowering, it guards no step of the member and is no obligation of it
+/// [PAR-1]. The relation is a fact of the member only where the member derives
+/// it alone (`invariant::local`).
+const fn of_local_invariant(kind: RecordKind) -> bool {
+    matches!(
+        kind,
+        RecordKind::LocalInvariant
+            | RecordKind::CertificateBounds
+            | RecordKind::RelationBounds(RelationPlace::LocalInvariant)
+    )
 }
 
 /// What a record's obligation is, for the permission report.
@@ -626,11 +635,16 @@ pub(crate) mod counted {
     }
 
     /// Counts `instructions` more walked and `values` more copied.
-    pub(super) fn add(instructions: usize, values: usize) {
+    pub(in crate::semantic::kernel::permission) fn add(instructions: usize, values: usize) {
         WORK.with(|work| {
             let [walked, copied] = work.get();
             work.set([walked + instructions, copied + values]);
         });
+    }
+
+    /// The counts since they were last taken.
+    pub(crate) fn so_far() -> [usize; 2] {
+        WORK.with(Cell::get)
     }
 
     /// The instructions walked and the values copied since they were last
