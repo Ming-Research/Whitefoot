@@ -361,21 +361,47 @@ private theorem baseEq (found : Found) : foundTy (inContext es cx) found = found
   unfold foundTy
   simp only [cxScope, constParamEq, localEq, namedConstEq]
 
-private theorem stepsEq (pt : Point) (pl : PlaceW) :
-    typedSteps (inContext es cx) pt pl = typedSteps cx pt pl := by
-  have each : indexMT (inContext es cx) pt = indexMT cx pt := by
-    funext i
-    cases i <;> simp only [indexMT, cxScope, lookupEq, baseEq]
-  simp only [typedSteps, each]
+private theorem walkEq (pt : Point) (pl : PlaceW) (how : PlaceUse) (offs : List (List (Option MT))) :
+    walkTy (inContext es cx) pt pl how offs = walkTy cx pt pl how offs := by
+  simp only [walkTy, cxScope, lookupEq, baseEq, cxInv, noteEq, scModule, ↓boolBranch]
+
+private theorem readEq (pt : Point) (pl : PlaceW) (offs : List (List (Option MT))) :
+    readTy (inContext es cx) pt pl offs = readTy cx pt pl offs := by
+  simp only [readTy, walkEq]
+
+private theorem borrowEq (pt : Point) (pl : PlaceW) (offs : List (List (Option MT))) :
+    borrowTy (inContext es cx) pt pl offs = borrowTy cx pt pl offs := by
+  simp only [borrowTy, walkEq, cxInv]
+
+mutual
+private theorem offsetEq (pt : Point) : (a : Modules.AtomW) → offsetTy (inContext es cx) pt a = offsetTy cx pt a
+  | .lit .. => by simp only [offsetTy]
+  | .read p => by simp only [offsetTy, offsetsEq pt p, readEq]
+  | .move p => by simp only [offsetTy, offsetsEq pt p, readEq]
+  | .borrow p => by simp only [offsetTy, offsetsEq pt p, borrowEq]
+
+private theorem offsetsEq (pt : Point) : (p : Modules.PlaceW) → placeOffsets (inContext es cx) pt p = placeOffsets cx pt p
+  | ⟨_, steps, _⟩ => by simp only [placeOffsets, stepsEq pt steps]
+
+private theorem stepsEq (pt : Point) : (steps : List Modules.PStep) → stepsOffsets (inContext es cx) pt steps = stepsOffsets cx pt steps
+  | [] => by simp only [stepsOffsets]
+  | st :: rest => by simp only [stepsOffsets, stepEq pt st, stepsEq pt rest]
+
+private theorem stepEq (pt : Point) : (st : Modules.PStep) → stepOffsets (inContext es cx) pt st = stepOffsets cx pt st
+  | .index i => by simp only [stepOffsets, offsetEq pt i]
+  | .range lo hi => by simp only [stepOffsets, offsetEq pt lo, offsetEq pt hi]
+  | .field _ => by simp only [stepOffsets]
+  | .payload _ _ => by simp only [stepOffsets]
+  | .referent => by simp only [stepOffsets]
+end
 
 private theorem placeEq (pt : Point) (pl : PlaceW) (how : PlaceUse) :
     placeTy (inContext es cx) pt pl how = placeTy cx pt pl how := by
-  simp only [placeTy, offsetMisses, cxScope, lookupEq, baseEq, stepsEq, cxInv, noteEq,
-    scModule, ↓boolBranch]
+  simp only [placeTy, offsetsEq, walkEq]
 
 private theorem atomEq (pt : Point) (a : AtomW) :
     atomTy (inContext es cx) pt a = atomTy cx pt a := by
-  cases a <;> simp only [atomTy, elabEq, cxBounds, placeEq, cxInv, ↓boolBranch]
+  cases a <;> simp only [atomTy, elabEq, cxBounds, offsetEq, ↓boolBranch]
 
 private theorem resolveEq (pt : Point) (c : CallW) :
     resolveCallee (inContext es cx) pt c = resolveCallee cx pt c := by

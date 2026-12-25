@@ -612,12 +612,11 @@ private def placeOK (P : Ty → Prop) (acc : PlaceAcc) : Prop :=
   PlaceMode P acc.1.mt
 
 set_option maxHeartbeats 3000000 in
-private theorem place {p : PlaceW} {how : PlaceUse} (rules : Rules cx.inv P)
+private theorem walk {p : PlaceW} {how : PlaceUse} {offs : List (List (Option MT))} (rules : Rules cx.inv P)
     (roots : Roots P cx.sc pt p) (locals : Valid P cx.locals) :
-    Returns (placeTy cx pt p how) (WhenSome fun pl => PlaceMode P pl.mt) := by
-  unfold placeTy
+    Returns (walkTy cx pt p how offs) (WhenSome fun pl => PlaceMode P pl.mt) := by
+  unfold walkTy
   dsimp only
-  refine returnsAfter fun _ => ?_
   split
   · repeat' first
       | with_reducible refine returnsAfter (fun _ => ?_)
@@ -672,6 +671,14 @@ private theorem place {p : PlaceW} {how : PlaceUse} (rules : Rules cx.inv P)
     · exact h
     · exact True.intro
 
+/-- A place's type does not read its offsets' own sources: their types only
+select the kind of a map's subscript. -/
+private theorem place {p : PlaceW} {how : PlaceUse} (rules : Rules cx.inv P)
+    (roots : Roots P cx.sc pt p) (locals : Valid P cx.locals) :
+    Returns (placeTy cx pt p how) (WhenSome fun pl => PlaceMode P pl.mt) := by
+  unfold placeTy
+  exact returnsAfter fun _ => walk rules roots locals
+
 def AtomSource (P : Ty → Prop) (sc : NameScope) (pt : Point) : AtomW → Prop
   | .lit _ w site => ∀ u, elabTy sc pt site w = .ok u → P u
   | .read p | .move p | .borrow p => Roots P sc pt p
@@ -702,8 +709,13 @@ theorem atom {a : AtomW} (rules : Rules cx.inv P) (locals : Valid P cx.locals)
     (source : AtomSource P cx.sc pt a) :
     Returns (atomTy cx pt a) (WhenSome (Has P)) := by
   cases a <;> rw [atomTy] <;> rw [AtomSource] at source
+  all_goals try
+    rw [offsetTy]
+    refine returnsAfter fun _ => ?_
+  all_goals try unfold readTy
+  all_goals try unfold borrowTy
   all_goals repeat' first
-    | with_reducible refine returnsBind (place rules source locals) (fun pl good => ?_)
+    | with_reducible refine returnsBind (walk rules source locals) (fun pl good => ?_)
     | with_reducible refine returnsBind (suffix source) (fun ty good => ?_)
     | with_reducible refine returnsAfter (fun _ => ?_)
     | with_reducible refine returnsPure ?_

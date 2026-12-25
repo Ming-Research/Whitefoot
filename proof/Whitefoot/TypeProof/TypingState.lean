@@ -146,15 +146,57 @@ private theorem growsForm {cx : TCtx} {pt site t} : Grows (cx.form pt site t) :=
   repeat' grow_step
 
 set_option maxHeartbeats 1600000 in
+private theorem growsWalk {cx pt p w offs} : Grows (walkTy cx pt p w offs) := by
+  unfold walkTy
+  repeat' grow_step
+
+private theorem growsRead {cx pt p offs} : Grows (readTy cx pt p offs) := by
+  unfold readTy
+  repeat' first
+    | with_reducible exact growsWalk
+    | grow_step
+
+private theorem growsBorrow {cx pt p offs} : Grows (borrowTy cx pt p offs) := by
+  unfold borrowTy
+  repeat' first
+    | with_reducible exact growsWalk
+    | grow_step
+
+mutual
+private theorem growsOffset {cx pt} : (a : Modules.AtomW) → Grows (offsetTy cx pt a)
+  | .lit .. => by rw [offsetTy]; exact growsPure _
+  | .read p => by rw [offsetTy]; exact growsBind (growsOffsets p) fun _ => growsRead
+  | .move p => by rw [offsetTy]; exact growsBind (growsOffsets p) fun _ => growsRead
+  | .borrow p => by rw [offsetTy]; exact growsBind (growsOffsets p) fun _ => growsBorrow
+
+private theorem growsOffsets {cx pt} : (p : Modules.PlaceW) → Grows (placeOffsets cx pt p)
+  | ⟨_, steps, _⟩ => by rw [placeOffsets]; exact growsSteps steps
+
+private theorem growsSteps {cx pt} : (steps : List Modules.PStep) → Grows (stepsOffsets cx pt steps)
+  | [] => by rw [stepsOffsets]; exact growsPure _
+  | st :: rest => by
+    rw [stepsOffsets]
+    exact growsBind (growsStep st) fun _ => growsBind (growsSteps rest) fun _ => growsPure _
+
+private theorem growsStep {cx pt} : (st : Modules.PStep) → Grows (stepOffsets cx pt st)
+  | .index i => by rw [stepOffsets]; exact growsBind (growsOffset i) fun _ => growsPure _
+  | .range lo hi => by
+    rw [stepOffsets]
+    exact growsBind (growsOffset lo) fun _ => growsBind (growsOffset hi) fun _ => growsPure _
+  | .field _ => by rw [stepOffsets]; exact growsPure _
+  | .payload _ _ => by rw [stepOffsets]; exact growsPure _
+  | .referent => by rw [stepOffsets]; exact growsPure _
+end
+
 private theorem growsPlace {cx pt p w} : Grows (placeTy cx pt p w) := by
   unfold placeTy
-  repeat' grow_step
+  exact growsBind (growsOffsets p) fun _ => growsWalk
 
 set_option maxHeartbeats 800000 in
 private theorem growsAtom {cx pt a} : Grows (atomTy cx pt a) := by
   cases a <;> rw [atomTy]
   all_goals repeat' first
-    | with_reducible exact growsPlace
+    | with_reducible exact growsOffset _
     | with_reducible exact growsElab
     | grow_step
 

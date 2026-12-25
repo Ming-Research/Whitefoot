@@ -339,44 +339,13 @@ theorem baseEq {p : PlaceW} {found : Found} (R : Reads key a cx.sc ia cx.inv)
     · rfl
     · rfl
 
-theorem stepsEq {p : PlaceW} (R : Reads key a cx.sc ia cx.inv) :
-    typedSteps (lift a ia cx) pt p = typedSteps cx pt p := by
-  have each : indexMT (lift a ia cx) pt = indexMT cx pt := by
-    funext i
-    cases i with
-    | lit => rfl
-    | name x site =>
-      simp only [indexMT, lift_sc, R.single (placeBaseUse { base := x, site } pt) rfl]
-      cases get : lookup cx.sc (placeBaseUse { base := x, site } pt) with
-      | error => rfl
-      | ok found => simp only [baseEq R get]
-  simp only [typedSteps, each]
-
-theorem missesEq {p : PlaceW} (R : Reads key a cx.sc ia cx.inv) :
-    offsetMisses a pt p = offsetMisses cx.sc pt p := by
-  have each : ∀ i : Modules.IndexW, ((i.use? pt).bind fun use =>
-      match lookup a use with
-      | .error miss => missRejection use miss
-      | .ok _ => none) = (i.use? pt).bind fun use =>
-      match lookup cx.sc use with
-      | .error miss => missRejection use miss
-      | .ok _ => none := by
-    intro i
-    cases i with
-    | lit => rfl
-    | name x site =>
-      simp only [Modules.IndexW.use?, Option.bind_some, R.single (placeBaseUse { base := x, site } pt) rfl]
-  unfold offsetMisses
-  exact congrArg (List.filterMap · _) (funext each)
-
 set_option maxHeartbeats 3000000 in
-theorem placeKnown {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)
+theorem walkKnown {p : PlaceW} {how : PlaceUse} {offs : List (List (Option MT))} (R : Reads key a cx.sc ia cx.inv)
     (L : KnownLocals key cx.locals) :
-    Returns (placeTy cx pt p how) (WhenSome fun pl => KnownMT key pl.mt) := by
+    Returns (walkTy cx pt p how offs) (WhenSome fun pl => KnownMT key pl.mt) := by
   have A := R.inv
-  unfold placeTy
+  unfold walkTy
   dsimp only
-  refine returnsAfter fun _ => ?_
   split
   · repeat' first
       | with_reducible refine returnsAfter (fun _ => ?_)
@@ -399,14 +368,12 @@ theorem placeKnown {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.in
     · exact True.intro
 
 set_option maxHeartbeats 3000000 in
-theorem placeEq {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)
+theorem walkEq {p : PlaceW} {how : PlaceUse} {offs : List (List (Option MT))} (R : Reads key a cx.sc ia cx.inv)
     (L : KnownLocals key cx.locals) :
-    placeTy (lift a ia cx) pt p how = placeTy cx pt p how := by
+    walkTy (lift a ia cx) pt p how offs = walkTy cx pt p how offs := by
   have A := R.inv
-  unfold placeTy
-  simp only [lift_sc, lift_inv, R.single (placeBaseUse p pt) rfl, missesEq R, stepsEq R,
-    noteEq R.std, R.m]
-  refine congrArg (emitAll _ _ >>= ·) (funext fun _ => ?_)
+  unfold walkTy
+  simp only [lift_sc, lift_inv, R.single (placeBaseUse p pt) rfl, noteEq R.std, R.m]
   split
   · rfl
   rename_i found get
@@ -416,6 +383,65 @@ theorem placeEq {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)
   rename_i s0 initial
   congr 1
   exact loop_congr (P := placeOK key) (baseKnown R L get initial) (by place_step A)
+
+theorem readEq {p : PlaceW} {offs : List (List (Option MT))} (R : Reads key a cx.sc ia cx.inv)
+    (L : KnownLocals key cx.locals) : readTy (lift a ia cx) pt p offs = readTy cx pt p offs := by
+  simp only [readTy, walkEq R L]
+
+theorem borrowEq {p : PlaceW} {offs : List (List (Option MT))} (R : Reads key a cx.sc ia cx.inv)
+    (L : KnownLocals key cx.locals) : borrowTy (lift a ia cx) pt p offs = borrowTy cx pt p offs := by
+  have A := R.inv
+  have known : ∀ (q : PlaceW) (how : PlaceUse) (os : List (List (Option MT))) t r,
+      (Id.run ((walkTy cx pt q how os).run {})).1 = some ⟨.owned t, r⟩ → Known key t := by
+    intro q how os t r h
+    have k := (walkKnown (pt := pt) (p := q) (how := how) (offs := os) R L).run {}
+    change ((walkTy cx pt q how os).run {}).1 = _ at h
+    rw [h] at k
+    exact k
+  simp only [borrowTy, walkEq R L, lift_inv]
+  repeat' first
+    | with_reducible rfl
+    | rw [judgeMsr1Borrow_eq A (known _ _ _ _ _ ‹_›)]
+    | split
+
+section
+variable (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+include R L
+
+mutual
+theorem offsetEq : (a : Modules.AtomW) → offsetTy (lift a ia cx) pt a = offsetTy cx pt a
+  | .lit .. => by simp only [offsetTy]
+  | .read p => by simp only [offsetTy, offsetsEq p, readEq R L]
+  | .move p => by simp only [offsetTy, offsetsEq p, readEq R L]
+  | .borrow p => by simp only [offsetTy, offsetsEq p, borrowEq R L]
+
+theorem offsetsEq : (p : Modules.PlaceW) → placeOffsets (lift a ia cx) pt p = placeOffsets cx pt p
+  | ⟨_, steps, _⟩ => by simp only [placeOffsets, stepsEq steps]
+
+theorem stepsEq : (steps : List Modules.PStep) → stepsOffsets (lift a ia cx) pt steps = stepsOffsets cx pt steps
+  | [] => by simp only [stepsOffsets]
+  | st :: rest => by simp only [stepsOffsets, stepEq st, stepsEq rest]
+
+theorem stepEq : (st : Modules.PStep) → stepOffsets (lift a ia cx) pt st = stepOffsets cx pt st
+  | .index i => by simp only [stepOffsets, offsetEq i]
+  | .range lo hi => by simp only [stepOffsets, offsetEq lo, offsetEq hi]
+  | .field _ => by simp only [stepOffsets]
+  | .payload _ _ => by simp only [stepOffsets]
+  | .referent => by simp only [stepOffsets]
+end
+
+end
+
+theorem placeKnown {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)
+    (L : KnownLocals key cx.locals) :
+    Returns (placeTy cx pt p how) (WhenSome fun pl => KnownMT key pl.mt) := by
+  unfold placeTy
+  exact returnsAfter fun _ => walkKnown R L
+
+theorem placeEq {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)
+    (L : KnownLocals key cx.locals) :
+    placeTy (lift a ia cx) pt p how = placeTy cx pt p how := by
+  simp only [placeTy, offsetsEq R L, walkEq R L]
 
 theorem CallReads.targsFns {b : NameScope} {c : CallW} (C : CallReads key a b pt c) :
     writtenFns a pt c.site c.targs = writtenFns b pt c.site c.targs := by
@@ -497,9 +523,11 @@ theorem atomKnown {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals
         | dsimp only [WhenSome, KnownMT] at *
         | split
   | read p | move p | borrow p =>
-    rw [atomTy]
+    rw [atomTy, offsetTy]
+    refine returnsAfter fun _ => ?_
+    first | unfold readTy | unfold borrowTy
     all_goals repeat' first
-      | with_reducible refine returnsBind (placeKnown R L) (fun pl good => ?_)
+      | with_reducible refine returnsBind (walkKnown R L) (fun pl good => ?_)
       | with_reducible refine returnsAfter (fun _ => ?_)
       | with_reducible refine returnsPure ?_
       | exact True.intro
@@ -512,7 +540,6 @@ set_option maxHeartbeats 1000000 in
 theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     (src : AtomSrc cx.sc.d pt x) :
     atomTy (lift a ia cx) pt x = atomTy cx pt x := by
-  have A := R.inv
   cases x with
   | lit text suffix site =>
     simp only [atomTy]
@@ -521,21 +548,7 @@ theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals ke
     · rename_i hne
       rw [elabEq R (src (by simpa using hne))]
       all_goals rfl
-  | read p => simp only [atomTy, placeEq R L]
-  | move p => simp only [atomTy, placeEq R L]
-  | borrow p =>
-    have known : ∀ (q : PlaceW) (how : PlaceUse) t r,
-        (Id.run ((placeTy cx pt q how).run {})).1 = some ⟨.owned t, r⟩ → Known key t := by
-      intro q how t r h
-      have k := (placeKnown (pt := pt) (p := q) (how := how) R L).run {}
-      change ((placeTy cx pt q how).run {}).1 = _ at h
-      rw [h] at k
-      exact k
-    simp only [atomTy, placeEq R L, lift_inv]
-    repeat' first
-      | with_reducible rfl
-      | rw [judgeMsr1Borrow_eq A (known _ _ _ _ ‹_›)]
-      | split
+  | read p | move p | borrow p => simp only [atomTy, offsetEq R L]
 
 /-! ## Congruences of runs -/
 

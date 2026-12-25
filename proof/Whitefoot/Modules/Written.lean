@@ -67,7 +67,8 @@ def Modules.StmtW.calls (s : StmtW) : List CallW :=
 def Modules.DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
   (indexed d.stmts).flatMap fun (i, s) => s.calls.map fun c => (i, c)
 
-/-- The atoms an expression writes. -/
+/-- The atoms an expression writes itself. An atom that is an offset inside one
+of their places is not listed: it only selects a place. -/
 def Modules.ExprW.atoms : ExprW → List AtomW
   | .atom a => [a]
   | .infix _ l r _ => [l, r]
@@ -162,7 +163,9 @@ def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
 site of the construct that writes it: its parameters' and results' types
 and its const parameters' types at the declaration, each field's at the
 field, a const item's at the item, and in its body each literal's suffix,
-each destructuring's type arguments and each call's type arguments. -/
+each destructuring's type arguments and each call's type arguments. A literal
+written as an offset is not listed: its suffix is a primitive type wherever
+the offset is admitted [OP-4, TYPE-5]. -/
 def Modules.DeclView.writtenTypes (d : DeclView) : List (Point × TyW × Site) :=
   ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
   ((d.header.generics.filter (·.kind == "const")).map fun g => (none, g.ty, d.site)) ++
