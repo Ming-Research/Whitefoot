@@ -21,7 +21,7 @@ use super::{Stream, c, has_model_in_box, n, plain, x};
 
 /// Atoms 0 and 1 are plain; atoms 2 and 3, where present, are plain or
 /// reads of one version at an affine subscript over atoms 0 and 1.
-fn atoms(stream: &mut Stream) -> Vec<AtomKind> {
+pub(super) fn atoms(stream: &mut Stream) -> Vec<AtomKind> {
     let count = 2 + stream.next(3) as usize;
     (0..count)
         .map(|atom| {
@@ -63,7 +63,7 @@ fn literal(stream: &mut Stream, count: usize, domains: bool) -> Literal {
     }
 }
 
-fn literals(stream: &mut Stream, count: usize, domains: bool, most: u64) -> Vec<Literal> {
+pub(super) fn literals(stream: &mut Stream, count: usize, domains: bool, most: u64) -> Vec<Literal> {
     (0..1 + stream.next(most)).map(|_| literal(stream, count, domains)).collect()
 }
 
@@ -122,7 +122,7 @@ impl Renaming {
     }
 }
 
-fn shuffle<T>(stream: &mut Stream, items: &mut [T]) {
+pub(super) fn shuffle<T>(stream: &mut Stream, items: &mut [T]) {
     for index in (1..items.len()).rev() {
         items.swap(index, stream.next(index as u64 + 1) as usize);
     }
@@ -222,7 +222,7 @@ fn a_contradictory_set_stays_contradictory_as_literals_are_added() {
 /// [OP-18] the interval of a value is [lo, hi], lo the greatest c for which
 /// the facts with `v <= c - 1` are contradictory by the theory step, hi the
 /// least c for which they are with `v >= c + 1`; where the facts are
-/// contradictory with no split, no interval is read. On generated units and
+/// contradictory with no case tried, no interval is read. On generated units and
 /// forms, the theory's bounds are exactly these, asked of the theory step at
 /// each side of each bound; a side the theory leaves unbounded has no c.
 #[test]
@@ -300,7 +300,7 @@ fn problem(stream: &mut Stream, domains: bool) -> Problem {
 }
 
 /// A generated problem over the atoms `atoms`, as [`problem`] makes one.
-fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: bool) -> Problem {
+pub(super) fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: bool) -> Problem {
     let count = atoms.len();
     let given = literals(stream, count, domains, 3)
         .into_iter()
@@ -328,9 +328,9 @@ fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: bool) -> Pro
     }
     let rules = (0..stream.next(2))
         .map(|_| Rule {
+            condition: Vec::new(),
             guards: vec![literal(stream, count, domains)],
             conclusions: vec![literal(stream, count, domains)],
-            reaches: stream.next(2) == 0,
         })
         .collect();
     Problem {
@@ -338,6 +338,7 @@ fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: bool) -> Pro
         given,
         choices,
         rules,
+        named: Vec::new(),
     }
 }
 
@@ -385,11 +386,12 @@ fn reordered(stream: &mut Stream, problem: &Problem) -> Problem {
             .rules
             .iter()
             .map(|rule| Rule {
+                condition: rule.condition.clone(),
                 guards: rule.guards.iter().map(|literal| renaming.literal(literal)).collect(),
                 conclusions: rule.conclusions.iter().map(|literal| renaming.literal(literal)).collect(),
-                reaches: rule.reaches,
             })
             .collect(),
+        named: Vec::new(),
     };
     shuffle(stream, &mut other.given);
     shuffle(stream, &mut other.choices);
@@ -402,8 +404,8 @@ fn reordered(stream: &mut Stream, problem: &Problem) -> Problem {
     other
 }
 
-/// [DER-1] step 4: "each split covers its item's cases, so the order of
-/// splits and probes does not change the outcome", and the joins an open
+/// [DER-1] step 4: "the order of steps, items and cases does not change the
+/// outcome", and the joins an open
 /// outcome names are those undecided once the root is probed. The decision
 /// gives one verdict, naming one set of joins, with the problem's literals,
 /// choices, alternatives and rules in other orders and its atoms under other
@@ -462,10 +464,11 @@ fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
             },
         ],
         rules: vec![Rule {
+            condition: Vec::new(),
             guards: vec![Literal::at_most(&x(y), &c(0))],
             conclusions: vec![Literal::at_most(&x(chosen), &x(y))],
-            reaches: true,
         }],
+        named: Vec::new(),
     };
     let mut unnamed = problem.clone();
     unnamed.choices.remove(0);
@@ -480,7 +483,7 @@ fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
 }
 
 /// [DER-1, STATE-1] the decision finds a problem contradictory only where
-/// every branch is, so never where one valuation satisfies its literals,
+/// no case holds, so never where one valuation satisfies its literals,
 /// one alternative of each choice, a join's among them, and each rule whose
 /// guards it satisfies; two reads at equal subscripts taking one value.
 #[test]
@@ -500,25 +503,28 @@ fn the_decision_is_not_contradictory_where_a_valuation_satisfies_the_problem() {
 }
 
 /// [DER-1, DIAG-1] an open outcome names each join whose choice is
-/// undecided once the problem's root is probed, and an open item, such as a
-/// fact that is a disjunction, is split, not probed: its one case the theory
-/// leaves consistent is added in its branch, below the root. With `a >= 1`
-/// and the fact `a <= 0 || j == 5`, the join that passes `j == 5` or
-/// `j == 6` is near at the root, since the open item names `j`, and both of
-/// its cases are consistent there; only below the split is it decided. The
-/// outcome is open and names it.
+/// undecided once the problem is settled: a case that only a trial refutes
+/// is not dropped there. With `a >= 2` and the facts `b == 0 || j == 5` and
+/// `b == 1 || a <= b`, the join that passes `j == 5` or `j == 6` is near,
+/// since the open item names `j`, and both of its cases are consistent; no
+/// literal contradicts `b == 0`, which leaves the second fact no case, so the
+/// trial of `b == 0` decides the join. The outcome is open and names it.
 #[test]
-fn an_open_outcome_names_a_join_only_a_split_decides() {
-    let (a, j, selector) = (0, 1, 2);
+fn an_open_outcome_names_a_join_only_a_trial_decides() {
+    let (a, j, selector, b) = (0, 1, 2, 3);
     let problem = Problem {
-        atoms: plain(3),
+        atoms: plain(4),
         given: vec![Given {
-            literal: Literal::at_most(&c(1), &x(a)),
+            literal: Literal::at_most(&c(2), &x(a)),
             reaches: true,
         }],
         choices: vec![
             Choice {
-                alternatives: vec![vec![Literal::at_most(&x(a), &c(0))], vec![Literal::equal(&x(j), &c(5))]],
+                alternatives: vec![vec![Literal::equal(&x(b), &c(0))], vec![Literal::equal(&x(j), &c(5))]],
+                join: None,
+            },
+            Choice {
+                alternatives: vec![vec![Literal::equal(&x(b), &c(1))], vec![Literal::at_most(&x(a), &x(b))]],
                 join: None,
             },
             Choice {
@@ -534,6 +540,7 @@ fn an_open_outcome_names_a_join_only_a_split_decides() {
             },
         ],
         rules: Vec::new(),
+        named: Vec::new(),
     };
     assert_eq!(problem.decide().0, Verdict::Open { undecided: vec![7] });
 }
@@ -553,8 +560,8 @@ fn shifted(literal: &Literal, offset: usize) -> Literal {
     }
 }
 
-/// [DER-1] the shortcut's ground: "A set stays contradictory when literals
-/// are added to it, and each split covers its item's cases". A generated
+/// [DER-1] the shortcut's ground: "a refuted set stays refuted at the same
+/// level with literals added and at every higher level". A generated
 /// problem, with two more atoms that literals of their own name, holds a
 /// generated negation of one to three alternatives over its first atoms;
 /// wherever the decision refutes the part connected to the negation, it
@@ -592,7 +599,7 @@ fn a_part_the_decision_refutes_belongs_to_a_problem_it_refutes() {
 /// Atoms 0 and 1 are plain; each further atom is plain or a read of one of
 /// two versions at one or two subscripts, each over an earlier atom, so a
 /// subscript may itself be a read.
-fn nested_atoms(stream: &mut Stream) -> Vec<AtomKind> {
+pub(super) fn nested_atoms(stream: &mut Stream) -> Vec<AtomKind> {
     let count = 2 + stream.next(4) as usize;
     (0..count)
         .map(|atom| {

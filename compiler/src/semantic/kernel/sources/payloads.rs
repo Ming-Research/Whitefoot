@@ -1440,6 +1440,7 @@ fn tests_truth(
             }
             Ok(false)
         }
+        Relation::Xor(sides) => Ok(tests_truth(walk, state, point, &sides[0])? || tests_truth(walk, state, point, &sides[1])?),
         Relation::Atom(Atom::Compare(atom)) => {
             let Some(VariantTest::Holds { tag, .. }) = variant_test(state, atom) else {
                 return Ok(false);
@@ -1526,6 +1527,15 @@ fn written(
                 .into_iter()
                 .reduce(|left, right| format!("{row}({left}, {right})"))
                 .unwrap_or_default()
+        }
+        Relation::Xor(sides) => {
+            let (Some(left), Some(right)) = (
+                written(walk, state, point, &sides[0], wording)?,
+                written(walk, state, point, &sides[1], wording)?,
+            ) else {
+                return Ok(None);
+            };
+            format!("bxor({left}, {right})")
         }
         Relation::Atom(Atom::Compare(atom)) => {
             if let Some(test) = variant_test(state, atom) {

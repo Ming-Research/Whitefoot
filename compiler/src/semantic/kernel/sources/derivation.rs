@@ -1,6 +1,6 @@
 //! What the fact sources ask of the one derivation (C3) [DER-1]: the
 //! interval of a value [OP-18], the outcome of a goal with what remains of
-//! it, whether a point's facts are contradictory with no split, which an
+//! it, whether a point's facts are contradictory with no case tried, which an
 //! operation row asks before it publishes [OP-17], and whether a point's
 //! state is contradictory [STATE-1].
 //!
@@ -73,9 +73,9 @@ pub(crate) trait Derivation {
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure>;
 
     /// Whether the facts at `point` are contradictory by the theory step
-    /// with no branch split [OP-18], where an operation row publishes
+    /// with no case tried [OP-18], where an operation row publishes
     /// nothing [OP-17].
-    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
+    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
 
     /// Whether the basis at `point` decides `relation` [DER-3], which makes
     /// a certificate written for it redundant [PRF-1].
@@ -206,9 +206,39 @@ impl One {
                     .map(|part| self.with_cells(state, point, part))
                     .collect::<Result<_, _>>()?,
             ),
+            // A side holds positively in one of the ways each combination
+            // holds: for an exclusive or that side and not the other, for its
+            // negation both. A way is added where a cell gives a side more.
+            Relation::Xor(sides) => {
+                let (left, right) = (self.with_cells(state, point, &sides[0])?, self.with_cells(state, point, &sides[1])?);
+                let mut ways = vec![relation.clone()];
+                if left != sides[0] {
+                    ways.push(Relation::And(vec![left, sides[1].denied()]));
+                }
+                if right != sides[1] {
+                    ways.push(Relation::And(vec![sides[0].denied(), right]));
+                }
+                one_or_any(ways)
+            }
+            Relation::Not(inner) => {
+                let Relation::Xor(sides) = inner.as_ref() else {
+                    return Ok(relation.clone());
+                };
+                let (left, right) = (self.with_cells(state, point, &sides[0])?, self.with_cells(state, point, &sides[1])?);
+                let mut ways = vec![relation.clone()];
+                if left != sides[0] || right != sides[1] {
+                    ways.push(Relation::And(vec![left, right]));
+                }
+                one_or_any(ways)
+            }
             other => other.clone(),
         })
     }
+}
+
+/// The one relation of `ways`, or their disjunction.
+fn one_or_any(mut ways: Vec<Relation<ValueId>>) -> Relation<ValueId> {
+    if ways.len() == 1 { ways.remove(0) } else { Relation::Or(ways) }
 }
 
 impl One {
@@ -239,6 +269,10 @@ impl One {
                     .iter()
                     .map(|part| self.with_constants(state, point, part))
                     .collect::<Result<_, _>>()?,
+            ),
+            Relation::Xor(sides) => Relation::xor(
+                self.with_constants(state, point, &sides[0])?,
+                self.with_constants(state, point, &sides[1])?,
             ),
             other => other.clone(),
         })
@@ -409,11 +443,11 @@ impl Derivation for One {
         self.judge_as(state, point, goal, relation, &folded)
     }
 
-    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
         if !state.may_be_contradictory(point) {
             return Ok(false);
         }
-        let (contradictory, theory) = derive::contradictory_with_no_split(state, point)?;
+        let (contradictory, theory) = derive::contradictory_with_no_case(state, point)?;
         self.work = derive::add(self.work, Work { theory, ..Work::default() });
         if contradictory {
             state.note_contradictory(point);
@@ -469,7 +503,7 @@ impl Derivation for TypeRanges {
         Ok(Some(Judged::whole(self.outcome.clone(), goal)))
     }
 
-    fn contradictory_with_no_split(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+    fn contradictory_with_no_case(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
         Ok(false)
     }
 

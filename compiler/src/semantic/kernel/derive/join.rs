@@ -432,13 +432,9 @@ fn given(former: &mut Former<'_, '_>, facts: &[Fact]) -> Result<Vec<Given>, Stat
             Fact::Bound { relation } => (relation, false),
             _ => continue,
         };
-        // A disjunction gives none: a supremum splits no case.
-        if let [literals] = former.alternatives(relation, true)?.as_slice() {
-            out.extend(literals.iter().map(|literal| Given {
-                literal: literal.clone(),
-                reaches,
-            }));
-        }
+        // A disjunction gives only that its truth value holds: a supremum
+        // opens no definition.
+        out.extend(former.literals(relation, true)?.into_iter().map(|literal| Given { literal, reaches }));
     }
     Ok(out)
 }

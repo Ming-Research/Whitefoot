@@ -161,9 +161,9 @@ inductive ResultFact where
   | family (f : Nat → ResultFact)
   | onOk (f : ResultFact)
 
--- spec OP-17 c2808e078988ccca
+-- spec OP-17 9c9d2c80e47a5ad2
 /-- The facts a row publishes at a step: none at a point whose facts the
-theory step finds contradictory with no branch split, where every relation is
+theory step finds contradictory with no case tried, where every relation is
 derivable already; a published fact holds from its step on [STATE-1]. -/
 def publish (contradictory : Bool) (fs : List ResultFact) : List ResultFact :=
   if contradictory then [] else fs
