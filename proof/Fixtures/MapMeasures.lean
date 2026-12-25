@@ -186,6 +186,34 @@ def coveredSelection : Lowered :=
   (coveredRun coveredSelection, missedCover coveredSelection, heldN coveredSelection 8)
   (true, ([], [], some 0, []), some 2)
 
+/-- `m` names one map of a pair before a loop and the other in it. After the
+loop `es = &m^[keys]`, `r = &es^.len`, then `es^[0] = Some(7)`, then
+`n = r^`: one cover describes the map, and the length and the entry each go on
+from it by the selecting step. -/
+def coveredMap : Lowered :=
+  { prog := [{
+      locals := [("pair", "MapPair", .own), ("keys", "KeySet", .own), ("m", "Map<u8>", .ref),
+        ("es", "Entries<u8>", .ref), ("more", "bool", .own), ("r", "u64", .ref), ("n", "u64", .own)],
+      syms := [(9, "keys")],
+      nodes := [
+        nd [.init "pair" (.leaf (lit (strct [.emptyMap 0, .emptyMap 0]))),
+          .init "keys" (.leaf (lit twoKeys.owned)), .init "more" (.leaf (lit (bool true)))] [1],
+        nd [.formRef "m" (at_ "pair" [.field 0])] [2],
+        nd [.branch (B "more")] [3, 5],
+        nd [.formRef "m" (at_ "pair" [.field 1])] [4],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+        nd [.formEntries "es" (via "m") (B "keys") 9] [6],
+        nd [borrow paramCount] [7],
+        nd [.assign (via "es" [.index "Entries<u8>" 0]) some7, .scopeExit []] [8],
+        nd [store (via "r")] [9],
+        nd [.scopeExit [["pair", "keys", "m", "es", "more", "r", "n"]]] [10],
+        nd [retStatus 0] []] }] }
+
+#guard coveredAt coveredMap 0 6 "es" && coveredAt coveredMap 0 7 "r"
+#eval expectEq "a length and a written entry of a map under one cover"
+  (coveredRun coveredMap, missedCover coveredMap, heldN coveredMap 9)
+  (true, ([], [], some 0, []), some 2)
+
 /-! ## What ends a reference to a length -/
 
 /-- `r = &picked^.len`, then `e`, then `n = r^`. -/
