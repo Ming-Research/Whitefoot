@@ -176,7 +176,8 @@ theorem at_match {i : Nat} {t : Cell} (h : operandType (body.node i) = some t) :
 
 /-- The premise, of every machine the program reaches. -/
 theorem valuesWellTyped : ValuesWellTyped cells code prog real {} := by
-  intro m st fr fn i f b t reached strand _ _ _ head site named hasBody _ _ operand
+  intro m s st fr fn i f b t reached _ look _ _ _ head site named hasBody _ _ operand
+  have strand : st ∈ m.strands := List.mem_of_find?_eq_some look
   have there := walk_reaches walked reached
   have site : (if fr.point.1 = 0 then some ("main", fr.point.2) else none) = some (fn, i) := site
   split at site

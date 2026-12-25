@@ -45,7 +45,7 @@ theorem formStopsExcluded (formed : FormedRowsEnd) {code : SiteCode} (env : Env)
     (source : SourceFormed code.base.params code.base.source) : StopsExcluded code env .form := by
   intro m s why reach stuck owner
   have own : ¬ OthersReason why := fun h => h.2 owner
-  obtain ⟨x, f, fs, _, _, _, _, placed, row | ⟨o, hd, seen, next, _, _, may, test⟩⟩ := stops_at reach stuck own
+  obtain ⟨x, f, fs, _, _, _, _, _, placed, row | ⟨o, hd, seen, next, _, _, _, may, test⟩⟩ := stops_at reach stuck own
   · rcases (formed code f.point f.act source placed).1.stuck row.2 with h | h
     · exact h owner
     · rw [owner] at h
@@ -120,8 +120,8 @@ theorem TestGoes.stuck {tape : Tape T} {test : Test} (goes : TestGoes tc tape te
     split at stuck
     · cases stuck
       decide +kernel
-    · rename_i h defined got _
-      obtain ⟨admits, rest⟩ := ans h defined got
+    · rename_i h defined got other
+      obtain ⟨admits, rest⟩ := ans h (fun w eq => other w eq) defined got
       exact ih h admits rest stuck
     · cases stuck
       decide +kernel
@@ -253,13 +253,13 @@ theorem typingStopsExcluded (rows : TypedRowsEnd) (typed : SourceTyped x code tc
     (reads : ReadsTyped code env tc pr bodies nodeOf x.runs) : StopsExcluded code env .typing := by
   intro m s why reach stuck owner
   have own : ¬ OthersReason why := fun h => h.1 owner
-  obtain ⟨y, f, fs, look, live, none', frames, _, ends⟩ := stops_at reach stuck own
-  obtain ⟨row, guard⟩ := reads m y f fs reach (List.mem_of_find?_eq_some look) live none' frames
-  rcases ends with ⟨run, exec⟩ | ⟨o, hd, seen, next, waits, all, may, test⟩
+  obtain ⟨y, f, fs, running, look, live, none', frames, _, ends⟩ := stops_at reach stuck own
+  obtain ⟨row, guard⟩ := reads m s y f fs reach running look live none' frames
+  rcases ends with ⟨run, exec⟩ | ⟨o, hd, seen, next, waits, all, others, may, test⟩
   · obtain ⟨fn, j, c, a, node, kw, at_, found, answers⟩ := row run
     exact ((rows T x tc code f.point f.act _ typed.sound).1
       (typed.rows f.point fn j c a node kw at_ found)).stuck answers exec owner
-  · obtain ⟨fn, j, c, a, node, kw, at_, found, answers⟩ := guard o hd seen next waits all
+  · obtain ⟨fn, j, c, a, node, kw, at_, found, answers⟩ := guard o hd seen next waits all others
     exact ((rows T x tc code f.point f.act _ typed.sound).2.1
       (typed.guards f.point fn j c a node kw at_ found) o hd next _ may).stuck answers test owner
 
@@ -279,12 +279,12 @@ theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
     (typed : SourceTyped x code tc pr bodies nodeOf fns r.site)
     (reads : ReadsTyped code env tc pr bodies nodeOf x.runs) (realizes : RealizesCalls code env fns r)
     (operand : r.operand = sourceOperand code) : ValuesWellTyped tc code fns r env := by
-  intro m st fr fn i f b t reach mem live none' run head at_ named hasBody notExit notSink dispatches
+  intro m s st fr fn i f b t reach running look live none' run head at_ named hasBody notExit notSink dispatches
   obtain ⟨fs, frames⟩ : ∃ fs, st.frames = fr :: fs := by
     cases hf : st.frames with
     | nil => rw [hf] at head; cases head
     | cons g fs => rw [hf] at head; cases head; exact ⟨fs, rfl⟩
-  obtain ⟨n, j, c, a, node, kw, there, found, answers⟩ := (reads m st fr fs reach mem live none' frames).1 run
+  obtain ⟨n, j, c, a, node, kw, there, found, answers⟩ := (reads m s st fr fs reach running look live none' frames).1 run
   have walked := typed.operands fr.point n j c a node kw fn i f b t there found at_ named hasBody notExit
     notSink dispatches
   have hands := (rows T x tc code fr.point fr.act _ typed.sound).2.2 (.value t) walked

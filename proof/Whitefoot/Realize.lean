@@ -628,8 +628,10 @@ such a node, since one reading ignores the row and hands on a value of its
 own (`Fixtures/DispatchValues.lean`). -/
 def ValuesWellTyped [DecidableEq T] [Code C P] (tc : TypeCells T) (c : C) (prog : Prog T K) (r : Realization T P)
     (env : Env) : Prop :=
-  ∀ (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (t : T),
-    Reaches c env (Machine.start c) m → st ∈ m.strands → st.completed = false → st.pending = [] →
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (b : BodyView T) (t : T),
+    Reaches c env (Machine.start c) m → m.ended = none → m.strand? s = some st → st.completed = false →
+    st.pending = [] →
     st.mode = .run → st.frames.head? = some fr →
     r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     i ≠ b.normalExit → i ≠ b.returnSink → operandType (b.node i) = some t →

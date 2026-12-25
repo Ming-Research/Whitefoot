@@ -84,10 +84,11 @@ def RowAnswers (tc : TypeCells T) (r : StrandReach) : Row P → Tape T → Store
       s.put (p.redirectBy r.redirect) (some v) = some s' → RowAnswers tc r n tape s'
   | _, _, _ => True
 
-/-- `RowAnswers` of a guard's test, for a statement that holds `holding`. -/
+/-- `RowAnswers` of a guard's test, for a statement that holds `holding`. No
+guard reads a one-word cell in its test (`evalTest`). -/
 def TestAnswers (tc : TypeCells T) (holding : List ObjId) : Test → Tape T → Store → Prop
   | .read p k, κ :: tape, s =>
-    ∀ h, Access.defined { kind := .read, place := p } s holding = true → s.get? p = some h →
+    ∀ h, (∀ w, p.root ≠ .word w) → Access.defined { kind := .read, place := p } s holding = true → s.get? p = some h →
       Kind.admitsAt tc κ h ∧ TestAnswers tc holding (k h) tape s
   | _, _, _ => True
 
@@ -151,19 +152,20 @@ def TypedRowsEnd : Prop :=
     (act : ActId) (tape : Tape T),
     x.Sound tc code.base.params code.base.source → TypedRowEnds x tc code pt act tape
 
-/-- Every read of a reached row, and of the guard a strand waits at, gives a
-value of the kind chapter 7's view gives its place. `EventReadsTyped` (#1925)
-owes it. -/
+/-- Every read of a row an execution reaches, and of the guard a strand
+evaluates once no other holds the object, gives a value of the kind chapter
+7's view gives its place. It follows from `EventReadsTyped` (`readsTyped_of`). -/
 def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
     (runs : Nat → String → Bool) : Prop :=
-  ∀ (m : Machine P) (x : Strand P) (f : Frame P) (fs : List (Frame P)),
-    Reaches c env (Machine.start c) m → x ∈ m.strands → x.completed = false → x.pending = [] →
+  ∀ (m : Machine P) (s : StrandId) (x : Strand P) (f : Frame P) (fs : List (Frame P)),
+    Reaches c env (Machine.start c) m → m.ended = none → m.strand? s = some x → x.completed = false → x.pending = [] →
     x.frames = f :: fs →
     (x.mode = .run → ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧
       nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
       RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape kw cx (runs fn) a node) m.store) ∧
     ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
+      m.strands.any (fun y => y.id != x.id && y.holding.contains o) = false →
       ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
         TestAnswers tc [o] (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
 

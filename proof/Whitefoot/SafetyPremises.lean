@@ -3,6 +3,7 @@ import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
 import Whitefoot.TypingStatements
+import Whitefoot.EventReads
 import Whitefoot.StateStatements
 import Whitefoot.ViewsStatements
 
@@ -302,8 +303,10 @@ structure ContextPremises : Prop where
 - `typed`: typing accepts each row over the kinds chapter 7's view gives its
   accesses (`SourceTyped`; part L3, #762 of the source and #1225 of the
   rows' parameters).
-- `reads`: each read gives a value of such a kind (`ReadsTyped`).
-  `TypedRowsEnd` excludes chapter 6's reasons from the two.
+- `references`: a reference variable holds a run of elements exactly where it
+  is declared to (`ReferencesKinded`; part L4, #1925). `EventReadsTyped` and
+  the ownership premises then give each read a value of such a kind
+  (`readsTyped_of`), and `TypedRowsEnd` excludes chapter 6's reasons.
 - `modeled`: the program reaches no row the construct table's code leaves
   out (`StopOwner.unmodeled`). It is false of an accepted program that uses
   one of those forms, and goes away as each row is written; no part excludes
@@ -316,8 +319,7 @@ structure RowPremises : Prop where
   formed : SourceFormed (R.code src).base.params (R.code src).base.source
   typed : SourceTyped w.types (R.code src) (R.cells src) (R.answers src) (R.bodies src) w.nodeOf
     (R.functions src) (R.layout src).site
-  reads : RaceFreeRuns (R.code src) env →
-    ReadsTyped (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.types.runs
+  references : RaceFreeRuns (R.code src) env → ReferencesKinded (w.realized src env) w.types.runs
   modeled : StopsExcluded (R.code src) env .unmodeled
   named : ∀ (m : Machine SourcePt) (s : StrandId) (why : String),
     Reaches (R.code src) env (Machine.start (R.code src)) m →

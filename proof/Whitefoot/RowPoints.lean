@@ -676,10 +676,11 @@ variable [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId} {why : St
 /-- A strand stuck for a reason of the rows' own is stuck at the row of its
 running frame, or at the test of the atomic statement it waits at. -/
 theorem stop_source (h : stepStrand c env m s = .stop (.stuck why)) (own : ¬ OthersReason why) :
-    ∃ x, m.strand? s = some x ∧ x.completed = false ∧ x.pending = [] ∧
+    ∃ x, m.ended = none ∧ m.strand? s = some x ∧ x.completed = false ∧ x.pending = [] ∧
       ((x.mode = .run ∧ ∃ f fs, x.frames = f :: fs ∧
           execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) ∨
         ∃ o hd seen next, x.mode = .atomic o hd seen next ∧ hd.words.length ≤ seen.length ∧
+          m.strands.any (fun y => y.id != x.id && y.holding.contains o) = false ∧
           evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .error why) := by
   cases live : m.ended with
   | some v => simp [stepStrand, live] at h
@@ -694,7 +695,7 @@ theorem stop_source (h : stepStrand c env m s = .stop (.stuck why)) (own : ¬ Ot
   | true => simp [stepStrand, live, hs, hc, hx] at h
   | false =>
   simp only [stepStrand, live, hs, hc, hx, Bool.false_eq_true, ↓reduceIte] at h
-  refine ⟨x, rfl, hc, ?_⟩
+  refine ⟨x, rfl, rfl, hc, ?_⟩
   cases hp : x.pending with
   | cons p ps =>
     rw [hp] at h
@@ -752,10 +753,11 @@ theorem stop_source (h : stepStrand c env m s = .stop (.stuck why)) (own : ¬ Ot
       · rename_i none'
         split at h
         · cases h
-        · split at h
+        · rename_i others
+          split at h
           · rename_i he
             cases h
-            exact .inr ⟨o, a, seen, next, rfl, List.getElem?_eq_none_iff.mp none', he⟩
+            exact .inr ⟨o, a, seen, next, rfl, List.getElem?_eq_none_iff.mp none', Bool.eq_false_iff.mpr others, he⟩
           · cases h
           · split at h <;> cases h
 
@@ -767,19 +769,20 @@ row begins an atomic statement with. -/
 theorem stops_at [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId} {why : String}
     (reach : Reaches c env (Machine.start c) m) (h : stepStrand c env m s = .stop (.stuck why))
     (own : ¬ OthersReason why) :
-    ∃ x f fs, m.strand? s = some x ∧ x.completed = false ∧ x.pending = [] ∧ x.frames = f :: fs ∧
+    ∃ x f fs, m.ended = none ∧ m.strand? s = some x ∧ x.completed = false ∧ x.pending = [] ∧ x.frames = f :: fs ∧
       Arrives c f.point ∧
       ((x.mode = .run ∧ execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) ∨
         ∃ o hd seen next, x.mode = .atomic o hd seen next ∧ hd.words.length ≤ seen.length ∧
+          m.strands.any (fun y => y.id != x.id && y.holding.contains o) = false ∧
           (Code.rowAt c f.point f.act).MayFinish (.atomicBegin o hd next) ∧
           evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .error why) := by
-  obtain ⟨x, look, live, none', stuck⟩ := RowPoints.stop_source h own
+  obtain ⟨x, running, look, live, none', stuck⟩ := RowPoints.stop_source h own
   obtain ⟨placed, mode⟩ := RowPoints.placed_reaches reach x (List.mem_of_find?_eq_some look)
-  rcases stuck with ⟨run, f, fs, frames, row⟩ | ⟨o, hd, seen, next, waits, all, test⟩
-  · exact ⟨x, f, fs, look, live, none', frames, placed f (by rw [frames]; exact List.mem_cons_self), .inl ⟨run, row⟩⟩
+  rcases stuck with ⟨run, f, fs, frames, row⟩ | ⟨o, hd, seen, next, waits, all, others, test⟩
+  · exact ⟨x, f, fs, running, look, live, none', frames, placed f (by rw [frames]; exact List.mem_cons_self), .inl ⟨run, row⟩⟩
   · rw [waits] at mode
     obtain ⟨_, f, fs, frames, may⟩ := mode
-    exact ⟨x, f, fs, look, live, none', frames, placed f (by rw [frames]; exact List.mem_cons_self),
-      .inr ⟨o, hd, seen, next, waits, all, may, test⟩⟩
+    exact ⟨x, f, fs, running, look, live, none', frames, placed f (by rw [frames]; exact List.mem_cons_self),
+      .inr ⟨o, hd, seen, next, waits, all, others, may, test⟩⟩
 
 end Kernel
