@@ -10,7 +10,7 @@ restores the exact build (R). H is the handoff from one merge to the next turn.
 The `serial` mode starts an early run only after the previous one has ended.
 
 Usage: python3 -I ahead-lot-model.py BUILDS_TSV G R H D OV
-BUILDS_TSV is lean-build-starts.tsv, whose column `build_s` holds each build's
+BUILDS_TSV is lean-build-starts-2026-12-22.tsv, whose column `build_s` holds each build's
 seconds and whose column `result` is `success`.
 """
 

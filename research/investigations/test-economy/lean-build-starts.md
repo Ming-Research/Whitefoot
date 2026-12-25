@@ -67,7 +67,7 @@ guard fixtures within 2.5%. Keep `-O3`.
 
 ## Where each check started
 
-[The table](lean-build-starts.tsv) has the 361 restored builds of
+[The table](lean-build-starts-2026-12-22.tsv) has the 361 restored builds of
 the fast check and `proof.yml` from 2026-12-22 20:54 to 2026-12-23 07:23 UTC
 whose restored source could be matched to a commit. The logs give the run,
 key, commit and seconds. The cost columns are computed. They sum main's kept
