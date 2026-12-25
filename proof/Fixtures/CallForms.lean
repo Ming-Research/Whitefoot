@@ -435,6 +435,43 @@ private def triple : String := textOf (
   expectNone "a host call of three results" (check ((link triple [] [] env).map (·.code)) env 70
     [("std::probe::triple", [codeV 6]), endCall 70])
 
+/-- A result list of a value that has no copy and one that has, and returns of
+a host call's result that has copy and of a supplied call's that has not. -/
+private def takenBack : String := textOf (
+  ["fn pair(b: u8) -> (boxed: Box<u8>, plain: u8) pure {", "  return box_new::<u8>(value: 4_u8), b;", "}", "",
+   "fn stepped(v: u8) -> r: u8 pure {", "  return std::probe::step(value: v, by: 1_u8);", "}", "",
+   "fn boxed(v: u8) -> b: Box<u8> pure {", "  return box_new::<u8>(value: v);", "}", ""] ++
+  mainOf ["  let (x, n) = pair(b: 5_u8);", "  let m = stepped(v: n);", "  let y = boxed(v: m);",
+   "  let s = x.inner +wrap y.inner;", exits "s"])
+
+private def takenBackPicks : List Pick := [("box_new", [u8], []), ("box_new", [u8], [])]
+
+private def takenBackEnv : Env := answering [(([], 0), codeV 6), (([], 1), statusV 10)]
+
+#eval expectNone "results taken back out of hidden bindings" (check
+  ((link takenBack takenBackPicks [] takenBackEnv).map (·.code)) takenBackEnv 10
+  [("std::probe::step", [codeV 5, codeV 1]), endCall 10])
+
+/-- How the functions `main` calls take values back out of the hidden bindings
+of a call's result and of a list's expressions: each binding, with whether the
+access is a read. -/
+private def takes (t : List Event) : List (String × Bool) :=
+  t.filterMap fun e =>
+    match e.kind with
+    | .access { kind, place := { root := .binding act x, path := [] }, .. } =>
+      let base := (x.takeWhile (· != '@')).toString
+      if act == ([], 0) || kind == .write || !(base == "#result" || base.startsWith "#list") then none
+      else some (base, kind == .read)
+    | _ => none
+
+-- A value whose type has copy is read and any other is consumed [OWN-16].
+#eval
+  let found := match (link takenBack takenBackPicks [] takenBackEnv).map fun l => Kernel.run l.code takenBackEnv 4000 with
+    | some (.ended _ m) => takes m.trace.toList
+    | _ => []
+  expectNone "how held results are taken back" <|
+    problem (found == [("#list0", false), ("#list1", true), ("#result", true), ("#result", false)]) s!"found {found}"
+
 /-- In-place updates of a field, read, and of a binding, moved, each by a host
 function [OP-12]. -/
 private def updating : String := textOf (ticket ++ ["struct Pair {", "  low: u8;", "  high: u8;", "}", ""] ++

@@ -331,15 +331,6 @@ theorem of_takeHeld {ps : List (Place × Option Bool)} {k : List Held → Row P}
   | cons e ps ih =>
     exact of_takeOne fun _ => ih fun _ => hk _
 
-theorem of_takeList {n i : Nat} {k : List Held → Row P} (hk : ∀ hs, RowFinishes Q (k hs)) :
-    RowFinishes Q (takeList act n i k) := by
-  induction n generalizing i k with
-  | zero => exact hk []
-  | succ n ih =>
-    apply RowFinishes.consume
-    intro h
-    exact ih fun hs => hk (h :: hs)
-
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
     {pos : SPos} {ph : Nat} {established : List String} {target : Option Arrival}
     {first : List (Place × (Owned → List ObjId))} {own : List String}
@@ -598,7 +589,6 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     | (apply RowFinishes.of_withAtom; intro)
     | (apply RowFinishes.of_withExpr; intro)
     | (apply RowFinishes.of_withExprs; intro)
-    | (apply RowFinishes.of_takeList; intro)
     | dsimp only
     | split
   all_goals

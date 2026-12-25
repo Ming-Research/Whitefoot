@@ -28,11 +28,12 @@ def linkPoint (q : SourcePt) (_ : List Passed) : CallPoint SourcePt :=
   if q.fn = suppliedFn then .enter (q.pos.headD 0) else .source q
 
 /-- What the rows read of a function with no source body, from its
-boundary. -/
+boundary. Several results come back as one value, which has copy where each
+result has. -/
 def boundaryTarget (tc : TypeCells Ty) (fn : Fn Ty RelClause) (kind : TargetKind)
     (object : Option ObjectOp := none) : CallTarget :=
   { params := fn.boundary.params.map fun p => (p.name, p.mode), waits := fn.boundary.waits,
-    release := resultListWalk tc fn.boundary.results, kind, object }
+    copy := fn.boundary.results.all tc.copy, release := resultListWalk tc fn.boundary.results, kind, object }
 
 /-- The target of a call of the selected instance of an index. The object it
 makes or shares follows from the declaration's name, which linking replaces

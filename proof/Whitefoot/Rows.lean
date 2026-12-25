@@ -235,12 +235,15 @@ def referencesOf (ps : List (String × PassMode)) : List String := (ps.filter (�
 
 /-- The instance of a function with no source body that a call names: its
 parameters in order with how each receives its argument [FN-1]; whether it
-declares `waits` [WAIT-1]; the walk of its result's type, the order in which
-the release of the result ends the handles it holds [STOR-3]; what the call
-does; and the object it makes or shares, for a function that does [EXEC-2]. -/
+declares `waits` [WAIT-1]; whether its result has copy, so that a row takes it
+back out of a hidden binding by a read [OWN-16]; the walk of its result's
+type, the order in which the release of the result ends the handles it holds
+[STOR-3]; what the call does; and the object it makes or shares, for a
+function that does [EXEC-2]. -/
 structure CallTarget where
   params : List (String × PassMode)
   waits : Bool := false
+  copy : Bool
   release : Owned → List ObjId := fun _ => []
   kind : TargetKind
   object : Option ObjectOp := none
@@ -1907,12 +1910,6 @@ def tailRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
 /-- The hidden slot of the result of expression `i` of a result list. -/
 def listSlot (act : ActId) (i : Nat) : Place := Place.binding act s!"#list{i}"
 
-/-- Go on from the values of `n` slots of a result list from slot `i`,
-consumed in order. -/
-def takeList {Q : Type} (act : ActId) : Nat → Nat → (List Held → Row Q) → Row Q
-  | 0, _, k => k []
-  | n + 1, i, k => .consume (listSlot act i) fun h => takeList act n (i + 1) fun hs => k (h :: hs)
-
 /-- Where to resume after a call, a run of calls, a whole-statement start or
 an object operation. When the edge ends bindings, phase 1 takes it after
 the operation has finished writing any result. -/
@@ -2201,9 +2198,12 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       | none => withExpr prm src act scope fuel e k
   let evaluated : Option Tree := (rowExprs s).head?
   let resumed : (Held → Row Q) → Row Q := fun k =>
-    let copy : Option Bool := match evaluated.bind (callOf prm src) with
-      | some (g, _) => prm.copyResult g 0
-      | none => some false
+    let copy : Option Bool :=
+      match evaluated.bind (callOf prm src), evaluated.bind (instanceOf? prm src pt.fn none) with
+      | some (g, _), _ => prm.copyResult g 0
+      | none, some (t, _) => some t.copy
+      -- An object operation's handle.
+      | none, none => some false
     takeOne tmp copy k
   -- The binding `tmp` of a statement that took its value through phase 1.
   -- It leaves scope on the statement's own edge, so that a loop's next pass
@@ -2504,7 +2504,9 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
           else tailRow mk prm src info pt act scope fuel f as
         | none => evalThen e fun h => returnWith [h]
       | _ => withExprs prm src act scope fuel es returnWith
-    else if ph == 17 then takeList act es.length 0 returnWith
+    else if ph == 17 then
+      -- Expression `i` has the type of declared result `i` [FN-1].
+      takeHeld ((List.range es.length).map fun i => (listSlot act i, prm.copyResult f i)) returnWith
     else resumed fun h => returnWith [h]
   | "give_stmt", ph =>
     match enclosingInit f.body pt.pos, expr? s with

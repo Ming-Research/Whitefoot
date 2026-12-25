@@ -426,7 +426,7 @@ private def factory : Place := Place.binding ([], 0) "factory"
 in: `destination` is written before `factory` by its row. -/
 private def readRow (hs : List Held) : Option (Bool × List Owned × List Place) :=
   let t : CallTarget :=
-    { params := [("factory", .ref), ("source", .ref), ("destination", .rangeRef), ("start", .owned)], waits := true,
+    { params := [("factory", .ref), ("source", .ref), ("destination", .rangeRef), ("start", .owned)], waits := true, copy := false,
       kind := .host "std::fs::read" ["destination", "factory"] false }
   match enterTarget (fun q _ => q) t hs bytes (some (sp "main" [1])) with
   | .finish (.host _ args waits _ writes _) => some (waits, args, writes)
