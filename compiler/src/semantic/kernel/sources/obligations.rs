@@ -78,7 +78,7 @@ pub(crate) enum RecordKind {
     HeldSeparation,
     /// [SHARE-2] two targets of one atomic statement.
     AtomicTargets,
-    /// A condition, which another block answers.
+    /// [OP-5] an `if`'s condition, judged at the end of its block.
     Condition,
 }
 

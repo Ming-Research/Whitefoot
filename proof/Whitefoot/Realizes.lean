@@ -1618,7 +1618,7 @@ needs no comparison and no row entry: no reference parameter names a state a
 statement of the function opens [OWN-7, WAIT-1], which `atomicSources` checks
 of a realized step (`parameterStateApart`). L4's
 `RowStep` stops before positions and window parts. L6's `comparedCovers`
-also includes requirement reads and finer paths, so `apartGround_of_views`
+also includes contract reads and finer paths, so `apartGround_of_views`
 takes that the row alone holds the two places apart (`RowAloneSeparates`,
 #1891) and what the store owes to the covering entries (`CutEntriesApart`,
 #1891 and #814). -/

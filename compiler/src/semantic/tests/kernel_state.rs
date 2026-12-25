@@ -1087,6 +1087,19 @@ fn a_join_keeps_only_values_every_arm_holds() {
     assert_ne!(after, y, "the call's result arm differs from y");
 }
 
+/// [STATE-3] the results of the exact multiplication at two operands are one
+/// value in either order, and those of any other row are not.
+#[test]
+fn only_an_exact_product_is_one_value_in_both_orders() {
+    let items = "fn both(n: u64, p: u64) -> result: u64 pure contract {\n  requires n <= p;\n  requires p <= n;\n  requires p <= 1000_u64;\n} {\n  let np = n * p;\n  let pn = p * n;\n  let less = n - p;\n  let more = p - n;\n  let wrapped = n *wrap p;\n  let swapped = p *wrap n;\n  return np;\n}\n";
+    with_state_of(items, "both", |kept, state| {
+        let [np, pn, less, more, wrapped, swapped] = [0, 1, 2, 3, 4, 5].map(|position| bound(kept, state, position));
+        assert_eq!(np, pn, "n * p and p * n: {:?} and {:?}", state.node(np), state.node(pn));
+        assert_ne!(less, more, "n - p and p - n");
+        assert_ne!(wrapped, swapped, "the wrapping row has its own results");
+    });
+}
+
 /// [STATE-1] a loop header renews only the paths its loop may write.
 #[test]
 fn a_loop_header_renews_only_written_paths() {
@@ -1496,6 +1509,7 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
     CapturedRange {
         start: captured(start),
         end: captured(end),
+        all: false,
     }
 }
 

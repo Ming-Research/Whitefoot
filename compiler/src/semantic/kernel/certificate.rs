@@ -136,7 +136,10 @@ impl Owed for Relational<'_> {
             assuming: added,
         };
         let Some(judged) = derivation.judge(state, point, &posed)? else {
-            return Ok(Outcome::Unsupported("the derivation forms no problem of the target".to_owned()));
+            return Ok(Outcome::Unsupported {
+                stage: Stage::Target,
+                why: "the derivation forms no problem of the target".to_owned(),
+            });
         };
         Ok(if judged.outcome == Derived::Proved {
             Outcome::Holds
@@ -239,7 +242,40 @@ pub(crate) enum Outcome {
     TargetNotDerived(Judged),
     /// A form the new checker cannot judge yet: a compiler capability gap,
     /// never a source verdict.
-    Unsupported(String),
+    Unsupported { stage: Stage, why: String },
+}
+
+/// The step of the judgment's order [PRF-1] a capability gap stopped it at.
+/// Every condition of the steps before it was judged and holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Stage {
+    /// A step's formation or its multiplicity, before the certificate's
+    /// redundancy.
+    Formation,
+    /// The comparison of the steps with one another, over the values of the
+    /// entering state.
+    Repetition,
+    /// A step's derivation, or its product's fold.
+    Derivation,
+    /// The target's derivation with every step's relation.
+    Target,
+}
+
+impl Stage {
+    /// Whether the certificate's redundancy was judged before the stop.
+    pub(crate) const fn follows_redundancy(self) -> bool {
+        !matches!(self, Self::Formation)
+    }
+
+    /// Where the judgment stopped, in words.
+    pub(crate) const fn words(self) -> &'static str {
+        match self {
+            Self::Formation => "at a step's formation",
+            Self::Repetition => "at the comparison of the steps",
+            Self::Derivation => "at a step's derivation",
+            Self::Target => "at the target's derivation",
+        }
+    }
 }
 
 /// A step as it forms with no state [PRF-1, PRF-2].
@@ -324,10 +360,11 @@ impl From<StateFailure> for Fault {
 }
 
 impl Fault {
-    fn outcome(self) -> Outcome {
+    /// The outcome of a certificate whose judgment meets the fault at `stage`.
+    fn outcome(self, stage: Stage) -> Outcome {
         match self {
             Self::Rejected(rejection) => Outcome::Rejected(*rejection),
-            Self::Unsupported(why) => Outcome::Unsupported(why),
+            Self::Unsupported(why) => Outcome::Unsupported { stage, why },
         }
     }
 }
@@ -337,7 +374,7 @@ impl Fault {
 /// count of values [PRF-1, PRF-2]. `None` where every step forms; the rest
 /// of the certificate is judged in a state by [`judge`].
 pub(crate) fn form(steps: &[Step]) -> Option<Outcome> {
-    shapes(steps).err().map(Fault::outcome)
+    shapes(steps).err().map(|fault| fault.outcome(Stage::Formation))
 }
 
 /// Each step that states something, with what it forms: an inactive step
@@ -412,7 +449,7 @@ pub(crate) fn judge_owed(
     // named step's lookups and count are judged as it forms [PRF-2].
     let shapes = match shapes(steps) {
         Ok(shapes) => shapes,
-        Err(fault) => return Ok(fault.outcome()),
+        Err(fault) => return Ok(fault.outcome(Stage::Formation)),
     };
     // 2. Redundancy: the basis decides the target with no step [DER-3].
     if !judged_at_template && !steps.is_empty() && owed.basis(state, derivation, point)? {
@@ -457,7 +494,7 @@ pub(crate) fn judge_owed(
         };
         match step {
             Ok(step) => formed.push(step),
-            Err(fault) => return Ok(fault.outcome()),
+            Err(fault) => return Ok(fault.outcome(Stage::Repetition)),
         }
     }
     let compared = if judged_at_template { &[][..] } else { &formed[..] };
@@ -493,6 +530,10 @@ pub(crate) fn judge_owed(
     }
     // 4. Each step derived in the entering state, but for a held fact's
     // instance, then its products folded, in source order.
+    let underived = |why: String| Outcome::Unsupported {
+        stage: Stage::Derivation,
+        why,
+    };
     let mut added = Vec::with_capacity(formed.len());
     for (step, (written, shape)) in formed.iter().zip(shapes) {
         // A named step's arguments and a comparison's reads are read here,
@@ -514,10 +555,7 @@ pub(crate) fn judge_owed(
                         )),
                         Ok(None) => {}
                         Err(why) => {
-                            return Ok(Outcome::Unsupported(format!(
-                                "a read of the step {} has no bound: {why:?}",
-                                written.spelling
-                            )));
+                            return Ok(underived(format!("a read of the step {} has no bound: {why:?}", written.spelling)));
                         }
                     }
                 }
@@ -530,10 +568,7 @@ pub(crate) fn judge_owed(
             let named = claim.named();
             let posed = Goal { claim, assuming: Vec::new() };
             let Some(judged) = derivation.judge(state, point, &posed)? else {
-                return Ok(Outcome::Unsupported(format!(
-                    "the derivation forms no problem of the step {}",
-                    written.spelling
-                )));
+                return Ok(underived(format!("the derivation forms no problem of the step {}", written.spelling)));
             };
             if judged.outcome != Derived::Proved {
                 return Ok(rejected(step_not_derived(state, written, &goal, &named, &judged)?));
@@ -542,7 +577,7 @@ pub(crate) fn judge_owed(
         let fact = match &step.multiplied {
             None => match step.fact() {
                 Some(fact) => fact,
-                None => return Ok(Outcome::Unsupported(format!("the step {} states a range clause", written.spelling))),
+                None => return Ok(underived(format!("the step {} states a range clause", written.spelling))),
             },
             Some((factor, multiplicity)) => {
                 // A side that is no integer has no exact multiplication with
@@ -574,7 +609,7 @@ pub(crate) fn judge_owed(
                             repair: vec![repair],
                         }));
                     }
-                    Folded::Unsupported(why) => return Ok(Outcome::Unsupported(why)),
+                    Folded::Unsupported(why) => return Ok(underived(why)),
                 }
             }
         };
@@ -999,44 +1034,27 @@ fn fold(
     }
     for (term, (value, coefficient)) in terms.iter().enumerate() {
         match product(state, derivation, point, factor, *value)? {
-            Product::Result(result) => sum.add_term(result, coefficient),
-            Product::Missing => return Ok(Folded::Unfolded { term: term + 1 }),
-            Product::Two => {
-                return Ok(Folded::Unsupported(
-                    "two applications of the exact multiplication on every path to the step, one in each order, give two values, and PRF-1 does not say which the product folds to".to_owned(),
-                ));
-            }
+            Some(result) => sum.add_term(result, coefficient),
+            None => return Ok(Folded::Unfolded { term: term + 1 }),
         }
     }
     Ok(Folded::Relation(compare(&sum, written, &Sum::constant(Num::ZERO))))
 }
 
-/// What a product of the multiplicity and a value folds to.
-enum Product {
-    /// The one result of the exact multiplication applied on every path to
-    /// the step.
-    Result(ValueId),
-    /// No application on every path to the step.
-    Missing,
-    /// Two results, `n * w` and `w * n`, each applied on every path to the
-    /// step: the state holds them apart [STATE-3].
-    Two,
-}
-
 /// The result of an exact multiplication of the multiplicity and `value`
 /// applied on every path to `point` with its domain derived, where there is
-/// one. Applications are grouped by their result, which their operands'
-/// order selects [STATE-3], and each group covers the paths or not on its
-/// own; an application that lies on no path to the point covers nothing.
+/// one. The applications, in either order, have one result [STATE-3], and
+/// cover the paths together; an application that lies on no path to the point
+/// covers nothing.
 fn product(
     state: &mut State<'_>,
     derivation: &mut dyn Deriving,
     point: Point,
     factor: &Factor,
     value: ValueId,
-) -> Result<Product, StateFailure> {
+) -> Result<Option<ValueId>, StateFailure> {
     let form = state.form();
-    let mut applied = std::collections::BTreeMap::<ValueId, Vec<Point>>::new();
+    let mut applied: Option<(ValueId, Vec<Point>)> = None;
     for (block, body) in form.blocks.iter().enumerate() {
         let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
         if !state.reachable(block) {
@@ -1084,21 +1102,16 @@ fn product(
                 .judge(state, at, &Goal::relation(domain))?
                 .is_some_and(|judged| judged.outcome == Derived::Proved);
             if derived {
-                applied.entry(state.class(*result)?).or_default().push(at);
+                let result = state.class(*result)?;
+                let (one, points) = applied.get_or_insert_with(|| (result, Vec::new()));
+                if *one != result {
+                    return Err(StateFailure("one product has two results".to_owned()));
+                }
+                points.push(at);
             }
         }
     }
-    let mut covering = Vec::new();
-    for (result, points) in &applied {
-        if covers(state, points, point) {
-            covering.push(*result);
-        }
-    }
-    Ok(match covering.as_slice() {
-        [] => Product::Missing,
-        [result] => Product::Result(*result),
-        _ => Product::Two,
-    })
+    Ok(applied.filter(|(_, points)| covers(state, points, point)).map(|(result, _)| result))
 }
 
 /// Whether every path from the function's entry to `point` passes one of

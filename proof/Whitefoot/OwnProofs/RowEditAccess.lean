@@ -81,7 +81,7 @@ private theorem invalidations_survive {α : Type} (c : Ctx Ty) (a : AState Ty)
 theorem write_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     (h : Holder Ty) (valid : h.invalid = none) (kept : h ∈ (writeEffect c a p).holders) :
     h ∈ a.holders ∧ (((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false →
-      ∀ w ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefix c.tc c.proves w l = false) := by
+      ∀ w ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefixAt c w l = false) := by
   unfold writeEffect at kept
   split at kept
   · rename_i primitive
@@ -110,7 +110,7 @@ theorem pop_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String
     (checked : accessRejection c a p = none) (typed : c.body.placeTy c.tc p = some t)
     (kept : h ∈ (evStep c a (.pop p dest)).1.holders) :
     ∀ w ∈ resolve a p, ∀ l ∈ h.targets,
-      mayProperPrefix c.tc c.proves w l = false ∨ overlapsLoc c.tc c.proves l (w.extend [.part t .filled]) = false := by
+      mayProperPrefixAt c w l = false ∨ overlapsLoc c.tc c.proves l (w.extend [.part t .filled]) = false := by
   simp only [evStep, popStep, checked, typed] at kept
   let window := endWindowRefs c a p t (fun _ _ => false)
   have written : h ∈ (writeEffect c window (wholeOf dest)).holders := kept
@@ -119,7 +119,7 @@ theorem pop_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String
     (fun w => .other fun l => intoWindow c t w l && !(false : Bool)) _ h valid before
   intro w hw l hl
   have test := survived.2 w hw l hl
-  cases above : mayProperPrefix c.tc c.proves w l with
+  cases above : mayProperPrefixAt c w l with
   | false => exact Or.inl rfl
   | true => exact Or.inr (by simpa [invalidates, intoWindow, above] using test)
 
@@ -243,7 +243,7 @@ theorem write_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : Ac
     {w : RowSelection Ty} (hx : l.selectsUnder c.tc val now act G xs)
     (hy : w.loc.selectsUnder c.tc val now act G y)
     (yt : y.places = w.targets) (yb : y.base? = w.held.base)
-    (static : mayProperPrefix c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
+    (static : mayProperPrefixAt c l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
     (∀ q ∈ w.targets, machineRel.properPrefix p q = false) ∧
       ∀ b ∈ w.held.base, p.covers b = false := by
   obtain ⟨apart, missing⟩ := (cmp.2 G l w.loc xs y hx hy).1 static
