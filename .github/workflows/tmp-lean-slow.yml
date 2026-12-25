@@ -37,19 +37,24 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
       - name: Build the library
         working-directory: proof
-        run: perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot
-      - name: Try candidates
         run: |
-          python3 -B research/experiments/lean-slow-modules/variants.py
-          cd proof
+          perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep -E 'Built .*(Prelude.ReadProof|InputQuestionInventory)|END tmp-lean-build|^error|warning' "$RUNNER_TEMP/build.log"
+      - name: Time base against candidate
+        run: |
           grep -m1 'model name' /proc/cpuinfo
-          run() {
-            echo "=== $1"
-            /usr/bin/time -f "wall %es rss %MkB" lake lean "$1" > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
-            grep -E '(error|^wall |^exit | ms$|^(facts|neverStuck|handles|finals|pieces|tree [a-z]+): |^  [A-Za-z])' "$RUNNER_TEMP/p.log" | grep -v 'depends on axioms' | head -n 60 | cut -c1-200
-          }
-          run Scratch/Cleanup.lean
-          for pair in Whitefoot/TypeProof/InputQuestionInventory:InputInventory; do
-            run "${pair%:*}.lean"
-            run "Scratch/${pair#*:}.lean"
+          mkdir -p proof/Scratch
+          for path in Whitefoot/Prelude/ReadProof Whitefoot/TypeProof/InputQuestionInventory; do
+            name=$(basename "$path")
+            git show "origin/main:proof/$path.lean" > "proof/Scratch/Base$name.lean"
+            cp "proof/$path.lean" "proof/Scratch/New$name.lean"
+          done
+          cd proof
+          for round in warm-up 1 2 3; do
+            for name in ReadProof InputQuestionInventory; do
+              for side in Base New; do
+                /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean "Scratch/$side$name.lean" > "$RUNNER_TEMP/p.log" 2>&1 || { echo "exit $?"; grep -A8 error "$RUNNER_TEMP/p.log" | head -n 20; }
+                echo "round $round $side $name $(tail -n 1 "$RUNNER_TEMP/t")"
+              done
+            done
           done
