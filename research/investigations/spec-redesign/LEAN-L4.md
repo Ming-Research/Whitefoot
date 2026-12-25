@@ -4348,6 +4348,11 @@ statement is open in, no frame is above it, so nothing is left out.
 - The host writes values of the types of the places the call's row names, and
   its outcome fills the place left out for it (`OwnProofs/HostNow.lean`,
   `OwnProofs/HostWaits.lean`).
+
+The fact also says that a strand is read-only only inside a statement on a
+read-only handle (`Realized.HeaderFit`), where the header its guard takes effect
+with is its statement's (`HeadersReadOnly`). The release stops read it
+([#1895](LEAN-L4/1895.md)).
 - No other step writes the state: a strand's exits write apart from another
   strand's holdings (`exit_writes_apart`), and a release of a state is owed only
   once its object lives no longer (`StatementObjectsLive`).
@@ -10846,7 +10851,7 @@ whole run before the other.
   facts of the rows `countHandles` takes and that no value passed to or from
   the host holds a handle (`HostValuesHoldNoHandle`). `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
-  `ownershipStepsProgress_of` (`Stops.lean`) takes `RunPremises` from it.
+  `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `StatementObjectsLiveTo` speaks of
   every path to `m`, and an induction on one path covers only its own
   machines. `Machine.taken` counts each step the strands have taken twice, an
@@ -16156,7 +16161,7 @@ its site and its text. `stopSites` gives each with its rules, and
 |---|---|---|
 | rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1934, from [four statements](#the-rows-stops-in-four-parts-1934) |
 | handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
-| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
+| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved ([#1895](LEAN-L4/1895.md)) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | hosts | an undefined write of a host call, at its step or at its resume, or of an input | `HostStopsExcluded`, proved (#1876) |
 | unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
@@ -16204,8 +16209,7 @@ The statement takes `RowsKeepHandles`, `ExitsWalkTheirType` and
 `HostValuesHoldNoHandle`, without which the count is wrong
 ([#1876](LEAN-L4/1876.md)). It takes no
 `RowsAttemptTheirNode`: each step of the group is the control of a completed
-row or a release the strand owes, so no stuck row is read. The composition from
-the two groups still open is `ownershipStepsProgress_of_open`.
+row or a release the strand owes, so no stuck row is read.
 
 **What the open groups start from** (routes read, not tried).
 

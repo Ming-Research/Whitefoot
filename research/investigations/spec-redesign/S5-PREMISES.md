@@ -25,9 +25,10 @@ premise until all of it merged; and two further items, one for ownership,
 calls, syntax and types and one for facts and concurrency, where unrelated
 parts would still queue within each and each review would be larger.
 
-The stuck reasons of chapter 7 are five statements: the machine's and the
-unadmitted controls' are proved with their composition, and the rows, the
-handles and the releases are an item each. Proving every group in one item was
+The stuck reasons of chapter 7 are six statements: the machine's and the
+unadmitted controls' are proved with their composition, the host's with the
+relation that admits the host's steps (#1876), and the rows, the handles and
+the releases are an item each. Proving every group in one item was
 not taken: the three groups could only be proved one after another, and the new
 premises would reach main last, so that other work built on the old ones would
 be redone.
@@ -93,8 +94,8 @@ the field.
 `OwnershipStepsProgress` (open) concludes from these that no strand is stuck
 for a reason of chapter 7's. `ownershipStepsProgress_of` gives it from
 `RowStopsExcluded` (#1934), which is open; the reasons of handles
-(`HandleStopsExcluded`), of releases (`ReleaseStopsExcluded`), the machine's
-own and those of controls the relation does not admit are proved excluded.
+(`HandleStopsExcluded`), of releases (`ReleaseStopsExcluded`), of the values
+the host gives (`HostStopsExcluded`), the machine's own and those of controls the relation does not admit are proved excluded.
 
 ### Chapter 9: `CallPremises`
 
