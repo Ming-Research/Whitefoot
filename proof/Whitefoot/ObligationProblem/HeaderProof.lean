@@ -10,7 +10,7 @@ import Whitefoot.StateProof.Header.Places
 (`Touches`). A changed part is one a place leads to in the old content
 (`Hit`): two variants of an enum may keep their fields at one part, and which
 of them a part is a field of only the content says. The parts a loop header's
-overlay takes are such parts (`place_hit`), so a header version holds the
+overlay takes are such parts (`parts_hit`, `rooms_hit`), so a header version holds the
 entering content's integers along every path the problem's definition of it
 does not list as changed (`overlay_leaf`).
 -/

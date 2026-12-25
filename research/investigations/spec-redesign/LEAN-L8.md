@@ -2646,9 +2646,9 @@ and two variants' fields may share one.
 
 The walk needs four laws of L3 that say which words a lookup reads and where they
 lie: `lookup_reads`, `measure_elements`, `slots_beside` and `part_slots`. The
-section `Windows` of `Fixtures/HeaderFactsTesting.lean` evaluates them on ordinary
-values of a plain window, a ring and a paged window, and shows a wrong setting
-failing.
+section `Windows` of `Fixtures/HeaderFactsTesting.lean` evaluates `lookup_reads`
+and `slots_beside` on ordinary values of a plain window, a ring and a paged window,
+and shows a wrong `lookupReads` failing.
 
 The overlay lengthened the slot sequence of each value a changed measure's place
 names, whether or not the value stores that measure. Below an unknown tail such a
