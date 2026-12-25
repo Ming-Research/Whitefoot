@@ -291,8 +291,8 @@ def probeProblems (cases : List Overlay.Case) (pr : Fixtures.Probe) : IO (List S
     | some p =>
       match p.main with
       | .bundle [f] =>
-        let sources := [s!"tests/conformance/cases/{f.2}", s!"tests/conformance/next/cases/{f.2}"]
-        unless f.1 == [] && f.2 == s!"{pr.id}.wf" && sources.contains o.source do
+        unless f.1 == [] && f.2 == s!"{pr.id}.wf" &&
+            (o.source == s!"tests/conformance/cases/{f.2}" || o.source == s!"tests/conformance/next/cases/{f.2}") do
           ps := ps ++ [s!"{pr.id}: the transcribed bundle {fileKey f} is not the case's {o.source}"]
       | .bundle _ => ps := ps ++ [s!"{pr.id}: a transcribed bundle of several records"]
       | .graph _ =>

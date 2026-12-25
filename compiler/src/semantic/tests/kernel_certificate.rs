@@ -35,6 +35,7 @@ use crate::{DeclarationId, NodePath};
 use super::with_semantics;
 
 mod adversarial;
+mod held_facts;
 mod named;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -137,8 +138,21 @@ impl Fixture {
     /// redundancy and repeated steps are judged at the generic body, and not
     /// here [FN-2].
     fn judge_at(&self, invariant: &str, at_template: bool, edit: impl FnOnce(&mut Vec<Step>)) -> (Outcome, Target) {
+        self.judge_with(invariant, at_template, |_, _| (), edit)
+    }
+
+    /// [`Self::judge_at`] in the walk's state as `prepare` leaves it at the
+    /// invariant's point.
+    fn judge_with(
+        &self,
+        invariant: &str,
+        at_template: bool,
+        prepare: impl FnOnce(&mut State<'_>, Point),
+        edit: impl FnOnce(&mut Vec<Step>),
+    ) -> (Outcome, Target) {
         let (mut state, _) = self.walked();
         let (point, node) = invariant_point(&self.kept, invariant);
+        prepare(&mut state, point);
         let target = self.target(&mut state, point, &node);
         let mut steps = self.steps(&node).expect("the steps are posed");
         edit(&mut steps);
