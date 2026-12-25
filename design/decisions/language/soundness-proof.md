@@ -766,6 +766,7 @@ The Lean state model records a construction with fields as a value of its own ki
 ### decision lean-state-monitor-totals-are-recorded
 `lake exe runs` requires the state monitor's numbers for each of the fragment's cases to equal that case's recorded line, and the arrivals it decides to equal the machine's.
 - rejected: an agent proposed keeping only the arrival check and showing the totals once in the pull request; the architect rejected it for the owner, because a change in what the monitor decides would go unnoticed, though later changes must copy new totals into the list.
+- rejected: an agent proposed keeping the summed totals in a file of their own, one named number a line; the architect rejected it for the owner, because two works changing the same number would still conflict.
 - replaced: one list of totals summed over the cases was on main; the architect changed it for the owner, because a record per case only makes the check stricter, while two works changing one summed number conflicted.
 
 ### decision prepared-lean-rows-prove-their-lookup
