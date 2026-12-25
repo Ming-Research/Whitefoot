@@ -66,7 +66,7 @@ theorem joined_inputs (prm : RowParams) (src : Source) (f : SourceFn) (chains : 
   · cases h
   · rename_i eq
     cases h
-    exact ⟨congrArg (fun ins : List (EdgeChain σ) => (q, ins.map fun c => c.1.src)) eq.symm,
+    exact ⟨congrArg (fun ins : List (EdgeChain σ) => (q, ins.map fun c : EdgeChain σ => c.1.src)) eq.symm,
       fun j hj => by cases hj⟩
   · split at h
     · cases h
@@ -169,7 +169,7 @@ theorem fn_inputs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
       rw [List.filter_map, List.map_map]
       have edges : ∀ e' : SymEdge σ, (chainOf f (sp.localInvariant f) e').1 = e' :=
         chainOf_edge f (sp.localInvariant f)
-      have to' : ∀ a, (((chainOf f (sp.localInvariant f) a).1.dst == e.dst &&
+      have to' : ∀ a : SymEdge σ, (((chainOf f (sp.localInvariant f) a).1.dst == e.dst &&
           (chainOf f (sp.localInvariant f) a).2.2.2.isNone) = true) → a.dst = e.dst := by
         intro a h
         rw [edges, Bool.and_eq_true, beq_iff_eq] at h
@@ -220,7 +220,7 @@ theorem joinInputs_distinct (prm : RowParams) (sp : SourceStateParams σ) (src :
     | none =>
       have empty : buildFn prm sp src f settled = {} := by simp only [buildFn, entry]
       rw [empty]
-      exact ⟨fun _ h => by cases h, fun _ h => by cases h⟩
+      exact ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim⟩
   intro j hj
   rw [joins] at hj
   obtain ⟨f, hf, hj⟩ := List.mem_flatMap.1 hj

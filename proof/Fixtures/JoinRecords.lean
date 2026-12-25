@@ -42,7 +42,7 @@ theorem took_needs_the_last_arrival {R : Reader} {src : SourceProgram} {m m1 : M
     (differ : (R.reading src m prior s f).took ≠ (R.reading src m1 before s f1).took) :
     ¬ TookFromAnyRun R src m prior := by
   intro took
-  have later := traced_later read more
+  have later := DescribeProof.traced_later read more
   rw [← split, act, point] at later
   exact differ (took s f ready arrives _ _ _ _ _ later (.nil _ _ _) settles)
 
