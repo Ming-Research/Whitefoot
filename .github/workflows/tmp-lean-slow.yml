@@ -70,7 +70,6 @@ jobs:
             for m in ms do
               timed "rearrangements" fun _ => (rearrangements c env m 40).length
               timed "reorderingsAt" fun _ => (reorderingsAt c env m 40).length
-              timed "distinct serial schedules" fun _ => ((reorderingsAt c env m 40).map fun (_, w, _, _, _) => w).eraseDups.length
               timed "piecesAt" fun _ => nat (piecesAt c env m 40)
               timed "simulationAt" fun _ => nat (simulationAt c env m 40)
           LEAN
