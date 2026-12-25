@@ -1,0 +1,35 @@
+# Temporary: what the 14900K's resident runners give a job. Builds nothing and
+# writes nothing outside the job's temporary directory.
+name: tmp-lean-probe
+on:
+  push:
+    branches: ['wf-try/**']
+concurrency:
+  group: tmp-lean-14900k
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: [self-hosted, 14900k]
+    timeout-minutes: 10
+    steps:
+      - name: Look at the machine
+        run: |
+          set +e
+          grep -m 1 'model name' /proc/cpuinfo
+          echo "nproc=$(nproc)"; free -m; df -h "$RUNNER_TEMP" | tail -n 1
+          . /etc/os-release; echo "$PRETTY_NAME"; uname -r
+          echo "user=$(id -un) runner=$RUNNER_NAME"
+          sudo -n true 2>/dev/null && echo sudo=yes || echo sudo=no
+          for t in git bash perl python3 curl zstd jq tar cc clang gh elan lake systemd-run; do
+            echo "$t: $(command -v $t || echo missing)"
+          done
+          echo "cgroup: $(cat /proc/self/cgroup)"
+          cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+          echo "controllers: $(cat "$cg/cgroup.controllers")"
+          for f in memory.max memory.peak memory.current; do echo "$f=$(cat "$cg/$f" 2>&1)"; done
+          echo "cgroup writable: $([ -w "$cg" ] && echo yes || echo no)"
+          echo "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-unset}"
+          XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} systemd-run --user --scope -q -p MemoryMax=1G -p MemorySwapMax=0 \
+            sh -c 'c=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); echo "scope memory.max=$(cat $c/memory.max) peak=$(cat $c/memory.peak)"' \
+            2>&1 || echo "systemd-run --user failed"
+          grep -c . /proc/self/smaps_rollup
