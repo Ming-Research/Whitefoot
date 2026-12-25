@@ -69,4 +69,7 @@ same job met no refusal.
 The first trial of the final static group (run 51823138031) also failed, in the
 CI tool self-tests, without printing which one; two later runs passed. Those
 self-tests start the wrapper many times, so the same refusal is a guess at its
-cause.
+cause. Thirty runs of the wrapper's self-test on `macos-15` all passed with the
+changed wrapper (run 51852983255). With the unchanged one (run 51858698599) all
+30 failed on the forced refusal, and one of them also met an unforced refusal
+in another case.
