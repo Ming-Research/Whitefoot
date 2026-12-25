@@ -354,7 +354,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
     · rw [create_strands ok]; exact hm.headers
     · rw [create_strands ok]; exact hm.queues
     · rw [create_strands ok]; exact hm.resultWalks
-  share := fun k ok _ h => (k h).keep (OwnStep.share_strands ok) (share_walks ok)
+  share := fun k ok _ _ h => (k h).keep (OwnStep.share_strands ok) (share_walks ok)
   close := by
     intro a m n y hs hd d ps x st k ok hsx _ hp _ _ run hw _ _ _ h
     simp only [close] at ok
@@ -365,7 +365,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
            (by rw [end_walks ok, emit_walks] <;> rfl) (n := n)
          exact keep.install (by rw [run]; trivial) (by rw [hp]; exact ended ok)
            (hw.symm ▸ h.resultWalks x (List.mem_of_find?_eq_some hsx)))
-  begin := fun k ok h => (k h).keep (OwnStep.begin_strands ok) (begin_walks ok)
+  begin := fun k ok _ h => (k h).keep (OwnStep.begin_strands ok) (begin_walks ok)
   complete := by
     intro a m n y os ps x st k ok hsx _ hp _ _ run hw _ h
     exact ((k h).keep (OwnStep.complete_strands _ ok) (complete_walks _ ok)).install

@@ -2441,15 +2441,15 @@ effects. Each premise is to come from:
 | No race in any order of effects | `ChoiceFaithful` | `ChapterTwelveRaceFree`: #831 fixes the statements its proof shares, #1930, #1931, #1932, #1949 and #1950 (delivery #1929) prove them, and #822 joins them |
 | Handles counted | `ChoiceFaithful` | `countHandles` of part L4 (#1798), proved |
 | Steps name places of their frame | `ChoiceFaithful` | `RowsStayLocalIn` from part L4 (#1882) |
-| No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]; no statement gives it yet (the item named below) |
-| Each cleanup of a frozen or one-word object ends the handles its value holds (`CleanupOwned`); with the counts, an owed cleanup step is defined (`CleanupPremises.defined`) | `HandleFacts.owed` | the release walk of the object's type [STOR-3], for every such object and every strand; no statement gives it yet (the same item) |
+| No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]: `frozenHandlesFollow` (#1933), proved from the premises in [`LEAN-L12/1933.md`](LEAN-L12/1933.md) |
+| Each cleanup of a frozen or one-word object ends the handles its value holds (`CleanupOwned`); with the counts, an owed cleanup step is defined (`CleanupPremises.defined`) | `HandleFacts.owed` | the release walk of the object's type [STOR-3], for every such object and every strand: `cleanupHandlesFollow` (#1933), proved from the premises in [`LEAN-L12/1933.md`](LEAN-L12/1933.md) |
 
 `MembersEndNoOutsideShared` is no part of `CleanupPremises`: the exchange holds
-without it, and it is what makes the exchanges reach the serial order. It is to
-come from [PAR-1] once that rule refuses such a member. The proofs of this
-premise and of the two that no statement gives yet are one item under #918, on
-the three premises of the rearrangement that have no source yet. It waits for
-#834 and #1868.
+without it, and it is what makes the exchanges reach the serial order. It comes
+from [PAR-1], whose permission refuses a member that writes a place where a
+handle of a shared object is stored (`Judges.writesHandle`):
+`memberHandlesFollow` (#1933) proves it from the premises in
+[`LEAN-L12/1933.md`](LEAN-L12/1933.md).
 
 **Why the pairs the serial order exchanges may be exchanged.** Such a pair is
 a step of a taken member, or of a strand under it, and an adjacent step of a

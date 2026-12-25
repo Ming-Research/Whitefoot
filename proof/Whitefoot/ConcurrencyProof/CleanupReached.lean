@@ -205,11 +205,11 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     intro a m n y hs o k w v p h _ ok _ _ _
     have strands := create_strands ok
     exact h.same strands
-  share := fun h ok _ => h.same (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.same (OwnStep.share_strands ok)
   close := by
     intro a m n y hs p d pend x st h ok _ id owes _ _ _ _ _ _ _
     exact (h.same (OwnStep.close_strands ok)).set id (by rw [owes]; exact ends_rootless (close_ends ok))
-  begin := fun h ok => h.same (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.same (OwnStep.begin_strands ok)
   complete := by
     intro a m n y os pend x st h ok _ id owes _ _ _ _ _
     exact (h.same (OwnStep.complete_strands os ok)).set id (by rw [owes]; exact ends_rootless (complete_ends ok))

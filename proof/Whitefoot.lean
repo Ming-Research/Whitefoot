@@ -528,6 +528,16 @@ import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberPrefixInduction
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
+import Whitefoot.ConcurrencyProof.HandleLeaves
+import Whitefoot.ConcurrencyProof.HandleSources
+import Whitefoot.ConcurrencyProof.RootChanges
+import Whitefoot.ConcurrencyProof.CleanupOwned
+import Whitefoot.ConcurrencyProof.StepHandles
+import Whitefoot.ConcurrencyProof.BesideObjects
+import Whitefoot.ConcurrencyProof.OutsideHandles
+import Whitefoot.ConcurrencyProof.HandlesFaithful
+import Whitefoot.ConcurrencyProof.HandleBridges
+import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable
@@ -549,6 +559,8 @@ import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
+import Whitefoot.HandlePremises
+import Whitefoot.HandlePremiseForms
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Strands

@@ -217,6 +217,26 @@ Three boundaries go with these statements.
 | `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
 | `stops`, every other reason of chapter 12's | that contexts are joined, that statements begin on live objects, and that no row gives one of these texts of its own | #1882 |
 
+### The handles of an overlapped run
+
+No field of `ContextPremises` holds these. The statements that an overlapped
+execution gives the in-order result take them (`HandlesFaithful`,
+`proof/Whitefoot/Concurrency.lean`).
+
+| Premise | What gives it | Owner |
+| --- | --- | --- |
+| `FrozenHoldsNoShared` | `FrozenHandlesFollow` (proved), from `HandlesNotMade`, `CreationsListHandles` and `RowsStayLocalIn` | the premises below |
+| `CleanupOwned` | `CleanupHandlesFollow` (proved), from the same and `HandlesCountedIn` | the premises below |
+| `MembersEndNoOutsideShared` | `MemberHandlesFollow` (proved), from `MemberFacts`, `ViewsTellHandles`, `LaunchValuesCovered`, `HandlesNotMade` and `CreationsListHandles` | the premises below |
+| `HandlesFaithful` | `HandlesFaithfulFollows` (proved), from `HandleViewsFaithful`, `HandlesNotMade` and `CreationsListHandles` | the premises below |
+| `HandlesNotMade`, the rows | `KeptRowsMakeNoHandle` (proved) gives it from `RowsKeepHandles` at every control but `.overlap` and `.tail`, whose arguments `Control.carriedHandles` does not list | #1225 for `RowsKeepHandles`; #1976 for the arguments of `.overlap` and `.tail` |
+| `HandlesNotMade`, the inputs and what the host gives | no statement. `HostMeets` gives that each value is owned and of its declared type (`typedHeld`), and a handle is such a value at a handle type. What is missing is that no declared type of an input, an outcome or a host write holds a handle | #1225, which derives from `HostMeets` that a host value holds no handle of the program's, or adds it there; #1976 once #1896 adds host functions whose results do hold handles, which this premise excludes |
+| `HandlesNotMade`, the cells a site accumulates | no site of a `SiteCode` lists a cell | none while that is so |
+| `CreationsListHandles`, the walks | `DerivedWalksListHandles` (proved) gives them of the derived walk: at a value that fits its type under `LawfulCells`, and of a word at every value | #1225, that a creation carries the derived walk (`CreationsWalkTheirType`); #1899, that the realization admits `.create .frozen` and `.create .word`, of a value that fits |
+| `CreationsListHandles`, that a frozen value holds no handle of a shared object | SHARE-1 and TYPE-12 on the value's type, and that a handle's type says which kind of object it names | #1976 |
+| `ViewsTellHandles` | the answer of `Judges.holdsHandle` read against the store, of an access with no resolved place too. #1920 proves that a view covers the accesses, not what the answer says | #1975 |
+| `LaunchValuesCovered` | PAR-1: a member's statement consumes its arguments. The machine does so in the launching row, which #1920's accesses of the member do not include | #1975 |
+
 ### The other reasons a row gives: `RowPremises`
 
 | Premise | What gives it | Owner |

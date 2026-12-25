@@ -235,9 +235,9 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   launch := fun h _ _ => FreshSteps.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := fun h _ ok _ _ _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
-  share := fun h ok _ => h.keep (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.keep (OwnStep.share_strands ok)
   close := fun h ok hs hid _ _ _ _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
-  begin := fun h ok => h.keep (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.keep (OwnStep.begin_strands ok)
   complete := fun h ok hs hid _ _ _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
   reduce := fun h ok _ => h.keep (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.keep (OwnStep.joinResults_strands _ ok)
