@@ -137,8 +137,7 @@ The wf-agents engine can take a single ready work or a larger lot up to the decl
 [ci.full] precheck runs proof.yml on each waiting work before its turn, at most eight at once (precheck_most); a pass never stands in for the merge check and saves no build or timings.
 - rejected: an agent proposed starting with two prechecks and raising the count to eight after three batches; the architect rejected it for the owner, because the budget and the 30 GB cache cap were confirmed, and the full count returns failing works sooner.
 - rejected: an agent proposed four works checked at once, to fit GitHub's Free limit of 20 jobs; the architect rejected it for the owner, because about 16 jobs at eight works fit the organization's standard-runner cap of 120, and eight returns failing works sooner.
-- rejected: an agent proposed saving a passed precheck's build and timings for the next lot; the architect rejected it for the owner, because the cache was over 30 GB and each save of 815 MB would displace builds formal checks need (data: `research/investigations/test-economy/lean-build-starts.md`).
-- rejected: an agent proposed a merge queue that pre-runs several works at once, each on main plus those before it; the architect rejected it for the owner, because as the number of working slots grew the simultaneous jobs would exceed GitHub's concurrency limit.
+- rejected: an agent proposed saving a passed precheck's build and timings for the next lot; the architect rejected it for the owner, because the cache's cap is 30 GB and each save of 815 MB would displace builds formal checks need (data: `research/investigations/test-economy/lean-build-starts.md`).
 
 ### decision research-stays-out-of-daily-ci
 The correctness gate and the paired performance checks depend on no research program, script, fixture or dataset; what they need is moved into formal tests, and research runs only when asked.
