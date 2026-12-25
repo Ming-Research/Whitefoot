@@ -68,7 +68,8 @@ def Modules.DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
   (indexed d.stmts).flatMap fun (i, s) => s.calls.map fun c => (i, c)
 
 /-- The atoms an expression writes itself. An atom that is an offset inside one
-of their places is not listed: it only selects a place. -/
+of their places is not listed: it only selects a place. Its literals are
+`Modules.StmtW.offsetLiterals`. -/
 def Modules.ExprW.atoms : ExprW → List AtomW
   | .atom a => [a]
   | .infix _ l r _ => [l, r]
@@ -82,6 +83,47 @@ def Modules.StmtW.exprs (s : StmtW) : List ExprW :=
   | .ret es => es
   | .forLoop _ _ lo hi _ => [.atom lo, .atom hi]
   | _ => []
+
+mutual
+/-- The literals written inside an atom: itself, or those of its place. -/
+def Modules.AtomW.literals : AtomW → List AtomW
+  | .lit text suffix site => [.lit text suffix site]
+  | .read p => Modules.PlaceW.offsetLiterals p
+  | .move p => Modules.PlaceW.offsetLiterals p
+  | .borrow p => Modules.PlaceW.offsetLiterals p
+
+/-- The literals written in the offsets and range bounds of a place, at any
+depth [GRAM-5]. -/
+def Modules.PlaceW.offsetLiterals : Modules.PlaceW → List AtomW
+  | ⟨_, steps, _⟩ => Modules.stepsLiterals steps
+
+def Modules.stepsLiterals : List Modules.PStep → List AtomW
+  | [] => []
+  | step :: rest => Modules.PStep.literals step ++ Modules.stepsLiterals rest
+
+def Modules.PStep.literals : Modules.PStep → List AtomW
+  | .index i => Modules.AtomW.literals i
+  | .range lo hi => Modules.AtomW.literals lo ++ Modules.AtomW.literals hi
+  | .field _ => []
+  | .payload _ _ => []
+  | .referent => []
+end
+
+/-- The literals a statement writes in the offsets of its places: those of its
+expressions, an assignment's target and a destructuring's source. -/
+def Modules.StmtW.offsetLiterals (s : StmtW) : List AtomW :=
+  ((s.exprs.flatMap Modules.ExprW.atoms).flatMap fun
+    | .lit .. => []
+    | .read p | .move p | .borrow p => p.offsetLiterals) ++
+    match s.kind with
+    | .assign target _ _ => target.offsetLiterals
+    | .letDestr _ _ _ _ src _ => src.offsetLiterals
+    | _ => []
+
+/-- The atoms whose literals a statement writes: its expressions' own, then the
+literals in its places' offsets. -/
+def Modules.StmtW.literalAtoms (s : StmtW) : List AtomW :=
+  s.exprs.flatMap Modules.ExprW.atoms ++ s.offsetLiterals
 
 /-- Keep locations out of type identity. Offsets count the tokens of
 one written type or application, including the head of a call. -/
@@ -153,7 +195,7 @@ separately before walking their tokens. A literal suffix has no enclosing
 application of its own. -/
 def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
   let suffixes : List ConstRoot := (indexed d.stmts).flatMap fun (i, s) =>
-    (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
+    s.literalAtoms.filterMap fun
       | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
       | _ => none
   d.constHeader ++ d.applicationRoots ++
@@ -164,15 +206,14 @@ site of the construct that writes it: its parameters' and results' types
 and its const parameters' types at the declaration, each field's at the
 field, a const item's at the item, and in its body each literal's suffix,
 each destructuring's type arguments and each call's type arguments. A literal
-written as an offset is not listed: its suffix is a primitive type wherever
-the offset is admitted [OP-4, TYPE-5]. -/
+written in an offset is one of them. -/
 def Modules.DeclView.writtenTypes (d : DeclView) : List (Point × TyW × Site) :=
   ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
   ((d.header.generics.filter (·.kind == "const")).map fun g => (none, g.ty, d.site)) ++
   d.fields.map (fun fl => (none, fl.ty, fl.site)) ++
   (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)]) ++
   (indexed d.stmts).flatMap (fun (i, s) =>
-    ((s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
+    (s.literalAtoms.filterMap fun
       | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
       | _ => none) ++
     match s.kind with

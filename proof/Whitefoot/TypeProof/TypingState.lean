@@ -324,9 +324,18 @@ private theorem growsDestr {cx i scope site q binds rest src} :
     | with_reducible exact growsOperand
     | grow_step
 
+private theorem growsOffsetLiterals {cx pt s} : Grows (checkOffsetLiterals cx pt s) := by
+  unfold checkOffsetLiterals
+  repeat' first
+    | with_reducible exact growsDiscard growsAtom
+    | with_reducible exact growsAtom
+    | grow_step
+
 private theorem growsReferences {cx pt s} : Grows (checkReferences cx pt s) := by
   unfold checkReferences
-  repeat' grow_step
+  repeat' first
+    | with_reducible exact growsOffsetLiterals
+    | grow_step
 
 local syntax "grow_body" : tactic
 local macro_rules

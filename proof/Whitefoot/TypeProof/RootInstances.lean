@@ -442,7 +442,7 @@ omit same in
 mutual
 theorem offsetEq (same : SameAt cx.sc L L' pt) :
     (a : Modules.AtomW) → offsetTy (withLocals cx L) pt a = offsetTy (withLocals cx L') pt a
-  | .lit .. => by simp only [offsetTy]
+  | .lit .. => by simp only [offsetTy, wSc]
   | .read p => by simp only [offsetTy, offsetsEq same p, readEq same]
   | .move p => by simp only [offsetTy, offsetsEq same p, readEq same]
   | .borrow p => by simp only [offsetTy, offsetsEq same p, borrowEq same]

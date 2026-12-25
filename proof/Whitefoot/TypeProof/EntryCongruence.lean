@@ -375,7 +375,7 @@ private theorem borrowEq (pt : Point) (pl : PlaceW) (offs : List (List (Option M
 
 mutual
 private theorem offsetEq (pt : Point) : (a : Modules.AtomW) → offsetTy (inContext es cx) pt a = offsetTy cx pt a
-  | .lit .. => by simp only [offsetTy]
+  | .lit .. => by simp only [offsetTy, cxScope, scDecl]
   | .read p => by simp only [offsetTy, offsetsEq pt p, readEq]
   | .move p => by simp only [offsetTy, offsetsEq pt p, readEq]
   | .borrow p => by simp only [offsetTy, offsetsEq pt p, borrowEq]
@@ -594,9 +594,13 @@ private theorem statementFaultsEq (pt : Point) (s : StmtW) :
     statementFaults (inContext es cx) pt s = statementFaults cx pt s := by
   simp only [statementFaults, exprMTEq, cxScope, cxInv, scDecl, tyEq]
 
+private theorem offsetLiteralsEq (pt : Point) (s : StmtW) :
+    checkOffsetLiterals (inContext es cx) pt s = checkOffsetLiterals cx pt s := by
+  simp only [checkOffsetLiterals, atomEq]
+
 private theorem referencesEq (pt : Point) (s : StmtW) :
     checkReferences (inContext es cx) pt s = checkReferences cx pt s := by
-  simp only [checkReferences, statementFaultsEq, operandFaultsEq]
+  simp only [checkReferences, statementFaultsEq, operandFaultsEq, offsetLiteralsEq]
 
 /-! ## The statement walk
 

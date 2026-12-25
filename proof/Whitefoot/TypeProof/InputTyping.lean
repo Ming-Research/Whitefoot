@@ -407,7 +407,7 @@ theorem borrowEq {p : PlaceW} {offs : List (List (Option MT))} (R : Reads key a 
 mutual
 theorem offsetEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
     (w : Modules.AtomW) → offsetTy (lift a ia cx) pt w = offsetTy cx pt w
-  | .lit .. => by simp only [offsetTy]
+  | .lit .. => by simp only [offsetTy, lift_sc, R.d]
   | .read p => by simp only [offsetTy, offsetsEq R L p, readEq R L]
   | .move p => by simp only [offsetTy, offsetsEq R L p, readEq R L]
   | .borrow p => by simp only [offsetTy, offsetsEq R L p, borrowEq R L]
@@ -1502,9 +1502,8 @@ theorem writtenMem {d : Modules.DeclView} {x : Point × TyW × Site} (h : x ∈ 
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_append_left _ h))))
 
-theorem suffixMem {d : Modules.DeclView} {i : Nat} {s : StmtW} {e : ExprW} {x : AtomW}
-    (hs : (i, s) ∈ indexed d.stmts) (he : e ∈ s.exprs) (hx : x ∈ e.atoms) :
-    AtomSrc d (some i) x := by
+theorem literalMem {d : Modules.DeclView} {i : Nat} {s : StmtW} {x : AtomW}
+    (hs : (i, s) ∈ indexed d.stmts) (hx : x ∈ s.literalAtoms) : AtomSrc d (some i) x := by
   cases x with
   | lit text w site =>
     intro hw
@@ -1512,9 +1511,14 @@ theorem suffixMem {d : Modules.DeclView} {i : Nat} {s : StmtW} {e : ExprW} {x : 
     simp only [Modules.DeclView.writtenTypes]
     refine List.mem_append_left _ (List.mem_append_right _ ?_)
     refine List.mem_flatMap.mpr ⟨(i, s), hs, List.mem_append_left _ ?_⟩
-    refine List.mem_filterMap.mpr ⟨.lit text w site, List.mem_flatMap.mpr ⟨e, he, hx⟩, ?_⟩
+    refine List.mem_filterMap.mpr ⟨.lit text w site, hx, ?_⟩
     simp [hw]
   | _ => trivial
+
+theorem suffixMem {d : Modules.DeclView} {i : Nat} {s : StmtW} {e : ExprW} {x : AtomW}
+    (hs : (i, s) ∈ indexed d.stmts) (he : e ∈ s.exprs) (hx : x ∈ e.atoms) :
+    AtomSrc d (some i) x :=
+  literalMem hs (List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, he, hx⟩))
 
 theorem paramMem {d : Modules.DeclView} {x : Param} (h : x ∈ d.header.params ++ d.header.results) :
     (none, x.ty, d.site) ∈ rawItems d := by
@@ -1833,13 +1837,22 @@ theorem statementFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key
     simp only [exprMTEq R L (E x.1 (List.of_mem_zip hx).1), R.written _ _ _ mem]
   all_goals rfl
 
+theorem offsetLiteralsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {i : Nat}
+    {s : StmtW} (hs : (i, s) ∈ indexed cx.sc.d.stmts) :
+    checkOffsetLiterals (lift a ia cx) (some i) s = checkOffsetLiterals cx (some i) s := by
+  unfold checkOffsetLiterals
+  first
+    | refine bind_left (forIn_congr_mem fun x hx y => ?_)
+    | refine forIn_congr_mem fun x hx y => ?_
+  simp only [atomEq R L (literalMem hs (List.mem_append_right _ hx))]
+
 theorem referencesEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {i : Nat}
     {s : StmtW} (hs : (i, s) ∈ indexed cx.sc.d.stmts) :
     checkReferences (lift a ia cx) (some i) s = checkReferences cx (some i) s := by
   have operands : s.exprs.flatMap (operandFaults (lift a ia cx) (some i)) =
       s.exprs.flatMap (operandFaults cx (some i)) :=
     InputInventory.flatMap_congr' fun e he => operandFaultsEq R L ((R.stmt hs).expr e he)
-  simp only [checkReferences, statementFaultsEq R L hs, operands]
+  simp only [checkReferences, statementFaultsEq R L hs, operands, offsetLiteralsEq R L hs]
 
 /-- A step after the same first run keeps both properties of the walk. -/
 theorem stepAfter {f : β → β} {P : β → Prop} {x y : TM α} {k l : α → TM β} (e : x = y)

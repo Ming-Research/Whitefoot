@@ -417,6 +417,11 @@ def MT.isKeySet : MT → Bool
   | .owned t => t == keySetTy
   | _ => false
 
+/-- Whether an atom moves its place's value out. -/
+def Modules.AtomW.isMove : AtomW → Bool
+  | .move _ => true
+  | _ => false
+
 /-- How a whole place is used: whether it is written, and the use that a
 subscript or the selector `all` ending it has. -/
 structure PlaceUse where
@@ -439,7 +444,9 @@ def useBefore (rest : List PStep) (whole : SubscriptUse) : SubscriptUse :=
 admits no subscript, a run selector or a key-set offset in a position
 `positionFault` refuses, and an offset outside its cell's offset types. A
 reference to a value the cell admits is TYPE-7's. The view gives a selector no
-site of its own, so a failure there stands at the offset. The bounds
+site of its own, so a failure there stands at the offset. A key-set offset is
+the set's place, so a `move` of it, which hands the set over, is refused as an
+offset of no admitted type. The bounds
 obligation is `judgeOp4`'s. An offset with no type has its own report. -/
 def subscriptFault (inv : Inventory) (page : Bool) (t : Ty) (use : SubscriptUse) (i : AtomW)
     (offset : Option MT) : Option Rejection :=
@@ -452,7 +459,7 @@ def subscriptFault (inv : Inventory) (page : Bool) (t : Ty) (use : SubscriptUse)
     | some (at_, f) => op4 at_ f
     | none =>
       offset.bind fun mt =>
-        if types.any fun u => (offsetMT u).agrees mt then none
+        if (types.any fun u => (offsetMT u).agrees mt) && !(i.isMove && mt.isKeySet) then none
         else (referenceFault (.atom i) types.contains none mt).or (op4 "offset" (.offset types))
 
 -- spec TYPE-5 dc54966e6daff01b
@@ -663,11 +670,16 @@ def borrowTy (cx : TCtx) (pt : Point) (p : PlaceW) (offsets : List (List (Option
   | some { mt := .unread _, .. } => pure (some (.unread true))
   | none => pure none
 
-/-- The type of a literal written as an offset, its suffix's. A suffix that is
-no primitive type is a type parameter's, and no position of an offset takes
-one; it stands here as `unit`. -/
-def literalOffset : TyW → Ty
+/-- The type of a literal written as an offset, its suffix's: a primitive type
+or a type parameter of the declaration `d` [FORM-5]. No position of an offset
+takes any other, which stands here as `unit`; `checkOffsetLiterals` reports a
+suffix that no literal takes. -/
+def literalOffset (d : DeclView) : TyW → Ty
   | [.prim suffix] => (primTy suffix).getD .unit
+  | [.name q 0] =>
+    match q.comps with
+    | [x] => if (typeBinders d.header.generics).contains x then .param (typeParamIndex d x) else .unit
+    | _ => .unit
   | _ => .unit
 
 mutual
@@ -677,7 +689,7 @@ place with steps and offsets of its own included. Its place's base is looked
 up where it is written, and each failure stands at the atom that has it
 [TYPE-5]. -/
 def offsetTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
-  | .lit _ suffix _ => pure (some (.owned (literalOffset suffix)))
+  | .lit _ suffix _ => pure (some (.owned (literalOffset cx.sc.d suffix)))
   | .read p => do
     let offsets ← placeOffsets cx pt p
     placeReadTy cx pt p offsets
@@ -1911,11 +1923,21 @@ def statementFaults (cx : TCtx) (pt : Point) (s : StmtW) : List Rejection :=
       ((exprMT cx pt x.1).bind (referenceFault x.1 returned none)).toList
   | _ => []
 
+/-- Judges each literal a statement writes in an offset, at any depth, as a
+literal anywhere else (`atomTy`): its suffix resolves as a type name, and a
+type parameter has the integer or the float bound [TYPE-5, FN-2]. The place it
+is in takes its type from `literalOffset`. -/
+def checkOffsetLiterals (cx : TCtx) (pt : Point) (s : StmtW) : TM Unit := do
+  for a in s.offsetLiterals do
+    discard <| atomTy cx pt a
+
 /-- Reports each reference a statement writes where a value is required and
-no expected type is compared (`expect`). -/
+no expected type is compared (`expect`), and each literal in an offset that
+its suffix refuses (`checkOffsetLiterals`). -/
 def checkReferences (cx : TCtx) (pt : Point) (s : StmtW) : TM Unit := do
   for r in statementFaults cx pt s ++ s.exprs.flatMap (operandFaults cx pt) do
     emit .semantic r
+  checkOffsetLiterals cx pt s
 
 /-- A step of an assignment's evaluation [SET-1]: its right side; the target's
 base or the `k`-th step of its target, from its base outward, a subscript's

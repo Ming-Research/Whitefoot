@@ -2878,7 +2878,7 @@ theorem suffixItem {i stmt e text w}
     apply List.mem_append_left
     apply List.mem_append_right
     refine List.mem_flatMap.mpr ⟨(i, stmt), whereAt, List.mem_append_left _ ?_⟩
-    exact List.mem_filterMap.mpr ⟨_, List.mem_flatMap.mpr ⟨e, he, lit⟩, rfl⟩
+    exact List.mem_filterMap.mpr ⟨_, List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, he, lit⟩), rfl⟩
 
 private theorem Readings.suffix (reads : Readings sc inv) {i stmt e text w}
     (whereAt : (i, stmt) ∈ indexed sc.d.stmts) (he : e ∈ stmt.exprs)
