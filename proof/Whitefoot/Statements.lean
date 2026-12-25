@@ -115,14 +115,11 @@ racing step from ever executing, so safety is taken over every order; and
 whether a trusted base reports exhaustion depends on how far each strand has
 got, which is no input [SCOPE-3].
 
-The statement is false of the machine as it stands, for two causes that the
-last section of `Fixtures/Determinism.lean` shows on safe code. A scope exit
-of one strand may name a binding of another strand's activation
-(`foreignScopeEnd`), and then whether that activation's return still ends the
-binding depends on which came first. And a guard whose test is false goes
-back to reading its words, once another strand claimed one, by a step no
-input orders (`guardReadsAgain`), so how often it reads a word differs. #779 owns
-the correction of both, with the proofs of `StepsCommute` and `EndIsKept`
+The statement is false of the machine as it stands, for a cause that the last
+section of `Fixtures/Determinism.lean` shows on safe code: a guard whose test
+is false goes back to reading its words, once another strand claimed one, by a
+step no input orders (`guardReadsAgain`), so how often it reads a word
+differs. #779 owns the correction, with the proofs of `StepsCommute` and `EndIsKept`
 (`Determinism.lean`), which this statement rests on. -/
 def InputsDetermineContexts : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m₁ m₂ : Machine P),
