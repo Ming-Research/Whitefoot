@@ -343,8 +343,9 @@ private theorem lets : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (
       exact binder_plain (bindsAfter (clean s List.mem_cons_self) x (List.mem_reverse.mp hx)) _
     · exact h
 
-private theorem scopeIn : ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
-    (∀ s ∈ ss, s.Clean) → ScopePlain env → ScopePlain (Kernel.scopeIn ss b pos env)
+private theorem scopeIn {keeps : Tree → SPos → List (String × String)} (hk : ∀ s q, ScopePlain (keeps s q)) :
+    ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
+    (∀ s ∈ ss, s.Clean) → ScopePlain env → ScopePlain (Kernel.scopeIn keeps ss b pos env)
   | [], _, _, _, _, h => by
     simp only [Kernel.scopeIn]
     exact h
@@ -359,34 +360,45 @@ private theorem scopeIn : ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : Li
       have c := clean s (List.mem_of_getElem? hs)
       split
       · rename_i inner hb
-        exact scopeIn rest inner _ _ (blocks c inner (List.mem_of_getElem? hb)) (append (boundIn c k _) before)
-      · exact append (boundIn c k _) before
+        exact scopeIn hk rest inner _ _ (blocks c inner (List.mem_of_getElem? hb))
+          (append (boundIn c k _) (append (hk _ _) before))
+      · exact append (boundIn c k _) (append (hk _ _) before)
     · exact before
 
 variable {f : SourceFn}
 
-theorem scopeAt (hf : FnNames f) (pos : SPos) : ScopePlain (Kernel.scopeAt f pos) := by
-  refine scopeIn pos f.body [] _ hf.body fun e he => ?_
+private theorem params (hf : FnNames f) : ScopePlain (f.params.reverse.map fun p => (p, p)) := by
+  intro e he
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp he
   exact hf.params p (List.mem_reverse.mp hp)
 
-theorem lower : PlainName "%lower" := plain_of (by decide +kernel)
-theorem upper : PlainName "%upper" := plain_of (by decide +kernel)
+theorem scopeAt (hf : FnNames f) (pos : SPos) : ScopePlain (Kernel.scopeAt f pos) :=
+  scopeIn (fun _ _ _ he => by cases he) pos f.body [] _ hf.body (params hf)
+
+/-- A binding the construct table makes for itself has a plain name. -/
+theorem hidden (x : String) (pos : SPos) : PlainName (hiddenName x pos) :=
+  binder_plain (plain_append (w := "#") (by decide +kernel) (by decide +kernel) x) pos
+
+/-- So has the binding that keeps the target a parameter was passed. -/
+theorem entry (x : String) : PlainName (entryName x) := by
+  show PlainName ("$in" ++ x)
+  exact plain_append (by decide +kernel) (by decide +kernel) x
 
 private theorem captures (pos : SPos) : NamesPlain (countedCaptures pos) := by
   intro x hx
   rcases List.mem_cons.mp hx with rfl | hx
-  · exact binder_plain lower _
+  · exact hidden _ _
   · obtain rfl := List.mem_singleton.mp hx
-    exact binder_plain upper _
+    exact hidden _ _
 
 private theorem roots (hf : FnNames f) (pos : SPos) : NamesPlain (rootsBefore f pos) := by
   unfold rootsBefore
-  refine appended (scopeNames (scopeAt hf pos)) fun x hx => ?_
-  obtain ⟨q, _, hx⟩ := List.mem_flatMap.mp hx
-  split at hx
-  · exact captures q x hx
-  · cases hx
+  refine scopeNames (scopeIn (fun s q e he => ?_) pos f.body [] _ hf.body (params hf))
+  dsimp only at he
+  split at he
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+    exact captures q x hx
+  · cases he
 
 private theorem ofPoint (hf : FnNames f) (pos : SPos) (phase : Nat) : NamesPlain (scopeOfPoint f pos phase) := by
   unfold scopeOfPoint
@@ -455,6 +467,8 @@ theorem pointScope_plain {f : SourceFn} (hf : FnNames f) (pos : SPos) (phase : N
   dsimp only
   repeat' split
   all_goals first
+    | exact appended (scopeNames (boundIn (posInfo_plain hf (by assumption)).stmt _ _))
+        fun x hx => (posInfo_plain hf (by assumption)).here x (List.mem_of_mem_drop hx)
     | exact (posInfo_plain hf (by assumption)).here
     | exact (posInfo_plain hf (by assumption)).header
     | exact (posInfo_plain hf (by assumption)).site
@@ -727,8 +741,8 @@ private theorem withRowExprs {s : Tree} {es : List Tree} (h : s.Clean) (hes : �
 /-- The bindings that hold operands have plain names. -/
 private def Holds (held : List (String × Tree)) : Prop := ∀ e ∈ held, PlainName e.1
 
-private theorem heldName (n : Nat) : PlainName s!"%held{n}" := by
-  show PlainName ("%held" ++ toString n)
+private theorem heldName (n : Nat) : PlainName s!"#held{n}" := by
+  show PlainName ("#held" ++ toString n)
   exact plain_append (by decide +kernel) (by decide +kernel) _
 
 private theorem moveOf {x : String} (h : PlainName x) : (Kernel.moveOf x).Clean := by

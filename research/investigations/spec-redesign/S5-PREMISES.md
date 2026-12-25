@@ -60,6 +60,14 @@ gives. The rows of `views` are its fields. The rows of `realizes` are the
 conjuncts of `RealizesProgram`; those that `viewsRealize` gives are no part of
 the field.
 
+For one program the construct table's rows meet `RealizesProgram` and
+chapter 9's `RealizesCalls`: `firstCase_realizes`
+(`proof/Whitefoot/FirstCaseRealizes.lean`) and `firstCase_realizesCalls`
+(`proof/Fixtures/FirstCaseCalls.lean`) prove them of
+`tests/programs/bound_context_block_end.wf`. The rows of these tables ask
+them of every program. A function that declares several results cannot meet
+chapter 7's relation, whose bodies name at most one result (#1891).
+
 | Premise | What gives it | Owner |
 | --- | --- | --- |
 | `views`, `agree` (`ViewsAgree`) | the reading of a program, for the two views it gives | #762 |
@@ -92,7 +100,7 @@ the field.
 | `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
-| `transfers`, `named`, `states`, `results`, `owners` | `transfersFollowTailCalls`, `programPlacesNamed`, `readOnlyStatesKept`, `resultsReceived` and `programReleasesOwners`, each decided on the bodies the reader gives; `states` also needs SHARE-2's judgment (`AtomicStmt.readOnlyWrites`) read on these bodies. `results` is false of a program whose expression statement drops a result of a type that is not primitive: the `expr_stmt` row of `Rows.lean` gives the call no destination, and has to give such a result a binding and its release first | #762; #1225 for the `expr_stmt` row |
+| `transfers`, `named`, `states`, `results`, `owners` | `transfersFollowTailCalls`, `programPlacesNamed`, `readOnlyStatesKept`, `resultsReceived` and `programReleasesOwners`, each decided on the bodies the reader gives; `states` also needs SHARE-2's judgment (`AtomicStmt.readOnlyWrites`) read on these bodies. `results` is false of a program whose expression statement drops a result of a type that is not primitive: the `expr_stmt` row of `Rows.lean` gives the call's results bindings and releases them where the parameter `RowParams.discarded` gives the releases, and gives the call no destination where it does not | #762, which also gives `discarded`; #1872 for results whose release does work |
 | `handles`, `walks`, `starts`, `edges` | `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` and `EdgeInputs`: the rows | #1225 |
 
 `OwnershipStepsProgress` (open) concludes from these that no strand is stuck
@@ -262,6 +270,26 @@ Each of the 25 reasons `stopTable` gives chapter 12 is excluded by one part.
 | "an atomic statement inside another", "an atomic statement on an object every handle of which has ended", "an atomic statement on no object", "an atomic statement's handle place that holds no handle" | `statements` |
 | "a guard's word read of a place that is no live one-word cell's word", "a guard's test reads a one-word cell at the point", "a guard that writes, consumes or claims" | `guards` |
 
+### The handles of an overlapped run
+
+No field of `ContextPremises` holds these. The statements that an overlapped
+execution gives the in-order result take them (`HandlesFaithful`,
+`proof/Whitefoot/Concurrency.lean`).
+
+| Premise | What gives it | Owner |
+| --- | --- | --- |
+| `FrozenHoldsNoShared` | `FrozenHandlesFollow` (proved), from `HandlesNotMade`, `CreationsListHandles` and `RowsStayLocalIn` | the premises below |
+| `CleanupOwned` | `CleanupHandlesFollow` (proved), from the same and `HandlesCountedIn` | the premises below |
+| `MembersEndNoOutsideShared` | `MemberHandlesFollow` (proved), from `MemberFacts`, `ViewsTellHandles`, `LaunchValuesCovered`, `HandlesNotMade` and `CreationsListHandles` | the premises below |
+| `HandlesFaithful` | `HandlesFaithfulFollows` (proved), from `HandleViewsFaithful`, `HandlesNotMade` and `CreationsListHandles` | the premises below |
+| `HandlesNotMade`, the rows | `KeptRowsMakeNoHandle` (proved) gives it from `RowsKeepHandles` at every control but `.overlap` and `.tail`, whose arguments `Control.carriedHandles` does not list | #1225 for `RowsKeepHandles`; #1976 for the arguments of `.overlap` and `.tail` |
+| `HandlesNotMade`, the inputs and what the host gives | no statement. `HostMeets` gives that each value is owned and of its declared type (`typedHeld`), and a handle is such a value at a handle type. What is missing is that no declared type of an input, an outcome or a host write holds a handle | #1225, which derives from `HostMeets` that a host value holds no handle of the program's, or adds it there; #1976 once #1896 adds host functions whose results do hold handles, which this premise excludes |
+| `HandlesNotMade`, the cells a site accumulates | no site of a `SiteCode` lists a cell | none while that is so |
+| `CreationsListHandles`, the walks | `DerivedWalksListHandles` (proved) gives them of the derived walk: at a value that fits its type under `LawfulCells`, and of a word at every value | #1225, that a creation carries the derived walk (`CreationsWalkTheirType`); #1899, that the realization admits `.create .frozen` and `.create .word`, of a value that fits |
+| `CreationsListHandles`, that a frozen value holds no handle of a shared object | SHARE-1 and TYPE-12 on the value's type, and that a handle's type says which kind of object it names | #1976 |
+| `ViewsTellHandles` | the answer of `Judges.holdsHandle` read against the store, of an access with no resolved place too. #1920 proves that a view covers the accesses, not what the answer says | #1975 |
+| `LaunchValuesCovered` | PAR-1: a member's statement consumes its arguments. The machine does so in the launching row, which #1920's accesses of the member do not include | #1975 |
+
 ### The other reasons a row gives: `RowPremises`
 
 | Premise | What gives it | Owner |
@@ -307,7 +335,7 @@ owners read their conclusions, and they take these.
 | --- | --- | --- |
 | #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1896: host functions that create, share or end a handle; #1225: that the rows meet the relation. #1899: `.close`, `.create .frozen` and `.create .word` |
 | #1877 | the condition that chapter 7's and chapter 9's views describe one program (`ViewsAgree`), with the map between their nodes, and the premises the tables say it proves from that condition | #762: the views themselves and that they agree; #508: the reads; #1891: calls that chapter 7's coarser row does not separate, functions of several results, and that the paths `apartGround` compares select places and miss each other's range bases; #814: that those places do not overlap; #1880: one valuation for both chapters, `RunningCovered` and `QueryAgrees`; #1225: the entry's node and `ParametersMissOpenedStates` |
-| #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which the transfer's (#1937) and the guard's (#1938) are proved, without `FramesAgree`, so it does not wait for #814 | #1935, #1936: one statement each ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
+| #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which all but #1936's are proved ([the boundary facts](LEAN-L4/1935.md)), without `FramesAgree`, so it does not wait for #814 | #1936: the last of the four ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
 | #1895 | `ReleaseStopsExcluded`, proved | #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the slots a segment, a page or a window part of a row selects, `rowSlots`, which `RowsRead` asks to be those of `rangeCells`; the fields, slots and measures, which `PlacesRead` asks to be the ones the rows select; `Scope.requires`, `Member.accesses`, `Judges.next`), and one valuation that meets both chapter 7's and chapter 9's statements (`RunsAgree`) | #1205: the theory's laws; #893: what takes the setting as a parameter |

@@ -382,6 +382,27 @@ theorem ends_takeList {n i : Nat} {k : List Held → Row P} (hk : ∀ hs, RowEnd
   | zero => exact hk []
   | succ n ih => exact .consume _ _ fun h => ih fun hs => hk (h :: hs)
 
+theorem ends_takeOne {p : Place} {copy : Option Bool} {k : Held → Row P} (hk : ∀ h, RowEnds K Fine (k h)) :
+    RowEnds K Fine (takeOne p copy k) := by
+  cases copy with
+  | none => exact .outside _ (by decide +kernel)
+  | some copy =>
+    cases copy with
+    | false => exact .consume _ _ hk
+    | true => exact .read _ _ hk
+
+theorem ends_takeHeld {ps : List (Place × Option Bool)} {k : List Held → Row P}
+    (hk : ∀ hs, RowEnds K Fine (k hs)) : RowEnds K Fine (takeHeld ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk []
+  | cons e ps ih => exact ends_takeOne fun _ => ih fun _ => hk _
+
+theorem ends_ite {c : Prop} [Decidable c] {a b : Row P} (yes : RowEnds K Fine a) (no : RowEnds K Fine b) :
+    RowEnds K Fine (if c then a else b) := by
+  split
+  · exact yes
+  · exact no
+
 theorem ends_propagateCont {outcome : Owned → Except String (Bool × Owned)} {onOk : Owned → Row P}
     {onErr : Held → Row P} (ho : ∀ v why, outcome v = .error why → Fine why)
     (hok : ∀ x, RowEnds K Fine (onOk x)) (herr : ∀ h, RowEnds K Fine (onErr h)) (h : Held) :
@@ -470,8 +491,8 @@ private theorem resume_some {q r : P} (h : some q = some r) (hq : G q) : G r := 
   exact hq
 
 theorem ends_callRow (good : ∀ q ps, q.caller = none → G (mk q ps)) {g : SourceFn}
-    {as : List (String × Tree)} {dest : Option Place} {resume : Option P} (hr : ∀ r, resume = some r → G r) :
-    RowEnds (Control.Settled G) Fine (callRow mk prm src act scope fuel g as dest resume) := by
+    {as : List (String × Tree)} {dests : List Place} {resume : Option P} (hr : ∀ r, resume = some r → G r) :
+    RowEnds (Control.Settled G) Fine (callRow mk prm src act scope fuel g as dests resume) := by
   have plain := entryWith_caller g
   cases entry : entryWith g with
   | mk e ps =>
@@ -513,8 +534,9 @@ private theorem ends_apply {op : ObjectOp} {h : Held} {dest : Place} {next : P} 
     | split
 
 private theorem ends_edge (good : ∀ q ps, q.caller = none → G (mk q ps)) {info : PosLookup} {f : SourceFn}
-    {pos : SPos} {ph : Nat} {established : List String} {target : Option Arrival} :
-    RowEnds (Control.Settled G) Fine (edge mk prm info f act pos ph established target) := by
+    {pos : SPos} {ph : Nat} {established : List String} {target : Option Arrival}
+    {first : List (Place × (Owned → List ObjId))} {own : List String} :
+    RowEnds (Control.Settled G) Fine (edge mk prm info f act pos ph established target first own) := by
   unfold edge
   repeat' first
     | exact .outside _ (by decide +kernel)
@@ -527,6 +549,7 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     (info : PosLookup) {pt : SourcePt} (plain : pt.caller = none) (f : SourceFn) (pi : PosInfo) :
     RowEnds (Control.Settled G) Fine (stmtRow mk prm src info pt act f pi) := by
   simp only [stmtRow]
+  refine ends_ite (ends_edge good) ?_
   repeat' first
     | exact .outside _ (by decide +kernel)
     | exact .finish _ True.intro
@@ -534,7 +557,7 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     | exact .finish _ ⟨atomicHeader_settled texts, good _ _ rfl⟩
     | exact ends_edge good
     | exact ends_callRow good fun _ eq => resume_some eq (good _ _ (by first | rfl | exact plain))
-    | exact ends_callRow good fun _ eq => resume_map eq fun _ => good _ _ rfl
+    | exact ends_callRow good fun _ eq => resume_map eq fun _ => good _ _ (by first | rfl | exact plain)
     | exact ends_updateRow good fun _ eq => resume_map eq fun _ => good _ _ rfl
     | exact ends_apply (good _ _ (by first | rfl | exact plain))
     | (refine ends_apply (resume_map (by assumption) ?_); intro; exact good _ _ rfl)
@@ -549,6 +572,8 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     | apply ends_writeAll
     | apply RowEnds.write
     | (apply ends_takeList; intro)
+    | (apply ends_takeHeld; intro)
+    | (apply ends_takeOne; intro)
     | (apply RowEnds.consume; intro)
     | (apply RowEnds.read; intro)
     | (apply ends_withArgs; intro)

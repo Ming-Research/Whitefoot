@@ -58,6 +58,13 @@ private theorem destSome {p : Place} (h : p.outsideCopies = true) : DestPlain (s
   cases e
   exact h
 
+private theorem noDests : ∀ p ∈ ([] : List Place), p.outsideCopies = true := fun _ mem => by cases mem
+
+private theorem oneDest {q : Place} (h : q.outsideCopies = true) : ∀ p ∈ [q], p.outsideCopies = true := by
+  intro p hp
+  obtain rfl := List.mem_singleton.mp hp
+  exact h
+
 private theorem destList {dest : Option Place} (h : DestPlain dest) :
     ∀ p ∈ dest.toList, p.outsideCopies = true := fun p hp => h p (Option.mem_toList.mp hp)
 
@@ -130,6 +137,12 @@ private theorem finishBegin {o : ObjId} {h : Atomic} {next : P} (words : h.words
   refine .finish ?_ rfl
   simp only [Control.outsideCopies, Control.places, Control.passes, words, List.flatMap_nil, List.append_nil,
     List.all_nil, Bool.and_self]
+
+private theorem plain_ite {c : Prop} [Decidable c] {a b : Row P} (yes : RowPlain a) (no : RowPlain b) :
+    RowPlain (if c then a else b) := by
+  split
+  · exact yes
+  · exact no
 
 /-! ## Evaluating operands -/
 
@@ -329,24 +342,51 @@ theorem plain_withExpr (hs : ScopePlain scope) {e : Tree} {k : Held → Row P}
     | (refine plain_withAtoms hs ?_; intro _ _)
     | split
 
+private theorem noValues : ∀ v ∈ ([] : List Held), v.Plain := fun _ mem => by cases mem
+
+private theorem consValues {h : Held} {vs : List Held} (one : h.Plain) (more : ∀ v ∈ vs, v.Plain) :
+    ∀ v ∈ h :: vs, v.Plain := by
+  intro v hv
+  rcases List.mem_cons.mp hv with rfl | hv
+  · exact one
+  · exact more v hv
+
 theorem plain_withExprs (hs : ScopePlain scope) {es : List Tree} {k : List Held → Row P}
-    (hk : ∀ vs, RowPlain (k vs)) : RowPlain (withExprs prm src act scope fuel es k) := by
+    (hk : ∀ vs : List Held, (∀ v ∈ vs, v.Plain) → RowPlain (k vs)) :
+    RowPlain (withExprs prm src act scope fuel es k) := by
   induction es generalizing k with
   | nil =>
     rw [withExprs]
-    exact hk []
+    exact hk [] noValues
   | cons e es ih =>
     rw [withExprs]
-    exact plain_withExpr hs fun h _ => ih fun vs => hk (h :: vs)
+    exact plain_withExpr hs fun h hh => ih fun vs hvs => hk (h :: vs) (consValues hh hvs)
 
 private theorem listSlot_plain {i : Nat} : (listSlot act i).outsideCopies = true :=
-  binding_plain (plain_append (w := "%list") (by decide +kernel) (by decide +kernel) (toString i))
+  binding_plain (plain_append (w := "#list") (by decide +kernel) (by decide +kernel) (toString i))
 
-private theorem plain_takeList {n i : Nat} {k : List Held → Row P} (hk : ∀ hs, RowPlain (k hs)) :
-    RowPlain (takeList act n i k) := by
+private theorem plain_takeList {n i : Nat} {k : List Held → Row P}
+    (hk : ∀ hs : List Held, (∀ v ∈ hs, v.Plain) → RowPlain (k hs)) : RowPlain (takeList act n i k) := by
   induction n generalizing i k with
-  | zero => exact hk []
-  | succ n ih => exact .consume listSlot_plain fun h _ => ih fun hs => hk (h :: hs)
+  | zero => exact hk [] noValues
+  | succ n ih => exact .consume listSlot_plain fun h hh => ih fun hs hhs => hk (h :: hs) (consValues hh hhs)
+
+private theorem plain_takeOne {p : Place} {copy : Option Bool} {k : Held → Row P} (hp : p.outsideCopies = true)
+    (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (takeOne p copy k) := by
+  cases copy with
+  | none => exact .outside _
+  | some copy =>
+    cases copy with
+    | false => exact .consume hp hk
+    | true => exact .read hp hk
+
+private theorem plain_takeHeld {ps : List (Place × Option Bool)} {k : List Held → Row P}
+    (hp : ∀ e ∈ ps, e.1.outsideCopies = true) (hk : ∀ hs, RowPlain (k hs)) : RowPlain (takeHeld ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk []
+  | cons e ps ih =>
+    exact plain_takeOne (hp e List.mem_cons_self) fun _ _ =>
+      ih (fun x hx => hp x (List.mem_cons_of_mem _ hx)) fun _ => hk _
 
 private theorem plain_propagate {outcome : Owned → Except String (Bool × Owned)} {onOk : Owned → Row P}
     {onErr : Held → Row P} (ok : ∀ x, RowPlain (onOk x)) (err : ∀ h : Held, h.Plain → RowPlain (onErr h))
@@ -370,14 +410,23 @@ section Rows
 variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {act : ActId}
   {scope : List (String × String)} {fuel : Nat} {f : SourceFn}
 
-theorem plain_callRow (hs : ScopePlain scope) {g : SourceFn} {as : List (String × Tree)} {dest : Option Place}
-    {resume : Option P} (names : ∀ a ∈ as, PlainName a.1) (hd : DestPlain dest) :
-    RowPlain (callRow mk prm src act scope fuel g as dest resume) := by
+/-- What a call binds after a callee's parameters, for its arguments. -/
+private theorem entryArgs {g : SourceFn} {args : List (String × Held)} (h : ArgsPlain args) :
+    ArgsPlain (args ++ entryTargets g args) := by
+  intro a ha
+  rcases List.mem_append.mp ha with ha | ha
+  · exact h a ha
+  · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
+    exact ⟨SourceNames.entry _, (h b (List.mem_filter.mp hb).1).2⟩
+
+theorem plain_callRow (hs : ScopePlain scope) {g : SourceFn} {as : List (String × Tree)} {dests : List Place}
+    {resume : Option P} (names : ∀ a ∈ as, PlainName a.1) (hd : ∀ p ∈ dests, p.outsideCopies = true) :
+    RowPlain (callRow mk prm src act scope fuel g as dests resume) := by
   unfold callRow
   refine plain_withArgs hs names fun args ha => ?_
   cases resume with
   | none => exact .outside _
-  | some r => exact finishCall ha (destList hd)
+  | some r => exact finishCall (entryArgs ha) hd
 
 private theorem plain_updateRow (hs : ScopePlain scope) {u : UpdateCall} {resume : Option P}
     (names : PlainName u.param ∧ ∀ a ∈ u.rest, PlainName a.1) :
@@ -389,10 +438,7 @@ private theorem plain_updateRow (hs : ScopePlain scope) {u : UpdateCall} {resume
     rcases List.mem_cons.mp mem with rfl | mem
     · exact ⟨names.1, hv⟩
     · exact ha a mem
-  have one : ∀ p ∈ [q], p.outsideCopies = true := by
-    intro p hp
-    obtain rfl := List.mem_singleton.mp hp
-    exact hq
+  have one := oneDest hq
   cases resume with
   | none =>
     dsimp only
@@ -402,8 +448,10 @@ private theorem plain_updateRow (hs : ScopePlain scope) {u : UpdateCall} {resume
   | some r =>
     dsimp only
     split
-    · exact .consume hq fun v hv => plain_withArgs hs names.2 fun args ha => finishCall (enter v hv args ha) one
-    · exact .read hq fun v hv => plain_withArgs hs names.2 fun args ha => finishCall (enter v hv args ha) one
+    · exact .consume hq fun v hv => plain_withArgs hs names.2 fun args ha =>
+        finishCall (enter v hv _ (entryArgs ha)) one
+    · exact .read hq fun v hv => plain_withArgs hs names.2 fun args ha =>
+        finishCall (enter v hv _ (entryArgs ha)) one
 
 private theorem plain_apply {op : ObjectOp} {h : Held} {dest : Place} {next : P} (hh : h.Plain)
     (hd : dest.outsideCopies = true) : RowPlain (op.apply h dest next) := by
@@ -428,50 +476,124 @@ private theorem same {rel left : List (Place × (Owned → List ObjId))}
     (h : ∀ e ∈ rel, e.1.outsideCopies = true) (e : rel = left) : ∀ e ∈ left, e.1.outsideCopies = true := e ▸ h
 
 private theorem plain_edge (hf : FnNames f) (rd : ReaderNames prm src) {fromPos : SPos} {ph : Nat}
-    {established : List String} {target : Option Arrival} (est : NamesPlain established) :
-    RowPlain (edge mk prm posInfo f act fromPos ph established target) := by
+    {established : List String} {target : Option Arrival} {first : List (Place × (Owned → List ObjId))}
+    {own : List String} (est : NamesPlain established) (owes : ∀ e ∈ first, e.1.outsideCopies = true)
+    (ending : NamesPlain own) :
+    RowPlain (edge mk prm posInfo f act fromPos ph established target first own) := by
   unfold edge
   split
   · exact .outside _
   · have gone : ∀ q k, NamesPlain (leavingRootsBy posInfo f fromPos ph q k established) :=
       fun _ _ => leaving_plain hf est
-    have ends : ∀ q k, ∀ r ∈ (leavingRootsBy posInfo f fromPos ph q k established).map (Root.binding act),
+    have ends : ∀ q k, ∀ r ∈ (own ++ leavingRootsBy posInfo f fromPos ph q k established).map (Root.binding act),
         ({ root := r, path := [] } : Place).outsideCopies = true := by
       intro q k r hr
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
-      exact binding_plain (gone q k x hx)
+      exact binding_plain ((List.mem_append.mp hx).elim (ending x) (gone q k x))
+    have releases : ∀ pt names, NamesPlain names → ∀ e ∈ first ++ prm.release pt act names,
+        e.1.outsideCopies = true :=
+      fun _ _ plain e he => (List.mem_append.mp he).elim (owes e) (rd.release _ _ _ plain e)
     dsimp only
     split
     · exact .finish rfl rfl
     · first
-        | exact finishExit (ends _ _) (rd.release _ _ _ (gone _ _))
-        | exact finishExit (ends _ _) (same (rd.release _ _ _ (gone _ _)) (by assumption))
+        | exact finishExit (ends _ _) (releases _ _ (gone _ _))
+        | exact finishExit (ends _ _) (same (releases _ _ (gone _ _)) (by assumption))
 
 private theorem noNames : NamesPlain [] := fun _ mem => by cases mem
 
 private theorem noEnds : ∀ r ∈ ([] : List Root), ({ root := r, path := [] } : Place).outsideCopies = true :=
   fun _ mem => by cases mem
 
-private theorem released (hf : FnNames f) (rd : ReaderNames prm src) {pt : SourcePt} {pos : SPos} {ph : Nat}
-    {rel : List (Place × (Owned → List ObjId))}
-    (e : prm.release pt act (pointScopeBy posInfo f pos ph) = rel) : ∀ x ∈ rel, x.1.outsideCopies = true := by
-  rw [← e]
-  exact rd.release _ _ _ (pointScope_plain hf pos ph)
+private theorem displaced_plain : PlainName displacedName := plain_of (by decide +kernel)
 
-private theorem result : PlainName "%result" := plain_of (by decide +kernel)
-private theorem ret : PlainName "%ret" := plain_of (by decide +kernel)
+/-- The binding a statement's value came through. -/
+private theorem taken_plain {s : Tree} {pos : SPos} : NamesPlain (takenNames prm src s pos) := by
+  unfold takenNames
+  split
+  · split
+    · intro x hx
+      obtain rfl := List.mem_singleton.mp hx
+      exact hidden _ _
+    · exact noNames
+  · exact noNames
 
-private theorem resultEnds : ∀ r ∈ [(Place.binding act "%result").root],
+private theorem takenIf {c : Prop} [Decidable c] {s : Tree} {pos : SPos} :
+    NamesPlain (if c then takenNames prm src s pos else []) := by
+  split
+  · exact taken_plain
+  · exact noNames
+
+/-- The bindings a return ends. -/
+private theorem return_plain (hf : FnNames f) {s : Tree} {pos : SPos} {ph at_ : Nat} :
+    NamesPlain (returnScope posInfo f s pos ph (takenAt prm src f.body s pos at_)) := by
+  intro x hx
+  unfold returnScope at hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact takenIf (c := (at_ == 1 || (at_ == 9 && (atomicAround f.body pos).isNone)) = true) x hx
+  · exact pointScope_plain hf pos ph x (List.mem_filter.mp hx).1
+
+private theorem endsPlain {names : List String} (h : NamesPlain names) : ∀ r ∈ names.map (Root.binding act),
+    ({ root := r, path := [] } : Place).outsideCopies = true := by
+  intro r hr
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
+  exact binding_plain (h x hx)
+
+private theorem resultEnds {pos : SPos} : ∀ r ∈ [(Place.binding act (hiddenName "result" pos)).root],
     ({ root := r, path := [] } : Place).outsideCopies = true := by
   intro r hr
   obtain rfl := List.mem_singleton.mp hr
-  exact binding_plain result
+  exact binding_plain (hidden _ _)
 
-private theorem resultReleased {walk : Owned → List ObjId} :
-    ∀ e ∈ [(Place.binding act "%result", walk)], e.1.outsideCopies = true := by
+private theorem noReleases : ∀ e ∈ ([] : List (Place × (Owned → List ObjId))), e.1.outsideCopies = true :=
+  fun _ mem => by cases mem
+
+private theorem oneRelease {p : Place} {walk : Owned → List ObjId} (h : p.outsideCopies = true) :
+    ∀ e ∈ [(p, walk)], e.1.outsideCopies = true := by
   intro e he
   obtain rfl := List.mem_singleton.mp he
-  exact binding_plain result
+  exact h
+
+/-- The bindings a call statement's results are received in. -/
+private theorem resultNames {n : Nat} {pos : SPos} :
+    NamesPlain ((List.range n).map fun i => hiddenName s!"result{i}" pos) := by
+  intro x hx
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
+  exact hidden _ _
+
+private theorem resultDests {n : Nat} {pos : SPos} :
+    ∀ p ∈ (List.range n).map fun i => Place.binding act (hiddenName s!"result{i}" pos), p.outsideCopies = true := by
+  intro p hp
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
+  exact binding_plain (hidden _ _)
+
+private theorem namedReleases {names : List String} {walks : List (Owned → List ObjId)} (h : NamesPlain names) :
+    ∀ e ∈ (names.map (Place.binding act)).zip walks, e.1.outsideCopies = true := by
+  intro e he
+  obtain ⟨p, w⟩ := e
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (List.of_mem_zip he).1
+  exact binding_plain (h x hx)
+
+/-- The places a return keeps its values in. -/
+private theorem keptPlace {n : Nat} {pos : SPos} {p : Place}
+    (h : p ∈ (List.range n).map fun i => Place.binding act (hiddenName s!"ret{i}" pos)) : p.outsideCopies = true := by
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
+  exact binding_plain (hidden _ _)
+
+private theorem keptWrites {n : Nat} {pos : SPos} {hs : List Held} (h : ∀ v ∈ hs, v.Plain) :
+    ∀ w ∈ ((List.range n).map fun i => Place.binding act (hiddenName s!"ret{i}" pos)).zip hs,
+      w.1.outsideCopies = true ∧ w.2.Plain := by
+  intro w hw
+  obtain ⟨p, v⟩ := w
+  obtain ⟨left, right⟩ := List.of_mem_zip hw
+  exact ⟨keptPlace left, h v right⟩
+
+private theorem keptTaken {n : Nat} {pos : SPos} {copies : Nat → Option Bool} :
+    ∀ e ∈ (((List.range n).map fun i => Place.binding act (hiddenName s!"ret{i}" pos)).zip (List.range n)).map
+      (fun (p, i) => (p, copies i)), e.1.outsideCopies = true := by
+  intro e he
+  obtain ⟨⟨p, i⟩, mem, rfl⟩ := List.mem_map.mp he
+  exact keptPlace (List.of_mem_zip mem).1
 
 /-- The bindings an arm writes. -/
 private theorem armWrites {s : Tree} (h : s.Clean) {arms : List Tree} (ha : arms = armsOf s) {k : Nat} {v : Owned}
@@ -515,16 +637,12 @@ private theorem armWrites {s : Tree} (h : s.Clean) {arms : List Tree} (ha : arms
         | some q => exact ref_plain (Place.plain_of_root (p := q) rfl (ht q rfl))
       · cases hw
 
-/-- The bindings a result list writes. -/
-private theorem listWrites {s : Tree} (h : s.Clean) {pos : SPos} {vs : List Owned} :
-    ∀ w ∈ ((bindsAfter s).map fun x => Place.binding act (binderName x pos)).zip (vs.map Held.owned),
-      w.1.outsideCopies = true ∧ w.2.Plain := by
-  intro w hw
-  obtain ⟨p, v⟩ := w
-  obtain ⟨left, right⟩ := List.of_mem_zip hw
-  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp left
-  obtain ⟨o, _, rfl⟩ := List.mem_map.mp right
-  exact ⟨binding_plain (binder_plain (SourceNames.bindsAfter h x hx) _), owned_plain o⟩
+/-- The bindings a call's results go to, one each. -/
+private theorem listDests {s : Tree} (h : s.Clean) {pos : SPos} :
+    ∀ p ∈ (bindsAfter s).map fun x => Place.binding act (binderName x pos), p.outsideCopies = true := by
+  intro p hp
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hp
+  exact binding_plain (binder_plain (SourceNames.bindsAfter h x hx) _)
 
 /-- The bindings a destructuring writes. -/
 private theorem partWrites {s : Tree} (h : s.Clean) {pos : SPos} {v : Owned} {fields : List String} :
@@ -586,8 +704,6 @@ local macro "name_plain" : tactic => `(tactic|
   first
     | exact letName (by assumption)
     | exact SourceNames.binder (by assumption) _
-    | exact lower
-    | exact upper
     | exact enclosingInit_plain (by assumption) (by assumption)
     | exact targetOf (by assumption) (by assumption)
     | (rename_i h
@@ -601,15 +717,39 @@ local macro "name_plain" : tactic => `(tactic|
 local macro "place_plain" : tactic => `(tactic|
   first
     | assumption
-    | exact binding_plain result
-    | exact binding_plain ret
+    | exact binding_plain (hidden _ _)
+    | exact binding_plain displaced_plain
     | exact binding_plain (binder_plain (by name_plain) _))
 
-/-- Close that a call's destination is no copy. -/
+/-- Close that a started call's destination is no copy. -/
 local macro "dest_plain" : tactic => `(tactic|
   first
     | exact destNone
     | exact destSome (by place_plain))
+
+/-- Close that a call's destinations are no copies. -/
+local macro "dests_plain" : tactic => `(tactic|
+  first
+    | exact noDests
+    | exact oneDest (by place_plain)
+    | exact resultDests
+    | exact listDests (by assumption))
+
+/-- Close that the bindings an edge establishes, or a statement ends, have
+plain names. -/
+local macro "names_plain" : tactic => `(tactic|
+  first
+    | exact noNames
+    | exact taken_plain
+    | exact takenIf
+    | exact resultNames)
+
+/-- Close that the releases a statement owes are of no copy. -/
+local macro "owed_plain" : tactic => `(tactic|
+  first
+    | exact noReleases
+    | exact oneRelease (by place_plain)
+    | exact namedReleases resultNames)
 
 /-- Close that a value a statement's row writes selects no copy. -/
 local macro "value_plain" : tactic => `(tactic|
@@ -624,35 +764,38 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
     RowPlain (stmtRow mk prm src posInfo pt act f pi) := by
   have fns : Fns src := rd.source
   simp only [stmtRow]
+  refine plain_ite (plain_edge hf rd taken_plain noReleases noNames) ?_
   repeat' first
     | exact .outside _
     | exact .finish rfl rfl
     | exact finishRet
     | exact finishBegin rfl
-    | exact plain_edge hf rd noNames
-    | exact plain_edge hf rd (scopeNames (SourceNames.boundIn hc _ _))
-    | exact finishExit noEnds (released hf rd (by assumption))
-    | exact finishExit noEnds (rd.release _ _ _ (pointScope_plain hf _ _))
-    | exact finishExit resultEnds resultReleased
+    | exact plain_edge hf rd (by names_plain) (by owed_plain) (by names_plain)
+    | exact finishExit (endsPlain (return_plain hf)) (rd.release _ _ _ (return_plain hf))
+    | exact finishExit noEnds (oneRelease (by place_plain))
+    | exact finishExit resultEnds (oneRelease (by place_plain))
     | exact finishJoinOne (by place_plain)
-    | exact plain_callRow hs (call fns (by assumption) (by tree_clean)) (by dest_plain)
+    | exact plain_callRow hs (call fns (by assumption) (by tree_clean)) (by dests_plain)
     | exact plain_updateRow hs (update fns hc (by assumption))
     | exact plain_apply (by assumption) (by place_plain)
     | exact finishStart (by assumption) (by dest_plain)
     | (refine plain_propagate ?_ ?_ _ <;> intros)
     | refine plain_writeAll (armWrites hc rfl (through := none) destNone) ?_
     | refine plain_writeAll (armWrites hc rfl (through := some _) (destSome (by assumption))) ?_
-    | refine plain_writeAll (listWrites hc) ?_
+    | refine plain_writeAll (keptWrites (by assumption)) ?_
+    | refine plain_writeAll (keptWrites (consValues (by value_plain) noValues)) ?_
     | refine plain_writeAll (partWrites hc) ?_
     | refine .write (by place_plain) (by value_plain) ?_
-    | (refine plain_takeList ?_; intro _)
+    | (refine plain_takeList ?_; intro _ _)
+    | (refine plain_takeHeld keptTaken ?_; intro _)
+    | (refine plain_takeOne (by place_plain) ?_; intro _ _)
     | (refine .consume (by place_plain) ?_; intro _ _)
     | (refine .read (by place_plain) ?_; intro _ _)
     | (refine plain_withArgs hs (spawn fns (by assumption) (by tree_clean)) ?_; intro _ _)
     | (refine plain_withPlace hs ?_; intro _ _)
     | (refine plain_withAtom hs ?_; intro _ _)
     | (refine plain_withExpr hs ?_; intro _ _)
-    | (refine plain_withExprs hs ?_; intro _)
+    | (refine plain_withExprs hs ?_; intro _ _)
     | dsimp only
     | split
 
@@ -855,7 +998,7 @@ private theorem memberCallRow_plain (rd : ReaderNames prm src) (pt : SourcePt) (
       · rename_i called
         obtain ⟨c, hc, called⟩ := Option.bind_eq_some_iff.mp called
         have cc := kid hp.stmt (List.mem_of_mem_head? (Option.mem_def.mpr hc))
-        exact plain_callRow hp.scope (call rd.source called (single cc)) destNone
+        exact plain_callRow hp.scope (call rd.source called (single cc)) noDests
       · exact .outside _
     · exact .outside _
 

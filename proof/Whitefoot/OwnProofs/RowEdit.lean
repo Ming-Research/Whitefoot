@@ -2020,7 +2020,7 @@ walks. No assumption about its survival at the end of the node is needed. -/
 theorem prefix_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
     Joins.Good (fun _ => True) (d.captures pre).input := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have hj := (List.getElem?_eq_some_iff.mp d.atWhole).1
   have hi := Realized.ins_of_stateAt d.body d.state
   rw [(pass.atNode hj).before] at hi
   have good : Joins.Good (fun _ => True) d.input :=
@@ -2029,8 +2029,8 @@ theorem prefix_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
   apply Joins.fold_inv (fun s : CaptureState Ty => Joins.Good (fun _ => True) s.input) good
   intro s hs e he
   have mem : e ∈ ((d.b.nodes[d.j]?).getD {}).evs := by
-    rw [d.atNode]
-    exact hp.subset he
+    rw [d.atWhole]
+    exact d.mem_whole (hp.subset he)
   exact hs.event d.context e (pass.formed.2 d.j hj e mem)
 
 theorem witness_resolved {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty}

@@ -1204,9 +1204,9 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   launch := fun h ho _ => Origins.launch ho _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := fun h _ ok _ _ _ => h.same (by rw [OwnStep.setCounts_strands, create_strands ok])
-  share := fun h ok _ => h.same (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.same (OwnStep.share_strands ok)
   close := fun h ok _ hid _ _ _ _ _ _ _ _ => (h.same (OwnStep.close_strands ok)).set hid
-  begin := fun h ok => h.same (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.same (OwnStep.begin_strands ok)
   complete := fun h ok _ hid _ _ _ _ _ _ => (h.same (OwnStep.complete_strands _ ok)).set hid
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)

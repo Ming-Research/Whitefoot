@@ -4,9 +4,9 @@ import Whitefoot.Reachability
 /-!
 # Block F3 of part L12's proofs (#826)
 
-Proves the part of the frame statement of reads for the class of sites
-(`FrameRepeatsSites`, `frameRepeatsSites`): an overlap site under either
-choice, a start, a join, and the step of a strand that is joining. The frame
+Proves the frame of reads for the class of sites (`FrameSites.repeats`), the
+two machines being `Framed`: an overlap site under either choice, a start, a
+join, and the step of a strand that is joining. The frame
 statements of writes and records are proved whole in `FrameStep.lean`, and
 what a step's events decide in `FrameReads.lean`. Takes no statement as a
 premise. It rests on the lemmas the three classes share (`FrameReads.lean`)
@@ -391,12 +391,12 @@ theorem joining_shape (going : m.ended = none) (hs : m.strand? st.id = some st) 
 
 /-- The step of a joining strand is taken alike. -/
 theorem repeats_joining
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .joining ids cells next)
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨m₁, e, hn, _, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
@@ -429,8 +429,8 @@ theorem repeats_joining
   obtain ⟨n₃, resn, q⟩ := resultsAlike ids q own (fun _ ht => .inr ht) res fun q hq =>
     named_mono (one.pair.preL.trans two.pair.preL) last hq
   have q := q.ends own (firsts _)
-    (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rm) red) res)
-    (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rn) redn) resn)
+    (clean_results ids (clean_cells cells (by rw [emit_store]; exact rm.roots) red) res)
+    (clean_results ids (clean_cells cells (by rw [emit_store]; exact rn.roots) redn) resn)
   have here : ((((m₃.emit st.id ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₃))).dropActivations
       (ids.map fun i => (i, 0))).strand? st.id)).isSome = true := by
     show ((m₃.emit st.id _).strands.find? (·.id == st.id)).isSome = true
@@ -466,7 +466,7 @@ abbrev control (env : Env) (m : Machine P) (st : Strand P) (f : Frame P) (caller
 is, from the two machines after the row, which agree on every activation the
 control begins. -/
 theorem repeats_control
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl)
@@ -483,8 +483,8 @@ theorem repeats_control
         e.count .host = 0 ∧ m₁.members = m.members ++ added ∧ n₁.members = n.members ++ added ∧
         (∀ x, EvKind.create x ∉ ks) ∧ ∀ z, EvKind.start z ∈ ks → T z) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
@@ -520,7 +520,7 @@ theorem goRecord {Z : Place → Prop} {A : ActId → Prop} {u : Store} (hs : m.s
 
 /-- A join of every context the activation started is taken alike. -/
 theorem repeats_join {next : P}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.join next))
@@ -571,7 +571,7 @@ theorem joinOne_shape {accs : List Access} {eff : List Effect} {dest : Place} {n
 
 /-- A join of the context of one binding is taken alike. -/
 theorem repeats_joinOne {dest : Place} {next : P}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.joinOne dest next))
@@ -850,15 +850,15 @@ theorem bindings_plain {fs : List (Frame P)} : ∀ k ∈ bindings fs members, Pl
 
 /-- An overlap site is taken alike, under either choice. -/
 theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.overlap members cells next))
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
   obtain rfl : st.id = s := StepWalk.found_id hs
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   have countM : ∀ v, (afterRow m st.id v evs).counts f.origin = m.counts f.origin :=
     fun v => afterRow_counts _ _ _ _ _
   have here : ((atSite (afterRow m st.id t evs) f.origin).strand? st.id).isSome = true := by
@@ -961,13 +961,11 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
 
 end Overlap
 
-end FrameSites
-
-open FrameSample FrameSites in
 /-- The frame of reads at the steps of the class of sites. -/
-theorem frameRepeatsSites : FrameRepeatsSites := by
-  intro C P _ c env m m' n s rm rn cls step ag
-  cases s with
+theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
+    (cls : sourceClass c m src = .sites) (step : stepAt c env.unordered m src = some m')
+    (ag : ReadsAgree env.unordered m n m' src.concerns) : Repeats c env m m' n src := by
+  cases src with
   | host s => exact absurd (show StepClass.rows = .sites from cls) (by decide)
   | terminate => exact absurd (show StepClass.rows = .sites from cls) (by decide)
   | strand s =>
@@ -997,5 +995,7 @@ theorem frameRepeatsSites : FrameRepeatsSites := by
             | joinOne => exact repeats_joinOne rm rn hs owes mode top row step ag
             | overlap => exact repeats_overlap rm rn hs owes mode top row step ag
             | _ => cases cls
+
+end FrameSites
 
 end Kernel

@@ -728,12 +728,12 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   launch := fun h _ _ => Kept.launch _ _ _ h
   inOrder := fun h _ _ => Kept.inOrder _ _ _ h
   create := fun h _ ok _ _ _ => (h.keeps (create_keeps ok)).keeps (Keeps.setCounts _ _ _)
-  share := fun h ok _ => h.keeps (share_keeps ok)
+  share := fun h ok _ _ => h.keeps (share_keeps ok)
   close := by
     intro a m n y hs hd d pend x st h ok _ _ hp _ _ _ _ _ _ _
     have k := close_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
-  begin := fun h ok => h.keeps (begin_keeps ok)
+  begin := fun h ok _ => h.keeps (begin_keeps ok)
   complete := by
     intro a m n y os pend x st h ok _ _ hp _ _ _ _ _
     have k := complete_keeps ok

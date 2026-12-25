@@ -111,9 +111,9 @@ theorem case_names : ReaderNames overlapCaseParams overlapCaseSource where
     have all : overlapCaseSource.fns.all namesPlain = true := by decide +kernel
     exact fnNames_of (List.all_eq_true.mp all f hf)
   release := by
-    intro pt act gone plain e he
-    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp he
-    exact binding_plain (plain b (List.mem_filter.mp hb).1)
+    intro pt act gone _ e he
+    have he : e ∈ ([] : List (Place × (Owned → List ObjId))) := he
+    cases he
   remaining := by
     intro pt act gone rest _ left
     have left : (none : Option (List (Place × (Owned → List ObjId)))) = some rest := left

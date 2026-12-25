@@ -438,11 +438,11 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
   create := by
     intro a m n y hs z k w v p h _ ok _ _ _
     exact h.next ((quiet_create ok).trans (.same rfl)) (show n.strands = _ from create_strands ok)
-  share := fun h ok _ => h.next (quiet_share ok) (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.next (quiet_share ok) (OwnStep.share_strands ok)
   close := by
     intro a m n y hs p d pend x st h ok here id owes _ _ _ _ _ _ _
     exact h.set (ends_close ok) (OwnStep.close_strands ok) here id (by rw [owes]; exact fun _ h => h)
-  begin := fun h ok => h.next (quiet_begin ok) (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.next (quiet_begin ok) (OwnStep.begin_strands ok)
   complete := by
     intro a m n y os pend x st h ok here id owes _ _ _ _ _
     exact h.set (ends_statement ok) (OwnStep.complete_strands os ok) here id (by rw [owes]; exact fun _ h => h)

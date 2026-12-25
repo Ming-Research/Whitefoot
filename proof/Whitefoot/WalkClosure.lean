@@ -10,7 +10,9 @@ without bound. Projecting each machine by `Machine.forget` can leave a
 finite set even then.
 
 `closureFrom` takes each possible next step and queues each new projected
-machine. `closes` checks that the resulting set contains the projected
+machine. `same` compares two machines but for the functions their code
+supplies, and `fix` puts those back in a kept machine (`MachineKey.lean`).
+`closes` checks that the resulting set contains the projected
 start, passes a test at every machine and is closed under projected steps.
 `closes_reaches` transfers the test to every reachable machine after
 projection, or to the machine whose execution the host terminated. As in
@@ -31,8 +33,8 @@ deriving instance DecidableEq for Counts
 /-! ## Comparing machines
 
 An object's walk, a pending release, an atomic statement or a cell's
-family may hold a function. The comparison declines these cases.
-A positive comparison proves equality (`Machine.eq_of_sameB`). -/
+family may hold a function. The comparisons here decline these cases;
+`Machine.compareWith` takes how to compare them. -/
 
 /-- Whether two lists are alike element by element under `f`. -/
 def listSameB {α : Type} (f : α → α → Bool) : List α → List α → Bool
@@ -66,9 +68,6 @@ def Strand.compareWith [DecidableEq P] (mode : List (Frame P) → Mode P → Mod
     decide (x.withinReadOnly = y.withinReadOnly) && decide (x.resultTo = y.resultTo) &&
     decide (x.result = y.result) && walk x.resultRelease y.resultRelease && decide (x.steps = y.steps)
 
-def Strand.sameB [DecidableEq P] : Strand P → Strand P → Bool :=
-  Strand.compareWith (fun _ => Mode.sameB) Pending.sameB (fun x y => x.isNone && y.isNone)
-
 /-- Compare all machine fields, specifying how to compare the two that can hold functions. -/
 def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool)
     (walks : List (ObjId × (Owned → List ObjId)) → List (ObjId × (Owned → List ObjId)) → Bool)
@@ -80,14 +79,6 @@ def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool
     decide (m.hostDone = n.hostDone) && decide (m.ends = n.ends) && walks m.walks n.walks &&
     decide (m.origins = n.origins) && decide (m.members = n.members) &&
     decide (m.endedBindings = n.endedBindings) && decide (m.launches = n.launches)
-
-/-- Compare machines with empty walk lists using `Strand.sameB` on their strands. -/
-def Machine.sameB [DecidableEq P] : Machine P → Machine P → Bool :=
-  Machine.compareWith Strand.sameB (fun xs ys => xs.isEmpty && ys.isEmpty)
-
-/-- Whether a list holds a machine equal to `m` by `Machine.sameB`. -/
-def Machine.memB [DecidableEq P] (S : List (Machine P)) (m : Machine P) : Bool :=
-  S.any (Machine.sameB m)
 
 private theorem eq_of_listSameB {α : Type} {f : α → α → Bool}
     (hf : ∀ {x y}, f x y = true → x = y) {xs ys : List α}
@@ -120,33 +111,6 @@ theorem Mode.eq_of_sameB [DecidableEq P] {x y : Mode P} (h : x.sameB y = true) :
       cases cs <;> cases cs' <;> simp [Mode.sameB] at h ⊢ <;> exact h
     | _ => cases cs <;> simp [Mode.sameB] at h
 
-private theorem Pending.eq_of_sameB {x y : Pending} (h : x.sameB y = true) : x = y := by
-  cases x <;> cases y <;> simp [Pending.sameB] at h ⊢ <;> exact h
-
-private theorem Strand.eq_of_sameB [DecidableEq P] {x y : Strand P} (h : x.sameB y = true) :
-    x = y := by
-  cases x
-  cases y
-  simp only [Strand.sameB, Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq,
-    Option.isNone_iff_eq_none, and_assoc] at h
-  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, hw', rfl⟩ := h
-  rw [Mode.eq_of_sameB hm, eq_of_listSameB Pending.eq_of_sameB hp, hw, hw']
-
-/-- A positive comparison suffices for membership. A negative comparison
-may make the gathering run out of fuel, but can never hide a successor. -/
-theorem Machine.eq_of_sameB [DecidableEq P] {m n : Machine P} (h : m.sameB n = true) :
-    m = n := by
-  cases m
-  cases n
-  simp only [Machine.sameB, Machine.compareWith, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, and_assoc] at h
-  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
-  rw [eq_of_listSameB Strand.eq_of_sameB hs]
-
-private theorem Machine.mem_of_memB [DecidableEq P] {m : Machine P} {S : List (Machine P)}
-    (h : Machine.memB S m = true) : m ∈ S := by
-  obtain ⟨n, hn, he⟩ := List.any_eq_true.mp h
-  exact (Machine.eq_of_sameB he).symm ▸ hn
-
 /-! ## Gathering the machines -/
 
 /-- Gathering finishes with the machines visited, finds a machine failing
@@ -158,44 +122,52 @@ inductive ClosureResult (P : Type) where
 
 section Gather
 
-variable [Code C P] [DecidableEq P]
+variable [Code C P]
+
+/-- Whether a list holds a machine `same` finds like `m`. -/
+def memLike (same : Machine P → Machine P → Bool) (S : List (Machine P)) (m : Machine P) : Bool :=
+  S.any (same m)
 
 /-- Add each machine of `xs`, with its trace and counts set aside, to the
 machines met, `sf.1`, and to those to take steps from, `sf.2`, unless it has
 been met. -/
-def addMet (sf : List (Machine P) × List (Machine P)) (xs : List (Machine P)) :
+def addMet (same : Machine P → Machine P → Bool) (sf : List (Machine P) × List (Machine P)) (xs : List (Machine P)) :
     List (Machine P) × List (Machine P) :=
   xs.foldl (fun sf x =>
     let x := x.forget
-    if Machine.memB sf.1 x then sf else (x :: sf.1, sf.2 ++ [x])) sf
+    if memLike same sf.1 x then sf else (x :: sf.1, sf.2 ++ [x])) sf
 
 /-- Test at most `fuel` machines, taking them in order from `frontier`.
 Queue new successors of each machine that passes. -/
-def closureFrom (c : C) (env : Env) (test : Machine P → Bool) :
+def closureFrom (c : C) (env : Env) (test : Machine P → Bool) (fix : Machine P → Machine P)
+    (same : Machine P → Machine P → Bool) :
     Nat → List (Machine P) → List (Machine P) → ClosureResult P
   | _, seen, [] => .closed seen
   | 0, _, _ :: _ => .outOfFuel
   | n + 1, seen, m :: frontier =>
-    if test m then
-      let sf := addMet (seen, frontier) (nextMachines c env m)
-      closureFrom c env test n sf.1 sf.2
+    if test (fix m) then
+      let sf := addMet same (seen, frontier) (nextMachines c env (fix m))
+      closureFrom c env test fix same n sf.1 sf.2
     else .failed m
 
 /-- The machines an execution reaches from the start of `c`, with the trace
 and counts set aside, gathered within `fuel`. -/
-def closureOf (c : C) (env : Env) (test : Machine P → Bool) (fuel : Nat) : ClosureResult P :=
-  closureFrom c env test fuel [(Machine.start c).forget] [(Machine.start c).forget]
+def closureOf (c : C) (env : Env) (test : Machine P → Bool) (fix : Machine P → Machine P)
+    (same : Machine P → Machine P → Bool) (fuel : Nat) : ClosureResult P :=
+  closureFrom c env test fix same fuel [(Machine.start c).forget] [(Machine.start c).forget]
 
 /-- Whether every machine of `S` passes `test`, and every step from it gives
-a machine that, with its trace and counts set aside, is one of `S`. -/
-def closedUnder (c : C) (env : Env) (test : Machine P → Bool) (S : List (Machine P)) : Bool :=
-  S.all fun m => test m && (nextMachines c env m).all fun x => Machine.memB S x.forget
+a machine that, with its trace and counts set aside, `same` finds in `S`. -/
+def closedUnder (c : C) (env : Env) (test : Machine P → Bool) (fix : Machine P → Machine P)
+    (same : Machine P → Machine P → Bool) (S : List (Machine P)) : Bool :=
+  S.all fun m => test (fix m) && (nextMachines c env (fix m)).all fun x => memLike same S x.forget
 
 /-- Whether `closureOf` gathers, within `fuel`, machines closed under the
 steps, the start among them, each passing `test`. -/
-def closes (c : C) (env : Env) (test : Machine P → Bool) (fuel : Nat) : Bool :=
-  match closureOf c env test fuel with
-  | .closed S => closedUnder c env test S && Machine.memB S (Machine.start c).forget
+def closes (c : C) (env : Env) (test : Machine P → Bool) (fix : Machine P → Machine P)
+    (same : Machine P → Machine P → Bool) (fuel : Nat) : Bool :=
+  match closureOf c env test fix same fuel with
+  | .closed S => closedUnder c env test fix same S && memLike same S (Machine.start c).forget
   | _ => false
 
 end Gather
@@ -310,26 +282,40 @@ private theorem checked_final (h0 : e₀.inputs.termination = none)
         exact terminateStep_forget ht
       · rfl
 
-variable [DecidableEq P] {test : Machine P → Bool}
+variable {test : Machine P → Bool} {fix : Machine P → Machine P} {same : Machine P → Machine P → Bool}
+
+/-- A list that holds a machine like `m` holds one `fix` makes `m`, where it
+leaves `m` as it is. -/
+private theorem kept_of_memLike (hsame : ∀ x y, same x y = true → fix x = fix y) {S : List (Machine P)}
+    (h : memLike same S m = true) (hm : fix m = m) : ∃ y ∈ S, fix y = m := by
+  obtain ⟨y, hy, he⟩ := List.any_eq_true.mp h
+  exact ⟨y, hy, (hsame _ _ he).symm.trans hm⟩
 
 private theorem closedUnder_reaches (h0 : e₀.inputs.termination = none) {S : List (Machine P)}
-    {start : Machine P} (hc : closedUnder c e₀.unordered test S = true)
+    {start : Machine P} (hc : closedUnder c e₀.unordered test fix same S = true)
     (ht : ∀ x, test x = true → checkedAt c e₀ k x = true)
+    (hsame : ∀ x y, same x y = true → fix x = fix y)
+    (hfix : ∀ x, Reaches c env.unordered (Machine.start c) x → fix x.forget = x.forget)
     (hk : env.overlap k.1 k.2 = e₀.overlap k.1 k.2)
-    (hr : Reaches c env.unordered start m) (hs : start.forget ∈ S) :
-    m.forget ∈ S ∨ ∃ x, Reaches c env.unordered start x ∧ x.forget ∈ S ∧
+    (hr : Reaches c env.unordered start m) (from₀ : Reaches c env.unordered (Machine.start c) start)
+    (hs : ∃ y ∈ S, fix y = start.forget) :
+    (∃ y ∈ S, fix y = m.forget) ∨ ∃ x, Reaches c env.unordered start x ∧ (∃ y ∈ S, fix y = x.forget) ∧
       stepAt c env.unordered x .terminate = some m := by
   induction hr with
   | refl => exact .inl hs
   | step u v w src hstep rest ih =>
-    obtain ⟨hu, hnext⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp hc u.forget hs)
+    obtain ⟨y, hy, he⟩ := hs
+    obtain ⟨hu, hnext⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp hc y hy)
+    rw [he] at hu hnext
     cases src with
     | strand s =>
       obtain ⟨v', hv', heq⟩ := checked_step_forget h0 (ht _ hu) hk hstep
-      have hv : v.forget ∈ S := by
+      have reach : Reaches c env.unordered (Machine.start c) v := from₀.tail hstep
+      have hv : ∃ y ∈ S, fix y = v.forget := by
+        apply kept_of_memLike hsame _ (hfix v reach)
         rw [← heq]
-        exact Machine.mem_of_memB (List.all_eq_true.mp hnext v' (mem_nextMachines (s := .strand s) hv'))
-      rcases ih hv with hw | ⟨x, hx, hxs, hxt⟩
+        exact List.all_eq_true.mp hnext v' (mem_nextMachines (s := .strand s) hv')
+      rcases ih reach hv with hw | ⟨x, hx, hxs, hxt⟩
       · exact .inl hw
       · exact .inr ⟨x, Reaches.step _ _ _ _ hstep hx, hxs, hxt⟩
     | host s =>
@@ -338,17 +324,21 @@ private theorem closedUnder_reaches (h0 : e₀.inputs.termination = none) {S : L
     | terminate =>
       have hw : w = v := reaches_from_ended rest (terminate_shape hstep).1
       subst hw
-      exact .inr ⟨u, Reaches.refl _, hs, hstep⟩
+      exact .inr ⟨u, Reaches.refl _, ⟨y, hy, he⟩, hstep⟩
 
 /-- Every prefix under the same choice, with every order open, reaches a
 machine whose projection passes the test, or the host's termination of one
-that a prefix reaches. No strand is stuck in the original machine, and where
+that a prefix reaches, where `same` finds alike only machines `fix` makes
+equal and `fix` leaves the projection of each machine an execution reaches as
+it is. No strand is stuck in the original machine, and where
 the projection passes the test, the original machine is final only if its
 projection is final under the checked environment, which names no
 termination. -/
-theorem closes_reaches {fuel : Nat} (hc : closes c e₀.unordered test fuel = true)
+theorem closes_reaches {fuel : Nat} (hc : closes c e₀.unordered test fix same fuel = true)
     (h0 : e₀.inputs.termination = none)
     (ht : ∀ x, test x = true → checkedAt c e₀ k x = true)
+    (hsame : ∀ x y, same x y = true → fix x = fix y)
+    (hfix : ∀ x, Reaches c env.unordered (Machine.start c) x → fix x.forget = x.forget)
     (hk : env.overlap k.1 k.2 = e₀.overlap k.1 k.2)
     (hr : Reaches c env.unordered (Machine.start c) m) :
     (∀ s why, stepStrand c env.unordered m s ≠ .stop (.stuck why)) ∧
@@ -357,13 +347,16 @@ theorem closes_reaches {fuel : Nat} (hc : closes c e₀.unordered test fuel = tr
           stepAt c env.unordered x .terminate = some m) := by
   unfold closes at hc
   split at hc
-  · obtain ⟨hclosed, hstart⟩ := Bool.and_eq_true_iff.mp hc
-    rcases closedUnder_reaches h0 hclosed ht hk hr (Machine.mem_of_memB hstart) with
-      hmem | ⟨x, hx, hxs, hxt⟩
-    · have hm := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hclosed m.forget hmem)).1
+  · rename_i S _
+    obtain ⟨hclosed, hstart⟩ := Bool.and_eq_true_iff.mp hc
+    have passes : ∀ x : Machine P, (∃ y ∈ S, fix y = x) → test x = true := by
+      rintro _ ⟨y, hy, rfl⟩
+      exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hclosed y hy)).1
+    rcases closedUnder_reaches h0 hclosed ht hsame hfix hk hr (Reaches.refl _)
+        (kept_of_memLike hsame hstart (hfix _ (Reaches.refl _))) with hmem | ⟨x, hx, hxs, hxt⟩
+    · have hm := passes _ hmem
       exact ⟨checked_not_stuck (ht _ hm) hk, .inl ⟨hm, checked_final h0 (ht _ hm) hk⟩⟩
-    · have hx' := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hclosed x.forget hxs)).1
-      refine ⟨fun s why hs => ?_, .inr ⟨x, hx, hx', hxt⟩⟩
+    · refine ⟨fun s why hs => ?_, .inr ⟨x, hx, passes _ hxs, hxt⟩⟩
       obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (terminate_shape hxt).1
       simp [stepStrand, hv] at hs
   · contradiction
