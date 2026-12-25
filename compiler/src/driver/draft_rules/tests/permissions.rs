@@ -160,12 +160,14 @@ fn certified(record: &FunctionRecord) -> &LoopPermission {
 /// [PAR-3, PRF-1] the first name of a certificate is the lower of the two
 /// iterations', and a multiplied step folds to the product each iteration
 /// computes, so one step keeps the rows apart. A `break` before the product
-/// leaves it: the product's domain is derived where the body begins.
+/// leaves it: the product's domain is derived where the body begins. Its
+/// operands may stand in either order, and in both [STATE-3].
 #[test]
 fn a_multiplied_step_over_two_iterations_keeps_their_rows_apart() {
     let leaving = with(ROWS, "    let start = words * i;\n", "    if i == stop {\n      break;\n    }\n    let start = words * i;\n");
     let swapped = with(ROWS, "let start = words * i", "let start = i * words");
-    for source in [ROWS, &leaving, &swapped] {
+    let both = with(ROWS, "    let start = words * i;\n", "    let again = i * words;\n    let start = words * i;\n");
+    for source in [ROWS, &leaving, &swapped, &both] {
         let record = judged(source, "probe");
         assert_eq!(certified(&record).apart, Some(Apart::Holds), "{}", report(&record));
     }
