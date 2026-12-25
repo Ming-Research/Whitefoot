@@ -968,14 +968,15 @@ FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=137 bash "$script" "$work/logs-stopped" 
     || fail "the stages after a stopped build did not finish it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 
 # A build stopped at its time limit (run-check.pl's status 124) is not finished
-# by the later stages: each would spend its own limit on it, and the job's limit
-# then cancels the run before the finished modules are saved (item 2052).
+# by the later stages: they are not started, since each would spend its own limit
+# on it, and the job's limit then cancels the run before the finished modules are
+# saved (item 2052).
 : > "$FAKE_LAKE_LOG"
 status=0
 FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=124 bash "$script" "$work/logs-deadline" > "$work/deadline.txt" 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "a check whose build reached its time limit exited $status, not 1"
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,--no-build exe theorems,--no-build exe conformance,--no-build exe runs,--no-build exe syntax," ] \
-    || fail "the stages after a build stopped at its time limit built again: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail," ] \
+    || fail "a stage ran after a build stopped at its time limit: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 
 # Which kept build a check starts from (.github/proof-sources.pl select), over a
 # small history. The numbers are the seconds of each module, and Left and Right
