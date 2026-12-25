@@ -60,6 +60,10 @@ pub(crate) trait Env {
     /// The integer the named const `declaration` holds at the end of the
     /// field path `fields` [CONST-2]; `None` where it holds none there.
     fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num>;
+
+    /// The name a const generic is declared with.
+    fn const_generic_name(&self, declaration: DeclarationId) -> Option<String>;
+
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
@@ -1297,7 +1301,11 @@ impl Former<'_> {
                     self.note_read(place, following, &value)?;
                 }
                 let text = match &value {
-                    Value::Integer(sum, _) => sum.as_constant().map(|constant| format!("{constant}_{}", ty.name())),
+                    Value::Integer(sum, _) => match (sum.as_constant(), sum.as_single_term().map(|read| read.root)) {
+                        (Some(constant), _) => Some(format!("{constant}_{}", ty.name())),
+                        (None, Some(Root::ConstGeneric(declaration, _))) => self.env.const_generic_name(declaration),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 self.note_name(pbase, Meaning::Constant(text))?;

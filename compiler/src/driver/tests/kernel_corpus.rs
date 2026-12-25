@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
+use super::shortcut_study::compare_permissions;
 use crate::semantic::RelationPlace;
 use crate::semantic::kernel::certificate::{Outcome as Certified, form};
 use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
@@ -232,7 +233,7 @@ fn refuted_records_of(label: &str, states: &[StateRecord]) -> Vec<RefutedRecord>
         if let Some((index, kind)) = &active.refused
             && kind.to_lowercase().contains("refuted")
             && let (Some(slot), Some(record_kind)) = (judged.sources.answers.get(*index), judged.kinds.get(*index))
-            && *record_kind != RecordKind::Other
+            && *record_kind != RecordKind::Condition
         {
             refuted.push(RefutedRecord {
                 kind: *record_kind,
@@ -264,7 +265,7 @@ fn answers_to(slot: &Slot) -> Option<Vec<&Answer>> {
                 .collect(),
         ),
         Slot::Inputs(inputs) => Some(inputs.iter().map(|(_, answer)| answer).collect()),
-        Slot::Unanswered | Slot::Other | Slot::Certified => None,
+        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => None,
     }
 }
 
@@ -384,7 +385,7 @@ pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
                 continue;
             };
             let Some(new) = proved_by_the_new(slot) else {
-                compared.unanswered_records += usize::from(*kind != RecordKind::Other);
+                compared.unanswered_records += usize::from(*kind != RecordKind::Condition);
                 continue;
             };
             let Some(discharged) = discharged else {
@@ -421,6 +422,153 @@ pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
         }
     }
     compared
+}
+
+/// The judgments of places over some runs [EFF-5, OP-11, REF-2], beside what
+/// the active checker found of the pairs of paths each stands behind.
+#[derive(Default)]
+struct Separations {
+    /// How many functions both checkers judged.
+    functions: usize,
+    /// The functions whose sources the new checker did not form.
+    failed: Vec<String>,
+    /// The judgments both checkers answered, by kind.
+    compared: BTreeMap<String, usize>,
+    /// The judgments whose every pair the active checker proves and the new
+    /// checker does not prove.
+    lost: Vec<String>,
+    /// The judgments the new checker proves and the active checker does not.
+    gained: BTreeSet<(String, String)>,
+    /// The judgments left unanswered, by why, with the first.
+    unanswered: BTreeMap<String, String>,
+}
+
+/// Compares the judgments of places of each function of `states`, the new
+/// checker's answers turned over where `turned`.
+fn separations_of(label: &str, states: &[StateRecord], turned: bool, found: &mut Separations) {
+    for record in states {
+        let judged = match &record.judged {
+            Some(Ok(judged)) => judged,
+            Some(Err(why)) => {
+                found.failed.push(format!("{label}\t{}\t{}", record.function, why.0));
+                continue;
+            }
+            None => continue,
+        };
+        let Some(active) = &record.active else {
+            continue;
+        };
+        found.functions += 1;
+        for (number, answered) in judged.sources.separations.iter().enumerate() {
+            let asked = judged
+                .judgments
+                .iter()
+                .enumerate()
+                .filter(|(_, judgments)| judgments.iter().any(|judgment| *judgment as usize == number))
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>();
+            let Some(kind) = asked.first().and_then(|index| judged.kinds.get(*index)) else {
+                continue;
+            };
+            let new = match answered {
+                Some(Ok(settled)) => (settled.answer.outcome == Outcome::Proved) != turned,
+                Some(Err(_)) | None => {
+                    let why = match (kind, answered) {
+                        (_, Some(Err(why))) => format!("{why:?}"),
+                        (RecordKind::HeldSeparation | RecordKind::AtomicTargets, _) => format!("{kind:?}"),
+                        _ => "Unreached".to_owned(),
+                    };
+                    found
+                        .unanswered
+                        .entry(why)
+                        .or_insert_with(|| format!("{label}\t{}", record.function));
+                    continue;
+                }
+            };
+            let old = asked
+                .iter()
+                .map(|index| active.discharged.get(*index).copied().flatten())
+                .collect::<Option<Vec<_>>>();
+            let Some(old) = old else {
+                continue;
+            };
+            *found.compared.entry(kind_name(*kind)).or_default() += 1;
+            match (old.iter().all(|proved| *proved), new) {
+                (true, false) => found.lost.push(format!("{label}\t{}\t{kind:?}", record.function)),
+                (false, true) => {
+                    found.gained.insert((label.to_owned(), kind_name(*kind)));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Holds `found` to the comparison's claims: no judgment the
+/// active checker proves is lost, none but those of `gained` is proved by
+/// the new checker alone, and only a question the draft has no rule for is
+/// unanswered: one no reachable point answers is a judgment lost.
+fn hold_separations(found: &Separations, gained: &[(&str, &str, &str)]) {
+    eprintln!(
+        "separations of the conformance cases: {} functions, compared {:?}, unanswered {:?}, gained {:?}",
+        found.functions, found.compared, found.unanswered, found.gained
+    );
+    assert!(found.failed.is_empty(), "the sources of these functions are not formed:\n{}", found.failed.join("\n"));
+    assert!(
+        found.lost.is_empty(),
+        "{} judgments the active checker proves are not proved:\n{}",
+        found.lost.len(),
+        found.lost.join("\n")
+    );
+    let gained = gained
+        .iter()
+        .map(|(case, kind, _)| ((*case).to_owned(), (*kind).to_owned()))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(found.gained, gained, "the judgments the new checker alone proves");
+    let unanswered = found
+        .unanswered
+        .iter()
+        .filter(|(why, _)| !["HeldSeparation", "AtomicTargets"].contains(&why.as_str()))
+        .collect::<Vec<_>>();
+    assert!(unanswered.is_empty(), "judgments with no answer: {unanswered:?}");
+}
+
+/// The cases with a question about places the new checker alone proves, each
+/// with the draft's rule that proves it.
+const SEPARATIONS_GAINED: [(&str, &str, &str); 0] = [];
+
+/// [EFF-5, OP-11, REF-2] the new checker answers the judgments of places of
+/// every conformance case as the active checker answers the pairs of paths
+/// it lists for them, but for those [`SEPARATIONS_GAINED`] names.
+#[test]
+fn the_questions_about_places_are_answered_as_the_active_checker_answers_them() {
+    let mut found = Separations::default();
+    for case in corpus() {
+        separations_of(case_name(case), &case.states, false, &mut found);
+    }
+    hold_separations(&found, &SEPARATIONS_GAINED);
+    for kind in ["CallSeparation", "ExchangeSeparation", "ReferencePreservation"] {
+        assert!(found.compared.contains_key(kind), "the corpus asks a {kind} question: {:?}", found.compared);
+    }
+}
+
+/// A wrong answer about places is found in either direction: each answer of
+/// these cases turned over is a judgment lost or gained.
+#[test]
+fn a_wrong_answer_about_places_is_found() {
+    for (case, lost, gained) in [
+        ("eff5-pos-contract-computed-index-separate", true, false),
+        ("eff5-neg-contract-computed-index-alias", false, true),
+    ] {
+        let case = corpus()
+            .iter()
+            .find(|records| case_name(records).trim_end_matches(".wf") == case)
+            .unwrap_or_else(|| panic!("the corpus has {case}"));
+        let mut found = Separations::default();
+        separations_of(case_name(case), &case.states, true, &mut found);
+        assert_eq!(!found.lost.is_empty(), lost, "{}: {:?}", case_name(case), found.lost);
+        assert_eq!(!found.gained.is_empty(), gained, "{}: {:?}", case_name(case), found.gained);
+    }
 }
 
 /// A kind's name, its conjunct apart.
@@ -883,7 +1031,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             })
                             .collect(),
                         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                        Slot::Unanswered | Slot::Other | Slot::Certified => Vec::new(),
+                        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
                     };
                     for answer in answers {
                         let outcome = if answer.contradictory == Some(true) {
@@ -973,7 +1121,7 @@ fn verdict_name(verdict: &Verdict) -> &'static str {
             ..
         }) => "open",
         Verdict::NotGranted(Overlapping {
-            disposition: Disposition::OverCeiling,
+            disposition: Disposition::OverCeiling(_),
             ..
         }) => "over a ceiling",
         Verdict::Excluded(_) => "excluded",
@@ -1155,7 +1303,16 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
             }
         }
     }
-    eprintln!("the old and the new permission: {counts:?}");
+    let mut listed = Vec::new();
+    for case in corpus() {
+        let compared = compare_permissions(&case.permissions);
+        for (key, count) in compared.counts.into_iter().filter(|(key, _)| key.starts_with("runs")) {
+            *counts.entry(key).or_default() += count;
+        }
+        let differing = compared.lines.into_iter().filter(|line| !line.starts_with("loop: active refused, new refused"));
+        listed.extend(differing.map(|line| format!("{}\t{line}", case_name(case))));
+    }
+    eprintln!("the old and the new permission: {counts:?}\n{}", listed.join("\n"));
     assert!(
         refused.is_empty(),
         "{} permissions the active checker grants are refused by the new one with no ledger pair:\n{}",
@@ -1346,6 +1503,7 @@ const ACCUMULATING: &[(&str, &str)] = &[
     ("par2-neg-indexed-field-sibling-read.wf", "+wrap"),
     ("par2-neg-indexed-copied-cell-twice.wf", "+wrap"),
     ("par2-neg-indexed-contribution-read.wf", "+wrap"),
+    ("par2-neg-indexed-copied-cell-root-read.wf", "+wrap"),
 ];
 
 /// The cases whose loop leaves two iterations' accesses overlapping: a cell
@@ -1355,7 +1513,6 @@ const NOT_ACCUMULATING: &[&str] = &[
     "par2-neg-indexed-temporary-index-write.wf",
     "par2-neg-signed-saturating.wf",
     "par2-neg-indexed-mark-subscript-read.wf",
-    "par2-neg-indexed-copied-cell-root-read.wf",
     "par2-neg-indexed-copied-cell-wrong-cell.wf",
 ];
 
@@ -1364,10 +1521,11 @@ type CaseLoop = (&'static str, &'static str, &'static [&'static str]);
 
 /// Each helper case's loops, with what [PAR-4] gives them through a call:
 /// the function, the verdict and the cells. `mark`'s own loop writes the
-/// element at its binder and is granted; a caller's loop is refused where
+/// element at its binder and is granted. A caller's loop is refused where
 /// the callee writes the referent by two rows, reads it other than as an
-/// accumulation's old value (a length, a check, a value that reaches a
-/// branch), calls itself, or writes a value that is no accumulation.
+/// accumulation's old value (a check, a value that reaches a branch), calls
+/// itself, or writes a value that is no accumulation. A callee's read of the
+/// referent's length refuses nothing.
 const HELPERS: &[(&str, &[CaseLoop])] = &[
     (
         "par2-neg-indexed-helper-aliased-operations.wf",
@@ -1376,7 +1534,7 @@ const HELPERS: &[(&str, &[CaseLoop])] = &[
     ("par2-neg-indexed-helper-aliased-read.wf", &[("reduce", "refuted", &["+wrap"])]),
     (
         "par2-neg-indexed-helper-argument-read.wf",
-        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &[])],
+        &[("mark", "granted", &["ior"]), ("reduce", "granted", &["ior"])],
     ),
     (
         "par2-neg-indexed-helper-check-before-update.wf",
@@ -1384,7 +1542,7 @@ const HELPERS: &[(&str, &[CaseLoop])] = &[
     ),
     (
         "par2-neg-indexed-helper-mixed-operations.wf",
-        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &["ixor"])],
+        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &["ixor", "ior"])],
     ),
     (
         "par2-neg-indexed-helper-recursive.wf",
@@ -1406,8 +1564,8 @@ fn case_loops(case: &CaseRecords) -> Vec<(String, String, Vec<String>)> {
                 let cells = counted
                     .cells
                     .iter()
-                    .map(|cell| match cell.accumulation {
-                        Accumulation::Row(row) => row.to_owned(),
+                    .map(|cell| match &cell.accumulation {
+                        Accumulation::Row(row) => (*row).to_owned(),
                         Accumulation::Mark(_) => "mark".to_owned(),
                     })
                     .collect();

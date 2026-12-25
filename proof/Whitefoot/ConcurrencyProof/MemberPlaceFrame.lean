@@ -1547,7 +1547,7 @@ theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress
   pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
   row := fun h exec => h.row _ exec
   set := fun h _ _ _ _ _ _ _ => h.strand _
-  emit := fun h _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl rfl rfl
   drop := fun h _ => h.drop _
   write := fun h ok => h.lifecycle ok

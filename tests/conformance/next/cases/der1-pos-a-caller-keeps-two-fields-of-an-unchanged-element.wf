@@ -1,0 +1,31 @@
+struct Span {
+  low: u64;
+  high: u64;
+}
+
+struct Block {
+  id: u64;
+  span: Span;
+}
+
+fn shorten<T: drop>(cell: &Slots<T, 4>) -> result: unit writes(cell) contract {
+  requires 1_u64 <= cell^.len;
+  ensures cell^.len <= entry(cell)^.len;
+  ensures forall kept(k in 0_u64..cell^.len): cell^[k] unchanged;
+} {
+  let gone = take_back(window: cell);
+  return unit;
+}
+
+fn caller(cell: &Slots<Block, 4>) -> result: unit writes(cell) contract {
+  requires 1_u64 <= cell^.len;
+  requires forall ordered(k in 0_u64..cell^.len): cell^[k].span.low <= cell^[k].span.high;
+  ensures forall still(k in 0_u64..cell^.len): cell^[k].span.low <= cell^[k].span.high;
+} {
+  shorten::<Block>(cell: cell);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

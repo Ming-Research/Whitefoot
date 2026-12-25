@@ -28,13 +28,15 @@ def FixedControl (hdr : P → ActId → Atomic) (W : Owned → List ObjId)
 def RowsFixed [Code C P] (c : C) (hdr : P → ActId → Atomic) (W : Owned → List ObjId) : Prop :=
   ∀ pt act, RowFinishes (FixedControl hdr W pt act) (Code.rowAt c pt act)
 
-/-- The common-walk premise applies to the two sources of release functions
-in a program. Other programs may use different type walks. -/
+/-- The common-walk premise applies to each source of release functions in a
+program: a statement that makes a handle no binding takes releases it by the
+walk of a handle. Other programs may use different type walks. -/
 structure RowParams.Walks (prm : RowParams) (src : Source) (W : Owned → List ObjId) : Prop where
   create : ∀ path k w, prm.callee src path = .object (.create k w) → w = W
   release : ∀ pt act gone, ∀ e ∈ prm.release pt act gone, e.2 = W
   remaining : ∀ pt act ended rel, prm.remaining pt act ended = some rel → ∀ e ∈ rel, e.2 = W
   resultRelease : ∀ pt f w, prm.resultRelease pt f = some w → w = W
+  object : ∀ path op, prm.callee src path = .object op → Owned.handles = W
 
 theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List ObjId}
     (hw : prm.Walks src W) (info : PosLookup) (pt : SourcePt) (act : ActId) :
@@ -56,9 +58,12 @@ theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List O
     · exact hw.resultRelease q f w someWalk
     · cases someWalk
   case scopeExit =>
-    rcases h with ⟨q, gone, rfl⟩ | ⟨q, ended, eq⟩
+    rcases h with ⟨q, gone, rfl⟩ | ⟨q, ended, eq⟩ | ⟨⟨path, op, eq⟩, p, rfl⟩
     · exact hw.release q act gone
     · exact hw.remaining q act ended _ eq
+    · intro e he
+      obtain rfl := List.mem_singleton.mp he
+      exact hw.object path op eq
 
 theorem sourceRowsFixed (c : SourceCodeK) {W : Owned → List ObjId}
     (hw : c.params.Walks c.source W) : RowsFixed c (atomicHeaderAt c.params c.source) W :=
@@ -317,7 +322,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
     (by rw [claims_walks, emit_walks])
   set := fun k hs _ _ _ _ _ src h => Fixed.set rows h (k h) hs src
-  emit := fun k _ h => (k h).emit _ _
+  emit := fun k _ _ h => (k h).emit _ _
   ended := fun k h => (k h).keep rfl rfl
   drop := fun k _ h => (k h).keep rfl rfl
   write := fun k ok h => (k h).keep (lifecycleWrite_strands ok) (write_walks ok)

@@ -208,7 +208,7 @@ def orderedAt (prs : List Owned) : Bool :=
 def needing (need : Stated) : Judges String :=
   { sepJudges termState [] with
     separateWith := fun rels p q =>
-      if p == "out[k]" && q == "out[k]" && rels.any (·.sameWritten need) then .proved else .notProved }
+      if p == "out[k]" && q == "out[k]" && rels.any (·.sameWritten need) then .proved else .unproved }
 
 def sepRuleOf (J : Judges String) (steps : List ProofUse) : Option String :=
   (J.certificate (loopWith steps)).map (·.rule)
@@ -391,5 +391,23 @@ example (f : RelFrame cs) (z : Int) (hi : evalInt cs f (v "i") = some z)
   namedInstanceSound cs f ctx .requirement boundedFact [v "i"] (Or.inl rfl)
     (Option.isNone_iff_eq_none.1 (by decide +kernel)) csIntsHaveNoParts (by decide +kernel) rfl
     (fun w hw => ⟨z, by rw [List.mem_singleton.1 hw]; exact hi⟩) h
+
+/-! ## Two keys of a range clause are one by value (REL-5 condition 5) -/
+
+/-- `xs[i]` selected as the variant `variant`. -/
+def variantAt (i : Term) (variant : String) : Rel :=
+  .cmp .eq (.payload (.index (v "xs") i) variant "to") (l64 0)
+
+/-- Whether a conclusion that reads the payload of `Jump` at `i` is
+impossible under a guard that the value at `j` is `Branch`, the constant
+`first` having the value 0. -/
+def impossibleAt (i j : Term) : Bool :=
+  impossibleConclusion [("first", l64 0)] [.isV (.index (v "xs") j) false "Branch"] (variantAt i "Jump")
+
+#guard impossibleAt (l64 0) (l64 0)
+#guard impossibleAt (v "first") (l64 0)
+#guard impossibleAt (l64 0) (v "first")
+#guard !impossibleAt (v "other") (l64 0)
+#guard !impossibleAt (v "first") (l64 1)
 
 end CertTesting

@@ -3,7 +3,7 @@
 The new checker's one derivation over the state's values: the obligations it judges beside the active checker, the bounds it records at joins, the join choices it probes, and its shortcut.
 
 ### decision new-derivation-runs-beside-the-active-checker
-The new derivation answers the fact sources' records, local invariants and their certificates included, beside the active checker, deciding some under the draft's rules; overlaps run in tests.
+The new derivation answers the fact sources' records, invariants, certificates and separations included, beside the active checker, deciding some under the draft's rules; overlaps run in tests.
 - replaced: judging certificates on the stand-in's facts in the compiler's tests was on main; the architect changed it for the owner, because the stand-in held no range facts, so a named step's instance could not be judged and the comparison would not show the new checker's verdict.
 - replaced: The derivation judging only in the compiler's tests, through a stand-in for the fact sources, was on main; the owner changed it, because the ledger could guard only verdicts the draft's front end gives.
 - rejected: an agent proposed merging the derivation only after its fact sources, then comparing every obligation and writing the verdict ledger's entries case by case; the owner rejected it, because the derivation and the four blocks that wait for it would wait for the fact sources too.
@@ -27,6 +27,15 @@ The new derivation's join takes an arm form from each comparison over fork value
 ### decision join-state-forms-read-only-unconditional-comparisons
 A join takes state forms only from comparisons its fork's facts state under no condition on a join, route or "when G:", in the draft's STATE-4, its Lean model and the new derivation alike.
 - rejected: an agent proposed also using facts under such a condition, each bound recorded under it; the overseer rejected it for the owner, because rule and checker would need a bound with conditions, more of them at each join, and the checking cost would have to be measured again.
+
+### decision each-place-that-held-a-value-keeps-its-relations
+A join keeps a fork value's relations for each place that held it, their other old values replaced by the first place or kept, in the draft's STATE-4, its Lean model and the new derivation alike.
+- replaced: keeping them for the first place that held the value alone was on main; the owner changed it, because `b < n` was refused where `a` and `b` both held `x`, and swapping their declarations refused `a` instead (data: `research/investigations/downstream-gaps/README.md`).
+- rejected: an agent proposed letting any two old values of a relation take any of their places together; the owner rejected it, because the checking work grew 6.17 times per doubling, past the 5 allowed (data: `research/investigations/downstream-gaps/README.md`).
+
+### decision a-checked-result-gets-no-bound-at-a-join
+Where every input passes one checked result, the draft's STATE-4 records no bound of what its `Ok` holds, so a program matches the result in each arm that knows more.
+- rejected: an agent proposed bounding what `Ok` holds by the greatest bound of the inputs; the owner rejected it, because joins would get one more case and more bounds to work out, and a `match` in each arm is accepted by both rule sets.
 
 ### decision joins-bound-the-parts-of-a-value
 A join bounds the first 512 integers and lengths in a value, its fields, `Box` contents and a payload, by constants, values no join made and other parts of it; a plain integer gets no such relation.

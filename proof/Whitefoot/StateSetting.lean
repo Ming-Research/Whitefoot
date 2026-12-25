@@ -88,8 +88,14 @@ structure ReadUse where
 /-- The two REF-4 kinds have the same ordered selection semantics. -/
 abbrev RangeMode := RangeKind
 
-/-- An interval uses the values of its two endpoints at formation. A
-subrange also records the earlier selection it slices. -/
+/-- What a reference's path selects at its end: the place itself, a run of
+elements, or the place `below` what the reference value `parent` refers to:
+a run, and `below` starts with the offset of one of its elements [REF-4], or
+one place a header saved. An
+interval uses the values of its two endpoints at formation. A
+subrange also records the earlier selection it slices. A loop's header knows
+a run, or a place at or below a known one, only as the reference its holder
+has in the iteration (`saved`), with the kind of the run where it is one. -/
 inductive Capture where
   | plain
   | formal (mode : RangeMode)
@@ -97,29 +103,68 @@ inductive Capture where
   | page (index : String)
   | segment (index : String)
   | all
+  | saved (mode : Option RangeMode)
+  | element (parent : String) (below : SPath)
   deriving DecidableEq, Repr
 
 def Capture.positions : Capture → List String
   | .interval _ l h _ => [l, h]
   | .page i | .segment i => [i]
+  | .element _ below => below.subscripts
   | _ => []
 
 def Capture.parent? : Capture → Option String
   | .interval _ _ _ parent => parent
+  | .element parent _ => some parent
   | _ => none
 
 def Capture.operands (c : Capture) : List String := c.positions ++ c.parent?.toList
 
+/-- The kind of the run a capture selects, and none where it selects one
+place. -/
 def Capture.mode? : Capture → Option RangeMode
-  | .plain => none
+  | .plain | .element .. => none
   | .interval mode .. | .formal mode => some mode
   | .page _ | .segment _ | .all => some .contiguous
+  | .saved mode => mode
+
+/-- Whether the place the target's path names leads to `b`: it is the array
+of a run formed there, and covers whatever a saved reference has, as it does
+the array of a run a part or an element is taken of, which may be a saved
+one. -/
+def Capture.leadsTo (known b : Place) : Capture → Bool
+  | .saved _ | .element .. | .interval _ _ _ (some _) => known.covers b
+  | _ => known == b
 
 def Capture.canonical (f : String → String) : Capture → Capture
   | .interval mode lo hi parent => .interval mode (f lo) (f hi) (parent.map f)
   | .page i => .page (f i)
   | .segment i => .segment (f i)
+  | .element parent below => .element (f parent) (below.canonical f)
   | c => c
+
+/-- Whether a capture selects a run of elements, and not one place. -/
+def Capture.isRun (c : Capture) : Bool := c.mode?.isSome
+
+/-- Whether a capture is the reference a holder has in an iteration, which the
+target's path gives only a prefix of. -/
+def Capture.isSaved : Capture → Bool
+  | .saved _ => true
+  | _ => false
+
+/-- The reference value the place of a path with this capture lies below, `ref`
+being the one that has the path: the run an element is taken of, or the
+reference to one place a part extends. -/
+def Capture.source (ref : String) : Capture → String
+  | .element parent _ => parent
+  | _ => ref
+
+/-- The path from what `Capture.source` refers to, with an element's offset
+first where that is a run, to the place a reference names; none for a run
+itself. -/
+def Capture.below : Capture → SPath
+  | .element _ below => below
+  | _ => []
 
 /-- A row projection retains the terminal operation as well as the
 ordinary steps that lead to it. The arguments of a selector name
@@ -155,18 +200,29 @@ def RowRegion.positions (r : RowRegion) : List String :=
 /-- A place a step may change, below a root: the places at or below a path,
 or the one word that stores a measure of the window at the path [WIN-1]. The
 capacity, the length and a ring's start are such words, and a step may change
-one and keep the others and the elements [STATE-3]. -/
+one and keep the others and the elements [STATE-3]. The path starts at the
+root, or, with `above`, at any value at or below that place: the place is then
+known only as a known prefix, an unknown tail and the path [REF-1, STATE-5]. -/
 structure ChangedPlace where
   path : SPath
   word : Option String := none
+  above : Option SPath := none
   deriving DecidableEq, Repr
 
 /-- Whether the place is the whole of its root. -/
-def ChangedPlace.whole (c : ChangedPlace) : Bool := c.path.isEmpty && c.word.isNone
+def ChangedPlace.whole (c : ChangedPlace) : Bool := c.path.isEmpty && c.word.isNone && c.above.isNone
 
 theorem ChangedPlace.eq_of_whole {c : ChangedPlace} (h : c.whole = true) : c = { path := [] } := by
-  obtain ⟨p, w⟩ := c
-  cases p <;> cases w <;> simp_all [ChangedPlace.whole]
+  obtain ⟨p, w, a⟩ := c
+  cases p <;> cases w <;> cases a <;> simp_all [ChangedPlace.whole]
+
+/-- The place `c`, described from a value, below every value at or below `R`.
+All of each such value is all of the place `R`. -/
+def ChangedPlace.belowAny (R : SPath) (c : ChangedPlace) : ChangedPlace :=
+  if c.whole then { path := R } else { c with above := some R }
+
+/-- The path from the root that the place gives: its own, or the known prefix. -/
+def ChangedPlace.known (c : ChangedPlace) : SPath := c.above.getD c.path
 
 /-- The changed place a row's entry names below the place `base` its reference
 names. An entry that selects elements changes every element: a subscript
@@ -202,33 +258,62 @@ def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 the target delivered by a live binding has a capture at this name. -/
 abbrev TargetChoice := String
 
-/-- Range selectors after the ordinary storage path. A cover retains
-its anchor and any finite suffix used to reach a further selection. -/
+/-- The selection of a run, as a step below the place the run lies in. -/
 inductive RangeStep where
-  | range | page | segment | segAll | cover
+  | range | page | segment | segAll
   deriving DecidableEq, Repr
+
+/-- One step of a location's shape: a step of a storage path, whose subscript
+is `"*"`, or the selection of a run. -/
+inductive ShapeStep where
+  | place (s : SStep)
+  | run (s : RangeStep)
+  deriving DecidableEq, Repr
+
+/-- What a loop's header says of where its holder may refer below one root
+[REF-1]: one static shape, or every place at or below a known prefix
+(`cover`). `suffix` is the steps after a cover's unknown tail: a reference
+formed below a holder keeps them, and a header's description of a holder has
+none [REF-1]. `mode` is the kind of run the holder refers to, where it refers
+to one. -/
+structure HeaderLoc where
+  root : String
+  steps : List ShapeStep
+  cover : Bool := false
+  suffix : List ShapeStep := []
+  mode : Option RangeMode := none
+  deriving DecidableEq, Repr
+
+/-- The storage path at the start of a shape: the place itself where the shape
+selects no run, and otherwise the place the first run lies in. -/
+def HeaderLoc.path (l : HeaderLoc) : SPath :=
+  l.steps.takeWhile (fun s => match s with | .place _ => true | .run _ => false) |>.filterMap fun
+    | .place s => some s
+    | .run _ => none
+
+/-- Whether the path alone gives the place. -/
+def HeaderLoc.plain (l : HeaderLoc) : Bool :=
+  !l.cover && l.mode.isNone && l.steps.all fun
+    | .place _ => true
+    | .run _ => false
 
 def choiceReads (choice : Option TargetChoice) := choice.toList
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
 root of the state, the version that root had where the reference was formed,
-whose content the path's steps select their parts in, and the path. -/
+whose content the path's steps select their parts in, and the path. The path
+is the place of a run where the target is one (`capture`), and of a saved
+reference a known prefix of its place. -/
 structure RefTarget where
   cond : Cond
   root : String
   ver : String
   path : SPath
   capture : Capture := .plain
-  /-- For a plain reference below a projected formal, the capture
-  mapping the logical first step to a physical place. -/
+  /-- For a reference to one place below a projected formal, the capture
+  mapping the formal's logical slots to physical places. -/
   projection : Option String := none
   choice : Option TargetChoice := none
-  /-- A header replaces a subrange's parent with an opaque capture.
-  Keep the resolved selector steps leading to it for later headers. -/
-  parentSteps : Option (List RangeStep) := none
-  /-- On a header's source description, L4's cover at this range
-  also admits further slices below it [REF-1]. -/
-  coversSlices : Bool := false
   deriving DecidableEq, Repr
 
 def RefTarget.operands (t : RefTarget) : List String :=
@@ -275,8 +360,8 @@ def RangeSource.operands (s : RangeSource) : List String := s.ref :: s.projectio
 
 /-- A read of the current version at one possible target of a reference.
 `target.ver` is the version its path captured when it was formed. An element
-of a run is found by its offset among the elements the reference captured
-(`source`), and `path` then begins at that offset. -/
+of a run is found by its offset among the elements a reference to the run
+captured (`source`), and `path` then begins at that offset. -/
 structure RefRead where
   target : RefTarget
   version : String
@@ -487,13 +572,15 @@ structure StateSetting extends RelSetting where
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)
-  /-- The operation table row a function is the record of, where it is one
-  [OP-17] (L5). -/
+  /-- The operation table row a function is the record of, where it is one, or
+  the construction it is, with its type arguments, where that gives what its
+  result holds [OP-17, OP-13] (L5). -/
   rowOp : String → Option String := fun _ => none
   /-- What an operation table row gives at its operands, a reference operand
   being the window it names: each such window's content after the row, in
   operand order, and the row's result; none where the cells give none
-  [OP-17] (L5). -/
+  [OP-17] (L5). A construction gives no window, and its result as
+  `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
@@ -511,7 +598,10 @@ structure StateSetting extends RelSetting where
   theorySup : List Rel → Term → Option Int
   /-- The steps to the parts one step below a value of a type, each with the
   type it leads to, in STATE-4's order: a struct's fields or the fields of an
-  enum's variants, as declared, then a `Box`'s content [TYPE-12] (L3). -/
+  enum's variants, as declared, then a `Box`'s content [TYPE-12] (L3). Every
+  field and payload field of the type is among them (`StateLaws.steps_fields`,
+  `StateLaws.steps_payloads`): a header finds by them the parts a write below
+  an unknown tail may change [STATE-5]. -/
   partSteps : Ty → List (SStep × Ty)
   /-- The most such steps below one another in a value of a type of the
   program, with at most one of them into a payload (L3). -/
@@ -567,6 +657,25 @@ below it. -/
 def StateSetting.boundsPart (σ : StateSetting) (ty : σ.Ty) (p : SPath) (m : Option String) : Bool :=
   p.any (fun s => match s with | .index _ => true | _ => false) ||
     (σ.partPlace false ty p m).any fun place => decide (place < σ.partCeiling)
+
+/-- The name `fixedLen` reads a type's `len` under, which no source name
+spells. -/
+def lenProbe : String := "%len"
+
+/-- The `len` every value of a type has, where the type's Measures cell
+states that `len` equals one literal [TYPE-12]. The cell's facts hold of
+every value of the type (`StateLaws.measures`), and this one names no value,
+so the length it fixes does not depend on the value; no value is passed to
+read it. -/
+def fixedLen (σ : StateSetting) (ty : σ.Ty) (base : Term) : Option Term :=
+  (σ.measureFacts ty "len" base (.name lenProbe)).findSome? fun
+    | .cmp .eq (.name y) (.lit bits signed z) => if y == lenProbe then some (.lit bits signed z) else none
+    | _ => none
+
+/-- The `len` of a base of a type [WIN-1]: the literal its type fixes
+(`fixedLen`), and otherwise the base's measure. -/
+def lenTerm (σ : StateSetting) (ty : σ.Ty) (base : Term) : Term :=
+  (fixedLen σ ty base).getD (.measure base "len")
 
 -- spec STATE-3 0aa549764f4f36aa
 /-- The places a call of an operation table row changes, of those its effect

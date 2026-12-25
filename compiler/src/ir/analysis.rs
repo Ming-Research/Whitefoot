@@ -399,6 +399,11 @@ pub enum IrProof {
     Postcondition { record: u32, value: IrValueId },
     /// One other obligation record of the checked function, owed here.
     Obligation { record: u32 },
+    /// One separation judgment of the checked function, answered here: right
+    /// before the call or the write whose places it compares, or, for what a
+    /// call leaves of a window, where what the call ensures holds [EFF-5,
+    /// REF-2, OP-11].
+    Separation { judgment: u32 },
 }
 
 /// The cells of one indexed family a range split keeps private to each leaf
@@ -947,7 +952,8 @@ impl IrAnalysisInstruction {
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
                 | IrProof::SourceProof(_)
-                | IrProof::Obligation { .. },
+                | IrProof::Obligation { .. }
+                | IrProof::Separation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
             Self::Call { call, .. } | Self::ContextStart { call, .. } => {
@@ -994,7 +1000,8 @@ impl IrAnalysisInstruction {
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
                 | IrProof::SourceProof(_)
-                | IrProof::Obligation { .. },
+                | IrProof::Obligation { .. }
+                | IrProof::Separation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
             Self::Call { call, .. } | Self::ContextStart { call, .. } => call

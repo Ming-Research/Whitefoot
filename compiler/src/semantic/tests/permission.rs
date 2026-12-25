@@ -346,7 +346,7 @@ pub(super) fn signatures_of(
 
 #[test]
 fn borrowed_conditional_dispatch_conflicts_with_a_write_to_its_guard() {
-    use super::super::permission::analyze_permission;
+    use super::super::permission::{NoHandles, analyze_permission};
     use crate::semantic::{CheckedExpression, CheckedStatement};
 
     let source = br#"fn write_flag(flag: &Bool) -> result: unit writes(flag) {
@@ -407,6 +407,7 @@ fn main() -> status: std::process::ExitStatus pure {
             let table = analyze_permission(
                 functions,
                 &signatures,
+                &NoHandles,
                 &vec![true; functions.len()],
                 &|_, _| std::collections::BTreeMap::new(),
             );
@@ -575,7 +576,7 @@ fn main() -> status: std::process::ExitStatus pure {
 // with the permission marker on `output`.
 const MARKER: &str = "fn write_marker(output: &u64, source: &[u8], start: u64, end: u64) -> result: Result<u64, std::io::IoError> reads(source), writes(output) {\n  let previous = output^;\n  let length = source^.len;\n  set output^ = previous +wrap start;\n  return Ok<u64, std::io::IoError>(value: end);\n}\n\n";
 
-fn permission_of(source: &[u8]) -> PermissionMetadata {
+pub(super) fn permission_of(source: &[u8]) -> PermissionMetadata {
     permission_of_with_discharged_query(source, &[])
 }
 

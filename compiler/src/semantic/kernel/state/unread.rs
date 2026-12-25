@@ -44,7 +44,7 @@ use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrPlaceId, IrVa
 pub(super) type Names = Option<Rc<HashSet<ValueId>>>;
 
 /// The inputs of a join formed so far, and what they name together.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Inputs {
     values: Vec<ValueId>,
     /// At least as many as the distinct values they name.
@@ -261,7 +261,8 @@ impl State<'_> {
     fn is_open(&self, value: ValueId) -> bool {
         match self.node(value) {
             Node::Construct { .. } | Node::Leaf { .. } => true,
-            Node::Sub { value, .. } => matches!(self.node(*value), Node::Construct { .. }),
+            Node::Sub { value: whole, .. } => matches!(self.node(*whole), Node::Construct { .. }) || self.is_given(value),
+            Node::Opaque(_) => self.is_given(value),
             _ => self.open_joins.contains(&value),
         }
     }
@@ -378,6 +379,10 @@ impl State<'_> {
 
     fn step(&mut self, value: ValueId, steps: &[Step]) -> Result<ValueId, StateFailure> {
         let is_part = steps.iter().all(|step| is_part(*step));
+        if let Some((held, rest)) = self.given_below(value, steps)? {
+            let held = self.name(held)?;
+            return self.stepped(held, &rest);
+        }
         match self.node(value).clone() {
             Node::Construct { .. } => {
                 let part = match self.field(value, steps[0]) {
@@ -761,12 +766,13 @@ const fn is_part(step: Step) -> bool {
     )
 }
 
-/// How many steps of `path`, which has some, name its next part: a slice is
-/// read only with the step after it [REF-4].
+/// How many steps of `path`, which has some, name its next part: a slice, and
+/// a selection of a map's entries, is read only with the step after it
+/// [REF-4, SHARE-2].
 fn next_steps(path: &[Step]) -> usize {
     let ranges = path
         .iter()
-        .take_while(|step| matches!(step, Step::Range { .. }))
+        .take_while(|step| matches!(step, Step::Range { .. } | Step::Entries(_)))
         .count();
     path.len().min(ranges + 1)
 }

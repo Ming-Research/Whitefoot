@@ -111,8 +111,16 @@ private theorem literalFailure {t : Tok} {why : String} (h : literalValue t = .e
   unfold literalValue at h
   (repeat' split at h) <;> cases h <;> decide
 
-/-- The induction follows `withAtom`, `withPlace` and `withSteps` together.
-Only a move consumes. Both sorts of subscript recurse through the offset. -/
+private theorem counting {k : Held → Row P} {l : Held → Row Q} (h : Held) :
+    Through R keep k l (withCount k h) (withCount l h) := by
+  simp only [withCount]
+  split
+  · exact doneAt _
+  · apply outside; decide
+
+/-- The induction follows the mutual walks over atoms, places, steps and runs
+together. Only a move consumes. Subscripts and range steps recurse through
+their offsets. -/
 private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (R : StrandReach) (keep : Bool) (fuel : Nat) :
     (∀ a (k : Held → Row P) (l : Held → Row Q), (keep = true → atomKeepsStore fuel a = true) →
@@ -121,14 +129,95 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
       Through R keep k l (withPlace prm src act scope fuel p k) (withPlace prm src act scope fuel p l)) ∧
     (∀ p ss (k : Place → Row P) (l : Place → Row Q), (keep = true → stepsKeepStore fuel ss = true) →
       Through R keep k l (withSteps prm src act scope fuel p ss k)
-        (withSteps prm src act scope fuel p ss l)) := by
+        (withSteps prm src act scope fuel p ss l)) ∧
+    (∀ r (k : Held → Row P) (l : Held → Row Q), (keep = true → runKeepsStore fuel r = true) →
+      Through R keep k l (withRunOf prm src act scope fuel r k) (withRunOf prm src act scope fuel r l)) ∧
+    (∀ h s ss (k : Place → Row P) (l : Place → Row Q), (keep = true → rangeKeepsStore fuel s ss = true) →
+      Through R keep k l (withRangeStep prm src act scope fuel h s ss k)
+        (withRangeStep prm src act scope fuel h s ss l)) ∧
+    (∀ h ss (k : Place → Row P) (l : Place → Row Q), (keep = true → elementKeepsStore fuel ss = true) →
+      Through R keep k l (withElement prm src act scope fuel h ss k)
+        (withElement prm src act scope fuel h ss l)) := by
   induction fuel with
   | zero =>
-    refine ⟨?_, ?_, ?_⟩ <;> intros <;>
-      simp only [withAtom, withPlace, withSteps] <;> apply outside <;> decide
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
+      simp only [withAtom, withPlace, withSteps, withRunOf, withRangeStep, withElement] <;>
+        apply outside <;> decide
   | succ n ih =>
-    obtain ⟨atom, place, steps⟩ := ih
-    refine ⟨?_, ?_, ?_⟩
+    obtain ⟨atom, place, steps, runOf, range, element⟩ := ih
+    have plain (p : Tree) (k : Held → Row P) (l : Held → Row Q)
+        (ok : keep = true → placeKeepsStore n p = true ∧
+              (match namedLast? p with
+              | some (b, _) =>
+                placeKeepsStore n b &&
+                  (match runBorrow? b with
+                  | some run => runKeepsStore n run
+                  | none =>
+                    match referentHolder? b with
+                    | some holder => placeKeepsStore n holder
+                    | none => true)
+              | none => true) = true) :
+        Through R keep k l
+          (match measured? prm src p with
+          | some (b, .constant m) => withPlace prm src act scope n b fun _ => k (.owned (.int 64 false m))
+          | some (b, .word path) => withPlace prm src act scope n b fun q => .read { q with path := q.path ++ path } k
+          | some (b, .elements) =>
+            match runBorrow? b with
+            | some run => withRunOf prm src act scope n run (withCount k)
+            | none =>
+              match referentHolder? b with
+              | some holder => withPlace prm src act scope n holder fun q => .read q (withCount k)
+              | none => .outside "a length of a place that is no run"
+          | none => withPlace prm src act scope n p fun q => .read q k)
+          (match measured? prm src p with
+          | some (b, .constant m) => withPlace prm src act scope n b fun _ => l (.owned (.int 64 false m))
+          | some (b, .word path) => withPlace prm src act scope n b fun q => .read { q with path := q.path ++ path } l
+          | some (b, .elements) =>
+            match runBorrow? b with
+            | some run => withRunOf prm src act scope n run (withCount l)
+            | none =>
+              match referentHolder? b with
+              | some holder => withPlace prm src act scope n holder fun q => .read q (withCount l)
+              | none => .outside "a length of a place that is no run"
+          | none => withPlace prm src act scope n p fun q => .read q l) := by
+      rcases found : measured? prm src p with _ | ⟨b, cell⟩
+      · exact via (place p _ _ fun h => (ok h).1) fun _ => reading fun v => doneAt v
+      have base (h : keep = true) : placeKeepsStore n b = true ∧
+          (match runBorrow? b with
+          | some run => runKeepsStore n run
+          | none =>
+            match referentHolder? b with
+            | some holder => placeKeepsStore n holder
+            | none => true) = true := by
+        have kept := (ok h).2
+        unfold measured? at found
+        cases last : namedLast? p with
+        | none => rw [last] at found; cases found
+        | some last' =>
+          obtain ⟨b', step⟩ := last'
+          rw [last] at found kept
+          simp only [Option.bind_some, Option.map_eq_some_iff, Prod.mk.injEq] at found
+          obtain ⟨_, _, same, _⟩ := found
+          subst same
+          exact Bool.and_eq_true_iff.mp kept
+      cases cell with
+      | constant m =>
+        exact via (place b (fun _ => k (.owned (.int 64 false m))) (fun _ => l (.owned (.int 64 false m)))
+          fun h => (base h).1) fun _ => doneAt _
+      | word path => exact via (place b _ _ fun h => (base h).1) fun _ => reading fun v => doneAt v
+      | elements =>
+        dsimp only
+        cases run : runBorrow? b with
+        | some r =>
+          exact via (runOf r _ _ fun h => by simpa only [run] using (base h).2) fun h => counting h
+        | none =>
+          dsimp only
+          cases holds : referentHolder? b with
+          | some holder =>
+            exact via (place holder _ _ fun h => by simpa only [run, holds] using (base h).2)
+              fun _ => reading fun h => counting h
+          | none => apply outside; decide
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro a k l safe
       rw [withAtom, withAtom]
       split
@@ -149,17 +238,11 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           intro h
           simpa only [atomKeepsStore, kids, found] using safe h
         | some r =>
-          have parts (h : keep = true) : placeKeepsStore n (r.holder.getD r.base) = true ∧
-              atomKeepsStore n r.lo = true ∧ atomKeepsStore n r.hi = true := by
-            simpa only [atomKeepsStore, kids, found, Bool.and_eq_true] using safe h
-          exact via (place (r.holder.getD r.base) _ _ fun h => (parts h).1) fun _ => runBase fun _ =>
-            via (atom r.lo _ _ fun h => (parts h).2.1) fun _ =>
-              via (atom r.hi _ _ fun h => (parts h).2.2) fun _ => run
-      · refine via (place _ _ _ ?_) (fun _ => reading (fun v => doneAt v))
-        intro h
+          exact runOf r k l fun h => by simpa only [atomKeepsStore, kids, found] using safe h
+      · refine plain _ k l fun h => ?_
         have ok := safe h
         rw [atomKeepsStore] at ok
-        split at ok <;> grind
+        split at ok <;> first | grind | simp_all
       · apply outside; decide
     · intro p k l safe
       rw [withPlace, withPlace]
@@ -200,33 +283,29 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
             cases rest with
             | nil => apply outside; decide
             | cons s' more =>
+              have next (h : keep = true) :
+                  (if hasNode s'.kids "range_tail" then rangeKeepsStore n s' more
+                    else elementKeepsStore n (s' :: more)) = true := by
+                have ok := safe h
+                rw [stepsKeepStore.eq_def] at ok
+                simpa only [kids] using (Bool.and_eq_true_iff.mp ok).2
               dsimp only
               split
-              · rename_i tok a ts sub
-                split
-                · apply outside; decide
-                split
-                · apply outside; decide
-                have offsets (h : keep = true) :
-                    atomKeepsStore n a = true ∧ stepsKeepStore n more = true := by
-                  have ok := safe h
-                  simp only [stepsKeepStore, kids, sub, Bool.and_eq_true] at ok
-                  exact ok.2
-                refine via (atom a _ _ (fun h => (offsets h).1)) ?_
-                intro i
-                split
-                · split
-                  · exact steps _ _ _ _ (fun h => (offsets h).2)
-                  · apply outside; decide
-                · apply outside; decide
-              · apply outside; decide
-        · split
-          · apply outside; decide
-          refine via (atom _ _ _ ?_) ?_
-          · intro h
+              · rename_i ranged
+                exact range _ _ _ _ _ fun h => (ite_eq_left ranged).symm.trans (next h)
+              · rename_i ranged
+                exact element _ _ _ _ fun h => (ite_eq_right ranged).symm.trans (next h)
+        · have next (h : keep = true) := by
             have ok := safe h
             rw [stepsKeepStore.eq_def] at ok
-            have offset := (Bool.and_eq_true_iff.mp ok).2
+            exact (Bool.and_eq_true_iff.mp ok).2
+          split
+          · refine range _ _ _ _ _ fun h => ?_
+            have offset := next h
+            split at offset <;> grind
+          refine via (atom _ _ _ ?_) ?_
+          · intro h
+            have offset := next h
             split at offset <;> grind
           · intro i
             split
@@ -237,6 +316,46 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
                 | (apply outside; decide)
                 | split
             · apply outside; decide
+        · apply outside; decide
+    · intro r k l safe
+      have parts (h : keep = true) : placeKeepsStore n (r.holder.getD r.base) = true ∧
+          atomKeepsStore n r.lo = true ∧ atomKeepsStore n r.hi = true := by
+        simpa only [runKeepsStore, Bool.and_eq_true] using safe h
+      rw [withRunOf, withRunOf]
+      exact via (place (r.holder.getD r.base) _ _ fun h => (parts h).1) fun _ => runBase fun _ =>
+        via (atom r.lo _ _ fun h => (parts h).2.1) fun _ =>
+          via (atom r.hi _ _ fun h => (parts h).2.2) fun _ => run
+    · intro h s ss k l safe
+      rw [withRangeStep, withRangeStep]
+      split
+      · rename_i a b ends
+        have parts (h : keep = true) : atomKeepsStore n a = true ∧ atomKeepsStore n b = true ∧
+            elementKeepsStore n ss = true := by
+          simpa only [rangeKeepsStore, ends, Bool.and_eq_true] using safe h
+        exact via (atom a _ _ fun h => (parts h).1) fun _ => via (atom b _ _ fun h => (parts h).2.1) fun _ =>
+          via run fun formed => element formed ss k l fun h => (parts h).2.2
+      · apply outside; decide
+    · intro h ss k l safe
+      cases ss with
+      | nil => rw [withElement, withElement]; apply outside; decide
+      | cons s rest =>
+        rw [withElement, withElement]
+        split
+        · rename_i tok a ts kids
+          split
+          · apply outside; decide
+          split
+          · apply outside; decide
+          have offsets (h : keep = true) :
+              atomKeepsStore n a = true ∧ stepsKeepStore n rest = true := by
+            simpa only [elementKeepsStore, kids, Bool.and_eq_true] using safe h
+          refine via (atom a _ _ (fun h => (offsets h).1)) ?_
+          intro i
+          split
+          · split
+            · exact steps _ _ _ _ (fun h => (offsets h).2)
+            · apply outside; decide
+          · apply outside; decide
         · apply outside; decide
 
 /-- A single referent step has precisely two reads, with no intervening
@@ -268,11 +387,25 @@ private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope :
         rfl
       cases n <;> simp only [withAtom, kids, whole, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
+    have unmeasured : measured? prm src (.node name [.node "pbase" [.leaf x], suffix]) = none := by
+      cases suffix with
+      | leaf => cases step
+      | node p ks =>
+        cases (show ks = [.leaf tok] from step)
+        rfl
     have plain : withAtom prm src act scope (n + 1) b k =
         withPlace prm src act scope n (.node name [.node "pbase" [.leaf x], suffix])
           (fun p => .read p k) := by
       rw [withAtom, kids]
-      split <;> first | rfl | grind
+      split
+      · grind
+      · grind
+      · grind
+      · rename_i p same
+        simp only [List.cons.injEq, and_true] at same
+        subst same
+        rw [unmeasured]
+      · grind
     rw [plain]
     cases n with
     | zero => rw [withPlace, execRow]; left; apply other; decide
@@ -448,7 +581,11 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) 
   have call : callOf prm src e = none := by simp only [callOf, kids]
   have object : objectOf prm src e = none := by simp only [objectOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
-  simp only [sourceRowWith, ordinary, hf, hi, moves]
+  have stage : listStage? prm src pi.stmt pt.phase = none := by
+    unfold listStage?
+    rw [kind]
+    rfl
+  simp only [sourceRowWith, ordinary, hf, hi, stage, moves]
   simp only [stmtRow, phase, kind, update, he, call, object, beq_self_eq_true, ↓reduceIte]
   rfl
 
@@ -520,7 +657,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   rw [same keep, noCopies] at ref got
   have held : rootHeld m.store f.act (referentName r) = some (.owned vb) := by
     simp only [Place.redirectBy, List.find?_nil] at ref got
-    simp [rootHeld, rootHeldBy, placesAt, referentBinding_referentName, ref, got]
+    simp [rootHeld, referentBinding_referentName, ref, got]
   rcases outcome with ⟨why, fail, eq⟩ | ⟨v, es, _, eq⟩
   · rw [eq, Reports] at report
     rw [spelling, route, report] at fail

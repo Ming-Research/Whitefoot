@@ -229,8 +229,7 @@ def withValue (m : M) (y x : Held) : M :=
 
 /-! ## What the proofs of the exchange rest on
 
-`theorems.txt` does not list these theorems, since no statement of part L12
-names them. Each rests on the three axioms of Lean's logic alone. -/
+No statement of part L12 names these theorems. Each rests on the three axioms of Lean's logic alone. -/
 
 /-- info: 'Kernel.StrandOrigins.originsApart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
@@ -247,10 +246,6 @@ names them. Each rests on the three axioms of Lean's logic alone. -/
 /-- info: 'Kernel.StepSquare.commute' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms Kernel.StepSquare.commute
-
-/-- info: 'Kernel.FrameSample.repeats_call' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Kernel.FrameSample.repeats_call
 
 /-- info: 'Kernel.FrameSample.repeats_share' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in

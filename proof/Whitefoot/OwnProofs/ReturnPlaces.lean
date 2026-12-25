@@ -511,7 +511,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_vacant reach run old running hfr res S hss
     · have same := joining_states reach hend hs hcomp hexh hp hmode hjoin hss
-      obtain ⟨st', strands, id, _, _, _, frames⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨st', strands, id, _, _, _, frames, _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       have own := mine fun _ _ o _ => same o
       rw [hfr] at own
       exact still strands id (fun _ _ o _ => same o)
@@ -529,7 +529,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
 
 /-- At every machine of an agreed run the places in a state that frames write
 on their return are quiet and apart from those of the frames above. -/
-theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) : AllVacant m := by
+theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m := by
   induction run with
   | start _ _ =>
     intro y hy
@@ -541,7 +541,7 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
     · obtain rfl := Option.some.inj last
       rfl
   | @step m m' src run step _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → AllVacant x → AllVacant y := by
       intro x y hs ht all z hz
       rw [hs] at hz
@@ -559,11 +559,11 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact carry (x := u) rfl rfl (step_vacant here run old hu)
+      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu)
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht old
+      exact carry hs ht (old here)
 
 /-- After the row of a return the places of the frame in a state hold nothing
 the return's write would lose. -/

@@ -19,6 +19,8 @@ only event that writes it whole is the begin of its statement.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace BinderSet
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
@@ -159,8 +161,8 @@ theorem accessesMatch_mem {tc : TypeCells Ty} {val : Valuation} {entry : Store} 
         exact ⟨sa, List.mem_cons_of_mem _ hsa, now, hm⟩
 
 theorem mem_nodeAccessesFrom (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (k : Nat) (st : AState Ty)
-    (sa : SAccess Ty), sa ∈ nodeAccessesFrom c k st evs →
-    ∃ e ∈ evs, ∃ k' st', sa ∈ evAccesses c st' k' e
+    (sa : SAccess Ty), sa ∈ nodeAccessesFrom kw c k st evs →
+    ∃ e ∈ evs, ∃ k' st', sa ∈ evAccesses kw c st' k' e
   | [], k, st, sa, h => by simp [nodeAccessesFrom] at h
   | e :: es, k, st, sa, h => by
     simp only [nodeAccessesFrom, List.mem_append] at h
@@ -171,7 +173,7 @@ theorem mem_nodeAccessesFrom (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (k : Nat) (
 
 /-- Every static access of a self transfer names whole bindings. -/
 theorem transfer_place (c : Ctx Ty) (st : AState Ty) (k fn n : Nat) :
-    ∀ sa ∈ evAccesses c st k (Ev.transfer fn n), sa.place = none := by
+    ∀ sa ∈ evAccesses kw c st k (Ev.transfer fn n), sa.place = none := by
   intro sa hsa
   simp only [evAccesses, List.mem_flatMap, List.mem_range] at hsa
   obtain ⟨i, _, hsa⟩ := hsa

@@ -76,6 +76,17 @@
 //! statement, which is the fail-closed reading of a sentence the rule no
 //! longer carries.
 //!
+//! # Shared handles
+//!
+//! Releasing or closing a handle of a shared object ends it, and the last
+//! handle to end decides which context's close receives the object's state
+//! [SHARE-1]. Another context can see that order, and a release contributes
+//! no path [STOR-8], so no comparison of paths would keep it. A statement
+//! that writes or consumes a place outside the storage it creates whose type
+//! is or holds a `Shared` or `SharedRead` handle therefore has no permission
+//! [PAR-1]. The condition reads the place's type alone: whether that write
+//! ends a handle is not asked.
+//!
 //! # Proof statements
 //!
 //! Every source proof statement has already been checked against its
@@ -298,6 +309,9 @@ pub(crate) enum Denial {
     WaitingCall { side: PairSide, call: NodePath },
     /// A call can observe or decide an independently ordered cell [SHARE-3].
     DecisionCell { side: PairSide, call: NodePath },
+    /// A statement writes or consumes an outside place whose type holds a
+    /// shared handle, so it may end one [PAR-1, SHARE-1].
+    SharedHandle { side: PairSide, write: HandleWrite },
     /// A proof the second statement needs rests on a fact the first
     /// establishes, which holds only once the first has completed [PAR-1].
     RestsOnFirst {
@@ -345,7 +359,7 @@ impl Denial {
             | Self::UnresolvedFootprint { .. }
             | Self::UnclassifiedForm { .. } => 1,
             Self::SkippingExit { .. } => 2,
-            Self::WaitingCall { .. } | Self::DecisionCell { .. } => 3,
+            Self::WaitingCall { .. } | Self::DecisionCell { .. } | Self::SharedHandle { .. } => 3,
             Self::RestsOnFirst { .. }
             | Self::SeparationRestsOnIteration { .. }
             | Self::SeparationRestsOnMember { .. }
@@ -506,6 +520,10 @@ pub(crate) struct FunctionPermissions {
     /// The [PAR-2] verdict of every counted loop of this function, in source
     /// order.
     pub(crate) loops: Vec<LoopPermission>,
+    /// The verdicts that `pairs` leaves out, by the pair's first statement,
+    /// where a test records permissions.
+    #[cfg(test)]
+    pub(crate) unreported: Vec<(NodePath, PermissionVerdict)>,
 }
 
 /// The whole-program permission table, dense by [`FunctionId`].
@@ -530,16 +548,37 @@ impl PermissionMetadata {
     }
 }
 
+/// What the permission asks of the program's types [PAR-1].
+pub(crate) trait SharedHandles {
+    /// The part of a value that is a `Shared` or `SharedRead` handle, by its
+    /// path from the type's name, for the value at `path` below storage of
+    /// type `root`; `None` where the value holds none. A type or a step that
+    /// is not known is answered for the last type that is, whose value the
+    /// place lies in.
+    fn handle_at(&self, root: CheckedType, path: &[PlaceStep]) -> Option<String>;
+}
+
+/// Answers that no type holds a handle, for a caller that plans questions or
+/// reads footprints and takes no verdict.
+pub(crate) struct NoHandles;
+
+impl SharedHandles for NoHandles {
+    fn handle_at(&self, _root: CheckedType, _path: &[PlaceStep]) -> Option<String> {
+        None
+    }
+}
+
 /// Runs P over every concrete function of one checked program. `ask` judges a
 /// function's certificates again with facts withheld; it can only take
 /// permission away.
 pub(crate) fn analyze_permission(
     functions: &[CheckedFunction],
     signatures: &[PermissionSignature],
+    handles: &dyn SharedHandles,
     selected: &[bool],
     ask: AskCertificates<'_>,
 ) -> PermissionMetadata {
-    let program = Program::new(functions, signatures);
+    let program = Program::new(functions, signatures, handles);
     PermissionMetadata {
         functions: functions
             .iter()
@@ -563,7 +602,7 @@ pub(crate) fn plan_permission_separations(
     function: &CheckedFunction,
     signatures: &[PermissionSignature],
 ) -> Vec<PermissionSeparationQuery> {
-    let program = Program::new(&[], signatures);
+    let program = Program::new(&[], signatures, &NoHandles);
     program.plan_function_separations(function)
 }
 
@@ -571,6 +610,7 @@ pub(super) struct Program<'check> {
     pub(super) indexed_summaries: super::loop_permission::IndexedSummaries<'check>,
     functions: &'check [CheckedFunction],
     signatures: &'check [PermissionSignature],
+    handles: &'check dyn SharedHandles,
 }
 
 /// One call occurrence, reduced to what the [EFF-5] substitution reads.
@@ -722,10 +762,12 @@ impl<'check> Program<'check> {
     pub(super) fn new(
         functions: &'check [CheckedFunction],
         signatures: &'check [PermissionSignature],
+        handles: &'check dyn SharedHandles,
     ) -> Self {
         Self {
             functions,
             signatures,
+            handles,
             indexed_summaries: super::loop_permission::IndexedSummaries::new(functions),
         }
     }
@@ -866,6 +908,8 @@ impl<'check> Program<'check> {
             runs: Vec::new(),
             storage_pairs: Vec::new(),
             loops: Vec::new(),
+            #[cfg(test)]
+            unreported: Vec::new(),
         };
         // [PAR-1] the planned pair range separations the analysis proved,
         // each with what its proof rests on.
@@ -994,6 +1038,13 @@ impl<'check> Program<'check> {
             let [first, second] = window else {
                 continue;
             };
+            #[cfg(test)]
+            if super::kernel::permission::recording::active()
+                && !matches!((&first.site, &second.site), (Some(one), Some(two)) if one.call.is_some() || two.call.is_some())
+            {
+                let verdict = self.judge(&reliance, index, first, second, proved, layers);
+                permissions.unreported.push((block[index].statement_path().clone(), verdict));
+            }
             // The ledger reports adjacencies a writer can act on. A pair of
             // two statements neither of which holds a call has no hand-out to
             // gain and would bury the lines that do, so it is judged for the
@@ -1124,6 +1175,12 @@ impl<'check> Program<'check> {
                             call: call.clone(),
                         });
                     }
+                    if let Some(write) = footprint.handles.first() {
+                        return PermissionVerdict::Denied(Denial::SharedHandle {
+                            side,
+                            write: write.clone(),
+                        });
+                    }
                     if let Some(argument) = &footprint.unresolved {
                         return PermissionVerdict::Denied(Denial::UnresolvedFootprint {
                             side,
@@ -1247,7 +1304,7 @@ impl<'check> Program<'check> {
                 flush(&mut run);
                 continue;
             };
-            if footprint.unresolved.is_some() {
+            if footprint.unresolved.is_some() || !footprint.handles.is_empty() {
                 flush(&mut run);
                 continue;
             }
@@ -1370,7 +1427,7 @@ impl<'check> Program<'check> {
                 storage_effects = effects;
                 let footprint = footprint.map(|mut footprint| {
                     let target_start = footprint.writes.len();
-                    set_target_place(places, target, node_path, &mut footprint);
+                    self.set_target(places, target, node_path, &mut footprint);
                     if *releases_displaced_storage {
                         // Replacing an owner releases its old storage even
                         // when the RHS contains no call. Keep that storage
@@ -1430,6 +1487,20 @@ impl<'check> Program<'check> {
                 let (footprint, effects) =
                     self.match_effects(places, value, call, arms.iter().flat_map(|arm| &arm.body));
                 storage_effects = effects;
+                // What an arm binds is storage this statement creates.
+                let footprint = footprint.map(|mut footprint| {
+                    if !footprint.handles.is_empty() {
+                        let mut own = Vec::new();
+                        super::loop_permission::collect_introduced(
+                            std::slice::from_ref(statement),
+                            &mut own,
+                        );
+                        footprint.handles.retain(|write| {
+                            !matches!(write.place.root, PlaceRoot::Binding(root) if own.contains(&root))
+                        });
+                    }
+                    footprint
+                });
                 (
                     Some(call),
                     None,
@@ -1776,9 +1847,98 @@ impl<'check> Program<'check> {
             self.call_footprint(places, &projection, &mut footprint);
             return footprint;
         }
-        collect_consumed_places(places, value, node, &mut footprint);
+        self.consumed(places, value, node, &mut footprint);
         collect_operand_reads(places, value, node, &mut footprint);
         footprint
+    }
+
+    /// The places one expression consumes [`collect_consumed_places`], with
+    /// each that holds a shared handle.
+    pub(super) fn consumed(
+        &self,
+        places: &PlaceMap,
+        expression: &CheckedExpression,
+        node: &NodePath,
+        footprint: &mut Footprint,
+    ) {
+        collect_consumed_places(places, expression, node, footprint);
+        let mut pending = vec![expression];
+        while let Some(expression) = pending.pop() {
+            self.consumed_handle(places, expression, node, footprint);
+            pending.extend(expression_children(expression));
+        }
+    }
+
+    /// The place one `set` writes [`set_target_place`], with its shared
+    /// handle where it holds one. A reference variable that is rebound stores
+    /// a path and no value of its referent's type [REF-1], and a `set` that
+    /// declares its binding creates the storage it writes.
+    pub(super) fn set_target(
+        &self,
+        places: &PlaceMap,
+        target: &CheckedSetTarget,
+        node: &NodePath,
+        footprint: &mut Footprint,
+    ) {
+        let first = footprint.writes.len();
+        set_target_place(places, target, node, footprint);
+        if matches!(target, CheckedSetTarget::Place(target)
+            if target.fields.is_empty() && (target.declares || places.is_reference(target.binding)))
+        {
+            return;
+        }
+        for index in first..footprint.writes.len() {
+            let place = footprint.writes[index].place.clone();
+            self.handle_write(places, place, node, footprint);
+        }
+    }
+
+    /// The shared handle of the owner `expression` consumes, where it
+    /// consumes one. A move out of a field consumes the whole owner and
+    /// releases what it leaves [WIN-3], so the owner is asked about and not
+    /// the part moved.
+    fn consumed_handle(
+        &self,
+        places: &PlaceMap,
+        expression: &CheckedExpression,
+        node: &NodePath,
+        footprint: &mut Footprint,
+    ) {
+        if !consumes_root(expression) {
+            return;
+        }
+        let Some(binding) = named_binding(expression) else {
+            return;
+        };
+        for place in places.resolve(PlaceRoot::Binding(binding), &[]) {
+            self.handle_write(places, place, node, footprint);
+        }
+    }
+
+    /// Records a write or consumption of `place` where its type is or holds
+    /// a shared handle [PAR-1].
+    fn handle_write(
+        &self,
+        places: &PlaceMap,
+        place: ResolvedPlace,
+        node: &NodePath,
+        footprint: &mut Footprint,
+    ) {
+        // Nothing writes a named const [CONST-2].
+        let PlaceRoot::Binding(root) = place.root else {
+            return;
+        };
+        let part = match places.summary(root).and_then(|summary| summary.ty) {
+            Some(ty) => self.handles.handle_at(ty, &place.path),
+            None => Some("a value of unknown type".to_owned()),
+        };
+        if let Some(part) = part {
+            footprint.handles.push(HandleWrite {
+                place,
+                argument: node.clone(),
+                part,
+            });
+        }
     }
 
     /// The written and read footprints of one call, by [EFF-5] substitution
@@ -1821,6 +1981,7 @@ impl<'check> Program<'check> {
             if !consumes_root(argument) {
                 continue;
             }
+            self.consumed_handle(places, argument, node, footprint);
             match argument_places(places, argument) {
                 Some(places) => footprint
                     .writes
@@ -1862,6 +2023,7 @@ impl<'check> Program<'check> {
                         argument: node.clone(),
                     };
                     if written {
+                        self.handle_write(places, access.place.clone(), node, footprint);
                         footprint.writes.push(access);
                     } else {
                         footprint.reads.push(access);
@@ -1965,6 +2127,17 @@ fn substituted_steps(path: &CheckedStatePath) -> Vec<PlaceStep> {
         .collect()
 }
 
+/// A write or consumption of a place whose type is or holds a shared handle
+/// [PAR-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct HandleWrite {
+    pub(crate) place: ResolvedPlace,
+    /// The actual or statement node the write is cited at.
+    pub(crate) argument: NodePath,
+    /// The part that is the handle, by its path from the type's name.
+    pub(crate) part: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct Footprint {
     pub(super) writes: Vec<Access>,
@@ -1980,6 +2153,9 @@ pub(super) struct Footprint {
     /// Independently ordered effects also close consumers that only inspect
     /// unresolved footprints; this witness gives the precise denial reason.
     pub(super) decision_cell: Option<NodePath>,
+    /// The writes and consumptions of places that hold a shared handle. Any
+    /// of one the statement does not create denies [PAR-1].
+    pub(super) handles: Vec<HandleWrite>,
 }
 
 impl Footprint {
@@ -1988,6 +2164,7 @@ impl Footprint {
         if let Some(call) = &other.decision_cell {
             self.decision_cell.get_or_insert_with(|| call.clone());
         }
+        self.handles.extend(other.handles.iter().cloned());
         self.writes.extend(other.writes.iter().cloned());
         self.reads.extend(other.reads.iter().cloned());
         self.operand_reads
@@ -2656,8 +2833,9 @@ fn push_reference_reads(
 /// This is the storage the *caller* touches while building an actual: a value
 /// read out of a binding, a field, a `^` [TYPE-7], a subscript. Forming a
 /// reference names a path and reads no content beyond its own index and
-/// endpoint atoms [REF-1, REF-4], except that forming a Paged page also reads
-/// its length word. Other formation contributes nothing here — the
+/// endpoint atoms [REF-1], except for the length that selecting a Paged page
+/// or forming a reference to a segment or to `all` reads [REF-4]. Other
+/// formation contributes nothing here — the
 /// callee's declared row already covers whatever it reaches through that
 /// reference. Naming a local reference variable, to pass it, read through
 /// it or form a range from it, reads that variable's own binding as well,
@@ -2706,10 +2884,15 @@ pub(super) fn collect_operand_reads(
         // index and endpoint atoms, which are this expression's own children
         // and are walked below [REF-1, REF-4].
         CheckedExpression::BorrowAddressed { .. } => {}
-        CheckedExpression::BorrowSegment { root, segment, .. } => {
-            if matches!(segment, super::CheckedSegmentSelect::Page(_)) {
+        CheckedExpression::BorrowSegment {
+            root,
+            segment,
+            forms_reference,
+            ..
+        } => {
+            if let Some(length) = segment.length_read(*forms_reference) {
                 let (root, mut path) = root.place();
-                path.push(PlaceStep::Measure(CheckedMeasure::Length));
+                path.extend(length);
                 read(footprint, places.resolve(root, &path));
             }
         }

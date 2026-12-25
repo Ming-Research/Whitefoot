@@ -27,9 +27,9 @@ use std::collections::HashMap;
 use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
-use super::rows::{MeasureAfter, StorageRow, Term};
+use super::rows::{GivenResult, MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
-use super::types::Named;
+use super::types::{Named, Types};
 use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
@@ -133,6 +133,7 @@ impl State<'_> {
     fn class_of(&mut self, value: IrValueId) -> Result<ValueId, StateFailure> {
         let form = self.form;
         match self.graph.defs.get(value.index()).copied().flatten() {
+            None if self.is_content(value) => self.leaf(value, Vec::new()),
             None => Err(StateFailure(format!("value {} has no definition", value.0))),
             Some(Def::Parameter { block, slot }) => {
                 let role = form.blocks[block]
@@ -295,8 +296,60 @@ impl State<'_> {
         };
         Ok(match handed {
             Some(handed) => handed,
-            None => self.values.intern(Node::Opaque(value)),
+            None => self.own_result(call, value)?,
         })
+    }
+
+    /// A new value for a call's result, with the argument it holds where the
+    /// callee is a construction given one [STATE-3, OP-13].
+    fn own_result(&mut self, call: &IrAnalysisCall, value: IrValueId) -> Result<ValueId, StateFailure> {
+        let result = self.values.intern(Node::Opaque(value));
+        if call.formal_effects.is_none()
+            && let Some(given) = self.callees.get(call.callee.0 as usize).and_then(|callee| callee.given_result)
+            && let Some(position) = given.argument()
+        {
+            let argument = call
+                .arguments
+                .get(position)
+                .ok_or_else(|| StateFailure(format!("callee {} lacks argument {position}", call.callee.0)))?;
+            let held = self.class(argument.value)?;
+            self.given.insert(result, (given, held));
+        }
+        Ok(result)
+    }
+
+    /// Where `path` below `value` leads into what a construction was given:
+    /// that argument's value and the path below it.
+    pub(super) fn given_below(&mut self, value: ValueId, path: &[Step]) -> Result<Option<(ValueId, Path)>, StateFailure> {
+        let (result, above) = match self.values.node(value) {
+            Node::Sub { value, path } => (*value, path.as_slice()),
+            _ => (value, [].as_slice()),
+        };
+        let Some((given, held)) = self.given.get(&result).copied() else {
+            return Ok(None);
+        };
+        let full = [above, path].concat();
+        let full = self.element_path(&full)?;
+        Ok(given.below(&full).map(|rest| (held, rest.to_vec())))
+    }
+
+    /// The content of the box or the frozen object `value`, a construction's
+    /// result.
+    pub(crate) fn given_content(&self, value: ValueId) -> Option<ValueId> {
+        match self.given.get(&value) {
+            Some((GivenResult::Content, held)) => Some(*held),
+            _ => None,
+        }
+    }
+
+    /// Whether `value` is a construction's result that holds an argument, or
+    /// a part of one's own.
+    pub(super) fn is_given(&self, value: ValueId) -> bool {
+        let result = match self.values.node(value) {
+            Node::Sub { value, .. } => *value,
+            _ => value,
+        };
+        self.given.contains_key(&result)
     }
 
     /// The element a taking storage row hands over: the last filled one, the
@@ -455,7 +508,8 @@ impl State<'_> {
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
         let previous = self.graph.previous.get(&content).copied();
         match self.graph.defs.get(content.index()).copied().flatten() {
-            None => Err(StateFailure(format!("content {} has no definition", content.0))),
+            // One an overlapped member begins with (`Graph::resume`).
+            None => Ok(Looked::Value(self.fresh(content, path)?)),
             Some(Def::Parameter { block, slot }) => {
                 if self.graph.is_header(block) {
                     self.header(content, block, slot, root, path)
@@ -726,6 +780,16 @@ impl State<'_> {
                 continue;
             }
             let below = match meet {
+                // A page count changes with the length's word and is not the
+                // length written there [TYPE-12]: the row gives it no value.
+                Meet::Equal
+                    if matches!(
+                        (read.last(), place.last()),
+                        (Some(Step::Measure(read)), Some(Step::Measure(written))) if read != written
+                    ) =>
+                {
+                    None
+                }
                 Meet::Equal => Some(read.len()),
                 Meet::Below(position) => Some(position),
                 Meet::Prefix | Meet::Stop => None,
@@ -1665,7 +1729,8 @@ impl State<'_> {
     ///
     /// `start` is what the path's root names. The path is walked down it as
     /// it is converted, so that a subscript of a shared map becomes a
-    /// [`Step::Key`] and every other subscript an integer [`Step::Index`].
+    /// [`Step::Key`] or a [`Step::Entries`] and every other subscript an
+    /// integer [`Step::Index`].
     pub(super) fn convert(
         &mut self,
         start: Option<Named>,
@@ -1709,7 +1774,7 @@ impl State<'_> {
                         Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
                         Offset::Value(offset) => self.values.named(offset),
                     };
-                    Step::Key(value)
+                    Types::map_step(value, named)
                 } else {
                     Step::Index(value)
                 }
@@ -1819,6 +1884,9 @@ impl State<'_> {
             && let Some(tag) = self.fixed_tag(&node)
         {
             return Ok(self.values.intern(Node::Constant(i128::from(tag))));
+        }
+        if let Some((held, rest)) = self.given_below(value, &path)? {
+            return self.sub(held, rest);
         }
         let joined = |base: &Path| {
             let mut full = base.clone();

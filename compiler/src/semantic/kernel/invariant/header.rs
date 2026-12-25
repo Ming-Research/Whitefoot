@@ -15,7 +15,7 @@
 //! In an iteration judged alone [PAR-1] the loop's own invariants are no
 //! facts of its body, and each the walk is told of is one again on the edge
 //! that ends the loop, which every iteration has then completed. One of a
-//! loop inside it is a fact only where it and its bounds are derived there as
+//! loop inside a member judged alone is a fact only where it and its bounds are derived there as
 //! well at each input: the walk lists each it added and did not derive at a
 //! next-header input, and is made again without them.
 //!
@@ -66,7 +66,7 @@ pub(crate) struct Batch<'c> {
     members: Vec<Member<'c>>,
     inputs: Vec<EdgeId>,
     binder: Option<BindingId>,
-    /// Whether the loop is inside an iteration judged alone.
+    /// Whether the loop is inside a member judged alone.
     alone: bool,
 }
 
@@ -290,6 +290,7 @@ fn judge_input(
             clause: Some(member.contract.spelling.clone()),
             relation: Some(member.site.clone()),
             drafts: Vec::new(),
+            stated: None,
         };
         let Some(record) = member.record else {
             let outcome = walk.draft(state, derivation, point, DraftKind::RangeHeaderInvariant, formed)?;
@@ -307,7 +308,7 @@ fn judge_input(
 
 /// [STATE-5] the base batch of the header `header`, judged on each input
 /// that enters the loop; once every member is derived there, each is a
-/// fact of the header's values. Inside an iteration judged alone each member
+/// fact of the header's values. Inside a member judged alone each of the batch
 /// derived there is one by itself, and the others are left out.
 pub(crate) fn base(
     walk: &mut Walk<'_>,
@@ -317,7 +318,7 @@ pub(crate) fn base(
     plan: &LoopInputs,
 ) -> Result<(), StateFailure> {
     let context = walk.context;
-    let alone = context.judged_alone(state, header);
+    let alone = context.judged_alone(state, Point { block: header, index: 0 });
     if let Some(judged) = context.alone.as_ref().filter(|judged| judged.headers.contains(&header)) {
         return after(walk, state, header, plan.id, &judged.kept_after);
     }
