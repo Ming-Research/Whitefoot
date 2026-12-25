@@ -210,6 +210,15 @@ def Act.interval? {σ : StateSetting} : Act σ → Option (String × String × O
   | .slice _ _ ref _ lo hi _ _ => some (lo, hi, some ref)
   | _ => none
 
+/-- A place an act uses goes first through a subscript of a run, whose offset
+is past the run's elements [OP-4]; `names` are the names the base and the
+offset are read by. -/
+def PastRun (σ : StateSetting) (st : State σ) (v : SValuation) (act : Act σ) (names : List String) : Prop :=
+  let memo := evalAll σ v st
+  ∃ p i rest es z, act.place? = some p ∧ p.path = .index i :: rest ∧ names = p.namesTo 1 ∧
+    runElements st memo p.base = some es ∧
+    contentIn memo (st.canon i) = some (.owned (.int 64 false z)) ∧ (es.length : Int) ≤ z
+
 /-- An act that no store admits under a valuation, for a reason part L5's
 judgments of operations, subscripts and runs exclude: a row with no result at
 its operands' values [OP-17]; a subscript of a run past its elements [OP-4];
@@ -220,11 +229,18 @@ def SiteUndefined (σ : StateSetting) (st : State σ) (v : SValuation) (act : Ac
   let offset := fun (x : String) (z : Int) => contentIn memo (st.canon x) = some (.owned (.int 64 false z))
   (∃ name r args ty ws, act = .row name r args ty ∧
     args.map (fun x => contentIn memo (st.canon x)) = ws.map (fun w => some (.owned w)) ∧ σ.apply r ws = none) ∨
-  (∃ p i rest es z, act.place? = some p ∧ p.path = .index i :: rest ∧ runElements st memo p.base = some es ∧
-    offset i z ∧ (es.length : Int) ≤ z) ∨
+  (∃ names, PastRun σ st v act names) ∨
   ∃ lo hi parent l h,
     act.interval? = some (lo, hi, parent) ∧ offset lo l ∧ offset hi h ∧
       (h < l ∨ ∃ ref es, parent = some ref ∧ runElements st memo (.through ref) = some es ∧ (es.length : Int) < h)
+
+/-- An act that a row comes to after the acts `rest` is undefined in the state
+before them: at once, or at the subscript of a run whose base and offset none
+of `rest` gives. That subscript's bound is judged there (`judgeSubscripts`),
+and a row that stops at it has evaluated nothing of `rest`. -/
+def UndefinedBefore (σ : StateSetting) (st : State σ) (v : SValuation) (rest : List (Act σ)) (act : Act σ) : Prop :=
+  (rest = [] ∧ SiteUndefined σ st v act) ∨
+    ∃ names, PastRun σ st v act names ∧ ∀ b ∈ rest, ∀ n ∈ names, b.gives n = false
 
 /-! ## What the pieces take -/
 
@@ -383,15 +399,17 @@ def EndsAt (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId) (
       ∀ st, R.stateAt src x.point = some st → ∀ v, to_ v → CoversUnder (R.setting src) st last v →
         contentIn (evalAll (R.setting src) v st) (st.canon x.value) = some (.owned (packResults rs))
 
-/-- A run up to an act that is undefined: the acts before it are taken, and
-under every valuation the run then admits no store admits it. -/
+/-- A run up to a site that is undefined: the acts before it are taken, and
+under every valuation the run then admits no store admits the act there
+(`UndefinedBefore`). -/
 def SiteReached (src : SourceProgram) : Prop :=
-  ∃ (p : SPt) (st : State (R.setting src)) (acts pre post : List (Act (R.setting src))) (act : Act (R.setting src))
-    (a a' : ArrivalAt (R.setting src)) (prior out : SValuation → Prop),
+  ∃ (p : SPt) (st : State (R.setting src)) (acts pre rest post : List (Act (R.setting src)))
+    (act : Act (R.setting src)) (a a' : ArrivalAt (R.setting src)) (prior out : SValuation → Prop),
     (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧ R.stateAt src p = some st ∧
-      R.Run src p a prior ∧ acts = pre ++ act :: post ∧ ActsTaken (R.setting src) st pre a a' prior out ∧
+      R.Run src p a prior ∧ acts = pre ++ rest ++ act :: post ∧
+      ActsTaken (R.setting src) st pre a a' prior out ∧
       ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a' v →
-        SiteUndefined (R.setting src) (st.applyAll pre) v act
+        UndefinedBefore (R.setting src) (st.applyAll pre) v rest act
 
 end Reader
 
@@ -567,9 +585,7 @@ structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine S
 
 /-- A row takes the acts of its edge, where other sources keep what a state
 reads and give an atomic statement's state a place of its own. The state at
-each point covers the arrivals there, so what acceptance derived in it holds:
-a run's subscript that stops does so after others the row has not reached,
-whose bounds only that state gives. -/
+each point covers the arrivals there, so what acceptance derived in it holds. -/
 def RowTakesActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → EveryDescribed RowsTake
 
