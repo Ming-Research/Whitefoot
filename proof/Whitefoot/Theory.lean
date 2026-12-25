@@ -202,7 +202,7 @@ def underRead (v : Nat) (p : List Step) (r : Read) : Option (List Step × List A
     some (r.path.drop p.length, stepDiffs (r.path.take p.length) p)
   else none
 
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 /-- The links an unchanged atom makes [MSR-3]: the read of `v` along `p` and
 the read of `v'` along `p'` are equal as whole values, so a read below the
 one and a read below the other along the same rest of the path are one
@@ -371,7 +371,7 @@ read at every solution. -/
 def sameRead (sol : Sol) (v : Nat) (p : List Step) (w : Nat) (q : List Step) : Bool :=
   v == w && stepsShape p q && (stepDiffs p q).all (fun d => sol.apply d == 0)
 
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 /-- Whether an unchanged atom is negated where its two reads are one read,
 or where the atom over the same two reads, in either order, is a literal. -/
 def sameClash (sol : Sol) (ls : List Lit) : Bool :=

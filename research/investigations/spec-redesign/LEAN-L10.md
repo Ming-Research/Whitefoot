@@ -182,7 +182,9 @@ REL-3's type sites; the lookup reads none of them.
   do not, nor do `x + y <= z` and `y + x <= z`. L9's `Der.ofCmp` writes a
   comparison as an affine expression whose terms are merged and sorted, under
   which each of these pairs is one comparison, so this test accepts more than
-  L9's writing does.
+  L9's writing does. An equality or a disequality is keyed by the lesser text
+  of its expression and of that with the sides swapped, so `x == y` and
+  `y == x` repeat.
 - **A scaled step folds the written term, unmerged.** Its `e` is
   `Cmp.written`'s term, and `scaleTerm` folds each value it meets:
   `n times (x + y <= x + z)` asks for `n * x`, so in a state that holds only

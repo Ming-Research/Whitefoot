@@ -1823,7 +1823,7 @@ impl State<'_> {
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
         match (subscripts, offset) {
-            (Subscripts::Classes, Offset::Ir(value)) => self.captured(value),
+            (Subscripts::Classes, Offset::Ir(value)) => self.subscript_value(value),
             (Subscripts::Classes, Offset::Value(value)) => Ok(value),
             (Subscripts::Unspecified, _) => Ok(self.unspecified()),
         }
@@ -1834,7 +1834,7 @@ impl State<'_> {
     /// where it was evaluated, so that two keys over one content are one;
     /// of every other subscript, its class. A key set's selection is one of
     /// its own for each formation [PRE-1].
-    pub(super) fn captured(&mut self, offset: IrValueId) -> Result<ValueId, StateFailure> {
+    pub(super) fn subscript_value(&mut self, offset: IrValueId) -> Result<ValueId, StateFailure> {
         if self.is_key(offset)
             && self.value_type(offset) != Some(CheckedType::KeySet)
             && let Some(Def::Instruction { block, index }) = self.graph.defs.get(offset.index()).copied().flatten()

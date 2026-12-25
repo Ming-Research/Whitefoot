@@ -28,7 +28,8 @@ fn program(joins: usize, delivered: bool, contract: &str, goal: &str) -> String 
     for i in 1..=joins {
         let _ = writeln!(body, "  let l{i} = b{i}^.len;");
     }
-    format!("fn probe(ys: &[u64], ps: &[u64], qs: &[u64]{parameters}) -> result: unit reads(ys), reads(ps), reads(qs) contract {{\n{contract}}} {{\n{body}  let v = ys^.len;\n  invariant kept: {goal};\n  return unit;\n}}\n")
+    let contract = if contract.is_empty() { String::new() } else { format!(" contract {{\n{contract}}}") };
+    format!("fn probe(ys: &[u64], ps: &[u64], qs: &[u64]{parameters}) -> result: unit reads(ys), reads(ps), reads(qs){contract} {{\n{body}  let v = ys^.len;\n  invariant kept: {goal};\n  return unit;\n}}\n")
 }
 
 const BOTH: &str = "  requires ys^.len <= ps^.len;\n  requires ys^.len <= qs^.len;\n";

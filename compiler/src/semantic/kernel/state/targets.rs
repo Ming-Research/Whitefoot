@@ -747,7 +747,7 @@ impl State<'_> {
     /// `steps` with each subscript the value it captures.
     fn by_classes(&mut self, steps: &[Raw]) -> Result<RawPath, StateFailure> {
         let mut class = |offset| match offset {
-            Offset::Ir(value) => self.captured(value).map(Offset::Value),
+            Offset::Ir(value) => self.subscript_value(value).map(Offset::Value),
             Offset::Value(_) => Ok(offset),
         };
         steps

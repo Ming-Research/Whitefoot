@@ -420,7 +420,7 @@ def margin (bs : List Bounded) (recorded : Lin → Option Int) (f : Form) : Opti
           if c > 0 then { terms := [(.name b.v, 1), (.name x, -1)] } else { terms := [(.name x, 1), (.name b.v, -1)] }
         acc.bind fun m => (recorded moved).map (m + ·)) (some 0)
 
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 -- spec STATE-4 6139c70a70b99e3d
 -- spec STATE-4 ec5f0bdf18f4547e
 -- spec STATE-2 2217806ccd090fbe
@@ -606,7 +606,7 @@ def joinPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining : Li
       (bindingPlace j fork remaining acc rv.1 ty)
   | none => acc
 
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 /-- The places the join bounds, with their joined values: each binding whose
 value is an integer or a truth value and whose remaining inputs pass
 different versions, and each measure that some remaining input reads of the
@@ -620,13 +620,16 @@ gives no state form, the rule recording no bound of that place. A joined
 value's type facts enter with no condition, so it must have a content at
 each arrival [STATE-2's type row]: the input taken gives it one where that
 input read the place on every path, and nothing gives one where it did not,
-a consumed binding or a part the arrival does not have. -/
+a consumed binding or a part the arrival does not have. The length of a run
+reference is a value of its own kind here (`SVal.extent`) and none of these
+measures, so a join gives it no bound: this model derives no more than the
+rule, and less where a goal needs that bound. -/
 def joinPlaces {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ))
     (joined : List (String × String)) (st : State σ) : JoinPlaced σ :=
   joined.foldl (joinPlace j fork remaining) (st, [], [])
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 -- spec STATE-4 ec5f0bdf18f4547e
 /-- The state at a join `j` before it bounds the parts of its joined values
 (`join`), from the state where its inputs fork and each input's
@@ -990,7 +993,7 @@ def verBounds (σ : StateSetting) (fork : State σ) (remaining : List (Nat × St
 def addPart {σ : StateSetting} (ver : String) (st : State σ) (b : (PartForm × Int) × Nat) : State σ :=
   st.addRead s!"{ver} parts {b.2}" [] (.rel (.cmp .le b.1.1.F.toTerm (.lit 128 true b.1.2))) .join b.1.1.route
 
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 -- spec STATE-4 6139c70a70b99e3d
 /-- The state with the bounds of the parts of one joined version, a payload's
 under the variant that has it. Where there are none the parts are not
@@ -1002,7 +1005,7 @@ def verParts (σ : StateSetting) (fork : State σ) (remaining : List (Nat × Sta
     (verPlaced remaining st ver).1
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 /-- The state at a join `j`, any point other than a loop header that two or
 more edges reach: the joined versions and values with their bounds
 (`joinWhole`), and then the bounds of the parts of the joined values. -/

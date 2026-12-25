@@ -49,8 +49,9 @@ structure Def where
   atom : Atom
   cases : List (List Lit)
 
-/-- A join's choice for one value it defines: one case for each case of the
-join, its selector equality, conditions and value. -/
+/-- A join's choice as steps 1 and 2 open it, for one value it defines: one
+case for each case of the join, its selector equality, conditions and value.
+The decision reads those of one join as its one choice (`byJoin`). -/
 structure Choice where
   join : Nat
   sel : Atom
@@ -143,15 +144,15 @@ def atValue (st : St) (r : Read) (place : List Step) (w : WVal) : List Lit × St
       ([.eq (Affine.var r.atom - Affine.var b)], st')
     | .own => ([], st)
 
--- spec DER-1 2915b4f827c2ff1e
-/-- The choice of the join `jn` for the value or read `a`, with its cases.
+-- spec DER-1 02fce0e6073e1eed
+/-- What the value or read `a` adds to the choice of the join `jn`, by cases.
 It names the values the join's inputs' facts name and the values all of its
 cases name, the selector and `a` apart, a condition being a fact of its
 input: a case probing later drops still counts toward its nearness. -/
 def openChoice (jn : Join) (a : Atom) (cases : List (List Lit)) : Choice :=
   ⟨jn.id, jn.sel, a, jn.names ++ (casesAtoms cases).filter (fun x => x != jn.sel && x != a), cases⟩
 
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 /-- Opens one read the problem reaches by its version's definition: a
 written version by STATE-3's cases over where the read's path meets the
 written place, and a joined version as a choice among the version each case
@@ -194,7 +195,7 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
         | none => (acc.1 ++ [conds], acc.2)) ([], st)
       { st with choices := st.choices ++ [openChoice jn r.atom cases] }
 
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 /-- The choice a joined value opens: one case for each case of its join,
 its selector equality, conditions and the value it passes. -/
 def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
@@ -204,7 +205,7 @@ def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
       | some x => [.eq (Affine.var a - x)]
       | none => [])))
 
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 /-- The definition a computed truth value opens: it holds `True` and the
 relation it states holds, or it holds `False` and that relation's negation
 does. Where the relation is about a truth value, naming makes the two cases
@@ -234,7 +235,7 @@ atoms, so while the problem holds at most 4096 atoms its progress is at most
 8192. -/
 def St.room (st : St) : Nat := 8193 - st.progress
 
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 -- spec DER-2 0064a22f8fb4f7f0
 /-- Step 2: passes until one opens nothing, or until the problem holds more
 than 4096 atoms, which puts it over DER-2's atoms' ceiling; every pass that
@@ -498,7 +499,7 @@ def St.allLits (st : St) : List Lit :=
     implLits st.facts ++ implLits st.insts
 
 -- spec DER-1 4dc7d437503cfa63
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
 definitions, the second round at the reads of the first round's instances,
 and definitions. The second round forms the tuples every bound variable of
