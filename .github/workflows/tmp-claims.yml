@@ -1,0 +1,80 @@
+# Temporary: repeats the native runtime tests and plants the faults the claims
+# case must catch (#2008). It is removed before the merge.
+name: tmp-claims
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  faults:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the host toolchain
+        run: |
+          sudo apt-get update -qq > /dev/null
+          sudo apt-get install -y -qq --no-install-recommends clang libclang-rt-18-dev > /dev/null
+          sudo sysctl -w kernel.core_pattern=core
+      - name: Repeat the claims case and plant faults it must catch
+        run: |
+          cat > "$RUNNER_TEMP/faults.sh" <<'S'
+          ulimit -c 0
+          out=$PWD/compiler/.scratch/completion-test
+          export SHARED_OBJECT_TEST_CASE=claims
+          count() {
+            make -s -C compiler -j2 "$out/shared-object-test" CC=/usr/bin/clang > build.txt 2>&1 || { tail -n 30 build.txt; exit 1; }
+            bad=0
+            for i in $(seq "$2"); do
+              "$out/shared-object-test" > one.txt 2>&1 || { bad=$((bad + 1)); cp one.txt last.txt; }
+            done
+            echo "RESULT $1: $bad of $2 failed"
+            [ "$bad" -eq 0 ] || head -n 3 last.txt
+            git checkout -q -- compiler/src
+          }
+          count "claims as written" 5000
+          for change in late newcomer woken newest; do
+            python3 .github/tmp-faults.py "$change" || exit 1
+            runs=5; [ "$change" != late ] || runs=100
+            count "$change" "$runs"
+          done
+          S
+          WHITEFOOT_CHECK_TIMEOUT=900 perl .github/run-check.pl tmp-faults bash "$RUNNER_TEMP/faults.sh"
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9 loaded, 10 loaded]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the host toolchain
+        run: |
+          sudo apt-get update -qq > /dev/null
+          sudo apt-get install -y -qq --no-install-recommends clang libclang-rt-18-dev > /dev/null
+          sudo sysctl -w kernel.core_pattern=core
+          lscpu | grep 'Model name'
+      - name: Repeat the runtime tests
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          cat > "$RUNNER_TEMP/repeat.sh" <<'S'
+          case "$PART" in *loaded) for i in 1 2 3 4 5 6; do (while :; do :; done) & done;; esac
+          end=$(( $(date +%s) + 1080 )); runs=0; failed=0
+          while [ "$(date +%s)" -lt "$end" ]; do
+            runs=$((runs + 1))
+            timeout 170 make -C compiler -j2 completion-test CC=/usr/bin/clang REQUIRE_NATIVE=1 > out.txt 2>&1
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              failed=$((failed + 1))
+              echo "=== run $runs failed with status $status"
+              grep -n '\*\*\*' out.txt; [ "$failed" -gt 3 ] || tail -n 25 out.txt | cut -c1-300
+            fi
+          done
+          echo "RUNS $runs FAILED $failed"
+          kill $(jobs -p) 2>/dev/null
+          [ "$failed" -eq 0 ]
+          S
+          WHITEFOOT_CHECK_TIMEOUT=1400 perl .github/run-check.pl tmp-repeat bash "$RUNNER_TEMP/repeat.sh"
