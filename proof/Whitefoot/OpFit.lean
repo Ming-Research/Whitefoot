@@ -24,6 +24,7 @@ section Fit
 
 variable [DecidableEq Ty] {inv : Inventory} {lengths : Owned → Option (List Nat)}
 
+omit [DecidableEq Ty] in
 /-- Parts fit a list of types exactly when they hold values of them, where the
 two judgments agree at each type. -/
 theorem parts_fit_iff {gs : List Ty}
@@ -146,7 +147,9 @@ theorem fits_primitive_iff {t : Ty} (prim : isPrimitive t = true) (v : Owned) :
     | int _ _ _ => simp [fitsTy, fitsF, p, s']
     | float _ _ => simp [fitsTy, fitsF, p, s']
     | unit => simp [fitsTy, fitsF, p, s']
-    | _ => cases t <;> first | cases prim | cases s
+    | _ => cases t <;> first
+      | (cases prim; done)
+      | (cases s; done)
 
 /-- The types the operation rows other than `==` and `!=` take and give, with
 no type parameter in scope [OP-17]. -/
@@ -189,10 +192,9 @@ theorem rowTy_fits_iff (own : List (String × Decl)) {t : Ty} (is : RowTy t) (v 
       (fun variant m g mem => ?_) v
     have two : variant.fields = [{ name := "value", ty := Ty.param 0 }] ∨
         variant.fields = [{ name := "error", ty := Ty.param 1 }] := by
-      simp only [Decl.variantsByTag, List.mem_cons, List.not_mem_nil, or_false] at m
-      rcases m with rfl | rfl
-      · exact .inl rfl
-      · exact .inr rfl
+      rcases List.mem_cons.mp m with is | m
+      · exact .inl (by rw [is])
+      · exact .inr (by rw [List.mem_singleton.mp m])
     rcases two with fields | fields
     · rw [fields] at mem
       have : g = t := List.mem_singleton.mp mem
@@ -468,6 +470,15 @@ private theorem divError : Gives fun t => Ty.result t Ty.divError := fun _ p => 
 private theorem narrow : Gives fun t => Ty.result t Ty.narrowError := fun _ p => .checked p (.inr (.inr rfl))
 private theorem count : Gives fun _ => Ty.u32 := fun _ _ => .primitive rfl
 
+private theorem cvtChecked_types : RowTypes rowCvtChecked :=
+  anyConv_types (fun _ _ => true) (fun d => Ty.result d Ty.narrowError) narrow (by unfold rowCvtChecked; rfl)
+private theorem cvtDefined_types : RowTypes rowCvtDefined :=
+  anyConv_types (fun _ _ => true) (fun _ => Ty.bool) truth (by unfold rowCvtDefined; rfl)
+private theorem cvtWrap_types : RowTypes rowCvtWrap :=
+  anyConv_types (fun s d => s.isInt && d.isInt) id same (by unfold rowCvtWrap; rfl)
+private theorem cvtNearest_types : RowTypes rowCvtNearest :=
+  anyConv_types (fun _ d => !d.isInt) id same (by unfold rowCvtNearest; rfl)
+
 private theorem scalarRows_types : ∀ row ∈ scalarRows, row.ops = [.eq, .ne] ∨ RowTypes row := by
   intro row h
   simp only [scalarRows, List.mem_cons, List.not_mem_nil, or_false] at h
@@ -497,9 +508,10 @@ private theorem scalarRows_types : ∀ row ∈ scalarRows, row.ops = [.eq, .ne] 
     | exact .inr (bool_types 2 rfl)
     | exact .inr (bswap_types rfl)
     | exact .inr (conv_types _ rfl)
-    | exact .inr (anyConv_types _ id same rfl)
-    | exact .inr (anyConv_types _ _ truth rfl)
-    | exact .inr (anyConv_types _ _ narrow rfl)
+    | exact .inr cvtChecked_types
+    | exact .inr cvtDefined_types
+    | exact .inr cvtWrap_types
+    | exact .inr cvtNearest_types
     | exact .inr reinterpretInt_types
     | exact .inr reinterpretFloat_types
     | exact .inr fconst_types

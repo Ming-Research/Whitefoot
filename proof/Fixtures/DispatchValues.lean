@@ -147,7 +147,8 @@ theorem handsByte_typed {reach : StrandReach} {store : Store} {act : ActId} (h :
   simp only at h
   split at h
   · rename_i x s' d g p
-    refine Or.inl ⟨none, x, ⟨s', _, fun k => ?_⟩, h⟩
+    refine Or.inl ⟨none, x, ⟨s', [.access { kind := .consume, place := (v act "x").redirectBy reach.redirect } none],
+      fun k => ?_⟩, h⟩
     unfold operandAt
     simp only [execRow, d, g, p]
     rfl
