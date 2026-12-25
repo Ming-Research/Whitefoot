@@ -144,7 +144,7 @@ def advance (r : StrandReach) : Cut P → Option (Cut P)
       match s.get? a.place with
       | some old =>
         (match u old with | none => some s | some v => s.put a.place (some v)).map fun t =>
-          (k old, t, acc ++ [.access a (u old)])
+          (k old, t, acc ++ [RowEvent.access a (u old)])
       | none => none
     else none
   | _ => none
