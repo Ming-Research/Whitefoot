@@ -526,6 +526,7 @@ fn a_loop_whose_obligation_rests_on_its_header_invariant_is_not_granted() {
         assert_rests(&looked(goal), "looked", reason);
     }
     assert_granted(&looked("      let v = at;\n"), "looked", &[true]);
+    assert_granted(&looked("      invariant mid: at < data^.len;\n      let v = at;\n"), "looked", &[true]);
 }
 
 /// [PAR-1, INV-2] the invariant of a type is owed where a value is built, and

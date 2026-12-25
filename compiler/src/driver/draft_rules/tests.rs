@@ -9,6 +9,7 @@ mod boxed_contents;
 mod carried_limit;
 mod carried_limit_corners;
 mod carried_positions;
+mod certificates;
 mod changed_places;
 mod constants;
 mod contract_subscript_corners;

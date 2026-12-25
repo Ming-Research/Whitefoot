@@ -1,0 +1,141 @@
+//! [PAR-4, PAR-2] what one iteration may do with two places that may be one
+//! cell. The verdicts are read off the draft: an operation accumulation
+//! applies one row to the value read from the cell "with no write of that cell
+//! between that read and this write", and every other access of the cell is a
+//! read "whose value reaches only that member's accumulating writes of the
+//! cell, as their old value". A loop refused here gives, overlapped, a result
+//! it cannot give in order.
+
+use super::{concrete, kind, only_loop, report};
+
+/// `look` reads its referent and gives it back.
+const LOOK: &str = "fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+";
+
+/// A loop named `name` whose iterations run `body` with two subscripts `x`
+/// and `y` of `hist`, which nothing tells apart.
+fn updates(name: &str, body: &str) -> String {
+    let used = |place: &str| body.contains(&format!("{place}^"));
+    let mut row = vec!["reads(a)", "reads(b)"];
+    row.extend(used("g").then_some("reads(g)"));
+    row.extend(used("out").then_some("writes(out)"));
+    let body = body.lines().map(|line| format!("        {line}\n")).collect::<String>();
+    format!(
+        "fn {name}(a: &[u64], b: &[u64], g: &[Bool], out: &[u64]) -> result: u64 {} contract {{\n  requires b^.len == a^.len;\n  requires g^.len == a^.len;\n  requires out^.len == a^.len;\n}} {{\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n  let count = a^.len;\n  for (k in 0_u64..count) {{\n    let x = a^[k];\n    let y = b^[k];\n    if x < 8_u64 {{\n      if y < 8_u64 {{\n{body}      }}\n    }}\n  }}\n  return hist[0_u64];\n}}\n",
+        row.join(", ")
+    )
+}
+
+/// Checks the verdict of the loop of each of `cases` against `expected`.
+fn each(cases: &[(&str, &str)], expected: bool) {
+    let source = cases.iter().map(|(name, body)| updates(name, body)).collect::<Vec<_>>().join("\n");
+    let functions = concrete(&format!("{LOOK}{source}"));
+    let wrong = cases
+        .iter()
+        .filter(|(name, _)| (kind(&only_loop(&functions, name).verdict) == "granted") != expected)
+        .map(|(name, _)| format!("{name}: {}", report(&functions, name)))
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "granted should be {expected}:\n{}", wrong.join("\n\n"));
+}
+
+/// [PAR-4] a write of the other place stands between a read and the write
+/// that takes it, so where the places are one cell an update is lost.
+#[test]
+fn a_write_between_a_read_and_its_write_accumulates_nothing() {
+    each(
+        &[
+            ("around", "let old = hist[x];\nset hist[y] = hist[y] +wrap 2_u64;\nset hist[x] = old +wrap 1_u64;"),
+            ("both_read_first", "let one = hist[x];\nlet two = hist[y];\nset hist[x] = one +wrap 1_u64;\nset hist[y] = two +wrap 2_u64;"),
+            ("written_again", "let old = hist[x];\nset hist[x] = old +wrap 1_u64;\nset hist[y] = hist[y] +wrap 2_u64;\nset hist[x] = old +wrap 3_u64;"),
+        ],
+        false,
+    );
+}
+
+/// [PAR-4] the value read of either place reaches something that is no
+/// accumulating write of it.
+#[test]
+fn a_value_read_of_one_of_two_places_reaches_nothing_else() {
+    let two = "set hist[x] = hist[x] +wrap 1_u64;\nlet seen = hist[y];\nset hist[y] = seen +wrap 2_u64;\n";
+    let first = "let seen = hist[x];\nset hist[x] = seen +wrap 1_u64;\nset hist[y] = hist[y] +wrap 2_u64;\n";
+    let uses = [
+        ("stored", "set out^[k] = seen;"),
+        ("tested", "if seen < 5_u64 {\n  set out^[k] = 1_u64;\n}"),
+        ("selects", "if seen < 8_u64 {\n  set hist[seen] = hist[seen] +wrap 1_u64;\n}"),
+        ("added", "let more = seen +wrap 3_u64;\nset out^[k] = more;"),
+    ];
+    let cases = [("second", two), ("first", first)]
+        .into_iter()
+        .flat_map(|(which, updates)| uses.map(|(name, used)| (format!("{which}_{name}"), format!("{updates}{used}"))))
+        .collect::<Vec<_>>();
+    let cases = cases.iter().map(|(name, body)| (name.as_str(), body.as_str())).collect::<Vec<_>>();
+    each(&cases, false);
+}
+
+/// [PAR-4] as above, where the value leaves through a copy the iteration
+/// declares: a loop inside it changes the copy, a call reads the copy through
+/// a reference, or the use is under a branch.
+#[test]
+fn a_copy_of_an_accumulated_cell_does_not_carry_its_value_out() {
+    let one = "let seen = hist[x];\nset hist[x] = seen +wrap 1_u64;\n";
+    let two = "set hist[x] = hist[x] +wrap 1_u64;\nlet seen = hist[y];\nset hist[y] = seen +wrap 2_u64;\n";
+    let uses = [
+        ("looped", "for (m in 0_u64..2_u64) {\n  set seen = seen +wrap 1_u64;\n}\nset out^[k] = seen;"),
+        ("looked", "let got = look(value: &seen);\nset out^[k] = got;"),
+        ("branched", "if g^[k] {\n  set seen = 0_u64;\n}\nset out^[k] = seen;"),
+        ("referred", "let r = &seen;\nset out^[k] = r^;"),
+    ];
+    let cases = [("one", one), ("two", two)]
+        .into_iter()
+        .flat_map(|(which, updates)| uses.map(|(name, used)| (format!("{which}_{name}"), format!("{updates}{used}"))))
+        .collect::<Vec<_>>();
+    let cases = cases.iter().map(|(name, body)| (name.as_str(), body.as_str())).collect::<Vec<_>>();
+    each(&cases, false);
+}
+
+/// [PAR-4] each cell has one row across the members, and a branch on a cell's
+/// value is no old value of a write.
+#[test]
+fn two_places_with_a_third_access_of_another_kind_accumulate_nothing() {
+    each(
+        &[
+            ("third_row", "set hist[x] = hist[x] +wrap 1_u64;\nset hist[y] = hist[y] +wrap 2_u64;\nset hist[0_u64] = hist[0_u64] *wrap 3_u64;"),
+            ("third_mark", "set hist[x] = hist[x] +wrap 1_u64;\nset hist[y] = hist[y] +wrap 2_u64;\nset hist[0_u64] = 7_u64;"),
+            ("guarded", "if hist[y] < 5_u64 {\n  set hist[x] = hist[x] +wrap 1_u64;\n}\nset hist[y] = hist[y] +wrap 2_u64;"),
+            ("other_row_in_a_branch", "if g^[k] {\n  set hist[x] = hist[x] *wrap 3_u64;\n}\nset hist[y] = hist[y] +wrap 2_u64;"),
+            ("plain_in_a_branch", "if g^[k] {\n  set hist[x] = k;\n}\nset hist[y] = hist[y] +wrap 2_u64;"),
+        ],
+        false,
+    );
+}
+
+/// [PAR-4] a value read just before its own write, by one row at every place,
+/// accumulates however often the two places are written and whatever names
+/// them.
+#[test]
+fn two_places_accumulate_by_one_row_in_each_order() {
+    each(
+        &[
+            ("back_again", "set hist[x] = hist[x] +wrap 1_u64;\nset hist[y] = hist[y] +wrap 2_u64;\nset hist[x] = hist[x] +wrap 3_u64;"),
+            ("copied", "let one = hist[x];\nset hist[x] = one +wrap 1_u64;\nlet two = hist[y];\nset hist[y] = two +wrap 2_u64;"),
+            ("commuted", "set hist[x] = 1_u64 +wrap hist[x];\nset hist[y] = 2_u64 +wrap hist[y];"),
+            ("referred", "let p = &hist[x];\nset p^ = p^ +wrap 1_u64;\nset hist[y] = hist[y] +wrap 2_u64;"),
+        ],
+        true,
+    );
+}
+
+/// [PAR-4] as above where a branch is taken around one of the updates.
+#[test]
+fn two_places_accumulate_where_a_branch_skips_one() {
+    each(
+        &[
+            ("skipped", "if g^[k] {\n  set hist[x] = hist[x] +wrap 1_u64;\n}\nset hist[y] = hist[y] +wrap 2_u64;"),
+            ("either", "if g^[k] {\n  set hist[x] = hist[x] +wrap 1_u64;\n} else {\n  set hist[y] = hist[y] +wrap 3_u64;\n}\nset hist[y] = hist[y] +wrap 2_u64;"),
+        ],
+        true,
+    );
+}

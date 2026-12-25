@@ -34,6 +34,7 @@ use crate::semantic::kernel::state::recording::Recording as States;
 
 use super::with_semantics;
 
+mod accumulated;
 mod alone;
 mod endless;
 mod enumerated;

@@ -266,3 +266,125 @@ fn a_loop_apart_by_a_local_invariant_the_call_before_proves_is_not_overlapped_be
         assert_eq!(kind(&permissions.loops[0].verdict) == "granted", inner, "{shown}");
     }
 }
+
+/// Has a requirement of its argument.
+const NEED: &str = "fn need(at: u64) -> result: u64 pure contract {
+  requires at < 10_u64;
+} {
+  return at;
+}
+
+";
+
+/// [PAR-1] the obligations a member keeps are derived without a local
+/// invariant that only the call before proves, however the invariant reaches
+/// them: through another invariant, from both arms of a branch, inside a loop
+/// or as an inner header invariant's base. Each stands beside the same member
+/// with the fact given at entry.
+#[test]
+fn what_a_member_runs_rests_on_no_local_invariant_the_call_before_proves() {
+    let small = "invariant small: x < 10_u64;";
+    let write = "set cells^[x] = 1_u64;";
+    let cases = [
+        ("a second invariant", format!("    {small}\n    invariant within: x < cells^.len;\n    {write}\n")),
+        ("both arms", format!("    if h {{\n      {small}\n      set d^ = 1_u64;\n    }} else {{\n      invariant low: x < 10_u64;\n      set d^ = 2_u64;\n    }}\n    {write}\n")),
+        ("inside a loop", format!("    for (k in 0_u64..4_u64) {{\n      {small}\n      {write}\n    }}\n")),
+        ("an inner header invariant", format!("    {small}\n    for (\n      k in 0_u64..4_u64,\n      invariant kept: x < 10_u64\n    ) {{\n      set d^ = k;\n    }}\n")),
+        ("a call's requirement", format!("    {small}\n    let got = need(at: x);\n")),
+        ("a range", format!("    {small}\n    let part = &cells^[0_u64..x];\n")),
+        ("an operation", format!("    {small}\n    let far = x + 1_u64;\n")),
+    ];
+    let mut wrong = Vec::new();
+    for (name, body) in &cases {
+        let body = format!("  let one = below(value: x);\n  if g {{\n{body}    set d^ = 9_u64;\n  }}\n");
+        for (required, expected) in [("", false), ("  requires x < 10_u64;\n", true)] {
+            let (found, shown) = granted(&format!("{NEED}{}", alone(required, &body)), [("let one", "if g")]);
+            if found != [expected] {
+                wrong.push(format!("{name}, {required:?}: {shown}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// [PAR-1] a local invariant runs nothing, so neither the call's result nor a
+/// subscript in its relation is an access or an obligation of the member.
+#[test]
+fn a_local_invariant_alone_blocks_nothing_whatever_it_reads() {
+    let mut wrong = Vec::new();
+    for relation in ["one < 10_u64", "one == x", "cells^[x] <= cells^[x]"] {
+        for body in [
+            format!("  let one = below(value: x);\n  if g {{\n    invariant said: {relation};\n    set d^ = 2_u64;\n  }}\n"),
+            format!("  let one = below(value: x);\n  if g {{\n    for (k in 0_u64..4_u64) {{\n      invariant said: {relation};\n      set d^ = k;\n    }}\n  }}\n"),
+        ] {
+            let (found, shown) = granted(&alone("", &body), [("let one", "if g")]);
+            if found != [true] {
+                wrong.push(format!("{relation}: {shown}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// [PAR-1, PRF-1] a certificate is erased with its invariant: a step only the
+/// call before derives blocks nothing by itself.
+#[test]
+fn a_certificate_step_the_call_before_proves_blocks_nothing() {
+    let source = "fn settle(low: u64, high: u64) -> result: unit pure contract {
+  ensures low <= high;
+} {
+  loop @spin {
+    if low <= high {
+      return unit;
+    }
+  }
+}
+
+fn alone(d: &u64, low: u64, high: u64, scale: u64, g: Bool) -> result: unit writes(d) contract {
+  requires low <= 1000_u64;
+  requires high <= 1000_u64;
+  requires scale <= 1000_u64;
+} {
+  let bottom = scale * low;
+  let top = scale * high;
+  settle(low: low, high: high);
+  if g {
+    invariant ordered: bottom <= top {
+      use scale times (low <= high);
+    }
+    set d^ = 2_u64;
+  }
+  return unit;
+}
+";
+    let (found, shown) = granted(source, [("settle", "if g")]);
+    assert_eq!(found, [true], "{shown}");
+}
+
+/// [PAR-1, OWN-7] the relation of a local invariant the call before proves
+/// tells no two accesses apart.
+#[test]
+fn a_local_invariant_the_call_before_proves_separates_no_two_statements() {
+    let body = "  if f {\n    let a = above(value: y);\n    set cells^[0_u64] = 1_u64;\n  } else {\n    let b = above(value: y);\n  }\n  if g {\n    invariant large: 0_u64 < y;\n    set cells^[y] = 2_u64;\n  }\n";
+    for (required, expected) in [("  requires y < cells^.len;\n", false), ("  requires y < cells^.len;\n  requires 0_u64 < y;\n", true)] {
+        let (found, shown) = granted(&alone(required, body), [("if f", "if g")]);
+        assert_eq!(found, [expected], "{shown}");
+    }
+}
+
+/// [PAR-1] an invariant between two statements keeps no run of three from
+/// overlapping, and one the last member needs leaves it out.
+#[test]
+fn a_run_goes_on_over_a_local_invariant_its_first_member_proves() {
+    for (last, required, expected) in [
+        ("  set d^ = 2_u64;\n", "", true),
+        ("  set cells^[x] = 1_u64;\n", "", false),
+        ("  set cells^[x] = 1_u64;\n", "  requires x < 10_u64;\n", true),
+    ] {
+        let body = format!("  let one = below(value: x);\n  invariant small: x < 10_u64;\n{last}");
+        let functions = concrete(&alone(required, &body));
+        let (_, permissions) = function(&functions, "alone");
+        let longest = permissions.runs.iter().map(Vec::len).max();
+        assert_eq!(longest == Some(3), expected, "{last}{required}: {}", report(&functions, "alone"));
+    }
+}
