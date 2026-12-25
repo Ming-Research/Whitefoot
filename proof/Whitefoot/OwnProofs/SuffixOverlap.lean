@@ -182,8 +182,16 @@ theorem ov_step_kind {z : Sel} {a : StepR Ty} (ha : a ≠ .deref) (he : selStep 
       rfl
     | range u lo hi =>
       rw [ov_sel_elems_range] at he
-      cases he
-      rfl
+      split at he
+      · cases he
+      · cases he
+        rfl
+    | measure m =>
+      rw [ov_sel_elems_measure] at he
+      split at he
+      · cases he
+        rfl
+      · cases he
     | _ => cases he
 
 omit [DecidableEq Ty] in
