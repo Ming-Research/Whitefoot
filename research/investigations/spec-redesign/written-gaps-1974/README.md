@@ -59,6 +59,15 @@ the bounds, or with the trials of the key's content, `all` and rule names. Two
 pinned diagnostics change their wording with the key's content: a key is named
 as a value a parameter held at entry.
 
+With a key's content, a test of an entry after a write by the same key is
+decided (OP-5). Of the 42 programs in `tests/programs/next/`, three tested a
+literal they had just written: `map_values`, `map_references_held` and
+`map_entries_inner_references`. They now write the result of a call, whose
+signature says nothing of it, so their runs still compare the entry. The cases
+`op5-neg-a-map-entry-tested-after-its-write-by-the-same-key` and
+`op5-pos-a-map-entry-tested-after-a-write-of-an-unstated-value` hold the two
+forms.
+
 The work of the draft's checker over the corpus, on main at `f7ebb7c35` and
 with the change, over the same cases:
 
