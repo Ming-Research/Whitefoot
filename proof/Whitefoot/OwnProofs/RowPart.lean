@@ -26,7 +26,8 @@ event: what it holds there (`PartBoundariesHold`), an
 event's accesses past its first (`LaterAccessesDefined`), a transfer's
 (`TransferAccessesDefined`) and a guard's reads (`GuardReadsDefined`).
 `OwnProofs/RowStops.lean` composes them. `OwnProofs/PartBoundaries.lean` proves
-what the store holds, `OwnProofs/FirstAccess.lean` a transfer's accesses and
+what the store holds, `OwnProofs/LaterAccesses.lean` an event's later accesses,
+`OwnProofs/FirstAccess.lean` a transfer's accesses and
 `OwnProofs/GuardReads.lean` a guard's. None says that the row completes.
 -/
 
@@ -523,9 +524,12 @@ def PartBoundariesHold : Prop :=
 
 /-- OWN-1, OWN-17, REF-2, WIN-1 and SHARE-2: each access of an event past its
 first is defined, given what the store holds before each event. Its earlier
-accesses may have emptied or written what it reads. -/
+accesses may have emptied or written what it reads. A strand may write a
+state only under a header that says so, which `HeadersMatchTheirStatements`
+ties to the statement's handle. -/
 def LaterAccessesDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty),
+    HeadersMatchTheirStatements d.R →
     transfersFollowTailCalls d.R.prog = true → programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
     readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true → d.node.transfers = false → d.BoundariesHold →
     d.node.evs = pre ++ e :: post → (nodeAccesses d.widths d.context d.input pre).length < d.made →

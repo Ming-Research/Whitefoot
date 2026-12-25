@@ -19,6 +19,9 @@ import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.MemberStops
 import Fixtures.CallPlaces
+import Fixtures.CallViews
+import Fixtures.CallReadings
+import Fixtures.ComparedCalls
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.HostSteps
@@ -33,6 +36,7 @@ import Fixtures.SecondCase
 import Fixtures.SecondCaseRebinding
 import Fixtures.SecondCaseWalk
 import Fixtures.StatementInstances
+import Fixtures.EntryReturnInstances
 import Fixtures.SecondCasePrefixes
 import Fixtures.SecondCaseRealizes
 import Fixtures.SecondCaseAnswers
@@ -54,6 +58,8 @@ import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
 import Fixtures.Relations
 import Fixtures.States
+import Fixtures.ActualPostcondition
+import Fixtures.ContractPlaces
 import Fixtures.SourceStates
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
@@ -253,6 +259,9 @@ import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.RowPrefixes
+import Fixtures.UnreachedReads
+import Fixtures.HiddenSlots
+import Fixtures.EdgesTaken
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases

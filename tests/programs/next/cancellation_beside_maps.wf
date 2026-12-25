@@ -14,6 +14,11 @@ struct Outcome {
   wrong: u8;
 }
 
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it, so that a test of the result stays open.";
+  return value;
+}
+
 fn decided(cell: &DecisionCell) -> result: Bool reads(cell) {
   let verdict = decision_cell_read(cell: cell);
   let open = Open();
@@ -78,7 +83,8 @@ fn look_inside(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, i
     }
     let late = state^.fired;
     let after = full(observed: &b^.entries[key]);
-    if early != late {
+    let first = seen_at_run(value: early);
+    if first != late {
       set wrong = 1_u8;
     }
     if before != after {

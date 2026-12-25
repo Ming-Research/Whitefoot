@@ -14,17 +14,15 @@ proved.
 - `ReferencesSelect` (`DescribeStatements.lean`, #2009): one reference.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
   versions still follow the store after an act that changes it.
-- `FormsTakeActs` (#2000): each form of a statement, from those before it. It
-  finds which write, release or walk of the row an act is (`RowWrites`,
-  `RowReleases`, `RowPrefix`),
-  that the arrival has the complete values the row can read (`KeepsComplete`),
-  and that the acts so far keep the references valid that the row does
-  (`InRow`).
+- `FormsTakeActs`: each form of a statement, from those before it. It is cut
+  after the step that executes the row. `FormsReachEdges` says that the step
+  takes the acts of an edge, and `EdgesReachArrivals` that the machine at the
+  next arrival is what they leave. `LEAN-L8/1911.md` says why it is cut there.
 - `SelectedReadsAvailable` (#2001): what the clauses read, from
   `ReferencesSelect`.
 
 `DescribeProof/Rows.lean` proves that they give `RowTakesActs` and
-`ClauseReadsAvailable`. A walk and a write are stated apart from the
+`ClauseReadsAvailable`, and `FormsTakeActs` from its two halves. A walk and a write are stated apart from the
 statement's form, so no part but `FormsTakeActs` speaks of forms.
 -/
 
@@ -57,20 +55,20 @@ variable {σ : StateSetting}
 /-- The acts of a walk, from the arrival `a` in the state `st`, are what the
 walk's end says. A walk that gives a value takes them all, in the store the
 walk left, and `says` holds of the value. A walk that stops for a reason of an
-operation's takes the acts before one that is undefined; or it takes them all,
-and what is undefined is the act after them that uses the place the walk was
-to find (`target`). Acts that a stopped row did not reach are taken from what
-the state says there. -/
+operation's takes the acts before a site that is undefined, and asks nothing of
+the acts after it; the site is an act of the walk, or the act after the walk
+that uses the place it was to find (`target`). -/
 def WalkTaken {α : Type} (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (held : SValuation → Prop)
     (says : ArrivalAt σ → SValuation → α → Prop) (target : List ActPath) : WalkEnd α → Prop
   | .gives store _ x => ∃ a1 out, ActsTaken σ st acts a a1 held out ∧ a1.store = store ∧
       ∀ v, out v → CoversUnder σ (st.applyAll acts) a1 v → says a1 v x
   | .stops why => stuckOwner why = some .operations →
-      (∃ pre act post a1 out, acts = pre ++ act :: post ∧ ActsTaken σ st pre a a1 held out ∧
-        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v → SiteUndefined σ (st.applyAll pre) v act) ∨
-      ∃ a1 out, ActsTaken σ st acts a a1 held out ∧ target ≠ [] ∧
-        ∀ v, out v → CoversUnder σ (st.applyAll acts) a1 v →
-          ∀ act p, p ∈ target → act.place? = some p → SiteUndefined σ (st.applyAll acts) v act
+      (∃ pre rest act post a1 out, acts = pre ++ rest ++ act :: post ∧ ActsTaken σ st pre a a1 held out ∧
+        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v → UndefinedBefore σ (st.applyAll pre) v pre rest act) ∨
+      ∃ pre rest a1 out, acts = pre ++ rest ∧ ActsTaken σ st pre a a1 held out ∧ target ≠ [] ∧
+        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v →
+          ∀ act p, p ∈ target → act.place? = some p →
+            UndefinedBefore σ (st.applyAll pre) v pre rest act
 
 /-- The paths by which an act can use a place: below its root, and through the
 reference it is reached by. -/
@@ -313,17 +311,112 @@ def ExpressionsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → ReferencesSelect → WritesTakeActs → OthersAndAtomic →
     EveryDescribed ExpressionsTake
 
-/-! ## The forms of a statement (#2000) -/
+/-! ## The forms of a statement -/
+
+/-- The places a strand owes the release of. -/
+def Strand.owedPlaces {P : Type} (st : Strand P) : List Place :=
+  st.pending.filterMap fun
+    | .release p _ => some p
+    | _ => none
+
+/-- The store with each of these places emptied, where it can be: what a
+machine holds once the releases of them are done. -/
+def Store.emptied (s : Store) (ps : List Place) : Store :=
+  ps.foldl (fun s p => (s.put p none).getD s) s
+
+/-- The frame a strand goes on by, at the point it executes next: its running
+frame, after the wait where it waits for contexts it started or for the host.
+At the guard of an atomic statement it has not gone on yet. -/
+def Strand.goesOn {P : Type} (st : Strand P) : Option (Frame P) :=
+  match st.mode with
+  | .run => st.frames.head?
+  | .joining _ _ next => st.frames.head?.map fun f => { f with point := next }
+  | .host _ _ _ next _ => st.frames.head?.map fun f => { f with point := next }
+  | .atomic _ _ _ _ => none
+
+/-- Strand `s`, whose record a step leaves as `st1` in the machine `m1`, took an
+edge from the point of its frame `f` to that of `g`: the acts of an edge that
+makes no call are taken from the reading of the machine `m` before the step.
+
+What they leave, `b`, has each root where that reading has it, but for the
+state of an atomic statement the edge enters, which is the state of the object
+the strand holds. The store of `b` and that of `m1`, once the releases the
+strand owes are done, hold the same wherever the state after the acts reads,
+and the versions follow the second. Elsewhere they differ: the row fills or
+empties a hidden slot, or makes an object or a context, and no act does. What
+the hidden slots of the next point hold in `m1` is therefore said apart. -/
+def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f g : Frame SourcePt) (m1 : Machine SourcePt) (st1 : Strand SourcePt) : Prop :=
+  ∃ fn e st0 inputs b out, (R.source src).fn? f.point.fn = some fn ∧
+    e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
+    e.dst = g.point ∧ e.call = none ∧ e.exit = none ∧
+    R.stateAt src (SPt.of f.point) = some st0 ∧
+    R.Standing src m prior s f.act (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    ActsTaken (R.setting src) st0 e.acts (R.reading src m prior s f) b inputs out ∧
+    (∀ r, e.opens.any (·.1 == r) = false → b.place r = (R.reading src m prior s f).place r) ∧
+    (∀ r ∈ e.opens, ∃ o ∈ st1.holding, b.place r.1 = some { root := .state o, path := [] }) ∧
+    ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll e.acts) b v →
+      let b1 := { b with store := m1.store.emptied st1.owedPlaces }
+      Untouched (R.setting src) (st0.applyAll e.acts) v b b1 ∧
+        versionsFollow (R.setting src) (st0.applyAll e.acts) v b1 = true ∧
+        slotsAgree (R.setting src) (st0.applyAll e.acts) v b1 g.act
+          (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
+            g.act) = true
+
+/-- What one step of a strand is of the edges of its point, but for a call.
+
+- `goes`: a row at a point that makes no call, after which the strand goes on
+  in the same activation, took an edge to the point it goes on at.
+- `enters`: a strand that waits at the guard of an atomic statement and whose
+  step lets it into the block took the edge into it, from the reading of the
+  machine that tested the guard.
+- `ends`, `stops`: as in `FormsTake`; each speaks of one step already. -/
+structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop where
+  goes : R.Described src env (m :: prior) → ∀ s f, Ready m s f → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoMember m1 → m1.strand? s = some st1 →
+      st1.goesOn = some g → g.act = f.act → R.EdgeTaken src m prior s f g m1 st1
+  enters : R.Described src env (m :: prior) → ∀ s f st callers o header seen next, m.strand? s = some st →
+    st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
+      R.EdgeTaken src m prior s f g m1 st1
+  ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+    ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
+    ∀ store events rs,
+      execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
+      R.EndsAt src (m :: prior) s f rs
+  stops : R.Described src env (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
+    stuckOwner why = some .operations → R.SiteReached src
+
+/-- `FormsTake.arrives` alone: an arrival after a point that makes no call is
+reached from a run there. -/
+def ArrivalsReached (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
+    ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
 
 /-- Each form of a statement's row is its walks and writes in an order its
-edge's acts allow, among them the forms whose row consumes first; each return
-and failed propagation is at its end; and what other sources do while the
-strand waits leaves the arrival what the acts start from. Its proof gives the
-parts before it which records the row made by an act (`InRow`), that it came
-to the walk or the write (`RowPrefix`, `RowWrites`) or left the release
-(`RowReleases`), that the arrival has the
-complete values the row can read at a walk (`KeepsComplete`), and that the versions
-follow the store after an act that does not change it (`FollowsAfter`). -/
+edge's acts allow, among them the forms whose row consumes first; and each
+return and failed propagation is at its end. Its proof gives the parts before
+it which records the row made by an act (`InRow`), that it came to the walk or
+the write (`RowPrefix`, `RowWrites`) or left the release (`RowReleases`), that
+the arrival has the complete values the row can read at a walk
+(`KeepsComplete`), and that the versions follow the store after an act that
+does not change it (`FollowsAfter`). -/
+def FormsReachEdges : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
+    OthersAndAtomic → EveryDescribed StepsTakeEdges
+
+/-- From the step that executed a row to the strand's next arrival, the
+releases it owes, its wait and the steps of other sources leave what its edge's
+acts left, wherever the state at the next point reads; and the way to that point
+passes the joins, headers and invariant statements between. -/
+def EdgesReachArrivals : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
+    OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached
+
+/-- Each form of a statement's row takes the acts of its edge, to its next
+arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
     OthersAndAtomic → EveryDescribed FormsTake

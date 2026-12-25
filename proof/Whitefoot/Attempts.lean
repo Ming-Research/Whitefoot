@@ -9,7 +9,9 @@ nothing of a row that is stuck, since such a row makes no step. The
 statements of part L4 on stuck reasons need the comparison for those rows
 too: each access a row attempts is its node's next, whether or not the store
 lets it happen. `RowsAttemptTheirNode` says so, beside `RealizesProgram`,
-and never that an attempted access is defined. A completed row that makes no
+and does not say that an attempted access is defined, but for one read: a
+read of a byte of a map's key is compared with the key's value, so it is asked
+to find that byte (`keyHeld`). A completed row that makes no
 claim and realizes its node meets it (`attempts_of_realized`), so it adds
 nothing about the rows `RealizesProgram` already judges.
 
@@ -171,7 +173,9 @@ with a control, so here its own place stands for that. A reason the row gives
 itself is not one of chapter 7's.
 
 The access is not said to be defined: whether its place exists, holds a value
-and admits it is what the statements on stuck reasons conclude. -/
+and admits it is what the statements on stuck reasons conclude. The read of a
+byte of a map's key is the one exception: `keyHeld` compares what it finds with
+the key's byte, so there the premise itself asks for the value. -/
 def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
