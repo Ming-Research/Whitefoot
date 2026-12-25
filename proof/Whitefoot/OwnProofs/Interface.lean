@@ -1229,7 +1229,7 @@ theorem AgreedRun.fits {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m)
     intro y hy
     simp only [Machine.start, List.mem_singleton] at hy
     subst hy
-    exact ⟨fun _ _ _ _ _ _ _ ho => by cases ho, fun _ set => by cases set⟩
+    exact ⟨fun _ _ _ _ _ _ _ ho => nomatch ho, fun _ set => nomatch set⟩
   | step => assumption
 
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
