@@ -12,7 +12,7 @@ of main at that day (runs 51557220581 and 51559333361).
 |---|---|---|---|
 | 1. A join's change that names a part an earlier join chose | the change is not recorded, so a later choice among such values has no bound; REL-6 | accepted, STATE-4 | `state4-*-a-choice-of-changes-by-a-part-an-earlier-join-chose*` |
 | 1b. A join's change written as a sum that its fork already names | the change is not recorded, whoever chose the values; REL-6 | accepted, STATE-4 | `state4-*-a-choice-of-three-changes-by-one-sum*` |
-| 2. A step with a run-time multiplicity in `apart` | RANGE-4 | the certificate holds and the loop is permitted, PAR-3 and PRF-1 changed | `driver/draft_rules/tests/permissions.rs` |
+| 2. A step with a run-time multiplicity in `apart` | RANGE-4 | the certificate holds and the loop is permitted, PAR-3 and PRF-1 changed; since #1972 the certificate decides the program's verdict too | `par3-*-a-multiplied-step-*`, `prf1-neg-a-product-bounded-only-inside-the-body`, `driver/draft_rules/tests/permissions.rs` |
 | 3. An element of a slice that partly overlaps a written one | its fact is lost | unchanged: the draft stays; a read from the array keeps the fact | `own7-*-an-element-past-a-written-slice-*` |
 | 4. The length of a slice a join chose | no bound; a range requirement of the slice needed an invariant that states the length | the join still gives no bound (STATE-4 unchanged); the DER-1 that main has since PR 1362 tries the requirement's premises, so the program is accepted without the invariant | `der1-*-a-range-requirement-of-a-slice-a-join-chose*` |
 | 5. A call through a rebound reference | every place the variable ever names is written | the places it may name at the call | `kernel_permission/rebound.rs` |
@@ -63,9 +63,6 @@ rests on the first statement's postcondition.
 - A product used in `apart` must be proved not to overflow where each iteration
   begins. Where only a test inside the body bounds it, the test goes before the
   loop.
-- A function with an `apart` loop still takes the active checker's verdict
-  (#1972 removes that), so for gap 2 the tests judge the certificate and the
-  permission, not the program's verdict.
 - An atomic statement of the active rules may have two targets on one object,
   whose state the checker then keeps as two roots. A write through one is
   still taken as a write of the other. The limit costs a draft program

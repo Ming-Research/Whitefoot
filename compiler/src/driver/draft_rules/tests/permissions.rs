@@ -12,8 +12,7 @@ use crate::semantic::kernel::tallies::{Counting, Tally};
 use crate::{CompilerLimits, RuleSet, SourceInput};
 
 /// The function `name` of a program of `items`, as the new checker judges it
-/// under the draft's rules, whether or not the program is accepted: the
-/// active checker still judges a function that carries a certificate.
+/// under the draft's rules, whether or not the program is accepted.
 fn judged(items: &str, name: &str) -> FunctionRecord {
     let source = format!("{items}{MAIN}");
     let _contracts = Relations::contracts_only();
