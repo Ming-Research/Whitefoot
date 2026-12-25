@@ -237,8 +237,8 @@ theorem new_root_fresh (reach : R.Reached m) {st : Strand P} {f : Frame P} {call
     (hroot : d.root = .binding f.act x) : False := by
   obtain ⟨h1, h2⟩ := destsBelowAct reach hy hf2 hd hroot
   have own := reached_inv1 reach.1 reach.2.2.1
-  have o1 := own.2.2 y hy f2 hf2
-  have o2 := own.2.2 st hmem f (by rw [hfr]; exact List.mem_cons_self)
+  have o1 := own.2 y hy f2 hf2
+  have o2 := own.2 st hmem f (by rw [hfr]; exact List.mem_cons_self)
   have hid : y.id = st.id := by rw [← o1.1, ← h1, o2.1]
   have hyst := strand_eq_of_id reach hy hmem hid
   subst hyst

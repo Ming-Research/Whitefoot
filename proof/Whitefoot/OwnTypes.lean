@@ -56,10 +56,12 @@ structure TypesMatch (sp : SourceStateParams σ) (tc : TypeCells Ty) (ownType : 
 /-- Each binding of the function `f` that its body `b` of chapter 7 declares
 has there the type `ownType` gives the binding's own type, or a reference's
 referent's. The bindings' types are those the source fixes
-(`typeEquations`), the entry's parameters among them. -/
+(`typeEquations`), the entry's parameters among them, with some type for each
+page it selects (`PageTypes`). -/
 def BindingsMatch (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (ownType : σ.Ty → Option Ty)
     (f : SourceFn) (b : Body Ty) : Prop :=
-  ∃ rootTy : String → Option σ.Ty, AllGiven (typeEquations prm sp src f rootTy) ∧
+  ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
+    PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ (x : String) (t : σ.Ty) (s : Ty) (mode : BindMode), rootTy x = some t → b.decl? x = some (s, mode) →
       (match mode with
         | .own => some t

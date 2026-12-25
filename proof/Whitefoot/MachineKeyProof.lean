@@ -318,14 +318,14 @@ machines. The old strand supplies the guard across a retry. -/
 private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
     StepWalk c env s (fun a m => Fixed hdr W a → Fixed hdr W m) where
   pending := fun _ hs ok _ hp hf _ hm hw h => h.owed hs ok hp hf hm hw.resultRelease
-  row := fun _ _ h => h.keep
+  row := fun _ _ _ h => h.keep
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
     (by rw [claims_walks, emit_walks])
-  set := fun k hs _ _ _ _ _ src h => Fixed.set rows h (k h) hs src
+  set := fun k hs _ _ _ _ _ src _ h => Fixed.set rows h (k h) hs src
   emit := fun k _ _ h => (k h).emit _ _
   ended := fun k h => (k h).keep rfl rfl
   drop := fun k _ h => (k h).keep rfl rfl
-  write := fun k ok h => (k h).keep (lifecycleWrite_strands ok) (write_walks ok)
+  write := fun k ok _ h => (k h).keep (lifecycleWrite_strands ok) (write_walks ok)
   counts := fun k _ _ _ _ h => (k h).keep rfl rfl
   call := by
     intro a m y o args k _ _ h
@@ -339,7 +339,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   launch := fun k _ _ h => Fixed.launch _ _ _ _ _ _ _ (k h)
   inOrder := fun k _ _ h => Fixed.inOrder _ _ _ _ (k h)
   create := by
-    intro a m n y hs o kind w v p k _ ok src h
+    intro a m n y hs o kind w v p k _ ok src _ _ h
     obtain ⟨_, f, _, _, _, _, _, ctl⟩ := src
     have hw : w = W := ctl _ (rows _ _)
     have hm := k h
@@ -354,9 +354,9 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
     · rw [create_strands ok]; exact hm.headers
     · rw [create_strands ok]; exact hm.queues
     · rw [create_strands ok]; exact hm.resultWalks
-  share := fun k ok h => (k h).keep (OwnStep.share_strands ok) (share_walks ok)
+  share := fun k ok _ h => (k h).keep (OwnStep.share_strands ok) (share_walks ok)
   close := by
-    intro a m n y hs hd d ps x st k ok hsx _ hp _ _ run hw h
+    intro a m n y hs hd d ps x st k ok hsx _ hp _ _ run hw _ _ _ h
     simp only [close] at ok
     repeat' split at ok
     all_goals first
@@ -367,12 +367,12 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
            (hw.symm ▸ h.resultWalks x (List.mem_of_find?_eq_some hsx)))
   begin := fun k ok h => (k h).keep (OwnStep.begin_strands ok) (begin_walks ok)
   complete := by
-    intro a m n y os ps x st k ok hsx _ hp _ _ run hw h
+    intro a m n y os ps x st k ok hsx _ hp _ _ run hw _ h
     exact ((k h).keep (OwnStep.complete_strands _ ok) (complete_walks _ ok)).install
       (by rw [run]; trivial) (by rw [hp]; exact completed ok)
       (hw.symm ▸ h.resultWalks x (List.mem_of_find?_eq_some hsx))
-  reduce := fun k ok h => (k h).keep (OwnStep.reduceCells_strands _ ok) (cells_walks _ _ _ _ ok)
-  results := fun k ok h => (k h).keep (OwnStep.joinResults_strands _ ok) (results_walks _ _ _ ok)
+  reduce := fun k ok _ h => (k h).keep (OwnStep.reduceCells_strands _ ok) (cells_walks _ _ _ _ ok)
+  results := fun k ok _ h => (k h).keep (OwnStep.joinResults_strands _ ok) (results_walks _ _ _ ok)
   commit := fun k h => (k h).keep rfl rfl
 
 /-- Production changes the host mode and keeps the strand's queue.

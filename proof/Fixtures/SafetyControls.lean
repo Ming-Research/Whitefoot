@@ -1046,7 +1046,7 @@ theorem handleBody_decl (t : String) : (handleBody t).decl? "h" = some (t, .own)
 theorem rightBindings_match :
     BindingsMatch firstCaseParams carryingStates lendingCode.source (sharedType carriedType) takesHandle
       (handleBody "Shared") := by
-  refine ⟨fun x => if x = "h" then some sharedByte else none, ?_, ?_⟩
+  refine ⟨fun x => if x = "h" then some sharedByte else none, fun _ => none, PageTypes.none, ?_, ?_⟩
   · intro y mem
     have mem : y ∈ [((some sharedByte : Option MT), if "h" = "h" then some sharedByte else none)] := mem
     obtain rfl := List.mem_singleton.mp mem
@@ -1067,7 +1067,7 @@ theorem rightBindings_match :
 the body has. -/
 theorem parameterMatches {prm : RowParams} {src : Source} {f : SourceFn} {ownType : MT → Option String} {t : String}
     (right : BindingsMatch prm carryingStates src ownType f (handleBody t)) : ownType sharedByte = some t := by
-  obtain ⟨rootTy, given, agree⟩ := right
+  obtain ⟨rootTy, _, _, given, agree⟩ := right
   have typed : rootTy "h" = some sharedByte := given.parameter rfl List.mem_cons_self
   exact agree "h" sharedByte t .own typed (handleBody_decl t)
 

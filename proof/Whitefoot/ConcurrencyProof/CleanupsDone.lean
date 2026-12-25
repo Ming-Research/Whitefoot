@@ -767,13 +767,13 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       refine h.set ?_ rest
       rw [Machine.dropActivation_strands, Machine.emit_strands]
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h _ _ quiet _ admitted _ _ => h.set rfl (neat_quiet quiet (admitted_rootless admitted))
+  set := fun h _ _ quiet _ admitted _ _ _ => h.set rfl (neat_quiet quiet (admitted_rootless admitted))
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h _ => h.same rfl
-  write := fun h ok => h.same (lifecycleWrite_strands ok)
+  write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   start := by
@@ -787,23 +787,23 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     exact h.more strands fun t ht => (born t ht).pending
   inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := by
-    intro a m n y hs o k w v p h _ ok _
+    intro a m n y hs o k w v p h _ ok _ _ _
     have strands := create_strands ok
     exact h.same strands
-  share := fun h ok => h.same (OwnStep.share_strands ok)
+  share := fun h ok _ => h.same (OwnStep.share_strands ok)
   close := by
-    intro a m n y hs p d pend x st h ok _ _ owes _ _ _ _
+    intro a m n y hs p d pend x st h ok _ _ owes _ _ _ _ _ _ _
     refine h.set (OwnStep.close_strands ok) ?_
     rw [owes]
     exact neat_ends (close_ends ok) fun _ _ mem => close_dest ok mem
   begin := fun h ok => h.same (OwnStep.begin_strands ok)
   complete := by
-    intro a m n y os pend x st h ok _ _ owes _ _ _ _
+    intro a m n y os pend x st h ok _ _ owes _ _ _ _ _
     refine h.set (OwnStep.complete_strands os ok) ?_
     rw [owes]
     exact neat_ends (complete_ends ok) fun o d mem => by cases complete_sole ok o _ mem
-  reduce := fun h ok => h.same (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.same (OwnStep.joinResults_strands _ ok)
+  reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
 
 theorem tidyHost (s : StrandId) : HostWalk s (fun _ (m : Machine P) => Tidy m) where

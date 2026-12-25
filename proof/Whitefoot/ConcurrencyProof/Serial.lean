@@ -26,11 +26,6 @@ namespace Levels
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {a b m n m' n' : Machine P}
 
-theorem trans (h : SerialReaches c env a b) (j : SerialReaches c env b n) : SerialReaches c env a n := by
-  induction h with
-  | refl => exact j
-  | step m m' m'' s late first _ ih => exact .step m m' n s late first (ih j)
-
 theorem single {s : StepSource} (late : ¬ AfterIncomplete m (m.originOf s.concerns))
     (step : stepAt c env m s = some n) : SerialReaches c env m n :=
   .step m n n s late step (.refl n)
@@ -336,7 +331,7 @@ theorem descend_from (d : Down) (facts : ChoiceFaithful (P := P) c env J T)
   | step n n' n'' s late first _ ih =>
     intro m pair
     obtain ⟨m', below, related⟩ := d.step facts pair late first
-    exact ih m' ⟨trans pair.inside below, trans pair.outside (single late first), related⟩
+    exact ih m' ⟨pair.inside.trans below, pair.outside.trans (single late first), related⟩
 
 theorem descend (d : Down) (facts : ChoiceFaithful (P := P) c env J T)
     (path : SerialReaches c (env.below (L + 1)) (Machine.start c) n) : ∃ m, LevelPair c env T L m n :=
@@ -366,7 +361,7 @@ theorem ascend_from (back : Back (P := P) c env T L) (path : SerialReaches c (en
   | step m m' m'' s late first _ ih =>
     intro n pair _
     obtain ⟨n', above, related, joined⟩ := (back m n pair).1 s m' late first
-    exact ih n' ⟨trans pair.inside (single late first), trans pair.outside above, related⟩ joined
+    exact ih n' ⟨pair.inside.trans (single late first), pair.outside.trans above, related⟩ joined
 
 /-- A final machine of the level below whose members all returned gives one
 of the level above with the same store, end and history. -/
@@ -376,7 +371,7 @@ theorem ascend (back : Back (P := P) c env T L) (path : SerialReaches c (env.bel
       MembersReturned n ∧ SameStore m.store n.store ∧ m.LevelShared n := by
   obtain ⟨n, pair, joined⟩ := ascend_from back path _ (start_pair c env T L) fun ne => absurd rfl ne
   obtain ⟨n', above, related, final', returned', same⟩ := (back m n pair).2.1 final returned joined
-  exact ⟨n', trans pair.outside above, final', returned', same, related.1⟩
+  exact ⟨n', pair.outside.trans above, final', returned', same, related.1⟩
 
 /-! ## Every level -/
 

@@ -1,5 +1,5 @@
 import Fixtures.OwnershipCases
-import Fixtures.Provisional
+import Fixtures.FragmentRelations
 import Whitefoot.Safety
 import Whitefoot.OwnProofs.HandlesAtEnd
 import Whitefoot.TypeProof.Segments
