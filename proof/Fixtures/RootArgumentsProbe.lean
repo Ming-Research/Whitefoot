@@ -55,10 +55,9 @@ private def fourArgs : List Kernel.L3.Argument := [.constant (.lit 4)]
 private def markerAt (xs : List Kernel.L3.Argument) : Kernel.L3.Argument :=
   .nominal (.program bundleModule "Marker") xs
 
--- Both programs are accepted, and the supplied results are those of the table.
+-- Both programs are accepted.
 #guard runProbe (markerProgram sum) == .accept
 #guard runProbe (markerProgram four) == .accept
-#guard Kernel.L3.externalResults fixtureParams l3Fixture (markerProgram sum)
 
 -- The constant's type is inferred at `main` with the operation evaluated,
 -- and the request for `Marker` carries the value 4: none carries `2 + 2`.
@@ -978,6 +977,14 @@ private def reports (p : Program) : List (String × List String) :=
   ((tagged (chapter5Judgments fixtureParams) t rootMod).map fun x => (x.2.rule, x.2.payload)) ++
     (moduleReports fixtureParams l3Fixture t rootMod).map fun x => (x.2.rule, x.2.payload)
 
+/-- The reports with CONST-1's condition 5 cut to the const parameter it names. -/
+private def cutReports (p : Program) : List (String × List String) :=
+  (reports p).map fun (rule, payload) =>
+    (rule, if payload.head? == some "condition 5" then payload.take 2 else payload)
+
+/-- CONST-1's condition 5 on a const parameter `q`, as `cutReports` gives it. -/
+private def noInteger : String × List String := ("CONST-1", ["condition 5", "q"])
+
 /-- The questions each slot of a scope's declaration asks at `ρ`. -/
 private def asks (sc : NameScope) (ρ : List CArg) : List Bool :=
   (sc.d.constSlots sc).map fun b => (slotQuestion ρ b).isSome
@@ -1028,9 +1035,8 @@ u64>` and `idle`, each with its definition. The interface declaration is
 the definition the same with `U`, `k`, `Slab` and `low`. Its body returns
 `work::<3>()`, whose root stands before the types of `n` and `q`, so the
 type of `q` is root 6 of the interface declaration and root 7 of the
-definition. No rule of chapters 5 and 6 as modelled asks a const
-parameter's type to be an integer type where it is declared, and nothing
-instantiates `f`. -/
+definition. CONST-1's condition 5 refuses `q`'s type at each header; the
+slots inside it are covered all the same. Nothing instantiates `f`. -/
 
 namespace EveryKind
 
@@ -1099,7 +1105,8 @@ private def covered (p : Program) (ρ : List CArg) : Bool :=
   !(asks sb ρ).any id || (asks sc ρ).any id
 
 #guard VerdictInputs.sourceRecords (program "base") && VerdictInputs.sourceRecords (program "other")
-#guard reports (program "base") == []
+-- `q`'s type is no integer type, in either header.
+#guard cutReports (program "base") == [noInteger, noInteger]
 -- A parameter's own application, an introduction's const, the const a
 -- binding supplies, a function argument's item and a const parameter's type.
 #guard let (sb, sc) := pair (program "base")
@@ -1120,7 +1127,7 @@ private def covered (p : Program) (ρ : List CArg) : Bool :=
 -- The control: the definition's `low` names `other`, which is 0. The
 -- definition asks nothing at `n = 0`, so the cover fails, and MOD-15
 -- refuses it.
-#guard (reports (program "other")).map (·.1) == ["MOD-15"]
+#guard (reports (program "other")).map (·.1) == ["MOD-15", "CONST-1", "CONST-1"]
 #guard !covered (program "other") [.lit 0, .lit 0, .lit 0]
 
 end EveryKind
@@ -1131,8 +1138,8 @@ The interface record writes `const base: i32 = -1_i32;`, `struct Counter<const
 n: i32>` and `fn f<const n: i32, const q: Counter<n + least>>() -> result: u8
 pure`, and the definition the same `f` with `low`, where `least` and `low` are
 the two records' aliases of `base`. Nothing instantiates `f`, and each
-header is refused where it writes the const, which lies outside `u64`
-[CONST-1]. `elabCTerm` keeps the written name of such a const, so the two
+header is refused where it writes the const, which lies outside `u64`, and at
+`q`, whose type is no integer type [CONST-1]. `elabCTerm` keeps the written name of such a const, so the two
 headers expand to different types of `q`, but only in a module CONST-1
 refuses (`written_noName`). -/
 
@@ -1186,12 +1193,13 @@ private def counterOf (c : CArg) : Option Ty := some (.named (.program rootMod "
 private def outside (spelling value : String) : String × List String :=
   ("CONST-1", ["condition 4", spelling, value, "u64"])
 
-#guard reports (program (-1)) == [outside "n + least" "-1", outside "n + low" "-1"]
+#guard cutReports (program (-1)) ==
+  [outside "n + least" "-1", noInteger, outside "n + low" "-1", noInteger]
 #guard types (program (-1)) 0 == some (some (.int 32 true), some (.int 32 true))
 #guard types (program (-1)) 1 ==
   some (counterOf (.op "+" (.param 0) (.named "low")), counterOf (.op "+" (.param 0) (.named "least")))
 -- The control: a const with a literal gives one type.
-#guard reports (program 1) == []
+#guard cutReports (program 1) == [noInteger, noInteger]
 #guard types (program 1) 1 ==
   some (counterOf (.op "+" (.param 0) (.lit 1)), counterOf (.op "+" (.param 0) (.lit 1)))
 

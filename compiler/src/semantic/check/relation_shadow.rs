@@ -1408,11 +1408,15 @@ impl Env for Environment<'_, '_> {
     }
 
     // The switch to the draft's rules (#480) makes this always false: it
-    // drops the method, writes `is True` in the fixtures that state a bare
+    // drops the method and `limits_nodes`, writes `is True` in the fixtures that state a bare
     // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
-    // refusal's repair (`repairs::relation_not_formed`).
+    // repairs of the three refusals (`repairs::relation_not_formed`).
     fn admits_bare_truth(&self) -> bool {
         self.types.declarations.rule_set() == crate::RuleSet::Active
+    }
+
+    fn limits_nodes(&self) -> bool {
+        self.types.declarations.rule_set() == crate::RuleSet::Draft
     }
 
     /// V's number, where the operand's type has variants and V is one of

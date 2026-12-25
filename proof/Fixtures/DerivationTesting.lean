@@ -477,6 +477,15 @@ def atomsUpTo (n : Nat) : Problem :=
 #guard (elaborate (atomsUpTo 4096) .negated).atomCount == 4096
 #guard (elaborate (atomsUpTo 4096) .negated).ceiling == none
 
+/-- `n` atoms and the exclusion of 1, 2 and 3 for the first of them, which
+adds its expression atom and its three members. -/
+def atomsBesideExclusion (n : Nat) : Problem :=
+  { atomsUpTo n with facts := (atomsUpTo n).facts ++ [([], .excl (v 0) [1, 2, 3])] }
+
+#guard (elaborate (atomsBesideExclusion 4092) .negated).atomCount == 4096
+#guard (elaborate (atomsBesideExclusion 4092) .negated).ceiling == none
+#guard (elaborate (atomsBesideExclusion 4093) .negated).ceiling == some .atoms
+
 /-- `forall (j in 0..): a[j] >= 0`, read at `0` to `n - 1`. -/
 def nonneg : Schema :=
   { vars := [⟨300, 0, none⟩], concls := [(ofCmp .ge (v 301) 0, [])], reads := [⟨301, 0, [.sub (v 300)]⟩] }
