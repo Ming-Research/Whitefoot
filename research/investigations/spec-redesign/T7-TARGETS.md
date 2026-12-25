@@ -30,6 +30,9 @@ Item 479 then moved the two `renumbered` lines of `share1-neg-frozen-range-wrong
 `share1-neg-frozen-range-type-invariant`, whose target cited DER-1, a rule that rejects nothing, to the rows below with
 the target REL-6: the ledger has 284 entries, 146 of them `renumbered`, and those two cases owe an entry until they move. Item 1664 moved the first (run 51233935207) and item 1103 the second.
 
+Item 1823 then gave `share-run-guard-deadline-through-a-cancel-watch` its manifest verdict back, as `renumbered`: its
+second target is a cancellation state, which SHARE-2 now admits. The other entries for that form are of the class `new-case`.
+
 No case of the family uses `std::snapshot`, `capture_export` or a `held` clause, so the fourth class of the
 conclusion's section 6 (a retired capability) is empty here.
 
@@ -40,7 +43,8 @@ verdict. 78 differ, each for one of two causes:
 
 - 62 cases call `shared_map_new`, which the draft's prelude does not have (OP-1, `UnresolvedUse`, at the call): the
   one-object design makes a map with `map_new`. Appendix A and the SHARE-1 rule map now agree with this target.
-- 16 cases name a second target: SHARE-2 refuses it (`AtomicTargetNotShared`) at the second target.
+- 16 cases name a second target: SHARE-2 refuses it (`AtomicTargetNotShared`) at the second target. In one of them that target
+  is a cancellation state, which the draft has admitted since item 1823.
 
 No difference came from chapter 12 against the front end: PAR-1, PAR-2 and PAR-4 reject nothing, so no PAR case has
 another verdict, and the permission a loop gets is not observable in a verdict.
@@ -56,8 +60,7 @@ manifest case.
 | `par3-pos-certificate-over-ordered-runs` | the wiring of the new checker, whose permission holds the certificate: the draft front end judges `apart` by the active rules, which reject it |
 | `par3-neg-each-iteration-rebinds-an-outer-reference` | the same wiring: the active rules, to which rebinding a reference writes no storage, hold the certificate. Its control `par3-pos-each-iteration-rebinds-its-own-reference` is in `t7.jsonl` |
 | `par3-pos-an-inner-invariant-separates-outer-iterations` | the same wiring: the active rules do not read the inner loop's range invariant for the pair of accesses and reject the certificate |
-| `share-run-guard-deadline-through-a-cancel-watch-one-object` | the readable `fired` flag of a watch (part 3 of ONE-OBJECT.md; C10), which appendix B's `CancelWatch` lacks. The target assumes a design that is not made: [the flag](#a-guard-that-reads-a-cancellation-flag) |
-| `cancel-guard-neg-disjunction-not-readiness-one-object` | the same flag (C10), with the same assumption |
+| `cancel-guard-neg-disjunction-not-readiness-one-object` | the draft's grammar in the front end (C13): its requirement is written `value is True` [REL-5], and the active grammar, which the front end reads until the switch, has no `is` in a clause. `share2-neg-disjunction-guard-gives-no-readiness` holds the same point in `t7.jsonl` with a requirement both grammars read |
 | `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. Its ledger entry is replaced then |
 | `share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. The active range judgment forgets every location at an atomic statement (RANGE-2), so it refuses the write's subscript at OP-4; the redesigned rules keep each fact about its version [STATE-3]. The new checker also names no value yet for `t^.len`, a read of the object the atomic statement holds; with a constant as that step's argument its certificate holds, and it needs both steps on `inv` (the test `the_share2_apart_case_needs_its_written_instances`) |
 
@@ -69,20 +72,11 @@ by the active rules, which refuse both (run 51283551379). The second is therefor
 
 ### A guard that reads a cancellation flag
 
-`share-run-guard-deadline-through-a-cancel-watch-one-object` and
-`cancel-guard-neg-disjunction-not-readiness-one-object` wait with a guard that reads `watch.fired` beside the state of
-another object. The draft does not have this form. Its `CancelWatch` has no such field, `fired` being a field of the
-shared cancellation state (appendix B), and a guard reads the state of its statement's one object alone [SHARE-2].
-
-The owner's answer on guards and `DecisionCell` (#1800, `guard_cell`, option 1) refuses one-word cells in a guard. Of
-the flag it says that a guard which reads it directly needs a design of its own later. So the answer neither gives the
-two lines their targets nor withdraws them. They are the targets of part 3 of `ONE-OBJECT.md` and move to the ledger
-only with a design that says in SHARE-2 that a guard may read the flag, and how a firing wakes a guard that waits on it.
-If that design makes the flag a one-word cell and leaves SHARE-2 as it is, both lines are retargeted to reject SHARE-2.
-
-Until then, a statement that waits for a time or a cancellation together with another object's condition has no
-spelling with a watch. The program keeps the fact in the awaited object's state: the context that sleeps, or that
-fires the source, also writes it there in an atomic statement of its own, and the guard reads it from that state.
+A statement that waits for data or a cancellation names the cancellation's state beside its one object:
+`atomic work = &ready, state = &stop when bor(work^, state^.fired)`, `stop` being the `SharedRead<CancelState>` that
+`cancel_state` returns. The owner chose this form (question `cancel_flag_form`, option 1; part 3 of
+[ONE-OBJECT.md](ONE-OBJECT.md#part-3-on-main)). So `share-run-guard-deadline-through-a-cancel-watch` keeps its manifest
+verdict and needs no one-object form.
 
 ## The written forms of PAR-2
 
@@ -187,7 +181,7 @@ cases (T8) are for their own T items too.
 - T5, shared_map_new: `share-neg-map-entries-past-the-set`, `share-neg-map-entries-place-not-borrowed`, `share-neg-map-key-set-holder-offset`, `share-neg-map-moved-key-set-offset`, `share-neg-map-reference-key-set-offset`, `share-neg-map-subscript-offset-not-a-key`, `share-pos-map-entry-swapped`
 - T6, second target: `eff5-neg-contract-atomic-targets`, `eff5-pos-contract-atomic-disjoint-fields`
 - T6, shared_map_new: `eff1-pos-entries-indexed-payload-row`, `own13-pos-shared-map-entry-matched-through-reference`, `share-neg-map-clear-invalidates-entries`, `share-neg-map-entries-as-a-range`, `share-neg-map-entry-after-swap`, `share-neg-map-key-write-invalidates-payload`, `share-neg-map-row-write-invalidates-entry`, `share-neg-map-scan-invalidates-entries-over-its-set`, `share-neg-map-scan-within-invalidates-entries`
-- T8, second target: `cancel-guard-run-never`, `cancel-guard-run-readiness`, `cancel-guard-run-views-agree`, `snapshot-neg-frozen`, `snapshot-neg-generic-resource`, `snapshot-neg-host-handle`, `snapshot-neg-inactive-payload`, `snapshot-neg-shared`, `snapshot-neg-shared-read`, `snapshot-pos-generic-resource-free`, `snapshot-pos-held-capture`, `snapshot-pos-owned-closure`, `snapshot-pos-readonly-alias`
+- T8, second target: `cancel-guard-run-never`, `cancel-guard-run-readiness`, `cancel-guard-run-views-agree` (these three name cancellation states, which SHARE-2 admits, and keep their manifest verdict), `snapshot-neg-frozen`, `snapshot-neg-generic-resource`, `snapshot-neg-host-handle`, `snapshot-neg-inactive-payload`, `snapshot-neg-shared`, `snapshot-neg-shared-read`, `snapshot-pos-generic-resource-free`, `snapshot-pos-held-capture`, `snapshot-pos-owned-closure`, `snapshot-pos-readonly-alias`
 - T8, shared_map_new: `share-pos-map-release-reserve-read-handle` (done: `share-pos-map-release-reserve-read-map` replaces it in `t8.jsonl`)
 
 The two cases of the stopped branch that rebind an atomic statement's binding are for T4, since their first rule is

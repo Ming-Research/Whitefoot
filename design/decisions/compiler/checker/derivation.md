@@ -69,6 +69,7 @@ A join's choice is near through values that only grow along a branch, compared b
 - rejected: an agent proposed probing every undecided join in every round; the owner rejected it, because probes on join chains are inferred to grow 8 times per doubling, past the 5 allowed (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
 - rejected: an agent proposed counting every pair of reads; the owner rejected it, because a join whose inputs' facts name two reads held apart would be near whatever the obligation is about, and no measurement ran that rule (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
 
-### decision computed-truth-values-split-every-case
-The new derivation decides a truth value the program computed by trying every case of what it states, as the draft's DER-1 has it, the same way as a condition a contract writes.
+### decision computed-truth-values-are-tried-like-written-ones
+The new derivation tries the cases of a truth value the program computed to the depth of decision cases-are-tried-two-deep, like those of a combination a contract writes.
+- replaced: splitting such a value into every case until each branch closed was on main; the overseer changed it for the owner, because each further undecided `Bool` about doubled the branches (data: `research/investigations/bounded-case-trials/README.md`).
 - rejected: an agent proposed splitting no case of a computed truth value, taking one only where the known facts leave one; the owner rejected it, because programs the draft accepts would be rejected, and a contract's own conditions would still have the growth that rule avoids.

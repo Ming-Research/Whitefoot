@@ -790,13 +790,13 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro a m n y hs o k w v p h _ ok _ _ _
     have strands := create_strands ok
     exact h.same strands
-  share := fun h ok _ => h.same (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.same (OwnStep.share_strands ok)
   close := by
     intro a m n y hs p d pend x st h ok _ _ owes _ _ _ _ _ _ _
     refine h.set (OwnStep.close_strands ok) ?_
     rw [owes]
     exact neat_ends (close_ends ok) fun _ _ mem => close_dest ok mem
-  begin := fun h ok => h.same (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.same (OwnStep.begin_strands ok)
   complete := by
     intro a m n y os pend x st h ok _ _ owes _ _ _ _ _
     refine h.set (OwnStep.complete_strands os ok) ?_
