@@ -245,8 +245,7 @@ def secondCaseReads : Nat × List (Nat × Nat × String) :=
     (List.range b.nodes.length).flatMap fun j =>
       ((secondCaseSym.transfers secondCaseDerives).filter fun t => some t.1 == secondCasePointOf (fn, j)).flatMap
         fun (_, st, acts) => ((st.map (heldReads · acts)).getD []).map fun r =>
-          let x := SecondCaseBody.localName r
-          (fn, j, r, staticValid an j x || ((an.pass.ins[j]?).join.any fun a => a.live.contains x))
+          (fn, j, r, staticValid an j r || ((an.pass.ins[j]?).join.any fun a => a.live.contains r))
   (all.length, all.filterMap fun (fn, j, r, ok) => if ok then none else some (fn, j, r))
 
 #guard secondCaseReads == (18, [])

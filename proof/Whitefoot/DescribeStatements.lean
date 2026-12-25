@@ -197,39 +197,50 @@ def VersionsFollowStore {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ
 /-- The hidden slots of an activation that hold, at a point, a value an earlier
 row of the statement there left for a later one, each with the name the
 statement's edges gave the value: the result of a call or an object, which the
-row at the point takes first; the value a return or a passed-on failure
-returns, from the row that knows it to the one that ends the activation, by the
-name its end gives (`SrcCode.exits`); and the values of a result list whose
-expressions have a row each, those before the point's. No state has such a slot
-as a root, so covering an arrival says nothing of one. -/
+row at the point takes first; the values a return or a passed-on failure
+returns, from the row that knows them to the one that ends the activation; and
+the values of a result list whose expressions have a row each, those before the
+point's. A function of several results has a slot for each, and the end names
+all of them by one value (`SrcCode.exits`), so such a slot comes with its
+ordinal: it holds that part of the value. No state has a hidden slot as a root,
+so covering an arrival says nothing of one. -/
 def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ) (row : Row SourcePt)
-    (pt : SourcePt) (act : ActId) : List (String × String) :=
+    (pt : SourcePt) (act : ActId) : List (String × String × Option Nat) :=
+  let taken := fun (p : Place) =>
+    let slot := hiddenName "result" pt.pos
+    if p = Place.binding act slot then [(slot, s!"{pt.pos}.0 result", none)] else []
   let result := match row with
-    | .consume p _ _ => if p = Place.binding act "%result" then [("%result", s!"{pt.pos}.0 result")] else []
+    | .read p _ => taken p
+    | .consume p _ _ => taken p
     | _ => []
   let returned :=
     if [4, 9, 12, 13, 14].contains pt.phase then
-      (c.exits.filter fun x => x.point.fn == pt.fn && x.point.pos == pt.pos).map fun x => ("%ret", x.value)
+      let results := ((src.fn? pt.fn).map (·.results.length)).getD 0
+      (c.exits.filter fun x => x.point.fn == pt.fn && x.point.pos == pt.pos).flatMap fun x =>
+        (List.range results).map fun i =>
+          (hiddenName s!"ret{i}" pt.pos, x.value, if results = 1 then none else some i)
     else []
   let listed := match (src.fn? pt.fn).bind fun f => (stmtAt f.body pt.pos).map fun s => (f, s.stmt) with
     | some (f, s) =>
       if s.prod == "return_stmt" then
         let names := listedValues prm src pt.pos (scopeAt f pt.pos) (s.kids.filter (·.prod == "expr"))
         let made := if pt.phase = 17 then names.length else (pt.phase - 20) / 2
-        (names.take made).zipIdx.map fun (x, i) => (s!"%list{i}", x)
+        (names.take made).zipIdx.map fun (x, i) => (s!"#list{i}", x, none)
       else []
     | none => []
   result ++ returned ++ listed
 
 /-- Whether each of these slots of an activation that holds something holds the
-content of its name. -/
+content of its name, or the part of it the slot comes with. -/
 def slotsAgree (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (act : ActId)
-    (slots : List (String × String)) : Bool :=
+    (slots : List (String × String × Option Nat)) : Bool :=
   let memo := evalAll σ v st
-  slots.all fun (slot, x) =>
+  slots.all fun (slot, x, part) =>
     match a.store.get? (Place.binding act slot) with
     | none => true
-    | some h => sameHeld (some h) (contentIn memo (st.canon x))
+    | some h => sameHeld (some h) (match part with
+      | none => contentIn memo (st.canon x)
+      | some i => (contentValue memo (st.canon x)).bind fun w => ((partsOf w)[i]?.join).map Held.owned)
 
 /-! ## A site of an operation that is undefined -/
 

@@ -7,8 +7,9 @@ import Fixtures.HiddenSlots
 after the one step that executed the row. The programs here are run, and at
 each step from a point that is asked for the check takes the acts of the edge
 and decides each clause of that statement. The steps are those at which the
-machine changes a place no act names: a hidden slot is emptied or filled, an
-object or a context is made, a release is owed.
+machine changes a place no act names: a hidden slot is taken or filled, a
+displaced value is kept for its release, an object or a context is made, a
+release is owed.
 
 As in `StatementInstances.lean`, the acts are taken under the valuation of one
 arrival, which has the values of the names they make from the activation's next
@@ -126,14 +127,14 @@ def unwritten {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
 /-- The store with a binding of the activation holding another value. -/
 def other (x : String) (act : ActId) (s : Store) : Store := s.setRoot (.binding act x) (some (.owned (.int 64 false 9)))
 
-/-! ## A hidden slot emptied -/
+/-! ## A hidden slot taken -/
 
 def assigned : Step :=
   { from_ := ([1], 1), to_ := ([2], 0), full := [], owed := 0, covered := true, places := true, state := true
     versions := true, slots := true }
 
--- The row takes the call's result from its slot and writes it. The acts leave
--- the slot as it was.
+-- The row takes the call's result from its slot, whose scope it ends, and
+-- writes it. The acts name no slot.
 #guard stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1 == [some assigned]
 -- Another value of the binding the state reads is refused.
 #guard stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1 (store := other (binderName "x" [0])) ==
@@ -142,17 +143,36 @@ def assigned : Step :=
 #guard stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1 (acts := unwritten) ==
   [some { assigned with state := false, versions := false }]
 
+/-! ## A displaced value -/
+
+/-- The parameters where an assignment's target holds a value, whose release
+ends no handle. -/
+def displacing : RowParams := { DeclaredPlaces.params with displaced := fun _ _ _ => some (.held fun _ => []) }
+
+/-- An assignment of an expression's value. -/
+def replaced : String := program "" ["  let x = 1_u64;", "  set x = 2_u64;", "  let y = x;"]
+
+def displaced : Step := { assigned with from_ := ([1], 0), owed := 1 }
+
+-- The row keeps the old value in a temporary, which no act names, and owes its
+-- release.
+#guard stepsOf displacing replaced "main" [1] 0 == [some displaced]
+-- The old value left in the target is refused.
+#guard stepsOf displacing replaced "main" [1] 0 (store := fun act s =>
+    s.setRoot (.binding act (binderName "x" [0])) (some (.owned (.int 64 false 1)))) ==
+  [some { displaced with state := false, versions := false }]
+
 /-! ## A hidden slot filled, with a release owed -/
 
 def returned : Step :=
-  { from_ := ([1], 0), to_ := ([1], 4), full := ["%ret"], owed := 1, covered := true, places := true, state := true
+  { from_ := ([1], 0), to_ := ([1], 4), full := [hiddenName "ret0" [1]], owed := 1, covered := true, places := true, state := true
     versions := true, slots := true }
 
 -- The row leaves the returned value in its slot, and owes the release of `s`,
 -- which the acts consume.
 #guard stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 == [some returned]
 -- Another value in the slot is refused, and by the last clause alone.
-#guard stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 (store := other "%ret") ==
+#guard stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 (store := other (hiddenName "ret0" [1])) ==
   [some { returned with slots := false }]
 
 /-! ## A scope's exit with a release -/

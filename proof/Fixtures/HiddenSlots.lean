@@ -15,13 +15,13 @@ namespace HiddenSlots
 
 open Kernel Fixture DeclaredPlaces
 
-/-- What a machine's point has in hidden slots: the slots with their names,
-those that hold something, whether the state covers the arrival, and whether
+/-- What a machine's point has in hidden slots: the slots with their names and
+the part of the value each holds, those that hold something, whether the state covers the arrival, and whether
 each slot holds the content of its name. -/
 structure Found where
   pos : SPos
   phase : Nat
-  slots : List (String × String)
+  slots : List (String × String × Option Nat)
   full : List String
   covered : Bool
   agree : Bool
@@ -59,7 +59,8 @@ def assigned : String := program "fn same(count: u64) -> made: u64 pure {\n  ret
   ["  let x = 1_u64;", "  set x = same(count: 7_u64);"]
 
 def assignedAt (agree : Bool) : Found :=
-  { pos := [1], phase := 1, slots := [("%result", "[1].0 result")], full := ["%result"], covered := true, agree }
+  { pos := [1], phase := 1, slots := [(hiddenName "result" [1], "[1].0 result", none)]
+    full := [hiddenName "result" [1]], covered := true, agree }
 
 -- The call's return leaves its result in the slot, and the name has it.
 #guard found DeclaredPlaces.params assigned id == [assignedAt true]
@@ -73,9 +74,25 @@ def released : String := program (purseDecl ++ "fn count_purse(first: u64) -> ma
   "  let s = make_purse(first: first);\n  return s.count;\n}\n\n") ["  let x = count_purse(first: 6_u64);"]
 
 def releasedAt (agree : Bool) : Found :=
-  { pos := [1], phase := 4, slots := [("%ret", "[1].0 value")], full := ["%ret"], covered := true, agree }
+  { pos := [1], phase := 4, slots := [(hiddenName "ret0" [1], "[1].0 value", none)]
+    full := [hiddenName "ret0" [1]], covered := true, agree }
 
 #guard found (releasing ["s"]) released id == [releasedAt true]
 #guard found (releasing ["s"]) released (fun _ => .owned (.int 64 false 9)) == [releasedAt false]
+
+/-- A return of two values that releases a binding first. Each value has a slot
+of its own, which holds its part of the one value the end names. -/
+def listed : String := program (purseDecl ++ "fn read_purse(first: u64) -> (a: u64, b: u64) pure {\n" ++
+  "  let s = make_purse(first: first);\n  return s.count, first;\n}\n\n")
+  ["  let (x, y) = read_purse(first: 6_u64);"]
+
+def listedAt (agree : Bool) : Found :=
+  { pos := [1], phase := 4
+    slots := [(hiddenName "ret0" [1], "[1].0 values", some 0), (hiddenName "ret1" [1], "[1].0 values", some 1)]
+    full := [hiddenName "ret0" [1], hiddenName "ret1" [1]], covered := true, agree }
+
+#guard found (releasing ["s"]) listed id == [listedAt true]
+-- The first value in both slots is refused.
+#guard found (releasing ["s"]) listed (fun _ => .owned (.int 64 false 8)) == [listedAt false]
 
 end HiddenSlots

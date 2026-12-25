@@ -28,16 +28,16 @@ theorem loop_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   refine jump_takes row (target := enterWith fn.body pos 0) ?_ ?_ begun
-  · simp only [stmtEdges, test, kind, Option.getD_none]
-  · simp only [stmtRow, kind]
+  · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
+  · simp only [stmtRow, early0, kind, ↓reduceIte]
 
 theorem loop_empty_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "loop_stmt") (begun : Along R src m prior s f st0 inputs [] a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   refine jump_takes row (target := enterWith fn.body pos 0) ?_ ?_ begun
-  · simp only [stmtEdges, test, kind, Option.getD_none]
-  · simp only [stmtRow, kind]
+  · simp only [stmtEdges, early1, test, kind, Option.getD_none, ↓reduceIte]
+  · simp only [stmtRow, early1, kind, ↓reduceIte]
 
 theorem invariant_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "invariant_stmt") (begun : Along R src m prior s f st0 inputs [] a held) :
@@ -45,8 +45,8 @@ theorem invariant_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   refine jump_takes row (target := followingWith fn.body pos) ?_ ?_ begun
-  · simp only [stmtEdges, test, kind, Option.getD_none]
-  · simp only [stmtRow, kind, next]
+  · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
+  · simp only [stmtRow, early0, kind, next, ↓reduceIte]
 
 theorem expr_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "expr_stmt") (begun : Along R src m prior s f st0 inputs [] a held) :
@@ -54,8 +54,8 @@ theorem expr_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   refine jump_takes row (target := followingWith fn.body pos) ?_ ?_ begun
-  · simp only [stmtEdges, test, kind, Option.getD_none]
-  · simp only [stmtRow, kind, next]
+  · simp only [stmtEdges, early1, test, kind, Option.getD_none, ↓reduceIte]
+  · simp only [stmtRow, early1, kind, next, ↓reduceIte]
 
 theorem atomic_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 8, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "atomic_stmt") (begun : Along R src m prior s f st0 inputs [] a held) :
@@ -63,8 +63,8 @@ theorem atomic_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨n
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   refine jump_takes row (target := followingWith fn.body pos) ?_ ?_ begun
-  · simp only [stmtEdges, test, kind, Option.getD_none]
-  · simp only [stmtRow, kind, next]
+  · simp only [stmtEdges, early8, test, kind, Option.getD_none, ↓reduceIte]
+  · simp only [stmtRow, early8, kind, next, ↓reduceIte]
 
 theorem break_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "break_stmt") (at_ : phase = 0 ∨ phase = 13)
@@ -74,11 +74,14 @@ theorem break_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, po
   cases loop : enclosingLoop fn.body pos (labelOf pi.stmt.kids) with
   | none =>
     refine absurd ?_ row.some_
-    rcases at_ with rfl | rfl <;> simp only [stmtEdges, test, kind, loop, Option.getD_none]
+    rcases at_ with rfl | rfl <;>
+      simp only [stmtEdges, early0, early13, test, kind, loop, Option.getD_none, ↓reduceIte]
   | some q =>
     refine jump_takes row (target := followingWith fn.body q) ?_ ?_ begun
-    · rcases at_ with rfl | rfl <;> simp only [stmtEdges, test, kind, loop, Option.getD_none]
-    · rcases at_ with rfl | rfl <;> simp only [stmtRow, kind, loop]
+    · rcases at_ with rfl | rfl <;>
+      simp only [stmtEdges, early0, early13, test, kind, loop, Option.getD_none, ↓reduceIte]
+    · rcases at_ with rfl | rfl <;>
+      simp only [stmtRow, early0, early13, kind, loop, ↓reduceIte]
 
 theorem continue_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "continue_stmt") (at_ : phase = 0 ∨ phase = 13)
@@ -88,12 +91,15 @@ theorem continue_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
   cases loop : enclosingLoop fn.body pos (labelOf pi.stmt.kids) with
   | none =>
     refine absurd ?_ row.some_
-    rcases at_ with rfl | rfl <;> simp only [stmtEdges, test, kind, loop, Option.getD_none]
+    rcases at_ with rfl | rfl <;>
+      simp only [stmtEdges, early0, early13, test, kind, loop, Option.getD_none, ↓reduceIte]
   | some q =>
     refine jump_takes row (target := if (stmtAt fn.body q).map (·.stmt.prod) == some "for_stmt" then some ((q, 3), [])
       else enterWith fn.body q 0) ?_ ?_ begun
-    · rcases at_ with rfl | rfl <;> simp only [stmtEdges, test, kind, loop, Option.getD_none] <;> split <;> rfl
-    · rcases at_ with rfl | rfl <;> simp only [stmtRow, kind, loop] <;> split <;> rfl
+    · rcases at_ with rfl | rfl <;>
+      simp only [stmtEdges, early0, early13, test, kind, loop, Option.getD_none, ↓reduceIte] <;> split <;> rfl
+    · rcases at_ with rfl | rfl <;>
+      simp only [stmtRow, early0, early13, kind, loop, ↓reduceIte] <;> split <;> rfl
 
 /-! ## An expression evaluated for its effects -/
 
@@ -112,20 +118,20 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
       s!"{pos}.{0} {"value"}" (.node "expr" [c]) with
   | none =>
     refine absurd ?_ row.some_
-    simp only [stmtEdges, test, kind, kids, declared, spawn, object, gives, Option.getD_none, Option.isSome_none,
+    simp only [stmtEdges, early0, test, kind, kids, declared, spawn, object, gives, Option.getD_none, Option.isSome_none,
       Bool.false_eq_true, ↓reduceIte]
   | some found =>
     obtain ⟨acts, x⟩ := found
     have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
         fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos) acts none [] := by
-      simp only [stmtEdges, test, kind, kids, declared, spawn, object, gives, Option.getD_none, Option.isSome_none,
+      simp only [stmtEdges, early0, test, kind, kids, declared, spawn, object, gives, Option.getD_none, Option.isSome_none,
         Bool.false_eq_true, ↓reduceIte]
     have edge_ : OnEdge R src f st0 acts :=
       onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
         (expr_rootless gives).plain
     unfold Takes
     rw [edges]
-    simp only [stmtRow, kind, kids, call, spawn, object, next, row.scope, row.fuels]
+    simp only [stmtRow, early0, kind, kids, call, spawn, object, next, row.scope, row.fuels, ↓reduceIte]
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun edge_ ?_
     intro h b out along _ _
     exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along (.refl _) fun _ mem => mem
@@ -190,14 +196,14 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       s!"{pos}.{0} {"value"}" e with
   | none =>
     refine absurd ?_ row.some_
-    simp only [stmtEdges, test, kind, form, noOutcome, kids, right, expr, declared, spawn, object, gives,
+    simp only [stmtEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, spawn, object, gives,
       Option.getD_none, Option.any_none, Option.bind_some, Bool.false_eq_true, ↓reduceIte]
   | some found =>
     obtain ⟨acts, v⟩ := found
     have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
         fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos)
           (acts ++ [.declare x.text (binderName x.text pos) v s!"{pos}.{0} {"version"}"]) none [] := by
-      simp only [stmtEdges, test, kind, form, noOutcome, kids, right, expr, declared, spawn, object, gives,
+      simp only [stmtEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, spawn, object, gives,
         Option.getD_none, Option.any_none, Option.bind_some, Bool.false_eq_true, ↓reduceIte]
     have edge_ : OnEdge R src f st0
         (acts ++ [.declare x.text (binderName x.text pos) v s!"{pos}.{0} {"version"}"]) :=
@@ -205,7 +211,7 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
         (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil))
     unfold Takes
     rw [edges]
-    simp only [stmtRow, kind, form, noValue, kids, right, expr, call, spawn, object, next, row.scope, row.fuels,
+    simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, object, next, row.scope, row.fuels,
       Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun edge_.before ?_
     intro h b out along _ value

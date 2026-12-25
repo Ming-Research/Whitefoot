@@ -130,6 +130,16 @@ theorem listed_transfer (c : SrcCode σ) (derives : State σ → Obligation → 
   · exact List.mem_append_left _ (List.mem_append_right _
       (List.mem_flatMap.2 ⟨n, mem, List.mem_map.2 ⟨(p, acts), taken, rfl⟩⟩))
 
+/-! ## Phases before those that take a test's edge -/
+
+theorem early0 : (leavePhase 0 ≤ 0) = False := eq_false (by decide)
+
+theorem early1 : (leavePhase 0 ≤ 1) = False := eq_false (by decide)
+
+theorem early8 : (leavePhase 0 ≤ 8) = False := eq_false (by decide)
+
+theorem early13 : (leavePhase 0 ≤ 13) = False := eq_false (by decide)
+
 /-! ## A loop's own edge -/
 
 theorem mkEdge_short (f : SourceFn) (pt : SourcePt) (established : List String) (k : Nat) (q : Option Arrival)
@@ -161,9 +171,9 @@ theorem loop_edge (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
       rcases kind with kind | kind <;> simp [testKind?, valueForm?, kind]
     simp only [listed, moved]
     rcases kind with kind | kind
-    · simp only [stmtEdges, test, kind, Option.getD_none]
+    · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
       exact mkEdge_short ..
-    · simp only [stmtEdges, test, kind, Option.getD_none]
+    · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
       repeat' first
         | exact mkEdge_short ..
         | exact Nat.zero_le _
