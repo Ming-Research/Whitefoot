@@ -40,8 +40,40 @@ jobs:
         run: |
           perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/build.log"; exit 1; }
           grep -E 'Built .*(Prelude.ReadProof|InputQuestionInventory)|END tmp-lean-build|^error|warning' "$RUNNER_TEMP/build.log"
-      - name: Name the slow command
+      - name: Time the parts of the slowest guard
         working-directory: proof
         run: |
-          lake lean Fixtures/CleanupTransfer.lean -- -Dtrace.profiler=true -Dtrace.profiler.threshold=1500 > "$RUNNER_TEMP/p.log" 2>&1
-          grep -B3 -A2 -E '^\[Elab.command\] \[' "$RUNNER_TEMP/p.log" | cut -c1-200
+          mkdir -p Scratch
+          cat > Scratch/Pieces.lean <<'LEAN'
+          import Fixtures.CleanupTransfer
+          open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
+            Probe.ConcurrencyLemmas Probe.CleanupTransfer
+
+          def timed (name : String) (f : Unit → Nat) : IO Unit := do
+            let a ← IO.monoMsNow
+            let r := f ()
+            IO.println s!"{name}: {r}"
+            let b ← IO.monoMsNow
+            IO.println s!"{name}: {b - a} ms"
+
+          def nat (b : Bool) : Nat := if b then 1 else 0
+
+          #eval do
+            let c := sharesBesideStatement
+            let env := sharedEnds [[2], [0], [1], [0]]
+            timed "facts" fun _ => nat (factsHoldB pathJudges (oneSite readsShared) c env)
+            timed "neverStuck" fun _ => nat (neverStuck c env && neverStuck c env.inOrder)
+            timed "handles" fun _ => nat (handlesHoldB c env)
+            let ms := (finalsOf c env).filter (finalFaithfulB env)
+            timed "finals" fun _ => ms.length
+            timed "inOrderMachines" fun _ => (inOrderMachines c env 40).length
+            for m in ms do
+              let rs := rearrangements c env m 40
+              timed "rearrangements" fun _ => rs.length
+              let kept := reorderingsAt c env m 40
+              timed "reorderingsAt" fun _ => kept.length
+              timed "distinct serial schedules" fun _ => (kept.map (·.2.1)).eraseDups.length
+              timed "piecesAt" fun _ => nat (piecesAt c env m 40)
+              timed "simulationAt" fun _ => nat (simulationAt c env m 40)
+          LEAN
+          lake lean Scratch/Pieces.lean 2>&1 | grep -E '(error| ms$|^[A-Za-z ]+: [0-9]+$)'
