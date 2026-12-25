@@ -1,0 +1,22 @@
+fn probe(ys: &[u64]) -> result: unit writes(ys) contract {
+  requires forall same(k in 0_u64..4_u64): k == k;
+} {
+  doc "Moving the box ends the reference to its content, so the certificate's use argument that reads an element through it is refused.";
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let old = &boxed.inner;
+  release::<Box<Array<u64>>>(value: move boxed);
+  let count = ys^.len;
+  for (
+    q in 0_u64..count,
+    apart(a, b) {
+      use same(old^[0_u64]);
+    }
+  ) {
+    set ys^[q] = q;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
