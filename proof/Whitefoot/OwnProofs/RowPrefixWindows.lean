@@ -130,7 +130,8 @@ theorem groundedLength {c : Ctx Ty} {val : Valuation} {entry now : Store} {act :
     (checked : apartGround c.tc c.proves c.body val entry act p (q.extend extra) = true)
     (short : ∀ name write e v, entryCovers c.tc c.proves name write (q.extend extra) e = true →
       concretize c.tc val entry act e.path.place = some v →
-      entryCovers c.tc c.proves name write q e = true ∨ (L ∧ LengthEntry entry act (e.path.place (Ty := Ty)) y.places))
+      entryCovers c.tc c.proves name write q e = true ∨
+        (L ∧ RowComparison.LengthEntry entry act (e.path.place (Ty := Ty)) y.places))
     (px : AtComparedCut c.tc val entry now act p x) (qy : AtComparedCut c.tc val entry now act q y) :
     p.root ≠ q.root ∧
       ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
