@@ -9955,8 +9955,8 @@ Two premises of the waiting link at a call are now proved:
   holder before the call's event. It comes from main's `LiveTargets`
   (`pass_live`, then `TargetsLive.events` over the node's earlier events),
   with no `ValidRootsLive`.
-- `RowContext.calledApart` gives the protection, on the `RowContext` of the
-  step's row. `RowContext.calledWrites` reads it only for holders that survive
+- `RowDone.calledApart` gives the protection, on the `RowDone` of the
+  step's row. `RowDone.calledWrites` reads it only for holders that survive
   the event, and over every resolution of the actual; `waitsForCall` takes the
   protection from there.
 
@@ -14190,7 +14190,7 @@ blanket comparison would also exclude the ordinary branch above.
 
 `UpdatePush` ties the last event to the original node, successful row,
 call control and pushed destination. `UpdatePush.selected` gets the
-actual selection from realization. `RowContext.updateApart`
+actual selection from realization. `RowDone.updateApart`
 (`CallReturn.lean`) uses the comparisons at that event. For a copy,
 `copyTargetApart` compares the target with each substituted write. For a
 consumption, `argumentsApart` compares the target with the original
