@@ -161,8 +161,9 @@ theorem localValuesSound {C P : Type} [Code C P] [BEq P] (laws : StateLaws σ) (
       ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history)) :
     LocalValuesSound r c env nodeOf stAt heads prog pr := by
   intro m s strand f run prior ex fn j st a ha b q goal _ _ _ _ hd v hv
-  exact valueDerivationSound σ st [] [] goal v a.entry a.store a.history laws hd
+  exact valueDerivationSound σ st [] [] [] goal v a.entry a.store a.history laws hd
     (formed m s strand f run prior ex fn j st a ha) hv.2.2.1 hv.2.2.2.2
     (constants m s strand f run prior ex fn j st a ha v hv) (fun _ h => by cases h) (fun _ h => by cases h)
+    (fun _ h => by cases h)
 
 end Kernel.StateProof.Identities

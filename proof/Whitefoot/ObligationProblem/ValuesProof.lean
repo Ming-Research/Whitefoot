@@ -46,9 +46,10 @@ theorem settleEach_same {α β : Type} (tr : Env σ → α → Tr σ β) : ∀ (
   | [], E => Same.refl E
   | x :: xs, E => (settle_same (tr · x) 4096 E).trans (settleEach_same tr xs _)
 
-theorem fill_same (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ) :
-    Same E (E.fill facts shown goal) := by
+theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Stated) (E : Env σ) :
+    Same E (E.fill facts held shown goal) := by
   unfold Env.fill
+  refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
@@ -63,10 +64,10 @@ theorem fill_same (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ
   refine Same.trans ?_ (settleEach_same _ _ _)
   exact (settle_same _ _ E).trans (settle_same _ _ _)
 
-theorem envOf_same (st : State σ) (typed : List String) (facts : List Fact) (shown : Bool) (goal : Stated) :
-    (envOf st typed facts shown goal).st = st ∧ (envOf st typed facts shown goal).typed = typed := by
+theorem envOf_same (st : State σ) (typed : List String) (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Stated) :
+    (envOf st typed facts held shown goal).st = st ∧ (envOf st typed facts held shown goal).typed = typed := by
   unfold envOf
-  exact ((fill_same facts shown goal _).trans (fill_same facts shown goal _)).trans (fill_same facts shown goal _)
+  exact ((fill_same facts held shown goal _).trans (fill_same facts held shown goal _)).trans (fill_same facts held shown goal _)
 
 /-! ## Members of a problem's lists -/
 
@@ -108,6 +109,12 @@ theorem ok_of_join {α : Type} {t : Tr σ (Option α)} {x : α} (h : t.toOption.
   | error m => cases h
 
 /-! ## The model -/
+
+/-- What a clause owes: that it holds, its conclusions' reads defined at each
+tuple its guards hold at. -/
+def StatedOwed (τ : RelSetting) (f : RelFrame τ) : Stated → Prop
+  | .rel r => Holds τ f (.rel r)
+  | .range c => ReadMapProof.Owed τ f c
 
 section Model
 
@@ -298,8 +305,10 @@ theorem Base.range_holds (B : Base E v entry now hist) {J : Interp}
 /-- The values of a state at an arrival make the problem's state true. -/
 theorem Base.model (B : Base E v entry now hist) {J : Interp}
     (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {facts : List Fact}
-    (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J) {asked : Stated}
-    {g : Goal} (hw : (E.problem facts asked g more).WellFormed) : Der.Model (E.problem facts asked g more) J where
+    (hfacts : FactsTrue E v entry now hist facts) {held : List Stated}
+    (hheld : ∀ s ∈ held, StatedOwed σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) s)
+    {more : List Lit} (hmore : ∀ l ∈ more, l.holds J) {asked : Stated}
+    {g : Goal} (hw : (E.problem facts held asked g more).WellFormed) : Der.Model (E.problem facts held asked g more) J where
   facts := B.problem_facts hJ hfacts hmore
   bounds := by
     intro l hl
@@ -310,9 +319,15 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
   ranges := B.range_holds hJ (B.type_lits hJ hfacts hmore)
   schemas := by
     intro s hs
-    obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1
-      (show s ∈ facts.filterMap fun f => (schemaTr E f).toOption from hs)
-    exact B.schema_holds hJ (hfacts fact hf) (ok_of_toOption ho) (hw.2.1 s (List.mem_append_left _ hs))
+    have hnd := hw.2.1 s (List.mem_append_left _ hs)
+    rcases List.mem_append.1 (show s ∈ (facts.filterMap fun f => (schemaTr E f).toOption) ++
+      held.filterMap fun s => (heldTr E s).toOption from hs) with hs | hs
+    · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hs
+      exact B.schema_holds hJ (hfacts fact hf) (ok_of_toOption ho) hnd
+    · obtain ⟨c, hc, ho⟩ := List.mem_filterMap.1 hs
+      cases c with
+      | rel r => cases ho
+      | range c => exact B.held_holds hJ (hheld _ hc) (ok_of_toOption ho) hnd
   reads := by
     intro r hr
     obtain ⟨⟨k, i⟩, hm, h⟩ := List.mem_filterMap.1
@@ -335,7 +350,7 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     obtain ⟨⟨k, i⟩, _, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
-          (facts.filterMap fun f => (schemaTr E f).toOption)) E.links i k).toOption).join) from hj)
+          ((facts.filterMap fun f => (schemaTr E f).toOption) ++ held.filterMap fun s => (heldTr E s).toOption)) E.links i k).toOption).join) from hj)
     exact joinTr_id (ok_of_join h1)
   truths := by
     intro t ht
@@ -348,16 +363,10 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     obtain ⟨⟨k, i⟩, hm, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
-          (facts.filterMap fun f => (schemaTr E f).toOption)) E.links i k).toOption).join) from hj)
+          ((facts.filterMap fun f => (schemaTr E f).toOption) ++ held.filterMap fun s => (heldTr E s).toOption)) E.links i k).toOption).join) from hj)
     exact B.join_holds hJ (B.link_holds hJ fun _ => reached_mem) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
 
 /-! ## The goal -/
-
-/-- What a clause owes: that it holds, its conclusions' reads defined at each
-tuple its guards hold at. -/
-def StatedOwed (τ : RelSetting) (f : RelFrame τ) : Stated → Prop
-  | .rel r => Holds τ f (.rel r)
-  | .range c => ReadMapProof.Owed τ f c
 
 theorem StatedOwed.holds {τ : RelSetting} {f : RelFrame τ} {s : Stated} (h : StatedOwed τ f s) : Holds τ f s := by
   cases s with
@@ -433,13 +442,14 @@ end Model
 /-- What a problem that is proved asks holds at every arrival the state
 describes at which the premises hold. -/
 theorem problem_sound (laws : StateLaws σ) {st : State σ} {typed : List String} {ps : List Stated}
-    {goal : Stated} {shown : Bool} {p : Problem} (hp : problemOf st typed ps shown goal = some p)
+    {goal : Stated} {held : List Stated} {shown : Bool} {p : Problem} (hp : problemOf st typed ps shown goal held = some p)
     (h : proves p = true) {v : SValuation} {entry now : Store}
     {hist : σ.History} (hw : st.WellFormed = true) (hch : v.choosesIn st) (hf : FactsHold σ st v entry now hist)
     (hc : ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist))
     (ht : ∀ x ∈ typed, ∀ n, st.node? x = some n → (∃ sv, n.kind = .val sv) →
       ∃ w, contentValue (evalAll σ v st) x = some w ∧ σ.typed w n.ty = true)
     (hps : ∀ p ∈ ps, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) p)
+    (hheld : ∀ s ∈ held, StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) s)
     (hends : shown = true → RangesValued σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) goal) :
     StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) goal := by
   unfold proves at h
@@ -448,8 +458,8 @@ theorem problem_sound (laws : StateLaws σ) {st : State σ} {typed : List String
   have hd := Der.proved_of_provedBy h.2
   unfold problemOf at hp
   dsimp only at hp
-  obtain ⟨h1, h2⟩ := envOf_same st typed (st.facts ++ ps.map premise) shown goal
-  generalize envOf st typed (st.facts ++ ps.map premise) shown goal = E at hp h1 h2
+  obtain ⟨h1, h2⟩ := envOf_same st typed (st.facts ++ (ps ++ held.filter Stated.isRel).map premise) held shown goal
+  generalize envOf st typed (st.facts ++ (ps ++ held.filter Stated.isRel).map premise) held shown goal = E at hp h1 h2
   subst h1
   subst h2
   split at hp
@@ -459,13 +469,15 @@ theorem problem_sound (laws : StateLaws σ) {st : State σ} {typed : List String
       cases hp
       have B : Base E v entry now hist := ⟨laws, hw, hs, hch, hf, hc, ht⟩
       have hJ := below_interp E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st)
-      have hfacts : FactsTrue E v entry now hist (E.st.facts ++ ps.map premise) := by
+      have hfacts : FactsTrue E v entry now hist (E.st.facts ++ (ps ++ held.filter Stated.isRel).map premise) := by
         intro fact hm hcond hsel
         rcases List.mem_append.1 hm with hm | hm
         · exact (hf fact hm hcond).1 hsel
         · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hm
-          exact hps q hq
-      have M := B.model hJ hfacts (B.goal_more hJ hgoal) hwf
+          rcases List.mem_append.1 hq with hq | hq
+          · exact hps q hq
+          · exact (hheld q (List.mem_filter.1 hq).1).holds
+      have M := B.model hJ hfacts hheld (B.goal_more hJ hgoal) hwf
       refine B.goal_holds hJ hgoal hends (fun s hs' => ?_) ((derOutcomesHold Der.Strategy.canon _ hwf).1 hd _ M)
       subst hs'
       exact hwf.2.1 s (List.mem_append_right _ (List.mem_singleton.2 rfl))
@@ -521,18 +533,19 @@ theorem ranges_valued {τ : RelSetting} {f : RelFrame τ} {c : RangeClause}
 /-- A clause derived over a state's values, from premises over them, holds at
 every arrival the state describes at which the premises hold. -/
 theorem derivesValues_sound (laws : StateLaws σ) {st : State σ} {typed : List String} {ps : List Stated}
-    {goal : Stated} (h : derivesValues st typed ps goal = true) {v : SValuation} {entry now : Store}
+    {goal : Stated} {held : List Stated} (h : derivesValues st typed ps goal held = true) {v : SValuation} {entry now : Store}
     {hist : σ.History} (hw : st.WellFormed = true) (hch : v.choosesIn st) (hf : FactsHold σ st v entry now hist)
     (hc : ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist))
     (ht : ∀ x ∈ typed, ∀ n, st.node? x = some n → (∃ sv, n.kind = .val sv) →
       ∃ w, contentValue (evalAll σ v st) x = some w ∧ σ.typed w n.ty = true)
-    (hps : ∀ p ∈ ps, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) p) :
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) p)
+    (hheld : ∀ s ∈ held, StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) s) :
     StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) goal := by
   unfold derivesValues at h
-  cases hp : problemOf st typed ps false goal with
+  cases hp : problemOf st typed ps false goal held with
   | some p =>
     rw [hp] at h
-    exact problem_sound laws hp h hw hch hf hc ht hps fun hs => by cases hs
+    exact problem_sound laws hp h hw hch hf hc ht hps hheld fun hs => by cases hs
   | none =>
     rw [hp] at h
     cases goal with
@@ -541,10 +554,10 @@ theorem derivesValues_sound (laws : StateLaws σ) {st : State σ} {typed : List 
       dsimp only at h
       rw [Bool.and_eq_true] at h
       obtain ⟨p, hq, hpr⟩ := proved_of h.2
-      refine problem_sound laws hq hpr hw hch hf hc ht hps fun _ => ?_
+      refine problem_sound laws hq hpr hw hch hf hc ht hps hheld fun _ => ?_
       have h1 := ranges_valued (c := c) (f := frameOf σ st (evalAll σ v st) entry now hist) (fun k hk hr => by
         obtain ⟨p', hq', hpr'⟩ := proved_of (List.all_eq_true.1 h.1 k (List.mem_range.2 hk))
-        exact problem_sound laws hq' hpr' hw hch hf hc ht hps fun _ => hr) c.binders.length (Nat.le_refl _)
+        exact problem_sound laws hq' hpr' hw hch hf hc ht hps hheld fun _ => hr) c.binders.length (Nat.le_refl _)
       rw [List.take_length] at h1
       exact h1
 

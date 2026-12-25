@@ -649,10 +649,16 @@ def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) :
               (desc.requirements.any dep.same || desc.postconditions.any dep.same)))
   | _ => true
 
+/-- A read as a clause makes it, and, where its term names none of its
+binders, the same read outside them. -/
+def ReadUse.forms (u : ReadUse) : List ReadUse :=
+  if u.term.names.any fun x => u.scope.any (·.var == x) then [u] else [u, { u with scope := [] }]
+
 /-- A contract occurrence can reuse its own activation's descriptor
 only while its frozen arguments still denote their entry values.
 When passing a subrange or forwarding a reference under a different
-name, only a covering row or the complete path can justify reuse. -/
+name, only a covering row or the complete path can justify reuse. A read below a
+binder its term does not name is the read the descriptor has outside it. -/
 def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
     (atEntry activation : Bool) (ver : String) : Bool :=
   match st.formal? t.root with
@@ -663,7 +669,7 @@ def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
     else (t.capture == .plain || t.capture.isRun) && activation && d.parameter == x && d.capture == st.canon ref && t.path.isEmpty &&
       (m.requested x atEntry).any fun us => us.all fun u =>
         let matchesUse := fun (req : Bool) (a : ReadUse) =>
-          u.same a && st.positionsKept d req u u.term
+          u.forms.any fun w => w.same a && st.positionsKept d req w w.term
         d.requirements.any (matchesUse true) || d.postconditions.any (matchesUse false)
 
 /-- An alias can occupy the canonical spelling without being a node.

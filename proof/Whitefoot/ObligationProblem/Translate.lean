@@ -864,15 +864,18 @@ def clauseWith (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit)
   let concls ← conclsTr E C goal ds.flatten c.concl
   return { vars, guards := route ++ gs.map (·.lit), concls, reads := locals }
 
-/-- A range clause, its own reads added one by one as they are met. -/
-def clauseTr (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) :
-    Nat → List Der.Read → Tr σ Schema
+/-- A translation of a clause of `k` binders, the clause's own reads added one
+by one as they are met. -/
+def ownReads (tr : List Der.Read → Tr σ Schema) (k : Nat) : Nat → List Der.Read → Tr σ Schema
   | 0, _ => .error .none
   | n + 1, locals =>
-    match clauseWith E cond goal shown route c locals with
-    | .error (.loc v p) =>
-      clauseTr E cond goal shown route c n (locals ++ [⟨localBase + c.binders.length + locals.length, v, p⟩])
+    match tr locals with
+    | .error (.loc v p) => ownReads tr k n (locals ++ [⟨localBase + k + locals.length, v, p⟩])
     | r => r
+
+/-- A range clause with its own reads. -/
+def clauseTr (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) : Tr σ Schema :=
+  ownReads (clauseWith E cond goal shown route c) c.binders.length 64 []
 
 /-- A clause's reads name only its bound variables and its earlier reads of
 the numbers that are a clause's own. -/
@@ -892,8 +895,41 @@ def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
     do
       let cond ← condTr E f.cond
       let route ← routeTr E f.cond f.route
-      let s ← clauseTr E f.cond false false route.toList c 64 []
+      let s ← clauseTr E f.cond false false route.toList c
       if readsOrdered s then return { s with cond } else .error .none
+  | .rel _ => .error .none
+
+/-- What a relation known to hold says: a bound its literal, and each that its
+reads have values. Unlike `madeHere` it asks for the atoms that say so. -/
+def heldLits (E : Env σ) (C : Ctx) : Rel → Tr σ (List Lit)
+  | .cmp .le a b => do
+    let x ← relTr E C (.cmp .le a b)
+    let la ← madeTr E { C with needs := true } .int a
+    let lb ← madeTr E { C with needs := true } .int b
+    return x.lit :: (la ++ lb)
+  | .paired a b => if a.beq b then madeTr E { C with needs := true } .value a else .error .none
+  | _ => .error .none
+
+/-- A literal without the premises (`under`) that others state. -/
+def discharge (ls : List Lit) : Lit → Lit
+  | .bor a b => if ls.any fun m => decide (m.neg = a) then discharge ls b else .bor a (discharge ls b)
+  | l => l
+
+/-- A clause whose conclusions hold with their reads defined, wherever its
+guards do. A range fact says its conclusion only where its reads are defined
+(`conclTr`), so this is what says that they are. -/
+def heldWith (E : Env σ) (c : RangeClause) (locals : List Der.Read) : Tr σ Schema := do
+  let (vars, C) ← bindersTr E { locals := locals } false 0 c.binders
+  let gs ← c.guards.mapM (relTr E { C with needs := true })
+  let ds ← gs.mapM needOf
+  let ks ← skipAll (heldLits E C) c.concl
+  return { vars, guards := gs.map (·.lit), concls := ks.flatten.map fun l => (discharge ks.flatten l, ds.flatten),
+           reads := locals }
+
+def heldTr (E : Env σ) : Stated → Tr σ Schema
+  | .range c => do
+    let s ← ownReads (heldWith E c) c.binders.length 64 []
+    if readsOrdered s then return s else .error .none
   | .rel _ => .error .none
 
 /-- Under a condition's selector equalities its atom is 1. -/
@@ -1306,7 +1342,7 @@ def goalTr (E : Env σ) (shown : Bool) : Stated → Tr σ (Goal × List Lit)
     let ms ← measureFactsTr E (measuresIn r.reads)
     return (.rel (Der.bandAll (ds ++ [x.lit])), x.facts ++ ms)
   | .range c => do
-    let s ← clauseTr E [] true shown [] c 64 []
+    let s ← clauseTr E [] true shown [] c
     let ms ← measureFactsTr E (measuresIn (closedReads c))
     if readsOrdered s then return (.clause s, ms) else .error .none
 
@@ -1366,11 +1402,12 @@ def Env.reached (E : Env σ) : List (SNode σ) :=
 
 /-- One round of filling the lists. A label a later translation adds can give
 an earlier one more to say, so there are several. -/
-def Env.fill (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ) : Env σ :=
+def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Stated) (E : Env σ) : Env σ :=
   let E := settle (goalTr · shown goal) 4096 E
   let E := settle typedFacts 4096 E
   let E := settleEach factTr facts E
   let E := settleEach schemaTr facts E
+  let E := settleEach heldTr held E
   let ns := E.reached
   let E := settleEach verTr ns E
   let E := settleEach nodeFacts ns E
@@ -1532,13 +1569,14 @@ def namedUnder (fs : List (List Lit × Lit)) (ss : List Schema) : List (List Lit
   (fs.map fun f => (f.1, f.2.atoms)) ++ ss.map fun s => (s.cond, s.atoms.filter (· < localBase))
 
 /-- The problem of a goal in a state, under filled lists. `asked` is the
-obligation the goal is made from. -/
-def Env.problem (E : Env σ) (facts : List Fact) (asked : Stated) (goal : Goal) (more : List Lit) : Problem :=
+obligation the goal is made from, and `held` are clauses that hold with their
+reads defined. -/
+def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : Stated) (goal : Goal) (more : List Lit) : Problem :=
   let ns := E.reached
   let rs := E.ranges (E.typeLits facts asked more)
   let fs := E.facts rs facts more
   let ls := E.links
-  let ss := facts.filterMap fun f => (schemaTr E f).toOption
+  let ss := (facts.filterMap fun f => (schemaTr E f).toOption) ++ held.filterMap fun s => (heldTr E s).toOption
   let named := namedUnder fs ss
   { facts := fs, bounds := Der.dedup (facts.flatMap E.joinBound), ranges := rs,
     schemas := ss,
@@ -1558,16 +1596,24 @@ once. -/
 def Env.sound (E : Env σ) : Bool :=
   noRepeat E.labels && keysOrdered E.keys && decide (E.keys.length ≤ localBase)
 
-def envOf (st : State σ) (typed : List String) (facts : List Fact) (shown : Bool) (goal : Stated) : Env σ :=
+def envOf (st : State σ) (typed : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
+    (goal : Stated) : Env σ :=
   let E : Env σ := { st, typed }
-  ((E.fill facts shown goal).fill facts shown goal).fill facts shown goal
+  ((E.fill facts held shown goal).fill facts held shown goal).fill facts held shown goal
 
-/-- The problem of a relation over the values of a state, under premises. -/
-def problemOf (st : State σ) (typed : List String) (ps : List Stated) (shown : Bool) (goal : Stated) : Option Problem :=
-  let facts := st.facts ++ ps.map premise
-  let E := envOf st typed facts shown goal
+def _root_.Kernel.Stated.isRel : Stated → Bool
+  | .rel _ => true
+  | .range _ => false
+
+/-- The problem of a clause over the values of a state, under premises and
+clauses that hold with their reads defined. A relation that holds has its reads
+defined, so one of those is a premise. -/
+def problemOf (st : State σ) (typed : List String) (ps : List Stated) (shown : Bool) (goal : Stated)
+    (held : List Stated := []) : Option Problem :=
+  let facts := st.facts ++ (ps ++ held.filter Stated.isRel).map premise
+  let E := envOf st typed facts held shown goal
   match goalTr E shown goal with
-  | .ok (g, more) => if E.sound then some (E.problem facts goal g more) else none
+  | .ok (g, more) => if E.sound then some (E.problem facts held goal g more) else none
   | .error _ => none
 
 /-- Whether a problem is formed and the one derivation proves it. -/
@@ -1584,17 +1630,18 @@ def rangeOwed (c : RangeClause) (k : Nat) : Stated :=
 
 /-- Whether the one derivation derives, in a state, a clause over its values,
 from premises over them, where `typed` are names known to hold values of
-their types. A clause one of whose ranges need not have a value owes that each
+their types and `held` are clauses that hold with their reads defined. A clause one of whose ranges need not have a value owes that each
 has one under the ranges before it [REL-4], and is then derived with that
 known. -/
-def derivesValues (st : State σ) (typed : List String) (ps : List Stated) (goal : Stated) : Bool :=
-  match problemOf st typed ps false goal with
+def derivesValues (st : State σ) (typed : List String) (ps : List Stated) (goal : Stated)
+    (held : List Stated := []) : Bool :=
+  match problemOf st typed ps false goal held with
   | some p => proves p
   | none =>
     match goal with
     | .range c =>
-      ((List.range c.binders.length).all fun k => (problemOf st typed ps true (rangeOwed c k)).any proves) &&
-        (problemOf st typed ps true (.range c)).any proves
+      ((List.range c.binders.length).all fun k => (problemOf st typed ps true (rangeOwed c k) held).any proves) &&
+        (problemOf st typed ps true (.range c) held).any proves
     | .rel _ => false
 
 end Kernel.ObligationProblem
