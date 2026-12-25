@@ -1,18 +1,28 @@
-fn probe(ys: &[u64]) -> result: unit writes(ys) contract {
-  requires forall same(k in 0_u64..4_u64): k == k;
+fn probe(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {
+  requires pos^.len == out^.len;
+  requires twin^.len == order^.len;
+  requires mirror^.len == twin^.len;
+  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];
+  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];
+  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;
 } {
   doc "Moving the box ends the reference to its content, so the certificate's use argument that reads an element through it is refused.";
   let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
   let old = &boxed.inner;
   release::<Box<Array<u64>>>(value: move boxed);
-  let count = ys^.len;
+  let count = mirror^.len;
   for (
-    q in 0_u64..count,
-    apart(a, b) {
-      use same(old^[0_u64]);
+    k in 0_u64..count,
+    apart(i, j) {
+      use inv(i);
+      use inv(j);
+      use inv(old^[0_u64]);
     }
   ) {
-    set ys^[q] = q;
+    let e = mirror^[k];
+    if e < out^.len {
+      set out^[e] = k;
+    }
   }
   return unit;
 }
