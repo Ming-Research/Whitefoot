@@ -10,10 +10,11 @@ the two are one judgment (`rowTy_fits_iff`): the numeric types, `Bool` and the
 `Result` of a checked row [OP-17]. So a row applied to operands that fit their
 types gives a result that fits its Result type (`result_fits`).
 
-`==` and `!=` take every equality type [OP-16], a constant-capacity array
-among them, and the two judgments differ there: a fit reads the array's
-capacity from its value and does not compare it with the capacity its type
-writes. These rows give a `Bool` whatever their operands are, so their result
+`==` and `!=` take every equality type [OP-16]. The two judgments differ on a
+constant-capacity array and on any type that holds one: both go into the
+parts, but a fit reads the array's capacity from its value and does not
+compare it with the capacity its type writes. For the other struct and enum
+operands agreement is not proved. These rows give a `Bool` whatever their operands are, so their result
 fits with no premise on the operands.
 -/
 

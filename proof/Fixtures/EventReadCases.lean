@@ -245,37 +245,52 @@ theorem cutAt_of {r : StrandReach} {start row : Row P} {initial s : Store} {acc 
     obtain ⟨n, before⟩ := ih
     exact ⟨n + 1, by rw [cutAt, before]; exact advance_of move⟩
 
-theorem cutAt_end {r : StrandReach} {start : Row P} {initial : Store} {N : Nat} (ends : cutAt r start initial N = none) :
-    ∀ k, cutAt r start initial (N + k) = none
-  | 0 => ends
-  | k + 1 => by
-    have before := cutAt_end ends k
-    show (cutAt r start initial (N + k)).bind (advance r) = none
-    simp [before]
+/-- Whether the store has plain reference variables (`plainRefs`) at a point of a
+row's execution and after each access from there, of which there are fewer than
+the bound. -/
+def plainFrom (b : Body T) (act : ActId) (r : StrandReach) : Nat → Cut P → Bool
+  | 0, _ => false
+  | n + 1, x =>
+    plainRefs b x.2.1 act &&
+      match advance r x with
+      | some y => plainFrom b act r n y
+      | none => true
 
-/-- Whether the store has plain reference variables (`plainRefs`) after each of
-a row's accesses, of which there are fewer than `N`. -/
+/-- `plainFrom` from the start of a row that makes fewer than `N` accesses. -/
 def plainThroughout (b : Body T) (act : ActId) (r : StrandReach) (start : Row P) (initial : Store) (N : Nat) : Bool :=
-  (cutAt r start initial N).isNone && (List.range N).all fun n =>
-    match cutAt r start initial n with
-    | some (_, s, _) => plainRefs b s act
-    | none => true
+  plainFrom b act r N (start, initial, [])
+
+omit [DecidableEq T] in
+theorem plainFrom_cut {b : Body T} {act : ActId} {r : StrandReach} {start : Row P} {initial : Store} {N : Nat}
+    (ok : plainThroughout b act r start initial N = true) :
+    ∀ (n : Nat) (x : Cut P), cutAt r start initial n = some x → ∃ k, plainFrom b act r k x = true
+  | 0, x, h => by
+    have h : some (start, initial, []) = some x := h
+    cases h
+    exact ⟨N, ok⟩
+  | n + 1, x, h => by
+    have h : (cutAt r start initial n).bind (advance r) = some x := h
+    obtain ⟨y, before, step⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨k, at_⟩ := plainFrom_cut ok n y before
+    cases k with
+    | zero => cases at_
+    | succ k =>
+      unfold plainFrom at at_
+      have rest := (Bool.and_eq_true_iff.mp at_).2
+      rw [step] at rest
+      exact ⟨k, rest⟩
 
 omit [DecidableEq T] in
 theorem plain_at {tc : TypeCells T} {b : Body T} {act : ActId} {r : StrandReach} {start row : Row P}
     {initial s : Store} {acc : List RowEvent} {N : Nat} (ok : plainThroughout b act r start initial N = true)
     (path : RowPrefix r start initial row s acc) : RefsKinded tc b (fun _ => false) s act := by
-  unfold plainThroughout at ok
-  obtain ⟨ends, all⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨n, at_⟩ := cutAt_of path
-  have small : n < N := by
-    refine Nat.lt_of_not_le fun le => ?_
-    have none_ := cutAt_end (Option.isNone_iff_eq_none.mp ends) (n - N)
-    rw [Nat.add_sub_cancel' le, at_] at none_
-    cases none_
-  have one := List.all_eq_true.mp all n (List.mem_range.mpr small)
-  rw [at_] at one
-  exact plainRefs_kinded one
+  obtain ⟨k, plain⟩ := plainFrom_cut ok n _ at_
+  cases k with
+  | zero => cases plain
+  | succ k =>
+    unfold plainFrom at plain
+    exact plainRefs_kinded (Bool.and_eq_true_iff.mp plain).1
 
 end
 

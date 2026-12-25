@@ -22,6 +22,7 @@ import Fixtures.TypedRows
 import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases
 import Fixtures.EventReads
+import Fixtures.FirstCaseReferences
 import Fixtures.TypeStops
 import Fixtures.Dedup
 import Fixtures.MemberEnds
@@ -77,6 +78,7 @@ import Fixtures.Rows
 import Fixtures.RowReleases
 import Fixtures.RowScopesTesting
 import Fixtures.RowsRealized
+import Fixtures.DispatchTyped
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
 import Fixtures.DeclaredInvariants

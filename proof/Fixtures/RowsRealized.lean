@@ -9,7 +9,8 @@ import Fixtures.Provisional
 One small source, read by part L2's front end (`judgeRecord`, `readSource`) and run by its
 rows (`sourceRowWith`) under fixture parameters, with a fixture program, bodies and layout of
 chapter 9's view of it. The `example`s prove that every point the layout places realizes its
-node (`NodeRealized`) and that the rows follow the bodies' structural graph
+node (`NodeRealized`), with the evaluation of an operand that the safety theorem's realization has
+(`sourceOperand`), and that the rows follow the bodies' structural graph
 (`ControlCellsStructural`); the `#guard`s run the failure path on the machine. The source holds:
 
 - `run`'s parameter `buf`, whose value the fixture's release names where it leaves scope at the
@@ -260,12 +261,8 @@ def innerExpr : Tree := (innerStmt.kids.find? (·.prod == "expr")).getD default
 /-- The hidden slot the result of a statement's call is taken from at phase 1. -/
 def resultSlot (pos : SPos) (act : ActId) : Place := Place.binding act (hiddenName "result" pos)
 
-/-- The evaluation at each point that dispatches: the forwarding construct in `run` and the
-match on `run`'s result consume the result of the call; the inner match evaluates its
-scrutinee. -/
-def operandAt (pt : SourcePt) (act : ActId) : (Option Place × Held → Row SourcePt) → Row SourcePt :=
-  if pt.pos = [1, 1, 0] then fun k => withExpr prm src act innerScope innerFuel innerExpr fun h => k (none, h)
-  else fun k => .consume (resultSlot pt.pos act) fun h => k (none, h)
+/-- The source as a site code with no site, as the safety theorem takes it. -/
+def siteCode : SiteCode := ⟨code, []⟩
 
 /-- The variant a value of `Res` is, by its tag. -/
 def resVariant : FTy → Owned → Option String
@@ -273,7 +270,8 @@ def resVariant : FTy → Owned → Option String
   | .result _ _, .agg _ 1 _ => some "Err"
   | _, _ => none
 
-/-- The realization: the layout, each function's first point, and the tags `Res` declares. -/
+/-- The realization: the layout, each function's first point, the tags `Res` declares, and the
+evaluation of an operand the safety theorem's realization has (`sourceOperand`). -/
 def real : Realization FTy SourcePt where
   site := siteIn layout
   entry n :=
@@ -286,7 +284,7 @@ def real : Realization FTy SourcePt where
   variantOf := resVariant
   okTag := 0
   errTag := 1
-  operand := operandAt
+  operand := sourceOperand siteCode
 
 /-! ## Rows by reduction -/
 
@@ -512,7 +510,8 @@ theorem node_retEnds {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act
 /-- The forwarding construct: its row consumes the call's result and dispatches on it. -/
 theorem node_propagate {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
     {m : PassMode} {t : FTy} {place : Place} {rest : Row SourcePt} {onErr : Held → Row SourcePt}
-    (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .propagate m t) (hp : pt.pos ≠ [1, 1, 0])
+    (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .propagate m t)
+    (ho : real.operand pt act = fun k => .consume (resultSlot pt.pos act) fun h => k (none, h))
     (hrow : Code.rowAt code pt act = .consume (resultSlot pt.pos act)
       (propagateCont (forwardOutcome real.okTag real.errTag) (fun x => .write place (.owned x) rest) onErr))
     (hrest : RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) rest)
@@ -522,10 +521,6 @@ theorem node_propagate {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {a
       (fun x => .write place (.owned x) rest) onErr :=
     ⟨hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here h trivial, ⟨place, rest, fun _ => rfl, hrest⟩,
       fun rs => onErr (rs.headD (.owned .unit)), fun _ => rfl, hret⟩
-  have ho : real.operand pt act = fun k => .consume (resultSlot pt.pos act) fun h => k (none, h) := by
-    change operandAt pt act = _
-    unfold operandAt
-    rw [ite_eq_right hp]
   unfold NodeRealized
   simp only [ite_eq_right hi, ite_eq_right hr, hn, ho]
   exact ⟨_, _, hx⟩
@@ -534,7 +529,8 @@ theorem node_propagate {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {a
 theorem node_matchConsume {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
     {t : FTy} {arms : List (List Label)} {hasElse : Bool} {sel : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .matchOn t arms hasElse)
-    (hp : pt.pos ≠ [1, 1, 0]) (hrow : Code.rowAt code pt act = .consume (resultSlot pt.pos act) sel)
+    (ho : real.operand pt act = fun k => .consume (resultSlot pt.pos act) fun h => k (none, h))
+    (hrow : Code.rowAt code pt act = .consume (resultSlot pt.pos act) sel)
     (harm : ∀ v : Owned, sel (.owned v) = .outside whyNoArm →
       armSelects (real.variantOf t v) v.intValue arms hasElse = false)
     (hends : ∀ h, sel h = .outside whyNoArm ∨ RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (sel h)) :
@@ -543,10 +539,6 @@ theorem node_matchConsume {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt}
       (fun x => sel x.2) :=
     ⟨hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here (none, h) trivial, fun _ => harm,
       fun x => hends x.2⟩
-  have ho : real.operand pt act = fun k => .consume (resultSlot pt.pos act) fun h => k (none, h) := by
-    change operandAt pt act = _
-    unfold operandAt
-    rw [ite_eq_right hp]
   unfold NodeRealized
   simp only [ite_eq_right hi, ite_eq_right hr, hn, ho]
   exact ⟨_, hx⟩
@@ -556,7 +548,8 @@ theorem node_matchConsume {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt}
 theorem node_matchExpr {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
     {t : FTy} {arms : List (List Label)} {hasElse : Bool} {sel : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .matchOn t arms hasElse)
-    (hp : pt.pos = [1, 1, 0])
+    (ho : real.operand pt act =
+      fun k => withExpr prm src act innerScope innerFuel innerExpr fun h => k (none, h))
     (hrow : Code.rowAt code pt act = withExpr prm src act innerScope innerFuel innerExpr sel)
     (hev : ∀ k : Option Place × Held → Row SourcePt, ReachesWith (fun _ => True) k (fun why => ¬ L6Stuck why)
       (withExpr prm src act innerScope innerFuel innerExpr fun h => k (none, h)))
@@ -566,11 +559,6 @@ theorem node_matchExpr {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {a
       (fun k => withExpr prm src act innerScope innerFuel innerExpr fun h => k (none, h)) (fun x => sel x.2) :=
     ⟨hrow, hev, fun _ v hv => absurd (show L6Stuck whyNoArm by unfold L6Stuck; decide)
       (rowEnds_outside (hall (.owned v)) hv), fun x => Or.inr (hall x.2)⟩
-  have ho : real.operand pt act =
-      fun k => withExpr prm src act innerScope innerFuel innerExpr fun h => k (none, h) := by
-    change operandAt pt act = _
-    unfold operandAt
-    rw [ite_eq_left hp]
   unfold NodeRealized
   simp only [ite_eq_right hi, ite_eq_right hr, hn, ho]
   exact ⟨_, hx⟩
@@ -587,7 +575,7 @@ theorem run_0 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run"
   node_source (by decide) (by decide) rfl rfl rfl (by unmemo; row_auto)
 
 theorem run_0_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 1, none⟩ act 1 := by
-  apply node_propagate (by decide) (by decide) rfl (by decide)
+  apply node_propagate (by decide) (by decide) rfl (by rfl)
   · unmemo; rfl
   · row_auto
   · first | intro rs hlen | (unfold ReturnsWith; intro rs hlen)
@@ -626,7 +614,7 @@ theorem main_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"m
 /-- The match on `run`'s result: a value of neither variant selects no arm, and the value of
 each variant goes on in its arm. -/
 theorem main_1_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1], 1, none⟩ act 2 := by
-  apply node_matchConsume (by decide) (by decide) rfl (by decide)
+  apply node_matchConsume (by decide) (by decide) rfl (by rfl)
   · unmemo; rfl
   · intro v hv
     cases v
