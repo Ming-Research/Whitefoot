@@ -212,23 +212,28 @@ theorem operand_strikes {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowTail.arg
           rw [List.mem_singleton.mp h]
           exact RowEditEvents.resolve_own hy
 
-/-- After an access that consumes one of the bindings `xs`, no later read is of
-that binding. -/
+omit [DecidableEq Ty] in
+/-- An access strikes the binding its location is rooted at. -/
+theorem Strikes.hit {sa : SAccess Ty} {y : String} (h : Strikes sa y) :
+    (sa.locs.any fun l => l.root == .binding y) = true := by
+  obtain ⟨q, locs, root, _⟩ := h
+  rw [locs]
+  simp [Loc.root, root]
+
+/-- After an access that consumes a place of one of the bindings `xs`, no later
+read is of that binding. -/
 theorem readsKept_split {xs : List String} {A B : List (SAccess Ty)} (kept : readsKept xs (A ++ B) = true)
-    {sa sb : SAccess Ty} {y : String} (first : sa ∈ A) (consumes : sa.kind = .consume) (strikes : Strikes sa y)
+    {sa sb : SAccess Ty} {y : String} (first : sa ∈ A) (consumes : sa.kind = .consume)
+    (hit : (sa.locs.any fun l => l.root == .binding y) = true)
     (listed : y ∈ xs) (later : sb ∈ B) (reads : sb.kind = .read) : bindingLoc y ∉ sb.locs := by
   induction A with
   | nil => cases first
   | cons s A ih =>
     rw [List.cons_append, readsKept, Bool.and_eq_true] at kept
     rcases List.mem_cons.mp first with rfl | first
-    · obtain ⟨q, locs, root, _⟩ := strikes
-      have all := kept.1
+    · have all := kept.1
       simp only [consumes, bne_self_eq_false, Bool.false_or] at all
       have one := List.all_eq_true.mp all y listed
-      have hit : (sa.locs.any fun l => l.root == .binding y) = true := by
-        rw [locs]
-        simp [Loc.root, root]
       rw [hit, Bool.not_true, Bool.false_or] at one
       have here := List.all_eq_true.mp one sb (List.mem_append_right _ later)
       intro mem
