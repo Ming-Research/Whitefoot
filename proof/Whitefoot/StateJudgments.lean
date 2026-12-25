@@ -297,7 +297,7 @@ def invariantRejections (c : SrcCode σ) (derives : State σ → Obligation → 
       refusedAt q faults
     | _ => []
 
--- spec REL-4 cdc646b3fdb4267b
+-- spec REL-4 4c64d03e05a3b335
 /-- The reads of the functions' requirements whose definedness is not derived
 in the entry state after the requirements before theirs [REL-3, REL-4]. -/
 def entryRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=

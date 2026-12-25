@@ -96,45 +96,44 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The paths of the two records the draft states otherwise than the library.
-const TIME_RECORD: &str = "std/time/module.wfm";
-const PROCESS_RECORD: &str = "std/process/module.wfm";
+/// The parts of host module records that the draft states otherwise than the
+/// active specification, each as `lib/std` writes it and as the draft does.
+/// The first two are effect rows in the draft's order of entries [EFF-1]. In
+/// the third, `release_map_reserve` takes the map itself, which is an ordinary
+/// value in the draft [SHARE-1, PRE-2]. In the fourth, a cancellation state is
+/// `nocopy`: it settles once in the draft, so a program must hold no copy of
+/// one to make a state of its own from [SHARE-2, TYPE-12, PRE-2]. The switch
+/// to the draft (#480) writes them in `lib/std` and removes this table.
+const DRAFT_PARTS: [(&str, &str); 4] = [
+    ("reads(cancel), reads(source)", "reads(source), reads(cancel)"),
+    ("reads(cancel), reads(address)", "reads(address), reads(cancel)"),
+    (
+        "(map: &Shared<ConcurrentHashMap<V>>, meter: &MemoryMeter)",
+        "(map: &ConcurrentHashMap<V>, meter: &MemoryMeter)",
+    ),
+    (
+        "public opaque struct CancelState {",
+        "public opaque nocopy struct CancelState {",
+    ),
+];
 
-/// [SHARE-1, PRE-2] Under the draft's rules a map is an ordinary value, and
-/// `release_map_reserve` takes the map itself: the parameter as the library's
-/// record writes it and as the draft's does.
-const DRAFT_RESERVE_MAP: (&str, &str) = (
-    "(map: &Shared<ConcurrentHashMap<V>>, meter: &MemoryMeter)",
-    "(map: &ConcurrentHashMap<V>, meter: &MemoryMeter)",
-);
-
-/// The draft's record of `std::process`.
-static DRAFT_PROCESS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (written, draft) = DRAFT_RESERVE_MAP;
-    include_str!("../../lib/std/process/module.wfm").replace(written, draft)
-});
-
-/// [SHARE-2, TYPE-12, PRE-2] Under the draft's rules a cancellation state
-/// settles once, so a program must hold no copy of one to make a state of its
-/// own from: its declaration as the library's record writes it and as the
-/// draft's does.
-const DRAFT_CANCEL_STATE: (&str, &str) = (
-    "public opaque struct CancelState {",
-    "public opaque nocopy struct CancelState {",
-);
-
-/// The draft's record of `std::time`.
-static DRAFT_TIME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (written, draft) = DRAFT_CANCEL_STATE;
-    include_str!("../../lib/std/time/module.wfm").replace(written, draft)
+/// The text of each of [`RECORDS`], in their order, as the draft states it.
+static DRAFT_TEXTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+    RECORDS
+        .iter()
+        .map(|(_, text)| {
+            DRAFT_PARTS
+                .iter()
+                .fold((*text).to_owned(), |text, (active, draft)| text.replace(active, draft))
+        })
+        .collect()
 });
 
 /// The records of [`RECORDS`] as `rule_set` states them.
 fn records_under(rule_set: crate::RuleSet) -> impl Iterator<Item = (&'static str, &'static str)> {
-    RECORDS.iter().map(move |(path, text)| match rule_set {
-        crate::RuleSet::Draft if *path == PROCESS_RECORD => (*path, DRAFT_PROCESS.as_str()),
-        crate::RuleSet::Draft if *path == TIME_RECORD => (*path, DRAFT_TIME.as_str()),
-        crate::RuleSet::Active | crate::RuleSet::Draft => (*path, *text),
+    RECORDS.iter().enumerate().map(move |(index, (path, text))| match rule_set {
+        crate::RuleSet::Active => (*path, *text),
+        crate::RuleSet::Draft => (*path, DRAFT_TEXTS[index].as_str()),
     })
 }
 
@@ -570,28 +569,25 @@ mod tests {
     }
 
     /// [PRE-2] Under the draft's rules the record of each host module the
-    /// draft's appendix B states, all but `std::snapshot`, is its text there,
-    /// and the draft differs from the library in `std::time`, by a modifier,
-    /// and in `std::process`, by a parameter.
+    /// draft's appendix B states is that text, and no other record changes,
+    /// `std::snapshot`'s among them, which the draft leaves out.
     #[test]
-    fn the_draft_host_modules_are_the_draft_appendix_text() {
+    fn the_host_modules_are_the_drafts_text_under_its_rules() {
         let appendix = include_str!("../../spec/next/kernel-appendix.md");
-        for module in HOST_MODULES.iter().filter(|module| **module != "snapshot") {
-            let path = format!("std/{module}/module.wfm");
-            let (_, text) = super::records_under(crate::RuleSet::Draft)
-                .find(|(record, _)| *record == path)
-                .expect("every host module is carried");
-            assert!(
-                appendix.contains(&format!("```\n{text}```\n")),
-                "{path} is an appendix B record"
-            );
+        let mut hosts = 0;
+        for ((path, active), (_, draft)) in RECORDS.iter().zip(super::records_under(crate::RuleSet::Draft)) {
+            let stated = path
+                .strip_prefix("std/")
+                .and_then(|record| appendix.split(&format!(", the record `{record}`:\n\n```\n")).nth(1))
+                .and_then(|rest| rest.split("```\n").next());
+            if let Some(stated) = stated {
+                assert_eq!(draft, stated, "{path} is the draft's text");
+                hosts += 1;
+            } else {
+                assert_eq!(draft, *active, "{path} has one text");
+            }
         }
-        let differing = super::records_under(crate::RuleSet::Active)
-            .zip(super::records_under(crate::RuleSet::Draft))
-            .filter(|(active, draft)| active != draft)
-            .map(|(active, _)| active.0)
-            .collect::<Vec<_>>();
-        assert_eq!(differing, [super::TIME_RECORD, super::PROCESS_RECORD]);
+        assert_eq!(hosts, HOST_MODULES.iter().filter(|module| **module != "snapshot").count());
     }
 
     /// [PRE-2] the checker's self-changing host handles are exactly the rows
