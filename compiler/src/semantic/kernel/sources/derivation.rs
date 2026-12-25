@@ -269,7 +269,7 @@ fn one_or_any(mut ways: Vec<Relation<ValueId>>) -> Relation<ValueId> {
 fn with_constants(
     state: &mut State<'_>,
     point: Point,
-    facts: &[Fact],
+    facts: &[&Fact],
     relation: &Relation<ValueId>,
 ) -> Result<Relation<ValueId>, StateFailure> {
     Ok(match relation {
@@ -304,7 +304,7 @@ fn with_constants(
 fn constant_atom(
     state: &mut State<'_>,
     point: Point,
-    facts: &[Fact],
+    facts: &[&Fact],
     out: &Tags,
     atom: &DomainAtom<ValueId>,
 ) -> Result<Option<(bool, Tags)>, StateFailure> {
@@ -348,7 +348,7 @@ fn constant_atom(
 fn basis_of(
     state: &mut State<'_>,
     point: Point,
-    facts: &[Fact],
+    facts: &[&Fact],
     asked: &[Asked<'_>],
 ) -> Result<Option<(Basis, Vec<TermId>)>, StateFailure> {
     Basis::new(state, point, facts, asked, &mut |state: &mut State<'_>, out: &Tags, atom: &DomainAtom<ValueId>| {
@@ -476,7 +476,8 @@ impl Derivation for One {
         if judged.as_ref().is_none_or(|judged| judged.outcome == Outcome::Proved) {
             return Ok(judged);
         }
-        let facts = state.facts(point)?;
+        let facts = state.facts_at(point)?;
+        let facts = facts.iter().collect::<Vec<_>>();
         let folded = with_constants(state, point, &facts, relation)?;
         if folded == *relation {
             return Ok(judged);
@@ -503,7 +504,8 @@ impl Derivation for One {
     }
 
     fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
-        let facts = state.facts(point)?;
+        let facts = state.facts_at(point)?;
+        let facts = facts.iter().collect::<Vec<_>>();
         let Some((mut basis, ids)) = basis_of(state, point, &facts, &[Asked::Relation(relation)])? else {
             return Ok(false);
         };
@@ -515,7 +517,8 @@ impl Derivation for One {
     /// Each truth is asked of one problem, true first. A state the basis
     /// finds contradictory decides both and admits the condition.
     fn condition(&mut self, state: &mut State<'_>, point: Point, value: ValueId) -> Result<Tested, StateFailure> {
-        let facts = state.facts(point)?;
+        let facts = state.facts_at(point)?;
+        let facts = facts.iter().collect::<Vec<_>>();
         let truths = [true, false];
         let Some((mut basis, ids)) = basis_of(state, point, &facts, &truths.map(|truth| Asked::Truth(value, truth)))? else {
             return Ok(Tested::Unlisted);
@@ -530,7 +533,8 @@ impl Derivation for One {
     }
 
     fn deciding(&mut self, state: &mut State<'_>, point: Point, value: ValueId, truth: bool) -> Result<Vec<Fact>, StateFailure> {
-        let facts = state.facts(point)?;
+        let facts = state.facts_at(point)?;
+        let facts = facts.iter().collect::<Vec<_>>();
         let Some((mut basis, ids)) = basis_of(state, point, &facts, &[Asked::Truth(value, truth)])? else {
             return Ok(Vec::new());
         };

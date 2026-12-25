@@ -31,6 +31,7 @@ use super::super::super::places::compare::{Comparison, Known};
 use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::{MutationTarget, ResolvedPlaceSet, WIN3_LINEAR_TARGET};
 use super::super::references::{InvalidationEvent, ReferenceValidity, RequiredReferent};
+use super::super::repairs::REBIND_BEFORE_REUSE;
 use super::super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::super::{
     AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, PlaceAccess,
@@ -93,9 +94,6 @@ struct NamedPlaces {
     anchors: Places,
 }
 
-/// [DIAG-1] the repair of a use of what an earlier use moved out [OWN-1].
-const BIND_BEFORE_REUSE: &str = "introduce a new `let` binding before reuse";
-
 impl<'unit> Checker<'_, 'unit> {
     /// Where the first of `places` that a read-out of this statement spent
     /// stands in their order [OP-12].
@@ -127,7 +125,7 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Own1,
                 node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: BIND_BEFORE_REUSE,
+                    mechanical_fix: REBIND_BEFORE_REUSE,
                 },
             );
         }
@@ -418,7 +416,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let value = matches!(named.holder, CheckedReferenceHolder::Offsets(_));
         let event = InvalidationEvent::TargetTaken;
-        let repair = if value { BIND_BEFORE_REUSE } else { event.repair() };
+        let repair = if value { REBIND_BEFORE_REUSE } else { event.repair() };
         let binder = self
             .types
             .declarations
@@ -753,7 +751,7 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Own1,
                 target_node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
+                    mechanical_fix: REBIND_BEFORE_REUSE,
                 },
             );
         }

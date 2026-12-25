@@ -2418,15 +2418,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .get(&declaration)
                     .cloned()
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                if !local.live {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
-                        node,
-                        SemanticIssueKind::UseAfterMove {
-                            mechanical_fix: "introduce a new `let` binding before reuse",
-                        },
-                    );
-                }
+                self.types.declarations.require_live(&local, node)?;
                 let (path, ty, offsets) = self.resolve_storage_path(
                     context,
                     base_suffixes,
