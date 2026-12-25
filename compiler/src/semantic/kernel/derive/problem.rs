@@ -8,20 +8,18 @@
 //! where the join's selector is one of the arms that have it; a joined value
 //! is the join's choice, one case per arm and one where the join was
 //! bypassed; a value defined by cases over where its read meets a write is
-//! a choice split by cases. A read of a version along a path with integer
+//! a choice whose cases are tried. A read of a version along a path with integer
 //! subscripts is a read atom, so reads whose subscripts the equalities make
 //! equal are one value.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::super::number::Num;
-use super::super::relation::{
-    Atom, CompareOp, DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared,
-};
+use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared};
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
-use super::super::state::{Point, State, StateFailure, truth_tag};
+use super::super::state::{Point, State, StateFailure};
 use super::super::truth::{self, Stated};
 use super::instances::INSTANCES;
 use super::literal::{AtomId, Lin, Literal, Rel};
@@ -31,6 +29,9 @@ use crate::ir::{IrBlockId, IrBooleanOperation, IrValueId};
 use crate::semantic::model::{CheckedMeasure, CheckedType, ConstOperation, DerivedConstId, IntegerType};
 
 mod clauses;
+mod combine;
+
+use combine::{alike, is, odd_cases};
 
 /// What one atom of a formed problem stands for.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -43,6 +44,10 @@ pub(crate) enum AtomKey {
     /// The number of the arm the join at a block took; one past its last
     /// arm where it was bypassed.
     Selector(IrBlockId),
+    /// The truth value of a combination nested in another, by number.
+    Combination(u32),
+    /// Half of what an exclusive or's parity leaves, by number.
+    Parity(u32),
 }
 
 /// An atom's key with the iteration it belongs to [PAR-2]: 1 or 2 for a
@@ -82,7 +87,7 @@ pub(crate) fn range_of(state: &State<'_>, value: ValueId) -> Option<(Num, Num)> 
 }
 
 /// Adds alternatives that hold to a problem: one alternative as literals
-/// given, none as a contradiction, and several as a choice split by cases.
+/// given, none as a contradiction, and several as a choice whose cases are tried.
 pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reaches: bool) {
     match alternatives.len() {
         0 => problem.given.push(Given {
@@ -114,10 +119,6 @@ struct RangeFact {
     roots: ClauseRoots,
 }
 
-/// A fact with no condition of its own, as the alternatives that hold, and
-/// whether they make the values they name reached.
-type Plain = (Vec<Vec<Literal>>, bool);
-
 /// What a join's choice gathers: each joined value with the value each
 /// input passes, and each guarded fact with the inputs it excludes.
 #[derive(Clone, Default)]
@@ -136,8 +137,13 @@ enum Opening {
 }
 
 /// A problem being formed at one point of one state.
-pub(crate) struct Former<'s, 'f> {
-    pub(crate) state: &'s mut State<'f>,
+pub(crate) type Former<'s, 'f> = Forming<&'s mut State<'f>>;
+
+/// What is formed of a problem so far, kept apart from its state where `S`
+/// is `()`: a problem that others start as.
+#[derive(Clone)]
+pub(crate) struct Forming<S> {
+    pub(crate) state: S,
     point: Point,
     pub(crate) problem: Problem,
     keys: HashMap<Key, AtomId>,
@@ -200,12 +206,61 @@ pub(crate) struct Former<'s, 'f> {
     /// The relations given with no condition, outside a problem over two
     /// iterations: what a definition states of them is decided already.
     held: HashSet<Relation<ValueId>>,
+    /// The truth value of each combination that has one.
+    combinations: HashMap<combine::Combination, AtomId>,
+    /// Whether the parity of an exclusive or is stated, as it is wherever
+    /// its cases can be tried.
+    states_parity: bool,
+    /// The parity of each exclusive or, taken as the definitions are opened.
+    parities: Vec<Option<Literal>>,
+}
+
+impl<S> Forming<S> {
+    /// What is formed over another state, or over none, with the state it
+    /// was formed over.
+    pub(crate) fn over<T>(self, state: T) -> (S, Forming<T>) {
+        let formed = Forming {
+            state,
+            point: self.point,
+            problem: self.problem,
+            keys: self.keys,
+            atom_keys: self.atom_keys,
+            bases: self.bases,
+            read_atoms: self.read_atoms,
+            named_reads: self.named_reads,
+            version_reads: self.version_reads,
+            surveyed: self.surveyed,
+            clause_reads: self.clause_reads,
+            clause_read_places: self.clause_read_places,
+            clause_offsets: self.clause_offsets,
+            domains: self.domains,
+            join_names: self.join_names,
+            joins: self.joins,
+            families: self.families,
+            over_instances: self.over_instances,
+            over_atoms: self.over_atoms,
+            range_facts: self.range_facts,
+            instances: self.instances,
+            opened: self.opened,
+            iterations: self.iterations,
+            accesses: self.accesses,
+            copy: self.copy,
+            varies: self.varies,
+            truths: self.truths,
+            states_parity: self.states_parity,
+            held: self.held,
+            combinations: self.combinations,
+            parities: self.parities,
+        };
+        (self.state, formed)
+    }
 }
 
 impl<'s, 'f> Former<'s, 'f> {
     pub(crate) fn new(state: &'s mut State<'f>, point: Point) -> Self {
         Self {
             truths: state.reads_truths(),
+            states_parity: true,
             held: HashSet::new(),
             state,
             point,
@@ -233,50 +288,17 @@ impl<'s, 'f> Former<'s, 'f> {
             accesses: [None; 2],
             copy: 0,
             varies: HashMap::new(),
-        }
-    }
-
-    /// Another problem that starts as this one: the one with a goal's
-    /// negation and the one with the goal name different values, so each
-    /// opens its own.
-    pub(crate) fn fork(&mut self) -> Former<'_, 'f> {
-        Former {
-            state: &mut *self.state,
-            point: self.point,
-            problem: self.problem.clone(),
-            keys: self.keys.clone(),
-            atom_keys: self.atom_keys.clone(),
-            bases: self.bases.clone(),
-            read_atoms: self.read_atoms.clone(),
-            named_reads: self.named_reads.clone(),
-            version_reads: self.version_reads.clone(),
-            surveyed: self.surveyed,
-            clause_reads: self.clause_reads.clone(),
-            clause_read_places: self.clause_read_places.clone(),
-            clause_offsets: HashMap::new(),
-            domains: self.domains.clone(),
-            join_names: self.join_names.clone(),
-            joins: self.joins.clone(),
-            families: self.families.clone(),
-            over_instances: self.over_instances,
-            over_atoms: self.over_atoms,
-            range_facts: self.range_facts.clone(),
-            instances: self.instances.clone(),
-            opened: self.opened,
-            iterations: self.iterations.clone(),
-            accesses: self.accesses,
-            copy: self.copy,
-            varies: self.varies.clone(),
-            truths: self.truths,
-            held: self.held.clone(),
+            combinations: HashMap::new(),
+            parities: Vec::new(),
         }
     }
 
     /// This problem with the definitions of computed truth values left out,
     /// for a question read with no case [OP-18]: a definition no fact
-    /// decides is a choice, which such a question never splits.
+    /// decides is a choice, whose cases such a question never tries.
     pub(crate) fn with_no_truths(mut self) -> Self {
         self.truths = false;
+        self.states_parity = false;
         self
     }
 
@@ -339,6 +361,8 @@ impl<'s, 'f> Former<'s, 'f> {
         let varies = match key {
             AtomKey::Value(value) | AtomKey::Stored(value) => self.varies(value),
             AtomKey::Selector(join) => self.in_loop(join),
+            // The literals a combination is over name their iterations.
+            AtomKey::Combination(_) | AtomKey::Parity(_) => false,
         };
         if varies { copy } else { 0 }
     }
@@ -539,74 +563,6 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(Literal::domain(key, atom.positive == positive))
     }
 
-    /// A relation's disjunctive normal form, or its negation's: the
-    /// alternatives, one of which holds, each a conjunction.
-    pub(crate) fn alternatives(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
-        let out = self.alternatives_of(relation, positive)?;
-        #[cfg(test)]
-        super::census::expansion(relation, out.len(), out.iter().map(Vec::len).sum());
-        Ok(out)
-    }
-
-    fn alternatives_of(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
-        Ok(match relation {
-            Relation::True => {
-                if positive {
-                    vec![Vec::new()]
-                } else {
-                    Vec::new()
-                }
-            }
-            Relation::False => {
-                if positive {
-                    Vec::new()
-                } else {
-                    vec![Vec::new()]
-                }
-            }
-            Relation::Not(inner) => self.alternatives_of(inner, !positive)?,
-            Relation::Atom(Atom::Domain(atom)) => vec![vec![self.domain(atom, positive)?]],
-            Relation::Atom(Atom::Compare(atom)) => {
-                let lin = self.sum(atom.terms(), atom.constant())?;
-                let literal = match atom.op() {
-                    CompareOp::Le => Literal::at_most(&lin, &Lin::default()),
-                    CompareOp::Eq => Literal::equal(&lin, &Lin::default()),
-                    CompareOp::Ne => Literal::unequal(&lin, &Lin::default()),
-                };
-                if positive {
-                    vec![vec![literal]]
-                } else {
-                    literal.negation().into_iter().map(|negated| vec![negated]).collect()
-                }
-            }
-            Relation::And(parts) | Relation::Or(parts) => {
-                // A conjunction (or a negated disjunction) multiplies its
-                // parts' alternatives; a disjunction (or a negated
-                // conjunction) unites them.
-                let product = matches!(relation, Relation::And(_)) == positive;
-                let mut out = if product { vec![Vec::new()] } else { Vec::new() };
-                for part in parts {
-                    let part = self.alternatives_of(part, positive)?;
-                    if product {
-                        out = out
-                            .iter()
-                            .flat_map(|left| {
-                                part.iter().map(move |right| {
-                                    let mut both = left.clone();
-                                    both.extend(right.iter().cloned());
-                                    both
-                                })
-                            })
-                            .collect();
-                    } else {
-                        out.extend(part);
-                    }
-                }
-                out
-            }
-        })
-    }
-
     /// Adds alternatives that hold, as [`hold`] does.
     pub(crate) fn hold(&mut self, alternatives: Vec<Vec<Literal>>, reaches: bool) {
         hold(&mut self.problem, alternatives, reaches);
@@ -652,7 +608,7 @@ impl<'s, 'f> Former<'s, 'f> {
             });
             return Ok(());
         }
-        let (alternatives, reaches) = match inner {
+        match inner {
             Fact::When { guard, fact } => return self.when(&guards, guard, fact),
             Fact::Family { when, then } => {
                 self.families.push((self.copy, guards, when.clone(), then.clone()));
@@ -662,64 +618,51 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.instances.push((self.copy, guards, instance.clone()));
                 return Ok(());
             }
-            Fact::Guarded { .. } => return Ok(()),
-            plain => match self.plain(plain)? {
-                Some(plain) => plain,
-                None => return Ok(()),
-            },
-        };
+            _ => {}
+        }
         if guards.is_empty() {
+            let Some((literals, reaches)) = self.stated(inner)? else {
+                return Ok(());
+            };
             if let Fact::Relation(relation) = inner
                 && self.truths
                 && self.iterations.is_none()
             {
                 self.held.insert(relation.clone());
             }
-            self.hold(alternatives, reaches);
+            self.hold(vec![literals], reaches);
             return Ok(());
         }
-        let premises = self.join_premises(&guards)?;
-        let named = alternatives.iter().flatten().flat_map(Literal::atoms).collect::<Vec<_>>();
+        let Some((conclusions, _)) = self.stated(inner)? else {
+            return Ok(());
+        };
+        let condition = self.join_premises(&guards)?;
+        let named = conclusions.iter().flat_map(Literal::atoms).collect::<Vec<_>>();
         self.name_at_joins(&guards, &named);
         // A fact under one join's condition is a case of that join's choice
-        // [DER-1]; under several, or with several alternatives, it is
-        // asserted where its conditions are entailed.
-        if let ([(join, excluded)], [conclusions]) = (guards.as_slice(), alternatives.as_slice()) {
+        // [DER-1]; under several it is asserted where its conditions are
+        // entailed.
+        if let [(join, excluded)] = guards.as_slice() {
             let copy = self.copy_of(self.copy, AtomKey::Selector(*join));
             self.joins
                 .entry((copy, join.0))
                 .or_default()
                 .facts
-                .push((excluded.clone(), conclusions.clone()));
-            return Ok(());
-        }
-        if let [conclusions] = alternatives.as_slice() {
-            self.problem.rules.push(Rule {
-                guards: premises,
-                conclusions: conclusions.clone(),
-                reaches: false,
-            });
+                .push((excluded.clone(), conclusions));
         } else {
-            // A guarded disjunction: some guard fails, or some alternative
-            // holds.
-            let mut cases = premises
-                .iter()
-                .flat_map(Literal::negation)
-                .map(|negated| vec![negated])
-                .collect::<Vec<_>>();
-            cases.extend(alternatives);
-            self.problem.choices.push(Choice {
-                alternatives: cases,
-                join: None,
+            self.problem.rules.push(Rule {
+                condition,
+                guards: Vec::new(),
+                conclusions,
             });
         }
         Ok(())
     }
 
-    /// A fact with no condition of its own as the alternatives that hold and
+    /// A fact with no condition of its own as literals that all hold, and
     /// whether they make the values they name reached; `None` for one with a
     /// condition of its own.
-    fn plain(&mut self, fact: &Fact) -> Result<Option<Plain>, StateFailure> {
+    fn stated(&mut self, fact: &Fact) -> Result<Option<(Vec<Literal>, bool)>, StateFailure> {
         Ok(Some(match fact {
             Fact::Selection { value, selected } => {
                 let literal = match selected {
@@ -739,10 +682,10 @@ impl<'s, 'f> Former<'s, 'f> {
                         set.iter().map(|member| Num::from(*member)),
                     ),
                 };
-                (vec![vec![literal]], true)
+                (vec![literal], true)
             }
-            Fact::Relation(relation) => (self.alternatives(relation, true)?, true),
-            Fact::Bound { relation, .. } => (self.alternatives(relation, true)?, false),
+            Fact::Relation(relation) => (self.literals(relation, true)?, true),
+            Fact::Bound { relation, .. } => (self.literals(relation, true)?, false),
             Fact::Guarded { .. }
             | Fact::When { .. }
             | Fact::Family { .. }
@@ -772,43 +715,23 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where
-    /// `guard` and the conditions of the joins in `guards` are entailed, one
-    /// instance for each alternative of `guard`. A conclusion of one
-    /// alternative is a rule, as step 4 fires an instance whose premises the
-    /// literals entail; any other is a guarded disjunction, as
-    /// [`Former::fact`] adds one: some premise fails, or some alternative of
-    /// the conclusion holds.
+    /// `guard` holds, under the conditions of the joins in `guards`.
     fn when(&mut self, guards: &[(IrBlockId, Vec<usize>)], guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
-        let (Some((premises, _)), Some((conclusions, reaching))) = (self.plain(guard)?, self.plain(fact)?) else {
+        let (Some((premises, _)), Some((conclusions, _))) = (self.stated(guard)?, self.stated(fact)?) else {
             return Ok(());
         };
-        let joined = self.join_premises(guards)?;
+        let condition = self.join_premises(guards)?;
         let named = premises
             .iter()
             .chain(&conclusions)
-            .flatten()
             .flat_map(Literal::atoms)
             .collect::<Vec<_>>();
         self.name_at_joins(guards, &named);
-        for premise in premises {
-            let mut all = joined.clone();
-            all.extend(premise);
-            if let [conclusion] = conclusions.as_slice() {
-                self.problem.rules.push(Rule {
-                    guards: all,
-                    conclusions: conclusion.clone(),
-                    reaches: guards.is_empty() && reaching,
-                });
-            } else {
-                let mut cases = all
-                    .iter()
-                    .flat_map(Literal::negation)
-                    .map(|negated| vec![negated])
-                    .collect::<Vec<_>>();
-                cases.extend(conclusions.iter().cloned());
-                self.hold(cases, guards.is_empty() && reaching);
-            }
-        }
+        self.problem.rules.push(Rule {
+            condition,
+            guards: premises,
+            conclusions,
+        });
         Ok(())
     }
 
@@ -873,18 +796,16 @@ impl<'s, 'f> Former<'s, 'f> {
             if compared.len() > INSTANCES {
                 self.over_instances = true;
             }
-            let joined = self.join_premises(&guards)?;
+            let condition = self.join_premises(&guards)?;
             for j in compared {
                 let premise = Literal::at_most(&self.family_lin(&when, &j)?, &Lin::default());
                 let conclusion = Literal::at_most(&self.family_lin(&then, &j)?, &Lin::default());
                 let named = premise.atoms().chain(conclusion.atoms()).collect::<Vec<_>>();
                 self.name_at_joins(&guards, &named);
-                let mut all = joined.clone();
-                all.push(premise);
                 self.problem.rules.push(Rule {
-                    guards: all,
+                    condition: condition.clone(),
+                    guards: vec![premise],
                     conclusions: vec![conclusion],
-                    reaches: guards.is_empty(),
                 });
             }
         }
@@ -942,6 +863,13 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.define(atom, key, opening == Opening::All)?;
             }
         }
+        if opening == Opening::All && self.states_parity {
+            for position in 0..self.parities.len() {
+                if let Some(parity) = self.parities[position].take() {
+                    self.give(parity, true);
+                }
+            }
+        }
         Ok(())
     }
 
@@ -959,6 +887,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 Some(range) => range,
                 None => return Ok(()),
             },
+            AtomKey::Combination(_) => (Num::ZERO, Num::ONE),
+            AtomKey::Parity(_) => return Ok(()),
             AtomKey::Selector(join) => {
                 let arms = self.state.arm_sources(join).len() as i128;
                 // A join that dominates the point, or its own iteration's
@@ -1131,9 +1061,9 @@ impl<'s, 'f> Former<'s, 'f> {
             self.give(Literal::at_most(&low, &stored), false);
             self.give(Literal::at_most(&stored, &high), false);
             self.problem.rules.push(Rule {
-                guards: vec![Literal::at_most(&low, &lin), Literal::at_most(&lin, &high)],
+                condition: vec![Literal::at_most(&low, &lin), Literal::at_most(&lin, &high)],
+                guards: Vec::new(),
                 conclusions: vec![Literal::equal(&stored, &lin)],
-                reaches: false,
             });
         }
         Ok(stored)
@@ -1241,13 +1171,16 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// The definition of `this`, the number of the variant the truth value
     /// `whole` holds [DER-1]: `True`'s where what `whole` states holds, and
-    /// `False`'s where it does not. A value equality adds one choice for
+    /// `False`'s where it does not. An exclusive or also states its parity,
+    /// and what states only that another truth value holds a variant, as a
+    /// negation or the equality of two `Bool`s does, is one equality with
+    /// that value. Any other value equality adds one choice for
     /// each of its parts and one for its complement, so its choices grow
     /// with its parts, and a truth row reads its operands' own variants,
     /// whose definitions are theirs to open.
     fn define_truth(&mut self, this: &Lin, whole: ValueId) -> Result<(), StateFailure> {
-        let is = |tag: &Lin, truth: bool| Literal::equal(tag, &Lin::constant(Num::from(i128::from(truth_tag(truth)))));
         let stated = truth::stated(self.state, whole)?;
+        let (holds, fails) = (is(this, true), is(this, false));
         match stated.as_ref() {
             Stated::Unlisted | Stated::Nothing => {}
             Stated::Row { operation, operands } => {
@@ -1256,30 +1189,27 @@ impl<'s, 'f> Former<'s, 'f> {
                     let tag = self.state.tag(*operand)?;
                     tags.push(self.lin(AtomKey::Value(tag))?);
                 }
-                let alternatives = match (operation, tags.as_slice()) {
-                    (IrBooleanOperation::Not, [inner]) => vec![
-                        vec![is(this, true), is(inner, false)],
-                        vec![is(this, false), is(inner, true)],
-                    ],
-                    (IrBooleanOperation::And, [left, right]) => vec![
-                        vec![is(this, true), is(left, true), is(right, true)],
-                        vec![is(this, false), is(left, false)],
-                        vec![is(this, false), is(right, false)],
-                    ],
-                    (IrBooleanOperation::Or, [left, right]) => vec![
-                        vec![is(this, true), is(left, true)],
-                        vec![is(this, true), is(right, true)],
-                        vec![is(this, false), is(left, false), is(right, false)],
-                    ],
-                    (IrBooleanOperation::ExclusiveOr, [left, right]) => [(true, false), (false, true), (true, true), (false, false)]
-                        .map(|(a, b)| vec![is(this, a != b), is(left, a), is(right, b)])
-                        .to_vec(),
+                match (operation, tags.as_slice()) {
+                    (IrBooleanOperation::Not, [inner]) => {
+                        self.give(alike(this, inner, false), true);
+                    }
+                    (IrBooleanOperation::And, [left, right]) => {
+                        self.define_any(&fails, &holds, &[is(left, false), is(right, false)]);
+                    }
+                    (IrBooleanOperation::Or, [left, right]) => {
+                        self.define_any(&holds, &fails, &[is(left, true), is(right, true)]);
+                    }
+                    (IrBooleanOperation::ExclusiveOr, [left, right]) => {
+                        let sides = [left.clone(), right.clone()];
+                        self.hold(odd_cases(this, &sides), true);
+                        let [left, right] = sides;
+                        self.parity([this.clone(), left, right])?;
+                    }
                     _ => return Err(StateFailure(format!("the truth row {operation:?} has {} operands", tags.len()))),
-                };
-                self.hold(alternatives, true);
+                }
             }
             Stated::Parts { parts, agrees } => {
-                let (agree, differ) = (is(this, *agrees), is(this, !*agrees));
+                let (agree, differ) = if *agrees { (holds, fails) } else { (fails, holds) };
                 if parts.iter().all(|part| part.guards.is_empty() && self.held.contains(&part.relation)) {
                     self.give(agree, true);
                     return Ok(());
@@ -1291,35 +1221,50 @@ impl<'s, 'f> Former<'s, 'f> {
                         self.give(differ, true);
                         return Ok(());
                     }
-                    let mut alternatives = Vec::new();
-                    for (literal, relation) in [(agree, &part.relation), (differ, &part.negation)] {
-                        for mut case in self.alternatives(relation, true)? {
-                            case.push(literal.clone());
-                            alternatives.push(case);
-                        }
+                    let mut holding = self.literals(&part.relation, true)?;
+                    if let [only] = holding.as_slice()
+                        && let Some((value, variant)) = self.truth_stated(only)?
+                    {
+                        self.give(alike(this, &Lin::atom(value), variant == *agrees), true);
+                        return Ok(());
                     }
-                    self.hold(alternatives, true);
+                    holding.insert(0, agree);
+                    let mut failing = vec![differ];
+                    failing.extend(self.literals(&part.negation, true)?);
+                    self.hold(vec![holding, failing], true);
                     return Ok(());
                 }
-                let mut complement = vec![vec![agree]];
+                // The parts' conjunction is the negation of the disjunction
+                // of their negations, each part the disjunction of its
+                // relation with its guards' negations.
+                let mut failing = Vec::with_capacity(parts.len());
                 for part in parts {
-                    let mut holds = vec![vec![differ.clone()]];
-                    let mut apart = vec![Vec::new()];
+                    let mut members = Vec::new();
+                    let mut open = true;
                     for guard in &part.guards {
-                        holds.extend(self.alternatives(&guard.denied(), true)?);
-                        apart = both(&apart, &self.alternatives(guard, true)?);
+                        open = open && self.members(guard, false, false, &mut members)?;
                     }
-                    holds.extend(self.alternatives(&part.relation, true)?);
-                    complement.extend(both(&apart, &self.alternatives(&part.negation, true)?));
-                    // A part that holds of any two values states nothing.
-                    if !holds.iter().any(Vec::is_empty) {
-                        self.hold(holds, true);
+                    if !(open && self.members(&part.relation, true, false, &mut members)?) {
+                        continue;
                     }
+                    let holds = match members.as_slice() {
+                        [only] => only.clone(),
+                        _ => is(&Lin::atom(self.any(members)?), true),
+                    };
+                    failing.push(self.of_truth(holds.complement()));
                 }
-                self.hold(complement, true);
+                self.define_any(&differ, &agree, &failing);
             }
         }
         Ok(())
+    }
+
+    /// Holds the two items of a truth value that `holds` where one of
+    /// `members` does.
+    fn define_any(&mut self, holds: &Literal, fails: &Literal, members: &[Literal]) {
+        for cases in self.any_cases(holds, fails, members) {
+            self.hold(cases, true);
+        }
     }
 
     /// What a const expression over const generics computes, exactly in every
@@ -1425,9 +1370,9 @@ impl<'s, 'f> Former<'s, 'f> {
                 let earlier_arms = self.state.arm_sources(*earlier).len();
                 let conclusion = self.selector_at(*earlier_copy, *earlier, [earlier_arms])?;
                 self.problem.rules.push(Rule {
-                    guards: vec![guard],
+                    condition: vec![guard],
+                    guards: Vec::new(),
                     conclusions: vec![conclusion],
-                    reaches: false,
                 });
                 let passing = passed
                     .iter()
@@ -1438,9 +1383,9 @@ impl<'s, 'f> Former<'s, 'f> {
                 let guard = self.selector_at(*later_copy, *later, passing)?;
                 let selector = Lin::atom(self.atom_at(*earlier_copy, AtomKey::Selector(*earlier))?);
                 self.problem.rules.push(Rule {
-                    guards: vec![guard],
+                    condition: vec![guard],
+                    guards: Vec::new(),
                     conclusions: vec![Literal::below(&selector, &Lin::constant(Num::from(earlier_arms as i128)))],
-                    reaches: false,
                 });
             }
         }
@@ -1448,20 +1393,12 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 }
 
-/// Each alternative of `left` with each of `right`: the alternatives of
-/// their conjunction.
-fn both(left: &[Vec<Literal>], right: &[Vec<Literal>]) -> Vec<Vec<Literal>> {
-    left.iter()
-        .flat_map(|left| right.iter().map(move |right| [left.as_slice(), right.as_slice()].concat()))
-        .collect()
-}
-
 /// The integer a constant key stands for in `state`: an integer literal's
 /// value at its type, a storage row's constant, or a variant's number.
 pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
     match key {
         AtomKey::Value(value) => state.integer(value),
-        AtomKey::Stored(_) | AtomKey::Selector(_) => None,
+        AtomKey::Stored(_) | AtomKey::Selector(_) | AtomKey::Combination(_) | AtomKey::Parity(_) => None,
     }
 }
 

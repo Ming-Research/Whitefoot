@@ -1395,13 +1395,23 @@ static void reads_block_moves(void) {
 /* A cell counts at most half the readers its count has room for: a reader
  * that finds as many under way leaves the count as it was and waits, holding
  * the whole map once its patience ends, where it reads the entry when the
- * others have left. The test sets the count by hand. */
+ * others have left. The test adds the others to the count by hand and takes
+ * the same number off, since the reader, which looks again and again, counts
+ * itself for a moment at each look: a look at the count may find it there,
+ * but not every look for ten seconds. */
 static void *leave_full_cell(void *arg) {
     cell *c = arg;
     wait_for(&closed_seen[0], "a reader of a full cell never held the map");
-    if (atomic_load(&c->value) >> READER_SHIFT != READERS_FULL >> READER_SHIFT)
-        fail("a reader that found a cell full stayed counted (readers)", atomic_load(&c->value) >> READER_SHIFT, 0);
-    atomic_fetch_and(&c->value, ADDRESS_MASK);
+    struct timespec pause = {0, 1000000};
+    uint64_t readers;
+    for (unsigned looks = 0; (readers = atomic_load(&c->value) >> READER_SHIFT) != READERS_FULL >> READER_SHIFT;
+         looks++) {
+        if (looks == 10000)
+            fail("a reader that found a cell full stayed counted (readers, expected)", readers,
+                 READERS_FULL >> READER_SHIFT);
+        nanosleep(&pause, NULL);
+    }
+    atomic_fetch_sub(&c->value, READERS_FULL);
     return NULL;
 }
 
