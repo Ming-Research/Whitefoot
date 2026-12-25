@@ -13,7 +13,8 @@ by the frame of reads (`FrameRepeatsRecounted`). The two outcomes differ only
 in the ends of life owed of the objects both steps use (`AlikeOwing`).
 
 No execution reaches the machine with the other counts, so `FrameRepeats` does
-not apply to it. The premise here is `FrameRepeatsRecounted` in its place.
+not apply to it. The premise here is `FrameRepeatsRecounted` in its place,
+which `frameRepeatsRecounted` proves (`FrameRepeated.lean`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.

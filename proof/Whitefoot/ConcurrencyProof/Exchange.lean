@@ -6,12 +6,14 @@ import Whitefoot.ConcurrencyProof.StepSquare
 /-!
 # Block X of part L12's proofs (#832)
 
-Proves `StepsExchange`, `StepsExchangeDiamond` and `OrdersReadBack`
+Proves `OrdersReadBack`, and `StepsExchange` and `StepsExchangeDiamond` from
+two statements
 (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7).
 
 The two exchange theorems take two premises, that a step repeats where what it
 reads agrees (`FrameRepeats`) and that a strand's events stay with it
-(`EventsStayWithTheirStrand`), and are stated as `x_of` until both are proved.
+(`EventsStayWithTheirStrand`). `FrameRepeated.lean` applies them to the proofs
+of both.
 `IndependentReads.lean` gives what each step reads after the other
 (`ReadsAgree`), and `StepSquare.commute` closes the square from it. The second
 of two steps in a row is taken first by the same comparison, from the machine
