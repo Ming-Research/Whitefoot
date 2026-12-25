@@ -944,7 +944,9 @@ private theorem advance_records {reach : StrandReach} {row next : Row P} {s t : 
 
 /-- The row that prepares a self-tail call's arguments records the reference
 each argument temporary of a reference parameter holds afterwards. -/
-theorem temporary_recorded {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+theorem temporary_recorded (checked : (!d.node.evs.any Ev.checksSavedSelections ||
+      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
+        d.input 0 0 d.node.evs) = true) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : Option String} {i : Nat} {p : RPlace Ty} {sa : AState Ty}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post) (arg : args[i]? = some (.ref p))
     (first : tailCallArgs d.context d.input d.node.evs = some (sa, args))
@@ -961,7 +963,7 @@ theorem temporary_recorded {pre post : List (Ev Ty)} {fn : Nat} {args : List (Ar
     unfold prepStart at *
     omega
   obtain ⟨x, count⟩ := d.access_at (prepStart d pre args + i) (by omega)
-  obtain ⟨finish, _, prepared', _, after, _⟩ := d.preparation_positions pre fn args writes dest post events
+  obtain ⟨finish, _, prepared', _, after, _⟩ := d.preparation_positions checked pre fn args writes dest post events
   obtain rfl : prepared = prepared' := Option.some.inj (stop.symm.trans after)
   have same := tail_same_temp events count lt (finish ▸ after)
   obtain ⟨kind, place⟩ := tail_access events lt count

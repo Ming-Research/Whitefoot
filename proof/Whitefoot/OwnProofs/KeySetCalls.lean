@@ -232,7 +232,8 @@ theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCal
       | ref => exact ⟨_, rfl⟩
       | range => exact ⟨_, rfl⟩
     obtain ⟨r, hr, wr, y, hy, cover⟩ := CallScope.prepared_under d.toRowRun he cat declared places stored
-      (RowPrefixReferencesProof.temporary_recorded events operand ta (Creation.argument_name j) stop held places) hq
+      (RowPrefixReferencesProof.temporary_recorded (d := d.toRowContext) d.savedSelections events operand ta
+        (Creation.argument_name j) stop held places) hq
     have miss := (shared.2.2 z entry).2 r hr wr y hy
     cases hit : q.covers z with
     | false => rfl
