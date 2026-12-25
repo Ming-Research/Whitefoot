@@ -294,6 +294,10 @@ private def separated (p q : RPlace Ty) : Bool :=
 #guard separated (entryAt 0 1) (entryAt 0 2)
 #guard !separated (entryAt 0 1) (entryAt 3 2)
 #guard !separated (entryAt 0 1) (tablePath.extend [.key 2])
+-- A map's descriptor word lies apart from the entries, but the length of a
+-- selection lies in the map's table of numbers (`StepR.clearOf`).
+#guard separated (entryAt 0 1) (tablePath.extend [.measure Layout.cap])
+#guard !separated (entryAt 0 1) (tablePath.extend [.measure Layout.lengths])
 
 private def two : Prelude.KeySet := { keys := [[], [0,255]] }
 #guard selectionMatches two first false

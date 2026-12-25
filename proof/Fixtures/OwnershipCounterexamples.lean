@@ -1763,9 +1763,10 @@ def derefAlias : Lowered :=
 `measureSlots`, against `OverlapSound`. A measure step is separated from
 every step that selects slots, but `.measure m` takes any word, and the word
 `Layout.slots` is the
-part every slot lies under: `w.slots` and `w[0]` overlap. A measure now
-separates from a step that selects slots only when it names another part of
-the storage, `m ≠ Layout.slots`. -/
+part every slot lies under: `w.slots` and `w[0]` overlap. A measure
+separates from a step that selects slots only when that step reaches nothing
+of the part it names (`StepR.clearOf`): a word before the slots, or the
+boundaries of a run of segments beside a step of that run. -/
 
 /-- The measure at the slots' word. -/
 def measureSlots : RPlace T := at_ "w" [.measure Layout.slots]
