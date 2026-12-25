@@ -57,8 +57,12 @@
 #           not finish or made from other bytes.
 #
 # `proof` runs after a failed part too, so that every error of Lean is in its log
-# as it is for a build on one machine, and it alone keeps the build. A part that
-# failed, was stopped or never ran fails the check whatever `proof` finds.
+# as it is for a build on one machine, and it alone keeps the build. In a run the
+# engine asked for, it does not run where Lean rejected the code of a part, which
+# a second run would reject again: the check then ends with the parts, and each
+# such part puts its errors in the results. The errors of what no part built, and
+# of the stages after the build, show in a later run. A part that failed, was
+# stopped or never ran fails the check whatever `proof` finds.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -273,9 +277,14 @@ jobs:
     name: Lean part (${{ matrix.part }})
     needs: scope
     if: ${{ needs.scope.outputs.run == 'true' && needs.scope.outputs.parts != '[]' }}
+    outputs:
+      # Set by a failed part whose code Lean rejected; a part that sets nothing
+      # leaves another's value.
+      rejected: ${{ steps.verdict.outputs.rejected }}
     strategy:
-      # The job `proof` builds what a failed part did not, and takes what the
-      # others made.
+      # The other parts go on after a failed one. Their errors are reported too,
+      # and where no part's code was rejected the job `proof` takes what they
+      # made.
       fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.scope.outputs.parts) }}
@@ -364,8 +373,25 @@ jobs:
           python3 -B .github/junit.py stages --command proof --job "Lean part ($PART)" --unit="part-$PART" \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      # Only for a failed part of a run the engine asked for. It writes the
+      # job's result file beside the stage files, with Lean's errors where Lean
+      # rejected the code, and says so to the job `proof`. The script is this
+      # workflow's: an older commit's lacks the command.
+      - name: Say what Lean rejected
+        id: verdict
+        if: ${{ failure() && inputs.call }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/verdict.py"
+          job="Lean part ($PART)"
+          python3 -B "$RUNNER_TEMP/verdict.py" lean-part --job "$job" --proof proof \
+            --out "$RUNNER_TEMP/stages/$job/$job.xml" --log "$RUNNER_TEMP"/proof-logs/proof-build*.log >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.call && (steps.stages.outcome == 'success' || steps.verdict.outcome == 'success') }}
         with:
           name: stages-proof-part-${{ matrix.part }}
           path: ${{ runner.temp }}/stages
@@ -374,8 +400,10 @@ jobs:
   proof:
     name: Lean model and proofs
     needs: [scope, part]
-    # After a failed part too: it builds what is left and says every error.
-    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' }}
+    # After a failed part too: it builds what is left and says every error. Not
+    # in a run the engine asked for where Lean rejected a part's code: the check
+    # has failed and would fail again, and the engine waits for the run to end.
+    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && !(inputs.call && needs.part.outputs.rejected == 'true') }}
     runs-on: ubuntu-24.04
     # The build is stopped by its own limit, the later of 30 minutes and 5
     # minutes past its budget, and by the deadline the first step sets, which
@@ -637,9 +665,10 @@ jobs:
   # The job writes the XML itself from the `needs` JSON and fetches nothing
   # from the repository: a checkout needs github.com, and a runner that cannot
   # reach it stalls the job to its time limit with no other job failed.
-  # A job that did not run counts as failed where `scope` asked for it. A failed
-  # part recurs where the job `proof`, which builds what the part did not, met an
-  # error that recurs.
+  # A job that did not run counts as failed where `scope` asked for it, except
+  # the job `proof` where Lean rejected a part's code. A failed part recurs
+  # where a part's code was rejected, or where the job `proof`, which builds
+  # what the part did not, met an error that recurs.
   results:
     name: Test results
     needs: [scope, part, proof, cache]
@@ -657,8 +686,8 @@ jobs:
             ${{ format('{{"scope": {{"result": "{0}"}}, "part": {{"result": "{1}", "outputs": {{"recurs": "{2}"}}}}, "proof": {3}, "cache": {{"result": "{4}"}}}}',
             needs.scope.result,
             needs.part.result == 'skipped' && needs.scope.outputs.run == 'true' && needs.scope.outputs.parts != '[]' && 'no run' || needs.part.result,
-            needs.proof.outputs.recurs,
-            needs.proof.result == 'skipped' && needs.scope.outputs.run == 'true' && '{"result": "no run"}' || toJSON(needs.proof),
+            needs.proof.outputs.recurs || needs.part.outputs.rejected,
+            needs.proof.result == 'skipped' && needs.scope.outputs.run == 'true' && (needs.part.outputs.rejected == 'true' && '{"result": "skipped"}' || '{"result": "no run"}') || toJSON(needs.proof),
             needs.cache.result == 'skipped' && needs.scope.outputs.run == 'true' && 'no run' || needs.cache.result) }}
           LOT_CHECK: ${{ needs.scope.outputs.lot }}
         run: |
@@ -695,6 +724,7 @@ jobs:
       - name: Check the stage files
         env:
           STAGE_COMMAND: proof
+          STAGE_FAILED_JOB_FILES: 'Lean part ('
           STAGE_JOBS: >-
             {"Lean model and proofs": "${{ needs.proof.result }}"${{ needs.part.result == 'success' && format(', {0}', needs.scope.outputs.part_jobs) || '' }}}
           GH_TOKEN: ${{ github.token }}
@@ -710,6 +740,20 @@ jobs:
           expected = [name for name, result in jobs.items() if result == "success"]
           missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
                      if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          # A failed job whose name begins with this prefix writes `<job>.xml`,
+          # which may be listed late, as a stage file may. A job listed with no
+          # conclusion has ended but is not yet listed as ended.
+          prefix = os.environ.get("STAGE_FAILED_JOB_FILES")
+          if prefix:
+              pages = json.loads((Path(os.environ["RUNNER_TEMP"]) / "stage-jobs.json").read_text(encoding="utf-8"))
+              for job in sorted((job for page in pages for job in page["jobs"]), key=lambda job: job["name"]):
+                  name = job["name"]
+                  if not name.startswith(prefix):
+                      continue
+                  if job["conclusion"] is None:
+                      missing.append(f"the conclusion of {name}")
+                  elif job["conclusion"] == "failure" and not (directory / name / f"{name}.xml").is_file():
+                      missing.append(f"{name}/{name}.xml")
           if missing:
               raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
           PY_CHECK_STAGES

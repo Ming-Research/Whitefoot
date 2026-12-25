@@ -366,7 +366,9 @@ program execution.
   to merge included. Formal checks start only from builds `proof.yml` kept.
   A formal Lean check whose build is estimated at 300 s or more on one machine
   builds on eight; one last job puts their products together, runs the whole
-  build and every other stage, and is the check's verdict. A waiting work's
+  build and every other stage, and is the check's verdict. In a run the engine
+  asked for, Lean's rejection of the code in one of the eight ends the check
+  without that job. A waiting work's
   check before its turn builds on one machine, to leave runners to the lots.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
