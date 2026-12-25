@@ -1,0 +1,28 @@
+fn ignore(run: &[u64]) -> result: unit pure {
+  return unit;
+}
+
+fn ignore_cell(cell: &u64) -> result: unit pure {
+  return unit;
+}
+
+fn cell(s: &Segments<u64>, i: u64, j: u64) -> result: unit pure contract {
+  requires i < s^.len;
+  requires j < s^[i].len;
+} {
+  ignore_cell(cell: &s^[i][j]);
+  return unit;
+}
+
+fn touch(p: &Paged<Box<Segments<u64>>>, k: u64, j: u64, i: u64) -> result: unit reads(p.len), reads(p.pages[k][j].inner.len) contract {
+  requires k < p^.pages.len;
+  requires j < p^.pages[k].len;
+  requires i < p^.pages[k][j].inner.len;
+} {
+  ignore(run: &p^.pages[k][j].inner[i]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

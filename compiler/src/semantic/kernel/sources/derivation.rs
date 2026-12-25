@@ -401,8 +401,14 @@ impl Derivation for One {
     }
 
     fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        if !state.may_be_contradictory(point) {
+            return Ok(false);
+        }
         let (contradictory, theory) = derive::contradictory_with_no_split(state, point)?;
         self.work = derive::add(self.work, Work { theory, ..Work::default() });
+        if contradictory {
+            state.note_contradictory(point);
+        }
         Ok(contradictory)
     }
 

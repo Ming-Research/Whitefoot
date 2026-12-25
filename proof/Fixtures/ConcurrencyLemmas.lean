@@ -197,11 +197,7 @@ def readsAgreeB (env : Env) (m n m' : Machine P) (s : StrandId) : Bool :=
       terminatesBy env (n.hostDone + i) == terminatesBy env (m.hostDone + i)
 
 /-- Two lists of events alike (`EventsAlike`). -/
-def eventsAlikeB (l l' : List Event) : Bool :=
-  l.map Event.key == l'.map Event.key &&
-    (l.zip l').all fun (e, e') =>
-      e.scopeRoots.all (fun r => e.scopeRoots.count r == e'.scopeRoots.count r) &&
-        e'.scopeRoots.all fun r => e.scopeRoots.count r == e'.scopeRoots.count r
+def eventsAlikeB : List Event → List Event → Bool := Probe.Determinism.eventsAlike
 
 /-- The conclusion of `FrameRepeats` for the step of `s` from `m` to `m'`,
 taken from `n`. -/
