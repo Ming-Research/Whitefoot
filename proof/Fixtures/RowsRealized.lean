@@ -404,7 +404,6 @@ theorem reaches_retTo {P : Type} {ok : List Held → Prop} {out : String → Pro
     obtain ⟨vs, rfl, hvs⟩ := hc
     exact ReachesWith.here (vs.map Held.owned) hvs
 
-/-- A row that is not defined, for a reason, ends as `RowEnds` says of that reason. -/
 theorem rowEnds_mono {P : Type} {ctl ctl' : Control P → Prop} {out out' : String → Prop} {row : Row P}
     (hc : ∀ c, ctl c → ctl' c) (ho : ∀ w, out w → out' w) (h : RowEnds ctl out row) :
     RowEnds ctl' out' row := by
@@ -416,6 +415,7 @@ theorem rowEnds_mono {P : Type} {ctl ctl' : Control P → Prop} {out out' : Stri
   | outside why hw => exact RowEnds.outside why (ho why hw)
   | finish c hc' => exact RowEnds.finish c (hc c hc')
 
+/-- A row that is not defined, for a reason, ends as `RowEnds` says of that reason. -/
 theorem rowEnds_outside {P : Type} {ctl : Control P → Prop} {out : String → Prop} {row : Row P}
     {why : String} (h : RowEnds ctl out row) (hr : row = .outside why) : out why := by
   subst hr
