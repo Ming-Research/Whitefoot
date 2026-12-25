@@ -1,0 +1,49 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const word: Array<u8, 10> = "caf\u{e9}\u{1f600}\u{0}";
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "A STRING's bytes are the UTF-8 encoding of its scalar values: U+00E9 takes two bytes, U+1F600 four, and U+0000 one, so the text is ten bytes.";
+  let lead = word[3_u64];
+  let tested_1 = lead == 195_u8;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  let trail = word[4_u64];
+  let tested_2 = trail == 169_u8;
+  let outcome_2 = seen_at_run(value: tested_2);
+  if outcome_2 {
+  } else {
+    return exit_status(code: 2_u8);
+  }
+  let four = word[5_u64];
+  let tested_3 = four == 240_u8;
+  let outcome_3 = seen_at_run(value: tested_3);
+  if outcome_3 {
+  } else {
+    return exit_status(code: 3_u8);
+  }
+  let end = word[8_u64];
+  let tested_4 = end == 128_u8;
+  let outcome_4 = seen_at_run(value: tested_4);
+  if outcome_4 {
+  } else {
+    return exit_status(code: 4_u8);
+  }
+  let zero = word[9_u64];
+  let tested_5 = zero == 0_u8;
+  let outcome_5 = seen_at_run(value: tested_5);
+  if outcome_5 {
+  } else {
+    return exit_status(code: 5_u8);
+  }
+  return exit_status(code: 0_u8);
+}
