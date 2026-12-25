@@ -1326,7 +1326,7 @@ example (env : Env) : RealizesCalls overlapCode env progO realO := by
       (RowEnds.finish _ (by exact trivial))
   · exact site_at fnO_main rfl fun act => node_source (by decide) (by decide) rfl fnO_w rfl
       (RowEnds.finish _ ⟨(2, 0), [], entryO_w,
-        Or.inr ⟨rfl, some (v act "c"), (0, 4), none, rfl, by first | rfl | simp⟩⟩)
+        Or.inr ⟨rfl, some (v act "c"), (0, 4), none, rfl, fun _ => rfl, by first | rfl | simp⟩⟩)
   · exact site_at fnO_main rfl fun _ => node_other (by decide) (by decide) rfl
       (RowEnds.finish _ (by exact trivial))
   · exact site_at fnO_main rfl fun act => node_host (by decide) (by decide) rfl fnO_exit rfl

@@ -857,6 +857,11 @@ import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.Renaming
 import Whitefoot.CallStatements
+import Whitefoot.CallProof.ExecutionEnd
+import Whitefoot.CallProof.HostHistory
+import Whitefoot.CallProof.HostWrites
+import Whitefoot.CallProof.MatchArms
+import Whitefoot.CallProof.Transfers
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion

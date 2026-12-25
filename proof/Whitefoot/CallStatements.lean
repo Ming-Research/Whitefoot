@@ -63,10 +63,12 @@ accepted program's function makes at a place of another activation
 under a machine place of an entry of the function's declared row, a write
 under a write entry. A return writes its results into the destinations its
 call named, which may be in another activation: an update's target [OP-12]
-under a reference parameter of the caller. Such a write lies under a write
-entry of the caller's row, since the caller's node contributes the target's
-path, which its body exhibits, and the destination is a place of that path
-(`DestinationsRealized`). A host's writes are `HostCallWithinRow`'s. -/
+under a reference parameter of the caller. Such a place lies under a write
+entry of the caller's row where the call names it, since the caller's node
+contributes the target's path, which its body exhibits, and the destination
+is a place of that path (`DestinationsRealized`). The frame a call begins
+keeps the places the call named, whatever a position of the path holds when
+it returns. A host's writes are `HostCallWithinRow`'s. -/
 def CallRowComposes : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
@@ -79,12 +81,11 @@ def CallRowComposes : Prop :=
     (∀ a ∈ RowEvent.accesses evs, OutsideActivation fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
-    ∀ (rs : List Owned) (g : Frame P) (rest : List (Frame P)) (gn : String) (k : Nat) (gf : Fn T K),
-      ctl = .ret rs → st.frames = fr :: g :: rest → r.site g.point = some (gn, k) →
-      prog.fn? gn = some gf →
-      ∀ d ∈ fr.dests, OutsideActivation g.act d →
-        ∃ e ∈ gf.boundary.row, e.cat = .writes ∧
-          ∃ q ∈ r.placesAt m g gn k ⟨.refParam e.root, e.steps⟩, q.covers d = true
+    ∀ (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P),
+      ctl = .call entry args dests resume →
+      ∀ d ∈ dests, OutsideActivation fr.act d →
+        ∃ e ∈ f.boundary.row, e.cat = .writes ∧
+          ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers d = true
 
 /-- What a function's row and contract say of two places at a node holds at
 every running frame there: two resolved places `rowApart` holds apart at the
@@ -191,13 +192,14 @@ the caller returns at once, after the remaining releases: the new
 activation starts at the entry with its parameters holding the captured
 arguments, it returns to the replaced activation's destinations in the
 replaced activation's caller, and the releases and then the end of the
-replaced activation are owed before its first row. -/
+replaced activation are owed before its first row. The arguments' names are
+the function's parameters', which are distinct [FN-1]. -/
 def TailTransferAsCall : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (e : P)
     (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
     m.strand? s = some st → st.frames = f :: callers → st.pending = [] → st.mode = .run →
-    Code.rowAt c f.point f.act = .finish (.tail e args rel) →
+    Code.rowAt c f.point f.act = .finish (.tail e args rel) → (args.map (·.1)).Nodup →
     stepBy c env m s = some m' →
     ∃ (st' : Strand P) (f' : Frame P), m'.strand? s = some st' ∧ st'.frames = f' :: callers ∧ f'.point = e ∧
       f'.dests = f.dests ∧ (∀ a ∈ args, m'.store.get? (Place.binding f'.act a.1) = some a.2) ∧
@@ -226,13 +228,23 @@ def armsSelecting (variant : Option String) (int : Option Int) (arms : List (Lis
   let labeled := (arms.filter fun ls => ls.any fun l => l.selects variant int).length
   labeled + (if hasElse && labeled == 0 then 1 else 0)
 
+/-- Owed by the reading of a program (#762) from GRAM-12's arm judgments: a
+label of a match names a value of its scrutinee's type, a variant where the
+type is an enum and an integer where it is an integer type. -/
+def LabelsOfType {T : Type} [TypeSys T] (t : T) (arms : List (List Label)) : Prop :=
+  ∀ l ∈ arms.flatten,
+    match l with
+    | .variant _ => (TypeSys.variants t).isSome = true
+    | .int _ => TypeSys.variants t = none ∧ (TypeSys.intRange t).isSome = true
+
 /-- ERR-2: a match that passes the coverage judgment selects each value of
 its scrutinee's type by exactly one arm, given that the types' values are
-what part L3 says they are. -/
+what part L3 says they are and that the labels are of the type's kind
+(`LabelsOfType`). -/
 def MatchSelectsExactlyOne : Prop :=
   ∀ (T P : Type) [TypeSys T] (r : Realization T P) (t : T) (arms : List (List Label))
     (hasElse : Bool) (v : Owned),
-    TypeValuesExact r → err2Check t arms hasElse = none → TypeSys.values t v →
+    TypeValuesExact r → LabelsOfType t arms → err2Check t arms hasElse = none → TypeSys.values t v →
     armsSelecting (r.variantOf t v) v.intValue arms hasElse = 1
 
 /-- ERR-3: the forwarding construct dispatches its operand's variant. Read by
@@ -388,7 +400,9 @@ def EndKeepsProducedEffects : Prop :=
 places its `Control.host` names, which a realization takes from the write
 entries of the host function's substituted row (`DestinationsRealized`): every
 access of a host step, a production or a termination, is a write, by a
-context whose outstanding call names the place among its write places. A
+context whose outstanding call names a write place that the context reaches
+as the place written (`Strand.reached`): in a member that accumulates a cell,
+the cell's place is its copy's. A
 host call that does not wait writes the same places in its own step
 (`applyControl`). It holds for every input. -/
 def HostCallWithinRow : Prop :=
@@ -397,7 +411,7 @@ def HostCallWithinRow : Prop :=
     ∀ e ∈ m'.trace.toList.drop m.trace.size, ∀ a : Access, e.kind = .access a →
       a.kind = .write ∧ ∃ st ∈ m.strands, st.id = e.strand ∧
         ∃ (k : Nat) (dest : Place) (writes : List Place) (next : P),
-          st.mode = .host k dest writes next none ∧ a.place ∈ writes
+          st.mode = .host k dest writes next none ∧ ∃ w ∈ writes, a.place = st.reached w
 
 /-- The rows of a step that copies the values of `src` to `dst`, in order,
 and goes on at `next`. -/

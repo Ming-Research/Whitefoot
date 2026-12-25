@@ -1,14 +1,17 @@
 import Fixtures.ComparedCalls
 import Fixtures.HostSteps
+import Whitefoot.CallProof.HostWrites
+import Whitefoot.CallProof.MatchArms
+import Whitefoot.CallProof.Transfers
 
 /-!
-# Statements of part L6 against an execution or a call each is false of
+# What the premises and conditions of part L6's statements exclude
 
-Each section has one call, step or type of which the statement it names says
-something false.
+Each section has one call, step or type of which a statement would say
+something false without the condition the section names.
 -/
 
-namespace CallRefutations
+namespace CallConditions
 
 open Kernel Probe
 
@@ -32,13 +35,25 @@ def after : Machine Pt := (stepBy twice {} (Machine.start twice) []).getD (Machi
 theorem steps : stepBy twice {} (Machine.start twice) [] = some after :=
   HostSteps.some_getD (by decide +kernel)
 
-theorem refuted : ¬ TailTransferAsCall := by
-  intro h
-  obtain ⟨_, _, _, _, _, _, bound, _⟩ :=
-    h Script Pt twice {} (Machine.start twice) after [] strand frame [] (1, 0) given [] rfl rfl rfl rfl rfl steps
-  have both := (bound ("x", .owned (u8 1)) (by simp [given])).symm.trans
-    (bound ("x", .owned (u8 2)) (by simp [given]))
-  exact absurd (Option.some.inj both) (by decide +kernel)
+#guard after.store.get? (v ([], 1) "x") == some (.owned (u8 2))
+
+example : ¬ (given.map (·.1)).Nodup := by decide
+
+/-! With distinct names the new activation holds each argument. -/
+
+def apart : List (String × Held) := [("x", .owned (u8 1)), ("y", .owned (u8 2))]
+
+def once : Script := ⟨[
+  [ fun _ => .finish (.tail (1, 0) apart []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+example (m : Machine Pt) (step : stepBy once {} (Machine.start once) [] = some m) :
+    ∃ act, m.store.get? (v act "x") = some (.owned (u8 1)) ∧ m.store.get? (v act "y") = some (.owned (u8 2)) := by
+  obtain ⟨_, f, _, _, _, _, bound, _⟩ :=
+    tailTransferAsCall Script Pt once {} (Machine.start once) m [] strand frame [] (1, 0) apart [] rfl rfl rfl rfl
+      rfl (by decide) step
+  exact ⟨f.act, bound ("x", .owned (u8 1)) (by simp [apart]), bound ("y", .owned (u8 2)) (by simp [apart])⟩
 
 end SameNames
 
@@ -66,27 +81,23 @@ def after : Machine Pt := (produceStep env before []).getD before
 
 theorem steps : produceStep env before [] = some after := HostSteps.some_getD (by decide +kernel)
 
-def written : Event :=
-  { strand := [], kind := .access { kind := .write, place := copy }, origin := [], byHost := true }
+#guard after.store.get? copy == some (.owned (u8 1))
+#guard after.store.get? cell == some (.owned (u8 0))
 
-theorem refuted : ¬ HostCallWithinRow := by
-  intro h
-  obtain ⟨_, st, mem, _, k, dest, writes, next, mode, place⟩ :=
-    h Pt env before after [] (.inl steps) written (by decide +kernel) _ rfl
-  have mem : st ∈ [waiting] := mem
-  rw [List.mem_singleton.mp mem] at mode
-  have mode : Mode.host 0 (v act0 "out") [cell] (0, 1) none = .host k dest writes next none := mode
-  injection mode with _ _ same _ _
-  rw [← same] at place
-  exact absurd place (by decide +kernel)
+example : copy ∉ [cell] := by decide +kernel
+
+example (e : Event) (mem : e ∈ after.trace.toList.drop before.trace.size) (a : Access) (kind : e.kind = .access a) :
+    ∃ st ∈ before.strands, st.id = e.strand ∧ ∃ (k : Nat) (dest : Place) (writes : List Place) (next : Pt),
+      st.mode = .host k dest writes next none ∧ ∃ w ∈ writes, a.place = st.reached w :=
+  (hostCallWithinRow Pt env before after [] (.inl steps) e mem a kind).2
 
 end Redirected
 
 /-! ## ERR-2: labels of two kinds
 
-An enum of one variant `A` whose only value is an integer. Nothing the
-statement assumes keeps an integer label out of a match on it, and both arms
-select the value. -/
+An enum of one variant `A` whose only value is an integer. The coverage
+judgment accepts a match on it with an integer label beside the variant's, and
+both arms select the value; `LabelsOfType` excludes the integer label. -/
 namespace TwoKinds
 
 inductive Letter where
@@ -120,18 +131,25 @@ theorem exact_ : TypeValuesExact reading := by
     exact ⟨"A", rfl, List.mem_singleton.mpr rfl⟩
   · cases h
 
-theorem refuted : ¬ MatchSelectsExactlyOne := by
-  intro h
-  have one := h Letter Pt reading .one arms false (.int 8 false 5) exact_ (by decide +kernel)
-    (show Owned.int 8 false 5 = .int 8 false 5 from rfl)
-  exact absurd one (by decide +kernel)
+#guard (err2Check Letter.one arms false).isNone
+#guard armsSelecting (reading.variantOf .one (.int 8 false 5)) (Owned.int 8 false 5).intValue arms false == 2
+
+example : ¬ LabelsOfType Letter.one arms := by
+  intro kinds
+  have int : (some ["A"] : Option (List String)) = none ∧ _ := kinds (.int 5) (by decide)
+  cases int.1
+
+example (v : Owned) (typed : TypeSys.values Letter.one v) :
+    armsSelecting (reading.variantOf .one v) v.intValue [[.variant "A"]] false = 1 :=
+  matchSelectsExactlyOne Letter Pt reading .one _ false v exact_
+    (fun l mem => by rw [List.mem_singleton.mp (show l ∈ [Label.variant "A"] from mem)]; rfl) (by decide +kernel) typed
 
 end TwoKinds
 
 /-! ## WAIT-3: a started call with a destination for no result
 
-The control of a node that starts a callee of no result may name a
-destination. The callee returns nothing for it, which is stuck. -/
+A callee of no result returns nothing for a destination its start names,
+which is stuck, so no node starts it with one. -/
 namespace NoResult
 
 open Probe.Calls
@@ -142,9 +160,12 @@ def reading : Realization FTy Pt :=
   { site := fun _ => none, entry := fun _ => some (1, 0), states := fun _ _ => overlapAt [], val := fun _ _ _ => 0,
     variantOf := fun _ _ => none, okTag := 0, errTag := 1 }
 
-theorem admitted : sourceCallEnds reading callee { callee := "f", args := [], starts := true }
-    (.start (1, 0) [] (some (v ([], 0) "d")) (0, 1) none) :=
-  ⟨(1, 0), [], rfl, .inr ⟨rfl, some (v ([], 0) "d"), (0, 1), none, rfl, rfl⟩⟩
+example : ¬ sourceCallEnds reading callee { callee := "f", args := [], starts := true }
+    (.start (1, 0) [] (some (v ([], 0) "d")) (0, 1) none) := by
+  rintro ⟨_, _, _, ⟨started, _⟩ | ⟨_, _, _, _, eq, one, _⟩⟩
+  · cases started
+  · cases eq
+    exact absurd (one rfl) (by decide)
 
 def started : Script := ⟨[
   [ fun a => .finish (.start (1, 0) [] (some (v a "d")) (0, 1)),
@@ -237,4 +258,4 @@ def under (r : Realization FTy Nat) (d : Place) : Bool :=
 
 end MovedPosition
 
-end CallRefutations
+end CallConditions

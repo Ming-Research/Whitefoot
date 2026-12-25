@@ -241,8 +241,10 @@ def hostCallEnds (callee : Fn T K) (ctl : Control P) : Prop :=
 
 /-- How a call node of `callee`, a function with a definition, ends: a call
 of its entry with one destination for each of its results, or, at a
-starting call, a start of a strand at its entry. A whole-statement start
-carries the release derived from the callee's result types [WAIT-3]. -/
+starting call, a start of a strand at its entry. A start that names a
+destination, a binding statement's, is of a callee with one result, which the
+binding receives; a whole-statement start carries the release derived from
+the callee's result types [WAIT-3]. -/
 def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ctl : Control P) :
     Prop :=
   ∃ (e : P) (args : List (String × Held)), r.entry site.callee = some e ∧
@@ -250,6 +252,7 @@ def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ct
         ctl = .call e args dests resume ∧ dests.length = callee.boundary.results.length) ∨
      (site.starts = true ∧ ∃ (dest : Option Place) (next : P) (walk : Option (Owned → List ObjId)),
         ctl = .start e args dest next walk ∧
+        (dest.isSome = true → callee.boundary.results.length = 1) ∧
         walk = if dest.isNone then some (resultListWalk (r.states site.callee 0).tc callee.boundary.results)
           else none))
 
