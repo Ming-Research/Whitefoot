@@ -155,10 +155,11 @@ cache held:
 One whose commit the engine's records do not show as an engineer's request for
 `proof` is left out. The two groups are judged together by the criterion above.
 
-By the time these ran the cache had dropped the chosen builds, so every arm of
-the four built the whole model from nothing. Two runs of a commit that was meant
-to be a small check lost their start too and built 1,264 modules from main's
-build. All six count: both arms began together and from the same state.
+The choice of the start takes only builds of the commit's own history or main's,
+so it left the builds named here out, and every arm of the four built the whole
+model from nothing. Two runs of a commit that was meant to be a small check found
+its start gone from the cache and built 1,264 modules from main's build. All six
+count: both arms began together and from the same state.
 
 | Commit | Work (s) | One machine (s), its CPU | Divided (s) | Slowest part | Joining | Saved |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
@@ -190,6 +191,39 @@ had used within the half hour before:
 | a3917725acd2 (#1928) | the build of d3e9a7801195 | 2,779 |
 | 5fc74af5e3f7 | the build of d3e9a7801195 | 2,785 |
 
-A run whose start is gone again counts in the sum and not in this group. Three
+A run whose start is gone counts in the sum and not in this group. Three
 runs of a3917725acd2 from main's build of 20df90700dbd, 502 s of work, are the
 small checks, compared on each CPU model that both arms met.
+
+The same rule left these starts out too, which showed only now, and all six runs
+built the whole model from nothing in both arms:
+
+| Commit | One machine (s) | Divided (s) | Saved |
+| --- | ---: | ---: | ---: |
+| 421f67aa7e18 (#1936) | 2,705 | 1,686 | 38% |
+| a3917725acd2 (#1928) | 1,803 | 1,576 | 13% |
+| 5fc74af5e3f7 (#1864) | 1,849 | 1,557 | 16% |
+| a3917725acd2, again | 2,869 | 1,583 | 45% |
+| a3917725acd2, again | 2,241 | 1,805 | 19% |
+| a3917725acd2, again | 1,923 | 1,551 | 19% |
+| Together | 13,390 | 9,758 | 27% |
+
+Runs 51775074120, 51775075407, 51775073823, 51775073314, 51775071537 and
+51775074995. The times are from the jobs' logs, within 2 s of GitHub's. All pass.
+The sixteen pairs of the three groups take 30,652 s on one machine and 21,839 s
+divided, 29% less.
+
+## Fourth group, chosen before it ran
+
+A job before both arms now lists the cache and names one kept build, of any
+commit whose sources the clone holds, and both arms start from it. The rule, not
+a list made beforehand, is what is fixed, as entries leave the cache within the
+hour. The commits are ones an engineer gave to `run_tests` for `proof`.
+
+- For the limit: the passed build that leaves an estimate nearest to 700 s,
+  between 600 and 800 s. A commit with none does not run. At least two commits
+  are needed, and every one that runs counts.
+- For the small check: the passed build that leaves the most below 600 s. One
+  commit runs several times and is compared on each CPU model both arms met.
+- For a start from a failed build: the failed build that leaves the least at or
+  above 600 s of work.

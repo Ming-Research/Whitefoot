@@ -7,6 +7,8 @@
 #             and its artifact is `proof-part-N`, which holds `part.tar.zst`
 #   BEGAN     a time before any part made a file, in seconds since 1970
 #   PLANNED   `classify` over a restored directory, `cold` over none
+#   START     `chosen` where the restored build, or none, is the one the parts
+#             were divided for, otherwise `other`
 #   GH_TOKEN  reads the run's jobs and artifacts
 #
 # It reads $RUNNER_TEMP/proof-start.pl, the workflow's own proof-sources.pl.
@@ -18,7 +20,8 @@
 # never appears are built by the job that runs this. The plan is what the
 # restored build leaves to rebuild, so that the record written after the files
 # are in place leaves out the modules no part finished (`partial` of
-# proof-sources.pl).
+# proof-sources.pl). Where every part passed from the start they were divided
+# for, only the last machine's own are left (`joined`).
 #
 # It leaves in $RUNNER_TEMP:
 #
@@ -79,9 +82,13 @@ for part in "$RUNNER_TEMP"/parts/*/; do
   [ -d "$part" ] || continue
   tar -xf "$part/part.tar.zst" -I zstd -C proof
 done
-# The log would tell a failed module from one a build was stopped in, which only
-# the lines after the first say.
-left=$(perl "$RUNNER_TEMP/proof-start.pl" partial "$BEGAN" "$BEGAN" "$RUNNER_TEMP/parts.plan" /dev/null)
+if [ "$START" = chosen ] && [ -z "$waited" ] && ! grep -qv ' success ' "$RUNNER_TEMP/parts.txt"; then
+  left=$(perl "$RUNNER_TEMP/proof-start.pl" joined "$RUNNER_TEMP/parts.plan")
+else
+  # The log would tell a failed module from one a build was stopped in, which
+  # only the lines after the first say.
+  left=$(perl "$RUNNER_TEMP/proof-start.pl" partial "$BEGAN" "$BEGAN" "$RUNNER_TEMP/parts.plan" /dev/null)
+fi
 read -r modules seconds _ <<< "${left%%$'\n'*}"
 echo "Modules left, and their seconds: $modules $seconds. The products were in place after $SECONDS s."
 echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"

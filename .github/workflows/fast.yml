@@ -623,7 +623,8 @@ jobs:
   proof-start:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # As the job `scope` of proof.yml, whose checkout of the history took 213 s once.
+    timeout-minutes: 10
     outputs:
       key: ${{ steps.start.outputs.key }}
       restore_keys: ${{ steps.start.outputs.restore_keys }}
@@ -771,7 +772,7 @@ jobs:
       - name: Install the pinned Lean toolchain
         working-directory: proof
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
@@ -908,7 +909,7 @@ jobs:
       - name: Install the pinned Lean toolchain
         working-directory: proof
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
@@ -949,6 +950,7 @@ jobs:
           PARTS: ${{ needs.proof-start.outputs.parts }}
           BEGAN: ${{ needs.proof-start.outputs.began }}
           PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
+          START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.proof-start.outputs.key && 'chosen' || 'other' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
       - name: Name the time-budget record

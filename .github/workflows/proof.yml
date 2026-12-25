@@ -150,7 +150,8 @@ jobs:
     # it is about to merge. The jobs below run only where this one says so.
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # A checkout of the history took 213 s once, and most often under 20.
+    timeout-minutes: 10
     outputs:
       run: ${{ steps.scope.outputs.run }}
       lot: ${{ steps.scope.outputs.lot }}
@@ -244,15 +245,15 @@ jobs:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
         run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" formal
 
-      # `began` is before any part makes a file. A commit whose proof-check.sh
-      # cannot build a part is built on one machine. `part_jobs` names each
+      # `began` is before any part makes a file, and `part_jobs` names each
       # part's job for the check of the stage files.
-      # So is a waiting work that the engine checks before its turn: several are
-      # checked at once, and their parts would take the runners a lot's check
-      # needs. The engine gives such a commit the subject below (`message` of its
-      # act `precheck`); under another subject the check is only divided. The
-      # early run of the next lot, "Run of W... before its turn", is divided, as
-      # that lot's check waits for it.
+      # A commit whose proof-check.sh cannot build a part is built on one
+      # machine. So is a waiting work that the engine checks before its turn:
+      # several are checked at once, and their parts would take the runners a
+      # lot's check needs. The engine gives such a commit the subject below
+      # (`message` of its act `precheck`); under another subject the check is
+      # only divided. The early run of the next lot, "Run of W... before its
+      # turn", is divided, as that lot's check waits for it.
       - name: Divide the build over the machines
         id: split
         if: ${{ steps.scope.outputs.run == 'true' }}
@@ -299,11 +300,13 @@ jobs:
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # elan installs the release `proof/lean-toolchain` pins.
+      # elan installs the release `proof/lean-toolchain` pins. The download is
+      # tried again after a server error: each machine of a divided build makes
+      # it, and one that fails fails the check.
       - name: Install the pinned Lean toolchain
         working-directory: proof
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
@@ -408,7 +411,7 @@ jobs:
       - name: Install the pinned Lean toolchain
         working-directory: proof
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
@@ -459,6 +462,7 @@ jobs:
           PARTS: ${{ needs.scope.outputs.parts }}
           BEGAN: ${{ needs.scope.outputs.began }}
           PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
+          START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.scope.outputs.key && 'chosen' || 'other' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
@@ -562,7 +566,7 @@ jobs:
       - name: Install the pinned Lean toolchain
         working-directory: proof
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version

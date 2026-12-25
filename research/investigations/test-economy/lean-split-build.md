@@ -2,8 +2,8 @@
 
 The build stage of `proof.yml` averaged 1,002 s over 92 restored builds from
 2026-12-23 to 2026-12-25 (the engine's `timed_steps`). This record asks how to
-divide it over GitHub's standard four-processor machines. It is exploratory:
-no criterion was written before the readings.
+divide it over GitHub's standard four-processor machines. It is exploratory up
+to the comparison on merged commits, whose criterion was fixed before its runs.
 
 ## Model
 
@@ -90,6 +90,80 @@ An estimate for the 29 runs of the second table: a whole check of
 (448 s, about 65 s to start and upload, 162 s for the last job and 10 s between
 jobs), 39% less. Four machines give 813 s, 27% less. Below a build of about
 200 s dividing costs more than it saves.
+
+## Comparison on merged commits
+
+The criterion was fixed in the plan of item 2038 before these runs: at least
+four commits that the engine merged, whose build on one machine took at least
+600 s; both arms start together from the kept build that the commit's own merge
+check restored; the division is merged only if the sum of the times from the
+start of the first job to the end of the last Lean job is at least 20% lower
+with it. Each arm ran once, with the workflow and scripts of the work's branch.
+
+| Commit | One machine (s) | Eight (s) | Build on one (s) | Builds of the eight (s) | Last build (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `d044fed1f` | [2,212](https://github.com/Ming-Research/Whitefoot/actions/runs/51759604929) | [919](https://github.com/Ming-Research/Whitefoot/actions/runs/51759605043) | 2,091 | 374 to 627 | 77 |
+| `d3c7ec04c` | [2,061](https://github.com/Ming-Research/Whitefoot/actions/runs/51759604156) | [1,399](https://github.com/Ming-Research/Whitefoot/actions/runs/51759604126) | 1,564 | 425 to 816 | 88 |
+| `8d1aee757` | [1,500](https://github.com/Ming-Research/Whitefoot/actions/runs/51759605087) | [1,018](https://github.com/Ming-Research/Whitefoot/actions/runs/51759605130) | 1,391 | 392 to 693 | 87 |
+| `f7ebb7c35` | [1,520](https://github.com/Ming-Research/Whitefoot/actions/runs/51770758167) | [887](https://github.com/Ming-Research/Whitefoot/actions/runs/51770758264) | 1,413 | 381 to 564 | 91 |
+| Sum | 7,293 | 4,223 | | | |
+
+The sum is 42% lower, so the division passes. GitHub chose the machines, and
+the arms did not get the same ones:
+
+| Commit | One machine | The eight | Last job |
+| --- | --- | --- | --- |
+| `d044fed1f` | EPYC 7763 | 2 EPYC 7763, 2 EPYC 9V74, 2 EPYC 9V45, Xeon 8573C, Xeon 6975P-C | Xeon 6975P-C |
+| `d3c7ec04c` | Xeon 6975P-C | EPYC 7763, 2 EPYC 9V74, EPYC 9V45, 4 Xeon 6975P-C | EPYC 9V74 |
+| `8d1aee757` | EPYC 9V45 | 2 EPYC 7763, 4 EPYC 9V74, 2 EPYC 9V45 | EPYC 9V74 |
+| `f7ebb7c35` | Xeon 6975P-C | 3 EPYC 9V74, 3 Xeon 6975P-C, Xeon 8573C, Xeon 6973P-C | Xeon 6975P-C |
+
+The first commit gains most because its one machine was the slowest model.
+Without it the sum is 35% lower. For `d3c7ec04c` the checkout of the first job
+took 213 s with the division and 7 s without. One run an arm says nothing of a single
+commit's gain.
+
+In each of the four, 1,884 to 2,174 products (`.olean`, `.ilean`, `.c`, `.so`)
+were made by several machines, and none had two contents.
+
+Two runs on other commits do not count. `700caefa6` was chosen first, but the
+cache no longer had its kept build. Neither had it that of `1c01758fb`, and
+[that run](https://github.com/Ming-Research/Whitefoot/actions/runs/51753050269)
+divided for one start and built from nothing: the parts did not make 377 of
+the 1,400 modules, and the last job built them in 451 s and passed.
+
+## Trials of failures
+
+- [A wrong theorem](https://github.com/Ming-Research/Whitefoot/actions/runs/51759604771)
+  in `Fixtures/KernelRfl.lean`: its part and the last job failed, the last
+  job's log names the file and line, and the result says that a second run
+  would fail too.
+- [A part stopped after 4 minutes](https://github.com/Ming-Research/Whitefoot/actions/runs/51764577151),
+  and in the same run a part whose download of the Lean installer met a server
+  error: the last job built the 150 modules left in 263 s and passed, and the
+  check failed. The download is now tried again.
+- [A small change](https://github.com/Ming-Research/Whitefoot/actions/runs/51764577730),
+  estimated at 129 s: no part started, and one job checked it in 110 s.
+
+## Limits
+
+The build stops at the later of 30 minutes and 300 s past its budget, and each
+job's limit must be longer than that. The largest budget cell gives 245 s for
+each 100 s of the estimate plus 30 s.
+
+- A part of a build from nothing is estimated at about 640 s, so it stops at
+  1,942 s; its job may take 60 minutes.
+- The last job may have to build everything. At an estimate of 1,590 s, the time
+  of the build from nothing above, it stops at 4,269 s; the job may take 90
+  minutes.
+- With 10 minutes for the choice and 5 for the results, the four jobs may take
+  165 minutes one after another. The engine waits 170 for each full workflow.
+
+To keep the wait at 100 minutes, the part and the last job would have had 40 to
+50 minutes each. On the slowest CPU models a rebuild of the whole model, then
+estimated at 1,133 s, has a budget of 2,850 s
+([proof-build-cache.md](proof-build-cache.md)), so it stops only at 3,150 s,
+about 52 minutes.
 
 ## Room
 

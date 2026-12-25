@@ -13,7 +13,7 @@
 # A divided run is one not completed that has the artifact `lean-parts`, which
 # its job uploads when this script lets it divide. Runs that began together do
 # not see each other's artifact, so each counts the others as divided. No run
-# is counted after 160 minutes, when the engine stops waiting for it (`too_long`
+# is counted after 170 minutes, when the engine stops waiting for it (`too_long`
 # of [ci.fast] in wf-agents.toml).
 #
 # It reads the job's own GITHUB_* variables, and GH_TOKEN, which needs the scope
@@ -38,7 +38,7 @@ waited=$(jq -er --arg job "$GITHUB_JOB" \
     || one_machine "the run's jobs do not say how long this one waited"
 [ "$waited" -lt "$wait" ] || one_machine "this job waited $waited s for its machine, and $wait s means that machines are short"
 
-since=$(jq -nr 'now - 160 * 60 | floor | todate')
+since=$(jq -nr 'now - 170 * 60 | floor | todate')
 gh api --paginate --slurp "$api/workflows/$workflow/runs?per_page=100&created=%3E%3D$since" > "$scratch/runs" \
     || one_machine "the runs of $workflow could not be listed"
 gh api --paginate --slurp "$api/artifacts?name=lean-parts&per_page=100" > "$scratch/artifacts" \
