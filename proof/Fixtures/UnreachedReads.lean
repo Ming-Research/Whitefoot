@@ -97,7 +97,8 @@ def walked (i : Nat) (valid : Bool) : Option Walked := do
   let q ← rd.names.lookup "q"
   let entry := stateAtEntry nested sig
   let (a, v) ← StatementInstances.takeActs (valuation i) entry (before q) (start i) (valuation i)
-  let a : ArrivalAt nested := { a with history := (if valid then [Root.binding act q] else []) ++ (start i).history }
+  let history : List Root := [base.root, .binding act "p"] ++ (if valid then [.binding act q] else [])
+  let a : ArrivalAt nested := { a with history }
   let st := entry.applyAll (before q)
   let (acts, _) ← placeActs rd "x" 60 p
   let row : Row SourcePt := withPlace Fixture.params src act rd.names 60 p fun _ => .outside "found"
@@ -151,7 +152,6 @@ def secondCaseReads : Nat × List (Nat × Nat × String) :=
           (fn, j, r, staticValid an j x || ((an.pass.ins[j]?).join.any fun a => a.live.contains x))
   (all.length, all.filterMap fun (fn, j, r, ok) => if ok then none else some (fn, j, r))
 
-#eval expect (secondCaseReads.2, decide (0 < secondCaseReads.1)) ([], true)
-#eval secondCaseReads
+#eval expect secondCaseReads (18, [])
 
 end UnreachedReads
