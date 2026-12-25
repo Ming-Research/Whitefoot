@@ -168,7 +168,8 @@ impl TypeContext<'_> {
     /// an ordinary value [TYPE-9], so frozen content and a linear state may
     /// have one as a part, while under the active rules neither can. With
     /// `object_states` the walk goes on through the state behind each object
-    /// handle.
+    /// handle. A frozen object's content is no part of its handle [PROV-6];
+    /// each `Frozen<T>` instance has its own content judged [SHARE-1].
     fn first_part(
         &self,
         ty: CheckedType,
@@ -196,6 +197,7 @@ impl TypeContext<'_> {
                         }
                     }
                     CheckedNominalKind::Opaque => {}
+                    CheckedNominalKind::Box { content, .. } if content.is_frozen() => {}
                     CheckedNominalKind::Box { content, .. } => {
                         pending.push((content.read(), format!("{path}.inner")))
                     }

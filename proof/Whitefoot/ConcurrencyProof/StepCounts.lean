@@ -944,6 +944,16 @@ theorem Tally.committed (h : Tally y m n es) :
   rw [ev, shared, host, ends]
   exact ⟨congrArg (· + _) h.shared, congrArg (· + _) h.host, congrArg (· + _) h.ends⟩
 
+/-- A step's host events are as many as the places of the order of host
+effects it takes. -/
+theorem hostCount (t : Tally y m n es) :
+    ((stepEvents m (commit n es)).filter Event.host).length = es.count .host := by
+  have counted : n.hostDone + es.count .host =
+      m.hostDone + (stepEvents m (commit n es)).countP Event.host := t.committed.2.1
+  have host := t.host
+  rw [← List.countP_eq_length_filter]
+  omega
+
 /-- Marking events as the host's changes none of their kinds. -/
 theorem markTally (h : Tally y m n es) : Tally y m (n.markHost m.trace.size) es := by
   obtain ⟨new, tr, f, o⟩ := h.events
