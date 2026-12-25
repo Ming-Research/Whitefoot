@@ -8,10 +8,11 @@ import Whitefoot.SecondCaseBodies
 # A read the row does not reach
 
 A row that stops at a subscript makes none of the reads after it. The acts of
-its edge make them all the same, before the act that uses the place, so
-`WalkTaken` (`Whitefoot/RowActsStatements.lean`) asks that they be taken.
-Where such a read goes through a reference, that asks that the reference be
-valid. The program here ends `q` before it reads through it:
+its edge make them all the same, before the act that uses the place. Where such
+a read goes through a reference, taking its act asks that the reference be
+valid, so `WalkTaken` (`Whitefoot/RowActsStatements.lean`) asks only for the
+acts up to the subscript that stops the row, whose bound is judged there
+(`judgeSubscripts`). The program here ends `q` before it reads through it:
 
   let q = &b[0_u64];
   set b = c;
@@ -73,12 +74,15 @@ def before (q : String) : List (Act nested) :=
 
 /-- What the walk of `p^[i][q^]` and its acts come to: whether the state
 before it covers the arrival, how the row ends there, how it ends with no `q`
-in the store at all, and whether its acts are taken. -/
+in the store at all, whether its acts are all taken, and whether those up to
+the value of `i` are taken and leave the use of the place undefined there, the
+rest giving neither `i` nor the reference to the run. -/
 structure Walked where
   covered : Bool
   row : String
   without : String
   taken : Bool
+  stops : Bool
   deriving BEq, Repr
 
 /-- At `i`, `valid` saying whether `q` is valid when the row begins. -/
@@ -96,19 +100,29 @@ def walked (i : Nat) (valid : Bool) : Option Walked := do
   let history : List Root := [base.root, .binding act "p"] ++ (if valid then [.binding act q] else [])
   let a : ArrivalAt nested := { a with history }
   let st := entry.applyAll (before q)
-  let (acts, _) ← placeActs rd "x" 60 p
+  let (acts, place) ← placeActs rd "x" 60 p
+  let path ← place.paths.find? fun q => match q.base with | .through _ => true | .root _ => false
+  let use : Act nested := match path.base with
+    | .through ref => .readThrough "used" ref path.path
+    | .root r => .read "used" r path.path
+  let reached := evaluating (path.namesTo 1) acts
   let row : Row SourcePt := withPlace Fixture.params src act rd.names 60 p fun _ => .outside "found"
   let ends := fun (store : Store) => match execRow {} row store [] with | .stuck why => why | _ => "goes on"
   return {
     covered := StatementInstances.coversB st a v
     row := ends a.store
     without := ends (a.store.setRoot (.binding act q) none)
-    taken := (StatementInstances.takeActs v st acts a v).isSome }
+    taken := (StatementInstances.takeActs v st acts a v).isSome
+    stops := reached.length < acts.length &&
+      ((StatementInstances.takeActs v st reached a v).any fun (_, w) => pastRun (st.applyAll reached) w use) &&
+      (acts.drop reached.length).all fun b => (path.namesTo 1).all fun n => !b.gives n }
 
--- The row stops at `i`, whatever becomes of `q`.
-#guard walked 5 true == (some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := true })
-#guard walked 5 false == (some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := false })
-#guard ((walked 0 true).map fun w => (w.covered, w.row, w.taken)) == some (true, "found", true)
+-- The row stops at `i`, whatever becomes of `q`, and so do the acts.
+#guard walked 5 true ==
+  some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := true, stops := true }
+#guard walked 5 false ==
+  some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := false, stops := true }
+#guard ((walked 0 true).map fun w => (w.covered, w.row, w.taken, w.stops)) == some (true, "found", true, false)
 
 /-! ## Validity from chapter 7's judgment
 

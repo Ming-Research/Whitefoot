@@ -93,8 +93,8 @@ theorem WalkTaken.stops_append {α : Type} {st : State σ} {xs : List (Act σ)} 
     (says' : ArrivalAt σ → SValuation → β → Prop) (target : List ActPath) :
     WalkTaken st (xs ++ ys) a held says' target (.stops why) := by
   intro owner
-  rcases first owner with ⟨pre, act, post, a1, out, rfl, taken, undefined⟩ | ⟨_, _, _, none, _⟩
-  · exact .inl ⟨pre, act, post ++ ys, a1, out, by simp, taken, undefined⟩
+  rcases first owner with ⟨pre, rest, act, post, a1, out, rfl, taken, undefined⟩ | ⟨_, _, _, _, _, _, none, _⟩
+  · exact .inl ⟨pre, rest, act, post ++ ys, a1, out, by simp, taken, undefined⟩
   · exact absurd rfl none
 
 /-- A place's walk that stops, with the act that uses the place next. -/
@@ -104,9 +104,10 @@ theorem WalkTaken.used {α β : Type} {st : State σ} {xs ys : List (Act σ)} {a
     (at_ : p ∈ target) (says' : ArrivalAt σ → SValuation → β → Prop) (other : List ActPath) :
     WalkTaken st (xs ++ act :: ys) a held says' other (.stops why) := by
   intro owner
-  rcases walk owner with ⟨pre, bad, post, a1, out, rfl, taken, undefined⟩ | ⟨a1, out, taken, _, undefined⟩
-  · exact .inl ⟨pre, bad, post ++ act :: ys, a1, out, by simp, taken, undefined⟩
-  · exact .inl ⟨xs, act, ys, a1, out, rfl, taken, fun v hv covers => undefined v hv covers act p at_ uses⟩
+  rcases walk owner with ⟨pre, rest, bad, post, a1, out, rfl, taken, undefined⟩ |
+    ⟨pre, rest, a1, out, rfl, taken, _, undefined⟩
+  · exact .inl ⟨pre, rest, bad, post ++ act :: ys, a1, out, by simp, taken, undefined⟩
+  · exact .inl ⟨pre, rest, act, ys, a1, out, rfl, taken, fun v hv covers => undefined v hv covers act p at_ uses⟩
 
 /-- A walk after one that gave its value. -/
 theorem WalkTaken.after {β : Type} {st : State σ} {xs ys : List (Act σ)} {a a1 : ArrivalAt σ}
@@ -122,11 +123,12 @@ theorem WalkTaken.after {β : Type} {st : State σ} {xs ys : List (Act σ)} {a a
     exact value v hv covers
   | stops why =>
     intro owner
-    rcases second owner with ⟨pre, act, post, a2, out, rfl, taken, undefined⟩ | ⟨a2, out, taken, some_, undefined⟩
-    · refine .inl ⟨xs ++ pre, act, post, a2, out, by simp, first.append taken, fun v hv covers => ?_⟩
+    rcases second owner with ⟨pre, rest, act, post, a2, out, rfl, taken, undefined⟩ |
+      ⟨pre, rest, a2, out, rfl, taken, some_, undefined⟩
+    · refine .inl ⟨xs ++ pre, rest, act, post, a2, out, by simp, first.append taken, fun v hv covers => ?_⟩
       rw [State.applyAll_append] at covers ⊢
       exact undefined v hv covers
-    · refine .inr ⟨a2, out, first.append taken, some_, fun v hv covers => ?_⟩
+    · refine .inr ⟨xs ++ pre, rest, a2, out, by simp, first.append taken, some_, fun v hv covers => ?_⟩
       rw [State.applyAll_append] at covers ⊢
       exact undefined v hv covers
 

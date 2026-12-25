@@ -52,7 +52,7 @@ theorem pastRun_sound {st : State σ} {v : SValuation} {act : Act σ} (h : pastR
     obtain ⟨es, run, h⟩ := h
     split at h
     · rename_i z offset
-      exact .inr (.inl ⟨p, i, rest, es, z, hp, path, run, offset, of_decide_eq_true h⟩)
+      exact .inr (.inl ⟨_, p, i, rest, es, z, hp, path, rfl, run, offset, of_decide_eq_true h⟩)
     · cases h
   · cases h
 

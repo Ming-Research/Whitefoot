@@ -51,20 +51,20 @@ variable {σ : StateSetting}
 /-- The acts of a walk, from the arrival `a` in the state `st`, are what the
 walk's end says. A walk that gives a value takes them all, in the store the
 walk left, and `says` holds of the value. A walk that stops for a reason of an
-operation's takes the acts before one that is undefined; or it takes them all,
-and what is undefined is the act after them that uses the place the walk was
-to find (`target`). Acts that a stopped row did not reach are taken from what
-the state says there. -/
+operation's takes the acts before a site that is undefined, and asks nothing of
+the acts after it; the site is an act of the walk, or the act after the walk
+that uses the place it was to find (`target`). -/
 def WalkTaken {α : Type} (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (held : SValuation → Prop)
     (says : ArrivalAt σ → SValuation → α → Prop) (target : List ActPath) : WalkEnd α → Prop
   | .gives store _ x => ∃ a1 out, ActsTaken σ st acts a a1 held out ∧ a1.store = store ∧
       ∀ v, out v → CoversUnder σ (st.applyAll acts) a1 v → says a1 v x
   | .stops why => stuckOwner why = some .operations →
-      (∃ pre act post a1 out, acts = pre ++ act :: post ∧ ActsTaken σ st pre a a1 held out ∧
-        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v → SiteUndefined σ (st.applyAll pre) v act) ∨
-      ∃ a1 out, ActsTaken σ st acts a a1 held out ∧ target ≠ [] ∧
-        ∀ v, out v → CoversUnder σ (st.applyAll acts) a1 v →
-          ∀ act p, p ∈ target → act.place? = some p → SiteUndefined σ (st.applyAll acts) v act
+      (∃ pre rest act post a1 out, acts = pre ++ rest ++ act :: post ∧ ActsTaken σ st pre a a1 held out ∧
+        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v → UndefinedBefore σ (st.applyAll pre) v rest act) ∨
+      ∃ pre rest a1 out, acts = pre ++ rest ∧ ActsTaken σ st pre a a1 held out ∧ target ≠ [] ∧
+        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v →
+          ∀ act p, p ∈ target → act.place? = some p →
+            UndefinedBefore σ (st.applyAll pre) v rest act
 
 /-- The paths by which an act can use a place: below its root, and through the
 reference it is reached by. -/
