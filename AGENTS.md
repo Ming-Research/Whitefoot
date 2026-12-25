@@ -363,8 +363,7 @@ program execution.
   finished, a stopped one of any size, and a passed one that started from a
   failed one; a newer one deletes those of the same work that it supersedes.
   `proof.yml` keeps a passed build of a run on main's ref, the check of a commit
-  to merge included, but not a check before its turn. Formal checks start only
-  from builds `proof.yml` kept.
+  to merge included. Formal checks start only from builds `proof.yml` kept.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
@@ -375,10 +374,7 @@ program execution.
   queued lot's commit while the lot before it is checked; that run is never a
   pass. The lot's own check waits for it only when it was made on the same main
   tree and on works and heads that begin what is checked, and can then start
-  from the build it kept; other early runs are cancelled. While a work waits,
-  the engine also runs the workflows that `precheck` names in `[ci.full]` on a
-  throw-away commit before its turn; a pass there never replaces the check on
-  the commit to merge, and such a run keeps no Lean build or module timings.
+  from the build it kept; other early runs are cancelled.
 - Compiler releases: `compiler-release.yml`, dispatched when a downstream
   project needs a main commit that has a successful gate run with macOS jobs
   (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>
