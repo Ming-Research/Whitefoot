@@ -183,10 +183,10 @@ pub(crate) struct State<'f> {
     /// The places each loop header's references may name, solved together
     /// once one is asked for.
     descriptions: Option<targets::Descriptions>,
-    /// The same of the key sets those references follow, and the nodes of the
-    /// key sets each reference value asked for follows [SHARE-2].
+    /// The same of the key sets those references follow, and those
+    /// each reference value asked for follows [SHARE-2].
     key_set_descriptions: Option<targets::Descriptions>,
-    key_set_nodes: HashMap<ValueId, Option<Vec<PlaceId>>>,
+    key_sets: HashMap<ValueId, Option<targets::KeySets>>,
     /// How many rounds the descriptions took.
     #[cfg(test)]
     pub(crate) description_rounds: usize,
@@ -318,7 +318,7 @@ impl<'f> State<'f> {
             loop_written: HashMap::new(),
             descriptions: None,
             key_set_descriptions: None,
-            key_set_nodes: HashMap::new(),
+            key_sets: HashMap::new(),
             #[cfg(test)]
             description_rounds: 0,
             #[cfg(test)]

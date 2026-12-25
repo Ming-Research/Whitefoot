@@ -55,7 +55,10 @@ pub(crate) enum Through {
     Place(IrPlaceId, Point),
     /// A call's argument, or what a subscript names an entry by.
     Value(IrValueId),
-    /// Neither: the places hold no page.
+    /// The key sets the reference of this value follows [SHARE-2].
+    KeySets(ValueId),
+    /// None of these: the place is a root itself or one not known, so it
+    /// names no page.
     Itself,
 }
 
@@ -235,12 +238,13 @@ impl State<'_> {
     }
 
     fn key_set_side(&mut self, reference: ValueId) -> Result<Option<Option<Side>>, StateFailure> {
-        let Some(nodes) = self.key_set_nodes(reference)? else {
+        let Some(sets) = self.key_sets(reference)? else {
             return Ok(None);
         };
-        Ok(Some(self.places.join(nodes).map(|node| Side {
+        let pages = self.pages(Through::KeySets(reference))?;
+        Ok(Some(self.places.join(sets.nodes).map(|node| Side {
             node,
-            pages: Pages::default(),
+            pages,
             leaf: false,
         })))
     }
@@ -342,6 +346,43 @@ impl State<'_> {
                 let reference = self.class(value)?;
                 self.pages_of_reference(reference, pages, &mut HashSet::new())
             }
+            Through::KeySets(reference) => {
+                let Some(sets) = self.key_sets(reference)? else {
+                    return Ok(());
+                };
+                for key in sets.keys {
+                    self.pages_of_key(key, pages)?;
+                }
+                for node in sets.described {
+                    self.pages_unknown(node, pages);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The pages on the way to the key set the subscript `key` names: of the
+    /// place it was read or formed from there, or of the reference it is.
+    fn pages_of_key(&mut self, key: IrValueId, pages: &mut Pages) -> Result<(), StateFailure> {
+        let form = self.form;
+        if let Some(Def::Instruction { block, index }) = self.graph.defs.get(key.index()).copied().flatten()
+            && let IrInstruction::Analysis(
+                IrAnalysisInstruction::Borrow { place, .. }
+                | IrAnalysisInstruction::Read { place, .. }
+                | IrAnalysisInstruction::Take { place, .. },
+            ) = &form.blocks[block].instructions[index]
+        {
+            return self.note_pages(Through::Place(*place, Point::at(block, index)?), pages);
+        }
+        self.note_pages(Through::Value(key), pages)
+    }
+
+    /// Notes that no page on the paths of `node` has a known length.
+    fn pages_unknown(&self, node: PlaceId, pages: &mut Pages) {
+        for step in self.places.along(node) {
+            if matches!(self.places.last(step), Some((_, Step::Page(_)))) {
+                pages.note(step, None);
+            }
         }
     }
 
@@ -376,11 +417,7 @@ impl State<'_> {
                 let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Classes)?) else {
                     return Ok(());
                 };
-                for step in self.places.along(node) {
-                    if matches!(self.places.last(step), Some((_, Step::Page(_)))) {
-                        pages.note(step, None);
-                    }
-                }
+                self.pages_unknown(node, pages);
                 Ok(())
             }
         }

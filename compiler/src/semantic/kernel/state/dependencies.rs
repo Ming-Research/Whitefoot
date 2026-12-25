@@ -44,24 +44,24 @@ impl State<'_> {
         let sets = match self.content_at(base, point) {
             Some(content) => {
                 let reference = self.class(content)?;
-                self.key_set_nodes(reference)?
+                self.key_sets(reference)?.map(|sets| (reference, sets))
             }
             None => None,
         };
-        let unknown = |place| Access {
+        let read = |place, through| Access {
             kind: AccessKind::Read,
             place,
             argument: None,
-            through: Through::Itself,
+            through,
         };
         match sets {
-            Some(nodes) => {
-                for node in nodes {
+            Some((reference, sets)) => {
+                for node in sets.nodes {
                     let roots = self.places.roots(node);
-                    accesses.push(unknown(Accessed::Places { node, roots }));
+                    accesses.push(read(Accessed::Places { node, roots }, Through::KeySets(reference)));
                 }
             }
-            None => accesses.push(unknown(Accessed::Unresolved { within: None })),
+            None => accesses.push(read(Accessed::Unresolved { within: None }, Through::Itself)),
         }
         Ok(())
     }
