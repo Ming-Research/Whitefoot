@@ -675,7 +675,7 @@ theorem sites (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned →
       have hu' : StepsAlone c env.solo y (fun _ => True) b.start u := hu
       have hru := hw.solo hy hu' hrs
       obtain ⟨_, _, _, _, _, _, _, _, hnames, _⟩ := premisesAt_parts (hw.passes u hru)
-      refine ⟨copyNamesApart_of_copyNamesAt hnames y, u, hu, rfl, rfl, rfl, rfl, rfl,
+      refine ⟨⟨copyNamesApart_of_copyNamesAt hnames y, (soloRow (hw.passes u hru) hy env).endsNoStatement⟩, u, hu, rfl, rfl, rfl, rfl, rfl,
         fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
         fun _ _ _ i cl hcl => by simp [hnil] at hcl⟩
 

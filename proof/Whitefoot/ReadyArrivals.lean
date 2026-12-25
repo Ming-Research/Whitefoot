@@ -85,7 +85,7 @@ def ArrivalsDescribedIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P
   ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
     ∃ inputs, SymRun σ sym derives (pointOf x.1) x.2 inputs
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- A symbolic code describes a program's code when, at every machine of every
 execution of `code` under `env`, each strand that executes a row next, read
 as an arrival as `CoveredRuns` reads it, is reached by a symbolic run at the
