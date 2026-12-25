@@ -70,6 +70,36 @@ rows = [r for r in csv.DictReader(open(sys.argv[1]), delimiter="\t",
                                   fieldnames="run kind commit started completed restored kept why_not rebuild total class build_s unfinished bytes best_listed".split())]
 parents, tree_of_commit = read_history([MAIN] + [r["commit"] for r in rows])
 main_trees = history(MAIN)
+work_of = {}
+for record in git("log", "--format=%H%x09%(trailers:key=Work,valueonly,separator=%x2C)", MAIN,
+                  *[r["commit"] for r in rows]).splitlines():
+    commit, _, work = record.partition("\t")
+    work_of[commit] = work.strip()
+
+
+@functools.lru_cache(None)
+def ancestors(commit):
+    seen, queue = {commit}, [commit]
+    while queue:
+        for up in parents[queue.pop()]:
+            if up not in seen:
+                seen.add(up)
+                queue.append(up)
+    return frozenset(seen)
+
+
+@functools.lru_cache(None)
+def superseded(commit, rule):
+    """The proof trees whose fast builds a save of this commit's deletes."""
+    if rule == "history":
+        return history(commit) - main_trees
+    work, owners = work_of[commit], defaultdict(set)
+    if not work:
+        return frozenset()
+    for c in ancestors(commit):
+        if c in tree_of_commit:
+            owners[tree_of_commit[c]].add(work_of[c])
+    return frozenset(t for t, w in owners.items() if w == {work}) - main_trees
 saved_at = {r["kept"] for r in rows if r["kept"] != "-"}
 first_use = {}
 for r in sorted(rows, key=lambda r: r["started"]):
@@ -83,11 +113,11 @@ def replay(capacity, keep_passed, close, replace, keep_partial=True):
         cache[key] = {"unfinished": 0, "used": "0"}
     events = sorted([(r["started"], 0, i) for i, r in enumerate(rows)] + [(r["completed"], 1, i) for i, r in enumerate(rows)])
     hour, saves, cost, wide, added, peak_added = None, 0, 0, 0, 0, 0
+    newest = {}
     for time, what, i in events:
         r = rows[i]
         if time[:13] != hour:
-            hour, peak_added = time[:13], max(peak_added, added)
-            added = 0
+            hour, added = time[:13], 0
             for key in sorted(cache, key=lambda k: cache[k]["used"])[:max(0, len(cache) - capacity)]:
                 del cache[key]
         tree = tree_of_commit[r["commit"]]
@@ -110,26 +140,30 @@ def replay(capacity, keep_passed, close, replace, keep_partial=True):
         if parse(key)[0] == "fast-proof-v3" and not partial:
             if not keep_passed or (close is not None and best[0] <= close):
                 continue
+        if parse(key)[0] == "fast-proof-v3" and work_of[r["commit"]]:
+            newest[work_of[r["commit"]]] = key
+        peak_added = max(peak_added, added + 1)
         if replace and parse(key)[0] == "fast-proof-v3":
-            for old in [k for k in cache if parse(k)[0] == "fast-proof-v3" and parse(k)[1] in own
-                        and parse(k)[1] not in main_trees]:
+            gone = superseded(r["commit"], replace)
+            for old in [k for k in cache if k != key and parse(k)[0] == "fast-proof-v3" and parse(k)[1] in gone]:
                 del cache[old]
                 added -= 1
         cache[key] = {"unfinished": int(r["unfinished"]) if partial and r["unfinished"] != "-" else 0, "used": time}
         saves += 1
         added += 1
-    return saves, cost, wide, max(peak_added, added), len(cache) - len(first_use)
+    kept = sum(k in cache for k in newest.values())
+    return saves, cost, wide, peak_added, len(cache) - len(first_use), f"{kept}/{len(newest)}"
 
 
 print(f"{len(rows)} checks, {TOTAL} modules, {len(first_use)} entries at the start")
-print("entries passed_fast close replace | saves modules_rebuilt wide_checks most_added_in_an_hour entries_added_in_all")
-for capacity in (5, 10, 15, 20, 25, 30, 10_000):
+print("entries passed_fast close replace | saves modules_rebuilt wide_checks most_added_in_an_hour entries_added_in_all works_keeping_their_newest")
+for capacity in (10, 25, 10_000):
     for name, keep_passed, close, replace in (
-            ("as now", True, None, False), ("replace", True, None, True),
+            ("as now", True, None, False), ("replace", True, None, "work"), ("replace history", True, None, "history"),
             ("skip<=50", True, 50, False), ("skip<=300", True, 300, False),
-            ("skip<=300+replace", True, 300, True), ("no passed fast", False, None, False),
-            ("no passed fast+replace", False, None, True)):
+            ("skip<=300+replace", True, 300, "work"), ("no passed fast", False, None, False),
+            ("no passed fast+replace", False, None, "work")):
         print(capacity, name, "|", *replay(capacity, keep_passed, close, replace))
 for capacity in (10, 25, 10_000):
-    print(capacity, "no partial+replace |", *replay(capacity, True, None, True, False))
-    print(capacity, "formal only |", *replay(capacity, False, None, True, False))
+    print(capacity, "no partial+replace |", *replay(capacity, True, None, "work", False))
+    print(capacity, "formal only |", *replay(capacity, False, None, "work", False))

@@ -27,18 +27,31 @@ cost is modules rebuilt, on main's import graph, with every module weighing the
 same. As a check of the replay, the logs' own counts sum to 97,658 modules and
 86 wide checks, and the present rule replays as 98,690 and 87.
 
-| Rule, no eviction | Saves | Modules rebuilt | Entries left at the end |
-| --- | ---: | ---: | ---: |
-| as now | 96 | 98,690 | +96 |
-| delete the older fast builds of the same line | 96 | 98,690 | +26 |
-| do not save passed fast builds | 44 | 101,304 | +44 |
-| both | 44 | 101,304 | +17 |
-| skip a passed build within 50 modules of one | 94 | 98,690 | +94 |
-| keep no failed build (with deletion) | 56 | 116,018 | +22 |
+| Rule | Saves | Modules rebuilt | Entries left, no eviction | Works keeping their newest, 25 entries |
+| --- | ---: | ---: | ---: | ---: |
+| as now | 96 | 98,690 | +96 | 14 of 28 |
+| delete the same work's older fast builds | 96 | 98,690 | +38 | 21 of 28 |
+| delete every older fast build in the history not on main | 96 | 98,690 | +26 | 15 of 28 |
+| do not save passed fast builds | 44 | 101,304 | +44 | 13 of 16 |
+| no passed fast builds, and delete the same work's | 44 | 101,304 | +19 | 16 of 16 |
+| skip a passed build within 50 modules of one | 94 | 98,690 | +94 | 14 of 28 |
+| keep no failed build, and delete the same work's | 56 | 116,018 | +28 | 21 of 23 |
 
-"Of the same line" means a fast entry whose `proof/` tree is in the checked
-commit's history and not in main's. With eviction down to 10 to 30 entries the
-order of the rules does not change.
+A commit's work is its `Work:` trailer. "The same work's" means a fast entry
+whose `proof/` tree belongs, in the checked commit's history off main, only to
+commits of that work. The third rule deletes other works' newest builds, where a
+work merged another or a trial commit merged some: without eviction only 16 of
+28 works keep their newest build under it, against 28 of 28 under the second.
+Under the second rule the most entries added in one hour is 16, against 28 as
+now.
+
+## The bill and this model
+
+Above the 20 GB of the limit that are billed every hour (480 GB-hours a day),
+the model expects the GB saved in the hour. The bill read more: 1,548 GB-hours
+on 2026-12-24, about 1.5 times the model's part above the floor, and 990 by
+about 09:00 on 12-25, about 2.9 times, taking the reading to cover 00:00 to
+09:00 UTC. The difference is not explained.
 
 ## What an entry holds
 
