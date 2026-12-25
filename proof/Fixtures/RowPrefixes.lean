@@ -138,9 +138,23 @@ theorem writesOf_advance {row next : Row P} {s t : Store} {a : Access} {added ac
     simp only [writesOf, hd, hp]
     exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
   | claim ha hd hg hu hp =>
-    subst hu
-    rw [writesOf_claim ha hd hg hp]
-    exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
+    rename Option Held => value
+    rename Held → Option Held => u
+    rename Held → Row P => k
+    cases value with
+    | none =>
+      have same : some s = some t := hp
+      cases same
+      have reached := writesOf_claim (u := u) (k := k) (acc := acc) ha hd hg (by rw [hu])
+      rw [hu] at reached
+      rw [reached]
+      exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
+    | some v =>
+      have put : s.put a.place (some v) = some t := hp
+      have reached := writesOf_claim (u := u) (k := k) (acc := acc) ha hd hg (by rw [hu]; exact put)
+      rw [hu] at reached
+      rw [reached]
+      exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
 
 theorem writesOf_later {row : Row P} {s : Store} {acc : List RowEvent}
     (before : RowPrefix r start initial row s acc) :
