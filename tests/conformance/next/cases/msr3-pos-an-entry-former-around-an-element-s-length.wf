@@ -1,4 +1,4 @@
-fn grown(rows: &Slots<Slots<u8, 8>, 4>, at: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+fn grown(rows: &Slots<Slots<u8, 8>, 4>, at: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires at < rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows^[at].len);

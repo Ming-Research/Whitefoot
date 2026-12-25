@@ -239,4 +239,37 @@ def deepChainDecls : List (String × Decl) :=
   | .reject "TYPE-9" .semantic "type" (.placement t .field [.cellContent]) _ => t == Ty.prelude "Slots" [u8]
   | _ => false
 
+/-- `struct Pair<A, B> { first: B; second: A }`, a recursive `Chain` whose
+first field returns to it, and `Late`, whose first field is refused at a deeper
+level than its second. -/
+def misplacedDecls : List (String × Decl) :=
+  [("Pair", { tparams := [.none, .none], fields := [fld "first" (.param 1), fld "second" (.param 0)] }),
+   ("Chain", { fields := [fld "next" (box (prog "Chain")), fld "own" (Ty.prelude "Ring" [u8])] }),
+   ("Deep", { fields := [fld "inner" (prog "Pair" [u8, Ty.prelude "Slots" [u8]])] }),
+   ("Late", { fields := [fld "deep" (prog "Deep"), fld "own" (Ty.prelude "Ring" [u8])] }),
+   ("Either", { kind := .enum, variants := [⟨"One", [fld "a" u8]⟩, ⟨"Two", [fld "b" (Ty.prelude "Ring" [u8]), fld "c" (Ty.prelude "Slots" [u8])]⟩] })]
+
+/-- The type TYPE-9 reports for a value of `t` at a binding, and its place. -/
+def reported (t : Ty) : Option (Ty × ValuePlace) :=
+  match judgeType9 (Inventory.of misplacedDecls) [⟨.value t, .binding, .type⟩] with
+  | .reject "TYPE-9" .semantic "type" (.placement u s _) _ => some (u, s)
+  | _ => none
+
+-- TYPE-9 reports the first refused part in the order of the declaration's
+-- fields, not in that of the type arguments: `second` takes `A`, after
+-- `first`, which takes `B`.
+#guard reported (prog "Pair" [Ty.prelude "Slots" [u8], Ty.prelude "Ring" [u8]]) == some (Ty.prelude "Ring" [u8], .field)
+#guard reported (prog "Pair" [Ty.prelude "Ring" [u8], Ty.prelude "Slots" [u8]]) == some (Ty.prelude "Slots" [u8], .field)
+#guard reported (prog "Pair" [Ty.prelude "Slots" [u8], u8]) == some (Ty.prelude "Slots" [u8], .field)
+-- A part's own parts come before the next part, though the next one is
+-- refused at fewer steps.
+#guard reported (prog "Late") == some (Ty.prelude "Slots" [u8], .field)
+-- A type refused itself is reported, not its element.
+#guard reported (Ty.prelude "Ring" [Ty.prelude "Slots" [u8]]) == some (Ty.prelude "Ring" [Ty.prelude "Slots" [u8]], .binding)
+-- A recursive type's first part gives nothing new when it returns to it.
+#guard reported (prog "Chain") == some (Ty.prelude "Ring" [u8], .field)
+-- An enum's payload fields stand in the order of its variants.
+#guard reported (prog "Either") == some (Ty.prelude "Ring" [u8], .payloadField)
+#guard reported (prog "Pair" [u8, box (Ty.prelude "Ring" [u8])]) == none
+
 end TypeProbe

@@ -53,8 +53,8 @@ and then replaces the entry. The sets:
 | ready line, a target the draft compiler does not reach | 16, the two among them | `tests/conformance/next/ready/t2.jsonl` |
 | not owed, unchanged | 1 | neither |
 
-`t2.jsonl` holds 74 new cases besides, and `ready/t2.jsonl` 2 new cases whose
-verdict the draft compiler does not reach: 293 entries and 18 ready lines in all.
+`t2.jsonl` holds 78 new cases besides, and `ready/t2.jsonl` 2 new cases whose
+verdict the draft compiler does not reach: 297 entries and 18 ready lines in all.
 Item 1664, which let the new
 checker decide a function with range clauses, moved 66 ready lines into the
 file, and `range2-neg-free-empty-requirement` rejects at [REL-6], the rule item
@@ -189,8 +189,8 @@ cites SNAP or HOLD.
 
 ## 4. Verdicts that change
 
-8 cases change from reject to accept, one more case stays a rejection under another rule and for
-another reason, and one case is owed with no target (section 6). Each reads the
+8 cases change from reject to accept, and one more case stays a rejection under another rule and for
+another reason. Each reads the
 draft's text; none is run, since C2 to C5 do not exist.
 
 | Case | Today | Target | Class | Ground |
@@ -302,11 +302,10 @@ then replaces it.
 
 The case names, in a loop's `apart` certificate, that loop's own range
 invariant, which the active RANGE-4 excludes: it admits "a range invariant of a
-loop enclosing the certificate's loop". [PRF-2]'s lexical lookup reads "the
-range invariants of each loop whose header encloses the step", which can also be
-read to include the loop whose header holds the certificate. No decision of the
-redesign changes what a certificate may name, so the entry in `t2.jsonl` keeps
-the rejection, at PRF-2 as the name neither lookup finds.
+loop enclosing the certificate's loop". [PRF-2]'s lexical lookup finds the range
+invariants of each loop whose body encloses the step, and the certificate stands
+in the loop's header, so the entry in `t2.jsonl` keeps the rejection, at PRF-2 as
+the name neither lookup finds.
 
 ## 7. The #211 red line
 
@@ -569,7 +568,7 @@ line waited for the new checker to judge range clauses, and item 1664 moved it i
 | C2 state, C4 fact sources | each case of section 7 still rejects, with the compiler's own diagnostic naming [OP-17] or [OP-4] |
 | C3 derivation | `range2-neg-ordinary-*`, and #213's exact arithmetic (`rel2-pos-term-product-beyond-i128`, `rel2-neg-term-product-beyond-i128`; today's compiler saturates the bound to 2^63-1 and accepts the second); the ceilings of [DER-2] at both bounds of each pair of section 4 |
 | C5 relation language | groups B, C and E: the cited rule, the shapes, the formation conditions of [REL-5], #148's guard read and #218's constant factor |
-| C6 certificates, C7 invariants | `range4-neg-own-loop-invariant` (section 6), [PRF-2]'s lookups over the cases of `range4-*` |
+| C6 certificates, C7 invariants | [PRF-2]'s lookups over the cases of `range4-*` |
 | C8 redundancy | a run over the 42 and 3 cases of section 3; any decided condition or certificate there is an accept to reject with class `now-redundant` and a pair that keeps the accept |
 
 ## 10. What this record does not settle
