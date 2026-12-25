@@ -136,4 +136,44 @@ def rowOfCover : Option Eff1Fail :=
 #guard project [] ⟨true, ⟨.refParam "a", [.field "value", .below 0 "p", .field "count"]⟩⟩ ==
   some ⟨true, ⟨.refParam "a", [.field "value"]⟩⟩
 
+/-! ## Several results
+
+`fn split(n: u64) -> (kept: u64, spare: u64)`: chapter 9's boundary has both
+results [FN-1], chapter 7's body records at most one, so no body agrees with
+the boundary and `signaturesAgree` holds of no program that has the
+function. -/
+
+/-- The boundary of `split`. -/
+def splitCallee : Boundary Probe.Calls.FTy Probe.Calls.Clause :=
+  Probe.Calls.bnd [Probe.Calls.valP "n"] [] (results := [.u64, .u64])
+
+theorem noBodyOfSplit (b : Body Probe.Calls.FTy) : splitCallee.results ≠ b.result.toList := by
+  cases b.result <;> simp [splitCallee, Probe.Calls.bnd]
+
+/-! ## The invariants a parameter's type carries
+
+`helper(part: &w^[0_u64..2_u64], other: &w^[1_u64])`, where `helper` writes
+`other.value` and the element type's invariant bounds `value`. The draft
+counts the invariant among the contract's reads, the bound position widened to
+the whole run [EFF-5, INV-2], and refuses the call. Chapter 9's comparison
+reads the written clauses alone and accepts it. It refuses the call once the
+same relation is written as a range clause of a requirement. -/
+
+/-- `forall k in 0..n: part[k].value == 0`, for the invariant's reads. -/
+def carriedAsClause : RelClause :=
+  RelClause.ofRequires Probe.Calls.emptyBlock ["n"]
+    (.range { name := "bounded", binders := [{ var := "k", lo := .lit 64 false 0, hi := .name "n" }], guards := [],
+              concl := [.cmp .eq (.field (.index (.name "part") (.name "k")) "value") (.lit 64 false 0)] })
+
+def besideElement (requires : List RelClause) : Option Eff5Fail :=
+  eff5Check (Probe.Calls.overlapAt [])
+    ({ params := [Probe.Calls.refP "part", Probe.Calls.refP "other"], results := [],
+       row := [Probe.Calls.ent .writes "other" [.field "value"]], waits := false, requires, ensures := [],
+       supplied := false } : Boundary Probe.Calls.FTy RelClause)
+    { callee := "helper", args := [.ref [Probe.Calls.loc "x" [.range "a" "b"]],
+        .ref [Probe.Calls.loc "x" [.index "c"]]] }
+
+#guard (besideElement []).isNone
+#guard (besideElement [carriedAsClause]).isSome
+
 end TwoViews
