@@ -70,17 +70,17 @@ theorem step_run {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads
     exact .join q j fork inputs i p acts st a a' before out into input at_ run taken
   | headerEnter _ _ acts h st _ _ _ out into at_ taken =>
     obtain ⟨binder, summaries, apart⟩ := joins.enters s f ready arrives q p acts h st a b before out into at_ taken way
-    obtain ⟨available, endpoints, clauses, _⟩ :=
+    obtain ⟨available, endpoints, clauses, sources⟩ :=
       reads.enters s f ready arrives q p acts h st a b before out into at_ taken way
     exact .headerEnter q p acts h st a b before out into at_ run taken binder summaries apart available endpoints
-      clauses
+      clauses sources
   | headerNext _ _ e acts eacts h st est _ _ _ out into next entering at_ taken =>
     obtain ⟨previous, earlier, before_, kept, binder, counts, took, summaries⟩ :=
       joins.goesOn s f ready arrives q p e acts eacts h st est a b before out into next entering at_ taken way
-    obtain ⟨available, held, _⟩ :=
+    obtain ⟨available, held, sources⟩ :=
       reads.goesOn s f ready arrives q p e acts eacts h st est a b before out into next entering at_ taken way
     exact .headerNext q p e acts eacts h st est previous a b earlier before out into next entering at_ before_ run
-      taken kept binder counts took available summaries held
+      taken kept binder counts took available summaries held sources
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
     obtain ⟨available, held⟩ :=
       reads.invariants s f ready arrives q p acts inv site st a b before out into at_ taken way

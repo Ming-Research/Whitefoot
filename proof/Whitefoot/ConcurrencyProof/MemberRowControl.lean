@@ -484,7 +484,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     cases ok
     rw [ite_eq_left admits]
     refine ⟨_, _, rfl, ?_⟩
-    cases ends.isEmpty
+    cases (ends.map (Root.binding f.act)).isEmpty
     · simp only [Bool.false_eq_true, ↓reduceIte, ReplayEffects.setStrand_store, Machine.emit_store]
       exact .refl _ _
     · exact .refl _ _

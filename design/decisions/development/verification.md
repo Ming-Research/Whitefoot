@@ -196,7 +196,7 @@ Accept and reject cases take their verdict from the front-end continuation full 
 - rejected: an agent proposed requiring every source-only verdict to produce a native image; the owner rejected it, because STOR-6 begins after source acceptance, and an incidental host address domain cannot replace the source verdict.
 
 ### decision accept-cases-are-generated-in-the-walk
-The conformance walk generates each accept case that has an entry [MOD-9] with overlap off and with every permitted call offered, verifies its LLVM and reports a failure beside its verdict.
+The conformance walk generates each accept case with an entry [MOD-9], overlap off and on, verifies its LLVM and reports failures; off Linux x86-64 glibc it names and skips snapshot generation.
 - replaced: Checking accept cases without generating code for them was on main; the architect changed it for the owner, because the gate could then miss an accepted program that stops in generation.
 
 ### decision conformance-rejections-pin-their-span

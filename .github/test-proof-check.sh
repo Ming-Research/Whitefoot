@@ -1878,8 +1878,9 @@ cd "$work/checkout"
 # WHITEFOOT_PROOF_MEMORY_MAX sets, here 128 MiB. A build whose child needs
 # more fails with Lake's report of the stopped module and the line that says
 # the limit was reached, and the other stages still run and say how much they
-# used. The same holds on a hosted runner, which this section requires to give
-# the limit; elsewhere it is skipped with its reason.
+# used. The same holds on a hosted Linux runner, which this section requires
+# to give the limit; elsewhere, a host that is not Linux included, it is
+# skipped with its reason.
 PATH=$with_sudo
 cgroup_reason=
 if [ "$(uname -s)" != Linux ]; then
@@ -1892,7 +1893,8 @@ elif ! sudo -n true 2>/dev/null; then
     cgroup_reason="sudo asks for a password"
 fi
 if [ -n "$cgroup_reason" ]; then
-    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail "a hosted runner cannot give the memory limit: $cgroup_reason"
+    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || [ "$cgroup_reason" = "not Linux" ] \
+        || fail "a hosted runner cannot give the memory limit: $cgroup_reason"
     echo "test-proof-check: the memory limit is skipped: $cgroup_reason"
 else
     leftover() { find /sys/fs/cgroup -maxdepth 1 -name 'whitefoot-proof-*' | grep . || true; }
