@@ -1,0 +1,72 @@
+# Temporary (item 2052): what the Lean check does after its build is stopped at
+# the time limit, with real Lake. Removed in the next commit.
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Stop a build in a small model
+        run: |
+          m=$RUNNER_TEMP/model
+          mkdir -p "$m/proof"
+          cp -r .github "$m/.github"
+          cp proof/lean-toolchain "$m/proof/"
+          cd "$m/proof"
+          cat > lakefile.lean <<'LAKE'
+          import Lake
+          open Lake DSL
+          package probe
+          @[default_target]
+          lean_lib Lib where
+            roots := #[`A, `B, `C, `D]
+            globs := #[.one `A, .one `B, .one `C, .one `D]
+            precompileModules := true
+          @[default_target] lean_exe coverage where root := `Coverage
+          @[default_target] lean_exe theorems where root := `UsesC
+          @[default_target] lean_exe conformance where root := `UsesA
+          @[default_target] lean_exe runs where root := `UsesC2
+          @[default_target] lean_exe «syntax» where root := `UsesD
+          LAKE
+          echo 'def a := 1' > A.lean
+          printf 'import A\n#eval (IO.sleep 600000 : IO Unit)\ndef b := a\n' > B.lean
+          printf 'import B\ndef c := b\n' > C.lean
+          echo 'def d := 1' > D.lean
+          echo 'def main : IO Unit := IO.println "coverage"' > Coverage.lean
+          for p in UsesC:C:c UsesA:A:a UsesC2:C:c UsesD:D:d; do
+            IFS=: read -r file import name <<< "$p"
+            printf 'import %s\ndef main : IO Unit := IO.println s!"{%s}"\n' "$import" "$name" > "$file.lean"
+          done
+          echo '1000 A.lean' > whitefoot-times
+          printf 'label fast macos windows\n' > "$m/budgets"
+          cd "$m"
+          start=$(date +%s)
+          WHITEFOOT_TIME_BUDGET_FILE=$m/budgets WHITEFOOT_CHECK_TIMEOUT=60 bash .github/proof-check.sh "$m/logs" || echo "check status $?"
+          echo "whole check: $(( $(date +%s) - start )) s"
+          cat logs/stages logs/unfinished
+          echo "--- record"; cat proof/.lake/whitefoot-sources
+          echo "--- stamps"
+          find proof/.lake/build \( -name '*.setup.json' -o -name '*.trace' \) -printf '%T@ %P\n' | sort
+          cd proof
+          echo "--- no-build"
+          for c in "exe coverage" "exe theorems" "exe conformance" "exe syntax"; do
+            set -- $c
+            status=0; lake --no-build "$@" || status=$?
+            echo "lake --no-build $c: status $status"
+          done
+          echo "--- next build after the module ends"
+          printf 'import A\ndef b := a\n' > B.lean
+          lake build
+      - name: The new case of the driver's test, expected to fail before the change
+        run: bash .github/test-proof-check.sh || echo "test status $?"
