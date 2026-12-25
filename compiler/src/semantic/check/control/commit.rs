@@ -18,15 +18,16 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::{BodyChecker, DeclarationInventory};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::syntax::NodeId;
 use crate::{DeclarationId, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
-use super::super::super::model::{CheckedMode, CheckedReferenceEvent, CheckedSetTarget, CheckedStatement};
+use super::super::super::model::{CheckedCallAccess, CheckedMode, CheckedReferenceEvent, CheckedSetTarget, CheckedStatement};
 use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::{MutationTarget, ResolvedPlaceSet, WIN3_LINEAR_TARGET};
-use super::super::references::{InvalidationEvent, RequiredReferent};
-use super::super::separations::EventSite;
+use super::super::references::{InvalidationEvent, ReferenceValidity, RequiredReferent};
+use super::super::separations::{EventSite, Preservation};
 use super::super::{CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding};
 use super::{ControlScope, StatementResult};
 
@@ -51,6 +52,22 @@ pub(in crate::semantic::check) struct CommitReadOut {
     read_out_allowed: bool,
     failed_atomic_read_out: bool,
     read_out: bool,
+    /// What the read-out means for the call's later arguments; set once it
+    /// has happened.
+    taken: Option<TakenTarget>,
+}
+
+/// [OP-12, REF-2] the references as the arguments after an update's first
+/// find them. The target is taken when they are evaluated, so a reference to
+/// it or into it is not valid there. The commit then fills the target again,
+/// so the references themselves keep the state the whole update leaves them,
+/// and this record ends with the call.
+struct TakenTarget {
+    /// The references the take reaches: the event that ends one, or none
+    /// where only a proof can tell, with the questions it left.
+    reached: HashMap<DeclarationId, (Option<InvalidationEvent>, Vec<Rc<Preservation>>)>,
+    /// The uses the later arguments made of them, in order.
+    uses: Vec<(DeclarationId, NodeId)>,
 }
 
 impl<'unit> Checker<'_, 'unit> {
@@ -77,7 +94,9 @@ impl<'unit> Checker<'_, 'unit> {
         let spent = targets
             .iter()
             .any(|target| target.read_out && target.place.members.contains(places));
-        if spent {
+        // [REF-2] an argument that reaches the target through a reference the
+        // take ended is refused by that reference's use.
+        if spent && !self.body.used_a_reference_the_take_ended() {
             return self.types.declarations.issue_node(
                 SemanticRule::Own1,
                 node,
@@ -125,6 +144,94 @@ impl<'unit> Checker<'_, 'unit> {
                 .iter()
                 .all(|result| result.mode == CheckedMode::Own && result.ty == target_ty)
             && !routed;
+        Ok(())
+    }
+
+    /// Records, once the first argument of an update has taken the target,
+    /// what that does to every reference while the later arguments are
+    /// evaluated [OP-12, REF-2]. `taken` is the place it was moved out of.
+    pub(in crate::semantic::check) fn note_update_take(
+        &mut self,
+        call: &crate::NodePath,
+        taken: &Places,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        let [target] = &self.body.commit_read_outs[..] else {
+            return Ok(());
+        };
+        if !target.read_out || target.taken.is_some() || target.call.as_ref() != Some(call) {
+            return Ok(());
+        }
+        let mut after = bindings.clone();
+        self.types.invalidate_references_with_separation(
+            &mut after,
+            taken,
+            &InvalidationEvent::TargetTaken,
+            Some(EventSite {
+                path: call,
+                event: CheckedReferenceEvent::Call(CheckedCallAccess::Value { argument: 0 }),
+            }),
+        )?;
+        let mut reached = HashMap::new();
+        for (declaration, local) in bindings {
+            let (Some(before), Some(after)) = (
+                &local.reference,
+                after.get(declaration).and_then(|local| local.reference.as_ref()),
+            ) else {
+                continue;
+            };
+            let ended = match (&before.validity, &after.validity) {
+                (ReferenceValidity::Valid, ReferenceValidity::Invalid(event)) => Some(event.clone()),
+                _ => None,
+            };
+            let asked = after
+                .preservations
+                .iter()
+                .filter(|asked| !before.preservations.contains(asked))
+                .cloned()
+                .collect::<Vec<_>>();
+            if ended.is_some() || !asked.is_empty() {
+                reached.insert(*declaration, (ended, asked));
+            }
+        }
+        if let [target] = &mut self.body.commit_read_outs[..] {
+            target.taken = Some(TakenTarget {
+                reached,
+                uses: Vec::new(),
+            });
+        }
+        Ok(())
+    }
+
+    /// [REF-2] judges the uses the later arguments of an update made of
+    /// references its take reached. The call asks this after its row is
+    /// judged against the target [OP-12] and before its accesses are compared
+    /// [EFF-5].
+    pub(in crate::semantic::check) fn judge_update_reference_uses(&mut self) -> Result<(), CheckStop> {
+        let taken = match &mut self.body.commit_read_outs[..] {
+            [target] => target.taken.take(),
+            _ => None,
+        };
+        let Some(TakenTarget { reached, uses }) = taken else {
+            return Ok(());
+        };
+        for (declaration, node) in uses {
+            let Some((ended, asked)) = reached.get(&declaration) else {
+                continue;
+            };
+            if let Some(event) = ended {
+                return self.types.declarations.issue_node(
+                    SemanticRule::Ref2,
+                    node,
+                    SemanticIssueKind::InvalidReferenceUse {
+                        binder: self.types.declarations.declaration_spelling(declaration)?,
+                        event: event.phrase(),
+                        mechanical_fix: InvalidationEvent::TargetTaken.repair().to_owned(),
+                    },
+                );
+            }
+            self.demand_reference_preservations(node, declaration, asked)?;
+        }
         Ok(())
     }
 
@@ -371,6 +478,7 @@ impl<'unit> Checker<'_, 'unit> {
             read_out_allowed: false,
             failed_atomic_read_out: false,
             read_out: false,
+            taken: None,
         }];
         let outcome = self.check_expression(context, value_node, bindings, loop_depth);
         let read_out = std::mem::take(&mut self.body.commit_read_outs)
@@ -595,6 +703,26 @@ impl<'unit> Checker<'_, 'unit> {
 }
 
 impl BodyChecker {
+    /// Records a use of a reference by a later argument of an update whose
+    /// target is taken [OP-12]; every other use is judged by the reference's
+    /// own state alone.
+    pub(in crate::semantic::check) fn note_update_reference_use(&mut self, declaration: DeclarationId, node: NodeId) {
+        for taken in self.commit_read_outs.iter_mut().filter_map(|target| target.taken.as_mut()) {
+            if taken.reached.contains_key(&declaration) && !taken.uses.contains(&(declaration, node)) {
+                taken.uses.push((declaration, node));
+            }
+        }
+    }
+    /// Whether a use recorded so far is of a reference the take ended, which
+    /// [`Checker::judge_update_reference_uses`] refuses.
+    fn used_a_reference_the_take_ended(&self) -> bool {
+        self.commit_read_outs.iter().filter_map(|target| target.taken.as_ref()).any(|taken| {
+            taken
+                .uses
+                .iter()
+                .any(|(declaration, _)| taken.reached.get(declaration).is_some_and(|(ended, _)| ended.is_some()))
+        })
+    }
     /// Whether `place` is the [OP-12] read-out of the target of the commit now
     /// being checked, recording that read-out when it is.
     ///

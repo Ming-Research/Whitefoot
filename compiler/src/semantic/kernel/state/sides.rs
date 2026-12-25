@@ -139,8 +139,58 @@ impl State<'_> {
     /// `with_subscripts`, every place its subscripts are read from; `None`
     /// where it is read from none or one is not known.
     pub(crate) fn value_side(&mut self, value: IrValueId, with_subscripts: bool) -> Result<Option<Side>, StateFailure> {
+        let (mut nodes, mut pages) = (Vec::new(), Pages::default());
+        for (place, at) in self.value_accesses(value, with_subscripts)? {
+            let Some((node, _)) = whole(self.resolve_place(place, at, Subscripts::Classes)?) else {
+                return Ok(None);
+            };
+            nodes.push(node);
+            self.note_pages(Through::Place(place, at), &mut pages)?;
+        }
+        Ok(self.places.join(nodes).map(|node| Side {
+            node,
+            pages,
+            leaf: false,
+        }))
+    }
+
+    /// The bytes that the keys of the map subscripts among the places the
+    /// by-value argument `value` is read or moved through name [OP-4]; `None`
+    /// where it has no such key or one is not known.
+    pub(crate) fn key_bytes_side(&mut self, value: IrValueId) -> Result<Option<Side>, StateFailure> {
         let form = self.form;
         let (mut nodes, mut pages) = (Vec::new(), Pages::default());
+        for (place, _) in self.value_accesses(value, true)? {
+            for step in &form.analysis.places[place.index()].steps {
+                let IrStep::Index { offset: key, .. } = *step else {
+                    continue;
+                };
+                if !self.is_key(key) {
+                    continue;
+                }
+                let Some(naming) = self.naming_of(key)? else {
+                    return Ok(None);
+                };
+                let Some((node, _)) = whole(self.named_node(&naming, Subscripts::Classes)?) else {
+                    return Ok(None);
+                };
+                nodes.push(node);
+                self.note_pages(Through::Value(key), &mut pages)?;
+            }
+        }
+        Ok(self.places.join(nodes).map(|node| Side {
+            node,
+            pages,
+            leaf: false,
+        }))
+    }
+
+    /// The places the by-value argument `value` is read or moved from, each
+    /// where it is read, and, `with_subscripts`, those its subscripts are
+    /// read from.
+    fn value_accesses(&self, value: IrValueId, with_subscripts: bool) -> Result<Vec<(IrPlaceId, Point)>, StateFailure> {
+        let form = self.form;
+        let mut accesses = Vec::new();
         let (mut pending, mut visited) = (vec![value], HashSet::new());
         while let Some(value) = pending.pop() {
             if !visited.insert(value) {
@@ -153,12 +203,7 @@ impl State<'_> {
                 IrInstruction::Analysis(
                     IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. },
                 ) => {
-                    let at = Point::at(block, index)?;
-                    let Some((node, _)) = whole(self.resolve_place(*place, at, Subscripts::Classes)?) else {
-                        return Ok(None);
-                    };
-                    nodes.push(node);
-                    self.note_pages(Through::Place(*place, at), &mut pages)?;
+                    accesses.push((*place, Point::at(block, index)?));
                     if with_subscripts {
                         pending.extend(form.analysis.places[place.index()].operands());
                     }
@@ -167,11 +212,7 @@ impl State<'_> {
                 _ => {}
             }
         }
-        Ok(self.places.join(nodes).map(|node| Side {
-            node,
-            pages,
-            leaf: false,
-        }))
+        Ok(accesses)
     }
 
     /// The places `place` may name at `at`; `None` where one is not known.

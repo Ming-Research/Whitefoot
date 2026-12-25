@@ -20,6 +20,7 @@ use super::super::super::places::{PlaceRoot, PlaceStep, Places};
 use super::super::super::tree::ConditionalAlternative;
 use super::super::references::{ReferenceInfo, RequiredReferent};
 use super::super::{
+    AccessRole,
     CheckStop, Checker, EffectSet, LocalBinding, RefinementWitness, TypedExpression,
 };
 use super::{BlockResult, ControlCounters, ControlScope, GiveContext, LoopTransferState};
@@ -43,7 +44,7 @@ fn selected_places(scrutinee: &TypedExpression) -> Places {
         scrutinee
             .accesses
             .iter()
-            .filter(|access| access.selected)
+            .filter(|access| access.role == AccessRole::Selected)
             .map(|access| access.place.clone()),
     )
 }

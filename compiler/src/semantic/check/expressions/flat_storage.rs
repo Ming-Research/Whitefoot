@@ -26,7 +26,7 @@ use super::super::references::RequiredReferent;
 /// names.
 const WIN3_NO_SLOT_MOVE: &str = "use take_back, remove_at, or swap [OP-10, OP-11]";
 use super::super::write_admission::WriteAdmission;
-use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
+use super::super::{AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
 use super::{MutationTarget, PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 /// The declared type of a written place and whether the place is a run of
@@ -610,7 +610,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             accesses.push(PlaceAccess {
                 place: places,
-                selected: true,
+                role: AccessRole::Selected,
             });
             return Ok(TypedExpression {
                 expression: CheckedExpression::RangeMeasure {
@@ -712,7 +712,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .collect::<Vec<_>>();
                 accesses.push(PlaceAccess {
                     place: resolved.members,
-                    selected: true,
+                    role: AccessRole::Selected,
                 });
                 return Ok(TypedExpression {
                     expression: CheckedExpression::RangeElementMeasure {
@@ -825,7 +825,7 @@ impl<'unit> Checker<'_, 'unit> {
             .collect::<Vec<_>>();
         accesses.push(PlaceAccess {
             place: places,
-            selected: true,
+            role: AccessRole::Selected,
         });
         let expression = CheckedExpression::ContainerMeasure {
             measure,
@@ -995,7 +995,7 @@ impl<'unit> Checker<'_, 'unit> {
             .collect::<Vec<_>>();
         accesses.push(PlaceAccess {
             place: place.resolved.members,
-            selected: true,
+            role: AccessRole::Selected,
         });
         let expression = CheckedExpression::ReadStorage {
             carrier: self.types.declarations.tree.path(node)?.clone(),
@@ -1227,13 +1227,13 @@ impl<'unit> Checker<'_, 'unit> {
                 if let Some(place) = array.resolved_place() {
                     accesses.push(PlaceAccess {
                         place: self.types.places.one(&place),
-                        selected: true,
+                        role: AccessRole::Selected,
                     });
                 }
             }
             CheckedIndexedPlace::Buffer(buffer) => accesses.push(PlaceAccess {
                 place: buffer.resolved.members.clone(),
-                selected: true,
+                role: AccessRole::Selected,
             }),
             CheckedIndexedPlace::Range(range) => {
                 accesses.push(PlaceAccess {
@@ -1241,7 +1241,7 @@ impl<'unit> Checker<'_, 'unit> {
                         std::iter::once(PlaceStep::Index(captured))
                             .chain(range_path.iter().map(CheckedPlaceStep::place_step)),
                     ),
-                    selected: true,
+                    role: AccessRole::Selected,
                 });
             }
             CheckedIndexedPlace::Container(_) => {
@@ -1789,6 +1789,18 @@ impl<'unit> Checker<'_, 'unit> {
                 for path in self.effect_paths_for_place(&keys, bindings) {
                     offset.effects.add_read(path);
                 }
+                if !set_place && !keys.is_empty() {
+                    // [OP-12] the key may be formed here, inside the storage
+                    // the update took.
+                    self.check_commit_places_live(&keys, offset_node)?;
+                    // A key formed here selects the bytes it names, which are
+                    // this subscript's read and no place it stands for.
+                    offset.accesses.retain(|access| access.role != AccessRole::Selected);
+                    offset.accesses.push(PlaceAccess {
+                        place: keys,
+                        role: AccessRole::KeyBytes,
+                    });
+                }
             }
             let captured = self.body.note_capture(captured, bindings);
             carried.effects = carried.effects.union(offset.effects);
@@ -2306,7 +2318,7 @@ impl<'unit> Checker<'_, 'unit> {
                 accesses: formed
                     .accesses
                     .into_iter()
-                    .filter(|access| !access.selected)
+                    .filter(|access| access.role != AccessRole::Selected)
                     .collect(),
             },
         }))

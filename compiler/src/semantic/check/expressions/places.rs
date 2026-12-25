@@ -32,7 +32,7 @@ use super::super::separations::BindingNames;
 use crate::semantic::kernel::sources::separations::OpenPlace;
 use super::super::write_admission::WriteAdmission;
 
-use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
+use super::super::{AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
 use super::{PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 struct CheckerPlaceNames<'a, 'unit> {
@@ -365,7 +365,7 @@ impl<'unit> Checker<'_, 'unit> {
                     effects,
                     accesses: vec![PlaceAccess {
                         place: place.resolved.members,
-                        selected: true,
+                        role: AccessRole::Selected,
                     }],
                 });
             }
@@ -385,7 +385,7 @@ impl<'unit> Checker<'_, 'unit> {
                 effects,
                 accesses: vec![PlaceAccess {
                     place: place.resolved.members,
-                    selected: true,
+                    role: AccessRole::Selected,
                 }],
             });
         }
@@ -511,7 +511,7 @@ impl<'unit> Checker<'_, 'unit> {
             effects,
             accesses: vec![PlaceAccess {
                 place: place.resolved.members,
-                selected: true,
+                role: AccessRole::Selected,
             }],
         })
     }
@@ -1719,7 +1719,7 @@ impl<'unit> TypeContext<'unit> {
             effects: EffectSet::NONE,
             accesses: vec![PlaceAccess {
                 place: self.places.one(&ResolvedPlace::binding(local.binding)),
-                selected: true,
+                role: AccessRole::Selected,
             }],
         })
     }

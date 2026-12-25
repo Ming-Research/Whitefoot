@@ -146,6 +146,8 @@ pub(super) struct Preservation {
     /// is not the one used where the reference was copied since.
     pub(super) holder: BindingId,
     pub(super) event: &'static str,
+    /// What makes a use the event leaves unproved valid again.
+    pub(super) repair: &'static str,
     pub(super) rule: PreservationRule,
     /// The written places that may end a reference, or the window.
     pub(super) written: Places,
@@ -523,6 +525,7 @@ impl TypeContext<'_> {
                             site: used.clone(),
                             binder: binder.clone(),
                             event,
+                            repair: preservation.repair,
                         }),
                         ..question(occasion, positions, left, right)
                     });

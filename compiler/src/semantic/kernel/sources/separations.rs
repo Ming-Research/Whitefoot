@@ -227,7 +227,7 @@ fn open_pair(
 const fn through(access: &CheckedCallAccess) -> Option<u32> {
     match access {
         CheckedCallAccess::Below { argument, .. } | CheckedCallAccess::Value { argument } => Some(*argument),
-        CheckedCallAccess::KeySets { .. } => None,
+        CheckedCallAccess::KeyBytes { .. } | CheckedCallAccess::KeySets { .. } => None,
     }
 }
 
@@ -368,6 +368,7 @@ fn accessed(
         CheckedCallAccess::Value { argument: position } => {
             state.value_side(argument(*position)?, with_subscripts)?.map(Some)
         }
+        CheckedCallAccess::KeyBytes { argument: position } => state.key_bytes_side(argument(*position)?)?.map(Some),
         CheckedCallAccess::KeySets { argument: position } => state.argument_key_sets(argument(*position)?)?,
     })
 }

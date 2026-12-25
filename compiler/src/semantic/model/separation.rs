@@ -113,6 +113,9 @@ pub(crate) enum CheckedCallAccess {
     /// The place a by-value argument is read or moved from, with the places
     /// its subscripts are read from.
     Value { argument: u32 },
+    /// The bytes that the keys of the map subscripts a by-value argument is
+    /// read or moved through name [OP-4, SHARE-2].
+    KeyBytes { argument: u32 },
     /// Every key set the reference argument follows [SHARE-2].
     KeySets { argument: u32 },
 }
@@ -191,6 +194,7 @@ pub(crate) struct CheckedReferencePreservationUse {
     pub(crate) site: NodePath,
     pub(crate) binder: String,
     pub(crate) event: &'static str,
+    pub(crate) repair: &'static str,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

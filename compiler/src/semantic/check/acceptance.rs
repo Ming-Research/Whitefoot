@@ -1308,7 +1308,7 @@ fn separation_kind(
             SemanticIssueKind::InvalidReferenceUse {
                 binder: use_site.binder.clone(),
                 event: use_site.event,
-                mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
+                mechanical_fix: use_site.repair.to_owned(),
             }
         }
         _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),

@@ -560,7 +560,7 @@ impl TypeContext<'_> {
                 SemanticIssueKind::InvalidReferenceUse {
                     binder: used.binder.clone(),
                     event: if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened },
-                    mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
+                    mechanical_fix: used.repair.to_owned(),
                 }
             }
             CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => return Err(missing.into()),
