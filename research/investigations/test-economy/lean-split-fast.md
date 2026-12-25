@@ -235,3 +235,37 @@ hour. The commits are ones an engineer gave to `run_tests` for `proof`.
   Every one that runs counts.
 - For the small check: the passed build that leaves the most below 600 s, for
   a3917725acd2 (#1928) three times, compared on each CPU model both arms met.
+
+| Commit | Work (s) | One machine (s), its CPU | Divided (s) | Slowest part | Saved | Result |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| 28eb4e4e2356 (#1862) | 2,800 | 979, EPYC 9V74 | 834 | 541 | 15% | passes |
+| a3071a2782e7 (#1861) | 2,799 | 941, Xeon 8573C | 873 | 570 | 7% | passes, one part failed |
+| 4356a48b009a (#1974) | 2,796 | 860, EPYC 9V74 | 550 | 422 | 36% | 1 error |
+| Together | | 2,780 | 2,257 | | 19% | |
+
+Runs 51782399713, 51782399737 and 51782400536. The three save more than 10%, so
+the limit stays at 600 s. The error of the third is the same in both arms.
+
+In the second, one part's download of the Lean installer met HTTP 503 in each of
+its six attempts over 31 s, while the other machines got it. `proof` built the
+56 modules left, and the check failed saying `not every Lean part passed: 0
+ended in failure`. A divided check makes seven such downloads, an undivided
+one makes one, so it meets this more often.
+
+The three small checks, 156 s of work, ran at the same time from the same start:
+
+| Run | One machine (s), its CPU | With `proof-start` (s), the CPU of `proof` |
+| --- | --- | --- |
+| 51782402072 | 231, Xeon 6973P-C | 226, Xeon 6975P-C |
+| 51782400395 | 208, Xeon 6975P-C | 189, EPYC 9V45 |
+| 51782401555 | 234, EPYC 9V74 | 225, Xeon 6975P-C |
+
+Both arms met only the Xeon 6975P-C: 226 and 225 s against 208 s, 18 and 17 s
+more. With the 8 s of 51766063050 that is within the 30 s allowed.
+
+## Result
+
+All nineteen pairs of the four groups, of fifteen commits from twelve works,
+take 33,432 s on one machine and 24,096 s divided, 28% less, against the 20%
+required. The first two groups and the third ran before the last changes of the
+deadline and of the record after the joining; the fourth ran the code as it is.
