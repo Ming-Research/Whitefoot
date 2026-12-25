@@ -184,12 +184,12 @@ theorem walked {α : Type} {says : ArrivalAt (R.setting src) → SValuation → 
     (uses : target ≠ [] → ∃ act p, p ∈ target ∧ act.place? = some p ∧ OnEdge R src f st0 (done ++ acts ++ [act]))
     (took : WalkTaken (st0.applyAll done) acts a held says target fin) :
     (∀ t' events x, fin = .gives t' events x → ∃ b out, Along R src m prior s f st0 inputs (done ++ acts) b out ∧
-        b.store = t' ∧ ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v → says b v x) ∧
+        ActsTaken (R.setting src) (st0.applyAll done) acts a b held out ∧ b.store = t' ∧ ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v → says b v x) ∧
       ∀ why, fin = .stops why → stuckOwner why = some .operations → R.SiteReached src := by
   refine ⟨fun t' events x eq => ?_, fun why eq owner => ?_⟩
   · subst eq
     obtain ⟨b, out, taken, store, value⟩ := took
-    exact ⟨b, out, along.step taken, store, by rw [applyAll_append]; exact value⟩
+    exact ⟨b, out, along.step taken, taken, store, by rw [applyAll_append]; exact value⟩
   · subst eq
     rcases took owner with ⟨pre, rest, act, post, b, out, rfl, taken, undefined⟩ |
         ⟨pre, rest, b, out, rfl, taken, ne, undefined⟩
@@ -211,6 +211,7 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
     {k : Held → Row SourcePt}
     (rest : ∀ h b out, Along R src m prior s f st0 inputs (done ++ acts) b out →
+      ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ acts))) ((st0.applyAll (done ++ acts)).canon x) =
           some h) →
@@ -223,9 +224,9 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
     (expressions.values s f strand ready at_ fn fn_ tree rd fuel reads e inside name acts x gives _ a held
       (along.inRow edge) fin walk)
   refine does_walk walk (fun t' events h eq => ?_) stop
-  obtain ⟨b, out, taken, store, says⟩ := value t' events h eq
+  obtain ⟨b, out, along', taken, store, says⟩ := value t' events h eq
   rw [← store]
-  exact rest h b out taken (by rw [applyAll_append] at says ⊢; exact says)
+  exact rest h b out along' taken (by rw [applyAll_append] at says ⊢; exact says)
 
 /-- A place of the statement, found: its acts are taken, and it is the storage
 they name where the store has one there. The act after them uses it. -/
@@ -239,6 +240,7 @@ theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Re
       OnEdge R src f st0 (done ++ acts ++ [act]))
     {k : Place → Row SourcePt}
     (rest : ∀ h b out, Along R src m prior s f st0 inputs (done ++ acts) b out →
+      ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         b.store.placeExists h = true → q.Is (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store) :
@@ -250,15 +252,16 @@ theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Re
     (expressions.places s f strand ready at_ fn fn_ tree rd fuel reads p inside place name acts q gives _ a held
       (along.inRow edge) fin walk)
   refine does_walk walk (fun t' events h eq => ?_) stop
-  obtain ⟨b, out, taken, store, says⟩ := value t' events h eq
+  obtain ⟨b, out, along', taken, store, says⟩ := value t' events h eq
   rw [← store]
-  exact rest h b out taken (by rw [applyAll_append] at says ⊢; exact says)
+  exact rest h b out along' taken (by rw [applyAll_append] at says ⊢; exact says)
 
-/-- A write whose act names its place and its content. -/
+/-- A write whose act names its place, where the store has one there, and its
+content. -/
 theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
     (plain : strand.reach.redirect = []) {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ [act]))
-    (written : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+    (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
       WrittenAt (st0.applyAll done) v a p (some h) act)
     (rest : ∀ b out, Along R src m prior s f st0 inputs (done ++ [act]) b out → a.store.put p (some h) = some b.store →
       Does strand.reach Post (R.SiteReached src) next b.store) :
@@ -275,6 +278,9 @@ theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
     · cases eq
     · exact unowned why (RowResult.stuck.inj eq)
   | true =>
+    have exists_ : a.store.placeExists p = true := by
+      simp only [Access.defined, Bool.and_eq_true] at hd
+      exact hd.1.1
     cases hp : a.store.put p (some h) with
     | none =>
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
@@ -282,7 +288,7 @@ theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
       · exact unowned why (RowResult.stuck.inj eq)
     | some store =>
       obtain ⟨b, out, taken, eqs, _⟩ := writes s f ready act (st0.applyAll done) a held (along.inRow edge) p (some h)
-        store written hp
+        store (written exists_) hp
       have rest := rest b out (along.step taken) (by rw [eqs]; exact hp)
       rw [eqs] at rest
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq

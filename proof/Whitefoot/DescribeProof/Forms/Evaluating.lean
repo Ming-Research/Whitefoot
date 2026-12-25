@@ -13,12 +13,13 @@ namespace Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting}
 
-/-- Whether an act gives the state a root, or takes one from it. -/
+/-- Whether an act gives the state a root, takes one from it, or is a counted
+loop's test, which reads bindings and no value of the edge's. -/
 def rooting : Act σ → Bool
-  | .declare .. | .atomic .. | .leave _ => true
+  | .declare .. | .atomic .. | .leave _ | .binder .. => true
   | _ => false
 
-/-- The acts neither place a root nor let one leave. -/
+/-- The acts neither place a root nor let one leave, and none tests a binder. -/
 def Rootless (acts : List (Act σ)) : Prop := ∀ a ∈ acts, rooting a = false
 
 theorem rootless_nil : Rootless ([] : List (Act σ)) := fun _ h => by cases h

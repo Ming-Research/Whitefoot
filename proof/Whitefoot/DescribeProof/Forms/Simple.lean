@@ -127,10 +127,30 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     rw [edges]
     simp only [stmtRow, kind, kids, call, spawn, object, next, row.scope, row.fuels]
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun edge_ ?_
-    intro h b out along _
+    intro h b out along _ _
     exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along (.refl _) fun _ mem => mem
 
 /-! ## A binding of an expression's value -/
+
+theorem position_closed (pos : SPos) : ∃ u : List Char, (toString pos).toList = u ++ [']'] := by
+  show ∃ u : List Char, (List.toString pos).toList = u ++ [']']
+  match pos with
+  | [] => exact ⟨['['], by simp [List.toString]⟩
+  | [x] => exact ⟨("[" ++ toString x).toList, by simp [List.toString, String.toList_append]⟩
+  | x :: y :: rest =>
+    refine ⟨(List.foldl (fun l r => l ++ ", " ++ toString r) ("[" ++ toString x) (y :: rest)).toList, ?_⟩
+    simp only [List.toString, String.toList_push]
+
+/-- A binding's root ends with its position, so it is no referent's. -/
+theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos) = none := by
+  obtain ⟨u, eq⟩ := position_closed pos
+  have shape : (binderName x pos).toList.reverse = ']' :: ((x ++ "@").toList ++ u).reverse := by
+    unfold binderName
+    rw [String.toList_append, eq, ← List.append_assoc, List.reverse_append]
+    rfl
+  unfold referentBinding
+  rw [shape]
+  simp
 
 /-- A root that stands for no referent is the activation's binding of its
 name. -/
@@ -162,7 +182,6 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (spawn : spawnOf (R.params src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
-    (own : referentBinding (binderName x.text pos) = none)
     (begun : Along R src m prior s f st0 inputs [] a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store := by
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
@@ -189,9 +208,9 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     simp only [stmtRow, kind, form, noValue, kids, right, expr, call, spawn, object, next, row.scope, row.fuels,
       Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun edge_.before ?_
-    intro h b out along value
+    intro h b out along _ value
     refine does_write row.writes row.ready row.plain along edge_
-      (declares along (expr_rootless gives) own value) fun c last along' _ => ?_
+      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) fun c last along' _ => ?_
     exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' (.refl _) fun _ mem => mem
 
 end Simple
@@ -199,7 +218,3 @@ end Simple
 end FormsProof
 
 end Kernel
-
-#print List.toString
-#print String.Internal.append
-#print String.push

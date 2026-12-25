@@ -125,6 +125,10 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Sour
   scope : pi.scope = rd.names
   fuels : pi.fuel = fuel
   next : pi.next = followingWith fn.body pt.pos
+  laws : StateLaws (R.setting src)
+  wellFormed : st0.WellFormed = true
+  formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
+    st0.actsFormed acts = true
   listed : ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel,
     EdgeListed R src f st0 e
   some_ : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel ≠ []

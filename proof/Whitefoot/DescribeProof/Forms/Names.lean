@@ -13,7 +13,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open StateProof
+open StateProof StateProof.Growing StateProof.ValueActs
 
 variable {σ : StateSetting}
 
@@ -138,8 +138,9 @@ theorem renames_formRef (st : State σ) {ns : List String} {name : String} (othe
   split
   · dsimp only
     split
-    · refine Renames.trans (Renames.same (addValue_aliases _ _ _ _)) ((renames_readPlace _ other root path).trans ?_)
-      exact .same ((addFact_aliases _ _ _ _ _).trans (measureRead_aliases _ _ _ _))
+    · refine Renames.trans ?_ (.same ((addFact_aliases _ _ _ _ _).trans (measureRead_aliases _ _ _ _)))
+      refine Renames.trans ?_ (renames_readPlace _ other root path)
+      exact .same (addValue_aliases _ _ _ _)
     · exact .same (addValue_aliases _ _ _ _)
   · exact .same rfl
 
@@ -317,6 +318,18 @@ theorem value_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} 
       rw [act_names laws wf formed.1 (named act List.mem_cons_self) (known_of_content before)]
     rw [canon, ← eq, content_sub w wf wf' extends_.1.1 n mem, ← keeps n mem, eq]
     exact before
+
+/-- So it is over the acts of an evaluation. -/
+theorem rootless_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (rootless : DescribeProof.Formed.Rootless acts) {x : String} {h : Held}
+    (value : ∀ v, prior v → CoversUnder σ st a v → contentIn (evalAll σ v st) (st.canon x) = some h) :
+    ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
+      contentIn (evalAll σ w (st.applyAll acts)) ((st.applyAll acts).canon x) = some h := by
+  refine value_kept laws taken wf formed (fun act mem => ?_) value
+  have rootless := rootless act mem
+  revert rootless
+  cases act <;> simp [DescribeProof.Formed.rooting, naming]
 
 end FormsProof
 

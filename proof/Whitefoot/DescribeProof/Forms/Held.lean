@@ -115,6 +115,21 @@ theorem acts_back {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {p
     exact ⟨⟨v, holds, covers⟩, entry'.trans entry, took'.trans took, fun r off =>
       (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans (place r (off act List.mem_cons_self))⟩
 
+theorem actsFormed_append (st : State σ) (xs ys : List (Act σ)) :
+    st.actsFormed (xs ++ ys) = (st.actsFormed xs && (st.applyAll xs).actsFormed ys) := by
+  induction xs generalizing st with
+  | nil => simp [State.actsFormed, State.applyAll]
+  | cons x xs ih =>
+    show (x.formedIn st && (st.perform x).actsFormed (xs ++ ys)) = _
+    rw [ih, ← Bool.and_assoc]
+    rfl
+
+/-- The acts formed in a state leave it well formed. -/
+theorem acts_wellFormed (laws : StateLaws σ) {acts : List (Act σ)} {st : State σ} (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) : (st.applyAll acts).WellFormed = true :=
+  DescribeProof.Formed.applyAll_wellFormed (fun st act => (transfersExtend σ (fun _ _ => false) laws).2.1 st act)
+    acts st wf formed
+
 theorem unplaced {acts : List (Act σ)} (h : DescribeProof.Formed.Rootless acts) (r : String) :
     ∀ act ∈ acts, placed act ≠ some r := by
   intro act mem
