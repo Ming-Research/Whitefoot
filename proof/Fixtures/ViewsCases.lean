@@ -192,18 +192,23 @@ def morePositives : List (String × Both) :=
 #eval expectNone "views that should agree" (morePositives.flatMap fun (n, x) => x.failures.map fun f => s!"{n}: {f}")
 
 /-- A program whose functions require nothing is within the limit on
-parameters: there is no requirement for the row to stand without. -/
+parameters: there is no requirement for the row to stand without, and the
+fixture's types carry no invariant. -/
 theorem rowAlone (x : Both) (h : (x.prog.all fun f => f.boundary.requires.isEmpty) = true) :
     RowAloneSeparates x.prog x.states := by
   intro f hf i p q apart
   have none : f.boundary.requires = [] := List.isEmpty_iff.mp (List.all_eq_true.mp h f hf)
-  have same : ({ f.boundary with requires := [] } : Boundary T Clause) = f.boundary := by
-    cases hb : f.boundary
-    rw [hb] at none
-    dsimp only at none
-    subst none
-    rfl
-  rw [same]
+  have empty : f.boundary.requirementReads = [] := by
+    unfold Boundary.requirementReads Boundary.invariantReads
+    rw [none]
+    refine (List.nil_append _).trans (List.flatMap_eq_nil_iff.mpr fun p _ => ?_)
+    split <;> rfl
+  have covers : comparedCovers f.boundary = f.boundary.rowCovers := by
+    unfold comparedCovers selfFootprint
+    rw [empty]
+    exact List.append_nil _
+  unfold rowApart at apart
+  rw [covers] at apart
   exact apart
 
 theorem positives_within : ∀ x ∈ positives ++ morePositives, RowAloneSeparates x.2.prog x.2.states := by

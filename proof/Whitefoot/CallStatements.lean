@@ -27,7 +27,7 @@ def CallReadsBoundaryOnly : Prop :=
     callCheck p self st i site = callCheck q self st i site
 
 theorem callReadsBoundaryOnly : CallReadsBoundaryOnly := by
-  intro T K _ _ p q self st i site h
+  intro T K _ _ _ p q self st i site h
   unfold callCheck
   rw [h]
 
