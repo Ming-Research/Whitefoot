@@ -44,8 +44,9 @@ graph LR
   workflow's check `proof`.
 - `Fixtures/Syntax.lean` probes each lexical defect kind, the literal
   judgments, EX-1 and the context judgments; `Fixtures/Rows.lean` runs
-  programs through the construct rows; `Fixtures/Provisional.lean` holds the
-  parameters parts L4, L5 and L13 will give.
+  programs through the construct rows; `Fixtures/FragmentRelations.lean` holds the
+  parameters parts L4, L5 and L13 will give, made of what
+  `Fixtures/Provisional.lean` computes.
 
 ## Reading an infix operand through a reference
 
