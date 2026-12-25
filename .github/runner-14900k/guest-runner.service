@@ -1,0 +1,12 @@
+[Unit]
+Description=One GitHub Actions job, then power off
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/sbin/guest-runner.sh
+# Also where the job's runner failed or was stopped.
+ExecStopPost=/usr/bin/systemctl poweroff
+
+[Install]
+WantedBy=multi-user.target

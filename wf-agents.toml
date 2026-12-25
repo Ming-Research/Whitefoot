@@ -194,7 +194,7 @@ start_every = { "weekly.yml" = "7d" }
 # The manual timing workflows that are none of these run on hosted machines:
 # the scoreboard of `compute-bench`, and `par-suite`, which is a trend there and
 # gives no verdict. The competitor comparison and the echo sweep have scripts
-# and no workflow. Nothing is timed on the 14900K.
+# and no workflow. No program is timed on the 14900K.
 
 [ci.measure.compute-regression]
 about = """whether a change makes one of the five compute kernels (`tests/programs/compute`) slower or faster: the piece `KERNEL-wWIDTH`, a kernel's image at 1, 2 and (on four CPUs) 4 workers, each side built from its own commit with its own compiler (`measure/compute-regression`); `arguments`: `kernels=a,b`, and `control=slow`, the known-slowdown control, whose candidate repeats real work in each call and so must read slower than the base"""

@@ -1,0 +1,220 @@
+# A trial, never a check of a merge: the Lean check (.github/proof-check.sh)
+# over one sequence of main's commits, on a one-job virtual machine of the
+# 14900K and on a hosted runner, to compare their times. The steps are in
+# .github/lean-trial.sh, and the machine's installation and how it is accepted
+# in .github/runner-14900k/README.md.
+#
+# It is started by hand, on main only; the 14900K's runner group admits only
+# this file on main. `commits` is 7 commits of main, oldest first, usually the
+# last commit of each of 7 consecutive lots that changed proof/. A hosted job
+# first refuses a list that is not of main's history. Each machine then
+# downloads main's newest formal build once (timed and discarded), checks the
+# first commit from nothing and each later one on the build before it, and
+# uploads the last build as an artifact kept for one day. The log gives each
+# stage's time, result and memory peak, the processor, and the download's and
+# upload's times. The workflow only reads the repository's cache, so no build
+# of a trial reaches a formal check.
+#
+# `machines: github` leaves the 14900K out. `machines: probe` runs only a short
+# job on the 14900K that builds nothing and tests what the installation
+# promises; `probe_addresses` adds addresses of the local network that must not
+# answer (they are not printed), and `probe_wait_minutes` keeps the job running.
+name: lean-14900k-trial
+
+on:
+  workflow_dispatch:
+    inputs:
+      commits:
+        description: 7 commits of main, oldest first, separated by spaces (not read by probe)
+        type: string
+        required: false
+        default: ''
+      machines:
+        description: Where to run
+        type: choice
+        options: [both, github, probe]
+        default: both
+      probe_addresses:
+        description: probe only, local addresses that must not answer
+        type: string
+        required: false
+        default: ''
+      probe_wait_minutes:
+        description: probe only, minutes to keep the job running, at most 60
+        type: string
+        required: false
+        default: '0'
+
+# No job writes the repository's cache: GitHub gives each a token that cannot.
+cache-mode: read
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: lean-14900k-trial
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check that the commits are main's
+    if: ${{ github.ref == 'refs/heads/main' && inputs.machines != 'probe' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Check the commits
+        env:
+          COMMITS: ${{ inputs.commits }}
+        run: bash .github/lean-trial.sh check "$COMMITS"
+
+  trial:
+    name: Lean check on ${{ matrix.name }}
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.machines == 'both' && '[{"name":"github","runs_on":"ubuntu-24.04"},{"name":"m14900k","runs_on":{"group":"lean-14900k","labels":["lean-14900k"]}}]' || '[{"name":"github","runs_on":"ubuntu-24.04"}]') }}
+    runs-on: ${{ matrix.runs_on }}
+    # A hosted job can take no longer than 360 minutes.
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Keep the trial's script aside
+        run: cp .github/lean-trial.sh "$RUNNER_TEMP/lean-trial.sh"
+
+      # elan installs the release `proof/lean-toolchain` pins.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Find main's newest formal build
+        id: formal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          key=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=proof-lake-v2-Linux-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=1" --jq '.actions_caches[0].key // empty')
+          [ -n "$key" ] || { echo "main has no formal build to download" >&2; exit 1; }
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "DOWNLOAD_BEGAN=$(date +%s.%N)" >> "$GITHUB_ENV"
+
+      - name: Download it
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.formal.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Time the download, then discard it
+        run: |
+          ended=$(date +%s.%N)
+          echo "lean-trial: download $(echo "$ended $DOWNLOAD_BEGAN" | awk '{ printf "%.1f", $1 - $2 }') s, $(du -sb proof/.lake | cut -f1) bytes unpacked" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -rf proof/.lake
+
+      - name: Check the commits in turn
+        env:
+          COMMITS: ${{ inputs.commits }}
+        run: bash "$RUNNER_TEMP/lean-trial.sh" run "$COMMITS" "$RUNNER_TEMP/trial"
+
+      - name: Pack the last build
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          began=$(date +%s.%N)
+          tar -C proof -cf - .lake | zstd -q -T0 -o "$RUNNER_TEMP/lake.tar.zst"
+          ended=$(date +%s.%N)
+          echo "lean-trial: pack $(echo "$ended $began" | awk '{ printf "%.1f", $1 - $2 }') s, $(stat -c %s "$RUNNER_TEMP/lake.tar.zst") bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "UPLOAD_BEGAN=$(date +%s.%N)" >> "$GITHUB_ENV"
+
+      - name: Upload it
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lean-trial-build-${{ matrix.name }}
+          path: ${{ runner.temp }}/lake.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Time the upload
+        if: ${{ !cancelled() }}
+        run: |
+          ended=$(date +%s.%N)
+          echo "lean-trial: upload $(echo "$ended $UPLOAD_BEGAN" | awk '{ printf "%.1f", $1 - $2 }') s" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  probe:
+    name: Probe the 14900K's virtual machine
+    if: ${{ github.ref == 'refs/heads/main' && inputs.machines == 'probe' }}
+    runs-on:
+      group: lean-14900k
+      labels: [lean-14900k]
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Probe the machine
+        env:
+          PROBE_WAIT_MINUTES: ${{ inputs.probe_wait_minutes }}
+        run: bash .github/lean-trial.sh probe
+
+      # The cache service answers here, so the save that follows would reach it.
+      - name: Find main's newest formal build
+        id: formal
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          key=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=proof-lake-v2-Linux-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=1" --jq '.actions_caches[0].key // empty')
+          [ -n "$key" ] || { echo "main has no formal build" >&2; exit 1; }
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Look it up
+        id: reads
+        if: ${{ !cancelled() && steps.formal.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.formal.outputs.key }}
+          lookup-only: true
+
+      - name: Try to save a file
+        if: ${{ !cancelled() }}
+        run: echo probe > lean-trial-probe
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() }}
+        with:
+          path: lean-trial-probe
+          key: lean-trial-probe-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Look the file up
+        id: saved
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@v6
+        with:
+          path: lean-trial-probe
+          key: lean-trial-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+
+      - name: Require that the cache is read and not written
+        if: ${{ !cancelled() }}
+        env:
+          READS: ${{ steps.reads.outputs.cache-hit }}
+          SAVED: ${{ steps.saved.outputs.cache-hit }}
+        run: |
+          [ "$READS" = true ] || { echo "probe: FAILED: main's build could not be looked up" >&2; exit 1; }
+          [ "$SAVED" != true ] || { echo "probe: FAILED: this job saved a cache entry" >&2; exit 1; }
+          echo "probe: the cache is read and not written"

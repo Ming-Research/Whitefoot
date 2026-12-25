@@ -349,7 +349,10 @@ program execution.
   `compute-bench.yml` and `par-default-accept.yml` on request, on hosted
   machines, which are experiments and never a gate; their seconds carry the
   runner's noise. A comparison of a change against its base is a measurement
-  the engine runs on the NUC. Nothing is timed on the 14900K.
+  the engine runs on the NUC. No program is timed on the 14900K.
+  `lean-14900k-trial.yml` is started by hand to compare the time the Lean check
+  takes on a one-job virtual machine of the 14900K and on a hosted runner
+  (`.github/runner-14900k/README.md`); it is never a check of a merge.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
   `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run

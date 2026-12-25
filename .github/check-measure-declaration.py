@@ -14,7 +14,10 @@ the declaration and the files and fails for each of them:
   * `runners` is a non-empty list, `resolution` is a table (empty where no metric decides) naming only declared
     `metrics`, and `reference` and `twin` are `sides`;
   * no workflow's `runs-on` or `runner` value names a machine a measurement declares (any `runners` entry other than
-    `github`).
+    `github`);
+  * no workflow writes a reserved machine's label outside a comment, in any case and on any line, except the one
+    workflow reserved for it, and no `runners` list of the declaration holds one. The 14900K's runner group admits only
+    `lean-14900k-trial.yml`; this catches a mistaken use before it is merged. Its old label `14900k` has no workflow.
 
 Only the structure is read: whether a measurement's script times what it should is the work of the runs that exercise
 it. Needs Python 3.11 for `tomllib`.
@@ -37,6 +40,9 @@ WORKFLOWS = Path(".github/workflows")
 MEASURE = Path("measure")
 # A machine the engine does not dispatch to by label: GitHub's own.
 HOSTED = {"github"}
+# A reserved machine's labels, in lower case, and the one workflow that may write each, or None for none. GitHub matches
+# labels without regard to case.
+RESERVED = {"14900k": None, "lean-14900k": "lean-14900k-trial.yml"}
 
 
 def dispatch_inputs(text):
@@ -84,6 +90,16 @@ def machine_words(text):
     return found
 
 
+def reserved_words(text):
+    """The reserved labels a workflow writes outside comments, with the lines they sit on."""
+    found = []
+    for number, line in enumerate(text.splitlines(), 1):
+        for word in re.findall(r"[A-Za-z0-9._-]+", line.split("#", 1)[0]):
+            if word.rstrip(".").lower() in RESERVED:
+                found.append((number, word.rstrip(".")))
+    return found
+
+
 def check(root):
     """The problems found, each a line of text."""
     problems = []
@@ -122,11 +138,20 @@ def check(root):
         for key in ("reference", "twin"):
             if table.get(key) not in sides:
                 problems.append(f"{where}: `{key}` {table.get(key)!r} is none of the sides {sides}")
+    for name, table in sorted(declaration.get("ci", {}).items()):
+        for where, entry in [(name, table)] if name != "measure" else [(f"measure.{n}", t) for n, t in table.items()]:
+            for runner in entry.get("runners", []) if isinstance(entry, dict) else []:
+                if str(runner).lower() in RESERVED:
+                    problems.append(f"[ci.{where}]: `runners` lists `{runner}`, a reserved machine")
     declared = {path.name for path in (root / MEASURE).glob("*") if path.is_file()} if (root / MEASURE).is_dir() else set()
     for orphan in sorted(declared - set(measures)):
         problems.append(f"{MEASURE / orphan}: no [ci.measure.{orphan}] declares it")
     for workflow in sorted((root / WORKFLOWS).glob("*.y*ml")):
-        for number, word in machine_words(workflow.read_text()):
+        text = workflow.read_text()
+        for number, word in reserved_words(text):
+            if workflow.name != RESERVED[word.lower()]:
+                problems.append(f"{workflow.relative_to(root)}:{number}: writes `{word}`, the label of a reserved machine")
+        for number, word in machine_words(text):
             if word in machines:
                 problems.append(f"{workflow.relative_to(root)}:{number}: names the machine `{word}`, which only the engine dispatches to")
     return problems
@@ -137,7 +162,7 @@ def main(root):
     for problem in problems:
         print(f"check-measure-declaration: {problem}", file=sys.stderr)
     if not problems:
-        print("measure declarations: each has its script and its workflow's inputs, and no workflow names a measurement machine")
+        print("measure declarations: each has its script and its workflow's inputs, and no workflow names a measurement or reserved machine")
     return int(bool(problems))
 
 
