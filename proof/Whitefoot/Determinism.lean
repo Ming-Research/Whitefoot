@@ -62,7 +62,8 @@ live object (`StoredHandlesLive`), so that whether a step ends an object's
 last handle is what the handles say. The machine
 runs code of which these fail, which no accepted program is. The first two
 are theorems of every `SiteCode` (`SourceRowsProof.lean`);
-part L4 gives the others. -/
+part L4 gives the others, and `StepsCommute` takes them where two strands use
+one object. -/
 structure StrandsKeepApart [Code C P] (c : C) (env : Env) : Prop where
   values : StartArgsAreValues c
   guards : GuardsNameNoWord c
@@ -97,8 +98,8 @@ the two executions compared is not enough; an order of the inputs can keep a
 racing step from ever executing, so safety is taken over every order; the
 host's termination can keep one from ever executing too, since no strand's
 host effect has a turn from then on, so safety is taken of the executions the
-host does not terminate; and whether a trusted base reports exhaustion depends on how far each strand has
-got, which is no input [SCOPE-3].
+host does not terminate; and whether a trusted base reports exhaustion
+depends on how far each strand has got, which is no input [SCOPE-3].
 
 The machine also runs code that no source has, and `StrandsKeepApart` excludes
 the part of it of which the statement is false (`Fixtures/Determinism.lean`,

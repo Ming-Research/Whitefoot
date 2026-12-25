@@ -1,10 +1,12 @@
 # Determinism of the machine of chapter 2: what part L1 can prove
 
 Item 503 proves the statements of part L1 of the Lean model
-(`proof/Whitefoot/Statements.lean`). Six are open at eb2fa8316. This record
-holds what was asked of the largest, `InputsDetermineContexts`, the sentence
-of EXEC-7 line 3 in `spec/next/kernel-spec.md`, before any proof was written:
-whether it is true as stated, which statement is, and how its proof divides.
+(`proof/Whitefoot/Statements.lean`). Six were open at eb2fa8316. This record
+holds what was asked of the largest, `InputsDetermineContexts`
+(`proof/Whitefoot/Determinism.lean`), the sentence of EXEC-7 line 3 in
+`spec/next/kernel-spec.md`, before any proof was written: whether it is true
+as stated, which statement is, and how its proof divides; and how it was
+proved.
 It is a research record; it is deleted with `spec/next/` at the switch.
 
 The Lean files the results name were checked beside this record and have
@@ -12,7 +14,7 @@ since moved into the proof library, where the build checks them:
 `Scripts.lean` is `proof/Fixtures/Determinism.lean`, its tests now comparing
 exactly what the statements of the library state; `Confluence.lean` is
 `proof/Whitefoot/Confluence.lean`, whose `bisim` now takes good states; `Shape.lean` is `proof/Whitefoot/StepShape.lean`; and `Statement.lean`
-became `InputsDetermineContexts` itself in `proof/Whitefoot/Statements.lean`.
+became `InputsDetermineContexts` itself in `proof/Whitefoot/Determinism.lean`.
 
 ## Questions, and what would answer each either way
 
@@ -211,6 +213,9 @@ Against `InputsDetermineContexts` it differs in three premises:
   none, so the proof needs no exhaustion at all.
 - Race freedom of the two traces is no longer a premise: `SafeRuns` gives it.
 
+The premises that #779 added (`StrandsKeepApart`) are under
+[What compares two machines](#what-compares-two-machines-and-what-does-not-hold).
+
 EXEC-7 line 3 of `spec/next/kernel-spec.md` stated the sentence with no
 premise and needed the same three. EXEC-2 needed the sentence result 3 added
 to the machine: a binding exists from the step that begins its activation to
@@ -258,8 +263,8 @@ there that proves it:
 | `refl`, `symm`, `trans` | the equivalence is one | its definition | proved, `Machine.Same.refl`, `.symm`, `.trans` |
 | `bisim`, `haltEqv`, `evEqv`, `outEqv` | a step from an equivalent machine gives an equivalent machine | every function of the machine reads a list only through a lookup by identity | proved, `sameRespectsSteps`; `evEqv` and `outEqv` follow from `Machine.Same` |
 | `goodStep` | a step keeps a machine reachable | an execution under the inputs is one with every order open | proved, `openOrdersAllowEveryStep` (`OpenOrders.lean`) |
-| `diamond` | two steps of different strands commute | below | `StepsCommute` |
-| `kept` | a step that ends the execution is the same step after another strand's step | as `diamond`; the other step takes no host effect, the next place of that order being the end's | `EndIsKept` |
+| `diamond` | two steps of different strands commute | below | proved, `stepsCommute` |
+| `kept` | a step that ends the execution is the same step after another strand's step | as `diamond`; the other step takes no host effect, the next place of that order being the end's | proved, `endIsKept` |
 | `oneEnd` | one strand at most can end the execution | both ends would take the same place of the order of host effects, whose entries name origins, and no two strands run in one origin | proved, `oneEndInTurn` |
 | `exclusive` | a strand's next step ends the execution or does not | the step function | proved, `innerStep_of_endStep` |
 | `evStep`, `evHalt` | a step adds events to its own strand only | every event carries the strand whose step made it | proved, `eventsStayWithTheirStrand` |
@@ -269,12 +274,14 @@ Two statements of the library are no field. `OrdersStayCovered` lets an
 execution whose end the orders cover be read as a path of these steps, each
 covered (proved, `ordersStayCovered`); `ReachableWellFormed` states the
 invariants of identity. The proof of `SameRespectsSteps` cites two of them, that
-no root and no strand is listed twice; that of `StepsCommute` is read to cite
-it, the reading being the one below and unchecked until that proof exists.
+no root and no strand is listed twice.
 `inputsDetermineContexts_of` proves `InputsDetermineContexts` from the
-statements of this column.
+statements of this column, and `inputsDetermineContexts`
+(`ConcurrencyProof/KeptEnds.lean`) is that theorem with each of them proved.
 
-`diamond` is the large one. Read from the code, not checked in Lean: a step
+`diamond` is the large one. The reading of the code that the proof began from,
+before any Lean, was this ([How the two were proved](#how-the-two-were-proved)
+says what was proved): a step
 of strand `a` reads what a step of another strand `b` changes only through
 these, and each is closed at a good machine by one step of look-ahead.
 
@@ -319,8 +326,8 @@ of `reachFrom`, `direct` and `HappensBefore`). That characterization is now
 ### What compares two machines, and what does not hold
 
 Two of these statements were false of the machine as first stated, each
-shown by a script of `Fixtures/Determinism.lean`, and two more causes made
-`InputsDetermineContexts` false, of which one is left. At a53f7dfd2, where `same` compared as
+shown by a script of `Fixtures/Determinism.lean`, and four more causes made
+`InputsDetermineContexts` or `StepsCommute` false. At a53f7dfd2, where `same` compared as
 `Machine.Same` then did, exactly the three guards of the first two rows failed
 (run 51389715954).
 
@@ -329,13 +336,31 @@ shown by a script of `Fixtures/Determinism.lean`, and two more causes made
 | `membersWriteBindings` (section 7) | Two overlapped members each write a binding of their starter; which wrote first orders the store's roots, and the end of the starter's activation lists its roots in that order. The two machines were the same and their next step gave events that differed, against `SameRespectsSteps`; the two executions ended with events that differed, against `InputsDetermineContexts`. | Events are compared up to the order of the roots a scope's end names (`EventsAlike`, `Event.shape`) |
 | `walkByWord` (section 7) | The value a context reads chooses the walk an object's creation gives. No event of the creation records it, so the two machines were the same, and the ends of life they reached released the object's handles in different orders, against `SameRespectsSteps`. | `Machine.Same` compares each object's walk |
 | `foreignScopeEnd` (removed) | A scope exit names a binding of another strand's activation; whether that activation's return still ends the binding depends on which came first. | A scope exit lists binding names, which are of the running activation (#1959), so the script can no longer be written |
-| `guardReadsAgain` (section 8) | A guard whose test was false reads its words again after another strand's claim, by a step no input orders, so how often it reads a word differs. | open, #779 |
+| `guardReadsAgain` (section 8) | A guard whose test was false reads its words again after another strand's claim, by a step no input orders, so how often it reads a word differs. | A premise: no guard names a one-word cell (`GuardsNameNoWord`) |
+| `writeBesideScopeEnd` (section 8) | A context started with a reference writes a binding while the starter ends the binding's scope. A scope's end is no access, so there is no race; whether the starter's return ends the binding once more depends on which came first. | A premise: a start passes only values (`StartArgsAreValues`) |
+| `membersCross` (section 9) | Once the host's termination is due no strand's host effect has a turn. Of two members that race, the one that steps second reads what the first wrote, goes on to a host call and has no step; its accesses never show, so `SafeRuns` held and the steps did not commute. | `SafeRuns` is asked under the environment without the host's termination (`Env.unterminated`) |
 
-The script of section 8 is safe over every order and its executions end
-within the inputs' orders, so `InputsDetermineContexts` is false.
-`inputsDetermineContexts_of` proves it from `StepsCommute` and `EndIsKept`
-and statements that are proved, so at least one of those two is false as
-well. #779 owns the correction.
+The scripts of section 8 are code no source has: SHARE-2 gives a guard the
+state of its object alone, and WAIT-3 passes a started context values. So the
+machine and the specification stay as they are, and the statements take what
+accepted code keeps (`StrandsKeepApart`):
+
+- `values` and `guards`, the two premises above, are theorems of every
+  `SiteCode` (`siteCode_startArgsAreValues`, `siteCode_guardsNameNoWord`);
+- `places`: each step names only places its frame may name (`RowsStayLocalIn`),
+  which part L12's statements take too. Without it a context may reach another
+  strand's binding with no reference to it;
+- `counted` and `stored`: a live object's count is the number of handles held
+  (`HandlesCountedIn`), and a stored handle names a live object
+  (`StoredHandlesLive`). The proof reads from them that an object a step uses
+  through a handle keeps one after the other step. No script is known that
+  shows the statement false without them.
+
+All five are asked, as `SafeRuns` is, at the machines of executions with every
+order open that the host does not terminate. The executions the statement
+compares may be ones it terminates. The other choices were to have the machine
+stop at such code, which gives it checks the language does not have, and to
+compare neither scope ends nor how often a guard reads, which says less.
 
 `Machine.Same` is part L12's `Machine.Alike` with an equal external history,
 so part L1 and part L12's exchange of steps compare machines by one relation
@@ -354,6 +379,42 @@ read a step makes and is kept by each operation a step is made of
 
 `OneEndInTurn` also takes that no two strands of a reached machine run in one
 origin (`ConcurrencyProof/StrandOrigins.lean`).
+
+### How the two were proved
+
+The files are in `proof/Whitefoot/ConcurrencyProof/`. Take two steps that the
+inputs both allow at one machine.
+
+1. **Which is taken second** (`CommutingSteps.lean`). Safety gives a race, or a
+   stuck strand, only in an execution that takes one step and then the other.
+   So the one taken second must still have a step after the first. The point of
+   an atomic statement is taken first, since its guard may be false after the
+   other step; else the host's production is, since it may have no step where
+   a write is undone; else the step with no shared effect is.
+2. **The second does not depend on the first** (`StepAfter.lean`,
+   `StepsPass.lean`). None of the five orders leads from an event of the first
+   to one of the second, so accesses of the two that conflict would be a race.
+   Neither creates an object the other uses or ends its life
+   (`UseSources.lean`), and neither names a binding of the other's activations
+   (`ForeignNames.lean`, which is where `values` and `places` are used). A
+   point's guard reads only what its events show (`GuardPoints.lean`, where
+   `guards` is used).
+3. **Both orders are taken.** The frame lemma of part L12
+(`frameRepeatsRecounted`)    takes the second step back to the first machine, and the exchange that part
+   L12 proved for steps beside cleanup (`DrainedSquare.square`) gives the two
+   orders and machines alike but for who owes an object's end of life. An
+   object both steps use has a handle after both, so no such end is owed and
+   the machines are alike.
+4. **The turns** (`TakenTurns.lean`). Of two steps the inputs allow, one at most
+   takes a place in the order of shared effects, of host effects, of ends, or of
+   one object's handle ends. So each is in its turn after the other, and the
+   external histories are equal.
+
+For `EndIsKept` (`KeptEnds.lean`) the ending step of a strand is a row and is
+taken second. Its row may have shared effects only where the other step has
+none: the row runs alike from both stores up to the first place they disagree
+on (`RowSplits.lean`), and that access would race. The host's termination reads
+nothing a strand writes, and stays due.
 
 ### Alternatives for the equivalence, not taken
 
@@ -386,8 +447,7 @@ less, and the walk also serves the other statements above.
 
 ### What is not shown
 
-`diamond` and `kept` are tested on eight scripts and argued from a reading of
-the code; `foreignScopeEnd`, now removed, and `guardReadsAgain` show where the reading
-missed a case. The statement may be false in a further way neither the
-scripts nor the reading found; the proof of `diamond` is what would find it. The record measures no size beyond the
-three files it checked.
+That `places`, `counted` and `stored` hold of every accepted program is part
+L4's to prove, and that no execution of one has a stuck strand or a race is the
+safety statements'. Whether the determinism statement needs `counted` and
+`stored` at all is not known.

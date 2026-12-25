@@ -355,6 +355,11 @@ Parts L1 and L12 compare two machines by one relation, `Machine.Alike`, under wh
 - rejected: an agent proposed that the machine sort the roots before it records a scope's end; the architect rejected it for the owner, because the machine would record an order the specification does not have.
 - rejected: an agent proposed that the machine keep all its lists in one fixed order; the architect rejected it for the owner, because about 48,000 lines of proofs built on the machine would be redone.
 
+### decision determinism-takes-what-strands-may-touch-as-premises
+The Lean theorem that equal inputs give equal behavior takes as premises what accepted code keeps, such as that a guard reads no one-word cell and that a start passes only values.
+- rejected: an agent proposed that the machine stop at such code and lose guards that read one-word cells; the architect rejected it for the owner, because about 50 proof files and the concurrency proofs under way would be redone.
+- rejected: an agent proposed comparing neither scope ends nor how often a guard reads; the architect rejected it for the owner, because the theorem would say less.
+
 ### decision lean-result-comparisons-assume-no-stuck-strand
 L12's statements that overlap keeps the in-order result assume that no strand is stuck in any execution they compare, which the safety theorem concludes.
 - rejected: an agent proposed asking only that a member's copy hold nothing or what its cell can hold; the architect rejected it for the owner, because the typing proof would get a new obligation and it might exclude legitimate programs.

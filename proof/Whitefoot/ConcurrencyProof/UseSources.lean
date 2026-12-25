@@ -21,7 +21,7 @@ machinery over part L1's machine.
 
 namespace Kernel.UseSources
 
-open StepUses (Src Kept Idle idle_not_create)
+open StepUses (Idle idle_not_create)
 open HandleRoom HandleCount HandleCells
 
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : StepSource} {e : Event}
@@ -32,8 +32,8 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : St
 theorem sourceOf (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
     (he : e ∈ stepEvents m n) :
     (∃ s x before, src = .strand s ∧ m.strand? s = some x ∧
-        Src c m x (fun o => StepUses.FirstHandle n o) before e.kind) ∨
-      ∃ hs, Kept hs e.kind := by
+        StepUses.Src c m x (fun o => StepUses.FirstHandle n o) before e.kind) ∨
+      ∃ hs, StepUses.Kept hs e.kind := by
   have split := StepSquare.traced reach step
   rcases StepUses.sources reach step with ⟨s, x, rfl, look, es, eq, each⟩ | ⟨hs, _, es, eq, each⟩
   · have same : es = stepEvents m n := List.append_cancel_left (eq.symm.trans split)

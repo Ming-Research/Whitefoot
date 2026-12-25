@@ -2220,9 +2220,8 @@ premise: a step takes its turn for exactly the ordered effects its events
 name, an end of an object's handle among them, each in the origin of its event.
 So the orders read from the trace give every step its turn.
 
-`StepsCommute` does not follow from the first form alone. Beyond it, it needs
-(inferred, no proof written): that two steps of different strands both allowed
-under one environment whose orders cover the machine are independent, their
+`StepsCommute` does not follow from the first form alone. Beyond it, it needs:
+that two steps of different strands both allowed under one environment whose orders cover the machine are independent, their
 accesses by `SafeRuns`'s race freedom and their uses of one object by the
 orders, the order of shared effects and each object's order of handle ends
 giving at most one of them the turn; an argument of its own for a guard's
@@ -2230,8 +2229,7 @@ evaluation beside another strand's claim, which `StepLabel.Independent` calls
 dependent and which both may be allowed, the evaluation making no ordered
 effect; and equal histories, which `Machine.Same` adds to `Machine.Alike` and
 which hold because at most one of the two steps takes a host effect under
-covering orders. Item 779 decides whether it takes the
-exchange statements as premises.
+covering orders. `LEAN-L12/779.md` says how it is proved.
 
 **The rearrangement apart from the machine.** `proof/Whitefoot/Confluence.lean`
 proves determinism from a diamond over a step function, a path and an
@@ -4706,8 +4704,7 @@ and `lateRelease` among them. Item #1197 proved `FrameWrites` and
 a step from two machines in `StepCongr.lean`, which `StepsIgnoreTraceAndCounts`
 shares; they take no frame lemma. The frame lemmas are the ones `StepsCommute`
 (item 779) needs; what it needs beyond block X's exchange lemma is in section 6
-("The exchange"). Item 779 may take these statements as premises instead of
-proving its own.
+("The exchange") and in `LEAN-L12/779.md`.
 
 **What the source rows give.** The construct table's rows include starts
 and atomic statements (`proof/Whitefoot/Rows.lean`, `sourceRowWith`).

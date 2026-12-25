@@ -1,4 +1,5 @@
 import Whitefoot.Determinism
+import Whitefoot.PremiseForms
 import Fixtures.Orders
 
 /-!
@@ -20,8 +21,9 @@ statements it rests on that are hardest to prove, `StepsCommute` and
 Section 7 tests `SameRespectsSteps` on two pairs of machines that a comparison
 of list orders, or one that leaves an object's walk out, would get wrong, and
 section 8 shows that the first two premises on what a strand may touch
-(`StrandsKeepApart`) are needed. A change of the machine that breaks one of
-them fails the build here.
+(`StrandsKeepApart`) are needed. Section 9 shows that safety has to be asked
+of the executions the host does not terminate. A change of the machine that
+breaks one of them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
 library it tests. The tests read any code whose points have an equality;
@@ -766,11 +768,12 @@ def walkMachines : Option (Machine Pt × Machine Pt) := do
 
 Under the same inputs, which cover both, two final executions of safe code
 differ here even where the roots of a scope end are compared in any order.
-Each script fails one of the two premises on the code in `StrandsKeepApart`
-and meets the other (`rules`). In the first a guard names a one-word cell,
-tests false and reads the cell again, by a step that no input orders. In the
-second a context is started with a reference, and writes a binding beside the
-end of its scope. The last script meets both, and its steps commute. -/
+Each of the first two scripts fails one of the two premises on the code in
+`StrandsKeepApart` and meets the other, and meets the two on the count of
+handles (`rules`). In the first a guard names a one-word cell, tests false and
+reads the cell again, by a step that no input orders. In the second a context
+is started with a reference, and writes a binding beside the end of its scope.
+The last script meets all four, and its steps commute. -/
 
 /-- The control each row ends with that a strand may execute at some machine
 of `ms`. -/
@@ -783,17 +786,20 @@ def controlsAt (c : C) (ms : List (Machine P)) : List (Control P) :=
       | .stuck _ => none
     | _, _, _ => none
 
-/-- Tests `StartArgsAreValues` and `GuardsNameNoWord`, in this order, on the rows that a strand may execute at a machine of the
-script's interleavings under `env`. -/
+/-- Tests four premises of `StrandsKeepApart` at the machines of the script's
+interleavings, with every order open and no termination by the host:
+`StartArgsAreValues` and `GuardsNameNoWord` on the rows a strand may execute
+there, then `HandlesCountedIn` and `StoredHandlesLive`. -/
 def rules (c : C) (env : Env) (fuel : Nat) : Option (List Bool) :=
-  (allStates c env fuel).map fun ms =>
+  (allStates c env.unterminated.unordered fuel).map fun ms =>
     let ctls := controlsAt c ms
     [ ctls.all fun ctl => match ctl with
         | .start _ args _ _ _ => args.all fun a => match a.2 with | .owned _ => true | _ => false
         | _ => true,
       ctls.all fun ctl => match ctl with
         | .atomicBegin _ h _ => h.words.isEmpty
-        | _ => true ]
+        | _ => true,
+      ms.all handlesCountedAt, ms.all storedHandlesLiveB ]
 
 /-- The machine after `sched` and then, `fuel` times at most, a step of the
 first source that has one. -/
@@ -851,7 +857,8 @@ def guardOrder : Env :=
 #guard part guardReadsAgain guardOrder
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], []]) 24)
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], [0], [0], [0]]) 24)
-#guard rules guardReadsAgain guardOrder 40 == some [true, false]
+#guard rules guardReadsAgain guardOrder 40 == some [true, false, true, true]
+#eval rules guardReadsAgain guardOrder 40
 
 /-- The root calls a function that writes `x`, starts a context with a
 reference to `x` and ends the scope of `x`, its own binding, while the context
@@ -877,7 +884,8 @@ def writeBesideScopeEnd : Script := ⟨[
 #guard part writeBesideScopeEnd rootReturns
   (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [], [0]] 16)
   (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [0], []] 16)
-#guard rules writeBesideScopeEnd rootReturns 16 == some [false, true]
+#guard rules writeBesideScopeEnd rootReturns 16 == some [false, true, true, true]
+#eval rules writeBesideScopeEnd rootReturns 16
 
 /-- The root shares an object while a context ends another handle of it: both
 steps change the object's count of handles. -/
@@ -898,7 +906,8 @@ def shareBesideHandleEnd : Script := ⟨[
 #guard safe shareBesideHandleEnd (Env.unordered {}) 24
 #guard locally shareBesideHandleEnd 24
 #guard pairs shareBesideHandleEnd 24 != 0
-#guard rules shareBesideHandleEnd (itsOrders shareBesideHandleEnd) 24 == some [true, true]
+#guard rules shareBesideHandleEnd {} 24 == some [true, true, true, true]
+#eval rules shareBesideHandleEnd {} 24
 
 /-! ## 9. A race that the host's termination hides
 
@@ -935,7 +944,8 @@ def terminatesFirst : Env :=
     overlap := fun _ _ => true }
 
 #guard safe membersCross terminatesFirst.unordered 12
-#guard rules membersCross terminatesFirst 12 == some [true, true]
+#guard rules membersCross terminatesFirst 12 == some [true, true, true, true]
+#eval rules membersCross terminatesFirst 12
 -- The two members' steps are both allowed and neither is after the other.
 #guard (allStates membersCross terminatesFirst 12).any fun ms =>
   ms.any fun m => !commutesAt membersCross terminatesFirst m

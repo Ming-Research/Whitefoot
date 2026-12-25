@@ -479,11 +479,11 @@ theorem uses : RecountSide.UsedApart (stepEvents m p) (stepEvents p q) := by
         exfalso
         rcases statement use' inside' h' with kind' | kind'
         · exact T.noEffect he' kind'
-        obtain ⟨z, look, holds⟩ := completes T.reachP T.second he' kind'
+        obtain ⟨z, look, holds⟩ := UseSources.completes T.reachP T.second he' kind'
         obtain rfl := Option.some.inj (T.same.symm.trans look)
         rcases statement use inside h with kind | kind
         · exact T.point he kind holds
-        · obtain ⟨z, look, holds'⟩ := completes T.reach T.first he kind
+        · obtain ⟨z, look, holds'⟩ := UseSources.completes T.reach T.first he kind
           obtain rfl := Option.some.inj (T.left.symm.trans look)
           exact heldApart T.reach x T.memA y T.memB T.apartIds o holds' holds
   unfold EvKind.useApart
@@ -500,9 +500,9 @@ theorem sparesFirst : (stepLabelOf m p a).Spares (stepLabelOf p q b) := by
       rintro ⟨z, i, hd, seen, next, look, mode⟩
       obtain rfl := Option.some.inj (T.same.symm.trans look)
       exact T.plain ⟨y, i, hd, seen, next, T.right, mode⟩
-    have G := (guardPoint T.guards T.reachP T.second h).1
-    rw [GuardPoints.reads_none waits] at G
-    cases G.guard
+    have guard := (guardPoint T.guards T.reachP T.second h).1.guard
+    rw [GuardPoints.reads_none waits] at guard
+    cases guard
   refine ⟨fun g h => (none_ g h).elim, fun e he => ⟨?_, T.noJoinA he, ?_, fun g h => (none_ g h).elim, ?_, ?_⟩⟩
   · exact fun kind => T.F.starts he kind ⟨y, T.right⟩
   · exact ReorderEvents.runningEvents T.reach T.first T.liveA T.still e he
@@ -523,7 +523,7 @@ theorem sparesSecond : (DrainedLabel.beforeEnd ⟨stepLabelOf p q b, []⟩).Spar
     · exact fun kind => T.G.starts he kind ⟨x, T.left⟩
     · obtain ⟨point, empty⟩ := guardPoint T.guards T.reach T.first h
       refine ⟨T.noEffect he, fun kind => ?_, fun z kind => ⟨fun _ t ht => ?_, fun writes z' hz => ?_⟩⟩
-      · obtain ⟨z, look, holds⟩ := completes T.reachP T.second he kind
+      · obtain ⟨z, look, holds⟩ := UseSources.completes T.reachP T.second he kind
         obtain rfl := Option.some.inj (T.same.symm.trans look)
         obtain ⟨e₁, he₁, kind₁⟩ := point.effect
         exact T.point he₁ kind₁ holds

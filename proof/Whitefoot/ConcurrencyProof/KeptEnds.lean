@@ -62,7 +62,8 @@ theorem shared_of_kind {e e' : Event} (kind : e.kind = e'.kind) : e.shared = e'.
 /-- A control that ends the execution adds no shared effect to its row's. -/
 theorem endAdds {st : Strand P} {fr : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access}
     {eff e more : List Effect}
-    (how : (st.id = [] ∧ fs = [] ∧ ∃ results, ctl = .ret results) ∨ ∃ fn args status, ctl = .endExecution fn args status)
+    (how : (st.id = [] ∧ fs = [] ∧ ∃ results, ctl = .ret results) ∨
+      ∃ fn args status, ctl = .endExecution fn args status)
     (control : applyControl env m st fr fs ctl accs eff = .next n e) (eq : e = eff ++ more) :
     more.count .shared = 0 := by
   rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
@@ -116,7 +117,8 @@ theorem _root_.Kernel.CommutingSteps.Allowed.enderQuiet (A : Allowed c env f (.s
     rw [shared_of_kind (e' := made m st.id v) kind]
     exact none_ _ mem
   rcases RowSplits.splits _ exec exec' with ⟨rfl, rfl⟩ | ⟨pre, z, v, v', post, post', eq, eq', differ⟩
-  · have still : more₂.count .shared = 0 := endAdds (how.imp (fun h => ⟨id.trans h.1, h.2⟩) fun h => h) control' eq₂
+  · have still : more₂.count .shared = 0 :=
+      endAdds (by exact how.imp (fun h => ⟨id.trans h.1, h.2⟩) fun h => h) control' eq₂
     intro e he
     rw [events₂] at he
     rcases List.mem_append.mp he with h | h
@@ -191,8 +193,10 @@ theorem terminate_of {k : Nat} {status : Held} (due : env.inputs.termination = s
   unfold terminateStep
   rw [due]
   dsimp only
-  rw [if_pos le]
-  exact ⟨_, rfl, rfl⟩
+  split
+  · exact ⟨_, rfl, rfl⟩
+  · rename_i no
+    exact absurd le no
 
 theorem terminate_due (step : terminateStep env m = some n) :
     ∃ k status, env.inputs.termination = some (k, status) ∧ k ≤ m.hostDone := by
@@ -252,7 +256,7 @@ theorem terminationKept (calm : env.exhaust = Exhaust.never) (reach : Reaches c 
       rw [calm]
       exact List.any_eq_false.mpr fun _ _ => by simp [Exhaust.never]
     simp [Machine.hostMay, open_, quiet]
-  refine ⟨n', endStep_some.mpr ⟨?_, by rw [ended']; intro h; cases h, ?_⟩, ?_⟩
+  refine ⟨n', endStep_some.mpr ⟨?_, (by rw [ended']; intro h; cases h), ?_⟩, ?_⟩
   · simp only [stepAt, may, ↓reduceIte]
     exact step'
   · obtain ⟨sharedP, _, _, objectsP⟩ := coverP

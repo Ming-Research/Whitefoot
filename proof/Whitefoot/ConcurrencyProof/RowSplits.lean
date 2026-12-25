@@ -101,8 +101,8 @@ theorem splits (row : Row P) {a b a' b' : Store} {acc evs evs' : List RowEvent} 
         · exact .inl same
         · exact .inr ⟨pre, z, v, v', post, post', eq, eq',
             fun hq => no (hq.put put put' (defined_exists d) (defined_exists d'))⟩
-    · have first : ∃ v more, evs = acc ++ .access { kind := .write, place := p.redirectBy r.redirect, claim := true } v ::
-          more := by
+    · have first : ∃ v more, evs =
+          acc ++ .access { kind := .write, place := p.redirectBy r.redirect, claim := true } v :: more := by
         split at ok
         · obtain ⟨more, hm⟩ := own_execRow_extends r _ _ _ _ _ _ ok
           exact ⟨none, more, by rw [hm, List.append_assoc, List.singleton_append]⟩

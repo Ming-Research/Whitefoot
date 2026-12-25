@@ -74,7 +74,7 @@ it, so the promise and the input conflict. The model already has an order
 that gives a turn to a strand that does not exist (section 3 of
 [`Fixtures/Determinism.lean`](../../../proof/Fixtures/Determinism.lean)),
 and the doc comment of `InputsDetermineContexts` in
-[`Statements.lean`](../../../proof/Whitefoot/Statements.lean) says an order
+[`Determinism.lean`](../../../proof/Whitefoot/Determinism.lean) says an order
 can keep a racing step from ever executing. Two things are new here: the
 strands the order names exist and have begun their statements, and the
 conflict is with WAIT-2's progress promise.
@@ -130,7 +130,7 @@ draft or the expectations.
 The exhaustive results (`explore` over every interleaving) rest on no
 premise beyond the transcription. Only the order tables' claim to cover
 every execution rests on `InputsDetermineContexts`, which
-is open. The
+is proved for code that meets its premises. The
 tables do not need that claim to show that some orders are barred.
 
 ## Findings
@@ -185,8 +185,7 @@ nor the draft.
 - **What is each result?** Each result is classed in the table above. Still
   open:
   - safety, completion and progress of the source program for every
-    execution derived from its source rather than from a transcribed script;
-  - `InputsDetermineContexts`.
+    execution derived from its source rather than from a transcribed script.
 
   The readings of findings 2 and 3 are settled since: the draft's EXEC-7 now
   admits as inputs only orders that an execution follows, and its WAIT-2
