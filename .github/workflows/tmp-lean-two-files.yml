@@ -1,0 +1,64 @@
+name: tmp-lean-two-files
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: Choose the kept build
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" formal
+      - uses: actions/cache/restore@v6
+        if: ${{ steps.start.outputs.key != '' }}
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Kept timings
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; nproc
+          grep -E 'Counterexamples' proof/whitefoot-times || true
+          awk '{s+=$1} END {print "all modules ms", s, "modules", NR}' proof/whitefoot-times || true
+      - name: Build the two files
+        working-directory: proof
+        run: |
+          perl ../.github/run-check.pl two-build lake build Fixtures.OwnershipCounterexamples Fixtures.StateCounterexamples
+      - name: Each file alone, profiled
+        working-directory: proof
+        run: |
+          for m in OwnershipCounterexamples StateCounterexamples; do
+            echo "== $m, as built"
+            perl ../.github/run-check.pl "$m-alone" lake env lean Fixtures/$m.lean -o "$RUNNER_TEMP/$m.olean" -c "$RUNNER_TEMP/$m.c"
+            echo "== $m, elaboration in sequence, commands over 200 ms"
+            perl ../.github/run-check.pl "$m-serial" lake env lean -DElab.async=false -Dtrace.profiler=true -Dtrace.profiler.threshold=200 -Dtrace.profiler.output.pp=false Fixtures/$m.lean -Dprofiler=true -Dprofiler.threshold=200 > "$RUNNER_TEMP/$m.log" 2>&1 || true
+            tail -40 "$RUNNER_TEMP/$m.log"
+            grep -E '^\[Elab\.(command|async)\] \[' "$RUNNER_TEMP/$m.log" | head -80 || true
+            ls -l "$RUNNER_TEMP/$m.c"
+          done
+      - name: Rebuild the two files from their sources
+        working-directory: proof
+        run: |
+          rm -f .lake/build/lib/lean/Fixtures/{Ownership,State}Counterexamples.* .lake/build/ir/Fixtures/{Ownership,State}Counterexamples.* .lake/build/lib/lean/*Fixtures_{Ownership,State}Counterexamples.so*
+          perl ../.github/run-check.pl two-rebuild lake build -v Fixtures.OwnershipCounterexamples Fixtures.StateCounterexamples 2>&1 | grep -E 'Counterexamples|wall|elapsed|two-rebuild' | cut -c1-200 | head -40
