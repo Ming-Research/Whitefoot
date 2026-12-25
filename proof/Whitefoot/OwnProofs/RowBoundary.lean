@@ -585,7 +585,7 @@ theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
     · refine EntryOccupancy.inner_filled d hole hz (ov_covers_trans zc cover) ?_
       rintro rfl
       exact ne (covers_antisymm zc cover)
-    · have no := (d.toRowRun.entry_state hole (troot.trans ho)).2
+    · have no := (d.entry_state hole (troot.trans ho)).2
       rw [begins] at no
       cases no
     · by_cases const : ∃ c, q.root = .constant c

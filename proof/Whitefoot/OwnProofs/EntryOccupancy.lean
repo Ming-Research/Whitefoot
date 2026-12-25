@@ -392,7 +392,7 @@ theorem no_take (d : RowContext C P Ty) {p : Place} {l : Path} (below : l ≠ []
     simp only [heldWellFormed, Bool.and_eq_true] at wf
     exact ov_entry_outside wf.1 x saved _ hz y root
   | statement y binder o root bound =>
-    have apart := (d.toRowRun.entry_state he root).1
+    have apart := (d.entry_state he root).1
     have no := List.all_eq_true.mp apart y binder
     obtain ⟨ks, bound⟩ := bound
     simp [bound] at no
@@ -585,7 +585,7 @@ theorem entryInnerFilled {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowCon
       split at bound
       · rename_i o held
         obtain rfl := Option.some.inj bound
-        have apart := (d.toRowRun.entry_state hole (ov_covers_iff.mp cover).1).1
+        have apart := (d.entry_state hole (ov_covers_iff.mp cover).1).1
         have label : (d.b.opensOnEntry[d.j]?).bind id = some (some y) := by
           unfold Body.openBinder at binder
           cases h : d.b.opensOnEntry[d.j]? with

@@ -68,7 +68,7 @@ statement's binding that the stack gives no type, makes no write or consumption
 at it. -/
 theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {r : Root}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (tr : node.transfers = false)
@@ -99,7 +99,7 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   have lt := (List.getElem?_eq_some_iff.mp hn).1
   let d : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
-      store := u, events := es, ctl, reached := reach, running := run, point, body
+      store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
   refine RowRoots.root_accesses d r ?_ hnone
