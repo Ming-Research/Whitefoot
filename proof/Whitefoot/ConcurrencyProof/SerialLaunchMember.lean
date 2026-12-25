@@ -352,8 +352,8 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
   obtain ⟨empty, mode, f, fs, above, evs, es, cells, next, frames, row⟩ := SerialAbove.kind_launch kind h.look
   obtain ⟨⟨member, _⟩, framesY, ⟨modeY, pendingY, liveY⟩, _⟩ :=
     memberStands C P Q c env J T L m n os o x later y faithful run
-  obtain ⟨v, alone, below, evs', ctl', ⟨lookV, _⟩, rowV, _, rowM, sameKind, beside, sites, claims, twins, _⟩ :=
-    row_lowers faithful run empty mode frames row (more := fun _ => False) fun _ no => no.elim
+  obtain ⟨v, alone, below, evs', ctl', ⟨lookV, _⟩, rowV, _, rowM, sameKind, beside, sites, claims, twins⟩ :=
+    row_lowers faithful run empty mode frames row
   obtain ⟨es', cells', next', rfl⟩ := launch_control sameKind
   obtain ⟨storeA, a₁, v₁, ra, rv, ea, ev, stepA, stepV, ctlA, doneA, ctlV, doneV, twin⟩ := twins
   obtain ⟨_, _, _, _, invV, _⟩ := twin_step h run.first stepA
