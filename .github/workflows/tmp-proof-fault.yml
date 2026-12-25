@@ -1,0 +1,675 @@
+# Trial of item 2073, removed before the merge.
+name: tmp-proof-fault
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  # Validate any batch manifest, decide whether an engine's dispatch needs checks,
+  # and choose the build to start from and how many machines build.
+  scope:
+    name: Choose whether to check
+    # Not for a pull request from a branch of a work of the wf-agents engine
+    # (`work-<n>-<tag>`): the engine runs this workflow by hand on the commit
+    # it is about to merge. The jobs below run only where this one says so.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-') }}
+    runs-on: ubuntu-24.04
+    # A checkout of the history took 213 s once, and most often under 20.
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
+      key: ${{ steps.start.outputs.key }}
+      restore_keys: ${{ steps.start.outputs.restore_keys }}
+      kept: ${{ steps.start.outputs.kept }}
+      began: ${{ steps.split.outputs.began }}
+      parts: ${{ steps.split.outputs.parts || '[]' }}
+      targets: ${{ steps.split.outputs.targets }}
+      estimates: ${{ steps.split.outputs.estimates }}
+      part_jobs: ${{ steps.split.outputs.part_jobs }}
+    # Listing the cache's entries needs the read scope.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The same revision as the job `proof` checks.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          # The bases need the history of commits and directories, the scripts
+          # and the model's sources: a sparse checkout clones without the
+          # contents of other files, so the comparison below reads none
+          # (`git diff` would).
+          sparse-checkout: |
+            .github
+            proof
+      - name: Choose whether to check
+        id: scope
+        env:
+          COMPARED: ${{ 'trial' != '' || inputs.batch_manifest != '' }}
+        run: |
+          if [ "${COMPARED:-true}" != true ]; then
+            echo "This event is checked without a comparison."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(python3 -B .github/lot_manifest.py receipt proof.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
+            base=$(python3 -B .github/lot_manifest.py base)
+          else
+            base=$(sh .github/merge-base.sh)
+          fi
+          if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
+              tests/programs/bound_context_block_end.wf \
+              .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh \
+              .github/proof-sources.pl .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
+            echo "The change from $base touches none of the model's paths."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "The change from $base touches the model's paths."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The script that chooses the kept build is this workflow's, so that an
+      # older commit's check starts by the same rule.
+      - name: Take the script that chooses the kept build
+        id: scripts
+        if: ${{ steps.scope.outputs.run == 'true' }}
+        run: |
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
+
+      # How long each module took in main's last passing build, a few tens of
+      # kilobytes that only proof.yml on main saves. The choice of the start and
+      # the division estimate from it.
+      - name: Restore the kept module timings
+        if: ${{ steps.scope.outputs.run == 'true' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      # The build of this workflow that leaves the least to rebuild, among
+      # those of these sources' history or else of main's, with the next ones
+      # after it (.github/proof-sources.pl). The build then compiles only the
+      # modules whose source or imports changed (Lake compares content hashes),
+      # as `proof-build-cached`. With none it starts from nothing.
+      - name: Choose the kept build to start from
+        id: start
+        if: ${{ steps.scope.outputs.run == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" formal
+
+      # `began` is before any part makes a file, and `part_jobs` names each
+      # part's job for the check of the stage files.
+      # A commit whose proof-check.sh cannot build a part is built on one
+      # machine. So is a waiting work that the engine checks before its turn:
+      # several are checked at once, and their parts would take the runners a
+      # lot's check needs. The engine gives such a commit the subject below
+      # (`message` of its act `precheck`); under another subject the check is
+      # only divided. The early run of the next lot, "Run of W... before its
+      # turn", is divided, as that lot's check waits for it.
+      - name: Divide the build over the machines
+        id: split
+        if: ${{ steps.scope.outputs.run == 'true' }}
+        run: |
+          echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
+          echo 'parts=[0,1]' >> "$GITHUB_OUTPUT"
+          echo 'targets=["+Fixtures.KernelRfl","+Fixtures.ArrayLayout"]' >> "$GITHUB_OUTPUT"
+          echo 'estimates=[100,100]' >> "$GITHUB_OUTPUT"
+          echo 'part_jobs="Lean part (0)": "success", "Lean part (1)": "success"' >> "$GITHUB_OUTPUT"
+
+  part:
+    name: Lean part (${{ matrix.part }})
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' && needs.scope.outputs.parts != '[]' }}
+    outputs:
+      # Set by a failed part whose code Lean rejected; a part that sets nothing
+      # leaves another's value.
+      rejected: ${{ steps.verdict.outputs.rejected }}
+    strategy:
+      # The other parts go on after a failed one. Their errors are reported too,
+      # and where no part's code was rejected the job `proof` takes what they
+      # made.
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.scope.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    # Above the build's own stop, as for the job `proof`: a part of a build from
+    # nothing is estimated at about 640 s, and the deadline below lets one of
+    # 1,070 s run to that stop.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # The build ends 5 minutes before the deadline, by minute 50
+      # (.github/proof-check.sh), which leaves 10 to upload what it made.
+      - name: Set the stage's deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 55 * 60 ))" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      # elan installs the release `proof/lean-toolchain` pins. The download is
+      # tried again after a server error: each machine of a divided build makes
+      # it, and one that fails fails the check.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        if: ${{ needs.scope.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ needs.scope.outputs.key }}
+          restore-keys: ${{ needs.scope.outputs.restore_keys }}
+
+      - name: Trial fault of part 0
+        if: ${{ matrix.part == 0 }}
+        run: exit 1
+      - name: Trial delay of part 1
+        if: ${{ matrix.part == 1 }}
+        run: sleep 240
+
+      # The files made since the mark are this part's products.
+      - name: Build this machine's modules
+        id: build
+        env:
+          WHITEFOOT_PROOF_CACHE: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'restored' || '' }}
+          WHITEFOOT_PROOF_TARGETS: ${{ fromJSON(needs.scope.outputs.targets)[matrix.part] }}
+          WHITEFOOT_PROOF_ESTIMATE: ${{ fromJSON(needs.scope.outputs.estimates)[matrix.part] }}
+        run: |
+          touch "$RUNNER_TEMP/mark"
+          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+
+      # The posix format keeps the fractions of a file's time, which the module
+      # timings are read from.
+      - name: Pack what this machine made
+        id: pack
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/products" proof/.lake/build
+          cd proof
+          find .lake/build -type f -newer "$RUNNER_TEMP/mark" -print0 |
+            tar --format=posix -I 'zstd -T0 -3' --null -T - -cf "$RUNNER_TEMP/products/part.tar.zst"
+          ls -l "$RUNNER_TEMP/products"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        with:
+          name: proof-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/products
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Hold the stage to its time budget
+        if: always()
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      # As in the job `proof`, for this part's stage.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && 'trial' }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 -B .github/junit.py stages --command proof --job "Lean part ($PART)" --unit="part-$PART" \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      # Only for a failed part of a run the engine asked for. It writes the
+      # job's result file beside the stage files, with Lean's errors where Lean
+      # rejected the code, and says so to the job `proof`. The script is this
+      # workflow's: an older commit's lacks the command.
+      - name: Say what Lean rejected
+        id: verdict
+        if: ${{ failure() && 'trial' }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/verdict.py"
+          job="Lean part ($PART)"
+          python3 -B "$RUNNER_TEMP/verdict.py" lean-part --job "$job" --proof proof \
+            --out "$RUNNER_TEMP/stages/$job/$job.xml" --log "$RUNNER_TEMP"/proof-logs/proof-build*.log >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && 'trial' && (steps.stages.outcome == 'success' || steps.verdict.outcome == 'success') }}
+        with:
+          name: stages-proof-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
+
+  proof:
+    name: Lean model and proofs
+    needs: [scope, part]
+    # After a failed part too: it builds what is left and says every error. Not
+    # in a run the engine asked for where Lean rejected a part's code: the check
+    # has failed and would fail again, and the engine waits for the run to end.
+    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && !('trial' && needs.part.outputs.rejected == 'true') }}
+    runs-on: ubuntu-24.04
+    # The build is stopped by its own limit, the later of 30 minutes and 5
+    # minutes past its budget, and by the deadline the first step sets, which
+    # ends every stage before this limit (.github/proof-check.sh).
+    timeout-minutes: 90
+    # Set where a stage was stopped for memory; the job `Test results` says it.
+    # `recurs` is set where Lean rejected the code, which a second run would
+    # reject again (.github/junit.py recurs).
+    outputs:
+      note: ${{ steps.memory.outputs.note }}
+      recurs: ${{ steps.recurs.outputs.recurs }}
+    # Listing the run's artifacts needs the read scope.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # The job's 90 minutes: the build ends by minute 75 and the later stages
+      # by minute 80, which leaves 10 to save the build directory and report
+      # (.github/proof-check.sh).
+      - name: Set the stages' deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+
+      # The pull request's head, the revision a merge would take.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      # elan installs the release `proof/lean-toolchain` pins.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      # This workflow's script, as in the job `scope`.
+      - name: Take the script that chooses the kept build
+        id: scripts
+        run: |
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
+
+      # As in the job `scope`. A build from nothing estimates from it.
+      - name: Restore the kept module timings
+        id: times-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      # The build the job `scope` chose, which every part started from too.
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        if: ${{ needs.scope.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ needs.scope.outputs.key }}
+          restore-keys: ${{ needs.scope.outputs.restore_keys }}
+
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        env:
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: |
+          echo "Restored $MATCHED"
+          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+
+      # Put the files of every part over the restored build. The run's list can
+      # lag an upload, so it is read again after a wait until it has an artifact
+      # made since the start of its job for every part that passed; a part whose
+      # job is not listed or not listed as ended is waited for too. A failed
+      # part's artifact is taken where it is listed. One that never appears costs
+      # time and nothing else: its modules are built here. The plan is what the
+      # restored build leaves to rebuild, so that the record written after the
+      # files are in place leaves out the modules no part finished
+      # (`partial` of .github/proof-sources.pl). Where every part passed from
+      # the start they were divided for, only the last machine's own are left
+      # (`joined`).
+      - name: Put the parts' products together
+        if: ${{ needs.scope.outputs.parts != '[]' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ needs.scope.outputs.parts }}
+          BEGAN: ${{ needs.scope.outputs.began }}
+          PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
+          START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.scope.outputs.key && 'chosen' || 'other' }}
+        run: |
+          cat > "$RUNNER_TEMP/parts.jq" <<'JQ'
+          [$artifacts[][].artifacts[] | select(.expired | not)] as $made
+          | [$jobs[][].jobs[]] as $ran
+          | $parts[] as $part
+          | ([$ran[] | select(.name == "Lean part (\($part))")][0]) as $job
+          | ([$made[] | select($job != null and .name == "proof-part-\($part)" and .created_at >= $job.started_at)]
+              | max_by(.created_at)) as $artifact
+          | "\($part) \($job.conclusion // "unknown") \($artifact.id // "-")"
+          JQ
+          run=repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          mkdir -p "$RUNNER_TEMP/parts"
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            waited=
+            gh api --paginate --slurp "$run/artifacts?per_page=100" > "$RUNNER_TEMP/part-artifacts.json" &&
+              gh api --paginate --slurp "$run/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/part-jobs.json" &&
+              jq -nr --argjson parts "$PARTS" --slurpfile artifacts "$RUNNER_TEMP/part-artifacts.json" \
+                --slurpfile jobs "$RUNNER_TEMP/part-jobs.json" -f "$RUNNER_TEMP/parts.jq" > "$RUNNER_TEMP/parts.txt" ||
+              { waited=all; echo "The run could not be listed after a wait of $delay s."; continue; }
+            while read -r part conclusion id; do
+              [ ! -d "$RUNNER_TEMP/parts/$part" ] || continue
+              if [ "$id" != - ]; then
+                gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/part.zip" < /dev/null &&
+                  unzip -q "$RUNNER_TEMP/part.zip" -d "$RUNNER_TEMP/part-files" &&
+                  mv "$RUNNER_TEMP/part-files" "$RUNNER_TEMP/parts/$part" && continue
+                rm -rf "$RUNNER_TEMP/part-files"
+              fi
+              case $conclusion in success | unknown) waited="$waited $part" ;; esac
+            done < "$RUNNER_TEMP/parts.txt"
+            [ -n "$waited" ] || break
+            echo "After a wait of $delay s these parts are not here:$waited"
+          done
+          [ -z "$waited" ] || echo "::warning::The products of these parts were not found, so their modules are built here: $waited"
+          perl "$RUNNER_TEMP/proof-start.pl" "$PLANNED" "$RUNNER_TEMP/parts.plan"
+          for part in "$RUNNER_TEMP"/parts/*/; do
+            [ -d "$part" ] || continue
+            tar -xf "$part/part.tar.zst" -I zstd -C proof
+          done
+          finished=(partial "$BEGAN" "$BEGAN")
+          log=(/dev/null)
+          if [ "$START" = chosen ] && [ -z "$waited" ] && ! grep -qv ' success ' "$RUNNER_TEMP/parts.txt"; then
+            finished=(joined)
+            log=()
+          fi
+          left=$(perl "$RUNNER_TEMP/proof-start.pl" "${finished[@]}" "$RUNNER_TEMP/parts.plan" ${log[@]+"${log[@]}"})
+          read -r modules seconds _ <<< "$left"
+          echo "Modules left, and their seconds: $modules $seconds"
+          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+
+      # The six stages, in .github/proof-check.sh: the sentence coverage check,
+      # the proofs, the draft model's theorem check, the conformance comparison,
+      # the run of the draft's machine and the draft's syntax check. Each runs
+      # under run-check.pl with its own label. A failed one does not stop the
+      # others, except that after a build stopped at its time limit no later
+      # stage starts, and none starts once the deadline leaves it no time. The
+      # step ends with a summary of the failures and of the stages that did not
+      # run. The fast workflow's check `proof` runs the same script.
+      - name: Lean models and proofs
+        id: models
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+
+      - name: Say what was stopped for memory
+        id: memory
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/proof-logs/memory" ]; then
+            echo "note=$(paste -sd' ' "$RUNNER_TEMP/proof-logs/memory")" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Say whether Lean rejected the code
+        id: recurs
+        if: ${{ !cancelled() && 'trial' && steps.models.outcome == 'failure' }}
+        run: |
+          python3 -B .github/junit.py recurs --log "$RUNNER_TEMP"/proof-logs/proof-build*.log >> "$GITHUB_OUTPUT"
+
+      # A run on main's file keeps its build where the build stage passed and
+      # none is kept of these sources. The engine's check of a commit to merge
+      # is such a run, so main's next checks start from it as soon as it is
+      # merged. A run on another ref keeps nothing: only that ref could read it.
+      - name: Name the build to keep
+        id: keep
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.models.outcome == 'success' || steps.models.outcome == 'failure') }}
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          KEPT: ${{ needs.scope.outputs.kept }}
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" formal "$KEPT" "$MATCHED"
+
+      - name: Keep the Lake build directory
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        uses: ./.github/actions/cache-save
+        with:
+          path: proof/.lake
+          key: ${{ steps.keep.outputs.key }}
+
+      - name: Keep the module timings
+        if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}
+        uses: ./.github/actions/cache-save
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+
+      # run-check.pl appended every stage over its budget in
+      # .github/time-budgets.txt, or without one, to this record.
+      - name: Hold every stage to its time budget
+        if: always()
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as the two files of CSV the engine reads beside the
+      # results (.github/junit.py stages), with this runner's machine.csv.
+      # Their unit distinguishes this job's stages. The job `Test results`
+      # puts them in the artifact `test-results`.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && 'trial' }}
+        env:
+          UNIT: proof
+        run: |
+          python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit="$UNIT" \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+          echo "artifact=stages-proof-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && 'trial' && steps.stages.outcome == 'success' }}
+        with:
+          name: ${{ steps.stages.outputs.artifact }}
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
+
+  # The regression of the kept build's cleanup, beside the job above and under
+  # its condition. The commit checked may lack the script.
+  cache:
+    name: Cache cleanup self-test
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # It runs the checked commit's scripts: its token may only read.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+
+      # elan installs the release `proof/lean-toolchain` pins.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Check cache cleanup with Lake artifacts
+        run: |
+          if [ -f .github/test-proof-cache.sh ]; then
+            bash .github/test-proof-cache.sh
+          fi
+
+  # Only in a run the engine asked for: how each other job ended, as JUnit XML
+  # in the artifact `test-results`, which the engine reads.
+  # The job writes the XML itself from the `needs` JSON and fetches nothing
+  # from the repository: a checkout needs github.com, and a runner that cannot
+  # reach it stalls the job to its time limit with no other job failed.
+  # A job that did not run counts as failed where `scope` asked for it, except
+  # the job `proof` where Lean rejected a part's code. A failed part recurs
+  # where a part's code was rejected, or where the job `proof`, which builds
+  # what the part did not, met an error that recurs.
+  results:
+    name: Test results
+    needs: [scope, part, proof, cache]
+    if: ${{ !cancelled() && 'trial' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Listing the run's artifacts needs the read scope; the workflow's other
+    # jobs keep the permissions they have.
+    permissions:
+      actions: read
+    steps:
+      - name: Name the results
+        env:
+          NEEDS: >-
+            ${{ format('{{"scope": {{"result": "{0}"}}, "part": {{"result": "{1}", "outputs": {{"recurs": "{2}"}}}}, "proof": {3}, "cache": {{"result": "{4}"}}}}',
+            needs.scope.result,
+            needs.part.result == 'skipped' && needs.scope.outputs.run == 'true' && needs.scope.outputs.parts != '[]' && 'no run' || needs.part.result,
+            needs.proof.outputs.recurs || needs.part.outputs.rejected,
+            needs.proof.result == 'skipped' && needs.scope.outputs.run == 'true' && (needs.part.outputs.rejected == 'true' && '{"result": "skipped"}' || '{"result": "no run"}') || toJSON(needs.proof),
+            needs.cache.result == 'skipped' && needs.scope.outputs.run == 'true' && 'no run' || needs.cache.result) }}
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
+                  if note:
+                      text = f"{note}\n{text}"
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
+          PY
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        env:
+          STAGE_COMMAND: proof
+          STAGE_FAILED_JOB_FILES: 'Lean part ('
+          STAGE_JOBS: >-
+            {"Lean model and proofs": "${{ needs.proof.result }}"${{ needs.part.result == 'success' && format(', {0}', needs.scope.outputs.part_jobs) || '' }}}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/check-stages.py" <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          jobs = json.loads(os.environ["STAGE_JOBS"])
+          expected = [name for name, result in jobs.items() if result == "success"]
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          # A failed job whose name begins with this prefix writes `<job>.xml`,
+          # which may be listed late, as a stage file may. A job listed with no
+          # conclusion has ended but is not yet listed as ended.
+          prefix = os.environ.get("STAGE_FAILED_JOB_FILES")
+          if prefix:
+              pages = json.loads((Path(os.environ["RUNNER_TEMP"]) / "stage-jobs.json").read_text(encoding="utf-8"))
+              for job in sorted((job for page in pages for job in page["jobs"]), key=lambda job: job["name"]):
+                  name = job["name"]
+                  if not name.startswith(prefix):
+                      continue
+                  if job["conclusion"] is None:
+                      missing.append(f"the conclusion of {name}")
+                  elif job["conclusion"] == "failure" and not (directory / name / f"{name}.xml").is_file():
+                      missing.append(f"{name}/{name}.xml")
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
+          # A stage file is its job's result of the run's latest attempt when
+          # its artifact was made at or after that job's start: a job kept from
+          # an earlier attempt keeps its start, and a job run again starts after
+          # the artifact it replaces. An artifact holds a directory named by its
+          # job, and the run's list of jobs gives the start of the job of that
+          # name. The run's list of artifacts orders them by ID, not by creation,
+          # so they are read by creation time and a later directory replaces an
+          # earlier one. The listings are kept apart from jq, so that a failed
+          # listing is not read as an empty one.
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            mkdir -p "$RUNNER_TEMP/junit"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/stage-artifacts.json" ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/stage-jobs.json" ||
+              { echo "The run's jobs could not be listed after a wait of $delay s."; continue; }
+            jq '[.[].jobs[] | {key: .name, value: (.started_at // "9999")}] | from_entries' "$RUNNER_TEMP/stage-jobs.json" > "$RUNNER_TEMP/stage-starts.json" || continue
+            jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("stages-"))] | sort_by(.created_at)[] | "\(.id) \(.created_at)"' \
+              "$RUNNER_TEMP/stage-artifacts.json" > "$RUNNER_TEMP/stage-ids.txt" || continue
+            while read -r id created; do
+              rm -rf "$RUNNER_TEMP/stages-$id"
+              mkdir -p "$RUNNER_TEMP/stages-$id"
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/stages-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/stages-$id.zip" -d "$RUNNER_TEMP/stages-$id"; } ||
+                { echo "Artifact $id could not be fetched yet."; continue; }
+              for source in "$RUNNER_TEMP/stages-$id"/*/; do
+                [ -d "$source" ] || continue
+                job=$(basename "$source")
+                if jq -e --arg job "$job" --arg created "$created" '.[$job] != null and $created >= .[$job]' "$RUNNER_TEMP/stage-starts.json" > /dev/null; then
+                  mkdir -p "$RUNNER_TEMP/junit/$job"
+                  cp -R "$source." "$RUNNER_TEMP/junit/$job/"
+                else
+                  echo "Artifact $id holds $job, which was not made since the start of that job."
+                fi
+              done
+            done < "$RUNNER_TEMP/stage-ids.txt"
+            python3 -B "$RUNNER_TEMP/check-stages.py" && exit 0
+            echo "The stage files are incomplete after a wait of $delay s."
+          done
+          exit 1
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
+          if-no-files-found: error
+      - name: Trial print of the results
+        if: ${{ !cancelled() }}
+        run: find "$RUNNER_TEMP/junit" -name '*.xml' -print -exec cat {} \;
