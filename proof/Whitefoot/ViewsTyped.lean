@@ -81,23 +81,32 @@ def TypedCall (ty : Ty → T) (tc : TypeCells T) (b : Body T) (params : List (St
     ∀ (i : Nat) w a, written[i]? = some w → args[i]? = some a →
       ∃ m, ((atomTy cx pt w.2).run {}).1 = some m ∧ (m.subst [] [] []).passes ty tc b a
 
-/-- Whether a call's binding has the mode and type its callee declares of the
-result: a binder takes the pair of its initializer [TYPE-5], and a result is a
-value [FN-1]. -/
-def BoundResult (ty : Ty → T) (b : Body T) (d : String) (result : Option T) : Prop :=
-  ∃ (m : MT) (r t : T) (mode : BindMode), result = some r ∧ m.declares ty r .own ∧
-    b.decl? d = some (t, mode) ∧ m.declares ty t mode
+/-- Whether a binding of a call's result has the mode and type its callee
+declares of that result, `r`: a binder takes the pair of its initializer
+[TYPE-5], and a result is a value [FN-1]. -/
+def BoundResult (ty : Ty → T) (b : Body T) (d : String) (r : T) : Prop :=
+  ∃ (m : MT) (t : T) (mode : BindMode), m.declares ty r .own ∧ b.decl? d = some (t, mode) ∧ m.declares ty t mode
+
+/-- Whether a call's bindings take its callee's results: distinct names, one
+for each result in order (`BoundResult`), of a binding statement or of a
+destructuring one [FN-1, GRAM-8]. -/
+def BoundResults (ty : Ty → T) (b : Body T) (ds : List String) (results : List T) : Prop :=
+  ds.Nodup ∧ ds.length = results.length ∧
+    ∀ (i : Nat) d r, ds[i]? = some d → results[i]? = some r → BoundResult ty b d r
 
 /-- Whether a call that updates place `p` is one [OP-12] judges as an in-place
-update: its callee, of result type `result`, has no failure exit. -/
-def UpdatesInPlace (ty : Ty → T) (tc : TypeCells T) (b : Body T) (p : RPlace T) (result : Option T) : Prop :=
-  ∃ u : InPlace, u.noFailureExit = true ∧ b.placeTy tc p = some (ty u.ty) ∧ u.results.map ty = result.toList
+update: its callee, of result types `results`, has no failure exit. An
+assignment takes one value, so the callee has one result [FN-1]. -/
+def UpdatesInPlace (ty : Ty → T) (tc : TypeCells T) (b : Body T) (p : RPlace T) (results : List T) : Prop :=
+  results.length = 1 ∧
+    ∃ u : InPlace, u.noFailureExit = true ∧ b.placeTy tc p = some (ty u.ty) ∧ u.results.map ty = results
 
 /-- Whether a starting call is one [WAIT-3] accepts, a whole statement where it
-binds nothing. -/
-def StartsStrand (tc : TypeCells T) (dest : Option String) (result : Option T) : Prop :=
-  ∃ s : StartingCall, startingCall s = none ∧ (dest = none → s.place = .statement) ∧
-    ∀ r, result = some r → s.resultDrops = tc.drop r
+binds nothing. A callee with several results stands only in a destructuring
+statement [FN-1], where no starting call does. -/
+def StartsStrand (tc : TypeCells T) (dest : Option String) (results : List T) : Prop :=
+  results.length ≤ 1 ∧ ∃ s : StartingCall, startingCall s = none ∧ (dest = none → s.place = .statement) ∧
+    ∀ r ∈ results, s.resultDrops = tc.drop r
 
 /-! ## The program -/
 
@@ -106,13 +115,13 @@ written call the judgments accept. -/
 def Ev.readCall (ty : Ty → T) (tc : TypeCells T) (bodies : OwnProgram T) (b : Body T) (e : Ev T) : Prop :=
   ∀ f cb, e.callee? = some f → bodies[f]? = some cb →
     match e with
-    | .call _ args _ dest _ =>
-      TypedCall ty tc b cb.params args ∧ ∀ d, dest = some d → BoundResult ty b d cb.result
+    | .call _ args _ ds _ =>
+      TypedCall ty tc b cb.params args ∧ (ds ≠ [] → BoundResults ty b ds cb.results)
     | .update p _ args _ =>
-      UpdatesInPlace ty tc b p cb.result ∧ ∃ sp, TypedCall ty tc b cb.params (.own (.use p sp) :: args)
+      UpdatesInPlace ty tc b p cb.results ∧ ∃ sp, TypedCall ty tc b cb.params (.own (.use p sp) :: args)
     | .start _ args dest =>
-      TypedCall ty tc b cb.params (args.map .own) ∧ (∀ d, dest = some d → BoundResult ty b d cb.result) ∧
-        StartsStrand tc dest cb.result
+      TypedCall ty tc b cb.params (args.map .own) ∧ (∀ d, dest = some d → ∃ r, cb.results = [r] ∧ BoundResult ty b d r) ∧
+        StartsStrand tc dest cb.results
     | .transfer _ n => NamedCall (cb.params.map (·.1)) n
     | _ => True
 
@@ -130,16 +139,18 @@ def Arg.formed (tc : TypeCells T) (b : Body T) : Arg T → Bool
   | .own _ => true
 
 /-- The part of `evTyped` that no judgment of a call or a return gives: the
-form of a call's reference arguments and of an update's target, and every
-event that is neither a call nor a return. -/
+form of a call's reference arguments and of an update's target, the types of
+the values a return gives, and every event that is neither a call nor a
+return. -/
 def otherTyped (tc : TypeCells T) (bodies : OwnProgram T) (fn : Nat) (b : Body T) (e : Ev T) : Bool :=
   match e with
   | .call _ args .. => args.all (Arg.formed tc b)
   | .update p _ args _ => argumentLayoutTyped tc b p && args.all (Arg.formed tc b)
-  | .start .. | .ret .. | .transfer .. => true
+  | .ret ss _ => (ss.zip b.results).all fun (s, t) => srcTyped tc b t s
+  | .start .. | .transfer .. => true
   | e => evTyped tc bodies fn b e
 
-/-- What `callsTyped` says beyond the callees' signatures and the returns:
+/-- What `callsTyped` says beyond the callees' signatures and the counts of the returns:
 each event is `otherTyped`, and each place it names has steps of its bases'
 types and takes a map's key from a reference to bytes [OP-4]. Three of its conditions are on the places a formation or a selection
 through a reference selects, which #508 owes; chapter 6's typing of the source

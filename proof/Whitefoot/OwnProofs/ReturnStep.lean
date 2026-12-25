@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.HostSites
+import Whitefoot.OwnProofs.HostWrites
 import Whitefoot.OwnProofs.OtherStrands
 import Whitefoot.OwnProofs.RowControl
 import Whitefoot.OwnProofs.SavedKeys
@@ -8,8 +10,8 @@ import Whitefoot.OwnProofs.UpdateReturn
 # A return keeps the invariant (#1797)
 
 `returnAgrees` proves `ReturnAgrees` of every program. A return ends the
-running activation, writes the result, if a place receives one, where the
-caller's call saved it, and goes on with the caller on top.
+running activation, writes the results, if places receive them, where the
+caller's call saved them, and goes on with the caller on top.
 
 The pop is taken in two parts. First only the declared types change, from
 those of the whole stack to those of the callers: every root a caller names has
@@ -20,8 +22,10 @@ through `BelowView`). A return that writes no result ends here.
 
 A result goes to a binding of the caller, live where the caller resumes, or to
 the place an update of the caller resolved. In both the place has a source in
-the caller (`UpdateReturn.Source`), and `UpdateReturn.After` gives every
-caller's agreement after the write (`result_agrees`).
+the caller (`dest_source`), so every caller bears a write there
+(`ended_lands`). The places have distinct roots, so the results are written
+one after the other as a host's are (`HostWrites.write_one`), each leaving the
+others' places as they were (`write_results`).
 
 The frames of the other strands keep their agreement by `otherStrandsAgree`.
 -/
@@ -46,7 +50,7 @@ theorem return_quiet (d : RowContext C P Ty) {results : List Owned} (ctl : d.ctl
   simp only [stepActs, Bool.and_eq_true] at acts
   have control := acts.2
   rw [ctl] at control
-  obtain ⟨⟨z, q, last⟩, _⟩ := StepShares.ret_last (c := d.context) control
+  obtain ⟨z, q, last⟩ := StepShares.ret_last (c := d.context) control
   refine Bool.eq_false_iff.mpr fun begins => ?_
   unfold Node.beginsAtomic at begins
   obtain ⟨e, he, is⟩ := List.any_eq_true.mp begins
@@ -178,8 +182,8 @@ private theorem dropped_logged (d : RowContext C P Ty) : ∀ r w ts, (dropped d)
     (Store.root?_of_dropActivation held) targets
   exact ⟨i, (end_last (row_record d) d.strand r).trans last⟩
 
-/-- The callers agree once the activation has ended, but at the place its
-result goes to. -/
+/-- The callers agree once the activation has ended, but at the places its
+results go to. -/
 theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret results)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f (g :: fs)) (nd : (d.store.roots.map (·.1)).Nodup) :
     (d.R.valuedAt d.m).FrameAgreesAt (dropped d) (g :: fs) g d.f.dests [] ∧
@@ -222,82 +226,226 @@ theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret result
   exact view.suspended (R := d.R) (above := g) (next := g) closed keys types valid ranges (BelowView.noChange _)
     (view.writes middle) (fun z hz => lower z (List.mem_cons_of_mem _ hz)) rfl rfl rfl older
 
-/-! ## The result -/
+/-! ## The places of the results -/
 
-/-- After a result is written to a place that has a source in the caller, the
-caller and every frame below it agree. -/
-private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret results)
-    (before : d.R.SuspendedAgree d.m d.st.frames [] d.f (g :: fs)) (nd : (d.store.roots.map (·.1)).Nodup)
-    (dropNd : ((dropped d).store.roots.map (·.1)).Nodup) (nd' : (m'.store.roots.map (·.1)).Nodup) {q : Place}
-    {t : Ty} {v : Owned} (saved : d.f.dests = [q]) (result : d.b.result = some t) (fit : fitsTy d.R.tc t v = true)
-    (fixed : ∀ c, q.root ≠ .constant c) (put : (dropped d).store.put q (some (.owned v)) = some m'.store)
-    (trace : ∃ x a, m'.trace = (dropped d).trace.push ⟨x, Creation.written q, a, false⟩)
-    (source : ∀ fi next b a, d.R.nodeOf g.point = some (fi, next) → d.R.prog[fi]? = some b →
-      d.R.stateAt fi next = some a →
-      (∀ x u, (x, u, BindMode.ref) ∈ b.params → b.inRow x = true →
-        ∃ w ts, d.m.store.root? (.binding g.act (entryName x)) = some w ∧ w.targets = some ts) →
-      UpdateReturn.Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q) :
-    (d.R.valuedAt d.m).FrameAgreesAt m' (g :: fs) g [] [] ∧
-      (d.R.valuedAt d.m).SuspendedAgree m' (g :: fs) [] g fs := by
-  obtain ⟨head, pending, older⟩ := popped stack ctl before nd
-  rw [saved] at head pending older
-  obtain ⟨fi, next, b, a, here, share, L, agree⟩ :=
-    callers_here (above := d.f) (g := g) (rest := fs) stack before (by rw [stack]; exact List.suffix_refl _)
-  have parts : rowsApartHeld d.m.store b g.act = true ∧ heldWellFormed d.m.store g.act = true := by
+/-- Each place the running frame saved has a source in its caller. -/
+theorem dest_source (stack : d.st.frames = d.f :: g :: fs) {fi next : Nat} {b : Body Ty} {a : AState Ty}
+    (point : d.R.nodeOf g.point = some (fi, next)) (body : d.R.prog[fi]? = some b)
+    (state : d.R.stateAt fi next = some a)
+    (entries : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
+      ∃ v ts, d.m.store.root? (.binding g.act (entryName x)) = some v ∧ v.targets = some ts) {q : Place}
+    (hq : q ∈ d.f.dests) : UpdateReturn.Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q := by
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem hq
+  obtain ⟨_, _, fi', k, next', bg, nodeg, prev, sid, caller, site, post, events, entry, args, saved, pointg, edge, bodyg,
+    atNodeg, called, runs, pointSite, act, res, kept, kind⟩ :=
+    (d.reached.savedResults d.running.2.1 d.running.2.2.1 stack d.point d.body).2 i q hi
+  rw [point] at pointg
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointg)
+  rw [body] at bodyg
+  obtain rfl := Option.some.inj bodyg
+  rcases kind with ⟨as, ws, names, name, last, mem, _, rfl⟩ | ⟨p, as, ws, last, rfl, _⟩
+  · exact .inr (.inl ⟨name, rfl, fun _ => d.reached.result_live body atNodeg edge last mem state⟩)
+  · exact site_source called runs pointSite body atNodeg edge act res kept last state entries
+
+/-- A place with a source in the caller is no constant. -/
+theorem source_fixed (stack : d.st.frames = d.f :: g :: fs)
+    (before : d.R.SuspendedAgree d.m d.st.frames [] d.f (g :: fs)) {fi next : Nat} {b : Body Ty} {a : AState Ty}
+    (point : d.R.nodeOf g.point = some (fi, next)) (body : d.R.prog[fi]? = some b) {q : Place}
+    (src : UpdateReturn.Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q) :
+    ∀ c, q.root ≠ .constant c := by
+  intro c eq
+  rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root, _⟩
+  · have below := d.reached.stack d.running.2.1 d.running.2.2.1
+    rw [stack, StackBelow] at below
+    simp only [Realized.SuspendedAgree] at before
+    exact writesNotConstant d.reached fs _ g _ before.2.2.2 below.2.2.2 fi next b point body
+      z (WriteSource.entry_place he writes hz) c ((ov_covers_iff.mp cover).1.symm.trans eq)
+  · rw [root] at eq
+    cases eq
+  · rw [root] at eq
+    cases eq
+
+/-- The callers, the first at the state `a` of its body `b`. -/
+abbrev callerFrames (d : RowContext C P Ty) (g : Frame P) (fs : List (Frame P)) (b : Body Ty) (a : AState Ty) :
+    HostWrites.Frames P Ty where
+  f := g
+  callers := fs
+  b := b
+  a := a
+  v := d.R.val d.m
+  objects := []
+
+section Level
+variable (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret results)
+  (before : d.R.SuspendedAgree d.m d.st.frames [] d.f (g :: fs)) (nd : (d.store.roots.map (·.1)).Nodup)
+  (dropNd : ((dropped d).store.roots.map (·.1)).Nodup) {fi next : Nat} {bg : Body Ty} {ag : AState Ty}
+  (point : d.R.nodeOf g.point = some (fi, next)) (body : d.R.prog[fi]? = some bg)
+  (state : d.R.stateAt fi next = some ag)
+
+include stack before point body state in
+/-- What a frame of the callers is and rests on where the row starts. -/
+theorem caller_at {k : Frame P} {b : Body Ty} {a : AState Ty} (here : (callerFrames d g fs bg ag).At d.R k b a) :
+    ∃ above rest fn r, (above :: k :: rest) <:+ (d.f :: g :: fs) ∧ Here d (g :: fs) above k rest fn r b a ∧
+      (∃ G, targetsShared d.R.tc (d.R.val d.m k) d.m.store (startTy d) b k.act G a = true) ∧
+      ∃ L, frameAgrees d.R.tc (d.R.val d.m k) d.m.store d.m.trace (startTy d) b k.act L [] a = true := by
+  obtain ⟨mem, fn, r, point', body', state'⟩ : k ∈ g :: fs ∧ ∃ fn r, d.R.nodeOf k.point = some (fn, r) ∧
+      d.R.prog[fn]? = some b ∧ d.R.stateAt fn r = some a := by
+    rcases here with ⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point', body', state'⟩
+    · exact ⟨List.mem_cons_self, fi, next, point, body, state⟩
+    · exact ⟨List.mem_cons_of_mem _ mem, fn, r, point', body', state'⟩
+  obtain ⟨above, rest, suf⟩ := HostSites.suffix_of (x := d.f) mem
+  obtain ⟨_, _, _, _, h, share, agree⟩ := callers_here stack before (by rw [stack]; exact suf)
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node h point' body' state'
+  exact ⟨above, rest, _, _, suf, h, share, agree⟩
+
+include stack ctl before nd in
+/-- A place a caller saved for its own return has its type once the activation
+has ended. -/
+theorem saved_typed {above k : Frame P} {rest : List (Frame P)} (suf : (above :: k :: rest) <:+ (g :: fs))
+    {p : Place} (hp : p ∈ above.dests) :
+    ∃ t, typedAt d.R.tc (dropped d).store (d.R.rootTy (k :: rest) (dropped d).store) t p = true := by
+  obtain ⟨_, _, older⟩ := popped stack ctl before nd
+  obtain ⟨younger, eq⟩ := suf
+  obtain ⟨_, _, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended (R := d.R.valuedAt d.m) fs d.f.dests g
+    older younger above k rest eq.symm p hp
+  exact ⟨t, (Bool.and_eq_true_iff.mp position).1⟩
+
+include stack ctl before nd dropNd point body state in
+/-- Every caller agrees and rests on what it needs once the activation has
+ended, but at the places the results go to. -/
+theorem ended_level
+    (keeps : ∀ h ∈ g :: fs, SharesKept.Keeps d.R (d.R.val d.m h) (dropped d).store (g :: fs) h) :
+    HostWrites.Level d.R (callerFrames d g fs bg ag) (dropped d) d.f.dests := by
+  obtain ⟨⟨_, _, _, _, point₁, body₁, state₁, head⟩, _, older⟩ := popped stack ctl before nd
+  have point₁ : d.R.nodeOf g.point = some _ := point₁
+  rw [point] at point₁
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₁)
+  have body₁ : d.R.prog[fi]? = some _ := body₁
+  rw [body] at body₁
+  obtain rfl := Option.some.inj body₁
+  have state₁ : d.R.stateAt fi next = some _ := state₁
+  rw [state] at state₁
+  obtain rfl := Option.some.inj state₁
+  have k : Ended d (g :: fs) (dropped d) := { stack, before, store := rfl, nd := dropNd }
+  refine { record := (Machine.emit_record _ _ _).trans (row_record d), recorded := dropped_logged d
+           rests :=
+             { ranges := RootKept.dropActivation_ranges d.f.act (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
+               nd := dropNd, facts := fun h b a here => ?_, names := fun h b a here => ?_, shares := ?_
+               keeps := fun h hh => keeps h (List.mem_cons_of_mem _ hh), roots := fun above h rest suf p hp => ?_
+               opened := fun _ _ _ _ _ ho => absurd ho List.not_mem_nil }
+           top := head, low := older, fits := fun _ _ _ _ _ _ _ ho => absurd ho List.not_mem_nil }
+  · obtain ⟨_, _, _, _, _, h', share, _⟩ := caller_at stack before point body state here
+    exact k.facts h' share
+  · obtain ⟨_, _, _, _, _, h', _⟩ := caller_at stack before point body state here
+    exact k.names h'
+  · obtain ⟨⟨_, _, _, _, G, point₂, body₂, state₂, held⟩, _⟩ := keeps g List.mem_cons_self
+    rw [point] at point₂
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₂)
+    rw [body] at body₂
+    obtain rfl := Option.some.inj body₂
+    rw [state] at state₂
+    obtain rfl := Option.some.inj state₂
+    exact ⟨G, held⟩
+  · obtain ⟨t, typed⟩ := saved_typed stack ctl before nd suf hp
+    obtain ⟨_, _, _, _, h', _⟩ := callers_here stack before (by rw [stack]; exact suf.trans (List.suffix_cons _ _))
+    exact k.saved_root h' hp typed
+
+include stack ctl before nd dropNd point body state in
+/-- Every caller bears a write of a result at a place the running frame saved. -/
+theorem ended_lands {q : Place} (hq : q ∈ d.f.dests) {t : Ty}
+    (position : pendingPosition d.R.tc (dropped d).store (d.R.rootTy (g :: fs) (dropped d).store) t q = true) :
+    HostWrites.Lands d.R (callerFrames d g fs bg ag) (dropped d).store q t := by
+  obtain ⟨_, pending, older⟩ := popped stack ctl before nd
+  have k : Ended d (g :: fs) (dropped d) := { stack, before, store := rfl, nd := dropNd }
+  have typed := (Bool.and_eq_true_iff.mp position).1
+  have lower := callers_lower stack
+  have first : (d.f :: g :: fs) <:+ d.st.frames := by rw [stack]; exact List.suffix_refl _
+  obtain ⟨_, _, _, _, here, _, L, agree⟩ := callers_here stack before first
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point body state
+  have parts : ∀ {h : Frame P} {b : Body Ty} {a : AState Ty} {L : List Place},
+      frameAgrees d.R.tc (d.R.val d.m h) d.m.store d.m.trace (startTy d) b h.act L [] a = true →
+      rowsApartHeld d.m.store b h.act = true ∧ heldWellFormed d.m.store h.act = true := by
+    intro h b a L agree
     unfold frameAgrees at agree
     simp only [Bool.and_eq_true] at agree
     exact ⟨agree.1.2.1.1, agree.1.2.2⟩
-  have src := source fi next b a here.waits.point here.waits.body here.waits.state
-    fun _ _ param row => entry_reference agree param row
-  obtain ⟨⟨fi₁, next₁, b₁, a₁, point₁, body₁, state₁, clear⟩, ready⟩ := pending
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point₁ body₁ state₁
-  obtain ⟨fa, ja, ba, t', pointA, bodyA, result', position⟩ := ready q (by rw [saved]; exact List.mem_cons_self)
-  have pointA : d.R.nodeOf d.f.point = some (fa, ja) := pointA
-  rw [d.point] at pointA
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointA)
-  have bodyA : d.R.prog[d.fn]? = some ba := bodyA
-  rw [d.body] at bodyA
-  obtain rfl := Option.some.inj bodyA
-  obtain rfl := Option.some.inj (result.symm.trans result')
-  have position : pendingPosition d.R.tc (dropped d).store (d.R.rootTy (g :: fs) (dropped d).store) t q = true :=
-    position
-  obtain ⟨fi₂, next₂, b₂, a₂, point₂, body₂, state₂, agreeY⟩ := head
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point₂ body₂ state₂
-  have lower := callers_lower stack
-  have k : After d (g :: fs) (dropped d) m' q t v :=
-    { stack, before, store := rfl, nd := dropNd
-      keys := by
-        intro x hx fn r c s point body state z mem valid w root o ho
-        have ne : x.act ≠ d.f.act := fun same => by
-          have lt := lower x hx
-          rw [same] at lt
-          exact Nat.lt_irrefl _ lt
-        obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector ho
-        exact SavedKeys.callers_clear d.reached d.history d.running.2.1 d.running.2.2.1 stack x hx o
-          ⟨fn, r, c, s, z, w, point, body, state, mem, valid,
-            SavedKeys.RefsFrom.row d.reached d.running d.result ne _ w ts (Store.root?_of_dropActivation root) targets,
-            ho⟩ q (by rw [saved]; exact List.mem_cons_self)
-      write :=
-        { law := RowEdits.lawful d.toRowRun
-          put, fixed, position, fit
-          ranges := RootKept.dropActivation_ranges d.f.act
-            (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
-          nd := nd'
-          recorded := dropped_logged d
-          trace } }
-  have dead : ∀ x, x ∉ a₂.live → q.root ≠ .binding g.act x := fun _ out => k.source_dead here src parts.2 out
-  have same : SameMachine (dropped d).store m'.store g.act := fun x special =>
-    k.write.root_kept (dead x (here.machine_dead special))
-  refine ⟨⟨_, _, _, _, here.waits.point, here.waits.body, here.waits.state, ?_⟩, ?_⟩
-  · change frameAgrees d.R.tc (d.R.val d.m g) m'.store m'.trace (d.R.rootTy (g :: fs) m'.store) b₂ g.act [] [] a₂ =
-      true
-    rw [k.wrote_types fun _ hx => hx]
-    exact k.write.frame (k.facts here share) (k.site here dead
-      (fun _ row _ root _ hz => After.source_entries here src parts.1 parts.2 row root hz)
-      fun z mem valid w root => by simpa using clear z mem valid w root) (fun _ hp => hp) (fun _ hp => by cases hp)
-      (fun _ hp => by cases hp) agreeY
-  · exact k.below fs [] g (by rw [stack]; exact List.suffix_cons _ _) (After.source_apart here src) same
-      (fun _ mem => by cases mem) older
+  have src := dest_source stack point body state (fun _ _ param row => entry_reference agree param row) hq
+  have fixed := source_fixed stack before (a := ag) point body src
+  have place : ∀ {above h : Frame P} {rest : List (Frame P)}, (above :: h :: rest) <:+ (g :: fs) →
+      WaitingWrites.Apart d.R d.m id above (h :: rest) q := fun suf =>
+    apart_below stack before (fun waits w hw => (waits.allows w hw).1) fs g
+      (by rw [stack]; exact List.suffix_cons _ _) (source_apart here src) suf
+  have keys : ∀ h ∈ g :: fs, ∀ {fn r : Nat} {b : Body Ty} {a : AState Ty}, d.R.nodeOf h.point = some (fn, r) →
+      d.R.prog[fn]? = some b → d.R.stateAt fn r = some a → ∀ z ∈ a.holders, z.invalid = none →
+        ∀ w, (dropped d).store.root? (.binding h.act z.name) = some w → ∀ o ∈ w.selectors, q.covers o = false := by
+    intro h hh fn r b a point body state z mem valid w root o ho
+    have ne : h.act ≠ d.f.act := fun same => by
+      have lt := lower h hh
+      rw [same] at lt
+      exact Nat.lt_irrefl _ lt
+    obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector ho
+    exact SavedKeys.callers_clear d.reached d.history d.running.2.1 d.running.2.2.1 stack h hh o
+      ⟨fn, r, b, a, z, w, point, body, state, mem, valid,
+        SavedKeys.RefsFrom.row d.reached d.running d.result ne _ w ts (Store.root?_of_dropActivation root) targets, ho⟩
+      q hq
+  refine { fixed, position, site := ?_, aside := fun above h rest suf p hp => ?_ }
+  · rintro h b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point', body', state'⟩)
+    · obtain ⟨⟨_, _, _, _, point₁, body₁, state₁, clear⟩, _⟩ := pending
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point₁ body₁ state₁
+      obtain ⟨apart, wf⟩ := parts agree
+      exact k.site here (fun _ out => source_live here src typed wf out)
+        (fun _ row _ root _ hz => source_entries here src apart wf row root hz)
+        (fun z mem valid w root => by
+          have all := List.all_eq_true.mp (clear z mem valid w root) q hq
+          simpa using all)
+        (keys _ List.mem_cons_self point body state)
+    · obtain ⟨above, rest, suf⟩ := HostSites.suffix_of (x := g) mem
+      obtain ⟨_, _, _, _, h', _, L', agree'⟩ := callers_here stack before
+        (by rw [stack]; exact suf.trans (List.suffix_cons _ _))
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node h' point' body' state'
+      obtain ⟨apart, wf⟩ := parts agree'
+      obtain ⟨_, _, _, _, point₁, body₁, state₁, clear⟩ :=
+        pending_clear (d := q) fs d.f.dests g (List.mem_append_left _ hq) older _ mem
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node h' point₁ body₁ state₁
+      exact k.site h' (fun _ out => dead_apart h'.waits (place suf) out)
+        (fun _ row _ root _ hz => entry_protects d.reached d.running h'.suf h'.order h'.waits (place suf) apart wf row
+          root hz)
+        clear (keys _ (List.mem_cons_of_mem _ mem) point' body' state')
+  · obtain ⟨u, typedP⟩ := saved_typed stack ctl before nd suf hp
+    obtain ⟨_, _, _, _, h', _⟩ := callers_here stack before (by rw [stack]; exact suf.trans (List.suffix_cons _ _))
+    exact k.saved h' (place suf) hp typedP fixed typed
+
+end Level
+
+/-! ## The writes -/
+
+/-- Results of the types their places have, each written at a root of its own,
+leave every frame in agreement. -/
+theorem write_results {R : Realized C P Ty} {T : HostWrites.Frames P Ty} {m₀ : Machine P} {s : StrandId}
+    {held : List ObjId} (reach : R.Reached m₀) (S : T.Static R) :
+    ∀ (xs : List (Place × Held)) {N N' : Machine P}, HostWrites.Level R T N (xs.map Prod.fst) →
+      (∀ p ∈ xs, ∃ ty v, p.2 = .owned v ∧ HostWrites.Lands R T N.store p.1 ty ∧ fitsTy R.tc ty v = true) →
+      xs.Pairwise (fun p q => p.1.root ≠ q.1.root) → writePairs N s held xs = .ok N' → HostWrites.Level R T N' []
+  | [], _, _, at', _, _, ok => by
+    simp only [writePairs, Except.ok.injEq] at ok
+    rw [← ok]
+    exact at'
+  | (q, x) :: xs, _, _, at', lands, distinct, ok => by
+    obtain ⟨first, later⟩ := List.pairwise_cons.mp distinct
+    obtain ⟨ty, v, eq, place, fit⟩ := lands _ List.mem_cons_self
+    have eq : x = .owned v := eq
+    rw [eq] at ok
+    simp only [writePairs] at ok
+    split at ok
+    · rename_i one
+      obtain ⟨at₁, next⟩ := HostWrites.write_one (L := xs.map Prod.fst) reach S at' place fit one (fun _ hp => hp)
+        (fun _ hp => List.mem_cons_of_mem _ hp) fun p hp => by
+          obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hp
+          exact .inl (ov_overlaps_of_root (first w hw))
+      refine write_results reach S xs at₁ (fun p hp => ?_) later ok
+      obtain ⟨ty', v', eq', place', fit'⟩ := lands p (List.mem_cons_of_mem _ hp)
+      exact ⟨ty', v', eq', next p.1 ty' place' (.inl (ov_overlaps_of_root (first p hp))), fit'⟩
+    · cases ok
 
 /-! ## The step -/
 
@@ -305,45 +453,8 @@ section Step
 variable {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand P} {f g : Frame P}
   {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
 
-omit [DecidableEq Ty] [Code C P] in
-/-- A lifecycle write of an owned result changes the store by a single put. It
-emits the write access and no reference binding. -/
-private theorem result_write {n u : Machine P} {d : Place} {v : Owned} {holding : List ObjId}
-    (hr : n.record = true) (hw : lifecycleWrite n s holding d (.owned v) = .ok u) :
-    n.store.put d (some (.owned v)) = some u.store ∧
-      u.trace = (n.emit s [.access { kind := .write, place := d }]).trace := by
-  have he : EvKind.ofWrite { kind := .write, place := d } d (.owned v) =
-      [.access { kind := .write, place := d }] := by
-    cases hd : d.path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, hd, Held.targets, RowEvent.toEvKind]
-  simp only [lifecycleWrite, he] at hw
-  split at hw
-  · cases hw
-    refine ⟨?_, ?_⟩
-    · simp only [Machine.emit, hr, ↓reduceIte]
-      assumption
-    · exact emit_trace_store _ _ _ _
-  · cases hw
-
-omit [DecidableEq Ty] [Code C P] in
-/-- Dropping an activation keeps the record and the strands an emitted event
-reads, so it leaves the trace an emission makes. -/
-private theorem emit_trace_drop (m : Machine P) (act : ActId) (s : StrandId) (ks : List EvKind) :
-    ((m.dropActivation act).emit s ks).trace = (m.emit s ks).trace := by
-  unfold Machine.emit
-  by_cases hr : m.record = true
-  · have hd : (m.dropActivation act).record = true := hr
-    simp only [hd, hr, ↓reduceIte] <;> rfl
-  · have hd : ¬(m.dropActivation act).record = true := hr
-    simp only [hd, hr] <;> rfl
-
-omit [DecidableEq Ty] [Code C P] in
-/-- Writing one result is one lifecycle write. -/
-private theorem writePairs_one (n : Machine P) (s : StrandId) (holding : List ObjId) (d : Place) (v : Held) :
-    writePairs n s holding [(d, v)] = lifecycleWrite n s holding d v := by
-  cases hw : lifecycleWrite n s holding d v <;> simp [writePairs, hw]
-
-/-- A return to an older frame drops the returning activation, writes its one
-result to the place its frame saved, if any, and leaves the callers in the
+/-- A return to an older frame drops the returning activation, writes its
+results to the places its frame saved, if any, and leaves the callers in the
 strand's record. It starts no strand. -/
 private theorem returned {results : List Owned} (h : R.StepFrom m s st m') (hp : st.pending = [])
     (hm : st.mode = .run) (hs : st.frames = f :: g :: fs) (hr : R.result m st f = .ok store evs (.ret results)) :
@@ -351,51 +462,22 @@ private theorem returned {results : List Owned} (h : R.StepFrom m s st m') (hp :
     let ended := row.emit st.id (activationEnd row f.act)
     (m'.strand? s = some { st with steps := st.steps + 1, frames := g :: fs } ∧
       ∀ t x, m.strand? t = none → m'.strand? t = some x → False) ∧
-    ((f.dests = [] ∧ m'.store = store.dropActivation f.act ∧ m'.trace = ended.trace) ∨
-      ∃ q v, f.dests = [q] ∧ results = [v] ∧ (∀ c, q.root ≠ .constant c) ∧
-        (store.dropActivation f.act).put q (some (.owned v)) = some m'.store ∧
-        m'.trace = ended.trace.push ⟨st.id, Creation.written q, ended.originOf st.id, false⟩) := by
+    ∃ y held, writePairs (ended.dropActivation f.act) st.id held (f.dests.zip (results.map Held.owned)) = .ok y ∧
+      m'.store = y.store ∧ m'.trace = y.trace := by
   let row := m.afterRow st.id store evs
   let ended := row.emit st.id (activationEnd row f.act)
-  let before := ended.dropActivation f.act
-  have record : row.record = true := afterRow_record h.2.1.1 st.id store evs
-  have recorded : ended.record = true := by simp [ended, Machine.emit, record]
-  have stored : before.store = store.dropActivation f.act := by
-    show ((row.emit st.id (activationEnd row f.act)).dropActivation f.act).store = _
-    rw [Machine.dropActivation_store, Machine.emit_store, Machine.afterRow_store]
-  have strands : before.strands = m.strands := by
-    show ((row.emit st.id (activationEnd row f.act)).dropActivation f.act).strands = _
-    rw [Machine.dropActivation_strands, Machine.emit_strands, Machine.afterRow_strands]
-  have reached := (h.returnSite hs).1
-  have shape := savedDests h hs
+  have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st h.1 h.live h.2.2.1).1
   obtain ⟨n, eff, hc, left⟩ := h.control hp hm hs hr
-  obtain ⟨x, hw, rfl, rfl, _⟩ := applyControl_ret_cons hc
-  have goes : x.strands = m.strands → m'.strand? s = some { st with steps := st.steps + 1, frames := g :: fs } ∧
-      ∀ t x, m.strand? t = none → m'.strand? t = some x → False := fun same =>
-    ⟨RowControl.acting_found h left same rfl, fun t y old new => RowControl.none_started h left same rfl t y old new⟩
-  rcases shape with none | ⟨q, saved⟩
-  · rw [none] at hw
-    simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, writePairs] at hw
-    cases hw
-    refine ⟨goes strands, .inl ⟨none, ?_, ?_⟩⟩
-    · rw [left]
-      exact stored
-    · rw [left]
-      rfl
-  · obtain ⟨fn, j, cb, a, hn, hb, _⟩ := (h.beforeRow hp hm hs).1
-    obtain ⟨t, v, _, rfl, _, _⟩ := h.received hp hm hs hr hn hb saved
-    rw [saved] at hw
-    simp only [List.isEmpty_cons, Bool.not_false, ↓reduceIte, List.map_cons, List.map_nil,
-      List.zip_cons_cons, List.zip_nil_left, writePairs_one,
-      show ({ st with steps := st.steps + 1 } : Strand P).reached q = q from reached q] at hw
-    obtain ⟨put, wrote⟩ := result_write (show before.record = true from recorded) hw
-    refine ⟨goes ((lifecycleWrite_strands hw).trans strands),
-      .inr ⟨q, v, saved, rfl, StepShares.written_fixed hw, ?_, ?_⟩⟩
-    · rw [left, ← stored]
-      exact put
-    · refine resultTrace (ended := ended) recorded ?_
-      rw [left]
-      exact wrote.trans (emit_trace_drop ended f.act st.id _)
+  obtain ⟨y, hw, rfl, _, _⟩ := applyControl_ret_cons hc
+  rw [StepShares.return_pairs (st := { st with steps := st.steps + 1 }) straight] at hw
+  have strands : y.strands = m.strands := by
+    rw [writePairs_strands hw, Machine.dropActivation_strands, Machine.emit_strands, Machine.afterRow_strands]
+  refine ⟨⟨RowControl.acting_found h left strands rfl, fun t x old new =>
+    RowControl.none_started h left strands rfl t x old new⟩, y, _, hw, ?_, ?_⟩
+  · rw [left]
+    rfl
+  · rw [left]
+    rfl
 
 /-- A step that leaves the callers in its strand keeps the invariant where they
 agree under the valuations they had: the caller goes on at a node it kept its
@@ -444,9 +526,8 @@ end ReturnStep
 
 open ReturnStep UpdateReturn in
 /-- Block F, part 3 (#1797): a return keeps the invariant in every program. The
-last frame of a strand leaves none behind, a caller that saved no place
-resumes, and a caller that saved one resumes with the result in its binding or
-at the place its update resolved. -/
+last frame of a strand leaves none behind, and a caller resumes with each
+result in its binding or at the place its update resolved, if it saved any. -/
 theorem returnAgrees : ReturnAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs results h hp hm hs hr
   cases callers with
@@ -469,34 +550,55 @@ theorem returnAgrees : ReturnAgrees := by
       have exec := hr
       unfold Realized.result at exec
       exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec
-    obtain ⟨⟨found, none⟩, control⟩ := returned h hp hm hs hr
-    rcases control with ⟨saved, stored, trace⟩ | ⟨q, v, saved, rfl, fixed, put, trace⟩
-    · obtain ⟨head, _, older⟩ := popped (d := d) hs rfl before clean.1
-      have saved' : d.f.dests = [] := saved
-      rw [saved'] at head older
-      refine resumed h hs found rfl hp hm none ?_ ?_
-      · obtain ⟨fn, j, b, a, hn, hb, hu, agree⟩ := head
-        refine ⟨fn, j, b, a, hn, hb, hu, ?_⟩
-        rw [stored, trace]
-        exact agree
-      · exact (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m) (x := dropped d) (y := m')
-          stored trace [] g fs fun _ _ => rfl).mp older
-    · obtain ⟨t, v', result, eq, fit, fi, k, next, bg, nodeg, prev, sid, caller, site, post, events, entry, args,
-        pointg, edge, bodyg, atNodeg, called, runs, pointSite, act, res, kept, kind⟩ := h.received hp hm hs hr point body saved
-      obtain rfl := (List.cons.inj eq).1
-      have wf' := reachableWellFormed C P R.code R.env m' (reach.2.2.1.tail (s := .strand st.id) h.2.2.2.1)
-      obtain ⟨head, older⟩ := result_agrees (d := d) (m' := m') hs rfl before clean.1 (clean.drop f.act).1 wf'.2.1
-        saved result fit fixed put ⟨_, _, trace⟩ (by
-          intro fi' next' b' a' point' body' state' entries
-          have point' : R.nodeOf g.point = some (fi', next') := point'
-          rw [pointg] at point'
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
-          have body' : R.prog[fi]? = some b' := body'
-          rw [bodyg] at body'
-          obtain rfl := Option.some.inj body'
-          rcases kind with ⟨as, ws, name, last, _, rfl⟩ | ⟨p, as, ws, last, _⟩
-          · exact .inr (.inl ⟨name, rfl, fun _ => reach.result_live bodyg atNodeg edge last state'⟩)
-          · exact site_source called runs pointSite bodyg atNodeg edge act res kept last state' entries)
-      exact resumed h hs found rfl hp hm none head older
+    obtain ⟨⟨found, none⟩, y, held, wrote, stored, trace⟩ := returned h hp hm hs hr
+    obtain ⟨⟨fi, next, bg, ag, pointg, bodyg, stateg, _⟩, pending, _⟩ := popped (d := d) hs rfl before clean.1
+    have pointg : R.nodeOf g.point = some (fi, next) := pointg
+    have bodyg : R.prog[fi]? = some bg := bodyg
+    have stateg : R.stateAt fi next = some ag := stateg
+    have low := (StepShares.ended_low reach h.2.2.2.2.2.1 h.2.2.2.2.1 run hs hr).1
+    have level := ended_level (d := d) hs rfl before clean.1 (clean.drop f.act).1 pointg bodyg stateg low.keeps
+    have static : (callerFrames d g fs bg ag).Static R := by
+      have order := (order_of reach run.2.1 run.2.2.1).acts
+      rw [hs] at order
+      exact ⟨(List.pairwise_cons.mp order).2.imp And.right, ⟨fi, next, pointg, bodyg⟩, state_paths reach bodyg stateg⟩
+    have start : HostWrites.Level R (callerFrames d g fs bg ag)
+        (((m.afterRow st.id store evs).emit st.id (activationEnd (m.afterRow st.id store evs) f.act)).dropActivation
+          f.act) d.f.dests := by
+      refine level.still ?_ level.record (fun _ => rfl) fun _ ref => ref
+      rw [Machine.dropActivation_store, Machine.emit_store, Machine.afterRow_store]
+    have length : f.dests ≠ [] → results.length = f.dests.length := fun some_ => by
+      obtain ⟨one, two, _⟩ := h.received hp hm hs hr point body some_
+      exact one.trans two.symm
+    have places : (f.dests.zip (results.map Held.owned)).map Prod.fst = f.dests := by
+      by_cases none_ : f.dests = []
+      · rw [none_]
+        rfl
+      · exact List.map_fst_zip (by rw [List.length_map, length none_]; exact Nat.le_refl _)
+    have final := write_results (N := _) reach static (f.dests.zip (results.map Held.owned)) (by
+        rw [places]
+        exact start) (fun p hx => by
+      obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
+      obtain ⟨hd, hv⟩ := List.getElem?_zip_eq_some.mp hi
+      rw [List.getElem?_map] at hv
+      obtain ⟨v, hv, eq⟩ := Option.map_eq_some_iff.mp hv
+      have mem : p.1 ∈ f.dests := List.mem_of_getElem? hd
+      obtain ⟨fa, ja, ba, t, pointA, bodyA, result, position⟩ := pending.2.1 i p.1 hd
+      have pointA : R.nodeOf f.point = some (fa, ja) := pointA
+      rw [point] at pointA
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointA)
+      have bodyA : R.prog[fn]? = some ba := bodyA
+      rw [body] at bodyA
+      obtain rfl := Option.some.inj bodyA
+      have some_ : f.dests ≠ [] := List.ne_nil_of_mem mem
+      have fit := (h.received hp hm hs hr point body some_).2.2 (v, t)
+        (List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr ⟨hv, result⟩))
+      exact ⟨t, v, eq.symm, ended_lands (d := d) hs rfl before clean.1 (clean.drop f.act).1 pointg bodyg stateg mem
+        position, fit⟩) (pairwise_zip _ _ pending.2.2) wrote
+    refine resumed h hs found rfl hp hm none ?_ ?_
+    · refine ⟨fi, next, bg, ag, pointg, bodyg, stateg, ?_⟩
+      rw [stored, trace]
+      exact final.top
+    · exact (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m) (x := y) (y := m')
+        stored trace [] g fs fun _ _ => rfl).mp final.low
 
 end Kernel

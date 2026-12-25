@@ -141,8 +141,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
     generalize nodeReleases _ a0 node.evs = pair at hcm
     obtain ⟨rels, ends⟩ := pair
     have hk := (Bool.and_eq_true_iff.mp hcm).2
-    simp only [Bool.and_eq_true] at hk
-    have kind := hk.2
+    have kind := hk
     split at kind
     · rename_i g eargs d hl
       simp only [Bool.and_eq_true, beq_iff_eq] at kind

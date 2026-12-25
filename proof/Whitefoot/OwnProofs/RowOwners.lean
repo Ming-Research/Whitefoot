@@ -2056,7 +2056,7 @@ omit [DecidableEq Ty] in
 private theorem result_not_exit {e : Ev Ty} {y : String} (he : ResultEv e y) : ∀ sc, e ≠ .scopeExit sc := by
   intro sc h
   subst h
-  rcases he with ⟨f, args, ws, h⟩ | ⟨src, t, h⟩ | ⟨g, h⟩ | h | ⟨t, h⟩ <;> cases h
+  rcases he with ⟨f, args, ws, ds, h, _⟩ | ⟨src, t, h⟩ | ⟨g, h⟩ | h | ⟨t, h⟩ <;> cases h
 
 end
 

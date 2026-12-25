@@ -838,7 +838,8 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
     have h := H.typed
     simp only [evTyped] at h
     split at h
-    · simpa using h
+    · have h := (Bool.and_eq_true_iff.mp h).2
+      simpa using h
     · cases h
   subst noDest
   have held := H.held

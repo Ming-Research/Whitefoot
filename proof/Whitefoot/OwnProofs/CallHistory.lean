@@ -1907,6 +1907,7 @@ theorem Realized.SavedDests.length {cb : Body Ty} {ds : List Place} (h : Realize
   | bindings _ len => rw [List.length_map]; exact len
   | place d one => rw [one]; rfl
 
+omit [DecidableEq Ty] in
 /-- The destinations are at distinct roots. -/
 theorem Realized.SavedDests.distinct {cb : Body Ty} {ds : List Place} (h : Realized.SavedDests g cb ds) :
     ds.Pairwise fun p q => p.root ≠ q.root := by

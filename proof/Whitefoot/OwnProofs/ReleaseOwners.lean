@@ -823,7 +823,7 @@ private theorem host_dests (hr : R.Reached m) (hb : R.prog[fn]? = some b)
       intro act y eq
       obtain ⟨_, rfl⟩ := Root.binding.inj eq
       exact event_names names (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj)
-        (.call g eargs ws (some x) false) (by simp [he]) x (by simp [Ev.names])
+        (.call g eargs ws [x] false) (by simp [he]) x (by simp [Ev.names])
     · obtain ⟨pre, he⟩ := last_split hl
       exact update_dest hr hb hj ha entries ht he hd
   obtain ⟨e, g, ws, cb, eargs, lead, vs, hl, called, body, _, _, all⟩ := HostCalls.host_passes hc passed
@@ -2182,10 +2182,7 @@ private theorem route (hg : tailCallsTransfer R.prog = true)
       refine ⟨not_tail tails hl rfl, next resume h.2, callee_names names h.1.1.1 h.1.1.2, ?_⟩
       intro q hq
       rw [h.1.2] at hq
-      obtain ⟨x, hx, rfl⟩ : ∃ x, d = some x ∧ Place.binding f.act x = q := by
-        cases d with
-        | none => cases hq
-        | some x => exact ⟨x, rfl, (List.mem_singleton.mp hq).symm⟩
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hq
       have hw := hs (.call g actual ws d false) (by simp [he]) x (by simp [Ev.names, hx])
       intro act y eq
       exact (Root.binding.inj eq).2 ▸ hw

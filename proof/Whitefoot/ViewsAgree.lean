@@ -259,14 +259,12 @@ def functionsAll (ok : Nat → Body T → Fn T K → Bool) : Bool :=
     | some b, some f => ok k b f
     | _, _ => true
 
-/-- The parameters, distinct by name, and the result types are the same.
-Chapter 7's body records at most one result (`Body.result`), so a program with
-a function that declares several [FN-1] has no two views that agree and is
-outside what is proved. #1891 removes this limit. -/
+/-- The parameters, distinct by name, and the result types, in order [FN-1],
+are the same. -/
 def signaturesAgree : Bool :=
   functionsAll bodies prog vm fun _ b f =>
     decide (f.boundary.params.map (·.name)).Nodup && decide (b.params = f.boundary.bodyParams) &&
-      decide (f.boundary.results = b.result.toList)
+      decide (f.boundary.results = b.results)
 
 /-- Each body is numbered (`BodyView.numbered`), its entry is node 0's, each
 node's number is one of the body's, and the roots an atomic statement opens
@@ -289,14 +287,15 @@ def rowsAgree : Bool :=
 
 /-- Whether node `n` of chapter 9 is one an event of function `fn` makes: a
 call of the same function, begun as a start where the event starts it, with
-the same destination; a marked transfer to the enclosing function; or a
-return that gives a value where chapter 9's writes one. -/
+as many destinations; a marked transfer to the enclosing function; or a
+return of as many values as chapter 9's writes, or of at most one where that
+writes none. A failure exit returns one value [ERR-3]. -/
 def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
-  | .call f _ _ dest tail =>
+  | .call f _ _ ds tail =>
     match n with
-    | .call site dests => !tail && site.callee == vm.name f && !site.starts && dests == dest.toList.length
+    | .call site dests => !tail && site.callee == vm.name f && !site.starts && dests == ds.length
     | .tail site facts =>
-      tail && site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && dest.isNone
+      tail && site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && ds.isEmpty
     | _ => false
   | .update _ f _ _ =>
     match n with
@@ -311,10 +310,10 @@ def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
     | .tail site facts =>
       site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && k == site.args.length
     | _ => false
-  | .ret s _ =>
+  | .ret ss _ =>
     match n with
-    | .ret written => written.isEmpty || s.isSome
-    | .propagate .. => s.isSome
+    | .ret written => (written.isEmpty && decide (ss.length ≤ 1)) || ss.length == written.length
+    | .propagate .. => ss.length == 1
     | _ => false
   | _ => true
 

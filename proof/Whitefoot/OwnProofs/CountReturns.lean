@@ -169,15 +169,6 @@ theorem writes_into {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
       rw [List.count_append, none_]
     · cases ok
 
-/-- A relation of the first parts holds pairwise of the pairs. -/
-theorem pairwise_zip {α β : Type} {rel : α → α → Prop} : ∀ (xs : List α) (ys : List β), xs.Pairwise rel →
-    (xs.zip ys).Pairwise fun w z => rel w.1 z.1
-  | [], _, _ => by simp
-  | _ :: _, [], _ => by simp
-  | x :: xs, y :: ys, h => by
-    obtain ⟨first, later⟩ := List.pairwise_cons.mp h
-    exact List.pairwise_cons.mpr ⟨fun z hz => first z.1 (List.of_mem_zip hz).1, pairwise_zip xs ys later⟩
-
 /-- The handles of values written in order to as many places. -/
 theorem zip_handles : ∀ (ds : List Place) (r : List Owned), ds.length = r.length →
     (ds.zip (r.map Held.owned)).flatMap (·.2.handleList) = r.flatMap Owned.handles
@@ -255,7 +246,7 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
         rw [to]
         exact List.cons_ne_nil _ _
       have len := fits some_
-      rw [if_pos (by rw [to]; rfl), show f.dests.map
+      rw [ite_eq_left (by rw [to]; rfl), show f.dests.map
         ({ st with frames := f :: g :: rest, steps := st.steps + 1 } : Strand P).reached = f.dests from
           (List.map_congr_left fun q _ => Strand.reached_nil
             (st := { st with frames := f :: g :: rest, steps := st.steps + 1 }) T.row.hred q).trans (List.map_id _)] at wrote

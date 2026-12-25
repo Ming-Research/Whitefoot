@@ -372,7 +372,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
         rw [Ev.places, List.cons_append] at hp
         rcases List.mem_cons.mp hp with rfl | hm
         · exact (access hq).place
-        · apply call_ready (d := none) _ hw' hm
+        · apply call_ready (d := []) _ hw' hm
           split at h
           · simp at h
           · exact h

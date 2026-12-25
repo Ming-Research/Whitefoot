@@ -1070,6 +1070,7 @@ def PendingHeld (R : Realized C P Ty) (m : Machine P) (g : Frame P) (rest : List
         pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t d = true) ∧
   above.dests.Pairwise fun p q => p.root ≠ q.root
 
+omit [Code C P] in
 /-- Each place the frame above writes on its return is ready for one of its
 function's results. -/
 theorem PendingHeld.ready {R : Realized C P Ty} {m : Machine P} {g above : Frame P} {rest : List (Frame P)}

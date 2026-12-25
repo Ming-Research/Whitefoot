@@ -12,11 +12,11 @@ Each step of the group of releases finds what it needs in what a run keeps:
 - a release finds a value at its place, a binding's by the order the strand
   owes its releases in (`StrandCount.Ready`), a state's since the state is
   there and owed its release once (`StrandCount.Count.released`);
-- a return leaves nothing to release in its activation (`rowReleases`). A
-  result that no destination receives owns nothing where a call dropped it
-  (`unreceived`), and is released by the walk its strand was started with
+- a return leaves nothing to release in its activation (`rowReleases`).
+  Results that no destination receives own nothing where a call dropped them
+  (`unreceived`), and one is released by the walk its strand was started with
   where a start did (`StrandJoins.Walked`);
-- a return's result can be written where its caller waits for it
+- a return's results can be written where its caller waits for them
   (`ReturnWrites.result_ready`);
 - a creation, a share and a join write a whole binding of a frame, whose
   activation exists (`frameActivationsExist`).
@@ -68,6 +68,49 @@ theorem whole_written {y : String} {v : Held} (there : a ∈ M.store.acts) :
     ∃ M', lifecycleWrite M s hs (Place.binding a y) v = .ok M' :=
   written (t := M.store.setRoot (.binding a y) (some v))
     (by simp [Access.defined, Store.placeExists, Store.rootExists, Place.binding, Access.admitted, there]) rfl
+
+/-- Values that can each be written at a place, the places at distinct roots,
+can be written one after the other. -/
+theorem pairs_written : ∀ (ps : List (Place × Held)) {N : Machine P},
+    ps.Pairwise (fun p q => p.1.root ≠ q.1.root) →
+    (∀ p ∈ ps, ({ kind := .write, place := p.1 } : Access).defined N.store hs = true ∧
+      ∃ u, N.store.put p.1 (some p.2) = some u) → ∃ N', writePairs N s hs ps = .ok N'
+  | [], _, _, _ => ⟨_, rfl⟩
+  | (q, v) :: ps, N, distinct, ready => by
+    obtain ⟨first, later⟩ := List.pairwise_cons.mp distinct
+    obtain ⟨defined, u, put⟩ := ready _ List.mem_cons_self
+    obtain ⟨N₁, one, store⟩ : ∃ N₁, lifecycleWrite N s hs q v = .ok N₁ ∧ N₁.store = u :=
+      ⟨({ N with store := u } : Machine P).emit s (EvKind.ofWrite { kind := .write, place := q } q v), by
+        simp only [lifecycleWrite, defined, put], Machine.emit_store _ _ _⟩
+    simp only [writePairs, one]
+    refine pairs_written ps later fun p hp => ?_
+    obtain ⟨old, w, puts⟩ := ready p (List.mem_cons_of_mem _ hp)
+    have away := first p hp
+    obtain ⟨⟨r, path⟩, x⟩ := p
+    obtain ⟨h, set, _⟩ := FrameStep.put_root put
+    rw [store, set]
+    have same : (N.store.setRoot q.root h).root? r = N.store.root? r :=
+      Store.root?_setRoot_other _ _ (Ne.symm away)
+    have get : ∀ l, (N.store.setRoot q.root h).get? ⟨r, l⟩ = N.store.get? ⟨r, l⟩ := fun l =>
+      FrameStep.get?_of_root (q := ⟨r, l⟩) same
+    constructor
+    · simp only [Access.defined, Store.placeExists, Store.holds, FrameStep.rootExists_setRoot, get] at old ⊢
+      exact old
+    · cases path with
+      | nil => exact ⟨_, rfl⟩
+      | cons i l =>
+        cases root : N.store.root? r with
+        | none => simp [Store.put, root] at puts
+        | some y =>
+          cases y with
+          | owned y =>
+            cases x with
+            | owned x =>
+              simp only [Store.put, root] at puts
+              obtain ⟨y', at_, _⟩ := Option.map_eq_some_iff.mp puts
+              exact ⟨_, by simp only [Store.put, same, root, at_, Option.map_some]⟩
+            | _ => simp [Store.put, root] at puts
+          | _ => simp [Store.put, root] at puts
 
 /-- An activation that owns nothing passes a return's check. -/
 theorem held_idle {u : Store} {copies : List Place} (unique : Unique u) (clean : Clean u a) :
@@ -151,13 +194,13 @@ theorem last_return_stops (named : x.id ≠ [])
         cases step
 
 /-- A return to a caller is stuck only for a context not joined or for the
-number of its results, where its activation owns nothing, a result with no
-destination owns nothing, and a destination takes its result. -/
+number of its results, where its activation owns nothing, results with no
+destination own nothing, and the destinations take their results. -/
 theorem call_return_stops (idle : (M.store.held f.act (x.redirect.map (·.2))).any Held.releaseWork = false)
-    (one : r = [] ∨ ∃ v, r = [v]) (dests : f.dests = [] ∨ ∃ q, f.dests = [q])
     (unreceived : f.dests = [] → r.any Owned.releaseWork = false) (reached : ∀ p, x.reached p = p)
-    (ready : ∀ q v, f.dests = [q] → r = [v] → ∃ M',
-      lifecycleWrite ((M.emit x.id (activationEnd M f.act)).dropActivation f.act) x.id x.writes q (.owned v) = .ok M')
+    (ready : f.dests ≠ [] → r.length = f.dests.length → ∃ M',
+      writePairs ((M.emit x.id (activationEnd M f.act)).dropActivation f.act) x.id x.writes
+        (f.dests.zip (r.map Held.owned)) = .ok M')
     (step : applyControl env M x f (g :: rest) (.ret r) accs eff = .stop (.stuck why)) :
     why = whyReturnUnjoined ∨ why = whyResults := by
   cases kids : f.children with
@@ -166,26 +209,22 @@ theorem call_return_stops (idle : (M.store.held f.act (x.redirect.map (·.2))).a
     cases step
     exact .inl rfl
   | nil =>
-    rcases dests with none_ | ⟨q, saved⟩
+    by_cases none_ : f.dests = []
     · simp only [applyControl, kids, none_, idle, unreceived none_, List.isEmpty_nil, List.isEmpty_cons,
         Bool.and_false, Bool.not_true, Bool.not_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, writePairs] at step
       cases step
-    · simp only [applyControl, kids, saved, idle, List.isEmpty_nil, List.isEmpty_cons, Bool.and_false, Bool.not_true,
+    · have saved : f.dests.isEmpty = false := Bool.eq_false_iff.mpr fun h => none_ (List.isEmpty_iff.mp h)
+      simp only [applyControl, kids, saved, idle, List.isEmpty_nil, List.isEmpty_cons, Bool.and_false, Bool.not_true,
         Bool.not_false, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte] at step
       split at step
       · cases step
         exact .inr rfl
       · rename_i fits
-        rcases one with rfl | ⟨v, rfl⟩
-        · exact (fits rfl).elim
-        · obtain ⟨M', wrote⟩ := ready q v saved rfl
-          have pairs : (([q] : List Place).map x.reached).zip (([v] : List Owned).map Held.owned) =
-              [(q, .owned v)] := by
-            show [(x.reached q, Held.owned v)] = _
-            rw [reached]
-          rw [pairs] at step
-          simp only [writePairs, wrote] at step
-          cases step
+        obtain ⟨M', wrote⟩ := ready none_ (by simpa using fits)
+        have same : f.dests.map x.reached = f.dests :=
+          (List.map_congr_left fun q _ => reached q).trans (List.map_id _)
+        rw [same, wrote] at step
+        cases step
 
 /-- A scope exit whose releases are of bindings is not stuck. -/
 theorem scope_runs {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {n : P}
@@ -302,12 +341,12 @@ theorem share_dest {o : ObjId} {dest : Place} {n : P}
     exact ⟨_, hk.1.1⟩
   · cases hk
 
-/-- A function that returns a value declares a result, whose type the value
-fits. -/
-theorem declares {v : Owned} (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
-    (received : resultsReceived R.tc R.prog = true) (res : R.result m st f = .ok store evs (.ret [v])) :
-    ∃ fn j b t, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.result = some t ∧
-      fitsTy R.tc t v = true := by
+/-- A function that returns values declares as many results, whose types the
+values fit. -/
+theorem declares {r : List Owned} (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+    (received : resultsReceived R.tc R.prog = true) (res : R.result m st f = .ok store evs (.ret r)) (some_ : r ≠ []) :
+    ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.results ≠ [] ∧
+      r.length = b.results.length ∧ ∀ x ∈ r.zip b.results, fitsTy R.tc x.2 x.1 = true := by
   obtain ⟨fn, j, b, node, a, J⟩ := CountRows.judged reach running res
   have control := J.control
   unfold controlMatches at control
@@ -315,27 +354,33 @@ theorem declares {v : Owned} (reach : R.Reached m) (running : RunningFrame R.cod
   obtain ⟨rels, ends⟩ := pair
   have hk := (Bool.and_eq_true_iff.mp control).2
   split at hk
-  · rename_i src _ last
-    cases src with
-    | none => cases hk
-    | some z =>
-      unfold resultsReceived at received
-      have here := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp received b
-        (List.mem_of_getElem? J.body)) node (List.mem_of_getElem? J.atNode)) _ (List.mem_of_getLast? last)
-      have declared : b.result.isSome = true := here
-      obtain ⟨t, result⟩ := Option.isSome_iff_exists.mp declared
-      exact ⟨fn, j, b, t, J.point, J.body, result,
-        CountRows.return_fits reach running res (by rw [J.point]; rfl) J.body result⟩
+  · rename_i ss _ last
+    have sources : ss ≠ [] := by
+      rintro rfl
+      exact some_ (List.length_eq_zero_iff.mp (beq_iff_eq.mp hk))
+    unfold resultsReceived at received
+    have here := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp received b
+      (List.mem_of_getElem? J.body)) node (List.mem_of_getElem? J.atNode)) _ (List.mem_of_getLast? last)
+    have here : (ss.isEmpty || !b.results.isEmpty) = true := here
+    have declared : b.results ≠ [] := by
+      intro none_
+      rw [none_] at here
+      exact sources (List.isEmpty_iff.mp (by simpa using here))
+    have point : (R.nodeOf f.point).map Prod.fst = some fn := by rw [J.point]; rfl
+    exact ⟨fn, j, b, J.point, J.body, declared,
+      (CountRows.return_length reach running res point J.body).resolve_right fun no => declared no.1,
+      CountRows.return_fits reach running res point J.body⟩
   · cases hk
 
-/-- A result a call has no destination for owns nothing: the callee's
-signature declares none or one of a primitive type. -/
+/-- Results a call has no destination for own nothing: the callee's signature
+declares none or ones of primitive types. -/
 theorem unreceived {r : List Owned} (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: g :: fs) (received : resultsReceived R.tc R.prog = true) (none_ : f.dests = [])
     (res : R.result m st f = .ok store evs (.ret r)) : r.any Owned.releaseWork = false := by
-  rcases CountRows.return_length reach running res with rfl | ⟨v, rfl⟩
-  · rfl
-  obtain ⟨fn, j, b, t, point, body, result, fits⟩ := declares reach running received res
+  by_cases empty : r = []
+  · rw [empty]
+    rfl
+  obtain ⟨fn, j, b, point, body, _, length, fits⟩ := declares reach running received res empty
   obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, before, runs, _, called, same, _⟩ :=
     reach.returnSite running.2.1 running.2.2.1 stack
   obtain ⟨fi, k, bi, nodei, ai, J⟩ := CountRows.judged before runs called
@@ -345,46 +390,59 @@ theorem unreceived {r : List Owned} (reach : R.Reached m) (running : RunningFram
   obtain ⟨rels, ends⟩ := pair
   have hk := (Bool.and_eq_true_iff.mp control).2
   split at hk
-  · rename_i i _ _ d last
+  · rename_i i _ _ ds last
     simp only [Bool.and_eq_true] at hk
     have dest := beq_iff_eq.mp hk.1.2
     rw [none_] at dest
-    cases d with
-    | some name => cases dest
-    | none =>
-      rw [beq_iff_eq.mp hk.1.1.1, point] at same
-      obtain rfl : i = fn := Option.some.inj same
-      unfold resultsReceived at received
-      have here := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp received bi
-        (List.mem_of_getElem? J.body)) nodei (List.mem_of_getElem? J.atNode)) _ (List.mem_of_getLast? last)
-      have prim : ((R.prog[i]?).bind Body.result).all R.tc.primitive = true := here
-      rw [body, Option.bind_some, result, Option.all_some] at prim
-      show (v.releaseWork || false) = false
-      rw [RowOwners.primitive_quiet (CountRows.cells_lawful reach) prim fits]
-      rfl
+    obtain rfl : ds = [] := List.map_eq_nil_iff.mp dest.symm
+    rw [beq_iff_eq.mp hk.1.1.1, point] at same
+    obtain rfl : i = fn := Option.some.inj same
+    unfold resultsReceived at received
+    have here := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp received bi
+      (List.mem_of_getElem? J.body)) nodei (List.mem_of_getElem? J.atNode)) _ (List.mem_of_getLast? last)
+    have prim : (R.prog[i]?).all (fun cb => cb.results.all R.tc.primitive) = true := here
+    rw [body, Option.all_some] at prim
+    refine List.any_eq_false.mpr fun v hv => ?_
+    obtain ⟨n, hn⟩ := List.getElem?_of_mem hv
+    have lt : n < b.results.length := by
+      rw [← length]
+      exact (List.getElem?_eq_some_iff.mp hn).1
+    have at_ : b.results[n]? = some b.results[n] := List.getElem?_eq_getElem lt
+    rw [RowOwners.primitive_quiet (CountRows.cells_lawful reach)
+      (List.all_eq_true.mp prim _ (List.mem_of_getElem? at_))
+      (fits (v, b.results[n]) (List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr ⟨hn, at_⟩)))]
+    exact Bool.false_ne_true
   · simp only [Bool.and_eq_true] at hk
     have dest := hk.2
     rw [none_] at dest
     cases dest
   · cases hk
 
-/-- A return that saved a destination can write its result there. -/
-theorem result_written {v : Owned} {q : Place} (reach : R.Reached m) (run : R.AgreedRun m)
+/-- A return that saved destinations can write its results there. -/
+theorem results_written {r : List Owned} (reach : R.Reached m) (run : R.AgreedRun m)
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: g :: fs)
     (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) (headers : HeadersMatchTheirStatements R)
-    (res : R.result m st f = .ok store evs (.ret [v])) (saved : f.dests = [q]) :
-    ({ kind := .write, place := q } : Access).defined (store.dropActivation f.act) st.writes = true ∧
-      ∃ t, (store.dropActivation f.act).put q (some (.owned v)) = some t := by
-  obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := OpenStates.running_agrees run running stack
+    (res : R.result m st f = .ok store evs (.ret r)) :
+    (f.dests.zip (r.map Held.owned)).Pairwise (fun p q => p.1.root ≠ q.1.root) ∧
+      ∀ p ∈ f.dests.zip (r.map Held.owned),
+        ({ kind := .write, place := p.1 } : Access).defined (store.dropActivation f.act) st.writes = true ∧
+          ∃ t, (store.dropActivation f.act).put p.1 (some p.2) = some t := by
+  obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, waiting⟩ := OpenStates.running_agrees run running stack
   obtain ⟨node, input, output, atNode, ordinary, state', out⟩ :=
     ExitOthers.row_node reach running res (fun _ e => by cases e) point body
   rw [state] at state'
   obtain rfl := Option.some.inj state'
   let d : RowContext C P Ty :=
-    { R, m, strand := s, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret [v]
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret r
       reached := reach, running, point, body, atNode, ordinary, state, out, result := res, agrees
       shared := Realized.shares_of_running run.share running point body state, history := run }
-  exact ReturnWrites.result_ready (d := d) readOnly headers stack rfl saved
+  refine ⟨pairwise_zip _ _ (ReturnWrites.dests_distinct (d := d) waiting), fun p hp => ?_⟩
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem hp
+  obtain ⟨hd, hv⟩ := List.getElem?_zip_eq_some.mp hi
+  rw [List.getElem?_map] at hv
+  obtain ⟨v, hv, eq⟩ := Option.map_eq_some_iff.mp hv
+  rw [← eq]
+  exact ReturnWrites.result_ready (d := d) readOnly headers stack rfl hd hv
 
 /-- What a row's control needs of the machine and of the program. -/
 structure Setting (R : Realized C P Ty) (m : Machine P) (st : Strand P) : Prop where
@@ -445,7 +503,6 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
         false := by
       rw [made]
       exact held_idle unique clean
-    have one := CountRows.return_length S.reach running res
     have only : why = whyReturnUnjoined ∨ why = whyResults := by
       cases callers with
       | nil =>
@@ -464,23 +521,22 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
         · refine last_return_stops (by rw [id]; exact root) idle there
             ((ExitHistory.frame_ids S.reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans
               id.symm) (fun to work => ?_) step
-          rcases one with rfl | ⟨v, rfl⟩
-          · cases work
-          obtain ⟨fn, j, b, t, point, body, result, _⟩ := declares S.reach running S.received res
-          have walked := S.joins.walked st mem S.going root (by rw [def_] at to; exact to) fn b t
-            (by rw [stack]; exact Strands.lastFn_single point) body result
+          obtain ⟨fn, j, b, point, body, declared, _⟩ := declares S.reach running S.received res fun none_ => by
+            rw [none_] at work
+            cases work
+          have walked := S.joins.walked st mem S.going root (by rw [def_] at to; exact to) fn b
+            (by rw [stack]; exact Strands.lastFn_single point) body declared
           rw [def_]
           exact walked
       | cons g fs =>
-        refine call_return_stops idle one (S.reach.savedDests running.2.1 running.2.2.1 stack)
-          (fun none_ => unreceived S.reach running stack S.received none_ res) reached (fun q v saved eq => ?_) step
-        subst eq
-        obtain ⟨defined, t, put⟩ := result_written S.reach S.run running stack S.readOnly S.headers res saved
+        refine call_return_stops idle
+          (fun none_ => unreceived S.reach running stack S.received none_ res) reached (fun _ _ => ?_) step
+        obtain ⟨distinct, ready⟩ := results_written S.reach S.run running stack S.readOnly S.headers res
         have dropped : (((m.afterRow st.id store evs).emit x.id
             (activationEnd (m.afterRow st.id store evs) f.act)).dropActivation f.act).store =
             store.dropActivation f.act := by
           rw [Machine.dropActivation_store, Machine.emit_store, made]
-        exact written (by rw [dropped, writes]; exact defined) (by rw [dropped]; exact put)
+        exact pairs_written _ distinct (by rw [dropped, writes]; exact ready)
     rcases only with rfl | rfl
     · exact Stops.other (o := .contexts) owned (by decide +kernel) (by decide)
     · exact absurd owned (by decide +kernel)

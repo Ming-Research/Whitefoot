@@ -81,9 +81,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-- Where no binding receives the strand's result, the strand is no member of
 an overlap site and keeps the walk that releases one, if the function it began
-with declares one. -/
+with declares one. A started function declares at most one. -/
 def Walked (R : Realized C P Ty) (y : Strand P) : Prop :=
-  y.resultTo = none → ∀ fn b t, lastFn R.nodeOf y.frames = some fn → R.prog[fn]? = some b → b.results = [t] →
+  y.resultTo = none → ∀ fn b, lastFn R.nodeOf y.frames = some fn → R.prog[fn]? = some b → b.results ≠ [] →
     y.member = false ∧ ∃ w, y.resultRelease = some w
 
 /-- What a run keeps of the strands that are still to join. -/
@@ -269,9 +269,9 @@ theorem Joins.keep {xs : List (Strand P)} {st st' : Strand P} (h : Joins R xs)
     (fun _ w hw => by
       rw [to, last]
       exact h.walk st mem was w (by rw [← release]; exact hw))
-    (fun _ hS => by cases hS) (fun _ ne none_ fn b t began body declared => by
+    (fun _ hS => by cases hS) (fun _ ne none_ fn b began body declared => by
       rw [release, member]
-      exact h.walked st mem was (by rw [← id]; exact ne) (by rw [← to]; exact none_) fn b t
+      exact h.walked st mem was (by rw [← id]; exact ne) (by rw [← to]; exact none_) fn b
         (last.symm.trans began) body declared)
     (fun _ _ began => last.symm.trans began)
   rwa [List.append_nil] at all
@@ -623,14 +623,15 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
               exact before
             · intro S hS
               rw [List.mem_singleton.mp hS]
-              intro to fn₀ b₀ t₀ began body declared
+              intro to fn₀ b₀ began body declared
               have to : dest = none := to
               have agrees : walk = startResultWalk R.tc R.prog[f']? dest.isSome := agrees
               obtain rfl : f' = fn₀ := Option.some.inj ((lastFn_single hentry).symm.trans began)
               rw [to, body] at agrees
-              exact ⟨rfl, releaseWalk R.tc t₀, agrees.trans (by simp [startResultWalk, declared])⟩
-            · intro _ ne to fn₀ b₀ t₀ began
-              refine old.walked st mem hcomp ne to fn₀ b₀ t₀ (Eq.trans ?_ began)
+              obtain ⟨t, ts, eq⟩ := List.exists_cons_of_ne_nil declared
+              exact ⟨rfl, releaseWalk R.tc t, agrees.trans (by simp [startResultWalk, eq])⟩
+            · intro _ ne to fn₀ b₀ began
+              refine old.walked st mem hcomp ne to fn₀ b₀ (Eq.trans ?_ began)
               rw [hfr]
               exact (lastFn_head (fst_eq hn rf.point)).symm
             · intro fn₀ _ began
@@ -716,7 +717,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
           rw [← last] at before
           exact before)
         (fun _ hS => by cases hS)
-        (fun _ ne to fn₀ b₀ t₀ began => old.walked st mem hcomp ne to fn₀ b₀ t₀ (last.symm.trans began))
+        (fun _ ne to fn₀ b₀ began => old.walked st mem hcomp ne to fn₀ b₀ (last.symm.trans began))
         (fun _ _ began => last.symm.trans began)
       rwa [List.append_nil] at next_
     · rcases atomic_full hend hs hcomp hexh hp hmode hfr hss with ⟨seen', h2⟩ | h2

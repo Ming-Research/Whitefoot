@@ -450,7 +450,9 @@ theorem dest_own (reach : R.Reached m) (running : RunningFrame R.code R.env m s 
     exact ⟨x, place⟩
   | endExecution name args status dest =>
     obtain ⟨_, _, _, d, _, _, eq⟩ := controlMatches_end whole
-    obtain ⟨x, _, same⟩ := List.mem_map.mp (eq ▸ hq : q ∈ _)
+    have hq : q ∈ dest.toList := hq
+    rw [eq] at hq
+    obtain ⟨x, _, same⟩ := List.mem_map.mp hq
     exact ⟨x, same.symm⟩
   | create k w v dest n =>
     obtain rfl := List.mem_singleton.mp hq
@@ -668,7 +670,7 @@ theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : L
       rw [types]
       exact state_type reach S.hmem holds low here (younger := f :: younger)
         (by rw [stack, split]; rfl) opened ho
-    rw [if_pos (by rw [hd]; rfl), show f.dests.map
+    rw [ite_eq_left (by rw [hd]; rfl), show f.dests.map
       ({ st with frames := f :: g :: rest, steps := st.steps + 1 } : Strand P).reached = f.dests from
         (List.map_congr_left fun q _ => Strand.reached_nil
           (st := { st with frames := f :: g :: rest, steps := st.steps + 1 }) S.hred q).trans (List.map_id _)] at wrote
@@ -685,7 +687,7 @@ theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : L
       have same : (u.dropActivation f.act).root? x.1.root = u.root? x.1.root := by
         have typed := (Bool.and_eq_true_iff.mp position).1
         refine RootKept.dropActivation_same _ _ fun y eq => ?_
-        rcases typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) typed with
+        rcases StrandLocal.typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) typed with
           ⟨z, hz, n, root⟩ | ⟨c, root⟩ | ⟨o', root⟩
         · rw [root] at eq
           exact lower_act reach S.hmem stack hz (Root.binding.inj eq).1
@@ -696,7 +698,7 @@ theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : L
       rw [dropped]
       exact (CallFill.position_root (tc := R.tc) (rt := R.rootTy (g :: rest) u) (t := t') same).2.trans position
     · rw [dropped]
-      exact fit_same ended (by simpa only [List.flatMap_cons, List.append_assoc] using prior)
+      exact fit_same ended (by simpa only [List.flatMap_cons, List.append_assoc, List.nil_append] using prior)
 
 /-- A row and its control keep the fit of the states strands hold, if a host
 call does. -/

@@ -622,6 +622,15 @@ theorem lifecycleWrite_strands {m m' : Machine P} {s : StrandId} {holding : List
     exact Machine.emit_strands _ _ _
   · cases h
 
+/-- What holds of any two of the places holds of any two of the writes there. -/
+theorem pairwise_zip {α β : Type} {rel : α → α → Prop} : ∀ (xs : List α) (ys : List β), xs.Pairwise rel →
+    (xs.zip ys).Pairwise fun w z => rel w.1 z.1
+  | [], _, _ => by simp
+  | _ :: _, [], _ => by simp
+  | x :: xs, y :: ys, h => by
+    obtain ⟨first, later⟩ := List.pairwise_cons.mp h
+    exact List.pairwise_cons.mpr ⟨fun z hz => first z.1 (List.of_mem_zip hz).1, pairwise_zip xs ys later⟩
+
 /-- Writing a return's results to their destinations changes no strand. -/
 theorem writePairs_strands {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)} :
     ∀ {m m' : Machine P}, writePairs m s holding pairs = .ok m' → m'.strands = m.strands := by

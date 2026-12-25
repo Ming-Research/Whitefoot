@@ -318,7 +318,7 @@ theorem temporary (k : Nat) (e : Ev Ty) (ok : (evStep c a e).2 = [])
     · contradiction
     split at ok
     · simp at ok
-    · exact from_args ok hm
+    · exact from_args (d := []) ok hm
   case assign p src =>
     have hs : (useLeaves c a src.leaves).2 = [] := by
       simp only [evStep] at ok
