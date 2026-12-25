@@ -75,9 +75,17 @@ def written (st : State σ) (v : SValuation) : WriteKind → Option Held
   | .value x => contentIn (evalAll σ v st) (st.canon x)
   | _ => none
 
-theorem written_gives (st : State σ) (v : SValuation) (w : WriteKind) :
+/-- Whether the value a write names exists. -/
+def writtenHeld (st : State σ) (v : SValuation) : WriteKind → Bool
+  | .value x => (written st v (.value x)).isSome
+  | _ => true
+
+theorem written_gives {st : State σ} {v : SValuation} {w : WriteKind} (h : writtenHeld st v w = true) :
     WriteGives st (evalAll σ v st) (written st v w) w := by
-  cases w <;> simp [WriteGives, written]
+  cases w with
+  | value x => exact ⟨rfl, h⟩
+  | effect => exact True.intro
+  | consumed => rfl
 
 theorem historyKept_same {st : State σ} {a a' : ArrivalAt σ} (h : a'.history = a.history) :
     historyKept st a a' = true := by
@@ -112,7 +120,8 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
   | .write root place w ver =>
     (placeUnder σ st v root place).bind fun p =>
       (a.store.put p (written st v w)).bind fun s =>
-        if formalValid st a root && attributedWrite st a root p true && placeApart st a root p &&
+        if writtenHeld st v w && formalValid st a root && attributedWrite st a root p true &&
+          placeApart st a root p &&
           storeTyped σ (st.perform (.write root place w ver))
             (changed history a (.write root place w ver) p (written st v w) s) &&
           historyAfter st a (changed history a (.write root place w ver) p (written st v w) s) p
@@ -123,7 +132,8 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     | [t] =>
       (throughPlace σ st v a.store ref t place).bind fun p =>
         (a.store.put p (written st v w)).bind fun s =>
-          if referenceValid st a v ref && attributedWrite st a t.root p true && placeApart st a t.root p &&
+          if writtenHeld st v w && referenceValid st a v ref && attributedWrite st a t.root p true &&
+            placeApart st a t.root p &&
             storeTyped σ (st.perform (.through ref place w ver))
             (changed history a (.through ref place w ver) p (written st v w) s) &&
             historyAfter st a (changed history a (.through ref place w ver) p (written st v w) s) p
@@ -215,8 +225,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
     · rename_i c
       cases h
       simp only [Bool.and_eq_true] at c
-      obtain ⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩ := c
-      exact ⟨p, written st v w, c1, hp, written_gives st v w, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3, c4, c5⟩
+      obtain ⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩ := c
+      exact ⟨p, written st v w, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3, c4, c5⟩
     · cases h
   | through ref place w ver =>
     simp only [takeAct] at h
@@ -228,12 +238,12 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       · rename_i c
         cases h
         simp only [Bool.and_eq_true] at c
-        obtain ⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩ := c
+        obtain ⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩ := c
         have hm : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
           rw [ht]
           exact List.mem_singleton.mpr rfl
         obtain ⟨hm, sel⟩ := List.mem_filter.mp hm
-        exact ⟨t, p, written st v w, hm, sel, ht, c1, hp, written_gives st v w, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3,
+        exact ⟨t, p, written st v w, hm, sel, ht, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3,
           c4, c5⟩
       · cases h
     · cases h

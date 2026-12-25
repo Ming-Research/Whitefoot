@@ -178,7 +178,7 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
     let src := readSource tree
     let code : SourceCode := { source := src, params := prm }
     let sym : SrcCode σ := Kernel.srcCode prm (tracedParams tree) src
-    let derives : State σ → Obligation → Bool := IntervalTheory.derives σ
+    let derives : State σ → Obligation → Bool := ObligationProblem.derives
     let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
     let ks : List FactsCarry := match machines code with
       | [] => []
@@ -213,7 +213,8 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
           | _ => some (after events)
         let some atEnd := ended | .error "the callee's last row does not complete"
         let (owed, trace, ends) : List RowEvent × History × List Root := match c with
-          | .scopeExit gone rel _ =>
+          | .scopeExit names rel _ =>
+            let gone := names.map (Root.binding f.act)
             let left := (stateAt sym derives (SPt.of f'.point)).elim gone (endedIn · f'.act gone)
             let owed := owedConsumes reach left rel
             (owed, (after (events ++ owed)).trace, gone)

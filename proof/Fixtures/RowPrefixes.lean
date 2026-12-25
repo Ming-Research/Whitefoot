@@ -288,7 +288,7 @@ theorem lacking_refused : ¬ KeepsComplete (holding 5) {} := by
 /-- A row that writes `ret`, leaves the releases of `b` and `c` and ends the
 scope of `c`. -/
 def leaving : Row SourcePt := .write (place "ret") (.owned .unit)
-  (.finish (.scopeExit [(place "c").root] [(place "b", fun _ => []), (place "c", fun _ => [])] { fn := "f", pos := [] }))
+  (.finish (.scopeExit ["c"] [(place "b", fun _ => []), (place "c", fun _ => [])] { fn := "f", pos := [] }))
 
 def began : Store := { acts := [([], 0)] }
 
@@ -311,7 +311,8 @@ theorem leaving_writes_only {acc : List RowEvent} {p : Place} (h : RowWrites {} 
 -- Where the next state has `c` no more, its release is not among those owed:
 -- the end of its scope says it.
 #guard (match execRow {} leaving began [] with
-  | .ok _ _ (.scopeExit gone rel _) => (RowEvent.accesses (owedConsumes {} gone rel)).map (·.place) == [place "b"]
+  | .ok _ _ (.scopeExit names rel _) =>
+    (RowEvent.accesses (owedConsumes {} (names.map (Root.binding ([], 0))) rel)).map (·.place) == [place "b"]
   | _ => false)
 
 end RowPrefixes

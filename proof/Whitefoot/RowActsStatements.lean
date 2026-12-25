@@ -459,7 +459,8 @@ structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Mac
       ∀ strand store events c, m.strand? s = some strand →
         execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
         match c with
-        | .scopeExit gone rel _ =>
+        | .scopeExit names rel _ =>
+          let gone := names.map (Root.binding f.act)
           R.EdgeTaken src m prior s f g m1 st1 (R.leftTrace src m s g strand.reach store events gone rel) gone
         | _ => R.EdgeTaken src m prior s f g m1 st1 m1.trace []
   enters : R.Described src env (m :: prior) → ∀ s f st callers o header seen next, m.strand? s = some st →

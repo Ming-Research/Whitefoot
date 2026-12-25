@@ -876,7 +876,8 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
   case scopeExit ends rel next =>
     split at ok
     · rename_i allowed
-      have g : R a (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]) := by
+      have g : R a (if (ends.map (Root.binding f.act)).isEmpty then m
+        else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]) := by
         split
         · exact h
         · exact w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])

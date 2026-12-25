@@ -623,7 +623,8 @@ def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine S
   ((∀ n earlier, (n :: earlier) <:+ prior → ∀ g, g.act = f.act → ¬ Ready n s g) ∧ t = m.trace ∧ ends = []) ∨
   ∃ n earlier g strand store events c, CallRow R src prior s f.act n earlier g strand store events c ∧
     match c with
-    | .scopeExit gone rel _ => t = R.leftTrace src n s f strand.reach store events gone rel ∧ ends = gone
+    | .scopeExit names rel _ => ends = names.map (Root.binding f.act) ∧
+        t = R.leftTrace src n s f strand.reach store events ends rel
     | _ => ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.act ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
           between.length < later.length → ¬ RunsIn x s f.act) ∧ t = n'.trace

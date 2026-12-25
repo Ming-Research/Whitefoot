@@ -60,6 +60,7 @@ cpu xeon-6975p Intel(R) Xeon(R) 6975P-C
 # and the rule below is applied to the stages' seconds normalized to REFERENCE.
 scale proof-build-cached 30 100
 scale proof-build 30 100
+scale proof-build-part 30 100
 
 label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeon-6975p  macos  windows
 
@@ -322,6 +323,12 @@ compiler/build                  130        130        100        130         130
 # 105.62 and 96.67 s), and item 1610 recomputed the classes with 20 readings on
 # 2026-12-20. The cells of seconds are replaced by the scaled cells above.
 #
+# `proof-build-part` is one machine's part of a build that proof.yml divides
+# (item 2038), a scaled row that starts with the cells of `proof-build-cached`:
+# its estimate is made in the same way from the same module times
+# (research/investigations/test-economy/lean-split-build.md). It keeps the
+# cells until a class has 20 of its runs.
+#
 # The theorems row was set once by the rule above from the runs of item 489's
 # temporary workflow, whose logs name no CPU model, so every Linux class has
 # that value: the stage took 0.7 s at the slowest. The runs row is recomputed
@@ -336,6 +343,7 @@ compiler/build                  130        130        100        130         130
 proof-coverage                  10         10         10         10          10          -      -
 proof-build                     245        170        145        245         170         -      -
 proof-build-cached              245        170        145        245         170         -      -
+proof-build-part                245        170        145        245         170         -      -
 proof-build-unestimated         235        205        270        235         290         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -

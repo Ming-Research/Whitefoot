@@ -295,16 +295,17 @@ theorem transfer_inputs {derives : State σ → Obligation → Bool} {lookup : S
     {i : Into σ SPt} {st : State σ} (h : transfer σ derives lookup i = some st) :
     ∀ d ∈ i.deps, ∃ s, lookup d = some s := by
   intro d hd
+  obtain ⟨_, h, _⟩ := Option.map_eq_some_iff.1 h
   cases i with
   | entry sig => simp [Into.deps] at hd
   | step p acts =>
     simp only [Into.deps, List.mem_singleton] at hd
     subst hd
-    simp only [transfer, Option.map_eq_some_iff] at h
+    simp only [transferRule, Option.map_eq_some_iff] at h
     obtain ⟨s, hs, _⟩ := h
     exact ⟨s, hs⟩
   | join j f ins =>
-    simp only [transfer] at h
+    simp only [transferRule] at h
     split at h
     · rename_i fs sts hf hs
       rcases List.mem_cons.1 hd with rfl | hd
@@ -317,19 +318,19 @@ theorem transfer_inputs {derives : State σ → Obligation → Bool} {lookup : S
   | header p acts info =>
     simp only [Into.deps, List.mem_singleton] at hd
     subst hd
-    simp only [transfer, Option.map_eq_some_iff] at h
+    simp only [transferRule, Option.map_eq_some_iff] at h
     obtain ⟨s, hs, _⟩ := h
     exact ⟨s, hs⟩
   | continuation p before info after =>
     simp only [Into.deps, List.mem_singleton] at hd
     subst hd
-    simp only [transfer, Option.map_eq_some_iff] at h
+    simp only [transferRule, Option.map_eq_some_iff] at h
     obtain ⟨s, hs, _⟩ := h
     exact ⟨s, hs⟩
   | invariant p acts inv site =>
     simp only [Into.deps, List.mem_singleton] at hd
     subst hd
-    simp only [transfer, Option.map_eq_some_iff] at h
+    simp only [transferRule, Option.map_eq_some_iff] at h
     obtain ⟨s, hs, _⟩ := h
     exact ⟨s, hs⟩
 
