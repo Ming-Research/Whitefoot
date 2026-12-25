@@ -22,7 +22,8 @@ The row stops at `i` and has not touched `q`. Its acts are taken where `q` is
 valid and are not where `q` has ended. Chapter 7 refuses the program [REF-2]
 from the read of `q` that its body names. No access the row makes or attempts
 shows that read, so a comparison of accesses alone does not find a body that
-leaves it out (#1998).
+leaves it out (#1998). The endpoints of a run after a base that stops, and the
+second place of an exchange whose first stops, are read by the acts alike.
 -/
 
 namespace UnreachedReads
@@ -35,12 +36,13 @@ abbrev nested : StateSetting := Subscripts.nested
 
 instance : DecidableEq nested.Ty := inferInstanceAs (DecidableEq RelProbe.T)
 
-def text : String :=
+/-- `pick` with `stmt` after `q` has ended. -/
+def textOf (stmt : String) : String :=
   "fn pick(p: &[Array<u8, 2>], b: Array<u64, 2>, c: Array<u64, 2>, i: u64) -> result: u8 reads(p) {\n" ++
-    "  let q = &b[0_u64];\n  set b = c;\n  let x = p^[i][q^];\n  return x;\n}\n"
+    "  let q = &b[0_u64];\n  set b = c;\n  " ++ stmt ++ "\n  return 0_u8;\n}\n"
 
-def source : Option Source :=
-  match judgeRecord .source (bytesOf text) with
+def sourceOf (stmt : String) : Option Source :=
+  match judgeRecord .source (bytesOf (textOf stmt)) with
   | .derived tree _ => some (readSource tree)
   | _ => none
 
@@ -72,57 +74,141 @@ def before (q : String) : List (Act nested) :=
   [.lit "zero" (u64V 0) RelProbe.u64, .form "ref" "b" [.index "zero"] (RelProbe.T.ref RelProbe.u64) none,
     .declare "q" q "ref" "q0", .read "new" "c" [], .write "b" [] (.value "new") "b1"]
 
-/-- What the walk of `p^[i][q^]` and its acts come to: whether the state
-before it covers the arrival, how the row ends there, how it ends with no `q`
-in the store at all, whether its acts are all taken, and whether those up to
-the value of `i` are taken and leave the use of the place undefined there, the
-rest giving neither `i` nor the reference to the run. -/
+/-- What a walk and its acts come to: whether the state before it covers the
+arrival, how the row ends there, how it ends with no `q` in the store at all,
+whether an act is undefined at a subscript whose base and offset the acts just
+before it, one at least, do not give (`UndefinedBefore`), those up to them being
+taken, and whether every act before the undefined one is taken, or every act
+where none is. -/
 structure Walked where
   covered : Bool
   row : String
   without : String
-  taken : Bool
   stops : Bool
+  taken : Bool
   deriving BEq, Repr
 
-/-- At `i`, `valid` saying whether `q` is valid when the row begins. -/
-def walked (i : Nat) (valid : Bool) : Option Walked := do
-  let src ← source
+/-- A walk of the third statement: its acts, the act that uses its place the
+last, and its row. -/
+abbrev Walk := Source → ActReads nested → Tree → Option (List (Act nested) × Row SourcePt)
+
+/-- Whether the acts `done` end in ones that give neither the base nor the
+offset by which `act` is undefined, those before them being taken. -/
+def stopsBefore (st : State nested) (a : ArrivalAt nested) (v : SValuation) (done : List (Act nested))
+    (act : Act nested) : Bool :=
+  act.place?.any fun path =>
+    let reached := evaluating (path.namesTo 1) done
+    reached.length < done.length &&
+      ((StatementInstances.takeActs v st reached a v).any fun (_, w) => pastRun (st.applyAll reached) w act) &&
+      (done.drop reached.length).all fun b => (path.namesTo 1).all fun n => !b.gives n
+
+/-- The state before the third statement with the arrival there, `valid`
+saying whether `q` is valid when its row begins. -/
+def third (i : Nat) (valid : Bool) (q : String) : Option (State nested × ArrivalAt nested × SValuation) :=
+  let entry := stateAtEntry nested sig
+  (StatementInstances.takeActs (valuation i) entry (before q) (start i) (valuation i)).map fun (a, v) =>
+    let history : List Root := [base.root, .binding act "p"] ++ (if valid then [.binding act q] else [])
+    (entry.applyAll (before q), { a with history }, v)
+
+/-- The statement `stmt` with what its acts read and the binding `q`. -/
+def reading (stmt : String) : Option (Source × ActReads nested × Tree × String) := do
+  let src ← sourceOf stmt
   let f ← src.fn? "pick"
   let s ← stmtAt f.body [2]
-  let p ← s.stmt.own.find? fun t => t.prod == "place" && t.tokens.any (·.text == "[")
   let rd : ActReads nested :=
     { names := scopeAt f [2], referent := referentAt f [2], place := referentPlaceAt f [2],
-      litTy := fun _ => none, exprTy := fun _ => none }
-  let q ← rd.names.lookup "q"
-  let entry := stateAtEntry nested sig
-  let (a, v) ← StatementInstances.takeActs (valuation i) entry (before q) (start i) (valuation i)
-  let history : List Root := [base.root, .binding act "p"] ++ (if valid then [.binding act q] else [])
-  let a : ArrivalAt nested := { a with history }
-  let st := entry.applyAll (before q)
-  let (acts, place) ← placeActs rd "x" 60 p
-  let path ← place.paths.find? fun q => match q.base with | .through _ => true | .root _ => false
-  let use : Act nested := match path.base with
-    | .through ref => .readThrough "used" ref path.path
-    | .root r => .read "used" r path.path
-  let reached := evaluating (path.namesTo 1) acts
-  let row : Row SourcePt := withPlace Fixture.params src act rd.names 60 p fun _ => .outside "found"
+      litTy := fun v => match v with | .int 64 false _ => some RelProbe.u64 | _ => some (.int 8 false)
+      exprTy := fun e => match e.kids with
+        | [.node "atom" [.node "borrow_expr" _]] => some (RelProbe.T.ref (.projection (.int 8 false)))
+        | _ => some (.arr (.int 8 false)) }
+  return (src, rd, s, ← rd.names.lookup "q")
+
+/-- The walk of the third statement `stmt` at `i`. -/
+def walked (stmt : String) (walk : Walk) (i : Nat) (valid : Bool) : Option Walked := do
+  let (src, rd, s, q) ← reading stmt
+  let (st, a, v) ← third i valid q
+  let (acts, row) ← walk src rd s
+  let site := (acts.zipIdx.find? fun (b, n) => stopsBefore st a v (acts.take n) b).map (·.2)
   let ends := fun (store : Store) => match execRow {} row store [] with | .stuck why => why | _ => "goes on"
   return {
     covered := StatementInstances.coversB st a v
     row := ends a.store
     without := ends (a.store.setRoot (.binding act q) none)
-    taken := (StatementInstances.takeActs v st acts a v).isSome
-    stops := reached.length < acts.length &&
-      ((StatementInstances.takeActs v st reached a v).any fun (_, w) => pastRun (st.applyAll reached) w use) &&
-      (acts.drop reached.length).all fun b => (path.namesTo 1).all fun n => !b.gives n }
+    stops := site.isSome
+    taken := (StatementInstances.takeActs v st (acts.take (site.getD acts.length)) a v).isSome }
 
--- The row stops at `i`, whatever becomes of `q`, and so do the acts.
-#guard walked 5 true ==
-  some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := true, stops := true }
-#guard walked 5 false ==
-  some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := false, stops := true }
-#guard ((walked 0 true).map fun w => (w.covered, w.row, w.taken, w.stops)) == some (true, "found", true, false)
+/-- The first place a statement writes that ends as `ends` says. -/
+def placeIn (s : Tree) (ends : Tree → Bool) : Option Tree :=
+  s.stmt.own.find? fun t => t.prod == "place" && ends t
+
+/-- The place `p^[i][q^]`, read. -/
+def element : Walk := fun src rd s => do
+  let p ← placeIn s fun t => t.tokens.any (·.text == "[")
+  let (acts, place) ← placeActs rd "x" 60 p
+  let path ← place.paths.find? fun q => match q.base with | .through _ => true | .root _ => false
+  let use : Act nested := match path.base with
+    | .through ref => .readThrough "used" ref path.path
+    | .root r => .read "used" r path.path
+  return (acts ++ [use], withPlace Fixture.params src act rd.names 60 p fun _ => .outside "found")
+
+/-- The run `&p^[i][0_u64..q^]`, formed. -/
+def run : Walk := fun src rd s => do
+  let p ← placeIn s fun t => (runBorrow? t).isSome
+  let run ← runBorrow? p
+  let (acts, _) ← runActs rd "x" 60 run (borrowOf p)
+  return (acts, withRunOf Fixture.params src act rd.names 60 run fun _ => .outside "found")
+
+/-- The exchange of `p^[i][1_u64]` and `p^[0_u64][q^]`. -/
+def swapped : Walk := fun src rd s => do
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let (p, q) ← exchangedPlaces call.kids
+  let (acts, _) ← exchangeActs rd 60 "x" p q
+  return (acts, withExpr Fixture.params src act rd.names 60 (.node "expr" [call]) fun _ => .outside "found")
+
+def elementText : String := "let x = p^[i][q^];"
+def runText : String := "let x = &p^[i][0_u64..q^];"
+def swapText : String := "swap(first: &p^[i][1_u64], second: &p^[0_u64][q^]);"
+
+/-- What each walk comes to where `i` is past the run. -/
+def stopped (taken : Bool) : Option Walked :=
+  some { covered := true, row := Subscripts.past, without := Subscripts.past, stops := true, taken }
+
+-- The row stops at `i`, whatever becomes of `q`, and so do the acts. Those
+-- after `i` are taken too only where `q` is valid.
+#guard walked elementText element 5 true == stopped true
+#guard walked elementText element 5 false == stopped false
+#guard walked runText run 5 true == stopped true
+#guard walked runText run 5 false == stopped false
+#guard walked swapText swapped 5 true == stopped true
+#guard walked swapText swapped 5 false == stopped false
+
+-- With `i` in the run no walk stops there, and the element is found.
+#guard ((walked elementText element 0 true).map fun w => (w.covered, w.row, w.stops)) == some (true, "found", false)
+#guard ((walked runText run 0 true).map fun w => (w.covered, w.row == Subscripts.past, w.stops)) == some (true, false, false)
+#guard ((walked swapText swapped 0 true).map fun w => (w.covered, w.row == Subscripts.past, w.stops)) == some (true, false, false)
+
+/-! ## Where a bound is judged -/
+
+/-- How many times the bound of `i` in `p^[i][q^]` is refused, under a
+derivation that answers only in a state that has a value for the offset of `i`
+and none for the one after it: judged after the acts `done` of the edge, the
+state before them being the one after the rest. -/
+def refusedWith (done : List (Act nested) → List (Act nested)) : Option Nat := do
+  let (_, rd, s, q) ← reading elementText
+  let (st, _, _) ← third 0 true q
+  let p ← placeIn s fun t => t.tokens.any (·.text == "[")
+  let (acts, place) ← placeActs rd "x" 60 p
+  let path ← place.paths.head?
+  let [.index i, .index j] := path.path | none
+  let derives := fun (st : State nested) (_ : Obligation) => (st.tyOf (st.canon i)).isSome && (st.tyOf (st.canon j)).isNone
+  let after := done acts
+  let earlier := st.applyAll (acts.take (acts.length - after.length))
+  return (judgeSubscripts derives earlier after { path with path := [.index i] }).length
+
+-- The bound is asked where `i` has its value and the later offset has none.
+#guard refusedWith id == some 0
+-- Asked in the state after every act, as it was before #1998, it is refused.
+#guard refusedWith (fun _ => []) == some 1
 
 /-! ## Validity from chapter 7's judgment
 
