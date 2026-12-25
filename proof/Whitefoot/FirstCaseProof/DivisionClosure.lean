@@ -1,28 +1,26 @@
-import Whitefoot.FirstCaseFacts
-import Whitefoot.FirstCaseProof.Fixed
+import Whitefoot.FirstCaseProof.DivisionPart5
 
 /-! # Coverage checks for the guarded division
 
-The guarded variant supplies both the symbolic code and the atomic headers.
-The node check also excludes redirected reads, as required to identify
-the divisor in the store. The kernel checks closure within 128 keys.
+The kernel checks the guarded variant's keys in parts (`FactsParts.lean`)
+joined here.
 -/
 
 namespace Kernel
 
-def guardedDivisionFactsSpec : FactsSpec firstCaseStateSetting where
-  src := guardedDivisionCode.source
-  sym := codeSym guardedDivisionCode
-  derives := firstCaseDerives
-  hist := fun _ => ()
-  referent := referentBinding
-
 theorem guardedDivision_factsClosure :
     factsCloses guardedDivisionFactsSpec guardedDivisionCode ({} : Env).unordered
       (envFreeNoCopies guardedDivisionCode)
-      (Machine.fixUp (atomicHeaderAt firstCaseParams guardedDivisionCode.source) Owned.handles)
-      Machine.sameKeyB 128 = true := by
-  decide +kernel
+      (Machine.fixUp (atomicHeaderAt firstCaseParams guardedDivisionCode.source) firstCaseWalk)
+      Machine.sameKeyB factsFuel = true :=
+  factsCloses_of_parts (n := factsParts) (by decide) fun
+    | 0, _ => guardedDivisionFacts_part_0
+    | 1, _ => guardedDivisionFacts_part_1
+    | 2, _ => guardedDivisionFacts_part_2
+    | 3, _ => guardedDivisionFacts_part_3
+    | 4, _ => guardedDivisionFacts_part_4
+    | 5, _ => guardedDivisionFacts_part_5
+    | n + 6, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 6 n))
 
 /-- The same checked keys give both the facts of the division's state and
 the absence of copies that could redirect the read of its divisor. -/
