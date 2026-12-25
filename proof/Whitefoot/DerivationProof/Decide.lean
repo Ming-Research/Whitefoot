@@ -1085,7 +1085,7 @@ theorem oneInput_of_holds {I : Interp} {w w' : List Lit} (h : ∀ l ∈ w, l.hol
   · rename_i e e' he he'
     have h1 : e.eval I.val = 0 := h _ (List.mem_of_mem_head? he)
     have h2 : e'.eval I.val = 0 := h' _ (List.mem_of_mem_head? he')
-    have h3 : (e - e').eval I.val = e.eval I.val - e'.eval I.val := Affine.eval_sub _ _ _
+    have h3 : (e - e').eval I.val = e.eval I.val - e'.eval I.val := by rw [Affine.sub_def, Affine.eval_sub]
     cases hc : (e - e').coeffs with
     | cons t ts => simp
     | nil =>
