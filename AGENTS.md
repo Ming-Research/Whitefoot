@@ -360,9 +360,9 @@ program execution.
   A Lean check, fast or formal, starts from the kept build with the least left
   to rebuild among those of the checked commit's history, or else of main's.
   Fast checks keep their cold or broad builds, a failed one with the modules it
-  finished, and a newer one deletes the older ones of the same work, and `proof.yml` keeps a passed build of a run on main's ref, the
-  check of a commit to merge included. Formal checks start only from builds
-  `proof.yml` kept.
+  finished, and a newer one deletes the older ones of the same work.
+  `proof.yml` keeps a passed build of a run on main's ref, the check of a commit
+  to merge included. Formal checks start only from builds `proof.yml` kept.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
