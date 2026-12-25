@@ -338,7 +338,7 @@ theorem problem_sound (laws : StateLaws σ) {st : State σ} {typed : List String
   unfold proves at h
   rw [Bool.and_eq_true] at h
   have hwf := of_decide_eq_true h.1
-  have hd : Der.deriveCanon _ = .proved := of_decide_eq_true h.2
+  have hd := Der.proved_of_provedBy h.2
   unfold problemOf at hp
   dsimp only at hp
   obtain ⟨h1, h2⟩ := envOf_same st typed (st.facts ++ ps.map premise) shown goal

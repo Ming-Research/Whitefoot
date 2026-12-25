@@ -268,6 +268,10 @@ end Evaluate
 /-- Whether the derivation, each order its first, proves a problem. -/
 def provedBy (p : Problem) : Bool := decide (deriveCanon p = .proved)
 
+theorem proved_of_provedBy {p : Problem} (h : provedBy p = true) : deriveCanon p = .proved := by
+  unfold provedBy at h
+  exact of_decide_eq_true h
+
 /-- `provedBy`, evaluated by `Ctx.tries` and without asking whether the
 obligation is refuted. -/
 def provedFast (p : Problem) : Bool :=
