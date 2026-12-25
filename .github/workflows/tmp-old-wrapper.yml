@@ -6,9 +6,9 @@ permissions:
   contents: read
 jobs:
   repeat:
-    name: wrapper self-test 30 times each, new and old wrapper (macos-15)
+    name: wrapper self-test 30 times each, old wrapper (macos-15)
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
@@ -18,7 +18,7 @@ jobs:
           # A copy that keeps its directory, so that a failed case's logs stay.
           grep -v "^trap 'rm -rf \"\$work\"' EXIT$" .github/test-run-check.sh > .github/tmp-selftest.sh
           test "$(diff .github/test-run-check.sh .github/tmp-selftest.sh | grep -c '^<')" -eq 1
-          for wrapper in new old; do
+          for wrapper in old; do
             if [ "$wrapper" = old ]; then git show 00491a2e1~1:.github/run-check.pl > .github/run-check.pl; fi
             failed=0
             for run in $(seq 30); do
@@ -28,7 +28,7 @@ jobs:
                 failed=$((failed + 1))
                 grep -o 'cases of group [a-z_]* failed' "$TMPDIR/out" | sed "s/^/$wrapper run $run: /"
                 # The refused_group case's own forced refusal is left out.
-                grep -r 'create check process group' "$TMPDIR" 2>/dev/null | grep -v 'refused_group\|/out:' | sed "s|$RUNNER_TEMP/||" | cut -c 1-200 | head -n 5
+                find "$TMPDIR" -type f ! -name out -print0 | xargs -0 grep -a -H '^create check process group' | grep -v '/refused_group/' | sed "s|$RUNNER_TEMP/||" | cut -c 1-200 | head -n 5 || true
               fi
               rm -rf "$TMPDIR"
             done
