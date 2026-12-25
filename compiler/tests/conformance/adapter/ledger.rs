@@ -13,10 +13,13 @@
 //! specification's ids and a target cites the draft's. A rule the draft
 //! defines and the active specification does not, which the compiler cites
 //! only under the draft's rules, is compared as itself. A `run` target whose
-//! program makes a map with `map_new` is built with the draft's lowering of
-//! maps, sequentially and with the `--par` one, and run, and each exit status
-//! is compared. Every other `run` target is compared as acceptance: its program
-//! holds no map, so the draft's lowering is the active one, which the walk runs.
+//! program makes a map with `map_new`, or names a cancellation state with
+//! `cancel_state`, is built under the draft's rules, sequentially and with the
+//! `--par` lowering, and run, and each exit status is compared: the draft lowers
+//! maps its own way, and it relates the targets of a statement that names a
+//! cancellation state by rules of its own [SHARE-2]. Every other `run` target is
+//! compared as acceptance: its draft lowering is the active one, which the walk
+//! runs.
 //! A stop as unsupported under the draft's rules is counted and listed and
 //! fails nothing until the switch, which needs the count to be zero.
 //!
@@ -363,19 +366,21 @@ fn reach_under_draft(entry: &Entry) -> Verdict {
         return failure_verdict(&failure);
     }
     match &entry.target {
-        Some((Expectation::Run(_), _)) => run_with_maps(&directory, &entry.id),
+        Some((Expectation::Run(_), _)) => run_under_draft(&directory, &entry.id),
         _ => Verdict::Accept,
     }
 }
 
 /// The exit status of the case `id` in `directory`, built under the draft's
-/// rules, where its program makes a map; acceptance for one that makes none.
+/// rules, where its program makes a map or names a cancellation state;
+/// acceptance for any other.
 /// The sequential and the parallel build must reach one status.
-fn run_with_maps(directory: &Path, id: &str) -> Verdict {
+fn run_under_draft(directory: &Path, id: &str) -> Verdict {
     let Ok(source) = std::fs::read(directory.join(format!("{id}.wf"))) else {
         return Verdict::Accept;
     };
-    if !String::from_utf8_lossy(&source).contains("= map_new::<") {
+    let text = String::from_utf8_lossy(&source);
+    if !["= map_new::<", "::cancel_state("].iter().any(|form| text.contains(form)) {
         return Verdict::Accept;
     }
     let logical = format!("{id}.wf");

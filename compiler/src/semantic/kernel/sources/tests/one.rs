@@ -2,7 +2,7 @@
 //! clause "when G:" judged where it is read, a family instantiated at the
 //! values the problem compares its value with, a routed postcondition
 //! judged under its variant, a range goal left open without a bound, and a row
-//! silent where the theory step refutes its point with no split.
+//! silent where the theory step refutes its point with no case tried.
 
 use super::super::super::derive::literal::{Lin, Literal};
 use super::super::super::number::Num;
@@ -422,8 +422,8 @@ fn a_range_clause_goal_without_a_bound_is_open() {
 }
 
 /// [OP-17, OP-18] under the one derivation a row publishes nothing at a
-/// point whose facts the theory step refutes with no split, and publishes
-/// at a point contradictory only through a case split [STATE-1].
+/// point whose facts the theory step refutes with no case tried, and publishes
+/// at a point contradictory only through a trial of cases [STATE-1].
 #[test]
 fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split() {
     let cases = [
@@ -441,7 +441,7 @@ fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split
             assert_eq!(answer_of(kept, sources, RecordKind::IntegerDomain).outcome, Outcome::Proved);
             let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
             let (whole, _) = derive::contradictory(state, at).expect("the state forms");
-            let (no_split, _) = derive::contradictory_with_no_split(state, at).expect("the state forms");
+            let (no_split, _) = derive::contradictory_with_no_case(state, at).expect("the state forms");
             assert_eq!(
                 (whole, no_split),
                 (true, !published),

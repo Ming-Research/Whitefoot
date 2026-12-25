@@ -425,8 +425,9 @@ const KEY_SET_TARGET: &str =
 }
 ";
 
-/// [SHARE-2] under the draft's rules a statement names one target, a handle
-/// place alone: a second target is refused at its place, and an entry or a
+/// [SHARE-2] under the draft's rules a statement names one target whose state
+/// may change more than once, each target a handle place alone: a second such
+/// target is refused at its place, and an entry or a
 /// key-set target at its index atom. The active rules accept all three.
 #[test]
 fn draft_rules_refuse_a_second_target_and_a_target_that_names_entries() {

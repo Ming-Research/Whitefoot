@@ -100,7 +100,7 @@ theorem dupI_model : Model dupProblem dupI where
   bounds := by simp [dupProblem]
   ranges := by simp [dupProblem]
   schemas := by
-    intro s hs xs _ _ _ c hc _
+    intro s hs _ xs _ _ _ c hc _
     simp [dupProblem] at hs
     subst hs
     simp [dupSchema] at hc
@@ -186,7 +186,7 @@ def oneEach : Problem :=
 def oneEachSt : St :=
   { reads := [⟨0, 1, [.sub ⟨0, [(1, 1)]⟩]⟩, ⟨12, 0, [.sub ⟨0, [(1, 1)]⟩]⟩], next := 13,
     lits := [.eq ⟨-5, [(3, 1)]⟩, .le ⟨0, [(0, 1)]⟩], bounds := [], facts := [],
-    insts := [⟨[.le ⟨0, [(1, -1)]⟩, .le ⟨-9, [(1, 1)]⟩], .le ⟨0, [(12, -1)]⟩⟩],
+    insts := [⟨[.le ⟨0, [(1, -1)]⟩, .le ⟨-9, [(1, 1)]⟩], .le ⟨0, [(12, -1)]⟩, []⟩],
     defs := [⟨0, [[.eq ⟨0, [(1, 1), (2, -1)]⟩, .eq ⟨0, [(0, 1), (3, -1)]⟩],
                   [.ne ⟨0, [(1, 1), (2, -1)]⟩, .eq ⟨0, [(0, 1), (12, -1)]⟩]]⟩],
     choices := [], seen := [12, 0], formed := [(0, [⟨0, [(1, 1)]⟩])] }
@@ -249,8 +249,8 @@ theorem oneEach_fails : ¬ oneEachSt.Holds (oneEachI 4) := by
 
 DER-1 step 4 says that the order of splits and probes does not change the
 outcome (`DerChoiceFree`). Each problem below is well formed, and each had two
-strategies with different outcomes under a reading of near that the model
-took (`research/investigations/spec-redesign/DER-1-ORDER.md` works each
+strategies with different outcomes under a reading of near that an earlier
+model, which split the open items one after another, took (`research/investigations/spec-redesign/DER-1-ORDER.md` works each
 through by hand). In the first three a value that made a join's choice near
 was named only by an open item, and stopped being near once a split or a
 probe closed that item. In `paramNear` a parameter of the solving took the
@@ -269,20 +269,20 @@ def v (a : Atom) : Affine := Affine.var a
 
 def sc (c : Int) (e : Affine) : Affine := Affine.scale c e
 
-def sSplitLast : Strategy := ⟨TheoryChoice.first, fun l => l.length - 1, fun _ => 0⟩
+def sFifth : Strategy := ⟨TheoryChoice.first, fun _ => 4⟩
 
-def sProbeLast : Strategy := ⟨TheoryChoice.first, fun _ => 0, fun l => l.length - 1⟩
+def sSettleLast : Strategy := ⟨TheoryChoice.first, fun _ => DerProbe.lastOf30⟩
 
-def sSolveLast : Strategy := ⟨⟨fun l => l.length - 1, fun _ => 0, fun _ => 0⟩, fun _ => 0, fun _ => 0⟩
+def sSolveLast : Strategy := ⟨⟨fun l => l.length - 1, fun _ => 0, fun _ => 0⟩, fun _ => 0⟩
 
-def sTheoryLast : Strategy := ⟨TheoryChoice.last, fun _ => 0, fun _ => 0⟩
+def sTheoryLast : Strategy := ⟨TheoryChoice.last, fun _ => 0⟩
 
-/-- Seven strategies: the first of every choice, the last, the middle, and
-the first of every choice but one: the last open item split first, the last
-join choice probed first, the theory step's last equality solved first, or
-the last of each of the theory step's own orders. -/
+/-- Seven strategies: the first of every choice, the last, a mix, the first
+of the theory step's with the fifth or the last of what may settle a set
+looked at first, the theory step's last equality solved first, and the last
+of each of the theory step's own orders. -/
 def orders : List Strategy :=
-  [DerProbe.sFirst, DerProbe.sLast, DerProbe.sMid, sSplitLast, sProbeLast, sSolveLast, sTheoryLast]
+  [DerProbe.sFirst, DerProbe.sLast, DerProbe.sMid, sFifth, sSettleLast, sSolveLast, sTheoryLast]
 
 -- Atoms: 0 join 7's selector, 1 its value x, 2 w, 3 r, 4 i, 5 p, 6 g,
 -- 7 and 8 the values the join's inputs pass. The join's bounds say
