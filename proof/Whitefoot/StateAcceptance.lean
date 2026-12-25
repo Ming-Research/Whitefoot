@@ -182,11 +182,13 @@ theorem codeFormed_of {c : SrcCode σ} {derives : State σ → Obligation → Bo
 reads it, the literal itself for a literal: a derivation reads a relation by
 the names in scope. The binding's root and version are named after `root` and
 `ver`, the root apart from every root the state's nodes read, so no node's
-content reads the place of a root that has none. Only a judgment sees it. -/
+content reads the place of a root that has none, and from every root a name
+reads, so no name but the binding's own comes to have a value. Only a judgment
+sees it. -/
 def State.bindOperand (st : State σ) (root ver v : String) : State σ × Term :=
   match st.termOf v with
   | .name x =>
-    let r := st.unused root (st.names.map (·.1) ++ st.nodeRoots)
+    let r := st.unused root (st.names.map (·.1) ++ st.names.map (·.2) ++ st.nodeRoots)
     (st.declare r r x (st.unused ver [r]), .name r)
   | literal => (st, literal)
 

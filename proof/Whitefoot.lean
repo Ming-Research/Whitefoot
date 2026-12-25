@@ -779,6 +779,10 @@ import Whitefoot.PartUpdates
 import Whitefoot.OpProof.Windows
 import Whitefoot.OpProof.Singles
 import Whitefoot.OpProof.Compose
+import Whitefoot.OpProof.JudgedDomain
+import Whitefoot.OperandViews
+import Whitefoot.StateProof.OperandViews
+import Whitefoot.StateProof.DomainAtom
 import Whitefoot.Interfaces
 import Whitefoot.Boundary
 import Whitefoot.RelLink

@@ -122,12 +122,15 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     (occurrence : ∃ ownTy : σ.Ty → Option Ty,
       (∀ (t : σ.Ty) (bits : Nat) (signed : Bool) (w : Owned), ownTy t = some (.int bits signed) →
         σ.typed w t = true → ∃ z, w = .int bits signed z) ∧
+      QueriesRead σ.toRelSetting ownTy ∧
       ∀ (st : State σ) (r : String) (args : List String) (inv : Inventory) (bounds : List Bound) (occ : Occurrence),
         sp.rowReading st r args = some (.occurrence inv bounds occ) → readOccurrence ownTy st r args = some occ)
     (always : ∀ (st : State σ) (r : String) (args : List String), sp.rowReading st r args = some .always →
       ∀ ws : List Owned, ws.length = args.length →
         (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →
         (σ.apply r ws).isSome = true)
+    (lengths : ∀ z : Int, inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true →
+      σ.typed (.int 64 false z) (σ.int 64 false) = true)
     (contract : ∀ d ∈ (readSource tree).decls, d.prod = "fn_decl" → (readFn d).results.length = 1 →
       (sp.entry (readFn d)).map (·.contract) = writtenContract d ∧ (writtenContract d).isSome = true)
     (called : ∀ f ∈ (readSource tree).fns, ∀ d sig, sp.declared f.name = some d → sp.entry f = some sig →
@@ -144,6 +147,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
   total := total
   occurrence := occurrence
   always := always
+  lengths := lengths
   derived := by
     obtain ⟨_, _, _, h⟩ := parses
     exact readSource_derived h
@@ -273,6 +277,51 @@ theorem firstCaseStateOf_handle {t u : MT} (h : firstCaseStateOf t = some u) {w 
   · exact mtTyped_shared hw
   · exact absurd h (by simp)
 
+/-! ## The operation table's queries -/
+
+theorem named_suffix {n : String} {T : MT} {t : Ty}
+    (h : ((intSuffixes.find? (·.1 == n)).map fun (_, bits, signed) => MT.owned (.int bits signed)) = some T)
+    (ht : T.ownedTy? = some t) : numTyNamed? n = some t := by
+  obtain ⟨⟨m, b, s⟩, hf, he⟩ := Option.map_eq_some_iff.mp h
+  dsimp only at he
+  subst he
+  cases ht
+  have hn : m = n := by simpa using List.find?_some hf
+  have names : ∀ e ∈ intSuffixes, numTyNamed? e.1 = some (.int e.2.1 e.2.2) := by decide +kernel
+  subst hn
+  exact names _ (List.mem_of_find?_eq_some hf)
+
+theorem rowValue_back {q : String} {ts tys : List MT} {vs : List Val} {v : Val}
+    (h : (match ts.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
+      | some ts, some us => opRowValue q ts us vs
+      | _, _ => none) = some v) :
+    ∃ ts' tys', ts.mapM MT.ownedTy? = some ts' ∧ tys.mapM MT.ownedTy? = some tys' ∧
+      opRowValue q ts' tys' vs = some v := by
+  split at h
+  · rename_i a b h1 h2
+    exact ⟨a, b, h1, h2, h⟩
+  · exact absurd h (by simp)
+
+theorem firstCaseQueries : QueriesRead firstCaseRelSetting MT.ownedTy? where
+  ints _ _ := rfl
+  named h ht := named_suffix h ht
+  value h := rowValue_back h
+
+theorem secondCaseQueries : QueriesRead secondCaseRelSetting MT.ownedTy? where
+  ints _ _ := rfl
+  named h ht := named_suffix h ht
+  value h := rowValue_back h
+
+theorem firstCase_lengths (z : Int)
+    (h : inTypeRange firstCaseStateSetting (.owned (.int 64 false z)) (MT.owned (.int 64 false)) = true) :
+    mtTyped (.int 64 false z) (.owned (.int 64 false)) = true := by
+  simpa [inTypeRange, firstCaseStateSetting, mtRange, mtTyped] using h
+
+theorem secondCase_lengths (z : Int)
+    (h : inTypeRange secondCaseStateSetting (.owned (.int 64 false z)) (MT.owned (.int 64 false)) = true) :
+    secondCaseTyped (.int 64 false z) (.owned (.int 64 false)) = true := by
+  simpa [inTypeRange, secondCaseStateSetting, secondCaseTyped, arrayOf?, mtRange, mtTyped] using h
+
 /-! ## The operations a call of either program resolves to -/
 
 /-- The operation table gives the host function no row, so an application of
@@ -343,11 +392,11 @@ private theorem firstCase_noHostName : ∀ f ∈ firstCaseSource.fns, f.name ≠
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
-    (fun path row hc _ => firstCase_total path row hc) ?_ ?_ ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
+    (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
-  · refine ⟨MT.ownedTy?, ?_, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
+  · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
     intro t bits signed w ht hw
     cases ownedTy_some ht
     exact mtTyped_int hw
@@ -439,11 +488,12 @@ private theorem secondCase_entryContract (f : SourceFn) :
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
-    (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_ ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
+    (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
+    secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
-  · refine ⟨MT.ownedTy?, ?_, ?_⟩
+  · refine ⟨MT.ownedTy?, ?_, secondCaseQueries, ?_⟩
     · intro t bits signed w ht hw
       cases ownedTy_some ht
       exact mtTyped_int hw
