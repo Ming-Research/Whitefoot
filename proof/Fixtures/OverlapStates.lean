@@ -21,12 +21,18 @@ activation's. The checks here run programs with sites in order to their end:
 - each arrival is where the edges of the symbolic code lead from the arrival
   before it in the same activation, `steps`: the beginning of a site changes
   nothing, a member's return is the point after its statement's call, and the
-  second member goes on from what the first left.
+  second member goes on from what the first left;
+- the row that begins a site is none of which `CallsTake` speaks, since it
+  evaluates no argument, and a member's entry's is one;
+- every machine is one `SiteFrames` describes: the frames of a strand are of
+  origins it runs, and the activation that reached a site waits below its
+  members.
 
 The programs are the first overlap case, a site at the end of a conditional's
 arm, one that is a loop's body, and one in a function that a member calls.
 The controls read a member in its own activation, begin the second member in
-the store before the first, and alter a state: each is refused.
+the store before the first, alter a state, and count a strand's activations by
+its own number alone: each is refused.
 -/
 
 namespace OverlapStatesProbe
@@ -329,6 +335,45 @@ def Subject.failures (S : Subject σ) : List String :=
 
 end Steps
 
+/-! ## The rows of a site, and whose activations the frames are -/
+
+/-- How the row a ready strand executes next ends. -/
+def rowControl (code : SiteCode) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : Option (Control SourcePt) :=
+  (m.strand? s).bind fun st =>
+    match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+    | .ok _ _ c => some c
+    | _ => none
+
+/-- What `CallsTake` asks at the points a site adds: before a launch the row
+begins the site and evaluates no argument, and at a member's entry the row
+calls and evaluates them. -/
+def rowFailures (ms : List (Machine SourcePt)) (code : SiteCode) : List String :=
+  let at_ := fun (f : Frame SourcePt) => s!"{f.point.fn} {f.point.pos}, {f.point.phase}"
+  let entered := ms.flatMap fun m => (readyOf m).filterMap fun (s, f) =>
+    if f.point.caller.isSome && f.point.phase == 0 then
+      match rowControl code m s f with
+      | some c@(.call ..) =>
+        if c.evaluatesArguments then none else some s!"nothing is said of the arguments at the entry {at_ f}"
+      | _ => some s!"the row at the entry {at_ f} is no call"
+    else none
+  let launched := (ms.zip (ms.drop 1)).flatMap fun (m, m') =>
+    if m'.members.length ≤ m.members.length then [] else
+      let sites := (readyOf m).filterMap fun (s, f) =>
+        match rowControl code m s f with
+        | some c@(.overlap ..) => some (f, c.evaluatesArguments)
+        | _ => none
+      if sites.isEmpty then ["members begin with no row that begins a site"]
+      else sites.filterMap fun (f, evaluates) =>
+        if evaluates then some s!"the row that begins the site at {at_ f} is taken to evaluate arguments" else none
+  entered ++ launched
+
+/-- The machines `SiteFrames` does not describe, and whether the reading that
+counts a strand's activations by its own number alone is refused at a member. -/
+def frameFailures (ms : List (Machine SourcePt)) : List String :=
+  (ms.zipIdx.filterMap fun (m, i) => if decide (SiteFrames m) then none else some s!"machine {i} has a frame out of place") ++
+    if ms.any fun m => m.strands.any fun st => st.frames.any fun f => f.act.1 != st.id then []
+    else ["every frame is of its strand's own number"]
+
 /-! ## The programs -/
 
 def stores : List String := ["fn store(slot: &u64, value: u64) -> result: unit writes(slot) {",
@@ -379,7 +424,9 @@ def check (what source : String) (members : List (String × SPos × Nat)) : List
   | some tree =>
     let S := subject tree
     let got := membersOf S.run.visits
-    (S.failures ++ if got == members then [] else [s!"the members passed are {got}"]).map (s!"{what}: " ++ ·)
+    let ms := inOrder S.code
+    (S.failures ++ rowFailures ms S.code ++ frameFailures ms ++
+      if got == members then [] else [s!"the members passed are {got}"]).map (s!"{what}: " ++ ·)
 
 /-- The members of `both`, entered from a member of `main`. -/
 def bothFrom (p : SPos) : List (String × SPos × Nat) :=

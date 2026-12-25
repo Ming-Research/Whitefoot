@@ -26,9 +26,9 @@ what each takes and who proves it.
    and a loop's header is reached as its invariants' batches assume.
 5. `OthersAndAtomic` and `ObjectStatesKept` (#2021, #2011): other sources leave what
    a state reads as it was, and an unheld object's state satisfies the
-   invariants of its type. The first is two parts: of the executions that
-   reach no overlap site, and of those that run a site's members (#1915).
-6. `SiteStepsTaken` (#1915): an overlap site begins its members where the
+   invariants of its type. What members run in order add to the first, whose
+   activations a strand's frames read, is `SiteFramesStand` (#2024).
+6. `SiteStepsTaken` (#2024): an overlap site begins its members where the
    activation that reached it stands, and a member's return leads on from the
    point after its statement's call.
 
@@ -36,7 +36,10 @@ A member run in order is a statement of the activation that reached its site
 [PAR-1]: every piece reads it there (`PointReading`). The entry of a member runs
 the statement's own row (`SiteCode.member_row`), so what a piece says of a row
 is said of it too. Its return makes no edge of a row: that step and the site's
-beginning are piece 6's alone, and `FormsTake` leaves them out.
+beginning are piece 6's alone. `FormsTake` leaves them out, and so does
+`CallsTake` the row that begins a site, which evaluates no argument.
+`research/investigations/spec-redesign/LEAN-L8.md`, "Members", says of each
+field what it says at the three points a site adds.
 
 A machine's step from one point to the next passes symbolic points at which no
 machine stands: a call's continuation, invariant statements and a loop's
@@ -492,21 +495,59 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
       storeRootApart state (R.reading src m prior s f) (.state o) = true
 
 /-- Of every ready strand of an execution in which no overlap site's permission
-is taken. Two parts give it (`othersAndAtomic_of_parts`, `Compose.lean`). -/
+is taken, one that ran a site's members in order among them. A member reads the
+bindings of the activation that reached the site, which are not of its frame's
+own activation; a proof takes `SiteFramesStand` for whose they are. -/
 def OthersAndAtomic : Prop := EveryDescribed OthersKeep
 
-/-- The first part (#2021): of an execution that has reached no overlap site. -/
-def OthersOutsideSites : Prop :=
-  EveryDescribed fun R src env m prior => m.members = [] → OthersKeep R src env m prior
+/-- The origins whose activations a strand runs where its members run in order:
+its own, and each member begun in order by one of them. A machine lists its
+members in the order they began, so a member's own come after it. -/
+def Machine.originsRun {P : Type} (m : Machine P) (s : StrandId) : List StrandId :=
+  m.members.foldl (fun os x => if !x.2.taken && os.contains x.2.origin then x.1 :: os else os) [s]
 
-/-- The second part (#1915), from the first: of an execution that ran a site's
-members in order. A member reads the bindings of the activation that reached
-the site, which are not of its frame's own activation, and that activation's
-frame waits below it on the strand's stack. -/
-def OthersAtSites : Prop :=
-  OthersOutsideSites → EveryDescribed fun R src env m prior => m.members ≠ [] → OthersKeep R src env m prior
+/-- Below each frame of a stack at a member's point stands a frame of the
+activation that reached the site. -/
+def callersStand : List (Frame SourcePt) → Bool
+  | [] => true
+  | f :: below => (f.point.caller.all fun act => below.any (·.act == act)) && callersStand below
+
+/-- What a machine that ran members in order holds of whose activations its
+strands' frames are.
+
+- Each frame's activation, and each a strand still has to drop, is of an
+  origin the strand runs (`Machine.originsRun`).
+- The activation a member's statement belongs to waits below the member's
+  frame, on the same strand's stack (`callersStand`).
+- No two strands run one origin.
+
+So the activation a frame is read in (`Frame.readAct`) is of an origin its own
+strand runs, and of none another strand does. -/
+def SiteFrames (m : Machine SourcePt) : Prop :=
+  (∀ st ∈ m.strands, (∀ f ∈ st.frames, f.act.1 ∈ m.originsRun st.id) ∧
+      ∀ act ∈ st.pending.filterMap (fun | .drop act => some act | _ => none), act.1 ∈ m.originsRun st.id) ∧
+    (∀ st ∈ m.strands, callersStand st.frames = true) ∧
+    ∀ st ∈ m.strands, ∀ st' ∈ m.strands, ∀ o ∈ m.originsRun st.id, o ∈ m.originsRun st'.id → st.id = st'.id
+
+instance (m : Machine SourcePt) : Decidable (SiteFrames m) := by
+  unfold SiteFrames
+  infer_instance
+
+/-- Every machine of an execution in which no overlap site's permission is
+taken is one, after its members have run too (#2024). It is what a site adds to
+the proof of `OthersAndAtomic`. -/
+def SiteFramesStand : Prop := EveryDescribed fun _ _ _ m _ => SiteFrames m
 
 /-! ## Piece 2: a row and the acts of its edge -/
+
+/-- Whether a row that ends so evaluated the arguments of the call at its
+point. The join of a started call evaluates none: the start did. The row that
+begins an overlap site evaluates none either: its point is the first member's
+statement, and that call's arguments are evaluated at the member's entry, whose
+row is the statement's own (`SiteCode.member_row`). -/
+def Control.evaluatesArguments {P : Type} : Control P → Bool
+  | .joinOne _ _ | .overlap _ _ _ => false
+  | _ => true
 
 /-- What the evaluation of a call's arguments gives, of a row at a point that
 makes a call: from the row's arrival the acts before the call are taken, and
@@ -518,8 +559,8 @@ only a call made in place does, and at the call's destinations: an in-place
 update takes its target's value, which the acts read, and leaves it to the
 return to put one there [OP-12]. Where the row enters a body, its activation's
 arguments are the values; where it carries the call out in place, the
-operation it ran had them as operands. A join of a started call evaluates no
-arguments, so nothing is said of it. -/
+operation it ran had them as operands. It is said of no row that evaluates none
+(`Control.evaluatesArguments`). -/
 def ArgumentsTaken (R : Reader) (src : SourceProgram) (st : State (R.setting src))
     (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
     (inputs : SValuation → Prop) (store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
@@ -534,9 +575,9 @@ def ArgumentsTaken (R : Reader) (src : SourceProgram) (st : State (R.setting src
         | _ => ∃ targs ws r, params.map (·.held) = ws.map Held.owned ∧
             (R.params src).operation info.callee targs ws = .ok r
 
-/-- A row at a point that makes a call takes the acts that evaluate its
-arguments (`ArgumentsTaken`). What the call then gives is
-`EntriesAndReturns`'. -/
+/-- A row at a point that makes a call and that evaluates its arguments
+(`Control.evaluatesArguments`) takes the acts that do (`ArgumentsTaken`).
+What the call then gives is `EntriesAndReturns`'. -/
 def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   R.Described src env (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
@@ -546,7 +587,7 @@ def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Source
       R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
     ∀ store events c,
       execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
-      (∀ d next, c ≠ .joinOne d next) →
+      c.evaluatesArguments = true →
       ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c
 
 /-- What each form of a statement's row is of its edge, but for a call.
@@ -789,7 +830,7 @@ def JoinsAndHeaders : Prop :=
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src _ m prior => JoinsTake R src m prior
 
-/-! ## Piece 6: the steps of an overlap site (#1915) -/
+/-! ## Piece 6: the steps of an overlap site (#2024) -/
 
 /-- What the steps that only an overlap site makes are of the activation that
 reached it, where its members run in order.

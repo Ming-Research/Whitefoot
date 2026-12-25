@@ -326,14 +326,6 @@ theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.cod
 
 end DescribeProof
 
-/-- What other sources and the atomic statements keep, from the executions that
-reach no overlap site and those that run a site's members in order. -/
-theorem othersAndAtomic_of_parts (outside : OthersOutsideSites) (sites : OthersAtSites) : OthersAndAtomic := by
-  intro R w permits src env h free m prior so
-  by_cases none_ : m.members = []
-  · exact outside R w permits src env h free m prior so none_
-  · exact sites outside R w permits src env h free m prior so none_
-
 open DescribeProof in
 /-- The pieces give what part L8 owes of the executions that take no parallel
 group's permission. -/
