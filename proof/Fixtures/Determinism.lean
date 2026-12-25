@@ -768,7 +768,9 @@ differ here even where the roots of a scope end are compared in any order, so
 `InputsDetermineContexts` does not hold of either script. In the first a
 scope exit names a binding of another strand's activation. In the second a
 guard that tested false reads its words again, by a step that no input
-orders. The guards below state what the machine does now; #779, which proves
+orders. In the next two a binding is written beside the end of its scope, by
+a context given a reference to it and by a member of a site. The guards below
+state what the machine does now; #779, which proves
 `StepsCommute`, has both to correct. -/
 
 /-- The machine after `sched` and then, `fuel` times at most, a step of the
@@ -845,4 +847,74 @@ def guardOrder : Env :=
 #guard part guardReadsAgain guardOrder
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], []]) 24)
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], [0], [0], [0]]) 24)
+
+/-- The root calls a function that writes `x`, starts a context with a
+reference to `x` and ends the scope of `x`, its own binding, while the context
+writes `x`. A scope's end is no access, so the two make no race. -/
+def writeBesideScopeEnd : Script := ⟨[
+  [ fun _ => .finish (.call (1, 0) [] [] (0, 1)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (1, 1))),
+    fun a => .finish (.start (2, 0) [("r", .ref (v a "x"))] none (1, 2)),
+    fun a => .finish (.scopeExit [.binding a "x"] [] (1, 3)),
+    fun _ => .finish (.join (1, 4)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p _ => .write p (.owned (u8 1)) (.finish (.goto (2, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+#guard safe writeBesideScopeEnd rootReturns.unordered 16
+-- The function's exit comes before the context's write, or after it: the
+-- write makes `x` a binding the function's return ends once more.
+#guard part writeBesideScopeEnd rootReturns
+  (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [], [0]] 16)
+  (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [0], []] 16)
+
+/-- The root calls a function that reaches a site of two members, each given
+a reference to the function's `x`: one writes `x` through it and the other
+ends the scope of `x`, a place its frame may name. -/
+def memberEndsStarterScope : Script := ⟨[
+  [ fun _ => .finish (.call (1, 0) [] [] (0, 1)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (1, 1))),
+    fun a => .finish (.overlap
+      [((2, 0), [("r", .ref (v a "x"))]), ((3, 0), [("r", .ref (v a "x"))])] [] (1, 2)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p _ => .write p (.owned (u8 1)) (.finish (.goto (2, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.scopeExit [.binding ([], 1) "x"] [] (3, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+#guard safe memberEndsStarterScope rootReturns.unordered 16
+#guard part memberEndsStarterScope rootReturns
+  (finishedAfter memberEndsStarterScope rootReturns [[], [], [], [0], [1]] 16)
+  (finishedAfter memberEndsStarterScope rootReturns [[], [], [], [1], [0]] 16)
+
+/-- The root shares an object while a context ends another handle of it: both
+steps change the object's count of handles. -/
+def shareBesideHandleEnd : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "c") (0, 4))),
+    fun _ => .finish (.join (0, 5)),
+    fun a => .finish (.scopeExit [] [(v a "a", Owned.handles), (v a "c", Owned.handles)] (0, 6)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+-- The two steps are not independent (`StepLabel.Independent`), since one ends
+-- a handle of the object the other shares, and still commute.
+#guard safe shareBesideHandleEnd (Env.unordered {}) 24
+#guard locally shareBesideHandleEnd 24
+#guard pairs shareBesideHandleEnd 24 != 0
+
 end Probe.Determinism
