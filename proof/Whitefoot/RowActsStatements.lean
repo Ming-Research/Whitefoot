@@ -144,8 +144,8 @@ arrival `a` on an edge from the point of its frame (`OnEdge`): each reference
 of the state's roots that is valid after those records is valid there [REF-2].
 Without it the acts may be taken into an arrival under which no reference is
 valid, where a walk's reads through one could not be taken. Where the row left
-releases of owners that stay in scope, which the last acts make, the records
-before each of these acts have those before it too (`RowReleases`).
+releases of owners the next state still has, which the last acts make, the
+records before each of these acts have those before it too (`RowReleases`).
 
 The other direction does not hold part of the way: a row that consumes first
 has ended a reference that the acts, which consume last, have not. The acts

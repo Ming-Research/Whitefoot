@@ -285,8 +285,8 @@ theorem lacking_refused : ¬ KeepsComplete (holding 5) {} := by
 
 /-! ## A release the row leaves to its strand -/
 
-/-- A row that writes `ret` and leaves the releases of `b`, which stays in
-scope, and of `c`, whose scope it ends. -/
+/-- A row that writes `ret`, leaves the releases of `b` and `c` and ends the
+scope of `c`. -/
 def leaving : Row SourcePt := .write (place "ret") (.owned .unit)
   (.finish (.scopeExit [(place "c").root] [(place "b", fun _ => []), (place "c", fun _ => [])] { fn := "f", pos := [] }))
 
@@ -294,7 +294,11 @@ def began : Store := { acts := [([], 0)] }
 
 /-- The strand owes the release of `b`, -/
 theorem leaving_releases : ∃ acc, RowReleases {} leaving began acc (place "b") :=
-  ⟨_, _, _, _, _, _, [], [], rfl, rfl, rfl⟩
+  ⟨_, _, _, _, _, _, [], _, rfl, rfl, rfl⟩
+
+/-- and that of `c`, as an edge whose state keeps `c` has an act for it. -/
+theorem leaving_releases_ended : ∃ acc, RowReleases {} leaving began acc (place "c") :=
+  ⟨_, _, _, _, _, _, [_], [], rfl, rfl, rfl⟩
 
 /-- which is no write or consumption the row makes. -/
 theorem leaving_writes_only {acc : List RowEvent} {p : Place} (h : RowWrites {} leaving began acc p) :
@@ -304,7 +308,8 @@ theorem leaving_writes_only {acc : List RowEvent} {p : Place} (h : RowWrites {} 
   rw [one] at at_
   exact List.mem_singleton.mp at_
 
--- The release of `c` is not among those owed: the end of its scope says it.
+-- Where the next state has `c` no more, its release is not among those owed:
+-- the end of its scope says it.
 #guard (match execRow {} leaving began [] with
   | .ok _ _ (.scopeExit gone rel _) => (RowEvent.accesses (owedConsumes {} gone rel)).map (·.place) == [place "b"]
   | _ => false)

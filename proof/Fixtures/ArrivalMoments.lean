@@ -16,8 +16,9 @@ are compared too, so that each part is seen to matter.
 
 The programs have ordinary steps, a call that writes through a reference it is
 given, a loop entered, gone round and left, a row that ends two blocks with an
-invariant statement between the ends, and rows that release an owner that stays
-in scope. A return releases the owners in scope before it ends the activation,
+invariant statement between the ends, and rows that release an owner the next
+state still has. A return's row ends its scopes and leaves the releases of their
+owners, while the state at the point that gives its value back has them all;
 and a statement that moves a part releases what is left of the part's owner.
 The strand consumes these after the row (`owedConsumes`) and the edge by acts of
 its own, so the records `InRow` and `WritesTake.takes` are given for the later
@@ -138,7 +139,7 @@ structure Seen where
   noEnds : Bool
   allEnds : Bool
 
-/-- What a step whose row releases owners that stay in scope comes to.
+/-- What a step whose row releases owners the next state still has comes to.
 
 - `placed`: the strand owes the consumptions the edge's acts make, in their
   order.
@@ -206,7 +207,8 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
         let some atEnd := ended | .error "the callee's last row does not complete"
         let (owed, trace, ends) : List RowEvent × History × List Root := match c with
           | .scopeExit gone rel _ =>
-            let owed := owedConsumes reach gone rel
+            let left := (stateAt sym derives (SPt.of f'.point)).elim gone (endedIn · f'.act gone)
+            let owed := owedConsumes reach left rel
             (owed, (after (events ++ owed)).trace, gone)
           | _ => ([], resumed.prev.trace, [])
         let (_, _, seen) ← walk recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
@@ -268,9 +270,10 @@ def between : String := program "" ["  let a = 1_u64;", "  let p = &a;", "  let 
   "    let o = 2_u64;", "    set q = &o;", "    if a == 1_u64 {", "      let t = 3_u64;", "      set p = &t;", "    }",
   "    invariant bounded: o <= 2_u64;", "  }", "  let e = a;"]
 
-/-- A return that releases two owners, the later one referred to. -/
+/-- A return that releases two owners, the later one referred to. `q` refers to
+a binding that needs no release. -/
 def released : String := program ("fn go() -> made: u64 pure {\n  let c = 8_u64;\n  let b = 7_u64;\n" ++
-  "  let r = &b;\n  return 0_u64;\n}\n\n") ["  let x = go();"]
+  "  let r = &b;\n  let k = 1_u64;\n  let q = &k;\n  return 0_u64;\n}\n\n") ["  let x = go();"]
 
 /-- A move out of an owner that `r` refers into. -/
 def parted : String := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let r = &s.count;",
@@ -287,7 +290,7 @@ def partedSteps := stepsOf DeclaredPlaces.params parted
 Every step of every run is checked, and each arrival on its way counts the
 references valid that the moment's trace does. -/
 
-#guard [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps].map (·.length) == [7, 14, 10, 5, 6]
+#guard [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps].map (·.length) == [7, 15, 10, 7, 6]
 #guard [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps].flatMap (failing (·.moment)) == []
 -- The loop's header is passed as the loop is entered and twice going round.
 #guard (loopedSteps.flatMap fun | .ok s => s.seen.map (·.tag) | .error _ => []).count "header" == 3
@@ -308,7 +311,10 @@ references valid that the moment's trace does. -/
   ["main [3, 0, 2, 0, 1] 0 to [4] 0", "main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
 #guard failing (·.allEnds) betweenSteps == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
 -- Without the releases the row leaves.
-#guard failing (·.row) releasedSteps == ["go [3] 0 to [3] 4"]
+#guard failing (·.row) releasedSteps == ["go [5] 0 to [5] 4"]
+-- The return's row ends every scope of the body, and the state it goes on to
+-- has all of them: there `q` is still valid.
+#guard failing (·.allEnds) releasedSteps == ["go [5] 0 to [5] 4"]
 #guard failing (·.row) partedSteps == ["main [2] 0 to [2] 11"]
 
 /-! ## Between the releases -/
@@ -318,15 +324,5 @@ references valid that the moment's trace does. -/
 #guard releasesOf releasedSteps == [{ placed := true, partWay := [(true, true), (true, false)] }]
 -- The row that takes `s.token` out leaves the release of the rest of `s`.
 #guard releasesOf partedSteps == [{ placed := true, partWay := [(true, true)] }]
-
-run_cmd do
-  let runs := [("stepped", steppedSteps), ("looped", loopedSteps), ("between", betweenSteps),
-    ("released", releasedSteps), ("parted", partedSteps)]
-  let lines := runs.flatMap fun (name, steps) =>
-    [s!"{name}: {steps.length} steps, {repr (releasesOf steps)}",
-     s!"  all {steps.map fun | .ok s => s.text | .error e => "ERROR " ++ e}",
-     s!"  moment {failing (·.moment) steps}", s!"  before {failing (·.before) steps}", s!"  row {failing (·.row) steps}",
-     s!"  noEnds {failing (·.noEnds) steps}", s!"  allEnds {failing (·.allEnds) steps}"]
-  Lean.logError (Lean.MessageData.ofFormat (Std.Format.text ("\n".intercalate lines)))
 
 end ArrivalMoments
