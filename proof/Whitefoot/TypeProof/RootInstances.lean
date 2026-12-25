@@ -438,23 +438,28 @@ theorem borrowEq (p : PlaceW) (offs : List (List (Option MT))) :
     borrowTy (withLocals cx L) pt p offs = borrowTy (withLocals cx L') pt p offs := by
   simp only [borrowTy, walkEq same, wInv]
 
+omit same in
 mutual
-theorem offsetEq : (a : Modules.AtomW) → offsetTy (withLocals cx L) pt a = offsetTy (withLocals cx L') pt a
+theorem offsetEq (same : SameAt cx.sc L L' pt) :
+    (a : Modules.AtomW) → offsetTy (withLocals cx L) pt a = offsetTy (withLocals cx L') pt a
   | .lit .. => by simp only [offsetTy]
-  | .read p => by simp only [offsetTy, offsetsEq p, readEq same]
-  | .move p => by simp only [offsetTy, offsetsEq p, readEq same]
-  | .borrow p => by simp only [offsetTy, offsetsEq p, borrowEq same]
+  | .read p => by simp only [offsetTy, offsetsEq same p, readEq same]
+  | .move p => by simp only [offsetTy, offsetsEq same p, readEq same]
+  | .borrow p => by simp only [offsetTy, offsetsEq same p, borrowEq same]
 
-theorem offsetsEq : (p : Modules.PlaceW) → placeOffsets (withLocals cx L) pt p = placeOffsets (withLocals cx L') pt p
-  | ⟨_, steps, _⟩ => by simp only [placeOffsets, stepsEq steps]
+theorem offsetsEq (same : SameAt cx.sc L L' pt) :
+    (p : Modules.PlaceW) → placeOffsets (withLocals cx L) pt p = placeOffsets (withLocals cx L') pt p
+  | ⟨_, steps, _⟩ => by simp only [placeOffsets, stepsEq same steps]
 
-theorem stepsEq : (steps : List Modules.PStep) → stepsOffsets (withLocals cx L) pt steps = stepsOffsets (withLocals cx L') pt steps
+theorem stepsEq (same : SameAt cx.sc L L' pt) :
+    (steps : List Modules.PStep) → stepsOffsets (withLocals cx L) pt steps = stepsOffsets (withLocals cx L') pt steps
   | [] => by simp only [stepsOffsets]
-  | st :: rest => by simp only [stepsOffsets, stepEq st, stepsEq rest]
+  | st :: rest => by simp only [stepsOffsets, stepEq same st, stepsEq same rest]
 
-theorem stepEq : (st : Modules.PStep) → stepOffsets (withLocals cx L) pt st = stepOffsets (withLocals cx L') pt st
-  | .index i => by simp only [stepOffsets, offsetEq i]
-  | .range lo hi => by simp only [stepOffsets, offsetEq lo, offsetEq hi]
+theorem stepEq (same : SameAt cx.sc L L' pt) :
+    (st : Modules.PStep) → stepOffsets (withLocals cx L) pt st = stepOffsets (withLocals cx L') pt st
+  | .index i => by simp only [stepOffsets, offsetEq same i]
+  | .range lo hi => by simp only [stepOffsets, offsetEq same lo, offsetEq same hi]
   | .field _ => by simp only [stepOffsets]
   | .payload _ _ => by simp only [stepOffsets]
   | .referent => by simp only [stepOffsets]

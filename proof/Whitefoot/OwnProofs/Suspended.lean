@@ -340,7 +340,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
         agrees, shared := Realized.shares_of_running history.share run point body state, history }
     have all := Suspended.ordinary d stack nd' callers [] f ⟨[], stack.symm⟩
       (fun _ entry => .inl (entry_writes (view := id) entry))
-      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (entry_not_constant d stack old) (by simp) old
+      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (WaitingWrites.entry_not_constant d stack old) (by simp) old
     rw [List.append_nil] at all
     exact all
 

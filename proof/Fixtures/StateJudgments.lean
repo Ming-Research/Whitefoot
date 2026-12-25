@@ -131,10 +131,10 @@ def ofRebound (hi : Nat) : String :=
   fnProgram "part_of(a: &Array<u64, 4>, b: &Array<u64, 4>) -> r: u64 reads(a), reads(b)" []
     ["let slot = a;", "set slot = b;", s!"let sub = &slot^[0_u64..{hi}_u64];", "return 0_u64;"]
 
-/-- The same of an element of a run. -/
+/-- The same of an element of a run the function forms. -/
 def ofElement (hi : Nat) : String :=
-  fnProgram "part_of(v: &[Array<u64, 4>], i: u64) -> r: u64 reads(v)" ["requires i < v^.len"]
-    [s!"let sub = &v^[i][0_u64..{hi}_u64];", "return 0_u64;"]
+  fnProgram "part_of(v: &Array<Array<u64, 4>, 2>) -> r: u64 reads(v)" []
+    ["let run = &v^[0_u64..2_u64];", s!"let sub = &run^[1_u64][0_u64..{hi}_u64];", "return 0_u64;"]
 
 #guard [ofRebound 4, ofElement 4].all fun text => (treeOf text).any fun tree =>
   ((symOf tree).transfers srcDerives).any fun (_, _, acts) => acts.any fun

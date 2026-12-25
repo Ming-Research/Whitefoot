@@ -404,32 +404,30 @@ theorem borrowEq {p : PlaceW} {offs : List (List (Option MT))} (R : Reads key a 
     | rw [judgeMsr1Borrow_eq A (known _ _ _ _ _ ‹_›)]
     | split
 
-section
-variable (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
-include R L
-
 mutual
-theorem offsetEq : (a : Modules.AtomW) → offsetTy (lift a ia cx) pt a = offsetTy cx pt a
+theorem offsetEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
+    (w : Modules.AtomW) → offsetTy (lift a ia cx) pt w = offsetTy cx pt w
   | .lit .. => by simp only [offsetTy]
-  | .read p => by simp only [offsetTy, offsetsEq p, readEq R L]
-  | .move p => by simp only [offsetTy, offsetsEq p, readEq R L]
-  | .borrow p => by simp only [offsetTy, offsetsEq p, borrowEq R L]
+  | .read p => by simp only [offsetTy, offsetsEq R L p, readEq R L]
+  | .move p => by simp only [offsetTy, offsetsEq R L p, readEq R L]
+  | .borrow p => by simp only [offsetTy, offsetsEq R L p, borrowEq R L]
 
-theorem offsetsEq : (p : Modules.PlaceW) → placeOffsets (lift a ia cx) pt p = placeOffsets cx pt p
-  | ⟨_, steps, _⟩ => by simp only [placeOffsets, stepsEq steps]
+theorem offsetsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
+    (p : Modules.PlaceW) → placeOffsets (lift a ia cx) pt p = placeOffsets cx pt p
+  | ⟨_, steps, _⟩ => by simp only [placeOffsets, stepsEq R L steps]
 
-theorem stepsEq : (steps : List Modules.PStep) → stepsOffsets (lift a ia cx) pt steps = stepsOffsets cx pt steps
+theorem stepsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
+    (steps : List Modules.PStep) → stepsOffsets (lift a ia cx) pt steps = stepsOffsets cx pt steps
   | [] => by simp only [stepsOffsets]
-  | st :: rest => by simp only [stepsOffsets, stepEq st, stepsEq rest]
+  | st :: rest => by simp only [stepsOffsets, stepEq R L st, stepsEq R L rest]
 
-theorem stepEq : (st : Modules.PStep) → stepOffsets (lift a ia cx) pt st = stepOffsets cx pt st
-  | .index i => by simp only [stepOffsets, offsetEq i]
-  | .range lo hi => by simp only [stepOffsets, offsetEq lo, offsetEq hi]
+theorem stepEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
+    (st : Modules.PStep) → stepOffsets (lift a ia cx) pt st = stepOffsets cx pt st
+  | .index i => by simp only [stepOffsets, offsetEq R L i]
+  | .range lo hi => by simp only [stepOffsets, offsetEq R L lo, offsetEq R L hi]
   | .field _ => by simp only [stepOffsets]
   | .payload _ _ => by simp only [stepOffsets]
   | .referent => by simp only [stepOffsets]
-end
-
 end
 
 theorem placeKnown {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)

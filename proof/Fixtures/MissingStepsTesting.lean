@@ -488,6 +488,8 @@ private def looked := ["let a = grid[1_u64][1_u64];", "let b = grid[0_u64][1_u64
     (grid ++ ["let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);"] ++ looked) [("x", [4], 9), ("a", [5], 9), ("b", [6], 5), ("c", [7], 6)],
   plain "of a local run" "" (grid ++ ["let part = &grid[0_u64..2_u64];", "let slot = &part^[1_u64];", "let tail = &slot^[1_u64..3_u64];",
     "set tail^[0_u64] = 9_u64;"] ++ looked) [("a", [8], 9), ("b", [9], 5), ("c", [10], 6)],
+  plain "of a local run in one borrow" "" (grid ++ ["let part = &grid[0_u64..2_u64];", "let tail = &part^[1_u64][1_u64..3_u64];",
+    "set tail^[0_u64] = 9_u64;"] ++ looked) [("a", [7], 9), ("b", [8], 5), ("c", [9], 6)],
   plain "a part of the part" (fnText (runOf "Array<u64, 3>") (["let run = &part^[i][0_u64..3_u64];"] ++ written ["let tail = &run^[1_u64..2_u64];"]))
     (grid ++ ["let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);"] ++ looked) [("x", [4], 9), ("a", [5], 9), ("b", [6], 5), ("c", [7], 6)],
   plain "passed to a call" (totalDecl ++ fnText (runOf "Array<u64, 3>")
@@ -505,8 +507,11 @@ private def looked := ["let a = grid[1_u64][1_u64];", "let b = grid[0_u64][1_u64
       "let a = p.cells[1_u64];", "let b = q.cells[1_u64];", "let c = q.cells[2_u64];", "let d = c;"])
     [("x", [5], 9), ("a", [6], 9), ("b", [7], 1), ("c", [8], 6)]]
 
-private def inOneBorrow := program (fnText (runOf "Array<u64, 3>") (written ["let tail = &part^[i][1_u64..3_u64];"]))
-  ((grid ++ ["let x = edit(part: &grid[0_u64..2_u64], i: 0_u64);", "let y = x;"]).map ("  " ++ ·))
+/-- The part in one borrow, of an element of a local run: the code knows no
+place below it but through the reference `part`. -/
+private def inOneBorrow := program ""
+  ((grid ++ ["let part = &grid[0_u64..2_u64];", "let tail = &part^[0_u64][1_u64..3_u64];", "set tail^[0_u64] = 9_u64;",
+    "let y = tail^[0_u64];", "let z = y;"]).map ("  " ++ ·))
 
 private def stem (name part : String) : String := (name.dropEnd part.length).toString
 
