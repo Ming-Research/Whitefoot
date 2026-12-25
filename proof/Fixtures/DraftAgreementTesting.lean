@@ -463,7 +463,11 @@ private def generic (T : String) (s : Site := offA) : AtomW := .lit "0" (tyN T) 
   ("let y = 0_T", offsetBody [boundTo (generic "T")], "FN-2 123..124"),
   ("a[0_I]", under "a" (generic "I"), "OP-4 123..124"),
   ("a[0_T] reports FN-2", hasReport (under "a" (generic "T")) "FN-2 123..124", "true"),
-  ("a[b^[0_T]] reports FN-2", hasReport (under "a" (bAt (generic "T" inA))) "FN-2 134..135", "true")]
+  ("a[b^[0_T]] reports FN-2", hasReport (under "a" (bAt (generic "T" inA))) "FN-2 134..135", "true"),
+  ("a target a[0_T]", hasReport (offsetBody [setAt (generic "T") (lit "1" "u8" (cat 128 129))]) "FN-2 123..124", "true"),
+  ("a range's bound 0_T", hasReport (offsetBody [boundTo (ofPlace "a" [.range (word 0 inA) (generic "T")])]) "FN-2 123..124", "true"),
+  ("a destructured e[0_T]", hasReport (offsetBody [stmt (.letDestr (here "Two") [] [] true
+    (place "e" (cat 120 127) [.index (generic "T")]) false) (cat 118 142)]) "FN-2 123..124", "true")]
 #eval agree [
   ("let y = 0_Nope reports TYPE-5", hasReport (offsetBody [boundTo (generic "Nope")]) "TYPE-5 123..124", "true"),
   ("a[0_Nope] reports TYPE-5", hasReport (under "a" (generic "Nope")) "TYPE-5 123..124", "true")]

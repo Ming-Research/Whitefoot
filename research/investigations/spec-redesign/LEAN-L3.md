@@ -3733,8 +3733,8 @@ mutual types and a reader builds `x[s.n]` by reading `s.n` as a place of its
 own (#1918). Each literal in an offset is one of the declaration's written
 types (`StmtW.literalAtoms`), judged as a literal anywhere else. Typing does
 not refuse a `move` of a copied value in an offset: [OWN-16] is judged on the
-ownership view, so the reader makes that `move` an event there. `CallW` has no spawn marker and `StmtKind` has no
-atomic statement. The move of execution to this view belongs to #762.
+ownership view, so the reader makes that `move` an event there. `CallW` has no
+spawn marker and `StmtKind` has no atomic statement. The move of execution to this view belongs to #762.
 
 **Where syntax ends.** Can a group introduction store each complete
 argument spelling as a binder? [Proof run 49708876437](https://github.com/Ming-Research/Whitefoot/actions/runs/49708876437/job/153124186857)
