@@ -210,6 +210,8 @@ import Whitefoot.DeclaredInvariantProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
+import Whitefoot.Alike
+import Whitefoot.StepCongr
 import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
@@ -309,6 +311,7 @@ import Whitefoot.ConcurrencyProof.SerialStep
 import Whitefoot.ConcurrencyProof.SerialChildren
 import Whitefoot.ConcurrencyProof.SerialLower
 import Whitefoot.ConcurrencyProof.SerialMember
+import Whitefoot.ConcurrencyProof.SerialAbove
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending
@@ -317,8 +320,13 @@ import Whitefoot.ConcurrencyProof.SerialJoin
 import Whitefoot.ConcurrencyProof.SerialOthers
 import Whitefoot.ConcurrencyProof.SerialBack
 import Whitefoot.ConcurrencyProof.Serial
+import Whitefoot.ConcurrencyProof.SerialBackProof
 import Whitefoot.ConcurrencyProof.CleanupSteps
 import Whitefoot.ConcurrencyProof.CleanupMachines
+import Whitefoot.ConcurrencyProof.HandleCounts
+import Whitefoot.ConcurrencyProof.HandleCells
+import Whitefoot.ConcurrencyProof.HandleRoom
+import Whitefoot.ConcurrencyProof.RecountSide
 import Whitefoot.ConcurrencyProof.CleanupOrder
 import Whitefoot.ConcurrencyProof.CleanupReached
 import Whitefoot.ConcurrencyProof.CleanupSettle
@@ -333,6 +341,8 @@ import Whitefoot.ConcurrencyProof.HostWaits
 import Whitefoot.ConcurrencyProof.StepReadings
 import Whitefoot.ConcurrencyProof.CleanupThenStep
 import Whitefoot.ConcurrencyProof.MemberSteps
+import Whitefoot.ConcurrencyProof.DrainedSquare
+import Whitefoot.ConcurrencyProof.DrainedExchange
 import Whitefoot.ConcurrencyProof.MemberBeside
 import Whitefoot.ConcurrencyProof.MemberCleanup
 import Whitefoot.ConcurrencyProof.MemberObjects
@@ -451,12 +461,14 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
+import Whitefoot.ConcurrencyProof.AlikeProof
 import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
+import Whitefoot.ConcurrencyProof.DeterminismSteps
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
 import Whitefoot.ConcurrencyProof.StrandSteps
@@ -712,6 +724,7 @@ import Whitefoot.OwnProofs.StateRuns
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.OpenBelow
+import Whitefoot.OwnProofs.WritableStates
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
@@ -738,6 +751,7 @@ import Whitefoot.OwnProofs.SavedKeys
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.ReturnStep
+import Whitefoot.OwnProofs.ReturnWrites
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.Numeric
@@ -1059,6 +1073,7 @@ import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.RowStops
 import Whitefoot.OwnProofs.HandleStops
+import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
@@ -1066,7 +1081,25 @@ import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
+import Whitefoot.ViewsProof.Overlap
+import Whitefoot.ViewsProof.Targets
+import Whitefoot.ViewsAgree
+import Whitefoot.ViewsProof.Order
+import Whitefoot.ViewsProof.Program
+import Whitefoot.ViewsProof.Pairs
+import Whitefoot.ViewsProof.Arguments
+import Whitefoot.ViewsProof.Consumed
+import Whitefoot.ViewsProof.Constants
+import Whitefoot.ViewsProof.Covered
+import Whitefoot.ViewsTyped
+import Whitefoot.ViewsProof.Typed
+import Whitefoot.ViewsProof.Written
+import Whitefoot.ViewsProof.Grounds
+import Whitefoot.ViewsStatements
+import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
+import Whitefoot.RowActsStatements
+import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.TypeProof.PreludeSignatures
 

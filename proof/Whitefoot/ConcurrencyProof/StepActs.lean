@@ -465,7 +465,7 @@ theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
     (reachN : Reaches c env' (Machine.start c) n) (stepM : stepAt c env m src = some m')
     (stepN : stepAt c env' n src = some n') (strand : n.strand? src.concerns = m.strand? src.concerns)
     (counts : n.counts (m.originOf src.concerns) = m.counts (m.originOf src.concerns))
-    (strand' : n'.strand? src.concerns = m'.strand? src.concerns)
+    (strand' : (n'.strand? src.concerns).map (·.frames) = (m'.strand? src.concerns).map (·.frames))
     (counts' : n'.counts (m.originOf src.concerns) = m'.counts (m.originOf src.concerns))
     (ended' : n'.ended = m'.ended) : ∀ act ∈ n.stepActs n' src.concerns, act ∈ m.stepActs m' src.concerns := by
   have reachN' : Reaches c env' (Machine.start c) n' := reachN.tail stepN
@@ -475,8 +475,10 @@ theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
   have live : ∀ {act : ActId}, stays m' src.concerns act = true → stays n' src.concerns act = true := by
     intro act h
     obtain ⟨going, _, st', hs, g, hg, e⟩ := stays_iff.mp h
-    have hs' := strand'.trans hs
-    exact stays_iff.mpr ⟨ended'.trans going, e ▸ StrandOrigins.frameLive reachN' hs' hg, st', hs', g, hg, e⟩
+    rw [hs, Option.map_some] at strand'
+    obtain ⟨y, hy, frames⟩ := Option.map_eq_some_iff.mp strand'
+    have hg : g ∈ y.frames := by rwa [frames]
+    exact stays_iff.mpr ⟨ended'.trans going, e ▸ StrandOrigins.frameLive reachN' hy hg, y, hy, g, hg, e⟩
   intro act h
   unfold Machine.stepActs at h
   rcases List.mem_append.mp h with h | h
@@ -532,8 +534,9 @@ theorem stepActs_same (frame : FrameRepeats) (reachM : Reaches c env.unordered (
   have origin : n.originOf src.concerns = m.originOf src.concerns := by
     unfold Machine.originOf
     rw [ag.strand]
-  exact fun act => ⟨stepActs_sub reachM reachN stepM stepN ag.strand ag.counts strand' counts' ended' act,
-    stepActs_sub reachN reachM stepN stepM ag.strand.symm (by rw [origin]; exact ag.counts.symm) strand'.symm
+  have frames := congrArg (Option.map Strand.frames) strand'
+  exact fun act => ⟨stepActs_sub reachM reachN stepM stepN ag.strand ag.counts frames counts' ended' act,
+    stepActs_sub reachN reachM stepN stepM ag.strand.symm (by rw [origin]; exact ag.counts.symm) frames.symm
       (by rw [origin]; exact counts'.symm) ended'.symm act⟩
 
 end Step

@@ -277,6 +277,10 @@ def Layout.head : Nat := 2
 /-- The part that holds the slots, one part per slot. -/
 def Layout.slots : Nat := 3
 
+/-- The part after the slots that holds the boundaries of a run of segments,
+one aggregate of words [OP-13]. No other storage has it. -/
+def Layout.bounds : Nat := Layout.slots + 1
+
 /-- Path of a physical slot in machine storage. -/
 def Layout.slotPath (i : Nat) : Path := [Layout.slots, i]
 
