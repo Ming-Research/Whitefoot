@@ -1541,9 +1541,8 @@ theorem Base.kept_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ 
         exact key _ _ hpart
       refine ⟨r, ?_⟩
       rw [hxe, ← hr]
-      unfold RangeSource.versionPath
-      rw [hproj, hb]
-      exact relative_plain hproj b _ _
+      rw [hb]
+      exact versionPath_plain hproj b _ _
   · next old call i t =>
     obtain ⟨fs, hfs, rfl⟩ := Option.map_eq_some_iff.1 h1
     dsimp only at hf hc hne' ⊢
@@ -1567,9 +1566,8 @@ theorem Base.kept_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ 
             cases he
             obtain ⟨hproj, b, q1, ks, hb, he, hbelow⟩ := B.held_fields hfs hf hcap
             cases he
-            unfold RangeSource.versionPath at hp2
-            rw [hproj, hb] at hp2
-            cases (relative_plain hproj b _ q1).symm.trans hp2
+            rw [hb] at hp2
+            cases (versionPath_plain hproj b _ q1).symm.trans hp2
             obtain ⟨r, hr⟩ := hbelow [] fun r' _ t el ht => by
               cases ht
               exact List.prefix_refl _
