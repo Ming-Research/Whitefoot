@@ -394,7 +394,6 @@ private theorem captures (pos : SPos) : NamesPlain (countedCaptures pos) := by
 private theorem roots (hf : FnNames f) (pos : SPos) : NamesPlain (rootsBefore f pos) := by
   unfold rootsBefore
   refine scopeNames (scopeIn (fun s q e he => ?_) pos f.body [] _ hf.body (params hf))
-  dsimp only at he
   split at he
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
     exact captures q x hx
