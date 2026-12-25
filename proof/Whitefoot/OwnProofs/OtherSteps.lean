@@ -400,10 +400,10 @@ effect. -/
 private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : P} (hfr : st.frames = g :: rest) (hm : st.mode = .atomic o hd seen next)
     (free : st.holding = []) (waits : Strands.AtomicWait R.prog R.nodeOf g next) : R.AllAgree m' := by
-  have reached := RowControl.next_reached hfrom
+  have reached := hfrom.next_reached
   have reach := hfrom.1
   have hs := hfrom.2.2.1
-  have run := hfrom.2.2.2.2.2
+  have run := hfrom.2.2.2.2.2.1
   have taken := hfrom.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have sid : st.id = s := ExitOthers.strand_id hs
@@ -441,7 +441,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
       rw [grows]
       exact (StrandLocal.valid_extend (Z := fun _ => True) (fun _ _ => True.intro) (fun _ _ => True.intro) True.intro
         new last valid fun e he => (apart e he).1).2
-    have shaped := OpenStates.atomic_fit reach (OpenStates.openFit reach run) live hs running unspent hp hm hfr free
+    have shaped := OpenStates.atomic_fit reach run (OpenStates.openFit reach run) live hs running unspent hp hm hfr free
       waits hss
     have before := stack_before hfrom hp hfr live
     rw [hfr] at before
@@ -468,7 +468,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
     have label := (((Hold.hold_inv reach).wl st mem).2 o hd seen next g rest hm hfr fn j k b x point nextAt body atomic
       begins).2
     have fit : holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
-      have fits := shaped X (List.mem_of_find?_eq_some own) [] { g with point := next } rest (by rw [stack]; rfl) t
+      have fits := (shaped X (List.mem_of_find?_eq_some own)).1 [] { g with point := next } rest (by rw [stack]; rfl) t
         ⟨fn, k, b, x, nextAt, body, atomic, label, decl⟩ o (by rw [holding]; exact List.mem_singleton_self o)
       have same : n.store = m.store := stored
       rw [same] at fits
@@ -668,7 +668,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
       rfl
     rw [output] at left
     have law : LawfulCells R.tc := by
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
       exact law
     have lands : name ∈ a.live → R.tc.primitive T = true := by
       intro alive

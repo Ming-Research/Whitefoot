@@ -29,6 +29,7 @@ use super::super::references::{
     OWN1_ROOTED_CONSUME, ReferenceSelection, SelectedType, WIN3_NO_TAKE,
 };
 use super::super::separations::BindingNames;
+use crate::semantic::kernel::sources::separations::OpenPlace;
 use super::super::write_admission::WriteAdmission;
 
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
@@ -2220,28 +2221,13 @@ impl<'unit> TypeContext<'unit> {
         place: &ResolvedPlace,
         bindings: &dyn BindingNames,
     ) -> Result<String, CheckStop> {
-        let mut range = false;
-        let mut prefix = 0;
-        let (rendered, ty) = match place.root {
-            PlaceRoot::Binding(binding) => {
-                match bindings.named(binding) {
-                    Some(local) => {
-                        let name = self.declarations.declaration_spelling(local.declaration)?;
-                        prefix = self.atomic_index_prefix(local.declaration, place)?;
-                        range = local.mode.is_range();
-                        if local.mode.is_reference() {
-                            (format!("{name}^"), Some(local.ty))
-                        } else {
-                            (name, Some(local.ty))
-                        }
-                    }
-                    None => (described("a binding with no source spelling"), None),
-                }
-            }
-            PlaceRoot::Constant(constant) => {
-                let constant = self.constant(constant)?;
-                (constant.name.clone(), Some(constant.declared_type))
-            }
+        let (rendered, ty, range) = self.render_root(place.root, bindings)?;
+        let prefix = match place.root {
+            PlaceRoot::Binding(binding) => match bindings.named(binding) {
+                Some(local) => self.atomic_index_prefix(local.declaration, place)?,
+                None => 0,
+            },
+            PlaceRoot::Constant(_) => 0,
         };
         crate::semantic::place_render::render_place_projections(
             &CheckerPlaceNames { types: self, bindings },
@@ -2351,6 +2337,54 @@ impl<'unit> TypeContext<'unit> {
 }
 
 impl<'unit> TypeContext<'unit> {
+    /// The text of a place's root, with its type and whether it is a run;
+    /// no type for a binding `bindings` does not name.
+    fn render_root(
+        &self,
+        root: PlaceRoot,
+        bindings: &dyn BindingNames,
+    ) -> Result<(String, Option<CheckedType>, bool), CheckStop> {
+        Ok(match root {
+            PlaceRoot::Binding(binding) => match bindings.named(binding) {
+                Some(local) => {
+                    let mut name = self.declarations.declaration_spelling(local.declaration)?;
+                    if local.mode.is_reference() {
+                        name.push('^');
+                    }
+                    (name, Some(local.ty), local.mode.is_range())
+                }
+                None => (described("a binding with no source spelling"), None, false),
+            },
+            PlaceRoot::Constant(constant) => {
+                let constant = self.constant(constant)?;
+                (constant.name.clone(), Some(constant.declared_type), false)
+            }
+        })
+    }
+
+    /// The text of a place the new checker left open.
+    pub(in crate::semantic::check) fn render_open_place(
+        &self,
+        place: &OpenPlace,
+        bindings: &dyn BindingNames,
+    ) -> Result<String, CheckStop> {
+        let (rendered, ty, range) = self.render_root(place.root, bindings)?;
+        crate::semantic::place_render::render_place_projections(
+            &CheckerPlaceNames { types: self, bindings },
+            rendered,
+            ty,
+            range,
+            0,
+            // Without the root's type no step has a name.
+            place
+                .steps
+                .iter()
+                .filter(|_| ty.is_some())
+                .cloned()
+                .map(crate::semantic::place_render::PlaceProjection::Selected),
+        )
+    }
+
     /// The value one index step or range endpoint captured, as the source
     /// names it [REF-1]: an [OP-4] offset is a `u64`, so a literal carries
     /// that suffix [FORM-5].

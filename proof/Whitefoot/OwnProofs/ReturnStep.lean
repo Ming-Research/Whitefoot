@@ -40,7 +40,7 @@ variable {d : RowContext C P Ty} {callers rest : List (Frame P)} {above g : Fram
   {a : AState Ty} {L : List Place}
 
 /-- The node of a return begins no atomic statement. -/
-private theorem return_quiet (d : RowContext C P Ty) {results : List Owned} (ctl : d.ctl = .ret results) :
+theorem return_quiet (d : RowContext C P Ty) {results : List Owned} (ctl : d.ctl = .ret results) :
     d.node.beginsAtomic = false := by
   have acts := d.toRowRun.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -108,6 +108,7 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       keys := fun _ _ _ _ _ _ _ => trivial
       valid := fun _ _ _ ref => ref
       fit := fun _ _ _ _ fits => fits
+      word := fun _ _ _ _ fits => fits
       temps := fun _ _ _ fits => fits
       quiet := fun _ mem _ root _ value => hole_owned old mem root value }
   exact carries.agrees old
@@ -157,10 +158,10 @@ end Trace
 
 /-- The machine once the running activation has ended, before a result is
 written. -/
-private abbrev ended (d : RowContext C P Ty) : Machine P :=
+abbrev ended (d : RowContext C P Ty) : Machine P :=
   (RowControl.rowMachine d).emit d.strand (activationEnd (RowControl.rowMachine d) d.f.act)
 
-private abbrev dropped (d : RowContext C P Ty) : Machine P :=
+abbrev dropped (d : RowContext C P Ty) : Machine P :=
   { ended d with store := d.store.dropActivation d.f.act }
 
 variable {d : RowContext C P Ty} {g : Frame P} {fs : List (Frame P)} {m' : Machine P} {results : List Owned}
@@ -179,7 +180,7 @@ private theorem dropped_logged (d : RowContext C P Ty) : ∀ r w ts, (dropped d)
 
 /-- The callers agree once the activation has ended, but at the place its
 result goes to. -/
-private theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret results)
+theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret results)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f (g :: fs)) (nd : (d.store.roots.map (·.1)).Nodup) :
     (d.R.valuedAt d.m).FrameAgreesAt (dropped d) (g :: fs) g d.f.dests [] ∧
       (d.R.valuedAt d.m).PendingHeld (dropped d) g fs d.f.dests d.f ∧
@@ -418,7 +419,7 @@ private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: f
 private theorem last_agrees {results : List Owned} (h : R.StepFrom m s st m') (hp : st.pending = [])
     (hm : st.mode = .run) (hs : st.frames = [f]) (hr : R.result m st f = .ok store evs (.ret results)) :
     R.AllAgree m' := by
-  refine ⟨ExitHistory.recording (RowControl.next_reached h), fun live => ?_⟩
+  refine ⟨ExitHistory.recording h.next_reached, fun live => ?_⟩
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom h hp hm hs hr
   obtain ⟨X, strands, id, stack, _⟩ := StepShares.last_return step live
   rw [Machine.afterRow_strands] at strands
@@ -458,7 +459,7 @@ theorem returnAgrees : ReturnAgrees := by
     let d : RowContext C P Ty :=
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
         reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
-        shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2 }
+        shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
     have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
     have clean : Reachability.Clean store := by
       have exec := hr
@@ -477,7 +478,7 @@ theorem returnAgrees : ReturnAgrees := by
       · exact (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m) (x := dropped d) (y := m')
           stored trace [] g fs fun _ _ => rfl).mp older
     · obtain ⟨t, v', result, eq, fit, fi, k, next, bg, nodeg, prev, sid, caller, site, post, events, entry, args,
-        pointg, edge, bodyg, atNodeg, runs, pointSite, act, res, kept, kind⟩ := h.received hp hm hs hr point body saved
+        pointg, edge, bodyg, atNodeg, called, runs, pointSite, act, res, kept, kind⟩ := h.received hp hm hs hr point body saved
       obtain rfl := (List.cons.inj eq).1
       have wf' := reachableWellFormed C P R.code R.env m' (reach.2.2.1.tail (s := .strand st.id) h.2.2.2.1)
       obtain ⟨head, older⟩ := result_agrees (d := d) (m' := m') hs rfl before clean.1 (clean.drop f.act).1 wf'.2.1
@@ -491,7 +492,7 @@ theorem returnAgrees : ReturnAgrees := by
           obtain rfl := Option.some.inj body'
           rcases kind with ⟨as, ws, name, last, _, rfl⟩ | ⟨p, as, ws, last, _⟩
           · exact .inr (.inl ⟨name, rfl, fun _ => reach.result_live bodyg atNodeg edge last state'⟩)
-          · exact site_source reach runs pointSite bodyg atNodeg edge act res kept last state' entries)
+          · exact site_source called runs pointSite bodyg atNodeg edge act res kept last state' entries)
       exact resumed h hs found rfl hp none head older
 
 end Kernel

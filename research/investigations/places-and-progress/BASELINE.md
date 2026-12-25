@@ -191,7 +191,7 @@ more observables after the point an iteration fails to continue. HOST-1
 still permits independent host effects there. The [Lean statements](../../../proof/Whitefoot/Concurrency.lean)
 `HostEffectsFollowSharedState` and `NonCompletingIteration` allow additional
 host events from later members and restrict what state they compare.
-The [proof ledger](../../../proof/Whitefoot/theorems.txt) lists both as open.
+Both were open when this was written.
 
 Choose which external histories are allowed, including for a nonreturning
 member. State that relation in the draft and use it as the proof target.

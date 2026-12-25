@@ -13,7 +13,7 @@ original typing forms has nominals in `key`. -/
 
 namespace Kernel.L3.InputTyping
 
-open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield Next)
+open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield returnsLoop Next)
 open Modules (PlaceW AtomW ExprW CallW StmtW TyW Site Param indexed)
 open ModuleTables (Known known_named known_run known_param)
 open InputInventory (Agree known_unit known_u64 element_known fieldOf_eq fieldMode_eq fieldOf_known isWindow_eq
@@ -330,7 +330,7 @@ theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.in
     · cases initial
       exact constMode_known (R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2
     · cases initial
-  refine returnsBind (Scope.loop (P := placeOK key) base ?_) ?_
+  refine returnsBind (returnsLoop (P := placeOK key) base ?_) ?_
   · rintro step _ ⟨⟨mt, root⟩, ok, k⟩ valid
     change KnownMT key mt at valid
     place_step_known A valid
@@ -762,7 +762,7 @@ theorem constructEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.lo
     constructionTy (lift a ia cx) pt c id v = constructionTy cx pt c id v := by
   unfold constructionTy constructedTy
   rw [lift_inv, variantFault_eq R.inv ok.1]
-  simp only [lift_sc, lift_inv, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareKinds, C.bareFns, ok.2,
+  simp only [lift_sc, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareKinds, C.bareFns, ok.2,
     checkOperandsEq R L atoms, checkArgsEq R L atoms]
 
 theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Option String}
@@ -893,7 +893,7 @@ theorem inferredKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.
   split
   · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
   try dsimp only
-  refine returnsBind (Scope.loop (P := fun (st : List Ty × Bool) => ∀ t ∈ st.1, Known key t)
+  refine returnsBind (returnsLoop (P := fun (st : List Ty × Bool) => ∀ t ∈ st.1, Known key t)
     (fun _ h => nomatch h) ?_) ?_
   · rintro ⟨_, x⟩ hx ⟨ts, typed⟩ hts
     try dsimp only
@@ -1312,7 +1312,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
     try dsimp only
     refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
-      refine Scope.loop (P := KnownLocals key) KnownLocals.nil ?_
+      refine returnsLoop (P := KnownLocals key) KnownLocals.nil ?_
       intro arm _ prior ok
       try dsimp only
       cases arm.head with
@@ -1322,7 +1322,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (Scope.loop ok ?_)
+          · refine returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split
@@ -1582,7 +1582,7 @@ theorem bodyLoop {xs : List (Nat × StmtW)}
         post (lift a ia) (forIn xs (cx, []) step >>= fun r => pure r.1) ∧
       Returns (forIn xs (cx, []) step >>= fun r => pure r.1)
         (fun c => c.sc = cx.sc ∧ c.inv = cx.inv ∧ KnownLocals key c.locals) := by
-  refine ⟨?_, returnsBind (Scope.loop h0 fun x hx y hy => (h x hx y hy).2)
+  refine ⟨?_, returnsBind (returnsLoop h0 fun x hx y hy => (h x hx y hy).2)
     fun r hr => returnsPure hr⟩
   rw [show ((lift a ia cx, []) : TCtx × Pending) = inLoop a ia (cx, []) from rfl, loopPost h0 h,
     bindPost, postBind]

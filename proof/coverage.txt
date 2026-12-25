@@ -33,7 +33,8 @@ rule OP-4
 outside OP-4 05c9c1145cdb13d6 named consts: outside the first phase
 outside OP-4 12df3ab77b3bf635 run selectors: outside the first phase
 outside OP-4 e06348a505fb4d3a run selectors: outside the first phase
-outside OP-4 289220d54d46656f run selectors: outside the first phase
+outside OP-4 302da2c0843ef441 run selectors: outside the first phase
+outside OP-4 df12ec22157d6592 run selectors: outside the first phase
 outside OP-4 3a8dfb7783938ef2 concurrent maps: outside the first phase
 outside OP-4 c64f316138920ce9 capacity and storage, which the model does not describe
 outside OP-4 a73aa9d4653c60b0 runtime-capacity shapes: outside the first phase
@@ -545,10 +546,10 @@ outside ENT-5 f8f24bbe08b98176 counted loops: a later phase
 outside ENT-5 cae4eb1cc430dc7c counted loops: a later phase
 outside ENT-5 7fde0ecc7d99f35d counted loops: a later phase
 outside ENT-5 22c6bc2116754f57 counted loops: a later phase
-outside ENT-5 57c01a0d1af1b95d counted loops: a later phase
-outside ENT-5 7065ea74ac0030f6 counted loops: a later phase
+outside ENT-5 6ad9113c2bc89234 counted loops: a later phase
+outside ENT-5 94ce8a52459a9b29 counted loops: a later phase
 outside ENT-5 a7cfdf278b612331 counted loops: a later phase
-outside ENT-5 45bf809d601bb7f8 counted loops: a later phase
+outside ENT-5 9b25fa7635adb820 counted loops: a later phase
 outside ENT-5 999e557b1b520349 counted loops: a later phase
 outside ENT-5 079fcb5a8717e44a counted loops: a later phase
 outside ENT-5 80f60d70a333eee1 counted loops: a later phase

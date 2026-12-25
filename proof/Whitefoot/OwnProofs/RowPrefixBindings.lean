@@ -13,6 +13,8 @@ later in the same row.
 
 namespace Kernel
 
+variable {kw : KeyWidths}
+
 section Records
 
 variable {Ty : Type} [DecidableEq Ty]
@@ -278,26 +280,26 @@ section StaticPositions
 variable {Ty : Type} [DecidableEq Ty]
 
 private def bindingWrite (x : String) : SAccess Ty :=
-  ⟨.write, [bindingLoc x], false, none⟩
+  ⟨.write, [bindingLoc x], false, none, none⟩
 
 private theorem event_binding_batch {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
     (typed : ∀ base lo hi name, e = .formRange name base lo hi →
       (c.body.placeTy c.tc base).isSome = true) :
     ∃ lead : List (SAccess Ty),
-      evAccesses c a k e = lead ++ e.boundRefs.map bindingWrite := by
+      evAccesses kw c a k e = lead ++ e.boundRefs.map bindingWrite := by
   cases e with
   | formRef x p =>
-    exact ⟨resolveAccesses c a p, rfl⟩
+    exact ⟨resolveAccesses kw c a p, rfl⟩
   | formRange name base lo hi =>
     have ht := typed base lo hi name rfl
     cases h : c.body.placeTy c.tc base with
     | none => simp [h] at ht
     | some t =>
-      exact ⟨resolveAccesses c a (base.extend [.range t lo hi]), by simp [evAccesses, h, Ev.boundRefs, bindingWrite]⟩
+      exact ⟨resolveAccesses kw c a (base.extend [.range t lo hi]), by simp [evAccesses, h, Ev.boundRefs, bindingWrite]⟩
   | selectRef p _ bs =>
-    exact ⟨resolveAccesses c a p, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindingWrite]⟩
+    exact ⟨resolveAccesses kw c a p, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindingWrite]⟩
   | formEntries x m keys i =>
-    exact ⟨resolveAccesses c a m ++ resolveAccesses c a keys ++ [⟨.read, resolve a keys, false, some keys⟩],
+    exact ⟨resolveAccesses kw c a m ++ resolveAccesses kw c a keys ++ [⟨.read, resolve a keys, false, some keys, none⟩],
       by simp [evAccesses, Ev.boundRefs, bindingWrite]⟩
   | _ => exact ⟨_, (List.append_nil _).symm⟩
 
@@ -307,7 +309,7 @@ private theorem RowRun.binding_batch (d : RowRun C P Ty) {pre post : List (Ev Ty
     {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
     let a := d.captures pre
     ∃ lead : List (SAccess Ty),
-      evAccesses d.context a.input a.index e = lead ++ e.boundRefs.map bindingWrite := by
+      evAccesses d.widths d.context a.input a.index e = lead ++ e.boundRefs.map bindingWrite := by
   have hct := d.reached.1.2.2.2.1
   have hmem : e ∈ d.node.evs := by simp [he]
   have ht := (callsTyped_at hct d.body (List.mem_of_getElem? d.atNode) hmem).1
@@ -338,7 +340,7 @@ private theorem RowRun.binding_start_le (d : RowRun C P Ty) {pre post : List (Ev
     (d.captures pre).accesses + e.boundRefs.length ≤ (d.captures (pre ++ [e])).accesses := by
   obtain ⟨lead, batch⟩ := d.binding_batch he
   have count : (d.captures (pre ++ [e])).accesses =
-      (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input (d.captures pre).index e).length := by
+      (d.captures pre).accesses + (evAccesses d.widths d.context (d.captures pre).input (d.captures pre).index e).length := by
     simp [RowRun.captures, capturesThrough, List.foldl_append, captureEvent]
   rw [count, batch, List.length_append, List.length_map]
   omega
@@ -850,41 +852,26 @@ private theorem direct_batch (xs : List String) :
   | nil => rfl
   | cons x xs ih => simp [directWrites, bindingWrite] at ih ⊢
 
-private theorem direct_sym (b : Body Ty) (i : Sym) : directWrites (symRead b i) = [] := by
-  unfold symRead
-  split <;> rfl
-
 private theorem direct_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
-    directWrites (resolveAccesses c a p) = [] := by
-  unfold resolveAccesses
-  dsimp only
-  rw [direct_append, List.append_eq_nil_iff]
-  constructor
-  · split <;> rfl
-  rw [direct_flatMap]
-  apply List.flatMap_eq_nil_iff.mpr
-  intro i _
-  split <;> try rfl
-  all_goals
-    simp only [direct_append, direct_sym, List.nil_append]
-    <;> first | rfl | split <;> rfl
+    directWrites (resolveAccesses kw c a p) = [] :=
+  List.filter_eq_nil_iff.mpr fun _ h => by rw [resolveAccesses_read h]; simp
 
 private theorem direct_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
-    directWrites (leafAccesses c a l) = [] := by
+    directWrites (leafAccesses kw c a l) = [] := by
   cases l with
   | lit => rfl
   | use p mode =>
     cases mode <;> simp only [leafAccesses, direct_append, direct_resolve, List.nil_append] <;> rfl
 
 private theorem direct_leaves (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
-    directWrites (ls.flatMap (leafAccesses c a)) = [] := by
+    directWrites (ls.flatMap (leafAccesses kw c a)) = [] := by
   rw [direct_flatMap]
   exact List.flatMap_eq_nil_iff.mpr fun l _ => direct_leaf c a l
 
 private theorem direct_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) :
     directWrites (args.flatMap fun
-      | .own l => leafAccesses c a l
-      | .ref p => resolveAccesses c a p) = [] := by
+      | .own l => leafAccesses kw c a l
+      | .ref p => resolveAccesses kw c a p) = [] := by
   rw [direct_flatMap]
   apply List.flatMap_eq_nil_iff.mpr
   rintro (l | p) _
@@ -910,7 +897,7 @@ variable [DecidableEq Ty]
 
 private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     (ordinary : e.isTransfer = false) {sa : SAccess Ty}
-    (h : sa ∈ directWrites (evAccesses c a k e)) :
+    (h : sa ∈ directWrites (evAccesses kw c a k e)) :
     ∃ x, sa = bindingWrite x ∧ DirectName e k x := by
   cases e with
   | init x src =>
@@ -918,7 +905,7 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     exact ⟨x, List.mem_singleton.mp h, .value (by simp [Ev.valueWrites])⟩
   | assign p src =>
     simp only [evAccesses, direct_append, direct_leaves, direct_resolve, List.nil_append,
-      show directWrites [⟨.write, _, false, some p⟩] = [] from rfl, List.append_nil] at h
+      show directWrites [⟨.write, _, false, some p, none⟩] = [] from rfl, List.append_nil] at h
     split at h
     · simp [directWrites] at h
       exact ⟨_, h, .old⟩
@@ -933,13 +920,13 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
       exact ⟨x, List.mem_singleton.mp h, .source (by simp [Ev.boundRefs])⟩
     · simp [directWrites] at h
   | formEntries x m keys i =>
-    have eq : directWrites (evAccesses c a k (.formEntries x m keys i)) = [bindingWrite x] := by
+    have eq : directWrites (evAccesses kw c a k (.formEntries x m keys i)) = [bindingWrite x] := by
       rw [evAccesses, direct_append, direct_append, direct_resolve, direct_resolve]
       rfl
     rw [eq] at h
     exact ⟨x, List.mem_singleton.mp h, .source (by simp [Ev.boundRefs])⟩
   | selectRef p v bs =>
-    have eq : directWrites (evAccesses c a k (.selectRef p v bs)) = (bs.map Prod.fst).map bindingWrite := by
+    have eq : directWrites (evAccesses kw c a k (.selectRef p v bs)) = (bs.map Prod.fst).map bindingWrite := by
       simp only [evAccesses, direct_append, direct_resolve, List.nil_append]
       rw [← direct_batch (bs.map Prod.fst)]
       simp [List.map_map, Function.comp_def, bindingWrite]
@@ -949,14 +936,14 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     simp only [evAccesses, direct_append, direct_leaf, List.nil_append] at h
     rcases List.mem_append.mp h with bind | rest
     · have eq : (bs.map Prod.fst).map (bindingWrite (Ty := Ty)) =
-          bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none⟩) := by
+          bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none, none⟩) := by
         simp [List.map_map, Function.comp_def, bindingWrite]
       rw [← eq, direct_batch] at bind
       have hbs := bind
       exact direct_bindings _ (fun x hx => .value (by simpa [Ev.valueWrites] using hx)) hbs
     · split at rest
       · have eq : (cov.map (coverName k)).map (bindingWrite (Ty := Ty)) =
-            cov.map (fun i => ⟨.write, [bindingLoc (coverName k i)], false, none⟩) := by
+            cov.map (fun i => ⟨.write, [bindingLoc (coverName k i)], false, none, none⟩) := by
           simp [List.map_map, Function.comp_def, bindingWrite]
         rw [← eq, direct_batch] at rest
         have hcov := rest
@@ -969,7 +956,7 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     erw [direct_args c a args, List.nil_append] at h
     split at h
     · have eq : ((List.range args.length).map (tempName "arg")).map (bindingWrite (Ty := Ty)) =
-          (List.range args.length).map (fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩) := by
+          (List.range args.length).map (fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩) := by
         simp [List.map_map, Function.comp_def, bindingWrite]
       rw [← eq, direct_batch] at h
       have hargs := h
@@ -1214,7 +1201,7 @@ private theorem RowAccess.direct_write_name {d : RowRun C P Ty} (w : RowAccess d
     (source : x ∈ d.node.evs.flatMap Ev.boundRefs) :
     sa = bindingWrite x ∧ x ∈ e.boundRefs := by
   obtain ⟨post, left, right, he, access, ordinal⟩ := h
-  have here : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [access]
+  have here : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [access]
   have event : e ∈ d.node.evs := by simp [he]
   have ord : e.isTransfer = false := by
     have no := List.any_eq_false.mp d.ordinary e event
@@ -1224,7 +1211,7 @@ private theorem RowAccess.direct_write_name {d : RowRun C P Ty} (w : RowAccess d
   have write : sa.kind = .write := by
     simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
     exact matched.1.1.1.symm.trans kind
-  have mem : sa ∈ directWrites (evAccesses d.context (d.captures pre).input pre.length e) :=
+  have mem : sa ∈ directWrites (evAccesses d.widths d.context (d.captures pre).input pre.length e) :=
     List.mem_filter.mpr ⟨here, by simp [write, none]⟩
   obtain ⟨y, rfl, direct⟩ := event_direct_name d.context (d.captures pre).input pre.length e ord mem
   have eq : x = y := by
@@ -1239,7 +1226,7 @@ private theorem bound_batch_after_reads (c : Ctx Ty) (a : AState Ty) (k : Nat) (
     (typed : ∀ base lo hi x, e = .formRange x base lo hi →
       (c.body.placeTy c.tc base).isSome = true) :
     ∃ lead : List (SAccess Ty),
-      evAccesses c a k e = lead ++ e.boundRefs.map bindingWrite ∧ directWrites lead = [] := by
+      evAccesses kw c a k e = lead ++ e.boundRefs.map bindingWrite ∧ directWrites lead = [] := by
   cases e with
   | formRef x p => exact ⟨_, rfl, direct_resolve c a p⟩
   | formRange x p lo hi =>
@@ -1248,12 +1235,12 @@ private theorem bound_batch_after_reads (c : Ctx Ty) (a : AState Ty) (k : Nat) (
     | none => simp [h] at ht
     | some t =>
       exact ⟨_, by simp [evAccesses, h, Ev.boundRefs, bindingWrite],
-        direct_resolve c a (p.extend [.range t lo hi])⟩
+        direct_resolve (kw := kw) c a (p.extend [.range t lo hi])⟩
   | selectRef p v bs =>
     exact ⟨_, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindingWrite],
-      direct_resolve c a p⟩
+      direct_resolve (kw := kw) c a p⟩
   | formEntries x m keys i =>
-    refine ⟨resolveAccesses c a m ++ resolveAccesses c a keys ++ [⟨.read, resolve a keys, false, some keys⟩],
+    refine ⟨resolveAccesses kw c a m ++ resolveAccesses kw c a keys ++ [⟨.read, resolve a keys, false, some keys, none⟩],
       by simp [evAccesses, Ev.boundRefs, bindingWrite], ?_⟩
     rw [direct_append, direct_append, direct_resolve, direct_resolve]
     rfl
@@ -1313,7 +1300,7 @@ private theorem RowRun.source_ordinal (d : RowRun C P Ty)
       simp [RowRun.captures, capturesThrough, List.foldl_append]
     rw [append]
     change (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input (d.captures pre).index e).length = _
+      (evAccesses d.widths d.context (d.captures pre).input (d.captures pre).index e).length = _
     rw [hi, hb, List.length_append, List.length_map]
     omega
   refine ⟨x, ?_⟩
@@ -2015,7 +2002,20 @@ theorem RowRun.keys_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
   have sameSel := Option.some.inj
     ((RowEdit.fresh_resolves fresh).symm.trans (d.formation_entry_agrees boundary hs resolved))
   subst selected
-  exact ⟨tk, placed, isSet, fresh, typed⟩
+  replace typed := placed_of_source typed
+  refine ⟨tk, placed, isSet, fresh, ?_⟩
+  -- A key set is no descriptor word: a word's type is primitive.
+  cases sel with
+  | elems b es => rwa [selectionPlaced_elems] at typed
+  | one q =>
+    rcases selectionPlaced_one.mp typed with address | ⟨rfl, _⟩
+    · exact beq_iff_eq.mpr address
+    · have law : LawfulCells d.R.tc := by
+        have all := d.reached.1
+        unfold RealizesProgram at all
+        exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+      have no : d.R.tc.keySet d.R.tc.word = false := law.primitive_not_keySet _ law.word_primitive
+      exact absurd (no.symm.trans isSet) Bool.false_ne_true
 
 end FormationSources
 

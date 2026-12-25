@@ -1,0 +1,60 @@
+enum Slot {
+  Found(index: u64);
+  Absent();
+}
+
+struct Limits {
+  max: u64;
+  other: u64;
+}
+
+fn load(max: u64, other: u64) -> result: Limits pure {
+  return Limits(max: max, other: other);
+}
+
+fn find(index: u64, count: u64) -> result: Slot pure contract {
+  ensures when Found(index: at): at < count;
+} {
+  if index < count {
+    return Slot::Found(index: index);
+  }
+  return Slot::Absent();
+}
+
+fn probe(left: Bool, flag: Bool, other: Bool) -> result: u64 pure {
+  let a = load(max: 1_u64, other: 2_u64);
+  let b = load(max: 3_u64, other: 4_u64);
+  let q = &a;
+  if left {
+    set q = &b;
+  }
+  set q^ = load(max: 8_u64, other: 9_u64);
+  let limits = q^;
+  let first = if flag {
+    give find(index: 1_u64, count: limits.max);
+  } else {
+    give find(index: 2_u64, count: limits.max);
+  }
+  let second = if flag {
+    give find(index: 3_u64, count: limits.max);
+  } else {
+    give find(index: 4_u64, count: limits.max);
+  }
+  let selected = if other {
+    give first;
+  } else {
+    give second;
+  }
+  match selected {
+    Found(index: at) => {
+      return limits.max - at;
+    }
+    Absent() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

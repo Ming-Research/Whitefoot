@@ -371,7 +371,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         self.types.collect_behavior_groups(check_context, items)?;
         self.types
-            .reject_instantiation_cycles(check_context, items)?;
+            .reject_unbounded_expansion(check_context, items)?;
         self.declare_nominals_for_postconditions(check_context, items)?;
         self.collect_constants_for_postconditions(check_context, items)?;
         self.collect_function_templates_for_postconditions(check_context, items)?;

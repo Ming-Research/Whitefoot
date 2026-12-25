@@ -1,0 +1,16 @@
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn whole(a: &Array<Sealed, 2>) -> result: unit pure {
+  return unit;
+}
+
+fn make(values: Slots<Sealed, 2>) -> result: unit pure contract {
+  requires values.len == 2_u64;
+} {
+  let a = slots_into_array::<Sealed, 2>(values: move values);
+  whole(a: &a);
+  return unit;
+}

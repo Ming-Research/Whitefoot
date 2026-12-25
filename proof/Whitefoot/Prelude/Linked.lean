@@ -168,6 +168,13 @@ private theorem extendWindow_ends (q : Place) (a b : Owned) (i : Option Nat) (ne
     · row_ends
   · row_ends
 
+private theorem shortenWindow_ends (q : Place) (a b : Owned) (next : Row P)
+    (h : Fine ctl next) : Fine ctl (shortenWindow q a b next) := by
+  unfold shortenWindow
+  split
+  · exact foldr_ends (fun _ _ hr => .consume _ _ fun _ => hr) (.write _ _ _ h) _
+  · row_ends
+
 private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Place × Owned)) :
     ∀ (i : Nat) (vs : List Owned) (next : Row P), Fine ctl next →
       Fine ctl (writeWindows op at_ i ws vs next) := by
@@ -190,7 +197,9 @@ private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Pl
       dsimp only
       split
       · exact .write _ _ _ (ih _ _ _ h)
-      · exact extendWindow_ends _ _ _ _ _ (ih _ _ _ h)
+      · split
+        · exact shortenWindow_ends _ _ _ _ (ih _ _ _ h)
+        · exact extendWindow_ends _ _ _ _ _ (ih _ _ _ h)
 
 private theorem natArg_ends (v : Held) (k : Nat → Row P) (h : ∀ n, Fine ctl (k n)) : Fine ctl (natArg v k) := by
   unfold natArg

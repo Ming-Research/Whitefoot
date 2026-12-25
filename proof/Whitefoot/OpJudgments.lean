@@ -164,7 +164,7 @@ def occurrenceStands (bounds : List Bound) (derive : Rel → DerivedAs) (hasFact
 
 -- spec OP-17 458b0a45f7a04a49
 -- spec OP-17 21ab60044be41602
--- spec OP-17 e6f4083f60b72019
+-- spec OP-17 68822fe8001d4f96
 /-- OP-17 at an occurrence, in the semantic stage: its obligation is derived
 in the state before the step by the one derivation, never from the row's own
 result facts, which `derive` and `hasFact` read; one refuted or unproved is
@@ -394,7 +394,7 @@ def byteRunTy : Ty := .run false Ty.u8
 
 /-- Whether a key subscript's offset is one its cell names [TYPE-12]: a
 byte-run reference, or a key-set place written as the complete place of a
-borrow [SHARE-2]. -/
+borrow [OP-4]. -/
 def keyOffsetAdmitted (s : SubscriptSite) : Bool :=
   s.offset == byteRunTy || (s.offset == keySetTy && s.offsetBorrowed)
 
@@ -402,8 +402,9 @@ def keyOffsetAdmitted (s : SubscriptSite) : Bool :=
 -- spec OP-4 1dc188f6a7405639
 -- spec OP-4 8a72aca0541d9ae8
 -- spec OP-4 7e48e39d79f30bd8
--- spec OP-4 7edcf0623f014c2a
--- spec OP-4 56c44935148e2c27
+-- spec OP-4 e76b1d35fbf6bcd0
+-- spec OP-4 df12ec22157d6592
+-- spec OP-4 338848a7866c96ea
 -- spec OP-4 072ad8df9353bf66
 -- spec OP-4 c8813c9266860483
 -- spec OP-4 21ab60044be41602
@@ -441,11 +442,46 @@ def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : SubscriptSite) 
 
 /-! ## OP-5: branch conditions -/
 
+/-- What deleting a decided test and its dead branch leaves of the selected
+branch. `inEnclosing` says that it leaves the branch's statements in the
+enclosing block, and not a block or a link of the chain; `binds` that a value
+is bound to what the chain delivers; `delivers` that the selected branch
+delivers; `lastAlone` that only its last statement does, and that this
+statement is a delivery or a form the binding can take [GIVE-1, GRAM-7];
+`workingRelease` that some binding of the branch's block is released at the
+block's end by a release that does work [TYPE-12, STOR-3]; `competes` that a
+name the branch's block declares competes with the binding its delivery gives a
+value to, or with a declaration of a reachable later statement of the enclosing
+block [TYPE-6]; and `delaysJoin`
+that some started strand joined before an executable statement the deletion
+leaves is not joined before it any more [WAIT-3], whichever block started the
+strand. -/
+structure KeptBranch where
+  inEnclosing : Bool := false
+  binds : Bool := false
+  delivers : Bool := false
+  lastAlone : Bool := false
+  workingRelease : Bool := false
+  competes : Bool := false
+  delaysJoin : Bool := false
+
+-- spec OP-5 859ce869bd0c66a7
+/-- Whether the deletion alone, with nothing written in its place, leaves an
+admitted form that does what the program did: it delays no join, and it leaves
+a block or a link of the chain, or statements that deliver what the binding
+needs without delaying a release that does work or declaring a name twice where
+it is visible. The statements it leaves unreachable [FN-11] are deleted too
+before the form is judged admitted, so none of them counts against it. -/
+def KeptBranch.deletes (k : KeptBranch) : Bool :=
+  !k.delaysJoin &&
+    (!k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease && !k.competes))
+
 /-- A branch condition: its type and whether its value mode is exact, whether
 it is the use of a reference binding where its referent's value is required,
 and, at its query point, whether the basis finds the state contradictory and
 which relations it decides (DER-3, part L9), with the relations its true and
-false edges publish [STATE-2]. -/
+false edges publish [STATE-2], whether it calls a function and what its deletion leaves of the branch each
+truth selects. -/
 structure Condition where
   ty : Ty
   exact : Bool := true
@@ -454,17 +490,19 @@ structure Condition where
   decides : Rel → Bool
   trueEdge : Rel
   falseEdge : Rel
+  callsFunction : Bool := false
+  kept : Bool → KeptBranch := fun _ => {}
 
--- spec OP-5 3fa01acf32f73ab4
+-- spec OP-5 2660066bd8a2b8a9
 -- spec OP-5 51ef10dbf847549c
 -- spec OP-5 5cfa757965a7ac62
 -- spec OP-5 6d3cf9938310d9d5
 -- spec OP-5 dfdf614cc7f1c10f
 -- spec OP-5 dffae64d09190fe9
--- spec OP-5 79062ba81c73004a
+-- spec OP-5 408b40a6bb01eacf
 -- spec OP-5 c886478740935348
 -- spec OP-5 21ab60044be41602
--- spec OP-5 37060ae6fef0c48e
+-- spec OP-5 8e5bba0a30ce3115
 /-- OP-5 at the condition of a branch statement or branch value, each further
 conditional link included, in the semantic stage. The condition has exact
 own value mode and `Bool`, the comparison rows' Result type, with no
@@ -473,20 +511,23 @@ required is TYPE-7's, for which this rule forms no candidate. Its basis is
 read at the query point, after the condition's own evaluation, obligations,
 effects and facts and before its edges' facts, at a nongeneric body's own
 instance or once at a generic body's symbolic instance. In a contradictory
-state the condition is admitted; otherwise it is redundant when the basis
+state the condition is admitted; otherwise it is rejected when the basis
 decides the relation its true edge publishes, tried first, or its false
-edge's, with no certificate and publishing nothing, and the repair removes
-the test and its dead branch and keeps the selected branch. The judgment
-adds no runtime check or effect. -/
+edge's, with no certificate and publishing nothing: as redundant where the
+condition calls no function and the deletion alone does what the program did
+(`KeptBranch.deletes`), and as decided where it does not. The repair removes the test, its dead branch and what that
+leaves unreachable, and keeps the selected branch. The judgment adds no runtime check or effect. -/
 def judgeOp5 (c : Condition) : Verdict :=
+  let failure (truth : Bool) : ConditionFailure :=
+    if !c.callsFunction && (c.kept truth).deletes then .redundant truth else .decided truth
   if c.implicitRead then .accept
   else if !c.exact || !(c.ty == Ty.bool) then
     .reject "OP-5" .semantic "expression" (.condition (.modeAndType c.exact c.ty)) none
   else if c.contradictory then .accept
   else if c.decides c.trueEdge then
-    .reject "OP-5" .semantic "expression" (.condition (.redundant true)) (some (.removeTest true))
+    .reject "OP-5" .semantic "expression" (.condition (failure true)) (some (.removeTest true))
   else if c.decides c.falseEdge then
-    .reject "OP-5" .semantic "expression" (.condition (.redundant false)) (some (.removeTest false))
+    .reject "OP-5" .semantic "expression" (.condition (failure false)) (some (.removeTest false))
   else .accept
 
 /-! ## OP-15: measure reads -/
@@ -569,7 +610,7 @@ def judgeOp14 (arg : Ty) : Verdict :=
   if freeEmptyAdmits arg then .accept
   else
     .reject "OP-14" .semantic "call"
-      (.shape arg ["Slots<T, n>", "Slots<T>", "Ring<T, n>", "Ring<T>", "Box<Slots<T>>", "Box<Ring<T>>",
+      (.shape arg ["Slots<T, n>", "Ring<T, n>", "Box<Slots<T>>", "Box<Ring<T>>",
         "Box<Paged<T>>"]) (some .given)
 
 /-! ## OP-11: exchange -/
@@ -715,7 +756,7 @@ def construct (lay : Layouts) (t : Ty) (template : Owned) (count : Nat) (elems :
     pure { windows := [w], result := w, allocates := [count] }
   else none
 
--- spec OP-13 7f211be17d20c185
+-- spec OP-13 f18f18adfe4b46b3
 /-- The construction of segments from a list of lengths: segment k holds as
 many copies of the supplied value as the list's k-th length, and the block
 holds one more boundary than the list has lengths. -/

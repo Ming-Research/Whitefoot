@@ -375,7 +375,7 @@ theorem birthWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro a r code t evs ctl y h _
     exact Births.claims _ (Births.emit (m := { a with store := t }) (h.keep rfl rfl rfl rfl) y _)
   set := fun h _ _ _ _ _ _ _ => h.keep rfl rfl rfl rfl
-  emit := fun h _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl rfl rfl
   drop := fun h _ => h.keep rfl rfl rfl rfl
   write := fun h ok => h.write ok

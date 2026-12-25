@@ -69,6 +69,7 @@ fn a_write_stops_call_result_provenance_through_a_loop_bound() {
         &selected,
         Some(graph.modules()),
         CompilerLimits::default(),
+        crate::VerdictScope::Module(root),
         |program, _| Ok(program.contradictory_successes(&["main".to_owned()])),
     )
     .expect("the guarded module checks");

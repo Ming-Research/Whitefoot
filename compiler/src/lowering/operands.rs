@@ -97,6 +97,7 @@ macro_rules! operation_operands {
     ($operation:expr, $iter:ident, $value:path) => {
         match $operation {
             IrOperation::Constant(_)
+            | IrOperation::UnusedReference
             | IrOperation::ConstantAddress { .. }
             | IrOperation::Window
             | IrOperation::ContextJoin { .. }
@@ -230,7 +231,7 @@ macro_rules! operation_operands {
                 .collect(),
             IrOperation::RunTaken { run, .. }
             | IrOperation::RunClear { run }
-            | IrOperation::SliceFromRun { run } => {
+            | IrOperation::SliceFromRun { run, .. } => {
                 vec![$value(run)]
             }
             IrOperation::RunShift { run, index, .. } => vec![$value(run), $value(index)],

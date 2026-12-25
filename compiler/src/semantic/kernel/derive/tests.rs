@@ -7,10 +7,13 @@
 
 use std::collections::BTreeMap;
 
-use super::instances::{ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral};
-use super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::number::Num;
+use super::super::relation::Shared;
 use super::super::state::StateFailure;
+use super::instances::{
+    ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral,
+};
+use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 
@@ -787,7 +790,7 @@ fn read_at_bound(offset: i128) -> Key {
     subscript.constant = n(offset);
     Key::Read {
         base: 0,
-        subscripts: vec![subscript],
+        subscripts: vec![Shared::new(subscript)],
     }
 }
 
@@ -812,6 +815,7 @@ fn nonnegative(offset: i128, defined: Vec<TemplateLiteral>) -> Conclusion {
             rel: Rel::Le,
         },
         defined,
+        unchanged: false,
     }
 }
 
@@ -866,6 +870,7 @@ fn instances_are_formed_in_two_rounds_and_no_third() {
             rel: Rel::Le,
         },
         defined: Vec::new(),
+        unchanged: false,
     }]);
     let mut problem = reads(1, 0);
     assert_eq!(Versions(&mut problem).instantiate(&[ascending], ATOMS).expect("the instances form"), Ok(2));
@@ -976,6 +981,7 @@ fn a_range_fact_is_instanced_at_the_read_it_selects() {
                 rel: Rel::Eq,
             },
             defined: Vec::new(),
+            unchanged: false,
         }]);
         let mut problem = reads(1, 0);
         problem.given = given(vec![Literal::unequal(&x(0), &c(value))]);
@@ -1002,14 +1008,17 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
                             (
                                 Key::Read {
                                     base: 0,
-                                    subscripts: vec![Template::key(Key::Bound(0)), Template::constant(n(element))],
+                                    subscripts: vec![
+                                        Shared::new(Template::key(Key::Bound(0))),
+                                        Shared::new(Template::constant(n(element))),
+                                    ],
                                 },
                                 n(1),
                             ),
                             (
                                 Key::Read {
                                     base: 1,
-                                    subscripts: vec![Template::constant(n(element))],
+                                    subscripts: vec![Shared::new(Template::constant(n(element)))],
                                 },
                                 n(-1),
                             ),
@@ -1019,6 +1028,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
                     rel: Rel::Eq,
                 },
                 defined: Vec::new(),
+                unchanged: false,
             })
             .collect();
         let fill = Clause {
@@ -1075,6 +1085,7 @@ fn instances_of_two_rounds_count_together_against_the_ceiling() {
             rel: Rel::Le,
         },
         defined: Vec::new(),
+        unchanged: false,
     }]);
     let mut within = reads(INSTANCES / 2, 0);
     assert_eq!(ceiling(&mut within, std::slice::from_ref(&reaching)), None);
@@ -1097,7 +1108,7 @@ fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
                 terms: vec![(
                     Key::Read {
                         base,
-                        subscripts: vec![Template::key(Key::Bound(0))],
+                        subscripts: vec![Shared::new(Template::key(Key::Bound(0)))],
                     },
                     n(-1),
                 )],
@@ -1106,6 +1117,7 @@ fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
             rel: Rel::Le,
         },
         defined: Vec::new(),
+        unchanged: false,
     }));
     let fact = clause(conclusions);
     let mut at = reads(INSTANCES, 0);

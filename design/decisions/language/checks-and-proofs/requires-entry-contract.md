@@ -44,7 +44,7 @@ An unrouted postcondition, and so a type invariant over a written reference para
 - rejected: an agent proposed giving a caller exit-state relations only on the success arm; the owner rejected it, because that would take from every caller facts that a body restoring its state before propagating can prove.
 
 ### decision window-transfer-length-facts
-Moving a window publishes an empty source and a destination length at least its entry length, and splitting publishes the split index as the source length; callers read exact totals after.
+The declared contract of moving a window ensures an empty source and a destination no shorter than before, and of splitting it a source as long as the split index; exact totals are read after.
 - rejected: an agent proposed two entry measures on one relation side, so moving or splitting a window could publish their exact sum; the owner rejected it, because the chosen extension admits one scalar parameter as the addend, and the caller can read the exact length after the call.
 
 ### decision linked-calls-same-boundary

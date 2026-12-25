@@ -19,10 +19,13 @@ use crate::{DeclarationId, NodePath, Production};
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
 use super::super::number::Num;
 use super::super::state::truth_tag;
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear, Meaning,
-    NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
-    Written, WrittenComparison, bound, compare, equality_parts,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, FormationFailure, Formed, Limit,
+    Linear, Meaning, NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Refusal, Relation, Root, SelectedRow, Shared, Step, Sum, Version, Written, WrittenComparison,
+    bound, compare, equality_parts,
 };
 
 /// What a site supplies to formation.
@@ -57,6 +60,10 @@ pub(crate) trait Env {
     /// The integer the named const `declaration` holds at the end of the
     /// field path `fields` [CONST-2]; `None` where it holds none there.
     fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num>;
+
+    /// The name a const generic is declared with.
+    fn const_generic_name(&self, declaration: DeclarationId) -> Option<String>;
+
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
@@ -432,6 +439,12 @@ struct Former<'env> {
     domain: DomainSide,
     /// The `define`s being expanded, innermost last.
     defines: Vec<NodeId>,
+    /// The value of each `define` formed so far with the suffixes its use
+    /// wrote, so that each is formed once however often it is named. What
+    /// forming one records, the reads, names and subscripts it meets, is
+    /// recorded once by the first use. Emptied where a range endpoint or a
+    /// range relation begins, which record their own.
+    defined: HashMap<(NodeId, Vec<NodeId>), Value>,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
     /// Whether that is a conclusion.
@@ -463,6 +476,7 @@ impl<'env> Former<'env> {
             binders: HashMap::new(),
             domain: env.domain_side(),
             defines: Vec::new(),
+            defined: HashMap::new(),
             in_range_relation: false,
             in_conclusion: false,
             range_reads: Vec::new(),
@@ -793,6 +807,7 @@ impl Former<'_> {
         scope: usize,
         endpoints: &mut Vec<Endpoint<Read>>,
     ) -> Formation<(Sum<Read>, CheckedType)> {
+        self.defined.clear();
         self.read_checks = Some(Vec::new());
         let value = self.atom(node)?;
         let checks = self.read_checks.take().expect("an endpoint cannot contain a range clause");
@@ -811,6 +826,7 @@ impl Former<'_> {
         node: NodeId,
         is_guard: bool,
     ) -> Formation<(Vec<Relation<Read>>, Variants)> {
+        self.defined.clear();
         self.in_range_relation = true;
         self.in_conclusion = !is_guard;
         self.variants = Variants::default();
@@ -1165,7 +1181,9 @@ impl Former<'_> {
                 positive: true,
             })))),
             CallForm::Apply { row, result } => {
-                let read = computed(Root::Apply(Box::new(Application {
+                #[cfg(test)]
+                tallies::add(Tally::Application);
+                let read = computed(Root::Apply(Shared::new(Application {
                     row,
                     operands: self.operands(node, operands)?,
                 })));
@@ -1283,7 +1301,11 @@ impl Former<'_> {
                     self.note_read(place, following, &value)?;
                 }
                 let text = match &value {
-                    Value::Integer(sum, _) => sum.as_constant().map(|constant| format!("{constant}_{}", ty.name())),
+                    Value::Integer(sum, _) => match (sum.as_constant(), sum.as_single_term().map(|read| read.root)) {
+                        (Some(constant), _) => Some(format!("{constant}_{}", ty.name())),
+                        (None, Some(Root::ConstGeneric(declaration, _))) => self.env.const_generic_name(declaration),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 self.note_name(pbase, Meaning::Constant(text))?;
@@ -1295,9 +1317,18 @@ impl Former<'_> {
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
+                let named = (expression, suffixes);
+                if let Some(value) = self.defined.get(&named) {
+                    return Ok(value.clone());
+                }
                 self.defines.push(expression);
-                let value = self.define(expression, &suffixes);
+                #[cfg(test)]
+                tallies::add(Tally::Define);
+                let value = self.define(expression, &named.1);
                 self.defines.pop();
+                if let Ok(value) = &value {
+                    self.defined.insert(named, value.clone());
+                }
                 value
             }
             Name::Value { root, selected } => {
@@ -1475,7 +1506,7 @@ impl Former<'_> {
                 }
                 (StepForm::Element(element), Some(offset)) => {
                     self.note_subscript(pbase, &suffixes[..position], suffix, &read, &offset)?;
-                    read.steps.push(Step::Index(offset));
+                    read.steps.push(Step::Index(Shared::new(offset)));
                     selected = element;
                 }
                 (StepForm::Pages(element), None) => {

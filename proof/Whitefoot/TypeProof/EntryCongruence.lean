@@ -893,7 +893,7 @@ private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyT
         rfl
     · rfl
   all_goals
-    simp only [exprEq, cxScope, lookupEq, localEq, cxLocals, binderEq, destrEq,
+    simp only [exprEq, cxScope, cxLocals, binderEq, destrEq,
       assignEq, callEq, atomEq, jumpEq, matchEq, ↓boolBranch]
   all_goals
     repeat' first | rfl | apply sameBind; intro a | split
@@ -930,13 +930,13 @@ private theorem resultTemplatesEq (callee : Option CalleeIs) :
         | some mem => simp only [Option.map_some, paramEq]
     | _ => rfl
 
-private theorem bindingSitesEq (i : Nat) (kind : Modules.StmtKind) (sub : Ty → Ty)
+private theorem bindingSitesEq (S : PlaceTable) (i : Nat) (kind : Modules.StmtKind) (sub : Ty → Ty)
     (qs : List LocatedQuestion) :
-    bindingSites (inContext es cx) i kind sub qs = bindingSites cx i kind sub qs := by
+    bindingSites (inContext es cx) S i kind sub qs = bindingSites cx S i kind sub qs := by
   simp only [bindingSites, cxScope, scDecl, resolveEq, resultTemplatesEq, callTypeSitesEq, cxInv]
 
-private theorem intermediateQuestionsEq (i : Nat) (s : StmtW) (sub : Ty → Ty) :
-    intermediateQuestions (inContext es cx) i s sub = intermediateQuestions cx i s sub := by
+private theorem intermediateQuestionsEq (S : PlaceTable) (i : Nat) (s : StmtW) (sub : Ty → Ty) :
+    intermediateQuestions (inContext es cx) S i s sub = intermediateQuestions cx S i s sub := by
   simp only [intermediateQuestions, exchangeOperand, atomEq, exprEq, resolveEq, callEq, cxInv, cxScope, scL3,
     callTypeSitesEq, resultTemplatesEq]
 
@@ -963,10 +963,10 @@ theorem nominalPlacementQuestionsEq (σ : List Ty) (ρ : List CArg) (φ : List F
     nominalPlacementQuestions (inScope es sc) σ ρ φ = nominalPlacementQuestions sc σ ρ φ := by
   simp only [nominalPlacementQuestions, scDecl, tyOrUnitEq, rawExchangesEq, introducedExchangesEq]
 
-theorem functionQuestionsAt (inv : Inventory) (args : Option (List Ty × List CArg × List FnTy)) :
-    functionQuestions (typeDecl (inScope es sc) inv).2 args =
-      functionQuestions (typeDecl sc inv).2 args := by
-  simp only [typeDecl, typeDeclEq, functionQuestions, declarationQuestions, cxScope, scDecl,
+theorem declarationQuestionsAt (inv : Inventory) (S : PlaceTable) (args : Option (List Ty × List CArg × List FnTy)) :
+    declarationQuestions (typeDecl (inScope es sc) inv).2 S args [] =
+      declarationQuestions (typeDecl sc inv).2 S args [] := by
+  simp only [typeDecl, typeDeclEq, declarationQuestions, cxScope, scDecl,
     paramEq, rawExchangesEq, introducedExchangesEq, exprEq, cxLocals, bindingSitesEq, intermediateQuestionsEq]
   rfl
 

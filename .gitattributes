@@ -25,3 +25,11 @@ spec/kernel-spec-v*.md linguist-generated=true
 # the entries does not depend on the blank line the union driver may drop
 # between them.
 spec/log.md merge=union
+
+# Files to which concurrent works each add their own lines: the roots of the
+# Lean library and the draft's verdict ledger. The union driver keeps both
+# sides' lines. A missing import fails `lake exe coverage`, and a ledger id
+# listed twice fails `.github/check-spec-next.py`.
+proof/Whitefoot.lean merge=union
+proof/Fixtures.lean merge=union
+tests/conformance/next/ledger/*.jsonl merge=union

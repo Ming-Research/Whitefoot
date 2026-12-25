@@ -11,7 +11,9 @@ use super::super::{Answer, ExitAnswer, Slot, Sources};
 use super::{forms_of, kept, with_sources_of};
 use crate::ir::IrTerminator;
 use crate::semantic::RelationPlace;
-use crate::semantic::kernel::relation::{Formed, Read, Root, Step, Sum, Version, Written, compare};
+use crate::semantic::kernel::relation::{
+    Formed, Read, Root, Shared, Step, Sum, Version, Written, compare,
+};
 use crate::semantic::kernel::state::recording::KeptForm;
 
 fn one() -> One {
@@ -130,7 +132,7 @@ fn an_exit_owes_the_subscript_of_an_element_whose_field_is_read() {
         subscript.base.root = Root::Parameter(1);
         subscript.base_text = "nodes^".to_owned();
         let mut count = subscript.base.clone();
-        count.steps.extend([Step::Index(subscript.offset.clone()), Step::Field(1)]);
+        count.steps.extend([Step::Index(Shared::new(subscript.offset.clone())), Step::Field(1)]);
         let result = Read {
             root: Root::Result(0),
             steps: Vec::new(),

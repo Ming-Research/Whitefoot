@@ -20,32 +20,6 @@ namespace Kernel
 
 /-! ## Lists, options and `Except` -/
 
-theorem cert_findSome_mem {α β : Type} {g : α → Option β} :
-    ∀ {l : List α} {b : β}, l.findSome? g = some b → ∃ a ∈ l, g a = some b
-  | [], _, h => by simp at h
-  | a :: l, b, h => by
-    cases hg : g a with
-    | some b' =>
-      simp only [List.findSome?, hg, Option.some.injEq] at h
-      subst h
-      exact ⟨a, List.mem_cons.2 (Or.inl rfl), hg⟩
-    | none =>
-      simp only [List.findSome?, hg] at h
-      obtain ⟨a', ha', h'⟩ := cert_findSome_mem h
-      exact ⟨a', List.mem_cons.2 (Or.inr ha'), h'⟩
-
-theorem cert_findSome_none {α β : Type} {g : α → Option β} :
-    ∀ {l : List α}, l.findSome? g = none → ∀ a ∈ l, g a = none
-  | [], _, _, ha => by simp at ha
-  | a :: l, h, x, hx => by
-    cases hg : g a with
-    | some b => simp [List.findSome?, hg] at h
-    | none =>
-      simp only [List.findSome?, hg] at h
-      rcases List.mem_cons.1 hx with rfl | hx
-      · exact hg
-      · exact cert_findSome_none h x hx
-
 theorem cert_bind_ok {ε α β : Type} {x : Except ε α} {g : α → Except ε β} {b : β}
     (h : (x >>= g) = .ok b) : ∃ a, x = .ok a ∧ g a = .ok b := by
   cases x with
@@ -203,7 +177,7 @@ theorem cert_fold_value {w r : Term} {z v : Int} (hF : FoldSound C) (hM : D.mode
     (h : foldValue C st m w = some r) (hz : evalInt σ f (.name m) = some z)
     (hv : evalInt σ f w = some v) : evalInt σ f r = some (z * v) := by
   unfold foldValue at h
-  obtain ⟨⟨x, y, r'⟩, hmem, hg⟩ := cert_findSome_mem h
+  obtain ⟨⟨x, y, r'⟩, hmem, hg⟩ := List.exists_of_findSome?_eq_some h
   have hprod := (hF st f hM).1 x y r' hmem
   have hsame := (hF st f hM).2
   dsimp only at hg
@@ -1869,43 +1843,6 @@ theorem cert_formed_rel (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
       · cases h
     | _ => simp [relFailure] at h
 
-/-- What a range clause's formation gives: its ranges' ends formed in order,
-and each guard and conclusion formed with every bound variable in scope. -/
-theorem cert_rangeFailure_none {c : RangeClause} (h : rangeFailure σ ctx k B c = none) :
-    rangesFailure σ ctx k B c.binders = none ∧
-      ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx k (c.binders.map (·.var) ++ B) g = none := by
-  simp only [rangeFailure] at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · cases hr : rangesFailure σ ctx k B c.binders with
-      | some e =>
-        rw [hr] at h
-        cases h
-      | none =>
-        rw [hr] at h
-        refine ⟨rfl, ?_⟩
-        cases hs : (c.guards ++ c.concl).findSome? (relFailure σ ctx k (c.binders.map (·.var) ++ B)) with
-        | some e =>
-          rw [hs] at h
-          cases h
-        | none => exact cert_findSome_none hs
-
-theorem cert_ranges_cons {inScope : List String} {b : Binder} {bs : List Binder}
-    (h : rangesFailure σ ctx k inScope (b :: bs) = none) :
-    termFailure σ ctx k inScope b.lo = none ∧ termFailure σ ctx k inScope b.hi = none ∧
-      rangesFailure σ ctx k (b.var :: inScope) bs = none := by
-  simp only [rangesFailure] at h
-  cases hl : termFailure σ ctx k inScope b.lo with
-  | some e => simp [hl] at h
-  | none =>
-    cases hh : termFailure σ ctx k inScope b.hi with
-    | some e => simp [hl, hh] at h
-    | none =>
-      simp only [hl, hh] at h
-      exact ⟨rfl, rfl, h⟩
-
 end Formed
 
 /-! ### The ranges of an instance -/
@@ -2002,7 +1939,7 @@ theorem cert_descend {ctx : PlaceCtx σ} {k : PlaceKind} (hk : k ≠ .postcondit
     | (simp only [List.map_nil, List.nil_append, List.zip_nil_left, List.append_nil]; exact hA)
   | _ :: _, [], _, _, _, hlen, _, _, _, _, _, _, _ => by simp at hlen
   | b :: bs, v :: vs, B, pre, m, hlen, hr, hnd, hdis, hvs, hA, hh, hg => by
-    obtain ⟨hlo, hhi, hrest⟩ := cert_ranges_cons hr
+    obtain ⟨hlo, hhi, hrest⟩ := rangesFailure_cons hr
     have hnd' := List.nodup_cons.1 hnd
     have hbB : b.var ∉ B := hdis b.var (List.mem_cons.2 (Or.inl rfl))
     obtain ⟨zv, hzv⟩ := hvs v (List.mem_cons.2 (Or.inl rfl))
@@ -2065,7 +2002,7 @@ theorem namedInstanceSound : NamedInstanceSound := by
       cases h
     · intro h
       cases h
-  obtain ⟨hranges, hrels⟩ := cert_rangeFailure_none hform
+  obtain ⟨hranges, hrels⟩ := rangeFailure_none hform
   have hok : ∀ x ∈ c.guards ++ c.concl, CertRelOk (c.binders.map (·.var) ++ []) x :=
     fun x hx => cert_formed_rel hk' hP x (hrels x hx)
   intro r' hr' hdef hguards

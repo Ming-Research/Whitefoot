@@ -25,9 +25,13 @@ mod equality;
 mod form;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the recording serves the corpus test, and the checker records only while a test records")
+    expect(
+        dead_code,
+        reason = "the recording serves the corpus test, and the checker records only while a test records"
+    )
 )]
 pub(crate) mod recording;
+mod shared;
 #[cfg(test)]
 mod tests;
 
@@ -36,14 +40,17 @@ use std::sync::Arc;
 
 use crate::{DeclarationId, NodePath};
 
-use super::super::model::{BindingId, CheckedMeasure, CheckedType, DerivedConstId, FloatType, IntegerType};
+use super::super::model::{
+    BindingId, CheckedMeasure, CheckedType, DerivedConstId, FloatType, IntegerType,
+};
 use super::number::Num;
 
 pub(crate) use equality::{NoParts, Part, Parts, equality_parts};
 pub(crate) use form::{
-    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript, Unanswered,
-    WrittenText, form_atoms, form_with_text, written_comparison,
+    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript,
+    Unanswered, WrittenText, form_atoms, form_with_text, written_comparison,
 };
+pub(crate) use shared::Shared;
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -58,7 +65,7 @@ pub(crate) enum Meaning {
     /// The expression a `define` writes.
     Define(String),
     /// An integer named const or a const generic: its literal, where the
-    /// instance fixes it.
+    /// instance fixes it, or the name of the const generic it is given.
     Constant(Option<String>),
 }
 
@@ -565,7 +572,7 @@ pub(crate) enum Root {
     Const(DeclarationId),
     /// The result of a pure, total row over its operands; read at the point
     /// and defined wherever its operands are.
-    Apply(Box<Application>),
+    Apply(Shared<Application>),
     /// A float literal, by its bits.
     Float { ty: FloatType, bits: u64 },
 }
@@ -580,7 +587,7 @@ pub(crate) enum Step {
     /// A payload field of the variant whose number is `variant`.
     Payload { variant: u32, field: u32 },
     /// One element, at an affine offset.
-    Index(Linear<Read>),
+    Index(Shared<Linear<Read>>),
     /// A paged window's pages, whose elements are its pages.
     Pages,
     Measure(CheckedMeasure),

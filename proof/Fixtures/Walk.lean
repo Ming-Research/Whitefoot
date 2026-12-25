@@ -112,10 +112,6 @@ theorem blockEnd_ends (env : Env) (m : Machine Pt)
     ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m' :=
   (blockEnd_safe env).2.2.2 m h
 
-#standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.blockEnd_checked
-  Probe.Walk.blockEnd_ends_after_both Probe.Walk.blockEnd_bounded Probe.Walk.blockEnd_safe
-  Probe.Walk.blockEnd_ends
-
 /-! ## A code with an overlap site: one walk under each choice
 
 `twoWrites` reaches one overlap site, whose two members each write a binding
@@ -167,9 +163,6 @@ theorem twoWrites_never_stuck (env : Env) :
   | true =>
     exact (walk_safe_choice twoWrites_walk_taken checkedAt_parts rfl env
       (show env.overlap [] 0 = true from h)).1
-
-#standard_axioms_only Probe.Walk.twoWrites_walk_taken Probe.Walk.twoWrites_walk_inOrder
-  Probe.Walk.twoWrites_never_stuck
 
 -- Both choices end with status 0, the members' writes in `A` and `B`.
 #guard [Probe.Concurrency.takeAll, ({} : Env)].all fun e =>

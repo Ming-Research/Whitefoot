@@ -120,7 +120,8 @@ theorem same_atoms {a b : Lin} (hd : Distinct a.terms) (h : a.sameAtoms b = true
   ⟨(sameAtoms_spec (r := fun _ => 0) hd h).2.1, (sameAtoms_spec (r := fun _ => 0) hd h).2.2,
     fun _ => (sameAtoms_spec hd h).1⟩
 
-/-- The replaced atoms of a state form (`stateForms`). -/
+/-- The atoms of a comparison that name a bounded place's value at the fork,
+each with a place that has it (`stateForms`). -/
 def hitsOf (bs : List Bounded) (l : Lin) : List (String × String × Int) :=
   (bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)).filter (·.2.2 != 0)
 
@@ -135,32 +136,52 @@ theorem hits_mem {bs : List Bounded} {l : Lin} {x v : String} {c : Int} (h : (x,
   subst e1
   exact ⟨b, hb, hx', e2, e3.symm, by simpa using h2⟩
 
-def renOf (bs : List Bounded) (l : Lin) : List (String × Term) :=
-  (hitsOf bs l).map fun (x, v, _) => (x, Term.name v)
+/-- The replacement one choice of places gives (`stateChoices`). -/
+def renOf (hs : List (String × String × Int)) : List (String × Term) :=
+  hs.map fun (x, v, _) => (x, Term.name v)
 
-theorem ren_lookup {bs : List Bounded} {l : Lin} {x : String} {t : Term} (h : (renOf bs l).lookup x = some t) :
+/-- A choice holds a hit, and nothing but hits. -/
+theorem choice_mem {hits hs : List (String × String × Int)} (h : hs ∈ stateChoices hits) :
+    hs ≠ [] ∧ ∀ q ∈ hs, q ∈ hits := by
+  obtain ⟨q, hq, h⟩ := List.mem_flatMap.1 h
+  rcases List.mem_cons.1 h with e | h
+  · subst e
+    refine ⟨by simp, fun p hp => ?_⟩
+    rcases List.mem_cons.1 hp with e | hp
+    · rw [e]
+      exact hq
+    · exact hp
+  · rw [List.mem_singleton.1 h]
+    refine ⟨by simp, fun p hp => ?_⟩
+    rw [List.mem_singleton.1 hp]
+    exact hq
+
+theorem ren_lookup {bs : List Bounded} {l : Lin} {hs : List (String × String × Int)}
+    (hsub : ∀ q ∈ hs, q ∈ hitsOf bs l) {x : String} {t : Term} (h : (renOf hs).lookup x = some t) :
     ∃ b ∈ bs, b.x0 = some x ∧ t = .name b.v ∧ (x, b.v, l.coeffOf x) ∈ hitsOf bs l := by
   obtain ⟨⟨x', v, c⟩, hm, e⟩ := List.mem_map.1 (mem_of_lookup _ h)
   simp only [Prod.mk.injEq] at e
   obtain ⟨e1, e2⟩ := e
   subst e1
-  obtain ⟨b, hb, h1, h2, h3, _⟩ := hits_mem hm
+  have hm' := hsub _ hm
+  obtain ⟨b, hb, h1, h2, h3, _⟩ := hits_mem hm'
   subst h2
   subst h3
-  exact ⟨b, hb, h1, e2.symm, hm⟩
+  exact ⟨b, hb, h1, e2.symm, hm'⟩
 
 /-- What an atom of a relation's form becomes in the state form. -/
-theorem ren_atom (bs : List Bounded) (l : Lin) (t : Term) :
-    (∃ x, t = .name x ∧ ∃ b ∈ bs, b.x0 = some x ∧ Lin.renameAtom (renOf bs l) t = .name b.v ∧
-        (x, b.v, l.coeffOf x) ∈ hitsOf bs l) ∨ Lin.renameAtom (renOf bs l) t = t := by
+theorem ren_atom {bs : List Bounded} {l : Lin} {hs : List (String × String × Int)}
+    (hsub : ∀ q ∈ hs, q ∈ hitsOf bs l) (t : Term) :
+    (∃ x, t = .name x ∧ ∃ b ∈ bs, b.x0 = some x ∧ Lin.renameAtom (renOf hs) t = .name b.v ∧
+        (x, b.v, l.coeffOf x) ∈ hitsOf bs l) ∨ Lin.renameAtom (renOf hs) t = t := by
   cases t with
   | name x =>
-    cases h : (renOf bs l).lookup x with
+    cases h : (renOf hs).lookup x with
     | none =>
       right
       simp only [Lin.renameAtom, h, Option.getD_none]
     | some t =>
-      obtain ⟨b, hb, h1, h2, h3⟩ := ren_lookup h
+      obtain ⟨b, hb, h1, h2, h3⟩ := ren_lookup hsub h
       exact Or.inl ⟨x, rfl, b, hb, h1, by simp only [Lin.renameAtom, h, Option.getD_some, h2], h3⟩
   | _ => exact Or.inr rfl
 
@@ -192,22 +213,22 @@ theorem base_place {g : RelFrame τ} {bs : List Bounded} (hp : bs.Pairwise fun a
     rw [hx]
     rfl
 
-/-- The state form a true relation gives. -/
+/-- The state form a true relation gives for one choice of places. -/
 theorem raw_good {g : RelFrame τ} (hr : ConstantsRead τ g) {bs : List Bounded}
     (hp : bs.Pairwise fun a b => a.v ≠ b.v) {r : Rel} (ht : evalRel τ g r = some true) {l : Lin}
     (hl : l ∈ r.asBounds τ) (hold : ∀ p ∈ l.terms, ∀ b ∈ bs, p.1 ≠ .name b.v)
-    (hne : (hitsOf bs l).isEmpty = false)
+    {hs : List (String × String × Int)} (hsub : ∀ q ∈ hs, q ∈ hitsOf bs l) (hne : hs ≠ [])
     (hone : ∀ h ∈ hitsOf bs l, h.2.2 = 1 ∨ h.2.2 = -1) :
-    Distinct (Lin.rename (renOf bs l) { l with k := 0 }).terms ∧
-      StateGood τ g bs (Lin.rename (renOf bs l) { l with k := 0 }) (-l.k) := by
+    Distinct (Lin.rename (renOf hs) { l with k := 0 }).terms ∧
+      StateGood τ g bs (Lin.rename (renOf hs) { l with k := 0 }) (-l.k) := by
   have hd := (asBounds_shape hl).1
-  have hterms : (Lin.rename (renOf bs l) { l with k := 0 }).terms =
-      l.terms.map fun p => (Lin.renameAtom (renOf bs l) p.1, p.2) := rfl
+  have hterms : (Lin.rename (renOf hs) { l with k := 0 }).terms =
+      l.terms.map fun p => (Lin.renameAtom (renOf hs) p.1, p.2) := rfl
   -- An atom of the state form named as a joined value is a replaced one.
-  have hback : ∀ p ∈ l.terms, ∀ b ∈ bs, Lin.renameAtom (renOf bs l) p.1 = .name b.v →
+  have hback : ∀ p ∈ l.terms, ∀ b ∈ bs, Lin.renameAtom (renOf hs) p.1 = .name b.v →
       ∃ x, p.1 = .name x ∧ b.x0 = some x ∧ p.2 = l.coeffOf x ∧ (x, b.v, l.coeffOf x) ∈ hitsOf bs l := by
     intro p hpl b hb e
-    rcases ren_atom bs l p.1 with ⟨x, hx, b', hb', h1, h2, h3⟩ | h
+    rcases ren_atom hsub p.1 with ⟨x, hx, b', hb', h1, h2, h3⟩ | h
     · have e' : b' = b := apart_unique hp hb' hb (Term.name.inj (h2.symm.trans e))
       subst e'
       refine ⟨x, hx, h1, ?_, h3⟩
@@ -218,7 +239,7 @@ theorem raw_good {g : RelFrame τ} (hr : ConstantsRead τ g) {bs : List Bounded}
   constructor
   · unfold Distinct
     rw [hterms, List.map_map]
-    show (l.terms.map ((Lin.renameAtom (renOf bs l)) ∘ (·.1))).Nodup
+    show (l.terms.map ((Lin.renameAtom (renOf hs)) ∘ (·.1))).Nodup
     rw [← List.map_map]
     refine nodup_map_on ?_ hd
     intro s hs t ht' e
@@ -226,11 +247,11 @@ theorem raw_good {g : RelFrame τ} (hr : ConstantsRead τ g) {bs : List Bounded}
     obtain ⟨q, hql, hqt⟩ := List.mem_map.1 ht'
     subst hps
     subst hqt
-    rcases ren_atom bs l p.1 with ⟨x, hx, b, hb, h1, h2, _⟩ | h
+    rcases ren_atom hsub p.1 with ⟨x, hx, b, hb, h1, h2, _⟩ | h
     · obtain ⟨x', hx', h1', _, _⟩ := hback q hql b hb (e.symm.trans h2)
       rw [h1] at h1'
       rw [hx, hx', Option.some.inj h1']
-    · rcases ren_atom bs l q.1 with ⟨x, hx, b, hb, h1, h2, _⟩ | h'
+    · rcases ren_atom hsub q.1 with ⟨x, hx, b, hb, h1, h2, _⟩ | h'
       · obtain ⟨x', hx', h1', _, _⟩ := hback p hpl b hb (e.trans h2)
         rw [h1] at h1'
         rw [hx, hx', Option.some.inj h1']
@@ -251,7 +272,7 @@ theorem raw_good {g : RelFrame τ} (hr : ConstantsRead τ g) {bs : List Bounded}
         · rw [hterms] at hpF
           obtain ⟨q, hql, e⟩ := List.mem_map.1 hpF
           subst e
-          rcases ren_atom bs l q.1 with ⟨_, _, b, hb, _, h2, _⟩ | h
+          rcases ren_atom hsub q.1 with ⟨_, _, b, hb, _, h2, _⟩ | h
           · exact absurd h2 (hpn b hb)
           · dsimp only
             rw [h]
@@ -260,26 +281,22 @@ theorem raw_good {g : RelFrame τ} (hr : ConstantsRead τ g) {bs : List Bounded}
           rw [sumL_congr (r' := intOf τ g) l.terms fun p hpl => ?_]
           · unfold linVal at hval
             omega
-          · rcases ren_atom bs l p.1 with ⟨x, hx, b, hb, h1, h2, _⟩ | h
+          · rcases ren_atom hsub p.1 with ⟨x, hx, b, hb, h1, h2, _⟩ | h
             · rw [h2, base_place hp hb h1, hx]
             · rw [h]
               exact base_other (hold p hpl)
       · right
-        cases hh : hitsOf bs l with
-        | nil => rw [hh] at hne; cases hne
-        | cons q rest =>
-          obtain ⟨x, v, c⟩ := q
-          have hq : (x, v, c) ∈ hitsOf bs l := by rw [hh]; exact List.mem_cons_self
-          obtain ⟨_, _, _, _, hc, hc0⟩ := hits_mem hq
-          subst hc
-          have hm := mem_of_coeffOf hc0
-          obtain ⟨t', ht'⟩ := lookup_key (l := renOf bs l) (x := x) (t := .name v)
-            (List.mem_map.2 ⟨_, hq, rfl⟩)
-          obtain ⟨b, hb, h1, h2, _⟩ := ren_lookup ht'
-          refine ⟨b, hb, x, l.coeffOf x, h1, ?_, hno _ hm⟩
-          rw [hterms]
-          refine List.mem_map.2 ⟨_, hm, ?_⟩
-          simp only [Lin.renameAtom, ht', Option.getD_some, h2]
+        obtain ⟨⟨x, v, c⟩, hq⟩ := List.exists_mem_of_ne_nil _ hne
+        obtain ⟨_, _, _, _, hc, hc0⟩ := hits_mem (hsub _ hq)
+        subst hc
+        have hm := mem_of_coeffOf hc0
+        obtain ⟨t', ht'⟩ := lookup_key (l := renOf hs) (x := x) (t := .name v)
+          (List.mem_map.2 ⟨_, hq, rfl⟩)
+        obtain ⟨b, hb, h1, h2, _⟩ := ren_lookup hsub ht'
+        refine ⟨b, hb, x, l.coeffOf x, h1, ?_, hno _ hm⟩
+        rw [hterms]
+        refine List.mem_map.2 ⟨_, hm, ?_⟩
+        simp only [Lin.renameAtom, ht', Option.getD_some, h2]
 
 /-! ## The margin -/
 

@@ -9,17 +9,24 @@
 //! blocks after it, and a fact added on an edge those from the edge's target
 //! on, so a walk in program order that adds facts as it goes forms each
 //! entry about once.
+//!
+//! Where statements are judged as overlapped [PAR-1], what one of them
+//! establishes does not hold in the next: a [`Bridge`] at the point where the
+//! next begins gives it the facts from before the first, and one where the
+//! last ends gives what follows the facts each of them ends with. Nor does a
+//! value one of them writes stand in the next (`State::resume`).
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use super::super::number::Num;
 use super::super::derive::{self, search::Work};
 use super::super::relation::{Atom, RangeClause, Read, Relation, Root, Version};
 use super::values::{Step, ValueId};
 use super::{EdgeId, Point, State, StateFailure};
-use crate::ir::{IrBlockId, IrRootId, IrRootKey, IrValueId};
+use crate::ir::{IrBlockId, IrParameterOf, IrRootId, IrRootKey, IrValueId};
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedMeasure, CheckedType};
+use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
 
 /// What each root a range clause reads stands for, by the version it is read
 /// at [CALL-6].
@@ -81,8 +88,10 @@ pub(crate) enum Fact {
         fact: Box<Fact>,
     },
     /// `fact` holds where `guard` holds: a result fact after "when G:"
-    /// [OP-17], or a routed postcondition where its result holds its variant
-    /// [CALL-6]. The derivation judges the guard wherever the fact is read.
+    /// [OP-17], a routed postcondition where its result holds its variant
+    /// [CALL-6], or a join's bound of a part in a payload where the joined
+    /// holder is of the part's variant [STATE-4]. The derivation judges the
+    /// guard wherever the fact is read.
     When { guard: Box<Fact>, fact: Box<Fact> },
     /// For each integer `j >= 0`, `then <= 0` where `when <= 0`: a result
     /// fact "for each integer j >= 0" [OP-17], which the derivation
@@ -104,10 +113,29 @@ pub(crate) enum Fact {
     /// relation, which a certificate adds to its target's problem alone
     /// [PRF-1]; no source publishes one.
     Instance(Instance),
-    /// A bound a join records, with no condition [STATE-4]. It gives a later
-    /// join no state form; a bound the join also carries does, as a
-    /// [`Carried`] form.
+    /// A bound a join records [STATE-4]; a payload's is under a `When`. It
+    /// gives a later join no state form; a bound the join also carries does,
+    /// as a [`Carried`] form.
     Bound { relation: Relation<ValueId> },
+}
+
+/// A point where the facts of other points replace those the code before it
+/// gives.
+#[derive(Clone, Debug)]
+pub(crate) struct Bridge {
+    number: usize,
+    /// The index in its block of the instruction it stands before.
+    index: usize,
+    from: Vec<Source>,
+}
+
+/// Where facts a bridge gives are read.
+#[derive(Clone, Copy, Debug)]
+enum Source {
+    /// Those that hold at a point.
+    At(Point),
+    /// Those the code before the bridge of a number in a block gives.
+    Before(IrBlockId, usize),
 }
 
 /// A form a join carries [STATE-4]: `form <= bound`, over values that exist
@@ -233,9 +261,11 @@ fn block_id(block: usize) -> Result<IrBlockId, StateFailure> {
 /// postorder; the bounds each join recorded, with what they were computed
 /// from; and the forms each join carries, by join and by each value they
 /// name.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Cache {
     entries: Vec<Vec<Fact>>,
+    /// The facts each bridge asked for gives, by its number.
+    bridged: HashMap<usize, Rc<Vec<Fact>>>,
     bounds: HashMap<usize, Computed>,
     carried: HashMap<usize, Vec<Carried>>,
     naming: HashMap<ValueId, Vec<usize>>,
@@ -247,6 +277,7 @@ pub(crate) struct Cache {
 
 /// A join's bounds and what they were computed from: the facts its inputs
 /// end with, the values whose carried forms it read, and those forms.
+#[derive(Clone)]
 struct Computed {
     inputs: Vec<Vec<Fact>>,
     read_for: Vec<ValueId>,
@@ -257,21 +288,144 @@ struct Computed {
 impl State<'_> {
     /// The facts that hold before instruction `point.index` of its block.
     pub(crate) fn facts(&mut self, point: Point) -> Result<Vec<Fact>, StateFailure> {
-        let mut facts = match self.graph.rank(point.block.index()) {
-            Some(position) => {
+        let applied = self
+            .bridges
+            .get(point.block.index())
+            .map_or(0, |bridges| bridges.iter().filter(|bridge| bridge.index <= point.index).count());
+        self.flowing(point, applied)
+    }
+
+    /// The facts at `point` where only the first `applied` bridges of its
+    /// block apply.
+    fn flowing(&mut self, point: Point, applied: usize) -> Result<Vec<Fact>, StateFailure> {
+        let block = point.block.index();
+        let bridge = applied
+            .checked_sub(1)
+            .and_then(|last| self.bridges.get(block)?.get(last))
+            .map(|bridge| (bridge.number, bridge.index));
+        let mut facts = match (bridge, self.graph.rank(block)) {
+            (Some((number, _)), _) => self.bridged(point.block, number)?.as_ref().clone(),
+            (None, Some(position)) => {
                 self.facts_through(position)?;
                 self.cache.entries.get(position).cloned().unwrap_or_default()
             }
-            None => Vec::new(),
+            (None, None) => Vec::new(),
         };
-        if let Some(added) = self.added.get(point.block.index()) {
+        if let Some(added) = self.added.get(block) {
             for (index, fact) in added {
-                if *index <= point.index && !facts.contains(fact) {
+                if *index <= point.index && bridge.is_none_or(|(_, from)| *index > from) && !facts.contains(fact) {
                     facts.push(fact.clone());
                 }
             }
         }
         Ok(facts)
+    }
+
+    /// The facts the bridge `number` of `block` gives.
+    fn bridged(&mut self, block: IrBlockId, number: usize) -> Result<Rc<Vec<Fact>>, StateFailure> {
+        if let Some(known) = self.cache.bridged.get(&number) {
+            return Ok(Rc::clone(known));
+        }
+        let from = self.bridges[block.index()]
+            .iter()
+            .find(|bridge| bridge.number == number)
+            .map(|bridge| bridge.from.clone())
+            .ok_or_else(|| StateFailure(format!("block {} has no bridge {number}", block.0)))?;
+        let mut facts = Vec::new();
+        for source in from {
+            let given = match source {
+                Source::At(point) => self.facts(point)?,
+                Source::Before(block, number) => {
+                    let bridges = &self.bridges[block.index()];
+                    let applied = bridges
+                        .iter()
+                        .position(|bridge| bridge.number == number)
+                        .ok_or_else(|| StateFailure(format!("block {} has no bridge {number}", block.0)))?;
+                    let index = bridges[applied].index;
+                    self.flowing(Point { block, index }, applied)?
+                }
+            };
+            for fact in given {
+                if !facts.contains(&fact) {
+                    facts.push(fact);
+                }
+            }
+        }
+        let facts = Rc::new(facts);
+        self.cache.bridged.insert(number, Rc::clone(&facts));
+        Ok(facts)
+    }
+
+    /// Gives the member of overlapped statements that begins at `begins` the
+    /// facts that hold at `start`, where the first of them begins [PAR-1];
+    /// the bridge's number.
+    pub(crate) fn withhold(&mut self, start: Point, begins: Point) -> usize {
+        let number = self.bridges.iter().map(Vec::len).sum();
+        self.bridges[begins.block.index()].push(Bridge {
+            number,
+            index: begins.index,
+            from: vec![Source::At(start)],
+        });
+        self.bridges[begins.block.index()].sort_by_key(|bridge| bridge.index);
+        number
+    }
+
+    /// Gives the member of overlapped statements that begins at `begins` and
+    /// has instructions in `blocks` the values places have at `start`, where
+    /// the first of them begins [PAR-1, STATE-3]. A variable the ones before
+    /// it declare has a value nothing is known of; a reference they declare
+    /// keeps its place, since every use of its name is an access, which
+    /// conflicts with the declaration. Only where nothing after the members is
+    /// read, and before the walk goes over this one.
+    pub(crate) fn resume(&mut self, start: Point, begins: Point, blocks: &HashSet<usize>) {
+        let form = self.form;
+        let storage = |root: IrRootId| matches!(form.analysis.roots[root.index()].key, IrRootKey::Storage(_));
+        self.graph.resume(form, (start, begins), blocks, storage);
+    }
+
+    /// Gives what follows overlapped statements at `after` the facts each of
+    /// them ends with: `members` are the bridges where those after the first
+    /// begin. Statements around these that end or begin at the same point do
+    /// so after them.
+    pub(crate) fn rejoin(&mut self, members: &[(IrBlockId, usize)], after: Point) {
+        let number = self.bridges.iter().map(Vec::len).sum();
+        let mut from = members.iter().map(|(block, number)| Source::Before(*block, *number)).collect::<Vec<_>>();
+        from.push(Source::Before(after.block, number));
+        let bridges = &mut self.bridges[after.block.index()];
+        let place = bridges.iter().take_while(|bridge| bridge.index < after.index).count();
+        bridges.insert(place, Bridge { number, index: after.index, from });
+    }
+
+    /// Forms entry facts from here on only of `blocks`, those a walk goes
+    /// over; a block outside them has none.
+    pub(crate) fn form_within(&mut self, blocks: HashSet<usize>) {
+        let known = self.formed_within.replace(blocks);
+        let formed = self.cache.entries.len();
+        let anew = known.and_then(|known| {
+            let within = self.formed_within.as_ref()?;
+            self.graph.order[..formed].iter().position(|block| within.contains(block) && !known.contains(block))
+        });
+        if let Some(position) = anew {
+            self.cache.entries.truncate(position);
+        }
+    }
+
+    /// Drops the facts of each bridge that a fact added at `index` of the
+    /// block of rank `position`, or at its start with none, may reach.
+    fn unbridge(&mut self, position: usize, index: Option<usize>) {
+        if self.cache.bridged.is_empty() {
+            return;
+        }
+        for (block, bridges) in self.bridges.iter().enumerate() {
+            let Some(rank) = self.graph.rank(block) else {
+                continue;
+            };
+            for bridge in bridges {
+                if rank > position || (rank == position && index.is_none_or(|index| bridge.index >= index)) {
+                    self.cache.bridged.remove(&bridge.number);
+                }
+            }
+        }
     }
 
     /// Adds a fact that holds from `point` on, as a later fact source does.
@@ -284,6 +438,7 @@ impl State<'_> {
         }
         if let Some(position) = self.graph.rank(block) {
             self.cache.entries.truncate(position + 1);
+            self.unbridge(position, Some(point.index));
         }
     }
 
@@ -295,6 +450,7 @@ impl State<'_> {
         self.edge_added.entry(edge).or_default().push(fact);
         if let Some(position) = self.graph.rank(target) {
             self.cache.entries.truncate(position);
+            self.unbridge(position, None);
         }
         Ok(())
     }
@@ -354,35 +510,20 @@ impl State<'_> {
         Ok(entries)
     }
 
-    /// The facts a block ends with: those it begins with and those sources
-    /// added in it. The block's entry is formed already.
-    fn end_facts(&self, block: usize) -> Vec<Fact> {
-        let mut end = self
-            .graph
-            .rank(block)
-            .and_then(|position| self.cache.entries.get(position))
-            .cloned()
-            .unwrap_or_default();
-        if let Some(added) = self.added.get(block) {
-            for (_, fact) in added {
-                if !end.contains(fact) {
-                    end.push(fact.clone());
-                }
-            }
-        }
-        end
-    }
-
     /// Forms the facts at the start of each block in reverse postorder,
     /// through the block at `last`.
     fn facts_through(&mut self, last: usize) -> Result<(), StateFailure> {
         while self.cache.entries.len() <= last && self.cache.entries.len() < self.graph.order.len() {
             let position = self.cache.entries.len();
             let block = self.graph.order[position];
+            if self.formed_within.as_ref().is_some_and(|within| !within.contains(&block)) {
+                self.cache.entries.push(Vec::new());
+                continue;
+            }
             let edges = self.graph.arms(block);
             let mut arms = Vec::with_capacity(edges.len());
             for edge in &edges {
-                let mut facts = self.end_facts(edge.from);
+                let mut facts = self.facts(self.end(block_id(edge.from)?))?;
                 if let Some((scrutinee, selected)) = &edge.selects
                     && let Some(fact) = self.selection(*scrutinee, selected.clone())?
                     && !facts.contains(&fact)
@@ -434,7 +575,9 @@ impl State<'_> {
     /// Finds the arms the join at `block` leaves out, given the facts each
     /// ends with [STATE-4], asked again only where those changed.
     fn leave_out(&mut self, block: usize, arms: &[Vec<Fact>]) -> Result<(), StateFailure> {
-        if self.cache.bounds.get(&block).is_some_and(|computed| computed.inputs == arms) {
+        if self.cache.bounds.get(&block).is_some_and(|computed| computed.inputs == arms)
+            || self.contradicted.as_ref().is_some_and(|known| !known.joins.contains(&block))
+        {
             return Ok(());
         }
         let (contradictory, work) = derive::join::contradictory_inputs(self, block_id(block)?, arms)?;
@@ -543,6 +686,26 @@ impl State<'_> {
         parameters.into_iter().map(|value| self.class(value)).collect()
     }
 
+    /// Whether each parameter of `block` is a reference: the content of a
+    /// reference variable, or a delivered value formed as one.
+    pub(crate) fn parameter_references(&mut self, block: IrBlockId) -> Result<Vec<bool>, StateFailure> {
+        let form = self.form;
+        let Some(body) = form.blocks.get(block.index()) else {
+            return Ok(Vec::new());
+        };
+        let mut found = HashMap::new();
+        let mut references = Vec::with_capacity(body.parameters.len());
+        for ((value, _), role) in body.parameters.iter().zip(&body.parameter_roles) {
+            references.push(match role.of {
+                IrParameterOf::Content(root) => {
+                    matches!(form.analysis.roots.get(root.index()).map(|root| root.key), Some(IrRootKey::Holder(_)))
+                }
+                IrParameterOf::Delivered => self.reference_named(*value, &mut found)?.is_some(),
+            });
+        }
+        Ok(references)
+    }
+
     /// The roots that hold a binding's storage.
     pub(crate) fn binding_roots(&self) -> Vec<IrRootId> {
         self.form
@@ -553,6 +716,15 @@ impl State<'_> {
             .filter(|(_, root)| matches!(root.key, IrRootKey::Storage(CheckedPlaceRoot::Binding(_))))
             .filter_map(|(index, _)| u32::try_from(index).ok().map(IrRootId))
             .collect()
+    }
+
+    /// The binding `root` is the storage or the reference of, `None` for a
+    /// constant. A binding's number is its place among the declarations.
+    pub(crate) fn root_binding(&self, root: IrRootId) -> Option<BindingId> {
+        match self.form.analysis.roots.get(root.index())?.key {
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) | IrRootKey::Holder(binding) => Some(binding),
+            IrRootKey::Storage(CheckedPlaceRoot::Constant(_)) => None,
+        }
     }
 
     /// Of `measures`, those the storage `root` names has [MSR-1]: a value's

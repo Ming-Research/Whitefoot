@@ -160,7 +160,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (stepM : stepBy c env m y = some (commit u₂ e))
     (stepN : stepBy c env.solo n y = some (commit v₂ e₂))
     (edited : Edited m.store n.store u₂.store v₂.store) :
-    ∃ s' v, MemberPosition c env (commit u₂ e) y k s' start v := by
+    ∃ s', MemberPosition c env (commit u₂ e) y k s' start (commit v₂ e₂) := by
   have reach : st.reach = t.reach := both.control.2.2.1
   have doneS : st.completed = t.completed := both.control.2.1
   have countsRow : ∀ o, y <+: o →
@@ -176,7 +176,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
       obtain ⟨_, strandsT, countsT, _⟩ := ReplayEffects.ret_cons ctlT rfl
       have lookS := ReplayAdvance.foundRow e strandsS both.lookS rfl
       have lookT := ReplayAdvance.foundRow e₂ strandsT both.lookT rfl
-      refine ⟨_, _, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
+      refine ⟨_, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
       · exact controlAfter both.control rfl doneS rfl rfl (both.emptyS.trans both.emptyT.symm)
           (fun p hp => by
             have hp' : p ∈ st.pending := hp
@@ -200,7 +200,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
         ReplayEffects.ret_last ctlT both.control.2.2.2.2.2.2.2.2.2.1 both.named
       have lookS := ReplayAdvance.foundRow e strandsS both.lookS rfl
       have lookT := ReplayAdvance.foundRow e₂ strandsT both.lookT rfl
-      refine ⟨_, _, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
+      refine ⟨_, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
       · exact controlAfter both.control rfl rfl rfl rfl (both.emptyS.trans both.emptyT.symm)
           (fun p hp => by
             have hp' : p ∈ st.pending := hp
@@ -242,7 +242,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
       exact soloHeldObjectsLive C P Q c env J V den T m facts live y k start pos.birth _
         (ReplayControl.snoc pos.alone trivial stepN) _ lookT (doneS.symm.trans both.active) o
         (ReplayPlaces.writesHeld held)
-    refine ⟨_, _, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
+    refine ⟨_, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
     · refine controlAfter both.control rfl doneS rfl rfl ?_ ?_ ?_ rfl rfl rfl rfl rfl rfl rfl rfl
       · show st.pending ++ (E.rel.map fun x => (x.1.redirectBy st.reach.redirect, x.2)).map
             (fun x => Pending.release x.1 x.2) ++ E.drops.map Pending.drop =
@@ -483,9 +483,9 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
   refine ⟨u₂, e, raw.trans (here.trans ctlS), fun turn => ?_⟩
   have stepM : stepBy c env m y = some (commit u₂ e) := by
     simp only [stepBy, raw.trans (here.trans ctlS), turn, ↓reduceIte]
-  obtain ⟨s', v, next⟩ := goesOn facts running pos solo.inv both ctlS ctlT stepM stepN
+  obtain ⟨s', next⟩ := goesOn facts running pos solo.inv both ctlS ctlT stepM stepN
     (edits.trans edited)
-  exact ⟨s', .inl ⟨v, next⟩⟩
+  exact ⟨s', .inl ⟨_, next, .step _ _ _ trivial stepN (.refl _)⟩⟩
 
 end MemberRows
 

@@ -4,6 +4,7 @@
 //! excludes a member from every permission [PAR-1].
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use super::super::state::{Point, State};
 use super::{Exclusion, Program};
@@ -21,6 +22,41 @@ pub(crate) struct Tree<'f> {
     below: Vec<Vec<Point>>,
     children: Vec<Vec<IrRegionId>>,
     statements: HashMap<NodePath, &'f CheckedStatement>,
+}
+
+/// The instructions of adjacent statements, as a walk goes over them.
+#[derive(Clone, Debug)]
+pub(super) struct Extent {
+    /// Each block with instructions of theirs or built for them, in the order
+    /// a walk visits the blocks in.
+    pub(super) parts: Vec<Part>,
+    /// Where the last of them ends; none where it never does.
+    pub(super) after: Option<Point>,
+}
+
+/// The part of one block an extent holds.
+#[derive(Clone, Debug)]
+pub(super) struct Part {
+    pub(super) block: usize,
+    pub(super) indices: Range<usize>,
+    /// Whether the extent holds the block's start, and its end.
+    pub(super) opens: bool,
+    pub(super) closes: bool,
+}
+
+impl Extent {
+    pub(super) fn blocks(&self) -> HashSet<usize> {
+        self.parts.iter().map(|part| part.block).collect()
+    }
+
+    /// Whether `point` is one of theirs.
+    pub(super) fn holds(&self, point: Point) -> bool {
+        self.parts.iter().any(|part| {
+            part.block == point.block.index()
+                && part.indices.start <= point.index
+                && (point.index < part.indices.end || (part.closes && point.index == part.indices.end))
+        })
+    }
 }
 
 impl<'f> Tree<'f> {
@@ -79,6 +115,85 @@ impl<'f> Tree<'f> {
         pairs
     }
 
+    /// The statement after `region` in its block.
+    pub(crate) fn next(&self, region: IrRegionId) -> Option<IrRegionId> {
+        let parent = self.form.analysis.regions[region.index()].parent?;
+        let siblings = &self.children[parent.index()];
+        let at = siblings.iter().position(|sibling| *sibling == region)?;
+        siblings.get(at + 1).copied()
+    }
+
+    /// Where the statement of `region` begins; none for one with no
+    /// instruction and no block.
+    pub(super) fn begins(&self, region: IrRegionId) -> Option<Point> {
+        let built = &self.form.analysis.regions[region.index()];
+        let in_entry = self.below[region.index()].iter().filter(|point| point.block == built.entry);
+        if let Some(first) = in_entry.min_by_key(|point| point.index) {
+            return Some(*first);
+        }
+        (!built.blocks.is_empty()).then(|| Point {
+            block: built.entry,
+            index: self.form.blocks[built.entry.index()].instructions.len(),
+        })
+    }
+
+    /// Every instruction of the function.
+    pub(super) fn whole(&self, state: &State<'_>) -> Option<Extent> {
+        let parts = state
+            .order()
+            .iter()
+            .map(|block| Part {
+                block: *block,
+                indices: 0..self.form.blocks[*block].instructions.len(),
+                opens: true,
+                closes: true,
+            })
+            .collect::<Vec<_>>();
+        Some(Extent { parts, after: None })
+    }
+
+    /// The instructions of the adjacent statements `members`, in order; none
+    /// where the first has nothing to walk.
+    pub(super) fn extent(&self, state: &State<'_>, members: &[IrRegionId]) -> Option<Extent> {
+        let start = self.begins(*members.first()?)?;
+        let regions = &self.form.analysis.regions;
+        let built = |block: usize| {
+            members.iter().any(|member| {
+                regions[member.index()].blocks.contains(&u32::try_from(block).unwrap_or(u32::MAX))
+            })
+        };
+        // The last index of an instruction of theirs in each block.
+        let mut last: HashMap<usize, usize> = HashMap::new();
+        for point in members.iter().flat_map(|member| &self.below[member.index()]) {
+            let index = last.entry(point.block.index()).or_insert(point.index);
+            *index = (*index).max(point.index);
+        }
+        let (mut parts, mut after) = (Vec::new(), None);
+        for block in state.order() {
+            let first = *block == start.block.index();
+            if !first && !built(*block) {
+                continue;
+            }
+            let from = if first { start.index } else { 0 };
+            let body = &self.form.blocks[*block];
+            let to = last.get(block).map_or(from, |last| last + 1);
+            // The code after them goes on in the block the last one ends in.
+            let id = IrBlockId(u32::try_from(*block).ok()?);
+            let successors = state.successors(id);
+            let ends = to < body.instructions.len() || successors.is_empty() || successors.iter().any(|next| !built(next.index()));
+            if ends {
+                after = Some(Point { block: id, index: to });
+            }
+            parts.push(Part {
+                block: *block,
+                indices: from..to,
+                opens: !first,
+                closes: !ends,
+            });
+        }
+        Some(Extent { parts, after })
+    }
+
     /// Each counted loop's region, in source order.
     pub(crate) fn counted_loops(&self) -> Vec<(IrRegionId, CheckedLoopId)> {
         self.form
@@ -110,6 +225,13 @@ impl<'f> Tree<'f> {
         points
     }
 
+    /// Whether `region` lies inside `outer`, another region.
+    pub(crate) fn within(&self, region: IrRegionId, outer: IrRegionId) -> bool {
+        let regions = &self.form.analysis.regions;
+        std::iter::successors(regions[region.index()].parent, |parent| regions[parent.index()].parent)
+            .any(|parent| parent == outer)
+    }
+
     /// A region's source node.
     pub(crate) fn node(&self, region: IrRegionId) -> Option<NodePath> {
         let node = self.form.analysis.regions.get(region.index())?.node?;
@@ -126,8 +248,8 @@ impl<'f> Tree<'f> {
             .unwrap_or(NodePath { components: Vec::new() })
     }
 
-    /// What excludes a member, if anything [PAR-1]: a waiting step or call
-    /// in it, a call whose declared boundary reaches a one-word cell, or an
+    /// What excludes a member, if anything [PAR-1]: an atomic statement or a
+    /// waiting call in it, a call whose declared boundary reaches a one-word cell, or an
     /// edge that leaves it. `statements` are the checked statements the
     /// member is, and `own` the counted loop whose iteration it is, if it is
     /// one; a `continue` of that loop ends the iteration normally.
@@ -149,7 +271,9 @@ impl<'f> Tree<'f> {
                 .origins
                 .get(point.index)
                 .and_then(|origin| self.node(origin.statement));
-            let waits = matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }))
+            // Every atomic statement waits [SHARE-2], one without a guard too,
+            // and each holds a state.
+            let waits = matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. }))
                 || waiting_calls.contains(&origin)
                 || statement.as_ref().is_some_and(|statement| starts.contains(statement));
             if waits {

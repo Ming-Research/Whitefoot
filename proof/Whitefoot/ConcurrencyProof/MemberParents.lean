@@ -226,7 +226,7 @@ theorem ordinaryEntry {p : Place} (facts : MemberFacts c env J V den T m)
         (held o (root.trans h)))
     exact nearer (protectedWrite facts hist pos
       (path.members start m (reachedStart hist) (afterStart hist) (.refl _))
-      (fun z l mem _ pre => facts.faithful.covered i e w z l record kind program mem
+      (fun z l mem taken pre => facts.faithful.covered i e w z l record kind program mem taken
         (ov_prefix_trans pre inside))
       (ov_covers_trans above under) fromReach loc ord held) above
   by_cases isolated : ∃ e ∈ stepEvents start n, ∃ w, e.kind = .access w ∧ w.writes = true ∧

@@ -1,0 +1,51 @@
+fn is_last(handle: Shared<u64>) -> last: Bool pure waits {
+  match shared_close::<u64>(shared: move handle) {
+    Some(value: state) => {
+      return True();
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn held_in_a_block(flag: Bool) -> last: Bool pure waits {
+  let kept = shared_new::<u64>(value: 0_u64);
+  if flag {
+    let second = shared_share::<u64>(shared: &kept);
+  }
+  let last = is_last(handle: move kept);
+  return last;
+}
+
+fn held_in_the_function() -> last: Bool pure waits {
+  let kept = shared_new::<u64>(value: 0_u64);
+  let second = shared_share::<u64>(shared: &kept);
+  let last = is_last(handle: move kept);
+  return last;
+}
+
+fn released_by_a_call() -> last: Bool pure waits {
+  let kept = shared_new::<u64>(value: 0_u64);
+  let second = shared_share::<u64>(shared: &kept);
+  release::<Shared<u64>>(value: move second);
+  let last = is_last(handle: move kept);
+  return last;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let flag = True();
+  let block = held_in_a_block(flag: flag);
+  let function = held_in_the_function();
+  let call = released_by_a_call();
+  if bnot(block) {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if function {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if bnot(call) {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

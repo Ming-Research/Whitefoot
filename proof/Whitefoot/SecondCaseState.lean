@@ -1,7 +1,7 @@
 import Whitefoot.SecondCase
 import Whitefoot.FirstCaseState
 import Whitefoot.IntervalTheory
-import Whitefoot.RelRead
+import Whitefoot.StateReading
 
 /-!
 # The second whole program's symbolic code
@@ -44,6 +44,12 @@ def arrayTy (t : Ty) (n : Nat) : Ty := Ty.prelude "Array" [t] [.lit n]
 def arrayOf? : MT → Option (Ty × Nat)
   | .owned (.named (.prelude "Array") [t] [.lit n] _) => some (t, n)
   | _ => none
+
+/-- Whether a type is the integer type of a width and signedness. -/
+def MT.isInt (t : MT) (bits : Nat) (signed : Bool) : Bool :=
+  match t with
+  | .owned (.int b s) => b == bits && s == signed
+  | _ => false
 
 /-- Whether each part is present and a value of the element type. -/
 def partsTyped (t : Ty) : List (Option Owned) → Bool
@@ -146,7 +152,10 @@ def secondCaseStateSetting : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra secondCaseRelSetting
-    theorySup := IntervalTheory.sup secondCaseRelSetting }
+    theorySup := IntervalTheory.sup secondCaseRelSetting
+    -- No type of the program has a field, a payload field or a `Box`'s content.
+    partSteps := fun _ => []
+    partDepth := 0 }
 
 /-- The derivation of the program's states: the stand-in of
 `IntervalTheory.lean`, until the one derivation replaces it (#1205). -/
@@ -201,19 +210,9 @@ def secondCaseResult (src : Source) (name : String) : Option (String × Ty) :=
       | .leaf x :: rest => (secondCaseTypeAmong src rest).map (x.text, ·)
       | _ => none).head?
 
-/-- Read a single-result function's contract [REL-3]. Only an absent
-block supplies an empty contract. Failure to read any written clause
-reaches both the entry and the call, and prevents acceptance. -/
-def secondCaseContractOf (decl : Tree) : Option Contract := do
-  let f := readFn decl
-  let [result] := f.results | none
-  match decl.kids.find? (·.prod == "contract_block") with
-  | some n => return (← RelRead.contractBlock n).contract f.params result
-  | none => return { params := f.params, result, requires := [], ensures := [] }
-
 /-- The contract of the function named at an entry or a call [REL-6]. -/
 def secondCaseContract (src : Source) (name : String) : Option Contract :=
-  (secondCaseDecl src name).bind secondCaseContractOf
+  (secondCaseDecl src name).bind writtenContract
 
 /-- The functions a call of the program may name, each by the name its
 callee resolves to: the source's functions with their contracts, and
@@ -329,6 +328,24 @@ def secondCaseExprTy (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Opt
   let tys := secondCaseBindings src f
   secondCaseExprTyIn src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
 
+/-- Whether `array_filled`'s row has a result at every value of its operand's
+type: its type arguments read, and the operand is of the element type. -/
+def arrayFilledReads (st : State secondCaseStateSetting) (targs args : List String) : Bool :=
+  match targs, args, args.head?.bind fun x => st.tyOf (st.canon x) with
+  | [t, n], [_], some ty =>
+    match (intSuffixes.find? (·.1 == t)).map (·.2), (arrayCount n).val with
+    | some (b, s), some _ => ty.isInt b s
+    | _, _ => false
+  | _, _, _ => false
+
+/-- What the operation table says of a row's act: `array_filled` has a result
+at every value of its element type, and every other row is an occurrence of
+the table. -/
+def secondCaseRowReading (st : State secondCaseStateSetting) (r : String) (args : List String) : Option RowReading :=
+  if (rowKeyParts r).1 == "array_filled" then
+    if arrayFilledReads st (rowKeyParts r).2 args then some .always else none
+  else (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
+
 /-- What the symbolic code of the program, or of a variant of its source,
 reads of typing and of its declarations. -/
 def secondCaseStateParams (src : Source) : SourceStateParams secondCaseStateSetting where
@@ -342,6 +359,7 @@ def secondCaseStateParams (src : Source) : SourceStateParams secondCaseStateSett
   stateOf := fun _ => none
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  rowReading := secondCaseRowReading
 
 /-- Part L8's symbolic code of a source under the rows' parameters: the
 program's, or a variant's the fixtures and statements compare it with. -/

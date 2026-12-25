@@ -391,6 +391,62 @@ private theorem cleanEmit {st r} : Clean (emit st r) False := by
   change s.staged ++ [(st, r)] = [] at h
   simp at h
 
+private theorem cleanExpect {e : Modules.ExprW} {m n : MT} :
+    Clean (expect e m n) ((m.subst [] [] []).agrees (n.subst [] [] []) = true) := by
+  unfold expect
+  dsimp only
+  split
+  · rename_i same
+    exact ⟨fun _ _ => same⟩
+  · exact ⟨fun s empty => (cleanEmit.run s empty).elim⟩
+
+private theorem cleanAfter {m : TM α} {f : α → TM β} {P : α → Prop} (h : ∀ a, Clean (f a) (P a)) (s : TState)
+    (empty : ((m >>= f).run s).2.staged = []) : P (m.run s).1 :=
+  (h (m.run s).1).run (m.run s).2 empty
+
+set_option maxHeartbeats 1200000 in
+/-- Where a call's arguments are judged with no report, each argument that has
+a mode and type has its parameter's [TYPE-5]. -/
+theorem checkArgs_agrees {cx : TCtx} {pt : Point} {formals : List (String × MT)} {row : List Modules.STok}
+    {args : List (String × Modules.AtomW)} {s : TState}
+    (empty : ((checkArgs cx pt formals row args).run s).2.staged = []) :
+    ∀ x ∈ formals.zip args, ∀ actual, ((atomTy cx pt x.2.2).run {}).1 = some actual →
+      (x.1.2.subst [] [] []).agrees (actual.subst [] [] []) = true := by
+  suffices h : Clean (checkArgs cx pt formals row args) (∀ x ∈ formals.zip args, ∀ actual,
+      ((atomTy cx pt x.2.2).run {}).1 = some actual →
+        (x.1.2.subst [] [] []).agrees (actual.subst [] [] []) = true) from h.run s empty
+  unfold checkArgs
+  first
+  | refine cleanLoop ?_ ?_ ?_
+  | refine cleanLeft (cleanLoop ?_ ?_ ?_) (fun _ => growsPure _)
+  · intro x y
+    repeat' first
+      | with_reducible exact growsAtom
+      | with_reducible exact growsExpect
+      | with_reducible exact growsPlace
+      | grow_step
+  · intro x y
+    repeat' first
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible exact returnsPure ⟨_, rfl⟩
+      | dsimp only
+      | split
+  · intro x y
+    constructor
+    intro s empty actual read
+    have here : ((atomTy cx pt x.2.2).run s).1 = some actual := (growsAtom.result s {}).trans read
+    refine cleanAfter (P := fun r => r = some actual →
+      (x.1.2.subst [] [] []).agrees (actual.subst [] [] []) = true) ?_ s empty here
+    rintro (_ | found)
+    · exact ⟨fun _ _ no => nomatch no⟩
+    · constructor
+      intro s empty same
+      cases same
+      refine (cleanLeft cleanExpect fun _ => ?_).run s empty
+      repeat' first
+        | with_reducible exact growsPlace
+        | grow_step
+
 /-- A reference parameter exempts its outer form alone. -/
 theorem arguments_of_type8 {inv : Inventory} {pos : Option String} {site : Modules.Site} {t : Ty}
     (eq : type8Faults inv pos site t = []) : argumentForms inv t = [] := by
@@ -941,6 +997,19 @@ theorem returnsYield {m : TM β} {P : β → Prop} (h : Returns m P) :
     Returns (m >>= fun y => pure (ForInStep.yield y)) (Next P) :=
   returnsBind h fun _ hy => returnsPure hy
 
+/-- What each step of a loop keeps, its result has. -/
+theorem returnsLoop {xs : List α} {start : β} {f : α → β → TM (ForInStep β)} {P : β → Prop}
+    (init : P start) (step : ∀ x ∈ xs, ∀ y, P y → Returns (f x y) (Next P)) :
+    Returns (forIn xs start f) P := by
+  induction xs generalizing start with
+  | nil => rw [List.forIn_nil]; exact returnsPure init
+  | cons x xs ih =>
+    rw [List.forIn_cons]
+    refine returnsBind (step x List.mem_cons_self start init) fun r hr => ?_
+    cases r with
+    | done => exact False.elim hr
+    | yield y => exact ih hr fun a ha => step a (List.mem_cons_of_mem _ ha)
+
 /-- The inner pass over fields and the outer pass over arms both append
 a subsequence to the keys their accumulator already holds. -/
 private def Adds (before : Locals) (ks : List Key) (after : Locals) : Prop :=
@@ -1368,6 +1437,33 @@ private theorem reportsStatements {sc : NameScope} {inv : Inventory} {i : Nat} {
     obtain ⟨rfl, rfl⟩ := same
     exact hit b ls pending
 
+/-- Closes the claim that one statement of `bodyTy`, `s`, keeps `Same`. -/
+local macro "keep_context" s:term : tactic => `(tactic| (
+  dsimp only
+  refine returnsAfter fun _ => ?_
+  cases StmtW.kind $s
+  all_goals repeat' first
+    | with_reducible refine returnsYield ?_
+    | with_reducible refine returnsAfter (fun _ => ?_)
+    | with_reducible refine returnsPure ?_
+    | exact And.intro rfl rfl
+    | dsimp only [Next, Same]
+    | split))
+
+set_option maxHeartbeats 1800000 in
+/-- The walk of a body adds locals alone: the context it ends in has the
+scope and inventory it began with. -/
+private theorem bodyContext {sc : NameScope} {inv : Inventory} :
+    Returns (bodyTy (TCtx.of sc inv)) (fun cx => cx.sc = sc ∧ cx.inv = inv) := by
+  unfold bodyTy
+  refine returnsBind (returnsLoop (P := Same sc inv) ⟨rfl, rfl⟩ ?_) ?_
+  · rintro ⟨j, s⟩ _ ⟨⟨sc', inv', b, ls⟩, pending⟩ same
+    change sc' = sc ∧ inv' = inv at same
+    obtain ⟨rfl, rfl⟩ := same
+    keep_context s
+  · rintro ⟨cx, pending⟩ same
+    exact returnsPure same
+
 set_option maxHeartbeats 1800000 in
 private theorem reportsBody {sc : NameScope} {inv : Inventory} {i : Nat} {stmt : StmtW} {c : CallW}
     (mem : (i, stmt) ∈ indexed sc.d.stmts) (written : ExprW.call c ∈ stmt.exprs)
@@ -1378,16 +1474,7 @@ private theorem reportsBody {sc : NameScope} {inv : Inventory} {i : Nat} {stmt :
   · rintro ⟨j, s⟩ ⟨cx, p⟩
     grow_body
   · intro j s b ls pending
-    dsimp only
-    refine returnsAfter fun _ => ?_
-    cases s.kind
-    all_goals repeat' first
-      | with_reducible refine returnsYield ?_
-      | with_reducible refine returnsAfter (fun _ => ?_)
-      | with_reducible refine returnsPure ?_
-      | exact And.intro rfl rfl
-      | dsimp only [Next, Same]
-      | split
+    keep_context s
   · intro b ls pending
     have atCall := hit b ls
     dsimp only
@@ -1425,6 +1512,26 @@ theorem writtenCallReport {sc : NameScope} {inv : Inventory} {i : Nat} {c : Call
 end TypingState
 
 open TypingState
+
+/-- A declaration's typing ends with the inventory it was given. -/
+theorem typedInventory (sc : NameScope) (inv : Inventory) : (typeDeclState sc inv).2.inv = inv :=
+  (bodyContext.run ((headerFaults (TCtx.of sc inv)).run {}).2).2
+
+/-- One table of the module's inventory answers a declaration's questions as
+the summaries of its final context do. -/
+theorem declarationPlacements (sc : NameScope) (inv : Inventory) :
+    placementReportsIn inv (placeSummaries inv) (type9QuestionsIn sc (typeDeclState sc inv).2 (placeSummaries inv)) =
+      placementReports inv (type9Questions sc (typeDeclState sc inv).2) := by
+  unfold placementReports type9Questions
+  rw [typedInventory]
+
+/-- As `declarationPlacements`, for a function at an instance. -/
+theorem instancePlacements (sc : NameScope) (inv : Inventory) (args : Option (List Ty × List CArg × List FnTy)) :
+    placementReportsIn inv (placeSummaries inv)
+        (declarationQuestions (typeDecl sc inv).2 (placeSummaries inv) args []) =
+      placementReports inv (functionQuestions (typeDecl sc inv).2 args) := by
+  unfold placementReports functionQuestions
+  rw [show (typeDecl sc inv).2.inv = inv from typedInventory sc inv]
 
 /-- A declaration whose typing reports nothing elaborates each header type
 without a reportable failure. -/

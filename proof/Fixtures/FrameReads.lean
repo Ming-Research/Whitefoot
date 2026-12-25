@@ -484,7 +484,47 @@ script, with the number of pairs of different states that agree. -/
 /-- Whether the steps of class `cls` repeat at every two states that agree,
 of which there are some. -/
 def repeatsWithin (cls : StepClass) (c : Script) (env : Env) (fuel : Nat) : Bool :=
-  ((repeatsAcross cls c env.unordered fuel).getD 0) != 0
+  let ofClass (m : Machine Pt) (s : StepSource) : Option Unit := if sourceClass c m s == cls then some () else none
+  match repeatsAcross ofClass c env.unordered fuel with
+  | some pairs => !pairs.isEmpty
+  | none => false
+
+/-- The kinds of step of the class of sites: an overlap site with its
+permission taken or its members executed in order, a start, a join of every
+context, a join of one binding's, and the step of a strand that is joining. -/
+inductive SiteStep where
+  | taken
+  | inOrder
+  | start
+  | join
+  | joinOne
+  | joining
+  deriving DecidableEq
+
+/-- The kind of a source's next step at `m`, where it is of the class of
+sites. -/
+def siteStep (c : Script) (u : Env) (m : Machine Pt) : StepSource → Option SiteStep
+  | .strand s => do
+    let st ← m.strand? s
+    match st.pending, st.mode, st.frames with
+    | [], .joining _ _ _, _ => some .joining
+    | [], .run, f :: _ =>
+      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+      | .ok _ _ (.overlap _ _ _) =>
+        some (if u.overlap f.origin (m.counts f.origin).sites then .taken else .inOrder)
+      | .ok _ _ (.start _ _ _ _ _) => some .start
+      | .ok _ _ (.join _) => some .join
+      | .ok _ _ (.joinOne _ _) => some .joinOne
+      | _ => none
+    | _, _, _ => none
+  | _ => none
+
+/-- Whether the steps of the class of sites repeat at every two states that
+agree, with a pair of different states for each of `kinds`. -/
+def sitesRepeat (kinds : List SiteStep) (c : Script) (env : Env) (fuel : Nat) : Bool :=
+  match repeatsAcross (siteStep c env.unordered) c env.unordered fuel with
+  | some found => kinds.all found.contains
+  | none => false
 
 #guard repeatsWithin .rows localWrite takeAll 16
 #guard repeatsWithin .rows endedBeforeReturn {} 20
@@ -495,11 +535,12 @@ def repeatsWithin (cls : StepClass) (c : Script) (env : Env) (fuel : Nat) : Bool
 #guard repeatsWithin .objects endedByAnother {} 20
 #guard repeatsWithin .objects frozenLastHandle {} 16
 #guard repeatsWithin .objects claimedByAnother {} 24
-#guard repeatsWithin .sites nestedAccumulation takeAll 20
-#guard repeatsWithin .sites bindingJoin {} 16
-#guard repeatsWithin .sites consumer {} 20
-#guard repeatsWithin .sites endedApart {} 26
-#guard repeatsWithin .sites tailApart {} 26
+-- The inner site of the first member, beside the second member.
+#guard sitesRepeat [.taken, .joining] nestedAccumulation takeAll 20
+#guard sitesRepeat [.inOrder] nestedAccumulation { overlap := fun o _ => o.isEmpty } 20
+#guard sitesRepeat [.joinOne] bindingJoin {} 16
+#guard sitesRepeat [.start, .join] endedApart {} 26
+#guard sitesRepeat [.start, .join] tailApart {} 26
 
 /-! ## Independent steps keep what each other reads
 

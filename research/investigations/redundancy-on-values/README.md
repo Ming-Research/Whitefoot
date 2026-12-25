@@ -26,7 +26,7 @@ handed to the redundancy block (C8 of the redesign's skeleton)?
 
 - T5's ready line `op5-pos-redundant-explicit-use-needed`;
 - the 15 `now-redundant` ready lines of
-  `research/investigations/spec-redesign/T3-READY-LINES.jsonl` and the one of
+  `tests/conformance/next/ready/t3.jsonl` and the one of
   `tests/conformance/next/ledger/t3.jsonl`;
 - the five originals of T1's `*-certificate-deleted` ready lines;
 - the 42 and 3 cases of section 3 of
@@ -58,5 +58,5 @@ replace the stand-in.
 Where the rules give another verdict that only the new checker reaches, the
 case becomes a ready line of class `now-redundant`, with a source the new
 checker accepts once the redundant form is deleted, in
-[READY-LINES.jsonl](READY-LINES.jsonl); no ledger line changes, since the
+`tests/conformance/next/ready/`; no ledger line changes, since the
 ledger holds only targets the draft's front end reaches.
