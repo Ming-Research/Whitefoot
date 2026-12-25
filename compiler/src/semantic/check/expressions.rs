@@ -31,8 +31,8 @@ use super::{
 };
 
 /// The most bytes the arguments of a function argument take where the name of
-/// a type or an instance writes them out.
-const WRITTEN_ARGUMENTS: usize = 160;
+/// a type or an instance writes them out: longer ones are described in words.
+const WRITTEN_ARGUMENTS: usize = 1_000;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum AccessKind {
@@ -2389,8 +2389,10 @@ impl<'unit> TypeContext<'unit> {
     /// The callee one function argument names [GRAM-2 `function_arg`]: the
     /// instance it selects when one exists, and otherwise the declaration
     /// or formal parameter it names. Where its own arguments take more than
-    /// [`WRITTEN_ARGUMENTS`] bytes, a digest of them stands for them: a
-    /// function that names another twice would double the text at each level.
+    /// [`WRITTEN_ARGUMENTS`] bytes, they are described in words: a function
+    /// that names another twice would double the text at each level. The
+    /// description holds a digest of them, so that two types which differ in
+    /// such arguments alone never read the same.
     fn function_argument_spelling(
         &self,
         function: super::behavior::FunctionArgument,
@@ -2411,11 +2413,11 @@ impl<'unit> TypeContext<'unit> {
             let mut spelling = self.render_function_instance(signature)?;
             if spelling.len() > signature.name.len() + WRITTEN_ARGUMENTS {
                 let digest = crate::spec::sha256::digest(spelling.as_bytes());
-                spelling = format!("{}::<#", signature.name);
+                let mut words = "arguments too long to write out, digest ".to_owned();
                 for byte in &digest[..8] {
-                    let _ = write!(spelling, "{byte:02x}");
+                    let _ = write!(words, "{byte:02x}");
                 }
-                spelling.push('>');
+                spelling = format!("{}::<{}>", signature.name, crate::diagnostic_repairs::described(&words));
             }
             // Below a function that has no instance yet the text may change.
             if let Some(id) = reference

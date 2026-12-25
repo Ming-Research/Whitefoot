@@ -1,11 +1,13 @@
 //! Bindings that each name the one before twice [FN-3]: a chain of `n` stands
 //! for `2^n` functions written out, and is checked as the `n` it names.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use super::super::check::instance_work;
 use super::super::model::CheckedStatement;
 use super::{with_semantics, with_semantics_under};
+use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, replace_described};
 use crate::{RuleSet, SemanticOutcome};
 
 const HEAD: &str = "\
@@ -182,9 +184,11 @@ fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
 
 /// [FN-3, TYPE-5] a refusal of a value of one chain's type where the other's
 /// is asked names both types, and grows with the chains and not their paths.
+/// Arguments too long to write out are described between the marks of a
+/// description [DIAG-1], in other words for each chain; short ones are source.
 #[test]
 fn a_refusal_that_names_types_over_chains_grows_with_their_length() {
-    let [short, long] = [8, 16].map(|depth| {
+    let refusal = |depth: usize| {
         let source = format!(
             "{HEAD}struct Kept<interface Work<T>> {{\n  value: T;\n}}\n\n{}{}fn opened(one: Kept<B{depth}>) -> result: u8 pure {{\n  return one.value;\n}}\n\nfn handed(one: Kept<C{depth}>) -> result: u8 pure {{\n  return opened(one: one);\n}}\n\n{}",
             chain("B", "same", depth),
@@ -195,10 +199,24 @@ fn a_refusal_that_names_types_over_chains_grows_with_their_length() {
             SemanticOutcome::SourceIssue { .. } => {
                 let text = format!("{outcome:?}");
                 assert!(text.matches("Kept<").count() >= 2 && text.contains("fn mix"), "{text:.2000}");
-                text.len()
+                text
             }
             other => panic!("the types are two: {other:?}"),
         })
+    };
+    let written = refusal(3);
+    assert!(!written.contains(DESCRIBED_OPEN) && !written.contains("digest"), "{written}");
+    let [short, long] = [8, 16].map(|depth| {
+        let text = refusal(depth);
+        let source = replace_described(&text, "described").expect("each description is closed");
+        assert!(source.contains("mix::<described>") && !source.contains("digest"), "{text:.4000}");
+        let descriptions = text
+            .split(DESCRIBED_OPEN)
+            .skip(1)
+            .filter_map(|rest| rest.split(DESCRIBED_CLOSE).next())
+            .collect::<HashSet<_>>();
+        assert_eq!(descriptions.len(), 2, "one for each chain: {text:.4000}");
+        text.len()
     });
     assert!(2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
 }

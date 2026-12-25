@@ -125,6 +125,10 @@ name, which wrote each function argument out in full: 20 levels took 3.6 s and
 40 did not end (C). A function argument with arguments of its own is now written
 as a digest of them. 40 levels take 205 expansions (D).
 
+The names of types that messages and the lock ledger show had the same
+doubling. They write a function argument's own arguments out up to 1,000 bytes
+and describe longer ones in words, with a digest that tells two apart.
+
 Only instances over such an argument have another symbol than before, and types
 over one may take another place in the one order in which atomic statements lock
 (`atomic_type_order`).
