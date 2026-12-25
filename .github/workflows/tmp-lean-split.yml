@@ -25,84 +25,32 @@ jobs:
           for r in 51725076784 51704649320 51676824096 51643562794 51619654209 51599954600 51590916050 51584125617 51576347624 51572308557 51569990485 51558355940 51545867577 51541932703 51539516155 51535905015 51532352446 51524615923 51519865886 51513127512 51511934237 51509466254 51507603290 51505653175 51496213403 51494298343 51491749382 51473998899 51471439397 51467300576 51463677882 51460153119 51455265101 51448539346 51443546016 51440259669; do
             id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=100" --jq '.jobs[]|select(.name=="Lean model and proofs")|.id') || continue
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/jobs?per_page=100" --jq '.jobs[]|select(.name=="Lean model and proofs")|.steps[]|[.name,.started_at,.completed_at]|@tsv' > out/$r.steps
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" | grep -aE 'Built |model name|proof-check:|== (BEGIN|END|START)|Restored proof|Cache Size|used at most' | cut -c12-220 > out/$r.txt || true
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" --allow-escape-sequences | grep -aE 'Built |model name|proof-check:|== (BEGIN|END|START)|Restored proof|Cache Size|used at most' | cut -c12-220 > out/$r.txt || true
           done
-          gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage"
+          for n in 1 2; do gh run download 51732838257 -n delta-$n -D dl$n; cp dl$n/b.log out/b$n.log; done
+          rm -rf dl1 dl2
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[]|[.key[0:70],.ref,.size_in_bytes,.created_at,.last_accessed_at]|@tsv' > out/caches.tsv
           ls -l out | head -5; tar cJf d.txz out; ls -l d.txz
           echo BEGIN64; base64 -w 2000 d.txz; echo END64
-  pick:
+  repeat:
     runs-on: ubuntu-24.04
-    outputs: {key: '${{ steps.p.outputs.key }}'}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-        with: {fetch-depth: 0, filter: 'blob:none'}
-      - id: p
-        run: |
-          own=$(git rev-parse HEAD:proof)
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&key=proof-lake-v2-" --jq '.actions_caches[]|select(.ref=="refs/heads/main")|.key' > keys
-          for c in $(git rev-list --first-parent -n 60 HEAD); do
-            t=$(git rev-parse $c:proof); [ $t = $own ] && continue
-            k=$(grep -- "-$t\$" keys | head -1) && { echo "$c $k"; echo "key=$k" >> $GITHUB_OUTPUT; break; }
+      - run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none; echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: proof-lake-v2-Linux-bf421f66bbde7c57345832cbe7179a42cc0d75f74c5a9c6951bd08b4fb5dffe0-${{ env.tree }}
+      - run: |
+          cd proof; grep -m1 'model name' /proc/cpuinfo
+          sha1sum .lake/build/lib/lean/Whitefoot/OwnProofs/Common.olean
+          for o in "" "-DElab.async=false" "-j1"; do for i in 1 2 3 4 5 6; do
+            lake env lean $o -DautoImplicit=false -o $RUNNER_TEMP/c$i.olean Whitefoot/OwnProofs/Common.lean > /dev/null || echo fail
+            echo "[$o] $(sha1sum < $RUNNER_TEMP/c$i.olean) $(stat -c %s $RUNNER_TEMP/c$i.olean)"
+          done; cmp -l $RUNNER_TEMP/c1.olean $RUNNER_TEMP/c2.olean | wc -l
+          diff <(strings -n 6 $RUNNER_TEMP/c1.olean) <(strings -n 6 $RUNNER_TEMP/c2.olean) | head -40
           done
-  build:
-    needs: pick
-    strategy: {fail-fast: false, matrix: {n: [1, 2]}}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps: &prep
-      - uses: actions/checkout@v7
-      - run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
-          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none; echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          cd proof; "$HOME/.elan/bin/lake" --version; grep -m1 'model name' /proc/cpuinfo
-      - uses: actions/cache/restore@v6
-        with:
-          path: proof/.lake
-          key: ${{ needs.pick.outputs.key }}
-      - if: ${{ matrix.n }}
-        run: |
-          (cd proof && perl ../.github/proof-cache.pl)
-          touch "$RUNNER_TEMP/mark"; sleep 1
-          cd proof
-          time lake build --wfail > "$RUNNER_TEMP/b.log" 2>&1 || tail -40 "$RUNNER_TEMP/b.log"
-          grep -c Built "$RUNNER_TEMP/b.log"; tail -3 "$RUNNER_TEMP/b.log"
-          find .lake/build -type f -newer "$RUNNER_TEMP/mark" | sort > "$RUNNER_TEMP/new"
-          wc -l "$RUNNER_TEMP/new"
-          time tar cf "$RUNNER_TEMP/delta.tzst" -I 'zstd -T0 -3' -T "$RUNNER_TEMP/new"
-          ls -l "$RUNNER_TEMP/delta.tzst"
-          tr '\n' '\0' < "$RUNNER_TEMP/new" | xargs -0 sha1sum > "$RUNNER_TEMP/sums"
-          mkdir "$RUNNER_TEMP/d"; mv "$RUNNER_TEMP"/{delta.tzst,sums,b.log} "$RUNNER_TEMP/d"
-      - if: ${{ matrix.n }}
-        uses: actions/upload-artifact@v7
-        with: {name: 'delta-${{ matrix.n }}', path: '${{ runner.temp }}/d', compression-level: 0, retention-days: 1}
-  mix:
-    needs: [pick, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
-          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none; echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          cd proof; "$HOME/.elan/bin/lake" --version; grep -m1 'model name' /proc/cpuinfo
-      - uses: actions/cache/restore@v6
-        with:
-          path: proof/.lake
-          key: ${{ needs.pick.outputs.key }}
-      - uses: actions/download-artifact@v7
-        with: {path: '${{ runner.temp }}/d'}
-      - name: Compare and mix
-        run: |
-          D=$RUNNER_TEMP/d; ls -l $D/*
-          sort -k2 $D/delta-1/sums > s1; sort -k2 $D/delta-2/sums > s2
-          join -1 2 -2 2 s1 s2 | awk '{e=$1; sub(/.*\//,"",e); sub(/^[^.]*/,"",e); if ($2==$3) s[e]++; else {d[e]++; if (d[e]<=8) print "DIFF",$1}} END{for (e in s) print "same",e,s[e]; for (e in d) print "diff",e,d[e]}'
-          join -v1 -1 2 -2 2 s1 s2 | head; join -v2 -1 2 -2 2 s1 s2 | head
-          (cd proof && perl ../.github/proof-cache.pl)
-          cd proof
-          # Every second Lean source's products come from machine 2, the others from 1.
-          tar xf $D/delta-1/delta.tzst -I zstd
-          tar tf $D/delta-2/delta.tzst -I zstd | grep -v '/bin/' | perl -ne 'chomp; (my $m=$_)=~s{^\.lake/build/(?:lib/lean|ir)/}{}; $m=~s/\..*//; print "$_\n" if unpack("%32C*",$m)%2' > two
-          wc -l two; time tar xf $D/delta-2/delta.tzst -I zstd -T two
-          time lake build --wfail > b.log 2>&1 || tail -40 b.log
-          grep -c Built b.log; grep Built b.log | head -60; tail -2 b.log
