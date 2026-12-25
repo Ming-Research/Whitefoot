@@ -794,6 +794,7 @@ import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.MatchProof
 import Whitefoot.CellTypes
+import Whitefoot.OpFit
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
