@@ -169,9 +169,9 @@ read premise of `DerivesSound`.
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
   (`PostconditionsAtReturn`), so `Describes` also says that they hold at
-  every real entry and return. For the executions that reach no parallel
-  group, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
-  induction on the execution from the open statements of five pieces, which
+  every real entry and return. For the executions that take no parallel
+  group's permission, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
+  induction on the execution from the open statements of six pieces, which
   [S5-PREMISES.md](S5-PREMISES.md) lists with their items. The premises at an
   entry and a return are `EntriesAndReturns` (#1912), whose proof has:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
@@ -3028,7 +3028,8 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `Describes` for a
-program owes two things. The first is `OthersAndAtomic` (#1914, open), which
+program owes two things. The first is `OthersAndAtomic` (#1914, and #1915
+where a site's members run in order; open), which
 also says it of a strand waiting at a guard, and the second is part of
 `EntriesAndReturns` (#1912, open):
 
@@ -3078,10 +3079,32 @@ acceptance derived them (`typeInvariantRejections`).
   reports no step and `lake exe runs` fails (the same run, on `02b7aca37`);
   with the check as merged it passes (run 50800855008).
 
-**Members.** An overlap site's members have no symbolic code yet. They
-share their starter's bindings, so their reads may need a finer comparison
-than a root's whole place: the paths a reference parameter's row reads.
-That would change only `coverPlaces` and `UntouchedKeepsCovered`.
+**Members.** The machine gives each member of an overlap site an activation of
+its own, run in order or overlapped. The language has no such layer: a member
+is a statement of the activation that reached the site. So a member's entry is
+read as that activation's arrival at the statement, and its return as the point
+after the statement's call, which the symbolic code has already
+(`PointReading`, `SPt.of`); the record of its arrivals is that activation's
+(`recordKey`). The second member goes on from what the first left. A member's
+entry runs the statement's own row (`SiteCode.member_row`). The steps that only
+a site makes are `SiteStepsTaken`, open.
+`Fixtures/OverlapStates.lean` checks each step of four programs run in order
+against the acts of the symbolic code.
+
+No iterations of a loop run as members in the model's code. `siteRow`
+(`SourceSites.lean`) alone makes the control `.overlap`, over a `SourceSite`,
+whose members are the adjacent call statements of one block; no row of the
+construct table (`sourceRowWith`, `Rows.lean`), a loop's among them, makes one. So a loop [PAR-2] runs as any other loop, whose
+states the symbolic code has, and needs no form of its own here.
+
+What an overlapped member's arrival reads is not settled. It has the bindings
+of the activation that reached the site, but its strand is its own, and its
+strand's record begins at the launch: it lacks that activation's store at entry
+and the edges its joins took. A referent of a rebound parameter, or a state
+that rests on an earlier join, is misread there. It is to be settled with what
+SAFE-2 says of overlapped members (#893). Their reads may also need a finer
+comparison than a root's whole place: the paths a reference parameter's row
+reads. That would change only `coverPlaces` and `UntouchedKeepsCovered`.
 
 ### The atomic statement and the scope end
 

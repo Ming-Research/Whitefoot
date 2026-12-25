@@ -26,14 +26,17 @@ what each takes and who proves it.
    and a loop's header is reached as its invariants' batches assume.
 5. `OthersAndAtomic` and `ObjectStatesKept` (#1914): other sources leave what
    a state reads as it was, and an unheld object's state satisfies the
-   invariants of its type.
+   invariants of its type. The first is two parts: of the executions that
+   reach no overlap site, and of those that run a site's members (#1915).
 6. `SiteStepsTaken` (#1915): an overlap site begins its members where the
    activation that reached it stands, and a member's return leads on from the
    point after its statement's call.
 
 A member run in order is a statement of the activation that reached its site
-[PAR-1]: every piece reads it there (`PointReading`), so none has a case for
-it, and a site's own steps are piece 6's alone.
+[PAR-1]: every piece reads it there (`PointReading`). The entry of a member runs
+the statement's own row (`SiteCode.member_row`), so what a piece says of a row
+is said of it too. Its return makes no edge of a row: that step and the site's
+beginning are piece 6's alone, and `FormsTake` leaves them out.
 
 A machine's step from one point to the next passes symbolic points at which no
 machine stands: a call's continuation, invariant statements and a loop's
@@ -488,7 +491,20 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
     ∀ state, R.stateAt src (SPt.of f.point) = some state →
       storeRootApart state (R.reading src m prior s f) (.state o) = true
 
+/-- Of every ready strand of an execution in which no overlap site's permission
+is taken. Two parts give it (`othersAndAtomic_of_parts`, `Compose.lean`). -/
 def OthersAndAtomic : Prop := EveryDescribed OthersKeep
+
+/-- The first part (#1914): of an execution that has reached no overlap site. -/
+def OthersOutsideSites : Prop :=
+  EveryDescribed fun R src env m prior => m.members = [] → OthersKeep R src env m prior
+
+/-- The second part (#1915), from the first: of an execution that ran a site's
+members in order. A member reads the bindings of the activation that reached
+the site, which are not of its frame's own activation, and that activation's
+frame waits below it on the strand's stack. -/
+def OthersAtSites : Prop :=
+  OthersOutsideSites → EveryDescribed fun R src env m prior => m.members ≠ [] → OthersKeep R src env m prior
 
 /-! ## Piece 2: a row and the acts of its edge -/
 

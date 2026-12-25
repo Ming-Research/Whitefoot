@@ -486,18 +486,22 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) : Ro
 
 /-- Evaluate a member's call in the saved caller's activation. Its
 continuation returns from the member and leaves the source edge to the
-starter. -/
+starter. As at the launch (`siteMember`), a statement that moves a part of a
+binding is refused. -/
 def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : ActId) : Row SourcePt :=
   match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
   | none => .outside whyNormalExit
   | some pi =>
     if pi.stmt.prod == "expr_stmt" then
-      match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
-      | some (g, args) =>
-        let resume := pi.next.map fun _ =>
-          { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
-        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none resume
-      | none => .outside "a member with no call of a function of the source"
+      match partMove? pi.scope pi.stmt with
+      | some _ => .outside "a member that moves a part of a binding"
+      | none =>
+        match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
+        | some (g, args) =>
+          let resume := pi.next.map fun _ =>
+            { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
+          callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none resume
+        | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
 /-- A source's code, `base`, with runs of its statements made overlap

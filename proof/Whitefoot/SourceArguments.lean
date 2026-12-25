@@ -109,7 +109,7 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
   have member : memberCallRow c.base.params c.base.source (s.entry caller p) caller =
       callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args none
         (pi.next.map fun _ => { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller }) := by
-    simp [memberCallRow, SourceSite.entry, hf, hi, kind, kids, hc]
+    simp [memberCallRow, SourceSite.entry, hf, hi, kind, kids, moves, hc]
   dsimp only [MemberAgrees]
   intro act
   obtain ⟨returns, entry⟩ := dispatch (caller := caller) hs hp act
@@ -195,6 +195,84 @@ private theorem allMembers (hs : s ∈ c.sites) (hf : c.base.source.fn? s.fn = s
       rcases List.mem_cons.mp hq with rfl | h
       · exact agree
       · exact rest q h
+
+/-- At a member's entry the row is that of the member's statement, run in the
+caller's activation: the same failure, or the same events, store and call, but
+for the point the call resumes at. Otherwise the point is no member's of a site
+of the code, and its row is outside the model. It holds at every point that
+names a caller, so a proof about an execution takes it at the frame it is at,
+and no fact of how the frame was launched. -/
+theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.caller = some caller)
+    (entry : pt.phase = 0) (act : ActId) :
+    (∃ why, Code.rowAt c pt act = .outside why) ∨
+      SameOperands { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
+        (Code.rowAt c.base (PointReading.statement pt) caller) (Code.rowAt c pt act) := by
+  obtain ⟨fn, pos, phase, who⟩ := pt
+  dsimp only at member entry
+  subst member
+  subst entry
+  change (∃ why, c.rowAt _ act = .outside why) ∨ SameOperands _
+    (sourceRowOf c.base.params c.base.source posInfo { fn, pos } caller) (c.rowAt _ act)
+  cases site : c.siteAt { fn, pos, phase := 0, caller := some caller } with
+  | none =>
+    exact .inl ⟨"a member entry without its site", by simp [rowAt, site, sourceRowOf, sourceRowWith]⟩
+  | some s =>
+    have row : c.rowAt { fn, pos, phase := 0, caller := some caller } act =
+        memberCallRow c.base.params c.base.source { fn, pos, phase := 0, caller := some caller } caller := by
+      simp [rowAt, site, memberReturnPhase]
+    rw [row]
+    cases hf : c.base.source.fn? fn with
+    | none => exact .inl ⟨whyNormalExit, by simp [memberCallRow, hf]⟩
+    | some f =>
+      cases hi : posInfo f pos with
+      | none => exact .inl ⟨whyNormalExit, by simp [memberCallRow, hf, hi]⟩
+      | some pi =>
+        by_cases kind : pi.stmt.prod = "expr_stmt"
+        · cases moves : partMove? pi.scope pi.stmt with
+          | some m => exact .inl ⟨"a member that moves a part of a binding", by simp [memberCallRow, hf, hi, kind, moves]⟩
+          | none =>
+            cases kids : pi.stmt.kids with
+            | nil =>
+              exact .inl ⟨"a member with no call of a function of the source", by
+                simp [memberCallRow, hf, hi, kind, moves, kids]⟩
+            | cons call rest =>
+              cases hc : callOf c.base.params c.base.source (.node "expr" [call]) with
+              | none =>
+                exact .inl ⟨"a member with no call of a function of the source", by
+                  simp [memberCallRow, hf, hi, kind, moves, kids, hc]⟩
+              | some found =>
+                obtain ⟨g, args⟩ := found
+                refine .inr ?_
+                have called : memberCallRow c.base.params c.base.source { fn, pos, phase := 0, caller := some caller }
+                    caller = callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args none
+                      (pi.next.map fun _ => { fn, pos, phase := memberReturnPhase, caller := some caller }) := by
+                  simp [memberCallRow, hf, hi, kind, kids, moves, hc]
+                rw [statementCall posInfo caller hf hi kind kids moves hc, called]
+                simp only [callRow]
+                apply (operandSteps _).args
+                intro vs r store acc
+                cases hn : pi.next with
+                | none => exact .stuck _
+                | some q => exact .call _ _ _ _ _
+        · exact .inl ⟨"a member that is no expression statement", by simp [memberCallRow, hf, hi, kind]⟩
+
+/-- A member's row that ends well is its statement's, with the call that the
+statement's row makes, resumed at the member's return point. -/
+theorem member_execRow (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.caller = some caller)
+    (entry : pt.phase = 0) {act : ActId} {r : StrandReach} {before after : Store} {acc events : List RowEvent}
+    {ctl : Control SourcePt} (run : execRow r (Code.rowAt c pt act) before acc = .ok after events ctl) :
+    ∃ to_ args next, ctl = .call to_ args []
+        { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller } ∧
+      execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc =
+        .ok after events (.call to_ args [] next) := by
+  rcases c.member_row member entry act with ⟨why, outside⟩ | same
+  · rw [outside] at run
+    cases run
+  · have agrees := same r before acc
+    rw [run] at agrees
+    generalize plain : execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc = result at agrees
+    cases agrees with
+    | call _ _ to_ args next => exact ⟨to_, args, next, rfl, plain⟩
 
 end SiteCode
 
