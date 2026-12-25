@@ -39,6 +39,7 @@ names the value it stands for, in pieces: each name the term reads is a piece
 of its own, which a call replaces by what its argument supplies. -/
 def termParts : Term → List KeyPart
   | .lit b s z => [.text s!"{z}{if s then "i" else "u"}{b}"]
+  | .flt b p => [.text s!"f{b}#{p}"]
   | .name x => [.value x]
   | .entry t => .text "entry(" :: (termParts t ++ [.text ")"])
   | .field t f => termParts t ++ [.text s!".{f}"]
@@ -69,6 +70,7 @@ prefixes are formed reads [REL-4] but no place the read names beyond
 itself, so they join no comparison. -/
 def Term.wholeReads : Term → List Term
   | .lit .. => []
+  | .flt .. => []
   | .name x => [.name x]
   | .entry t => .entry t :: Term.belowSpine t
   | .field t f => .field t f :: Term.belowSpine t
@@ -84,6 +86,7 @@ def Term.wholeReads : Term → List Term
 /-- The whole reads below a read's spine: those of its subscripts. -/
 def Term.belowSpine : Term → List Term
   | .lit .. => []
+  | .flt .. => []
   | .name _ => []
   | .entry t => Term.belowSpine t
   | .field t _ => Term.belowSpine t

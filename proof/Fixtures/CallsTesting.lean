@@ -101,16 +101,32 @@ def pastCount : BodyView FTy :=
 
 /-! ## EFF-1: the canonical order and coverage -/
 
--- EFF-1, "the canonical order is every read entry before every write entry,
--- each in written argument order": the reads of `p` precede the read of `q`,
--- so a read of `q` between two reads of `p` is out of order, at its place.
+-- EFF-1, the entries of a category in the order of their reference
+-- parameters: a read of `q` between two reads of `p` puts the second read of
+-- `p` out of order.
 #guard eff1Check [refP "p", refP "q"]
     [ent .reads "p" [.field "x"], ent .reads "q" [], ent .reads "p" [.field "y"]] ==
-  some ⟨1, .notCanonical⟩
--- The order says nothing of two entries of one parameter: either order is
--- canonical.
-#guard eff1Check [refP "p"] [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"]] == none
+  some ⟨2, .notCanonical⟩
+-- The parameters' order is the signature's, not the names'.
+#guard eff1Check [refP "q", refP "p"] [ent .writes "q" [], ent .writes "p" []] == none
+#guard eff1Check [refP "q", refP "p"] [ent .writes "p" [], ent .writes "q" []] == some ⟨1, .notCanonical⟩
+-- The entries of one parameter stand in the byte order of their paths.
+#guard eff1Check [refP "p"] [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"]] == some ⟨1, .notCanonical⟩
 #guard eff1Check [refP "p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "y"]] == none
+-- `.` comes before `[`, a name before one it begins, and an uppercase letter
+-- before a lowercase one: `p.len`, `p.length`, `p[i]`, and `p.Some.value`
+-- before `p.len`.
+#guard eff1Check [refP "p"]
+    [ent .writes "p" [.payload "Some" "value"], ent .writes "p" [.field "len"], ent .writes "p" [.field "length"],
+     ent .writes "p" [.index "i"]] == none
+#guard eff1Check [refP "p"] [ent .writes "p" [.index "i"], ent .writes "p" [.field "len"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .writes "p" [.field "length"], ent .writes "p" [.field "len"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .writes "p" [.field "len"], ent .writes "p" [.payload "Some" "value"]] ==
+  some ⟨1, .notCanonical⟩
+-- The order is judged before a repeated path and before a covered entry.
+#guard eff1Check [refP "p"]
+    [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"], ent .reads "p" [.field "y"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .writes "p" [.field "x"], ent .writes "p" []] == some ⟨1, .notCanonical⟩
 -- EFF-1's covering sentence: a read entry below a payload step is covered by
 -- a write of the whole parameter, followed by its suffixes.
 #guard eff1Check [refP "p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" []] ==
@@ -121,9 +137,9 @@ def pastCount : BodyView FTy :=
 -- is the other followed by suffixes.
 #guard eff1Check [refP "v"] [ent .reads "v" [.index "i"], ent .writes "v" [.index "j"]] == none
 -- The rejection names the first covering entry in written order: `reads(p.x.y)`
--- is covered by `writes(p.x)` (1) and by `writes(p)` (2).
+-- is covered by `writes(p)` (1) and by `writes(p.x)` (2).
 #guard eff1Check [refP "p"]
-    [ent .reads "p" [.field "x", .field "y"], ent .writes "p" [.field "x"], ent .writes "p" []] ==
+    [ent .reads "p" [.field "x", .field "y"], ent .writes "p" [], ent .writes "p" [.field "x"]] ==
   some ⟨0, .covered 1⟩
 
 /-! ## EFF-2: the contract-read footprint is no part of the row -/

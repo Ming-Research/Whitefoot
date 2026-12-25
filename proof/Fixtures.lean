@@ -205,6 +205,8 @@ import Fixtures.StateCounterexamples
 import Fixtures.JoinPartBounds
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
+import Fixtures.ContractTruthValues
+import Fixtures.NodeCounts
 import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting

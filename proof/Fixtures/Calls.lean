@@ -266,12 +266,18 @@ def oneNode (accs : List PathAccess) : BodyView FTy :=
 -- beside a write of another is well formed.
 #guard eff1Check [refP "p"] [ent .reads "p" [.field "x"], ent .writes "p" [.field "y"]] == none
 -- EFF-1: eff1-neg-wrong-order-row, `writes(y), reads(x)` against the canonical
--- order, rejected at its first entry.
-#guard eff1Check [refP "y", refP "x"] [ent .writes "y" [], ent .reads "x" []] == some ⟨0, .notCanonical⟩
+-- order: the read entry stands after a write entry.
+#guard eff1Check [refP "y", refP "x"] [ent .writes "y" [], ent .reads "x" []] == some ⟨1, .notCanonical⟩
+-- EFF-1, the order of its conditions, no conformance case: an entry's place in
+-- the order is judged before its root and before a repeated path, and every
+-- entry's root before any entry's cover.
+#guard eff1Check [refP "y"] [ent .writes "y" [], ent .reads "q" []] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "y"] [ent .reads "y" [], ent .writes "y" [], ent .reads "y" []] == some ⟨2, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .reads "p" [], ent .writes "p" [], ent .writes "q" []] == some ⟨2, .rootNotReference⟩
 -- EFF-1, the canonical order, no conformance case: the same entries as
 -- `reads(x), writes(y)` are well formed, and reads follow argument order.
 #guard eff1Check [refP "y", refP "x"] [ent .reads "x" [], ent .writes "y" []] == none
-#guard eff1Check [refP "y", refP "x"] [ent .reads "x" [], ent .reads "y" []] == some ⟨0, .notCanonical⟩
+#guard eff1Check [refP "y", refP "x"] [ent .reads "x" [], ent .reads "y" []] == some ⟨1, .notCanonical⟩
 #guard eff1Check [refP "y", refP "x"] [ent .reads "y" [], ent .reads "x" []] == none
 
 /-! ## EFF-1 over part L3's types -/

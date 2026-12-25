@@ -124,8 +124,8 @@ private def flagIs (b : Bool) (name : String) :=
   | _ => false
 
 #guard (Prelude.specializationOf "place_back" [slots, u8]).bind Prelude.Specialization.writes ==
-  some [("window", { path := [], selection := .window "next" }),
-        ("window", { path := [], selection := .measure "len" })]
+  some [("window", { path := [], selection := .measure "len" }),
+        ("window", { path := [], selection := .window "next" })]
 
 -- REL-6 gives the same requirement at a call and at a binding with
 -- renamed parameters. The fixture's values has length three.

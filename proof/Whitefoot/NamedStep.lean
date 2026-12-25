@@ -6,7 +6,7 @@ import Whitefoot.CertSetting
 A step written as a name applied to values states the instance of one range
 fact or type invariant at the written values. The name is looked up
 lexically, among the function's range requirements and the range invariants
-of the loops whose header encloses the step, and by type, among the
+of the loops whose body encloses the step, and by type, among the
 invariants the type of the first written value declares. Exactly one lookup
 must find it, and the instance must take as many values as are written.
 -/
@@ -31,15 +31,6 @@ def Lookup.stage : Lookup → Modules.Stage
   | .lexical => .resolution
   | .type => .semantic
 
--- spec PRF-2 c07fa44a5fc0ed85
-/-- What a named step's name is found as: a range clause found by the lexical
-lookup, or an invariant the type of the first written value declares over
-its binder, a range clause or a relation. -/
-inductive NamedFact where
-  | range (c : RangeClause)
-  | typeRange (binder : String) (c : RangeClause)
-  | typeRel (name binder : String) (r : Rel)
-
 namespace NamedFact
 
 /-- The lookup that finds a fact. -/
@@ -47,7 +38,7 @@ def lookup : NamedFact → Lookup
   | .range _ => .lexical
   | _ => .type
 
--- spec PRF-2 269c18d359898005
+-- spec PRF-2 f7a14af0714bf55c
 -- spec PRF-2 5a48e2fa67e1eb82
 /-- The number of values the instance takes: one for each bound variable,
 and for a type invariant the first value before them. -/
@@ -68,9 +59,9 @@ def headerRangeNamed (name : String) : HeaderInvariant → Option RangeClause
   | .range c => if c.name == name then some c else none
   | .rel _ _ => none
 
--- spec PRF-2 269c18d359898005
+-- spec PRF-2 f7a14af0714bf55c
 /-- The lexical lookup: the name among the range invariants of each loop
-whose header encloses the step, innermost first, and then among the range
+whose body encloses the step, innermost first, and then among the range
 requirements of the function. A relation that is no range clause is no range
 fact. -/
 def lexicalLookup (sc : Scope σ) (name : String) : Option NamedFact :=
@@ -123,7 +114,7 @@ def rangeInstance (c : RangeClause) (pre : List (String × Term)) (vals : List T
            guards := rangeGuards pre c.binders vals ++ c.guards.map (·.substMany m),
            concl := c.concl.map (·.substMany m) }
 
--- spec PRF-2 269c18d359898005
+-- spec PRF-2 f7a14af0714bf55c
 -- spec PRF-2 5a48e2fa67e1eb82
 -- spec PRF-2 05252b2edca34bc6
 /-- The instance a fact states at the written values, when they are as many
@@ -152,16 +143,22 @@ structure NamedFailure where
   takes : Option Nat
   stage : Modules.Stage := .semantic
 
+/-- What a named step gives: the fact its name is found as, and the instance
+that fact states at the written values. -/
+structure NamedInstance where
+  fact : NamedFact
+  stated : Stated
+
 -- spec PRF-2 c07fa44a5fc0ed85
 -- spec PRF-2 dfcd6d2a6c070930
-/-- A named step's instance: its name found by exactly one of the two
+/-- A named step's fact and instance: its name found by exactly one of the two
 lookups, at as many values as the instance takes. -/
 def lookupNamed (C : CertSetting σ D) (sc : Scope σ) (name : String) (args : List Term) :
-    Except NamedFailure Stated :=
+    Except NamedFailure NamedInstance :=
   match lexicalLookup sc name, typeLookup C sc name args with
   | some fact, none | none, some fact =>
     match fact.instanceAt? args with
-    | some s => .ok s
+    | some s => .ok { fact, stated := s }
     | none => .error { name, found := [fact.lookup], takes := some fact.arity }
   | some _, some _ => .error { name, found := [.lexical, .type], takes := none }
   | none, none => .error { name, found := [], takes := none }

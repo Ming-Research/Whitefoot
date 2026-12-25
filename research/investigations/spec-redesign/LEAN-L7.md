@@ -185,9 +185,9 @@ comment of the definition that makes it.
 - **A subscript under the entry former is a value of its own, read at the
   version its own spelling selects** (`Term.normAt`, `readAt`). MSR-3 puts
   the read the former encloses, and so each of its prefixes, at the entry
-  version, and says how `unchanged` reads a subscript ("each subscript read
-  as written") but not how the former does. The model reads it the same way:
-  in `entry(buf^[cur^.pos])` the subscript `cur^.pos` is read at the exit,
+  version, and says that a subscript inside the former is "a value of its
+  own, read at the version its own spelling selects", as `unchanged` reads
+  "each subscript read as written": in `entry(buf^[cur^.pos])` the subscript `cur^.pos` is read at the exit,
   and `entry(buf^[entry(cur)^.pos])` reads it at entry. REL-3's
   postcondition row proves the domain of every read of a postcondition in
   the selected exit's state (`owedAtExit`), a read at the entry version
@@ -195,14 +195,20 @@ comment of the definition that makes it.
   referent at the exit, and a guard before the return bounds it. The body's
   entry owes the requirements' reads alone (`owedAtEntry`).
 - **The 4096-node bound holds for each relation** (`statedFailure`). REL-2
-  bounds "a relation"; REL-1 makes a range clause one `forall` outside
-  relations, so each guard and each conclusion is held to it on its own, and
-  a range, an affine expression, is no relation.
+  bounds a relation and counts "each end of a range, each guard and each
+  conclusion of a range clause" on its own, so a definition that doubles at
+  each step cannot pass the bound as an end of a range.
+- **A variant atom of an operation table row tests the row's result**
+  (`variantOperand`). A read's variant is the tag of what the read reads; of a
+  row such as `fge(v, 0.0_f64)`, it is the tag of the row's Result value at
+  the operands' values, with the variants of its result type. A domain query
+  row is no value (`termFailure`), so it is no such operand.
 - **A clause's reads are owed in the order they are formed, each after its
   prefixes and its subscripts' reads, left to right** (`Term.formedReads`).
-  REL-6 orders clauses and their sites but not the reads of one clause; with
-  this order the first definedness not derived is the innermost, as a
-  referent selection before the subscript below it.
+  REL-6 orders clauses and their sites, and REL-4 takes the reads of one
+  relation "from left to right, each after the reads of its prefixes and then
+  of its subscripts"; with this order the first definedness not derived is
+  the innermost, as a referent selection before the subscript below it.
 
 ## Corrections before the proofs
 

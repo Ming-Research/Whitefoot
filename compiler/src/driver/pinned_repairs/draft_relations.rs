@@ -182,6 +182,94 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    // No repair either: the accepted form applies `bxor` and `bnot` to
+    // relations. The accepted program compares two truth values.
+    RepairPair {
+        name: "draft-relation-as-value.wf",
+        rejected: br#"fn agree(low: u64, high: u64, flag: Bool) -> result: unit pure contract {
+  define below = low < high;
+  requires below == flag;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  condition: 1\n",
+            "\n  reason: RelationAsValue\n",
+            "\n  form: below == flag\n",
+        ],
+        repaired: &[br#"fn agree(below: Bool, flag: Bool) -> result: unit pure contract {
+  requires below == flag;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // No repair either: the active rules accept the relation. The accepted
+    // program names a smaller definition, which has 2047 nodes.
+    RepairPair {
+        name: "draft-relation-too-many-nodes.wf",
+        rejected: br#"fn doubled(i: u64) -> result: unit pure contract {
+  define d0 = i;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  define d8 = d7 + d7;
+  define d9 = d8 + d8;
+  define d10 = d9 + d9;
+  define d11 = d10 + d10;
+  requires d11 <= d11;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  condition: 1\n",
+            "\n  reason: TooManyNodes\n",
+            "\n  form: d11\n",
+        ],
+        repaired: &[br#"fn doubled(i: u64) -> result: unit pure contract {
+  define d0 = i;
+  define d1 = d0 + d0;
+  define d2 = d1 + d1;
+  define d3 = d2 + d2;
+  define d4 = d3 + d3;
+  define d5 = d4 + d4;
+  define d6 = d5 + d5;
+  define d7 = d6 + d6;
+  define d8 = d7 + d7;
+  define d9 = d8 + d8;
+  define d10 = d9 + d9;
+  requires d10 <= d10;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     RepairPair {
         name: "draft-relation-not-a-relation.wf",
         rejected: include_bytes!(
@@ -267,7 +355,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "draft-relation-no-two-versions.wf",
-        rejected: br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.next), writes(window.len) contract {
+        rejected: br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len == 0_u64;
   requires forall kept(k in 0_u64..window^.len): window^[k] unchanged;
 } {
@@ -286,7 +374,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  reason: NoTwoVersions\n",
             "\n  mechanical_fix: write `entry` and `unchanged` only in an `ensures`, over a place below a reference parameter whose effect row writes it\n",
         ],
-        repaired: &[br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.next), writes(window.len) contract {
+        repaired: &[br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len == 0_u64;
   ensures forall kept(k in 0_u64..window^.len): window^[k] unchanged;
 } {
