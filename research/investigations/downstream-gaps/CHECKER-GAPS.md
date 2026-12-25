@@ -21,7 +21,7 @@ of main at that day (runs 51557220581 and 51559333361).
 | 8. `+wrap` and ten like operators in a definition | accepted | REL-1 | `rel1-*-definition-*` |
 | 9. A proof that names the first statement's fact though it needs none | not a fault of the new checker | no change | below |
 | 10. Key sets derived in two places | a loop refused beside a write of another key set | one derivation, and the loop is permitted | `entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set` |
-| 11. The capacity bound of a length with cases | not given, so a later choice between such lengths has no bound; REL-6 | given at the read, the program's or a relation's, and only there | `state2-*` |
+| 11. The capacity bound of a length with cases | not given, so a later choice between such lengths has no bound; REL-6 | given at the read, the program's or a relation's, and only there; a join's bound reads the capacity's own facts through it, as through the bound of a plain length | `state2-*`, `state4-*-within-the-capacities-bound*` |
 | 12. The order of two reads of one value | one outcome in every order | no change; a test keeps it | `a_value_read_from_two_versions_gives_one_outcome_in_every_order` |
 | 13. A write below a reference rebound deeper | every field below the root is renewed | the steps after the unknown part are compared, STATE-5 | `state5-*` |
 | 14. A write of one variant's payload | another variant's facts are lost | they are kept, STATE-3 changed; validity and permission still overlap | `state3-*-a-write-of-*`, `ref2-*-variants-*` |
@@ -114,6 +114,10 @@ main has (run 51757818560). Two cases took over 90 s in this instrument on both
 sides and were not compared: `rel6-neg-instances-of-two-rounds-past-the-ceiling`
 and `rel6-pos-instances-of-two-rounds-at-the-ceiling`; the ledger's check holds
 their verdicts.
+
+Both comparisons gave the same differences and no other when repeated over main
+`29c850000`, with 40,468 lines a side for the corpus (run 51788414302) and 4,942
+verdicts under the draft's rules (run 51788414508).
 
 - Verdicts: one differs. `x-base64-rfc-vectors-run`, whose definition uses
   `*wrap`, is refused (REL-1, which the compiler cites as FN-8). The ledger already
