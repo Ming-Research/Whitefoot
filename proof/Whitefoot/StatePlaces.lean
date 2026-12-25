@@ -17,8 +17,9 @@ Where a parameter of the rows gives no answer, the row stops outside the
 model, and nothing is asked. So a reading gives no subscript cell at a step
 that selects an element of a run, which the rows take from the run itself
 (`withElement`), and none at a base whose subscript selects no one slot. The
-rows look a field up by its name alone (`RowParams.step`), so a source that
-declares one name at two indices has no answer there either.
+rows ask for a field, an arm's variant, a subscript cell and a measure by
+where the source writes it, and the reader answers by the type there, so one
+name may stand at different places of two types.
 -/
 
 namespace Kernel
@@ -60,21 +61,74 @@ def StepSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : σ.Ty)
   | [.leaf _, .leaf f] =>
     match (if last then prm.measure src s else none) with
     | some how => MeasureSelects σ t f.text how
-    | none => ∀ i, prm.step src (.field f.text) = some i → (σ.field t f.text).map (·.1) = some i
+    | none => ∀ i, prm.step src s = some i → (σ.field t f.text).map (·.1) = some i
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
-    ∀ i, prm.step src (.payload v.text f.text) = some i → (σ.payloadField t v.text f.text).map (·.1) = some i
+    ∀ i, prm.step src s = some i → (σ.payloadField t v.text f.text).map (·.1) = some i
   | .leaf _ :: _ :: _ => SubscriptSelects prm src σ t s
   | _ => True
 
+/-- Whether a place's step from a base of the type is the page selector. -/
+def pageStep (σ : StateSetting) (t : σ.Ty) (s : Tree) : Bool := (wildStep s).any (selectsPage σ t)
+
+/-- A type that is not paged has no page selector. -/
+theorem pageStep_unpaged {t : σ.Ty} (unpaged : pagedAt σ t = false) (s : Tree) : pageStep σ t s = false := by
+  unfold pageStep
+  cases wildStep s with
+  | none => rfl
+  | some step => cases step <;> simp [selectsPage, unpaged]
+
+mutual
 /-- The setting takes each of a place's steps as the rows do, from a base of
 the type `t`, and knows the type each step but the last reaches. After a
-range step the base is a run of the same elements. -/
+range step the base is a run of the same elements. The page selector is no
+field, to the setting or to the rows [TYPE-10]. -/
 def StepsSelect (prm : RowParams) (src : Source) (σ : StateSetting) : σ.Ty → List Tree → Prop
   | _, [] => True
-  | t, s :: rest => StepSelects prm src σ t rest.isEmpty s ∧
+  | t, s :: rest =>
+    if pageStep σ t s = true then
+      σ.field t "pages" = none ∧ prm.step src s = none ∧ PagesSelect prm src σ t rest
+    else StepSelects prm src σ t rest.isEmpty s ∧
       (hasNode s.kids "range_tail" = true → StepsSelect prm src σ t rest) ∧
       (hasNode s.kids "range_tail" = false → rest ≠ [] → ∀ step, wildStep s = some step →
         ∃ u, pathTy σ t [step] = some u ∧ StepsSelect prm src σ u rest)
+
+/-- The same of the steps after the page selector of the type `t`: the page
+count, which is the setting's measure and no length of a run, or a subscript,
+which selects a page by the type's cell [TYPE-10, OP-4]. -/
+def PagesSelect (prm : RowParams) (src : Source) (σ : StateSetting) : σ.Ty → List Tree → Prop
+  | _, [] => False
+  | t, s :: rest =>
+    match s.kids with
+    | [.leaf _, .leaf f] => f.text = "len" ∧ rest = [] ∧ prm.step src s = none ∧
+        ∀ how, prm.measure src s = some how → how ≠ .elements ∧ MeasureSelects σ t MeasureCell.pageCount.name how
+    | .leaf _ :: .node _ _ :: _ => hasNode s.kids "range_tail" = false ∧
+        (∀ sub, prm.subscript src s = some sub → ∃ tc, σ.rangeCells = some tc ∧ tc.subscript t = sub) ∧
+        PageSelects prm src σ t rest
+    | _ => False
+
+/-- The same of the steps from a page of the type `t`, a run of its elements
+[REF-4]: the run's own length, not the container's; one element, which the
+rows take from the run and by no cell (`withElement`); or a run of it. -/
+def PageSelects (prm : RowParams) (src : Source) (σ : StateSetting) : σ.Ty → List Tree → Prop
+  | _, [] => True
+  | t, s :: rest =>
+    match s.kids with
+    | [.leaf _, .leaf f] => f.text = "len" ∧ rest = [] ∧ prm.step src s = none ∧
+        ∀ how, prm.measure src s = some how → how = .elements
+    | .leaf _ :: .node _ _ :: _ => prm.subscript src s = none ∧
+        (hasNode s.kids "range_tail" = true → PageSelects prm src σ t rest) ∧
+        (hasNode s.kids "range_tail" = false → ∃ e, σ.element t = some e ∧ StepsSelect prm src σ e rest)
+    | _ => False
+end
+
+/-- What `StepsSelect` asks at a step that selects no page. -/
+theorem stepsSelect_cons {prm : RowParams} {src : Source} {t : σ.Ty} {s : Tree} {rest : List Tree}
+    (plain : pageStep σ t s = false) :
+    StepsSelect prm src σ t (s :: rest) = (StepSelects prm src σ t rest.isEmpty s ∧
+      (hasNode s.kids "range_tail" = true → StepsSelect prm src σ t rest) ∧
+      (hasNode s.kids "range_tail" = false → rest ≠ [] → ∀ step, wildStep s = some step →
+        ∃ u, pathTy σ t [step] = some u ∧ StepsSelect prm src σ u rest)) := by
+  rw [StepsSelect, ite_eq_right (by rw [plain]; decide)]
 
 /-- The binding in scope a place starts from, whether its first step selects
 that binding's referent, and its steps below. -/
@@ -147,7 +201,8 @@ def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty)
   the ones the symbolic code consumes (`releasedRoots`), and what a move out
   of a part leaves is what the bindings it ends still hold [STOR-3, WIN-3]. -/
 structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
-  places : ∀ f ∈ src.fns, ∃ rootTy : String → Option σ.Ty, AllGiven (typeEquations prm sp src f rootTy) ∧
+  places : ∀ f ∈ src.fns, ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
+    PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
   constructions : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
     x.2.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .construction tag fields →
@@ -155,7 +210,7 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
     StructRead σ t tag fields ∨ ((∀ g ∈ fields, σ.field t g = none) ∧ VariantRead σ t (calleeVariant ck) tag fields)
   arms : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ arm ∈ armsOf x.2, ∀ (n : Tok) (tag : Nat) (fields : List String)
       (e : Tree) (t : σ.Ty),
-    firstLeaf? arm.kids = some n → n.shape = .upper → prm.callee src [n.text] = .construction tag fields →
+    firstLeaf? arm.kids = some n → n.shape = .upper → prm.arm src arm = some (tag, fields) →
     ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
     sp.exprTy f x.1 (dispatchedExpr e) = some t → VariantRead σ t n.text tag fields
   destructured : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, hasNode x.2.stmt.kids "fieldbind_list" = true →
