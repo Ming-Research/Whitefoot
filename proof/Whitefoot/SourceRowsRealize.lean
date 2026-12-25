@@ -22,9 +22,9 @@ call's node contributes no write, and a later store of the result is a node of
 its own. The node of an in-place update contributes the write of its target,
 and the call itself writes its result there [OP-12] (`targetUpdateRow`).
 
-Two rows of a result list that holds a call do not meet the relation, as the
-header of `Rows.lean` says: the last one, which returns one packed value, and
-the reference arguments of a call of a source function.
+Every one of these calls binds its arguments and their entry targets through
+`bindArgs`, a source function's among them, so one lemma (`bound_refArgs`)
+gives the reference arguments of each.
 -/
 
 namespace Kernel
@@ -65,13 +65,9 @@ private theorem passArgs_error : ∀ (ps : List (String × PassMode)) (hs : List
     · rename_i e
       cases h
       exact passArgs_error ps hs _ e
-    · split at h
-      · cases h
-      · cases h
-      · cases h
-      · cases h
-        unfold L6Stuck
-        decide
+    · split at h <;> cases h
+      unfold L6Stuck
+      decide
 
 /-! ## The ends of a row that evaluates arguments -/
 
@@ -181,13 +177,19 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
           | refine atom _ _ fun _ => ?_
           | split
 
-private theorem atomsEnds {ns : List Tree} {k : List Held → Row P} (hk : ∀ hs, Fine ctl (k hs)) :
-    Fine ctl (withAtoms prm src act scope fuel ns k) := by
+/-- Atoms go on with one value for each. -/
+private theorem atomsEach {ns : List Tree} {k : List Held → Row P}
+    (hk : ∀ hs, hs.length = ns.length → Fine ctl (k hs)) : Fine ctl (withAtoms prm src act scope fuel ns k) := by
   induction ns generalizing k with
-  | nil => exact hk []
+  | nil => exact hk [] rfl
   | cons n ns ih =>
     rw [withAtoms]
-    exact (operandEnds ctl prm src act scope fuel).1 _ _ fun h => ih fun hs => hk (h :: hs)
+    exact (operandEnds ctl prm src act scope fuel).1 _ _ fun h =>
+      ih fun hs len => hk (h :: hs) (by rw [List.length_cons, List.length_cons, len])
+
+private theorem atomsEnds {ns : List Tree} {k : List Held → Row P} (hk : ∀ hs, Fine ctl (k hs)) :
+    Fine ctl (withAtoms prm src act scope fuel ns k) :=
+  atomsEach fun hs _ => hk hs
 
 private theorem passedEnds {ps : List (String × PassMode)} {hs : List Held}
     {k : List (String × Held) → Row P} (hk : ∀ args, Fine ctl (k args)) :
@@ -298,15 +300,23 @@ private theorem atoms_give {k : List Held → Row P}
 private theorem passed_give {ps : List (String × PassMode)} {k : List Held → List (String × Held) → Row P}
     (hx : execRow reach (withAtoms prm src act scope fuel as fun hs => withPassed ps hs (k hs)) s acc =
       .ok s' evs c) :
-    ∃ (hs : List Held) (args entries : List (String × Held)) (s₁ : Store) (acc₁ : List RowEvent),
-      ArgsGive reach prm src act scope fuel as s acc hs ∧ passArgs ps hs = .ok (args, entries) ∧
-        execRow reach (k hs (args ++ entries)) s₁ acc₁ = .ok s' evs c := by
+    ∃ (hs : List Held) (args : List (String × Held)) (s₁ : Store) (acc₁ : List RowEvent),
+      ArgsGive reach prm src act scope fuel as s acc hs ∧ passArgs ps hs = .ok args ∧
+        execRow reach (k hs (bindArgs (referencesOf ps) args)) s₁ acc₁ = .ok s' evs c := by
   obtain ⟨hs, s₁, acc₁, gave, went⟩ := atoms_give hx
   unfold withPassed at went
   split at went
-  · rename_i args entries pass
-    exact ⟨hs, args, entries, s₁, acc₁, gave, pass, went⟩
+  · rename_i args pass
+    exact ⟨hs, args, s₁, acc₁, gave, pass, went⟩
   · exact (outside_not_ok went).elim
+
+private theorem given_length {hs : List Held} (gave : ArgsGive reach prm src act scope fuel as s acc hs) :
+    hs.length = as.length := by
+  obtain ⟨_, _, h⟩ := gave
+  have each : Fine (fun c : Control (List Held) => ∀ l, c = .goto l → l.length = as.length)
+      (withAtoms prm src act scope fuel as fun hs => .finish (.goto hs)) :=
+    atomsEach fun hs len => .finish _ fun l eq => by cases eq; exact len
+  exact RowEnds.exec each h hs rfl
 
 private theorem update_gives {u : TargetUpdate} {k : Place × List Held → Row P}
     (hx : execRow reach (takeUpdated prm src act scope fuel u.place u.moves fun q v =>
@@ -338,86 +348,95 @@ end values
 
 /-! ## What the bindings of a call hold -/
 
-/-- The parameters' bindings hold the arguments in order, and each reference
-stands as well at its parameter's entry target. -/
-private theorem passArgs_ok : ∀ (ps : List (String × PassMode)) (hs : List Held)
-    (args entries : List (String × Held)), passArgs ps hs = .ok (args, entries) →
+/-- The parameters' bindings hold the arguments in order, and a parameter
+passed a reference is not one that owns its argument. -/
+private theorem passArgs_ok : ∀ (ps : List (String × PassMode)) (hs : List Held) (args : List (String × Held)),
+    passArgs ps hs = .ok args →
       args.map (·.1) = ps.map (·.1) ∧ args.map (·.2) = hs ∧
         ∀ (k : Nat) (x : String) (m : PassMode) (h : Held), ps[k]? = some (x, m) → hs[k]? = some h →
-          h.targets.isSome = true → (entryName x, h) ∈ entries
-  | [], [], args, entries, h => by
+          h.targets.isSome = true → m ≠ .owned
+  | [], [], args, h => by
     simp [passArgs] at h
-    obtain ⟨rfl, rfl⟩ := h
+    subst h
     exact ⟨rfl, rfl, fun k x m h hk => by simp at hk⟩
-  | [], _ :: _, _, _, h => by simp [passArgs] at h
-  | _ :: _, [], _, _, h => by simp [passArgs] at h
-  | (x, m) :: ps, v :: hs, args, entries, h => by
+  | [], _ :: _, _, h => by simp [passArgs] at h
+  | _ :: _, [], _, h => by simp [passArgs] at h
+  | (x, m) :: ps, v :: hs, args, h => by
     rw [passArgs] at h
     split at h
     · cases h
-    · rename_i args' entries' rest
-      obtain ⟨names, values, entered⟩ := passArgs_ok ps hs args' entries' rest
-      split at h
-      · cases h
-        refine ⟨by simp [names], by simp [values], ?_⟩
-        intro k y m' w hk hw ht
-        cases k with
-        | zero =>
-          simp only [List.getElem?_cons_zero, Option.some.injEq] at hw
-          subst hw
-          simp [Held.targets] at ht
-        | succ k =>
-          simp only [List.getElem?_cons_succ] at hk hw
-          exact entered k y m' w hk hw ht
-      · cases h
-        refine ⟨by simp [names], by simp [values], ?_⟩
-        intro k y m' w hk hw ht
+    · rename_i args' rest
+      obtain ⟨names, values, modes⟩ := passArgs_ok ps hs args' rest
+      have later : (m = .owned → v.targets.isSome = false) →
+          ∀ (k : Nat) (y : String) (m' : PassMode) (w : Held), ((x, m) :: ps)[k]? = some (y, m') →
+            (v :: hs)[k]? = some w → w.targets.isSome = true → m' ≠ .owned := by
+        intro first k y m' w hk hw ht owned
         cases k with
         | zero =>
           simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hk hw
-          rw [← hk.1, ← hw]
-          exact List.mem_cons_self
+          rw [← hw, first (hk.2.trans owned)] at ht
+          cases ht
         | succ k =>
           simp only [List.getElem?_cons_succ] at hk hw
-          exact List.mem_cons_of_mem _ (entered k y m' w hk hw ht)
-      · cases h
-        refine ⟨by simp [names], by simp [values], ?_⟩
-        intro k y m' w hk hw ht
-        cases k with
-        | zero =>
-          simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hk hw
-          rw [← hk.1, ← hw]
-          exact List.mem_cons_self
-        | succ k =>
-          simp only [List.getElem?_cons_succ] at hk hw
-          exact List.mem_cons_of_mem _ (entered k y m' w hk hw ht)
-      · cases h
+          exact modes k y m' w hk hw ht owned
+      split at h <;> cases h
+      · exact ⟨by simp [names], by simp [values], later fun _ => rfl⟩
+      · exact ⟨by simp [names], by simp [values], later fun e => by cases e⟩
+      · exact ⟨by simp [names], by simp [values], later fun e => by cases e⟩
 
-/-- What a call passes, by `passArgs`, holds the reference arguments its site
-resolves, each at its parameter and at the parameter's entry target. -/
-private theorem passed_refArgs {prog : Prog T K} {places : CodePath → List Place} {site : CallSite}
-    {callee : Fn T K} {ps : List (String × PassMode)} {hs : List Held} {args entries : List (String × Held)}
+/-- What a call binds (`bindArgs`) holds the reference arguments its site
+resolves, each at its parameter and once more at the parameter's entry
+target, where `refs` names each parameter passed one. -/
+private theorem bound_refArgs {prog : Prog T K} {places : CodePath → List Place} {site : CallSite}
+    {callee : Fn T K} {refs : List String} {hs : List Held} {args : List (String × Held)}
     (known : prog.fn? site.callee = some callee)
-    (params : ps = callee.boundary.params.map fun p => (p.name, p.mode)) (arity : site.args.length = ps.length)
-    (pass : passArgs ps hs = .ok (args, entries)) (sel : SelectsPaths places site hs) :
-    RefArgsRealized prog places site (args ++ entries) := by
-  obtain ⟨names, values, entered⟩ := passArgs_ok ps hs args entries pass
-  have len : args.length = ps.length := by simpa using congrArg List.length names
-  refine ⟨by rw [arity, ← len, List.length_append]; exact Nat.le_add_right _ _, ?_⟩
+    (names : args.map (·.1) = callee.boundary.params.map (·.name)) (values : args.map (·.2) = hs)
+    (arity : site.args.length = args.length) (sel : SelectsPaths places site hs)
+    (refer : ∀ (k : Nat) (paths : List CodePath) (p : BoundaryParam T) (h : Held), site.args[k]? = some (.ref paths) →
+      callee.boundary.params[k]? = some p → hs[k]? = some h → h.targets.isSome = true → p.name ∈ refs) :
+    RefArgsRealized prog places site (bindArgs refs args) := by
+  unfold bindArgs
+  refine ⟨by rw [arity, List.length_append]; exact Nat.le_add_right _ _, ?_⟩
   intro k paths h ref got
-  have small : k < site.args.length := (List.getElem?_eq_some_iff.mp ref).1
+  have small : k < args.length := arity ▸ (List.getElem?_eq_some_iff.mp ref).1
   have at_ : hs[k]? = some h := by
-    rw [List.map_append, List.getElem?_append_left (by rw [List.length_map, len, ← arity]; exact small),
-      values] at got
+    rw [List.map_append, List.getElem?_append_left (by rw [List.length_map]; exact small), values] at got
     exact got
   obtain ⟨x, mem, selects⟩ := sel k paths h ref at_
   refine ⟨⟨x, mem, selects⟩, ?_⟩
   intro g p hg hp
   rw [known] at hg
   cases hg
-  refine List.mem_append_right _ (entered k p.name p.mode h ?_ at_ (by rw [selects]; rfl))
-  rw [params, List.getElem?_map, hp]
-  rfl
+  have name : args[k]?.map (·.1) = some p.name := by
+    rw [← List.getElem?_map, names, List.getElem?_map, hp]
+    rfl
+  have value : args[k]?.map (·.2) = some h := by rw [← List.getElem?_map, values, at_]
+  obtain ⟨a, found, eq⟩ := Option.map_eq_some_iff.mp name
+  have first : a.1 = p.name := eq
+  rw [found] at value
+  have second : a.2 = h := Option.some.inj value
+  have named := refer k paths p h ref hp at_ (by rw [selects]; rfl)
+  refine List.mem_append_right _ (List.mem_map.mpr ⟨a, List.mem_filter.mpr ⟨List.mem_of_getElem? found, ?_⟩, ?_⟩)
+  · exact List.contains_iff_mem.mpr (by rw [first]; exact named)
+  · simp only [first, second]
+
+/-- What a call passes by `passArgs` holds its reference arguments. -/
+private theorem passed_refArgs {prog : Prog T K} {places : CodePath → List Place} {site : CallSite}
+    {callee : Fn T K} {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)}
+    (known : prog.fn? site.callee = some callee)
+    (params : ps = callee.boundary.params.map fun p => (p.name, p.mode)) (arity : site.args.length = ps.length)
+    (pass : passArgs ps hs = .ok args) (sel : SelectsPaths places site hs) :
+    RefArgsRealized prog places site (bindArgs (referencesOf ps) args) := by
+  obtain ⟨names, values, modes⟩ := passArgs_ok ps hs args pass
+  have len : args.length = ps.length := by simpa using congrArg List.length names
+  refine bound_refArgs known (by rw [names, params, List.map_map]; rfl) values (by rw [arity, len]) sel ?_
+  intro k paths p h _ hp at_ ht
+  have param : ps[k]? = some (p.name, p.mode) := by
+    rw [params, List.getElem?_map, hp]
+    rfl
+  show p.name ∈ (ps.filter (·.2 != .owned)).map (·.1)
+  exact List.mem_map.mpr ⟨(p.name, p.mode),
+    List.mem_filter.mpr ⟨List.mem_of_getElem? param, bne_iff_ne.mpr (modes k _ _ h param at_ ht)⟩, rfl⟩
 
 /-- The binding of a parameter holds the argument at its ordinal. -/
 private theorem passed_lookup (rest : List (String × Held)) (x : String) :
@@ -586,7 +605,7 @@ theorem callRow_ends {g : SourceFn} {named : List (String × Tree)}
     (enters : r.entry site.callee = some (mk (entryWith g).1 (entryWith g).2)) (plain : site.starts = false)
     (one : callee.boundary.results.length = 1) :
     RowEnds (sourceCallEnds r callee site) (fun why => ¬ L6Stuck why)
-      (callRow mk prm src act scope fuel g named (some dest) (some next)) := by
+      (callRow mk prm src act scope fuel g named [dest] (some next)) := by
   unfold callRow withArgs
   refine atomsEnds fun hs => ?_
   show RowEnds _ _ (.finish (.call (mk (entryWith g).1 (entryWith g).2) _ [dest] next))
@@ -738,10 +757,10 @@ private theorem writes_flat (G : String → List Place) (F : Entry → List Call
 /-- The places a host call names are those of the write entries of its
 substituted row [HOST-3]. -/
 private theorem host_writes {fn : HostFn} {writes : List String} {ends : Bool} {hs : List Held}
-    {args entries : List (String × Held)} (call : DescribesCall t callee site)
-    (host : DescribesHost callee site fn writes ends) (pass : passArgs t.params hs = .ok (args, entries))
+    {args : List (String × Held)} (call : DescribesCall t callee site)
+    (host : DescribesHost callee site fn writes ends) (pass : passArgs t.params hs = .ok args)
     (sel : SelectsPaths places site hs) :
-    (writes.flatMap fun x => (((args ++ entries).lookup x).bind (·.targets)).getD []) =
+    (writes.flatMap fun x => (((bindArgs (referencesOf t.params) args).lookup x).bind (·.targets)).getD []) =
       hostWritePlaces places ((callee.boundary.substRow site.args).map (·.access)) := by
   obtain ⟨names, values, _⟩ := passArgs_ok _ _ _ _ pass
   have names' : args.map (·.1) = callee.boundary.params.map (·.name) := by
@@ -784,8 +803,8 @@ private theorem host_writes {fn : HostFn} {writes : List String} {ends : Bool} {
     obtain ⟨h, got⟩ : ∃ h, hs[i]? = some h := ⟨_, List.getElem?_eq_getElem small⟩
     obtain ⟨x, hx, selects⟩ := sel i [p] h arg got
     rw [List.mem_singleton.mp hx] at selects
-    have found := passed_lookup entries e.root callee.boundary.params args i h names' param
-      (by rw [values]; exact got)
+    have found : (bindArgs (referencesOf t.params) args).lookup e.root = some h :=
+      passed_lookup _ e.root callee.boundary.params args i h names' param (by rw [values]; exact got)
     simp [param, arg, steps, found, selects]
 
 private theorem enterTarget_control {hs : List Held}
@@ -796,7 +815,7 @@ private theorem enterTarget_control {hs : List Held}
     CallControlRealized prog places act (.call site n) contrib ctl := by
   unfold enterTarget withPassed at hx
   split at hx
-  · rename_i args entries pass
+  · rename_i args pass
     cases kind : t.kind with
     | supplied entry =>
       simp only [kind] at hx
@@ -857,7 +876,7 @@ theorem startTargetRow_control {dest : Option Place}
     (sel : ∀ hs, ArgsGive reach prm src act scope fuel as s acc hs → SelectsPaths places site hs) :
     CallControlRealized prog places act (.call site n) contrib ctl := by
   unfold startTargetRow at hx
-  obtain ⟨hs, args, entries, s₁, acc₁, gave, pass, went⟩ := passed_give hx
+  obtain ⟨hs, args, s₁, acc₁, gave, pass, went⟩ := passed_give hx
   try dsimp only at went
   split at went
   · exact (outside_not_ok went).elim
@@ -881,22 +900,35 @@ theorem tailRow_control {q : SourcePt} {g : SourceFn}
     (sel : ∀ hs, ArgsGive reach prm src act scope fuel as s acc hs → SelectsPaths places site hs) :
     CallControlRealized prog places act (.tail site facts) contrib ctl := by
   unfold tailRow at hx
-  obtain ⟨hs, args, entries, s₁, acc₁, gave, pass, went⟩ := passed_give hx
+  obtain ⟨hs, args, s₁, acc₁, gave, pass, went⟩ := passed_give hx
   cases finish_ok went
   exact passed_refArgs known params arity pass (sel hs gave)
 
-/-- The destination of a source function's call is one of the caller's
-bindings. -/
-theorem callRow_dests {g : SourceFn} {named : List (String × Tree)}
-    (hx : execRow reach (callRow mk prm src act scope fuel g named (some dest) (some next)) s acc = .ok s' evs ctl)
-    (binding : ∃ x, dest = Place.binding act x) (own : contrib.filter (·.write) = []) :
-    ∃ e args, ctl = .call e args [dest] next ∧ ResultsTo places act contrib [dest] := by
+/-- The control of a call of a source function names one of the caller's
+bindings for its result and passes each reference argument to its parameter
+and the parameter's entry target. -/
+theorem callRow_control {g : SourceFn} {named : List (String × Tree)}
+    (hx : execRow reach (callRow mk prm src act scope fuel g named [dest] (some next)) s acc = .ok s' evs ctl)
+    (known : prog.fn? site.callee = some callee)
+    (names : named.map (·.1) = callee.boundary.params.map (·.name)) (arity : site.args.length = named.length)
+    (refer : ∀ (k : Nat) (paths : List CodePath) (p : BoundaryParam T), site.args[k]? = some (.ref paths) →
+      callee.boundary.params[k]? = some p → p.name ∈ g.refParams)
+    (binding : ∃ x, dest = Place.binding act x) (own : contrib.filter (·.write) = [])
+    (sel : ∀ hs, ArgsGive reach prm src act scope fuel (named.map (·.2)) s acc hs → SelectsPaths places site hs) :
+    CallControlRealized prog places act (.call site n) contrib ctl := by
   unfold callRow withArgs at hx
-  obtain ⟨hs, s₁, acc₁, _, went⟩ := atoms_give hx
+  obtain ⟨hs, s₁, acc₁, gave, went⟩ := atoms_give hx
   have went' : execRow reach (.finish (.call (mk (entryWith g).1 (entryWith g).2)
-      ((named.map (·.1)).zip hs) [dest] next)) s₁ acc₁ =
-      .ok s' evs ctl := went
-  exact ⟨_, _, finish_ok went', results_bound own fun d hd => by cases List.mem_singleton.mp hd; exact binding⟩
+      (bindArgs g.refParams ((named.map (·.1)).zip hs)) [dest] next)) s₁ acc₁ = .ok s' evs ctl := went
+  cases finish_ok went'
+  have len : hs.length = (named.map (·.1)).length := by rw [given_length gave, List.length_map, List.length_map]
+  refine And.intro (results_bound own fun d hd => by cases List.mem_singleton.mp hd; exact binding)
+    (bound_refArgs known ?_ (List.map_snd_zip (Nat.le_of_eq len)) ?_ (sel hs gave)
+      fun k paths p _ ref hp _ _ => refer k paths p ref hp)
+  · rw [List.map_fst_zip (Nat.le_of_eq len.symm)]
+    exact names
+  · rw [List.length_zip, len, Nat.min_self, List.length_map]
+    exact arity
 
 end rows
 
@@ -915,7 +947,7 @@ theorem stmtRow_tail (kind : pi.stmt.prod = "return_stmt")
     (outside : atomicAround f.body pt.pos = none) (first : pt.phase = 0) (starts : startsWhole f.body = false) :
     stmtRow mk prm src info pt act f pi = tailRow mk prm src info pt act pi.scope pi.fuel f as := by
   simp only [stmtRow, kind, sole, self, outside, first, starts, Option.isSome_none, Bool.false_eq_true,
-    beq_self_eq_true, eq_self, Bool.true_or, Bool.and_false, ↓reduceIte]
+    beq_self_eq_true, eq_self, Bool.true_or, Bool.and_false, show ¬ leavePhase 0 ≤ 0 from by decide, ↓reduceIte]
 
 set_option maxHeartbeats 1000000 in
 /-- In a function that starts a call as a whole statement, the first row of
@@ -925,7 +957,7 @@ theorem stmtRow_tail_join (kind : pi.stmt.prod = "return_stmt")
     (outside : atomicAround f.body pt.pos = none) (first : pt.phase = 0) (starts : startsWhole f.body = true) :
     stmtRow mk prm src info pt act f pi = .finish (.join (mk { pt with phase := 16 } [])) := by
   simp only [stmtRow, kind, sole, self, outside, first, starts, Option.isSome_none, Bool.false_eq_true,
-    beq_self_eq_true, eq_self, Bool.true_or, Bool.and_true, ↓reduceIte]
+    beq_self_eq_true, eq_self, Bool.true_or, Bool.and_true, show ¬ leavePhase 0 ≤ 0 from by decide, ↓reduceIte]
 
 set_option maxHeartbeats 1000000 in
 /-- After that join the return takes the transfer's row. -/
@@ -934,7 +966,8 @@ theorem stmtRow_tail_after (kind : pi.stmt.prod = "return_stmt")
     (outside : atomicAround f.body pt.pos = none) (joined : pt.phase = 16) :
     stmtRow mk prm src info pt act f pi = tailRow mk prm src info pt act pi.scope pi.fuel f as := by
   simp only [stmtRow, kind, sole, self, outside, joined, Option.isSome_none, Bool.false_eq_true,
-    beq_self_eq_true, eq_self, Bool.or_true, Bool.false_and, Nat.reduceBEq, ↓reduceIte]
+    beq_self_eq_true, eq_self, Bool.or_true, Bool.false_and, Nat.reduceBEq,
+    show ¬ leavePhase 0 ≤ 16 from by decide, ↓reduceIte]
 
 set_option maxHeartbeats 1000000 in
 /-- An in-place update by a function with no source body takes the update's
@@ -946,7 +979,8 @@ theorem stmtRow_update {u : TargetUpdate} (kind : pi.stmt.prod = "set_stmt") (so
         (pi.next.map fun q =>
           let c := stmtContinuation info f pt.pos q
           mk { fn := pt.fn, pos := c.1.1, phase := c.1.2 } c.2) := by
-  simp only [stmtRow, kind, source, update, first, beq_self_eq_true, ↓reduceIte] <;> rfl
+  simp only [stmtRow, kind, source, update, first, beq_self_eq_true,
+    show ¬ leavePhase 0 ≤ 0 from by decide, ↓reduceIte] <;> rfl
 
 set_option maxHeartbeats 1000000 in
 /-- After the call the update only takes the statement's edge: the call has
@@ -955,7 +989,8 @@ theorem stmtRow_updated {u : TargetUpdate} (kind : pi.stmt.prod = "set_stmt")
     (source : updateOf prm src pi.stmt = none) (update : targetUpdateOf? prm src pt.fn pi.stmt = some u)
     (after : pt.phase = 1) :
     stmtRow mk prm src info pt act f pi = edge mk prm info f act pt.pos 1 [] pi.next := by
-  simp only [stmtRow, kind, source, update, after, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
+  simp only [stmtRow, kind, source, update, after, Nat.reduceBEq, Bool.false_eq_true,
+    show ¬ leavePhase 0 ≤ 1 from by decide, ↓reduceIte]
 
 /-- The expression the stage of a result list evaluates, with its scope: the
 list's own, or, once the owner of a part it moves is released, the expression
@@ -980,12 +1015,12 @@ theorem listRow_target {es : List Tree} {i : Nat} {second : Bool} {scope : List 
   · simp only [listRow, at_, moves, plain, names, ↓reduceIte]
 
 /-- The stage of a call of a source function is the row of that call into the
-expression's own hidden binding (`callRow_ends`, `callRow_dests`). -/
+expression's own hidden binding (`callRow_ends`, `callRow_control`). -/
 theorem listRow_call {es : List Tree} {i : Nat} {second : Bool} {scope : List (String × String)} {value : Tree}
     {g : SourceFn} {named : List (String × Tree)} (at_ : es[i]? = some e)
     (stage : StageExpr pt pi e second scope value) (calls : callOf prm src value = some (g, named)) :
     ∃ next, listRow mk prm src pt act pi es i second =
-      callRow mk prm src act scope pi.fuel g named (some (listSlot act i)) (some next) := by
+      callRow mk prm src act scope pi.fuel g named [listSlot act i] (some next) := by
   refine ⟨mk { pt with phase := afterListed es.length i } [], ?_⟩
   rcases stage with ⟨whole, rfl, rfl⟩ | ⟨m, moves, rfl, rfl, rfl⟩
   · simp only [listRow, at_, whole, calls]

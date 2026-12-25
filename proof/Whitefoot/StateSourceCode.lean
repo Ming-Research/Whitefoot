@@ -438,7 +438,7 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
       | [x] =>
         let root := binderName x (q ++ [0])
         opened { base with counted := some { name := x, root, value := s!"L{q} {x} value", ver := s!"L{q} {x}",
-                                             lower := "%lower", upper := "%upper", next := root } }
+                                             lower := "#lower", upper := "#upper", next := root } }
       | _ => none
     else none
   | none => none
@@ -461,13 +461,17 @@ structure FnCode (σ : StateSetting) where
   settled : Bool := true
 
 /-- The phases the rows of the statement at `pos` may run in: those of any
-statement, and, for a return, two for each expression of its result list
-(`listStage?`). -/
+statement; for a return, two for each expression of its result list
+(`listStage?`); and for a test, one for each of its edges that leaves a scope
+(`leavePhase`). -/
 def stmtPhases (f : SourceFn) (pos : SPos) : List Nat :=
   let listed := match (stmtAt f.body pos).map (·.stmt) with
     | some s => if s.prod == "return_stmt" then (s.kids.filter (·.prod == "expr")).length else 0
     | none => 0
-  List.range 18 ++ (List.range (2 * listed)).map (20 + ·)
+  let edges := match (stmtAt f.body pos).map (·.stmt) with
+    | some s => if s.prod == "for_stmt" || (testKind? s).isSome then max 2 (blocksOf s).length else 0
+    | none => 0
+  List.range 18 ++ (List.range (2 * listed)).map (20 + ·) ++ (List.range edges).map leavePhase
 
 /-- The edges of every point of a function: those that end an activation,
 and the rest. -/

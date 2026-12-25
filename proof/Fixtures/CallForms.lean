@@ -86,7 +86,8 @@ def params (handles : List (String × String)) : Kernel.RowParams :=
       | [.leaf _, .leaf f] => if f.text == "inner" then some 0 else Fixture.params.step src s
       | _ => Fixture.params.step src s
     readOnlyTarget := fun _ _ _ => some false
-    release := (releasing handles).release
+    release := fun pt act gone =>
+      (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, Owned.handles)
     resultRelease := fun _ _ => some Owned.handles }
 
 /-- A selected instance: a prelude function at its type and const arguments. -/

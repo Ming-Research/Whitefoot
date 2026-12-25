@@ -53,10 +53,13 @@ private def finish (k : FactsCarry) (m : Machine SourcePt) : Bool :=
 
 private def start := factsStart (spec secondCaseSym) (Machine.start secondCaseCode)
 
-/-- The bound includes the terminal machine. Running out of steps fails the walk. -/
+/-- The one execution takes 86 steps, and the bound includes the terminal
+machine. Running out of steps fails the walk. -/
+def secondCaseWalkSteps : Nat := 88
+
 private theorem fullWalk :
     walk secondCaseCode ({} : Env).unordered (checked secondCaseCode) (advance secondCaseSym)
-      finish 45 start (Machine.start secondCaseCode) = true := by
+      finish secondCaseWalkSteps start (Machine.start secondCaseCode) = true := by
   decide +kernel
 
 /-- Two conflicting accesses must be made by different strands [EXEC-4]. -/
@@ -130,7 +133,7 @@ private theorem atIndex {env : Env} {ms : List (Machine SourcePt)} (ex : Executi
     have h0 := (execution_steps ex).1
     rw [h0] at hm
     cases hm
-    exact ⟨45, start, fullWalk, rfl, arrivalRecords_zero h0, ready (clean fullWalk)⟩
+    exact ⟨secondCaseWalkSteps, start, fullWalk, rfl, arrivalRecords_zero h0, ready (clean fullWalk)⟩
   | i + 1, next, hn, hend => by
     obtain ⟨m, hm⟩ := prev_some hn
     obtain ⟨src, hsrc⟩ := (execution_steps ex).2 i m next hm hn
@@ -180,6 +183,6 @@ theorem secondCaseCovered : SecondCaseCovered := by
     | some v => simp [readyOf, he] at hr
   obtain ⟨_, k, _, _, hrec, hready⟩ := atIndex ex i m hm hend
   rw [hrec]
-  exact readyCheck_covers (hready (s, f) hr)
+  exact readyCheck_covers (F := spec secondCaseSym) (hready (s, f) hr)
 
 end Kernel

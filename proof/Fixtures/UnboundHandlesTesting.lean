@@ -60,7 +60,8 @@ private def releaseProblems (at_ : Nat) (lives : Bool) (ms : List (Machine Sourc
 has no type for. -/
 private def endsUntyped (c : Coded) (p : SourcePt) : Bool :=
   ((stateParamsOf c.prm c.src).declared p.fn).isNone &&
-    (p.phase == 4 || (p.phase == 17 && ((c.src.fn? p.fn).bind fun f => leavesVia c.prm f p).isNone))
+    (p.phase == 4 || (p.phase == 17 && ((c.src.fn? p.fn).bind fun f =>
+      (stmtAt f.body p.pos).bind fun s => leavesVia c.prm f s.stmt p []).isNone))
 
 /-- The run of a program with its comparison, at the points of `within`. -/
 private def runProblems (what text : String) (handles : List (String × String)) (status : Int)

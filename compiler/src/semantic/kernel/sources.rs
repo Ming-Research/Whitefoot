@@ -207,8 +207,8 @@ pub(crate) enum Unsupported {
     /// A place a judgment of places compares, at a point the walk reaches,
     /// that the state does not name [EFF-5, OP-11, REF-2]: at which node.
     UnresolvedPlace(NodePath),
-    /// Two targets of one atomic statement, which the draft gives one target
-    /// alone [SHARE-2].
+    /// Two targets of one atomic statement, whose places the draft does not
+    /// compare [SHARE-2].
     AtomicTargets,
 }
 

@@ -85,6 +85,7 @@ def textOf : ReasonText → String
 -- call in a guard, a supplied definition the code does not link, and the
 -- name of a constant.
 #guard ["a function call outside a call position",
-    whyUnlinked, "the name LIMIT is not in scope"].all (stuckOwner · == some .unmodeled)
+    whyUnlinked, "the name LIMIT is not in scope",
+    "an atomic statement naming other than one handle"].all (stuckOwner · == some .unmodeled)
 
 end Kernel.StuckOwnersTest
