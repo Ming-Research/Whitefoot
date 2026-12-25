@@ -269,7 +269,7 @@ opens: no frame above one with an open statement holds a reference in a
 statement's binding (`OpenBelow.binder_unnamed`). -/
 private theorem apart {x : String} {v : Held} {q : Place} {o : ObjId}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v)
-    (uses : (q ∈ v.targets.getD [] ∨ v.base = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    (uses : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     d.b.stateApart d.f.act d.m.store o = true := by
   obtain ⟨ts, targets⟩ : ∃ ts, v.targets = some ts := by
     cases v with
@@ -280,7 +280,8 @@ private theorem apart {x : String} {v : Held} {q : Place} {o : ObjId}
     rw [targets, Option.getD_some] at uses
     rcases uses with (mem | base) | key
     · exact .inl (.inl ⟨q, mem, root⟩)
-    · exact .inl (.inr ⟨q, base, root⟩)
+    · obtain ⟨b, based, rfl⟩ := Option.map_eq_some_iff.mp base
+      exact .inl (.inr ⟨b, based, root⟩)
     · exact .inr ⟨q, key, root⟩
   obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt d.reached _ v ts saved targets
   have named : StateHeld.Names d.m.trace d.f o := .inl ⟨x, k, ts, v.support, last, used⟩
