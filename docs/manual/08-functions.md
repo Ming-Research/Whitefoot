@@ -441,10 +441,6 @@ fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
   keep(seen: m^[key], old: move w);
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 被拒：键指的是被移走的 `w` 里的字节。
@@ -461,10 +457,6 @@ fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
   let key = &w.inner[0_u64..2_u64];
   keep(seen: m^[key], old: move w);
   return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 ```
 
