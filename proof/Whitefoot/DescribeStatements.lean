@@ -9,7 +9,8 @@ by a symbolic run at its point. For the executions that reach no parallel
 group, `DescribeProof/Compose.lean` proves it from the statements of this
 file, by induction on the execution. They are five pieces, each with an item
 of its own; `research/investigations/spec-redesign/S5-PREMISES.md` lists
-what each takes and who proves it.
+what each takes and who proves it, with `S5-PREMISES/2000.md` beside it for the
+parts of `FormsTakeActs` and for `SlotsHold`.
 
 1. `AcceptedCodeFormed` (#1910): the symbolic code of an accepted program is
    formed. `DescribeProof/Formed.lean` proves it.
@@ -24,9 +25,11 @@ what each takes and who proves it.
    call, as the entry and the continuation say.
 4. `JoinsAndHeaders` (#1913): the machine's record keeps the edge a join took,
    and a loop's header is reached as its invariants' batches assume.
-5. `OthersAndAtomic` and `ObjectStatesKept` (#1914): other sources leave what
-   a state reads as it was, and an unheld object's state satisfies the
-   invariants of its type.
+5. `OthersAndAtomic` (#2021) and `ObjectStatesKept` (#2011): other sources
+   leave what a state reads as it was, and an unheld object's state satisfies
+   the invariants of its type. `DescribeProof/Others.lean` proves the
+   clause `others` of the first, but for the hidden slots, where each root of
+   the state is placed within what the strand can read.
 
 A machine's step from one point to the next passes symbolic points at which no
 machine stands: a call's continuation, invariant statements and a loop's
@@ -526,7 +529,7 @@ def AcceptedCodeFormed : Prop :=
   ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     CodeFormed (R.setting src) (R.symbolic src) (R.derives src)
 
-/-! ## Piece 5: other sources and atomic statements (#1914) -/
+/-! ## Piece 5: other sources and atomic statements (#2021, #2011) -/
 
 /-- What the steps of other sources and the atomic statements keep.
 
@@ -686,7 +689,7 @@ def ReferencesSelect : Prop :=
 
 /-- The states of the objects no strand holds satisfy their invariants still:
 each object is made with a value that does, and each atomic statement leaves
-one that does, since acceptance derived both (#1914). It takes from
+one that does, since acceptance derived both (#2011). It takes from
 `RowTakesActs` that the value a row makes an object with, and the state an
 atomic statement leaves, are what the row's acts give. -/
 def ObjectStatesKept : Prop :=

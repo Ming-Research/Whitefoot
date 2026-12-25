@@ -129,18 +129,20 @@ theorem placeSelects_of_read {src : Source} {prm : RowParams} {subscripted : σ.
   | none => rw [ht] at h'; exact Bool.noConfusion h'
   | some t => rw [ht] at h'; exact ⟨t, rfl, stepsSelect_of_read fields measures slots steps t h'⟩
 
-/-- An edge's releases are whole bindings where the rows give each as one. -/
-theorem releases_whole {prm : RowParams} {pt : SourcePt} {gone l : List String} {walk : Owned → List ObjId}
-    (h : ∀ act, prm.release pt act gone = l.map fun b => (Place.binding act b, walk)) (act : ActId) :
+/-- An edge's releases are whole bindings where the rows give each as one,
+with a walk of its own. -/
+theorem releases_whole {prm : RowParams} {pt : SourcePt} {gone : List String}
+    {l : List (String × (Owned → List ObjId))}
+    (h : ∀ act, prm.release pt act gone = l.map fun e => (Place.binding act e.1, e.2)) (act : ActId) :
     (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act) := by
-  have e : releasedRoots prm pt gone = l := by
+  have e : releasedRoots prm pt gone = l.map (·.1) := by
     unfold releasedRoots
     rw [h]
     clear h
     induction l with
     | nil => rfl
-    | cons b l ih => exact congrArg (List.cons b) ih
-  rw [e, h, List.map_map]
+    | cons b l ih => exact congrArg (List.cons b.1) ih
+  rw [e, h, List.map_map, List.map_map]
   rfl
 
 /-- A program that constructs, matches and destructures no value and propagates
@@ -233,7 +235,15 @@ theorem firstCasePlaces_read :
     (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ h => ?_) (fun pt act gone => ?_) (fun _ _ _ => rfl)
   · have h' : (none : Option Subscript) = some _ := h
     exact absurd h' (by simp)
-  · exact releases_whole (walk := Owned.handles) (fun _ => rfl) act
+  · refine releases_whole (l := gone.filterMap fun b => (firstCaseLive.find? (·.1 == (pt.fn, b))).map fun e =>
+      (b, releaseWalk firstCaseCells e.2)) (fun act => ?_) act
+    show releasesOf firstCaseLive pt act gone = _
+    unfold releasesOf
+    rw [List.map_filterMap]
+    congr 1
+    funext b
+    rw [Option.map_map]
+    rfl
 
 /-! ## The second case -/
 
@@ -274,6 +284,9 @@ theorem secondCasePlaces_read :
   · have h' : some directSubscript = some sub := h
     cases h'
     exact secondCase_slots array
-  · exact releases_whole (l := []) (walk := Owned.handles) (fun _ => rfl) act
+  · refine releases_whole (l := (gone.filter fun b => secondCaseLive.contains (pt.fn, b)).map fun b =>
+      (b, secondCaseWalk)) (fun act => ?_) act
+    rw [List.map_map]
+    rfl
 
 end Kernel

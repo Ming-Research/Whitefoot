@@ -30,17 +30,16 @@ structure Accounts (g : Gone) (n : Machine P) : Prop where
   less : ∀ o, g.less o ≤ (g.kept.flatMap fun x => x.2.handleList).count o
 
 /-- A stored handle's object has a handle. -/
-theorem stored_counts (live : StoredHandlesLive n) (counted : HandlesCountedIn n) {x : Root × Held} {o : ObjId}
+theorem stored_counts (live : StoredHandlesLive n) (counted : StoredHandlesCounted n) {x : Root × Held} {o : ObjId}
     (hx : x ∈ n.store.roots) (ho : o ∈ x.2.handleList) : 0 < n.outstanding o := by
   obtain ⟨ob, hob, alive⟩ := live x hx o ho
-  rw [outstanding_some hob, counted o ob hob alive]
-  have pos : 0 < (n.store.roots.flatMap fun x => x.2.handleList).count o :=
-    List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨x, hx, ho⟩)
-  unfold handlesHeld
+  rw [outstanding_some hob]
+  have most := counted o ob hob alive
+  have pos : 0 < (storeHandles n.store).count o := List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨x, hx, ho⟩)
   omega
 
 section
-variable (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : HandlesCountedIn n)
+variable (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : StoredHandlesCounted n)
 include h acc live counted
 
 omit h live counted in
@@ -132,7 +131,7 @@ theorem gone_le (G : Root → Bool) (o : ObjId) : ∀ l : List (Root × Held),
 where at the machine `k` after it the gone roots are as they were and every
 stored handle is counted. -/
 theorem enough (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive k)
-    (counted : HandlesCountedIn k) {os : List ObjId} (kept : goneRoots g.root k.store = g.kept)
+    (counted : StoredHandlesCounted k) {os : List ObjId} (kept : goneRoots g.root k.store = g.kept)
     (after : ∀ i, k.outstanding i + os.count i = m.outstanding i) : Enough n os := by
   intro i
   have whole : m.outstanding i = n.outstanding i + g.less i := by
@@ -164,9 +163,10 @@ theorem enough (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesL
   have pos : 0 < ((goneRoots g.root k.store).flatMap fun x => x.2.handleList).count i := by omega
   obtain ⟨x, hx, has⟩ := List.mem_flatMap.mp (List.count_pos_iff.mp pos)
   obtain ⟨ob, hob, alive⟩ := live x (List.mem_filter.mp hx).1 i has
-  rw [outstanding_some hob, counted i ob hob alive]
+  have counted := counted i ob hob alive
+  rw [outstanding_some hob]
   unfold goneRoots at most
-  unfold handlesHeld
+  unfold storeHandles at counted
   omega
 
 theorem one_store {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
@@ -240,13 +240,13 @@ theorem row_control {st : Strand P} {i : Nat} {f : Frame P} {fs : List (Frame P)
 
 /-- Where strand `s` takes a step at `m`, that step needs nothing `n` lacks. -/
 theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unordered (Machine.start c) m)
-    (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : HandlesCountedIn n)
+    (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : StoredHandlesCounted n)
     (shown : ∀ y p ps, m.strand? s = some y → y.pending = p :: ps → Shown g p)
     (step : stepAt c env.unordered m (.strand s) = some k) : SourceClear c g n m (.strand s) := by
   have after : Reaches c env.unordered (Machine.start c) k :=
     reaches_append reached (.step m k k _ step (.refl k))
   have live' := (premises.owned k after).live
-  have counted' := premises.counted k after
+  have counted' := (premises.counted k after).stored
   simp only [stepAt] at step
   obtain ⟨u, eff, raw⟩ := stepBy_next step
   have eqn : k = commit u eff := by
