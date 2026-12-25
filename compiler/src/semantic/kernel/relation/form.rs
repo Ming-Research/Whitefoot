@@ -185,9 +185,11 @@ pub(crate) enum StepForm {
 
 /// What a call or an infix operation denotes in a relation.
 pub(crate) enum CallForm {
-    /// A conversion every value survives unchanged, which stands for its
-    /// operand at the destination type everywhere but in a row's operand,
-    /// where it is a row like any other [REL-2].
+    /// A conversion every value survives unchanged, within one type or into a
+    /// wider one. An integer's stands for its operand at the destination type
+    /// everywhere but in a row's operand, where it is a row like any other
+    /// [REL-2]. A float's is that row everywhere, since no result fact makes
+    /// it its operand [OP-17].
     Widening(CheckedType),
     /// A domain query's row, whose atom states its operands' domain.
     Domain(SelectedRow),
@@ -1324,11 +1326,11 @@ impl Former<'_> {
         self.count(node)?;
         match form {
             CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
-                Ok([Value::Integer(sum, from)]) if self.in_operand && from != ty => {
-                    Ok(Value::Integer(applied_row("cvt", vec![from, ty], &[&sum]), ty))
+                Ok([Value::Integer(sum, _)]) if !self.in_operand => Ok(Value::Integer(sum, ty)),
+                Ok([operand]) => {
+                    let row = SelectedRow { family: "cvt", types: vec![operand.ty(), ty] };
+                    self.application(node, row, vec![operand], ty)
                 }
-                Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, ty)),
-                Ok([operand]) => Ok(operand),
                 Err(_) => Err(Failure::malformed(node)),
             },
             CallForm::Domain(row) => Ok(Value::Relation(Relation::Atom(Atom::Domain(DomainAtom {
@@ -1336,20 +1338,7 @@ impl Former<'_> {
                 operands: self.operands(node, operands)?,
                 positive: true,
             })))),
-            CallForm::Apply { row, result } => {
-                #[cfg(test)]
-                tallies::add(Tally::Application);
-                let application = Shared::new(Application {
-                    row,
-                    operands: self.operands(node, operands)?,
-                });
-                self.applications.insert(application.address(), (application.clone(), node));
-                let read = computed(Root::Apply(application));
-                Ok(match self.env.parts(result) {
-                    Parts::Integer => Value::Integer(Sum::term(read), result),
-                    _ => Value::Place(read, result),
-                })
-            }
+            CallForm::Apply { row, result } => self.application(node, row, operands, result),
             CallForm::Connective(connective) => {
                 let mut formed = Vec::with_capacity(operands.len());
                 for (operand, at) in operands.into_iter().zip(written) {
@@ -1367,6 +1356,22 @@ impl Former<'_> {
                 Ok(Value::Relation(relation))
             }
         }
+    }
+
+    /// The result, of type `result`, of `row` applied at `node` to `operands`.
+    fn application(&mut self, node: NodeId, row: SelectedRow, operands: Vec<Value>, result: CheckedType) -> Formation<Value> {
+        #[cfg(test)]
+        tallies::add(Tally::Application);
+        let application = Shared::new(Application {
+            row,
+            operands: self.operands(node, operands)?,
+        });
+        self.applications.insert(application.address(), (application.clone(), node));
+        let read = computed(Root::Apply(application));
+        Ok(match self.env.parts(result) {
+            Parts::Integer => Value::Integer(Sum::term(read), result),
+            _ => Value::Place(read, result),
+        })
     }
 
     fn operands(&self, node: NodeId, operands: Vec<Value>) -> Formation<Vec<Linear<Read>>> {
