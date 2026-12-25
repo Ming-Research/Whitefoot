@@ -1089,6 +1089,7 @@ import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Others
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
