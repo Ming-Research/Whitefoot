@@ -173,12 +173,12 @@ one theory step finds. It moves no work bound, since each case is asked once in
 each round of settling, and it takes three thousand problems from level 1 to
 level 0.
 
-## What the basis reads of a combination
+## What the theory step of the basis reads of a combination
 
-DER-3's basis opens no definition, and reads a combination as the variant of
-its one truth value. That changed three answers for targets that nest a
-combination, from main at 90ff58f84 (run 51525066516) to the rule as built (run
-51520480085):
+The theory step DER-3's basis asks opens no definition, and reads a combination
+as the variant of its one truth value. By that step alone three answers changed
+for targets that nest a combination, from main at 90ff58f84 (run 51525066516) to
+the rule as built (run 51520480085):
 
 | Facts | Asked | Main | Built |
 | --- | --- | --- | --- |
@@ -188,12 +188,14 @@ combination, from main at 90ff58f84 (run 51525066516) to the rule as built (run
 
 Main multiplied the target's negation out into all its ways to hold, so it read
 the members, and left out every fact with more than one way to hold. The
-members of a truth value are its definition, so the basis now says nothing from
-them. A certificate or a branch condition that asks for a nested combination
-the facts state is therefore redundant now, and one that only its members
-decide no longer is; the derivation proves both. A disjunction asked at the top
-is decided by neither from the same fact, on main or as built, since its
-negation is its members' negations.
+members of a truth value are its definition, so that step says nothing from
+them, and a disjunction asked at the top is decided by neither from the same
+fact, since its negation is its members' negations.
+
+DER-3 therefore also decides a relation a fact states and a conjunction or a
+disjunction by its members, each judged alone (#1956). With that the last row
+is decided again, as is a disjunction the facts state, and the first two stay
+as built. The derivation proves all of them.
 
 ## What answers sooner, checked against what it leaves out
 
