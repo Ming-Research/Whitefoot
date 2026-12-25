@@ -214,26 +214,69 @@ def filled : Held := held 3 0 [some 7, some 8, some 9]
 
 end OneRange
 
-/-! ## EFF-5: a kept position formed by arithmetic
+/-! ## EFF-5: a kept position that is a term
 
 `h(v, w, i)` requires a fact of `v[i + 1]` and writes `w`. The position stands
 for its value at the call, so what it reads of the caller's element depends on
-the value passed for `i`. -/
+the value passed for `i`, whatever the caller's own `i` is. -/
 namespace Arithmetic
 
 open Probe.Calls
 
-def next : Term := .add (.name "i") (.lit 64 false 1)
+def one : Term := .lit 64 false 1
+def next : Term := .add (.name "i") one
 
 def callee : Boundary FTy Clause :=
   bnd [refP "v", refP "w", valP "i"] [ent .writes "w" []]
-    (reqs := [⟨[⟨"v", [.position (.index (termKey next)) ⟨[termKey next], false, true, true⟩]⟩]⟩])
+    (reqs := [⟨[⟨"v", [.position (.index (termKey next)) ⟨[next], false, true, true⟩]⟩]⟩])
 
-def reads (value : String) : List CodePath :=
-  (footprint callee [.ref [loc "a"], .ref [loc "b"], .byValue false none [] value]).map (·.access.path)
+def site : CallSite :=
+  { callee := "h", args := [.ref [loc "a"], .ref [loc "a" [.index "k"]], .byValue false none [] "j"] }
 
-#guard (reads "j").length == 1
-#guard reads "j" == reads "k"
+/-- Whether the call passing `a`, `a[k]` and `j` passes EFF-5 at a caller that
+proved `k` distinct from `x`. -/
+def accepts (x : String) : Bool := (eff5Check (overlapAt [(x, "k"), ("k", x)]) callee site).isNone
+
+#guard (footprint callee site.args).map (·.access.path) == [loc "a" [.index "(j + 1u64)"]]
+#guard accepts "(j + 1u64)"
+#guard !accepts "(i + 1u64)"
+#guard !accepts "j"
+
+/-! The reads of a requirement of `b.items[at]` for a call of `h(a, b, i)`. -/
+
+def reading (pos : Term) : Boundary FTy RelClause :=
+  relCallee [RelClause.ofRequires emptyBlock ["i"] (.rel (.cmp .eq (itemAt pos) (.lit 64 false 0)))] []
+
+def reads (pos : Term) (a b : List CodePath) : List CodePath :=
+  (footprint (reading pos) [.ref a, .ref b, .byValue false none [] "k"]).map (·.access.path)
+
+/-- `x.len - 1`, through a reference `x`, written with its referent selection
+or without. -/
+def lastOf (x : String) : Term := .sub (.measure (.deref (.name x)) "len") one
+def lastOf' (x : String) : Term := .sub (.measure (.name x) "len") one
+
+def item (root pos : String) : CodePath := loc root [.field "items", .index pos]
+def len (root : String) : CodePath := loc root [.measure "len"]
+
+-- A position that reads another parameter reads that parameter's argument.
+#guard reads (lastOf "a") [loc "x"] [loc "y"] == [item "y" "(x#len - 1u64)", len "x"]
+#guard reads (lastOf' "a") [loc "x"] [loc "y"] == reads (lastOf "a") [loc "x"] [loc "y"]
+#guard reads (lastOf "a") [loc "x" [.field "left", .index "j"]] [loc "y"] ==
+  [item "y" "(x.left[j]#len - 1u64)", loc "x" [.field "left", .index "j", .measure "len"]]
+#guard reads (lastOf "a") [⟨.refParam "r", []⟩] [loc "y"] ==
+  [item "y" "(r^#len - 1u64)", ⟨.refParam "r", [.measure "len"]⟩]
+-- An argument of two paths gives one read for each.
+#guard reads (lastOf "a") [loc "x", loc "z"] [loc "y"] ==
+  [item "y" "(x#len - 1u64)", item "y" "(z#len - 1u64)", len "x", len "z"]
+-- A parameter is one path throughout a read.
+#guard reads (lastOf "b") [loc "x"] [loc "y", loc "z"] ==
+  [item "y" "(y#len - 1u64)", item "z" "(z#len - 1u64)", len "y", len "z"]
+-- A summary's descendant is spelled apart from the path it is below.
+#guard reads (lastOf "a") [loc "x" [.below 1 "p"]] [loc "y"] !=
+  reads (lastOf "a") [loc "x"] [loc "y"]
+-- A function's own contract reads its reference parameters at the entry.
+#guard (selfFootprint (reading (lastOf "a"))).map (·.access.path) ==
+  [⟨.refParam "b", [.field "items", .index "(entry(a)^#len - 1u64)"]⟩, ⟨.refParam "a", [.measure "len"]⟩]
 
 end Arithmetic
 

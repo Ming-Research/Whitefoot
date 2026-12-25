@@ -188,13 +188,14 @@ variable {T K P : Type}
 /-- A contract read writes nothing. -/
 theorem footprint_reads [ContractReads K] {callee : Boundary T K} {args : List CallArg} {e : CallEffect}
     (h : e ∈ footprint callee args) : e.access.write = false := by
-  unfold footprint at h
+  unfold footprint footprintAt at h
   obtain ⟨k, _, h⟩ := List.mem_flatMap.mp h
   obtain ⟨rd, _, h⟩ := List.mem_flatMap.mp h
   split at h
   · cases h
   · split at h
-    · obtain ⟨p, _, rfl⟩ := List.mem_map.mp h
+    · obtain ⟨p, _, h⟩ := List.mem_flatMap.mp h
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
       rfl
     · cases h
 

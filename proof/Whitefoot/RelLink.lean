@@ -24,30 +24,29 @@ definition (`Boundary.toPlaceCtx`).
 namespace Kernel
 
 /-- What EFF-5 reads of one position on a contract footprint path: the
-values it stands for, spelled in the callee's names, one for an index or a
-page and two for a range, which a call substitutes as it substitutes its
-row's position names (`footprint`); whether it depends on a clause-bound
+values it stands for, terms over the callee's names, one for an index or a
+page and two for a range, into which a call puts its arguments
+(`footprint`); whether it depends on a clause-bound
 variable or the result; whether it lies in a requirement; and whether it is
 formed by arithmetic from literals, named constants, const generics and
 whole by-value parameters alone. -/
 structure PosFacts where
-  values : List String
+  values : List Term
   boundOrResult : Bool
   inRequirement : Bool
   closedArithmetic : Bool
-  deriving DecidableEq, Repr
+  deriving BEq
 
 /-- One step of a contract footprint path: a step with no position, or a
 position step with what EFF-5 reads of it. -/
 inductive FootStep where
   | plain (s : RStep)
   | position (s : RStep) (facts : PosFacts)
-  deriving DecidableEq, Repr
+  deriving BEq
 
-/-- A footprint step with each value its position stands for renamed by
-`σ`; a call renames each of the callee's position names to the value its
-own argument supplies, as it does its row's (`footprint`). -/
-def FootStep.rename (σ : String → String) : FootStep → FootStep
+/-- A footprint step with each value its position stands for rewritten by
+`σ`; a call puts its arguments for the callee's parameters (`footprint`). -/
+def FootStep.rename (σ : Term → Term) : FootStep → FootStep
   | .plain s => .plain s
   | .position s f => .position s { f with values := f.values.map σ }
 
@@ -56,7 +55,7 @@ definitions expand [REL-1]. -/
 structure FootRead where
   param : String
   steps : List FootStep
-  deriving DecidableEq, Repr
+  deriving BEq
 
 /-- The reads of a contract clause through reference parameters: range
 clauses with their binder bounds, guards and conclusions, entry-state reads
@@ -131,6 +130,40 @@ def Term.belowSpine : Term → List Term
 def Terms.wholeReads : Terms → List Term
   | .nil => []
   | .cons t r => Term.wholeReads t ++ Terms.wholeReads r
+end
+
+/-- Whether a term is a root `place` gives a place for, under the entry
+former or not: a reference parameter, whose referent the place is. -/
+def Term.namesPlace (place : String → Option Term) (t : Term) : Bool :=
+  match t.dropEntry with
+  | .name x => (place x).isSome
+  | _ => false
+
+mutual
+/-- A term of a callee's contract as its caller reads it at the call: a
+by-value parameter is the value `value` gives, and a reference parameter,
+with its referent selection or without, the place `place` gives. The call is
+the callee's entry, so the entry former reads nothing else there [MSR-3]. -/
+def Term.atCall (value : String → String) (place : String → Option Term) : Term → Term
+  | .lit b s z => .lit b s z
+  | .flt w b => .flt w b
+  | .name x => (place x).getD (.name (value x))
+  | .entry t => Term.atCall value place t
+  | .field t f => .field (Term.atCall value place t) f
+  | .payload t v f => .payload (Term.atCall value place t) v f
+  | .deref t =>
+    if t.namesPlace place then Term.atCall value place t else .deref (Term.atCall value place t)
+  | .index t i => .index (Term.atCall value place t) (Term.atCall value place i)
+  | .measure t m => .measure (Term.atCall value place t) m
+  | .row r tys args => .row r tys (Terms.atCall value place args)
+  | .add a b => .add (Term.atCall value place a) (Term.atCall value place b)
+  | .sub a b => .sub (Term.atCall value place a) (Term.atCall value place b)
+  | .mul a b => .mul (Term.atCall value place a) (Term.atCall value place b)
+
+/-- The operands as the caller reads them. -/
+def Terms.atCall (value : String → String) (place : String → Option Term) : Terms → Terms
+  | .nil => .nil
+  | .cons t r => .cons (Term.atCall value place t) (Terms.atCall value place r)
 end
 
 /-- The whole reads of a relation. `P unchanged` reads `P` and its entry
@@ -214,7 +247,7 @@ reference parameter (`footprint`). -/
 def RelClause.reads (c : RelClause) : List FootRead :=
   let bound := c.stated.boundVars
   let pos : Term → PosFacts := fun i =>
-    { values := [termKey i],
+    { values := [i],
       boundOrResult := i.names.any fun x => bound.contains x || c.results.contains x,
       inRequirement := c.requirement,
       closedArithmetic := i.closedArith c.closed }

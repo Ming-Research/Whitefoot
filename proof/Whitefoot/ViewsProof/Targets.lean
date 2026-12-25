@@ -45,7 +45,7 @@ theorem subst_noSummary {callee : Boundary T K} {args : List CallArg} {steps : L
   rw [List.any_map, same]
   exact h
 
-theorem kept_noSummary {σ : String → String} : ∀ {steps : List FootStep}, steps.any FootStep.isBelow = false →
+theorem kept_noSummary {σ : Term → Term} : ∀ {steps : List FootStep}, steps.any FootStep.isBelow = false →
     (keepOrWiden (steps.map (FootStep.rename σ))).any RStep.isBelow = false
   | [], _ => rfl
   | .plain s :: rest, h => by
@@ -114,7 +114,7 @@ theorem compared_path [ContractReads K] {b : BodyView T} {i : Nat} {site : CallS
           · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
             exact whole p (values k move place offsets v p ha (List.mem_append_right _ hp))
         next => cases hx
-    · unfold footprint at hx
+    · unfold footprint footprintAt at hx
       obtain ⟨k, hk, hx⟩ := List.mem_flatMap.mp hx
       obtain ⟨r, hr, hx⟩ := List.mem_flatMap.mp hx
       split at hx
@@ -122,7 +122,8 @@ theorem compared_path [ContractReads K] {b : BodyView T} {i : Nat} {site : CallS
       next j _ =>
         split at hx
         next paths ha =>
-          obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+          obtain ⟨p, hp, hx⟩ := List.mem_flatMap.mp hx
+          obtain ⟨chosen, _, rfl⟩ := List.mem_map.mp hx
           exact ⟨p, refs j paths p ha hp, _, kept_noSummary (written.2 k hk r (List.mem_filter.mp hr).1), rfl⟩
         next => cases hx
   · unfold keySetReads at hx

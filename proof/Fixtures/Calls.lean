@@ -161,7 +161,7 @@ position values, each resolved to its place in this list: distinct names
 resolve to distinct fields and distinct captured symbols. -/
 def pathNames : List String :=
   ["value", "count", "items", "left", "right", "first", "x", "y", "Some", "None", "length", "a", "b",
-    "c", "i", "j", "k", "marker", "len", "lo", "hi"]
+    "c", "i", "j", "k", "marker", "len", "lo", "hi", "(i + 1u64)", "(j + 1u64)"]
 
 /-- A name's place in `pathNames`. -/
 def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
@@ -393,10 +393,10 @@ private def writesOwn (set : CodePath) : Option Eff5Fail :=
 -- EFF-5: eff5-neg-contract-bound-index-alias, a clause-bound position widens
 -- to its run.
 #guard keepOrWiden [.plain (.field "items"),
-    .position (.index "k") ⟨["k"], true, false, false⟩] == [.field "items"]
+    .position (.index "k") ⟨[.name "k"], true, false, false⟩] == [.field "items"]
 -- EFF-5: eff5-pos-contract-requires-field-position-kept.
 #guard keepOrWiden [.plain (.field "items"),
-    .position (.index "i") ⟨["c"], false, true, false⟩] == [.field "items", .index "c"]
+    .position (.index "i") ⟨[.name "c"], false, true, false⟩] == [.field "items", .index "c"]
 
 /-! ### Two places of different roots, judged by the caller's row and contract
 
@@ -586,7 +586,7 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 -- a requirement is a footprint read through `b`, its position kept and
 -- standing for the value `k` the call supplies for `i`.
 #guard relReq.reads ==
-  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨["i"], false, true, true⟩]⟩, ⟨"i", []⟩]
+  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨[.name "i"], false, true, true⟩]⟩, ⟨"i", []⟩]
 #guard (footprint (relCallee [relReq] []) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items", .index "k"]]
 -- EFF-5: eff5-neg-contract-field-alias and eff5-pos-contract-field-separate
