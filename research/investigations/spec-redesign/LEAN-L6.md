@@ -119,9 +119,11 @@ places are apart, the way it asks whether two positions are. A node of a
 function answers it by the function's row and contract (`rowApart`): two
 places at different reference parameters are apart when each lies under a
 path every caller compared across the two arguments, an entry of the row or
-a read of the function's own requirements (`selfFootprint`; its
-postconditions are left out, since a call through a function parameter
-compares only the formal's contract [FN-4]), and at least one is
+a read of the function's own contract (`selfFootprint`; its postconditions
+count, since a call through a function parameter compares the formal's row
+and contract, which name every place an actual's contract reads, as part L3's
+`refines` judges [FN-4]), and
+at least one is
 under a `writes` entry; a place under a `writes` entry is apart from a named
 constant, since no call passes a constant to a written parameter (CONST-2).
 A referent is apart from a state an atomic statement of the function opens,
