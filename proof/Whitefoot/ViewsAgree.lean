@@ -109,11 +109,11 @@ def coarseCallsOk [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : 
 
 /-- The limit of what is proved of a function's reference parameters: where a
 function's row and contract hold two places apart (`rowApart`), its row alone
-does. Chapter 7's rows state no requirement. #1891 removes it. -/
+does. Chapter 7's rows state no contract. #1891 removes it. -/
 def RowAloneSeparates [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Prop :=
   ∀ f ∈ prog, ∀ i p q, rowApart f.boundary (states f.name i) p q = true →
-    rowApart { f.boundary with requires := [] } (states f.name i) p q = true
+    rowApart { f.boundary with requires := [], ensures := [] } (states f.name i) p q = true
 
 /-! ## The two views of a path -/
 
