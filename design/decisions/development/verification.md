@@ -336,13 +336,13 @@ Lean checks start from the kept build in their history, else main's, with least 
 ### decision wide-lean-checks-build-on-eight-machines
 A formal Lean check estimated at 300 s or more builds on eight standard machines divided by import closure, and one last job joins their products and judges the whole; a smaller one uses one machine.
 - replaced: Building every formal Lean check on one machine was on main; the architect changed it for the owner, because a whole check is estimated at about 690 s on eight machines against 1,120 s (data: `research/investigations/test-economy/lean-split-build.md`).
-- rejected: the architect proposed a machine of their own for the test fixtures; the architect rejected it for the owner, because it still builds 82% to 90% of the work, 850 s against 960 s undivided (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed a machine of their own for the test fixtures; the architect rejected it for the owner, because it still builds 82% to 90% of the work, 850 s against 960 s undivided (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed four machines; the architect rejected it for the owner, because the whole check is estimated at about 810 s against 690 s on eight, with the same parts to maintain (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed not dividing until the slow modules are faster and fewer are rebuilt; the architect rejected it for the owner, because large rebuilds would stay at about 1,120 s until then (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision lean-compiles-each-module-with-one-thread
 Every Lean build compiles each module with one thread, so that two machines make the same bytes for a module; Lake still compiles several modules at once.
-- replaced: Lean's default threads were on main; the architect changed it for the owner, because one module's file differed between machines and the last job rebuilt what imports it, 553 s against 37 s (data: `research/investigations/test-economy/lean-split-build.md`).
+- replaced: Compiling each module with Lean's default threads was on main; the architect changed it for the owner, because one module's file differed between machines and the last job rebuilt what imports it, 553 s against 37 s (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed rewriting only the one module known to differ; the architect rejected it for the owner, because the rewrite was untried and another module could differ later (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
