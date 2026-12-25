@@ -632,6 +632,7 @@ impl<'unit> TypeContext<'unit> {
                 | SemanticRule::Eff5
                 | SemanticRule::Hold1
                 | SemanticRule::Op11
+                | SemanticRule::Own1
                 | SemanticRule::Ref2
                 | SemanticRule::Ref4
                 | SemanticRule::Share2,

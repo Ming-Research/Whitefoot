@@ -86,7 +86,8 @@ pub(crate) struct Side {
 enum Reached {
     /// Those its value is read or moved from.
     Read,
-    /// Those and the ones their subscripts are read from.
+    /// Those and the ones their subscripts are read from, the offsets of a
+    /// subscript's key included, and not the bytes the key names.
     Subscripts,
     /// Those and the ones it, or a key among its subscripts, borrows.
     Borrowed,
@@ -243,9 +244,7 @@ impl State<'_> {
                         pending.extend(form.analysis.places[place.index()].operands());
                     }
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. })
-                    if matches!(reached, Reached::Borrowed | Reached::Offsets) =>
-                {
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) if reached != Reached::Read => {
                     if reached == Reached::Borrowed {
                         accesses.push((*place, Point::at(block, index)?));
                     }
