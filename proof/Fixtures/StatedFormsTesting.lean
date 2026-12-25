@@ -145,4 +145,95 @@ def deepInside (pass : Bool) : Lowered :=
 #eval expectEq "a reference into the updated struct, read by the callee and passed on"
   ([false, true].map fun pass => judged (deepInside pass)) [(none, []), (none, [])]
 
+/-! ## Copied targets inside other values, and calls beside them [OP-12, EFF-5] -/
+
+/-- `set x.<steps> = make(x.<steps>);` on a part, of type `part`, of a value
+`v` of a type `t` with copy; `make` returns `now`. -/
+def updatesPart (t part : T) (v : Owned) (steps : List (StepR T)) (now : Owned) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("x", t, .own)],
+        nodes := [
+          nd [.init "x" (.leaf (lit v))] [1],
+          nd [.update (at_ "x" steps) 1 [] []] [2],
+          nd [.read (at_ "x" steps)] [3],
+          nd [.scopeExit [["x"]]] [4],
+          nd [retStatus 0] []] },
+      { params := [("old", part, .own)], result := some part,
+        nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret (some (.leaf (lit now))) none] []] }],
+    facts }
+
+/-- What the binding `x` of the first activation holds at some machine of the run. -/
+def everHolds (L : Lowered) (x : String) (v : Owned) : Bool :=
+  (machines L 80 (Machine.start L)).any fun m => m.store.get? (Place.binding ([], 0) x) == some (Held.owned v)
+
+/-- Two arrays with copy, `[a, b]` and `[3]`. -/
+def arrays (a b : Nat) : Owned := strct [full [u a, u b], full [u 3]]
+def updatesField : Lowered := updatesPart "ArrayPair" "Array<u64>" (arrays 1 2) [.field 0] (full [u 7, u 8])
+
+#eval expectEq "an update of an array inside a struct" (judged updatesField) (none, [])
+#eval expectEq "the struct holds the result beside its other field"
+  ([arrays 1 2, arrays 7 8, arrays 7 2].map (everHolds updatesField "x")) [true, true, false]
+
+/-- `g(y: &Pair)` updates `y^` through `h(y^, &y^.a)`, whose row writes its
+second parameter. The first argument reads `y^`, which the write overlaps, so
+the call is refused [EFF-5 clause 2]. -/
+def writesInside : Lowered :=
+  { prog := [{
+      locals := [("w", "Pair", .own)], result := some "Status",
+      nodes := [
+        nd [.init "w" (.leaf (lit (strct [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (B "w")] [B "w"] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("y", "Pair", .ref)], row := [rowWrites "y"], result := some "unit",
+      nodes := [nd [.update (via "y") 2 [.ref (via "y" [.field 0])] []] [1], nd [retUnit] []] },
+    { params := [("old", "Pair", .own), ("q", "u64", .ref)], result := some "Pair", row := [rowWrites "q"],
+      nodes := [
+        nd [.assign (via "q") (.leaf (lit (u 9)))] [1],
+        nd [.scopeExit [["old", "q"]]] [2],
+        nd [.ret (some (.leaf (lit (strct [u 3, u 4])))) none] []] }] }
+
+#eval expectEq "refused: a callee that writes inside the copied target" (missed writesInside).isEmpty false
+
+/-- `set x = f(x);` twice, where `f(old: Pair)` holds `kept`, a copy of `old`,
+updates it by `g` and returns it: a copied value is live at the return while
+the caller waits with a copied target. -/
+def updatesInUpdate : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("x", "Pair", .own)],
+        nodes := [
+          nd [.init "x" (.leaf (lit (strct [u 1, u 2])))] [1],
+          nd [.update (B "x") 1 [] []] [2],
+          nd [.update (B "x") 1 [] []] [3],
+          nd [.scopeExit [["x"]]] [4],
+          nd [retStatus 0] []] },
+      { params := [("old", "Pair", .own)], locals := [("kept", "Pair", .own)], result := some "Pair",
+        nodes := [
+          nd [.init "kept" (.leaf (bare (B "old")))] [1],
+          nd [.update (B "kept") 2 [] []] [2],
+          nd [.scopeExit [["old"]]] [3],
+          nd [.ret (some (.leaf (bare (B "kept")))) none] []] },
+      { params := [("old", "Pair", .own)], result := some "Pair",
+        nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret (some (.leaf (lit (strct [u 3, u 4])))) none] []] }] }
+
+#eval expectEq "an update by a function that updates its own copy" (judged updatesInUpdate) (none, [])
+
+/-- `shared_read_share` of a read-only handle taken of a writable one: the
+object has three handles of two types, each released. -/
+def sharesRead (third : T) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("h", "Shared", .own), ("r", "SharedRead", .own), ("q", third, .own)],
+        nodes := [
+          nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
+          nd [.handle "r" (B "h")] [2],
+          nd [.handle "q" (B "r")] [3],
+          nd [.scopeExit [["h", "r", "q"]]] [4],
+          nd [retStatus 0] []] }] }
+
+#eval expectEq "a read-only handle of a read-only one of a writable one" (judged (sharesRead "SharedRead")) (none, [])
+#eval expectEq "refused: write authority won back through a read-only handle" ((missed (sharesRead "Shared")).contains "callsTyped") true
+
 end StatedForms

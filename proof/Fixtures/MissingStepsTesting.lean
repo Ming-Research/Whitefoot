@@ -548,4 +548,52 @@ private def partRunWith (change : {σ : StateSetting} → Act σ → Act σ) : L
   !(codeProblems params (readSource tree) (codeWith tree (endingAt id fun _ => .run)) srcDerives).isEmpty
 #guard !(unfinished "a part of a struct" (program (rowText ++ fnText (runOf "Row") ["let tail = &part^[i][1_u64..3_u64];", "return i;"]) [])).isEmpty
 
+/-! ## Corners of a part of an element
+
+Each value is worked out from the text: a range step captures its endpoints and
+its base where it is formed [REF-1, REF-4], a joined reference names one of its
+targets, and a write through a part reaches the element it was taken of alone. -/
+
+private def localPart := ["let part = &grid[0_u64..2_u64];"]
+private def cells := ["let a = grid[1_u64][1_u64];", "let b = grid[0_u64][1_u64];", "let c = grid[1_u64][2_u64];", "let d = grid[0_u64][2_u64];",
+  "let e = d;"]
+/-- The run of `cells`, whose first statement is `start`, holds the four values. -/
+private def fourAt (start : Nat) (vs : List Int) : List (String × SPos × Int) :=
+  ((["a", "b", "c", "d"].zip vs).zipIdx).map fun ((x, v), k) => (x, [start + k], v)
+private def joinedPart (k : Nat) := grid ++ localPart ++ ["let slot = &part^[0_u64];", s!"if {k}_u64 == 1_u64 \{", "  set slot = &part^[1_u64];", "}",
+  "let tail = &slot^[1_u64..3_u64];", "set tail^[1_u64] = 9_u64;"] ++ cells
+
+#eval report "corners of a part of an element" [
+  plain "of one of two elements, the second" "" (joinedPart 1) (fourAt 9 [5, 5, 9, 6]),
+  plain "of one of two elements, the first" "" (joinedPart 0) (fourAt 9 [5, 5, 6, 9]),
+  plain "kept when its element's name is bound again" "" (grid ++ localPart ++ ["let slot = &part^[1_u64];", "let tail = &slot^[1_u64..3_u64];",
+    "set slot = &part^[0_u64];", "set tail^[0_u64] = 9_u64;", "let y = slot^[1_u64];"] ++ cells) (("y", [9], 5) :: fourAt 10 [9, 5, 6, 6]),
+  plain "kept when its offsets change" "" (grid ++ localPart ++ ["let i = 1_u64;", "let hi = 3_u64;", "let tail = &part^[i][i..hi];",
+    "set i = 0_u64;", "set hi = 0_u64;", "set tail^[0_u64] = 9_u64;", "let n = tail^.len;"] ++ cells) (("n", [11], 2) :: fourAt 12 [9, 5, 6, 6]),
+  plain "read after a write of the element beside it" "" (grid ++ localPart ++ ["let tail = &part^[1_u64][1_u64..3_u64];",
+    "set grid[0_u64][1_u64] = 8_u64;", "set grid[1_u64][2_u64] = 7_u64;", "let y = tail^[1_u64];", "let z = tail^[0_u64];"] ++ cells)
+    ([("y", [8], 7), ("z", [9], 5)] ++ fourAt 10 [5, 8, 7, 6]),
+  plain "an element of the part, by a reference" bumpDecl (grid ++ localPart ++ ["let tail = &part^[1_u64][1_u64..3_u64];", "let last = &tail^[1_u64];",
+    "set last^ = 8_u64;", "let y = tail^[1_u64];", "let x = bump(slot: last);"] ++ cells) ([("y", [8], 8), ("x", [9], 9)] ++ fourAt 10 [5, 5, 9, 6]),
+  plain "passed where it is formed" bumpDecl (grid ++ localPart ++ ["let x = bump(slot: &part^[1_u64][1_u64..3_u64][0_u64]);"] ++ cells)
+    (("x", [5], 9) :: fourAt 6 [9, 5, 6, 6]),
+  plain "its length and an empty part" "" (grid ++ localPart ++ ["let n = part^[1_u64][1_u64..3_u64].len;", "let empty = &part^[0_u64][3_u64..3_u64];",
+    "let m = empty^.len;", "let k = m;"]) [("n", [5], 2), ("m", [7], 0)],
+  plain "each element of each part in a loop" "" (grid ++ localPart ++ ["for (i in 0_u64..2_u64) {", "  let tail = &part^[i][1_u64..3_u64];",
+    "  for (j in 0_u64..2_u64) {", "    set tail^[j] = i;", "  }", "}"] ++ cells) (fourAt 6 [1, 0, 1, 0])]
+
+/-- Arrays of arrays of arrays: the part is of an element of an element. -/
+private def cube := steps ++ ["let row = array_filled::<Array<u64, 3>, 2>(value: v);", "let cube = array_filled::<Array<Array<u64, 3>, 2>, 2>(value: row);",
+  "let part = &cube[0_u64..2_u64];"]
+private def cubed := ["let a = cube[1_u64][0_u64][1_u64];", "let b = cube[1_u64][1_u64][1_u64];", "let c = cube[0_u64][0_u64][1_u64];", "let d = c;"]
+#eval report "a part two elements deep" [
+  plain "of an element of an element" "" (cube ++ ["let tail = &part^[1_u64][0_u64][1_u64..3_u64];", "set tail^[0_u64] = 9_u64;"] ++ cubed)
+    [("a", [8], 9), ("b", [9], 5), ("c", [10], 5)],
+  plain "of an element of a part of an element" "" (cube ++ ["let rows = &part^[1_u64][0_u64..2_u64];", "let tail = &rows^[0_u64][1_u64..3_u64];",
+    "set tail^[0_u64] = 9_u64;"] ++ cubed) [("a", [9], 9), ("b", [10], 5), ("c", [11], 5)]]
+
+-- After the write through a part of one of two elements the state derives
+-- neither the old value of the cell it may have reached.
+#guard [0, 1].all fun k => (derivedValues (program "" ((joinedPart k).map ("  " ++ ·))) [12] "c" [6]).isEmpty
+
 end DeclaredPlaces.MissingStepsTesting
