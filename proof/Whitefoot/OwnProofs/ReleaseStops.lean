@@ -108,7 +108,8 @@ theorem pairs_written : ∀ (ps : List (Place × Held)) {N : Machine P},
             | owned x =>
               simp only [Store.put, root] at puts
               obtain ⟨y', at_, _⟩ := Option.map_eq_some_iff.mp puts
-              exact ⟨_, by simp only [Store.put, same, root, at_, Option.map_some]⟩
+              refine ⟨(N.store.setRoot q.root h).setRoot r (some (.owned y')), ?_⟩
+              simp only [Store.put, same, root, at_, Option.map_some]
             | _ => simp [Store.put, root] at puts
           | _ => simp [Store.put, root] at puts
 

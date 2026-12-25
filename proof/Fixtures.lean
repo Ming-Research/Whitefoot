@@ -257,5 +257,6 @@ import Fixtures.RowActsInstances
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases
+import Fixtures.SeveralResults
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards

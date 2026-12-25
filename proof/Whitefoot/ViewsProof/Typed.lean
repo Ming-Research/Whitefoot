@@ -488,14 +488,16 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
         have one : b.results.length = 1 := by
           rw [← results]
           unfold err3Check at err3
-          split at err3
-          · rename_i ok
-            split at ok
-            · rename_i single
-              rw [single]
-              rfl
-            · cases ok
-          · cases err3
+          cases hr : f.boundary.results with
+          | nil =>
+            rw [hr] at err3
+            rcases hp : TypeSys.resultParts t with _ | ⟨_, _⟩ <;> cases mode <;> simp [hp] at err3
+          | cons _ rest =>
+            cases rest with
+            | nil => rfl
+            | cons _ _ =>
+              rw [hr] at err3
+              rcases hp : TypeSys.resultParts t with _ | ⟨_, _⟩ <;> cases mode <;> simp [hp] at err3
         have same : (ss.length == 1) = true := same
         rw [one, same, Bool.or_true]
       | _ => rw [hx] at same; cases same

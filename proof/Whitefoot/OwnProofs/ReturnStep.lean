@@ -558,14 +558,17 @@ theorem returnAgrees : ReturnAgrees := by
     have low := (StepShares.ended_low reach h.2.2.2.2.2.1 h.2.2.2.2.1 run hs hr).1
     have level := ended_level (d := d) hs rfl before clean.1 (clean.drop f.act).1 pointg bodyg stateg low.keeps
     have static : (callerFrames d g fs bg ag).Static R := by
-      have order := (order_of reach run.2.1 run.2.2.1).acts
+      have order := (WaitingWrites.order_of reach run.2.1 run.2.2.1).acts
       rw [hs] at order
       exact ⟨(List.pairwise_cons.mp order).2.imp And.right, ⟨fi, next, pointg, bodyg⟩, state_paths reach bodyg stateg⟩
+    have same : (((m.afterRow st.id store evs).emit st.id
+        (activationEnd (m.afterRow st.id store evs) f.act)).dropActivation f.act).store =
+          store.dropActivation f.act := by
+      rw [Machine.dropActivation_store, Machine.emit_store, Machine.afterRow_store]
     have start : HostWrites.Level R (callerFrames d g fs bg ag)
         (((m.afterRow st.id store evs).emit st.id (activationEnd (m.afterRow st.id store evs) f.act)).dropActivation
           f.act) d.f.dests := by
-      refine level.still ?_ level.record (fun _ => rfl) fun _ ref => ref
-      rw [Machine.dropActivation_store, Machine.emit_store, Machine.afterRow_store]
+      exact level.still same level.record (fun _ => rfl) fun _ ref => ref
     have length : f.dests ≠ [] → results.length = f.dests.length := fun some_ => by
       obtain ⟨one, two, _⟩ := h.received hp hm hs hr point body some_
       exact one.trans two.symm
@@ -592,8 +595,8 @@ theorem returnAgrees : ReturnAgrees := by
       have some_ : f.dests ≠ [] := List.ne_nil_of_mem mem
       have fit := (h.received hp hm hs hr point body some_).2.2 (v, t)
         (List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr ⟨hv, result⟩))
-      exact ⟨t, v, eq.symm, ended_lands (d := d) hs rfl before clean.1 (clean.drop f.act).1 pointg bodyg stateg mem
-        position, fit⟩) (pairwise_zip _ _ pending.2.2) wrote
+      have lands := ended_lands (d := d) hs rfl before clean.1 (clean.drop f.act).1 pointg bodyg stateg mem position
+      exact ⟨t, v, eq.symm, by rw [same]; exact lands, fit⟩) (pairwise_zip _ _ pending.2.2) wrote
     refine resumed h hs found rfl hp hm none ?_ ?_
     · refine ⟨fi, next, bg, ag, pointg, bodyg, stateg, ?_⟩
       rw [stored, trace]

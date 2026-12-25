@@ -35,7 +35,7 @@ private def capture (s : AState Ty) (keys : RPlace Ty) :=
   (formRef ctx formed "element" ⟨.binding "view", [.deref, .index viewTy 0]⟩).1
 
 private def insertAgain (s : AState Ty) (p : RPlace Ty) :=
-  (callStep ctx s [.ref p] [p] none).1
+  (callStep ctx s [.ref p] [p] []).1
 
 private def rejected (s : AState Ty) (r : String := "element") :=
   ((accessRejection ctx s (via r)).map (·.rule)) == some "REF-2"

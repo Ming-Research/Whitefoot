@@ -340,7 +340,7 @@ private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
   let s := selectionEvents.foldl (fun st e => (evStep selectionCtx st e).1) (entryState selectionBody)
   let p : RPlace Ty := ⟨.binding "picked", [.deref, .index viewTy 1]⟩
   let (a, []) := evStep selectionCtx s (.formRef "one" p) | return false
-  let changed := (callStep selectionCtx a [.ref written] [written] none).1
+  let changed := (callStep selectionCtx a [.ref written] [written] []).1
   let useRef := fun r => accessRejection selectionCtx changed ⟨.binding r, [.deref]⟩
   return ["picked", "one"].all fun r => (useRef r).map (·.rule) == some "REF-2"
 

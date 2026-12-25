@@ -6,7 +6,7 @@ picked = {}
 slow = set()
 for line in open(plan):
     ms, path = line.rstrip("\n").split(" ", 1)
-    if path.startswith("Whitefoot/") or path == "Whitefoot.lean" or (path.startswith("Fixtures/") and int(ms) < 40000):
+    if path.startswith("Whitefoot/") or path == "Whitefoot.lean" or (path.startswith("Fixtures/") and int(ms) < 90000):
         picked[path] = int(ms)
     else: slow.add(path[:-5].replace('/', '.'))
 def module(path): return path[:-5].replace("/", ".")

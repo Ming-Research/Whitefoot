@@ -536,7 +536,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
                     cases c)
                   (fun _ => old.unfinished st mem hcomp) (old.unbound st mem) (fun _ hS => by cases hS)
                   (fun _ w hw => by cases hw)
-                  (fun _ hS => by cases hS) (fun _ _ _ fn _ _ began => nomatch (show (none : Option Nat) = some fn from began))
+                  (fun _ hS => by cases hS) (fun _ _ _ fn _ began => nomatch (show (none : Option Nat) = some fn from began))
                   (fun fn _ began => nomatch (show (none : Option Nat) = some fn from began))
                 rwa [List.append_nil] at next
             | cons g rest =>
