@@ -989,12 +989,8 @@ impl Former<'_> {
                     (Value::Relation(_), _) | (_, Value::Relation(_)) => {
                         let left = self.truth(node, left)?;
                         let right = self.truth(node, right)?;
-                        let neither = Relation::And(vec![
-                            Relation::Not(Box::new(left.clone())),
-                            Relation::Not(Box::new(right.clone())),
-                        ]);
                         vec![Part {
-                            relation: Relation::Or(vec![Relation::And(vec![left, right]), neither]),
+                            relation: Relation::Not(Box::new(Relation::xor(left, right))),
                             guards: Vec::new(),
                         }]
                     }
@@ -1306,10 +1302,7 @@ impl Former<'_> {
                 let relation = match (connective, <[Relation<Read>; 2]>::try_from(formed)) {
                     (Connective::And, Ok(both)) => Relation::And(both.into()),
                     (Connective::Or, Ok(both)) => Relation::Or(both.into()),
-                    (Connective::Xor, Ok([left, right])) => Relation::Or(vec![
-                        Relation::And(vec![left.clone(), Relation::Not(Box::new(right.clone()))]),
-                        Relation::And(vec![Relation::Not(Box::new(left)), right]),
-                    ]),
+                    (Connective::Xor, Ok([left, right])) => Relation::xor(left, right),
                     (Connective::Not, Err(mut one)) if one.len() == 1 => {
                         Relation::Not(Box::new(one.remove(0)))
                     }
@@ -1804,6 +1797,11 @@ fn relation_terms<'r>(relation: &'r Relation<Read>, terms: &mut Vec<&'r Read>) {
         Relation::And(parts) | Relation::Or(parts) => {
             for part in parts {
                 relation_terms(part, terms);
+            }
+        }
+        Relation::Xor(sides) => {
+            for side in sides.iter() {
+                relation_terms(side, terms);
             }
         }
     }

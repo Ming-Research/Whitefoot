@@ -165,7 +165,7 @@ draft's [REL-2]. `inv1-neg-nested-subscript-offset` and `prf1-neg-nested-subscri
 manifest, are in `t3.jsonl` and accept. A definition whose value is read below such a subscript, a subscript at a
 product or a difference, and the controls of each are there too.
 
-### 4.1 Cases of the manifest (25)
+### 4.1 Cases of the manifest (26)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -194,8 +194,9 @@ product or a difference, and the controls of each are there too.
 | `prf1-pos-scaled-certificate-after-exhaustion` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-after-exhaustion` | C8 redundancy (the basis of C3) |
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
+| `type5-neg-index-offset-type` | `renumbered` | reject OP-4 | the draft front end gives the offset's type to TYPE-5; waits for the new checker's typing (item 1043) |
 
-### 4.2 New cases (62)
+### 4.2 New cases (65)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -261,6 +262,9 @@ product or a difference, and the controls of each are there too.
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
 | `type11-neg-payload-field-check-redundant` | `new-case` | reject OP-5 | C8 redundancy: no check outside a certificate is judged redundant yet [OP-5] |
 | `type11-neg-shared-close-function-actual` | `new-case` | reject REL-6 | a function formal's contract stops as `Unsupported::FormalContract`; waits for the switch (#480) |
+| `type2-neg-a-range-length-assigned` | `new-case` | reject TYPE-2 | the draft front end reports TYPE-5 at the assigned value; waits for the new checker's typing (item 1043) |
+| `type7-neg-a-reference-as-a-range-endpoint` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the endpoint; waits for the new checker's typing (item 1043) |
+| `type7-neg-a-reference-as-a-subscript-offset` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the offset; waits for the new checker's typing (item 1043) |
 
 ## 5. The cases of PR #484, PR #540 and PR #481 on the redesigned rules
 

@@ -7,6 +7,20 @@ Automatic derivation uses fixed families that always run to completion, and a ha
 - rejected: an agent proposed SMT-backed acceptance; the owner rejected it, because acceptance must not depend on solver state, time, machine speed or a work budget.
 - rejected: an agent proposed limiting the certificate language to what the automatic families can already prove; the owner rejected it, because a certificate that can only restate an automatic proof adds no proof.
 
+### decision cases-are-tried-two-deep
+In the draft, its Lean model and the new derivation, open items' cases are tried in trials nested at most two deep; a refuted case is dropped and the last one left is added.
+- replaced: splitting every open item into all its cases until each branch closed was on main; the overseer changed it for the owner, because each undecided `Bool` about doubled the branches, exponential work (data: `research/investigations/bounded-case-trials/README.md`).
+- rejected: an agent proposed trials one level deep; the overseer rejected it for the owner, because more existing programs would be refused, and not even `bxor(f, g)` and `bxor(g, f)` could be proved equal.
+- rejected: an agent proposed trying every combination of cases while a problem has at most a fixed number of open items; the overseer rejected it for the owner, because measured problems have up to 55, and one unrelated fact more could refuse an accepted program.
+
+### decision every-conditional-fact-is-tried
+Every conclusion of an instance that takes part and has an undecided premise is an open item under decision cases-are-tried-two-deep, a function result's `when` clause as well as a range fact's.
+- rejected: an agent proposed trying only range facts' instances, less checking work; the overseer rejected it for the owner, because the rule would need a case of its own for them and a call provable in both ways would first need an `if`.
+
+### decision an-exclusive-or-gives-its-parity
+Every `bxor`, computed or in a contract, and every computed `==` or `!=` of `Bool`s gives one integer equality: an even number of `True`s among its sides and the exclusive or.
+- rejected: an agent proposed leaving `bxor` to trials like `band` and `bor`, one rule and proof step fewer; the overseer rejected it for the owner, because each further `Bool` could need one more level, so programs would be refused (data: `research/investigations/bounded-case-trials/README.md`).
+
 ### decision domains-only-from-proof
 A partial operation is admitted only where the specification's fixed proof system proves its domain from types, declarations, control-flow edges, verified contracts and checked invariants.
 - rejected: an agent proposed writer assertions or runtime traps as a source of a domain; the owner rejected it, because an unproved domain cannot authorize a partial operation.

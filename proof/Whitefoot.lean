@@ -290,6 +290,7 @@ import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
 import Whitefoot.ConcurrencyProof.StrandOrder
 import Whitefoot.ConcurrencyProof.StrandTrace
+import Whitefoot.ConcurrencyProof.StateAccesses
 import Whitefoot.ConcurrencyProof.StateOrder
 import Whitefoot.ConcurrencyProof.HandleWitness
 import Whitefoot.ConcurrencyProof.RaceFree
@@ -832,6 +833,8 @@ import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
+import Whitefoot.Completion
+import Whitefoot.Naming
 import Whitefoot.Derivation
 import Whitefoot.DerivationStatements
 import Whitefoot.DerivationProof.Affine
@@ -839,6 +842,7 @@ import Whitefoot.DerivationProof.Solve
 import Whitefoot.DerivationProof.FM
 import Whitefoot.DerivationProof.Theory
 import Whitefoot.DerivationProof.Elaborate
+import Whitefoot.DerivationProof.Names
 import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
@@ -945,14 +949,16 @@ import Whitefoot.TypeProof.ArgumentProjection
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.EntryReports
-import Whitefoot.TypeProof.EntryComposition
+import Whitefoot.TypeProof.ActualCells
+import Whitefoot.TypeProof.Composition
+import Whitefoot.TypeProof.ScopeCongruence
 import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.RootBoundary
-import Whitefoot.TypeProof.RootReceivers
+import Whitefoot.TypeProof.IntegerReceivers
 import Whitefoot.TypeProof.RootProjection
 import Whitefoot.TypeProof.RootRows
 import Whitefoot.TypeProof.ValueSources
@@ -1094,6 +1100,7 @@ import Whitefoot.TypeProof.BoundaryScopes
 import Whitefoot.TypeProof.BoundarySlots
 import Whitefoot.TypeProof.BoundaryTypes
 import Whitefoot.TypeProof.ViewSources
+import Whitefoot.TypeProof.CallArguments
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 import Whitefoot.StuckOwners
@@ -1140,6 +1147,7 @@ import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order

@@ -36,10 +36,10 @@ end L3
 open L3
 
 /-- Part 2 includes pending signatures and all introduced interfaces.
-The external results supply the integer receiver for the range conclusion.
+CONST-1 gives the integer receiver of the range conclusion.
 Check each request before grouping by key. -/
 def EntryConstChecks : Prop :=
-  ∀ e : EntryCase, ExternalResults e.pr e.l3 e.p → ∀ i, e.reaches i →
+  ∀ e : EntryCase, ∀ i, e.reaches i →
     (∀ sc, instanceScope e.pr e.l3 e.p i.fn = some sc → CheckedConsts sc (constants i.args)) ∧
     ∀ d, e.requests i d → CheckedConsts d.scope (constants d.args)
 
@@ -55,9 +55,9 @@ def FunctionsChecked (e : EntryCase) : Prop :=
     ∀ i, e.reaches i → CheckedAt enc e.pr e.l3 e.p i
 
 theorem functionsChecked_of_parts (consts : EntryConstChecks) (functions : EntryFunctionChecks)
-    (e : EntryCase) (inputs : ExternalResults e.pr e.l3 e.p) : FunctionsChecked e := by
+    (e : EntryCase) : FunctionsChecked e := by
   intro enc faithful view i reach
-  exact ⟨functions { e with enc, faithful, view } i reach, (consts e inputs i reach).1⟩
+  exact ⟨functions { e with enc, faithful, view } i reach, (consts e i reach).1⟩
 
 /-! ## Constant values on a successful entry -/
 
@@ -97,7 +97,7 @@ private theorem alongCalls (e : EntryCase) (steps : LiteralSteps e)
 At a successful entry the root has no inputs, and each actual path
 supplies literal inputs to every scope, independently of the schedule. -/
 theorem successfulEntryConsts (consts : EntryConstChecks) (functions : EntryFunctionChecks)
-    (e : EntryCase) (inputs : ExternalResults e.pr e.l3 e.p)
+    (e : EntryCase)
     (steps : LiteralSteps e) (success : EntrySuccess e.enc e.pr e.l3 e.p e.r) :
     ∀ i, e.reaches i →
       LiteralSubterms i.args ∧ LiteralConsts (constants i.args) ∧
@@ -110,7 +110,7 @@ theorem successfulEntryConsts (consts : EntryConstChecks) (functions : EntryFunc
     cases h
   have literals := alongCalls e steps success (i := root e.r) reach (.refl _) empty
   have literalInputs := literalConsts_of_subterms literals
-  obtain ⟨fn, nominal⟩ := consts e inputs i reach
+  obtain ⟨fn, nominal⟩ := consts e i reach
   obtain ⟨ok, fields⟩ := success i reach
   refine ⟨literals, literalInputs, ?_, ?_⟩
   · intro sc selected
@@ -267,8 +267,7 @@ The reader uses one encoder across programs. Its correctness proof
 obtains that encoder's view from the original program's inputs. -/
 def EntryRowsRecovered : Prop :=
   ∃ liftRows : RequestOps → RowReader, ∀ ops, (∀ e, Enumerates ops e) →
-    ∀ e : EntryCase, ExternalResults e.pr e.l3 e.p →
-      ∀ vs, CompleteRows e vs → Recovers (liftRows ops) e vs
+    ∀ e : EntryCase, ∀ vs, CompleteRows e vs → Recovers (liftRows ops) e vs
 
 /-- Part 7 uses closure keys in the recovery view and requires only a
 reachable source for each retained demand. The template faults are
@@ -306,7 +305,6 @@ namespace L3
 
 private theorem checkedNominals_of_parts (consts : EntryConstChecks)
     (covered : RequestsCovered) (rows : RowReader) (e : EntryCase)
-    (inputs : ExternalResults e.pr e.l3 e.p)
     (run : Modules.EntryRun NominalDemand) (complete : CompleteRows e run.functions)
     (lifted : Recovers rows e run.functions)
     (unique : (visitKeys (inspectedNominals run)).Nodup)
@@ -329,19 +327,18 @@ private theorem checkedNominals_of_parts (consts : EntryConstChecks)
   · intro k d mem
     obtain ⟨i, reach, request⟩ := genuine k d mem
     have full := (e.view e.r e.entry i reach).2.2.2.1 d request
-    exact ⟨sources k d mem, full, (consts e inputs i reach).2 d request⟩
+    exact ⟨sources k d mem, full, (consts e i reach).2 d request⟩
 
 /-- Assemble a single entry without choosing a new encoder or schedule. -/
 theorem visitsAt_of_parts (consts : EntryConstChecks) (functions : EntryFunctionChecks)
     (covered : RequestsCovered) (reports : EntryReportsExact)
     (visit : NominalVisits) (rows : RowReader) (e : EntryCase)
-    (inputs : ExternalResults e.pr e.l3 e.p)
     (recover : ∀ vs, CompleteRows e vs → Recovers rows e vs)
     (schedule : ∀ fuel, Modules.closureEnds e.pr fuel e.typed e.r = true →
       CompleteRows e (Modules.closure e.pr fuel e.typed e.r) → ScheduleAt visit rows e fuel) :
     VisitsAt visit e.pr e.l3 e.p e.r := by
   dsimp only [VisitsAt]
-  have checked := functionsChecked_of_parts consts functions e inputs
+  have checked := functionsChecked_of_parts consts functions e
   refine ⟨checked, ?_⟩
   intro fuel ended order keys
   let vs := Modules.closure e.pr fuel e.typed e.r
@@ -351,7 +348,7 @@ theorem visitsAt_of_parts (consts : EntryConstChecks) (functions : EntryFunction
   intro done
   obtain ⟨stable, unique, sources, closed⟩ := finished done
   let run := Modules.runEntry e.pr fuel (e.checks visit) e.typed e.r
-  have nominals := checkedNominals_of_parts consts covered rows e inputs run complete
+  have nominals := checkedNominals_of_parts consts covered rows e run complete
     (recover vs complete) unique sources closed
   exact ⟨stable, nominals, reports visit e fuel ended complete done checked nominals (covered e).1⟩
 
@@ -372,10 +369,10 @@ theorem entryChecksExact_of_parts (views : ViewSources)
   let rows := liftRows ops
   have sources := enumerates read reads
   refine ⟨schedule ops rows, ?_⟩
-  intro pr l3 sel p u passed inputs r entry
+  intro pr l3 sel p u passed r entry
   obtain ⟨enc, faithful, view⟩ := views
-  let e : EntryCase := ⟨pr, l3, p, r, ⟨sel, u, passed⟩, entry, enc, faithful, view pr l3 sel p u passed inputs⟩
-  have lifted := recovers ops sources e inputs
-  exact visitsAt_of_parts consts functions covered reports _ rows e inputs lifted (schedules ops rows sources e lifted)
+  let e : EntryCase := ⟨pr, l3, p, r, ⟨sel, u, passed⟩, entry, enc, faithful, view pr l3 sel p u passed⟩
+  have lifted := recovers ops sources e
+  exact visitsAt_of_parts consts functions covered reports _ rows e lifted (schedules ops rows sources e lifted)
 
 end Kernel
