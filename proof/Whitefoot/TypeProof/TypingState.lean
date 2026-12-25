@@ -72,6 +72,29 @@ private theorem growsEmit {st : Modules.Stage} {r} (ok : st = .resolution ∨ st
   · rw [List.mem_singleton.mp new]
     exact ok
 
+private theorem growsEmitAll {st : Modules.Stage} {rs : List Modules.Rejection}
+    (ok : st = .resolution ∨ st = .semantic) : Grows (emitAll st rs) := by
+  refine ⟨fun s => List.prefix_append s.staged (rs.map (st, ·)), ?_, fun _ _ => rfl⟩
+  intro s h
+  refine ⟨?_, h.2⟩
+  intro x hx
+  rcases List.mem_append.mp (show x ∈ s.staged ++ rs.map (st, ·) from hx) with old | new
+  · exact h.1 x old
+  · obtain ⟨r, _, rfl⟩ := List.mem_map.mp new
+    exact ok
+
+private theorem growsWrites {cx : TCtx} : Grows (judgeWrites cx) := by
+  refine ⟨fun s => List.prefix_append s.staged ((writeFaults cx s.writes).map (.semantic, ·)), ?_,
+    fun _ _ => rfl⟩
+  intro s h
+  refine ⟨?_, h.2⟩
+  intro x hx
+  rcases List.mem_append.mp
+    (show x ∈ s.staged ++ (writeFaults cx s.writes).map (.semantic, ·) from hx) with old | new
+  · exact h.1 x old
+  · obtain ⟨r, _, rfl⟩ := List.mem_map.mp new
+    exact .inr rfl
+
 private theorem growsNote {sc : NameScope} {owner : DeclId} {k : Modules.DeclRef → Modules.UseKind}
     {site} (ok : (k (owner.toRef sc.p.stdRoot)).path? = none) : Grows (note sc owner k site) := by
   refine ⟨fun s => List.prefix_refl s.staged, ?_, fun _ _ => rfl⟩
@@ -104,6 +127,8 @@ local macro_rules
       | with_reducible exact growsPure _
       | with_reducible exact growsEmit (.inl rfl)
       | with_reducible exact growsEmit (.inr rfl)
+      | with_reducible exact growsEmitAll (.inl rfl)
+      | with_reducible exact growsEmitAll (.inr rfl)
       | (with_reducible refine growsNote ?_); rfl
       | with_reducible refine growsModify (fun _ => rfl) (fun _ => rfl)
       | with_reducible refine growsLoop _ _ (fun _ _ => ?_)
@@ -133,8 +158,8 @@ private theorem growsAtom {cx pt a} : Grows (atomTy cx pt a) := by
     | with_reducible exact growsElab
     | grow_step
 
-/-- The right operand of an infix is checked after the left, whereas
-`externalAt` reads both from an empty diagnostic state. -/
+/-- The right operand of an infix is checked after the left, and its result
+is the one an empty diagnostic state gives. -/
 theorem atomResult (cx : TCtx) (pt : Point) (a : Modules.AtomW) (s : TState) :
     ((atomTy cx pt a).run s).1 = ((atomTy cx pt a).run {}).1 :=
   (growsAtom (cx := cx) (pt := pt) (a := a)).result s {}
@@ -289,7 +314,8 @@ private theorem growsHeader {cx} : Grows (headerFaults cx) := by
 theorem declarationOutputs (sc : NameScope) (inv : Inventory) :
     Stages (typeDeclState sc inv).1.staged ∧
     ∀ u ∈ (typeDeclState sc inv).1.uses, u.kind.path? = none :=
-  (growsBody (cx := TCtx.of sc inv)).keeps _ ((growsHeader (cx := TCtx.of sc inv)).keeps _ initialOutputs)
+  (growsWrites (cx := (typeDeclState sc inv).2)).keeps _
+    ((growsBody (cx := TCtx.of sc inv)).keeps _ ((growsHeader (cx := TCtx.of sc inv)).keeps _ initialOutputs))
 
 theorem resolveStages (cx : TCtx) (pt : Point) (c : Modules.CallW) :
     Stages (Id.run ((resolveCallee cx pt c).run {})).2.staged :=
@@ -297,7 +323,8 @@ theorem resolveStages (cx : TCtx) (pt : Point) (c : Modules.CallW) :
 
 private theorem staged_header_prefix (sc : NameScope) (inv : Inventory) :
     ((headerFaults (TCtx.of sc inv)).run {}).2.staged <+: (typeDecl sc inv).1 :=
-  (growsBody (cx := TCtx.of sc inv)).run ((headerFaults (TCtx.of sc inv)).run {}).2
+  ((growsBody (cx := TCtx.of sc inv)).run ((headerFaults (TCtx.of sc inv)).run {}).2).trans
+    ((growsWrites (cx := (typeDeclState sc inv).2)).run _)
 
 /-! ## What a computation returns, and what an empty rejection list implies -/
 
@@ -1507,7 +1534,8 @@ theorem writtenCallReport {sc : NameScope} {inv : Inventory} {i : Nat} {c : Call
   obtain ⟨⟨j, stmt⟩, mem, calls⟩ := List.mem_flatMap.mp written
   obtain ⟨actual, hw, eq⟩ := List.mem_map.mp calls
   cases eq
-  exact (reportsBody mem ((call_iff _ _).mp hw) hit).run ((headerFaults (TCtx.of sc inv)).run {}).2
+  exact retain (growsWrites (cx := (typeDeclState sc inv).2))
+    ((reportsBody mem ((call_iff _ _).mp hw) hit).run ((headerFaults (TCtx.of sc inv)).run {}).2)
 
 end TypingState
 
