@@ -215,7 +215,7 @@ theorem apart {o : LevelSite P} (ho : o ∈ os) :
   exact ⟨st, w.covers b.all b.reach b.live, fun side => cut (side z ctx)⟩
 
 /-- A place the strand may write is in no open site's region. -/
-theorem issued {p : Place} (i : Ordinary.Issued n n x p) : Off os p.root := by
+theorem issued {p : Place} (i : Ordinary.Issuable n n x p) : Off os p.root := by
   intro o ho
   have b := h.between
   obtain ⟨st, g, cut⟩ := h.apart ho
@@ -370,7 +370,7 @@ theorem owes {p : Pending} (hp : p ∈ x.pending) : Owes (Off os) n p := by
   | release p walk => exact h.issued (.inl owe)
   | endOfLife o r =>
     exact ⟨fun ob _ => h.issued (.inl (Ordinary.Writable.object owe.1 ob.kind)),
-      fun p eq => h.issued (.inl (owe.2 p eq))⟩
+      fun p eq => h.issued (.inl (owe.2 p eq).1)⟩
   | drop act =>
     have own : act.1 = x.origin := owe
     exact fun name => h.binding (by rw [own]; exact h.ok.sameOrigin) name

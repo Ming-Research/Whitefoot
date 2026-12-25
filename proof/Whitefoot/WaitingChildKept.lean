@@ -241,18 +241,22 @@ theorem firstCaseWaitingChildMet : FirstCaseWaitingChildMet := by
 
 /-! ## The relay case -/
 
-private theorem relay_walks (src : Source) : relayParams.Walks src Owned.handles where
+private theorem relay_walks (src : Source) : relayParams.Walks src firstCaseWalk where
   create := (firstCase_walks src).create
   release := by
     intro pt act gone e he
-    obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
-    rfl
+    obtain ⟨b, _, some_⟩ := List.mem_filterMap.mp he
+    obtain ⟨x, found, rfl⟩ := Option.map_eq_some_iff.mp some_
+    have types : ∀ x ∈ relayLive, x.2 ≠ "std::process::ExitStatus" := by decide
+    exact firstCaseWalk_of (types x (List.mem_of_find?_eq_some found))
   remaining := (firstCase_walks src).remaining
   resultRelease := (firstCase_walks src).resultRelease
-  object := fun _ _ _ => rfl
+  displaced := (firstCase_walks src).displaced
+  discarded := (firstCase_walks src).discarded
+  handleWalk := (firstCase_walks src).handleWalk
 
 theorem relay_codeFixed :
-    CodeFixed relayCode (atomicHeaderAt relayParams relaySource) Owned.handles :=
+    CodeFixed relayCode (atomicHeaderAt relayParams relaySource) firstCaseWalk :=
   codeFixed_of_rows (sourceRowsFixed relayCode (relay_walks _))
 
 /-- Every step of the relay case's root context keeps the context it started
