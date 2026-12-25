@@ -4070,7 +4070,8 @@ reference to one place that has a range, such as an array: in
 refers to. Where the base lies further below what the reference names, as in
 `&slot^.cells[lo..hi]` and `&part^[i][lo..hi]`, or below a reference a loop
 binds again, a reference of its own to that base is formed first
-(`Act.refPart`, `runActs`), and it is the slice's parent. An arrival lists each run its edge forms with the
+(`Act.refPart`, `runActs`), and it is the slice's parent. An arrival lists
+each run its edge forms with the
 state that forms it (`Arrive.formed`), and its elements are computed from the
 base and the endpoints there (`Wit.withRuns`), so that the comparison with
 what the machine stored sees a wrong range. The run's length is no value of

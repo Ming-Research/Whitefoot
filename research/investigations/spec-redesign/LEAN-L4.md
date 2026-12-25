@@ -2045,7 +2045,8 @@ call's destination is dead before the event or has primitive type. An
 update takes its target as the first argument or copies it (`targetConsumed`).
 The take leaves the target vacant. Where a value may remain at the
 destination, `pendingFit` checks its shape, and that a copied target's
-owns nothing (`copyOwnsNothing`). The entry fit alone cannot justify an earlier write in the same row.
+owns nothing (`copyOwnsNothing`). The entry fit alone cannot justify an
+earlier write in the same row.
 A callee writes no hole of its caller
 (block F's `WritesUnderRow`, `CallAliasing` and `waitsHeld`, as for the fit
 conjunct). Both clauses are the owner's answer to item 821's question
@@ -2538,7 +2539,8 @@ row and in an exit walk respectively.
   there. With the walk that names no handle, the started strand ends without
   ending its result's handle (`Fixtures/SpawnResultRelease.lean`).
 - `programReleasesOwners`: after a return's events every own-mode binding that
-  is live is of a primitive type or of a type with copy; after a self-tail call only scope exits
+  is live is of a primitive type or of a type with copy; after a self-tail
+  call only scope exits
   follow in its node, which goes on only to transfers
   (`tailCallsTransfer`); and a scope exit lists only declared bindings
   (`scopesNameDeclared`).
