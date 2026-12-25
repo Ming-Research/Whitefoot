@@ -122,6 +122,7 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := rowApply
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none

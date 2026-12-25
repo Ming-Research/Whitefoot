@@ -957,7 +957,7 @@ def FrameSources (σ : StateSetting) (st : State σ) (v : SValuation) (f : RelFr
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
         SelectedSource σ st v (if atEntry then f.entry else f.now) ver e.held ty
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- What part L8 asks of the one derivation (part L9): what it derives in a
 state holds in each frame the state describes in which the obligation's
 reads of roots reach what the frame holds (`frameReads`), each reference it
@@ -1612,6 +1612,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.apply r ws = some z → args.mapM (fun t => evalVal σ.toRelSetting f t) = some (ws.map Val.ofOwned) →
     evalVal σ.toRelSetting f res = some (Val.ofOwned z) →
     ∀ rel ∈ σ.rowFacts r args res, evalRel σ.toRelSetting f rel = some true
+  row_commutes : ∀ (r : String) (x y : Owned), σ.commutes r = true → σ.apply r [y, x] = σ.apply r [x, y]
   row_cmp : ∀ (r : String) (op : Cmp) (x y z : Owned) (a b : Term) (f : RelFrame σ.toRelSetting),
     σ.rowCmp r = some op → σ.apply r [x, y] = some z →
     evalVal σ.toRelSetting f a = some (Val.ofOwned x) → evalVal σ.toRelSetting f b = some (Val.ofOwned y) →

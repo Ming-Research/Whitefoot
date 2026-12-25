@@ -774,8 +774,11 @@ no content at the arrival the state covers, and a call through it added its
 callee's postcondition over the referent as a relation over the callee's
 parameter `p`, which the caller's state has no value of. The read of a
 version along no path is now the version's content, a reference included,
-and a clause one of whose reads has no value in the state adds no fact: the
-referent of a reference of two paths is no one value. -/
+and a clause one of whose reads has no value in the state adds no fact. The
+referent of a reference of two paths has a value under each path's condition
+[STATE-3], so the map gives it an observation that holds the content of the
+path taken (`State.hasAlternatives`), and the postcondition is a fact of that
+observation after either input of the join. -/
 
 namespace JoinedReferent
 
@@ -792,7 +795,36 @@ def vB : SValuation := witness aB [("entry x", u 5), ("entry y", u 9)]
 #guard covered before aB vB
 #guard before.has "vr" && (contentIn (evalAll stSetting vB before) "vr").isSome
 #guard (before.targetsOf before.nodes.length "vr").length == 2 && (before.singleTarget "vr").isNone
+#guard before.readsTarget "vr"
 #guard !(after.facts.any fun f => f.stated.names.contains "p")
+#guard after.facts.any (·.id == "call bump postcondition 0")
+
+/-- The join and the call with pairs that keep `Pair`'s order after `bump`. -/
+def ordered : St :=
+  let at' := (stateAtEntry stSetting (sig [("x", u64, false), ("y", u64, false)])).applyAll
+    [.lit "S" (pairV 1 8 0) T.pair, .declare "s" "s" "S" "s0", .lit "T" (pairV 1 8 0) T.pair,
+      .declare "t" "t" "T" "t0", .read "vx" "x" [], .lit "ten" (u 10) u64, .row "lt" "<" ["vx", "ten"] T.bool]
+  (join stSetting "J" at' [at'.applyAll S2.onActs, at'.applyAll S2.offActs]).applyAll [.read "vr" "r" []]
+def orderedAfter : St := callContinuation stSetting ordered bump
+
+/-- The arrival after the call from input `i` of the join, where the callee
+left `lo` in the referent's `lo`. -/
+def arrival (i : Nat) (lo : Int) : ArrivalAt stSetting :=
+  arrive [("x", o (if i == 0 then 5 else 12)), ("y", o 9),
+      ("s", .owned (pairV (if i == 0 then lo else 1) 8 0)), ("t", .owned (pairV (if i == 0 then 1 else lo) 8 0)),
+      ("r", .ref (pl (if i == 0 then "s" else "t")))] [("J", i)]
+
+/-- Its valuation: each pair the call leaves unknown is the referent. -/
+def valuation (i : Nat) (lo : Int) : SValuation :=
+  let a := arrival i lo
+  { witness a [("entry x", u (if i == 0 then 5 else 12)), ("entry y", u 9)] with
+    own := fun x => (orderedAfter.tyOf x).map fun ty => if stSetting.sameTy ty T.pair then .owned (pairV lo 8 0) else o 0 }
+
+#guard bump.formedIn ordered && orderedAfter.WellFormed
+#guard [0, 1].all fun i => covered orderedAfter (arrival i 7) (valuation i 7)
+-- The fact speaks of the path taken: a callee that leaves 4 breaks it on each.
+#guard [0, 1].all fun i => (problems orderedAfter (arrival i 4) (valuation i 4)) ==
+  ["the fact call bump postcondition 0 (a call) is not true"]
 
 end JoinedReferent
 
@@ -5910,11 +5942,6 @@ formed, and the conclusion failed. Each section asserts what the correction
 gives there. -/
 
 namespace ReturnReads
-
-/-- A referent read the map gives no value agrees with nothing. -/
-theorem unmapped_disagrees {σ : StateSetting} {m : ReadMap} {f g : RelFrame σ.toRelSetting} {u : ReadUse}
-    {atEntry : Bool} (hs : u.selection = some atEntry) (hm : u.mapped m = none) : ¬ u.Agrees σ m f g := by
-  simp [ReadUse.Agrees, hs, hm]
 
 /-- A clause with a read the map leaves without a value is not rewritten. -/
 theorem unread_unchecked {σ : StateSetting} {m : ReadMap} {s : Stated} {avoid : List String}
