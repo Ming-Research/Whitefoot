@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import runner
 
@@ -143,6 +144,33 @@ class ManifestValidationTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "orphan case sources"):
                 runner.validate_manifest([self.case()], [], directory, cases)
+
+    def test_duplicate_case_id_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            cases = self.make_repository(directory)
+            (cases / "sample.wf").write_text("")
+
+            with self.assertRaisesRegex(ValueError, "duplicate case ids: sample"):
+                runner.validate_manifest([self.case(), self.case()], [], directory, cases)
+
+    def test_missing_case_source_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            cases = self.make_repository(directory)
+
+            with self.assertRaisesRegex(ValueError, "missing case sources: sample.wf"):
+                runner.validate_manifest([self.case()], [], directory, cases)
+
+    def test_duplicate_annotation_rule_is_rejected(self):
+        annotation = {"rule": "PROG-2", "covered_by": "policy", "reason": "r"}
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            cases = self.make_repository(directory)
+            (cases / "sample.wf").write_text("")
+
+            with self.assertRaisesRegex(ValueError, "duplicate annotations: PROG-2"):
+                runner.validate_manifest([self.case()], [annotation, dict(annotation)], directory, cases)
 
     def test_module_form_case_directory_is_a_source(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -339,6 +367,40 @@ class ManifestValidationTests(unittest.TestCase):
             case["expect"] = {"kind": "reject", "rule": "PROG-2", "span": {"start": 0, "end": 1}}
             with self.assertRaisesRegex(ValueError, "single .wf source"):
                 runner.validate_manifest([case], [], directory, cases)
+
+
+class ManifestFileTests(unittest.TestCase):
+    """Each file holds its own kind of row: cases in the manifest, coverage annotations beside it."""
+
+    CASE = (
+        '{"id": "sample", "rules": ["PROG-2"], "expect": {"kind": "accept"}, '
+        '"status": "runnable", "doc": "d"}\n'
+    )
+    ANNOTATION = '{"rule": "PROG-2", "covered_by": "policy", "reason": "r"}\n'
+
+    def load_from(self, manifest_text, annotations_text):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            manifest = directory / "manifest.jsonl"
+            annotations = directory / "annotations.jsonl"
+            manifest.write_text(manifest_text)
+            annotations.write_text(annotations_text)
+            with mock.patch.object(runner, "MANIFEST", manifest), \
+                    mock.patch.object(runner, "ANNOTATIONS", annotations, create=True):
+                return runner.load_manifest()
+
+    def test_each_file_loads_its_own_rows(self):
+        cases, annotations = self.load_from(self.CASE, self.ANNOTATION)
+        self.assertEqual([case["id"] for case in cases], ["sample"])
+        self.assertEqual([annotation["rule"] for annotation in annotations], ["PROG-2"])
+
+    def test_annotation_row_in_the_manifest_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "manifest.jsonl line 2 has no id"):
+            self.load_from(self.CASE + self.ANNOTATION, "")
+
+    def test_case_row_in_the_annotations_file_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "annotations.jsonl line 1 has an id"):
+            self.load_from(self.CASE, self.CASE)
 
 
 class ArrangementTests(unittest.TestCase):

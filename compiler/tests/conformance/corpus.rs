@@ -282,10 +282,10 @@ fn cases_directory() -> PathBuf {
     corpus_directory().join("cases")
 }
 
-/// Reads every case line of the manifest, ignoring coverage annotations.
+/// Reads every case line of the manifest.
 ///
-/// Annotations carry `covered_by` instead of `id` and describe corpus
-/// coverage rather than a program, so they have no verdict to check.
+/// Coverage annotations live in `annotations.jsonl`, so each row read here is a
+/// case with a verdict to check.
 pub fn load() -> Vec<Case> {
     let path = corpus_directory().join("manifest.jsonl");
     let text = std::fs::read_to_string(&path)
