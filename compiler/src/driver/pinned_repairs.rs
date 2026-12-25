@@ -32,6 +32,7 @@ mod clause_requirements;
 mod collisions_and_killed_facts;
 mod common_syntax;
 mod content_moves;
+mod contract_places;
 mod derived_measures;
 mod draft_carried_limit;
 mod draft_certificates;

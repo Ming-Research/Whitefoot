@@ -1934,6 +1934,15 @@ pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> Str
     }
 }
 
+/// [FN-4] a supplied function's contract reads a place its formal does not
+/// name.
+pub(super) const UNNAMED_SUPPLIED_READ: &str = "state the clause that reads this place in the formal's contract, or remove it from the supplied function's contract";
+
+/// [EFF-5] a call reads, in a contract, a place below one reference parameter
+/// of the enclosing function that this function does not name, beside a write
+/// through another.
+pub(super) const UNPASSED_CONTRACT_READ: &str = "state the callee's clause that reads the unnamed place in the enclosing function's contract, so that each of its callers compares the two places";
+
 /// [EFF-5] a call writes or consumes a key set that selects the entries one
 /// of its reference arguments names [SHARE-2].
 pub(super) const KEY_SET_OVERLAP: &str = "pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference";
