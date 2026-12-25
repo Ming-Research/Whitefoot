@@ -33,24 +33,12 @@ theorem outside_lowers {s : StrandId} (faithful : ChoiceFaithful (P := P) c env 
     ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand s)).concerns) ∧
       ∃ m', stepAt c (env.below L) m (StepSource.under L n (.strand s)) = some m' ∧
         LevelRelated c env T L m' n' := by
-  have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
-  have reach := pair.outside.reaches
-  have live := ReadyArrivalsProof.running_of_stepAt step
-  obtain ⟨y, look, active, idle⟩ := stepping all reach step (fun h => by cases h)
+  obtain ⟨_, _, raw⟩ := stepBy_next (show stepBy c (env.below (L + 1)) n s = some n' from step)
+  obtain ⟨_, ⟨y, look, _⟩, _⟩ := stepStrand_next_shape raw
   obtain rfl : y.id = s := Lineage.foundId look
-  obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
-  have b : Between c env J T L m n n os := ⟨all, pair.outside, live, .refl n, reach, sites, holds⟩
-  have out : ∀ o ∈ os, o.Outside (.strand y.id) := fun o ho =>
-    ⟨fun eq => starts o (sites.sites o ho) eq.symm, fun z hz => SerialAbove.not_under b look free ho hz⟩
-  have stays : StepSource.under L n (.strand y.id) = .strand y.id := by simp [StepSource.under, free]
-  have kept := (serialTurnKept C P Q c env J T L m n (.strand y.id) faithful pair (fun z eq => by cases eq)
-    ⟨y, look, active, fun ids cells next mode pending =>
-      SerialLower.waiting_of_clear (idle ids cells next mode pending)⟩ early).2.1
-  rw [stays] at kept ⊢
-  obtain ⟨m', below, shared, sites', holds'⟩ := outsideStepLowers C P Q c env J T L m n n' os (.strand y.id)
-    faithful pair sites holds (fun h => by cases h) out early (fun launch => absurd launch kind) step
-  exact ⟨kept, m', below,
-    related_of ⟨faithful, serial_tail (src := .strand y.id) pair.outside early step⟩ shared sites' holds'⟩
+  exact source_lowers faithful pair early kind (fun h => by cases h)
+    (fun os b => ⟨fun o ho => ⟨fun eq => starts o (b.sites.sites o ho) eq.symm,
+      fun z hz => SerialAbove.not_under b look free ho hz⟩, free⟩) step
 
 /-! ## The running member -/
 
