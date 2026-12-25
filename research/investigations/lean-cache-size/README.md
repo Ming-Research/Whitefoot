@@ -1,0 +1,74 @@
+# Which kept Lean builds are worth their room? (2026-12-25, item 2053)
+
+Exploratory; no criterion was written before the readings. The GitHub cache
+limit stays 30 GB and the budget 5 USD a month, about 1,700 GB-hours of cache a
+day. GitHub bills each hour's peak above 10 GB and evicts every hour, so saves
+made within an hour count on top of the limit.
+
+## What was saved and used
+
+[`collect.py`](collect.py) read the logs of the 169 Lean checks of 05:01 to
+09:16 UTC ([table](runs-2026-12-25.tsv)). It ran in a temporary workflow
+([run 51762482996](https://github.com/Ming-Research/Whitefoot/actions/runs/51762482996)).
+
+| Kept entry | Saved | Restored later | Restores |
+| --- | ---: | ---: | ---: |
+| `proof.yml`, passed | 4 | 4 | 103 |
+| `fast.yml`, passed | 52 | 7 | 8 |
+| `fast.yml`, failed | 40 | 15 | 25 |
+
+The window is four hours long, so it says nothing about a work that returns
+after longer.
+
+## Rules replayed
+
+[`simulate.py`](simulate.py) replays the checks with hourly LRU eviction. The
+cost is modules rebuilt, on main's import graph, with every module weighing the
+same. As a check of the replay, the logs' own counts sum to 97,658 modules and
+86 wide checks, and the present rule replays as 98,690 and 87.
+
+| Rule | Saves | Modules rebuilt | Entries left, no eviction | Works keeping their newest, 25 entries |
+| --- | ---: | ---: | ---: | ---: |
+| as now | 96 | 98,690 | +96 | 14 of 28 |
+| delete the same work's older fast builds | 96 | 98,690 | +38 | 21 of 28 |
+| delete every older fast build in the history not on main | 96 | 98,690 | +26 | 15 of 28 |
+| do not save passed fast builds | 44 | 101,304 | +44 | 13 of 16 |
+| no passed fast builds, and delete the same work's | 44 | 101,304 | +19 | 16 of 16 |
+| skip a passed build within 50 modules of one | 94 | 98,690 | +94 | 14 of 28 |
+| keep no failed build, and delete the same work's | 56 | 116,018 | +28 | 21 of 23 |
+
+A commit's work is its `Work:` trailer. "The same work's" means a fast entry
+whose `proof/` tree belongs, in the checked commit's history off main, only to
+commits of that work. The third rule deletes other works' newest builds, where a
+work merged another or a trial commit merged some: without eviction only 16 of
+28 works keep their newest build under it, against 28 of 28 under the second.
+Under the second rule the most entries added in one hour is 16, against 28 as
+now.
+
+## The bill and this model
+
+Above the 20 GB of the limit that are billed every hour (480 GB-hours a day),
+the model expects the GB saved in the hour. The bill read more: 1,548 GB-hours
+on 2026-12-24, about 1.5 times the model's part above the floor, and 990 by
+about 09:00 on 12-25, about 2.9 times, taking the reading to cover 00:00 to
+09:00 UTC. The difference is not explained.
+
+## What an entry holds
+
+The `proof-lake-v2` entry of tree `3a279d4c1685`, restored on a hosted runner
+([run 51762482996](https://github.com/Ming-Research/Whitefoot/actions/runs/51762482996)),
+compresses with zstd to 1,046 MB.
+
+| Part | Bytes | zstd |
+| --- | ---: | ---: |
+| `.olean` | 2,403 M | 740 M |
+| `build/bin`, five executables | 684 M | 161 M |
+| module `.so` | 281 M | 59 M |
+| `.c.o` objects | 228 M | 34 M |
+| `.c` | 286 M | 28 M |
+| `.ilean` | 111 M | 17 M |
+
+Without `bin` it is 885 MB, and `lake build` relinks the five executables: 6 s
+against 4 s for an unchanged tree. Without the module `.so` files it is 987 MB
+and the build takes 32 s. Compressing the `.olean` files first at zstd level 9
+saves 47 MB for 38 s of compression, and at level 19 saves 151 MB for 671 s.

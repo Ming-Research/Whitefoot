@@ -1,3 +1,4 @@
+import Whitefoot.OwnLiterals
 import Whitefoot.WalkRealizes
 import Fixtures.SecondCase
 
@@ -29,8 +30,22 @@ def captures (m : M) (f : F) : Vals :=
 
 def valuation (m : M) (f : F) : Valuation := valOf (captures m f) f.act
 
-def ins (fn : Nat) (b : Body String) :=
-  (analyzeBody secondCaseCells (secondCasePr fn) b).pass.ins
+/-- The analysis's states on entry to the nodes of each function, as a
+literal, so that the walk analyzes no body at a machine. -/
+def insList : List (List (Option (AState String))) :=
+  lit% secondCaseProg.zipIdx.map fun e => (analyzeBody secondCaseCells (secondCasePr e.2) e.1).pass.ins
+
+def ins (fn : Nat) (_ : Body String) : List (Option (AState String)) := (insList[fn]?).getD []
+
+theorem insList_eq : insList =
+    secondCaseProg.zipIdx.map fun e => (analyzeBody secondCaseCells (secondCasePr e.2) e.1).pass.ins := by
+  decide +kernel
+
+theorem ins_eq (fn : Nat) (b : Body String) (h : secondCaseProg[fn]? = some b) :
+    ins fn b = (analyzeBody secondCaseCells (secondCasePr fn) b).pass.ins := by
+  unfold ins
+  rw [insList_eq, List.getElem?_map, List.getElem?_zipIdx, h]
+  simp
 
 def rowResult (m : M) (s : Strand Pt) (f : F) :=
   execRow s.reach (Code.rowAt secondCaseLowered f.point f.act) m.store []

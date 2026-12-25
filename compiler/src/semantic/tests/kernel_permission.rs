@@ -35,6 +35,7 @@ use crate::semantic::kernel::state::recording::Recording as States;
 use super::with_semantics;
 
 mod alone;
+mod compared_reads;
 mod endless;
 mod enumerated;
 mod key_sets;
@@ -89,10 +90,13 @@ fn function<'r>(functions: &'r [FunctionRecord], name: &str) -> (&'r FunctionRec
     (record, permissions)
 }
 
-/// The report of `name`, its nodes spelled as written.
+/// The report of `name`, its nodes spelled as written, and what judging it
+/// took.
 fn report(functions: &[FunctionRecord], name: &str) -> String {
     let (record, permissions) = function(functions, name);
-    lines(permissions, |node| record.spell(node)).join("\n")
+    let mut report = lines(permissions, |node| record.spell(node));
+    report.push(record.counts.to_string());
+    report.join("\n")
 }
 
 /// The one counted loop of `name`.

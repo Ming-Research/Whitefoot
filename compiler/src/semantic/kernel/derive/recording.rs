@@ -59,7 +59,7 @@ fn summarize(
         if state.arm_sources(block).len() >= 2 {
             summary.joins += 1;
         }
-        let facts = state.facts(entry)?;
+        let facts = state.facts_at(entry)?;
         summary.bounds += facts
             .iter()
             .filter(|fact| {
