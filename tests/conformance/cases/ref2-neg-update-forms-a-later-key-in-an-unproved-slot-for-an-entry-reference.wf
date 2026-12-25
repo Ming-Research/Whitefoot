@@ -4,7 +4,7 @@ fn keep(old: Box<Array<u8, 2>>, seen: &Option<u8>) -> result: Box<Array<u8, 2>> 
   return move old;
 }
 
-fn turn(m: &ConcurrentHashMap<u8>, i: u64, j: u64) -> result: unit reads(m) contract {
+fn turn(m: &ConcurrentHashMap<u8>, i: u64, j: u64) -> result: unit pure contract {
   requires i < 2_u64;
   requires j < 2_u64;
 } {
