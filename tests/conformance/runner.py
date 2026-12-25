@@ -5,7 +5,8 @@ Each case is a canonical `.wf` source (tests/conformance/cases/<id>.wf), or a
 module-form case directory (tests/conformance/cases/<id>/) holding a
 `modules.wfg` graph and one directory per module [MOD-1, MOD-2], plus a
 manifest entry (tests/conformance/manifest.jsonl) declaring the rule id(s) it
-exercises and the expected verdict. Cases are driven through a named toolchain
+exercises and the expected verdict; a rule no source verdict covers is a
+coverage annotation in tests/conformance/annotations.jsonl instead. Cases are driven through a named toolchain
 adapter. The active adapter is native, not Python: `compiler/tests/corpus.rs`
 checks `accept` and `reject` through the ordinary compiler's complete source
 front end, compiles `run` and `unsupported` through the complete target path,
@@ -99,6 +100,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 CASES = HERE / "cases"
 MANIFEST = HERE / "manifest.jsonl"
+ANNOTATIONS = HERE / "annotations.jsonl"
 # The active specification is these two files in order, the core and then its
 # appendix; its bytes, and so its identity, are their concatenation.
 ACTIVE_SPEC = (Path("spec/kernel-spec.md"), Path("spec/kernel-appendix.md"))
@@ -138,15 +140,29 @@ def matches(v, expect):
 
 
 def load_manifest():
-    """Split manifest lines into cases (have "id") and coverage annotations (have "covered_by")."""
-    cases, annots = [], []
-    for ln in MANIFEST.read_text().splitlines():
+    """Read the cases from manifest.jsonl and the coverage annotations from annotations.jsonl.
+
+    Each file holds one kind of row only, and the reader rejects the other kind:
+    a git merge moves a row between the two files without any conflict, so this
+    placement check is what makes such a move fail.
+    """
+    return _read_rows(MANIFEST, want_id=True), _read_rows(ANNOTATIONS, want_id=False)
+
+
+def _read_rows(path, want_id):
+    rows = []
+    for number, ln in enumerate(path.read_text().splitlines(), 1):
         ln = ln.strip()
         if not ln or ln.startswith("#"):
             continue
-        o = json.loads(ln)
-        (cases if "id" in o else annots).append(o)
-    return cases, annots
+        row = json.loads(ln)
+        if ("id" in row) != want_id:
+            if want_id:
+                raise ValueError(f"{path.name} line {number} has no id: "
+                                 "coverage annotations belong in annotations.jsonl")
+            raise ValueError(f"{path.name} line {number} has an id: cases belong in manifest.jsonl")
+        rows.append(row)
+    return rows
 
 
 def run_cases(cases):
@@ -592,8 +608,8 @@ def verdict_diff(revision):
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "all"
     verbose = "-v" in sys.argv
-    cases, annots = load_manifest()
     try:
+        cases, annots = load_manifest()
         validate_manifest(cases, annots)
     except ValueError as error:
         print(error, file=sys.stderr)
