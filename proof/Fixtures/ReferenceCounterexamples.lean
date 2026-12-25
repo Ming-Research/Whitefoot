@@ -35,7 +35,7 @@ def forming (σ : StateSetting) (ty : T → σ.Ty) : List (Act σ) :=
 def replacing (σ : StateSetting) : Act σ := .write "xs" [] (.value "short") "xs1"
 
 /-- What the check of the acts' run says at its end: the state covers the
-arrival; the reference's version reads a target; its binding counts as valid;
+arrival; the reference reads a target; its binding counts as valid;
 and the number of selected targets, with whether each resolves to the place the
 binding holds. -/
 structure Read where
@@ -47,9 +47,9 @@ structure Read where
 
 def readAt {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ty : σ.Ty) : Read :=
   { covered := (checkCovers σ st a v fun _ => "").problems.isEmpty
-    target := st.readsTarget "r0"
-    valid := referenceValid st a v "r0"
-    selected := ((st.targetsOf st.nodes.length "r0").filter (RefTarget.selected v (evalAll σ v st))).map fun t =>
+    target := st.readsTarget "ref"
+    valid := referenceValid st a v "ref"
+    selected := ((st.targetsOf st.nodes.length "ref").filter (RefTarget.selected v (evalAll σ v st))).map fun t =>
       targetAt σ st v a.store t (.ref (slot 1)) ty }
 
 def start (σ : StateSetting) (history : σ.History) : ArrivalAt σ :=
