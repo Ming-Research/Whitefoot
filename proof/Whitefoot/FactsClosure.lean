@@ -34,9 +34,10 @@ covered by `checkCovers` under the key's records and witness
 (`readyCheck`); and each step of a strand under the environment that names
 no termination ended the execution or visibly changed the strand's record
 (`stepVisible`), arrived over one edge of the code each where it arrived, and
-reaches a key of the set. `factsClosure` gathers the set from the start's key
-by those steps. Only the checks on the set bear on the proof; the gathering
-and its fuel bound nothing.
+reaches a key of the set. `keyTree` searches from the start's key by those
+steps, within its fuel, and `keysAlong` lists the keys of a tree; a check
+split in parts (`closedFactsPart`) reads them from a literal tree. Only the
+checks on the list bear on the proof; how its tree was found does not.
 
 The proof follows an execution under every environment with every order
 open (`closedFacts_members`): each machine that has not ended is the machine
@@ -416,34 +417,6 @@ def closedFacts (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt 
     (S : List FactsKey) : Bool :=
   S.all (keyChecks F c env node fix same S) && FactsKey.memIn same S (startKey F (Machine.start c))
 
-/-- Gathering finishes with the keys met, or runs out of fuel. -/
-inductive FactsGathered where
-  | closed (S : List FactsKey)
-  | outOfFuel
-
-/-- Add each key of `ks` to those met, `sf.1`, and to those to step from,
-`sf.2`, unless one alike was met. -/
-def addKeys (same : Machine SourcePt → Machine SourcePt → Bool) (sf : List FactsKey × List FactsKey)
-    (ks : List FactsKey) : List FactsKey × List FactsKey :=
-  ks.foldl (fun sf k => if FactsKey.memIn same sf.1 k then sf else (sf.1 ++ [k], sf.2 ++ [k])) sf
-
-/-- Take at most `fuel` keys in order from `frontier`, queueing the new keys
-their strands' steps reach. -/
-def gatherKeys (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
-    (same : Machine SourcePt → Machine SourcePt → Bool) : Nat → List FactsKey → List FactsKey → FactsGathered
-  | _, seen, [] => .closed seen
-  | 0, _, _ :: _ => .outOfFuel
-  | n + 1, seen, e :: frontier =>
-    let sf := addKeys same (seen, frontier)
-      ((strandSteps c env (fix e.m)).map fun sx => edgeKey F e (fix e.m) sx.2)
-    gatherKeys F c env fix same n sf.1 sf.2
-
-/-- The keys the strands' steps reach from the start of `c`, within
-`fuel`. -/
-def factsClosure (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
-    (same : Machine SourcePt → Machine SourcePt → Bool) (fuel : Nat) : FactsGathered :=
-  gatherKeys F c env fix same fuel [startKey F (Machine.start c)] [startKey F (Machine.start c)]
-
 /-! ## The keys listed as a tree
 
 A check split in parts reads its keys from a tree, so that no part gathers
@@ -482,8 +455,8 @@ def keyTreeFrom (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt �
         if FactsKey.memIn same st.1 k then st else (st.1 ++ [k], st.2 ++ [(i, sx.2)])) (S, tree)
       keyTreeFrom F c env fix same n (i + 1) next.1 next.2
 
-/-- The tree of the keys the strands' steps reach from the start of `c`, in the
-order `factsClosure` meets them. -/
+/-- The tree of the keys the strands' steps reach from the start of `c`, met
+breadth first, stepping from at most `fuel` of them. -/
 def keyTree (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
     (same : Machine SourcePt → Machine SourcePt → Bool) (fuel : Nat) : List (Nat × Nat) :=
   keyTreeFrom F c env fix same fuel 0 [startKey F (Machine.start c)] []

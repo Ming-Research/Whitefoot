@@ -3716,8 +3716,9 @@ are parameters. Machines that compare alike must normalize to the same
 machine, normalization must commute with replacing the trace, and it must
 leave reachable machines unchanged. Under those premises and the check
 that steps are independent of the environment, `FactsClosureCovered`
-proves `CoveredRuns` for every environment with every order open. Running
-out of fuel makes `factsCloses` false and supplies no proof of coverage.
+proves `CoveredRuns` for every environment with every order open. A list of
+keys that lacks one a step reaches, as where the search for its tree runs
+out of fuel, makes `closedFacts` false and supplies no proof of coverage.
 The first case and its guarded division variant instantiate the theorem
 with `Machine.fixUp` and `Machine.sameKeyB`. The first case obtains
 coverage of every arrival from `covered_arrivals`. The variant uses the
