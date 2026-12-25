@@ -584,8 +584,8 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
   unfold schemaTr at h
   split at h
   · next c hs =>
+      obtain ⟨cond, hcond, h⟩ := bind_ok h
       obtain ⟨route, hroute, h⟩ := bind_ok h
-      obtain ⟨given, hgiven, h⟩ := bind_ok h
       obtain ⟨s', hcl, h⟩ := bind_ok h
       split at h
       · next hord =>
@@ -599,13 +599,12 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         obtain ⟨concls, hconcl, hcl⟩ := bind_ok hcl
         cases pure_ok hcl
         have hvars := binders_atoms hb
-        intro xs _ hrange hguards cl hcl hcs
-        have hJ := below_tuple (s := { vars, guards := given ++ route.toList ++ gs.map (·.lit), concls, reads := ls })
+        intro hgiven xs _ hrange hguards cl hcl hcs
+        have hJ := below_tuple (s := { vars, guards := route.toList ++ gs.map (·.lit), concls, reads := ls, cond })
           (xs := xs) hI hvars hbase
-        have hv : v.holds fact.cond = true := B.given_true hJ hgiven fun p hp =>
-          hguards p (List.mem_append_left _ (List.mem_append_left _ hp))
+        have hv : v.holds fact.cond = true := (B.cond_iff hI hcond).1 hgiven
         have ht := hf hv (B.selected hJ hv hroute fun p hp =>
-          hguards p (List.mem_append_left _ (List.mem_append_right _ hp)))
+          hguards p (List.mem_append_left _ hp))
         rw [hs] at ht
         obtain ⟨g', U', hconc⟩ := B.fact_binders c.binders 0 _ C' vars (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb
           { hJ with
@@ -705,7 +704,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       have hcl' : cl = (Der.bandAll (ds1 ++ [x.lit]), x.facts) := (pure_ok hc1).symm
       subst hcl'
       have D := relTr_den B.laws R r x hx
-      have h1 := hs xs hlen hr (fun l hl => by
+      have h1 := hs (fun _ hd => by cases hd) xs hlen hr (fun l hl => by
         have hl' : l ∈ gs.map (·.lit) := hl
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl'
         obtain ⟨g0, hg0, hy'⟩ := tr_mapM_mem hgs' hy

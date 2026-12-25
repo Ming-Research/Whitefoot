@@ -1706,49 +1706,27 @@ static void release_phase_end(void) {
         wf__shared_free(release_y);
 }
 
-/* Statements that wait for a later object keep what they hold. Thread H
- * holds X. P parks for X holding nothing; then each of CLAIMANTS contexts
- * takes an object of its own, asks for X and parks. While they are parked
- * their objects stay held. H unlocks X and asks for it again at once: X is
- * granted to the claimants in the order they asked, before H and before P,
- * which every unlock wakes first: it finds claims waiting and parks again,
- * until its vain wakes hand it the object after the last claim. */
+/* Statements that wait for a later object keep what they hold. R holds X
+ * and passes its driver. P parks for X holding nothing; then each of
+ * CLAIMANTS contexts takes an object of its own, asks for X and parks. While
+ * they are parked their objects stay held. R unlocks X and asks for it again
+ * at once: X is granted to the claimants in the order they asked, before R
+ * and before P, which every unlock wakes first: it finds claims waiting and
+ * parks again, until its vain wakes hand it the object after the last claim.
+ * X's holder is a context, as in every program: were it a thread the runtime
+ * does not know, the runtime could find every context parked behind it and
+ * report a deadlock. */
 enum { CLAIMANTS = VAIN_WAKES };
 static void *claims_x, *claims_held[CLAIMANTS];
-static pthread_t claims_holder;
-static _Atomic unsigned claims_parked, claims_ended, claims_h_holds, claims_h_done, claims_p_parked;
-static unsigned claims_ids, claims_p_done;
-
-static void *claims_h_thread(void *arg) {
-    (void)arg;
-    unsigned spins = 0u;
-    thread_take(claims_x);
-    atomic_store(&claims_h_holds, 1u);
-    while (atomic_load(&claims_parked) != CLAIMANTS) {
-        pass_bound("a statement did not park for a later object (parked, expected)", atomic_load(&claims_parked),
-                   CLAIMANTS);
-        relax(&spins);
-    }
-    for (unsigned i = 0; i < CLAIMANTS; i++)
-        if (wf__shared_try_take(claims_held[i], 1u))
-            fail("a parked statement gave up an object it held (claimant)", i, 0);
-    wf__shared_unlock_unwritten(claims_x, 1u);
-    thread_take(claims_x);
-    if (atomic_load(&claims_ended) != CLAIMANTS)
-        fail("a newcomer overtook a waiting claim (claims ended, expected)", atomic_load(&claims_ended), CLAIMANTS);
-    wf__shared_unlock_unwritten(claims_x, 1u);
-    atomic_store(&claims_h_done, 1u);
-    return NULL;
-}
+static unsigned claims_ids, claims_parked, claims_ended, claims_p_parked, claims_p_done, claims_r_done;
 
 static void claims_p_step(test_frame *f) {
     if (wf__shared_acquire(claims_x, 1u, f)) {
-        atomic_store(&claims_p_parked, 1u);
+        claims_p_parked = 1u;
         return;
     }
-    if (atomic_load(&claims_ended) != CLAIMANTS)
-        fail("a woken statement overtook a waiting claim (claims ended, expected)", atomic_load(&claims_ended),
-             CLAIMANTS);
+    if (claims_ended != CLAIMANTS)
+        fail("a woken statement overtook a waiting claim (claims ended, expected)", claims_ended, CLAIMANTS);
     claims_p_done = 1u;
     wf__shared_unlock_unwritten(claims_x, 1u);
     f->done = 1;
@@ -1762,12 +1740,12 @@ static void claims_c_step(test_frame *f) {
             fail("an uncontended object suspended its statement (claimant)", f->statements, 0);
         if (!wf__shared_take(claims_x, 1u, f))
             fail("a statement took an object another held (claimant)", f->statements, 0);
-        atomic_fetch_add(&claims_parked, 1u);
+        claims_parked += 1u;
         return;
     }
     if (wf__shared_take(claims_x, 1u, f))
         fail("a granted statement waited for the object again (claimant)", f->statements, 0);
-    unsigned ended = atomic_fetch_add(&claims_ended, 1u);
+    unsigned ended = claims_ended++;
     if (ended != f->statements)
         fail("claims were granted out of the order they were made in (claimant, turn)", f->statements, ended);
     wf__shared_unlock_unwritten(claims_x, 1u);
@@ -1775,18 +1753,38 @@ static void claims_c_step(test_frame *f) {
     f->done = 1;
 }
 
-/* Launches P and then the claimants, each once the one before has parked. */
+/* Launches P and then the claimants, each of which parks before the next
+ * runs; begun is 1 while R holds X and 2 while it asks for it again. */
 static void claims_r_step(test_frame *f) {
     unsigned spins = 0u;
     if (f->begun == 0) {
-        while (!atomic_load(&claims_h_holds)) {
-            pass_bound("H never held X (holds)", 0, 0);
-            relax(&spins);
-        }
+        if (wf__shared_acquire(claims_x, 1u, f))
+            fail("an uncontended object suspended its statement (claims)", 0, 0);
         launch(f, claims_p_step);
         for (unsigned i = 0; i < CLAIMANTS; i++)
             launch(f, claims_c_step);
         f->begun = 1;
+    }
+    while (!claims_r_done) {
+        if (f->begun == 1 && claims_parked == CLAIMANTS) {
+            for (unsigned i = 0; i < CLAIMANTS; i++)
+                if (wf__shared_try_take(claims_held[i], 1u))
+                    fail("a parked statement gave up an object it held (claimant)", i, 0);
+            wf__shared_unlock_unwritten(claims_x, 1u);
+            f->begun = 2;
+        }
+        if (f->begun == 2 && wf__shared_try_take(claims_x, 1u)) {
+            if (claims_ended != CLAIMANTS)
+                fail("a newcomer overtook a waiting claim (claims ended, expected)", claims_ended, CLAIMANTS);
+            wf__shared_unlock_unwritten(claims_x, 1u);
+            claims_r_done = 1u;
+            break;
+        }
+        pass_bound("the claimants did not all park, or their claims did not all end (parked, ended)", claims_parked,
+                   claims_ended);
+        relax(&spins);
+        if (pass_driver(f))
+            return;
     }
     if (wf__context_join_wait(f->group, f, "waits to join a native test context"))
         return;
@@ -1798,25 +1796,16 @@ static void claims_phase_begin(test_frame *root) {
     atomic_store(&guard_now, 1u);
     /* The unlock wakes P, once and in vain. */
     atomic_store(&woken, 0);
-    claims_ids = claims_p_done = 0u;
-    atomic_store(&claims_parked, 0u);
-    atomic_store(&claims_ended, 0u);
-    atomic_store(&claims_h_holds, 0u);
-    atomic_store(&claims_h_done, 0u);
-    atomic_store(&claims_p_parked, 0u);
+    claims_ids = claims_parked = claims_ended = claims_p_parked = claims_p_done = claims_r_done = 0u;
     claims_x = wf__shared_new(sizeof(uint64_t));
     for (unsigned i = 0; i < CLAIMANTS; i++)
         claims_held[i] = wf__shared_new(sizeof(uint64_t));
-    pthread_create(&claims_holder, NULL, claims_h_thread, NULL);
     launch(root, claims_r_step);
 }
 
 static void claims_phase_end(void) {
-    pthread_join(claims_holder, NULL);
-    if (!claims_p_done || !atomic_load(&claims_p_parked) || !atomic_load(&claims_h_done)
-        || atomic_load(&claims_ended) != CLAIMANTS)
-        fail("the claims case did not finish as expected (P done, claims ended)", claims_p_done,
-             atomic_load(&claims_ended));
+    if (!claims_p_done || !claims_p_parked || !claims_r_done || claims_ended != CLAIMANTS)
+        fail("the claims case did not finish as expected (P done, claims ended)", claims_p_done, claims_ended);
     if (wf__shared_release(claims_x))
         wf__shared_free(claims_x);
     for (unsigned i = 0; i < CLAIMANTS; i++)

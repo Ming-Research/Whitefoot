@@ -129,9 +129,10 @@ end ArmFact
 
 `let t = if m < 10 { array_filled(2) } else { array_filled(3) };`: whichever
 arm ran, each element is at most 3, and DER-1 does not derive it. Each arm's
-range fact holds under that arm's input, so an instance of it is asserted only
-once the literals say which input was taken, and DER-1 step 4 tries the
-inputs of a join against the literals alone, "probed and never split". The
+range fact holds under that arm's input, so an instance of it takes part only
+once the literals entail which input was taken, and DER-1 step 4 probes a
+join's choice against the literals alone: it is no item, so no trial assumes
+one of its inputs. The
 join records no bound in its place, since STATE-4 bounds the bindings, the
 measures and the parts of a joined value and an element is none of them. -/
 

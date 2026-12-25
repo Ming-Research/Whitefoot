@@ -1811,7 +1811,7 @@ theorem select_case {M : List (String × Option Held)} {x : String} (h : E.selec
         · exact absurd (by simp only [Env.selectCases, hn, hc, Bool.not_false, ↓reduceIte]) h
       | _ => exact absurd (by simp only [Env.selectCases, hn]) h
 
-theorem joinTr_id {fs ls : List (List Lit × Lit)} {a : Nat} {k : Key} {jn : Der.Join}
+theorem joinTr_id {fs : List (List Lit × List Der.Atom)} {ls : List (List Lit × Lit)} {a : Nat} {k : Key} {jn : Der.Join}
     (h : joinTr E fs ls a k = .ok (some jn)) : jn.id = jn.sel := by
   cases k with
   | join j =>
@@ -1844,8 +1844,8 @@ theorem Base.leftOut_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelS
 
 /-- Each join took one of its cases. -/
 theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting}
-    {J : Interp} (hJ : Below E f v (evalAll σ v E.st) J) {fs ls : List (List Lit × Lit)}
-    (hls : ∀ g ∈ ls, (∀ c ∈ g.1, Lit.holds J c) → Lit.holds J g.2) {a : Nat} {k : Key}
+    {J : Interp} (hJ : Below E f v (evalAll σ v E.st) J) {fs : List (List Lit × List Der.Atom)}
+    {ls : List (List Lit × Lit)} (hls : ∀ g ∈ ls, (∀ c ∈ g.1, Lit.holds J c) → Lit.holds J g.2) {a : Nat} {k : Key}
     (hk : E.keys[a]? = some k) {jn : Der.Join} (h : joinTr E fs ls a k = .ok (some jn)) : jn.holds J := by
   cases k with
   | join j =>

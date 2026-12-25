@@ -418,8 +418,8 @@ def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State 
         else []
       | _ => []
 
--- spec STATE-4 60b0e5250d981fd1
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 6139c70a70b99e3d
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- The candidate forms, each once: a form that is a state form and also a
 transition, interval or arm form is a state form, and a state form that
 several facts and carried forms give has the least constant they state and
@@ -446,13 +446,13 @@ def rangeRels (σ : StateSetting) (st : State σ) (names : List String) : List R
         | _ => none
     | none => []
 
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 6139c70a70b99e3d
 /-- An input's supremum of a form: the least integer `c` for which the theory
 step finds `F >= c + 1` contradictory with the input's facts connected to
 `F`, the carried forms the form comes from among them, and the ranges of the
 types of the connected values, with the input's values in place of the
 joined values, each as a fact reads it (`State.termOf`, a literal as the
-constant it is), with no case split and no definition of a joined value
+constant it is), with no case tried and no definition of a joined value
 opened. A join's bound is connected where it names a connected value, and
 connects no value further. -/
 def inputSup (σ : StateSetting) (st : State σ) (i : Nat) (bs : List Bounded) (f : Form) : Option Int :=
@@ -479,8 +479,8 @@ def rangeTop (σ : StateSetting) (st : State σ) (F : Lin) : Option Int :=
       | .name x => ((st.tyOf x).bind σ.range).map fun (lo, hi) => top + c * (if c > 0 then hi else lo)
       | _ => none) (some F.k)
 
--- spec STATE-4 60b0e5250d981fd1
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 6139c70a70b99e3d
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- The bound a join records of a form at `c`: `c`, where it is below the
 greatest value the ranges of the types of the form's values give the
 form. -/
@@ -489,7 +489,7 @@ def recordedBound (σ : StateSetting) (st : State σ) (F : Lin) (c : Int) : Opti
   | some top => if c < top then some c else none
   | none => some c
 
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- A state form's margin: the sum, over the bounded places it names, of the
 bound the join records of `v - x0` where the place's coefficient is 1 and of
 `x0 - v` where it is -1, which `recorded` gives; none where one of those is
@@ -507,8 +507,8 @@ def margin (bs : List Bounded) (recorded : Lin → Option Int) (f : Form) : Opti
         acc.bind fun m => (recorded moved).map (m + ·)) (some 0)
 
 -- spec STATE-4 5260c867e79e3c33
--- spec STATE-4 60b0e5250d981fd1
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 6139c70a70b99e3d
+-- spec STATE-4 ec5f0bdf18f4547e
 -- spec STATE-2 2217806ccd090fbe
 /-- The bounds a join records, as facts with no condition, and the forms it
 carries. A transition, interval or arm form is bounded: where every
@@ -588,7 +588,7 @@ def declaredOrder {σ : StateSetting} (st : State σ) (rs : List (String × Stri
 def joinedVer (j r : String) : String := j ++ " " ++ r
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- What a join takes from its inputs, before it makes anything: the nodes
 of all of them, the roots and names they share, each root at the first
 input's version, the facts and joins every input holds as they are and each
@@ -713,7 +713,7 @@ def joinPlaces {σ : StateSetting} (j : String) (fork : State σ) (remaining : L
 
 -- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-4 5260c867e79e3c33
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- The state at a join `j` before it bounds the parts of its joined values
 (`join`), from the state where its inputs fork and each input's
 state at its end. The inputs that remain (`joinRemaining`) give what they
@@ -975,7 +975,7 @@ of the holder may hold the variant. -/
 def partInput {σ : StateSetting} (st : State σ) (ends : List (String × String)) (f : PartForm) : Bool :=
   f.route.all fun (v, variant) => (ends.find? (·.2 == v)).all fun (e, _) => st.mayHold e variant
 
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 6139c70a70b99e3d
 -- spec STATE-4 b7bbd941d7e6f331
 /-- An input's supremum of a form over parts, as `inputSup` gives one, among
 its facts those it states of its value of the holder where that value holds
@@ -1005,7 +1005,7 @@ def partTop (σ : StateSetting) (st : State σ) (F : Lin) : Option Int :=
     acc.bind fun top => ((typeOf σ.toRelSetting st.tyOf p.1).bind σ.range).map fun (lo, hi) =>
       top + p.2 * (if p.2 > 0 then hi else lo)) (some F.k)
 
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 6139c70a70b99e3d
 /-- The bound a join records of a form over parts: the greatest of the
 suprema of the inputs it is bounded over, where each of them has one and it
 is below what the ranges of the types give the form. -/
@@ -1061,7 +1061,7 @@ def placedBounds {σ : StateSetting} (ver : JoinedVer σ) (placed : List (PartKe
   (t.partOf.bind fun v => placed.find? (·.2 == v)).any fun k =>
     σ.boundsPart ver.2.2 (k.1.1 ++ t.partPath.1) (k.1.2.orElse fun _ => t.partPath.2)
 
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 6139c70a70b99e3d
 /-- The bounds of the parts of a joined version. An integer binding is no part
 of a value, and has its forms in `joinForms` alone. -/
 def verBounds (σ : StateSetting) (fork : State σ) (remaining : List (Nat × State σ)) (ver : JoinedVer σ)
@@ -1077,7 +1077,7 @@ def addPart {σ : StateSetting} (ver : String) (st : State σ) (b : (PartForm ×
   st.addRead s!"{ver} parts {b.2}" [] (.rel (.cmp .le b.1.1.F.toTerm (.lit 128 true b.1.2))) .join b.1.1.route
 
 -- spec STATE-4 5260c867e79e3c33
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 6139c70a70b99e3d
 /-- The state with the bounds of the parts of one joined version, a payload's
 under the variant that has it. Where there are none the parts are not
 read. -/

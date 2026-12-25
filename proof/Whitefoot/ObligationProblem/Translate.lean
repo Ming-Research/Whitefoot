@@ -879,32 +879,26 @@ def readsOrdered (s : Schema) : Bool :=
   s.reads.zipIdx.all fun (r, i) => (Der.pathAtoms r.path).all fun a =>
     decide (a < localBase) || s.vars.any (·.atom == a) || (s.reads.take i).any (·.atom == a)
 
-/-- That a fact's condition over the branches taken holds, by its atom: a range
-fact has guards and no condition of its own [STATE-1]. -/
+/-- That a condition over the branches taken holds, by its atom. -/
 def givenTr (E : Env σ) (c : Cond) : Tr σ (List Lit) :=
   if c.isEmpty then .ok [] else (E.key (.cond c)).map fun a => [isOne a]
 
-/-- A range fact, guarded by its condition. -/
+/-- A range fact under its condition: its instances take part once the literals
+entail the selector equalities [DER-1]. -/
 def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
   match f.stated with
   | .range c =>
     do
+      let cond ← condTr E f.cond
       let route ← routeTr E f.cond f.route
-      let given ← givenTr E f.cond
-      let s ← clauseTr E f.cond false false (given ++ route.toList) c 64 []
-      if readsOrdered s then return s else .error .none
+      let s ← clauseTr E f.cond false false route.toList c 64 []
+      if readsOrdered s then return { s with cond } else .error .none
   | .rel _ => .error .none
 
 /-- Under a condition's selector equalities its atom is 1. -/
 def condFact (E : Env σ) (c : Cond) : Tr σ (List Lit × List Lit) := do
   let ls ← condTr E c
   return (ls, ← givenTr E c)
-
-/-- The branches taken under which a range fact's guard holds. -/
-def givenFact (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
-  match f.stated with
-  | .range _ => condFact E f.cond
-  | .rel _ => .error .none
 
 /-- Under the selector equalities of the condition under which a join of the
 problem took an input, that condition's atom is 1. -/
@@ -1159,15 +1153,18 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   | .val (.extent _) | .val (.guarded _ (some _)) => countFacts E n
   | _ => .ok []
 
-/-- The relation a computed truth value states, with the atom that is 1 where
-that holds and 0 where it does not [STATE-2]. The atom has a value whether or
-not the truth value was computed, so its definition has no condition. -/
+/-- The relation a computed truth value states [STATE-2], with the atom that is
+the tag a `Bool` has in this model, 1 where the relation holds and 0 where it
+does not (`Owned.bool`). DER-1 numbers a truth value's true variant 0, so in the
+problem the atom is the truth value of the relation's negation, as every tag the
+problem reads from a `Bool` is. The atom has a value whether or not the truth
+value was computed, so its definition has no condition. -/
 def truthTr (E : Env σ) (n : SNode σ) : Tr σ (List TruthDef) :=
   match E.openedAt n with
   | some c => do
     let r ← relTr E { cond := c } (E.states n)
     let tag ← E.key (.holds r.lit)
-    return [{ tag, yes := 1, no := 0, stated := r.lit }]
+    return [{ tag, stated := r.lit.neg }]
   | none => .ok []
 
 /-- A computed truth value has the tag of that atom wherever it was computed. -/
@@ -1318,16 +1315,18 @@ def goalTr (E : Env σ) (shown : Bool) : Stated → Tr σ (Goal × List Lit)
 computed on its input alone what `tagTr` does (`links`), and that no condition
 holds under which the join took another input. So the last case, the bypass, is
 contradictory wherever the join was reached. A conditional version's are its
-ways to be made. A choice is probed by its cases alone and never split [DER-1],
-so what a case says is written in it. -/
-def joinTr (E : Env σ) (facts links : List (List Lit × Lit)) (a : Nat) : Key → Tr σ (Option Der.Join)
+ways to be made. A choice is probed by its cases alone and is no item [DER-1],
+so what a case says is written in it. `facts` gives each fact and range fact of
+the problem by its condition and the values it names. -/
+def joinTr (E : Env σ) (facts : List (List Lit × List Der.Atom)) (links : List (List Lit × Lit)) (a : Nat) :
+    Key → Tr σ (Option Der.Join)
   | .join j => do
     let cases ← (List.range (E.arity j + 1)).mapM fun (i : Nat) => do
       let out ← (E.st.joins.filter fun e => e.2.1 == j && !e.2.2.contains i).mapM fun e => leftOut E e.1
       return out ++ (links.filter fun l => decide (l.1 = [.eq (Affine.var a - Affine.ofConst (i : Int))])).map (·.2)
     return some {
       id := a, sel := a, cases,
-      names := facts.flatMap fun f => if (f.1.flatMap Lit.atoms).contains a then f.2.atoms else [] }
+      names := facts.flatMap fun f => if (f.1.flatMap Lit.atoms).contains a then f.2 else [] }
   | .select x => do
     let cases ← (E.selectCases x).mapM fun c => c.mapM (tookTr E)
     return if cases.isEmpty then none else some { id := a, sel := a, cases }
@@ -1371,7 +1370,6 @@ def Env.fill (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ) : E
   let E := settle typedFacts 4096 E
   let E := settleEach factTr facts E
   let E := settleEach schemaTr facts E
-  let E := settleEach givenFact facts E
   let ns := E.reached
   let E := settleEach verTr ns E
   let E := settleEach nodeFacts ns E
@@ -1405,26 +1403,62 @@ def Env.links (E : Env σ) : List (List Lit × Lit) := E.reached.flatMap fun n =
 def Env.facts (E : Env σ) (facts : List Fact) (more : List Lit) : List (List Lit × Lit) :=
   let ns := E.reached
   Der.dedup (((facts.filterMap fun f => (factTr E f).toOption) ++
-      (facts.filterMap fun f => (givenFact E f).toOption) ++
       (E.st.facts.filterMap fun f => (presentTr E f).toOption) ++
       (E.st.facts.filterMap fun f => (copiedTr E f).toOption) ++
       (E.st.joins.filterMap fun e => (joinedFact E e).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
     (ns.flatMap fun n => orNone (exTr E n) ++ orNone (caseFacts E n)) ++ E.links ++
     (more ++ orNone (typedFacts E) ++ ns.flatMap fun n => orNone (nodeFacts E n)).map ([], ·))
 
+/-- That a value of a type of two variants holds one of them, as its type fact
+states it (`typeFacts`). -/
+def tagFact (a : Der.Atom) : Lit := .bor (Der.variantLit a 0 true) (Der.variantLit a 1 true)
+
+/-- The same as the range of the tag (`rangeFacts`). -/
+def tagBounds (a : Der.Atom) : List Lit :=
+  [.le (Affine.ofConst 0 - Affine.var a), .le (Affine.var a - Affine.ofConst 1)]
+
+/-- Whether an atom is a truth value of the problem, its integers 0 and 1
+[DER-1]: the truth of a relation, or a tag that the facts with no condition say
+is of a type of two variants. -/
+def Env.truthAt (E : Env σ) (fs : List (List Lit × Lit)) (a : Der.Atom) : Key → Bool
+  | .holds _ => true
+  | .read _ p =>
+    (match p.getLast? with
+      | some (.sel n) => labelAt E.labels .tag == some n
+      | _ => false) &&
+      decide (([], tagFact a) ∈ fs ∨ ∀ l ∈ tagBounds a, ([], l) ∈ fs)
+  | _ => false
+
+/-- The ranges of the problem's truth values. The other types' ranges are among
+its facts. -/
+def Env.truthRanges (E : Env σ) (fs : List (List Lit × Lit)) : List (Der.Atom × Int × Int) :=
+  (E.keys.zipIdx.filter fun e => E.truthAt fs e.2 e.1).map fun e => (e.2, 0, 1)
+
+/-- The facts that are no truth value's range. -/
+def withoutRanges (rs : List (Der.Atom × Int × Int)) (fs : List (List Lit × Lit)) : List (List Lit × Lit) :=
+  let stated := rs.map fun r => (([] : List Lit), tagFact r.1)
+  fs.filter fun f => decide (f ∉ stated)
+
+/-- The values each fact and each range fact names, with its condition. -/
+def namedUnder (fs : List (List Lit × Lit)) (ss : List Schema) : List (List Lit × List Der.Atom) :=
+  (fs.map fun f => (f.1, f.2.atoms)) ++ ss.map fun s => (s.cond, s.atoms.filter (· < localBase))
+
 /-- The problem of a goal in a state, under filled lists. -/
 def Env.problem (E : Env σ) (facts : List Fact) (goal : Goal) (more : List Lit) : Problem :=
   let ns := E.reached
   let fs := E.facts facts more
   let ls := E.links
-  { facts := fs,
-    schemas := facts.filterMap fun f => (schemaTr E f).toOption,
+  let rs := E.truthRanges fs
+  let ss := facts.filterMap fun f => (schemaTr E f).toOption
+  let named := namedUnder fs ss
+  { facts := withoutRanges rs fs, ranges := rs,
+    schemas := ss,
     reads := E.keys.zipIdx.filterMap fun (k, i) => match k with
       | .read v p => some ⟨i, v, p⟩
       | _ => none,
     vers := ns.flatMap fun n => orNone (verTr E n),
     truths := ns.flatMap fun n => orNone (truthTr E n),
-    joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E fs ls i k).toOption).join,
+    joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named ls i k).toOption).join,
     goal, next := localBase + 4096 }
 
 /-- A clause as a fact with no condition. -/

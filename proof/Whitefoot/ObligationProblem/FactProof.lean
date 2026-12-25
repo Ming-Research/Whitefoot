@@ -653,7 +653,9 @@ theorem Base.truth_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below 
     cases pure_ok h
     intro t ht
     rw [List.mem_singleton.1 ht]
-    exact B.holds_val hJ htag
+    rcases B.holds_val hJ htag with ⟨h1, h2⟩ | ⟨h1, h2⟩
+    · exact Or.inr ⟨fun h3 => (Der.Lit.holds_neg J _).1 h3 h1, h2⟩
+    · exact Or.inl ⟨(Der.Lit.holds_neg J _).2 h1, h2⟩
   · cases h
     intro t ht
     cases ht
@@ -743,24 +745,7 @@ theorem Base.case_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
     · exact none_ h
   · exact none_ h
 
-/-! ## Range facts under a condition -/
-
-/-- A condition holds where the literals of its atom do. -/
-theorem Base.given_true (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {c : Cond} {ls : List Lit}
-    (h : givenTr E c = .ok ls) (hl : ∀ l ∈ ls, l.holds J) : v.holds c = true := by
-  unfold givenTr at h
-  split at h
-  · next hc =>
-    rw [List.isEmpty_iff.1 hc]
-    rfl
-  · obtain ⟨a, ha, rfl⟩ := map_ok h
-    have h1 := holds_isOne.1 (hl _ (List.mem_singleton.2 rfl))
-    have h2 : J.val a = if v.holds c then 1 else 0 := B.key_val hJ ha
-    cases hv : v.holds c with
-    | true => rfl
-    | false =>
-      rw [hv, h1] at h2
-      cases h2
+/-! ## The atoms of conditions -/
 
 theorem Base.condFact_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {cond : Cond}
     {c ls : List Lit} (h : condFact E cond = .ok (c, ls)) (hc : ∀ d ∈ c, d.holds J) : ∀ l ∈ ls, l.holds J := by
@@ -790,13 +775,6 @@ theorem Base.joined_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below
   · cases h
     intro l hl
     cases hl
-
-theorem Base.given_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {fact : Fact}
-    {c ls : List Lit} (h : givenFact E fact = .ok (c, ls)) (hc : ∀ d ∈ c, d.holds J) : ∀ l ∈ ls, l.holds J := by
-  unfold givenFact at h
-  split at h
-  · exact B.condFact_holds hJ h hc
-  · cases h
 
 /-! ## Which nodes hold a value -/
 

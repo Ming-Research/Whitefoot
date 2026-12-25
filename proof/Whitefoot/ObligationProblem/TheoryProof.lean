@@ -142,7 +142,8 @@ theorem theory_shift (hfm : DerFMDecidesRational) (ch : TheoryChoice) (reads : L
         · exact absurd h (hl e')
         · exact Or.inr h
     refine (theory_eq_true hfm hs').mpr ?_
-    rcases (theory_eq_true hfm hs).mp h with hd | hd | ⟨g, hg, h0⟩ | ⟨g, s, hg, h1, h2⟩ | hf
+    rcases (theory_eq_true hfm hs).mp h with
+      hd | hd | ⟨g, hg, h0⟩ | ⟨g, s, hg, h1, h2⟩ | ⟨g, s, hg, h1, h2⟩ | hf
     · obtain ⟨p, c, c', h1, h2, h3⟩ := domClash_iff.mp hd
       exact Or.inl (domClash_iff.mpr ⟨p, c, c', (mem _ (by intro _ h; cases h)).1 h1,
         (mem _ (by intro _ h; cases h)).1 h2, h3⟩)
@@ -153,12 +154,13 @@ theorem theory_shift (hfm : DerFMDecidesRational) (ch : TheoryChoice) (reads : L
       · exact Or.inr ⟨w, q, w', q', (mem _ (by intro _ h; cases h)).1 h3, h4⟩
     · exact Or.inr (Or.inr (Or.inl ⟨g, (mem _ (by intro _ h; cases h)).1 hg, h0⟩))
     · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨g, s, (mem _ (by intro _ h; cases h)).1 hg, h1, h2⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨g, s, (mem _ (by intro _ h; cases h)).1 hg, h1, h2⟩))))
     · by_cases hz : ∃ q ∈ apartFrom sol (.le e' :: L), ∀ t, q.eval t = 0
       · obtain ⟨q, hq, h0⟩ := hz
         rcases apartFrom_zero hq h0 with h1 | h1
         · exact Or.inr (Or.inr (Or.inl h1))
         · exact Or.inr (Or.inr (Or.inr (Or.inl h1)))
-      · refine Or.inr (Or.inr (Or.inr (Or.inr ?_)))
+      · refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ?_))))
         rintro ⟨x, d, hd, hall⟩
         apply hf
         refine ⟨x, d, hd, fun g hg => ?_⟩
