@@ -468,6 +468,7 @@ impl Checker<'_, '_> {
                     CheckedEffectStep::Range { start, end } => PlaceStep::Range(CapturedRange {
                         start: argument(start)?,
                         end: argument(end)?,
+                        all: false,
                     }),
                 }),
                 ContractReadStep::Captured(step) => path.push(*step),

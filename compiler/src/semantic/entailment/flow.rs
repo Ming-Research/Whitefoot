@@ -2758,6 +2758,7 @@ mod range_argument_kill_tests {
         CapturedRange {
             start: literal(occurrence, start),
             end: literal(occurrence + 1, end),
+            all: false,
         }
     }
 
@@ -2951,6 +2952,7 @@ mod range_argument_kill_tests {
             let shared = CapturedRange {
                 start: CapturedValue::unknown(),
                 end: CapturedValue::unknown(),
+                all: false,
             };
             analyzer.reasoning().file_range_image(
                 &carrier,
