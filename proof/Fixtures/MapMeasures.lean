@@ -207,7 +207,7 @@ def coveredMap (e : Ev T) (others : List (Body T) := []) : Lowered :=
         stmt [e] 8,
         nd [store (via "r")] [9],
         nd [.scopeExit [["pair", "keys", "m", "es", "more", "r", "n"]]] [10],
-        nd [retStatus 0] []] } :: others }
+        nd [retStatus 0] []] }] ++ others }
 
 def entryOfMap : Lowered := coveredMap (.assign (via "es" [.index "Entries<u8>" 0]) some7)
 
