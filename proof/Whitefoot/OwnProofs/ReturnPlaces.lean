@@ -100,7 +100,7 @@ theorem caller_of {s : Store} {frames : List (Frame P)} (h : Vacant R s frames) 
 
 /-- No write of the row overlaps a place outside every frame that a frame of the
 stack writes on its return. -/
-theorem outer_apart (d : RowContext C P Ty) {callers younger rest : List (Frame P)} {above g : Frame P}
+theorem outer_apart (d : RowDone C P Ty) {callers younger rest : List (Frame P)} {above g : Frame P}
     (stack : d.st.frames = d.f :: callers) (split : d.st.frames = younger ++ above :: g :: rest) {q : Place}
     (hq : q ∈ above.dests) (out : Outer d.R q.root) : (WaitingKept.limits d).apart q := by
   have waiting := (OpenStates.running_agrees d.history d.running stack).2
@@ -126,7 +126,7 @@ theorem outer_apart (d : RowContext C P Ty) {callers younger rest : List (Frame 
 
 /-- The place a call returns to is apart from a place outside every frame that
 no write of its row overlaps. -/
-theorem call_apart (d : RowContext C P Ty) {entry resume : P} {args : List (String × Held)} {dests : List Place}
+theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests resume) {q z : Place} (hq : q ∈ dests)
     (away : (WaitingKept.limits d).apart z) (out : Outer d.R z.root) : q.overlaps z = false := by
   by_cases same : q.root = z.root
@@ -151,7 +151,7 @@ theorem call_apart (d : RowContext C P Ty) {entry resume : P} {args : List (Stri
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
   have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result)
+    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran)
   have entries : ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     intro name root
@@ -227,7 +227,7 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant R m
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -257,7 +257,7 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant R m
         cases value
       · cases v with
         | ref | range => rfl
-        | owned v => exact RowOwners.primitive_quiet (RowEdits.lawful d.toRowRun) prim (shape v value)
+        | owned v => exact RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value)
 
 /-- A strand reads each place a frame of it writes on its return. -/
 theorem dest_read (reach : R.Reached m) (live : m.ended = none) {y : Strand P} (hy : y ∈ m.strands) {k : Frame P}

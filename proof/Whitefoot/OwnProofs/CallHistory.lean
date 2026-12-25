@@ -1703,7 +1703,7 @@ theorem writesNotConstant {frames : List (Frame P)} :
 
 /-- An entry binding of the running frame that selects a place in the state of
 an object names the object. -/
-theorem RowContext.entryNames (d : RowContext C P Ty) {name : String} {E : Place} {o : ObjId}
+theorem RowDone.entryNames (d : RowDone C P Ty) {name : String} {E : Place} {o : ObjId}
     (target : E ∈ heldTargets d.m.store (.binding d.f.act (entryName name))) (root : E.root = .state o) :
     StateHeld.Names d.m.trace d.f o := by
   unfold heldTargets at target
@@ -1719,7 +1719,7 @@ theorem RowContext.entryNames (d : RowContext C P Ty) {name : String} {E : Place
 
 /-- The strand holds each object whose state an entry binding of the running
 frame selects a place of. -/
-theorem RowContext.entryHolds (d : RowContext C P Ty) {name : String} {E : Place} {o : ObjId}
+theorem RowDone.entryHolds (d : RowDone C P Ty) {name : String} {E : Place} {o : ObjId}
     (target : E ∈ heldTargets d.m.store (.binding d.f.act (entryName name))) (root : E.root = .state o) :
     o ∈ d.st.holding := by
   obtain ⟨_, live, found, _, _, callers, frames⟩ := d.running
@@ -1742,13 +1742,13 @@ theorem openBinder_of_label {b : Body Ty} {j : Nat} {x : String} (label : ExitFa
 /-- An object whose state a call passes a reference into or saves its
 destination in is the one the statement open at the call holds, or one the
 frame names. -/
-theorem RowContext.callState (d : RowContext C P Ty) {entry resume : P} {args : List (String × Held)}
+theorem RowDone.callState (d : RowDone C P Ty) {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (ctl : d.ctl = .call entry args dests resume) {o : ObjId}
     (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitFacts.UsesState ts v.support o) ∨
       ∃ q ∈ dests, q.root = .state o) :
     d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨ StateHeld.Names d.m.trace d.f o := by
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
-  rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).uses entry args dests
+  rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).uses entry args dests
       resume ctl o used with ⟨held, fn, j, b, x, point, body, label⟩ | named
   · left
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans d.point))
@@ -1773,7 +1773,7 @@ theorem RowContext.callState (d : RowContext C P Ty) {entry resume : P} {args : 
 writes and holding a value where the row starts, is in its storage's window
 there: a waiting frame that owns its storage keeps it, or the entry's caller
 does (`ownerSlot`), and so does the statement that holds the object of a state (`stateSlot`). -/
-theorem RowContext.entrySlot (d : RowContext C P Ty)
+theorem RowDone.entrySlot (d : RowDone C P Ty)
     (all : d.R.AllAgree d.m) {t z : Place} (value : (d.m.store.get? t).isSome = true)
     (holds : ∀ o, t.root = .state o → o ∈ d.st.holding)
     (write : z ∈ writeEntryPlaces d.m.store d.b d.f.act) (cover : z.covers t = true) :
@@ -1817,7 +1817,7 @@ theorem RowContext.entrySlot (d : RowContext C P Ty)
 
 /-- A reached entry target holds a value where the row starts: the frame
 agrees there with no place exempt (`entryTargetsFit`). -/
-theorem RowContext.entryValue (d : RowContext C P Ty) {name : String} {t : Ty} {E : Place}
+theorem RowDone.entryValue (d : RowDone C P Ty) {name : String} {t : Ty} {E : Place}
     (param : (name, t, BindMode.ref) ∈ d.b.params) (inRow : d.b.inRow name = true)
     (target : E ∈ heldTargets d.m.store (.binding d.f.act (entryName name))) :
     (d.m.store.get? E).isSome = true := by

@@ -329,7 +329,7 @@ theorem row_root (reach : R.Reached m) (run : R.AgreedRun m)
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {younger older : List (Frame P)} {g : Frame P}
     (split : st.frames = younger ++ g :: older) {r : Root} {t : Ty} (away : ∀ y, r ≠ .binding f.act y)
-    (outside : ∀ d : RowContext C P Ty, d.R = R → d.m = m → d.st = st → d.f = f → RowEdits.Outside d r)
+    (outside : ∀ d : RowDone C P Ty, d.R = R → d.m = m → d.st = st → d.f = f → RowEdits.Outside d r)
     (type : R.rootTy st.frames m.store r = some t)
     (before : holdsFitExcept R.tc m.store t ⟨r, []⟩ (younger.flatMap (·.dests)) = true) :
     holdsFitExcept R.tc store t ⟨r, []⟩ (ctl.pendingDest ++ younger.flatMap (·.dests)) = true := by
@@ -350,7 +350,7 @@ theorem row_root (reach : R.Reached m) (run : R.AgreedRun m)
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -429,7 +429,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
       rw [rf.body] at body
       obtain rfl := Option.some.inj body
       have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-      let d : RowContext C P Ty :=
+      let d : RowDone C P Ty := StepRowContext.done
         { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
           store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
           atNode := rf.hn, ordinary := kind, state

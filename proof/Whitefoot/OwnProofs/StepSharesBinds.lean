@@ -51,7 +51,7 @@ theorem named_back {b : Body Ty} {node : Node Ty} {out : AState Ty} (live : m.en
   · exact refs.back _ held ts (Creation.argument_machine i) root targets
 
 /-- What the holders of a node's output state stand for is resolved. -/
-theorem output_paths (d : RowContext C P Ty)
+theorem output_paths (d : RowDone C P Ty)
     (eq : d.output = (passEvents (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).1) :
     ∀ y ∈ d.output.holders, ∀ l ∈ y.targets, Joins.Resolved l ∧ l.suffixResolved := by
   have good := RowEdit.prefix_good (d := d.toRowRun) (List.prefix_refl d.node.evs)
@@ -86,7 +86,7 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
   have shares := hfrom.2.2.2.2.1
   have run := running_of hfrom hp hm hfr
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
-  let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
       (ExitOthers.strand_id hs)
@@ -182,7 +182,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f top).trans (ExitOthers.strand_id hs)
-  let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   obtain ⟨T, decl⟩ : ∃ T, b.decl? x = some (T, .own) := by
     have isOwn : b.isOwn x = true := Guards.own_of_formed at'.formed e (Ev.mem_of_getLast? last) x writes
     unfold Body.isOwn at isOwn
@@ -198,7 +198,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
     unfold FrameSteps.Ready at ready
     simp only [hm, hfr] at ready
     have now : ReferenceNames.NamesAt R m.store f := ready.1.2.2
-    exact ReferenceNames.ordinary_names d.toRowRun (now fn j b at'.point at'.body)
+    exact ReferenceNames.ordinary_names d.toRowWhole (now fn j b at'.point at'.body)
   have mine : ∀ n, u.root? (.binding f.act n) = store.root? (.binding f.act n) := fun n => same s st hs _ fid
   have names' : ReferenceNames.Names u f.act b := by
     rintro y r ⟨held, ts, root, targets, sel⟩
@@ -437,8 +437,8 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
   have quiet := quiet_of at'.formed last rfl rfl
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
     (at'.unbegun fun _ _ _ eq => by cases eq)
-  let row : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
-  have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowRun
+  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowWhole
   -- the started strand's identity is new
   have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
   have fresh : ∀ y ∈ m.strands, y.id ≠ S.id := by

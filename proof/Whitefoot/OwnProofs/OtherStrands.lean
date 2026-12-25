@@ -601,7 +601,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
         reached := reach, running := run, point, body, atNode, ordinary := kind, state
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
@@ -614,7 +614,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
     · obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
       exact whole
     · rintro entry args dest n walk eq ⟨x, v⟩ mem r
-      have plain := StackOrder.arguments d.toRowRun
+      have plain := StackOrder.arguments d.toRowWhole
       rw [show d.toRowRun.ctl = _ from eq] at plain
       have none : v.targets = none := plain (x, v) mem
       cases v with
@@ -623,7 +623,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
       | ref _ => rfl
     · intro a mem takes mark o whole
       obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
-      rcases WriteSource.consume_origin d x takes mark with
+      rcases WriteSource.consume_origin d.toRowContext x takes mark with
         ⟨y, root⟩ | ⟨_, _, _, _, _, _, _, _, k, i, place⟩
       · rw [whole] at root
         cases root

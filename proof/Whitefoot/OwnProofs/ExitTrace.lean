@@ -585,8 +585,8 @@ theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
     Logged x.before (d.m.afterRow d.strand x.before x.prior).trace := by
   rw [RowKept.trace_after _ (recording d.reached)]
   obtain ⟨_, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  exact (recordedAt d.reached).upto x.path fun b y hb =>
-    StackOrder.claims_plain d.stepChecks.1 b y (by rw [whole]; simp [hb])
+  exact (recordedAt d.reached).upto x.path fun b y hb claim =>
+    Option.isNone_iff_eq_none.mp (d.claims b (some y) (by rw [whole]; simp [hb]) claim)
 
 theorem recordsAt (reach : R.Reached m) (act : ActId) (state : AState Ty) :
     records m.store m.trace act state (accessible act) := by
