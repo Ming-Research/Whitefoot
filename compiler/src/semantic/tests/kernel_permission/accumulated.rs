@@ -163,10 +163,9 @@ fn a_result_written_through_a_binding_accumulates() {
 }
 
 /// [PAR-4, GIVE-1] a value read of a counter that a statement gives to the
-/// binding it declares, or to the one an initializer around it declares, is
-/// read after the statement, so the statement beside it that updates the
-/// counter too is not overlapped with it. One arm leaves no branch to pass the
-/// value on.
+/// binding it declares is read after the statement, so the statement beside it
+/// that updates the counter too is not overlapped with it. One arm leaves no
+/// branch to pass the value on.
 #[test]
 fn a_value_a_statement_gives_does_not_accumulate() {
     let seen = |given: &str| {
@@ -175,9 +174,6 @@ fn a_value_a_statement_gives_does_not_accumulate() {
         format!("  let seen = match o {{\n    Only() => {{\n      {arm}\n    }}\n  }}\n")
     };
     let update = "  set n = n +wrap 2_u64;\n";
-    let nested = |given: &str| {
-        format!("  let seen = match o {{\n    Only() => {{\n      set n = n +wrap 2_u64;\n      match p {{\n        Only() => {{\n          let s = n;\n          set n = s +wrap 1_u64;\n          give {given};\n        }}\n      }}\n    }}\n  }}\n")
-    };
     let result = "let t = s +wrap 1_u64;\nset n = t;\ngive t;";
     let cases = [
         ("old_first", format!("{}{update}", seen("give s;")), false),
@@ -186,13 +182,11 @@ fn a_value_a_statement_gives_does_not_accumulate() {
         ("result_second", format!("{update}{}", seen(result)), false),
         ("other_first", format!("{}{update}", seen("give start;")), true),
         ("other_second", format!("{update}{}", seen("give start;")), true),
-        ("old_outward", nested("s"), false),
-        ("other_outward", nested("start"), true),
     ];
     let items = cases
         .iter()
         .map(|(name, body, _)| {
-            format!("fn {name}(o: One, p: One, start: u64) -> result: u64 pure {{\n  let n = start;\n{body}  let total = n +wrap seen;\n  return total;\n}}\n")
+            format!("fn {name}(o: One, start: u64) -> result: u64 pure {{\n  let n = start;\n{body}  let total = n +wrap seen;\n  return total;\n}}\n")
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -204,7 +198,7 @@ fn a_value_a_statement_gives_does_not_accumulate() {
         let (record, permissions) = function(&functions, name);
         let updates = |node| {
             let spelled = record.spell(node);
-            spelled.starts_with("`set n = n +wrap 2_u64") || spelled.starts_with("`let seen") || spelled.starts_with("`match p")
+            spelled.starts_with("`set n = n +wrap 2_u64") || spelled.starts_with("`let seen")
         };
         let pairs = permissions
             .pairs

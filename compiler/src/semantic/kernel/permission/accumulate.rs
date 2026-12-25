@@ -18,8 +18,7 @@
 //! bindings an iteration declares and those declared in the blocks of a
 //! statement; the binding a statement declares itself outlives it. A write
 //! into another cell, a copy into any other binding, a use after the member,
-//! as of a value a branch delivers to an initializer around it, an operand of
-//! any other instruction, a call's access of a copy, a subscript or a branch
+//! an operand of any other instruction, a call's access of a copy, a subscript or a branch
 //! is something else. What a later read of the cell gives back is that read's
 //! own to answer for, so two places of one storage that may be one cell,
 //! `cells[x]` and `cells[y]`, are judged each by its own reads and writes,

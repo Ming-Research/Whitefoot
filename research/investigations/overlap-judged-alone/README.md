@@ -139,9 +139,9 @@ eight-fold (a read's value names every write before it):
 | The same, the innermost pair refused | 4 | 2,460 | 1,496 | 828 | 13,950 |
 | | 8 | 9,544 | 7,070 | 1,252 | 15,410 |
 | | 16 | 37,558 | 31,540 | 4,542 | 60,694 |
-| Places accumulated in one iteration (run 51718241035) | 4 | 1,986 | 320 | 450 | 10,694 |
-| | 8 | 3,978 | 1,640 | 890 | 36,750 |
-| | 16 | 7,962 | 9,208 | 1,770 | 134,942 |
+| Places accumulated in one iteration (run 51723182002) | 4 | 2,182 | 320 | 450 | 10,694 |
+| | 8 | 4,342 | 1,640 | 890 | 36,750 |
+| | 16 | 8,662 | 9,208 | 1,770 | 134,942 |
 
 A crossing pair is two statements that are apart but join no run, for the second
 conflicts with one before the first.
@@ -230,10 +230,10 @@ reference or an inner loop changes, on main for one place too, and refused
 from use to use instead: into the row that takes it as its old value, that row's
 result, the write of the result, and the copies in bindings that end with the
 member, each of whose reads is followed. The binding a statement declares itself
-outlives it, so in `let seen = match o { ... give s; }` a value `s` read of a
-counter leaves the statement, whatever its form, and so does one a nested `match`
-gives to the initializer around it; main grants both where the match has one arm. What a later read of the cell gives back is judged at
-that read. This also grants a counter that one iteration updates twice, or under
+outlives it, so in `let seen = match o { Only() => { ... give s; } }` a value `s`
+read of a counter leaves the statement, and the statement is not overlapped with
+one beside it that updates the counter too; main refuses these as well (run
+51723182002). What a later read of the cell gives back is judged at that read. This also grants a counter that one iteration updates twice, or under
 a branch: Firn's `item_size` (line 644) and Snowghost's `match_with` (line 663),
 and four pairs of Firn where two statements in a row update one counter (run
 51718241035). A copy's reads are followed with no regard to order, so an iteration
