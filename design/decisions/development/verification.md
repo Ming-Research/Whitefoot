@@ -359,7 +359,3 @@ Restored builds and cold builds with main's kept timings have scaled rows, budge
 - rejected: an agent proposed four rows of seconds for wide restores by the size of the estimate; the architect rejected it for the owner, because replays reported up to 12% of builds that had not slowed as the model grew (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - replaced: A row of seconds for cold builds was on main; the architect changed it for the owner, because the model grew 2.8 times in 12 days and its six readings in 25 hours ran 3 to 4 times over the cells (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - rejected: an agent proposed scaling the cold budget by module count or source bytes; the architect rejected it for the owner, because time grew 5.5 times against 2.8 times the modules, so heavier proofs read as slowness (data: `research/investigations/test-economy/lean-stage-budgets.md`).
-
-### decision the-next-lots-proof-run-starts-early
-At a lot's turn the engine starts the next queued lot's proof.yml run; it is never a pass, and the lot's own run reuses its build only if it passed and the lot ahead merged.
-- replaced: A proof.yml run started only at its lot's turn was on main; the architect changed it for the owner, because Lean lots waited on it to merge; the table's 213 successful fast and proof.yml restored builds averaged 553 s (data: `research/investigations/test-economy/lean-build-starts.tsv`).
