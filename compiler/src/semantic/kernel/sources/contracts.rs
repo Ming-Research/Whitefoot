@@ -1648,7 +1648,7 @@ fn may_hold_in(
 
 /// Whether a fact at `point` selects a variant of `value` other than `tag`.
 fn selects_another(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<bool, StateFailure> {
-    Ok(state.facts(point)?.iter().any(|fact| {
+    Ok(state.facts_at(point)?.iter().any(|fact| {
         matches!(fact, Fact::Selection { value: held, selected: Selected::Tag(other) } if *held == value && *other != tag)
     }))
 }

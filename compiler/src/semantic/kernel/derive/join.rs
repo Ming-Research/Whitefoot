@@ -57,6 +57,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
+use super::super::state::fact_chain::FactChain;
 use super::super::state::facts::{Carried, Fact, Selected};
 use super::super::state::values::{Condition, Node, Path, Reading, Step, Taken, Unread, ValueId};
 use super::super::state::type_parts::MEASURES;
@@ -76,7 +77,7 @@ use crate::semantic::model::{BindingId, CheckedType};
 #[derive(Clone, Copy)]
 struct Inputs<'a> {
     join: IrBlockId,
-    facts: &'a [Vec<Fact>],
+    facts: &'a [FactChain],
     remaining: &'a [usize],
 }
 
@@ -203,7 +204,7 @@ pub(crate) struct Joined {
 pub(crate) fn contradictory_inputs(
     state: &mut State<'_>,
     join: IrBlockId,
-    inputs: &[Vec<Fact>],
+    inputs: &[FactChain],
 ) -> Result<(Vec<usize>, Work), StateFailure> {
     let mut work = Work::default();
     let mut contradictory = Vec::new();
@@ -226,7 +227,7 @@ pub(crate) fn contradictory_inputs(
 pub(crate) fn bounds(
     state: &mut State<'_>,
     join: IrBlockId,
-    inputs: &[Vec<Fact>],
+    inputs: &[FactChain],
     contradictory: &[usize],
 ) -> Result<Joined, StateFailure> {
     let sources = state.arm_sources(join);
@@ -570,7 +571,7 @@ pub(crate) fn bounded_places(state: &mut State<'_>, join: IrBlockId) -> Result<V
     let mut inputs = Vec::new();
     for source in state.arm_sources(join) {
         let end = state.end(source);
-        inputs.push(state.facts(end)?);
+        inputs.push(state.facts_at(end)?);
     }
     let remaining = (0..inputs.len()).collect::<Vec<_>>();
     let inputs = Inputs {
@@ -700,7 +701,7 @@ impl AtFork {
 struct Bounded {
     places: Vec<Place>,
     holders: Vec<Holder>,
-    fork_facts: Vec<Fact>,
+    fork_facts: FactChain,
     at_fork: AtFork,
 }
 
@@ -710,8 +711,8 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
     let fork = state.fork(join);
     let fork_end = fork.map(|fork| state.end(fork));
     let fork_facts = match fork_end {
-        Some(end) => state.facts(end)?,
-        None => Vec::new(),
+        Some(end) => state.facts_at(end)?,
+        None => FactChain::default(),
     };
     let entry = Point { block: join, index: 0 };
     let mut places = Vec::new();
@@ -1009,8 +1010,11 @@ fn candidates(
     // remaining input the fork's state does not hold states over values that
     // all exist at the fork.
     for arm in remaining {
-        for fact in &inputs.facts[*arm] {
-            if fork_facts.contains(fact) {
+        let facts = &inputs.facts[*arm];
+        let shared = facts.common(fork_facts);
+        let continues = shared.is(fork_facts);
+        for fact in facts.since(&shared) {
+            if !continues && fork_facts.contains(fact) {
                 continue;
             }
             for (terms, _) in stated(fact) {
@@ -1050,8 +1054,8 @@ fn candidates(
 
 /// The terms of each comparison `facts` state between two or more values: a
 /// comparison of one value with a constant gives no relative or pair form.
-fn relating(facts: &[Fact]) -> Vec<Form> {
-    let terms = facts.iter().flat_map(stated).map(|(terms, _)| terms);
+fn relating<'x>(facts: impl IntoIterator<Item = &'x Fact>) -> Vec<Form> {
+    let terms = facts.into_iter().flat_map(stated).map(|(terms, _)| terms);
     terms.filter(|terms| terms.len() > 1).collect()
 }
 
@@ -1253,16 +1257,12 @@ fn stated(fact: &Fact) -> Vec<(Vec<(ValueId, Num)>, Num)> {
 
 /// Whether every input holds one fact stating the bound's relation, which
 /// the join keeps with no condition, so the bound states nothing new.
-fn kept(inputs: &[Vec<Fact>], bound: &Fact) -> bool {
+fn kept(inputs: &[FactChain], bound: &Fact) -> bool {
     let Fact::Bound { relation } = bound else {
         return false;
     };
-    inputs.first().is_some_and(|first| {
-        first.iter().any(|held| {
-            matches!(held, Fact::Relation(held) | Fact::Bound { relation: held } | Fact::Measured { relation: held } if held == relation)
-                && inputs.iter().all(|facts| facts.contains(held))
-        })
-    })
+    let stating = [bound, &Fact::Relation(relation.clone()), &Fact::Measured { relation: relation.clone() }];
+    !inputs.is_empty() && stating.iter().any(|fact| inputs.iter().all(|facts| facts.contains(fact)))
 }
 
 /// Terms merged by value and sorted, none zero.
