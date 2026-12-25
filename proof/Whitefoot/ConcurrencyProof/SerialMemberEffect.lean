@@ -85,7 +85,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
   rename_i above evs ctl row
   have frames : x.frames = f :: fs := frames
   have row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl := row
-  obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, _, rowV, _, _, same, ⟨quiet, stays⟩, known⟩ :=
+  obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, _, rowV, _, _, same, ⟨quiet, stays⟩, known, _⟩ :=
     row_known h b run.listed run.first layer empty frames row
   obtain ⟨_, _, below, evs₂, ctl₂, lookV', _, _, _, rowV', rowM, _⟩ :=
     memberRowLowers C P Q c env J T L m n os o x later y f fs above evs ctl faithful run empty mode frames row
@@ -97,7 +97,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
     rw [Option.some.inj (lookV.symm.trans (h.twin.strand.trans lookA))]
     exact modeT
   have stays' := ends_none h run.first v f fs _ _ _ lookV modeV emptyV (framesV.trans frames) rowV
-  obtain ⟨keeps, goes, effects⟩ := same stays'
+  obtain ⟨keeps, goes, effects, _⟩ := same stays'
   have named : (x.id.isEmpty && fs.isEmpty) = false := by
     rw [List.isEmpty_eq_false_iff.mpr (member_nonroot h.starts)]
     rfl
@@ -113,29 +113,9 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
         { y with steps := y.steps + 1 } f
         (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) ctl'
         (RowEvent.accesses (evs'.map (RowEvent.onStack o.site x.id)))
-        (ofRow (evs'.map (RowEvent.onStack o.site x.id))) := by
-    rw [stepStrand_row live run.starter liveY (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl)
-      (modeY.trans mode)]
-    unfold rowStep
-    split
-    · rename_i none_
-      have none_ : y.frames = [] := none_
-      rw [framesM] at none_
-      cases none_
-    · rename_i g gs frames'
-      have frames' : y.frames = g :: gs := frames'
-      rw [framesM] at frames'
-      obtain ⟨rfl, rfl⟩ := List.cons.inj frames'
-      split
-      · rename_i why row'
-        have row' : execRow y.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why := row'
-        rw [rowM] at row'
-        cases row'
-      · rename_i s es ct row'
-        have row' : execRow y.reach (Code.rowAt c f.point f.act) m.store [] = .ok s es ct := row'
-        rw [rowM] at row'
-        cases row'
-        rfl
+        (ofRow (evs'.map (RowEvent.onStack o.site x.id))) :=
+    MemberRows.rowThen live run.starter liveY (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl)
+      (modeY.trans mode) framesM rowM
   obtain ⟨m', e', next⟩ := control_defined fun why stuck =>
     (faithful (env.below L) m (env.below_within L) run.pair.inside.reaches).2 _ why (below'.trans stuck)
   obtain ⟨g, gs, starts⟩ : ∃ g gs, (Strand.goto o.site.starter o.site.next).frames = g :: gs := by
