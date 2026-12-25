@@ -1,0 +1,34 @@
+# Temporary (#2065): whether a front placement and the formation of a reference to a ring's element are permitted to overlap. Removed before merge.
+name: tmp-2065
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { tail -30 "$RUNNER_TEMP/b"; exit 1; }
+      - name: Probes
+        run: |
+          set +e
+          wf=compiler/target/gate/whitefootc
+          for f in tmp-2065/*.wf; do
+            n=$(basename "$f" .wf); o="$RUNNER_TEMP/$n"
+            echo "=== $n"
+            "$wf" --check "$f" > "$o.log" 2>&1; echo "check exit $?"; head -c 1500 "$o.log"
+            case "$n" in e_*) ;; *) continue ;; esac
+            "$wf" --par --par-call-grain off --par-ledger --emit-llvm -o /dev/null "$f" 2>&1 | grep -E '^PAR|error|must' | cut -c1-500 | head -30
+            for flags in '' '--par --par-call-grain off'; do
+              if "$wf" $flags -o "$o" "$f" > "$o.log" 2>&1; then timeout 60 "$o"; echo "[$flags] run exit $?"
+              else echo "[$flags] no program"; head -c 600 "$o.log"; fi
+            done
+          done
+          true
