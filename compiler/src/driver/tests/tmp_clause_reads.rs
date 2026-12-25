@@ -18,7 +18,7 @@ const PROGRAMS: &[(&str, &str)] = &[
   place_back(window: &bytes.inner, value: 65_u8);
   let old = &bytes.inner[0_u64];
   clear(window: &bytes.inner);
-  invariant held: 0_u8 <= old^;
+  invariant kept: 0_u8 <= old^;
   return 0_u8;
 }
 ",
@@ -30,7 +30,7 @@ const PROGRAMS: &[(&str, &str)] = &[
   place_back(window: &bytes.inner, value: 65_u8);
   let old = &bytes.inner[0_u64];
   clear(window: &bytes.inner);
-  invariant held: old^ == old^;
+  invariant kept: old^ == old^;
   return 0_u8;
 }
 ",
@@ -43,7 +43,7 @@ const PROGRAMS: &[(&str, &str)] = &[
   let old = &bytes.inner[0_u64];
   clear(window: &bytes.inner);
   loop (
-    invariant forall held(k in 0_u64..1_u64): 0_u8 <= old^
+    invariant forall kept(k in 0_u64..1_u64): 0_u8 <= old^
   ) {
     break;
   }
@@ -59,7 +59,7 @@ const PROGRAMS: &[(&str, &str)] = &[
   let old = &bytes.inner[0_u64];
   clear(window: &bytes.inner);
   loop (
-    invariant held: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^
   ) {
     break;
   }
@@ -76,7 +76,7 @@ const PROGRAMS: &[(&str, &str)] = &[
   clear(window: &bytes.inner);
   for (
     i in 0_u64..3_u64,
-    invariant held: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^
   ) {
     let seen = i;
   }
@@ -92,7 +92,7 @@ const PROGRAMS: &[(&str, &str)] = &[
   let old = &bytes.inner[0_u64];
   let done = stop;
   loop (
-    invariant held: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^
   ) {
     if done {
       break;
@@ -119,7 +119,7 @@ fn close(input: Token) -> observed: u8 pure {
 fn probe() -> result: u8 pure {
   let token = Token(value: 1_u8);
   let first = close(input: move token);
-  invariant held: 0_u8 <= token.value;
+  invariant kept: 0_u8 <= token.value;
   return 0_u8;
 }
 ",
@@ -139,7 +139,7 @@ fn probe() -> result: u8 pure {
   let token = Token(value: 1_u8);
   let first = close(input: move token);
   loop (
-    invariant held: 0_u8 <= token.value
+    invariant kept: 0_u8 <= token.value
   ) {
     break;
   }
@@ -162,7 +162,7 @@ fn probe() -> result: u8 pure {
   let token = Token(value: 1_u8);
   let first = close(input: move token);
   loop (
-    invariant forall held(k in 0_u64..1_u64): 0_u8 <= token.value
+    invariant forall kept(k in 0_u64..1_u64): 0_u8 <= token.value
   ) {
     break;
   }
@@ -184,7 +184,7 @@ fn close(input: Token) -> observed: u8 pure {
 fn probe() -> result: u8 pure {
   let run = slots_new::<Token, 2>();
   free_empty(window: move run);
-  invariant held: 0_u64 <= run.len;
+  invariant kept: 0_u64 <= run.len;
   return 0_u8;
 }
 ",
@@ -204,7 +204,7 @@ fn probe() -> result: u8 pure {
   let run = slots_new::<Token, 2>();
   free_empty(window: move run);
   loop (
-    invariant held: 0_u64 <= run.len
+    invariant kept: 0_u64 <= run.len
   ) {
     break;
   }
@@ -221,7 +221,7 @@ fn probe() -> result: u8 pure {
     let t = 2_u8;
     set r = &t;
   }
-  invariant held: 0_u8 <= r^;
+  invariant kept: 0_u8 <= r^;
   return 0_u8;
 }
 ",
@@ -236,7 +236,7 @@ fn probe() -> result: u8 pure {
       let t = 2_u8;
       set r = &t;
     }
-    invariant held: 0_u8 <= r^;
+    invariant kept: 0_u8 <= r^;
   }
   return 0_u8;
 }
@@ -250,7 +250,7 @@ fn probe() -> result: u8 pure {
   if again {
     let old = &bytes.inner[0_u64];
     clear(window: &bytes.inner);
-    invariant held: 0_u8 <= old^;
+    invariant kept: 0_u8 <= old^;
   }
   return 0_u8;
 }
@@ -271,7 +271,7 @@ fn probe(again: Bool) -> result: u8 pure {
   if again {
     let token = Token(value: 1_u8);
     let first = close(input: move token);
-    invariant held: 0_u8 <= token.value;
+    invariant kept: 0_u8 <= token.value;
   }
   return 0_u8;
 }
@@ -283,7 +283,7 @@ fn probe(again: Bool) -> result: u8 pure {
   let bytes = box_slots_new::<u8>(capacity: 4_u64);
   place_back(window: &bytes.inner, value: 65_u8);
   let old = &bytes.inner[0_u64];
-  invariant held: 0_u8 <= old^;
+  invariant kept: 0_u8 <= old^;
   return 0_u8;
 }
 ",
@@ -294,7 +294,7 @@ fn probe(again: Bool) -> result: u8 pure {
   let bytes = box_slots_new::<u8>(capacity: 4_u64);
   place_back(window: &bytes.inner, value: 65_u8);
   let old = &bytes.inner[0_u64];
-  invariant held: old^ == old^;
+  invariant kept: old^ == old^;
   return 0_u8;
 }
 ",
@@ -306,7 +306,7 @@ fn probe(again: Bool) -> result: u8 pure {
   place_back(window: &bytes.inner, value: 65_u8);
   let old = &bytes.inner[0_u64];
   loop (
-    invariant forall held(k in 0_u64..1_u64): 0_u8 <= old^
+    invariant forall kept(k in 0_u64..1_u64): 0_u8 <= old^
   ) {
     break;
   }
@@ -321,7 +321,7 @@ fn probe(again: Bool) -> result: u8 pure {
   place_back(window: &bytes.inner, value: 65_u8);
   let old = &bytes.inner[0_u64];
   loop (
-    invariant held: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^
   ) {
     break;
   }
@@ -337,7 +337,7 @@ fn probe(again: Bool) -> result: u8 pure {
   let old = &bytes.inner[0_u64];
   for (
     i in 0_u64..3_u64,
-    invariant held: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^
   ) {
     let seen = i;
   }
@@ -353,7 +353,7 @@ fn probe(again: Bool) -> result: u8 pure {
   let old = &bytes.inner[0_u64];
   let done = stop;
   loop (
-    invariant held: 0_u8 <= old^
+    invariant kept: 0_u8 <= old^
   ) {
     if done {
       break;
@@ -378,7 +378,7 @@ fn close(input: Token) -> observed: u8 pure {
 
 fn probe() -> result: u8 pure {
   let token = Token(value: 1_u8);
-  invariant held: 0_u8 <= token.value;
+  invariant kept: 0_u8 <= token.value;
   let first = close(input: move token);
   return 0_u8;
 }
@@ -398,7 +398,7 @@ fn close(input: Token) -> observed: u8 pure {
 fn probe() -> result: u8 pure {
   let token = Token(value: 1_u8);
   loop (
-    invariant held: 0_u8 <= token.value
+    invariant kept: 0_u8 <= token.value
   ) {
     break;
   }
@@ -421,7 +421,7 @@ fn close(input: Token) -> observed: u8 pure {
 fn probe() -> result: u8 pure {
   let token = Token(value: 1_u8);
   loop (
-    invariant forall held(k in 0_u64..1_u64): 0_u8 <= token.value
+    invariant forall kept(k in 0_u64..1_u64): 0_u8 <= token.value
   ) {
     break;
   }
@@ -443,7 +443,7 @@ fn close(input: Token) -> observed: u8 pure {
 
 fn probe() -> result: u8 pure {
   let run = slots_new::<Token, 2>();
-  invariant held: 0_u64 <= run.len;
+  invariant kept: 0_u64 <= run.len;
   free_empty(window: move run);
   return 0_u8;
 }
@@ -463,7 +463,7 @@ fn close(input: Token) -> observed: u8 pure {
 fn probe() -> result: u8 pure {
   let run = slots_new::<Token, 2>();
   loop (
-    invariant held: 0_u64 <= run.len
+    invariant kept: 0_u64 <= run.len
   ) {
     break;
   }
@@ -481,7 +481,7 @@ fn probe() -> result: u8 pure {
     let t = 2_u8;
     set r = &a;
   }
-  invariant held: 0_u8 <= r^;
+  invariant kept: 0_u8 <= r^;
   return 0_u8;
 }
 ",
@@ -496,7 +496,7 @@ fn probe() -> result: u8 pure {
       let t = 2_u8;
       set r = &a;
     }
-    invariant held: 0_u8 <= r^;
+    invariant kept: 0_u8 <= r^;
   }
   return 0_u8;
 }
@@ -509,7 +509,7 @@ fn probe() -> result: u8 pure {
   place_back(window: &bytes.inner, value: 65_u8);
   if again {
     let old = &bytes.inner[0_u64];
-    invariant held: 0_u8 <= old^;
+    invariant kept: 0_u8 <= old^;
   }
   return 0_u8;
 }
@@ -531,7 +531,7 @@ fn probe(again: Bool) -> result: u8 pure {
     let token = Token(value: 1_u8);
     let copied = token.value;
     let first = close(input: move token);
-    invariant held: 0_u8 <= copied;
+    invariant kept: 0_u8 <= copied;
   }
   return 0_u8;
 }
@@ -551,7 +551,7 @@ fn probe(again: Bool) -> result: u8 pure {
   let x = 0_u8;
   if again {
     zero(p: &x);
-    invariant held: 0_u8 <= old^;
+    invariant kept: 0_u8 <= old^;
   } else {
     clear(window: &bytes.inner);
   }
@@ -570,7 +570,7 @@ fn verdicts() {
                 Ok(()) => println!("VERDICT {label:6} accept   {name}"),
                 Err(failure) => {
                     println!("VERDICT {label:6} {:8} {name}", failure.rule_id().unwrap_or("no-rule"));
-                    println!("{failure}");
+                    println!("    {}", format!("{failure}").lines().take(3).map(str::trim).collect::<Vec<_>>().join(" | "));
                 }
             }
         }
