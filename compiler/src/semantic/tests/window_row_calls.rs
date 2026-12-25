@@ -15,7 +15,7 @@ const DECLARATIONS: &str = "struct Cell {
   value: u64;
 }
 
-fn replace_last(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_last(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
 } {
@@ -24,7 +24,7 @@ fn replace_last(window: &Slots<u64, 8>) -> result: unit writes(window.last), wri
   return unit;
 }
 
-fn replace_untold(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_untold(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
 } {
   let old = take_back(window: window);
@@ -40,7 +40,7 @@ fn remove_first(window: &Slots<u64, 8>) -> result: unit writes(window.filled), w
   return unit;
 }
 
-fn replace_row(window: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_row(window: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
 } {
@@ -50,7 +50,7 @@ fn replace_row(window: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(window.l
   return unit;
 }
 
-fn replace_cell(window: &Slots<Cell, 8>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_cell(window: &Slots<Cell, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
 } {
@@ -100,7 +100,7 @@ fn judge(cases: &[(&str, bool, String)]) {
 fn a_call_through_a_function_parameter_keeps_only_proved_window_references() {
     let source = |row: &str, ensures: &str, least: u64, actual: &str| {
         format!(
-            "fn apply<fn act(items: &Slots<u64, 8>) -> result: unit {row}, writes(items.len) contract {{
+            "fn apply<fn act(items: &Slots<u64, 8>) -> result: unit {row} contract {{
   requires items^.len > 0_u64;
 {ensures}}}>(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
   requires window^.len >= {least}_u64;
@@ -119,7 +119,7 @@ fn probe(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
 "
         )
     };
-    let last = "writes(items.last), writes(items.next)";
+    let last = "writes(items.last), writes(items.len), writes(items.next)";
     let same = "  ensures items^.len == entry(items)^.len;\n";
     let shorter = "  ensures items^.len + 1_u64 == entry(items)^.len;\n";
     judge(&[
@@ -136,17 +136,17 @@ fn probe(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
         (
             "filled, one left",
             true,
-            source("writes(items.filled)", shorter, 2, "remove_first"),
+            source("writes(items.filled), writes(items.len)", shorter, 2, "remove_first"),
         ),
         (
             "filled, maybe none left",
             false,
-            source("writes(items.filled)", shorter, 1, "remove_first"),
+            source("writes(items.filled), writes(items.len)", shorter, 1, "remove_first"),
         ),
         (
             "filled, length untold",
             false,
-            source("writes(items.filled)", "", 2, "remove_first"),
+            source("writes(items.filled), writes(items.len)", "", 2, "remove_first"),
         ),
     ]);
 }
