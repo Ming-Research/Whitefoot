@@ -75,7 +75,7 @@ r"fn probe(xs: &Array<u64, 2>, i: u64, cell: &Option<Array<u64, 2>>) -> result: 
 ",
 "invariant forall bad(k in 0_u64..2_u64) when 0_u64 <= old^[k]: i < 2_u64", true),
     ("4b false header fact over a replaced payload, never used",
-r"fn probe(xs: &Array<u64, 2>, i: u64, cell: &Option<Array<u64, 2>>) -> result: u64 reads(xs), writes(cell) {
+r"fn probe(i: u64, cell: &Option<Array<u64, 2>>) -> result: u64 writes(cell) {
   let a = array_filled::<u64, 2>(value: 1_u64);
   let old = &a;
   match &cell^ {
@@ -96,7 +96,7 @@ r"fn probe(xs: &Array<u64, 2>, i: u64, cell: &Option<Array<u64, 2>>) -> result: 
 }
 ", "", false),
     ("4c true header fact over a replaced payload, never used",
-r"fn probe(xs: &Array<u64, 2>, i: u64, cell: &Option<Array<u64, 2>>) -> result: u64 reads(xs), writes(cell) {
+r"fn probe(i: u64, cell: &Option<Array<u64, 2>>) -> result: u64 writes(cell) {
   let a = array_filled::<u64, 2>(value: 1_u64);
   let old = &a;
   match &cell^ {
@@ -240,6 +240,48 @@ r"fn probe(i: u64) -> result: u64 pure {
   return out;
 }
 ", "", false),
+    ("10b false header alone, old contents",
+r"fn probe() -> result: u64 pure {
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let old = &boxed.inner;
+  release::<Box<Array<u64>>>(value: move boxed);
+  set boxed = box_array_filled::<u64>(count: 2_u64, value: 9_u64);
+  loop (
+    invariant forall kept(k in 0_u64..2_u64): old^[k] == 1_u64
+  ) {
+    break;
+  }
+  return boxed.inner.len;
+}
+", "", false),
+    ("10c header alone, new contents",
+r"fn probe() -> result: u64 pure {
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let old = &boxed.inner;
+  release::<Box<Array<u64>>>(value: move boxed);
+  set boxed = box_array_filled::<u64>(count: 2_u64, value: 9_u64);
+  loop (
+    invariant forall kept(k in 0_u64..2_u64): old^[k] == 9_u64
+  ) {
+    break;
+  }
+  return boxed.inner.len;
+}
+", "", false),
+    ("11b false header alone, old length",
+r"fn probe() -> result: u64 pure {
+  let boxed = box_array_filled::<u64>(count: 4_u64, value: 1_u64);
+  let old = &boxed.inner;
+  release::<Box<Array<u64>>>(value: move boxed);
+  set boxed = box_array_filled::<u64>(count: 1_u64, value: 9_u64);
+  loop (
+    invariant forall kept(k in 0_u64..4_u64): k < old^.len
+  ) {
+    break;
+  }
+  return boxed.inner.len;
+}
+", "", false),
     ("12 use argument reads a consumed box",
 r"fn probe(xs: &Array<u64, 2>, i: u64) -> result: u64 reads(xs) contract {
   requires forall same(k in 0_u64..4_u64): i < 2_u64;
@@ -311,7 +353,7 @@ r"fn take(input: Option<Box<Array<u64>>>) -> result: u8 pure {
 
 fn probe() -> result: u64 pure {
   let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
-  let held = Some(value: move boxed);
+  let held = Some<Box<Array<u64>>>(value: move boxed);
   let taken = take(input: move held);
   loop (
     invariant forall kept(k in 0_u64..2_u64) when held is Some: 0_u64 <= k
@@ -328,7 +370,7 @@ r"fn take(input: Option<Box<Array<u64>>>) -> result: u8 pure {
 
 fn probe() -> result: u64 pure {
   let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
-  let held = Some(value: move boxed);
+  let held = Some<Box<Array<u64>>>(value: move boxed);
   loop (
     invariant forall kept(k in 0_u64..2_u64) when held is Some: 0_u64 <= k
   ) {
