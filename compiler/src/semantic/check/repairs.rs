@@ -1945,7 +1945,7 @@ pub(super) const KEY_SET_OVERLAP: &str = "pass entries selected by a key set thi
 
 /// [REF-2, OP-12] a later argument of an in-place update uses a reference
 /// into the target the update took first.
-pub(super) const USE_AFTER_UPDATE_TAKE: &str = "bind the value this argument reads with `let` before the update and pass that binding, or pass a reference to storage the update does not take";
+pub(super) const USE_AFTER_UPDATE_TAKE: &str = "bind the value this argument reads with `let` before the update and pass that binding, or use a reference to storage the update does not take";
 
 /// [EFF-5] one argument's joined places have no separating position.
 pub(super) const fn joined_argument_overlap(unnamed_positions: bool) -> &'static str {
