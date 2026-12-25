@@ -197,7 +197,7 @@ theorem bindOperandViews : BindOperandViews := by
     rw [declare_eq V r r (V.canon x) w (by rw [hcc]; exact hty), hcc]
     obtain ⟨h1, h2, h3⟩ := h.addNode (k := .ver (.value (V.canon x))) (ty := ty) hwm hw1 hw2 (by
       intro y hy
-      have e : y = V.canon x := by simpa [SNode.reads, Ver.reads] using hy
+      have e : y = V.canon x := by simpa [SNode.reads] using hy
       rw [e]
       exact hx)
     have hxty : (V.addNode w (.ver (.value (V.canon x))) ty).tyOf (V.canon x) = some ty := by
@@ -276,7 +276,8 @@ theorem bindOperandViews : BindOperandViews := by
     · rw [List.map_cons, List.nodup_cons]
       refine ⟨fun hc => ?_, h1.apart⟩
       obtain ⟨b, hb, hbe⟩ := List.mem_map.1 hc
-      exact hr1 (hbe ▸ hkeys b hb)
+      have hbe' : b.1 = r := hbe
+      exact hr1 (hbe' ▸ hkeys b hb)
     · intro b hb hc
       rcases List.mem_cons.1 hb with rfl | hb
       · refine hr1 ?_

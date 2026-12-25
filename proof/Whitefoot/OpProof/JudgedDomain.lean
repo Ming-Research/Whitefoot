@@ -318,7 +318,7 @@ theorem substMany_second (a b : Term) : (tOpd 1).substMany [("a", a), ("b", b)] 
 
 theorem substMany_rangeRel (t : IntTy) (e : Term) (m : List (String × Term)) :
     (rangeRel t e).substMany m = rangeRel t (e.substMany m) := by
-  simp [rAnd, rLe, tK, Rel.substMany, Term.substMany]
+  simp [rangeRel, rAnd, rLe, tK, Rel.substMany, Term.substMany]
 
 theorem substMany_constant (z : Int) (m : List (String × Term)) : (tK z).substMany m = tK z := by
   simp [tK, Term.substMany]
@@ -543,7 +543,7 @@ theorem judged_shift (R : OperandsRead σ f occ operands ws) {row0 : ScalarRow} 
       rw [ht] at hc
       cases hc
       rw [hops]
-      refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, tK, tOpd, opdName], fun hev => ?_⟩
+      refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, rLe, tK, tOpd, opdName], fun hev => ?_⟩
       have hev' : evalRel σ f ((Rel.cmp .le (tOpd 1) (tK ((t.bits : Int) - 1))).substMany
           [("a", ta), ("b", tb)]) = some true := hev
       rw [substMany_cmp, substMany_second, substMany_constant, evalRel_cmp_int (x := (k : Int)) hb (evalVal_constant _)] at hev'
@@ -665,7 +665,7 @@ theorem judged_cvt (R : OperandsRead σ f occ operands ws) (ho : occ.op = .cvt)
         have h' : DomRoute.rel (rangeRel dt (tOpd 0)) = .rel r := h
         cases h'
         rw [hops]
-        refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName],
+        refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName],
           fun hev => ?_⟩
         have hev' : evalRel σ f ((rangeRel dt (tOpd 0)).substMany [("a", ta)]) = some true := hev
         rw [substMany_rangeRel, substMany_first] at hev'
@@ -766,7 +766,7 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
     obtain ⟨n1, n2, n3, n4⟩ := noInt (o := .add) (row0 := rowAdd)
       (k := fun t => rangeRel t (.add (tOpd 0) (tOpd 1))) rfl
     refine judged_int2 R hop rows_add rfl (fun _ _ => rfl) n1 (fun _ _ _ _ _ _ h => absurd h n2) n3
-      (over n4 (fun t => by simp [Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName])) ?_ sel derived fact accept
+      (over n4 (fun t => by simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName])) ?_ sel derived fact accept
     intro t ta tb x y ht ha hb _ _ r hr hev
     rw [n4 t r ht hr] at hev
     rw [substMany_rangeRel, Term.substMany, substMany_first, substMany_second] at hev
@@ -776,7 +776,7 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
     obtain ⟨n1, n2, n3, n4⟩ := noInt (o := .sub) (row0 := rowSub)
       (k := fun t => rangeRel t (.sub (tOpd 0) (tOpd 1))) rfl
     refine judged_int2 R hop rows_sub rfl (fun _ _ => rfl) n1 (fun _ _ _ _ _ _ h => absurd h n2) n3
-      (over n4 (fun t => by simp [Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName])) ?_ sel derived fact accept
+      (over n4 (fun t => by simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName])) ?_ sel derived fact accept
     intro t ta tb x y ht ha hb _ _ r hr hev
     rw [n4 t r ht hr] at hev
     rw [substMany_rangeRel, Term.substMany, substMany_first, substMany_second] at hev
@@ -820,14 +820,14 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
         rw [h0] at hc
         have hc' : DomRoute.rel (rangeRel t (.mul (tK k) (tOpd 1))) = .rel r := hc
         cases hc'
-        simp [Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName]
+        simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName]
       | none =>
         cases h1 : occ.ctx.constInt? 1 with
         | some k =>
           rw [h0, h1] at hc
           have hc' : DomRoute.rel (rangeRel t (.mul (tK k) (tOpd 0))) = .rel r := hc
           cases hc'
-          simp [Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName]
+          simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName]
         | none => rw [h0, h1] at hc; exact absurd hc (by simp)
     · intro t ta tb x y ht ha hb hx hy r hc hev
       rw [route, ht] at hc

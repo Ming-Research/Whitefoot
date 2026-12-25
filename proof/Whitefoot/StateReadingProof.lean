@@ -279,6 +279,10 @@ theorem firstCaseStateOf_handle {t u : MT} (h : firstCaseStateOf t = some u) {w 
 
 /-! ## The operation table's queries -/
 
+attribute [local instance] Ty.decEq in
+theorem intSuffixes_named : ∀ e ∈ intSuffixes, numTyNamed? e.1 = some (.int e.2.1 e.2.2) := by
+  decide +kernel
+
 theorem named_suffix {n : String} {T : MT} {t : Ty}
     (h : ((intSuffixes.find? (·.1 == n)).map fun (_, bits, signed) => MT.owned (.int bits signed)) = some T)
     (ht : T.ownedTy? = some t) : numTyNamed? n = some t := by
@@ -287,11 +291,8 @@ theorem named_suffix {n : String} {T : MT} {t : Ty}
   subst he
   cases ht
   have hn : m = n := by simpa using List.find?_some hf
-  have names : ∀ e ∈ intSuffixes, numTyNamed? e.1 = some (.int e.2.1 e.2.2) := by
-    letI : DecidableEq Ty := Ty.decEq
-    decide +kernel
   subst hn
-  exact names _ (List.mem_of_find?_eq_some hf)
+  exact intSuffixes_named _ (List.mem_of_find?_eq_some hf)
 
 theorem rowValue_back {q : String} {ts tys : List MT} {vs : List Val} {v : Val}
     (h : (match ts.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with

@@ -15,7 +15,7 @@ from an arrival of a run (`transfer_covers`).
 
 namespace Kernel.DescribeProof
 
-open Formed
+open _root_.Kernel.DescribeProof.Formed StateProof StateProof.ValueActs
 
 variable {σ : StateSetting}
 
@@ -97,7 +97,8 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
       simp only [Prod.mk.injEq] at e
       obtain ⟨rfl, hs, rfl⟩ := e
       obtain ⟨y, hy, hq⟩ := List.mem_map.1 (nexts.subset (List.mem_map.2 ⟨_, hx, rfl⟩))
-      have here := codeFormed.2 q (hq ▸ listed y hy)
+      have hq' : y.1 = q := hq
+      have here := codeFormed.2 q (hq' ▸ listed y hy)
       unfold SymCode.formedAt at here
       dsimp only at here
       have found : SymCode.nextInputs c q = inputs := by

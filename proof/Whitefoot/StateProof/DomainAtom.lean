@@ -197,6 +197,10 @@ theorem query_holds (Q : QueriesRead σ ownTy) {p : Op} (hq : p.isQuery = true) 
     · exact absurd h (by simp)
   · exact absurd h (by simp)
 
+attribute [local instance] Ty.decEq in
+theorem numTy_named : ∀ n ∈ NumTy.all, numTyNamed? (tyName n.ty) = some n.ty := by
+  decide +kernel
+
 /-- The numeric types a relation names by their names are those types. -/
 theorem named_back (Q : QueriesRead σ ownTy) : ∀ {targs : List Ty} {Ts : List σ.Ty} {ts : List Ty},
     (∀ t ∈ targs, ∃ n ∈ NumTy.all, t = n.ty) → (targs.map tyName).mapM σ.named = some Ts →
@@ -209,11 +213,8 @@ theorem named_back (Q : QueriesRead σ ownTy) : ∀ {targs : List Ty} {Ts : List
     obtain ⟨T, Ts', rfl, e1, h1'⟩ := mapM_cons_some (l := targs.map tyName) h1
     obtain ⟨t', ts', rfl, e2, h2'⟩ := mapM_cons_some h2
     obtain ⟨n, hn', rfl⟩ := hn t (by simp)
-    have names : ∀ n ∈ NumTy.all, numTyNamed? (tyName n.ty) = some n.ty := by
-      letI : DecidableEq Ty := Ty.decEq
-      decide +kernel
     have e := Q.named e1 e2
-    rw [names n hn'] at e
+    rw [numTy_named n hn'] at e
     rw [named_back Q (fun t ht => hn t (List.mem_cons_of_mem _ ht)) h1' h2', Option.some.inj e]
 
 end Frame
