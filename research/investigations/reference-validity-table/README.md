@@ -40,7 +40,8 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
 - The second kind reads released memory. `run-box-below-range-after-pop-N`
   takes and releases a `Box` out of the window and then reads its content
   through the old reference. The active checker accepts it, and AddressSanitizer
-  reports a heap-use-after-free in it.
+  reports a heap-use-after-free in it. The compiler of 72c91dd2d refuses it by
+  REF-2 (run 51749962886).
 - A window operation on a window reached through `all` is refused by EFF-5
   before REF-2 is asked, also where the reference is read before the call: the
   callee's `last` and `len` of that one window are not told apart. That refuses a harmless
@@ -57,6 +58,21 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
   the key set, REF-1 where a payload is written as a place.
 - Other differences were mistakes in the templates (GRAM, FORM, EFF-1, SET-1,
   LIV-1, OP-5) and say nothing of REF-2.
+
+## The library and the downstream programs
+
+The compilers of main `d044fed1f` and of #2035's 72c91dd2d print the same for
+each program below, so #2035 refuses nothing in them that main accepts.
+
+| Program | Commit | What both say | Run |
+|---|---|---|---|
+| the standard library | `72c91dd2d` | accepted | 51749962886 |
+| Firn, `firn/modules.wfg` and its entry | `4ae418e0d` | accepted | 51752642247 |
+| Halo, 16 module graphs | `6be1efed8` | 15 accepted; `halo-coroutines/witnesses` refused by FN-9 and MOD-5 | 51749962886 |
+| Snowghost, `renderer/modules.wfg` | `906f23487` | accepted | 51749962886 |
+
+Two research graphs name directories that do not exist, so neither compiler
+judged them: Firn's `hash-map-release` and Snowghost's `incremental/x12`.
 
 ## Why the checkers miss
 
