@@ -1,0 +1,27 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "A window operation publishes what it did to both windows as well as the elements it moved: append states destination^.len >= entry(destination)^.len, destination^.len >= entry(source)^.len and source^.len == 0_u64, so the caller reads the drained source length from the record and returns it as its exit status, and observes the destination length at run time.";
+  let source = slots_new::<u8, 4>();
+  place_back(window: &source, value: 1_u8);
+  place_back(window: &source, value: 2_u8);
+  let destination = slots_new::<u8, 8>();
+  place_back(window: &destination, value: 3_u8);
+  append(destination: &destination, source: &source);
+  let moved = destination.len;
+  let tested_1 = moved == 3_u64;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+  } else {
+    return exit_status(code: 2_u8);
+  }
+  let drained = source.len;
+  let code = cvt::<u64, u8>(drained);
+  return exit_status(code: code);
+}

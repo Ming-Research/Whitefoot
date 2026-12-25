@@ -196,7 +196,7 @@ product or a difference, and the controls of each are there too.
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `type5-neg-index-offset-type` | `renumbered` | reject OP-4 | the draft front end gives the offset's type to TYPE-5; waits for the new checker's typing (item 1043) |
 
-### 4.2 New cases (65)
+### 4.2 New cases (64)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -260,7 +260,6 @@ product or a difference, and the controls of each are there too.
 | `rel3-neg-no-later-postcondition-after-a-generic-route` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the routed postcondition over a `copy` parameter; waits for the switch (item 480) |
 | `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
-| `type11-neg-payload-field-check-redundant` | `new-case` | reject OP-5 | C8 redundancy: no check outside a certificate is judged redundant yet [OP-5] |
 | `type11-neg-shared-close-function-actual` | `new-case` | reject REL-6 | a function formal's contract stops as `Unsupported::FormalContract`; waits for the switch (#480) |
 | `type2-neg-a-range-length-assigned` | `new-case` | reject TYPE-2 | the draft front end reports TYPE-5 at the assigned value; waits for the new checker's typing (item 1043) |
 | `type7-neg-a-reference-as-a-range-endpoint` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the endpoint; waits for the new checker's typing (item 1043) |

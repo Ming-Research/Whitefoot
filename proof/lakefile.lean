@@ -24,6 +24,10 @@ lean_lib StandardAxioms
 -- share.
 lean_lib SpecText
 
+-- The groups of checks of `lake exe runs` that have modules of their own.
+lean_lib RunChecks where
+  globs := #[.submodules `RunChecks]
+
 -- The overlaid verdict table, which `.github/check-spec-next.py --overlay`
 -- writes, as `syntax` and `runs` both have it written and read it.
 lean_lib Overlay
