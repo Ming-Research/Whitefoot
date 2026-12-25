@@ -169,7 +169,7 @@ theorem word_there {q : Place} {S : Ty} {i : Nat} {gone : List Place} (good : Fo
     simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte] at hf
     cases v <;> first
       | exact ⟨_, _, _, rfl⟩
-      | (exfalso; revert hf; first | simp [plain.1] | simp [plain.2] | exact fun h => nomatch h)
+      | (exfalso; revert hf; first | (simp [plain.1]; done) | (simp [plain.2]; done) | exact fun h => nomatch h)
   have early : ∀ {w0 w1 w2 : Owned} {rest : Parts}, i < Layout.slots →
       ∃ w, (Parts.full w0 (.full w1 (.full w2 rest))).get? i = some (some w) := by
     intro w0 w1 w2 rest lt
