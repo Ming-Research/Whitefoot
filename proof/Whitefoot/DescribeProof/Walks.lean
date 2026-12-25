@@ -113,6 +113,13 @@ theorem WalkTaken.used {α β : Type} {st : State σ} {xs ys : List (Act σ)} {a
   · exact .inl ⟨pre, rest, bad, post ++ act :: ys, a1, out, by simp, taken, undefined⟩
   · exact .inl ⟨pre, rest, act, ys, a1, out, rfl, taken, fun v hv covers => undefined v hv covers act p at_ uses⟩
 
+/-- An act undefined after some acts is so after more acts before those. -/
+theorem UndefinedBefore.later {st : State σ} {v : SValuation} {pre rest : List (Act σ)} {act : Act σ}
+    (h : UndefinedBefore σ st v pre rest act) (xs : List (Act σ)) : UndefinedBefore σ st v (xs ++ pre) rest act := by
+  rcases h with now | ⟨names, past, ⟨init, last, rfl, gives⟩, others⟩
+  · exact .inl now
+  · exact .inr ⟨names, past, ⟨xs ++ init, last, (List.append_assoc ..).symm, gives⟩, others⟩
+
 /-- A walk after one that gave its value with the events `evs`. What it leaves
 is said of the events of both. -/
 theorem WalkTaken.after {β : Type} {st : State σ} {xs ys : List (Act σ)} {a a1 : ArrivalAt σ}
@@ -133,10 +140,10 @@ theorem WalkTaken.after {β : Type} {st : State σ} {xs ys : List (Act σ)} {a a
       ⟨pre, rest, a2, out, rfl, taken, some_, undefined⟩
     · refine .inl ⟨xs ++ pre, rest, act, post, a2, out, by simp, first.append taken, fun v hv covers => ?_⟩
       rw [State.applyAll_append] at covers ⊢
-      exact undefined v hv covers
+      exact (undefined v hv covers).later xs
     · refine .inr ⟨xs ++ pre, rest, a2, out, by simp, first.append taken, some_, fun v hv covers => ?_⟩
       rw [State.applyAll_append] at covers ⊢
-      exact undefined v hv covers
+      exact fun act p at_ uses => (undefined v hv covers act p at_ uses).later xs
 
 end Taken
 

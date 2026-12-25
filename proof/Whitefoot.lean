@@ -780,6 +780,10 @@ import Whitefoot.PartUpdates
 import Whitefoot.OpProof.Windows
 import Whitefoot.OpProof.Singles
 import Whitefoot.OpProof.Compose
+import Whitefoot.OpProof.JudgedDomain
+import Whitefoot.OperandViews
+import Whitefoot.StateProof.OperandViews
+import Whitefoot.StateProof.DomainAtom
 import Whitefoot.Interfaces
 import Whitefoot.Boundary
 import Whitefoot.RelLink
@@ -1109,6 +1113,9 @@ import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeProof.Expressions.Listed
+import Whitefoot.StateProof.JudgedViews
+import Whitefoot.DescribeProof.Transfers
+import Whitefoot.DescribeProof.Operations
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!

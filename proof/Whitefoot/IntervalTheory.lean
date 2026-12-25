@@ -26,11 +26,11 @@ constructions' fields' with what they were given, the fields the obligation
 reads of a version with what was last written there, with the obligation's
 premises, are contradictory with the negation of each of the obligation's
 conjuncts, or contradictory alone; it derives no `defined` obligation but
-that of a measure of a name whose type has that measure, that of an
-element of an array whose type fixes its length and that of the referent of
-a reference parameter. It finds less than DER-1's derivation. For the limits
-of the checks and the premises on reads of named goals, see
-`research/investigations/spec-redesign/LEAN-L8.md`.
+that of a measure of a name, or of the referent of a reference parameter,
+whose type has that measure, that of an element of an array whose type fixes
+its length and that of the referent of a reference parameter. It finds less
+than DER-1's derivation. For the limits of the checks and the premises on
+reads of named goals, see `research/investigations/spec-redesign/LEAN-L8.md`.
 It is removed when the fixtures run part L9's derivation.
 -/
 
@@ -297,6 +297,11 @@ def baseTy (σ : StateSetting) (st : State σ) : Term → Option σ.Ty
   | .deref (.name x) => (baseTy σ st (.name x)).bind σ.referent
   | _ => none
 
+/-- What the state records of the reference parameter `x` where it still holds
+what its argument gave: the referent it was passed is valid through the call. -/
+def passedReferent {σ : StateSetting} (st : State σ) (x : String) : Option FormalReads :=
+  if (st.names.lookup x).bind st.rootVer == some (entryVerName x) then st.formal? (referentName x) else none
+
 /-- The stand-in derivation. -/
 def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
   | .holds _ _ s _ => goal σ st [] s
@@ -317,9 +322,10 @@ def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
     | some n => plain && goal σ st [] (.rel (.cmp .le (.lit 64 false 0) i)) && goal σ st [] (.rel (.cmp .lt i n))
     | none => false
   | .defined _ _ (.deref (.name x)) =>
-    -- A reference parameter that still holds what its argument gave: the
-    -- referent it was passed is valid through the call.
-    (st.formal? (referentName x)).isSome && (st.names.lookup x).bind st.rootVer == some (entryVerName x)
+    (passedReferent st x).isSome
+  | .defined _ _ (.measure (.deref (.name x)) m) =>
+    (passedReferent st x).any fun d => (baseTy σ st (.deref (.name x))).any fun ty =>
+      σ.hasMeasure (if d.mode.isSome then σ.projectionTy ty else ty) m
   | .defined _ _ _ => false
   | .scopedDefined .. => false
 

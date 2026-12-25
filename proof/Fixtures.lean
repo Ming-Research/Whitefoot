@@ -255,6 +255,7 @@ import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
 import Fixtures.TypedWalks
 import Fixtures.RowPrefixes
+import Fixtures.OperationSites
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases

@@ -1,0 +1,211 @@
+import Whitefoot.DescribeProof.Transfers
+import Whitefoot.StateProof.JudgedViews
+
+/-!
+# Acceptance excludes every undefined operation, subscript and run
+
+`acceptedOperationsDefined` proves `AcceptedOperationsDefined`. The state after
+the acts before a site covers the arrival there (`transfer_covers`), and that
+is the state the judgment of the site asks in: the state before the act, and
+for a subscript of a run the state after the last act that gives its base or
+its offset. Acceptance refused nothing there, so what it asked holds of the
+operands' values (`JudgedViews.lean`), and an undefined site contradicts it.
+
+The proof takes no reading of a guard or an invariant to hold beside what
+`StepStaysCovered` gives, so it uses `ProvesHolds` at no step.
+-/
+
+namespace Kernel
+
+namespace DescribeProof
+
+variable {σ : StateSetting}
+
+/-! ## The judgment of one site -/
+
+theorem walkActs_mem {act : Act σ} {post : List (Act σ)} : ∀ (pre : List (Act σ)) (st : State σ),
+    (st.applyAll pre, act) ∈ st.walkActs (pre ++ act :: post)
+  | [], _ => List.mem_cons_self
+  | b :: pre, st => List.mem_cons_of_mem _ (walkActs_mem pre (st.perform b))
+
+theorem refusedAt_nil {p : SPt} {faults : List SiteFault} (h : refusedAt p faults = []) : faults = [] :=
+  List.map_eq_nil_iff.1 h
+
+/-- A judgment of single acts that refuses nothing refuses nothing at an act of
+a transfer, in the state before it. -/
+theorem act_judged {c : SrcCode σ} {derives : State σ → Obligation → Bool} {owes : Act σ → Bool}
+    {judge : State σ → Act σ → List SiteFault} (h : actRejections c derives owes judge = []) {p : SPt}
+    {st : State σ} {pre post : List (Act σ)} {act : Act σ}
+    (transfer : (p, some st, pre ++ act :: post) ∈ c.transfers derives) (ow : owes act = true) :
+    judge (st.applyAll pre) act = [] := by
+  unfold actRejections at h
+  have h1 := List.flatMap_eq_nil_iff.1 h _ transfer
+  dsimp only at h1
+  have h2 := List.flatMap_eq_nil_iff.1 h1 _ (walkActs_mem pre st)
+  dsimp only at h2
+  rw [ow] at h2
+  exact refusedAt_nil h2
+
+/-- Where the first of two lists ends in an act that gives one of the names and
+no act of the second does, the acts up to the last that does are the first. -/
+theorem evaluating_append {names : List String} {init rest : List (Act σ)} {last : Act σ}
+    (hl : names.any last.gives = true) (hr : ∀ b ∈ rest, ∀ n ∈ names, b.gives n = false) :
+    evaluating names (init ++ [last] ++ rest) = init ++ [last] := by
+  have none' : ∀ b ∈ rest.reverse, (!names.any b.gives) = true := by
+    intro b hb
+    have h1 : names.any b.gives = false := by
+      rw [List.any_eq_false]
+      intro n hn
+      rw [hr b (List.mem_reverse.1 hb) n hn]
+      exact Bool.false_ne_true
+    rw [h1]
+    rfl
+  unfold evaluating
+  rw [List.reverse_append, List.dropWhile_append_of_pos none', List.reverse_append, List.reverse_singleton,
+    List.singleton_append, List.dropWhile_cons, hl]
+  simp
+
+/-- The bound of a subscript of a run a transfer's act steps through is asked
+after the last act that gives its base or its offset. -/
+theorem subscript_judged {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    (h : subscriptRejections c derives = []) {p : SPt} {st : State σ} {init rest post : List (Act σ)}
+    {last act : Act σ} (transfer : (p, some st, init ++ [last] ++ rest ++ act :: post) ∈ c.transfers derives)
+    {base : PathBase} {i : String} {tl : SPath} (place : act.place? = some ⟨base, .index i :: tl⟩)
+    (hl : ((⟨base, .index i :: tl⟩ : ActPath).namesTo 1).any last.gives = true)
+    (hr : ∀ b ∈ rest, ∀ n ∈ (⟨base, .index i :: tl⟩ : ActPath).namesTo 1, b.gives n = false) :
+    ∃ r, (st.applyAll (init ++ [last])).lengthAt ⟨base, []⟩ = some r ∧
+      askRel derives (r.1.bindOperand "the offset" "the offset's version" i).1
+        (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] := by
+  unfold subscriptRejections at h
+  have h1 := List.flatMap_eq_nil_iff.1 h _ transfer
+  dsimp only at h1
+  have at_ : (act, (init ++ [last] ++ rest).length) ∈ (init ++ [last] ++ rest ++ act :: post).zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?]
+    simp
+  have h2 := refusedAt_nil (List.flatMap_eq_nil_iff.1 h1 _ at_)
+  dsimp only at h2
+  rw [place, List.take_left] at h2
+  have h3 : judgeSubscripts derives st (init ++ [last] ++ rest) ⟨base, .index i :: tl⟩ = [] := by
+    simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using h2
+  unfold judgeSubscripts at h3
+  have h4 := List.flatMap_eq_nil_iff.1 h3 (.index i, 0) (by simp [List.zipIdx_cons])
+  dsimp only at h4
+  rw [show 0 + 1 = 1 from rfl, evaluating_append hl hr] at h4
+  change (match (st.applyAll (init ++ [last])).lengthAt ⟨base, []⟩ with
+    | some (view, len) =>
+      let (view, offset) := view.bindOperand "the offset" "the offset's version" i
+      askRel derives view (rLt offset len)
+    | none => [.unread s!"the length a subscript by {i} selects in"]) = [] at h4
+  cases hr : (st.applyAll (init ++ [last])).lengthAt ⟨base, []⟩ with
+  | none => rw [hr] at h4; cases h4
+  | some r =>
+    rw [hr] at h4
+    exact ⟨r, rfl, h4⟩
+
+/-- A run whose endpoints are not refused has its lower endpoint at most its
+upper one, and where it is taken of a run, its upper one at most the length of
+that run. -/
+theorem range_judged (hl : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    (lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
+      typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true)
+    {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
+    {root : String} {path : SPath} {mode : RangeMode} {lo hi : String} {parent : Option String} {l h : Int}
+    (judged : judgeRange derives st root path (.interval mode lo hi parent) = [])
+    (hlo : OperandHolds σ st v lo (.owned (.int 64 false l)))
+    (hhi : OperandHolds σ st v hi (.owned (.int 64 false h))) :
+    l ≤ h ∧ ∀ ref es, parent = some ref → st.startsInRun (.through ref) = true →
+      runElements st (evalAll σ v st) (.through ref) = some es → h ≤ es.length := by
+  have j : askRel derives ((st.bindOperand "the lower endpoint" "the lower endpoint's version" lo).1.bindOperand
+          "the upper endpoint" "the upper endpoint's version" hi).1
+        (.cmp .le (st.bindOperand "the lower endpoint" "the lower endpoint's version" lo).2
+          ((st.bindOperand "the lower endpoint" "the lower endpoint's version" lo).1.bindOperand
+            "the upper endpoint" "the upper endpoint's version" hi).2) ++
+      (match st.lengthAt (match (generalizing := false) parent with | some ref => ⟨.through ref, []⟩ | none => ⟨.root root, path⟩) with
+        | some (view, len) =>
+          let (view, upper) := view.bindOperand "the upper endpoint" "the upper endpoint's version" hi
+          askRel derives view (rLe upper len)
+        | none => [.unread "the length a run is formed in"]) = [] := judged
+  obtain ⟨j1, j2⟩ := List.append_eq_nil_iff.1 j
+  refine ⟨?_, ?_⟩
+  · have e := asked_two hl sound hw hc hlo hhi (madeName_of (by decide)) (madeName_of (by decide))
+      (madeName_of (by decide)) (madeName_of (by decide)) j1
+    simpa [Cmp.eval] using e
+  · intro ref es hp hs hes
+    subst hp
+    dsimp only at j2
+    cases hr : st.lengthAt ⟨.through ref, []⟩ with
+    | none => rw [hr] at j2; cases j2
+    | some r =>
+      rw [hr] at j2
+      obtain ⟨ref', hcap, e⟩ := lengthAt_run hs hr
+      cases hcap
+      obtain ⟨b, ks, hcont⟩ := runElements_captured hw rfl hes
+      by_cases hle : (es.length : Int) ≤ h
+      · have e := asked_length (op := .le) hl sound lengths hw hc hcont hhi hle (madeName_of (by decide))
+          (madeName_of (by decide)) e j2
+        simpa [Cmp.eval] using e
+      · omega
+
+end DescribeProof
+
+open DescribeProof in
+/-- **#2002.** No run of an accepted program reaches a site that is
+undefined. -/
+theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
+  intro covered _ R src accepts reads laws sound
+  rintro ⟨p, st, acts, pre, rest, post, act, a, a', prior, out, transfer, state, run, rfl, taken, undefined⟩
+  obtain ⟨hw, v, hv, hc⟩ := transfer_covers covered R src accepts reads laws sound
+    (post := rest ++ act :: post) (by simpa only [List.append_assoc] using transfer) state run taken
+  have judged := accepts.states
+  unfold stateRejections at judged
+  simp only [List.append_eq_nil_iff] at judged
+  obtain ⟨⟨⟨⟨⟨⟨rows, subscripts⟩, ranges⟩, _⟩, _⟩, _⟩, _⟩ := judged
+  rcases undefined v hv hc with ⟨rfl, site⟩ | ⟨names, past, ⟨init, last, rfl, gives⟩, apart⟩
+  · rw [List.append_nil] at transfer
+    rcases site with ⟨name, r, args, ty, ws, rfl, len, holds, undefined, domain⟩ |
+      ⟨lo, hi, parent, l, h, ends, hlo, hhi, bad⟩
+    · have j : judgeRowAct (R.stateParams src) (R.derives src) (st.applyAll pre) r args = [] :=
+        act_judged rows transfer rfl
+      obtain ⟨ownTy, ints, queries, occurrence⟩ := reads.occurrence
+      cases reading : (R.stateParams src).rowReading (st.applyAll pre) r args with
+      | none =>
+        unfold judgeRowAct at j
+        rw [reading] at j
+        cases j
+      | some rd =>
+        cases rd with
+        | always =>
+          have h := reads.always (st.applyAll pre) r args reading ws len.symm fun x w hx =>
+            (holds x w hx).2.elim fun t ht => ⟨t, ht.1, typedHeld_owned ht.2⟩
+          rw [undefined] at h
+          cases h
+        | occurrence inv bounds occ =>
+          have read := occurrence _ r args inv bounds occ reading
+          obtain ⟨h1, h2, _⟩ := readOccurrence_spec read
+          exact judged_occurrence laws sound ints queries hw hc reading read len holds j
+            (domain occ.op occ.targs h1 h2)
+    · obtain ⟨mode, root, path, j⟩ : ∃ mode root path,
+          judgeRange (R.derives src) (st.applyAll pre) root path (.interval mode lo hi parent) = [] := by
+        unfold Act.interval? at ends
+        split at ends
+        · cases ends
+          exact ⟨_, _, _, act_judged ranges transfer rfl⟩
+        · cases ends
+          exact ⟨_, _, _, act_judged ranges transfer rfl⟩
+        · cases ends
+      obtain ⟨h1, h2⟩ := range_judged laws sound reads.lengths hw hc j hlo hhi
+      rcases bad with bad | ⟨ref, es, hp, hs, hes, bad⟩
+      · omega
+      · have := h2 ref es hp hs hes
+        omega
+  · obtain ⟨⟨base, path⟩, i, tl, es, z, place, hpath, rfl, starts, elements, offset, past⟩ := past
+    cases hpath
+    obtain ⟨r, hr, asked⟩ := subscript_judged subscripts transfer place gives apart
+    obtain ⟨ref, captured, e⟩ := lengthAt_run starts hr
+    obtain ⟨b, ks, held⟩ := runElements_captured hw captured elements
+    have h := asked_length (op := .lt) laws sound reads.lengths hw hc held offset past (madeName_of (by decide))
+      (madeName_of (by decide)) e asked
+    have h' : z < es.length := by simpa [Cmp.eval] using h
+    omega
+
+end Kernel

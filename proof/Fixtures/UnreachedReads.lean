@@ -102,12 +102,13 @@ last, and its row. -/
 abbrev Walk := Source → ActReads nested → Tree → Option (List (Act nested) × Row SourcePt)
 
 /-- Whether the acts `done` end in ones that give neither the base nor the
-offset by which `act` is undefined, those before them being taken. -/
+offset by which `act` is undefined, those up to the last that gives one of
+them being taken. -/
 def stopsBefore (st : State nested) (a : ArrivalAt nested) (v : SValuation) (done : List (Act nested))
     (act : Act nested) : Bool :=
   act.place?.any fun path =>
     let reached := evaluating (path.namesTo 1) done
-    reached.length < done.length &&
+    !reached.isEmpty && reached.length < done.length &&
       ((StatementInstances.takeActs v st reached a v).any fun (_, w) => pastRun (st.applyAll reached) w act) &&
       (done.drop reached.length).all fun b => (path.namesTo 1).all fun n => !b.gives n
 

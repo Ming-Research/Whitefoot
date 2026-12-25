@@ -408,15 +408,15 @@ theorem tyOf_of_node? {y : String} (h : T.node? y = st.node? y) : T.tyOf y = st.
   rw [h]
 
 /-- A root of the view with a place under its valuation is a root of the
-state, and agrees with the stores as it did. -/
+state, and agrees with the stores as it did, where the view leaves it a formal
+referent's root or not one as the state has it. -/
 theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = true) (hcv : CoversUnder σ st a v)
     (Old : String → Prop)
     (hold : ∀ y, Old y → contentIn (evalAll σ (viewValuation st T v) T) y = contentIn (evalAll σ v st) y ∧
       T.node? y = st.node? y)
     (hent : ∀ y, Old (entryVerName y)) (hst : ∀ y, st.has y = true → Old y)
-    (hk : T.known = st.known)
     (hroots : ∀ rr ∈ T.roots, rr ∈ st.roots ∨ st.rootVer rr.1 = none)
-    (hnames : ∀ p ∈ T.names, st.rootVer p.2 = none) :
+    (hformal : ∀ R, (st.rootVer R).isSome = true → T.formal? R = st.formal? R) :
     ∀ rr ∈ T.roots, ∀ p, (viewValuation st T v).place rr.1 = some p →
       RootAgreement T (evalAll σ (viewValuation st T v) T) a.entry a.store rr.1 rr.2 p := by
   intro rr hrr p hp
@@ -436,12 +436,7 @@ theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = tru
   obtain ⟨p', hpa, hra⟩ := hrs rr hmem
   rw [← hplace, hp'] at hpa
   cases hpa
-  -- the root is no name's of the view
-  have hform : T.formal? rr.1 = st.formal? rr.1 := by
-    refine formal?_view hw hk (fun q hq he => ?_)
-    have h0 := hnames q hq
-    rw [he] at h0
-    exact hsome h0
+  have hform : T.formal? rr.1 = st.formal? rr.1 := hformal rr.1 hsv
   have hverOld : Old rr.2 := hst _ (has_of_isVer (roots_isVer hw rr hmem))
   obtain ⟨hcv2, hnv2⟩ := hold rr.2 hverOld
   unfold RootAgreement at hra ⊢
@@ -1117,7 +1112,11 @@ theorem view_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ}
         simp only [Prod.mk.injEq] at hee
         exact ⟨e, List.mem_append_right _ (List.mem_cons_of_mem _ he), hee.1.trans hpy⟩
   · have hrts := roots_view (T := T) hw hcov (fun y => y ∉ N.map (·.name)) (by rw [hM]; exact hold) hent hstOld
-      hT.known (fun rr hrr => (hT.roots rr hrr).imp id (·.1)) hT.nameRoots
+      (fun rr hrr => (hT.roots rr hrr).imp id (·.1)) (fun R hR => formal?_view hw hT.known fun q hq he => by
+        have h0 := hT.nameRoots q hq
+        rw [he] at h0
+        rw [h0] at hR
+        cases hR)
     rw [hM] at hrts
     exact hrts
   · intro fact hf hcond

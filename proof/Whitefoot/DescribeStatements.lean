@@ -21,7 +21,7 @@ what each takes and who proves it.
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
    divides the first and the third into parts (#1998, #2000, #2001, #2009, #2010), and the last
-   is #2002.
+   is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns` (#1912): an activation begins, and goes on after a
    call, as the entry and the continuation say.
 4. `JoinsAndHeaders` (#1913): the machine's record keeps the edge a join took,
@@ -229,37 +229,55 @@ def Act.interval? {σ : StateSetting} : Act σ → Option (String × String × O
   | .slice _ _ ref _ lo hi _ _ => some (lo, hi, some ref)
   | _ => none
 
+/-- Whether a path starts in a run of elements by what the state records of
+the reference it goes through, or of the one a reference parameter was given:
+one of that reference's targets is a run [REF-4]. -/
+def State.startsInRun {σ : StateSetting} (st : State σ) (base : PathBase) : Bool :=
+  (match base with
+    | .through ref => some ref
+    | .root r => st.projectionOf r).any fun ref =>
+      (st.targetsOf st.nodes.length ref).any (·.capture.isRun)
+
+/-- An operand of an act holds `h`, a value of the type the state gives the
+operand. -/
+def OperandHolds (σ : StateSetting) (st : State σ) (v : SValuation) (x : String) (h : Held) : Prop :=
+  contentIn (evalAll σ v st) (st.canon x) = some h ∧
+    ∃ ty, st.tyOf (st.canon x) = some ty ∧ typedHeld σ h ty = true
+
 /-- A place an act uses goes first through a subscript of a run, whose offset
 is past the run's elements [OP-4]; `names` are the names the base and the
 offset are read by. -/
 def PastRun (σ : StateSetting) (st : State σ) (v : SValuation) (act : Act σ) (names : List String) : Prop :=
-  let memo := evalAll σ v st
   ∃ p i rest es z, act.place? = some p ∧ p.path = .index i :: rest ∧ names = p.namesTo 1 ∧
-    runElements st memo p.base = some es ∧
-    contentIn memo (st.canon i) = some (.owned (.int 64 false z)) ∧ (es.length : Int) ≤ z
+    st.startsInRun p.base = true ∧ runElements st (evalAll σ v st) p.base = some es ∧
+    OperandHolds σ st v i (.owned (.int 64 false z)) ∧ (es.length : Int) ≤ z
 
 /-- An act that no store admits under a valuation, for a reason part L5's
-judgments of operations, subscripts and runs exclude: a row with no result at
-its operands' values [OP-17]; a subscript of a run past its elements [OP-4];
-and a run whose lower endpoint is past its upper one, or whose upper one is
-past the elements of the run it is taken of [REF-4]. -/
+judgments of operations and runs exclude: a row with no result at its
+operands' values, where one of the operation table's is outside its Domain
+[OP-17]; and a run whose lower endpoint is past its upper one, or whose upper
+one is past the elements of the run it is taken of [REF-4]. The operands hold
+values of their types, as the judgments take them to. -/
 def SiteUndefined (σ : StateSetting) (st : State σ) (v : SValuation) (act : Act σ) : Prop :=
-  let memo := evalAll σ v st
-  let offset := fun (x : String) (z : Int) => contentIn memo (st.canon x) = some (.owned (.int 64 false z))
-  (∃ name r args ty ws, act = .row name r args ty ∧
-    args.map (fun x => contentIn memo (st.canon x)) = ws.map (fun w => some (.owned w)) ∧ σ.apply r ws = none) ∨
-  (∃ names, PastRun σ st v act names) ∨
-  ∃ lo hi parent l h,
-    act.interval? = some (lo, hi, parent) ∧ offset lo l ∧ offset hi h ∧
-      (h < l ∨ ∃ ref es, parent = some ref ∧ runElements st memo (.through ref) = some es ∧ (es.length : Int) < h)
+  (∃ name r args ty ws, act = .row name r args ty ∧ args.length = ws.length ∧
+    (∀ x w, (x, w) ∈ args.zip ws → OperandHolds σ st v x (.owned w)) ∧ σ.apply r ws = none ∧
+    ∀ o ts, OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o) →
+      (rowKeyParts r).2.mapM numTyNamed? = some ts → o.domainAt ts ws = some false) ∨
+  ∃ lo hi parent l h, act.interval? = some (lo, hi, parent) ∧
+    OperandHolds σ st v lo (.owned (.int 64 false l)) ∧ OperandHolds σ st v hi (.owned (.int 64 false h)) ∧
+      (h < l ∨ ∃ ref es, parent = some ref ∧ st.startsInRun (.through ref) = true ∧
+        runElements st (evalAll σ v st) (.through ref) = some es ∧ (es.length : Int) < h)
 
-/-- An act that a row comes to after the acts `rest` is undefined in the state
-before them: at once, or at the subscript of a run whose base and offset none
-of `rest` gives. That subscript's bound is judged there (`judgeSubscripts`),
-and a row that stops at it has evaluated nothing of `rest`. -/
-def UndefinedBefore (σ : StateSetting) (st : State σ) (v : SValuation) (rest : List (Act σ)) (act : Act σ) : Prop :=
+/-- An act that a row comes to after the acts `pre` and then `rest` is
+undefined in the state after `pre`: at once, or at the subscript of a run.
+That subscript's bound is judged after the last act that gives its base or its
+offset (`judgeSubscripts`), so `pre` ends in one that does and none of `rest`
+does, and a row that stops there has evaluated nothing of `rest`. -/
+def UndefinedBefore (σ : StateSetting) (st : State σ) (v : SValuation) (pre rest : List (Act σ)) (act : Act σ) :
+    Prop :=
   (rest = [] ∧ SiteUndefined σ st v act) ∨
-    ∃ names, PastRun σ st v act names ∧ ∀ b ∈ rest, ∀ n ∈ names, b.gives n = false
+    ∃ names, PastRun σ st v act names ∧ (∃ init last, pre = init ++ [last] ∧ names.any last.gives = true) ∧
+      ∀ b ∈ rest, ∀ n ∈ names, b.gives n = false
 
 /-! ## What the pieces take -/
 
@@ -593,7 +611,7 @@ def SiteReached (src : SourceProgram) : Prop :=
       R.Run src p a prior ∧ acts = pre ++ rest ++ act :: post ∧
       ActsTaken (R.setting src) st pre a a' prior out ∧
       ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a' v →
-        UndefinedBefore (R.setting src) (st.applyAll pre) v rest act
+        UndefinedBefore (R.setting src) (st.applyAll pre) v pre rest act
 
 end Reader
 
