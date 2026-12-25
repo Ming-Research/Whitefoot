@@ -35,7 +35,7 @@ context's preservation of the started context and the realization of chapter
   after that. It also carries the objects the path created, with their types,
   and whether each begin on it was at the type its object was created with
   (`Created.next`, `WalkRealizes.lean`).
-- At each machine where no source has a step (`firstCaseEnds`) it tests that
+- At each machine where no source has a step (`firstCaseEndTest`) it tests that
   every begin on the path was so typed, and (`firstCaseEndsWell`)
   that the execution ended with status 0; that its trace ends each handle of
   the shared object before the object's end of life and that before the end
@@ -58,7 +58,7 @@ proofs unchanged. What the walk costs is in
 namespace Kernel
 
 theorem firstCase_top :
-    walkTopWith firstCaseCode ({} : Env).unordered firstCaseNode firstCaseCarry firstCaseEnds
+    walkTopWith firstCaseCode ({} : Env).unordered firstCaseNode firstCaseCarry firstCaseEndTest
       firstCaseFrontier firstCaseSplit firstCaseStart (Machine.start firstCaseCode) = true := by
   decide +kernel
 
@@ -90,12 +90,12 @@ theorem firstCase_parts : ∀ k, k < firstCaseParts → firstCasePart k = true
   | n + 24, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 24 n))
 
 /-- Every interleaving of the first case, under the empty environment with
-every order open, passes `firstCaseNode` at each machine and `firstCaseEnds`
+every order open, passes `firstCaseNode` at each machine and `firstCaseEndTest`
 with its phase and its path's creations where no source has a step, and none
 takes `firstCaseWalkSteps` steps. -/
 theorem firstCase_wholeWalk :
     walk firstCaseCode ({} : Env).unordered firstCaseNode firstCaseCarry
-      firstCaseEnds firstCaseWalkSteps firstCaseStart (Machine.start firstCaseCode) = true :=
+      firstCaseEndTest firstCaseWalkSteps firstCaseStart (Machine.start firstCaseCode) = true :=
   walk_of_split_at (n := firstCaseWalkSteps - firstCaseSplit) (d := firstCaseSplit) firstCase_top
     (walkAt_of_parts (by decide) firstCase_parts)
 
@@ -116,7 +116,7 @@ theorem firstCase_typedWalk :
       (Created.next firstCaseCode firstCaseCells firstCaseBodies firstCaseNodeOf) firstCaseEndsTyped
       firstCaseWalkSteps (Created.start firstCaseCode firstCaseCells firstCaseBodies firstCaseNodeOf)
       (Machine.start firstCaseCode) = true :=
-  walk_map (φ := Prod.snd) (fun _ _ => rfl) (fun _ _ h => firstCaseEnds_typed h)
+  walk_map (φ := Prod.snd) (fun _ _ => rfl) (fun _ _ h => firstCaseEndTest_typed h)
     firstCaseWalkSteps firstCaseStart (Machine.start firstCaseCode) firstCase_wholeWalk
 
 end Kernel

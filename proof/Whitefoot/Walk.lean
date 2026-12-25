@@ -146,10 +146,10 @@ theorem walk_map {β : Type} {φ : α → β} {carry' : β → Machine P → β}
     have rest := h.2
     split at rest
     · rename_i last
-      rw [if_pos last]
+      rw [ite_eq_left last]
       exact ends a m rest
     · rename_i more
-      rw [if_neg more]
+      rw [ite_eq_right more]
       refine List.all_eq_true.mpr fun m' mem => ?_
       show walk c env node carry' leaf' n (carry' (φ a) m') m' = true
       rw [← follows]

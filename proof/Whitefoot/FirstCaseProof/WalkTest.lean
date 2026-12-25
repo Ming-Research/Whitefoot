@@ -102,7 +102,7 @@ def firstCaseStart : Nat × Created String :=
 
 /-- The test where no source has a step: `firstCaseEndsWell`, and that every
 begin on the path was at its object's creation type. -/
-def firstCaseEnds (a : Nat × Created String) (m : Machine SourcePt) : Bool :=
+def firstCaseEndTest (a : Nat × Created String) (m : Machine SourcePt) : Bool :=
   firstCaseEndsWell a.1 m && a.2.ok
 
 /-- What that test says of the creations carried, with the trace's freedom of
@@ -125,8 +125,8 @@ theorem firstCaseEndsWell_safety {p : Nat} {m : Machine SourcePt}
     simp at hr
 
 /-- What the test where no source has a step gives `runPremises_of_walk`. -/
-theorem firstCaseEnds_typed {a : Nat × Created String} {m : Machine SourcePt}
-    (h : firstCaseEnds a m = true) : firstCaseEndsTyped a.2 m = true := by
+theorem firstCaseEndTest_typed {a : Nat × Created String} {m : Machine SourcePt}
+    (h : firstCaseEndTest a m = true) : firstCaseEndsTyped a.2 m = true := by
   have parts := Bool.and_eq_true_iff.mp h
   have clean := (firstCaseEndsWell_safety parts.1).2.2
   unfold firstCaseEndsTyped
@@ -157,7 +157,7 @@ def firstCaseParts : Nat := 24
 /-- The walk of the steps left from the machines of the `k`-th part of the
 frontier. -/
 def firstCasePart (k : Nat) : Bool :=
-  walkPart firstCaseCode ({} : Env).unordered firstCaseNode firstCaseCarry firstCaseEnds
+  walkPart firstCaseCode ({} : Env).unordered firstCaseNode firstCaseCarry firstCaseEndTest
     (firstCaseWalkSteps - firstCaseSplit) firstCaseStart (Machine.start firstCaseCode) firstCaseFrontier firstCaseParts k
 
 end Kernel
