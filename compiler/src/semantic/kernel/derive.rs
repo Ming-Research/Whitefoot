@@ -845,6 +845,31 @@ pub(crate) fn meeting_basis(
     }))
 }
 
+/// Whether the facts two accesses are judged with are contradictory, so that
+/// no two iterations of `iterations` make both [PAR-1, DER-1]: with the facts
+/// of `steps` as [`meeting_with`] forms them, and with none by the basis as
+/// [`meeting_basis`] asks it. Facts over a ceiling, or with a
+/// range clause no problem expresses, are not [DER-2].
+pub(crate) fn never_together(
+    state: &mut State<'_>,
+    iterations: &CountedLoop,
+    reached: &[(u8, Point)],
+    steps: Option<&[Fact]>,
+) -> Result<bool, StateFailure> {
+    let (_, mut former) = meeting_former(state, iterations.entry, Some(iterations), reached, steps.unwrap_or_default())?;
+    if steps.is_none() {
+        former.ranges()?;
+        let theory = Theory {
+            atoms: &former.problem.atoms,
+        };
+        return Ok(theory.contradiction(&units(&former.problem), &mut TheoryWork::default()).is_some());
+    }
+    Ok(match close(former, Closing::Alone)? {
+        None | Some(Formed::Over(_)) => false,
+        Some(Formed::Problems(problems)) => problems.negation.contradictory().0,
+    })
+}
+
 /// The work of two decisions together.
 pub(crate) fn add(left: Work, right: Work) -> Work {
     Work {

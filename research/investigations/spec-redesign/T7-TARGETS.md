@@ -57,18 +57,16 @@ manifest case.
 
 | Case | Reached by |
 | --- | --- |
-| `par3-pos-certificate-over-ordered-runs` | the wiring of the new checker, whose permission holds the certificate: the draft front end judges `apart` by the active rules, which reject it |
-| `par3-neg-each-iteration-rebinds-an-outer-reference` | the same wiring: the active rules, to which rebinding a reference writes no storage, hold the certificate. Its control `par3-pos-each-iteration-rebinds-its-own-reference` is in `t7.jsonl` |
-| `par3-pos-an-inner-invariant-separates-outer-iterations` | the same wiring: the active rules do not read the inner loop's range invariant for the pair of accesses and reject the certificate |
 | `cancel-guard-neg-disjunction-not-readiness-one-object` | the draft's grammar in the front end (C13): its requirement is written `value is True` [REL-5], and the active grammar, which the front end reads until the switch, has no `is` in a clause. `share2-neg-disjunction-guard-gives-no-readiness` holds the same point in `t7.jsonl` with a requirement both grammars read |
-| `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. Its ledger entry is replaced then |
-| `share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. The active range judgment forgets every location at an atomic statement (RANGE-2), so it refuses the write's subscript at OP-4; the redesigned rules keep each fact about its version [STATE-3]. Its certificate holds, and it needs both steps on `inv` (the tests `a_needed_certificate_may_name_an_atomic_target_in_an_inactive_step` and `the_share2_apart_case_needs_its_written_instances`) |
 
 `par3-pos-certificate-over-ordered-runs` is the natural spelling of Snowghost's form 1 (commit `a3e80b9` of
 Snowghost-wf, `research/investigations/layout/par-forms/`), copied as it stands, and
-`par3-neg-certificate-over-sorted-starts` is its overlapping variant. The draft front end judges an `apart` certificate
-by the active rules, which refuse both (run 51283551379). The second is therefore at its target, PAR-3, and in
-`t7.jsonl`; it tells the overlapping form from the accepted one only once the first is accepted.
+`par3-neg-certificate-over-sorted-starts` is its overlapping variant. The active rules refuse both (run 51283551379).
+The new checker judges the `apart` certificates of a function it decides (item 1972), holds the first and rejects the
+second, so both are in `t7.jsonl`. So are four cases of what separates two iterations: two positions of a path only
+together (`par3-neg-two-positions-only-together-separate`), one position alone (`par3-pos-one-position-alone-separates`),
+one offset of the two numbers (`par3-pos-one-offset-of-two-numbers-separates`), and nothing
+(`par3-neg-two-iterations-may-write-one-element`).
 
 ### A guard that reads a cancellation flag
 
