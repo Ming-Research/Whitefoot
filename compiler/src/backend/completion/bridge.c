@@ -38,6 +38,7 @@
 #include "bridge.h"
 #include "file_adapter.h"
 
+#include "../sched/core.h"
 #include "../sched/entry.h"
 #include "../sched/prim.h"
 #include "../concurrent_map.h"
@@ -1312,29 +1313,28 @@ _Static_assert(offsetof(wf_wake_callback, evaluate) == 8u, "a wake callback's fu
 _Static_assert(offsetof(wf_wake_callback, captures) == 16u, "a wake callback's captures follow its function");
 _Static_assert(offsetof(wf_watch_link, next) == 0u, "a link's back pointer names its predecessor");
 
-/* A statement that cannot park and missed its object keeps this record on
- * its own stack until it holds the object (wf__shared_take). Links, and
- * the reservation the queue's tail keeps, change only under the object's
- * lock; granting publishes the hold with release and is the giver's last
- * access to the record, which its owner may then leave. */
+/* The place of a statement that already holds something in the queue of the
+ * lock it waits for (wf_lock_take). A context waits for one lock at a time,
+ * so the record is a part of its context. Links, the reservation the
+ * queue's tail keeps, and the state change only under the lock while the
+ * claim is queued. QUEUED says that its context still runs and watches the
+ * state, PARKED that it has suspended and a grant makes it ready. Once
+ * granted the record is its context's again. */
+enum { WF_CLAIM_NONE, WF_CLAIM_QUEUED, WF_CLAIM_PARKED, WF_CLAIM_GRANTED };
 typedef struct wf_shared_take_claim wf_shared_take_claim;
 struct wf_shared_take_claim {
     wf_shared_take_claim *next;
     /* On the tail alone: the object's reservation, which the header's slot
      * cannot hold while it names this tail. */
     wf_context *reservation;
+    wf_context *context;
     uint32_t write;
-    _Atomic unsigned granted;
+    _Atomic uint32_t state;
 };
 
 typedef struct wf_shared {
     _Atomic uint64_t handles;
     atomic_flag lock;
-    /* Set while a statement that cannot park borrows the hold an unlock
-     * handed a parked context, and once that context runs again and waits
-     * for the hold back, which ends the borrowing. */
-    _Atomic uint8_t borrowed;
-    _Atomic uint8_t claimed;
     /* Under the lock: set when an unlock handed a parked context the object
      * while claims waited, so the next free unlock grants the oldest claim;
      * cleared by every claim's admission. In the header's padding. */
@@ -1467,9 +1467,14 @@ struct wf_context {
      * admission exemption when its update must park behind a holder. */
     uint32_t shared_exempt;
     _Atomic uint32_t shared_granted;
-    /* Actual holds, including borrowed holds, but not a reservation that
-     * an unlock handed us before we resume. Owned by the running context. */
+    /* Actual holds, but not one an unlock handed us before we resume. Owned
+     * by the running context. */
     uint64_t shared_holds;
+    /* Its place in the queue of the lock its statement waits for while it
+     * holds something, and that statement's cleared maps, which no thread
+     * runs while the context is parked (wf_hold_suspend). */
+    wf_shared_take_claim claim;
+    void **statement;
     /* At most one: a wake removes the watch from every unit. Published by
      * the watch lock for an early wake, or the run queue for a parked one;
      * consumed under this object's lock at release. Every write that wakes
@@ -1913,7 +1918,9 @@ static unsigned wf_drivers_once;
 static _Thread_local wf_driver *wf_driver_self;
 static _Thread_local wf_driver *wf_driver_service;
 static _Thread_local unsigned wf_executor_index;
-static _Thread_local uint64_t wf_context_outside;
+static const uint64_t wf_run_word_none;
+_Thread_local const uint64_t *wf__run_word = &wf_run_word_none;
+_Thread_local uint64_t wf__run_departed;
 static _Thread_local wf_context *wf_context_current;
 /* External registrations commit their gate after unwind. A fairness-only
  * suspension has no external waiter and publishes directly after unwind. */
@@ -2230,11 +2237,10 @@ static int wf_context_pass(wf_context *self, void *frame) {
     if (driver == NULL) return 0;
     /* Only legal waiting boundaries reach here, before any shared/keyed
      * hold or compute offer. Even an immediately answered wait hands back a
-     * displaced invocation; a temporary borrow or probe does not force
-     * suspension. */
+     * displaced invocation. */
     uint64_t token = atomic_load_explicit(&driver->service_token, memory_order_acquire);
-    if (token == wf_context_outside) return 0;
-    if ((token & ~WF_DRIVER_PHASE_MASK) == (wf_context_outside & ~WF_DRIVER_PHASE_MASK)
+    if (token == wf__run_departed) return 0;
+    if ((token & ~WF_DRIVER_PHASE_MASK) == (wf__run_departed & ~WF_DRIVER_PHASE_MASK)
         && (token & WF_DRIVER_PHASE_MASK) != WF_DRIVER_YIELD) return 0;
     self->resume = frame;
     wf_context_parked_away = WF_SUSPEND_FAIR;
@@ -3887,10 +3893,9 @@ int wf__watch_park(void *watch_frame, void *frame, const char *site) {
  * WF_SHARED_STATE_OFFSET.  `holders` counts the atomic statements holding
  * it: zero when it is free, the number of readers, or WF_SHARED_WRITER.
  * The entries take a read or a write request, but lowering makes only write
- * requests today, so the read path runs in no program (status board item
- * coord-wfbl-03-17).
- * A statement that finds the object held spins for a bounded time, since a
- * holder's block cannot wait and so its holder is running; one that still
+ * requests today; a map's lock (wf__lock_take) is also taken to read.
+ * A statement that holds nothing and finds the object held spins for a
+ * bounded time, since a holder is usually running its block; one that still
  * finds it held parks in `waiting`.  An unlock wakes the first parked
  * statement to try again rather than handing it the object, so the object is
  * rarely held by a context no driver is running, which would make every
@@ -3898,14 +3903,12 @@ int wf__watch_park(void *watch_frame, void *frame, const char *site) {
  * back to the head of the queue, and once WF_SHARED_HANDOFF unlocks have
  * woken it in vain the next one hands it the object, so a parked statement
  * is overtaken a bounded number of times [WAIT-2].  A statement that holds a
- * keyed table's entries, or an earlier object, when it takes the object
- * cannot park, and may run on the driver whose queue holds the context an
- * unlock handed the object to, so it borrows that hold and gives it back
- * when it ends (wf__shared_take); the context keeps the object, and once it
- * runs again it waits only for the borrower under way.  Such a statement
- * that misses the object queues a claim, which refuses every newcomer, and
- * unlocks grant claims in turn with parked contexts' hand-offs, so it too
- * is overtaken a bounded number of times.  The watches of guards that read
+ * map's entries, or an earlier object, when it takes the object parks as
+ * well, keeping what it holds, and its claim refuses every newcomer
+ * (wf_lock_take).  Unlocks grant claims in turn with parked contexts'
+ * hand-offs, so it too is overtaken a bounded number of times, and a grant
+ * is the hold itself, with no retry: a statement that holds other targets
+ * should not lose this one again.  The watches of guards that read
  * the object sit on `watching`, `watched` of them (the guard-watch
  * section), until a statement that writes the object ends.
  *
@@ -3922,8 +3925,8 @@ _Static_assert(
     "a reservation's and a claim's addresses leave the arbiter's low bit clear"
 );
 #define WF_SHARED_WRITER UINT64_MAX
-/* How many times a statement that finds its object held looks again before
- * it parks: long enough for a block's compute, short against a park and a
+/* How many times a statement that finds its object held, or its claim
+ * waiting, looks again before it parks: long enough for a block's compute, short against a park and a
  * wake. */
 #ifndef WF_SHARED_SPINS
 #define WF_SHARED_SPINS 256u
@@ -3935,8 +3938,9 @@ __attribute__((weak)) void wf__shared_seen(unsigned moment) {
     (void)moment;
 }
 
-/* Map users are exclusive to physical executors, including while a displaced
- * invocation keeps its keyed holds. Resumption migrates only after release. */
+/* Each physical executor is one user of every map. A statement that parks
+ * holding a part of a map stays counted in the user it entered as
+ * (concurrent_map.c). */
 _Static_assert(
     WF_EXECUTOR_LIMIT <= WF_CMAP_MAX_USERS,
     "every physical executor must number a user of a concurrent map"
@@ -4120,9 +4124,8 @@ static int wf_shared_turn_refuses(wf_shared *shared, wf_context *self, int exemp
 }
 /* A waiting claim refuses every statement that parks, readers, the
  * reservation's owner and the cancellation update included: each holds
- * nothing a claim's owner needs, which already holds every earlier target,
- * and parking leaves its driver unblocked (wf__shared_take). The claim check
- * reads the same slot as the turn's. */
+ * nothing a claim's owner needs, which already holds every earlier target
+ * (wf_lock_take). The claim check reads the same slot as the turn's. */
 static int wf_shared_admits_context(wf_shared *shared, uint32_t write, wf_context *self, int exempt) {
     if (wf_shared_claims(shared) != NULL) {
         return 0;
@@ -4132,7 +4135,7 @@ static int wf_shared_admits_context(wf_shared *shared, uint32_t write, wf_contex
     return !refused && wf_shared_admits(shared, write);
 }
 
-/* Actual acquisition, including handed/borrowed holds. A reservation
+/* Actual acquisition, including handed holds. A reservation
  * survives until false repark or block exit.
  * Saved guard targets are always reacquired before evaluation. Host timeout
  * or cancellation returns a host-call outcome, never abandons an atomic
@@ -4184,7 +4187,7 @@ static void wf_shared_park_locked(wf_shared *shared, wf_context *self, uint32_t 
  * or, once WF_SHARED_HANDOFF unlocks have woken it in vain, holding the
  * object.  Called under the object's lock; returns the context to make ready
  * once the lock is released. An ordinary newcomer advances between finite
- * guard sweeps. A handed hold retains the existing claimed/borrowed protocol. */
+ * guard sweeps. */
 static wf_context *wf_shared_wake_locked(wf_shared *shared) {
     wf_context *first;
     wf_context *before;
@@ -4234,18 +4237,6 @@ static wf_context *wf_shared_wake_locked(wf_shared *shared) {
     return first;
 }
 
-/* Waits a bounded time and then gives up the processor, for a hold that a
- * running statement ends. */
-static void wf_shared_spin(unsigned *spins) {
-    *spins += 1u;
-    if (*spins >= WF_SHARED_SPINS) {
-        *spins = 0u;
-        wf_prim_yield();
-    } else {
-        wf_prim_spin_hint();
-    }
-}
-
 /* Answers 0 when the running context now holds the object, and 1 when it
  * has parked the frame, which then suspends; the emitted code calls this
  * again when the frame resumes, and that call answers 0 once the context
@@ -4259,21 +4250,10 @@ static int wf_shared_acquire_as(void *object, uint32_t write, void *frame, int e
     if (self == NULL || frame == NULL) {
         wf_bridge_fail("an atomic statement ran outside every context");
     }
-    /* A handed hold stays the context's.  A statement holding a table's
-     * entries may be borrowing it; the context then claims it, which ends
-     * the borrowing, and waits for that running statement to give it back. */
+    /* A handed hold is the context's from the unlock that handed it. */
     if (atomic_load_explicit(&self->shared_granted, memory_order_relaxed) != 0u) {
         wf_spin_lock(&shared->lock);
         wf__shared_seen(WF_SHARED_RESUMED);
-        while (atomic_load_explicit(&shared->borrowed, memory_order_relaxed) != 0u) {
-            atomic_store_explicit(&shared->claimed, 1u, memory_order_relaxed);
-            wf_spin_unlock(&shared->lock);
-            do {
-                wf_shared_spin(&spins);
-            } while (atomic_load_explicit(&shared->borrowed, memory_order_relaxed) != 0u);
-            wf_spin_lock(&shared->lock);
-        }
-        atomic_store_explicit(&shared->claimed, 0u, memory_order_relaxed);
         atomic_store_explicit(&self->shared_granted, 0u, memory_order_relaxed);
         atomic_store_explicit(&shared->granted, NULL, memory_order_relaxed);
         wf_shared_took_locked(shared, self);
@@ -4344,33 +4324,33 @@ int wf__shared_acquire(void *object, uint32_t write, void *frame) {
 #endif
 }
 
-/* Whether a statement that cannot park may borrow the hold an unlock handed
- * a parked context: no one borrows it, the context has not claimed it, and
- * it is the only hold.  Called under the object's lock or, without the
- * hold's count, as a hint without it. */
-static int wf_shared_lendable(wf_shared *shared, int exact) {
-    wf_context *granted = atomic_load_explicit(&shared->granted, memory_order_relaxed);
-    if (granted == NULL || atomic_load_explicit(&shared->borrowed, memory_order_relaxed) != 0u
-        || atomic_load_explicit(&shared->claimed, memory_order_relaxed) != 0u) {
-        return 0;
-    }
-    return !exact
-        || atomic_load_explicit(&shared->holders, memory_order_relaxed)
-            == (granted->shared_write != 0u ? WF_SHARED_WRITER : 1u);
+/* A parked statement that holds something leaves the thread it ran on: its
+ * cleared maps (keyed_table.c, wf__statement_begin) are that thread's while
+ * it runs, and go to the thread that resumes it. */
+static void wf_hold_suspend(wf_context *self, void *frame) {
+    self->statement = wf__par_statement();
+    wf__par_set_statement(NULL);
+    self->resume = frame;
+    wf_context_parked_away = WF_SUSPEND_EXTERNAL;
+    wf_context_arm_wake(self);
 }
 
-/* Lends the hold an unlock handed a parked context to the running
- * statement, alone, until its unlock gives it back.  Under the object's
- * lock, once wf_shared_lendable has answered exactly. */
-static void wf_shared_lend_locked(wf_shared *shared) {
-    wf__shared_seen(WF_SHARED_LENT);
-    atomic_store_explicit(&shared->borrowed, 1u, memory_order_relaxed);
-    atomic_store_explicit(&shared->holders, WF_SHARED_WRITER, memory_order_relaxed);
+static void wf_hold_resume(wf_context *self) {
+    wf__par_set_statement(self->statement);
+    self->statement = NULL;
 }
 
-/* Queues a missed take's claim at the tail of the object's claims, behind
- * every claim already waiting.  Under the object's lock. */
-#ifndef WF_SHARED_TAKE_TEST_NO_ESCALATION
+/* One list of contexts to make ready, `first` before `then`. */
+static wf_context *wf_ready_join(wf_context *first, wf_context *then) {
+    if (first == NULL) return then;
+    wf_context *tail = first;
+    while (tail->next != NULL) tail = tail->next;
+    tail->next = then;
+    return first;
+}
+
+/* Queues a claim at the tail of the object's claims, behind every claim
+ * already waiting.  Under the object's lock. */
 static void wf_shared_claim_locked(wf_shared *shared, wf_shared_take_claim *claim) {
     wf_shared_take_claim *tail = wf_shared_claims(shared);
     claim->next = tail != NULL ? tail->next : claim;
@@ -4379,28 +4359,34 @@ static void wf_shared_claim_locked(wf_shared *shared, wf_shared_take_claim *clai
     }
     wf_shared_set_claims(shared, claim);
 }
-#endif
 
-/* Gives the oldest claim the free object, or, when `borrow`, the hold an
- * unlock handed a parked context, which wf_shared_lendable has admitted
- * exactly, and ends the parked contexts' turn.  Under the object's lock. */
-static void wf_shared_grant_locked(wf_shared *shared, int borrow) {
-    wf_shared_take_claim *tail = wf_shared_claims(shared);
-    wf_shared_take_claim *claim = tail->next;
-    if (borrow) {
-        wf_shared_lend_locked(shared);
-    } else {
+/* Gives the oldest claim the free object and, when it reads, every reading
+ * claim directly behind it, and ends the parked contexts' turn.  Under the
+ * object's lock; returns the parked ones' contexts, to make ready once it is
+ * released.  A context that still runs may use its claim's record again as
+ * soon as it sees the grant. */
+static wf_context *wf_shared_grant_locked(wf_shared *shared) {
+    wf_context *ready = NULL;
+    wf_shared_take_claim *tail;
+    int more = 1;
+    while (more) {
+        tail = wf_shared_claims(shared);
+        wf_shared_take_claim *claim = tail->next;
         wf_shared_hold_locked(shared, claim->write);
-    }
-    if (claim == tail) {
-        wf_shared_set_claims(shared, NULL);
-    } else {
-        tail->next = claim->next;
+        more = claim != tail && claim->write == 0u && claim->next->write == 0u;
+        if (claim == tail) {
+            wf_shared_set_claims(shared, NULL);
+        } else {
+            tail->next = claim->next;
+        }
+        if (atomic_load_explicit(&claim->state, memory_order_relaxed) == WF_CLAIM_PARKED) {
+            claim->context->next = NULL;
+            ready = wf_ready_join(ready, claim->context);
+        }
+        atomic_store_explicit(&claim->state, WF_CLAIM_GRANTED, memory_order_release);
     }
     shared->take_turn = 0u;
-    /* The claim's owner may return and leave its record as soon as it sees
-     * this store; neither the giver nor the queue touches it again. */
-    atomic_store_explicit(&claim->granted, 1u, memory_order_release);
+    return ready;
 }
 
 /* The last hold has ended, under the object's lock: the first parked context
@@ -4409,16 +4395,15 @@ static void wf_shared_grant_locked(wf_shared *shared, int borrow) {
  * free.  Once an unlock has handed a parked context the object while claims
  * waited, the next one grants the oldest claim without waking anyone, so
  * neither parked contexts nor claims wait behind the other without bound.
- * Returns the context to make ready once the lock is released. */
+ * Returns the contexts to make ready once the lock is released. */
 static wf_context *wf_shared_free_locked(wf_shared *shared) {
     if (wf_shared_claims(shared) != NULL && shared->take_turn != 0u) {
-        wf_shared_grant_locked(shared, 0);
-        return NULL;
+        return wf_shared_grant_locked(shared);
     }
     wf_context *woken = wf_shared_wake_locked(shared);
     if (wf_shared_claims(shared) != NULL) {
         if (atomic_load_explicit(&shared->holders, memory_order_relaxed) == 0u) {
-            wf_shared_grant_locked(shared, 0);
+            woken = wf_ready_join(woken, wf_shared_grant_locked(shared));
         } else {
             shared->take_turn = 1u;
         }
@@ -4426,105 +4411,151 @@ static wf_context *wf_shared_free_locked(wf_shared *shared) {
     return woken;
 }
 
-#ifdef WF_SHARED_TAKE_WITNESS
-/* Private to the witness, which includes this source and defines it: each
- * failed look of a take, outside the object's lock, with its live claim.
- * Other builds have neither the hook nor its call. */
-static void wf_shared_take_witness_missed(void *object, wf_shared_take_claim *claim);
-#endif
-
-/* How many misses, each confirmed under the object's lock, a take makes
- * before it queues its claim.  Provisionally one: a later claim would leave
- * a take that the host preempts after a miss with no claim on the object,
- * while any number of statements overtake it; no workload has compared a
- * larger count. */
-#define WF_SHARED_TAKE_ESCALATE 1u
-
-/* [SHARE-2] The object of a statement that already holds a keyed table's
- * entries or an earlier object, which keeps its driver until it ends, so
- * the statement spins rather than parks.  Every holder of an object is a
- * running context whose block waits for nothing, but for a parked context
- * an unlock handed the object to, which may wait in this very driver's
- * queue: this statement borrows such a hold, alone, and its unlock gives it
- * back.
- *
- * A take that misses the object under its lock queues a claim, which keeps
- * the statement's place: while claims wait no statement takes the object
- * but through them, a newcomer that reads included, and the take waits for
- * an unlock to grant its claim (wf_shared_free_locked) or, as the oldest
- * claim, borrows a hold handed to a parked context no one borrows or has
- * claimed.  A later claim never borrows ahead of the oldest, and the
- * borrow takes the oldest claim's turn, never the parked context's, which
- * keeps its hold.  Claims ignore a guard's reservation, as the take always
- * has: the reserved retry may need an entry or object this statement holds.
- *
- * With q claims ahead of a take's and h statements holding, or handed, the
- * object when it queues (a borrower and the context whose hold it borrows
- * both count), at most h + 2q + 1 statements hold the object before it:
- * the h, the q, and one hand-off to a parked context before each of the
- * q + 1 claims.  This assumes, as every hold does, that holders and handed
- * contexts get to run; no count bounds how long the host takes to run this
- * statement up to its first look under the lock.  A claim's owner already
- * holds every target before the object in the lock order, so claims form no
- * cycle with the holds a later target waits for. */
-void wf__shared_take(void *object, uint32_t write) {
-    wf_shared *shared = (wf_shared *)object;
-    wf_shared_take_claim claim = { .next = NULL, .reservation = NULL, .write = write, .granted = 0u };
-    int queued = 0;
-#ifndef WF_SHARED_TAKE_TEST_NO_ESCALATION
-    unsigned misses = 0u;
-#endif
-    unsigned spins = 0u;
-    for (;;) {
-        /* Every look takes the lock until the claim is queued, so the first
-         * miss is a confirmed one; a queued claim then needs the lock only
-         * to borrow, which the hint says may be possible. */
-        if (!queued || wf_shared_lendable(shared, 0)) {
-            int held = 0;
-            wf_spin_lock(&shared->lock);
-            if (queued) {
-                if (atomic_load_explicit(&claim.granted, memory_order_relaxed) == 0u
-                    && wf_shared_claims(shared)->next == &claim && wf_shared_lendable(shared, 1)) {
-                    wf_shared_grant_locked(shared, 1);
-                    held = 1;
-                }
-            } else if (wf_shared_claims(shared) == NULL && wf_shared_lendable(shared, 1)) {
-                wf_shared_lend_locked(shared);
-                held = 1;
-            } else if (wf_shared_claims(shared) == NULL && wf_shared_admits(shared, write)) {
-                wf_shared_hold_locked(shared, write);
-                held = 1;
-            }
-#ifndef WF_SHARED_TAKE_TEST_NO_ESCALATION
-            else if (++misses >= WF_SHARED_TAKE_ESCALATE) {
-                wf_shared_claim_locked(shared, &claim);
-                queued = 1;
-            }
-#endif
-            if (held) {
-                wf_shared_took_locked(shared, wf_context_current);
-            }
-            wf_spin_unlock(&shared->lock);
-            if (held) {
-                return;
-            }
-        }
-        if (atomic_load_explicit(&claim.granted, memory_order_acquire) != 0u) {
-            /* An unlock granted the hold; this statement counts it, which
-             * the giver cannot do for a running context. */
-            wf_spin_lock(&shared->lock);
-            wf_shared_took_locked(shared, wf_context_current);
-            wf_spin_unlock(&shared->lock);
-            return;
-        }
-#ifdef WF_SHARED_TAKE_WITNESS
-        wf_shared_take_witness_missed(object, &claim);
-#endif
-        /* A holder runs its block to the end, but a host may preempt its
-         * thread, so after a while this one gives up its processor. */
-        wf_shared_spin(&spins);
-    }
+/* One look at a lock that queues nothing (wf__shared_try_take): while claims
+ * wait, the lock is taken only through them. */
+static int wf_lock_look(wf_shared *shared, uint32_t write) {
+    if (!wf_shared_admits(shared, write)) return 0;
+    wf_spin_lock(&shared->lock);
+    int held = wf_shared_claims(shared) == NULL && wf_shared_admits(shared, write);
+    if (held) wf_shared_hold_locked(shared, write);
+    wf_spin_unlock(&shared->lock);
+    return held;
 }
+
+/* [SHARE-2] The lock of an object, or of a map, for a statement that already
+ * holds a map's entries or an earlier object: answers 0 once the statement
+ * holds it, and 1 when it has parked the frame, whose resumption calls again.
+ *
+ * A statement queues a claim in the critical section of its first miss, so a
+ * host that preempts it later lets no newcomer pass it.  It then watches the
+ * claim for a bounded spin and parks with everything it holds if no unlock
+ * has granted it by then.  The claim keeps its place: while claims wait no
+ * statement takes the lock but through them, a newcomer that reads included,
+ * and the unlock that reaches a claim grants it the hold itself
+ * (wf_shared_free_locked).  Claims ignore a guard's reservation: the
+ * reserved retry may need an entry or object this statement holds.
+ *
+ * With q claims ahead of a statement's and h statements holding, or handed,
+ * the object when it queues, at most h + 2q + 1 statements hold the object
+ * before it: the h, the q, and one hand-off to a parked context before each
+ * of the q + 1 claims.  A claim's owner holds only targets before the lock
+ * in the lock order, and whoever holds the lock waits only for later ones,
+ * so a chain of waits ends at a statement that runs or is ready to. */
+static int wf_lock_take(wf_shared *shared, uint32_t write, void *frame) {
+    wf_context *self = wf_context_current;
+    if (self == NULL || frame == NULL) {
+        wf_bridge_fail("an atomic statement ran outside every context");
+    }
+    wf_shared_take_claim *claim = &self->claim;
+    uint32_t state = atomic_load_explicit(&claim->state, memory_order_relaxed);
+    if (state != WF_CLAIM_NONE) {
+        if (state != WF_CLAIM_GRANTED) {
+            wf_bridge_fail("a statement resumed before its claim was granted");
+        }
+        atomic_store_explicit(&claim->state, WF_CLAIM_NONE, memory_order_relaxed);
+        wf_hold_resume(self);
+        return 0;
+    }
+    wf_spin_lock(&shared->lock);
+    if (wf_shared_claims(shared) == NULL && wf_shared_admits(shared, write)) {
+        wf_shared_hold_locked(shared, write);
+        wf_spin_unlock(&shared->lock);
+        return 0;
+    }
+    claim->context = self;
+    claim->write = write;
+    atomic_store_explicit(&claim->state, WF_CLAIM_QUEUED, memory_order_relaxed);
+    wf_shared_claim_locked(shared, claim);
+    wf_spin_unlock(&shared->lock);
+    for (unsigned spins = 0u; spins < WF_SHARED_SPINS; spins++) {
+        if (atomic_load_explicit(&claim->state, memory_order_acquire) == WF_CLAIM_GRANTED) break;
+        wf_prim_spin_hint();
+    }
+    wf_spin_lock(&shared->lock);
+    int parks = atomic_load_explicit(&claim->state, memory_order_relaxed) != WF_CLAIM_GRANTED;
+    if (parks) {
+        wf_hold_suspend(self, frame);
+        atomic_store_explicit(&claim->state, WF_CLAIM_PARKED, memory_order_relaxed);
+    } else {
+        atomic_store_explicit(&claim->state, WF_CLAIM_NONE, memory_order_relaxed);
+    }
+    wf_spin_unlock(&shared->lock);
+    return parks;
+}
+
+static void wf_shared_took(wf_shared *shared) {
+#if WF_GUARD_COUNTERS
+    wf_spin_lock(&shared->lock);
+    wf_shared_took_locked(shared, wf_context_current);
+    wf_spin_unlock(&shared->lock);
+#else
+    wf_shared_took_locked(shared, wf_context_current);
+#endif
+}
+
+int wf__shared_take(void *object, uint32_t write, void *frame) {
+    if (wf_lock_take((wf_shared *)object, write, frame)) return 1;
+    wf_shared_took((wf_shared *)object);
+    return 0;
+}
+
+int wf__shared_try_take(void *object, uint32_t write) {
+    if (!wf_lock_look((wf_shared *)object, write)) return 0;
+    wf_shared_took((wf_shared *)object);
+    return 1;
+}
+
+/* A map's lock (concurrent_map.c) is a shared object's header with no state,
+ * handle, watch or parked acquisition: its queue holds claims alone, and its
+ * holds are none of the context's object holds. */
+_Static_assert(sizeof(wf_shared) <= WF_LOCK_SIZE && _Alignof(wf_shared) <= WF_LOCK_ALIGN,
+               "WF_LOCK_SIZE and WF_LOCK_ALIGN hold a lock");
+
+int wf__lock_take(void *lock, uint32_t write, void *frame) {
+    return wf_lock_take((wf_shared *)lock, write, frame);
+}
+
+void wf__lock_give(void *lock, uint32_t write) {
+    wf_shared *shared = (wf_shared *)lock;
+    wf_context *ready = NULL;
+    wf_spin_lock(&shared->lock);
+    if (write != 0u) {
+        atomic_store_explicit(&shared->holders, 0u, memory_order_relaxed);
+    } else {
+        atomic_fetch_sub_explicit(&shared->holders, 1u, memory_order_relaxed);
+    }
+    if (atomic_load_explicit(&shared->holders, memory_order_relaxed) == 0u) {
+        ready = wf_shared_free_locked(shared);
+    }
+    wf_spin_unlock(&shared->lock);
+    wf_ready_all(ready);
+}
+
+/* The wait of a map's whole hold for the statements inside the map: the
+ * context arms its wake before it publishes itself to them, and takes the
+ * parking back when it finds none left and no one has taken its name. */
+void *wf__hold_park(void *frame) {
+    wf_context *self = wf_context_current;
+    if (self == NULL || frame == NULL) {
+        wf_bridge_fail("an atomic statement ran outside every context");
+    }
+    wf_hold_suspend(self, frame);
+    return self;
+}
+
+void wf__hold_unpark(void) {
+    wf_context *self = wf_context_current;
+    self->resume = NULL;
+    wf_context_parked_away = WF_SUSPEND_NONE;
+    atomic_store_explicit(&self->wake_gate, WF_WAKE_NONE, memory_order_relaxed);
+    wf_hold_resume(self);
+}
+
+void wf__hold_resumed(void) { wf_hold_resume(wf_context_current); }
+
+void wf__hold_wake(void *context) { wf_context_ready((wf_context *)context); }
+
+void *wf__running_context(void) { return wf_context_current; }
 
 /* After a statement wrote the object, under the object's lock: notifies its
  * watchers by their wake tests, unless the statement's own guard was false,
@@ -4617,66 +4648,18 @@ static wf_context *wf_shared_end_hold_locked(wf_shared *shared, uint32_t write,
         written = wf_wake_written_locked(shared, dead);
         wf_spin_unlock(&wf_watch_lock);
     }
-    if (written != NULL) {
-        wf_context *tail = written;
-        while (tail->next != NULL) tail = tail->next;
-        tail->next = ready;
-        ready = written;
-    }
-    if (woken != NULL) {
-        woken->next = ready;
-        ready = woken;
-    }
-    return ready;
+    return wf_ready_join(woken, wf_ready_join(written, ready));
 }
 
-/* Gives a borrowed hold back to the parked context it was handed to, and
- * returns, after a write, every context watching for one.  Called under the
- * object's lock. */
-static wf_context *wf_shared_give_back_locked(wf_shared *shared, int wrote, wf_watch_chunk **dead) {
-    wf_context *granted = atomic_load_explicit(&shared->granted, memory_order_relaxed);
-    wf_context *ready = NULL;
-    atomic_store_explicit(
-        &shared->holders,
-        granted->shared_write != 0u ? WF_SHARED_WRITER : 1u,
-        memory_order_relaxed
-    );
-    atomic_store_explicit(&shared->borrowed, 0u, memory_order_relaxed);
-    unsigned rescan = wf_guard_release_locked(shared, wrote, dead, &ready);
-    wf_context *written = wrote ? wf_shared_written_locked(shared, dead) : NULL;
-    if (rescan) {
-        wf_spin_lock(&wf_watch_lock);
-#if WF_GUARD_COUNTERS
-        /* An executed deferred notification pass with work still registered,
-         * not each writer's request or each re-evaluation of the flag. */
-        if (shared->watching != NULL) WF_GUARD_COUNT(WF_GUARD_COUNT_RESCAN);
-#endif
-        written = wf_wake_written_locked(shared, dead);
-        wf_spin_unlock(&wf_watch_lock);
-    }
-    if (written != NULL) {
-        wf_context *tail = written;
-        while (tail->next != NULL) tail = tail->next;
-        tail->next = ready;
-        ready = written;
-    }
-    return ready;
-}
-
-/* While a hold is borrowed it is the only one, so the unlock that comes
- * then is the borrower's. `wrote` says whether the statement's block may
- * have written the object; `write` is the hold's kind. */
+/* `wrote` says whether the statement's block may have written the object;
+ * `write` is the hold's kind. */
 static void wf_shared_unlock_as(void *object, uint32_t write, int wrote) {
     wf_shared *shared = (wf_shared *)object;
     wf_context *ready;
     wf_watch_chunk *dead = NULL;
     if (wf_context_current != NULL) wf_context_current->shared_holds -= 1u;
     wf_spin_lock(&shared->lock);
-    if (atomic_load_explicit(&shared->borrowed, memory_order_relaxed) != 0u) {
-        ready = wf_shared_give_back_locked(shared, wrote, &dead);
-    } else {
-        ready = wf_shared_end_hold_locked(shared, write, wrote, &dead);
-    }
+    ready = wf_shared_end_hold_locked(shared, write, wrote, &dead);
     wf_spin_unlock(&shared->lock);
     /* Keep the age until reservation transfer has used its sweep cursor.
      * False releases preserve it; successful exit clears it after the last
@@ -4805,7 +4788,12 @@ static void wf_contexts_report_stuck(const wf_driver *self) {
      * waits for a guard or a join and has registered, even a guard on no unit.
      * Ready work, invocations, ingress and host waits exclude all other states;
      * an object acquisition has a running or runnable holder, hand-off owner,
-     * reserved guard retry or claimant under the lock-order/admission rules.
+     * reserved guard retry or granted claimant under the lock-order/admission
+     * rules. A context parked holding something, at a later object, a map's
+     * lock or a map's drain, waits for a statement that holds a target no
+     * earlier than that one, and such a statement waits only for later
+     * targets, never for a guard or a join, so the last one of the chain is
+     * running or ready and the snapshot is not stuck.
      * The lock protects membership and reclamation and publishes each child's
      * first site initialization; wf_all_contexts_inactive acquires later site
      * stores. Slot loads remain atomic; no waking path clears the site. The
@@ -5136,7 +5124,8 @@ static int wf_context_run(wf_driver *driver, wf_context *next) {
     wf_context_parked_away = WF_SUSPEND_NONE;
     wf_invocation_begin();
     uint64_t outside = wf_driver_leave_service(driver);
-    wf_context_outside = outside;
+    wf__run_word = (const uint64_t *)(const void *)&driver->service_token;
+    wf__run_departed = outside;
     wf__coro_resume(frame);
     wf_context_current = NULL;
     if (!wf_context_parked_away && wf__coro_done(next->root)

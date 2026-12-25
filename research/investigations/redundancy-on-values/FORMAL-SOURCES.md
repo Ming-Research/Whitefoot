@@ -142,12 +142,11 @@ each with its pair: three `ent5-pos-replacement-length-*`,
   is reported at OP-5; its pair, without the decided condition, checks FN-10.
   A goal inside the branch the condition never takes is not reported, since the
   repair deletes it.
-- `op5-pos-redundant-comparison-not-l0` is the one accepted case of the table
-  with no entry. `.github/check-spec-next.py` counts it as owing one: the
-  draft's grammar refuses its decimal multiplicities, a rejection the draft's
-  front end does not reach yet
+- `op5-pos-redundant-comparison-not-l0` and
+  `share-pos-map-scan-within-long-keys` are removed cases. The draft's grammar
+  refuses the first one's decimal multiplicities, and
+  `prf1-neg-certificate-redundant-by-weighted-bounds` replaces it
   ([C6-COMPARISON](../spec-redesign/C6-COMPARISON.md)).
-  `share-pos-map-scan-within-long-keys` is a removed case.
 
 ## What waits for the switch (#480)
 

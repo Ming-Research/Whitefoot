@@ -303,8 +303,8 @@ fn a_redundant_certificate_is_deleted() {
     );
 }
 
-/// [DIAG-3, PRF-1] the deletion the five cases of the T1 ready lines name:
-/// each original with its certificate deleted is the ready line's source,
+/// [DIAG-3, PRF-1] the deletion five cases' repairs name: each original
+/// with its certificate deleted is its `-certificate-deleted` case's source,
 /// whose `doc` line alone was rewritten.
 #[test]
 fn the_certificates_the_ready_lines_delete_are_deleted() {
@@ -335,8 +335,8 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join(format!("../tests/conformance/next/cases/{deleted}-certificate-deleted.wf")),
         )
-        .expect("the ready line's source reads");
-        // The ready line's source rewrote `doc` lines and nothing else of
+        .expect("the case without the certificate reads");
+        // That case rewrote `doc` lines and nothing else of
         // the original but the certificate: each takes back the original's
         // `doc` line in the same order.
         let mut original_docs = text(&bytes).lines().filter(|line| line.trim_start().starts_with("doc "));
@@ -371,7 +371,7 @@ fn a_kept_return_leaves_its_continuation_listed() {
         text(&outcome.sources[0]),
         "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  doc \"The requirement proves the condition.\";\n  return x;\n  return 0_u64;\n}\n\nfn main() -> status: ExitStatus pure {\n  doc \"The checker judges every body.\";\n  return exit_status(code: 0_u8);\n}\n"
     );
-    // Accepted by the active checker; the deletion the ready lines name.
+    // Accepted by the active checker; the deletion their ledger lines name.
     for (id, condition, kept) in [
         ("op5-pos-redundant-explicit-use-needed", "if abc <= capabc {", "    return 1_u64;\n"),
         ("op5-pos-redundant-comparison-transport", "if m <= n {", "    return 1_u64;\n"),
