@@ -266,7 +266,7 @@ private theorem reserved_record (d : RowWhole C P Ty) {x : String} {ts : List Pl
 
 /-- A place the next activation may write through a prepared argument lies
 under one this activation may write through its own arguments. -/
-theorem prepared_under (d : RowRun C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (hw : e.cat = .writes) {i : Nat}
+theorem prepared_under (d : RowWhole C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (hw : e.cat = .writes) {i : Nat}
     {t : Ty} (param : d.b.params[i]? = some (e.path.param, t, .ref)) {held : Held} {ts : List Place}
     (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act (tempName "arg" i)) = some held)
     (bind : RowEvent.refBind (.binding d.f.act (tempName "arg" i)) ts held.support ∈ d.events)

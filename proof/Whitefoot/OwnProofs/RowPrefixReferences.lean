@@ -946,7 +946,10 @@ private theorem advance_records {reach : StrandReach} {row next : Row P} {s t : 
 each argument temporary of a reference parameter holds afterwards. -/
 theorem temporary_recorded (checked : (!d.node.evs.any Ev.checksSavedSelections ||
       eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
-        d.input 0 0 d.node.evs) = true) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+        d.input 0 0 d.node.evs) = true)
+    (acts : stepActs d.context d.fn d.R.prog d.R.nodeOf d.st.frames (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
+      d.input d.node d.store d.events d.ctl = true)
+    {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : Option String} {i : Nat} {p : RPlace Ty} {sa : AState Ty}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post) (arg : args[i]? = some (.ref p))
     (first : tailCallArgs d.context d.input d.node.evs = some (sa, args))
@@ -985,7 +988,6 @@ theorem temporary_recorded (checked : (!d.node.evs.any Ev.checksSavedSelections 
     | false => rfl
     | true =>
       exfalso
-      have acts := d.stepChecks.1
       simp only [stepActs, Bool.and_eq_true] at acts
       have check := List.all_eq_true.mp acts.1.1.1 _ (sub inAdded)
       simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true',
