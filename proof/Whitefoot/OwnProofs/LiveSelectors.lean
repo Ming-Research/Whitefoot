@@ -38,25 +38,15 @@ theorem SelectorsLive.bind {a : AState Ty} (ha : SelectorsLive a) (x : String) :
   · exact hy
   · exact List.mem_append_left _ hy
 
-/-- The key sets of what is bound matter only where the body may read
-through it. -/
-theorem SelectorsLive.bindSelected {a : AState Ty} (ha : SelectorsLive a) (x : String) (ls : List (Loc Ty))
-    (subjects : RefSubjects Ty) {capturedRange unread : Bool} {deps : List (SelectionDep Ty)}
-    (hd : unread = false → ∀ d ∈ deps, LiveRoot a.live d.selector.root) :
-    SelectorsLive (a.bindRef x ls subjects capturedRange deps unread) := by
+theorem SelectorsLive.bindRef {a : AState Ty} (ha : SelectorsLive a) (x : String) (ls : List (Loc Ty))
+    (subjects : RefSubjects Ty) {capturedRange : Bool} {deps : List (SelectionDep Ty)}
+    (hd : ∀ d ∈ deps, LiveRoot a.live d.selector.root) :
+    SelectorsLive (a.bindRef x ls subjects capturedRange deps) := by
   intro h hm hv d hd'
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨hm, _⟩ | rfl
   · exact ha h hm hv d hd'
-  · cases unread
-    · exact hd rfl d hd'
-    · cases hv
-
-theorem SelectorsLive.bindRef {a : AState Ty} (ha : SelectorsLive a) (x : String) (ls : List (Loc Ty))
-    (subjects : RefSubjects Ty) {capturedRange unread : Bool} {deps : List (SelectionDep Ty)}
-    (hd : ∀ d ∈ deps, LiveRoot a.live d.selector.root) :
-    SelectorsLive (a.bindRef x ls subjects capturedRange deps unread) :=
-  ha.bindSelected x ls subjects fun _ => hd
+  · exact hd d hd'
 
 /-- A place extended by steps that do not begin with a referent step
 starts at a referent exactly where the place does. -/
@@ -89,8 +79,8 @@ theorem mem_invalidate_selectors {a : AState Ty} {c : Ctx Ty} {e : InvEv (Loc Ty
   · rename_i hc
     subst he
     refine ⟨hg, fun d hd => ?_⟩
-    have hn : g.refused = false := by simp [Holder.refused, hv]
-    rw [hn, Bool.not_false, Bool.true_and] at hc
+    have hn : g.invalid.isNone = true := by simp [hv]
+    rw [hn, Bool.true_and] at hc
     cases hb : invalidates { staticRel c with properPrefix := (staticRel c).prefixOrSelf } e d.selector
     · rfl
     · have hit : g.endedBy c e = true := by
@@ -202,13 +192,12 @@ theorem SelectorsLive.pop {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty) (p
 /-! ## What a formation depends on -/
 
 theorem access_of_formation {a : AState Ty} {c : Ctx Ty} {p : RPlace Ty}
-    (hok : formationRejection c a p = none) (read : a.unreadAt c p = false) : accessRejection c a p = none := by
-  refine selection_access ?_ read
+    (hok : formationRejection c a p = none) : accessRejection c a p = none := by
   have hrr : refToRefRejection c p = none := by
     cases h : refToRefRejection c p with
     | none => rfl
     | some r => simp [formationRejection, h] at hok
-  cases h : selectionRejection c a p with
+  cases h : accessRejection c a p with
   | none => rfl
   | some r => simp [formationRejection, hrr, h] at hok
 
@@ -237,7 +226,7 @@ theorem dependencies_live {a : AState Ty} (ha : SelectorsLive a) {c : Ctx Ty} {p
         have hv : g.invalid = none := by
           cases hgi : g.invalid with
           | none => rfl
-          | some w => cases w <;> simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
+          | some w => simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
         obtain ⟨d', hd', rfl⟩ := List.mem_map.mp hmem
         exact ha g (List.mem_of_find?_eq_some hg) hv d' hd'
       · have hh : holderOf c p = none := by simp [holderOf, hpr, htail, hrf]
@@ -252,8 +241,8 @@ theorem SelectorsLive.form {a : AState Ty} (ha : SelectorsLive a) {c : Ctx Ty} {
   split
   · exact ha
   · rename_i hok
-    exact ha.bindSelected x _ _ fun read =>
-      dependencies_live (q := p) ha (access_of_formation hok read) hd rfl (fun _ rest _ h => ⟨rest, h⟩)
+    exact ha.bindRef x _ _
+      (dependencies_live (q := p) ha (access_of_formation hok) hd rfl (fun _ rest _ h => ⟨rest, h⟩))
 
 theorem SelectorsLive.range {a : AState Ty} (ha : SelectorsLive a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
     (lo hi : Sym) (hd : (!(writtenSteps c p).2.contains .deref) = true) :
@@ -286,20 +275,19 @@ theorem SelectorsLive.entries {a : AState Ty} (ha : SelectorsLive a) (ht : Targe
       (c.body.isRef y = true ∧ (keys.steps ≠ [] → keys.steps.head? = some .deref))) :
     SelectorsLive (a.bindEntries c x m keys i) := by
   unfold AState.bindEntries
-  refine ha.bindSelected x _ _ ?_
-  intro read d hd
-  obtain ⟨readMap, readKeys⟩ := Bool.or_eq_false_iff.mp read
+  refine ha.bindRef x _ _ ?_
+  intro d hd
   rcases List.mem_append.mp (List.mem_eraseDups.mp hd) with inherited | fresh
-  · exact dependencies_live (q := m.extend [.keys i]) ha (access_of_formation hm readMap) hdm rfl
+  · exact dependencies_live (q := m.extend [.keys i]) ha (access_of_formation hm) hdm rfl
       (extend_steps m _ (by intro rest h; cases h)) d inherited
   · obtain ⟨t, _, hfresh⟩ := List.mem_flatMap.mp fresh
     obtain ⟨k, hk', rfl⟩ := List.mem_map.mp hfresh
     rcases List.mem_append.mp hk' with direct | via
-    · have root := formed_live (track := fun _ => True) ht.tracked hk readKeys hdk (fun y hy _ => hdecl y hy) k direct
+    · have root := formed_live (track := fun _ => True) ht.tracked hk hdk (fun y hy _ => hdecl y hy) k direct
       intro y hy
       exact root y hy trivial
     · obtain ⟨d', hd', rfl⟩ := List.mem_map.mp via
-      exact dependencies_live (q := keys) ha (access_of_formation hk readKeys) hdk rfl
+      exact dependencies_live (q := keys) ha (access_of_formation hk) hdk rfl
         (fun _ rest _ h => ⟨rest, h⟩) d' hd'
 
 /-! ## Every event -/
@@ -413,7 +401,9 @@ theorem ValidSelectors.join (hx : ValidSelectors P xs) (hy : ValidSelectors P ys
     | some b =>
       simp only [hf] at he
       subst g
-      have hv' : a.invalid = none ∧ b.invalid = none := Ended.joined_none.mp hv
+      have hv' : a.invalid = none ∧ b.invalid = none := by
+        cases hi : a.invalid <;> simp [mergeHolder, hi] at hv ⊢
+        exact hv
       change d ∈ (a.dependencies ++ b.dependencies).eraseDups at hd
       rcases List.mem_append.mp (List.mem_eraseDups.mp hd) with h | h
       · exact hx a ha hv'.1 d h
@@ -522,16 +512,24 @@ theorem enter_selectors {j : Nat} {live : List String} {x : Holder Ty}
     exact ⟨hv, fun z hz => .inl hz⟩
   | some g =>
     simp only [hg] at hv ⊢
-    obtain ⟨both, live'⟩ := Ended.joined_none.mp hv
-    cases hk : namesDeadLocal live (g.dependencies.map (·.selector)) with
-    | true => cases hn : namesDeadLocal live g.targets <;> simp [hn, hk] at live'
-    | false =>
-      refine ⟨(Ended.joined_none.mp both).1, fun z hz => ?_⟩
-      rcases fold_dep_root j e.name g.dependencies e.dependencies z hz with h | ⟨d, hd, hr⟩
-      · exact .inl h
-      · right
-        rw [hr]
-        exact live_of_names hk (List.mem_map.mpr ⟨d, hd, rfl⟩)
+    cases hei : e.invalid with
+    | some w => simp [hei] at hv
+    | none =>
+      cases hgi : g.invalid with
+      | some w => simp [hei, hgi] at hv
+      | none =>
+        cases hn : namesDeadLocal live g.targets with
+        | true => simp [hei, hgi, hn] at hv
+        | false =>
+          cases hk : namesDeadLocal live (g.dependencies.map (·.selector)) with
+          | true => simp [hei, hgi, hn, hk] at hv
+          | false =>
+            refine ⟨rfl, fun z hz => ?_⟩
+            rcases fold_dep_root j e.name g.dependencies e.dependencies z hz with h | ⟨d, hd, hr⟩
+            · exact .inl h
+            · right
+              rw [hr]
+              exact live_of_names hk (List.mem_map.mpr ⟨d, hd, rfl⟩)
 
 end
 

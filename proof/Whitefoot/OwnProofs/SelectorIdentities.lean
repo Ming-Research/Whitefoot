@@ -75,7 +75,7 @@ theorem Separate.weaken {x : Holder Ty} {n' m' : Nat} (h : Separate n m x) (hn :
     Separate n' m' x :=
   ⟨h.name, fun l hl => (h.targets l hl).weaken hn, fun d hd => (h.selectors d hd).weaken hm⟩
 
-theorem Separate.invalid {x : Holder Ty} (h : Separate n m x) (w : Option Ended) :
+theorem Separate.invalid {x : Holder Ty} (h : Separate n m x) (w : Option String) :
     Separate n m { x with invalid := w } := ⟨h.name, h.targets, h.selectors⟩
 
 theorem AllSeparate.bind (ha : AllSeparate n m a.holders) (x : String) : AllSeparate n m (a.bind x).holders := ha
@@ -87,9 +87,9 @@ theorem AllSeparate.exit (ha : AllSeparate n m a.holders) (ns : List String) :
   fun x hx => ha x (List.mem_filter.mp hx).1
 
 theorem AllSeparate.bindRef (ha : AllSeparate n m a.holders) {x : String} (hx : machineName x = false)
-    {ls : List (Loc Ty)} (hl : ∀ l ∈ ls, Plain n l) (subjects : RefSubjects Ty := {}) {capturedRange unread : Bool}
+    {ls : List (Loc Ty)} (hl : ∀ l ∈ ls, Plain n l) (subjects : RefSubjects Ty := {}) {capturedRange : Bool}
     {deps : List (SelectionDep Ty)} (hd : ∀ d ∈ deps, KeyLoc m d.selector) :
-    AllSeparate n m (a.bindRef x ls subjects capturedRange deps unread).holders := by
+    AllSeparate n m (a.bindRef x ls subjects capturedRange deps).holders := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact ha g (List.mem_filter.mp hm).1

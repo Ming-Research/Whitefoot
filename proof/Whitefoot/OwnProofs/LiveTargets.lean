@@ -59,24 +59,14 @@ theorem TrackedLive.bind {a : AState Ty} (ha : TrackedLive track a) (x : String)
   · exact hy
   · exact List.mem_append_left _ hy
 
-/-- The roots of what is bound matter only where the body may read through it. -/
-theorem TrackedLive.bindSelected {a : AState Ty} (ha : TrackedLive track a) (x : String) {ls : List (Loc Ty)}
-    {unread : Bool} (hl : unread = false → ∀ l ∈ ls, TrackedRoot track a.live l.root)
-    (subjects : RefSubjects Ty := {}) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
-    TrackedLive track (a.bindRef x ls subjects capturedRange deps unread) := by
+theorem TrackedLive.bindRef {a : AState Ty} (ha : TrackedLive track a) (x : String) {ls : List (Loc Ty)}
+    (hl : ∀ l ∈ ls, TrackedRoot track a.live l.root) (subjects : RefSubjects Ty := {})
+    {capturedRange : Bool} {deps : List (SelectionDep Ty)} : TrackedLive track (a.bindRef x ls subjects capturedRange deps) := by
   intro h hm hv l hl'
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨hm, _⟩ | rfl
   · exact ha h hm hv l hl'
-  · cases unread
-    · exact hl rfl l hl'
-    · cases hv
-
-theorem TrackedLive.bindRef {a : AState Ty} (ha : TrackedLive track a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, TrackedRoot track a.live l.root) (subjects : RefSubjects Ty := {})
-    {capturedRange unread : Bool} {deps : List (SelectionDep Ty)} :
-    TrackedLive track (a.bindRef x ls subjects capturedRange deps unread) :=
-  ha.bindSelected x (fun _ => hl) subjects
+  · exact hl l hl'
 
 /-! ## Contributions keep the roots of what they join -/
 
@@ -102,8 +92,8 @@ theorem mem_invalidate {a : AState Ty} {c : Ctx Ty} {e : InvEv (Loc Ty) String} 
   · rename_i hc
     subst he
     refine ⟨hg, fun t ht => ?_⟩
-    have hn : g.refused = false := by simp [Holder.refused, hv]
-    rw [hn, Bool.not_false, Bool.true_and] at hc
+    have hn : g.invalid.isNone = true := by simp [hv]
+    rw [hn, Bool.true_and] at hc
     cases hb : invalidates (staticRel c) e t
     · rfl
     · have hit : g.endedBy c e = true := by
@@ -255,7 +245,7 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
         have hv : g.invalid = none := by
           cases hgi : g.invalid with
           | none => rfl
-          | some w => cases w <;> simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
+          | some w => simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
         intro l hl
         obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hl
         rw [root_extend]
@@ -292,7 +282,7 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
 referent, and a reference variable itself is formed to only as REF-1's
 rejection. -/
 theorem formed_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p : RPlace Ty}
-    (hok : formationRejection c a p = none) (read : a.unreadAt c p = false)
+    (hok : formationRejection c a p = none)
     (hd : (!(writtenSteps c p).2.contains .deref) = true)
     (hdecl : ∀ y, p.root = .binding y → track y → c.body.isOwn y = true ∨
       (c.body.isRef y = true ∧ (p.steps ≠ [] → p.steps.head? = some .deref))) :
@@ -302,8 +292,7 @@ theorem formed_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p :
     | none => rfl
     | some r => simp [formationRejection, h] at hok
   have hacc : accessRejection c a p = none := by
-    refine selection_access ?_ read
-    cases h : selectionRejection c a p with
+    cases h : accessRejection c a p with
     | none => rfl
     | some r => simp [formationRejection, hrr, h] at hok
   apply resolve_live ha hacc hd
@@ -324,7 +313,7 @@ theorem TrackedLive.form {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty}
   split
   · exact ha
   · rename_i hok
-    exact ha.bindSelected x (fun read => formed_live ha hok read hd hdecl) _
+    exact ha.bindRef x (formed_live ha hok hd hdecl) _
 
 /-- An entry set's locations extend its map's, which are formed like a
 reference's [PRE-1]. -/
@@ -335,11 +324,11 @@ theorem TrackedLive.entries {a : AState Ty} (ha : TrackedLive track a) {c : Ctx 
       (c.body.isRef y = true ∧ (m.steps ≠ [] → m.steps.head? = some .deref))) :
     TrackedLive track (a.bindEntries c x m keys i) := by
   unfold AState.bindEntries
-  refine ha.bindSelected x ?_ _
-  intro read l hl
+  refine ha.bindRef x ?_ _
+  intro l hl
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hl
   rw [root_extend]
-  exact formed_live ha hok (Bool.or_eq_false_iff.mp read).1 hd hdecl z hz
+  exact formed_live ha hok hd hdecl z hz
 
 theorem TrackedLive.range {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
     (lo hi : Sym) (hd : (!(writtenSteps c p).2.contains .deref) = true)
@@ -571,7 +560,9 @@ theorem ValidTargets.join (hx : ValidTargets P xs) (hy : ValidTargets P ys) :
     | some b =>
       simp only [hf] at he
       subst g
-      have hv' : a.invalid = none ∧ b.invalid = none := Ended.joined_none.mp hv
+      have hv' : a.invalid = none ∧ b.invalid = none := by
+        cases hi : a.invalid <;> simp [mergeHolder, hi] at hv ⊢
+        exact hv
       change z ∈ (a.targets ++ b.targets).eraseDups at hz
       rcases List.mem_append.mp (List.mem_eraseDups.mp hz) with h | h
       · exact hx a ha hv'.1 z h
@@ -643,16 +634,21 @@ theorem enter_live {j : Nat} {live : List String} {x : Holder Ty}
     exact ⟨hv, fun z hz => .inl hz⟩
   | some g =>
     simp only [hg] at hv ⊢
-    obtain ⟨both, live'⟩ := Ended.joined_none.mp hv
-    cases hn : namesDeadLocal live g.targets with
-    | true => simp [hn] at live'
-    | false =>
-      refine ⟨(Ended.joined_none.mp both).1, fun z hz => ?_⟩
-      rcases fold_root _ g.targets e.targets z hz with h | ⟨l, hl, hr⟩
-      · exact .inl h
-      · right
-        rw [hr]
-        exact live_of_names hn hl
+    cases hei : e.invalid with
+    | some w => simp [hei] at hv
+    | none =>
+      cases hgi : g.invalid with
+      | some w => simp [hei, hgi] at hv
+      | none =>
+        cases hn : namesDeadLocal live g.targets with
+        | true => simp [hei, hgi, hn] at hv
+        | false =>
+          refine ⟨rfl, fun z hz => ?_⟩
+          rcases fold_root _ g.targets e.targets z hz with h | ⟨l, hl, hr⟩
+          · exact .inl h
+          · right
+            rw [hr]
+            exact live_of_names hn hl
 
 end
 

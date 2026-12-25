@@ -239,54 +239,17 @@ structure SelectionDep (Ty : Type) where
   selector : Loc Ty
   deriving DecidableEq, Repr
 
-/-- Why the analysis lets no access be made through a reference variable. -/
-inductive Ended where
-  /-- The variable may name storage of a reference parameter the effect row
-  has no entry for (`Body.inRow`). The body may pass the reference on and form
-  others from it, and reads and writes nothing through it [EFF-1]. A caller may
-  thus have moved the storage in the same call [EFF-5], so nothing is asked of
-  what the reference selects. -/
-  | unread
-  /-- An event ended the validity of a member of its path set [REF-2]. -/
-  | event (why : String)
-  deriving DecidableEq, Repr
-
-/-- The reason after two descriptions of one variable are joined: the event of
-either, before the row's silence. -/
-def Ended.joined : Option Ended → Option Ended → Option Ended
-  | some (.event w), _ => some (.event w)
-  | some .unread, some (.event w) => some (.event w)
-  | some .unread, _ => some .unread
-  | none, w => w
-
-theorem Ended.joined_none {v w : Option Ended} : Ended.joined v w = none ↔ v = none ∧ w = none := by
-  rcases v with _ | _ | _ <;> rcases w with _ | _ | _ <;> simp [Ended.joined]
-
 /-- A reference variable the analysis follows: the path set it may name
-[REF-1], and why no access is made through it, if there is a reason: an event
-ended the validity of some member [REF-2], or the row has no entry for what it
-names (`Ended`). -/
+[REF-1], and the event that ended the validity of some member, if any
+[REF-2]. -/
 structure Holder (Ty : Type) where
   name : String
   targets : List (Loc Ty)
-  invalid : Option Ended := none
+  invalid : Option String := none
   dependencies : List (SelectionDep Ty) := []
   /-- Every incoming binding captured a range of elements. -/
   capturedRange : Bool := false
   deriving DecidableEq, Repr
-
-/-- Whether an event ended the variable's validity, so that every use of it is
-refused [REF-2]. -/
-def Holder.refused {Ty : Type} (h : Holder Ty) : Bool :=
-  match h.invalid with
-  | some (.event _) => true
-  | _ => false
-
-/-- Whether the variable is only passed on and formed from (`Ended.unread`). -/
-def Holder.unread {Ty : Type} (h : Holder Ty) : Bool :=
-  match h.invalid with
-  | some .unread => true
-  | _ => false
 
 /-- The binding occurrence a row reads through, with the steps it adds. -/
 structure BoundCapture (Ty : Type) where

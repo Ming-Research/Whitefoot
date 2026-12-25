@@ -489,19 +489,18 @@ theorem Fits.append (hx : Fits b m xs) (hy : Fits b m ys)
 
 theorem Fits.bindWith (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
     {ds : List (SelectionDep Ty)} (hl : Within b m ls) (hd : DepsWithin b m ds)
-    (subj : RefSubjects Ty := {}) {capturedRange unread : Bool} :
-    Fits b m (a.bindRef r ls subj capturedRange ds unread).holders := by
+    (subj : RefSubjects Ty := {}) {capturedRange : Bool} :
+    Fits b m (a.bindRef r ls subj capturedRange ds).holders := by
   apply (h.filter (·.name != r)).append
-    (ys := [{name := r, targets := ls, capturedRange, dependencies := ds,
-             invalid := if unread then some .unread else none}])
+    (ys := [{name := r, targets := ls, capturedRange, dependencies := ds}])
   · exact ⟨by simp, by simpa using hr, by simpa using hl, by simpa using hd⟩
   · intro x hx y hy
     rw [List.mem_singleton.mp hy]
     simpa using (List.mem_filter.mp hx).2
 
 theorem Fits.bindRef (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
-    (hl : Within b m ls) (subj : RefSubjects Ty := {}) {capturedRange unread : Bool} :
-    Fits b m (a.bindRef r ls subj capturedRange [] unread).holders :=
+    (hl : Within b m ls) (subj : RefSubjects Ty := {}) {capturedRange : Bool} :
+    Fits b m (a.bindRef r ls subj capturedRange).holders :=
   h.bindWith hr hl (by simp [DepsWithin]) subj
 
 theorem extend_bound {l : Loc Ty} (h : Bounded b m l) (ss : List (StepR Ty)) :
@@ -1485,21 +1484,8 @@ variable {Ty : Type} {b : Body Ty} {j n k : Nat} {old cur : List (Holder Ty)}
 
 def occupied (x : Holder Ty) := x.targets.length + 2 * x.dependencies.length
 
-/-- How far a join has taken a holder's record of why no access is made
-through it (`Ended.joined`). -/
-def endScore : Option Ended → Nat
-  | none => 1
-  | some .unread => 2
-  | some (.event _) => 3
-
-theorem endScore_joined (v w : Option Ended) : v = Ended.joined v w ∨ endScore v < endScore (Ended.joined v w) := by
-  rcases v with _ | _ | _ <;> rcases w with _ | _ | _ <;> simp [Ended.joined, endScore]
-
-theorem endScore_bounds (v : Option Ended) : 1 ≤ endScore v ∧ endScore v ≤ 3 := by
-  rcases v with _ | _ | _ <;> simp [endScore]
-
 def holderScore (k : Nat) (x : Holder Ty) :=
-  total (locScore k) x.targets + total (depScore k) x.dependencies + endScore x.invalid +
+  total (locScore k) x.targets + total (depScore k) x.dependencies + (if x.invalid.isSome then 2 else 1) +
     (if x.capturedRange then 0 else 1)
 
 def Stored (b : Body Ty) (j n : Nat) (x : Holder Ty) :=
@@ -1531,26 +1517,31 @@ theorem Header.lookup (h : Header b j n old) (hx : x ∈ old) :
     · have ne : y.name ≠ x.name := fun e => fresh (e.symm ▸ List.mem_map_of_mem hx)
       simp [ne, ih hx tail]
 
-/-- The reason no access is made only moves up (`Ended.joined`), and the captured-range guarantee can only
+/-- Invalidity keeps its reason, and the captured-range guarantee can only
 be lost. Both changes, as the targets' and dependencies' growth, advance the
 summary's score. This is needed for equality of the lists compared by `settle`. -/
-theorem update_holder {ls : List (Loc Ty)} {ds : List (SelectionDep Ty)} {why : Option Ended}
+theorem update_holder {ls : List (Loc Ty)} {ds : List (SelectionDep Ty)} {why : Option String}
     {capturedRange : Bool}
     (h : Stored b j n x)
     (p : Progress List.length (total (locScore k)) (Slots b (j, x.name)) n x.targets ls)
     (q : Progress List.length (total (depScore k)) (DepSlots b (j, x.name)) n x.dependencies ds)
-    (keep : x.invalid = why ∨ endScore x.invalid < endScore why)
+    (keep : ∀ w, x.invalid = some w → why = some w)
     (keepRange : capturedRange = true → x.capturedRange = true) :
     Progress occupied (holderScore k) (Stored b j) n x
       {x with targets := ls, dependencies := ds, invalid := why, capturedRange} := by
   have pl := p.more
   have ql := q.more
   refine ⟨by simp only [occupied]; omega, ?_, ⟨h.1, p.valid, q.valid⟩, ?_⟩
-  · have rangeFlag : x.capturedRange = capturedRange ∨
+  · have flag : x.invalid = why ∨
+        (if x.invalid.isSome then 2 else 1 : Nat) < (if why.isSome then 2 else 1 : Nat) := by
+      cases hi : x.invalid with
+      | some w => exact .inl (keep w hi).symm
+      | none => cases why <;> simp
+    have rangeFlag : x.capturedRange = capturedRange ∨
         (if x.capturedRange then 0 else 1 : Nat) < (if capturedRange then 0 else 1 : Nat) := by
       cases hx : x.capturedRange <;> cases hr : capturedRange <;> simp_all
     simp only [holderScore]
-    rcases p.strict with rfl | pt <;> rcases q.strict with rfl | qt <;> rcases keep with rfl | wt <;>
+    rcases p.strict with rfl | pt <;> rcases q.strict with rfl | qt <;> rcases flag with rfl | wt <;>
       rcases rangeFlag with rfl | rt
     · exact .inl rfl
     all_goals right; omega
@@ -1586,10 +1577,8 @@ theorem add_progress (hk : n ≤ k) (h : Stored b j n x) (name : x.name = g.name
     intro _ hu d hd
     rw [name] at hd
     exact dep_progress hk hu (hy' d (List.mem_filter.mp hd).1)
-  · dsimp only
-    split
-    · exact .inl rfl
-    · exact endScore_joined _ _
+  · intro w hw
+    simp [hw]
   · intro kept
     exact (Bool.and_eq_true_iff.mp kept).1
 
@@ -1639,7 +1628,7 @@ theorem header_progress (hk : n ≤ k) (h : Header b j n old) (hc : Fits b n cur
       (occupied y = 0 → ∀ d, Stored b j d y) := by
     intro y hy
     obtain ⟨_, _, _, p⟩ := item _ (List.mem_filter.mp hy).1
-    refine ⟨p.valid, by have := (endScore_bounds y.invalid).1; unfold holderScore; omega, ?_⟩
+    refine ⟨p.valid, by unfold holderScore; split <;> omega, ?_⟩
     intro zero d
     unfold occupied at zero
     have empty : y.targets = [] := List.length_eq_zero_iff.mp (by omega)
@@ -1691,7 +1680,7 @@ def grow (b : Body Ty) := growth (b.nodes.flatMap (·.evs))
 def ceiling (b : Body Ty) := grow b * (slots b + 1)
 
 def limit (b : Body Ty) :=
-  4 * b.nodes.length * (vars b).length + slots b * (ceiling b + 3)
+  3 * b.nodes.length * (vars b).length + slots b * (ceiling b + 3)
 
 def depth (b : Body Ty) (ex : Joins.Summaries Ty) := grow b * total filled ex
 
@@ -1766,7 +1755,7 @@ theorem depth_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
 
 theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
     total (points (ceiling b)) (rows b f) ≤ limit b := by
-  let cap := width b * (ceiling b + 3) + 4
+  let cap := width b * (ceiling b + 3) + 3
   have per : ∀ r ∈ rows b f, points (ceiling b) r ≤ (vars b).length * cap := by
     intro r hr
     have hd : Header b r.1 _ r.2 := h r hr
@@ -1788,9 +1777,8 @@ theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
         unfold depScore
         rw [Nat.two_mul]
         exact Nat.add_le_add (unit d.target) (unit d.selector)))
-    have ended := (endScore_bounds x.invalid).2
     unfold holderScore cap
-    split <;> omega
+    split <;> split <;> omega
   have he : b.nodes.length * ((vars b).length * cap) = limit b := by
     unfold limit slots cap
     rw [← Nat.mul_assoc, Nat.mul_add, ← Nat.mul_assoc, Nat.add_comm]
