@@ -43,3 +43,9 @@ row):
 
 So a precise harness is not enough for the 44 ms limit: the host's own waits
 exceed it in up to 2 runs in 100 even alone.
+
+On macOS the runtime has one driver and no kernel ring whatever `WF_DRIVERS`
+and `WF_IO_NO_NATIVE_RING` say (`wf_driver_select_count` in
+`compiler/src/backend/completion/bridge.c`), so the two "drivers" rows of each
+load above are repeated measurements of one configuration, and the test's three
+configurations are one there.
