@@ -1,5 +1,4 @@
 import Whitefoot.TypeProof.Storage
-import Whitefoot.TypeProof.Subscripts
 import Whitefoot.StatementsL3
 import Whitefoot.OpProof.WindowFacts
 
@@ -9,9 +8,6 @@ import Whitefoot.OpProof.WindowFacts
 `SlotMapInjective` for ring offsets and `ExtentBounds` for segment ends.
 The shared list of segment lengths gives ordered extents directly.
 The other cells and the reader of segment lengths are arbitrary.
-`rowCellsLawful` applies it to the proofs of those two statements, and
-`actualCells_lawful` gives the premise of `RealizesProgram` for the cells an
-inventory's types have.
 -/
 
 namespace Kernel
@@ -215,14 +211,5 @@ theorem rowCellsLawful_of_bounds (slots : SlotMapInjective) (bounds : ExtentBoun
       exact checkedExtent_setAt_slots lengths edit i
   · intro t hp
     exact ⟨primitive_not_handle inv t hp, primitive_not_keySet inv t hp⟩
-
-theorem rowCellsLawful : RowCellsLawful :=
-  rowCellsLawful_of_bounds slotMapInjective extentBounds
-
-/-- The cells of every inventory are lawful, whatever reads the lengths of
-its segments: they are the rows' projections in each cell the laws read. -/
-theorem actualCells_lawful (inv : Inventory) (lengths : Owned → Option (List Nat)) :
-    LawfulCells (L3.actualCells inv lengths) :=
-  rowCellsLawful inv (L3.pageFor inv) lengths (L3.actualCells inv lengths)
 
 end Kernel
