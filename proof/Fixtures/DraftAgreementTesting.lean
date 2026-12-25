@@ -455,7 +455,7 @@ private def setAt (i : AtomW) (v : AtomW) : StmtW :=
   ("a target at an element", offsetBody [setAt (bAt (rd "p64" inA [.referent])) (lit "1" "u8" (cat 128 129))], "")]
 
 -- A generic numeric literal needs a parameter with a numeric bound [FORM-5, FN-2],
--- and its suffix names a declared type [TYPE-5], as the same literals in a `let` show.
+-- and its suffix names a declared type [TYPE-5]; the same literals in a `let` are the control.
 private def hasReport (all one : String) : String := if (all.splitOn one).length > 1 then "true" else all
 private def generic (T : String) (s : Site := offA) : AtomW := .lit "0" (tyN T) s
 #eval agree [
