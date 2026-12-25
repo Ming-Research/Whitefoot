@@ -431,6 +431,10 @@ The Lean model's isolated run of a member (`Env.solo`) does not stop at the host
 `MemberSite.Contributions`, a premise of L12's comparisons with the in-order result, says that a member run alone from any lawful copies ends no atomic statement.
 - rejected: an agent proposed making the end of an atomic statement undefined in the Lean machine for a strand that holds none; the architect rejected it for the owner, because the interpreter and many merged proofs would change and the machine be checked against the specification again.
 
+### decision member-runs-create-objects-with-one-walk
+`MemberSite.Contributions`, a premise of L12's comparisons with the in-order result, says that a member run alone from any two lawful copies creates each object with the same release order.
+- rejected: an agent proposed asking only that the orders agree on the value the object holds; the architect rejected it for the owner, because the relation the seven parts share would change, their merged proofs be checked again, and that agreement might need a premise of its own.
+
 ### decision a-guard-waits-while-its-whole-cells-are-unwritten
 The Lean statement that a waiting guard changes only by writes assumes that the step writes no part of a one-word cell the guard has read.
 - replaced: assuming only that the step's writes overlap no place the guard read was on main; the architect changed it for the owner, because the draft's text is right, a real one-word cell has one word, and the counterexample arises only in the model.

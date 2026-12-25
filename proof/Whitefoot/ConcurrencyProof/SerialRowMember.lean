@@ -19,38 +19,13 @@ namespace Kernel.SerialRowMember
 
 open SerialSites SerialMember SerialMemberStart SerialMemberTwin SerialMemberStep SerialMemberShared
 open SerialMemberClose SerialRowShared SerialRowStore
-open SerialEffects (ofRow)
-open ReplaySteps (rowMachine)
+open ReplaySteps (rowMachine rowRaw)
 
-/-! ## Rows and the machines before their controls -/
+/-! ## The machine a row leaves before its control -/
 
 section rows
-variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId} {t : Strand P}
-  {f : Frame P} {fs : List (Frame P)} {e : List Effect}
+variable {P : Type} {m : Machine P} {s : StrandId} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
 
-/-- The row and the control of a step of a strand that owes nothing. -/
-theorem row_raw (raw : stepStrand c env m s = .next n e) (look : m.strand? s = some t) (empty : t.pending = [])
-    (mode : t.mode = .run) (frames : t.frames = f :: fs) :
-    ∃ store evs ctl, execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl ∧
-      applyControl env (rowMachine m t.id store evs) { t with steps := t.steps + 1 } f fs ctl
-        (RowEvent.accesses evs) (ofRow evs) = .next n e := by
-  obtain ⟨hend, ⟨t₀, look₀, active⟩, room⟩ := stepStrand_next_shape raw
-  have same : t₀ = t := Option.some.inj (look₀.symm.trans look)
-  rw [same] at active
-  rw [stepStrand_row hend look active room empty mode] at raw
-  unfold rowStep at raw
-  split at raw
-  · cases raw
-  · rename_i f' fs' frames'
-    have heads : f' :: fs' = f :: fs := frames'.symm.trans frames
-    obtain ⟨hf, hfs⟩ := List.cons.inj heads
-    subst hf hfs
-    split at raw
-    · cases raw
-    · rename_i store evs ctl row
-      exact ⟨store, evs, ctl, row, raw⟩
-
-omit [Code C P] in
 /-- A row changes the objects' claims, the store and the trace alone. -/
 theorem row_rest (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
     (rowMachine m s store evs).record = m.record ∧ (rowMachine m s store evs).walks = m.walks ∧
@@ -64,25 +39,21 @@ theorem row_rest (m : Machine P) (s : StrandId) (store : Store) (evs : List RowE
   rw [eq]
   exact ⟨same.record, same.walks, same.origins, same.history⟩
 
-omit [Code C P] in
 theorem row_handles (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) (i : ObjId) :
     ((rowMachine m s store evs).obj? i).map Obj.handles = (m.obj? i).map Obj.handles := by
   rw [row_obj, Option.map_map]
   rfl
 
-omit [Code C P] in
 theorem row_look (look : m.strand? s = some t) (y : StrandId) (store : Store) (evs : List RowEvent) :
     (rowMachine m y store evs).strand? s = some t :=
   (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands m y store evs) s).trans look
 
-omit [Code C P] in
 theorem row_origin (look : m.strand? t.id = some t) (frames : t.frames = f :: fs) (store : Store)
     (evs : List RowEvent) : (rowMachine m t.id store evs).originOf t.id = f.origin := by
   rw [ChildWrites.found_origin (row_look look t.id store evs)]
   unfold Strand.origin
   rw [frames]
 
-omit [Code C P] in
 /-- The new events of a row hold its accesses. -/
 theorem row_trace (record : m.record = true) (s : StrandId) (store : Store) (evs : List RowEvent) :
     ∃ es, (rowMachine m s store evs).trace.toList = m.trace.toList ++ es ∧
@@ -287,7 +258,7 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
   obtain ⟨t, lookA, control, _⟩ := h.position.control
   obtain ⟨framesT, _, _, _, _, modeX, modeT, _, _, memberT, _⟩ := id control
   obtain ⟨f, fs, framesX⟩ := List.exists_cons_of_ne_nil frames
-  obtain ⟨above, evs, ctl, row, up⟩ := row_raw raw h.look empty modeX framesX
+  obtain ⟨above, evs, ctl, row, up⟩ := rowRaw raw h.look empty modeX framesX
   have kindC : ctl.serialKind = .rows := by
     simp only [serialKind, h.look, empty, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at kind
     rw [modeX, framesX] at kind
@@ -313,7 +284,7 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
       f :: (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) := by
     rw [framesY, framesX]
     rfl
-  obtain ⟨_, _, _, rowB, down⟩ := row_raw low run.starter (by rw [pendingY, empty]; rfl) (modeY.trans modeX) framesM
+  obtain ⟨_, _, _, rowB, down⟩ := rowRaw low run.starter (by rw [pendingY, empty]; rfl) (modeY.trans modeX) framesM
   rw [rowM] at rowB
   injection rowB with eqS eqE eqC
   subst eqS eqE eqC
