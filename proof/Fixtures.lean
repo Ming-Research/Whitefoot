@@ -85,6 +85,10 @@ import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.MissingStepsTesting
+import Fixtures.OwnedFieldsTesting
+import Fixtures.PageSelectors
+import Fixtures.PageStepsTesting
+import Fixtures.SharedNamesTesting
 import Fixtures.UnboundHandlesTesting
 import Fixtures.Modules
 import Fixtures.ModuleStatements
