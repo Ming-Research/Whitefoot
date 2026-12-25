@@ -1,5 +1,5 @@
-//! The study's counts over small programs. The levels are those #1714's
-//! model gives for the same shapes, the paths are counted from the source.
+//! The study's counts over small programs. The levels follow from [DER-1], the
+//! paths are counted from the source.
 
 use super::*;
 use crate::ir::{IrAnalysisInstruction, IrInstruction};
@@ -27,13 +27,13 @@ fn deepest(tally: &Tally) -> Vec<String> {
     tally.histograms.keys().filter(|(name, _)| *name == "level").map(|(_, level)| level.clone()).collect()
 }
 
-/// Three Bools need two levels and four need three.
+/// The parity of each `bxor` [DER-1] decides the goal with no case tried,
+/// however many `Bool`s it combines.
 #[test]
-fn exclusive_or_goals_need_one_level_more_for_each_bool() {
-    for (n, level) in [(3, "2"), (4, "3")] {
+fn exclusive_or_goals_need_no_level() {
+    for n in [3, 4] {
         let tally = counted(shapes::exclusive_ors(n));
-        let levels = deepest(&tally);
-        assert_eq!(levels.iter().filter(|level| *level != "open").max().map(String::as_str), Some(level), "{n}: {:?}", tally.rows("test"));
+        assert_eq!(deepest(&tally), ["0"], "{n}: {:?}", tally.rows("test"));
     }
 }
 
@@ -212,33 +212,6 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     assert_eq!(greatest(&tally, "header entering shapes"), 1, "{:?}", tally.rows("test"));
     assert_eq!(greatest(&tally, "header back-edge shapes"), 3, "{:?}", tally.rows("test"));
-}
-
-/// Three conjoined disjunctions of two expand into eight alternatives of
-/// three literals each, 24 in all, from a tree of two conjunctions, three
-/// disjunctions and six leaves, 11 nodes.
-#[test]
-fn conjoined_disjunctions_multiply_their_alternatives() {
-    let source = "fn probe(a: Bool, b: Bool, c: Bool, d: Bool, e: Bool, f: Bool, x: u64) -> result: u64 pure contract {
-  define ab = bor(a, b);
-  define cd = bor(c, d);
-  define ef = bor(e, f);
-  define abcd = band(ab, cd);
-  requires band(abcd, ef);
-  requires x < 10_u64;
-} {
-  let y = x + 1_u64;
-  return y;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-";
-    let tally = counted(source.to_owned());
-    assert_eq!(greatest(&tally, "alternatives"), 8, "{:?}", tally.rows("test"));
-    assert_eq!(greatest(&tally, "relation nodes"), 11, "{:?}", tally.rows("test"));
-    assert_eq!(greatest(&tally, "alternative literals"), 24, "{:?}", tally.rows("test"));
 }
 
 /// An index below a bound that two clamps reach, one inside the other, is

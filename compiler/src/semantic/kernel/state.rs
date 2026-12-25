@@ -212,6 +212,10 @@ pub(crate) struct State<'f> {
     formed_within: Option<HashSet<usize>>,
     /// The facts later sources added on each edge.
     edge_added: HashMap<EdgeId, Vec<Fact>>,
+    /// How often what holds at a point may have changed [`State::revision`].
+    revision: usize,
+    /// What the derivation formed of the facts at the point last judged.
+    pub(crate) judged: super::derive::Judged,
     /// The names of the two iterations of the counted loop last asked for
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
@@ -222,8 +226,8 @@ pub(crate) struct State<'f> {
     /// The joins a value that selects among their arms was formed for, which
     /// an arm left out afterwards does not change.
     selected: HashSet<usize>,
-    /// Where the walk under way found the facts contradictory with no branch
-    /// split [`State::note_contradictory`].
+    /// Where the walk under way found the facts contradictory with no case
+    /// tried [`State::note_contradictory`].
     silent: HashSet<Point>,
     /// Where a walk with every fact this state may hold found them
     /// contradictory: fewer facts are contradictory nowhere else.
@@ -316,6 +320,8 @@ impl<'f> State<'f> {
             bridges: vec![Vec::new(); blocks],
             formed_within: None,
             edge_added: HashMap::new(),
+            revision: 0,
+            judged: super::derive::Judged::default(),
             iteration_names: None,
             left_out: HashMap::new(),
             selected: HashSet::new(),
@@ -736,7 +742,7 @@ impl<'f> State<'f> {
         self.truths.insert(value, stated);
     }
 
-    /// Notes that the facts at `point` are contradictory with no branch split.
+    /// Notes that the facts at `point` are contradictory with no case tried.
     pub(crate) fn note_contradictory(&mut self, point: Point) {
         self.silent.insert(point);
     }
@@ -756,7 +762,7 @@ impl<'f> State<'f> {
         self.contradicted = Some(known);
     }
 
-    /// Whether the facts at `point` may be contradictory with no branch split.
+    /// Whether the facts at `point` may be contradictory with no case tried.
     pub(crate) fn may_be_contradictory(&self, point: Point) -> bool {
         self.contradicted.as_ref().is_none_or(|known| known.points.contains(&point))
     }
@@ -764,6 +770,7 @@ impl<'f> State<'f> {
     /// Notes that the fact sources publish into this state, before any of
     /// its facts is asked for.
     pub(crate) const fn note_sources(&mut self) {
+        self.revision += 1;
         self.sourced = true;
     }
 
