@@ -279,7 +279,8 @@ theorem firstCaseStateOf_handle {t u : MT} (h : firstCaseStateOf t = some u) {w 
 
 /-! ## The operation table's queries -/
 
-attribute [local instance] Ty.decEq in
+local instance suffixDecEq : DecidableEq Ty := Ty.decEq
+
 theorem intSuffixes_named : ∀ e ∈ intSuffixes, numTyNamed? e.1 = some (.int e.2.1 e.2.2) := by
   decide +kernel
 

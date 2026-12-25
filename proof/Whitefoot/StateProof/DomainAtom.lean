@@ -89,6 +89,7 @@ theorem mapM_length {α β : Type} {g : α → Option β} : ∀ {l : List α} {r
   | [], r, h => by
     have e : r = [] := by simpa using h.symm
     rw [e]
+    rfl
   | a :: l, r, h => by
     obtain ⟨b, r', rfl, _, hl⟩ := mapM_cons_some h
     simp [mapM_length hl]
@@ -197,7 +198,8 @@ theorem query_holds (Q : QueriesRead σ ownTy) {p : Op} (hq : p.isQuery = true) 
     · exact absurd h (by simp)
   · exact absurd h (by simp)
 
-attribute [local instance] Ty.decEq in
+local instance numTyDecEq : DecidableEq Ty := Ty.decEq
+
 theorem numTy_named : ∀ n ∈ NumTy.all, numTyNamed? (tyName n.ty) = some n.ty := by
   decide +kernel
 
@@ -269,7 +271,7 @@ theorem domainAtom_holds {σ : RelSetting} {f : RelFrame σ} {ownTy : σ.Ty → 
           have l2 := mapM_length hTs
           rw [mapM_length h1] at l1
           rw [l1] at l2
-          simp only [List.isEmpty_nil, if_true, List.length_map, List.length_take] at l2
+          simp only [List.isEmpty_nil, ite_true, List.length_map, List.length_take] at l2
           omega
         | cons t targs =>
           rw [ht] at hTs
