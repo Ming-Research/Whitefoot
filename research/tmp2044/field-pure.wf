@@ -1,0 +1,24 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+nocopy struct Holder {
+  bytes: Box<Array<u8, 2>>;
+  count: u64;
+}
+
+fn keep(old: Box<Array<u8, 2>>, seen: &[u8]) -> result: Box<Array<u8, 2>> pure {
+  release::<Box<Array<u8, 2>>>(value: move old);
+  let got = 1_u8;
+  if 0_u64 < seen^.len {
+    set got = seen^[0_u64];
+  }
+  let fresh = array_filled::<u8, 2>(value: got);
+  return box_new::<Array<u8, 2>>(value: fresh);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let b = box_new::<Array<u8, 2>>(value: names);
+  let w = Holder(bytes: move b, count: 0_u64);
+  set w.bytes = keep(old: move w.bytes, seen: &w.bytes.inner[0_u64..2_u64]);
+  let code = w.bytes.inner[0_u64];
+  return std::process::exit_status(code: code);
+}

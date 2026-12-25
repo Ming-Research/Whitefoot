@@ -1,0 +1,29 @@
+# Temporary (#2044): the changed compiler's own verdict on Firn.
+name: tmp-firn-2044
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  firn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WHITEFOOT_BUDGET_REPORT_ONLY: tmp-build
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked --offline 2>&1 | tail -3
+      - run: |
+          set +e
+          wfc=$PWD/$(find compiler/target -name whitefootc -type f -perm -u+x | head -1)
+          for commit in 97b419016c6759161e8b990f5812fba67166b579 4ae418e0d61dde1d6069189796a4b3193045abf3; do
+            dir=$RUNNER_TEMP/firn-$commit
+            git clone --quiet https://github.com/Ming-Research/Firn-wf.git "$dir" && git -C "$dir" checkout --quiet "$commit" && git -C "$dir" submodule update -q --init --depth 1 || { echo "VERDICT $commit: no source"; continue; }
+            (cd "$dir" && "$wfc" --check --graph firn/modules.wfg --entry firn > "$dir-out" 2> "$dir-err"); code=$?
+            echo "VERDICT Firn-wf $(git -C "$dir" rev-parse HEAD): exit $code"
+            tail -3 "$dir-out"; head -20 "$dir-err"
+          done
+          exit 0
