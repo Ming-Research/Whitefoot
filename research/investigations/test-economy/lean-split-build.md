@@ -147,9 +147,10 @@ the 1,400 modules, and the last job built them in 451 s and passed.
 
 ## Limits
 
-The build stops at the later of 30 minutes and 300 s past its budget, and each
-job's limit must be longer than that. The largest budget cell gives 245 s for
-each 100 s of the estimate plus 30 s.
+The build stops at the later of 30 minutes and 300 s past its budget, or at the
+deadline its job sets if that is earlier, by minute 50 in a part and 75 in the
+last job. The job's limit is set so that a build is not cut before its own stop.
+The largest budget cell gives 245 s for each 100 s of the estimate plus 30 s.
 
 - A part of a build from nothing is estimated at about 640 s, so it stops at
   1,942 s; its job may take 60 minutes.

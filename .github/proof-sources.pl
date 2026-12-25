@@ -17,16 +17,22 @@
 #                       make to PLAN, as `MILLISECONDS PATH` of their last times.
 #   cold PLAN           The same for a build from nothing, or `unknown` where
 #                       no module timings are kept.
-#   partial START PLAN  After a build that failed or was stopped, and began at
-#                       START (seconds since 1970), writes the record with only
-#                       the modules that build finished or did not have to make.
-#                       A module left out counts as changed when the directory is
-#                       restored. Prints how many it left out and the seconds
-#                       they last took. Lake writes a module's trace once the
-#                       module has passed, so the files' times decide, not the
-#                       build's messages. Over a directory into which the
-#                       products of several machines were unpacked it does the
-#                       same for what they finished since START.
+#   partial CHECK BUILD PLAN LOG
+#                       After a build that failed or was stopped, of a check that
+#                       began at CHECK and a build stage that began at BUILD
+#                       (seconds since 1970), writes the record with only the
+#                       modules the check finished or did not have to make. A
+#                       module left out counts as changed when the directory is
+#                       restored. Prints `U S F`: U modules left out, the S
+#                       seconds they last took and F modules of PLAN finished;
+#                       then `PATH SECONDS` for each module the build was
+#                       elaborating, one Lake began and neither finished nor
+#                       reported failed in LOG, with the seconds since it began.
+#                       Lake writes a module's setup file when it begins it and
+#                       its trace once the module has passed, so the files' times
+#                       decide. Over a directory into which the products of
+#                       several machines were unpacked, CHECK is when the first
+#                       of them began, and LOG may be empty.
 #   joined PLAN         The same after every machine of a divided build passed
 #                       from the start the division was made for, over the
 #                       directory with all their products: leaves out only what
@@ -35,7 +41,9 @@
 #   select CONFIG USE   Chooses the entries of the repository's cache to start
 #                       from and writes `key`, `restore_keys` and `kept` to
 #                       $GITHUB_OUTPUT. `kept` says whether the cache holds a
-#                       build of these sources: full, partial or none.
+#                       build of these sources: full, partial-S (failed ones
+#                       only, of which the most complete left S seconds
+#                       unfinished) or none.
 #   split KEY MACHINES SECONDS
 #                       Divides the build that starts from the entry KEY, or from
 #                       nothing where KEY is empty, over at most MACHINES machines
@@ -49,7 +57,11 @@
 #                       After the check, writes `passed` and the `key` to save
 #                       the directory under, which is empty where it is not to be
 #                       kept. LOGS is the check's log directory and MATCHED the
-#                       restored entry's key.
+#                       restored entry's key. Of the fast check it keeps a passed
+#                       build that is not small or started from a failed one, and
+#                       a failed build that was stopped or is not small, where
+#                       it finished a module it had to make and no kept build of
+#                       these sources finished as much.
 #
 # CONFIG is the runner's system and the hash of the toolchain and the lakefile.
 # USE is `formal` or `fast`. An entry is named by the Git tree of `proof/`:
@@ -79,10 +91,10 @@ use Time::HiRes ();
 
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
-my %arguments = (record => 0, classify => 1, cold => 1, partial => 2, joined => 1, select => 2, split => 3, keep => 5);
+my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, select => 2, split => 3, keep => 5);
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
-    or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial START PLAN | joined PLAN"
+    or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | select CONFIG USE | split KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED\n";
 
 my %sha;
@@ -341,6 +353,20 @@ sub classify {
         $processors, $known_count, $module_count, $reason;
 }
 
+# The modules the build log reports failed, as their files.
+sub failed_modules {
+    my ($log) = @_;
+    my %failed;
+    open my $in, '<:raw', $log or die "read $log: $!\n";
+    while (my $line = <$in>) {
+        next unless $line =~ /^\xe2\x9c\x96 \[[0-9]+\/[0-9]+\] Building (\S+)/;
+        (my $path = $1) =~ s/\xc2[\xab\xbb]//g;
+        $path =~ s{\.}{/}g;
+        $failed{"$path.lean"} = 1;
+    }
+    return %failed;
+}
+
 # The modules a build may have to make, with the milliseconds they last took.
 sub read_plan {
     my ($plan) = @_;
@@ -354,21 +380,29 @@ sub read_plan {
 }
 
 sub partial {
-    my ($start, $plan) = @_;
+    my ($check, $build, $plan, $log) = @_;
     read_sources();
     my %planned = read_plan($plan);
-    my (@done, @unfinished);
-    for my $name (keys %sha) {
+    my %failed = failed_modules($log);
+    my (@done, @unfinished, @compiling);
+    my $now = Time::HiRes::time();
+    for my $name (sort keys %sha) {
         my ($setup, $trace) = stamps($name);
-        my $untouched = !exists $planned{$name} && defined $trace && !(defined $setup && $setup >= $start);
-        if ($untouched || defined $trace && $trace >= $start) {
+        # A stage before the build may have built modules, so the check's
+        # start decides what is finished.
+        my $untouched = !exists $planned{$name} && defined $trace && !(defined $setup && $setup >= $check);
+        if ($untouched || defined $trace && $trace >= $check) {
             push @done, $name;
         } else {
             push @unfinished, $name;
         }
+        push @compiling, sprintf("%s %.0f", $name, $now - $setup)
+            if defined $setup && $setup >= $build && !(defined $trace && $trace >= $build) && !$failed{$name};
     }
     write_record(@done);
-    printf "%d %.0f\n", scalar @unfinished, sum0(map { $planned{$_} // 1000 } @unfinished) / 1000;
+    printf "%d %.0f %d\n", scalar @unfinished, sum0(map { $planned{$_} // 1000 } @unfinished) / 1000,
+        scalar(grep { exists $planned{$_} } @done);
+    print "$_\n" for @compiling;
 }
 
 # The entries a check of this use may read, each with its key's parts.
@@ -484,7 +518,8 @@ sub choose {
         print "Asking for $_\n" for @keys;
     } else {
         my @same = grep { $_->{tree} eq $tree } @$entries;
-        $kept = (grep { !defined $_->{unfinished} } @same) ? 'full' : @same ? 'partial' : 'none';
+        $kept = (grep { !defined $_->{unfinished} } @same) ? 'full'
+            : @same ? 'partial-' . min(map { $_->{unfinished} } @same) : 'none';
         my (undef, $commit, $place) = history('HEAD');
         my @starts = grep { $commit->{ $_->{tree} } } @$entries;
         if (!@starts && $have_main) {
@@ -676,11 +711,23 @@ sub keep {
     # A driver older than the partial record leaves no such file.
     my $unfinished = $read->('unfinished') // '';
     chomp $unfinished;
+    # How many modules it had to make the build finished; a driver older than
+    # the count leaves no such file.
+    my $finished = $read->('finished') // '';
+    chomp $finished;
     my $restored = parse_key($matched, $config, $use);
     if ($restored && $restored->{tree} eq $tree) {
-        $kept = 'full' if !defined $restored->{unfinished};
-        $kept = 'partial' if $kept eq 'none';
+        my $left = $restored->{unfinished};
+        if (!defined $left) {
+            $kept = 'full';
+        } elsif ($kept ne 'full') {
+            $kept = 'partial-' . min($left, $kept =~ /\Apartial-([0-9]+)\z/ ? $1 : ());
+        }
     }
+    # The unfinished seconds of the most complete failed build of these sources.
+    my ($held) = $kept =~ /\Apartial-([0-9]+)\z/;
+    my $from_failed = $restored && defined $restored->{unfinished};
+    my $stopped = defined $status && $status == 124;
     my ($key, $why) = ('');
     if (!defined $status) {
         $why = 'the build did not run';
@@ -688,14 +735,18 @@ sub keep {
         $why = 'the cache holds a passed build of these sources';
     } elsif ($use eq 'formal') {
         $passed ? ($key = "proof-lake-v2-$config-$tree") : ($why = 'the build failed');
-    } elsif ($class eq 'narrow') {
-        $why = 'the rebuild was small';
     } elsif ($passed) {
-        $key = "fast-proof-v3-$config-$tree";
-    } elsif ($kept ne 'none') {
-        $why = 'the cache holds a failed build of these sources';
+        # What a failed build left to do is kept when done, however small, or
+        # every later check that starts from the failed one would do it again.
+        $class ne 'narrow' || $from_failed ? ($key = "fast-proof-v3-$config-$tree") : ($why = 'the rebuild was small');
+    } elsif ($class eq 'narrow' && !$stopped) {
+        $why = 'the rebuild was small';
     } elsif ($unfinished !~ /\A[0-9]+\z/) {
         $why = 'the build failed and left no record of what it finished';
+    } elsif ($finished eq '0') {
+        $why = 'the build finished no module it had to make';
+    } elsif (defined $held && $unfinished >= $held) {
+        $why = 'the cache holds a failed build of these sources that finished as much or more';
     } else {
         $key = "fast-proof-v3-$config-$tree-partial-$unfinished";
     }

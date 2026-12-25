@@ -360,7 +360,8 @@ program execution.
   A Lean check, fast or formal, starts from the kept build with the least left
   to rebuild among those of the checked commit's history, or else of main's.
   Fast checks keep their cold or broad builds, a failed one with the modules it
-  finished, and `proof.yml` keeps a passed build of a run on main's ref, the
+  finished, a stopped one of any size, and a passed one that started from a
+  failed one, and `proof.yml` keeps a passed build of a run on main's ref, the
   check of a commit to merge included. Formal checks start only from builds
   `proof.yml` kept.
   A formal Lean check whose build is estimated at 300 s or more on one machine
@@ -431,7 +432,8 @@ every 30 seconds and when the command ends, with the command's user and system
 time on Linux and macOS, and stops a command after 30 minutes unless
 `WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds, and where
 `WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET` is set, as for the Lean build, no
-earlier than that many seconds past the stage's budget. It compares each
+earlier than that many seconds past the stage's budget, unless the Lean job's
+deadline comes first (`.github/proof-check.sh`). It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
 the command's status. For each Linux stage and CPU model, count only runs of
 that stage on that model that ended with `exit 0`. Once at least 20 such runs

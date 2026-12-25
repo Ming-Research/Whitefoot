@@ -37,7 +37,8 @@ use crate::resolution::{DeclarationRole, ResolvedTarget};
 use crate::semantic::kernel::redundancy::{Deletion, Repair};
 use crate::syntax::NodeId;
 use crate::syntax::grammar::Production;
-use crate::syntax::views::{ConditionalAlternative, SyntaxView};
+use crate::syntax::kept_branch::{self, Bound, Left};
+use crate::syntax::views::{ConditionalAlternative, SyntaxView, SyntaxViewFailure};
 use crate::{ResolutionOutcome, RuleSet, SourceBundle, SourceInput, SyntaxCoordinate, resolve};
 
 /// The bytes `start..end` of the input whose ordinal is `source`.
@@ -171,6 +172,11 @@ fn with_bytes<'b>(inputs: &[SourceInput<'b>], sources: &'b [Vec<u8>]) -> Vec<Sou
         .collect()
 }
 
+/// A syntax view a canonical source cannot give.
+fn shape(_: SyntaxViewFailure) -> CompilationFailure {
+    defect("a source's syntax has no such shape")
+}
+
 fn defect(message: &str) -> CompilationFailure {
     CompilationFailure::new(CompilationStage::CanonicalSource, CompilationFailureKind::Compiler, message)
 }
@@ -266,11 +272,15 @@ pub(crate) fn apply(
         if repair.one_a_round && carried_one {
             continue;
         }
-        let deletion = if !repair.changes.is_empty() || sources.competes(repair)? {
-            None
-        } else {
-            sources.deletion(&repair.deletion)?
+        // [OP-5] a decided condition, for any of its reasons, is left.
+        let decided = match &repair.deletion {
+            Deletion::RemoveTest { link, keep } | Deletion::ResolveValueIf { link, keep } => {
+                let left = sources.left(*link, *keep, &repair.then_unreachable)?;
+                repair.is_decided(&left)
+            }
+            Deletion::RemoveUseBlock { .. } | Deletion::RemoveRowEntry { .. } => false,
         };
+        let deletion = if decided { None } else { sources.deletion(&repair.deletion)? };
         let Some(deletion) = deletion else {
             if let Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. } = &repair.deletion {
                 let node = sources.at(*link, &[Production::IfStmt, Production::ValueIf])?;
@@ -366,16 +376,6 @@ fn chained(input: &SourceInput<'_>, bytes: Vec<u8>, limits: CompilerLimits) -> R
     }
 }
 
-/// A declaration domain of a body whose names compete [TYPE-6].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Domain {
-    Value,
-    Invariant,
-}
-
-/// A name a body declares, with its domain.
-type Declared = (Domain, Vec<u8>);
-
 /// The sources of one unit with each one's syntax.
 struct Sources<'a, 'i, 'u> {
     inputs: &'a [SourceInput<'i>],
@@ -408,15 +408,7 @@ impl Sources<'_, '_, '_> {
 
     /// Every node of a source, parents first.
     fn nodes(&self, source: usize) -> Result<Vec<NodeId>, CompilationFailure> {
-        let view = &self.views[source];
-        let mut found = Vec::new();
-        let mut stack = vec![view.root()];
-        while let Some(node) = stack.pop() {
-            found.push(node);
-            let children = view.children(node).map_err(|_| defect("a node has no children"))?;
-            stack.extend(children.iter().rev().copied());
-        }
-        Ok(found)
+        self.nodes_under(source, self.views[source].root())
     }
 
     /// The innermost node of one of `productions` whose extent is `span`,
@@ -446,6 +438,25 @@ impl Sources<'_, '_, '_> {
             }
         }
         Err(defect("a repair's site names no construct of its kind"))
+    }
+
+    fn nodes_under(&self, source: usize, node: NodeId) -> Result<Vec<NodeId>, CompilationFailure> {
+        kept_branch::nodes_under(&self.views[source], node).map_err(shape)
+    }
+
+    /// What deleting the test of the link at `link` and keeping its `keep`
+    /// branch leaves of that branch.
+    fn left(&self, link: Span, keep: bool, then_unreachable: &[Span]) -> Result<Left, CompilationFailure> {
+        let source = link.source;
+        let node = self.at(link, &[Production::IfStmt, Production::ValueIf])?;
+        let gone = |statement: NodeId| {
+            self.extent(source, statement).is_ok_and(|(start, end)| {
+                then_unreachable
+                    .iter()
+                    .any(|gone| gone.source == source && gone.start <= start && end <= gone.end)
+            })
+        };
+        kept_branch::left(&self.views[source], node, keep, &gone).map_err(shape)
     }
 
     /// The statements' bytes, one per line.
@@ -506,9 +517,10 @@ impl Sources<'_, '_, '_> {
                     }));
                 }
                 [only] => {
-                    let inner = self.inner(source, *only)?;
+                    let inner = kept_branch::form_of(&self.views[source], *only).map_err(shape)?;
                     if self.production(source, inner)? != Production::IfStmt
-                        || (production == Production::ValueIf && !self.final_else(source, inner)?)
+                        || (production == Production::ValueIf
+                            && !kept_branch::has_final_else(&self.views[source], inner).map_err(shape)?)
                     {
                         continue;
                     }
@@ -616,7 +628,7 @@ impl Sources<'_, '_, '_> {
         };
         let kept = kept.unwrap_or_default();
         let carried = extents(&kept)?;
-        let statement = self.statement(source, node)?;
+        let statement = kept_branch::statement_of(&self.views[source], node).map_err(shape)?;
         let (start, end) = self.extent(source, statement)?;
         if !value {
             return Ok(Some(edit(start, end, self.statements(source, &kept)?, carried)));
@@ -626,218 +638,35 @@ impl Sources<'_, '_, '_> {
         // delivers. A branch none of whose statements delivers never reaches
         // the binding's continuation, and its statements take the `let`'s
         // place.
-        let Some(first) = kept
-            .iter()
-            .map(|statement| self.delivering(source, *statement))
-            .collect::<Result<Vec<_>, _>>()?
-            .iter()
-            .position(|delivering| *delivering)
-        else {
+        let Some(first) = kept_branch::first_delivering(&self.views[source], &kept).map_err(shape)? else {
             return Ok(Some(edit(start, end, self.statements(source, &kept)?, carried)));
         };
-        let Some(initializer) = self.initializer(source, &kept[first..])? else {
+        let Some(bound) = kept_branch::binds(&self.views[source], &kept[first..]).map_err(shape)? else {
             return Ok(None);
         };
         let mut text = self.statements(source, &kept[..first])?;
         text.extend_from_slice(&self.inputs[source].bytes()[start..link.start]);
-        text.extend(initializer);
+        text.extend(self.initializer(source, bound)?);
         // The initializer carries every kept statement from the first that
         // delivers on, a lone `give` without its keyword, which no use reads.
         Ok(Some(edit(start, end, text, carried)))
     }
 
-    /// What a `let` binds for the statements `rest` of a kept value branch,
-    /// the first of which delivers [GIVE-1]: a lone `give`'s datum, or a lone
-    /// `if` with a final `else` or a lone `match` as the binding's value
-    /// form. `None` for any other, which no deletion alone leaves a form the
-    /// binding can take [OP-5]: a delivery before more statements, through an
-    /// `if` with no final `else`, or through a `loop` or an `atomic` block.
-    fn initializer(&self, source: usize, rest: &[NodeId]) -> Result<Option<Vec<u8>>, CompilationFailure> {
-        let &[only] = rest else {
-            return Ok(None);
-        };
-        let inner = self.inner(source, only)?;
-        let bytes = self.bytes(source, inner)?;
-        match self.production(source, inner)? {
-            Production::GiveStmt => {
-                let datum = bytes
+    /// The source of what a `let` binds for `bound`.
+    fn initializer(&self, source: usize, bound: Bound) -> Result<Vec<u8>, CompilationFailure> {
+        match bound {
+            Bound::Give(give) => {
+                let datum = self
+                    .bytes(source, give)?
                     .strip_prefix(b"give")
                     .and_then(|rest| rest.trim_ascii().strip_suffix(b";"))
                     .ok_or_else(|| defect("a delivery is not a `give`"))?;
                 let mut text = datum.trim_ascii().to_vec();
                 text.push(b';');
-                Ok(Some(text))
+                Ok(text)
             }
-            Production::MatchStmt => Ok(Some(bytes.to_vec())),
-            Production::IfStmt if self.final_else(source, inner)? => Ok(Some(bytes.to_vec())),
-            _ => Ok(None),
+            Bound::Form(form) => Ok(self.bytes(source, form)?.to_vec()),
         }
-    }
-
-    /// Whether the `if` chain whose first link is `node` ends in a braced
-    /// `else`.
-    fn final_else(&self, source: usize, node: NodeId) -> Result<bool, CompilationFailure> {
-        let mut link = node;
-        loop {
-            match self.views[source]
-                .conditional_blocks(link)
-                .map_err(|_| defect("a link has no blocks"))?
-                .alternative
-            {
-                ConditionalAlternative::Absent => return Ok(false),
-                ConditionalAlternative::Block(_) => return Ok(true),
-                ConditionalAlternative::Chain(next) => link = next,
-            }
-        }
-    }
-
-    /// Whether a statement of a value branch holds a `give` that delivers to
-    /// the branch's binding: one no nested value initializer holds [GIVE-1].
-    fn delivering(&self, source: usize, statement: NodeId) -> Result<bool, CompilationFailure> {
-        for node in self.nodes_under(source, statement)? {
-            if self.production(source, node)? != Production::GiveStmt {
-                continue;
-            }
-            let mut current = node;
-            let mut nested = false;
-            while current != statement {
-                current = self
-                    .parent(source, current)?
-                    .ok_or_else(|| defect("a `give` stands outside its statement"))?;
-                nested |= matches!(self.production(source, current)?, Production::ValueIf | Production::ValueMatch);
-            }
-            if !nested {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// [OP-5, TYPE-6] whether the deletion would put a declaration of the kept
-    /// branch's block where it competes: with the `let` that binds what the
-    /// branch delivers, or with a later declaration of the enclosing block at
-    /// any depth. One in a statement the deletion leaves unreachable goes with
-    /// that statement [FN-11]. A later link, or a chain's next link, stays a
-    /// block and moves no declaration.
-    fn competes(&self, repair: &Repair<Span>) -> Result<bool, CompilationFailure> {
-        let (Deletion::RemoveTest { link, keep } | Deletion::ResolveValueIf { link, keep }) = repair.deletion else {
-            return Ok(false);
-        };
-        let source = link.source;
-        let node = self.at(link, &[Production::IfStmt, Production::ValueIf])?;
-        let parent = self.parent(source, node)?.ok_or_else(|| defect("a link has no parent"))?;
-        if matches!(self.production(source, parent)?, Production::IfStmt | Production::ValueIf) {
-            return Ok(false);
-        }
-        let blocks = self.views[source]
-            .conditional_blocks(node)
-            .map_err(|_| defect("a link has no blocks"))?;
-        let kept = match (keep, blocks.alternative) {
-            (true, _) => blocks.then_statements,
-            (false, ConditionalAlternative::Block(statements)) => statements,
-            (false, ConditionalAlternative::Chain(_) | ConditionalAlternative::Absent) => return Ok(false),
-        };
-        let mut moved = Vec::new();
-        let mut delivers = false;
-        for &statement in &kept {
-            moved.extend(self.declared_by(source, self.inner(source, statement)?)?);
-            delivers |= self.delivering(source, statement)?;
-        }
-        if moved.is_empty() {
-            return Ok(false);
-        }
-        let statement = self.statement(source, node)?;
-        let mut met = Vec::new();
-        if delivers && self.production(source, node)? == Production::ValueIf {
-            met.extend(self.declared_by(source, self.inner(source, statement)?)?);
-        }
-        let block = self
-            .parent(source, statement)?
-            .ok_or_else(|| defect("a statement stands in no block"))?;
-        let (siblings, _) = self.views[source]
-            .statement_block(block, statement)
-            .map_err(|_| defect("a statement stands in no block"))?;
-        for &later in siblings.iter().skip_while(|sibling| **sibling != statement).skip(1) {
-            let (start, end) = self.extent(source, later)?;
-            let unreachable = repair
-                .then_unreachable
-                .iter()
-                .any(|gone| gone.source == source && gone.start <= start && end <= gone.end);
-            if !unreachable {
-                for node in self.nodes_under(source, later)? {
-                    met.extend(self.declares(source, node)?);
-                }
-            }
-        }
-        Ok(moved.iter().any(|name| met.contains(name)))
-    }
-
-    /// The names the statement form `node` declares in its own block: a
-    /// `let`'s, a destructuring one's field binders included, and a local
-    /// invariant's.
-    fn declared_by(&self, source: usize, node: NodeId) -> Result<Vec<Declared>, CompilationFailure> {
-        if !matches!(self.production(source, node)?, Production::LetStmt | Production::InvariantStmt) {
-            return Ok(Vec::new());
-        }
-        let mut found = self.declares(source, node)?;
-        let children = self.views[source]
-            .children(node)
-            .map_err(|_| defect("a statement has no children"))?;
-        for &child in children {
-            if self.production(source, child)? == Production::FieldbindList {
-                for binder in self.nodes_under(source, child)? {
-                    found.extend(self.declares(source, binder)?);
-                }
-            }
-        }
-        Ok(found)
-    }
-
-    /// The names of a body the one node `node` declares itself, of the two
-    /// domains whose names reach past their statement [TYPE-6].
-    fn declares(&self, source: usize, node: NodeId) -> Result<Vec<Declared>, CompilationFailure> {
-        let (domain, skip) = match self.production(source, node)? {
-            Production::LetStmt
-            | Production::ForBinding
-            | Production::AtomicStmt
-            | Production::RangeBinder
-            | Production::ApartClause => (Domain::Value, 0),
-            // The field's name, then its binder.
-            Production::Fieldbind => (Domain::Value, 1),
-            Production::InvariantStmt | Production::HeaderInvariant | Production::RangeClause => (Domain::Invariant, 0),
-            _ => return Ok(Vec::new()),
-        };
-        let view = &self.views[source];
-        view.direct_identifiers(node)
-            .map_err(|_| defect("a declaration has no name"))?
-            .into_iter()
-            .skip(skip)
-            .map(|token| {
-                let name = view.token_bytes(token).map_err(|_| defect("a name has no bytes"))?;
-                Ok((domain, name.to_vec()))
-            })
-            .collect()
-    }
-
-    /// The statement node that holds `node`.
-    fn statement(&self, source: usize, node: NodeId) -> Result<NodeId, CompilationFailure> {
-        let mut current = node;
-        while self.production(source, current)? != Production::Stmt {
-            current = self
-                .parent(source, current)?
-                .ok_or_else(|| defect("a link stands in no statement"))?;
-        }
-        Ok(current)
-    }
-
-    /// The node of a statement's own form, such as its `give_stmt`.
-    fn inner(&self, source: usize, statement: NodeId) -> Result<NodeId, CompilationFailure> {
-        self.views[source]
-            .children(statement)
-            .map_err(|_| defect("a statement has no children"))?
-            .first()
-            .copied()
-            .ok_or_else(|| defect("a statement has no form"))
     }
 
     /// The edits that delete an effect-row entry from its row and, where the
@@ -889,18 +718,6 @@ impl Sources<'_, '_, '_> {
             Some(parent) => Ok(self.production(source, parent)? == Production::Item),
             None => Ok(false),
         }
-    }
-
-    fn nodes_under(&self, source: usize, node: NodeId) -> Result<Vec<NodeId>, CompilationFailure> {
-        let view = &self.views[source];
-        let mut found = Vec::new();
-        let mut stack = vec![node];
-        while let Some(node) = stack.pop() {
-            found.push(node);
-            let children = view.children(node).map_err(|_| defect("a node has no children"))?;
-            stack.extend(children.iter().rev().copied());
-        }
-        Ok(found)
     }
 
     /// The edit that deletes one entry with its separator, or writes `pure`
