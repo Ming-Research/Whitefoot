@@ -7,14 +7,14 @@ The problem of an obligation completed by its instances (step 1) and its
 definitions (step 2), with the count DER-2's atoms' ceiling is on.
 `Derivation.lean` names the combinations its relations nest and decides it.
 
-Three readings, where the rules leave something open (recorded in
+What the model makes of three of DER-1's sentences (recorded in
 `research/investigations/spec-redesign/LEAN-L9.md`):
 
-- (a) DER-1 step 1 forms instances "after step 2 has added every definition",
-  while step 2 opens the values instances name. The model opens definitions,
+- (a) Definitions are opened before the first round of instances and again
+  after each round. The model opens definitions,
   forms the first round of instances, opens again, forms the second round,
   and opens again; DER-2's atoms are counted after the last opening.
-- (b) A fact's condition "over the branches taken" is a list of selector
+- (b) A fact's condition is a list of selector
   equalities, one for each join it depends on and the case it took
   (`Join`). A fact with a condition is a literal, and an instance of a range
   fact with one takes part, once the literals entail that condition, as an
@@ -111,6 +111,7 @@ def St.named (st : St) : List Atom :=
   direct ++ (st.reads.filter (fun r => direct.contains r.atom)).flatMap (fun r => pathAtoms r.path)
 
 -- spec DER-2 0064a22f8fb4f7f0
+-- spec DER-2 98324f19fef84cb4
 /-- DER-2's count of a problem's atoms: its distinct atoms, and for each
 exclusion its expression atom and one atom for each distinct member of its
 set. -/
@@ -150,7 +151,7 @@ input: a case probing later drops still counts toward its nearness. -/
 def openChoice (jn : Join) (a : Atom) (cases : List (List Lit)) : Choice :=
   ⟨jn.id, jn.sel, a, jn.names ++ (casesAtoms cases).filter (fun x => x != jn.sel && x != a), cases⟩
 
--- spec DER-1 00992e628d8e412f
+-- spec DER-1 c739f5fbe79293de
 /-- Opens one read the problem reaches by its version's definition: a
 written version by STATE-3's cases over where the read's path meets the
 written place, and a joined version as a choice among the version each case
@@ -193,7 +194,7 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
         | none => (acc.1 ++ [conds], acc.2)) ([], st)
       { st with choices := st.choices ++ [openChoice jn r.atom cases] }
 
--- spec DER-1 00992e628d8e412f
+-- spec DER-1 c739f5fbe79293de
 /-- The choice a joined value opens: one case for each case of its join,
 its selector equality, conditions and the value it passes. -/
 def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
@@ -203,7 +204,7 @@ def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
       | some x => [.eq (Affine.var a - x)]
       | none => [])))
 
--- spec DER-1 00992e628d8e412f
+-- spec DER-1 c739f5fbe79293de
 /-- The definition a computed truth value opens: it holds `True` and the
 relation it states holds, or it holds `False` and that relation's negation
 does. Where the relation is about a truth value, naming makes the two cases
@@ -233,7 +234,7 @@ atoms, so while the problem holds at most 4096 atoms its progress is at most
 8192. -/
 def St.room (st : St) : Nat := 8193 - st.progress
 
--- spec DER-1 00992e628d8e412f
+-- spec DER-1 c739f5fbe79293de
 -- spec DER-2 0064a22f8fb4f7f0
 /-- Step 2: passes until one opens nothing, or until the problem holds more
 than 4096 atoms, which puts it over DER-2's atoms' ceiling; every pass that
@@ -424,7 +425,7 @@ inductive Use where
   | asserted
   | absent
 
--- spec DER-1 e3fdffabe5db6fec
+-- spec DER-1 507ca9ce0085d0d5
 /-- The literals the obligation adds, and the range facts: a relation's
 negation; a range clause's negation by reading (c); the obligation itself,
 a clause as a range fact. -/
@@ -467,7 +468,7 @@ def rangeBounds (rs : List (Atom × Int × Int)) : List Lit :=
   rs.foldl (fun acc r =>
     acc ++ [Lit.le (Affine.ofConst r.2.1 - Affine.var r.1), Lit.le (Affine.var r.1 - Affine.ofConst r.2.2)]) []
 
--- spec DER-1 e3fdffabe5db6fec
+-- spec DER-1 507ca9ce0085d0d5
 /-- The problem before steps 1 and 2: the facts with no condition, the
 facts with one, the join bounds and type ranges, and the obligation as `u`
 uses it. -/
@@ -497,7 +498,7 @@ def St.allLits (st : St) : List Lit :=
     implLits st.facts ++ implLits st.insts
 
 -- spec DER-1 4dc7d437503cfa63
--- spec DER-1 00992e628d8e412f
+-- spec DER-1 c739f5fbe79293de
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
 definitions, the second round at the reads of the first round's instances,
 and definitions. The second round forms the tuples every bound variable of

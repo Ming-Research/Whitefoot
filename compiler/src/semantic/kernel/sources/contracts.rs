@@ -30,7 +30,7 @@ use crate::semantic::kernel::relation::{
     Step as ReadStep, Subscript, Sum, Version, Written, compare,
 };
 use crate::semantic::kernel::state::facts::{
-    ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
+    ClauseName, ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
 };
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{
@@ -755,7 +755,7 @@ pub(crate) fn unrecorded_requirement(
                 walk.draft(state, derivation, at, DraftKind::RangeEndpoints, formed)?;
             }
             Fact::Clause {
-                lexical: Some(contract.node.clone()),
+                name: ClauseName::Lexical(contract.node.clone()),
                 clause: clause.clone(),
                 at,
                 roots: Vec::new(),
@@ -1366,7 +1366,7 @@ pub(crate) fn deliver(
             }
             Ok(FormedRelation::Forall(clause)) => match clause_roots(state, &binder, clause)? {
                 Ok(roots) => Fact::Clause {
-                    lexical: None,
+                    name: ClauseName::Unnamed,
                     clause: clause.clone(),
                     at: after,
                     roots,
