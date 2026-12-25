@@ -188,7 +188,8 @@ theorem captured {A B : List (SAccess Ty)} (eq : evAccesses oneRead d.context (d
       (evAccesses oneRead d.context (d.after pre) 0 e) = true := kept
   rw [eq] at kept
   have found' : d.b.syms.find? (·.1 == i) = some y := found
-  have named := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) I.mem).2.1 p hp
+  have named : stepsTyped d.context.tc d.context.body p = true :=
+    (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) I.mem).2.1 p hp
   have written : ∀ k, s ≠ .keys k := by
     rintro k rfl
     obtain ⟨_, steps⟩ := slot_path_typed named (List.any_eq_true.mpr ⟨_, hs, rfl⟩)
