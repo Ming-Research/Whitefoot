@@ -250,26 +250,31 @@ impl State<'_> {
     }
 
     /// Whether every arrival at `block` passed `defined`: it dominates
-    /// `block`, or every arm a join on the way does not leave out [STATE-4]
-    /// comes through it. Of the blocks that dominate `block`, that join is
-    /// the first after the fork `defined` is below.
+    /// `block`, or every arm the joins on the way do not leave out [STATE-4]
+    /// comes through it. Of the blocks that dominate `block`, the join asked
+    /// is the first after the fork `defined` is below.
     fn reached_through(&self, defined: usize, block: usize) -> bool {
-        if self.graph.dominates(defined, block) {
-            return true;
+        let mut asked = HashSet::from([block]);
+        let mut pending = vec![block];
+        while let Some(block) = pending.pop() {
+            if self.graph.dominates(defined, block) {
+                continue;
+            }
+            if self.graph.dominates(block, defined) {
+                return false;
+            }
+            let mut join = block;
+            while let Some(fork) = self.graph.idom_of(join)
+                && !self.graph.dominates(fork, defined)
+            {
+                join = fork;
+            }
+            let left_out = crate::ir::IrBlockId::from_index(join).map_or(&[][..], |join| self.left_out(join));
+            let arms = self.graph.arms(join);
+            let taken = arms.iter().enumerate().filter(|(arm, _)| !left_out.contains(arm));
+            // A block asked before is one an arm of its own comes back to.
+            pending.extend(taken.map(|(_, edge)| edge.from).filter(|from| asked.insert(*from)));
         }
-        let mut join = block;
-        while let Some(fork) = self.graph.idom_of(join)
-            && !self.graph.dominates(fork, defined)
-        {
-            join = fork;
-        }
-        let left_out = crate::ir::IrBlockId::from_index(join).map_or(&[][..], |join| self.left_out(join));
-        !left_out.is_empty()
-            && self
-                .graph
-                .arms(join)
-                .iter()
-                .enumerate()
-                .all(|(arm, edge)| left_out.contains(&arm) || self.reached_through(defined, edge.from))
+        true
     }
 }

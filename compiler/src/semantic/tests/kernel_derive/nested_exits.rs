@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use crate::semantic::kernel::derive::{Judged, Outcome, Shortcuts, judge};
 use crate::semantic::kernel::state::Point;
 use crate::semantic::kernel::state::conditions::counted;
+use crate::semantic::kernel::state::facts::Fact;
 
 use super::reads::Posed;
 
@@ -55,4 +56,24 @@ fn the_facts_where_nested_loops_are_left_grow_with_the_loops_and_not_the_paths()
     for ((few, many), most) in few.into_iter().zip(many).zip([5, 20, 20]) {
         assert!(many <= most * few, "{few} at 6 loops, {many} at 12");
     }
+}
+
+/// [STATE-4] a loop left from inside a branch whose other arm is left out,
+/// and after it: every arrival passed the call, so what it states holds there
+/// under no condition, and the state's check of its facts says so. It still
+/// refuses a fact of the call's result where the function begins.
+#[test]
+fn a_fact_of_a_call_every_arm_not_left_out_passed_is_defined_where_the_loop_is_left() {
+    let items = "fn cap(v: u64) -> r: u64 pure contract {\n  ensures v <= r;\n  ensures r <= 1_u64;\n} {\n  loop {\n    continue;\n  }\n}\n\nfn probe(n: u64, m: u64, a: u64) -> result: unit pure contract {\n  requires n <= 1_u64;\n} {\n  loop @e {\n    if n <= 1_u64 {\n      let k = cap(v: a);\n      invariant inside: k <= 1_u64;\n      if m <= 1_u64 {\n        break @e;\n      }\n    }\n    break @e;\n  }\n  invariant after: a <= 1_u64;\n  return unit;\n}\n";
+    let posed = Posed::of(items, "probe");
+    let mut state = posed.kept.state().expect("the state forms");
+    let _ = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+    let (point, goal) = posed.goal(&mut state, "after");
+    state.judged = Judged::default();
+    assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
+    assert_eq!(state.validate(), Ok(()));
+    let (_, of_the_call) = posed.goal(&mut state, "inside");
+    let first = state.order()[0];
+    state.add(Point::at(first, 0).expect("a point"), Fact::Relation(of_the_call));
+    assert!(state.validate().is_err(), "the call's result is not defined where the function begins");
 }

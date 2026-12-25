@@ -375,6 +375,7 @@ fn no_goal_an_execution_falsifies_is_proved_where_nested_loops_are_left() {
         let (kept, _) = checked(&program.items, "probe");
         let mut state = kept.state().expect("the state forms");
         let walked = walk(&kept, &mut state, Shortcuts::On);
+        assert_eq!(state.validate(), Ok(()), "seed {seed}\n{}", program.items);
         let seen = program.executed();
         for (name, outcome) in &walked.invariants {
             if name.starts_with('p') {

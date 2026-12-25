@@ -68,7 +68,7 @@ fn goals(random: &mut Stream, goal: Relation<ValueId>, a: [ValueId; 2]) -> Vec<R
 fn a_goal_has_the_outcome_it_has_with_an_entry_for_each_path() {
     let (mut merged, mut needed, mut over, mut open) = (0, 0, 0, 0);
     // Of the first 24, those whose paths share the most for their length.
-    for seed in [1, 3, 5, 6, 12, 17, 18, 22] {
+    for seed in [0, 2, 4, 5, 16, 17, 21] {
         let program = Program::generated(1000 + seed);
         let mut random = Stream(seed.wrapping_mul(104_729) + 3);
         let posed = Posed::of(&program.items, "probe");
