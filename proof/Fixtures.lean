@@ -18,6 +18,7 @@ import Fixtures.CallsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.CallStops
+import Fixtures.CallStopsRefuted
 import Fixtures.MemberStops
 import Fixtures.CallPlaces
 import Fixtures.CallViews

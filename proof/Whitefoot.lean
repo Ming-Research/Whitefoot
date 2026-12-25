@@ -857,6 +857,8 @@ import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.Renaming
 import Whitefoot.CallStatements
+import Whitefoot.CallProof.Graph
+import Whitefoot.CallProof.FrameMoves
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
