@@ -1,0 +1,43 @@
+name: tmp-lean-cache
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B research/investigations/lean-cache-size/collect.py 2026-12-25T05:00:00Z..2026-12-25T09:20:00Z "$GITHUB_REPOSITORY"
+  sizes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-none
+          restore-keys: proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - env:
+          MATCHED: ${{ steps.cache.outputs.cache-matched-key }}
+        run: |
+          echo "Restored $MATCHED"
+          rm -rf proof/coverage.txt
+          find proof -name '*.lean' -not -path '*/.lake/*' -delete
+          git archive "${MATCHED##*-}" | tar -x -C proof
+          bash research/investigations/lean-cache-size/sizes.sh
