@@ -453,7 +453,7 @@ theorem Operands.placed {a b : AState Ty} {gone left : List String} (O : Operand
 /-- The locations of the reads that resolve such a place. -/
 theorem Operands.reads_placed {a b : AState Ty} {gone left : List String} (O : Operands c a b gone)
     (good : Joins.Good (RowBinding.StateRoot c.body) a) (dead : ∀ y ∈ left, y ∉ b.live)
-    (ready : FirstEvent.Ready c b p) (noState : ∀ z, p.root ≠ .state z) (typed : stepsTyped c.tc c.body p = true)
+    (ready : FirstEvent.Ready c b p) (noState : ∀ z, p.root ≠ .state z) (direct : DirectSlots c p)
     (captured : ∀ x, Captured c p x → x ∉ left) (mem : sa ∈ resolveAccesses kw c a p) (byte : ¬ KeyByte sa)
     {l : Loc Ty} (hl : l ∈ sa.locs) : Placed c left l := by
   rcases resolve_locs mem byte with ⟨x, locs, why⟩ | ⟨slot, q, root, through, locs⟩
@@ -473,7 +473,7 @@ theorem Operands.reads_placed {a b : AState Ty} {gone left : List String} (O : O
     · exact captured x cap gone
     · exact noState x state
   · rw [locs] at hl
-    exact O.placed good dead ready noState (no_deref typed slot) root through hl
+    exact O.placed good dead ready noState (direct slot) root through hl
 
 end Locations
 

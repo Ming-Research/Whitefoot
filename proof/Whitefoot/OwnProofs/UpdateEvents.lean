@@ -217,7 +217,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
   obtain ⟨_, m, hm, conc⟩ := RowOwners.match_loc T.matched
   rcases at_ with res | ⟨kind, nw, rfl⟩
   · refine U.resolves res mem T fun byte => only ?_
-    have off := fun cover => E.off (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.typed
+    have off := fun cover => E.off (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
       (fun z hz => (captured z hz).2.1) res byte hm) (I.under mem m hm) conc cover
     rcases resolve_reads res byte with ⟨z, locs, why⟩ | ⟨n, w, s, rfl, index, slot, through⟩
     · have whole := at_binding T.matched locs

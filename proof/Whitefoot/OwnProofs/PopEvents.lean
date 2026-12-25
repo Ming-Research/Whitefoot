@@ -22,46 +22,16 @@ open PlaceReads FirstAccess
 section Static
 variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {b : RPlace Ty} {t : Ty} {w : Nat}
 
-/-- A storage whose last slot a place may name is one whose descriptor words it
-may name. -/
-theorem word_typed {tc : TypeCells Ty} {body : Body Ty} (ty : body.placeTy tc b = some t)
-    (typed : stepsTyped tc body (b.extend [.part t .last]) = true) (small : w < Layout.slots) :
-    stepsTyped tc body (b.extend [.measure w]) = true := by
-  have slot : (b.extend [.part t .last]).steps.any StepR.isSlot = true := by
-    simp [RPlace.extend, StepR.isSlot]
-  unfold stepsTyped at typed ⊢
-  rw [slot] at typed
-  simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at typed
-  obtain ⟨root, all⟩ := typed
-  have length : ∀ s : StepR Ty, (b.extend [s]).steps.length = b.steps.length + 1 := fun s => by simp [RPlace.extend]
-  have whole : ∀ s : StepR Ty, (b.extend [s]).take b.steps.length = b := fun s => by
-    simp [RPlace.take, RPlace.extend]
-  have last : ∀ s : StepR Ty, (b.extend [s]).steps[b.steps.length]? = some s := fun s => by simp [RPlace.extend]
-  have all := List.all_eq_true.mp all
-  refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨?_, List.all_eq_true.mpr fun n hn => ?_⟩))
-  · rw [← root]
-    obtain ⟨r, steps⟩ := b
-    cases r <;> cases steps <;> rfl
-  · have hn := List.mem_range.mp hn
-    rw [length] at hn
-    have here := all n (List.mem_range.mpr (by rw [length]; exact hn))
-    by_cases lt : n < b.steps.length
-    · have take : ∀ s : StepR Ty, (b.extend [s]).take n = b.take n := fun s => by
-        simp [RPlace.take, RPlace.extend, List.take_append_of_le_length (Nat.le_of_lt lt)]
-      have get : ∀ s : StepR Ty, (b.extend [s]).steps[n]? = b.steps[n]? := fun s => by
-        simp [RPlace.extend, List.getElem?_append_left lt]
-      unfold slotStepTyped at here ⊢
-      simp only [take, get, length] at here ⊢
-      exact here
-    · obtain rfl : n = b.steps.length := by omega
-      unfold slotStepTyped at here ⊢
-      simp only [whole, last, length, ty, Bool.and_eq_true] at here ⊢
-      simp [measureStepTyped, here.1, small]
-
-theorem named_word (named : Named c a b) (ty : c.body.placeTy c.tc b = some t)
-    (typed : stepsTyped c.tc c.body (b.extend [.part t .last]) = true) (small : w < Layout.slots) :
+/-- A place whose last slot may be named goes through a reference variable
+wherever it has a referent step, and so does a word of it. -/
+theorem named_word (named : Named c a b) (typed : stepsTyped c.tc c.body (b.extend [.part t .last]) = true) :
     Named c a (b.extend [.measure w]) := by
-  refine ⟨word_typed ty typed small, named.root, fun s hs i hi => ?_⟩
+  refine ⟨fun _ through mem => ?_, named.root, fun s hs i hi => ?_⟩
+  · have direct := no_deref typed ⟨.part t .last, by simp [RPlace.extend], rfl⟩
+      ((FirstEvent.holder_extend _ _ _ (by simp)).trans
+        ((FirstEvent.holder_extend _ _ _ (by simp)).symm.trans through))
+    refine direct (List.mem_append_left _ ((List.mem_append.mp mem).resolve_right ?_))
+    simp
   rcases List.mem_append.mp hs with hs | hs
   · exact named.syms s hs i hi
   · rw [List.mem_singleton.mp hs] at hi
@@ -243,7 +213,6 @@ theorem length_goes (eq : accs d pre (.pop b x) =
         itsAccess d pre .write (b.extend [.measure Layout.len]) :: [⟨.write, [bindingLoc x], false, none, none⟩])
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + (left.length + 1))
     (reads : ∀ s ∈ left, s.kind = .read)
-    (ty : d.b.placeTy d.R.tc b = some t)
     (typed : stepsTyped d.context.tc d.context.body (b.extend [.part t .last]) = true)
     (T : Tries d acc value (itsAccess d pre .write (b.extend [.measure Layout.len]))) : GoesOn d acc := by
   have mem : itsAccess d pre .write (b.extend [.measure Layout.len]) ∈ accs d pre (.pop b x) := by rw [eq]; simp
@@ -289,10 +258,10 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     rw [at_] at c
     simp [Place.overlaps, c] at apart
   have U : Usable I (d.after pre) [] [] [a.place] (b.extend [.measure Layout.len]) :=
-    ⟨.start I.inv I.good.liveNodup, by simp, E.carries, ready_word ready, named_word named ty typed (by decide),
+    ⟨.start I.inv I.good.liveNodup, by simp, E.carries, ready_word ready, named_word named typed,
       parts_word parts, by
       rintro y ⟨s, hs, i, hi, z, found, rfl⟩
-      refine ⟨(named_word named ty typed (w := Layout.len) (by decide)).syms s hs i hi z found, by simp, ?_⟩
+      refine ⟨(named_word named typed (w := Layout.len)).syms s hs i hi z found, by simp, ?_⟩
       intro g hg
       rw [List.mem_singleton.mp hg, taken]
       refine Bool.eq_false_iff.mpr fun c => ?_
@@ -368,24 +337,24 @@ theorem pop_goes (I : Inside d pre post (.pop b x)) (eq : accs d pre (.pop b x) 
     · exact resolveAccesses_read hs
     · exact all s hs
   have mem : sa ∈ accs d pre (.pop b x) := by rw [eq]; simp
-  have word : ∀ w, w < Layout.slots → itsAccess d pre .read (b.extend [.measure w]) = sa →
+  have word : ∀ w, itsAccess d pre .read (b.extend [.measure w]) = sa →
       (∀ s ∈ l, s.kind = .read) → GoesOn d acc := by
-    rintro w small rfl all
+    rintro w rfl all
     exact (bare_usable I eq count (quiet all) (ready_word ready) (parts_word parts)
-      (named_word named ty typed small)).takes (by simp) mem T (by simp)
+      (named_word named typed)).takes (by simp) mem T (by simp)
   rcases l with _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, l⟩⟩⟩⟩⟩⟩ <;>
     simp only [List.cons_append, List.nil_append, List.cons.injEq] at rest
-  · exact word _ (by decide) rest.1 (by simp)
+  · exact word _ rest.1 (by simp)
   · obtain ⟨rfl, here, _⟩ := rest
-    exact word _ (by decide) here (by simp)
+    exact word _ here (by simp)
   · obtain ⟨rfl, rfl, here, _⟩ := rest
-    exact word _ (by decide) here (by simp)
+    exact word _ here (by simp)
   · obtain ⟨rfl, rfl, rfl, rfl, _⟩ := rest
     exact last_goes I ready parts named eq count (quiet (by simp)) T
   · obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := rest
     refine length_goes I ready parts named (left := resolveAccesses d.widths d.context (d.after pre) b ++
       [itsAccess d pre .read (b.extend [.measure Layout.len]), itsAccess d pre .read (b.extend [.measure Layout.head]),
-        itsAccess d pre .read (b.extend [.measure Layout.cap])]) ?_ ?_ (quiet (by simp)) ty typed T
+        itsAccess d pre .read (b.extend [.measure Layout.cap])]) ?_ ?_ (quiet (by simp)) typed T
     · rw [eq]
       simp only [List.append_assoc, List.cons_append, List.nil_append]
     · rw [count]

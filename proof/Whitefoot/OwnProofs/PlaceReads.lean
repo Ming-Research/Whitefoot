@@ -122,11 +122,15 @@ theorem key_below {k : String} (through : holderOf c (keyPlace k) = some k) :
   rw [through]
   rfl
 
-/-- A slot path has a referent step only at its start, through a reference
+/-- A path that selects slots has a referent step only through a reference
 variable. -/
-theorem no_deref (typed : stepsTyped c.tc c.body p = true) (slot : ∃ s ∈ p.steps, s.isSlot = true)
-    (through : holderOf c p = none) : .deref ∉ p.steps := by
-  intro mem
+abbrev DirectSlots (c : Ctx Ty) (p : RPlace Ty) : Prop :=
+  (∃ s ∈ p.steps, s.isSlot = true) → holderOf c p = none → .deref ∉ p.steps
+
+/-- A typed slot path has a referent step only at its start, through a
+reference variable. -/
+theorem no_deref (typed : stepsTyped c.tc c.body p = true) : DirectSlots c p := by
+  intro slot through mem
   obtain ⟨_, steps⟩ := slot_path_typed typed (List.any_eq_true.mpr slot)
   obtain ⟨n, lt, at_⟩ := List.getElem_of_mem mem
   have here := steps n lt
@@ -873,7 +877,7 @@ read of a key's byte needs nothing of the store (`key_there`). -/
 theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuation} {entry : Store}
     {dests : List Place} {acc : Access} {prior : List RowEvent}
     (ground : ¬ KeyByte sa → Ground c s rt act (boundSoFar act prior) gone acc.place p) (roots : RootsExist s)
-    (parts : namesPart p = false) (typed : stepsTyped c.tc c.body p = true)
+    (parts : namesPart p = false) (direct : DirectSlots c p)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (beside : ∀ ls m w, sa = wordRead ls (p.take m) w → (∃ e, p.steps[m]? = some e ∧ e.isSlot = true) →
       ∀ g ∈ gone, g.covers acc.place = false)
@@ -929,7 +933,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
             (List.contains_iff_mem.mp within) edit
           · exact ⟨found.1.origin, found.2.1, found.2.2.1⟩
           rw [cut_start cut] at start
-          exact start_good ground (no_deref typed ⟨e, ms, slot⟩) root start
+          exact start_good ground (direct ⟨e, ms, slot⟩) root start
         · cases held
       have words : e.isSlot = true → ∀ (q : Prop) [Decidable q] (ls : List (Loc Ty)) (u v : Nat),
           sa ∈ (if q then [wordRead ls (p.take (d + n)) u, wordRead ls (p.take (d + n)) v] else []) →

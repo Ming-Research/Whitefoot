@@ -188,7 +188,7 @@ theorem captured {A B : List (SAccess Ty)} (eq : evAccesses oneRead d.context (d
       (evAccesses oneRead d.context (d.after pre) 0 e) = true := kept
   rw [eq] at kept
   have found' : d.b.syms.find? (·.1 == i) = some y := found
-  have named := (I.typed.2 p hp).typed
+  have named := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) I.mem).2.1 p hp
   have written : ∀ k, s ≠ .keys k := by
     rintro k rfl
     obtain ⟨_, steps⟩ := slot_path_typed named (List.any_eq_true.mpr ⟨_, hs, rfl⟩)
@@ -264,12 +264,12 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
       · exact .inr (.inl ⟨_, by rw [eq]; rfl⟩)
     rcases access_stored (c := d.context) matched held named with len | ⟨l, hl, stores⟩
     · exact .inl len
-    · exact .inr ⟨l, U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.typed
+    · exact .inr ⟨l, U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
         (fun x cap => (U.captured x cap).2.1) mem byte hl, _, under l hl, stores⟩
   have there := resolved_there (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
     (fun byte => ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
       (beside byte) (locs byte))
-    (roots_exist d) U.parts U.named.typed U.named.root
+    (roots_exist d) U.parts U.named.direct U.named.root
     (fun ls m w eq _ => beside (by rintro ⟨_, _, _, h⟩; rw [eq] at h; cases h)) mem matched held
   exact ⟨there, read_admitted I.ordinary I.path₁ I.S I.B U.carries.refs U.valid there.1
     (kind.trans (resolveAccesses_read mem))⟩
