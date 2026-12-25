@@ -2,9 +2,9 @@
 
 `chaptersGiveSafety` (`proof/Whitefoot/SafetyProof.lean`) proves SAFE-1 to
 SAFE-3 of one accepted program from `ChapterPremises`
-(`proof/Whitefoot/SafetyPremises.lean`) and six open statements:
+(`proof/Whitefoot/SafetyPremises.lean`) and seven open statements:
 `OwnershipStepsProgress`, `CallStepsProgress`, `StepStaysCovered`,
-`ChapterTwelveRaceFree`, `TypedRowsEnd` and `FormedRowsEnd`. This record says of each premise what gives it: a
+`ChapterTwelveRaceFree`, `EventReadsTyped`, `TypedRowsEnd` and `FormedRowsEnd`. This record says of each premise what gives it: a
 statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
@@ -111,7 +111,7 @@ own and those of controls the relation does not admit are proved excluded.
 | `structural` | `ControlCellsStructural`: the rows' continuations. `BodyView.numbered` is the structural graph's and a clause of `viewsAgree` | #1225; `numbered` #762 |
 | `members` | `MembersRealized`: the rows' points inside a member and at its end. The witness reads both classes from a point of the source: `SourcePt.phase` is `memberReturnPhase` at a member's end, and a point where a member executes carries the caller its operands are read for (`SourcePt.caller`, set by `Site.entry`). The site alone does not tell: `SiteCode.siteAt` also gives it for the point that launches the run, which is no member's | #1225 for the rows, #762 for the classes |
 | `cells` | `CellsMatchTypes`: the cells chapter 7 reads and the types chapter 9 reads are of the same types. `actualCellsMatch` (`CellTypes.lean`) proves it of the cells and types L3 gives a program's declarations. `TypeValuesExact` follows (`CellsMatchTypes.exact`) | #762: that the reader gives those |
-| `ValuesWellTyped`, which no field states | `valuesWellTyped_of` (`TypingProof.lean`, proved), from `TypedRowsEnd`, `rows.typed`, `rows.reads` and `realizes` | those fields; #1926 |
+| `ValuesWellTyped`, which no field states | `valuesWellTyped_of` (`TypingProof.lean`, proved), from `TypedRowsEnd`, `rows.typed`, `realizes` and the reads `readsTyped_of` gives | those fields; #1925: `EventReadsTyped`; #1926: `TypedRowsEnd` |
 | `ReturnsLeaveNoReleaseWork`, `DestinationsExist` | the composition derives them from `OwnershipStepsProgress` | none of their own |
 | `ChildrenJoinedBeforeLeave` | the composition derives it from chapter 12's `stops` | none of its own |
 | `SuppliedCodeConfined` | the composition derives it from the trusted base (`TrustedBase.supplied`) | none |
@@ -231,8 +231,8 @@ Three boundaries go with these statements.
 | Premise | What gives it | Owner |
 | --- | --- | --- |
 | `formed` | `SourceFormed`: each declaration is of a derived tree, each statement stands where its rows know it, and the parameters give no text of the grammar's. With `FormedRowsEnd` it excludes `.form` stops (`formStopsExcluded`, proved) | #762; #1927: `FormedRowsEnd` |
-| `typed` | `SourceTyped`: the walk of each row, guard and dispatched operand finds no typing fault over what chapter 7's node gives its reads, and the row's parameters agree with the types (`SourceTypes.Sound`). With `reads` and `TypedRowsEnd` it excludes `.typing` stops (`typingStopsExcluded`, proved) | #762 of the source and of the parameters it reads; #1225 of the rows' reads; #1926: `TypedRowsEnd` |
-| `reads` | `ReadsTyped`: each read of a reached row or guard gives a value of the kind its node's access has. It covers a site's launch and a member's call too | #1925 |
+| `typed` | `SourceTyped`: the walk of each row, guard and dispatched operand finds no typing fault over what chapter 7's node gives its reads, and the row's parameters agree with the types (`SourceTypes.Sound`). With `ReadsTyped` and `TypedRowsEnd` it excludes `.typing` stops (`typingStopsExcluded`, proved) | #762 of the source and of the parameters it reads; #1225 of the rows' reads; #1926: `TypedRowsEnd` |
+| `references` | `ReferencesKinded`: a reference variable holds a run of elements exactly where it is declared to, at each machine reached and each cut of its row. The frame invariant does not say it: it compares what a reference selects with its declared type, and not whether the binding holds a run. `readsTyped_of` (`OwnProofs/ReadsTyped.lean`, proved) derives `ReadsTyped`, that each read of a reached row or guard gives a value of the kind its node's access has, from it, `EventReadsTyped`, `partBoundariesHold` and the premises `realizes`, `holds`, `constants`, `attempts`, `headers`, `transfers`, `named`, `handles`, `walks` and `starts` of `OwnershipPremises` | #1925, with `EventReadsTyped` |
 | `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1848 or #762; #1872 for a function's call in an atomic statement's guard, which stops with a reason listed under #1848 and is not part of that item |
 | `named` | the texts of the operations and outcomes the reader supplies (`RowParams`) | #762 |
 
@@ -276,7 +276,7 @@ owners read their conclusions, and they take these.
 | #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which all but #1936's are proved ([the boundary facts](LEAN-L4/1935.md)), without `FramesAgree`, so it does not wait for #814 | #1936: the last of the four ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
 | #1895 | `ReleaseStopsExcluded`, proved | #1225: that the rows meet `attempts` and `headers` |
 | #1879 | the exact fit; `ValuesWellTyped` corrected; `StopsExcluded .form` and `.typing`, `ValuesWellTyped` and `TypeValuesExact` proved from the pieces | #1925 to #1927: the pieces; #762: `SourceFormed`, `SourceTyped`, `CellsMatchTypes`; #1225: exact types in `realizes` |
-| #1925 | `ReadsTyped` | #1935: what holds between a row's events |
+| #1925 | `EventReadsTyped` and `ReferencesKinded` | none: `partBoundariesHold` (#1935, proved) gives what holds between a row's events |
 | #1926 | `TypedRowsEnd` | none |
 | #1927 | `FormedRowsEnd` | the items `stopTable` names: forms the rows do not step yet (`modeled`) |
 | #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the slots a segment, a page or a window part of a row selects, `rowSlots`, which `RowsRead` asks to be those of `rangeCells`; the fields, slots and measures, which `PlacesRead` asks to be the ones the rows select; `Scope.requires`, `Member.accesses`, `Judges.next`), and one valuation that meets both chapter 7's and chapter 9's statements (`RunsAgree`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
