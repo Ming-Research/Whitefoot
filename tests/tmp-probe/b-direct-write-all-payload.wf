@@ -11,7 +11,7 @@ enum Cell {
   Outside(value: u64);
 }
 
-fn probe(s: &Segments<Cell>, table: &Array<u64, 8>) -> result: u64 reads(table), writes(s) {
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
   if s^.len == 0_u64 {
     return 0_u64;
   }
@@ -23,10 +23,13 @@ fn probe(s: &Segments<Cell>, table: &Array<u64, 8>) -> result: u64 reads(table),
   if one^.len < 2_u64 {
     return 0_u64;
   }
+  if s^[0_u64].len < 2_u64 {
+    return 0_u64;
+  }
   match all^[0_u64] {
     Inside(slot: inside) => {
       set s^[0_u64][0_u64] = Cell::Outside(value: 4000000000000_u64);
-      return table^[inside^.at];
+      return inside^.at;
     }
     Outside(..) => {
       return 0_u64;
@@ -36,13 +39,15 @@ fn probe(s: &Segments<Cell>, table: &Array<u64, 8>) -> result: u64 reads(table),
 
 fn main() -> status: ExitStatus pure {
   let lengths = box_array_filled::<u64>(count: 2_u64, value: 2_u64);
-  let table = array_filled::<u64, 8>(value: 5_u64);
   let slot = Slot(at: 3_u64);
   let first = Cell::Inside(slot: slot);
   let cells = box_segments_filled::<Cell>(lengths: &lengths.inner[0_u64..2_u64], value: first);
-  let got = probe(s: &cells.inner, table: &table);
-  if got == 5_u64 {
-    return exit_status(code: 5_u8);
+  let got = probe(s: &cells.inner);
+  if got == 3_u64 {
+    return exit_status(code: 3_u8);
+  }
+  if got == 4000000000000_u64 {
+    return exit_status(code: 40_u8);
   }
   return exit_status(code: 9_u8);
 }
