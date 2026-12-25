@@ -1002,17 +1002,16 @@ fn sums(k: usize, before: bool) -> (String, usize) {
     probe.finish()
 }
 
-/// How many values' terms the join after `k` sums computes.
-fn terms_computed(k: usize, before: bool) -> usize {
-    let (source, _) = sums(k, before);
-    let (kept, _) = checked(&source, "probe");
+/// How many values' terms the joins of `source` compute.
+fn terms_computed(source: &str) -> usize {
+    let (kept, _) = checked(source, "probe");
     let mut state = kept.state().expect("the state forms");
     // Checking the program walks it too, on this thread or a worker's.
     AFFINE_COMPUTED.with(|computed| computed.set(0));
     let walked = walk(&kept, &mut state, Shortcuts::Off);
     assert!(
         walked.invariants.iter().all(|(_, outcome)| *outcome == Outcome::Proved) && !walked.invariants.is_empty(),
-        "at {k}: {:?}",
+        "{source}\n{:?}",
         walked.invariants
     );
     AFFINE_COMPUTED.with(std::cell::Cell::get)
@@ -1023,7 +1022,7 @@ fn terms_computed(k: usize, before: bool) -> usize {
 /// values, where reading every use again took 242,786 at 24.
 #[test]
 fn a_join_computes_the_terms_of_each_shared_sum_once() {
-    let computed = [6, 24].map(|k| terms_computed(k, false));
+    let computed = [6, 24].map(|k| terms_computed(&sums(k, false).0));
     assert!(computed[0] > 0 && computed[1] <= 5 * computed[0], "terms computed at 6 and 24 sums: {computed:?}");
 }
 
@@ -1032,8 +1031,60 @@ fn a_join_computes_the_terms_of_each_shared_sum_once() {
 /// times the sums.
 #[test]
 fn a_join_opens_each_shared_sum_its_fork_names_once() {
-    let computed = [6, 24].map(|k| terms_computed(k, true));
+    let computed = [6, 24].map(|k| terms_computed(&sums(k, true).0));
     assert!(computed[0] >= 6 && computed[1] <= 5 * computed[0], "terms computed at 6 and 24 sums: {computed:?}");
+}
+
+/// `k` sums, each of the one before it and an operand of its own, all named
+/// before `k` branches one after the other, of which each may pass the next
+/// sum to a place that held the first operand. A choice among three then
+/// takes the place or the one before it: such a choice is probed and never
+/// split, so its bound by the sum rests on the change each branch's join
+/// records, whose sum it must open.
+fn sums_passed_in_turn(k: usize) -> (String, usize) {
+    let each = |text: &dyn Fn(usize) -> String| (1..=k).map(text).collect::<String>();
+    let parameters = format!("a: u64{}, pick: Pick", each(&|i| format!(", b{i}: u64, c{i}: Bool")));
+    let mut requirements = vec!["a <= 8_u64".to_owned()];
+    requirements.extend((1..=k).map(|i| format!("b{i} <= 8_u64")));
+    let mut probe = Probe::new(&parameters, &requirements);
+    probe.line(1, "let x0 = a;");
+    for i in 1..=k {
+        probe.line(1, &format!("let x{i} = x{} + b{i};", i - 1));
+    }
+    probe.line(1, "let y0 = a;");
+    for i in 1..=k {
+        probe.line(1, &format!("let y{i} = a;"));
+        probe.line(1, &format!("if c{i} {{"));
+        probe.line(2, &format!("set y{i} = x{i};"));
+        probe.line(1, "}");
+        probe.line(1, &format!("let z{i} = y{i};"));
+        probe.line(1, "match pick {");
+        probe.line(2, "First() => {");
+        probe.line(2, "}");
+        probe.line(2, "Second() => {");
+        probe.line(3, &format!("set z{i} = y{};", i - 1));
+        probe.line(2, "}");
+        probe.line(2, "Third() => {");
+        probe.line(2, "}");
+        probe.line(1, "}");
+        probe.goal(1, &format!("z{i} <= x{i}"));
+    }
+    let (source, goals) = probe.finish();
+    (format!("enum Pick {{\n  First();\n  Second();\n  Third();\n}}\n\n{source}"), goals)
+}
+
+/// [STATE-4] branch after branch, each join opens the sum it passes down to
+/// the value its place held: the forms this gives, which are as long as the
+/// sums, and the values opened for them grow at most five-fold when the chain
+/// doubles.
+#[test]
+fn sums_a_chain_of_branches_passes_in_turn_grow_the_work_at_most_five_fold_when_they_double() {
+    grows_at_most_five_fold_over("sums-passed-in-turn", sums_passed_in_turn, PART_LENGTHS);
+    let computed = PART_LENGTHS.map(|k| terms_computed(&sums_passed_in_turn(k).0));
+    assert!(
+        computed[0] > 0 && computed.windows(2).all(|pair| pair[1] <= 5 * pair[0]),
+        "terms computed at {PART_LENGTHS:?} sums: {computed:?}"
+    );
 }
 
 /// Whether a value computed from entry values is spelled depends on its
