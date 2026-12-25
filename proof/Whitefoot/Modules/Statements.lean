@@ -189,8 +189,8 @@ end
 
 /-- Every function-kind argument that a call in the unit writes names a
 function the unit declares. Typing resolves such an argument where it is
-written (FN-2, FN-3, part L3) and the view keeps only its identity, so
-part L3 owes this of a typed program. -/
+written (FN-2, FN-3, part L3) and the view keeps only its identity.
+`CallArgumentsTyped` proves this of an accepted program. -/
 def CallArgumentsDeclared (p : Program) (ms : List ModId) : Prop :=
   ∀ m ∈ ms, ∀ f ∈ p.recordsOf m, ∀ d ∈ (p.view f).decls, ∀ c ∈ (d.typingIn m).calls,
     ∀ q tys fns, c.callee = .func q tys fns → ∀ r ∈ FnArg.refsList fns, FunctionDeclared p ms r

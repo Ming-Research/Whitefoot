@@ -2,7 +2,8 @@
 //! as a tree the last one doubles with every step; every count here grows
 //! with the number of `define`s. The sizes stay small because the active
 //! checker, which judges beside the new one under the draft's rules, expands
-//! the chain as a tree.
+//! the chain as a tree, and because the draft forms no relation of more than
+//! 4096 nodes [REL-2].
 
 use super::relation::recording::{FormationRecord, Recording};
 use super::tallies::{Counting, Tally};
@@ -14,7 +15,7 @@ const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
 ";
 
 const SMALL: usize = 8;
-const LARGE: usize = 12;
+const LARGE: usize = 10;
 
 /// `d0 = first`, then each later `dN` is `next(dN-1)`, up to `d{size - 1}`.
 fn chain(size: usize, first: &str, next: impl Fn(&str) -> String) -> String {
@@ -52,14 +53,19 @@ fn counted(source: &str) -> (String, Counting) {
 }
 
 /// Each of `tallies` counts something in `check(SMALL)`, and in
-/// `check(LARGE)`, half as long again, at most twice that; a walk of the
-/// chain as a tree counts sixteen times as much. Returns the two answers.
+/// `check(LARGE)`, a quarter as long again, at most twice that; a walk of the
+/// chain as a tree counts four times as much. Neither size passes the limit
+/// on a relation's nodes, which would end the walk early. Returns the two
+/// answers.
 fn grows_with_the_chain(
     tallies: &[Tally],
     check: impl Fn(usize) -> (String, Counting),
 ) -> [String; 2] {
     let (small_said, small) = check(SMALL);
     let (large_said, large) = check(LARGE);
+    for said in [&small_said, &large_said] {
+        assert!(!said.contains("TooManyNodes"), "{said:.2000}");
+    }
     for &tally in tallies {
         let (few, many) = (small.of(tally), large.of(tally));
         assert!(
