@@ -94,6 +94,38 @@ def twice : St := callContinuation stSetting once { call "bump" "p" "re" .pair w
 #guard derived twice (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
 #guard !derived twice (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
 
+/-- `let r = &ws[i]; if m < 10 { set ws[m].hi = 1; } bump(p: r);`: a joined
+version lies between the reference's formation and the call. The branch says
+that `m` is neither `i` nor `j`. -/
+def forked : St := ite ((stateAtEntry stSetting
+    (sig [("ws", .arr .pair, false), ("i", u64, false), ("j", u64, false), ("m", u64, false)]
+      (known ++ [.rel (lt (n "m") (len (n "ws"))), .rel (.cmp .ne (n "m") (n "i")), .rel (.cmp .ne (n "m") (n "j"))]))).applyAll
+    ([.read "vi" "i" [], .form "re" "ws" [.index "vi"] (.ref .pair) none] ++ small))
+  [.lit "one" (u 1) u64, .write "ws" [.index "vm", .field "hi"] (.value "one") "ws1"] []
+#guard derived forked (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+def afterFork : St := callContinuation stSetting forked (call "bump" "p" "re" .pair)
+#guard derived afterFork (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+#guard derived afterFork (.rel (eq (hi (at_ "ws" "i")) (lit 7)))
+#guard derived afterFork (.rel (eq (len (n "ws")) (lit 9)))
+#guard !derived afterFork (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
+
+/-- `let r = &ws[i]; loop invariant ws[j].lo == 6, ws[i].lo == 6 { bump(p: r); }`:
+a header version lies between. The second invariant is not kept by the body. -/
+def head : St := header stSetting ObligationProblem.derives before
+  { name := "L", writes := [("ws", { path := [.index "*", .field "lo"] })],
+    invariants := [.rel "other" (eq (lo (at_ "ws" "j")) (lit 6)), .rel "own" (eq (lo (at_ "ws" "i")) (lit 6)),
+      .rel "field" (eq (hi (at_ "ws" "i")) (lit 7))] }
+#guard derived head (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+def inLoop : St := callContinuation stSetting head (call "bump" "p" "re" .pair)
+#guard derived inLoop (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+#guard derived inLoop (.rel (eq (hi (at_ "ws" "i")) (lit 7)))
+#guard !derived inLoop (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
+
+/-- `set ws = other;` between the two replaces every element. -/
+def replaced : St := callContinuation stSetting
+  (before.applyAll [.own "other" (.arr .pair), .write "ws" [] (.value "other") "ws1"]) (call "bump" "p" "re" .pair)
+#guard replaced.WellFormed && !derived replaced (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+
 end Element
 
 /-! ## Reads through a reference parameter -/
@@ -119,6 +151,21 @@ def four : Stated := .rel (ge (len (deref "v")) (lit 4))
 #guard !derived (on (.arr u64) [four, upto 3]) (upto 2)
 #guard derived (on (.arr u64) [four]) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 0)))
 #guard !derived (on (.arr u64) []) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 0)))
+
+/-- The length is known from the requirement alone. A read of it under a
+binder that it does not name is that same read. -/
+def below (i : Term) (guards : List Rel := []) (top : Int := 4) : Stated :=
+  all "k" (lit top) (lt i (len (deref "v"))) guards
+#guard derived (on (.arr u64) [four]) (below (n "k"))
+#guard !derived (on (.arr u64) [four]) (below (n "k") [] 5)
+#guard derived (on (.arr u64) [four]) (below (.add (n "k") (lit 1)) [] 3)
+#guard !derived (on (.arr u64) [four]) (below (.add (n "k") (lit 1)))
+def nonneg (i : Term) (guards : List Rel := []) (top : Int := 4) : Stated :=
+  all "k" (lit top) (ge (.index (deref "v") i) (lit 0)) guards
+#guard derived (on (.arr u64) [four]) (nonneg (.add (n "k") (lit 1)) [] 3)
+#guard !derived (on (.arr u64) [four]) (nonneg (.add (n "k") (lit 1)))
+#guard derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 4)] 9)
+#guard !derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 5)] 9)
 
 end Parameter
 
