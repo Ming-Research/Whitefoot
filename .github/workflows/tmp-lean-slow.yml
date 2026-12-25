@@ -64,15 +64,13 @@ jobs:
             timed "facts" fun _ => nat (factsHoldB pathJudges (oneSite readsShared) c env)
             timed "neverStuck" fun _ => nat (neverStuck c env && neverStuck c env.inOrder)
             timed "handles" fun _ => nat (handlesHoldB c env)
+            timed "finals" fun _ => ((finalsOf c env).filter (finalFaithfulB env)).length
             let ms := (finalsOf c env).filter (finalFaithfulB env)
-            timed "finals" fun _ => ms.length
             timed "inOrderMachines" fun _ => (inOrderMachines c env 40).length
             for m in ms do
-              let rs := rearrangements c env m 40
-              timed "rearrangements" fun _ => rs.length
-              let kept := reorderingsAt c env m 40
-              timed "reorderingsAt" fun _ => kept.length
-              timed "distinct serial schedules" fun _ => (kept.map (·.2.1)).eraseDups.length
+              timed "rearrangements" fun _ => (rearrangements c env m 40).length
+              timed "reorderingsAt" fun _ => (reorderingsAt c env m 40).length
+              timed "distinct serial schedules" fun _ => ((reorderingsAt c env m 40).map (·.2.1)).eraseDups.length
               timed "piecesAt" fun _ => nat (piecesAt c env m 40)
               timed "simulationAt" fun _ => nat (simulationAt c env m 40)
           LEAN
