@@ -1775,7 +1775,10 @@ static void claims_c_step(test_frame *f) {
     f->done = 1;
 }
 
-/* Launches P and then the claimants, each once the one before has parked. */
+/* Launches P and then the claimants, each once the one before has parked,
+ * and runs beside them until H is done. H is no context, so the runtime does
+ * not know that a thread still holds X: with every context parked behind H it
+ * would report a deadlock. */
 static void claims_r_step(test_frame *f) {
     unsigned spins = 0u;
     if (f->begun == 0) {
@@ -1787,6 +1790,13 @@ static void claims_r_step(test_frame *f) {
         for (unsigned i = 0; i < CLAIMANTS; i++)
             launch(f, claims_c_step);
         f->begun = 1;
+    }
+    while (!atomic_load(&claims_h_done)) {
+        pass_bound("the claims and the statements behind them did not all end (claims ended, expected)",
+                   atomic_load(&claims_ended), CLAIMANTS);
+        relax(&spins);
+        if (pass_driver(f))
+            return;
     }
     if (wf__context_join_wait(f->group, f, "waits to join a native test context"))
         return;

@@ -1,5 +1,5 @@
-# Temporary: finds which native runtime test fails now and then on Linux
-# (#2008). It is removed before the merge.
+# Temporary: finds which native runtime tests fail now and then on Linux and
+# why (#2008). It is removed before the merge.
 name: tmp-runtime-flake
 on:
   push:
@@ -18,31 +18,105 @@ jobs:
         run: |
           for job in 159813677353 159818962395; do
             echo "=== job $job"
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > log.txt || { cat log.txt; continue; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > log.txt || continue
             wc -l log.txt
-            grep -n -E 'Model name|make(\[[0-9]+\])?: \*\*\*|run-check|FAIL|[Aa]ssert|Error [0-9]' log.txt | tail -40 || true
-            echo "--- the end of the failed step"
             last=$(grep -n '##\[error\]' log.txt | head -1 | cut -d: -f1)
-            head -n "${last:-400}" log.txt | tail -n 120
+            head -n "${last:-400}" log.txt | tail -n 60 | cut -c1-300
           done
-  repeat:
+  causes:
+    name: causes (${{ matrix.side }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        include:
+          - {side: before, ref: 9b394659377c3532a4a25d92d95f8e7f953f8404}
+          - {side: after, ref: ''}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
       - name: Install the host toolchain
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends clang libclang-rt-18-dev
+          sudo apt-get update -qq > /dev/null
+          sudo apt-get install -y -qq --no-install-recommends clang libclang-rt-18-dev > /dev/null
           sudo sysctl -w kernel.core_pattern=core
           lscpu | grep 'Model name'
+      - name: Count each cause's failures
+        run: |
+          cat > "$RUNNER_TEMP/causes.sh" <<'S'
+          ulimit -c 0
+          count() { # name, runs, command
+            name=$1; runs=$2; shift 2; bad=0
+            for i in $(seq "$runs"); do
+              "$@" > one.txt 2>&1 || { bad=$((bad + 1)); cp one.txt last.txt; }
+            done
+            echo "RESULT $name: $bad of $runs failed"
+            [ "$bad" -eq 0 ] || head -n 5 last.txt
+          }
+          out=$PWD/compiler/.scratch/completion-test
+          shared() { make -s -C compiler -j2 "$out/shared-object-test" CC=/usr/bin/clang > build.txt 2>&1 || { tail -n 30 build.txt; exit 1; }; }
+          test=compiler/src/backend/completion/shared_object_test.c
+          export SHARED_OBJECT_TEST_CASE=claims
+          shared; count "claims as written" 3000 "$out/shared-object-test"
+          # H keeps X for 20 ms after every claimant has parked.
+          sed -i '/a parked statement gave up an object it held/a\    usleep(20000);' "$test"
+          grep -c 'usleep(20000)' "$test"
+          shared; count "claims with H late" 100 "$out/shared-object-test"
+          git checkout -q -- "$test"
+          cat > loop.c <<'C'
+          #define main whole_main
+          #include "concurrent_map_test.c"
+          #undef main
+          int main(void) {
+              for (unsigned i = 0; i < 200; i++) readers_are_bounded();
+              return 0;
+          }
+          C
+          map=compiler/src/backend/concurrent_map.c
+          loop() { /usr/bin/clang -std=c11 -O2 -g -pthread -Icompiler/src/backend -Icompiler/src/backend/completion loop.c -o loop > build.txt 2>&1 || { tail -n 30 build.txt; exit 1; }; }
+          loop; count "readers as written, 200 a run" 300 timeout 60 ./loop
+          sed -i '/Suspended readers are as many/a\                sched_yield();' "$map"; git diff --stat -- "$map"
+          loop; count "readers with a longer moment, 200 a run" 30 timeout 60 ./loop
+          git checkout -q -- "$map"
+          # The fault the check is for: the reader stays counted.
+          sed -i '/Suspended readers are as many/{n;d}' "$map"; git diff --stat -- "$map"
+          loop; count "readers that stay counted" 2 timeout 60 ./loop
+          S
+          WHITEFOOT_CHECK_TIMEOUT=1500 perl .github/run-check.pl tmp-causes bash "$RUNNER_TEMP/causes.sh"
+  repeat:
+    name: repeat (${{ matrix.side }}, ${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [parent-of-1887, after]
+        part: [1, 2, 3, 4, 5, 6]
+        include:
+          - {side: after, part: 7}
+          - {side: after, part: 8}
+          - {side: after, part: 9 loaded}
+          - {side: after, part: 10 loaded}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.side == 'parent-of-1887' && '80a681d2d' || '' }}
+          fetch-depth: ${{ matrix.side == 'parent-of-1887' && '0' || '1' }}
+      - name: Install the host toolchain
+        run: |
+          sudo apt-get update -qq > /dev/null
+          sudo apt-get install -y -qq --no-install-recommends clang libclang-rt-18-dev > /dev/null
+          sudo sysctl -w kernel.core_pattern=core
+          git log -1 --format=%H
+          lscpu | grep 'Model name'
       - name: Repeat the runtime tests
+        env:
+          PART: ${{ matrix.part }}
         run: |
           cat > "$RUNNER_TEMP/repeat.sh" <<'S'
+          case "$PART" in *loaded) for i in 1 2 3 4 5 6; do (while :; do :; done) & done;; esac
           end=$(( $(date +%s) + 1080 )); runs=0; failed=0
           while [ "$(date +%s)" -lt "$end" ]; do
             runs=$((runs + 1))
@@ -50,11 +124,12 @@ jobs:
             status=$?
             if [ "$status" -ne 0 ]; then
               failed=$((failed + 1))
-              echo "=== run $runs failed with status $status"; tail -n 60 out.txt
-              ps -eo pid,etimes,stat,wchan:30,args | grep "$PWD" | grep -v grep || true
+              echo "=== run $runs failed with status $status"
+              grep -n '\*\*\*' out.txt; [ "$failed" -gt 3 ] || tail -n 25 out.txt | cut -c1-300
             fi
           done
           echo "RUNS $runs FAILED $failed"
+          kill $(jobs -p) 2>/dev/null
           [ "$failed" -eq 0 ]
           S
           WHITEFOOT_CHECK_TIMEOUT=1400 perl .github/run-check.pl tmp-repeat bash "$RUNNER_TEMP/repeat.sh"
