@@ -39,10 +39,22 @@ def oneWalk : Script := createsBy fun _ => Owned.handles
     (contributed c (u8 0)).map (·.2) == some (true, some (renderHeld (.owned (u8 1)))) &&
     (contributed c (u8 5)).map (·.2) == some (true, some (renderHeld (.owned (u8 6))))
 #guard partsHold oneWalk takeAll 0 [.rows, .calls, .owed, .launch, .join]
--- The object the member creates has one walk above and another below.
-#guard match levelReport walkByCell takeAll 0 with
-  | .ok _ => false
-  | .error e => (e.splitOn "rows not matched").length == 2
+/-- Whether the machines after the launch are related, the kind of the first
+member's first row and how many steps below match it. -/
+def firstRow (c : Script) : Option (Bool × SerialKind × Nat) := do
+  let before ← afterSteps c (takeAll.below 1) [[]]
+  let high ← afterSteps c (takeAll.below 1) [[], []]
+  let low ← afterSteps c (takeAll.below 0) [[], []]
+  let next ← afterSteps c (takeAll.below 1) [[], [], [0]]
+  let launches := withLaunch c 0 [] before high (.strand [])
+  let (kind, matched) := matchStep c takeAll 0 { low, high, launches } (.strand [0]) next
+  return (relatedB c takeAll 0 launches low high, kind, matched.length)
+
+-- The object the member creates has one walk above and another below, so no
+-- step below matches the row.
+#guard firstRow oneWalk == some (true, .rows, 1)
+#guard firstRow walkByCell == some (true, .rows, 0)
+#guard !partsHold walkByCell takeAll 0 []
 -- The member's runs from 0 and from 5 end with two walks, so
 -- `MemberSite.Contributions` does not hold.
 def walksAlone (c : Script) (x : Owned) : Option (List (List ObjId)) :=
