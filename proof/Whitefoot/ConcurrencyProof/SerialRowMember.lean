@@ -19,6 +19,7 @@ namespace Kernel.SerialRowMember
 
 open SerialSites SerialMember SerialMemberStart SerialMemberTwin SerialMemberStep SerialMemberShared
 open SerialMemberClose SerialRowShared SerialRowStore
+open SerialMemberCalls (logs_row)
 open ReplaySteps (rowMachine rowRaw)
 
 /-! ## The machine a row leaves before its control -/
@@ -53,17 +54,6 @@ theorem row_origin (look : m.strand? t.id = some t) (frames : t.frames = f :: fs
   rw [ChildWrites.found_origin (row_look look t.id store evs)]
   unfold Strand.origin
   rw [frames]
-
-/-- The new events of a row hold its accesses. -/
-theorem row_trace (record : m.record = true) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    ∃ es, (rowMachine m s store evs).trace.toList = m.trace.toList ++ es ∧
-      ∀ a, (∃ ev ∈ es, ev.kind = .access a) ↔ a ∈ RowEvent.accesses evs := by
-  obtain ⟨tr, mem⟩ := emitted_access (m := { m with store }) s (xs := RowEvent.accesses evs) record
-    fun a => (ReplayKeep.log_row evs a).symm
-  refine ⟨_, ?_, mem⟩
-  unfold rowMachine
-  rw [FrameSample.claims_trace]
-  exact tr
 
 end rows
 
@@ -195,22 +185,7 @@ theorem row_beside (h : Runner c env J T L n os o x st k)
       o.site.Beside x.id m.store (· ∈ x.activations) log (fun _ => False) m₁.store v₁.store := by
   have named : ∀ p ∈ ctl.places, p.outsideCopies = true := fun p mem =>
     List.all_eq_true.mp (Bool.and_eq_true_iff.mp plain).1 p (List.mem_append_left _ mem)
-  obtain ⟨es, tr, mem⟩ := row_trace record v.id alone evs
-  obtain ⟨es', tr', mem'⟩ := run.events
-  rw [tr, List.append_assoc] at tr'
-  have events : stepEvents o.varied v₁ = es ++ es' := StepCounts.stepEvents_append tr'
-  have all : ∀ a, a ∈ RowEvent.accesses evs ++ (writes env v.reached f.origin d ctl).map wrote ↔
-      ∃ ev ∈ stepEvents o.varied v₁, ev.kind = .access a := by
-    intro a
-    rw [events, List.mem_append, ← mem, ← mem']
-    constructor
-    · rintro (⟨ev, here, kind⟩ | ⟨ev, here, kind⟩)
-      · exact ⟨ev, List.mem_append_left _ here, kind⟩
-      · exact ⟨ev, List.mem_append_right _ here, kind⟩
-    · rintro ⟨ev, here, kind⟩
-      rcases List.mem_append.mp here with first | second
-      · exact .inl ⟨ev, first, kind⟩
-      · exact .inr ⟨ev, second, kind⟩
+  have all := ((logs_row record v.id alone evs).trans run.logs).events
   have on : ∀ a ∈ RowEvent.accesses evs ++ (writes env v.reached f.origin d ctl).map wrote,
       ReplayKeep.OnSite o.site x.id a.place := by
     intro a ha
@@ -268,7 +243,7 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
   obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, reachV, rowV, checked, kind', same, ⟨quiet, stays⟩, _,
     twins⟩ := row_known h b run.listed run.first layer empty framesX row
   obtain ⟨v₂, _, below, _, _, ⟨lookV₂, _⟩, rowV₂, _, rowM, _, beside, sites, _⟩ :=
-    row_lowers faithful run empty modeX framesX row (more := fun _ => False) fun _ no => no.elim
+    row_lowers faithful run empty modeX framesX row
   obtain rfl : v = v₂ := Option.some.inj (lookV.symm.trans lookV₂)
   rw [rowV] at rowV₂
   injection rowV₂ with eqS eqE eqC

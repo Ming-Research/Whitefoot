@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.SerialBeside
+import Whitefoot.ConcurrencyProof.SerialMemberCalls
 import Whitefoot.ConcurrencyProof.SerialRowShared
 
 /-!
@@ -14,6 +14,7 @@ starter's store beside the member's run (`beside_puts`, `writes_stack`).
 namespace Kernel.SerialRowStore
 
 open SerialBeside ReplayKeep
+open SerialMemberCalls (Logs logs_emit logs_silent)
 open SerialRowShared (goesOn)
 
 variable {P : Type} {l m n u : Machine P} {y : StrandId} {hs : List ObjId} {ws ws' : List (Place × Held)}
@@ -39,68 +40,32 @@ them. -/
 structure Wrote (m n : Machine P) (ws : List (Place × Held)) : Prop where
   record : n.record = m.record
   puts : Puts m.store ws n.store
-  events : ∃ es, n.trace.toList = m.trace.toList ++ es ∧
-    ∀ a, (∃ ev ∈ es, ev.kind = .access a) ↔ a ∈ ws.map wrote
+  logs : Logs m n (ws.map wrote)
 
 theorem wrote_keep (store : n.store = m.store) (trace : n.trace = m.trace) (record : n.record = m.record) :
     Wrote m n [] :=
-  ⟨record, store, [], by rw [trace, List.append_nil], fun _ =>
-    ⟨fun ⟨_, no, _⟩ => (List.not_mem_nil no).elim, fun no => (List.not_mem_nil no).elim⟩⟩
+  ⟨record, store, Logs.still trace⟩
 
 theorem Wrote.trans (h : Wrote l m ws) (g : Wrote m n ws') : Wrote l n (ws ++ ws') := by
-  obtain ⟨es, tr, mem⟩ := h.events
-  obtain ⟨es', tr', mem'⟩ := g.events
-  refine ⟨g.record.trans h.record, h.puts.append g.puts, es ++ es', by rw [tr', tr, List.append_assoc],
-    fun a => ?_⟩
-  rw [List.map_append, List.mem_append, ← mem, ← mem']
-  constructor
-  · rintro ⟨ev, here, kind⟩
-    rcases List.mem_append.mp here with first | second
-    · exact .inl ⟨ev, first, kind⟩
-    · exact .inr ⟨ev, second, kind⟩
-  · rintro (⟨ev, here, kind⟩ | ⟨ev, here, kind⟩)
-    · exact ⟨ev, List.mem_append_left _ here, kind⟩
-    · exact ⟨ev, List.mem_append_right _ here, kind⟩
+  refine ⟨g.record.trans h.record, h.puts.append g.puts, ?_⟩
+  rw [List.map_append]
+  exact h.logs.trans g.logs
 
 theorem Wrote.keep (h : Wrote m u ws) (store : n.store = u.store) (trace : n.trace = u.trace)
     (record : n.record = u.record) : Wrote m n ws := by
   have all := h.trans (wrote_keep store trace record)
   rwa [List.append_nil] at all
 
-theorem emit_record (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).record = m.record := by
-  unfold Machine.emit
-  split <;> rfl
-
-/-- The accesses among the events a strand makes. -/
-theorem emitted_access (y : StrandId) {ks : List EvKind} {xs : List Access} (record : m.record = true)
-    (only : ∀ a, EvKind.access a ∈ ks ↔ a ∈ xs) :
-    (m.emit y ks).trace.toList = m.trace.toList ++ FrameStep.emitted m y ks ∧
-      ∀ a, (∃ ev ∈ FrameStep.emitted m y ks, ev.kind = .access a) ↔ a ∈ xs := by
-  refine ⟨?_, fun a => ?_⟩
-  · rw [FrameStep.emit_eq _ _ _ record]
-    exact FrameStep.trace_toList_append _ _
-  · rw [← only]
-    constructor
-    · rintro ⟨ev, mem, kind⟩
-      obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
-      have kind : k = .access a := kind
-      rw [← kind]
-      exact hk
-    · exact fun mem => FrameStep.emitted_kind mem
-
 theorem wrote_silent (y : StrandId) {ks : List EvKind} (record : m.record = true)
     (none : ∀ a, EvKind.access a ∉ ks) : Wrote m (m.emit y ks) [] := by
-  obtain ⟨tr, mem⟩ := emitted_access y (xs := []) record fun a =>
-    ⟨fun h => (none a h).elim, fun h => (List.not_mem_nil h).elim⟩
-  exact ⟨emit_record m y ks, FrameStep.emit_store m y ks, _, tr, mem⟩
+  exact ⟨Machine.emit_record m y ks, FrameStep.emit_store m y ks,
+    logs_silent record y fun _ mem a eq => none a (eq ▸ mem)⟩
 
 theorem wrote_write {p : Place} {v : Held} (record : m.record = true) (ok : lifecycleWrite m y hs p v = .ok n) :
     Wrote m n [(p, v)] := by
   obtain ⟨defined, store, put, rfl⟩ := lifecycle_parts ok
-  obtain ⟨tr, mem⟩ := emitted_access (m := { m with store }) y (xs := [{ kind := .write, place := p }]) record
-    fun a => (log_ofWrite { kind := .write, place := p } p v a).symm
-  exact ⟨emit_record _ _ _, ⟨store, ReplayRows.defined_exists defined, put, FrameStep.emit_store _ _ _⟩, _, tr,
-    mem⟩
+  exact ⟨Machine.emit_record _ _ _, ⟨store, ReplayRows.defined_exists defined, put, FrameStep.emit_store _ _ _⟩,
+    logs_emit (m := { m with store }) record y (log_ofWrite { kind := .write, place := p } p v)⟩
 
 theorem wrote_writes : ∀ {ws : List (Place × Held)} {m n : Machine P}, m.record = true →
     writePairs m y hs ws = .ok n → Wrote m n ws
@@ -121,24 +86,24 @@ theorem wrote_created (y : StrandId) (record : m.record = true) (kind : ObjKind)
     Wrote m (({ m with store := m.store.setRoot (kind.root i) (some (.owned v)), objects, walks } :
       Machine P).emit y [.create i, .access { kind := .write, place := ⟨kind.root i, []⟩ }])
       [(⟨kind.root i, []⟩, .owned v)] := by
-  have only : ∀ a, EvKind.access a ∈ [EvKind.create i, .access { kind := .write, place := ⟨kind.root i, []⟩ }] ↔
-      a ∈ [({ kind := .write, place := ⟨kind.root i, []⟩ } : Access)] := by
+  have only : ∀ a, a ∈ [({ kind := .write, place := ⟨kind.root i, []⟩ } : Access)] ↔
+      EvKind.access a ∈ [EvKind.create i, .access { kind := .write, place := ⟨kind.root i, []⟩ }] := by
     intro a
     constructor
+    · intro mem
+      rw [List.mem_singleton.mp mem]
+      exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
     · intro mem
       rcases List.mem_cons.mp mem with no | mem
       · cases no
       · cases List.mem_singleton.mp mem
         exact List.mem_singleton_self _
-    · intro mem
-      rw [List.mem_singleton.mp mem]
-      exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
-  obtain ⟨tr, mem⟩ := emitted_access
-    (m := { m with store := m.store.setRoot (kind.root i) (some (.owned v)), objects, walks }) y record only
   have live : m.store.placeExists ⟨kind.root i, []⟩ = true := by
     cases kind <;> simp [Store.placeExists, Store.rootExists, ObjKind.root]
-  exact ⟨emit_record _ _ _, ⟨m.store.setRoot (kind.root i) (some (.owned v)), live, Store.put_root _ _ _,
-    FrameStep.emit_store _ _ _⟩, _, tr, mem⟩
+  exact ⟨Machine.emit_record _ _ _, ⟨m.store.setRoot (kind.root i) (some (.owned v)), live,
+    Store.put_root _ _ _, FrameStep.emit_store _ _ _⟩,
+    logs_emit (m := { m with store := m.store.setRoot (kind.root i) (some (.owned v)), objects, walks })
+      record y only⟩
 
 /-! ## The writes of a control -/
 
