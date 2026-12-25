@@ -455,4 +455,33 @@ private def inLoop := program (fnText "through(a: &u64, b: &u64) -> made: u64 re
 #guard [(1, 1), (0, 2)].all fun (k, n) =>
   (derivedValues (program "" ((joinedRun k).map ("  " ++ ·))) [6] "n" [0, 1, 2, 3]).all (· == n)
 
+/-! ## A part of an element that is an array
+
+`&slot^[lo..hi]`, where `slot` refers to an element of a run and the element
+is an array: a range step takes any base whose type gives a range kind, an
+array's among them, so the reference is to the elements of that one array
+[REF-4]. The element is the run's at the offset captured where `slot` was
+formed [REF-1]. -/
+
+private def gridDecl := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+private def grid := ["let row = array_filled::<u64, 3>(value: 1_u64);", "let grid = array_filled::<Array<u64, 3>, 2>(value: row);"]
+private def rowGrid := ["let v = array_filled::<u64, 3>(value: 1_u64);", "let r = Row(used: 5_u64, cells: v);",
+  "let grid = array_filled::<Row, 2>(value: r);"]
+
+#eval report "controls: a part of an array inside an array, its place known" [
+  plain "of the element's own place" "" (grid ++ ["let tail = &grid[1_u64][1_u64..3_u64];", "set tail^[0_u64] = 9_u64;",
+    "let a = grid[1_u64][1_u64];", "let b = grid[0_u64][1_u64];", "let c = b;"]) [("a", [4], 9), ("b", [5], 1)]]
+
+#eval report "a part of an element" [
+  plain "of an element of a run" "" (grid ++ ["let part = &grid[0_u64..2_u64];", "let slot = &part^[1_u64];", "let tail = &slot^[1_u64..3_u64];",
+    "set tail^[0_u64] = 9_u64;", "let a = grid[1_u64][1_u64];", "let b = grid[0_u64][1_u64];", "let c = b;"]) [("a", [6], 9), ("b", [7], 1)]]
+#eval report "a part of a field of an element" [
+  plain "of an element of a run" gridDecl (rowGrid ++ ["let part = &grid[0_u64..2_u64];", "let slot = &part^[1_u64];",
+    "let tail = &slot^.cells[1_u64..3_u64];", "set tail^[0_u64] = 9_u64;", "let a = grid[1_u64].cells[1_u64];", "let b = grid[0_u64].cells[1_u64];",
+    "let c = b;"]) [("a", [7], 9), ("b", [8], 1)]]
+#eval report "a part of an array below a reference a loop binds again" [
+  plain "of a field" gridDecl (rowGrid ++ ["let slot = &grid[0_u64];", "for (i in 0_u64..2_u64) {", "  let tail = &slot^.cells[1_u64..3_u64];",
+    "  set tail^[0_u64] = 9_u64;", "  set slot = &grid[1_u64];", "}", "let a = grid[1_u64].cells[1_u64];", "let b = grid[0_u64].cells[2_u64];",
+    "let c = b;"]) [("a", [5], 9), ("b", [6], 1)]]
+
 end DeclaredPlaces.MissingStepsTesting

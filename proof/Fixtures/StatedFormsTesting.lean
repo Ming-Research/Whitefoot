@@ -1,0 +1,77 @@
+import Fixtures.OwnershipStopsTesting
+
+/-!
+# Handles and updates the ownership form has to state (#1918)
+
+A read-only handle taken of a writable one [SHARE-1], and an in-place update
+of a target whose type has copy and is not primitive [OP-12]. Each lawful
+program meets every premise of `OwnershipStepsProgress` along its run and ends;
+each control misses the premise named.
+-/
+
+namespace StatedForms
+
+open Kernel OwnFixture OwnStuck OwnStopsTesting
+
+/-- What stops a program, and the premises it misses. -/
+def judged (L : Lowered) : Option String × List String :=
+  ((OwnStops.stop L).map (·.1), missed L)
+
+/-- `shared_read(shared: &h)`: a further handle of the object `h`, a handle of
+type `source`, names, bound to `r` of type `taken`. -/
+def takesHandle (source taken state : T) (first : Owned) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("h", source, .own), ("r", taken, .own)],
+        nodes := [
+          nd [.share "h" (.leaf (lit first)) state] [1],
+          nd [.handle "r" (B "h")] [2],
+          nd [.scopeExit [["h", "r"]]] [3],
+          nd [retStatus 0] []] }] }
+
+#eval expectEq "the same handle type" (judged (takesHandle "Shared" "Shared" "u64" (u 1))) (none, [])
+#eval expectEq "a read-only handle of a writable one" (judged (takesHandle "Shared" "SharedRead" "u64" (u 1))) (none, [])
+#eval expectEq "a read-only handle of a read-only one" (judged (takesHandle "SharedRead" "SharedRead" "u64" (u 1))) (none, [])
+#eval expectEq "refused: a writable handle of a read-only one, a handle of another state"
+  ([takesHandle "SharedRead" "Shared" "u64" (u 1), takesHandle "Shared<u8>" "SharedRead" "u8" (.int 8 false 1),
+    takesHandle "Shared" "Shared<u8>" "u64" (u 1)].map fun L => (missed L).contains "callsTyped")
+  [true, true, true]
+
+/-- `set x = same(x);`, the target of type `t` holding `v`. -/
+def updatesWhole (t : T) (v : Owned) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("x", t, .own)],
+        nodes := [
+          nd [.init "x" (.leaf (lit v))] [1],
+          nd [.update (B "x") 1 [] []] [2],
+          nd [.scopeExit [["x"]]] [3],
+          nd [retStatus 0] []] },
+      { params := [("old", t, .own)], result := some t,
+        nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
+
+def someByte : Owned := .agg false 1 (.full (.int 8 false 5) .nil)
+
+#eval expectEq "an update of a u64" (judged (updatesWhole "u64" (u 1))) (none, [])
+#eval expectEq "an update of a struct with copy" (judged (updatesWhole "Pair" (strct [u 1, u 2]))) (none, [])
+#eval expectEq "an update of a Bool" (judged (updatesWhole "bool" (bool true))) (none, [])
+#eval expectEq "an update of an enum with copy" (judged (updatesWhole "Option<u8>" someByte)) (none, [])
+#eval expectEq "an update of a map's entry with copy" (judged (updatesEntry someByte "u8")) (none, [])
+
+/-- A call that binds its result again to a live binding of type `t`. -/
+def callsOver (t : T) (v : Owned) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("x", t, .own)],
+        nodes := [
+          nd [.init "x" (.leaf (lit v))] [1],
+          nd [.call 1 [] [] (some "x") false] [2],
+          nd [.scopeExit [["x"]]] [3],
+          nd [retStatus 0] []] },
+      { result := some t, nodes := [nd [.ret (some (.leaf (lit v))) none] []] }] }
+
+#eval expectEq "a call's result over a live u64" (judged (callsOver "u64" (u 1))) (none, [])
+#eval expectEq "a call's result over a live struct with copy" (judged (callsOver "Pair" (strct [u 1, u 2]))) (none, [])
+#eval expectEq "refused: a call's result over a live box" ((missed (callsOver "Box<u64>" (boxed (u 1)))).contains "programFormed") true
+
+end StatedForms
