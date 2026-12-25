@@ -1,0 +1,16 @@
+fn f(x: &Array<Bool, 4>, y: &Array<Bool, 4>, i: u64, p: u64, q: u64) -> r: unit pure contract {
+  requires i < 4_u64;
+  requires forall one(k in 0_u64..4_u64): x^[k] == y^[k];
+  requires forall two(k in 0_u64..4_u64): y^[k] != x^[0_u64];
+} {
+  doc "Two steps over one element of each array.";
+  invariant fits: p <= q {
+    use one(i);
+    use two(i);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

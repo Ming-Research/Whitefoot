@@ -1,0 +1,29 @@
+struct Root {
+  near: ConcurrentHashMap<u64>;
+}
+
+fn change(bytes: &[u8]) -> r: u64 writes(bytes) contract {
+  ensures r == 2_u64;
+} {
+  if 0_u64 < bytes^.len {
+    set bytes^[0_u64] = 7_u8;
+  }
+  return 2_u64;
+}
+
+fn f(root: &Root, key: &[u8]) -> r: u64 writes(root), writes(key) {
+  doc "The call changes the key before the store evaluates it.";
+  set root^.near[key] = Some<u64>(value: change(bytes: key));
+  match root^.near[key] {
+    Some(value: found) => {
+      return 10_u64 / found^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
