@@ -1379,7 +1379,8 @@ fn expand(
                 for index in &indices {
                     collect_linear(index, atoms);
                 }
-                if let Some(CheckedRangeProjection::Tag(variants)) = projection.last() {
+                // An enum with no variant has no number its tag can be.
+                if let Some(CheckedRangeProjection::Tag(variants @ 1..)) = projection.last() {
                     query.units.push(Literal::new(
                         value.clone(),
                         Relation::GreaterEqual,

@@ -657,7 +657,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   rw [same keep, noCopies] at ref got
   have held : rootHeld m.store f.act (referentName r) = some (.owned vb) := by
     simp only [Place.redirectBy, List.find?_nil] at ref got
-    simp [rootHeld, rootHeldBy, placesAt, referentBinding_referentName, ref, got]
+    simp [rootHeld, referentBinding_referentName, ref, got]
   rcases outcome with ⟨why, fail, eq⟩ | ⟨v, es, _, eq⟩
   · rw [eq, Reports] at report
     rw [spelling, route, report] at fail
