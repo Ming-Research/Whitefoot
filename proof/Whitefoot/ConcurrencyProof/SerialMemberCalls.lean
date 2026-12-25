@@ -571,7 +571,8 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     exact tw.strand
   have last' : fs = [] → ∀ r, ctl' ≠ .ret r := by
     rintro rfl r rfl
-    obtain ⟨res, over⟩ := last_strand memberT namedV ctlV (lookRow v.id alone evs' lookV')
+    obtain ⟨res, over⟩ := last_strand (t := { v with steps := v.steps + 1 }) memberT namedV ctlV
+      (lookRow v.id alone evs' lookV')
     have no : true = v.completed :=
       congrArg Strand.completed (Option.some.inj (over.symm.trans (twins.trans strandA)))
     rw [activeV] at no
