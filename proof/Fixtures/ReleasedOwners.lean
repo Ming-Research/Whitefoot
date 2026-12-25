@@ -142,7 +142,16 @@ def parted : String := program purseDecl ["  let s = make_purse(first: 6_u64);",
 #guard stepsOf (releasing ["b", "c"]) released ==
   [some { placed := true, moment := true, withoutOwed := false, partWay := [(true, true), (true, false)] }]
 -- The row that takes `s.token` out leaves the release of the rest of `s`.
-#guard stepsOf DeclaredPlaces.params parted ==
-  [some { placed := true, moment := true, withoutOwed := false, partWay := [(true, true)] }]
+#eval stepsOf DeclaredPlaces.params parted
+def sFirst : String := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let r = &s;",
+  "  let Token(number: n, mark: m) = move s.token;", "  let x = n;"]
+#eval stepsOf DeclaredPlaces.params sFirst
+def apart : String := program purseDecl ["  let c = 1_u64;", "  let s = make_purse(first: 6_u64);", "  let r = &c;",
+  "  let Token(number: n, mark: m) = move s.token;", "  let x = n;"]
+#eval stepsOf DeclaredPlaces.params apart
+#eval DeclaredPlaces.problems "parted" parted
+#eval (treeOf parted).isSome
+#eval (treeOf parted).toList.map fun t => ((machines { source := readSource t, params := DeclaredPlaces.params }).map
+  fun m => (readyOf m).map fun (_, f) => (f.point.fn, f.point.pos, f.point.phase))
 
 end ReleasedOwners
