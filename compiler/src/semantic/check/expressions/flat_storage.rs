@@ -1217,6 +1217,23 @@ impl<'unit> Checker<'_, 'unit> {
         let captured = self
             .body
             .note_capture(self.captured_of(offset_node, &offset.expression), bindings);
+        let range_element = match &indexed {
+            CheckedIndexedPlace::Range(range) => Some(
+                range.resolved.members.below(
+                    std::iter::once(PlaceStep::Index(captured))
+                        .chain(range_path.iter().map(CheckedPlaceStep::place_step)),
+                ),
+            ),
+            _ => None,
+        };
+        // The storage a range selects may lie in what an update of this
+        // statement took [OP-12]. The other bases left here are named
+        // constants, which no statement takes.
+        if let Some(element) = &range_element
+            && !element_read_out
+        {
+            self.check_commit_read(element, use_node)?;
+        }
         let mut effects = offset.effects.union(carried.effects);
         let mut accesses = offset
             .accesses
@@ -1237,21 +1254,20 @@ impl<'unit> Checker<'_, 'unit> {
                 place: buffer.resolved.members.clone(),
                 role: AccessRole::Selected,
             }),
-            CheckedIndexedPlace::Range(range) => {
-                accesses.push(PlaceAccess {
-                    place: range.resolved.members.below(
-                        std::iter::once(PlaceStep::Index(captured))
-                            .chain(range_path.iter().map(CheckedPlaceStep::place_step)),
-                    ),
-                    role: AccessRole::Selected,
-                });
-            }
+            CheckedIndexedPlace::Range(_) => {}
             CheckedIndexedPlace::Container(_) => {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
         }
-        if let CheckedIndexedPlace::Range(range) = &indexed {
+        if let (CheckedIndexedPlace::Range(range), Some(element)) = (&indexed, &range_element) {
+            accesses.push(PlaceAccess {
+                place: element.clone(),
+                role: AccessRole::Selected,
+            });
             effects = effects.union(range.offsets.effects.clone());
+            for path in self.effect_paths_for_place(element, bindings) {
+                effects.add_read(path);
+            }
             accesses.extend(
                 range
                     .offsets
@@ -1283,27 +1299,18 @@ impl<'unit> Checker<'_, 'unit> {
                     target_domain: CheckedTargetDomainObligation::ElementAddress,
                 }
             }
-            CheckedIndexedPlace::Range(range) => {
-                let elements = range.resolved.members.below(
-                    std::iter::once(PlaceStep::Index(captured))
-                        .chain(range_path.iter().map(CheckedPlaceStep::place_step)),
-                );
-                for path in self.effect_paths_for_place(&elements, bindings) {
-                    effects.add_read(path);
-                }
-                CheckedExpression::RangeIndex {
-                    carrier: self.types.declarations.tree.path(use_node)?.clone(),
-                    place: Box::new(CheckedRangeElementPlace {
-                        root: range.root,
-                        offset: offset.expression,
-                        captured,
-                        path: range_path,
-                        ty: selected_type,
-                        obligation,
-                        target_domain: CheckedTargetDomainObligation::ElementAddress,
-                    }),
-                }
-            }
+            CheckedIndexedPlace::Range(range) => CheckedExpression::RangeIndex {
+                carrier: self.types.declarations.tree.path(use_node)?.clone(),
+                place: Box::new(CheckedRangeElementPlace {
+                    root: range.root,
+                    offset: offset.expression,
+                    captured,
+                    path: range_path,
+                    ty: selected_type,
+                    obligation,
+                    target_domain: CheckedTargetDomainObligation::ElementAddress,
+                }),
+            },
             CheckedIndexedPlace::Container(_) => {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
