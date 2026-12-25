@@ -323,11 +323,17 @@ impl Program {
         }
         let mut items = String::new();
         for (name, written, bound, elements) in CALLEES {
-            let _ = if elements {
-                write!(items, "fn {name}(c: &Array<u64, 4>) -> r: u64 reads(c) contract {{\n  ensures forall each(q in 0_u64..4_u64): c^[q] {written} {bound}_u64;\n}} {{\n  let first = c^[0_u64];\n  loop {{\n    continue;\n  }}\n}}\n\n")
+            // [FN-9] a postcondition is about the result, so the argument is
+            // bounded through it.
+            let (head, argument, body) = if elements {
+                ("c: &Array<u64, 4>) -> r: u64 reads(c)", "forall each(q in 0_u64..4_u64): c^[q]", "  let first = c^[0_u64];\n")
             } else {
-                write!(items, "fn {name}(v: u64) -> r: u64 pure contract {{\n  ensures v {written} {bound}_u64;\n}} {{\n  loop {{\n    continue;\n  }}\n}}\n\n")
+                ("v: u64) -> r: u64 pure", "v", "")
             };
+            let _ = write!(
+                items,
+                "fn {name}({head} contract {{\n  ensures {argument} {written} r;\n  ensures r {written} {bound}_u64;\n}} {{\n{body}  loop {{\n    continue;\n  }}\n}}\n\n"
+            );
         }
         items.push_str("fn probe(c: &Array<u64, 4>, x: u64, n0: u64, n1: u64, n2: u64, a0: u64, a1: u64) -> result: unit reads(c) contract {\n  requires x < 4_u64;\n} {\n  invariant pa0: a0 <= 9_u64;\n  invariant pa1: a1 <= 9_u64;\n  let v0 = 0_u64;\n  let v1 = 0_u64;\n");
         written(&body, 1, &mut 0, &mut items);
