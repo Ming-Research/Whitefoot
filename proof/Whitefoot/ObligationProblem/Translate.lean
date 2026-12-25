@@ -1420,16 +1420,31 @@ def lastVariant : Lit → Nat
   | .bor a _ => lastVariant a + 1
   | _ => 0
 
+/-- The constants of the bounds among some literals. -/
+def boundConsts (ls : List Lit) : List Int :=
+  ls.filterMap fun l => match l with
+    | .le e => some e.const
+    | _ => none
+
+/-- The least value some literals give an atom. -/
+def leastOf (ls : List Lit) (a : Der.Atom) : Option Int :=
+  (boundConsts ls).find? fun k => decide (Lit.le (Affine.ofConst k - Affine.var a) ∈ ls)
+
+/-- The greatest value some literals give an atom. -/
+def greatestOf (ls : List Lit) (a : Der.Atom) : Option Int :=
+  ((boundConsts ls).map (- ·)).find? fun k => decide (Lit.le (Affine.var a - Affine.ofConst k) ∈ ls)
+
+/-- The last variant where some literals say that an atom is a variant's
+number. -/
+def variantsOf (ls : List Lit) (a : Der.Atom) : Option Nat :=
+  (ls.map lastVariant).find? fun n => decide (anyVariant a n ∈ ls)
+
 /-- The range a list of literals gives an atom: its two bounds, or the numbers
 of its variants. -/
 def rangeOf (ls : List Lit) (a : Der.Atom) : Option (Int × Int) :=
-  let ends := ls.filterMap fun l => match l with
-    | .le e => some e.const
-    | _ => none
-  match ends.find? (fun k => decide (Lit.le (Affine.ofConst k - Affine.var a) ∈ ls)),
-      ends.find? (fun k => decide (Lit.le (Affine.var a - Affine.ofConst (-k)) ∈ ls)) with
-  | some lo, some k => some (lo, -k)
-  | _, _ => ((ls.map lastVariant).find? fun n => decide (anyVariant a n ∈ ls)).map fun n => (0, (n : Int))
+  match leastOf ls a, greatestOf ls a with
+  | some lo, some hi => some (lo, hi)
+  | _, _ => (variantsOf ls a).map fun n => (0, Int.ofNat n)
 
 /-- What a type fact with no condition states. -/
 def Env.typeSaid (E : Env σ) (f : Fact) : List Lit :=

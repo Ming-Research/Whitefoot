@@ -221,26 +221,45 @@ theorem anyVariant_range {J : Interp} {a : Der.Atom} : ∀ n : Nat, (anyVariant 
         Der.Affine.eval_var, Der.Affine.eval_ofConst] at h
       omega
 
+theorem leastOf_mem {ls : List Lit} {a : Der.Atom} {k : Int} (h : leastOf ls a = some k) :
+    Lit.le (Affine.ofConst k - Affine.var a) ∈ ls :=
+  of_decide_eq_true (List.find?_some (p := fun k => decide (Lit.le (Affine.ofConst k - Affine.var a) ∈ ls)) h)
+
+theorem greatestOf_mem {ls : List Lit} {a : Der.Atom} {k : Int} (h : greatestOf ls a = some k) :
+    Lit.le (Affine.var a - Affine.ofConst k) ∈ ls :=
+  of_decide_eq_true (List.find?_some (p := fun k => decide (Lit.le (Affine.var a - Affine.ofConst k) ∈ ls)) h)
+
+theorem variantsOf_mem {ls : List Lit} {a : Der.Atom} {n : Nat} (h : variantsOf ls a = some n) :
+    anyVariant a n ∈ ls :=
+  of_decide_eq_true (List.find?_some (p := fun n => decide (anyVariant a n ∈ ls)) h)
+
 /-- An atom lies in the range that literals which hold give it. -/
 theorem rangeOf_holds {J : Interp} {ls : List Lit} (hls : ∀ l ∈ ls, l.holds J) {a : Der.Atom} {r : Int × Int}
     (h : rangeOf ls a = some r) : r.1 ≤ J.val a ∧ J.val a ≤ r.2 := by
+  have tag : (variantsOf ls a).map (fun n => ((0 : Int), Int.ofNat n)) = some r →
+      r.1 ≤ J.val a ∧ J.val a ≤ r.2 := by
+    intro h
+    cases hv : variantsOf ls a with
+    | none => rw [hv] at h; cases h
+    | some n =>
+      rw [hv] at h
+      cases h
+      exact anyVariant_range n (hls _ (variantsOf_mem hv))
   unfold rangeOf at h
-  dsimp only at h
-  split at h
-  · next lo k h1 h2 =>
-    cases h
-    have h3 : decide (Lit.le (Affine.ofConst lo - Affine.var a) ∈ ls) = true := List.find?_some h1
-    have h4 : decide (Lit.le (Affine.var a - Affine.ofConst (-k)) ∈ ls) = true := List.find?_some h2
-    have h5 := hls _ (of_decide_eq_true h3)
-    have h6 := hls _ (of_decide_eq_true h4)
-    simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
-      Der.Affine.eval_ofConst] at h5 h6
-    show lo ≤ J.val a ∧ J.val a ≤ -k
-    omega
-  · obtain ⟨n, h1, h2⟩ := Option.map_eq_some_iff.1 h
-    cases h2
-    have h3 : decide (anyVariant a n ∈ ls) = true := List.find?_some h1
-    exact anyVariant_range n (hls _ (of_decide_eq_true h3))
+  cases h1 : leastOf ls a with
+  | none => rw [h1] at h; exact tag h
+  | some lo =>
+    cases h2 : greatestOf ls a with
+    | none => rw [h1, h2] at h; exact tag h
+    | some hi =>
+      rw [h1, h2] at h
+      cases h
+      have h5 := hls _ (leastOf_mem h1)
+      have h6 := hls _ (greatestOf_mem h2)
+      simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
+        Der.Affine.eval_ofConst] at h5 h6
+      show lo ≤ J.val a ∧ J.val a ≤ hi
+      omega
 
 /-- Each atom of the problem lies in its range. -/
 theorem Base.range_holds (B : Base E v entry now hist) {J : Interp}
