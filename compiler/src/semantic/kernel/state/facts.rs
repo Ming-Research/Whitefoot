@@ -338,7 +338,7 @@ struct Computed {
     inputs: Vec<FactChain>,
     read_for: Vec<ValueId>,
     read: Vec<Carried>,
-    bounds: Vec<Fact>,
+    bounds: Vec<Arc<Fact>>,
 }
 
 /// The facts at a block's points that continue one chain: its entry's, or a
@@ -574,7 +574,7 @@ impl State<'_> {
         let target = super::graph::Graph::edge_target(self.form, edge.from.index(), edge.slot)
             .ok_or_else(|| StateFailure(format!("block {} has no edge {}", edge.from.0, edge.slot)))?;
         self.revision += 1;
-        self.edge_added.entry(edge).or_default().push(fact);
+        self.edge_added.entry(edge).or_default().push(Arc::new(fact));
         if let Some(position) = self.graph.rank(target) {
             self.cache.entries.truncate(position);
             self.unbridge(position, None);
@@ -601,7 +601,7 @@ impl State<'_> {
         if let Some((scrutinee, selected)) = selects {
             facts.extend(self.selection(scrutinee, selected)?);
         }
-        facts.extend(self.edge_added.get(&edge).into_iter().flatten().cloned());
+        facts.extend(self.edge_added.get(&edge).into_iter().flatten().map(|fact| fact.as_ref().clone()));
         Ok(facts)
     }
 
@@ -659,7 +659,7 @@ impl State<'_> {
                     from: block_id(edge.from)?,
                     slot: edge.slot,
                 };
-                more.extend(self.edge_added.get(&id).into_iter().flatten().cloned().map(Arc::new));
+                more.extend(self.edge_added.get(&id).into_iter().flatten().cloned());
                 arms.push(facts.with(more));
             }
             let here = match arms.len() {
@@ -671,7 +671,7 @@ impl State<'_> {
                     } else {
                         self.leave_out(block, &arms)?;
                         let here = join(block, &arms, self.left_out(block_id(block)?), &self.conditions)?;
-                        here.with(self.bounds_of(block, arms)?.into_iter().map(Arc::new))
+                        here.with(self.bounds_of(block, arms)?)
                     }
                 }
             };
@@ -714,7 +714,7 @@ impl State<'_> {
     /// The bounds the join at `block` records [STATE-4], computed again only
     /// where its inputs' facts or the carried forms it read changed; the
     /// forms it carries replace those it carried before.
-    fn bounds_of(&mut self, block: usize, arms: Vec<FactChain>) -> Result<Vec<Fact>, StateFailure> {
+    fn bounds_of(&mut self, block: usize, arms: Vec<FactChain>) -> Result<Vec<Arc<Fact>>, StateFailure> {
         let join = block_id(block)?;
         if let Some(computed) = self.cache.bounds.get(&block)
             && computed.inputs == arms
@@ -726,16 +726,17 @@ impl State<'_> {
         let joined = derive::join::bounds(self, join, &arms, &contradictory)?;
         self.cache.work = derive::add(self.cache.work, joined.work);
         self.carry(block, joined.carried);
+        let bounds = joined.facts.into_iter().map(Arc::new).collect::<Vec<_>>();
         self.cache.bounds.insert(
             block,
             Computed {
                 inputs: arms,
                 read_for: joined.read_for,
                 read: joined.read,
-                bounds: joined.facts.clone(),
+                bounds: bounds.clone(),
             },
         );
-        Ok(joined.facts)
+        Ok(bounds)
     }
 
     /// Makes `forms` the forms the join at `block` carries.
@@ -863,20 +864,61 @@ impl State<'_> {
     }
 }
 
+/// How many facts of `copy` are not those of `held`, but copies of them.
+#[cfg(test)]
+fn chain_apart(held: Option<&FactChain>, copy: &FactChain) -> usize {
+    copy.len() - held.map_or(0, |held| copy.common(held).len())
+}
+
+/// [`chain_apart`] of facts in a list.
+#[cfg(test)]
+fn list_apart<'l>(held: impl IntoIterator<Item = &'l Arc<Fact>>, copy: impl IntoIterator<Item = &'l Arc<Fact>>) -> usize {
+    let mut held = held.into_iter();
+    copy.into_iter().filter(|fact| !held.next().is_some_and(|held| Arc::ptr_eq(held, fact))).count()
+}
+
+#[cfg(test)]
+impl Within {
+    fn facts_apart(&self, copy: &Self) -> usize {
+        let runs = copy.runs.iter().map(|(run, facts)| chain_apart(self.runs.get(run), facts)).sum::<usize>();
+        let others = copy.apart.iter().map(|(_, facts)| chain_apart(self.apart.as_ref().map(|(_, facts)| facts), facts));
+        chain_apart(Some(&self.base), &copy.base) + runs + others.sum::<usize>()
+    }
+}
+
 #[cfg(test)]
 impl Cache {
-    /// How many facts of the block entries `other`, a copy of this one, holds
-    /// apart from this one.
-    fn facts_apart(&self, other: &Self) -> usize {
-        self.entries.iter().zip(&other.entries).map(|(entry, copy)| copy.len() - copy.common(entry).len()).sum()
+    fn facts_apart(&self, copy: &Self) -> usize {
+        let entries = copy.entries.iter().enumerate().map(|(at, facts)| chain_apart(self.entries.get(at), facts));
+        let bridged = copy.bridged.iter().map(|(number, facts)| chain_apart(self.bridged.get(number), facts));
+        let none = Within::default();
+        let within = copy.within.iter().map(|(at, within)| self.within.get(at).unwrap_or(&none).facts_apart(within));
+        let joins = copy.bounds.iter().map(|(block, computed)| {
+            let held = self.bounds.get(block);
+            let inputs = computed.inputs.iter().enumerate();
+            let inputs = inputs.map(|(arm, facts)| chain_apart(held.and_then(|held| held.inputs.get(arm)), facts));
+            inputs.sum::<usize>() + list_apart(held.into_iter().flat_map(|held| &held.bounds), &computed.bounds)
+        });
+        entries.chain(bridged).chain(within).chain(joins).sum()
     }
 }
 
 #[cfg(test)]
 impl State<'_> {
-    /// Counts the facts `copy`, a copy of this state, holds a copy of.
+    /// Counts the facts `copy`, a copy of this state, holds a copy of,
+    /// wherever a state holds facts.
     pub(crate) fn count_copied_facts(&self, copy: &Self) {
-        counted::add([0, 0, self.cache.facts_apart(&copy.cache)]);
+        fn added(block: &[(usize, Arc<Fact>)]) -> impl Iterator<Item = &Arc<Fact>> {
+            block.iter().map(|(_, fact)| fact)
+        }
+        let blocks = self.added.iter().zip(&copy.added).map(|(held, facts)| list_apart(added(held), added(facts)));
+        let edges = copy
+            .edge_added
+            .iter()
+            .map(|(edge, facts)| list_apart(self.edge_added.get(edge).into_iter().flatten(), facts));
+        let lists = blocks.chain(edges).sum::<usize>();
+        let judged = chain_apart(Some(&self.judged.facts), &copy.judged.facts);
+        counted::add([0, 0, self.cache.facts_apart(&copy.cache) + judged + lists]);
     }
 }
 

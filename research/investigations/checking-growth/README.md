@@ -50,8 +50,9 @@ lists for each statement it judges alone, which took about half its samples.
 
 The facts at a point are now a chain: the chain it continues, and those added
 since. The arms of a join continue the chain of their fork, so the join shares
-what they have in common and goes through what each added. A copy of a state
-copies no fact.
+what they have in common and goes through what each added. The facts added in
+blocks and on edges and the bounds joins record are shared one by one, so a
+copy of a state copies no fact.
 
 Hashing in place of comparing, on whole lists, was tried first (D): sources
 10.3 to 2.4 s, permission 19.6 to 6.7 s, with equal answers. The chain takes

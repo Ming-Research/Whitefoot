@@ -4,6 +4,7 @@
 //! The arms left out and the bounds recorded are the state's.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::super::conditions::ConditionId;
 use super::super::fact_chain::FactChain;
@@ -34,6 +35,10 @@ fn include(list: &mut Vec<Listed>, more: impl IntoIterator<Item = Listed>) {
 
 fn plain(fact: Fact) -> Listed {
     Listed { fact, under: Vec::new() }
+}
+
+fn shared(fact: &Arc<Fact>) -> Listed {
+    plain(fact.as_ref().clone())
 }
 
 impl<'s, 'f> Lists<'s, 'f> {
@@ -91,7 +96,7 @@ impl<'s, 'f> Lists<'s, 'f> {
                     include(&mut list, self.state.selection(scrutinee, selected)?.map(plain));
                 }
                 let added = self.state.edge_added.get(&EdgeId { from, slot: edge.slot });
-                include(&mut list, added.into_iter().flatten().cloned().map(plain));
+                include(&mut list, added.into_iter().flatten().map(shared));
                 arms.push(list);
             }
         }
@@ -102,8 +107,8 @@ impl<'s, 'f> Lists<'s, 'f> {
             _ => {
                 let join = block_id(block)?;
                 let mut list = joined(join, &arms, self.state.left_out(join));
-                let bounds = self.state.cache.bounds.get(&block).map(|computed| computed.bounds.clone());
-                include(&mut list, bounds.into_iter().flatten().map(plain));
+                let computed = self.state.cache.bounds.get(&block);
+                include(&mut list, computed.into_iter().flat_map(|computed| &computed.bounds).map(shared));
                 list
             }
         };

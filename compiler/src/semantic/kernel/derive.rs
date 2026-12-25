@@ -64,7 +64,7 @@ use theory::{Theory, TheoryWork, Unit};
 pub(crate) struct Judged {
     /// The point, and the state's revision its facts were read at.
     at: Option<(Point, usize)>,
-    facts: FactChain,
+    pub(super) facts: FactChain,
     formed: Option<Rc<Forming<()>>>,
     /// Whether the facts are contradictory, once asked.
     contradictory: Option<bool>,

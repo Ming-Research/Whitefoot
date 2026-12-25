@@ -219,7 +219,7 @@ pub(crate) struct State<'f> {
     /// The blocks whose entry facts are formed, where not every block's are.
     formed_within: Option<HashSet<usize>>,
     /// The facts later sources added on each edge.
-    edge_added: HashMap<EdgeId, Vec<Fact>>,
+    edge_added: HashMap<EdgeId, Vec<Arc<Fact>>>,
     /// How often what holds at a point may have changed [`State::revision`].
     revision: usize,
     /// What the derivation formed of the facts at the point last judged.
