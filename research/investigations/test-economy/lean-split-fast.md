@@ -128,12 +128,31 @@ The other runs of that day:
 
 ## Requests
 
-The token may make 5,000 requests an hour, by `gh api rate_limit` in each job. An
-undivided check makes 4, as the single job of today does; a divided one makes 10
-in `proof-start` and 28 in `proof`. The limit of eight lets at most about 40
-checks of 12 minutes or more divide in an hour, so the busiest hour recorded, 95
-checks, makes about 40 × 38 + 55 × 4 = 1,740. The hour from 09:20 UTC of that
-day had used 648 by 10:16, these trials' own requests included.
+The token may make 5,000 requests an hour, by `gh api rate_limit` in each job.
+The counts are the requests the trials logged, in which each listing of one
+command stands twice, so they may be up to twice the real number:
+
+| Check | Requests |
+| --- | ---: |
+| under 600 s of work, and the single job of today | 4 |
+| large, on one machine since its own first job waited (51766063081) | 6 |
+| large, on one machine since too many others are divided (51766064566) | 10 |
+| divided: 10 in `proof-start` and 28 in `proof` | 38 |
+
+So a large check that stays on one machine makes 2 or 6 more than today. On main
+the two listings of the last two rows are longer than in the trials: up to 673
+runs of `fast.yml` were made within 170 minutes from 2026-12-22 to 2026-12-25,
+7 pages instead of 1, and a busy day leaves about 430 marks of divided checks, 5
+pages. That is 10 pages more, 20 requests if each is made twice.
+
+The busiest hour of those days had 128 checks. On the busiest day of the table
+above 633 of 1,295 checks were large enough to divide, which gives 63 of the 128.
+The limit of eight lets at most about 40 checks of 12 minutes or more divide in
+an hour, so 23 large ones stay on one machine: 40 x 58 + 23 x 30 + 65 x 4 =
+3,270 requests. The hour from 09:20 UTC of 2026-12-25 had used 648 by 10:16,
+these trials' own included. Together that is about 3,920. The job that deletes
+superseded builds came later and is not counted. If a listing of `proof-room.sh`
+is refused, one machine builds it all.
 
 ## Second group, chosen before it ran
 
@@ -273,3 +292,22 @@ the modules outside the shared library to the last job (`lean-split-build.md`,
 "A module outside the shared library"). None of the fifteen commits holds
 `RunChecks/`, the modules that change is about, so it divides them as the
 trials did.
+
+## The jobs as they would merge, run once
+
+After the trials the rule for the modules left to the last job, the roots in a
+failed build's key, the count of modules the parts finished and the job that
+deletes superseded builds came in. Run 51823119856 ran the jobs of `fast.yml` at
+779d74360 once, copied as they are but for the trigger, the check asked for and
+the list of jobs `results` waits for. The commit added one definition to
+`Whitefoot.References`, which 1,088 of 1,513 modules import or are. It times nothing.
+
+- `proof-start` found 5,505 s of work from main's build and gave six machines
+  516 s each. All six passed.
+- `proof` found that the parts had finished 1,081 modules, built the 7 left to
+  it, among them those outside the shared library, and passed all six stages.
+- The joined build was saved, and the job that deletes superseded builds started
+  and was given that key and the commit. It had nothing to delete.
+
+The start was a passed build, so the roots in a failed build's key are covered
+only by the cases of `test-proof-check.sh`.
