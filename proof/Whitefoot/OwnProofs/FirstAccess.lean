@@ -1059,9 +1059,9 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         simp only [Bool.and_eq_true] at held
         have inside : acc.place ∈ sel.places := List.contains_iff_mem.mp held.1
         rcases root with ⟨x, hx⟩ | ⟨x, hx, rd⟩
-        · have there := place_there law rfl (K := fun r => r = .binding d.f.act x) rfl parts (fun z start plain => ?_)
-            fresh inside held.2
-          · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
+        · have there := place_there law rfl (K := fun r => r = .binding d.f.act x) (gone := []) (by simp) rfl parts
+            (fun z start plain => ?_) fresh inside held.2
+          · exact goes_on starts plain there.2.1 (fun _ => there.2.2.1) (fun w => absurd w nw')
               (.inl ⟨d.f.act, x, there.1⟩)
           · have start := start_root through start
             rw [hx] at start
@@ -1077,9 +1077,9 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             have own : ownRoot d.context p = some x := by
               simp [ownRoot, hx, context, ctxAt, Body.isOwn, decl, plain]
             exact ⟨binding_there ready.active _, live_fit live (owner plain x own) decl⟩
-        · have there := place_there law rfl (K := fun r => r = .constant x) rfl parts (fun z start _ => ?_)
-            fresh inside held.2
-          · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
+        · have there := place_there law rfl (K := fun r => r = .constant x) (gone := []) (by simp) rfl parts
+            (fun z start _ => ?_) fresh inside held.2
+          · exact goes_on starts plain there.2.1 (fun _ => there.2.2.1) (fun w => absurd w nw')
               (.inr ⟨x, there.1, kind.trans rd⟩)
           · have start := start_root through start
             rw [hx] at start

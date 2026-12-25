@@ -395,14 +395,16 @@ theorem fold_none : ∀ ss : List (StepR Ty),
   | [] => rfl
   | _ :: ss => fold_none ss
 
-/-- The steps of a written place keep what holds of each selected place of
-`F`. -/
-theorem walk (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.below p) → F q) {R : Prop}
-    {K : List Place} (again : R → Restart tc s rt F K) :
+/-- What one freshly written step hands from a place to each place it selects
+there, the steps of a written place hand from the places they start from to
+those they select. -/
+theorem steps {G : Place → Prop}
+    (one : ∀ {q : Place} {a : StepR Ty} {z : Sel}, RowEdit.parentFits tc s rt (.one q) a = true →
+      (Sel.one q).stepBound tc val s a = true → (Sel.one q).stepShaped tc val s a = true →
+      selStep tc val s (.one q) a = some z → (∀ t w, a ≠ .part t w) → G q → ∀ d ∈ z.places, G d) :
     ∀ (ss : List (StepR Ty)) (x : Sel) {z : Sel},
       ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z →
-      (∀ t w, StepR.part t w ∉ ss) → (∀ d ∈ x.places, F d → R ∧ Good tc s rt K d) →
-      ∀ d ∈ z.places, F d → R ∧ Good tc s rt K d
+      (∀ t w, StepR.part t w ∉ ss) → (∀ d ∈ x.places, G d) → ∀ d ∈ z.places, G d
   | [], x, z, h, _, start => by
     obtain rfl := Option.some.inj h
     exact start
@@ -414,7 +416,7 @@ theorem walk (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.bel
       cases h
     | some y =>
       rw [hy] at h
-      refine walk law up again ss y h (fun t w m => part t w (List.mem_cons_of_mem _ m)) ?_
+      refine steps one ss y h (fun t w m => part t w (List.mem_cons_of_mem _ m)) ?_
       have no : ∀ t w, a ≠ .part t w := by
         rintro t w rfl
         exact part t w List.mem_cons_self
@@ -425,11 +427,10 @@ theorem walk (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.bel
         · rename_i check
           obtain ⟨bound, shape⟩ := Bool.and_eq_true_iff.mp check
           cases x with
-          | one q =>
-            exact next law up again (start q (List.mem_singleton_self q)) parent bound shape hy no
+          | one q => exact one parent bound shape hy no (start q (List.mem_singleton_self q))
           | elems b es =>
-            intro d member hr
-            refine start d ?_ hr
+            intro d member
+            refine start d ?_
             cases a <;> simp only [RowEdit.parentFits, selStep] at parent hy <;> try contradiction
             case index t j =>
               obtain ⟨w, get, eq⟩ := Option.map_eq_some_iff.mp hy
@@ -442,6 +443,16 @@ theorem walk (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.bel
               exact List.mem_of_getElem? get
         · contradiction
       · contradiction
+
+/-- The steps of a written place keep what holds of each selected place of
+`F`. -/
+theorem walk (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.below p) → F q) {R : Prop}
+    {K : List Place} (again : R → Restart tc s rt F K) (ss : List (StepR Ty)) (x : Sel) {z : Sel}
+    (h : ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z)
+    (part : ∀ t w, StepR.part t w ∉ ss) (start : ∀ d ∈ x.places, F d → R ∧ Good tc s rt K d) :
+    ∀ d ∈ z.places, F d → R ∧ Good tc s rt K d :=
+  steps (G := fun d => F d → R ∧ Good tc s rt K d)
+    (fun parent bound shape sel no start => next law up again start parent bound shape sel no) ss x h part start
 
 /-- A place that freshly written steps select has an address type where the
 places above it that they start from do. No step of them names a measure,

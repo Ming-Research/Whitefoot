@@ -228,7 +228,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have begun := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
     (show Ev.atomicBegin x p guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)).1
   have judged : ∀ q ∈ guard,
-      Ground (ctxAt R.tc (R.pr fn) b j) m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) [] q ∧
+      (∀ W, Ground (ctxAt R.tc (R.pr fn) b j) m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) [] W q) ∧
       namesPart q = false ∧ stepsTyped R.tc b q = true ∧
       ((∃ y, q.root = .binding y) ∨ ∃ y, q.root = .constant y) ∧
       ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
@@ -253,7 +253,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
           rw [key_below through]
           rfl
         exact (FirstEvent.access (Option.or_eq_none_iff.mpr ⟨key, none_⟩)).1 y through
-    refine ⟨{
+    refine ⟨fun W => {
       own := fun y t _ ty => by
         show b.isOwn y = true
         simp [Body.isOwn, typed y t ty]
@@ -267,12 +267,12 @@ theorem guardReadsDefined : GuardReadsDefined := by
         have full : m.store.holds (Place.binding f.act y) = true := by
           simp [Store.holds, Store.get?, Place.binding, root]
         exact ⟨binding_exists roots full, full⟩
-      selected := fun y through z hz d hd => by
+      selected := fun y through z hz d hd _ => by
         obtain ⟨v, sel, root, selects, good⟩ := holds y (ready.1 y through)
         have hz : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := hz
         rw [root, Option.bind_some, selects] at hz
         obtain rfl := Option.some.inj hz
-        exact (good d hd).2.1
+        exact .inl (good d hd).2.1
       syms := fun e he i hi y hy => by
         have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
           ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
@@ -308,10 +308,10 @@ theorem guardReadsDefined : GuardReadsDefined := by
   obtain ⟨ground, parts, steps, rooted, valid⟩ := judged g inside
   have found : There (ctxAt R.tc (R.pr fn) b j) m.store f.act (boundSoFar f.act []) g q := by
     rcases List.mem_append.mp member with resolving | itself
-    · exact resolved_there (acc := { kind := .read, place := q }) law ground roots parts steps rooted
+    · exact resolved_there (acc := { kind := .read, place := q }) law (ground q) roots parts steps rooted
         (by simp) resolving matched held
     · rw [List.mem_singleton.mp itself] at held
-      exact (place_itself (acc := { kind := .read, place := q }) law ground (by simp) parts rooted held).1
+      exact (place_itself (acc := { kind := .read, place := q }) law (ground q) (by simp) parts rooted held).1
   obtain ⟨origin, exist, full⟩ := found
   have admits : ({ kind := .read, place := q } : Access).admitted [o] = true := by
     unfold Access.admitted
