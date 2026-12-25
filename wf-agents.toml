@@ -129,7 +129,8 @@ workflows = [
 # section (item 1988), an early run goes only to a next-lot work whose precheck
 # is not running.
 precheck = ["proof.yml"]
-# Most precheck runs in flight at once; a run on main's ref may save a Lean
+# Most works checked before their turn at once; a run that replaces one whose
+# base has moved is not held to this count. A run on main's ref may save a Lean
 # build (proof.yml).
 precheck_most = 8
 # The fast workflow runs this check beside the workflows above, on the same

@@ -135,7 +135,7 @@ The wf-agents engine can take a single ready work or a larger lot up to the decl
 
 ### decision waiting-works-are-prechecked-by-proof-yml
 Whitefoot's declaration runs proof.yml on each waiting work before its turn, at most eight at once; a pass never stands in for the merge check.
-- rejected: an agent proposed starting with two prechecks and raising the count to eight after three batches; the architect rejected it for the owner, because the budget and the 30 GB cache cap were confirmed, and the full count returns failing works sooner.
+- rejected: an agent proposed starting with two prechecks and raising the count to eight after three batches; the architect rejected it for the owner, because the 30 GB cache cap and budget were read back and saves still went in above 10 GB, so no wait was needed and failing works return sooner.
 
 ### decision research-stays-out-of-daily-ci
 The correctness gate and the paired performance checks depend on no research program, script, fixture or dataset; what they need is moved into formal tests, and research runs only when asked.
