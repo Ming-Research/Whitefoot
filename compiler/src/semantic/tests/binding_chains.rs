@@ -180,13 +180,24 @@ fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
     assert!(short > 0 && 2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
 }
 
-/// [FN-3, SHARE-2] a refusal that names such a type grows with the chain too.
+/// [FN-3, TYPE-5] a refusal of a value of one chain's type where the other's
+/// is asked names both types, and grows with the chains and not their paths.
 #[test]
-fn a_refusal_over_a_chain_grows_with_its_length_and_not_its_paths() {
+fn a_refusal_that_names_types_over_chains_grows_with_their_length() {
     let [short, long] = [8, 16].map(|depth| {
-        with_semantics(holding("B", depth).as_bytes(), |outcome| match outcome {
-            SemanticOutcome::SourceIssue { .. } => format!("{outcome:?}").len(),
-            other => panic!("one object may be written twice: {other:?}"),
+        let source = format!(
+            "{HEAD}struct Kept<interface Work<T>> {{\n  value: T;\n}}\n\n{}{}fn opened(one: Kept<B{depth}>) -> result: u8 pure {{\n  return one.value;\n}}\n\nfn handed(one: Kept<C{depth}>) -> result: u8 pure {{\n  return opened(one: one);\n}}\n\n{}",
+            chain("B", "same", depth),
+            chain("C", "seven", depth),
+            main(&["same".to_owned()])
+        );
+        with_semantics(source.as_bytes(), |outcome| match outcome {
+            SemanticOutcome::SourceIssue { .. } => {
+                let text = format!("{outcome:?}");
+                assert!(text.matches("Kept<").count() >= 2 && text.contains("fn mix"), "{text:.2000}");
+                text.len()
+            }
+            other => panic!("the types are two: {other:?}"),
         })
     });
     assert!(2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
