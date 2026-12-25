@@ -523,7 +523,6 @@ Part L4 records a field move's remaining owner last with its original type, and 
 
 ### decision l4-release-premises-belong-to-the-release-statement
 Outside `RealizesProgram`, release, count and ownership stop statements take L2's row and walk facts; those using `programReleasesOwners` also take that copied values left at a return own nothing.
-- rejected: an agent proposed checking in `RealizesProgram` that a copied value a return leaves behind owns nothing; the architect rejected it for the owner, because only the release statements use the fact and other proofs would take a premise for nothing.
 - rejected: an agent proposed putting them in the realization relation every block shares, with the graph facts as rejections of the checker; the owner rejected it, because the blocks proving in parallel would have to change, and changing the checker changes the specification.
 - rejected: an agent proposed dropping the clauses that every handle has ended at the end and no owner is left at a return, keeping "at most once"; the owner rejected it, because the statement would no longer promise that nothing leaks.
 - rejected: an agent proposed putting the fixes for a walk missing a handle, a tail call without its transfer and a scope exit listing a temporary in the shared program form; the owner rejected it, because only this statement uses them and the blocks in progress would take a premise for nothing.
@@ -615,7 +614,6 @@ L4's event typing types what an initialization, assignment or share writes; real
 
 ### decision l4-checks-primitive-destinations-before-overwrite
 Where a primitive type, or copy at an update's target, lets a result overwrite a value, L4 checks at the row's end that the value there fits its type and that a copied target's owns nothing.
-- rejected: an agent proposed tightening the check that a value fits its type, so that a copied value owning nothing follows from a law on the type table; the architect rejected it for the owner, because about 25 proof files read that check and could all change.
 - rejected: an agent proposed checking the shape of every intermediate write in the row; the architect rejected it for the owner, because every write would need type information and the machine records and their proofs would change more widely.
 
 ### decision l4-program-form-limits-referent-steps-at-bindings
@@ -761,10 +759,6 @@ Each arrival of the Lean model's symbolic code lists its edge's values: a call's
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
 - replaced: giving a rebound run's endpoints and parent opaque identities was on main; the architect changed it for the owner, because a prefix would still need the saved reference, two representations would need two proofs, and no fact names an endpoint.
-
-### decision lean-state-runs-may-be-taken-of-one-place
-Part L8 forms a run from the value of a reference, to another run or to one place with a range, so a part of an array element has the same form as a part of a run.
-- rejected: an agent proposed a separate captured form for a run inside a selected element; the architect rejected it for the owner, because every definition and proof reading captures would gain a case, and a run below a reference that a loop binds again would stay without a form.
 
 ### decision lean-state-writes-of-a-variant-keep-the-others
 In the Lean state model, a loop's write through one variant of an enum leaves what is read through another variant unchanged.

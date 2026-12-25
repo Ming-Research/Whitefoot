@@ -2550,7 +2550,10 @@ row and in an exit walk respectively.
   struct that has copy and moves nothing [OWN-16], so its binding stays live,
   and the type cells are given, so the value alone does not say that it owns
   nothing. `TypeProof/CopiedValues.lean` proves it of the draft's cells
-  (`copiedValuesOwnNothing`).
+  (`copiedValuesOwnNothing`). It is a premise of the release statements and
+  not of `RealizesProgram`, since only they use it. Tightening `fitsTy`, so
+  that the fact follows from a law on the type cells, would need no premise;
+  it was not tried, because about 25 proof files read `fitsTy`.
 
 `RunPremises` also takes that the store holds each named constant a body
 declares, with a value of its declared type's shape (`constantsHeld`): a path
