@@ -1905,8 +1905,7 @@ impl<'unit> Checker<'_, 'unit> {
                 // this one [OWN-7].
                 #[allow(unused_mut)]
                 let mut bound = CapturedValue::unknown();
-                #[cfg(test)]
-                if crate::semantic::kernel::derive::join::trial::ALL_SAME.load(std::sync::atomic::Ordering::Relaxed) {
+                if crate::semantic::kernel::derive::join::trial::on(&crate::semantic::kernel::derive::join::trial::ALL_SAME, "ALL") {
                     bound = CapturedValue::new(
                         crate::semantic::places::CaptureId::source(u32::MAX - 7),
                         crate::semantic::places::CapturedTerm::Opaque,

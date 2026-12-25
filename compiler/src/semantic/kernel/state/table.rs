@@ -1823,10 +1823,9 @@ impl State<'_> {
 
     /// Trial (#1974): the content of the bytes the key `value` names, as they
     /// stand where the key was evaluated.
-    #[cfg(test)]
     pub(super) fn trial_key(&mut self, value: IrValueId) -> Result<Option<ValueId>, StateFailure> {
-        use crate::semantic::kernel::derive::join::trial::KEY_CONTENT;
-        if !KEY_CONTENT.load(std::sync::atomic::Ordering::Relaxed) || !self.is_key(value) {
+        use crate::semantic::kernel::derive::join::trial;
+        if !trial::on(&trial::KEY_CONTENT, "KEYS") || !self.is_key(value) {
             return Ok(None);
         }
         let Some(Def::Instruction { block, index }) = self.graph.defs.get(value.index()).copied().flatten() else {
@@ -1836,14 +1835,12 @@ impl State<'_> {
             return Ok(None);
         };
         let held = self.held(naming, Point::at(block, index)?, &[])?;
-        println!("KEY {value:?} holds {held:?} {:?}", held.map(|held| self.values.node(held).clone()));
         Ok(held)
     }
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
         match (subscripts, offset) {
             (Subscripts::Classes, Offset::Ir(value)) => {
-                #[cfg(test)]
                 if let Some(content) = self.trial_key(value)? {
                     return Ok(content);
                 }

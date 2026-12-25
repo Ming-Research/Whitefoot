@@ -52,7 +52,6 @@ mod parts;
 
 /// Trial (#1974): whether joins bound the lengths of reference variables, and
 /// the lengths they then took that a join made.
-#[cfg(test)]
 pub(crate) mod trial {
     use std::sync::atomic::{AtomicBool, AtomicUsize};
     pub(crate) static BOUND_LENGTHS: AtomicBool = AtomicBool::new(false);
@@ -63,6 +62,10 @@ pub(crate) mod trial {
     pub(crate) static RULE_NAMES: AtomicBool = AtomicBool::new(false);
     /// Two `all` runs of one base are one step.
     pub(crate) static ALL_SAME: AtomicBool = AtomicBool::new(false);
+    static ASKED: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| std::env::var("WF1974").unwrap_or_default());
+    pub(crate) fn on(flag: &AtomicBool, name: &str) -> bool {
+        flag.load(std::sync::atomic::Ordering::Relaxed) || ASKED.contains(name)
+    }
 }
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -753,8 +756,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             }
         }
     }
-    #[cfg(test)]
-    if trial::BOUND_LENGTHS.load(std::sync::atomic::Ordering::Relaxed) {
+    if trial::on(&trial::BOUND_LENGTHS, "LENGTHS") {
         for root in state.holder_roots() {
             let x0 = match fork_end {
                 Some(end) => state.held_length(root, end)?,

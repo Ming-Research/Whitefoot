@@ -1305,8 +1305,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// bypassed, bypassed that earlier join; taking another input, it did
     /// not.
     pub(crate) fn bypasses(&mut self) -> Result<(), StateFailure> {
-        #[cfg(test)]
-        if super::join::trial::RULE_NAMES.load(std::sync::atomic::Ordering::Relaxed) {
+        if super::join::trial::on(&super::join::trial::RULE_NAMES, "RULES") {
             let mut added = Vec::new();
             for rule in &self.problem.rules {
                 for selector in rule.condition.iter().flat_map(Literal::atoms) {

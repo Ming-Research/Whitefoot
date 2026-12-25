@@ -749,7 +749,6 @@ impl State<'_> {
         steps
             .iter()
             .map(|step| -> Result<Raw, StateFailure> {
-                #[cfg(test)]
                 if let Raw::Index(Offset::Ir(value)) = *step
                     && let Some(content) = self.trial_key(value)?
                 {

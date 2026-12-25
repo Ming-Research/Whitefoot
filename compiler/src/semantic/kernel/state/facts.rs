@@ -760,7 +760,6 @@ impl State<'_> {
     }
 
     /// Trial (#1974): the roots of reference variables.
-    #[cfg(test)]
     pub(crate) fn holder_roots(&self) -> Vec<IrRootId> {
         self.form
             .analysis
