@@ -48,7 +48,7 @@ jobs:
         run: |
           grep -m1 'model name' /proc/cpuinfo
           for round in warm-up 1 2 3; do
-            for m in Fixtures/DrainedSteps Fixtures/DrainedStepsForms Fixtures/DrainedStepsMore Fixtures/OwnershipTargets Fixtures/OwnershipTargetsForms Fixtures/KeyReadsTesting Fixtures/OwnershipPayloadWrites Fixtures/OwnershipAtomic Fixtures/OwnershipStrands; do
+            for m in Whitefoot/TypeProof/InputQuestionInventory Fixtures/DrainedSteps Fixtures/DrainedStepsForms Fixtures/DrainedStepsMore Fixtures/OwnershipTargets Fixtures/OwnershipTargetsForms Fixtures/KeyReadsTesting Fixtures/OwnershipPayloadWrites Fixtures/OwnershipAtomic Fixtures/OwnershipStrands; do
               for side in ../base .; do
                 [ -f "$side/proof/$m.lean" ] || continue
                 (cd "$side/proof" && /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean "$m.lean" > "$RUNNER_TEMP/p.log" 2>&1) || { echo "exit $?"; grep -A8 error "$RUNNER_TEMP/p.log" | head -n 20; }
