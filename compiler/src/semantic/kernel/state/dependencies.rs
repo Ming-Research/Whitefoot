@@ -9,6 +9,7 @@ use super::accesses::{Access, AccessKind, Accessed};
 use super::sides::Through;
 use super::table::Subscripts;
 use super::targets::{From, Naming, Offset, Origin, Raw};
+use super::types::Named;
 use super::values::ValueId;
 use super::{Point, State, StateFailure};
 use crate::ir::{IrPlaceId, IrRootId, IrRootKey, IrValueId};
@@ -150,10 +151,16 @@ impl State<'_> {
             // a key set there is not known; an integer or a key's bytes
             // select by none.
             Offset::Value(value) => {
-                found.unknown |= matches!(self.values.ty(value), None | Some(CheckedType::KeySet));
+                found.unknown |= self.may_be_key_set(value);
                 Ok(())
             }
         }
+    }
+
+    /// Whether a subscript given as a value is a key set or is of no known
+    /// type. The content of a key's bytes is a run, and is neither.
+    pub(super) fn may_be_key_set(&self, subscript: ValueId) -> bool {
+        matches!(self.values.named(subscript), None | Some(Named::Value(CheckedType::KeySet)))
     }
 
     /// Notes the subscript `key` where it is a key set. Every other subscript

@@ -42,7 +42,7 @@ pub(super) enum Offset {
     Ir(IrValueId),
     /// A subscript that is a value already: the one a loop-carried reference
     /// names in one iteration, a [`TargetPart::Offset`] of its header, or one
-    /// given as its class ([`State::settled`]).
+    /// given as the value it captures ([`State::settled`]).
     Value(ValueId),
 }
 
@@ -718,9 +718,10 @@ impl State<'_> {
     }
 
     /// `naming` followed back to the first value that selects among several
-    /// places, or to its one place, every subscript given as its class: two
-    /// namings of one place through one selection are then alike. `None`
-    /// where its place is not known.
+    /// places, or to its one place, every subscript given as the value it
+    /// captures: two namings of one place through one selection are then
+    /// alike, by two keys over one content too. `None` where its place is not
+    /// known.
     pub(super) fn settled(&mut self, naming: &Naming) -> Result<Option<Naming>, StateFailure> {
         let mut from = naming.from;
         let mut below = self.by_classes(&naming.below)?;
@@ -1134,11 +1135,7 @@ impl State<'_> {
             for raw in &naming.below {
                 match raw {
                     Raw::Index(Offset::Ir(key)) => keys.push(*key),
-                    Raw::Index(Offset::Value(key))
-                        if matches!(self.values.named(*key), None | Some(Named::Value(CheckedType::KeySet))) =>
-                    {
-                        return Ok(None);
-                    }
+                    Raw::Index(Offset::Value(key)) if self.may_be_key_set(*key) => return Ok(None),
                     _ => {}
                 }
             }

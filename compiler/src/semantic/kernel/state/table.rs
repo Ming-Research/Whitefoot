@@ -46,7 +46,7 @@ use crate::semantic::places::WindowPart;
 /// How the subscripts of a path become values.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Subscripts {
-    /// Each subscript's value class.
+    /// The value each subscript captures ([`State::subscript_value`]).
     Classes,
     /// One unknown value for every subscript and for the unknown steps of a
     /// loop-carried reference, which so equal no other: a loop header asks only
@@ -1748,7 +1748,7 @@ impl State<'_> {
         }
     }
 
-    /// A path whose subscripts are values: each subscript's class; a row's
+    /// A path whose subscripts are values: the value each captures; a row's
     /// window part against the length the window had in `previous`. `None` where `start` names nothing.
     ///
     /// `start` is what the path's root names. The path is walked down it as
