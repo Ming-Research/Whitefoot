@@ -24,7 +24,7 @@ what each takes and who proves it.
    call, as the entry and the continuation say.
 4. `JoinsAndHeaders` (#1913): the machine's record keeps the edge a join took,
    and a loop's header is reached as its invariants' batches assume.
-5. `OthersAndAtomic` and `ObjectStatesKept` (#1914): other sources leave what
+5. `OthersAndAtomic` and `ObjectStatesKept` (#2021, #2011): other sources leave what
    a state reads as it was, and an unheld object's state satisfies the
    invariants of its type. The first is two parts: of the executions that
    reach no overlap site, and of those that run a site's members (#1915).
@@ -458,7 +458,7 @@ def AcceptedCodeFormed : Prop :=
   ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     CodeFormed (R.setting src) (R.symbolic src) (R.derives src)
 
-/-! ## Piece 5: other sources and atomic statements (#1914) -/
+/-! ## Piece 5: other sources and atomic statements (#2021, #2011) -/
 
 /-- What the steps of other sources and the atomic statements keep.
 
@@ -495,7 +495,7 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
 is taken. Two parts give it (`othersAndAtomic_of_parts`, `Compose.lean`). -/
 def OthersAndAtomic : Prop := EveryDescribed OthersKeep
 
-/-- The first part (#1914): of an execution that has reached no overlap site. -/
+/-- The first part (#2021): of an execution that has reached no overlap site. -/
 def OthersOutsideSites : Prop :=
   EveryDescribed fun R src env m prior => m.members = [] → OthersKeep R src env m prior
 
@@ -611,7 +611,7 @@ def ReferencesSelect : Prop :=
 
 /-- The states of the objects no strand holds satisfy their invariants still:
 each object is made with a value that does, and each atomic statement leaves
-one that does, since acceptance derived both (#1914). It takes from
+one that does, since acceptance derived both (#2011). It takes from
 `RowTakesActs` that the value a row makes an object with, and the state an
 atomic statement leaves, are what the row's acts give. -/
 def ObjectStatesKept : Prop :=

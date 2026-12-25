@@ -3028,7 +3028,7 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `Describes` for a
-program owes two things. The first is `OthersAndAtomic` (#1914, and #1915
+program owes two things. The first is `OthersAndAtomic` (#2021, and #1915
 where a site's members run in order; open), which
 also says it of a strand waiting at a guard, and the second is part of
 `EntriesAndReturns` (#1912, open):
@@ -3041,7 +3041,7 @@ also says it of a strand waiting at a guard, and the second is part of
   of what relations read.
 
 The entry of an atomic statement's block adds the invariants of the object's
-type as facts (`ActTaken`). `ObjectStatesKept` (#1914, open) gives them:
+type as facts (`ActTaken`). `ObjectStatesKept` (#2011, open) gives them:
 `Reader.ObjectStatesHold` says that the state of each object no strand holds
 satisfies them, and the induction of `piecesDescribe` carries it from the
 object's creation and from each edge that leaves a block on it, where
