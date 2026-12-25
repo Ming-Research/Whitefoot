@@ -1,5 +1,7 @@
+import Whitefoot.InvariantReads
 import Fixtures.OwnershipCases
 import Fixtures.StateCounterexamples
+import Whitefoot.DescribeStatements
 
 /-!
 # What a clause reads that is not there (#2001)
@@ -11,7 +13,8 @@ what its statement needs to say so:
 - `AtReturn`: which machine a call ended in, and which root a reference
   parameter is read at. The hypotheses the statement had hold, and the read is
   not available.
-- `AfterWrite`: the history of an arrival after an act that changes the store.
+- `AfterWrite`: the history of an arrival after a write counts as valid each
+  reference the write spares.
 - `InBody`: that acceptance judges what an invariant reads. Each program is
   accepted where its body lists nothing of that, and refused where the body
   lists it (`Node.reads`), if the reference has ended [REF-2] or the binding
@@ -113,6 +116,24 @@ theorem of_another_root :
      posts := posts _ _ _ _ },
    unavailable_of_ended _ _ _ _ (rootOf "other") rfl rfl⟩
 
+/-- No parameter of a call that a row carries out in place holds a reference, so
+no clause of its return reads through one of the caller's. -/
+theorem in_place_no_reference {R : Reader} {src : SourceProgram} {prior earlier : List (Machine SourcePt)}
+    {s : StrandId} {made atEnd : Machine SourcePt} {g : Frame SourcePt} {store : Store} {events : List RowEvent}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {c : Control SourcePt}
+    (ends : CallEnds R src prior s made earlier g store events params atEnd c)
+    (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
+    (noJoin : ∀ dest next, c ≠ .joinOne dest next) :
+    ∀ e ∈ params, e.held.targets.isNone = true := by
+  intro e he
+  cases ends with
+  | body entry passed dests resume => exact absurd rfl (noCall entry passed dests resume)
+  | joined dest next => exact absurd rfl (noJoin dest next)
+  | inPlace _ _ _ _ values =>
+    obtain ⟨w, eq⟩ := values e he
+    rw [eq]
+    rfl
+
 end AtReturn
 
 /-! ## After an act that changes the store -/
@@ -121,18 +142,28 @@ namespace AfterWrite
 
 open Kernel StateCounter
 
-/-- An act that writes the store is taken into the arrival with no reference
-valid too, and there no read through a reference is available. -/
-theorem no_reference_valid {st : Cx} {v : SValuation} {a a' : ArrivalAt cx} {root ver : String} {place : SPath}
-    {w : WriteKind} (h : ActTaken cx st v a a' (.write root place w ver)) :
-    ActTaken cx st v a { a' with history := ([] : List Root) } (.write root place w ver) ∧
-      ∀ (roots : List (RootEntry cx.toRelSetting)) (u : ReadUse) (atEntry : Bool), u.selection = some atEntry →
-        ¬ u.available cx { entry := a'.entry, now := a'.store, history := ([] : List Root), roots } := by
-  refine ⟨h, fun roots u atEntry sel available => ?_⟩
-  unfold ReadUse.available at available
-  rw [sel] at available
-  obtain ⟨_, _, _, _, valid, _⟩ := available
-  exact Bool.false_ne_true valid
+/-- An arrival at which no reference is valid is not the one after a write that
+spares one: each reference that was valid is written over or ended by it. -/
+theorem no_reference_valid_refused {st : Cx} {v : SValuation} {a a' : ArrivalAt cx} {root ver : String}
+    {place : SPath} {w : WriteKind}
+    (h : ActTaken cx st v a { a' with history := ([] : List Root) } (.write root place w ver)) :
+    ∃ p, placeUnder cx st v root place = some p ∧ ∀ r ∈ st.roots, ∀ q held, a.place r.1 = some q →
+      a.store.get? q = some held → held.targets.isNone = false → cx.refValid a.history q.root = true →
+        q = p ∨ held.endedBy (w.event p) = true := by
+  obtain ⟨p, new, _, at_, _, _, _, _, _, _, after⟩ := h
+  refine ⟨p, at_, fun r hr q held hq there refers valid => ?_⟩
+  simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
+    beq_iff_eq] at after
+  rcases after.1 r hr q hq with same | kept
+  · exact .inl same
+  · rcases kept held there with none_ | eq
+    · exact absurd (refers.symm.trans none_) Bool.false_ne_true
+    · rw [valid, Bool.true_and] at eq
+      have eq' : false = !held.endedBy (w.event p) := eq
+      refine .inr ?_
+      cases ended : held.endedBy (w.event p) with
+      | true => rfl
+      | false => rw [ended] at eq'; exact absurd eq' (by decide)
 
 end AfterWrite
 

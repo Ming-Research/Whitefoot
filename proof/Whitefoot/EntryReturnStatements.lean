@@ -90,7 +90,7 @@ arrival `a2` after it: the result is one of the callee's result type, the
 postconditions and the invariants hold in the frame of the return, the acts
 after the call take its result, each write giving its place what the act says
 (`WriteGives`), and the transfers after them reach the caller's arrival in the
-newest machine. The last arrival there has the entry store and the places `a2`
+newest machine, counting references valid as its moment does (`Moment`). The last arrival there has the entry store and the places `a2`
 has, what the state reads of it is untouched, and the versions follow the
 store. -/
 structure GoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
@@ -106,7 +106,7 @@ structure GoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
   goes : ∃ b out last to_,
     ActsTaken (R.setting src) (callContinuation (R.setting src) st info) after a2 b
       (FromCall st info a1 a2 result.held args) out ∧
-    R.Way src start b out (SPt.of f.point) last to_ ∧
+    (∃ t ends, R.Moment src m prior s f t ends ∧ R.WayIn src f.act t ends start b out (SPt.of f.point) last to_) ∧
     last.entry = a2.entry ∧ last.place = a2.place ∧
     (∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ v, to_ v →
       CoversUnder (R.setting src) state last v →
@@ -189,7 +189,8 @@ def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine Sou
 /-! ## Entries (#1992) -/
 
 /-- The first arrival of an activation, as the machine reads it, meets what
-its function's entry asks, and the transfers from there reach its point. The
+its function's entry asks, and the transfers from there reach its point,
+counting references valid as its moment does (`Moment`). The
 program's first activation has it from the trusted base; another from the
 state of its caller, which covers the call or the start and derived the
 requirements there. The arguments are apart where a caller's row writes one of
@@ -200,7 +201,8 @@ def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine Sou
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
     ∃ start sig, SymCode.into (R.symbolic src) start = .entry sig ∧
       EntryArrival (R.setting src) sig (R.reading src m prior s f) ∧
-      ∃ last to_, R.Way src start (R.reading src m prior s f) (fun _ => True) (SPt.of f.point) last to_ ∧
+      ∃ last to_, (∃ t ends, R.Moment src m prior s f t ends ∧
+          R.WayIn src f.act t ends start (R.reading src m prior s f) (fun _ => True) (SPt.of f.point) last to_) ∧
         Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) ∧
         VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_
 
