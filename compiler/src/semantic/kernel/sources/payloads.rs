@@ -1428,7 +1428,7 @@ pub(crate) fn spell_relation(
 /// over values states it.
 pub(crate) fn spell_fact(walk: &Walk<'_>, state: &mut State<'_>, point: Point, fact: &Fact) -> Result<String, StateFailure> {
     Ok(match fact {
-        Fact::Relation(relation) | Fact::Bound { relation } => spell_relation(walk, state, point, relation)?,
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => spell_relation(walk, state, point, relation)?,
         Fact::Selection { value, selected } => {
             let text = spell(walk, state, point, *value)?;
             let ty = state.type_of(*value);

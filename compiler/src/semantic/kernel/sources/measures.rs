@@ -20,11 +20,11 @@ fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], 
 }
 
 /// [STATE-2] a measure is at most the one beside it that bounds it. As where
-/// the derivation gives the bound itself (`Former::measured`), it holds of the
-/// value alone: it reaches no other value and gives a join no state form, so
-/// a chain of reads and joins carries nothing for each earlier read.
+/// the derivation gives the bound itself (`Former::measured`), it connects the
+/// two and gives a join no state form, so a chain of reads and joins carries
+/// nothing for each earlier read.
 fn at_most(measure: ValueId, bound: ValueId) -> Fact {
-    Fact::Bound {
+    Fact::Measured {
         relation: relation(&sum(&[(measure, 1)], 0), Written::LessEqual, &sum(&[(bound, 1)], 0)),
     }
 }

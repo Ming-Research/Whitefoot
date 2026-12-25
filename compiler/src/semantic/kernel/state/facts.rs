@@ -116,9 +116,12 @@ pub(crate) enum Fact {
     Instance(Instance),
     /// A bound a join records [STATE-4]; a payload's is under a `When`. It
     /// gives a later join no state form; a bound the join also carries does,
-    /// as a [`Carried`] form. A measure's bound by the one beside it, given
-    /// where a value that is no read of its own is read [STATE-2], is one too.
+    /// as a [`Carried`] form.
     Bound { relation: Relation<ValueId> },
+    /// A measure's bound by the one beside it, given where a value that is no
+    /// read of its own is read [STATE-2]. It connects the two as a relation
+    /// does, and gives a later join no state form.
+    Measured { relation: Relation<ValueId> },
 }
 
 /// What a named step's lookups find a range clause by [PRF-2].
@@ -169,7 +172,7 @@ impl Fact {
     pub(crate) fn values(&self) -> Vec<ValueId> {
         match self {
             Self::Selection { value, .. } => vec![*value],
-            Self::Relation(relation) | Self::Bound { relation } => {
+            Self::Relation(relation) | Self::Bound { relation } | Self::Measured { relation } => {
                 let mut values = Vec::new();
                 relation_keys(relation, &mut values);
                 values

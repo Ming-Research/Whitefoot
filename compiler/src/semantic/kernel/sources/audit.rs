@@ -278,7 +278,7 @@ fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
         }
     }
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation, .. } => check_relation(state, relation, defects),
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => check_relation(state, relation, defects),
         Fact::Guarded { fact, .. } => check_fact(state, fact, defects),
         Fact::When { guard, fact } => {
             check_fact(state, guard, defects);

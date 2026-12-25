@@ -13,7 +13,8 @@
 //!
 //! The candidate forms:
 //! - A state form is a comparison that a fact at the fork other than a
-//!   join's bound states ([`comparisons`]), under no route, no "when G:" and
+//!   join's bound or a measure's bound by the one beside it states
+//!   ([`comparisons`]), under no route, no "when G:" and
 //!   no condition that depends on a join, or a form a join that dominates the
 //!   fork carries, naming the x0 of a bounded place with the
 //!   coefficient 1 or -1. Each bounded place whose x0 it names gives two,
@@ -430,7 +431,7 @@ fn given(former: &mut Former<'_, '_>, facts: &[Fact]) -> Result<Vec<Given>, Stat
     let mut out = Vec::new();
     for fact in facts {
         let (relation, reaches) = match fact {
-            Fact::Relation(relation) => (relation, true),
+            Fact::Relation(relation) | Fact::Measured { relation } => (relation, true),
             Fact::Bound { relation } => (relation, false),
             _ => continue,
         };
@@ -928,7 +929,7 @@ fn candidates(
     let integers = places.iter().filter(|place| !place.truth && place.holder.is_none()).collect::<Vec<_>>();
     let mut affine = Affine::new(at_fork);
     // State forms: a comparison that a fact at the fork other than a join's
-    // bound states under no condition (`stated`), or a form a join that
+    // or a measure's bound states under no condition (`stated`), or a form a join that
     // dominates the fork carries, naming a bounded place's x0 with the
     // coefficient 1 or -1. Each such place gives the form with its joined
     // value for its x0, once with the joined value of the first place for
@@ -940,7 +941,7 @@ fn candidates(
     ordered.sort_by(|(left, _), (right, _)| left.rank.cmp(&right.rank));
     let facts = fork_facts
         .iter()
-        .filter(|fact| !matches!(fact, Fact::Bound { .. }))
+        .filter(|fact| !matches!(fact, Fact::Bound { .. } | Fact::Measured { .. }))
         .flat_map(stated)
         .map(|(terms, constant)| (terms, constant.neg()));
     let carried = read.iter().map(|carried| (carried.form.clone(), carried.bound.clone()));
@@ -1234,7 +1235,7 @@ fn comparisons(relation: &Relation<ValueId>, holds: bool, out: &mut Vec<(Vec<(Va
 /// sides [STATE-2].
 fn stated(fact: &Fact) -> Vec<(Vec<(ValueId, Num)>, Num)> {
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation } => {
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => {
             let mut out = Vec::new();
             comparisons(relation, true, &mut out);
             out
@@ -1258,7 +1259,7 @@ fn kept(inputs: &[Vec<Fact>], bound: &Fact) -> bool {
     };
     inputs.first().is_some_and(|first| {
         first.iter().any(|held| {
-            matches!(held, Fact::Relation(held) | Fact::Bound { relation: held } if held == relation)
+            matches!(held, Fact::Relation(held) | Fact::Bound { relation: held } | Fact::Measured { relation: held } if held == relation)
                 && inputs.iter().all(|facts| facts.contains(held))
         })
     })
