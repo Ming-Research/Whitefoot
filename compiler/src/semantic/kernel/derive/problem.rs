@@ -176,7 +176,8 @@ pub(crate) struct Forming<S> {
     /// What each subscript of the clause being formed is over the problem's
     /// atoms, by its address in that clause.
     clause_offsets: HashMap<usize, Option<Shared<super::instances::Template>>>,
-    domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
+    /// The number of each row a domain atom names.
+    domain_rows: HashMap<SelectedRow, u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines, by iteration.
     join_names: HashMap<(u8, IrBlockId), Vec<AtomId>>,
@@ -245,7 +246,7 @@ impl<S> Forming<S> {
             clause_reads: self.clause_reads,
             clause_read_places: self.clause_read_places,
             clause_offsets: self.clause_offsets,
-            domains: self.domains,
+            domain_rows: self.domain_rows,
             join_names: self.join_names,
             joins: self.joins,
             conditions: self.conditions,
@@ -288,7 +289,7 @@ impl<'s, 'f> Former<'s, 'f> {
             clause_reads: Vec::new(),
             clause_read_places: HashMap::new(),
             clause_offsets: HashMap::new(),
-            domains: HashMap::new(),
+            domain_rows: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
             conditions: HashMap::new(),
@@ -577,9 +578,9 @@ impl<'s, 'f> Former<'s, 'f> {
         for operand in &atom.operands {
             operands.push(self.lin_of(operand)?);
         }
-        let next = u32::try_from(self.domains.len()).unwrap_or(u32::MAX);
-        let key = *self.domains.entry((atom.row.clone(), operands)).or_insert(next);
-        Ok(Literal::domain(key, atom.positive == positive))
+        let next = u32::try_from(self.domain_rows.len()).unwrap_or(u32::MAX);
+        let row = *self.domain_rows.entry(atom.row.clone()).or_insert(next);
+        Ok(Literal::domain(row, operands, atom.positive == positive))
     }
 
     /// Adds alternatives that hold, as [`hold`] does.

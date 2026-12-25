@@ -31,6 +31,7 @@ cases state it; "same" is the verdict before.
 | `define sum = i * 2_u8; define whole = cvt::<u8, u64>(sum); define at = iand(whole, 7_u64);` with `rows^[at].len`, and a body that computes the same `at` | not run | unsupported at `[at]` | accept; reject REL-6 with another mask | accept [REL-2, STATE-3] |
 | `define whole = cvt::<u64, u64>(i); define at = iand(whole, 7_u64);` with `rows^[at].len`, and a body that computes the same `at` | not run | reject REL-6, the contract's `at` being `iand(i, 7_u64)` | accept; reject REL-6 with a body that masks `i` itself | accept [OP-17, STATE-3] |
 | `define same = cvt::<f64, f64>(v); requires cvt.defined::<f64, u8>(same);`, and a body that converts `same` | not run | reject OP-17, the contract's `same` being `v` | accept; reject OP-17 with a body that converts `v` itself | accept [OP-17, STATE-3] |
+| `define at = i + 1_u64; requires rows^[at].len +defined x;`, and a body that adds `x` to the same element; the same with `at` as `i * 2_u64` or `4_u64 - i` | not run | accept; reject OP-17 for `i * 2_u64` | accept; reject OP-17 where the body reads another element | accept [DER-1, OP-17] |
 | `define at = i * j;` with `source^[at].len` | unsupported | reject REL-5 | same | reject REL-5 |
 | an interface member with `requires 5_u64 <= x; ensures r <= 3_u64; ensures x <= r;` | accept | accept | reject CALL-6 | reject CALL-6 |
 | an interface member with `ensures r < x; ensures x <= r;` | reject CALL-6 | reject CALL-6 | same | reject CALL-6 |

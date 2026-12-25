@@ -1290,13 +1290,18 @@ impl Former<'_> {
         self.applied(node, form, written, operands)
     }
 
-    /// The operands `form` takes: `operands`, or for a row's application
-    /// the values of the atoms `written` as operands. What their formation
-    /// owes and selects was recorded, and their nodes counted, when `operands`
-    /// were formed; only the texts of their reads are kept again, an operand's
-    /// being its own.
+    /// The operands `form` takes: `operands`, or for a row's application, a
+    /// float's conversion within its type among them, the values of the atoms
+    /// `written` as operands. What their formation owes and selects was
+    /// recorded, and their nodes counted, when `operands` were formed; only the
+    /// texts of their reads are kept again, an operand's being its own.
     fn row_operands(&mut self, form: &CallForm, written: &[NodeId], operands: Vec<Value>) -> Formation<Vec<Value>> {
-        if self.in_operand || !matches!(form, CallForm::Apply { .. }) {
+        let applies = match form {
+            CallForm::Apply { .. } => true,
+            CallForm::Widening(_) => !operands.iter().all(|operand| matches!(operand, Value::Integer(..))),
+            CallForm::Domain(_) | CallForm::Connective(_) => false,
+        };
+        if self.in_operand || !applies {
             return Ok(operands);
         }
         let range_reads = std::mem::take(&mut self.range_reads);
