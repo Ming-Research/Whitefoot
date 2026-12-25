@@ -126,7 +126,8 @@ def readsUnder (x : ViewsFixture.Both) : Option (Nat × Nat × Nat) := do
   let g ← x.prog.fn? (ViewsFixture.fnName 1)
   let b ← g.body
   let val := valOf (stepVals x.low m []) f.act
-  let places : CodePath → List Place := (x.states (ViewsFixture.fnName 1) (x.map.node 1 0)).places val m.store f.act (fun _ => none)
+  let places : CodePath → List Place :=
+    (x.states (ViewsFixture.fnName 1) (x.map.node 1 0)).places val m.store f.act fun _ => none
   let paths : List CodePath := (exhibited x.prog g.boundary b).map (·.path)
   let reads := (RowEvent.accesses evs).filter fun a => a.place.root == .binding ([], 0) "w" && !a.writes
   let words := reads.filter fun a => paths.any fun p => (List.range p.steps.length).any fun k =>
