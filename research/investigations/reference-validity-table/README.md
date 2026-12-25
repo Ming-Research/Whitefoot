@@ -14,15 +14,37 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
 | `12daf4aad` | 416 | 51744089877 |
 | `8a1733b3e` | 201 | 51744987018 |
 | `95f785bac` | 73, mostly templates of the second run corrected | 51745970503 |
+| `10291da6c` | 442, window operations against the spellings of the window | 51747675362 |
+| `1add1a937` | 1, run with and without AddressSanitizer | 51749026649 |
 
 ## Results
 
-- The only programs accepted where REF-2 refuses are an in-place update whose
-  later argument selects a map entry by a key inside the taken target
+- **An in-place update's later argument.** One that selects a map entry by a
+  key inside the taken target is accepted by both checkers
   (`key-update-copy-by-alias-N`, `key-update-ref-by-alias-N`), the defect of
-  #2044. Both checkers accept them. These two programs only hold the
-  function and never call it, so their runs show nothing; #2044 ran callers of
-  the same form, which read the taken bytes (runs 51741954455 and 51742469017).
+  #2044. These two programs only hold the function and never call it; #2044 ran
+  callers of the same form, which read the taken bytes (runs 51741954455 and
+  51742469017).
+- **A window that shrinks below a reference spelled through a range.** The
+  active checker alone accepts 20 programs: the reference to a slot or range of
+  the window goes through a range of `Slots`, a range of that range, a run of
+  `Paged` or a range of a segment, the window is named without that range, and
+  a user function's row or `split_off` moves its end. The draft's rules refuse
+  all 20.
+- **The same below `all`.** Both checkers accept 40 programs whose reference
+  goes through `all` or a range of it and whose window is named through its
+  segment, for each of `take_back`, `remove_at`, `clear`, `split_off` and a user
+  function's row.
+- With #2035's branch at 72c91dd2d merged, both checkers refuse all 60 by REF-2
+  (commit 286456e2d, run 51747674797).
+- The second kind reads released memory. `run-box-below-range-after-pop-N`
+  takes and releases a `Box` out of the window and then reads its content
+  through the old reference. The active checker accepts it, and AddressSanitizer
+  reports a heap-use-after-free in it.
+- A window operation on a window reached through `all` is refused by EFF-5
+  before REF-2 is asked, also where no reference is held: the callee's `last`
+  and `len` of that one window are not told apart. That refuses a harmless
+  program and accepts none.
 - An element reached through a run of all segments (#2035) and a range clause
   that reads an ended reference (#2016) were judged by those works and not
   again here.
@@ -36,18 +58,20 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
 - Other differences were mistakes in the templates (GRAM, FORM, EFF-1, SET-1,
   LIV-1, OP-5) and say nothing of REF-2.
 
-## Why both checkers miss together
+## Why the checkers miss
 
-They do not judge validity twice. `invalidate_references_with_separation` in
-`compiler/src/semantic/check/references.rs` applies every event for both rule
-sets, and the new checker only answers the separation questions it leaves. The
-known defects are of three kinds, each at one point of that one analysis:
+The point where an event is applied and the check of a use are shared:
+`compiler/src/semantic/check/references.rs` does both for both rule sets, and the
+new checker only answers the separation questions left open. The relation of the
+written place to the reference's path is written more than once:
+`places/compare.rs` and `check/separations.rs` for the active checker,
+`kernel/meeting.rs` for the new one. A fault there can be in one checker only.
 
-| Kind | Defect |
-|---|---|
-| the relation of the written place to the reference's path is wrong | #2035, and the map entries of observation O5904 |
-| the event is applied later than the evaluation order says | #2044 |
-| a read does not pass the validity check | #2016 |
+| Kind | Defect | Missed by |
+|---|---|---|
+| the relation of the written place, or of the window, to the reference's path | #2035, the shrinking window above, and the map entries of observation O5904 | both, or the active checker alone |
+| the event is applied later than the evaluation order says | #2044 | both |
+| a read does not pass the validity check | #2016 | both |
 
 ## Lean
 
