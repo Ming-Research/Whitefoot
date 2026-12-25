@@ -1,0 +1,53 @@
+name: tmp-lean-slow
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WHITEFOOT_CHECK_TIMEOUT: '4000'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Choose the kept build
+        id: start
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          git fetch --quiet --no-tags origin main
+          perl .github/proof-sources.pl select "$CONFIG" formal
+      - uses: actions/cache/restore@v6
+        if: ${{ steps.start.outputs.key != '' }}
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Build the library
+        working-directory: proof
+        run: perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1 || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }
+      - name: Time the probes
+        run: |
+          P=research/experiments/lean-slow-modules/probes
+          mkdir -p proof/Scratch
+          cp $P/*.lean proof/Scratch/
+          python3 -B $P/Fields.py
+          cd proof
+          grep -m1 "model name" /proc/cpuinfo
+          for f in Gather Part Replay Walks SecondBare SecondNode SecondCarry Fields; do
+            echo "=== $f"
+            /usr/bin/time -f "wall %es rss %MkB" lake lean "Scratch/$f.lean" -- --profile -Dtrace.profiler=true -Dtrace.profiler.threshold=300 > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
+            grep -E "^.{0,4}\[Kernel\] \[|^\[Elab.command\] \[|^\[Elab.async\] \[|^\(|error|type checking|^wall |^exit " "$RUNNER_TEMP/p.log" | grep -v "depends on axioms" | head -n 80 | cut -c1-220
+          done
