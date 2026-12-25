@@ -2686,20 +2686,6 @@ impl BodyChecker {
 }
 
 impl<'unit> DeclarationInventory<'unit> {
-    /// [OWN-1] refuses, at `node`, a use of a binding a consuming use ended.
-    pub(super) fn require_live(&self, local: &LocalBinding, node: NodeId) -> Result<(), CheckStop> {
-        if local.live {
-            return Ok(());
-        }
-        self.issue_node(
-            SemanticRule::Own1,
-            node,
-            SemanticIssueKind::UseAfterMove {
-                mechanical_fix: "introduce a new `let` binding before reuse",
-            },
-        )
-    }
-
     /// [ENT-2, REF-1] the declarations some `set` of this function names as
     /// its bare target, reachable or not: a syntactic scan, so a rebinding
     /// anywhere in the body counts wherever the variable is read.

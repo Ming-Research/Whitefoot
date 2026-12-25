@@ -1269,17 +1269,6 @@ impl Checker<'_, '_> {
                 "name a parameter or a value bound before this clause",
             );
         };
-        // [OWN-1, REF-2] the clause names a live binding, and reaches a
-        // referent only through a valid reference, as every other read does.
-        self.types.declarations.require_live(local, place)?;
-        if let Some(first) = suffixes.first()
-            && matches!(
-                self.types.declarations.tree.place_suffix(*first)?,
-                PlaceSuffix::Dereference
-            )
-        {
-            self.check_reference_valid(local, place)?;
-        }
         // [RANGE-1] a postcondition reads a by-value parameter at entry,
         // including implicit value-equality projections. Explicit storage
         // paths through a consumed own parameter remain outside the rule.
