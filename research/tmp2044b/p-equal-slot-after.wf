@@ -1,0 +1,24 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn num(old: Box<Array<u8, 2>>, seen: u64) -> result: Box<Array<u8, 2>> pure {
+  return move old;
+}
+
+fn turn(i: u64, j: u64) -> result: unit pure contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+} {
+  let v = slots_new::<Box<Array<u8, 2>>, 2>();
+  let a = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move a);
+  let b = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move b);
+  let r = &v[j];
+  set v[i] = num(old: move v[i], seen: 1_u64);
+  let got = r^.inner[0_u64];
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

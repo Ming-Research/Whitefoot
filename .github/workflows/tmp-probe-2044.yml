@@ -1,0 +1,59 @@
+# Temporary (#2044): the verdicts of both checkers on the testing's probes, before and after the change.
+name: tmp-probe-2044
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: before
+            ref: f7ebb7c3524f26c80b35116a29a0dc1e91e550e7
+          - side: after
+            ref: ''
+    env:
+      WHITEFOOT_BUDGET_REPORT_ONLY: tmp-build,tmp-ledger
+      CARGO_PROFILE_GATE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: probes
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+          path: tree
+      - name: build
+        working-directory: tree
+        run: |
+          set -o pipefail
+          command -v ld.lld || { sudo apt-get update -q; sudo apt-get install -yq lld; }
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --test corpus --no-run --locked --offline 2>&1 | tail -5
+      - name: probes
+        working-directory: tree
+        run: |
+          set +e
+          sudo sysctl -w kernel.core_pattern=core
+          export WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/wf
+          wfc=$PWD/$(find compiler/target -name whitefootc -type f -perm -u+x | head -1)
+          ids=
+          for f in ../probes/research/tmp2044b/*.wf; do
+            n=$(basename "$f" .wf); c=tests/conformance/cases/$n.wf
+            "$wfc" --format "$f" > "$c" 2> fmt.err || { echo "FORMAT $n"; head -5 fmt.err; cp "$f" "$c"; }
+            [ -s "$c" ] || cp "$f" "$c"
+            ids="$ids $n"
+            printf '{"id":"%s","rules":["REF-2"],"expect":{"kind":"accept"},"status":"runnable","doc":"probe"}\n' "$n" >> tests/conformance/manifest.jsonl
+            printf '{"id":"%s","target":{"kind":"accept"},"rules":["REF-2"],"class":"renumbered","why":"probe"}\n' "$n" >> tests/conformance/next/ledger/t8.jsonl
+            "$wfc" --check "$c" > out 2>&1; code=$?
+            echo "ACTIVE $n: exit $code $(grep -oE 'error\[[A-Z0-9-]*\]|unsupported[^:]*|internal[^:]*' out | head -1)"
+            [ $code = 0 ] || head -22 out | sed 's/^/    /'
+          done
+          export WHITEFOOT_LEDGER_ENTRIES="$ids"
+          perl .github/run-check.pl tmp-ledger cargo test --manifest-path compiler/Cargo.toml --profile gate --test corpus --locked --offline -- --nocapture the_ledger_reaches_its_target_under_the_draft_rules 2>&1 | grep -E 'said|\.\.\. (ok|ignored)|panicked|error' | cut -c1-600
+          exit 0
