@@ -33,7 +33,7 @@ jobs:
       - name: Build
         run: |
           build() { # directory name
-            (cd "$1" && perl .github/run-check.pl growth-build cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib --no-run --message-format=json > "$RUNNER_TEMP/$2.json")
+            (cd "$1" && perl .github/run-check.pl growth-build cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib --no-run --message-format=json > "$RUNNER_TEMP/$2.json") || true
             bin=$(grep -a '^{' "$RUNNER_TEMP/$2.json" | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable != null) | .executable' | tail -1)
             test -x "$bin" || { grep -a '^{' "$RUNNER_TEMP/$2.json" | jq -r 'select(.reason=="compiler-message") | .message.rendered'; return 1; }
             echo "$2=$bin" >> "$GITHUB_ENV"
@@ -110,6 +110,11 @@ jobs:
           export RUNNER_TEMP PROBE
           case "${{ matrix.part }}" in
             new-checker)
+              timeout 1500 "$PROBE" semantic:: > "$RUNNER_TEMP/tests.out" 2>&1
+              echo "TESTS ended with $?"
+              grep -aE '^test result|FAILED' "$RUNNER_TEMP/tests.out"
+              sed -n '/^failures:/,$p' "$RUNNER_TEMP/tests.out" | cut -c1-600 | head -400
+              grep -aE '^(joined|at 6 loops)' "$RUNNER_TEMP/tests.out"
               export WF_GROWTH_ONLY=probe
               for n in 6 7 8 9 10 12; do run pair $n p; done
               {
