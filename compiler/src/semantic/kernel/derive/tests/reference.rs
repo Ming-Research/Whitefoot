@@ -328,15 +328,22 @@ fn the_decision_is_the_one_the_draft_s_sentences_give() {
 }
 
 /// [`rich`] with conditions that name earlier ones, and most of its instances
-/// under one of them.
+/// under one of them. Some alternatives are given, and some instances
+/// contradict a given literal, so that conditions decide problems.
 fn layered(stream: &mut Stream) -> Problem {
     let mut problem = rich(stream);
+    let given = problem.given.iter().map(|given| given.literal.clone()).collect::<Vec<_>>();
     let count = problem.atoms.len();
     for number in 0..1 + stream.next(5) as usize {
         let alternatives = (0..1 + stream.next(3))
             .map(|_| {
                 let further = (number > 0 && stream.next(2) == 0).then(|| stream.next(number as u64) as usize);
-                (literals(stream, count, true, 1).remove(0), further)
+                let literal = if stream.next(2) == 0 {
+                    given[stream.next(given.len() as u64) as usize].clone()
+                } else {
+                    literals(stream, count, true, 1).remove(0)
+                };
+                (literal, further)
             })
             .collect();
         problem.conditions.push(alternatives);
@@ -344,6 +351,10 @@ fn layered(stream: &mut Stream) -> Problem {
     for rule in &mut problem.rules {
         if stream.next(4) > 0 {
             rule.under = Some(stream.next(problem.conditions.len() as u64) as usize);
+            if stream.next(3) == 0 {
+                rule.guards.clear();
+                rule.conclusions = vec![given[stream.next(given.len() as u64) as usize].complement()];
+            }
         }
     }
     problem

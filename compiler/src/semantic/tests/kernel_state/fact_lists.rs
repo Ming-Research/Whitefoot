@@ -36,17 +36,17 @@ impl Maker {
         format!("n == {}_u64", self.conditions)
     }
 
-    fn statements(&mut self, random: &mut Stream, depth: usize, open: &mut Vec<usize>) {
-        let pad = "  ".repeat(open.len() + 1);
+    fn statements(&mut self, random: &mut Stream, depth: usize, within: usize, open: &mut Vec<usize>) {
+        let pad = "  ".repeat(within);
         for _ in 0..1 + random.below(3) {
             let condition = self.condition();
             match random.below(6) {
                 0 | 1 if depth > 0 => {
                     let _ = writeln!(self.text, "{pad}if {condition} {{");
-                    self.statements(random, depth - 1, open);
+                    self.statements(random, depth - 1, within + 1, open);
                     if random.below(2) == 0 {
                         let _ = writeln!(self.text, "{pad}}} else {{");
-                        self.statements(random, depth - 1, open);
+                        self.statements(random, depth - 1, within + 1, open);
                     }
                     let _ = writeln!(self.text, "{pad}}}");
                 }
@@ -55,7 +55,7 @@ impl Maker {
                     let name = self.loops;
                     let _ = writeln!(self.text, "{pad}loop @e{name} {{");
                     open.push(name);
-                    self.statements(random, depth - 1, open);
+                    self.statements(random, depth - 1, within + 1, open);
                     open.pop();
                     let _ = writeln!(self.text, "{pad}  break @e{name};\n{pad}}}");
                 }
@@ -113,7 +113,7 @@ fn the_facts_at_every_point_are_those_whole_lists_give() {
     let (mut merged, mut deep, mut bridged, mut left_out) = (0, 0, 0, 0);
     for program in 0..150 {
         let mut maker = Maker::default();
-        maker.statements(&mut random, 3, &mut Vec::new());
+        maker.statements(&mut random, 3, 1, &mut Vec::new());
         let items = format!(
             "fn lists(n: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> result: unit pure {{\n{}  return unit;\n}}\n",
             maker.text

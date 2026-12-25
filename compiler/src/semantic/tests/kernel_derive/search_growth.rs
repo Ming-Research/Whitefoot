@@ -3,18 +3,27 @@
 
 use std::fmt::Write as _;
 
-use crate::semantic::kernel::derive::Shortcuts;
-use crate::semantic::kernel::derive::theory::counted;
+use crate::semantic::kernel::derive::{Shortcuts, judge};
 
 use super::checked;
+use super::reads::Posed;
 
 /// The calls of the theory step while every obligation of `probe` is judged.
 fn theory_calls(items: &str) -> usize {
     let (kept, _) = checked(items, "probe");
     let mut state = kept.state().expect("the state forms");
-    counted::take();
-    let _ = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
-    counted::take().calls
+    let (_, work) = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+    work.theory.calls
+}
+
+/// The calls of the theory step while the invariant `name` of `probe` is
+/// judged after what is before it.
+fn theory_calls_of(items: &str, name: &str) -> usize {
+    let posed = Posed::of(items, "probe");
+    let mut state = posed.kept.state().expect("the state forms");
+    let _ = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+    let (point, goal) = posed.goal(&mut state, name);
+    judge(&mut state, point, &goal).expect("judged").work.theory.calls
 }
 
 /// The branches of a chain append a different number of elements each, and one
@@ -32,7 +41,7 @@ fn an_element_taken_after_branches_that_append_asks_ten_times_as_much_at_most_wh
             "fn probe(v: &Slots<u64, 16>, n: u64, k: u64) -> result: unit writes(v) contract {{\n  requires v^.len >= 1_u64;\n  requires v^.len <= 8_u64;\n}} {{\n  let before = v^.len;\n{body}\n  let x = take_back(window: v);\n  invariant same: x == k;\n  return unit;\n}}\n"
         )
     };
-    let [few, many] = [6, 12].map(|arms| theory_calls(&window(arms)));
+    let [few, many] = [6, 12].map(|arms| theory_calls_of(&window(arms), "same"));
     eprintln!("{few} calls at 6 arms, {many} at 12");
     assert!(few > 0 && many <= 10 * few, "{few} calls at 6 arms, {many} at 12");
 }

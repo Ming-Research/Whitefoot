@@ -134,7 +134,7 @@ jobs:
                     "${!side}" driver::tests::growth_probe::growth_probe --exact --ignored --nocapture > "$RUNNER_TEMP/$side-$stage.out" 2>&1
                   echo "SIDE $side $stage ended with $?"
                   grep -aE 'panicked' "$RUNNER_TEMP/$side-$stage.out" | head -5
-                  grep -aE '^GROWTH' "$RUNNER_TEMP/$side-$stage.out" | grep -aE '(sources|verdicts) [0-9a-f]+$' > "$RUNNER_TEMP/$side-$stage.hashes"
+                  grep -aE '^GROWTH' "$RUNNER_TEMP/$side-$stage.out" | grep -aE '(sources|verdicts) [0-9a-f]+$' | sort > "$RUNNER_TEMP/$side-$stage.hashes"
                   wc -l < "$RUNNER_TEMP/$side-$stage.hashes"
                   grep -aE '^GROWTH' "$RUNNER_TEMP/$side-$stage.out" | grep -aE ' (next|eval) ' | cut -c1-500
                   python3 -I - "$RUNNER_TEMP/$side-$stage.out" <<'P'
