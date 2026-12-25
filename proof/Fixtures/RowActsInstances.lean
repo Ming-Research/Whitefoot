@@ -244,8 +244,6 @@ namespace Destructuring
 
 open Fixture
 
-instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
-
 /-- A part moved out of its owner and taken apart. -/
 def text : String := DeclaredPlaces.program DeclaredPlaces.purseDecl ["  let s = make_purse(first: 6_u64);",
   "  let Token(number: n, mark: m) = move s.token;", "  let x = n;"]

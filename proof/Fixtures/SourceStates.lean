@@ -136,6 +136,8 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     -- The nesting `srcTyped` admits.
     partDepth := 16 }
 
+instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
+
 /-- The setting of the fragment's cases. -/
 abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}
 
