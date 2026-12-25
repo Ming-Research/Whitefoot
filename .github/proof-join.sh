@@ -37,6 +37,14 @@ cat > "$RUNNER_TEMP/parts.jq" <<'JQ'
 JQ
 run=repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
 mkdir -p "$RUNNER_TEMP/parts"
+# `fetch PART ARTIFACT` leaves parts/PART whole or not at all.
+fetch() {
+  gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$RUNNER_TEMP/part-$1.zip" < /dev/null &&
+    unzip -q "$RUNNER_TEMP/part-$1.zip" -d "$RUNNER_TEMP/part-files-$1" &&
+    mv "$RUNNER_TEMP/part-files-$1" "$RUNNER_TEMP/parts/$1" ||
+    echo "The products of part $1 could not be fetched."
+  rm -rf "$RUNNER_TEMP/part-$1.zip" "$RUNNER_TEMP/part-files-$1"
+}
 for delay in 0 5 10 20 40; do
   sleep "$delay"
   waited=
@@ -45,14 +53,14 @@ for delay in 0 5 10 20 40; do
     jq -nr --argjson parts "$PARTS" --slurpfile artifacts "$RUNNER_TEMP/part-artifacts.json" \
       --slurpfile jobs "$RUNNER_TEMP/part-jobs.json" -f "$RUNNER_TEMP/parts.jq" > "$RUNNER_TEMP/parts.txt" ||
     { waited=all; echo "The run could not be listed after a wait of $delay s."; continue; }
+  # The products are fetched at once: one after another, six
+  # of 1.4 GB together took 63 to 139 s (lean-split-fast.md).
+  while read -r part conclusion id; do
+    [ -d "$RUNNER_TEMP/parts/$part" ] || [ "$id" = - ] || fetch "$part" "$id" &
+  done < "$RUNNER_TEMP/parts.txt"
+  wait
   while read -r part conclusion id; do
     [ ! -d "$RUNNER_TEMP/parts/$part" ] || continue
-    if [ "$id" != - ]; then
-      gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/part.zip" < /dev/null &&
-        unzip -q "$RUNNER_TEMP/part.zip" -d "$RUNNER_TEMP/part-files" &&
-        mv "$RUNNER_TEMP/part-files" "$RUNNER_TEMP/parts/$part" && continue
-      rm -rf "$RUNNER_TEMP/part-files"
-    fi
     case $conclusion in success | unknown) waited="$waited $part" ;; esac
   done < "$RUNNER_TEMP/parts.txt"
   [ -n "$waited" ] || break
@@ -65,6 +73,7 @@ if [ "$waited" = all ]; then
 fi
 printf '%s\n' $waited | sed '/^$/d' > "$RUNNER_TEMP/parts-missing"
 [ -z "$waited" ] || echo "::warning::The products of these parts were not found, so their modules are built here: $waited"
+echo "The products were fetched after $SECONDS s."
 perl "$RUNNER_TEMP/proof-start.pl" "$PLANNED" "$RUNNER_TEMP/parts.plan"
 for part in "$RUNNER_TEMP"/parts/*/; do
   [ -d "$part" ] || continue
@@ -74,5 +83,5 @@ done
 # the lines after the first say.
 left=$(perl "$RUNNER_TEMP/proof-start.pl" partial "$BEGAN" "$BEGAN" "$RUNNER_TEMP/parts.plan" /dev/null)
 read -r modules seconds _ <<< "${left%%$'\n'*}"
-echo "Modules left, and their seconds: $modules $seconds"
+echo "Modules left, and their seconds: $modules $seconds. The products were in place after $SECONDS s."
 echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"

@@ -1493,7 +1493,12 @@ case "$*" in
 */artifacts\?*)
     # The list lags: it is empty until as many waits as FAKE_LAG names.
     if [ "$(wc -l < "$FAKE_JOIN/sleeps")" -gt "${FAKE_LAG:-0}" ]; then cat "$FAKE_JOIN/artifacts"; else echo '[{"artifacts":[]}]'; fi ;;
-*/artifacts/*/zip) id=${*%/zip}; cat "$FAKE_JOIN/${id##*/}.zip" ;;
+*/artifacts/*/zip)
+    id=${*%/zip}
+    # The first fetch of the artifact FAKE_CUT ends early.
+    if [ "${id##*/}" = "${FAKE_CUT:-}" ] && [ ! -e "$FAKE_JOIN/last/cut" ]; then
+        : > "$FAKE_JOIN/last/cut"; head -c 100 "$FAKE_JOIN/${id##*/}.zip"
+    else cat "$FAKE_JOIN/${id##*/}.zip"; fi ;;
 *) echo "gh $*" >&2; exit 1 ;;
 esac
 STANDIN
@@ -1577,6 +1582,9 @@ STANDIN
     rm -rf proof/.lake
     restored_far
     FAKE_LAG=2 expect_join 'the list lags' classify 'Whitefoot.lean ' '0 5 10'
+    rm -rf proof/.lake
+    restored_far
+    FAKE_CUT=70 expect_join 'a fetch that ends early' classify 'Whitefoot.lean ' '0 5'
     rm -rf proof/.lake
     restored_far
     listed 1
