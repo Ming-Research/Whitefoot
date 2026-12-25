@@ -21,7 +21,8 @@ Each step of the group of releases finds what it needs in what a run keeps:
   activation exists (`frameActivationsExist`).
 
 With this group the rows alone give `OwnershipStepsProgress`
-(`ownershipStepsProgress_of`).
+(`ownershipStepsProgress_of`), which `RowStops.lean` applies to the rows'
+exclusion.
 -/
 
 namespace Kernel

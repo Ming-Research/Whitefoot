@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.GuardReads
 import Whitefoot.OwnProofs.LaterAccesses
 import Whitefoot.OwnProofs.PartBoundaries
+import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.Stops
 
@@ -17,7 +18,9 @@ statements of `OwnProofs/RowPart.lean` give the rest, and a guard's reads, so
 together they give `RowStopsExcluded` (`rowStopsExcluded_of`). All four are
 proved: what the store holds (`partBoundariesHold`), the later accesses
 (`laterAccessesDefined`), a transfer's (`transferAccessesDefined`) and a guard's
-reads (`guardReadsDefined`). So is `rowStopsExcluded`.
+reads (`guardReadsDefined`). So is `rowStopsExcluded`, and with the other
+groups' exclusions it gives `ownershipStepsProgress`: no strand is stuck for a
+reason of chapter 7's.
 -/
 
 namespace Kernel
@@ -172,5 +175,9 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
 /-- No row is stuck for a reason of chapter 7's. -/
 theorem rowStopsExcluded : RowStopsExcluded :=
   rowStopsExcluded_of partBoundariesHold laterAccessesDefined transferAccessesDefined guardReadsDefined
+
+/-- No strand of a realized run is stuck for a reason of chapter 7's. -/
+theorem ownershipStepsProgress : OwnershipStepsProgress :=
+  ownershipStepsProgress_of rowStopsExcluded
 
 end Kernel

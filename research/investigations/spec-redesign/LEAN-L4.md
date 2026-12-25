@@ -10818,7 +10818,7 @@ whole run before the other.
   reaches, from the realization, `ProvesHolds`, the constants and the three
   facts of the rows `countHandles` takes. `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
-  `ownershipStepsProgress_of` (`Stops.lean`) takes `RunPremises` from it.
+  `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `StatementObjectsLiveTo` speaks of
   every path to `m`, and an induction on one path covers only its own
   machines. `Machine.taken` counts the steps the strands have taken, and one
@@ -16248,7 +16248,8 @@ The statement takes `RowsKeepHandles`, `ExitsWalkTheirType` and
 `proof/Fixtures/OwnershipStopsTesting.lean` shows necessary. It takes no
 `RowsAttemptTheirNode`: each step of the group is the control of a completed
 row or a release the strand owes, so no stuck row is read. The composition of
-the groups is `ownershipStepsProgress_of` (`ReleaseStops.lean`).
+the groups is `ownershipStepsProgress_of` (`ReleaseStops.lean`), and
+`ownershipStepsProgress` (`RowStops.lean`) proves `OwnershipStepsProgress` by it.
 
 The releases' proof is described in [LEAN-L4/1895.md](LEAN-L4/1895.md), the
 rows' in the next section.
