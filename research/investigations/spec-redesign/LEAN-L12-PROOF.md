@@ -2162,8 +2162,9 @@ premise: both steps were taken, one after the other.
 The proof of one square of steps is `StepSquare.commute`
 (`ConcurrencyProof/StepSquare.lean`): of two independent steps of one reached
 machine that each read alike after the other (`ReadsAgree`), from
-`FrameRepeats` and `EventsStayWithTheirStrand`, both taken as premises. It
-rests on four facts of the machine:
+`FrameRepeats` and `EventsStayWithTheirStrand`, both taken as premises; the
+second is proved (`ConcurrencyProof/DeterminismSteps.lean`). It rests on four
+facts of the machine:
 
 - No two strands of a reached machine run in one origin
   (`StrandOrigins.originsApart`), so two steps of different strands raise the
@@ -2226,10 +2227,9 @@ orders, the order of shared effects and each object's order of handle ends
 giving at most one of them the turn; an argument of its own for a guard's
 evaluation beside another strand's claim, which `StepLabel.Independent` calls
 dependent and which both may be allowed, the evaluation making no ordered
-effect; unique keys of roots, strands, objects and origins, which
-`ReachableWellFormed` is to give, to read `Machine.Same` from `Machine.Alike`;
-and equal histories, which hold because at most one of the two steps takes a
-host effect under covering orders. Item 779 decides whether it takes the
+effect; and equal histories, which `Machine.Same` adds to `Machine.Alike` and
+which hold because at most one of the two steps takes a host effect under
+covering orders. Item 779 decides whether it takes the
 exchange statements as premises.
 
 **The rearrangement apart from the machine.** `proof/Whitefoot/Confluence.lean`
@@ -4620,7 +4620,7 @@ F2's route (#1859): the seven controls of the class after `rowAlike`, namely
 create, share, close, scope exit, and the beginning and end of an atomic
 statement with the reads of its row; the three steps a strand owes, a
 release, an end of life and a drop; and a begun statement's word read, effect
-and reread. `ForgetProof.lean` splits the step function in the same cases for
+and reread. `StepCongr.lean` splits the step function in the same cases for
 two machines.
 
 F3's route (#826): `FrameRepeatsSites` is proved with no premise
@@ -4702,11 +4702,12 @@ and `lateRelease` among them. Item #1197 proved `FrameWrites` and
 `FrameFromEvents`; F1 to F3 prove `FrameRepeats` by cases over the controls, of
 which F1's part (`FrameRepeatsRows`) and F3's (`FrameRepeatsSites`) are proved.
 
-**Shared with part L1.** Items 777, 778 and 779 have had no run on
-2026-12-07 and each splits the step function by cases. The frame lemmas are
-the ones `StepsCommute` (item 779) needs; what it needs beyond block X's
-exchange lemma is in section 6 ("The exchange"). The items of part L1 may
-then take these statements as premises instead of proving their own.
+**Shared with part L1.** Item 778's lemmas are proved by the one comparison of
+a step from two machines in `StepCongr.lean`, which `StepsIgnoreTraceAndCounts`
+shares; they take no frame lemma. The frame lemmas are the ones `StepsCommute`
+(item 779) needs; what it needs beyond block X's exchange lemma is in section 6
+("The exchange"). Item 779 may take these statements as premises instead of
+proving its own.
 
 **What the source rows give.** The construct table's rows include starts
 and atomic statements (`proof/Whitefoot/Rows.lean`, `sourceRowWith`).

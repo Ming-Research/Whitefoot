@@ -349,6 +349,12 @@ The Lean model's loop-header summary of part L4 holds only what the header's bac
 L12's statements that overlap keeps the in-order result take the members' facts of every execution taking no more sites, in any order; race freedom takes only the execution at hand.
 - rejected: an agent proposed asking the facts of the execution at hand alone and proving that they survive reordering; the architect rejected it for the owner, because moving a member's whole run alone to another start would take thousands more lines, by a guess, and delay the reordering proof.
 
+### decision lean-machines-are-compared-by-one-relation-without-scope-end-order
+Parts L1 and L12 compare two machines by one relation, `Machine.Alike`, under which the roots a scope's end names may come in any order; L1 adds an equal external history.
+- replaced: events compared exactly in part L1, with a relation of its own, was on main; the architect changed it for the owner, because the order of a scope's ended bindings has no meaning in the specification and no program sees it.
+- rejected: an agent proposed that the machine sort the roots before it records a scope's end; the architect rejected it for the owner, because the machine would record an order the specification does not have.
+- rejected: an agent proposed that the machine keep all its lists in one fixed order; the architect rejected it for the owner, because about 48,000 lines of proofs built on the machine would be redone.
+
 ### decision lean-result-comparisons-assume-no-stuck-strand
 L12's statements that overlap keeps the in-order result assume that no strand is stuck in any execution they compare, which the safety theorem concludes.
 - rejected: an agent proposed asking only that a member's copy hold nothing or what its cell can hold; the architect rejected it for the owner, because the typing proof would get a new obligation and it might exclude legitimate programs.

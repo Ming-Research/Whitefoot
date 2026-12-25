@@ -210,6 +210,8 @@ import Whitefoot.DeclaredInvariantProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
+import Whitefoot.Alike
+import Whitefoot.StepCongr
 import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
@@ -447,8 +449,10 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
+import Whitefoot.ConcurrencyProof.AlikeProof
 import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
+import Whitefoot.ConcurrencyProof.DeterminismSteps
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
 import Whitefoot.ConcurrencyProof.StrandSteps

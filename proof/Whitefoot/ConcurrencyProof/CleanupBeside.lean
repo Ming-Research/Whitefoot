@@ -335,7 +335,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
       | atomicBegin o hd next => exact selected_counts h acc live counted handles.1
       | close p d next =>
         intro o get
-        simp only [applyControl, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached] at control
+        simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached] at control
         split at control <;> try contradiction
         rename_i u₀ ps made
         cases control
