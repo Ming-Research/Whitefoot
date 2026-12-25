@@ -1,20 +1,21 @@
 import Fixtures.StateCounterexamples
 import Fixtures.StatementInstances
+import Whitefoot.RowActsStatements
 
 /-!
-# Controls of `ReferencesSelect`
+# Controls of what an arrival says of ended references
 
 `ReferencesSelect` (`Whitefoot/DescribeStatements.lean`) says that each live
 reference has one selected target, which resolves to the place the reference
-holds. It reads "live" from `referenceValid`, so it holds only where validity
-is what REF-2 says of the execution. Two things let an ended reference count as
-valid (#1999):
+holds, and the clauses' reads take that a live reference counts as valid. Both
+hold only where the arrival counts as valid what REF-2 does of the execution.
+Three conditions give it, each with its control here:
 
-- the setting's `refValid` is a free field of the reading, and no premise says
-  that it reads the trace;
-- `ActTaken` says nothing of the history after an act that changes the store,
-  so the acts before a point may be taken into an arrival whose history does
-  not have the write that ended the reference.
+- the setting reads the validity of references of the trace (`ReadsTrace`);
+- the history after an act that changes the store counts as valid the
+  references the act leaves valid (`historyAfter`), no more and no fewer;
+- part of the way along an edge, a reference that is valid after the row's
+  records so far is valid at the arrival (`keepsValid`).
 
 The program is `let r = &xs[1]; xs = short;`, where `short` has one element.
 -/
@@ -66,50 +67,85 @@ def unread : StateSetting := { cx with refValid := fun _ _ => true }
 
 instance : DecidableEq unread.Ty := inferInstanceAs (DecidableEq T)
 
-/-- The arrival and the valuation after the acts, each act taken. -/
-def unreadRun (acts : List (Act unread)) : Option (ArrivalAt unread × SValuation) :=
-  StatementInstances.takeActs nothing {} acts (start unread ([] : List Root)) nothing
+/-- No reading of the trace makes it read validity there. -/
+theorem unread_not_traced (hist : Array Event → unread.History) : ¬ ReadsTrace unread hist := by
+  intro reads
+  have valid : true = refValid #[] (.binding act0 "r") := (reads #[] act0 "r").1
+  exact absurd valid (by decide +kernel)
+
+/-- With REF-2's validity over the trace every setting reads it there. -/
+theorem withOwnership_traced (σ : StateSetting) : ReadsTrace σ.withOwnership id := fun _ _ _ => ⟨rfl, rfl⟩
 
 def unreadAt (acts : List (Act unread)) : Option Read :=
-  (unreadRun acts).map fun (a, v) => readAt (({} : State unread).applyAll acts) a v u64
+  (StatementInstances.takeActs nothing {} acts (start unread ([] : List Root)) nothing).map fun (a, v) =>
+    readAt (({} : State unread).applyAll acts) a v u64
 
 #guard unreadAt (forming unread id) == some ⟨true, true, true, [true]⟩
--- The write has ended the reference, which still counts as valid.
-#guard unreadAt (forming unread id ++ [replacing unread]) == some ⟨true, true, true, [false]⟩
+-- The write ends the reference, and no history of this setting says so.
+#guard unreadAt (forming unread id ++ [replacing unread]) == none
 
-/-! ## A history that leaves out the write -/
-
-/-- An act that changes the store is taken into the arrival with any history. -/
-theorem write_any_history {σ : StateSetting} {st : State σ} {v : SValuation} {a a' : ArrivalAt σ} {root : String}
-    {place : SPath} {w : WriteKind} {ver : String} (h : ActTaken σ st v a a' (.write root place w ver))
-    (history : σ.History) : ActTaken σ st v a { a' with history } (.write root place w ver) := h
-
-theorem through_any_history {σ : StateSetting} {st : State σ} {v : SValuation} {a a' : ArrivalAt σ} {ref : String}
-    {place : SPath} {w : WriteKind} {ver : String} (h : ActTaken σ st v a a' (.through ref place w ver))
-    (history : σ.History) : ActTaken σ st v a { a' with history } (.through ref place w ver) := h
-
-theorem declare_any_history {σ : StateSetting} {st : State σ} {v : SValuation} {a a' : ArrivalAt σ} {y root x ver : String}
-    (h : ActTaken σ st v a a' (.declare y root x ver)) (history : σ.History) :
-    ActTaken σ st v a { a' with history } (.declare y root x ver) := h
+/-! ## The history after a write -/
 
 /-- The probes' setting with REF-2's validity, read from the trace. -/
 def traced : StateSetting := cx.withOwnership
 
 instance : DecidableEq traced.Ty := inferInstanceAs (DecidableEq T)
 
+def wrote (p : Place) : Event := ⟨[], .access { kind := .write, place := p }, [], false⟩
 def bound : Event := ⟨[], .refBind (rootOf "r") [slot 1] ⟨none, []⟩, [], false⟩
-def wrote : Event := ⟨[], .access { kind := .write, place := pl "xs" }, [], false⟩
 
-/-- The run of the acts, its history at the end being `history`: the write puts
-no condition on it (`write_any_history`). -/
-def tracedAt (acts : List (Act traced)) (history : History) : Option Read :=
-  (StatementInstances.takeActs nothing {} acts (start traced #[]) nothing).map fun (a, v) =>
-    readAt (({} : State traced).applyAll acts) { a with history := history } v u64
+/-- The trace with the events the row makes for an act of these programs. -/
+def recorded : Act traced → History → History
+  | .declare _ "r" _ _, t => (t.push (wrote (pl "r"))).push bound
+  | .declare _ root _ _, t => t.push (wrote (pl root))
+  | .write root path _ _, t => t.push (wrote (if path.isEmpty then pl root else slot 1))
+  | _, t => t
 
-#guard tracedAt (forming traced id) #[bound] == some ⟨true, true, true, [true]⟩
--- With the write in the history the reference is ended, and nothing is asked.
-#guard tracedAt (forming traced id ++ [replacing traced]) #[bound, wrote] == some ⟨true, true, false, [false]⟩
--- Without it the reference is valid and selects no place.
-#guard tracedAt (forming traced id ++ [replacing traced]) #[bound] == some ⟨true, true, true, [false]⟩
+/-- The acts taken with the histories `history` gives. -/
+def tracedAt (history : Act traced → History → History) (acts : List (Act traced)) : Option Read :=
+  (StatementInstances.takeActsWith history nothing {} acts (start traced #[]) nothing).map fun (a, v) =>
+    readAt (({} : State traced).applyAll acts) a v u64
+
+/-- The recorded histories, with another after each write. -/
+def writing (other : History → History) : Act traced → History → History
+  | .write .., t => other t
+  | act, t => recorded act t
+
+/-- Another binding, written whole after `r` is bound. -/
+def sibling : List (Act traced) := [.declare "ys" "ys" "i1" "ys0", .write "ys" [] (.value "i1") "ys1"]
+
+#guard tracedAt recorded (forming traced id) == some ⟨true, true, true, [true]⟩
+-- After the write the reference is ended, and nothing is asked of it.
+#guard tracedAt recorded (forming traced id ++ [replacing traced]) == some ⟨true, true, false, [false]⟩
+-- A history that leaves out the write, under which the reference is valid and
+-- selects no place, is refused.
+#guard tracedAt (writing id) (forming traced id ++ [replacing traced]) == none
+-- A binding of the reference that the history does not have is refused too.
+#guard tracedAt (fun _ t => t) (forming traced id) == none
+-- A write to another binding, or to the referent itself, ends nothing.
+#guard tracedAt recorded (forming traced id ++ sibling) == some ⟨true, true, true, [true]⟩
+#guard tracedAt recorded (forming traced id ++ [.write "xs" [.index "i1"] (.value "i1") "xs1"]) ==
+  some ⟨true, true, true, [true]⟩
+-- A history that ends the reference there is refused.
+#guard tracedAt (writing fun _ => #[]) (forming traced id ++ sibling) == none
+#guard tracedAt (writing fun t => t.push (wrote (pl "xs"))) (forming traced id ++ sibling) == none
+
+/-! ## Part of the way along an edge -/
+
+def formed : State traced := ({} : State traced).applyAll (forming traced id)
+
+/-- The trace after the binding of `r`. -/
+def atForming : History := #[wrote (pl "xs"), wrote (pl "r"), bound]
+
+/-- The trace after a row has then consumed `xs`. -/
+def consumed : History := atForming.push ⟨[], .access { kind := .consume, place := pl "xs" }, [], false⟩
+
+#guard keepsValid formed act0 atForming (start traced atForming)
+-- An arrival under which no reference is valid is refused.
+#guard !keepsValid formed act0 atForming (start traced #[])
+-- A row that consumes first has ended the reference, and its acts, which
+-- consume last, have not: this holds, and the converse does not.
+#guard keepsValid formed act0 consumed (start traced atForming)
+#guard refValid atForming (rootOf "r") && !refValid consumed (rootOf "r")
 
 end ReferenceCounterexamples

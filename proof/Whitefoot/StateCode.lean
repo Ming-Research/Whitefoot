@@ -33,6 +33,16 @@ def StateSetting.withOwnership (σ : StateSetting)
       let (_, es, ⟨some b, ks⟩) ← lastBind h r | none
       return (b, es, ks) }
 
+/-- The setting's history `hist` reads of a trace counts a reference as valid
+exactly where chapter 7 does [REF-2], and gives a range the capture its last
+binding recorded, as `withOwnership` reads both. Where part L4 gives the
+window-selection invalidations of [OP-10], this and `StaticValidityIsRefValid`
+are to name the same ones. -/
+def ReadsTrace (σ : StateSetting) (hist : Array Event → σ.History) : Prop :=
+  ∀ (t : Array Event) (act : ActId) (x : String),
+    σ.refValid (hist t) (.binding act x) = Kernel.refValid t (.binding act x) ∧
+      σ.rangeBinding (hist t) (.binding act x) = σ.withOwnership.rangeBinding t (.binding act x)
+
 /-- How the state at a point arises. -/
 inductive Into (σ : StateSetting) (P : Type) where
   /-- A function's entry [STATE-6]. -/
@@ -531,12 +541,44 @@ def independentRead (σ : StateSetting) (st : State σ) (v : SValuation)
   formalValid st a root && (st.versionType root path).any fun ty =>
     actual.any (fun w => typedHeld σ w ty) && sameHeld (v.own name) actual
 
+/-- Whether an event ends a reference that holds this [REF-2]: one of the
+places it selects, or of the paths that support it (`RefSupport.endedBy`). -/
+def Held.endedBy (h : Held) (ev : InvEv Place Root) : Bool :=
+  (h.targets.getD []).any (invalidates machineRel ev) || h.support.endedBy ev
+
+/-- The event of a write of the store at `p`: a consumption, or a write. -/
+def WriteKind.event (p : Place) : WriteKind → InvEv Place Root
+  | .consumed => .consume p
+  | _ => .write p
+
+/-- Which references the arrival after a change of the store at `p`, which
+left `h` there, counts as valid [REF-1, REF-2]: a reference put into a whole
+root is valid; and one any other root of the state holds is valid exactly
+where it was before and the event `ev` ends none of what it selects. Without
+it the history after a write could be any, one that leaves out the write that
+ended a reference or one under which none is valid
+(`Fixtures/ReferenceCounterexamples.lean`). -/
+def historyAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : Place) (h : Option Held)
+    (ev : InvEv Place Root) : Bool :=
+  (st.roots.all fun (r, _) => (a.place r).all fun q => q == p ||
+    (a.store.get? q).all fun held => held.targets.isNone ||
+      σ.refValid a'.history q.root == (σ.refValid a.history q.root && !held.endedBy ev)) &&
+    (!p.path.isEmpty || h.all fun held => held.targets.isNone || σ.refValid a'.history p.root)
+
+/-- The arrival after an act that ends no reference and binds none counts the
+references the state's roots hold as valid where the one before it did. -/
+def historyKept {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) : Bool :=
+  st.roots.all fun (r, _) => (a.place r).all fun q => (a.store.get? q).all fun held =>
+    held.targets.isNone || σ.refValid a'.history q.root == σ.refValid a.history q.root
+
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
 write through a reference, at the place of the path whose condition holds; a
 binding's coming to exist puts its value at its root's new place; each
 write respects other bindings and the protected observations of other
-formals. The resulting store has typed observations. A branch edge is taken where the
+formals. The resulting store has typed observations, and the history after it
+counts as valid the references this change of the store leaves valid
+(`historyAfter`). A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
@@ -547,7 +589,8 @@ and gives its new version what the store holds there, the store agreeing
 with the arrival before it outside that root, since other strands' statements
 may have written the state since then, no other root of the state reading
 under the object's store root (`StoreRootApart`), and the invariants it adds hold there,
-which every edge that leaves a block on that object owes [REL-3]; every
+which every edge that leaves a block on that object owes [REL-3], and the
+references valid before it are valid after it (`historyKept`); every
 other act, a root's leaving scope among them, changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
 defined there; and the value a read names has a content, an older value it
@@ -557,7 +600,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a root p true = true ∧ PlaceApart st a root p ∧
-      StoreTyped σ (st.perform (.write root place w ver)) a'
+      StoreTyped σ (st.perform (.write root place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll σ v st) = true ∧
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
@@ -565,12 +608,13 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       throughPlace σ st v a.store ref t place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
-      StoreTyped σ (st.perform (.through ref place w ver)) a'
+      StoreTyped σ (st.perform (.through ref place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
       ConstantsKept σ.toRelSetting a.store a'.store ∧
-      FreshPlacement st a p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a'
+      FreshPlacement st a p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a' ∧
+      historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon x)) (.write p) = true
   | .branch c truth _ =>
     contentIn (evalAll σ v st) (st.canon c) = some (.owned (Owned.bool truth)) ∧
       st.tyOf (st.canon c) = some σ.truth ∧ a' = a
@@ -634,10 +678,11 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       ConstantsKept σ.toRelSetting a.store a'.store ∧
       NewNodesTaken σ st v (.atomic root ver ty site) ∧
       StoreTyped σ (st.perform (.atomic root ver ty site)) a' ∧
-      ∀ fact ∈ (st.perform (.atomic root ver ty site)).facts, st.facts.all (·.id != fact.id) →
+      (∀ fact ∈ (st.perform (.atomic root ver ty site)).facts, st.facts.all (·.id != fact.id) →
         Holds σ.toRelSetting
           (frameOf σ (st.perform (.atomic root ver ty site))
-            (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated
+            (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated) ∧
+      historyKept st a a' = true
   | .measureThrough name ref path m =>
     let next := st.perform (.measureThrough name ref path m)
     a' = a ∧ NewNodesTaken σ st v (.measureThrough name ref path m) ∧ referenceValid st a v ref = true ∧

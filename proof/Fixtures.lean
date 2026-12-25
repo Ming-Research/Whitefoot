@@ -245,6 +245,7 @@ import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReferenceCounterexamples
 import Fixtures.RowActsInstances
+import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases
