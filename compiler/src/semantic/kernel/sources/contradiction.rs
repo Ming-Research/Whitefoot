@@ -23,7 +23,7 @@ use super::super::derive::{self, Shortcuts};
 use super::super::invariant::boundary::{self, Owed};
 use super::super::invariant::identity::Position;
 use super::super::relation::{Formed as FormedRelation, Step};
-use super::super::state::facts::{Fact, Selected};
+use super::super::state::facts::{ClauseName, Fact, Selected};
 use super::super::state::{Point, State, StateFailure, Types};
 use super::contracts::{self, Binder, Contract, Results};
 use super::derivation::One;
@@ -208,7 +208,7 @@ fn requirements(walk: &mut Walk<'_>, state: &mut State<'_>, entry: Point) -> Res
             Err(_) => None,
             Ok(FormedRelation::Plain(relation)) => binder.instance(state, relation)?.ok().map(Fact::Relation),
             Ok(FormedRelation::Forall(clause)) => Some(Fact::Clause {
-                lexical: Some(contract.node.clone()),
+                name: ClauseName::Lexical(contract.node.clone()),
                 clause: clause.clone(),
                 at: entry,
                 roots: Vec::new(),
