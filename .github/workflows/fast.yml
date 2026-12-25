@@ -619,6 +619,12 @@ jobs:
       contents: read
       actions: read
     steps:
+      # The job's 90 minutes: the build ends by minute 75 and the later stages
+      # by minute 80, which leaves 10 to save the build directory and report
+      # (.github/proof-check.sh).
+      - name: Set the stages' deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
@@ -700,7 +706,8 @@ jobs:
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
       # Every stage may take 15 minutes and the build the later of 21 minutes
-      # and 5 minutes past its budget, in a job of 90 that is above both
+      # and 5 minutes past its budget, both cut by the deadline the job's first
+      # step set; after a stopped build no later stage starts
       # (research/investigations/test-economy/proof-build-cache.md, "The
       # build's time limit in the fast check").
       - name: proof
@@ -711,8 +718,9 @@ jobs:
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
 
-      # A cold or broad build is kept by its sources, one per tree of `proof/`,
-      # and a failed one too, with the modules it finished.
+      # A cold or broad build is kept by its sources, under one passed entry per
+      # tree of `proof/`; a failed or stopped one too, with the modules it
+      # finished, again when it finished more (.github/proof-sources.pl `keep`).
       - name: Name the build to keep
         id: keep
         if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
