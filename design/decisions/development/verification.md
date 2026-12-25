@@ -346,7 +346,7 @@ A formal Lean check estimated at 300 s or more builds on eight machines; a last 
 - rejected: an agent proposed not dividing until the slow modules are faster and fewer are rebuilt; the architect rejected it for the owner, because large rebuilds would stay at about 1,120 s until then (data: `research/investigations/test-economy/lean-split-build.md`).
 - replaced: Running the last job after every failed part was on main; the architect changed it for the owner, because the engine searches only once the run ends, and the job took 261 to 265 s (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: a reviewer agent proposed GitHub's `fail-fast` to stop the other parts; the architect rejected it for the owner, because a download or machine fault would stop them too and lose what they built (data: `research/investigations/test-economy/lean-split-build.md`).
-- rejected: the architect proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision lean-compiles-each-module-with-one-thread
 Every Lean build compiles each module with one thread, so that two machines make the same bytes for a module; Lake still compiles several modules at once.
