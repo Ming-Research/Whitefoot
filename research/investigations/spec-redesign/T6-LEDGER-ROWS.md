@@ -119,7 +119,7 @@ binding's, which no effect row names). The verdicts that change are these four:
 | --- | --- | --- | --- |
 | `eff5-neg-contract-atomic-targets` | reject EFF-5 | reject SHARE-2 | tightened |
 | `eff5-pos-contract-atomic-disjoint-fields` | accept | reject SHARE-2 | tightened |
-| `eff1-pos-entries-indexed-payload-row` | run, exit 41 | reject SHARE-2 | tightened (table below) |
+| `eff1-pos-entries-indexed-payload-row` | run, exit 41 | reject EFF-1, and SHARE-2 with its row in order | tightened (table below) |
 | `share-neg-map-entries-as-a-range` | reject REF-4 | reject SHARE-2 | tightened (table below) |
 
 None of these four is in the four classes that conclusion section 6 lists for a program that goes from accepted to

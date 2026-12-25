@@ -104,16 +104,6 @@ theorem NumTy.ofTy?_ty {t : Ty} {d : NumTy} (h : NumTy.ofTy? t = some d) : d.ty 
 
 /-! ## The prelude's enums at a program's inventory -/
 
-/-- The variant names of `Bool` in the order of a value's tag, `False` at 0
-and `True` at 1, at every program's inventory. -/
-theorem variantNames_bool (own : List (String × Decl)) :
-    (Inventory.of own).variantNames Ty.bool = some ["False", "True"] := by
-  have h : ∀ inv : Inventory, inv.variantNames Ty.bool =
-      (inv.find? (.prelude "Bool")).map fun d => (d.variantsByTag (.prelude "Bool")).map (·.name) :=
-    fun _ => rfl
-  rw [h, Inventory.of_find?_prelude own prelude_bool]
-  rfl
-
 theorem prelude_result : Prelude.decls.find? (fun x => x.1 == DeclId.prelude "Result") =
     some (DeclId.prelude "Result",
       { kind := .enum, tparams := [.none, .none],
@@ -152,9 +142,11 @@ theorem isV_bool (own : List (String × Decl)) {ctx : List Bound} {lay : Layouts
       evalRel (factSetting (Inventory.of own) ctx lay) (factFrame (Inventory.of own) ctx lay env)
         (.isV (.name x) false "False") = some (!b) := by
   have hr := readAt_name_of (inv := Inventory.of own) (ctx := ctx) (lay := lay) h false
-  have hv : (factSetting (Inventory.of own) ctx lay).variants Ty.bool = some ["False", "True"] :=
-    variantNames_bool own
-  constructor <;> simp only [evalRel, hr, hv] <;> cases b <;> rfl
+  have hk : (Term.name x).isRow = false := rfl
+  have ho : variantOperand (factSetting (Inventory.of own) ctx lay)
+      (factFrame (Inventory.of own) ctx lay env) (.name x) = some (Ty.bool, Owned.bool b) := by
+    simp only [variantOperand, hk, hr, Bool.false_eq_true, ↓reduceIte] <;> rfl
+  constructor <;> simp only [evalRel, ho] <;> cases b <;> rfl
 
 theorem hasType_overflow (own : List (String × Decl)) :
     HasType (Inventory.of own) Ty.overflow (tagValue 0) :=
