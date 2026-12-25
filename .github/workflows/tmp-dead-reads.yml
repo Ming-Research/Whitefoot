@@ -1,0 +1,19 @@
+# Temporary (#2016): prints the verdicts of the active and the draft rules on
+# range clauses that read an invalid reference or a consumed binding. Removed,
+# with its test, once read.
+name: tmp-dead-reads
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  verdicts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: perl .github/run-check.pl tmp-dead-reads cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::tmp_dead_reads::verdicts -- --exact --nocapture
+        env:
+          CARGO_PROFILE_GATE_LTO: "off"

@@ -35,6 +35,7 @@ mod wait_sites;
 mod wait_restoration_census;
 #[cfg(unix)]
 mod spellings;
+mod tmp_dead_reads;
 
 mod materialized_types;
 
