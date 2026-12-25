@@ -407,26 +407,67 @@ theorem transfer_typed (d : RowPart C P Ty) {runs : String → Bool} (moves : d.
         List.mem_filterMap.mpr ⟨_, ov_root?_mem before, by simp⟩
       have ok := List.all_eq_true.mp fit _ mem
       simp only [Creation.argument_name, Bool.not_true, Bool.false_or, EntriesTyped.find_arg lt, before] at ok
-      rw [param] at ok
-      generalize d.b.params[i] = p at is ok
+      generalize d.b.params[i] = p at is param
       obtain ⟨x, u, mode⟩ := p
       cases mode with
       | ref =>
         dsimp only at is
         split at is <;> cases is
       | own =>
+        have is : Kind.value u = Kind.value t := is
         cases is
         cases h with
         | owned v =>
+          dsimp only at ok
+          rw [param] at ok
           have ok : holdsFitExcept d.R.tc d.m.store t (Place.binding d.f.act (tempName "arg" i)) [] = true := ok
           have here : d.m.store.get? (Place.binding d.f.act (tempName "arg" i)) = some (.owned v) := before
           have fits : fitsTy d.R.tc t v = true := by
             simpa [holdsFitExcept, exemptUnder, here, fitsTyExcept, fitsTy] using ok
           exact fits
-        | ref _ _ => cases ok
-        | range _ _ _ => cases ok
+        | ref _ _ =>
+          dsimp only at ok
+          rw [param] at ok
+          have no : false = true := ok
+          cases no
+        | range _ _ _ =>
+          dsimp only at ok
+          rw [param] at ok
+          have no : false = true := ok
+          cases no
 
 /-! ## Rows -/
+
+/-- An access an ordinary row is about to make belongs to an event of its node,
+and what `EventReadsTyped` asks before that event holds of the run: what the
+store held there, and that the row has made the event's earlier accesses since. -/
+theorem event_stands (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
+    (transfers : transfersFollowTailCalls d.R.prog = true)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Bool}
+    (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
+        RefsKinded d.R.tc d.b runs u d.f.act)
+    (ordinary : d.node.transfers = false) {sa : SAccess Ty}
+    (index : (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa) :
+    ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (left right : List (SAccess Ty)) (row₀ : Row P)
+      (s₀ : Store) (acc₀ : List RowEvent) (trace : History),
+      d.node.evs = pre ++ e :: post ∧
+      d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length ∧
+      BoundaryFacts (site d runs) pre s₀ trace acc₀ ∧
+      evAccesses d.widths d.context (d.after pre) pre.length e = left ++ sa :: right ∧
+      EventMoves (site d runs) d.st.reach row₀ s₀ acc₀ left d.row d.store d.events := by
+  obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
+    nodeAccesses_at d.widths d.context d.node.evs 0 d.input d.made sa index
+  rw [Nat.zero_add] at inside
+  have inside : evAccesses d.widths d.context (d.after pre) pre.length e = left ++ sa :: right := inside
+  obtain ⟨row₀, s₀, acc₀, path₀, at_, moves⟩ := moves_from d runs split d.path left (sa :: right) inside count
+  have boundary := boundaries C P Ty (d.cut path₀) transfers named ordinary pre e post split row₀ s₀ acc₀ path₀ at_
+  have facts := facts_at (d := d.cut path₀) (runs := runs) (post := post) (e := e) split at_
+    (fun none_ => by
+      have none_ : evAccesses d.widths d.context (d.after pre) pre.length e = [] := none_
+      rw [inside] at none_
+      simp at none_) boundary (refs _ _ _ path₀)
+  exact ⟨pre, e, post, left, right, row₀, s₀, acc₀, _, split, count, facts, inside, moves⟩
 
 /-- Whatever a row does next, it is its node's next access, and what it reads
 is of that access's kind. -/
@@ -449,19 +490,10 @@ theorem read_typed (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : P
   cases ordinary : d.node.transfers with
   | true => exact transfer_typed d ordinary (refs _ _ _ d.path) index matched reads got
   | false =>
-    obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
-      nodeAccesses_at d.widths d.context d.node.evs 0 d.input d.made sa index
-    rw [Nat.zero_add] at inside
-    have inside : evAccesses d.widths d.context (d.after pre) pre.length e = left ++ sa :: right := inside
-    obtain ⟨row₀, s₀, acc₀, path₀, at_, moves⟩ := moves_from d runs split d.path left (sa :: right) inside count
-    have boundary := boundaries C P Ty (d.cut path₀) transfers named ordinary pre e post split row₀ s₀ acc₀ path₀ at_
-    have facts := facts_at (d := d.cut path₀) (runs := runs) (post := post) (e := e) split at_
-      (fun none_ => by
-        have none_ : evAccesses d.widths d.context (d.after pre) pre.length e = [] := none_
-        rw [inside] at none_
-        simp at none_) boundary (refs _ _ _ path₀)
+    obtain ⟨pre, e, post, left, right, _, _, _, _, split, _, facts, inside, moves⟩ :=
+      event_stands d boundaries transfers named refs ordinary index
     exact (core P Ty (site d runs) (entered d runs transfers named)).1 (answered d runs) ordinary pre post e left right
-      sa d.st.reach row₀ d.row s₀ d.store _ acc₀ d.events a holding h split facts inside reads moves
+      sa d.st.reach _ d.row _ d.store _ _ d.events a holding h split facts inside reads moves
       ⟨plain, matched, held⟩ defined got
 
 omit [DecidableEq Ty] in
@@ -501,7 +533,7 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
     intro s acc path
     obtain ⟨_, sa, index, kind, typed⟩ := each path rfl
     have reads : sa.kind ≠ .write := fun w => by rw [w] at kind; cases kind
-    rw [tape_step index, if_neg reads, List.singleton_append]
+    rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
     intro h defined got
     have move : RowAdvance d.st.reach (.read p k) s _ _ (k h) s := .read rfl defined got
@@ -512,7 +544,7 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
     intro s acc path
     obtain ⟨_, sa, index, kind, typed⟩ := each path rfl
     have reads : sa.kind ≠ .write := fun w => by rw [w] at kind; cases kind
-    rw [tape_step index, if_neg reads, List.singleton_append]
+    rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
     intro h t defined got put
     have move : RowAdvance d.st.reach (.consume p k mark) s _ _ (k h) t := .consume rfl defined got put
@@ -523,7 +555,7 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
     intro s acc path
     obtain ⟨_, sa, index, kind, _⟩ := each path rfl
     have writes : sa.kind = .write := kind.symm
-    rw [tape_step index, if_pos writes, List.nil_append]
+    rw [tape_step index, ite_eq_left writes, List.nil_append]
     unfold RowAnswers
     intro t defined put
     have move : RowAdvance d.st.reach (.write p v next) s _ _ next t := .write rfl defined put
@@ -562,7 +594,7 @@ theorem test_answers {tc : TypeCells Ty} {o : ObjId} {s : Store} {check : Test �
       simp only [Test.attemptsAll, Bool.and_eq_true] at all
       exact all.1
     obtain ⟨sa, index, reads, typed⟩ := each p k acc now
-    rw [tape_step index, if_neg reads, List.singleton_append]
+    rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold TestAnswers
     intro h plain defined got
     refine ⟨typed h defined got, ?_⟩

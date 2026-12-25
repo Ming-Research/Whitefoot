@@ -37,28 +37,31 @@ theorem header_reached : Reached loops ({} : Env).unordered headerPt :=
 
 /-! ## What the rows end with -/
 
-/-- The row after its first two reads give two words. -/
-def after (row : Row SourcePt) (a b : Int) : Row SourcePt :=
-  match row with
-  | .read _ k =>
-    match k (.owned (.int 64 false a)) with
-    | .read _ k' => k' (.owned (.int 64 false b))
-    | r => r
-  | r => r
+/-- The header's row once it has chosen its edge: 0 enters the body and 1 leaves
+the loop. -/
+def chosen (k : Nat) : Row SourcePt :=
+  match loops.base.source.fn? "main" with
+  | some f =>
+    match posInfo f [1] with
+    | some pi =>
+      match testTarget posInfo f [1] 2 [] k (testEdge f.body [1] pi.stmt pi.next k) with
+      | some q => .finish (.goto { fn := "main", pos := q.1.1, phase := q.1.2 })
+      | none => .outside whyNormalExit
+    | none => .outside whyNormalExit
+  | none => .outside whyNormalExit
 
-/-- The header reads the binder and the upper endpoint, and enters the body or
-leaves the loop. -/
+/-- The header reads the binder and the upper endpoint, and chooses its edge by
+them. -/
 theorem header_row (act : ActId) : loops.rowAt headerPt act =
     .read (Place.binding act (binderName "index" [1, 0])) fun i =>
       .read (Place.binding act (hiddenName "upper" [1])) fun u =>
         match i, u with
-        | .owned (.int 64 false iv), .owned (.int 64 false uv) =>
-          if iv < uv then after (loops.rowAt headerPt act) 0 1 else after (loops.rowAt headerPt act) 0 0
+        | .owned (.int 64 false iv), .owned (.int 64 false uv) => chosen (if iv < uv then 0 else 1)
         | _, _ => .outside "a counted loop binder that is no u64" := by
   kernel_rfl
 
-theorem enters (act : ActId) : calm (after (loops.rowAt headerPt act) 0 1) = true := by kernel_rfl
-theorem leaves (act : ActId) : calm (after (loops.rowAt headerPt act) 0 0) = true := by kernel_rfl
+theorem enters : calm (chosen 0) = true := by kernel_rfl
+theorem leaves : calm (chosen 1) = true := by kernel_rfl
 
 /-- The kinds of the header's two reads. -/
 def words : Tape Cell := [some (.value .word), some (.value .word)]
@@ -70,15 +73,14 @@ theorem word_of {h : Held} (admits : Kind.admitsAt cells (some (.value Cell.word
   exact ⟨z, rfl⟩
 
 theorem header_ends (act : ActId) : Ends words (loops.rowAt headerPt act) := by
-  have inside := calm_ends (tape := []) (enters act)
-  have outside := calm_ends (tape := []) (leaves act)
+  have inside := calm_ends (tape := []) enters
+  have outside := calm_ends (tape := []) leaves
   rw [header_row]
   refine ⟨.read _ _ _ _ fun i hi => .read _ _ _ _ fun u hu => ?_, .read _ _ fun i => .read _ _ fun u => ?_,
     .read _ _ fun i => .read _ _ fun u => ?_⟩
   · obtain ⟨a, rfl⟩ := word_of hi
     obtain ⟨b, rfl⟩ := word_of hu
-    show Goes cells [] (if a < b then after (loops.rowAt headerPt act) 0 1
-      else after (loops.rowAt headerPt act) 0 0)
+    show Goes cells [] (chosen (if a < b then 0 else 1))
     split
     · exact inside.goes
     · exact outside.goes

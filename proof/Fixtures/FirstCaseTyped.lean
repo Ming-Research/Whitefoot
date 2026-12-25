@@ -27,7 +27,7 @@ def types : SourceTypes String where
     | _ => none
   truth := "bool"
   row
-    | "==", [], ["u64", "u64"] => some "bool"
+    | "!=", [], ["u64", "u64"] => some "bool"
     | "std::process::exit_status", [], ["u8"] => some "std::process::ExitStatus"
     | _, _, _ => none
   construction _ := none
@@ -44,7 +44,11 @@ def typedAt (pt : SourcePt) (fn j : Nat) : Bool :=
   | none => false
 
 #guard firstCaseNodes.length == 21
-#guard firstCaseNodes.all fun (pt, fn, j) => typedAt pt fn j
+
+-- The points where a walk finds a fault: none.
+/-- info: [] -/
+#guard_msgs in
+#eval (firstCaseNodes.filter fun (pt, fn, j) => !typedAt pt fn j).map fun (pt, _) => (pt.fn, pt.pos, pt.phase)
 
 -- The nodes are not interchangeable: the header reads its binder and its
 -- endpoint, and the preheader's node only the lower capture.

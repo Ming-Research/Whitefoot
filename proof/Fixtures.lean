@@ -20,6 +20,7 @@ import Fixtures.ExactFit
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
 import Fixtures.FirstCaseTyped
+import Fixtures.EventReads
 import Fixtures.TypeStops
 import Fixtures.Dedup
 import Fixtures.MemberEnds

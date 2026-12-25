@@ -257,15 +257,15 @@ def innerFuel : Nat := innerStmt.tokens.length * 4 + 8
 
 def innerExpr : Tree := (innerStmt.kids.find? (·.prod == "expr")).getD default
 
-/-- The hidden slot a call's result is taken from at its statement's phase 1. -/
-def resultSlot (act : ActId) : Place := Place.binding act "%result"
+/-- The hidden slot the result of a statement's call is taken from at phase 1. -/
+def resultSlot (pos : SPos) (act : ActId) : Place := Place.binding act (hiddenName "result" pos)
 
 /-- The evaluation at each point that dispatches: the forwarding construct in `run` and the
 match on `run`'s result consume the result of the call; the inner match evaluates its
 scrutinee. -/
 def operandAt (pt : SourcePt) (act : ActId) : (Option Place × Held → Row SourcePt) → Row SourcePt :=
   if pt.pos = [1, 1, 0] then fun k => withExpr prm src act innerScope innerFuel innerExpr fun h => k (none, h)
-  else fun k => .consume (resultSlot act) fun h => k (none, h)
+  else fun k => .consume (resultSlot pt.pos act) fun h => k (none, h)
 
 /-- The variant a value of `Res` is, by its tag. -/
 def resVariant : FTy → Owned → Option String
@@ -502,16 +502,16 @@ theorem node_retEnds {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act
 theorem node_propagate {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
     {m : PassMode} {t : FTy} {place : Place} {rest : Row SourcePt} {onErr : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .propagate m t) (hp : pt.pos ≠ [1, 1, 0])
-    (hrow : Code.rowAt code pt act = .consume (resultSlot act)
+    (hrow : Code.rowAt code pt act = .consume (resultSlot pt.pos act)
       (propagateCont (forwardOutcome real.okTag real.errTag) (fun x => .write place (.owned x) rest) onErr))
     (hrest : RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) rest)
     (hret : ReturnsWith code real f b act fun rs => onErr (rs.headD (.owned .unit))) :
     NodeRealized code prog real f b pt act i := by
-  have hx : ForwardingRow code real f b pt act (fun k => .consume (resultSlot act) fun h => k h)
+  have hx : ForwardingRow code real f b pt act (fun k => .consume (resultSlot pt.pos act) fun h => k h)
       (fun x => .write place (.owned x) rest) onErr :=
     ⟨hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here h trivial, ⟨place, rest, fun _ => rfl, hrest⟩,
       fun rs => onErr (rs.headD (.owned .unit)), fun _ => rfl, hret⟩
-  have ho : real.operand pt act = fun k => .consume (resultSlot act) fun h => k (none, h) := by
+  have ho : real.operand pt act = fun k => .consume (resultSlot pt.pos act) fun h => k (none, h) := by
     change operandAt pt act = _
     unfold operandAt
     rw [ite_eq_right hp]
@@ -523,16 +523,16 @@ theorem node_propagate {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {a
 theorem node_matchConsume {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
     {t : FTy} {arms : List (List Label)} {hasElse : Bool} {sel : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .matchOn t arms hasElse)
-    (hp : pt.pos ≠ [1, 1, 0]) (hrow : Code.rowAt code pt act = .consume (resultSlot act) sel)
+    (hp : pt.pos ≠ [1, 1, 0]) (hrow : Code.rowAt code pt act = .consume (resultSlot pt.pos act) sel)
     (harm : ∀ v : Owned, sel (.owned v) = .outside whyNoArm →
       armSelects (real.variantOf t v) v.intValue arms hasElse = false)
     (hends : ∀ h, sel h = .outside whyNoArm ∨ RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (sel h)) :
     NodeRealized code prog real f b pt act i := by
-  have hx : MatchRow code real pt act t arms hasElse (fun k => .consume (resultSlot act) fun h => k (none, h))
+  have hx : MatchRow code real pt act t arms hasElse (fun k => .consume (resultSlot pt.pos act) fun h => k (none, h))
       (fun x => sel x.2) :=
     ⟨hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here (none, h) trivial, fun _ => harm,
       fun x => hends x.2⟩
-  have ho : real.operand pt act = fun k => .consume (resultSlot act) fun h => k (none, h) := by
+  have ho : real.operand pt act = fun k => .consume (resultSlot pt.pos act) fun h => k (none, h) := by
     change operandAt pt act = _
     unfold operandAt
     rw [ite_eq_right hp]
