@@ -43,7 +43,8 @@
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
-# merge (`commit`) and a value only its request knows (`call`), which the
+# merge (`commit`), or for a precheck a throw-away commit before its work's
+# turn, and a value only its request knows (`call`), which the
 # run's name holds. The scope job uses the verified manifest base for a batch
 # dispatch and the merge base with origin/main for an engine dispatch without
 # a manifest. It checks whether the change touches the paths listed below.

@@ -369,7 +369,9 @@ program execution.
   its results as JUnit XML; each file's header says how. It also starts
   `fast.yml` with the check `static` on that commit beside them
   (`first_checks` of `[ci.full]`), and a failure of that check cancels the
-  runs still going.
+  runs still going. While a work waits, the engine also runs the workflows that
+  `precheck` names in `[ci.full]` on a throw-away commit before its turn; a pass
+  there never replaces the check on the commit to merge.
 - Compiler releases: `compiler-release.yml`, dispatched when a downstream
   project needs a main commit that has a successful gate run with macOS jobs
   (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>

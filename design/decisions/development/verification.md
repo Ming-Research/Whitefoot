@@ -133,6 +133,10 @@ The wf-agents engine can take a single ready work or a larger lot up to the decl
 - rejected: an agent proposed a merge queue that pre-runs several works at once, each on main plus those before it; the architect rejected it for the owner, because as the number of working slots grew the simultaneous jobs would exceed GitHub's concurrency limit.
 - rejected: an agent proposed first running real lots in a repository apart from main and raising the lot size to 4 only once unrelated failures stayed under 3%; the owner rejected it, because that repository needed the owner's separate authorization, which was never given.
 
+### decision waiting-works-are-prechecked-by-proof-yml
+Whitefoot's declaration runs proof.yml on each waiting work before its turn, at most eight at once; a pass never stands in for the merge check.
+- rejected: an agent proposed starting with two prechecks and raising the count to eight after three batches; the architect rejected it for the owner, because the budget and the 30 GB cache cap were confirmed, and the full count returns failing works sooner.
+
 ### decision research-stays-out-of-daily-ci
 The correctness gate and the paired performance checks depend on no research program, script, fixture or dataset; what they need is moved into formal tests, and research runs only when asked.
 - replaced: Experimental models, repeated measurements and shared research inputs wired into ordinary verification was on main; the owner changed it, because they had no permanent-test grounds of their own (data: `research/investigations/test-economy/redesign.md`).

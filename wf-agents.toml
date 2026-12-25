@@ -122,6 +122,16 @@ workflows = [
   "map-sanitizers.yml",
   "design-readiness.yml",
 ]
+# While a work waits, the engine runs each `precheck` workflow on it before its
+# turn, on a throw-away commit that never merges and on main's ref. A precheck's
+# pass is not the merge check: the work's turn still runs every workflow above.
+# Each `precheck` name must also be in `workflows`. If `ahead` is set in this
+# section (item 1988), an early run goes only to a next-lot work whose precheck
+# is not running.
+precheck = ["proof.yml"]
+# Most precheck runs in flight at once; a run on main's ref may save a Lean
+# build (proof.yml).
+precheck_most = 8
 # The fast workflow runs this check beside the workflows above, on the same
 # commit; where it fails, the engine cancels those still running and runs it
 # again on the commit and on main's head to judge the work by it. Only
