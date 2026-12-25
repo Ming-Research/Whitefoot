@@ -429,7 +429,7 @@ derivation; and what the other chapters' statements take. `callsRead` says that
 chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `compared` is EFF-5's judgment in the store of each
-call (`ComparedCallsApart`). `lengths` is the limit on lookups beside a length
+call (`ComparedCallsApart`) of an execution that reached no parallel group. `lengths` is the limit on lookups beside a length
 (`LookupLengthsRead`), which #1997 removes; only the proofs of
 `ReturnsKeepStore` and `InPlaceCallsDescribed` may use it. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
@@ -444,7 +444,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   rows : RowPremises (R := R) src env
   callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
-  compared : RaceFreeRuns (R.code src) env → ∀ m, ComparedCallsApart w src env m
+  compared : RaceFreeRuns (R.code src) env → ∀ m, NoMember m → ComparedCallsApart w src env m
   lengths : LookupLengthsRead (R.source src) (R.functions src) = true
 
 /-- What a piece takes of one execution that reaches no parallel group: every
