@@ -692,17 +692,17 @@ inductive CallEnds (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (params : List (RootEntry (R.setting src).toRelSetting)) (atEnd : Machine SourcePt) :
     Control SourcePt → Prop
-  | body (entry : SourcePt) (given : List (String × Held)) (dests : List Place) (resume : SourcePt)
+  | body (entry : SourcePt) (passed : List (String × Held)) (dests : List Place) (resume : SourcePt)
       (h : Frame SourcePt) (rs : List Owned) :
       CalleeEnds R src prior s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
-      CallEnds R src prior s made earlier g store events params atEnd (.call entry given dests resume)
+      CallEnds R src prior s made earlier g store events params atEnd (.call entry passed dests resume)
   | joined (dest : Place) (next : SourcePt) (t : StrandId) (under : Strand SourcePt) (n : Machine SourcePt)
       (later : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned) :
       t ∈ g.children → FrameReturns R src prior t under n later h rs atEnd → under.frames = [h] →
       under.resultTo = some dest → ParametersAtEntry h.act params →
       CallEnds R src prior s made earlier g store events params atEnd (.joinOne dest next)
   | inPlace (c : Control SourcePt) :
-      (∀ entry given dests resume, c ≠ .call entry given dests resume) → (∀ dest next, c ≠ .joinOne dest next) →
+      (∀ entry passed dests resume, c ≠ .call entry passed dests resume) → (∀ dest next, c ≠ .joinOne dest next) →
       atEnd = made.afterRow s store events →
       CallEnds R src prior s made earlier g store events params atEnd c
 
