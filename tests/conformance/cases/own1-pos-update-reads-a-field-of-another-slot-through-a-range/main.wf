@@ -1,0 +1,73 @@
+alias ExitStatus = std::process::ExitStatus;
+alias Row = pkg::kinds::Row;
+alias exit_status = std::process::exit_status;
+alias kinds = pkg::kinds;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keeps(old: Row, seen: &[u8]) -> result: Row pure {
+  return move old;
+}
+
+fn past() -> result: unit pure {
+  let v = slots_new::<Row, 2>();
+  let a = kinds::make_row(width: 1_u64);
+  place_back(window: &v, value: move a);
+  let b = kinds::make_row(width: 2_u64);
+  place_back(window: &v, value: move b);
+  let part = &v[1_u64..2_u64];
+  if part^[0_u64].width <= 2_u64 {
+    set v[0_u64] = keeps(old: move v[0_u64], seen: &names[0_u64..part^[0_u64].width]);
+  }
+  return unit;
+}
+
+fn through(i: u64, j: u64) -> result: unit pure contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+} {
+  let v = slots_new::<Row, 2>();
+  let a = kinds::make_row(width: 1_u64);
+  place_back(window: &v, value: move a);
+  let b = kinds::make_row(width: 2_u64);
+  place_back(window: &v, value: move b);
+  let part = &v[0_u64..2_u64];
+  if i != j {
+    if part^[j].width <= 2_u64 {
+      set part^[i] = keeps(old: move part^[i], seen: &names[0_u64..part^[j].width]);
+    }
+  }
+  return unit;
+}
+
+fn before(i: u64, j: u64) -> result: unit pure contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+} {
+  let v = slots_new::<Row, 2>();
+  let a = kinds::make_row(width: 1_u64);
+  place_back(window: &v, value: move a);
+  let b = kinds::make_row(width: 2_u64);
+  place_back(window: &v, value: move b);
+  let part = &v[0_u64..2_u64];
+  let n = part^[j].width;
+  if n <= 2_u64 {
+    set v[i] = keeps(old: move v[i], seen: &names[0_u64..n]);
+  }
+  return unit;
+}
+
+fn length() -> result: unit pure {
+  let v = slots_new::<Row, 2>();
+  let a = kinds::make_row(width: 1_u64);
+  place_back(window: &v, value: move a);
+  let b = kinds::make_row(width: 2_u64);
+  place_back(window: &v, value: move b);
+  let part = &v[0_u64..2_u64];
+  set v[0_u64] = keeps(old: move v[0_u64], seen: &names[0_u64..part^.len]);
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
