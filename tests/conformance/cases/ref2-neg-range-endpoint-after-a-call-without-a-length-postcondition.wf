@@ -1,4 +1,4 @@
-fn replace_last(window: &Slots<Array<u64, 2>, 8>, value: Array<u64, 2>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_last(window: &Slots<Array<u64, 2>, 8>, value: Array<u64, 2>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
 } {
   doc "Takes the last value and places another.";
