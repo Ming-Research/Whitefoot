@@ -139,9 +139,9 @@ eight-fold (a read's value names every write before it):
 | The same, the innermost pair refused | 4 | 2,460 | 1,496 | 828 | 13,950 |
 | | 8 | 9,544 | 7,070 | 1,252 | 15,410 |
 | | 16 | 37,558 | 31,540 | 4,542 | 60,694 |
-| Places accumulated in one iteration (run 51723182002) | 4 | 2,182 | 320 | 450 | 10,694 |
-| | 8 | 4,342 | 1,640 | 890 | 36,750 |
-| | 16 | 8,662 | 9,208 | 1,770 | 134,942 |
+| Places accumulated in one iteration (run 51741955630) | 4 | 2,182 | 320 | 450 | 10,992 |
+| | 8 | 4,342 | 1,640 | 890 | 37,328 |
+| | 16 | 8,662 | 9,208 | 1,770 | 136,080 |
 
 A crossing pair is two statements that are apart but join no run, for the second
 conflicts with one before the first.
@@ -306,7 +306,8 @@ pairs and one more loop of the corpus, 14 more pairs and one more loop of Firn, 
 pairs and one loop of Snowghost and none of Halo. The loops are
 `overlapping_maps`, `item_size` and `match_with`; four of Firn's pairs update one
 counter in a row, and every other pair has a local `invariant` as a member or
-inside one. No pair or loop it granted there is lost. Neighbouring statements that
+inside one. No pair or loop it granted there is lost. Against main at `d044fed1f`,
+whose derivation tries cases two deep, the changes are the same (run 51741955630). Neighbouring statements that
 both execute are the row "local" of the table above, with four more in Firn.
 
 ## Reproduce
