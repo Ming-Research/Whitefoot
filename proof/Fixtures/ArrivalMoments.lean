@@ -64,6 +64,13 @@ def recorded {d : TypeDecls} : HistoryOf (tracedOf d) := fun act place content (
 
 section Walk
 
+/-- The arrivals passed on a way, the last first. -/
+abbrev Passing (σ : StateSetting) := List (SPt × ArrivalAt σ)
+
+/-- The arrival after a point's acts, with its valuation, those passed before
+it and the state there, or why the acts are not taken. -/
+abbrev Along (σ : StateSetting) := Except String (ArrivalAt σ × SValuation × Passing σ × State σ)
+
 variable {σ : StateSetting} [DecidableEq σ.Ty]
 
 /-- The arrivals on the edge from the point `p` to a point, found from the
@@ -72,26 +79,26 @@ first. Only invariant statements, headers and the points after calls are
 passed. `ended` is the store and the history a call on the edge ends with,
 `later` the valuation of the machine's arrival after the edge and `took` the
 choices it has at joins. -/
-def walk (history : HistoryOf σ) (c : SrcCode σ) (derives : State σ → Obligation → Bool) (ended : Store × σ.History)
-    (later : SValuation) (took : String → Option Nat) (p : SPt) (a0 : ArrivalAt σ) (v0 : SValuation) :
-    Nat → SPt → Except String (ArrivalAt σ × SValuation × List (SPt × ArrivalAt σ))
+def walk (history : HistoryOf σ) (c : SrcCode σ) (derives : State σ → Obligation → Bool)
+    (ended : Store × σ.History) (later : SValuation) (took : String → Option Nat) (p : SPt)
+    (a0 : ArrivalAt σ) (v0 : SValuation) :
+    Nat → SPt → Except String (ArrivalAt σ × SValuation × Passing σ)
   | 0, _ => .error "the edge has too many points"
   | n + 1, q =>
-    let along := fun (r : SPt) (acts : List (Act σ)) =>
+    let along : SPt → List (Act σ) → Along σ := fun r acts =>
       (if r == p then .ok (a0, v0, []) else if r.tag.isEmpty then .error s!"another point, {r.pos} {r.phase}"
         else walk history c derives ended later took p a0 v0 n r).bind fun (a, v, seen) =>
       match stateAt c derives r with
       | none => .error s!"no state at {r.pos} {r.phase} {r.tag}"
       | some st =>
         match takeActsWith history later st acts a v with
-        | some (b, w) => (.ok (b, w, seen, st.applyAll acts) :
-            Except String (ArrivalAt σ × SValuation × List (SPt × ArrivalAt σ) × State σ))
+        | some (b, w) => .ok (b, w, seen, st.applyAll acts)
         | none =>
           let first := (List.range acts.length).find? fun i =>
             (takeActsWith history later st (acts.take (i + 1)) a v).isNone
           .error s!"act {first} of {acts.length} from {r.pos} {r.phase} {r.tag} is not taken"
-    let oneOf := fun (inputs : List (SPt × List (Act σ))) =>
-      let tried := inputs.map fun (r, acts) => along r acts
+    let oneOf : List (SPt × List (Act σ)) → Along σ := fun inputs =>
+      let tried : List (Along σ) := inputs.map fun (r, acts) => along r acts
       match tried.findSome? (·.toOption) with
       | some x => .ok x
       | none => .error ("; ".intercalate (tried.map fun | .error e => e | .ok _ => ""))
@@ -190,7 +197,8 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
       return (do
         let some (reach, store, events, c) := rowAt k f | .error "the row does not complete"
         let after := fun (es : List RowEvent) => k.prev.afterRow [] store es
-        let some resumed := (ks.drop (i + 1)).find? fun k => runsIn k.prev f.act | .error "the activation does not go on"
+        let some resumed := (ks.drop (i + 1)).find? fun (k : FactsCarry) => runsIn k.prev f.act
+          | .error "the activation does not go on"
         let some (atEnd : Machine SourcePt) := (match c with
           | .call _ _ _ _ => (earlier.findSome? fun (k, _) => (atPoint k.prev).map fun g => (k, g)).bind fun (k, g) =>
               (rowAt k g).map fun (_, store, events, _) => k.prev.afterRow [] store events
@@ -202,17 +210,17 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
           | _ => ([], resumed.prev.trace, [])
         let (_, _, seen) ← walk recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
           (SPt.of f.point) (read k f) (value k f) 8 (SPt.of f'.point)
-        let seen ← seen.mapM fun (q, b) => match stateAt sym derives q with
+        let seen : List Seen ← seen.mapM fun (q, b) => match stateAt sym derives q with
           | none => Except.error s!"no state at {q.tag}"
           | some st =>
             let valid := fun (t : History) (ends : List Root) => Reader.validAt st f.act t ends b
             .ok { tag := q.tag, moment := valid trace ends, before := valid k.prev.trace ends,
                   row := valid (after events).trace ends, noEnds := valid trace [],
                   allEnds := valid (trace.push ⟨[], .scopeEnd ends, [], false⟩) [] }
-        let releases ← if owed.isEmpty then .ok none else do
+        let releases : Option Releases ← if owed.isEmpty then .ok none else do
           let .step from_ acts := SymCode.into sym (SPt.of f'.point) | .error "the releases are not on one step"
           let some st := stateAt sym derives from_ | .error "no state before the releases"
-          let consumed : List (String × Nat) := acts.zipIdx.filterMap fun (act, i) =>
+          let consumed : List (String × Nat) := acts.zipIdx.filterMap fun ((act : Act σ), i) =>
             match act with
             | .write root _ .consumed _ => some (root, i)
             | _ => none
@@ -222,17 +230,18 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
                 keepsValid (st.applyAll (acts.take i)) f.act (after (events ++ es)).trace x
               return (keeps (owed.take n), keeps [])
             | .error "an act before a release is not taken"
-          .ok (some { placed := (RowEvent.accesses owed).map (·.place) ==
-                        consumed.map fun (root, _) => Place.binding f.act root
-                      partWay })
-        return { text := head, seen, releases } : Except String Step).mapError fun e => s!"{head}: {e}"
+          let placed := (RowEvent.accesses owed).map (·.place) ==
+            consumed.map fun (root, _) => Place.binding f.act root
+          .ok (some { placed, partWay })
+        return ({ text := head, seen, releases } : Step) : Except String Step).mapError fun e => s!"{head}: {e}"
 
 /-- The arrivals of a run for which a comparison fails, and the steps that
 cannot be checked. -/
 def failing (comparison : Seen → Bool) (steps : List (Except String Step)) : List String :=
   steps.flatMap fun
     | .error e => [e]
-    | .ok s => (s.seen.filter fun x => !comparison x).map fun x => s.text ++ (if x.tag.isEmpty then "" else s!", {x.tag}")
+    | .ok s => (s.seen.filter fun x => !comparison x).map fun x =>
+        s.text ++ (if x.tag.isEmpty then "" else s!", {x.tag}")
 
 def releasesOf (steps : List (Except String Step)) : List Releases :=
   steps.filterMap fun
