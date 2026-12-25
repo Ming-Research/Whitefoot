@@ -243,6 +243,7 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.JoinRecords
 import Fixtures.RowActsInstances
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
