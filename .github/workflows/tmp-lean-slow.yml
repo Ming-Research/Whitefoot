@@ -1,0 +1,50 @@
+name: tmp-lean-slow
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WHITEFOOT_CHECK_TIMEOUT: '4000'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Choose the kept build
+        id: start
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          git fetch --quiet --no-tags origin main
+          perl .github/proof-sources.pl select "$CONFIG" formal
+      - uses: actions/cache/restore@v6
+        if: ${{ steps.start.outputs.key != '' }}
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Build the library
+        working-directory: proof
+        run: perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot
+      - name: Profile the targets
+        working-directory: proof
+        run: |
+          nproc; grep -m1 'model name' /proc/cpuinfo
+          for m in Fixtures.CleanupTransfer Fixtures.ViewShared Whitefoot.Prelude.ReadProof Fixtures.OwnershipCounterexamples Fixtures.ViewSources Fixtures.DrainedSteps Fixtures.SecondCaseWalk Whitefoot.TypeProof.InputQuestionInventory Fixtures.OwnershipTargets Fixtures.StateCounterexamples Fixtures.OwnershipAtomic Whitefoot.SecondCaseProof.Parses Whitefoot.FirstCaseProof.WalkPart0 Whitefoot.FirstCaseProof.FactsPart0 Whitefoot.FirstCaseProof.DivisionPart0 Fixtures.OwnershipAtomicRealizes; do
+            file="$(echo "$m" | tr . /).lean"
+            echo "=== $m"
+            /usr/bin/time -f "wall %es cpu %Us rss %MkB" lake lean "$file" -- --profile -Dtrace.profiler=true -Dtrace.profiler.threshold=1500 > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
+            awk '/cumulative profiling/{c=1} c{print; next} /^wall /{print} /^[^ \t].*:[0-9]+:[0-9]+/{pos=$0} /\[(Elab|Kernel)/{ if (match($0,/\[[0-9]+\.[0-9]+\]/)) { t=substr($0,RSTART+1,RLENGTH-2)+0; d=0; while (substr($0,d+1,1)==" ") d++; if (t>=1.5 && (d<=4 || /Kernel/)) print substr($0,1,200) } }' "$RUNNER_TEMP/p.log" | head -n 70
+          done
