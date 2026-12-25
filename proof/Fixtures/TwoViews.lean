@@ -165,11 +165,10 @@ def carriedAsClause : RelClause :=
     (.range { name := "bounded", binders := [{ var := "k", lo := .lit 64 false 0, hi := .name "n" }], guards := [],
               concl := [.cmp .eq (.field (.index (.name "part") (.name "k")) "value") (.lit 64 false 0)] })
 
-def besideElement (requires : List RelClause) : Option Eff5Fail :=
+def besideElement (clauses : List RelClause) : Option Eff5Fail :=
   eff5Check (Probe.Calls.overlapAt [])
-    ({ params := [Probe.Calls.refP "part", Probe.Calls.refP "other"], results := [],
-       row := [Probe.Calls.ent .writes "other" [.field "value"]], waits := false, requires, ensures := [],
-       supplied := false } : Boundary Probe.Calls.FTy RelClause)
+    (⟨[Probe.Calls.refP "part", Probe.Calls.refP "other"], [], [Probe.Calls.ent .writes "other" [.field "value"]],
+      false, clauses, [], false⟩ : Boundary Probe.Calls.FTy RelClause)
     { callee := "helper", args := [.ref [Probe.Calls.loc "x" [.range "a" "b"]],
         .ref [Probe.Calls.loc "x" [.index "c"]]] }
 
