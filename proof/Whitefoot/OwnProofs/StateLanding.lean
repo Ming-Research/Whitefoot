@@ -2379,7 +2379,7 @@ theorem call_args_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {ent
 
 /-- The places a call to the host lets the host write are in states with
 origins: each is one a reference the call passes selects. -/
-theorem host_writes_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {name : String} {args : List Owned}
+theorem host_writes_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {name : String} {args : List Owned}
     {waits : Bool} {dest : Place} {writes : List Place} {n : P} (ctl : d.ctl = .host name args waits dest writes n) :
     ∀ q ∈ writes, ∀ o, q.root = .state o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
   intro q hq o root
