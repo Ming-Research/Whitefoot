@@ -36,6 +36,7 @@ theorem over_map {φ : String → Term} {Q : String → Prop} : ∀ t : Term, No
     (∀ y ∈ Frames.occ t, NoEntry (φ y) ∧ ∀ w ∈ Frames.occ (φ y), Q w) →
       NoEntry (mapT φ t) ∧ ∀ w ∈ Frames.occ (mapT φ t), Q w
   | .lit .., _, _ => ⟨trivial, fun w hw => by simp [mapT, Frames.occ] at hw⟩
+  | .flt .., _, _ => ⟨trivial, fun w hw => by simp [mapT, Frames.occ] at hw⟩
   | .name y, _, h => h y (List.mem_singleton.2 rfl)
   | .entry _, hs, _ => False.elim hs
   | .field t _, hs, h => over_map t hs h

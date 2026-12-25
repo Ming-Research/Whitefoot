@@ -28,6 +28,10 @@ use super::{
     bound, compare, equality_parts,
 };
 
+/// The expression nodes a relation, or one part of a range clause, is formed
+/// over at most, its definitions substituted [REL-2].
+pub(super) const NODES: usize = 4096;
+
 /// What a site supplies to formation.
 pub(crate) trait Env {
     fn tree(&self) -> &SyntaxView<'_>;
@@ -70,10 +74,15 @@ pub(crate) trait Env {
     /// Whether `ty` is the argument of a type parameter at a concrete
     /// instance of the relation's function [REL-3].
     fn argument(&self, ty: CheckedType) -> bool;
-    /// Whether a truth value written alone states a relation, true where it
-    /// is `True`: the active rules admit one [FN-8], and the draft's name its
-    /// variant with `is` [REL-2].
+    /// Whether a truth value and a relation may stand for each other: a
+    /// truth value written alone states a relation, true where it is `True`,
+    /// and `==` compares a relation. The active rules admit both [FN-8]; the
+    /// draft's name a truth value's variant with `is` and compare values
+    /// alone [REL-1, REL-2].
     fn admits_bare_truth(&self) -> bool;
+    /// Whether a relation is held to [`NODES`] expression nodes, as the
+    /// draft's rules hold it [REL-2].
+    fn limits_nodes(&self) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
     /// What a call in a relation denotes, over operands of the formed types
@@ -268,6 +277,8 @@ impl Arguments {
 pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, FormationFailure> {
     let mut former = Former::new(env);
     former.read_checks = Some(Vec::new());
+    // A step's values are no relation.
+    former.nodes = None;
     let values = atoms
         .iter()
         .map(|&node| {
@@ -443,8 +454,9 @@ struct Former<'env> {
     /// wrote, so that each is formed once however often it is named. What
     /// forming one records, the reads, names and subscripts it meets, is
     /// recorded once by the first use. Emptied where a range endpoint or a
-    /// range relation begins, which record their own.
-    defined: HashMap<(NodeId, Vec<NodeId>), Value>,
+    /// range relation begins, which record their own. Beside each value are
+    /// the nodes it stands for, which every use counts [REL-2].
+    defined: HashMap<(NodeId, Vec<NodeId>), (Value, usize)>,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
     /// Whether that is a conclusion.
@@ -467,6 +479,9 @@ struct Former<'env> {
     reads: Vec<(Read, String)>,
     names: Vec<(String, Meaning)>,
     subscripts: Vec<Subscript>,
+    /// The expression nodes formed so far of the relation or the part of a
+    /// range clause being formed, where they are limited [REL-2].
+    nodes: Option<usize>,
 }
 
 impl<'env> Former<'env> {
@@ -488,6 +503,7 @@ impl<'env> Former<'env> {
             reads: Vec::new(),
             names: Vec::new(),
             subscripts: Vec::new(),
+            nodes: env.limits_nodes().then_some(0),
         }
     }
 
@@ -526,6 +542,31 @@ impl<'env> Former<'env> {
 impl Former<'_> {
     fn tree(&self) -> &SyntaxView<'_> {
         self.env.tree()
+    }
+
+    /// Counts one expression node, written at `node` [REL-2]: a literal, a
+    /// name other than a definition's, `entry`, a step, an operation applied
+    /// to its operands, a comparison, a variant atom and `unchanged` are one
+    /// each, and parentheses and a definition's name are none.
+    fn count(&mut self, node: NodeId) -> Formation<()> {
+        self.count_all(node, 1)
+    }
+
+    /// Counts the `added` nodes that what is written at `node` stands for.
+    fn count_all(&mut self, node: NodeId, added: usize) -> Formation<()> {
+        if let Some(nodes) = &mut self.nodes {
+            *nodes += added;
+            if *nodes > NODES {
+                return Err(Failure::refused(node, Refusal::TooManyNodes));
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts the count of the next part of a range clause: each end of a
+    /// range, each guard and each conclusion is counted on its own.
+    fn count_afresh(&mut self) {
+        self.nodes = self.nodes.map(|_| 0);
     }
 
     fn formed(&mut self, node: NodeId) -> Formation<Formed<Read>> {
@@ -572,6 +613,7 @@ impl Former<'_> {
         let written = self.written(operator)?;
         let left = self.expression(*left)?;
         let right = self.expression(*right)?;
+        self.count(node)?;
         if (self.binder.is_some() || self.in_range_relation)
             && let (Value::Integer(a, _), Value::Integer(b, _)) = (&left, &right)
         {
@@ -639,11 +681,10 @@ impl Former<'_> {
     }
 
     /// The relation the form at `node` states as a clause or as a truth
-    /// row's operand: a relation, a row's truth result or, where a bare truth
-    /// value is admitted, a read of a `Bool` value.
+    /// row's operand: a relation or, where a bare truth value is admitted, a
+    /// `Bool` value.
     fn stated(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
-        let bare = matches!(&value, Value::Place(read, CheckedType::Bool) if !matches!(read.root, Root::Apply(_)));
-        if bare && !self.env.admits_bare_truth() {
+        if matches!(value, Value::Place(_, CheckedType::Bool)) && !self.env.admits_bare_truth() {
             return Err(Failure::refused(node, Refusal::BareTruth));
         }
         self.truth(node, value)
@@ -671,6 +712,7 @@ impl Former<'_> {
         let Some(place) = place else {
             return Err(Failure::refused(node, Refusal::NoTwoVersions));
         };
+        self.count(node)?;
         let exit = match self.place(place, &[])? {
             Value::Place(read, _) => read,
             Value::Integer(sum, _) => match sum.as_single_term() {
@@ -807,6 +849,7 @@ impl Former<'_> {
         scope: usize,
         endpoints: &mut Vec<Endpoint<Read>>,
     ) -> Formation<(Sum<Read>, CheckedType)> {
+        self.count_afresh();
         self.defined.clear();
         self.read_checks = Some(Vec::new());
         let value = self.atom(node)?;
@@ -826,6 +869,7 @@ impl Former<'_> {
         node: NodeId,
         is_guard: bool,
     ) -> Formation<(Vec<Relation<Read>>, Variants)> {
+        self.count_afresh();
         self.defined.clear();
         self.in_range_relation = true;
         self.in_conclusion = !is_guard;
@@ -848,6 +892,7 @@ impl Former<'_> {
                 .first_child_with(node, Production::AffineExpr)?
                 .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
             let value = self.expression(expression)?;
+            self.count(node)?;
             let negated = self.tree().has_fixed(variant, FixedTerminal::Not)?;
             let (relation, key, number) = self.variant_relation(node, value, variant, negated)?;
             if is_guard {
@@ -927,6 +972,9 @@ impl Former<'_> {
                     return Err(Failure::refused(node, Refusal::NotAnInteger));
                 }
                 let parts = match (&left, &right) {
+                    (Value::Relation(_), _) | (_, Value::Relation(_)) if !self.env.admits_bare_truth() => {
+                        return Err(Failure::refused(node, Refusal::RelationAsValue));
+                    }
                     // A Bool formed as a relation has no tag to read, so two
                     // Bools are equal where both hold or neither does.
                     (Value::Relation(_), _) | (_, Value::Relation(_)) => {
@@ -1042,6 +1090,7 @@ impl Former<'_> {
             };
             let term = self.term(pair[1])?;
             let (term, _) = self.integer_value(pair[1], term)?;
+            self.count(node)?;
             sum.add_scaled(&term, &sign);
         }
         Ok(Value::Integer(sum, ty))
@@ -1069,6 +1118,7 @@ impl Former<'_> {
                 let (left, ty) = self.integer_value(node, left)?;
                 let right = self.factor(*right)?;
                 let (right, _) = self.integer_value(node, right)?;
+                self.count(node)?;
                 Ok(Value::Integer(product(node, &left, &right)?, ty))
             }
             _ => Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
@@ -1098,6 +1148,7 @@ impl Former<'_> {
             .tree()
             .direct_token_with(node, TerminalPredicate::Literal)?
         {
+            self.count(node)?;
             return match self
                 .env
                 .literal(node, literal)
@@ -1165,6 +1216,7 @@ impl Former<'_> {
         written: &[NodeId],
         operands: Vec<Value>,
     ) -> Formation<Value> {
+        self.count(node)?;
         match form {
             CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
                 Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, ty)),
@@ -1235,6 +1287,9 @@ impl Former<'_> {
         let entry = self.tree().has_fixed(pbase, FixedTerminal::Entry)?;
         let mut suffixes = self.tree().children_with(place, Production::Psuffix)?;
         suffixes.extend_from_slice(following);
+        if entry {
+            self.count(pbase)?;
+        }
         // A version the environment does not give: an entry version has two
         // versions to choose from or none [REL-5] condition 2, refused at the
         // entry former, and any other read begins at a root the place does
@@ -1247,6 +1302,7 @@ impl Former<'_> {
         if let Some(declaration) = self.env.used_declaration(pbase)
             && let Some(&(position, ty)) = self.binders.get(&declaration)
         {
+            self.count(pbase)?;
             // A bound variable is an integer with one version.
             if entry {
                 return Err(Failure::refused(pbase, Refusal::NoTwoVersions));
@@ -1271,6 +1327,7 @@ impl Former<'_> {
             .map_err(|answer| Failure::unanswered(place, answer))?
         {
             Name::Integer { value, ty } => {
+                self.count(pbase)?;
                 if !suffixes.is_empty() {
                     return Err(Failure::refused(place, Refusal::NoSuchStep));
                 }
@@ -1311,20 +1368,31 @@ impl Former<'_> {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
                 let named = (expression, suffixes);
-                if let Some(value) = self.defined.get(&named) {
-                    return Ok(value.clone());
+                if let Some((value, nodes)) = self.defined.get(&named) {
+                    let (value, nodes) = (value.clone(), *nodes);
+                    self.count_all(place, nodes)?;
+                    return Ok(value);
                 }
+                let before = self.nodes;
                 self.defines.push(expression);
                 #[cfg(test)]
                 tallies::add(Tally::Define);
                 let value = self.define(expression, &named.1);
                 self.defines.pop();
-                if let Ok(value) = &value {
-                    self.defined.insert(named, value.clone());
-                }
-                value
+                // The nodes a definition stands for are past the count where
+                // the relation names it.
+                let value = value.map_err(|mut failure| {
+                    if matches!(failure.kind, FailureKind::Refused(Refusal::TooManyNodes)) {
+                        failure.node = Some(place);
+                    }
+                    failure
+                })?;
+                let nodes = self.nodes.zip(before).map_or(0, |(after, before)| after - before);
+                self.defined.insert(named, (value.clone(), nodes));
+                Ok(value)
             }
             Name::Value { root, selected } => {
+                self.count(pbase)?;
                 self.binder_read |= self.binder.as_ref() == Some(&root);
                 let version = self
                     .env
@@ -1431,6 +1499,7 @@ impl Former<'_> {
         let right = self.atom(right)?;
         if let Some(compare) = self.tree().first_child_with(tail, Production::CompareOp)? {
             let operator = self.written(compare)?;
+            self.count(expression)?;
             let parts = self.compared(expression, left, operator, right)?;
             return Ok(Value::Relation(self.joined(parts)));
         }
@@ -1451,6 +1520,7 @@ impl Former<'_> {
         };
         let (left, ty) = self.integer_value(expression, left)?;
         let (right, _) = self.integer_value(expression, right)?;
+        self.count(expression)?;
         let sum = match sign {
             Some(sign) => {
                 let mut sum = left;
@@ -1475,6 +1545,7 @@ impl Former<'_> {
         while position < suffixes.len() {
             let suffix = suffixes[position];
             let next = suffixes.get(position + 1).copied();
+            let nodes = self.nodes;
             let offset = match self.tree().place_suffix(suffix)? {
                 // A read selects one value, and a range step selects many.
                 PlaceSuffix::Range { .. } => {
@@ -1490,11 +1561,13 @@ impl Former<'_> {
                 .env
                 .step(selected, suffix, next)
                 .map_err(|answer| Failure::unanswered(suffix, answer))?;
+            self.count(suffix)?;
             match (step, offset) {
                 (StepForm::Content(content), _) => {
                     // The same suffix applies again, to the content.
                     read.steps.push(Step::Field(0));
                     selected = Selected::Value(content);
+                    self.nodes = nodes;
                     continue;
                 }
                 (StepForm::Element(element), Some(offset)) => {

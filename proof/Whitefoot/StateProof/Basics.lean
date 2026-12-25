@@ -998,6 +998,7 @@ theorem typeOf_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     ∀ (t : Term), (∀ y ∈ Frames.occ t, RootsAgree f rs y) →
       typeOf τ f.tyOf t = typeOf τ ({ f with roots := rs } : RelFrame τ).tyOf t
   | .lit .., _ => by simp only [typeOf]
+  | .flt .., _ => by simp only [typeOf]
   | .name x, h => by
     simp only [typeOf]
     exact tyOf_roots f rs x (h x (by simp [Frames.occ]))
@@ -1046,6 +1047,7 @@ theorem readAt_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     have hi : ∀ y ∈ Frames.occ i, RootsAgree f rs y := fun y hy => h y (by simp [Frames.occ, hy])
     exact Frames.readAt_index_agree (evalVal_roots f rs i hi) (readAt_roots f rs t a ht)
   | .lit .., _, _ => by simp only [rel_readAt_lit]
+  | .flt .., _, _ => by simp only [rel_readAt_flt]
   | .measure .., _, _ => by simp only [rel_readAt_measure]
   | .row .., _, _ => by simp only [rel_readAt_row]
   | .add .., _, _ => by simp only [rel_readAt_add]
@@ -1057,6 +1059,7 @@ theorem evalVal_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     ∀ (t : Term), (∀ y ∈ Frames.occ t, RootsAgree f rs y) →
       evalVal τ f t = evalVal τ { f with roots := rs } t
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .name x, h => by
     have hx := h x (by simp [Frames.occ])
     cases hb : List.lookup x f.bound with
@@ -1123,6 +1126,7 @@ theorem evalVal_entry_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     rw [rel_evalVal_entry_index, rel_evalVal_entry_index,
       Frames.readAt_index_agree (evalVal_roots f rs i hi) (readAt_roots f rs t true ht)]
   | .lit .., _ => by simp only [rel_evalVal_entry_lit]
+  | .flt .., _ => by simp only [rel_evalVal_entry_flt]
   | .row .., _ => by simp only [rel_evalVal_entry_row]
   | .add .., _ => by simp only [rel_evalVal_entry_add]
   | .sub .., _ => by simp only [rel_evalVal_entry_sub]
@@ -1177,8 +1181,8 @@ theorem evalRel_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     have hvs := evalVals_roots f rs _ hab
     simp only [evalRel, evalQuery, hta, hts, hvs]
   | .isV t neg v, h => by
-    have ht := readAt_roots f rs t false h
-    simp only [evalRel, ht]
+    simp only [evalRel]
+    rw [variantOperand_congr rfl (typeOf_roots f rs t h) (evalVal_roots f rs t h) (readAt_roots f rs t false h)]
   | .unchanged t, h => by
     have h1 := readAt_roots f rs t false h
     have h2 := readAt_roots f rs t true h
@@ -1197,6 +1201,7 @@ mutual
 /-- A name a term in formation's form holds is one the term holds. -/
 theorem occ_normAt : ∀ (t : Term) (e : Bool) (y : String), y ∈ Frames.occ (t.normAt e) → y ∈ Frames.occ t
   | .lit .., _, _, h => by simp [Term.normAt, Frames.occ] at h
+  | .flt .., _, _, h => by simp [Term.normAt, Frames.occ] at h
   | .name x, e, y, h => by
     cases e <;> simpa [Term.normAt, Frames.occ] using h
   | .entry t, _, y, h => occ_normAt t true y h
@@ -1239,6 +1244,7 @@ mutual
 /-- A name a read a term forms holds is one the term holds. -/
 theorem occ_formedReads : ∀ (t s : Term), s ∈ t.formedReads → ∀ y ∈ Frames.occ s, y ∈ Frames.occ t
   | .lit .., s, hs, _, _ => by simp [Term.formedReads] at hs
+  | .flt .., s, hs, _, _ => by simp [Term.formedReads] at hs
   | .name x, s, hs, y, hy => by
     have hsx : s = .name x := by simpa [Term.formedReads] using hs
     rw [hsx] at hy
@@ -1725,7 +1731,7 @@ theorem read (h : StableFrame f g) :
     simp only [Term.stable, Bool.and_eq_true] at hs
     exact StableRead.subscript (val h i hs.2) (read h t e hs.1)
   | .deref _, _, hs => by simp [Term.stable] at hs
-  | .lit .., _, _ | .measure .., _, _ | .row .., _, _
+  | .lit .., _, _ | .flt .., _, _ | .measure .., _, _ | .row .., _, _
   | .add .., _, _ | .sub .., _, _ | .mul .., _, _ => by
     simp only [readAt]
     exact .same _
@@ -1734,6 +1740,7 @@ theorem val (h : StableFrame f g) :
     ∀ t : Term, t.stable = true → evalVal τ f t = evalVal τ g t
   | .name x, _ => h.valueName x
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .entry t, hs => entryVal h t hs
   | .field t fl, hs => by
     rw [rel_evalVal_field, rel_evalVal_field, rel_readAt_field, rel_readAt_field, RelSubst.stepField_eq]
@@ -1780,6 +1787,7 @@ theorem entryVal (h : StableFrame f g) :
     rw [rel_evalVal_entry_index, rel_evalVal_entry_index]
     exact (StableRead.subscript (val h i hs.2) (read h t true hs.1)).value
   | .lit .., _ => by simp only [rel_evalVal_entry_lit]
+  | .flt .., _ => by simp only [rel_evalVal_entry_flt]
   | .row .., _ => by simp only [rel_evalVal_entry_row]
   | .add .., _ => by simp only [rel_evalVal_entry_add]
   | .sub .., _ => by simp only [rel_evalVal_entry_sub]
@@ -1812,8 +1820,8 @@ theorem rel (h : StableFrame f g) :
     have hv := h.vals (.cons a (.cons b .nil)) (by simp [Terms.stable, hs.1, hs.2])
     simp only [evalRel, evalQuery, h.types, hv]
   | .isV t neg v, hs => by
-    rw [RelSubst.evalRel_isV, RelSubst.evalRel_isV]
-    exact (h.read t false hs).variant neg v
+    exact RelSubst.evalRel_isV_sim neg v rfl (by simp only [h.types]) (h.val t hs)
+      ((h.read t false hs).variant neg v)
   | .unchanged _, hs => by simp [Rel.stable] at hs
   | .bare t, hs => by
     cases t with
@@ -1828,6 +1836,7 @@ theorem definedIn (h : StableFrame f g) (t : Term) (hs : t.stable = true) :
 mutual
 theorem stable_norm (e : Bool) : ∀ t : Term, (t.normAt e).stable = t.stable
   | .lit .. => rfl
+  | .flt .. => rfl
   | .name _ => by cases e <;> rfl
   | .entry t => stable_norm true t
   | .deref _ => rfl
@@ -1844,7 +1853,7 @@ end
 
 mutual
 theorem stable_formed : ∀ t : Term, t.stable = true → t.formedReads.all Term.stable = true
-  | .lit .., _ | .name _, _ => rfl
+  | .lit .., _ | .flt .., _ | .name _, _ => rfl
   | .entry t, h => by simp only [Term.formedReads, List.all_cons, h, List.all_nil, Bool.and_true]
   | .field t _, h | .payload t _ _, h | .measure t _, h => by
     simp only [Term.formedReads, List.all_append, List.all_cons, stable_formed t h,
@@ -3640,7 +3649,7 @@ theorem evalRel_isV {f : RelFrame σ.toRelSetting} {x : String} {e : RootEntry �
     (hv : σ.variants e.ty = some L) {hp : Bool} {t : Nat} {ps : Parts} (hh : e.held = .owned (.agg hp t ps))
     {w : String} {k : Nat} (hk : indexIn w L = some k) :
     evalRel σ.toRelSetting f (.isV (.name x) false w) = some (t == k) := by
-  simp [evalRel, readAt, hb, he, hv, hh, Cursor.value?, Owned.tag?, hk]
+  simp [evalRel, variantOperand, holdsVariant, Term.isRow, readAt, hb, he, hv, hh, Cursor.value?, Owned.tag?, hk]
 
 /-- The truth value of a disjunction folded over atoms that each have one:
 it holds where the first relation or an atom does. -/
@@ -4041,6 +4050,7 @@ theorem canonical_self {f : String → String} : ∀ (path : SPath), (∀ y ∈ 
 mutual
 theorem term_beq_refl : ∀ t : Term, Term.beq t t = true
   | .lit .. => by simp [Term.beq]
+  | .flt .. => by simp [Term.beq]
   | .name _ => by simp [Term.beq]
   | .entry t => by simp [Term.beq, term_beq_refl t]
   | .field t _ => by simp [Term.beq, term_beq_refl t]

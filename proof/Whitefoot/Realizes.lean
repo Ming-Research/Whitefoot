@@ -1082,7 +1082,7 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
         | none => false
   | _ => false
 
--- spec TYPE-5 d1703ff197075d0e
+-- spec TYPE-5 3cf191879aa21a64
 -- spec SET-1 d5d10a360727253f
 /-- Whether what a node computes is a value of type `t`, the declared type of
 the place it is stored at [TYPE-5, SET-1]: an operand of type `t`

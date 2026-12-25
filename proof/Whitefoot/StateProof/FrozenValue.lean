@@ -466,6 +466,7 @@ theorem read_noHeld {τ : RelSetting} (G : RelFrame τ) (a : Bool) :
       · rw [stepIndex_plain z c0 ty0 e0 fun s hd h => hc ⟨s, hd, h⟩, plainIndex_eq] at h3
         exact partStep_noHeld (o := some (c0, ty0, e0)) h3
   | lit b s z => rw [rel_readAt_lit] at h; cases h
+  | flt b p => rw [rel_readAt_flt] at h; cases h
   | measure t m => rw [rel_readAt_measure] at h; cases h
   | row r tys args => rw [rel_readAt_row] at h; cases h
   | add x y => rw [rel_readAt_add] at h; cases h
@@ -552,6 +553,7 @@ theorem obs_steps (pos : Term → ObservationStep) (hpos : ∀ t, TermStep (pos 
     · exact obs_steps pos hpos t s hs
     · rw [List.mem_singleton.1 hs]; rfl
   | .lit .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .flt .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .name _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .entry _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .row .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
@@ -579,6 +581,7 @@ theorem obs_plain (pos : Term → ObservationStep) (hpos : ∀ t, Plain (pos t) 
     · exact obs_plain pos hpos t s hs
     · rw [List.mem_singleton.1 hs]; rfl
   | .lit .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .flt .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .name _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .entry _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .row .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
@@ -846,6 +849,7 @@ theorem steps_le {bs : List Binder} {n : Nat} (H : Kept E F bs n) (k : Term → 
       · exact .index z .nil
       · exact .every z .nil
   | .lit .., _, _ => .lost
+  | .flt .., _, _ => .lost
   | .name _, _, _ => .lost
   | .entry _, _, _ => .lost
   | .row .., _, _ => .lost
@@ -935,6 +939,7 @@ theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : 
       rw [rel_readAt_deref, deref_noHeld E false (read_noHeld E false _ (by intro x h; cases h) (by intro x h; cases h))]
       exact gone_none
   | .lit .., _, _, _, _ => Or.inl (by rw [rel_readAt_lit]; exact gone_none)
+  | .flt .., _, _, _, _ => Or.inl (by rw [rel_readAt_flt]; exact gone_none)
   | .measure .., _, _, _, _ => Or.inl (by rw [rel_readAt_measure]; exact gone_none)
   | .row .., _, _, _, _ => Or.inl (by rw [rel_readAt_row]; exact gone_none)
   | .add .., _, _, _, _ => Or.inl (by rw [rel_readAt_add]; exact gone_none)
@@ -947,6 +952,7 @@ mutual
 theorem typeOf_frz (T : String → Option σ.Ty) : ∀ t : Term,
     (typeOf (frz σ) T t : Option σ.Ty) = typeOf σ.toRelSetting T t
   | .lit .. => rfl
+  | .flt .. => rfl
   | .name _ => rfl
   | .entry t => typeOf_frz T t
   | .field t f =>
@@ -1064,6 +1070,7 @@ theorem kept_succ (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n :
   have hread := read_rel laws S H hs' hg t [] hs' hg (List.append_nil _).symm
   cases t with
   | lit b s z => exact hv
+  | flt b p => exact hv
   | name x => rw [← name_value S (hg.2.1 x List.mem_cons_self)]; exact hv
   | entry t =>
     obtain ⟨x, rfl⟩ : ∃ x, t = .name x := hg.1
