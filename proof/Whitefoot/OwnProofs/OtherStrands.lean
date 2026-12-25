@@ -517,30 +517,6 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
 
 /-! ## A strand that waits -/
 
-private theorem test_reads {hs : List ObjId} (t : Test) : ∀ {s : Store} {acc : List Access} {b : Bool}
-    {reads : List Access}, evalTest hs t s acc = .ok (b, reads) → (∀ x ∈ acc, x.kind = .read) →
-    ∀ x ∈ reads, x.kind = .read := by
-  induction t with
-  | read p k ih =>
-    intro s acc b reads ok before
-    simp only [evalTest] at ok
-    split at ok
-    · cases ok
-    · refine ih _ ok fun x hx => ?_
-      rcases List.mem_append.mp hx with hx | hx
-      · exact before x hx
-      · rw [List.mem_singleton.mp hx]
-    · cases ok
-  | result b =>
-    intro s acc b' reads ok before
-    simp only [evalTest, Except.ok.injEq, Prod.mk.injEq] at ok
-    rw [← ok.2]
-    exact before
-  | outside why =>
-    intro s acc b reads ok
-    simp only [evalTest] at ok
-    cases ok
-
 theorem guarded (h : Quiet Z a m) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (ok : atomicStep m st o hd seen next = .next n e) : Quiet Z a n := by
   simp only [atomicStep] at ok
@@ -559,7 +535,7 @@ theorem guarded (h : Quiet Z a m) {o : ObjId} {hd : Atomic} {seen : List (Held �
         rcases List.mem_cons.mp hk with rfl | hk
         · exact plain_kind (by simp) (by simp) (by simp)
         · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
-          have reading := test_reads _ tested (fun _ h => by cases h) x hx
+          have reading := StepWalk.evalTest_reads tested (fun _ h => by cases h) x hx
           exact access_kind (fun ne => (ne reading).elim) (by rw [reading]; simp)
       · split at ok
         · cases ok
@@ -625,7 +601,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
         reached := reach, running := run, point, body, atNode, ordinary := kind, state
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
@@ -638,7 +614,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
     · obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
       exact whole
     · rintro entry args dest n walk eq ⟨x, v⟩ mem r
-      have plain := StackOrder.arguments d.toRowRun
+      have plain := StackOrder.arguments d.toRowWhole
       rw [show d.toRowRun.ctl = _ from eq] at plain
       have none : v.targets = none := plain (x, v) mem
       cases v with
@@ -647,7 +623,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
       | ref _ => rfl
     · intro a mem takes mark o whole
       obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
-      rcases WriteSource.consume_origin d x takes mark with
+      rcases WriteSource.consume_origin d.toRowContext x takes mark with
         ⟨y, root⟩ | ⟨_, _, _, _, _, _, _, _, k, i, place⟩
       · rw [whole] at root
         cases root
