@@ -8,7 +8,7 @@ declarations into smaller files would save. It is exploratory: no criterion
 was written before the readings.
 
 **Result.** A split into two files each saves 2.7% to 5.4% of the module
-seconds the merges rebuild, and 2.1% to 3.1% when merges that landed together
+seconds the merges rebuild, and 1.5% to 3.5% when merges that landed together
 are counted as one build. Moving out just the declarations that changed saves
 2.6% to 3.4%. One file for every declaration, which nobody would keep, saves
 5.5% to 9.6% with the other imports as they are. The files are not split. Nor
@@ -42,12 +42,18 @@ changes.
 In the split graphs a module imports the parts whose declarations it uses,
 and the files' own imports. "Two files" puts the declarations that more than
 450 modules reach, and all they use, in one file and the rest in another.
-Cuts at 300 and 600 save about the same or less. The [data](lean-split-estimate-2026-12-24.tsv)
+The ends are
+5.0% and 3.3% at a cut of 300, 5.4% and 2.7% at 450, and 4.5% and 2.6% at 600. The [data](lean-split-estimate-2026-12-24.tsv)
 has a row for each merge, with the seconds of each graph (`terms` is the upper
 end, `names` the lower). Commit `7af861192` holds the program that makes it,
 `lean-split-estimate.py` beside this record, with the probe's output and the
 module timings it reads. In a checkout of that commit it takes about 35 s and
-prints the same file.
+prints the same file. It does not print the cuts at 300 and 600, the savings
+of single files, of the two concurrency files alone and of each of the ten
+other files, the merges that landed together, the counts of merges that save
+over 1,000 seconds, the graphs as they were at each merge, the works in
+progress or the unused imports. Those came from separate scripts that are not
+kept.
 
 ## Which declarations change
 
@@ -87,14 +93,24 @@ split by reach at its upper end, because a declaration that uses a changed one
 has to move with it.
 
 Four to 14 of the 117 merges would save over 1,000 module seconds with two
-files each, and 11 of the 14 change one of the two concurrency files. Splitting
-`StateStatements` and `StateSources` saves 0.1% each at best, `Realizes` 1.2%
-and `Interface` 1.6% or 1.7%.
+files each, and 11 of the 14 change one of the two concurrency files.
 
-Merges within four minutes of the one before are one lot of the engine or
-near it. The 117 make 71 such groups, whose joint rebuilds come to 354,417
-module seconds against 485,638 one by one. Two files each (cut at 300) save
-2.1% to 3.1% of that.
+Splitting one file alone saves, at the upper end:
+
+| File | Two files | One file for every declaration |
+| --- | ---: | ---: |
+| `OwnProofs/Interface` | 1.1% | 1.7% |
+| `StateStatements` | under 0.1% | under 0.1% |
+| `StateSources` | under 0.1% | under 0.1% |
+| `Concurrency` | 0.4% | 1.4% |
+| `Realizes` | 0.7% | 1.2% |
+| `ConcurrencyLemmas` | 1.9% | 3.1% |
+
+A merge within four minutes of the one before it on main, whatever that one
+changes, landed in the same lot of the engine or near it. The 117 make 71 such
+groups, whose joint rebuilds come to 354,780 module seconds against 485,641
+one by one. Two files for each of the six, cut at 450 as above, save 1.5% to
+3.5% of that.
 
 ## Why so little
 
@@ -114,7 +130,8 @@ at most 2.2% (`Interpreter`), counting uses at the upper end. For all sixteen
 files together it saves 12.5% to 19.0%, the median merge falling from 4,048 s
 to between 3,744 and 3,936 s, and 15.3% to 22.9% if every module also imported
 exactly what it uses. Nobody would keep a file for every declaration: two files
-for each of the six, cut by reach, get about half of what it saves there. The columns `seconds_sixteen_*` have each merge.
+for each of the six, cut by reach, get about half of what it saves there. The
+columns `seconds_sixteen_*` have each merge.
 
 ## The works in progress
 
