@@ -1,10 +1,12 @@
-import Whitefoot.Statements
+import Whitefoot.Concurrency
 import Whitefoot.Confluence
 
 /-!
 # What `InputsDetermineContexts` rests on
 
-The determinism statement of part L1 follows from local properties of the
+The determinism statement of part L1 (`InputsDetermineContexts`) is stated
+here, with its premise on what the strands of an execution may touch
+(`StrandsKeepApart`). It follows from local properties of the
 machine's steps by the argument of `Confluence.lean`, which knows nothing of
 the machine. This file instantiates that argument: a state is a machine; a
 label is a source, a strand or one of the host's steps (`StepSource`); a step is
@@ -37,6 +39,81 @@ case's schedules read it (`FirstCaseSchedules.lean`).
 namespace Kernel
 
 variable {C P : Type}
+
+/-! ## What a strand may touch -/
+
+/-- No guard of the code names a one-word cell. A guard that names one and
+tests false goes back to reading it once another strand claimed it, by a step
+no input orders, so how often it reads the cell is fixed by no input.
+SHARE-2 gives a guard the state of its object alone;
+`siteCode_guardsNameNoWord` proves it for every `SiteCode`. -/
+def GuardsNameNoWord [Code C P] (c : C) : Prop :=
+  ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List RowEvent) (o : ObjId) (h : Atomic)
+    (next : P),
+    execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.atomicBegin o h next) → h.words = []
+
+/-- Every scope that a row of the code ends holds bindings of the activation
+that runs the row [STOR-3]. The end of a scope is no access, so nothing
+orders one strand's end of a binding with another strand's use of it.
+`siteCode_scopesEndOwnBindings` proves it for every `SiteCode`. -/
+def ScopesEndOwnBindings [Code C P] (c : C) : Prop :=
+  ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List RowEvent) (ends : List Root)
+    (rel : List (Place × (Owned → List ObjId))) (next : P),
+    execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.scopeExit ends rel next) →
+      ∀ x ∈ ends, ∃ name, x = .binding act name
+
+/-- What keeps the strands of an execution apart where no access tells of
+it: a started context is given only values [WAIT-3], a scope's end names only
+bindings of its own activation [STOR-3], a guard names no one-word cell
+[SHARE-2], and each step of an execution in any order of the inputs names
+only places its frame may name (`RowsStayLocalIn`). The machine runs code of
+which these fail, which no accepted program is. The first three are theorems
+of every `SiteCode` (`SourceRowsProof.lean`); part L4 gives the fourth. -/
+structure StrandsKeepApart [Code C P] (c : C) (env : Env) : Prop where
+  values : StartArgsAreValues c
+  scopes : ScopesEndOwnBindings c
+  guards : GuardsNameNoWord c
+  places : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → RowsStayLocalIn c env.unordered m
+
+/-! ## The statement -/
+
+-- spec EXEC-7 be201504eebf0fb7
+/-- EXEC-7, line 4: of code no execution of which, in any order of its inputs,
+has a stuck strand or a race (`SafeRuns`), two executions that receive the
+same inputs in the same order, whose orders name every ordered effect each
+took, under one trusted base, and neither of which meets resource
+exhaustion, have the same observable behavior, and execute every context
+alike: each context's steps in one are a prefix of its steps in the other,
+and the same where the context completed in both, the roots a scope's end
+names in any order (`Event.shape`): their order is the store's, which follows
+the order two members of an overlap site write their starter's bindings in,
+and no input fixes that. A prefix is all that holds
+of a context that an end cuts short: how far it has got when another context
+ends the execution is fixed by no input [EXEC-7, line 2; EXEC-8, line 2].
+
+Each premise is needed, as the scripts of `Fixtures/Determinism.lean` show:
+a step that is stuck in one interleaving leaves no event, so race freedom of
+the two executions compared is not enough; an order of the inputs can keep a
+racing step from ever executing, so safety is taken over every order; and
+whether a trusted base reports exhaustion depends on how far each strand has
+got, which is no input [SCOPE-3].
+
+The machine also runs code that no source has, and `StrandsKeepApart` excludes
+the part of it of which the statement is false (`Fixtures/Determinism.lean`,
+section 8, shows a script for each). -/
+def InputsDetermineContexts : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m₁ m₂ : Machine P),
+    SafeRuns c env → StrandsKeepApart c env →
+    Reaches c env (Machine.start c) m₁ → Reaches c env (Machine.start c) m₂ →
+    Final c env m₁ → Final c env m₂ →
+    OrdersCover env m₁ → OrdersCover env m₂ →
+    ¬ MeetsExhaustion env m₁ → ¬ MeetsExhaustion env m₂ →
+    (∀ s, IsContext m₁ s ∨ IsContext m₂ s →
+      ((strandEvents m₁.trace s).map Event.shape <+: (strandEvents m₂.trace s).map Event.shape ∨
+        (strandEvents m₂.trace s).map Event.shape <+: (strandEvents m₁.trace s).map Event.shape) ∧
+      (CompletedIn m₁ s → CompletedIn m₂ s →
+        (strandEvents m₁.trace s).map Event.shape = (strandEvents m₂.trace s).map Event.shape)) ∧
+    observable m₁ = observable m₂
 
 /-! ## The steps, the equivalence and the good machines -/
 
@@ -165,23 +242,23 @@ def OpenOrdersAllowEveryStep : Prop :=
     stepAt c env m s = some n → stepAt c env.unordered m s = some n
 
 /-- Under a trusted base that reports no exhaustion, two steps of different
-sources from a good machine, each allowed by the inputs, leaving the execution
+sources from a good machine of code whose strands keep apart, each allowed by the inputs, leaving the execution
 not ended and within the orders, can be taken in either order, to machines
 that hold the same state. -/
 def StepsCommute : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m ma mb : Machine P) (a b : StepSource),
-    env.exhaust = Exhaust.never → Good c env m → a ≠ b →
+    env.exhaust = Exhaust.never → StrandsKeepApart c env → Good c env m → a ≠ b →
     innerStep c env m a = some ma → innerStep c env m b = some mb →
       ∃ mab mba, innerStep c env ma b = some mab ∧ innerStep c env mb a = some mba ∧
         Machine.Same mab mba
 
 /-- Under a trusted base that reports no exhaustion, a step from a good
-machine that ends the execution within the orders is, after a step of another
+machine of code whose strands keep apart that ends the execution within the orders is, after a step of another
 source that does not, still such a step, with the same observable behavior
 and the same events of its source. -/
 def EndIsKept : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n mb : Machine P) (a b : StepSource),
-    env.exhaust = Exhaust.never → Good c env m → a ≠ b →
+    env.exhaust = Exhaust.never → StrandsKeepApart c env → Good c env m → a ≠ b →
     endStep c env m a = some n → innerStep c env m b = some mb →
       ∃ n', endStep c env mb a = some n' ∧ observable n' = observable n ∧
         sourceEvents n'.trace a = sourceEvents n.trace a
@@ -537,7 +614,7 @@ theorem finish_of [Code C P] {c : C} {env : Env} {p m : Machine P}
 
 theorem commuting (hCommute : StepsCommute) (hSame : SameRespectsSteps) (hFresh : CreationFresh)
     (hOpen : OpenOrdersAllowEveryStep) [Code C P] (c : C) (env : Env)
-    (hx : env.exhaust = Exhaust.never) :
+    (hx : env.exhaust = Exhaust.never) (keep : StrandsKeepApart c env) :
     Confluence.Commuting (innerStep c env) Machine.Same (Good c env) := {
   refl := Machine.Same.refl
   symm := fun _ _ h => h.symm
@@ -550,18 +627,18 @@ theorem commuting (hCommute : StepsCommute) (hSame : SameRespectsSteps) (hFresh 
     rw [← e'.ended]
     exact hend
   goodStep := fun _ _ _ g h => good_step hOpen g (innerStep_some.mp h).1
-  diamond := fun m ma mb a b g hab ha hb => hCommute C P c env m ma mb a b hx g hab ha hb }
+  diamond := fun m ma mb a b g hab ha hb => hCommute C P c env m ma mb a b hx keep g hab ha hb }
 
 theorem ending (hKept : EndIsKept) (hSame : SameRespectsSteps)
     (hEvents : EventsStayWithTheirStrand) (hCompleted : CompletedStays)
     (hOneEnd : OneEndInTurn) (hFresh : CreationFresh) (hOpen : OpenOrdersAllowEveryStep) [Code C P] (c : C) (env : Env)
-    (hx : env.exhaust = Exhaust.never) :
+    (hx : env.exhaust = Exhaust.never) (keep : StrandsKeepApart c env) :
     Confluence.Ending (innerStep c env) (endStep c env) Machine.Same (Good c env)
       (fun m a => (sourceEvents m.trace a).map Event.shape) observable (fun m a => SourceCompleted m a) := {
   exclusive := fun _ _ _ h => innerStep_of_endStep h
   oneEnd := fun m a b na nb g ha hb => hOneEnd C P c env m na nb a b g ha hb
   kept := fun m a b n mb g hab ha hb =>
-    have ⟨n', ht, ho, he⟩ := hKept C P c env m n mb a b hx g hab ha hb
+    have ⟨n', ht, ho, he⟩ := hKept C P c env m n mb a b hx keep g hab ha hb
     ⟨n', ht, ho, congrArg _ he⟩
   haltEqv := fun m m' a n g g' e h => by
     obtain ⟨hb, hend, hcov⟩ := endStep_some.mp h
@@ -590,13 +667,13 @@ theorem inputsDetermineContexts_of (hCommute : StepsCommute) (hKept : EndIsKept)
     (hSame : SameRespectsSteps) (hEvents : EventsStayWithTheirStrand)
     (hCompleted : CompletedStays) (hOneEnd : OneEndInTurn) (hCovered : OrdersStayCovered)
     (hFresh : CreationFresh) (hOpen : OpenOrdersAllowEveryStep) : InputsDetermineContexts := by
-  intro C P _ c env m₁ m₂ hsafe r₁ r₂ f₁ f₂ c₁ c₂ x₁ x₂
+  intro C P _ c env m₁ m₂ hsafe keep r₁ r₂ f₁ f₂ c₁ c₂ x₁ x₂
   have g : Good c env.noExhaustion (Machine.start c) := ⟨hsafe, Reaches.refl _⟩
   obtain ⟨w₁, p₁, h₁, e₁⟩ := reaches_path hCovered hOpen (reaches_noExhaustion r₁) g c₁
   obtain ⟨w₂, p₂, h₂, e₂⟩ := reaches_path hCovered hOpen (reaches_noExhaustion r₂) g c₂
   obtain ⟨hout, hev⟩ := Confluence.executionsAgree
-    (commuting hCommute hSame hFresh hOpen c env.noExhaustion rfl)
-    (ending hKept hSame hEvents hCompleted hOneEnd hFresh hOpen c env.noExhaustion rfl) g h₁ h₂
+    (commuting hCommute hSame hFresh hOpen c env.noExhaustion rfl keep)
+    (ending hKept hSame hEvents hCompleted hOneEnd hFresh hOpen c env.noExhaustion rfl keep) g h₁ h₂
     (finish_of e₁ (final_noExhaustion f₁ x₁)) (finish_of e₂ (final_noExhaustion f₂ x₂))
   exact ⟨fun s _ => hev (.strand s), hout⟩
 

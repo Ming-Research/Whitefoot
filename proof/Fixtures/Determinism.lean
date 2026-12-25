@@ -19,8 +19,9 @@ statements it rests on that are hardest to prove, `StepsCommute` and
 `EndIsKept`, at every state of every interleaving; its controls fail them.
 Section 7 tests `SameRespectsSteps` on two pairs of machines that a comparison
 of list orders, or one that leaves an object's walk out, would get wrong, and
-section 8 shows two scripts of which the statement does not hold yet. A
-change of the machine that breaks one of them fails the build here.
+section 8 shows that the first three premises on what a strand may touch
+(`StrandsKeepApart`) are needed. A change of the machine that breaks one of
+them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
 library it tests. The tests read any code whose points have an equality;
@@ -761,17 +762,44 @@ def walkMachines : Option (Machine Pt × Machine Pt) := do
 #guard walkMachines.any fun (m, m') =>
   respectsAlong walkByWord (Env.unordered {}) [[], [], [], []] m m'
 
-/-! ## 8. Two executions whose events part by more than an order of roots
+/-! ## 8. The premises on what a strand may touch
 
 Under the same inputs, which cover both, two final executions of safe code
-differ here even where the roots of a scope end are compared in any order, so
-`InputsDetermineContexts` does not hold of either script. In the first a
-scope exit names a binding of another strand's activation. In the second a
-guard that tested false reads its words again, by a step that no input
-orders. In the next two a binding is written beside the end of its scope, by
-a context given a reference to it and by a member of a site. The guards below
-state what the machine does now; #779, which proves
-`StepsCommute`, has both to correct. -/
+differ here even where the roots of a scope end are compared in any order.
+Each script fails one of the three premises on the code in `StrandsKeepApart`
+and meets the other two (`rules`). In the first and the fourth a scope exit
+names a binding of another activation, which another strand returns from or
+writes. In the second a guard names a one-word cell, tests false and reads
+the cell again, by a step that no input orders. In the third a context is
+started with a reference, and writes a binding beside the end of its scope.
+The last script meets all three, and its steps commute. -/
+
+/-- The control each row ends with that a strand may execute at some machine
+of `ms`, with the activation that runs the row. -/
+def controlsAt (c : C) (ms : List (Machine P)) : List (ActId × Control P) :=
+  ms.flatMap fun m => m.strands.filterMap fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ =>
+      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+      | .ok _ _ ctl => some (f.act, ctl)
+      | .stuck _ => none
+    | _, _, _ => none
+
+/-- Tests `StartArgsAreValues`, `ScopesEndOwnBindings` and `GuardsNameNoWord`,
+in this order, on the rows that a strand may execute at a machine of the
+script's interleavings under `env`. -/
+def rules (c : C) (env : Env) (fuel : Nat) : Option (List Bool) :=
+  (allStates c env fuel).map fun ms =>
+    let ctls := controlsAt c ms
+    [ ctls.all fun (_, ctl) => match ctl with
+        | .start _ args _ _ _ => args.all fun a => match a.2 with | .owned _ => true | _ => false
+        | _ => true,
+      ctls.all fun (act, ctl) => match ctl with
+        | .scopeExit ends _ _ => ends.all fun r => match r with | .binding a _ => a == act | _ => false
+        | _ => true,
+      ctls.all fun (_, ctl) => match ctl with
+        | .atomicBegin _ h _ => h.words.isEmpty
+        | _ => true ]
 
 /-- The machine after `sched` and then, `fuel` times at most, a step of the
 first source that has one. -/
@@ -804,6 +832,7 @@ def foreignScopeEnd : Script := ⟨[
 #guard part foreignScopeEnd rootReturns
   (finishedAfter foreignScopeEnd rootReturns [[], [0], []] 12)
   (finishedAfter foreignScopeEnd rootReturns [[], [0], [0], []] 12)
+#guard rules foreignScopeEnd rootReturns 14 == some [true, false, true]
 
 /-- The root waits at a statement on `s` until the word `w` it read is 1 or
 the state is 1. The started context claims the word, making it 1, and then
@@ -847,6 +876,7 @@ def guardOrder : Env :=
 #guard part guardReadsAgain guardOrder
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], []]) 24)
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], [0], [0], [0]]) 24)
+#guard rules guardReadsAgain guardOrder 40 == some [true, true, false]
 
 /-- The root calls a function that writes `x`, starts a context with a
 reference to `x` and ends the scope of `x`, its own binding, while the context
@@ -872,10 +902,11 @@ def writeBesideScopeEnd : Script := ⟨[
 #guard part writeBesideScopeEnd rootReturns
   (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [], [0]] 16)
   (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [0], []] 16)
+#guard rules writeBesideScopeEnd rootReturns 16 == some [false, true, true]
 
 /-- The root calls a function that reaches a site of two members, each given
 a reference to the function's `x`: one writes `x` through it and the other
-ends the scope of `x`, a place its frame may name. -/
+ends the scope of `x`. -/
 def memberEndsStarterScope : Script := ⟨[
   [ fun _ => .finish (.call (1, 0) [] [] (0, 1)),
     fun _ => .finish (.ret [(statusOwned 0)]) ],
@@ -896,6 +927,7 @@ def memberEndsStarterScope : Script := ⟨[
 #guard part memberEndsStarterScope rootReturns
   (finishedAfter memberEndsStarterScope rootReturns [[], [], [], [0], [1]] 16)
   (finishedAfter memberEndsStarterScope rootReturns [[], [], [], [1], [0]] 16)
+#guard rules memberEndsStarterScope rootReturns 16 == some [true, false, true]
 
 /-- The root shares an object while a context ends another handle of it: both
 steps change the object's count of handles. -/
@@ -916,5 +948,6 @@ def shareBesideHandleEnd : Script := ⟨[
 #guard safe shareBesideHandleEnd (Env.unordered {}) 24
 #guard locally shareBesideHandleEnd 24
 #guard pairs shareBesideHandleEnd 24 != 0
+#guard rules shareBesideHandleEnd (itsOrders shareBesideHandleEnd) 24 == some [true, true, true]
 
 end Probe.Determinism
