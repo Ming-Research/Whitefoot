@@ -1404,10 +1404,10 @@ static void reads_block_moves(void) {
 /* A wait that patience bounds keeps its thread: each yield hands the
  * processor to another thread for as long as the host likes, so a wait counted
  * in pauses would no longer be bounded, and the driver's other contexts would
- * wait with it. A mover leaves a locked cell's block, and a writer gives up on
- * a reader, without yielding. */
+ * wait with it. A mover leaves the block of a cell locked or being read, and a
+ * writer gives up on a reader, without yielding. arg says what a yielding
+ * mover reports. */
 static void *move_past_a_held_cell(void *arg) {
-    (void)arg;
     wf_cmap_user *u = wf_cmap_user_at(move_map, 1), *marked;
     uint32_t stage = 0;
     if (enter_keyed(u, &marked, &stage, NULL))
@@ -1418,7 +1418,7 @@ static void *move_past_a_held_cell(void *arg) {
     if (finish_move(move_map, t))
         fail("a move finished while a cell of its table was held", 0, 0);
     if (yields != before)
-        fail("a mover yielded its thread while it waited for a held cell (yields)", yields - before, 0);
+        fail(arg, yields - before, 0);
     leave_keyed(move_map, marked);
     return NULL;
 }
@@ -1446,7 +1446,8 @@ static void bounded_waits_keep_their_thread(void) {
     uint64_t *slot = test_lock_entry(u, k, k_length, 0, &entry);
     slot[0] = 7;
     pthread_t other;
-    pthread_create(&other, NULL, move_past_a_held_cell, NULL);
+    pthread_create(&other, NULL, move_past_a_held_cell,
+                   "a mover yielded its thread while it waited for a held cell (yields)");
     pthread_join(other, NULL);
     wf_cmap_unlock_entry(u, &entry, 1);
     test_hold(u);
@@ -1454,6 +1455,15 @@ static void bounded_waits_keep_their_thread(void) {
     const uint64_t *read = test_read_entry(u, k, k_length, &entry);
     if (read == NULL || read[0] != 7)
         fail("a moved entry was lost (found, value)", read != NULL, read != NULL ? read[0] : 0);
+    pthread_create(&other, NULL, move_past_a_held_cell,
+                   "a mover yielded its thread while it waited for a reader (yields)");
+    pthread_join(other, NULL);
+    wf_cmap_unread_entry(u, &entry);
+    test_hold(u);
+    wf_cmap_unhold(u);
+    read = test_read_entry(u, k, k_length, &entry);
+    if (read == NULL || read[0] != 7)
+        fail("an entry moved past its reader was lost (found, value)", read != NULL, read != NULL ? read[0] : 0);
     atomic_store(&yields_at_give_up, 0);
     pthread_create(&other, NULL, write_past_a_reader, NULL);
     while (atomic_load(&yields_at_give_up) == 0)
