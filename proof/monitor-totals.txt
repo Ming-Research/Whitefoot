@@ -86,7 +86,7 @@ form7-pos-integer-type-bounds: arrivals 1
 
 gram11-pos-named-args: arrivals 4; contents by entry 2; contents by call 2; facts from a value's type 17; facts from a branch's condition 1
 
-gram4-pos-nested-ordinary-label-break: arrivals 25; contents by binding 69; contents by write 1; contents by join 3; contents by header 48; facts from a value's type 657; facts from a branch's condition 55; facts from a loop header 54; forms the joins carry 6
+gram4-pos-nested-ordinary-label-break: arrivals 25; contents by binding 69; contents by write 1; contents by join 3; contents by header 48; facts from a value's type 657; facts from a branch's condition 55; facts from a loop header 54
 
 gram6-pos-no-operators: arrivals 19; contents by binding 3; contents by write 4; contents by header 28; facts from a value's type 154; facts from a branch's condition 12
 

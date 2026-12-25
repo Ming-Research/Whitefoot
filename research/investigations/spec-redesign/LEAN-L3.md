@@ -8533,6 +8533,30 @@ in the compiler's source and not run.
 - `propagate r`: the compiler cites TYPE-7 for every referent, and the draft
   only for the success-or-failure enum.
 
+### The places a supplied function's contract reads (#1841)
+
+FN-4's condition 4 is judged by `refines` with the other three, for a raw
+function argument and for a binding's entry. An `InstantiatedSignature` holds
+the paths of its row and the places its clauses read, by parameter position.
+Part L3 has a clause as written tokens, before part L7 reads it, so
+`ContractPlaces.lean` reads the places from those, as `rowByPosition` does a
+row's. Part L6's `footprint` starts from L7's clauses. The two read one clause
+at different stages, and `Fixtures/ContractPlaces.lean` compares their places
+for a kept position, a clause-bound one and the result's.
+
+Paths compare step by step as written, so the condition refuses more than the
+draft in these cases and admits nothing the draft refuses:
+
+- a page count below a field, `p^.f.pages.len`, against a formal that names
+  `p.f.len`: only the types tell a `Paged` from a struct with a field `pages`.
+  Of a parameter whose own type is `Paged` the length covers it;
+- a page's elements against a formal that names the filled part;
+- a position written in two ways for one value, a named constant read in two
+  files among them;
+- a clause of the actual on a place that only a type invariant of the formal's
+  parameter names, as `ensures p^.lo == entry(p)^.lo` where `p`'s type has the
+  invariant `p.lo <= p.hi`: `contractPlaces` reads the written clauses alone.
+
 ## Cost of visiting instances
 
 In Chapter6 2178–2199 the acyclic trial calls the next template twice,
