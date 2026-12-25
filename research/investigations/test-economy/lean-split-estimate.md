@@ -11,7 +11,7 @@ was written before the readings.
 seconds the merges rebuild, and 2.1% to 3.1% when merges that landed together
 are counted as one build. One file for every declaration, which nobody would
 keep, saves 5.5% to 9.6%. The files are not split. Nor are ten other widely
-imported files, for which the same limit is hardly better.
+imported files, each of which would save at most 2.2% at that limit.
 
 ## Method
 
@@ -55,7 +55,7 @@ end, `names` the lower).
 | Two files for `Concurrency` and `ConcurrencyLemmas` alone | | 1.0% to 3.6% | 3,945 to 4,035 |
 
 Four to 14 of the 117 merges would save over 1,000 module seconds with two
-files each, nearly all of them edits of the two concurrency files. Splitting
+files each, and 11 of the 14 change one of the two concurrency files. Splitting
 `StateStatements` and `StateSources` saves 0.1% each at best, `Realizes` 1.2%
 and `Interface` 1.6% or 1.7%.
 
