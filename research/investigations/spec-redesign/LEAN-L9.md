@@ -8,10 +8,11 @@ say which statements are proved (#1802).
 Item 497 (L9) models the one derivation of chapter 11 of
 `spec/next/kernel-spec.md`, DER-1 to DER-3, in the library `Whitefoot` in
 `proof/`: `Whitefoot/Problem.lean` (the problem and its meaning),
-`Whitefoot/Theory.lean` (step 3), `Whitefoot/Derivation.lean` (steps 1, 2
-and 4, the outcome, the ceilings and the basis) and
-`Whitefoot/DerivationStatements.lean` (seventeen statements in
-`Whitefoot/theorems.txt`: eleven of DER-1 to DER-3, and six joints between
+`Whitefoot/Theory.lean` (step 3), `Whitefoot/Completion.lean` (steps 1 and
+2), `Whitefoot/Naming.lean` (step 2's truth values of combinations),
+`Whitefoot/Derivation.lean` (step 4, the outcome, the ceilings and the
+basis) and `Whitefoot/DerivationStatements.lean` (seventeen statements in
+`Whitefoot/theorems.txt`: twelve of DER-1 to DER-3, and five joints between
 the pieces their proofs are split into). This note records what
 the model makes of three sentences of DER-1, what the
 model hands to the parts that will form its problems, which problems
@@ -28,36 +29,51 @@ graph LR
   I1 --> D2[step 2]
   D2 --> I2[step 1: round 2 at the first round's reads]
   I2 --> D3[step 2]
-  D3 --> C{DER-2: over 4096 atoms or 256 instances of one fact?}
+  D3 --> N[step 2: name each nested combination as a truth value]
+  N --> C{DER-2: over 4096 atoms or 256 instances of one fact?}
   C -- yes --> O[over a ceiling]
-  C -- no --> S[step 4: settle each branch by probing joins and asserting entailed instances, then split an open item]
+  C -- no --> S[step 4: settle the literals and try each item's cases, one trial within another two deep]
   S --> R[proved / refuted / open naming the undecided joins]
 ```
 
 Every order the rules leave free is a parameter of the model (`Strategy`,
 `TheoryChoice`): which equality, or which pair of reads ready to be made one
 value, is solved next, interleaved as the choice picks them, and for which
-atom; which atom Fourier-Motzkin elimination removes next; which join choice
-a round of probing tries next; and which open item a branch is split on. The
-model fixes none of them; that none changes the outcome is the statements
+atom; which atom Fourier-Motzkin elimination removes next; and what a set of
+literals is settled by next: a premise, a conclusion, the cases of a
+definition or of a near join's choice, or the trials of an item. The model
+fixes none of them; that none changes the outcome is the statements
 `DerTheoryChoiceFree` and `DerChoiceFree`, and the fixtures run each problem
-under three strategies, the first, last and middle of every choice, and
-require one outcome.
+under three strategies, the first and the last of every choice and a mix,
+and require one outcome.
+
+The combinations are named in one pass after steps 1 and 2 (`St.name`), so
+what those steps read of a relation, the values its literals compare and the
+atoms it names, does not rest on when it is named. A conjunction is the
+negation of the disjunction of its members' negations, and a disjunction is
+looked up whatever the order of its members (`Names.known`), so every
+occurrence of a combination and of its negation is one atom.
 
 The derivation is total without a step count. Step 2 stops once a pass
 opens nothing or the problem passes 4,096 atoms, which is DER-2's ceiling.
-Before step 4 the model fixes the list of every item a branch can hold (the
-combinations, exclusions and disequalities among every literal a branch can
-gain, each definition, each pair of reads of one version and shape, and the
-disequality of each position where such a pair differs); a branch gains
-literals only from that list, and a split removes its item, so the
-recursion is on the number of items not yet split. An item met again in a
-branch after its split counts as split, its case already being a literal.
+Before step 4 the model fixes the list of every literal a set can gain
+(`Elab.gains`): those of the completed problem, of its items' cases, and of
+the cases of an exclusion, its negation or a disequality among these.
+Settling adds a literal of that list that the set does not hold, and each
+trial is one level lower.
+
+Whatever may add a literal is written as the cases it leaves (`Ctx.left`): a
+premise leaves itself and its negation, less what the theory step refutes; a
+definition, a near join's choice and an item leave their cases, less those
+refuted. A source that leaves none refutes the set, and one that leaves a
+single case adds it. Soundness is then one lemma, that a source leaves a case
+that holds (`left_sound`), and freedom of order another, that a larger set is
+left no more cases (`left_fewer`).
 
 ## Three sentences of DER-1
 
 DER-1 states each of these in one sentence. What the model makes of them, in
-the doc comment of `Derivation.lean`, is:
+the doc comment of `Completion.lean`, is:
 
 - **(a) The order of steps 1 and 2.** The model opens definitions, forms the first round of instances,
   opens again, forms the second round at the reads of the first round's
@@ -66,12 +82,15 @@ the doc comment of `Derivation.lean`, is:
 - **(b) A fact's condition.** The model writes a condition as selector equalities, one for each
   join it depends on and the case that join took (decision
   `joins-record-their-bypasses` names `selector == arm`), and a fact with a
-  condition holds in a branch once the branch's literals entail its
-  condition, as an instance's premises are entailed. So no join's choice is
-  split for a fact's condition, as DER-1 step 4 requires. A selector is the
-  form of a condition, not a value, so a well-formed problem
-  (`Problem.WellFormed`) names it only in the conditions of facts and of
-  other joins' cases, each time as an equality `selector == k` that selects
+  condition is added to a set of literals once they entail its condition,
+  which is itself neither added nor tried. A range fact, a family or a clause
+  `when G:` with a condition gives it to each of its instances, and an
+  instance takes part from where the literals entail it (`Ctx.live`): from
+  there it is an item, its premises and conclusion can be added, and it makes
+  the values it names near. So no join's choice is tried for a condition, as
+  DER-1 step 4 requires. A selector is the form of a condition, not a value,
+  so a well-formed problem (`Problem.WellFormed`) names it only in the
+  conditions of facts, of range facts and of other joins' cases, each time as an equality `selector == k` that selects
   one of its join's cases; the statements speak only of such problems.
 - **(c) The negation of an owed range clause.** The model negates a clause as fresh atoms for its bound
   variables, each within its half-open range, every guard holding, and the
@@ -117,14 +136,14 @@ narrower set:
   instance's components are its tuple's values and two instances' atoms
   clash only where their components are equal.
 - **Near.** A join's choice is near when a value it names is named by a
-  literal of the branch, by an instance, by a definition of a written
+  literal of the set, by an instance, by a definition of a written
   version or of a computed truth value, open or not, which names its value and the values its cases name,
   or by two reads that are an open item at the problem's root, which name
   themselves and their subscripts' values. The model finds those pairs once,
-  at the root before probing (`Elab.ctx`, `Ctx.openPairAtoms`). A value is
+  from the problem's own literals (`openPairs`). A value is
   named only where its atom occurs (`Ctx.nearAtoms`): an atom the solutions
   make one value with a near one is not near through it. So the near atoms
-  only grow along a branch. A choice names the value it defines, the values
+  only grow as literals are added. A choice names the value it defines, the values
   its join's inputs' facts name and the values all of its cases name, its
   selector apart, a condition counting as a fact of its input; the model
   fixes them when the choice is opened (`openChoice`), so a case probing
@@ -145,13 +164,13 @@ them (`derive`, `elaborate` and `Problem`):
   which a read of the first round's instances selects, not tuples that mix
   those values with the first round's.
 - A join's bounds are the forms `F <= c` that STATE-4 records, so a bound
-  holds no combination, disequality or exclusion to split.
+  holds no combination, disequality or exclusion, and so no item.
 
-DER-1 step 4 argues that the order of splits and probes does not change the
-outcome from three facts: a set stays contradictory when literals are added,
-the values that make a choice near only grow along a branch, and every split
-covers its item's cases. As first drafted, the step made a choice near through
-the items still open in the branch, which do not grow: item 803 found
+DER-1 step 4 argues that the order of steps, items and cases does not change
+the outcome from two facts: every step only adds literals, and whatever lets
+a step add one or drop a case still lets it once more are added. As first
+drafted, the step made a choice near through the items still open in a
+branch, which do not grow: item 803 found
 well-formed problems whose outcome the order changed, and the step was
 amended. [DER-1-ORDER.md](DER-1-ORDER.md) records the problems, their causes,
 the readings compared and what a proof of `DerChoiceFree` needs. The
@@ -246,6 +265,7 @@ cases by hand and checks its outcome with `#guard`, under three strategies:
 | `writeUnder` with `k <= l` | `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact` (not yet in the ledger) | open |
 | `msr3` | `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`, `take_back` after `place_back` | proved; not redundant |
 | `op5` | `op5-neg-redundant-literal` (target reject OP-5) | redundant |
+| `asked` with `eitherAnd`, `oddOf` | no case: a combination asked where the facts state it, and where they state its members or another | redundant; not redundant |
 | `fn8` | `fn8-pos-offset-range-lengths-are-equal` (target run, exit 0) | proved |
 | `sharePos` | `share1-pos-frozen-range-read` (target run, exit 7), the postcondition of `fill` | proved |
 | `shareNeg` | `share1-neg-frozen-range-wrong-value` (target reject DER-1) | refuted |
@@ -253,6 +273,8 @@ cases by hand and checks its outcome with `#guard`, under three strategies:
 | `domXor` | a range fact with a domain atom of its bound variable, instantiated at two values | open, not proved by a false clash |
 | `sameRead`, `sameGoal` | `P unchanged` after a call, and owed | proved |
 | `nearByDef` | a joined value named only by an open definition's case | open, no join undecided |
+| `underJoin` | a range fact under a join's condition, where probing settles that join on its case and where it does not | proved; open, naming join 8 |
+| `nearUnderJoin` | a joined value named only by such a fact, in the same two problems | open, no join undecided; open, naming both joins |
 | `famCond` | a family instantiated at a value only a fact with a condition names | the state is contradictory |
 | `famExcl` | a family instantiated at an exclusion's member | proved |
 | `nearOrder` | a join's choice near through a definition whose case is among the literals | proved in every order; the state is contradictory |
@@ -286,8 +308,13 @@ The rest check DER-1 step 3's arithmetic (integer solving in both orders,
 tightening, a bound made strict where its end value is excluded and not where
 the disequality always holds, no tightening after elimination), the exclusion gaps, DER-2's
 ceilings and the atom count of an exclusion, a join left undecided and one
-decided by probing, and one outcome under each of the six orders in which
-three open items can be split.
+decided by probing, one outcome of three items under twelve orders, problems
+refuted at a known level and not below it (`pigeons`), a refutation that needs
+a premise, or its negation, added in its integer form (`halves`), an odd ring
+of exclusive ors refuted with no trial (`ring`), a disjunction that is one
+value however it is written (`orThree`), and computed exclusive ors, negations
+and equalities of `Bool`s that are one value in two associations with no trial
+(`chained`, `negated`, `pairings`).
 
 ## The pieces of the proofs
 
@@ -328,12 +355,12 @@ graph LR
 | 798 | `Solve.lean` | `DerSolveEqsExact`, `DerSolveExact` | none | `reduceEq`'s remainders `c_j emod c` lie below the pivot `c`, the least coefficient in absolute value, so the sum it recurs on falls; a new parameter is `x + Σ q_j·x_j`, which is one to one; part (iv) holds of a run of `solveWork`, not of any end state: a link fired in the smaller run has its differences zero on every solution of the larger run, by induction along the run |
 | 799 | `FM.lean` | `DerFMDecidesRational` | none | completeness over one common denominator |
 | 800 | `Theory.lean` | `DerTheorySound`, `DerTheoryChoiceFree`, `DerContradictionMonotone`, each as an implication | `DerSolveExact`, `DerFMDecidesRational` | tightening is unchanged by a unimodular change of parameters; monotonicity by `k·⌊B/(g·k)⌋ <= ⌊B/g⌋`, and, where a bound is made strict, by its last value being no excluded one (`row_end`, `strict_transfer`) |
-| 801 | `Elaborate.lean` | `DerElaborationSound` | none | the valuation extended to each atom registered, a read by its version's content and a bound variable of a clause's negation by its witness |
-| 802 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerContradictionMonotone` | the exclusion's gaps cover every value outside its set, sorted or not, by the first member above it |
-| 803 | `DerivationStatements.lean` and the fixtures | no statement: it found five problems whose outcome the order changed, amended DER-1 step 4 and fixed the model ("Fixes to the shared statements"), and wrote the three joints of the theory step over sets with their checks | | [DER-1-ORDER.md](DER-1-ORDER.md) |
-| 840 | `Choice.lean` | `DerChoiceFree` as an implication, `derChoiceFree_of`, from `DerTheorySetMonotone`, `DerSolvedSetMonotone` and `DerInertLiterals`; it does not use `Problem.WellFormed` | `DerTheoryChoiceFree`, `DerContradictionMonotone`, `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals`, and what it proves of `Lit.clos`; it may use `Decide.lean`'s lemmas, which are on main | DER-1-ORDER.md, "What a proof of `DerChoiceFree` needs under mode 6": the near atoms are the branch's literals' and a set fixed for the problem; a branch of either order whose literals are among a settled open leaf's, and literals the leaf's solutions decide, settles within it and stays open, so both orders settle the root to one set of literals and of undecided joins; and an open leaf of one order is walked to an open leaf of the other |
-| 841 | `Setwise.lean` | `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals` | none: items 798, 799 and 800 are proved on main, and it reads their lemmas | `Solve.lean`'s `solve_mono_sub` and `Theory.lean`'s `tests_lift` take any list that holds the smaller's literals, in any order; for literals the solutions already decide, `run_complete` over the valuations the smaller solution gives shows the larger gives them all, and `inert_tests` drops the decided literals from each test |
-| 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | none: every statement above is proved on main | `derive` gives proved or refuted only where `allClosed` holds of the problem with the obligation's negation or the obligation, and `contradictoryState` where it holds of the problem with neither; a valuation that makes a well-formed problem and the use true extends (`elaborate_ext`) to one that makes the completed problem true, which `DerDecisionSound` with `DerTheorySound` says no closed problem has; the basis's reads, literals and bounds are among the completed problem's (`elaborate_grows`), so `DerTheorySound` gives `DerBasisSound` |
+| 801, 1749 | `Elaborate.lean`, `Names.lean` | `DerElaborationSound` | none | the valuation extended to each atom registered, a read by its version's content and a bound variable of a clause's negation by its witness; then to each combination's truth value and to each exclusive or's integer, half of what its parity leaves |
+| 802, 1749 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerSolveExact`, `DerContradictionMonotone`, `DerTheorySetMonotone` | every source leaves a case that holds (`left_sound`); an exclusion's gaps cover every value outside its set, sorted or not, by the first member above it; a set that settles unrefuted holds every literal the basis reads, each combination the truth value the derivation names for it (`conj_snoc`), and one of the ways the basis tries |
+| 803 | `DerivationStatements.lean` and the fixtures | no statement: it found five problems whose outcome the order changed, amended DER-1 step 4 and fixed the model ("Fixes to the shared statements"), and wrote the joints of the theory step over sets with their checks | | [DER-1-ORDER.md](DER-1-ORDER.md) |
+| 840, 1749 | `Choice.lean` | `DerTrialMonotone` and `DerChoiceFree` as implications; neither uses `Problem.WellFormed` | `DerTheorySetMonotone`, `DerSolvedSetMonotone` | a larger set is left no more cases (`left_fewer`), so what settling adds to a set within a settled one stays within it (`close_within`), under any two strategies; then induction on the level |
+| 841 | `Setwise.lean` | `DerTheorySetMonotone`, `DerSolvedSetMonotone` | none: items 798, 799 and 800 are proved on main, and it reads their lemmas | `Solve.lean`'s `solve_mono_sub` and `Theory.lean`'s `tests_lift` take any list that holds the smaller's literals, in any order |
+| 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | none: every statement above is proved on main | `derive` gives proved or refuted only where the decision refutes the problem with the obligation's negation or the obligation, and `contradictoryState` where it refutes the problem with neither; a valuation that makes a well-formed problem and the use true extends (`elaborate_ext`) to one that makes the completed problem true, which `DerDecisionSound` with `DerTheorySound` says no refuted problem has; a problem the basis decides is refuted (`refuted_of_basis`), so the same gives `DerBasisSound` |
 
 The three joints:
 
@@ -352,9 +379,9 @@ The three joints:
   (`St.Holds`). The fixture `oneEach` is a completed problem with a
   valuation that makes it true and one that does not.
 - `DerDecisionSound`: where the theory step is sound, no valuation makes a
-  completed problem true whose every branch the decision closes.
+  completed problem true that the decision refutes.
 
-Three more, of the theory step over sets of literals, are the premises of
+Two more, of the theory step over sets of literals, are the premises of
 item 840's proof and item 841's statements:
 
 - `DerTheorySetMonotone`: where every literal of a list is one of another's,
@@ -364,12 +391,6 @@ item 840's proof and item 841's statements:
   solution keep none, and an expression over the first list's atoms and the
   reads that its solutions fix at zero, or at a constant, the larger list's
   solutions fix the same way.
-- `DerInertLiterals`: literals over a list's atoms and the reads that its
-  solutions already decide (`Der.Inert`: an equality zero at every solution,
-  a disequality not zero at every solution and held apart, a bound fixed at or
-  below zero or written as a bound of the list is) leave a solution that fixes nothing
-  more, and make the list contradictory only where it was.
-
 `Fixtures/DerivationTesting.lean` checks each over the 455 sets of
 `theorySets`, which name no read, and over 220 sets of a pool whose reads
 `i == j`, `2i == 2j` or an unchanged atom makes one value.

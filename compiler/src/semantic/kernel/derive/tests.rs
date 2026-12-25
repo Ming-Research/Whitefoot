@@ -17,7 +17,9 @@ use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 
+mod levels;
 mod properties;
+mod reference;
 
 fn n(value: i128) -> Num {
     Num::from(value)
@@ -346,7 +348,7 @@ fn a_bound_whose_end_value_is_excluded_is_strict() {
     let sum = lin(&[(v, 1), (w, 1)], 0);
     let least = bounds(vec![Literal::at_most(&c(4), &sum), Literal::unequal(&sum, &c(4))], sum.clone()).0;
     assert_eq!(least, Some(n(5)));
-    // The theory step alone finds the two contradictory, with no split.
+    // The theory step alone finds the two contradictory, with no case tried.
     let units = [at_most_one, Literal::unequal(&x(v), &c(1)), Literal::at_most(&c(1), &x(v))].map(Unit::given);
     assert!(theory.contradiction(&units, &mut TheoryWork::default()).is_some());
     let loose = [Literal::at_most(&x(v), &c(1)), Literal::unequal(&lin(&[(v, 2)], 0), &c(3)), Literal::at_most(&c(1), &x(v))]
@@ -382,9 +384,9 @@ fn a_disequality_splits_into_its_two_sides() {
 fn a_rule_fires_only_on_entailed_premises() {
     let (a, b) = (0, 1);
     let rule = Rule {
+        condition: Vec::new(),
         guards: vec![Literal::at_most(&c(3), &x(a))],
         conclusions: vec![Literal::equal(&x(b), &c(0))],
-        reaches: true,
     };
     let with = |lower| Problem {
         atoms: plain(2),
@@ -447,12 +449,12 @@ fn a_near_join_is_probed_and_one_that_is_not_near_is_named() {
     assert_eq!(far.decide().0, Verdict::Open { undecided: vec![9] });
 }
 
-/// [DER-1] step 4: a join's choice is probed and never split. Each case
+/// [DER-1] step 4: a join's choice is probed and no item. Each case
 /// of x's join, `x != y` and `z != w`, is consistent in the theory with
 /// `x <= z <= y <= w <= x`: no bound there is of either difference, so none
-/// is made strict, and only a split of its disequality refutes it. The
+/// is made strict, and only a trial of its disequality's sides refutes it. The
 /// decision leaves the problem open, naming the join, though no valuation
-/// satisfies it; the same cases as a choice that is no join's are split, and
+/// satisfies it; the same cases as a choice that is no join's are tried, and
 /// refute.
 #[test]
 fn a_join_s_choice_is_probed_and_never_split() {
@@ -511,7 +513,7 @@ fn probing_repeats_until_nothing_changes() {
     assert_eq!(work.decided_by_probes, 2);
 }
 
-/// [OP-18] the bounds the theory gives a form with no split: `2x == y` with
+/// [OP-18] the bounds the theory gives a form with no case tried: `2x == y` with
 /// `0 <= y <= 7` leaves x in [0, 3]; each bound is the one the definition
 /// gives, asked of the theory at each candidate.
 #[test]
@@ -691,9 +693,9 @@ fn the_theory_agrees_with_the_range_solver_on_generated_problems() {
             let (guard, old_guard) = literal(&mut stream);
             let (conclusion, old_conclusion) = literal(&mut stream);
             problem.rules.push(Rule {
+                condition: Vec::new(),
                 guards: vec![guard],
                 conclusions: vec![conclusion],
-                reaches: true,
             });
             reference.rules.push(old::Rule {
                 guards: vec![old_guard],
@@ -797,6 +799,7 @@ fn read_at_bound(offset: i128) -> Key {
 /// `forall j in 0..1000: conclusions`.
 fn clause(conclusions: Vec<Conclusion>) -> Clause {
     Clause {
+        condition: Vec::new(),
         ranges: vec![(Template::constant(n(0)), Template::constant(n(1000)))],
         guards: Vec::new(),
         cancelled: Vec::new(),
@@ -1000,6 +1003,46 @@ fn a_range_fact_is_instanced_at_the_read_it_selects() {
     }
 }
 
+/// [DER-1] step 4: an instance of a range fact under a join's condition
+/// makes the values it names reached only once that condition is entailed.
+/// `forall j: a[j] <= v` holds where t is 0, and the join 9 names v alone:
+/// it is named undecided until t is known to be 0, and then probed.
+#[test]
+fn a_range_fact_under_a_condition_makes_a_join_near_once_it_takes_part() {
+    let (v, t, s_) = (1, 2, 3);
+    let mut fact = clause(vec![Conclusion {
+        literal: TemplateLiteral {
+            lin: Template {
+                terms: vec![(read_at_bound(0), n(1)), (Key::Atom(v), n(-1))],
+                constant: n(0),
+            },
+            rel: Rel::Le,
+        },
+        defined: Vec::new(),
+        unchanged: false,
+    }]);
+    fact.condition = vec![Literal::equal(&x(t), &c(0))];
+    for (holds, undecided) in [(false, vec![9]), (true, Vec::new())] {
+        let mut problem = reads(1, 3);
+        problem.given = given(vec![Literal::unequal(&x(s_), &c(0))]);
+        if holds {
+            problem.given.extend(given(vec![Literal::equal(&x(t), &c(0))]));
+        }
+        problem.choices = vec![join_choice(
+            9,
+            1,
+            vec![v],
+            vec![
+                vec![Literal::equal(&x(s_), &c(0)), Literal::equal(&x(v), &c(1))],
+                vec![Literal::equal(&x(s_), &c(1)), Literal::equal(&x(v), &c(2))],
+            ],
+        )];
+        assert_eq!(ceiling(&mut problem, std::slice::from_ref(&fact)), None);
+        assert_eq!(problem.rules.len(), 1);
+        assert_eq!(verdict(&problem), Verdict::Open { undecided }, "the condition holds: {holds}");
+    }
+}
+
 /// T2's C3 row, the atoms pair of section 4 [DER-2], counted as DER-2's
 /// atoms are counted here, one for each distinct value: a fill fact
 /// `forall k: targets[k] == value` over arrays of `length` elements has one
@@ -1042,6 +1085,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
             })
             .collect();
         let fill = Clause {
+            condition: Vec::new(),
             ranges: vec![(Template::constant(n(0)), Template::constant(n(1)))],
             guards: Vec::new(),
             cancelled: Vec::new(),
@@ -1210,7 +1254,7 @@ fn a_read_makes_a_join_near_only_in_an_open_pair() {
 /// `x - y <= 3` and `x - y != 3`, an open disequality `u != v` and two reads
 /// of one version at the subscripts i and j, which nothing connects to x or
 /// y, the part of the negation of `x - y <= 2` holds exactly the three
-/// literals over x and y and is refuted with no split: the bound
+/// literals over x and y and is refuted with no case tried: the bound
 /// `x - y >= 3` is strict, its end value excluded.
 #[test]
 fn the_shortcut_decides_only_the_literals_connected_to_the_goal() {
@@ -1245,7 +1289,7 @@ fn the_shortcut_decides_only_the_literals_connected_to_the_goal() {
     assert!(part.atoms.iter().all(|kind| *kind == AtomKind::Plain), "{:?}", part.atoms);
     let (refuted, work) = super::shortcut::decide(&problem, &negated).expect("a part");
     assert!(refuted, "the part is refuted");
-    assert_eq!(work.splits, 0);
+    assert_eq!(work.trials, 0);
     assert!(contradictory(&problem));
 }
 
@@ -1277,9 +1321,9 @@ fn the_shortcut_does_not_pair_a_read_named_only_by_an_instance_and_its_type_rang
             })
             .to_vec(),
         rules: vec![Rule {
+            condition: Vec::new(),
             guards: vec![Literal::at_most(&c(0), &x(i))],
             conclusions: vec![Literal::equal(&x(next), &x(i)), Literal::equal(&x(at_next), &c(0))],
-            reaches: true,
         }],
         ..Problem::default()
     };
@@ -1335,7 +1379,7 @@ fn the_shortcut_keeps_a_read_named_only_through_another_read_s_subscript() {
 }
 
 /// [DER-1] the goal's negation, `x < y` or `y < x` for `x == y`, holds as
-/// a choice split by cases, and the part holds it as that one choice, the
+/// a choice whose cases are tried, and the part holds it as that one choice, the
 /// unconnected choice over u left out. With `x <= y` and `y <= x` both cases
 /// are contradictory, so the part is refuted, as the problem is. With
 /// `x <= y` alone the case `x < y` stays consistent: the part is not
@@ -1357,6 +1401,7 @@ fn the_shortcut_holds_the_negation_s_alternatives_as_its_one_choice() {
                 join: None,
             }],
             rules: Vec::new(),
+            named: Vec::new(),
         };
         super::problem::hold(&mut problem, negated.clone(), true);
         let part = super::shortcut::part(&problem, &negated).expect("a part");
@@ -1402,10 +1447,11 @@ fn the_shortcut_takes_no_literal_of_a_case() {
             ),
         ],
         rules: vec![Rule {
+            condition: Vec::new(),
             guards: vec![Literal::at_most(&x(u), &c(-1))],
             conclusions: vec![none],
-            reaches: true,
         }],
+        named: Vec::new(),
     };
     let negated = vec![vec![Literal::at_most(&c(1), &x(x0))]];
     super::problem::hold(&mut problem, negated.clone(), true);

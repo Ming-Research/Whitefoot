@@ -774,7 +774,7 @@ impl Derivation for Watching {
         Ok(Some(Judged::whole(outcome, goal)))
     }
 
-    fn contradictory_with_no_split(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+    fn contradictory_with_no_case(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
         Ok(false)
     }
 
