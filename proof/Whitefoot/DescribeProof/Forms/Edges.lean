@@ -160,9 +160,10 @@ theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
     rw [h] at made
     obtain ⟨out, leaves⟩ := taken_leaves a (leavingRootsBy posInfo fn P.pos P.phase pos phase [])
       (st0.applyAll done) held
-    refine does_finish ⟨{ src := P, k, dst := { fn := P.fn, pos, phase }, passed,
-        acts := done ++ (leavingRootsBy posInfo fn P.pos P.phase pos phase []).map Act.leave, owns },
-      made _ ?_, rfl, .inl rfl, a, out, along.step leaves, .refl _⟩
+    let e : SymEdge (R.setting src) :=
+      { src := P, k, dst := { fn := P.fn, pos, phase }, passed,
+        acts := done ++ (leavingRootsBy posInfo fn P.pos P.phase pos phase []).map Act.leave, owns }
+    refine does_finish ⟨e, made e ?_, rfl, .inl rfl, a, out, along.step leaves, .refl _⟩
     unfold mkEdge
     rw [Option.map_some, fixed]
     exact List.mem_singleton.2 rfl
