@@ -43,5 +43,13 @@ def oneWalk : Script := createsBy fun _ => Owned.handles
 #guard match levelReport walkByCell takeAll 0 with
   | .ok _ => false
   | .error e => (e.splitOn "rows not matched").length == 2
+-- The member's runs from 0 and from 5 end with two walks, so
+-- `MemberSite.Contributions` does not hold.
+def walksAlone (c : Script) (x : Owned) : Option (List (List ObjId)) :=
+  (afterSteps c takeAll (List.replicate 2 [])).map fun m =>
+    let start := { m with store := m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned x)) }
+    (runStrand c takeAll.solo [0] 20 start).walks.map (·.2 twoHandles)
+#guard walksAlone walkByCell (u8 0) != walksAlone walkByCell (u8 5)
+#guard walksAlone oneWalk (u8 0) == walksAlone oneWalk (u8 5)
 
 end Probe.SerialRows

@@ -1149,7 +1149,7 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
       (CopyNamesApart c u y ∧ EndsNoStatement c u y) ∧
       ∃ v, StepsAlone c env.solo y (fun _ => True) { b.start with store := t } v ∧
         v.strand? y = u.strand? y ∧ v.trace = u.trace ∧ v.origins = u.origins ∧
-        v.objects = u.objects ∧ v.store.acts = u.store.acts ∧
+        (v.objects = u.objects ∧ v.walks = u.walks) ∧ v.store.acts = u.store.acts ∧
         (∀ p : Place, (∀ a n, p.root = .binding a n → ¬ y <+: a.1) →
           v.store.get? p = u.store.get? p) ∧
         (∀ e ∈ u.trace.toList.drop b.start.trace.size, ∀ a, e.kind = .access a →
