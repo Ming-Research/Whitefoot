@@ -20,9 +20,9 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
 - The only programs accepted where REF-2 refuses are an in-place update whose
   later argument selects a map entry by a key inside the taken target
   (`key-update-copy-by-alias-N`, `key-update-ref-by-alias-N`), the defect of
-  #2044. Both checkers accept them. Built and run with and without
-  AddressSanitizer they exit 0: the taken bytes are read, and still hold their
-  old contents.
+  #2044. Both checkers accept them. These two programs only hold the
+  function and never call it, so their runs show nothing; #2044 ran callers of
+  the same form, which read the taken bytes (runs 51741954455 and 51742469017).
 - An element reached through a run of all segments (#2035) and a range clause
   that reads an ended reference (#2016) were judged by those works and not
   again here.
