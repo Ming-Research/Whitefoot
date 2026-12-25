@@ -254,7 +254,7 @@ identity and count, destination values and ordered accesses at both points.
 | `step`, `outcome` | refuse | — | L4, L6 | none |
 | `firstCaseTyping` | the types `u64` and `Shared<u64>` with their property cells and owned parts; a `Shared` handle at both statements; a guard that reaches `u64`; a result with the drop property | TYPE-12, OWN-15 | L3, L4 (#762) | the views of both atomic statements and the starting call |
 | `stateParamsOf` | Reads parameter and result types from declarations, literal types from suffixes and binding types from initializers. An atomic binding refers to the state. Creation and sharing use the instantiated PRE-1 result. Other calls use source declarations and appendix B's `exit_status`, all with empty contracts in these programs. | PRE-1, chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | `firstCaseSym` and both division variants |
-| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives only that a comparison of two integer constants holds where it is true of their values, a part of what DER-3's theory step derives, and the theory step finds nothing contradictory | OP-17, DER-1, DER-3 | L5, L9 | every state of `firstCaseSym` |
+| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the derivation is L9's (`ObligationProblem.derives`) and the theory step and least bound are those of `ObligationProblem/Theory.lean` | OP-17 | L5 | every state of `firstCaseSym` |
 
 ### Judgments the model does not yet run on a source
 
@@ -351,7 +351,7 @@ take the same `leavesBlock` and `returnWith` as a return does.
   built that variant, with and without the child's guard, and proved what
   the machine does with each. The [division judgments](#the-division-variants)
   use the facts at the operation itself. OP-17 rejects the unguarded
-  occurrence and accepts the guarded one under `stateDerive`.
+  occurrence and accepts the guarded one under the one derivation.
 
 ## The three predictions compared
 
@@ -482,16 +482,38 @@ check that the literal bytes are the lines' and where the lines differ.
   leaves the started context ready at the division and stopped, so no
   derivation for which that holds derives the obligation, and OP-17 rejects
   the occurrence under every one (`UnguardedDivisionRefused`). On the guarded
-  variant OP-17 accepts the occurrence under a stand-in for part L9's
-  derivation that reads an unconditional comparison with an integer from
-  the state. [`guardedDivisionDerived`](../../../proof/Whitefoot/FirstCaseProof/DivisionClosure.lean)
+  variant OP-17 accepts the occurrence under part L9's derivation of the
+  divisor's inequality (`ObligationProblem.derivesValues`). [`guardedDivisionDerived`](../../../proof/Whitefoot/FirstCaseProof/DivisionClosure.lean)
   proves its soundness at this occurrence. The guarded variant's closure
   supplies coverage and excludes copies that could redirect the read.
   The guard excludes zero, a type fact ensures the version has content,
   and the operand proof identifies it with the divisor the row reads.
   `divisionSafe_of_covered` uses these facts independently of
-  `guardedDivisionSafe`. This leaves open what the full L9 derivation
-  derives and whether its theory step finds any contradictory states.
+  `guardedDivisionSafe`.
+- **Which theory step the first case uses.** The setting uses the real one,
+  and the states are computed with the real derivation. Item #1205 tried each
+  alone and both together in the kernel's two closures, on GitHub's hosted
+  Linux machines. The table gives the build of the two closures' modules and
+  the largest process of that build. The first reading of the theory step is
+  run 51467426654 of the temporary workflow `tmp-lean.yml`; the other three
+  arrangements and its second reading are run 51468316633.
+
+  | Change | Build | Peak |
+  | --- | --- | --- |
+  | none | 166.7 s | 4,631,532 kB |
+  | theory step | 142.0 s and 182.5 s | 4,657,480 and 4,697,216 kB |
+  | derivation | 163.8 s | 4,695,736 kB |
+  | both | 139.5 s | 4,716,700 kB |
+  | both, on this item's later commits | not compared, since other modules were rebuilt too | 4,703,016 to 4,780,068 kB |
+
+  The spread of one arrangement between two runs is as large as any
+  difference between arrangements, so the times show no slowdown. The peak
+  rises by 2 % to 3 %. These runs precede the split of each closure into six
+  parts, and every arrangement in them, the one without a change included, is
+  above the 4 GiB per proof process that the limit on these closures names.
+  With the six parts and both changes, every part is within the limit: the
+  largest peaks at 3,631,408 KiB
+  ([measurement 8](FIRST-CASE-PROOF.md#measurement-8-the-parts-with-the-real-derivation-1205)).
 - **Time.** The whole `proof` job took 141 s on the commit with the
   schedule proofs alone (fast workflow run 49497548600). It took 168 s on
   the commit that adds the walk and `walk_safe` (run 49498725952). Which

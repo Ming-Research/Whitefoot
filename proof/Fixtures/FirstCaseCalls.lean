@@ -139,7 +139,7 @@ def handleRelease (act : ActId) (x : String) : Place × (Owned → List ObjId) :
 
 /-- Keep a value, then end `x`'s scope with its release and go on. -/
 def keepRow (act : ActId) (kept x : String) (sink : SourcePt) (h : Held) : Row SourcePt :=
-  .write (Place.binding act kept) h (.finish (.scopeExit [.binding act x] [handleRelease act x] sink))
+  .write (Place.binding act kept) h (.finish (.scopeExit [x] [handleRelease act x] sink))
 
 theorem main_return (act : ActId) : Code.rowAt firstCaseCode (atMain [2] 0) act =
     keepRow act FirstCaseBody.status cell (atMain [2] 4) (.owned (exitStatusValue 0)) := by kernel_rfl
@@ -162,14 +162,14 @@ theorem returns_kept {f : Fn String Unit} {b : BodyView String} {act : ActId} {k
     ReturnsWith firstCaseCode real f b act fun rs => keepRow act kept x sink (rs.headD (.owned .unit)) := by
   intro rs hlen
   obtain ⟨h, rfl⟩ := eq_single _ (hlen.trans (congrArg List.length hone))
-  refine Or.inr ⟨[Place.binding act kept], [.binding act x], [handleRelease act x], sink, ⟨_, rfl, rfl⟩, ?_, ?_,
+  refine Or.inr ⟨[Place.binding act kept], [x], [handleRelease act x], sink, ⟨_, rfl, rfl⟩, ?_, ?_,
     hsite, ?_⟩
   · intro y hy q hq
     simp only [List.mem_singleton] at hy hq
     subst hy hq
     exact bindings_apart hne
   · intro q hq ends
-    simp only [List.mem_singleton] at hq ends
+    simp only [List.map_cons, List.map_nil, List.mem_singleton] at hq ends
     subst hq
     injection (show Root.binding act kept = Root.binding act x from ends) with _ same
     exact hne same.symm

@@ -52,10 +52,10 @@ def setting : StateSetting :=
     measureFacts := fun _ _ _ _ => []
     rowPaths := fun _ _ => []
     rowWrites := fun f => ((spec f).bind Prelude.Specialization.writes).getD []
-    theoryContra := IntervalTheory.contra rel
-    theorySup := IntervalTheory.sup rel }
+    theoryContra := ObligationProblem.contra rel
+    theorySup := ObligationProblem.sup rel }
 
-def derives : State setting → Obligation → Bool := IntervalTheory.derives setting
+def derives : State setting → Obligation → Bool := ObligationProblem.derives
 
 def prm : RowParams :=
   { secondCaseParams with

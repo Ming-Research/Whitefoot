@@ -63,6 +63,10 @@ import Fixtures.States
 import Fixtures.ActualPostcondition
 import Fixtures.ContractPlaces
 import Fixtures.SourceStates
+import Fixtures.ObligationProblems
+import Fixtures.DerivedObligations
+import Fixtures.DerivedObligationsTesting
+import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
 import Fixtures.RelationCorners
@@ -229,6 +233,7 @@ import Fixtures.DeclaredPlacesTesting
 import Fixtures.DraftAgreement
 import Fixtures.DraftAgreementTesting
 import Fixtures.HeaderChanges
+import Fixtures.HeaderIdentities
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.CallPremises
@@ -241,6 +246,7 @@ import Fixtures.PartEdgesTesting
 import Fixtures.ReboundReferences
 import Fixtures.ReboundReferencesTesting
 import Fixtures.RunReferencesTesting
+import Fixtures.ReferenceInvariants
 import Fixtures.StuckOwners
 import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
