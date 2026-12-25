@@ -168,8 +168,8 @@ The Lean model passes fuel separately to entry walks, and both `check` and `comp
 L3 decides release work on substituted types and guarantees termination for applied types in regular inventories, with no termination promise for unchecked recursive growth.
 - rejected: an agent proposed computing a structural bound that also ends the search on invalid declarations; the architect rejected it for the owner, because the callers need only the finite closure of owned parts and computing a bound would need a further proof.
 
-### decision entry-walk-completion-uses-typed-interfaces
-For L3's parts and entry walks, only the sufficient-fuel proof needs operations to preserve complete, in-scope types and prelude signatures to elaborate to such types in their own scope.
+### decision l3-typing-reads-operation-results-from-the-table
+L3's typing takes an operation's result from the operation table at the program's inventory, and no L3 statement has a premise about operation results or prelude signatures.
 - rejected: an agent proposed proving completion for arbitrary external type results; the architect rejected it for the owner, because missing arguments and unbound parameters would require a separate finiteness and readback proof.
 
 ### decision const-argument-sources-take-local-premises

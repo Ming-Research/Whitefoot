@@ -82,7 +82,7 @@ fn an_accepted_segment_field_read_does_not_depend_on_row_rendering() {
 #[test]
 fn a_segment_field_repair_names_the_field_after_both_indexes() {
     let source = SEGMENT_FIELD_READ.replacen("reads(s)", "pure", 1);
-    let row = "reads(s[segment][offset].byte), reads(s[segment].len), reads(s.len)";
+    let row = "reads(s.len), reads(s[segment].len), reads(s[segment][offset].byte)";
     let (expected, missing, extra) = effect_mismatch(&source);
     assert_eq!(expected, row);
     assert_eq!(
@@ -96,7 +96,7 @@ fn a_segment_field_repair_names_the_field_after_both_indexes() {
     assert!(extra.is_empty(), "{extra:?}");
     assert_rule_kind(source.as_bytes(), SemanticRule::Eff2, |kind| {
         matches!(kind, SemanticIssueKind::EffectMismatch { mechanical_fix, .. }
-            if mechanical_fix.as_deref() == Some("declare the row as `reads(s[segment][offset].byte), reads(s[segment].len), reads(s.len)`, which covers every access the body makes and no other"))
+            if mechanical_fix.as_deref() == Some("declare the row as `reads(s.len), reads(s[segment].len), reads(s[segment][offset].byte)`, which covers every access the body makes and no other"))
     });
     assert_complete(
         source
@@ -131,14 +131,14 @@ fn an_accepted_entry_payload_write_does_not_depend_on_row_rendering() {
 #[test]
 fn an_entry_payload_repair_names_the_variant_and_field_after_the_index() {
     let source = ENTRY_PAYLOAD_WRITE.replacen("writes(slots)", "writes(slots[index])", 1);
-    let row = "reads(slots[index]), reads(slots.len), writes(slots[index].Some.value)";
+    let row = "reads(slots.len), reads(slots[index]), writes(slots[index].Some.value)";
     let (expected, missing, extra) = effect_mismatch(&source);
     assert_eq!(expected, row);
     assert_eq!(missing, ["reads(slots.len)"]);
     assert!(extra.is_empty(), "{extra:?}");
     assert_rule_kind(source.as_bytes(), SemanticRule::Eff2, |kind| {
         matches!(kind, SemanticIssueKind::EffectMismatch { mechanical_fix, .. }
-            if mechanical_fix.as_deref() == Some("declare the row as `reads(slots[index]), reads(slots.len), writes(slots[index].Some.value)`, which covers every access the body makes and no other"))
+            if mechanical_fix.as_deref() == Some("declare the row as `reads(slots.len), reads(slots[index]), writes(slots[index].Some.value)`, which covers every access the body makes and no other"))
     });
     assert_complete(source.replacen("writes(slots[index])", row, 1).as_bytes());
 }
@@ -1057,14 +1057,14 @@ fn main() -> status: std::process::ExitStatus pure {
     let (expected, _, _) = effect_mismatch(&source.replace("ROW", "reads(spare), writes(window)"));
     assert_eq!(
         expected,
-        "reads(window[from]), reads(window.len), writes(window[to])"
+        "reads(window.len), reads(window[from]), writes(window[to])"
     );
     assert_complete(source.replace("ROW", &expected).as_bytes());
 }
 
 /// Recursive writes widen to the complete argument suffix in their category,
 /// subsume reads below it, retain sibling writes and the dispatch read above
-/// them, and leave a different parameter's entry in EFF-1 written order.
+/// them, and stand in EFF-1's order: by parameter, then by the path's bytes.
 #[test]
 fn a_recursive_write_repair_is_canonical_and_carries_out_eff2() {
     let source = r#"enum Node {
@@ -1091,7 +1091,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let (expected, missing, extra) = effect_mismatch(source);
     assert_eq!(
         expected,
-        "reads(root.inner), reads(value), writes(root.inner.Leaf.byte), writes(root.inner.Branch.next)"
+        "reads(root.inner), reads(value), writes(root.inner.Branch.next), writes(root.inner.Leaf.byte)"
     );
     assert_eq!(
         missing,

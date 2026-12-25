@@ -18,7 +18,7 @@ open Modules (Program ModId FileId DeclView Site Rejection StmtW StmtKind Param 
 
 /-! ## CONST-1 -/
 
--- spec CONST-1 4a66afa32ec8f36c
+-- spec CONST-1 5eff265dd4ac5ce8
 /-- The parameters of a type or interface after FN-3 expansion.
 Read a source declaration's generic list in its own scope, and a
 prelude or host form's type parameters and then its const parameters, each
@@ -208,7 +208,7 @@ inductive ConstFault where
   | outside (v : Int) (range : Ty)
   | zeroDivisor
 
--- spec CONST-1 ca0a6c1bb886ae66
+-- spec CONST-1 a7c31c6ee487b275
 /-- What a fault adds to its rejection's payload after the spelling: for a
 value, the value and the range it leaves. -/
 def ConstFault.payload : ConstFault → List String
@@ -352,7 +352,7 @@ def constResolution (sc : NameScope) : List Staged :=
 -- spec CONST-1 2383bb9063a99517
 -- spec CONST-1 37abda90e5fb4ac7
 -- spec CONST-1 7c8d5f8741831a6b
--- spec CONST-1 ca0a6c1bb886ae66
+-- spec CONST-1 a7c31c6ee487b275
 /-- CONST-1 on a const argument written for a parameter of type P, as its
 fence writes it: at most one operation over two terms, a decimal literal or
 a name. An operator with a mode word is condition 2; a name declared with
