@@ -145,6 +145,16 @@ the 1,400 modules, and the last job built them in 451 s and passed.
 - [A small change](https://github.com/Ming-Research/Whitefoot/actions/runs/51764577730),
   estimated at 129 s: no part started, and one job checked it in 110 s.
 
+## A module outside the shared library
+
+In [run 51781260619](https://github.com/Ming-Research/Whitefoot/actions/runs/51781260619)
+the first machine took 1,060 s to build and the others 324 to 542 s, against an
+estimate of 326 s each. The division had given it `RunChecks.Chapter9` and
+`RunChecks.Ownership`, which are a library of their own. To build them Lake
+first built the whole precompiled library that they import, 812 products
+against 166 to 428 on the other machines. The division now leaves to the last job every
+module that the three roots of the shared library do not import.
+
 ## Limits
 
 The build stops at the later of 30 minutes and 300 s past its budget, or at the

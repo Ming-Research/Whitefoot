@@ -568,21 +568,31 @@ sub choose {
     write_outputs(key => $keys[0] // '', restore_keys => join("\n", @keys[1 .. $#keys]), kept => $kept, cost => $cost);
 }
 
-# The files that only import others, or are a program or a library of their own.
-# The last machine builds them, whatever a part builds.
-my %root = map { $_ => 1 } qw(
-    Whitefoot.lean WhitefootProof.lean Fixtures.lean StandardAxioms.lean SpecText.lean Overlay.lean
-    Coverage.lean Conformance.lean Theorems.lean Runs.lean Syntax.lean
-);
+# The modules that only the last machine builds, whatever a part builds: all but
+# those that the roots of the shared library import, directly or not. To build a
+# module of another library or a program, Lake first builds the whole of that
+# precompiled library, so a machine given one would build every module. The
+# roots only import others.
+sub left_to_last {
+    my @roots = grep { exists $sha{$_} } qw(Whitefoot.lean WhitefootProof.lean Fixtures.lean);
+    my %shared;
+    my @queue = @roots;
+    while (defined(my $name = shift @queue)) {
+        push @queue, grep { !$shared{$_}++ } keys %{ $imports{$name} // {} };
+    }
+    delete @shared{@roots};
+    return map { $_ => 1 } grep { !$shared{$_} } keys %sha;
+}
 
 # A machine builds the modules assigned to it and every module to rebuild that
-# they import, so one may be built on several machines. Only the modules that no
-# module other than a root imports are assigned, the heaviest first, each to the
-# machine that then has the least to build. Moves away from the fullest machine
-# follow while they help. Ties go by name and number, so that the same model
-# always gives the same division.
+# they import, so one may be built on several machines. Of the modules not left
+# to the last machine, only those that no other such module imports are assigned,
+# the heaviest first, each to the machine that then has the least to build. Moves
+# away from the fullest machine follow while they help. Ties go by name and
+# number, so that the same model always gives the same division.
 sub divide {
     my ($rebuilt, $machines, $weight) = @_;
+    my %last = left_to_last();
     my %closure;
     my $close;
     $close = sub {
@@ -597,7 +607,7 @@ sub divide {
         };
     };
     my @leaves = grep {
-        !$root{$_} && !grep { !$root{$_} } keys %{ $importers{$_} // {} }
+        !$last{$_} && !grep { !$last{$_} } keys %{ $importers{$_} // {} }
     } sort keys %$rebuilt;
     my %whole = map { $_ => sum0(@$weight{ keys %{ $close->($_) } }) } @leaves;
     @leaves = sort { $whole{$b} <=> $whole{$a} || $a cmp $b } @leaves;
@@ -644,7 +654,7 @@ sub divide {
     # A machine with no module is left out: a build that names no target
     # builds everything.
     @machine = grep { %{ $_->{leaves} } } @machine;
-    my %left = map { $_ => 1 } grep { !$root{$_} } keys %$rebuilt;
+    my %left = map { $_ => 1 } grep { !$last{$_} } keys %$rebuilt;
     for my $one (@machine) {
         $one->{modules} = { map { $_ => 1 } grep { $one->{needs}{$_} } keys %{ $one->{needs} } };
         delete @left{ keys %{ $one->{modules} } };
@@ -656,9 +666,11 @@ sub divide {
 sub joined {
     my ($plan) = @_;
     read_sources();
+    read_imports();
+    my %last = left_to_last();
     my %planned = read_plan($plan);
-    my @left = grep { $root{$_} } keys %planned;
-    write_record(grep { !($root{$_} && exists $planned{$_}) } keys %sha);
+    my @left = grep { $last{$_} } keys %planned;
+    write_record(grep { !($last{$_} && exists $planned{$_}) } keys %sha);
     printf "%d %.0f\n", scalar @left, sum0(@planned{@left}) / 1000;
 }
 

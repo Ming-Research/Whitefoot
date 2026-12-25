@@ -268,4 +268,8 @@ more. With the 8 s of 51766063050 that is within the 30 s allowed.
 All nineteen pairs of the four groups, of fifteen commits from thirteen works,
 take 33,432 s on one machine and 24,096 s divided, 28% less, against the 20%
 required. The first three groups ran before the last changes of the
-deadline and of the record after the joining; the fourth ran the code as it is.
+deadline and of the record after the joining. All ran before the division left
+the modules outside the shared library to the last job (`lean-split-build.md`,
+"A module outside the shared library"). None of the fifteen commits holds
+`RunChecks/`, the modules that change is about, so it divides them as the
+trials did.
