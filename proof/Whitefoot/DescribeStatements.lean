@@ -8,8 +8,8 @@ SAFE-2 rests on `Describes`: each strand that executes a row next is reached
 by a symbolic run at its point. For the executions in which no overlap site's
 permission is taken, `DescribeProof/Compose.lean` proves it from the statements
 of this file, by induction on the execution. They are six pieces, each with an
-item of its own; `research/investigations/spec-redesign/S5-PREMISES.md` lists
-what each takes and who proves it.
+item of its own; `research/investigations/spec-redesign/S5-PREMISES.md`, with
+`S5-PREMISES/1915.md` beside it, lists what each takes and who proves it.
 
 1. `AcceptedCodeFormed` (#1910): the symbolic code of an accepted program is
    formed. `DescribeProof/Formed.lean` proves it.

@@ -99,7 +99,7 @@ def whole {C : Type} [Code C SourcePt] (c : C) : Bool := ((inOrder c).getLast?.b
 /-- How chapter 7's questions read the case's arrivals. -/
 def answers : ArrivalReading firstCaseStateSetting SourcePt :=
   { history := fun _ => (), joinOf := sym.joinOf, preds := sym.preds, opens := sym.opens,
-    referent := referentBinding, binding := id }
+    referent := referentBinding }
 
 /-- The members' points at which `ArrivalReading.readAt` finds an arrival with
 every root its point's state gives, along the run in order. -/

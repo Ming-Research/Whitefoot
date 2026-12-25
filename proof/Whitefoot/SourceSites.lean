@@ -500,7 +500,7 @@ def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : Act
         | some (g, args) =>
           let resume := pi.next.map fun _ =>
             { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
-          callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none resume
+          callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
         | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
