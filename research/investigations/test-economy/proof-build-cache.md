@@ -21,7 +21,8 @@ the change was merged (item 806).
   a run rebuilds its own difference from `main`.
 - The rule above has since changed. The keep step `Name the build to keep` in `.github/workflows/proof.yml` no longer
   tests whether an engine request started the run: a run on `main` whose formal build passed keeps its build under its
-  tree's key (`.github/proof-sources.pl`, `keep`), unless the restored entry already holds that tree's passed build.
+  tree's key (`.github/proof-sources.pl`, `keep`), unless the restored entry already holds that tree's passed build. The
+  step runs only where `github.ref == 'refs/heads/main'`, so every other run still restores and never saves.
 - The build stage runs under the label `proof-build-cached` when a directory was restored and `proof-build` when not
   (`WHITEFOOT_PROOF_CACHE`, `.github/proof-check.sh`), each with its own row in `.github/time-budgets.txt`.
 - A run that restored a directory first deletes the built files of every module that has no source file any more, so
