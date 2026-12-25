@@ -619,6 +619,7 @@ theorem binder_before (S : CutRow.Standing d pre) {y : String} (binder : y ∈ d
   · exact (S.kept.stores.root _ (CutRow.Standing.named_lasting d
       (Guards.binder_not_machine d.reached.1.2.2.2.2.2.2.2.2.1 d.body binder))).trans bound
 
+omit [DecidableEq Ty] in
 /-- A write or a consumption is at a place one of its locations could be
 written at. -/
 theorem match_stored {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}

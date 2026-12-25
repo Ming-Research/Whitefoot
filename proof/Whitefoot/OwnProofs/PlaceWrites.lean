@@ -91,7 +91,7 @@ theorem source_value {s : Src Ty} {vs : List (Option Held)} {v : Held} (typed : 
           have none_ : parts.length = 0 := by simpa using shape
           obtain rfl := List.length_eq_zero_iff.mp (size.trans none_)
           obtain rfl : os = [] := by simpa using all.symm
-          exact ⟨none, if_pos rfl⟩
+          exact ⟨none, ite_eq_left rfl⟩
         | 1, shape =>
           have some_ : parts.length = l.length + 1 := by
             have h := shape

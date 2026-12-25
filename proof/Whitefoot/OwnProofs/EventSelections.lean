@@ -86,8 +86,8 @@ theorem not_above {X Y z : Sel} (sibs : SibsO (some z)) (below : Joins.Encloses 
     · simp [Place.below, same] at strict
     rcases List.prefix_concat_iff.mp inside with same | inside
     · refine slots b es rfl ?_
-      obtain ⟨_, _⟩ := P
-      exact congr (congrArg Place.mk root.symm) same
+      have parts := congr (congrArg Place.mk root.symm) same
+      exact parts
     have cover : P.covers (b.below [Layout.lengths, n]) = true :=
       ov_covers_iff.mpr ⟨root, inside.trans (List.prefix_append _ _)⟩
     have all := ov_covers_trans cover above
