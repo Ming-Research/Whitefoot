@@ -11,29 +11,15 @@ joined length, and the sum of the two lengths is at least `n + n`. An input that
 states nothing of its run leaves the length without that bound, and a length
 that no input names is no place of the join.
 
-The theory step of this setting adds bounds of two or more values to a
-relation while each shortens the sum, so it finds the contradiction of two
-such bounds with a bound of their sum, which the interval stand-in of
-`Whitefoot/IntervalTheory.lean` does not. Its least bound of a form is the one
-`JoinPartBounds.lean` uses.
+The least bound of a form this setting gives is the one `JoinPartBounds.lean`
+uses, and the one derivation of parts L8 and L9 answers.
 -/
 
 namespace JoinRunLengths
 
 open Kernel RelProbe StateProbe StateCounter
 
-/-- Whether the first relation's bounds with the others' sum to a positive
-constant that is at most 0. -/
-def contraBySum : List Rel → Bool
-  | [] => false
-  | r :: rs =>
-    let bounds := (rs.flatMap (Rel.asBounds setting)).filter (·.terms.length > 1)
-    (Rel.asBounds setting r).any fun l =>
-      let e := bounds.foldl (fun (e : Lin) b =>
-        if (Lin.plus e b).terms.length < e.terms.length then Lin.plus e b else e) l
-      e.terms.isEmpty && decide (e.k > 0)
-
-def rx : StateSetting := cxWith tRowCmp contraBySum JoinPartBounds.supOf
+def rx : StateSetting := cxWith tRowCmp (ObligationProblem.contra RelProbe.setting) JoinPartBounds.supOf
 
 abbrev Rx := State rx
 
@@ -87,7 +73,7 @@ def boundOf (st : Rx) (x : String) : Option Int :=
 
 /-- Whether `n + n <= lp + lq` is derived. -/
 def sumDerived (st : Rx) : Bool :=
-  IntervalTheory.derives rx st
+  ObligationProblem.derives (σ := rx) st
     (.holds .localInvariant 0 (.rel (.cmp .le (.add (n "n") (n "n")) (.add (n "lp") (n "lq")))) none)
 
 #guard start.WellFormed && (first true).WellFormed && (second true true).WellFormed && (after true true).WellFormed

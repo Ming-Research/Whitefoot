@@ -329,11 +329,6 @@ def Elab.ctx (e : Elab) (s : Strategy) : Ctx :=
 /-- Whether the completed problem is refuted. -/
 def Elab.refuted (e : Elab) (s : Strategy) : Bool := (e.ctx s).refutes trialLevels e.st.lits
 
-/-- Insertion of a number into a sorted list without repeats. -/
-def insertSorted (n : Nat) : List Nat → List Nat
-  | [] => [n]
-  | m :: rest => if n < m then n :: m :: rest else if n == m then m :: rest else m :: insertSorted n rest
-
 /-- Whether probing decides a join's choice at a settled set: it is near and
 no two of its cases are left. -/
 def Ctx.decided (c : Ctx) (ls : List Lit) (ch : Choice) : Bool :=

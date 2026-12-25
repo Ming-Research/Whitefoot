@@ -44,6 +44,12 @@ def Read (md : Mode P) (p : Place) : Prop :=
   ∃ (k : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (i : Nat),
     md = .atomic k h seen next ∧ i < seen.length ∧ h.words[i]? = some p
 
+/-- The next step of the strand with this record reads the word `p` of the
+guard of the statement it has begun. -/
+def Reads (x : Strand P) (p : Place) : Prop :=
+  x.pending = [] ∧ ∃ (k : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P),
+    x.mode = .atomic k h seen next ∧ h.words[seen.length]? = some p
+
 theorem Read.not_run {p : Place} (h : Read (.run : Mode P) p) : False := by
   obtain ⟨_, _, _, _, _, e, _⟩ := h
   cases e
@@ -66,7 +72,8 @@ structure Keeps (u n : Machine P) (o : StrandId) (x X : Strand P) : Prop where
   fit : Fit X
   kids : ∀ i ∈ kidsOf X.frames X.mode, i ∈ kidsOf x.frames x.mode ∨ ∃ j, i = o ++ [j]
   held : ∀ k, (k ∈ X.holding ↔ k ∈ x.holding) ∨ Told u n k
-  read : ∀ p, Read X.mode p → Read x.mode p ∨ u.store.root? p.root ≠ none
+  read : ∀ p, Read X.mode p →
+    X.frames = x.frames ∧ (Read x.mode p ∨ Reads x p ∧ u.store.root? p.root ≠ none)
   /-- A statement the strand has begun is one it had begun or begins. -/
   stated : ∀ k, HeldLive.Holds X k → HeldLive.Holds x k ∨ ∃ e ∈ stepEvents u n, e.kind = .atomicBegin k
   /-- A statement it had begun stays begun, or completes. -/
@@ -74,7 +81,7 @@ structure Keeps (u n : Machine P) (o : StrandId) (x X : Strand P) : Prop where
   bare : x.resultTo = none → x.result = none → X.result = none
 
 theorem Keeps.refl (fx : Fit x) : Keeps u n o x x :=
-  ⟨rfl, fx, fun _ h => .inl h, fun _ => .inl Iff.rfl, fun _ h => .inl h, fun _ h => .inl h,
+  ⟨rfl, fx, fun _ h => .inl h, fun _ => .inl Iff.rfl, fun _ h => ⟨rfl, .inl h⟩, fun _ h => .inl h,
     fun _ h => .inl h, fun _ h => h⟩
 
 /-- A record that runs rows and holds what it held. -/
@@ -426,7 +433,9 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
             StepCounts.stepEvents_append (by rw [← List.append_assoc, ← tr']; exact tr)
           exact .inr ⟨e, by rw [ev]; exact List.mem_append_right _ he, .inr kind⟩
         · exact .inl ⟨fun h => (by cases h), fun h => absurd h hk⟩
-      · exact .inl h
+      · have h : Read x.mode p := h
+        rw [hm] at h
+        exact h.not_run.elim
       · rcases h with h | h
         · cases h
         · have := calm k
@@ -491,13 +500,13 @@ theorem statements {k : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next :
       · rintro p' ⟨_, _, _, _, i, e, lt, at'⟩
         obtain ⟨_, rfl, rfl, _⟩ := Mode.atomic.inj e
         by_cases old : i < seen.length
-        · exact .inl ⟨k, hd, seen, next, i, hm, old, at'⟩
+        · exact ⟨rfl, .inl ⟨k, hd, seen, next, i, hm, old, at'⟩⟩
         · have eq : i = seen.length := by
             simp only [List.length_append, List.length_singleton] at lt
             omega
           subst eq
           obtain rfl : p = p' := Option.some.inj (found.symm.trans at')
-          refine .inr fun h => ?_
+          refine ⟨rfl, .inr ⟨⟨hp, k, hd, seen, next, hm, found⟩, fun h => ?_⟩⟩
           rw [get?_of_root?_none h] at get
           cases get
       · exact h.imp id fun h => by rw [hm]; exact h
@@ -695,7 +704,7 @@ theorem sound (reach : Reaches c env (Machine.start c) m) : ∀ t y, m.strand? t
           · have own := (everyone reach _ x' look').origin inv look'
             have at' : m.originOf src.concerns = x'.origin := by simp only [Machine.originOf, look']
             exact ⟨x'.origin, j, h, growth.owner (at' ▸ own)⟩
-        · rcases k.read p hp with h | h
+        · rcases (k.read p hp).2 with h | ⟨_, h⟩
           · exact lives w (old.read p h w hw)
           · refine lives w fun gone => h ?_
             rw [hw]

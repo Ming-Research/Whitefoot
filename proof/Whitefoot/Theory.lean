@@ -46,12 +46,13 @@ def takeNthWhere {α : Type} (p : α → Bool) : Nat → (l : List α) → Optio
 def dedup {α : Type} [DecidableEq α] (l : List α) : List α :=
   l.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
 
+/-- Insertion of a number into a sorted list without repeats. -/
+def insertSorted (n : Nat) : List Nat → List Nat
+  | [] => [n]
+  | m :: rest => if n < m then n :: m :: rest else if n == m then m :: rest else m :: insertSorted n rest
+
 /-- The distinct elements of a list of naturals, sorted. -/
-def distinctSorted (l : List Nat) : List Nat :=
-  let sorted := (l.toArray.qsort (fun a b => decide (a < b))).toList
-  sorted.foldl (fun acc x => match acc with
-    | y :: _ => if x == y then acc else x :: acc
-    | [] => [x]) [] |>.reverse
+def distinctSorted (l : List Nat) : List Nat := l.foldl (fun acc n => insertSorted n acc) []
 
 /-- `a`, with the proof that `f` puts it below `b`, or none. A recursion
 that goes on only with such an `a` decreases `f`. -/
