@@ -109,7 +109,7 @@ theorem retained_source {n : ModId} {f : FileId} {d : DeclView} (h : retained p 
     unfold interfaceDecls at hf ⊢
     cases hb : p.isBundleModule n with
     | true =>
-      refine List.mem_filter.mpr ⟨?_, by simp [hb]⟩
+      refine List.mem_filter.mpr ⟨?_, by simp⟩
       unfold Modules.inventory
       exact List.mem_filter.mpr ⟨own, by simp [hb]⟩
     | false =>
@@ -208,14 +208,14 @@ private theorem group_found {sc : NameScope} {pt : Point} {site : Modules.Site} 
         refine ⟨r, d, cls, rfl, ?_⟩
         dsimp only at found
         by_cases kb : (d.kind == .binding) = true
-        · rw [if_pos kb] at found
+        · rw [ite_eq_left kb] at found
           cases found
           exact .inl rfl
         · by_cases ki : (d.kind == .interface) = true
-          · rw [if_neg kb, if_pos ki] at found
+          · rw [ite_eq_right kb, ite_eq_left ki] at found
             cases found
             exact .inr rfl
-          · rw [if_neg kb, if_neg ki] at found
+          · rw [ite_eq_right kb, ite_eq_right ki] at found
             cases found
       | _ => intro found; cases found
 

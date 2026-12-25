@@ -166,8 +166,7 @@ theorem single {a : StepR Ty} {z : Sel}
     | some u => exact ⟨u, rfl⟩
   | measure i =>
     apply atField i sel
-    simp only [RowEdit.parentFits, Bool.and_eq_true] at checked
-    obtain ⟨u, base⟩ := Option.isSome_iff_exists.mp checked.1
+    obtain ⟨u, base, _⟩ := any_witness checked
     exact ⟨u, (RowEdit.storage_facts base).1⟩
   | index t j =>
     have base : RowEdit.storageAt tc s rt q = some t := by
@@ -377,6 +376,7 @@ theorem storage_declared {b : Place} {t : Ty} (h : RowEdit.storageAt tc s rt b =
   | none => simp [hr] at h
   | some _ => rfl
 
+omit [DecidableEq Ty] in
 /-- Stores that agree on every declared root agree on whether a place is
 a filled slot of its storage: the storage and its descriptor words lie in
 declared roots. -/

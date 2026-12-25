@@ -19,7 +19,7 @@ private theorem shorter (sp left right : String)
   omega
 
 theorem tableDomainFailure : TableDomainFailure := by
-  intro n sp targs vs
+  intro sp targs vs
   constructor
   · intro h
     unfold tableOperation at h
@@ -45,8 +45,8 @@ theorem tableDomainFailure : TableDomainFailure := by
 
 /-- For division the failed Domain selects two in-range integers of
 the same type, and every such pair outside the Domain gives the error. -/
-theorem divisionDomainFailure (n : NanRule) (vs : List Owned) :
-    tableOperation n "/" [] vs = .error (domainFailureText "/") ↔
+theorem divisionDomainFailure (vs : List Owned) :
+    tableOperation "/" [] vs = .error (domainFailureText "/") ↔
       ∃ (t : IntTy) (a b : Int), vs = [t.val a, t.val b] ∧
         t.mem a = true ∧ t.mem b = true ∧ divDomain t a b = false := by
   have div : OpFamily.ofSpelling? "/" = some (.op .div) := resolutionUnique (.op .div)
@@ -82,12 +82,12 @@ theorem divDomain_unsigned {t : IntTy} (h : t.signed = false) (a b : Int) :
 
 /-- A signed quotient can be outside the Domain even with a nonzero divisor. -/
 theorem signedMin_domainFails :
-    tableOperation .canonical "/" [] [.int 64 true (-(2 ^ 63)), .int 64 true (-1)] =
+    tableOperation "/" [] [.int 64 true (-(2 ^ 63)), .int 64 true (-1)] =
       .error (domainFailureText "/") := by
   rfl
 
 theorem not_onlyZeroForSigned :
-    ¬ ∀ a b : Int, tableOperation .canonical "/" [] [.int 64 true a, .int 64 true b] =
+    ¬ ∀ a b : Int, tableOperation "/" [] [.int 64 true a, .int 64 true b] =
         .error (domainFailureText "/") → b = 0 := by
   intro h
   exact (by decide : (-1 : Int) ≠ 0) (h _ _ signedMin_domainFails)

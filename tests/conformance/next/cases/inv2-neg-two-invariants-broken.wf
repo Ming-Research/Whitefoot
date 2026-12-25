@@ -1,0 +1,16 @@
+struct Pair {
+  a: u64;
+  b: u64;
+  invariant first(it): it.a <= 30_u64;
+  invariant second(it): it.b <= 30_u64;
+}
+
+fn both(p: &Pair) -> result: unit writes(p) {
+  set p^.b = 31_u64;
+  set p^.a = 31_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

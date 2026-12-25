@@ -20,11 +20,11 @@ theorem resultFactsSoundIntOther : ResultFactsSoundIntOther :=
   resultFactsSoundIntOther_of_cornerHullExact cornerHullExact
 
 theorem resultFactsSound : ResultFactsSound := by
-  intro inv o targs tys row rt n lay c vs v hs ht hg ha hv he f hf
+  intro inv o targs tys row rt lay c vs v hs ht hg ha hv he f hf
   obtain ⟨hmem, _, _⟩ := Op.select?_some hs
   rcases List.mem_append.mp hf with h | h
   · exact rowFactsSound_of_groups resultFactsSoundExact resultFactsSoundIntOther resultFactsSoundRest
-      row hmem inv o targs tys rt n lay c vs v hs ht hg ha hv he f h
+      row hmem inv o targs tys rt lay c vs v hs ht hg ha hv he f h
   · exact singleFacts_sound row ht hg ha hv he f h
 
 end Kernel

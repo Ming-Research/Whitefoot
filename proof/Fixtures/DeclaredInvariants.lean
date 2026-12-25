@@ -40,7 +40,7 @@ def treeOf (s : String) : Option Tree :=
   | _ => none
 
 def gaugeView : Modules.DeclView :=
-  { kind := .struct, name := "Gauge", site := cat 2 40, generic := true,
+  { kind := .struct, name := "Gauge", site := cat 2 40,
     header := { generics := [{ name := "T", bound := some "Int" },
       { name := "n", kind := "const", ty := tyP "u64" }] },
     fields := [{ name := "level", ty := tyP "u64", site := cat 20 25 },
@@ -117,7 +117,7 @@ def rows (t : Ty) : List (List Nat × Nat × TypeInvariant) :=
     ((expected "i32" 9).zipIdx.map fun (i, k) => ([1], k, i))
 #guard (carryLimitRejection inputs [("parameter 0", rack)]).isNone
 
-/-! ## A range reference's elements are no part of it
+/-! ## A range reference's elements carry their invariants
 
 Part L7 reads a reference kind as a type with a referent, and part L3 has no
 such type, so three names stand for the kinds `&[T]`, `&Run<T>` and `&T`. -/
@@ -139,7 +139,7 @@ def small : Ty := gauge Ty.u8 4
 
 def kindInputs : CarryInputs kinds :=
   CarryInputs.ofDeclared kinds id id inv table
-    [small, Ty.prelude "Segments" [small], Ty.run false small, Ty.u8, Ty.u64] fun _ _ => []
+    [small, Ty.prelude "Segments" [small], Ty.run false small, Ty.run true small, Ty.u8, Ty.u64] fun _ _ => []
 
 /-- A function that writes its one parameter `xs: t` and returns a `u64`. -/
 def takes (t : Ty) : PlaceCtx kindInputs.setting :=
@@ -153,16 +153,16 @@ def owedOf (t : Ty) : List (List Nat × Nat × PlaceKind) :=
 def both (l : List (List Nat × Nat)) : List (List Nat × Nat × PlaceKind) :=
   [PlaceKind.requirement, .postcondition].flatMap fun k => l.map fun (p, r) => (p, r, k)
 
--- The elements a range reference names are no owned part of it.
-#guard owedOf (refTo "Range" small) == []
-#guard owedOf (refTo "Pages" small) == []
+-- The run a range reference names carries each element's three, below one
+-- subscript, whichever of the two forms it has.
+#guard owedOf (refTo "Range" small) == both [([0], 0), ([0], 1), ([0], 2)]
+#guard owedOf (refTo "Pages" small) == both [([0], 0), ([0], 1), ([0], 2)]
 -- A plain reference to one element carries the element's own three, and one to
 -- a `Segments` the two with no bound variable, through two subscripts.
 #guard owedOf (refTo "Ref" small) == both [([], 0), ([], 1), ([], 2)]
 #guard owedOf (refTo "Ref" (Ty.prelude "Segments" [small])) == both [([0, 0], 0), ([0, 0], 1)]
--- Nor is the limit judged at the run, though its step below a `Segments` is.
+-- The limit is judged at the run.
 #guard (boundaryTypes kindInputs.setting (takes (refTo "Range" small))).any fun q => (show Ty from q.2) == Ty.run false small
-#guard (limitPositions kindInputs (takes (refTo "Range" small))).all fun q => (show Ty from q.2) != Ty.run false small
 #guard (carried kinds kindInputs (Ty.run false small)).map Lifted.places == [[0], [0], [0]]
 
 /-! ## The clause part L8 reads -/
@@ -230,10 +230,24 @@ def payloadOf : Ty → String → String → Option (Nat × Ty)
     ((inv.declOf t).bind fun d => d.variants.find? (·.name == v)).bind fun x => partOf ts cs fs x.fields f
   | _, _, _ => none
 
+/-- The declared fields and payload fields of a type, each with its type. -/
+def stepsOf : Ty → List (SStep × Ty)
+  | t@(.named _ ts cs fs) =>
+    match inv.declOf t with
+    | some d => (d.fields.map fun x => (SStep.field x.name, x.ty.subst ts cs fs)) ++
+        d.variants.flatMap fun v => v.fields.map fun x => (SStep.payload v.name x.name, x.ty.subst ts cs fs)
+    | none => []
+  | _ => []
+
 def variantsOf (t : Ty) : Option (List String) :=
-  match (inv.declOf t).map fun d => d.variants.map (·.name) with
+  match inv.variantNames t with
   | some [] => none
   | r => r
+
+-- The variant of `Bool` at the tag of each truth value.
+#guard [true, false].all fun b =>
+  ((variantsOf Ty.bool).bind fun vs => (Owned.bool b).tag?.bind fun k => vs[k]?) ==
+    some (if b then "True" else "False")
 
 def namedTy (x : String) : Option Ty := [Ty.u8, .int 32 true, Ty.u64].find? (·.text == x)
 
@@ -272,7 +286,9 @@ def bare : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("g", .rel (.cmp .eq (u 0) (u 0)))
     theoryContra := fun _ => false
-    theorySup := fun _ _ => none }
+    theorySup := fun _ _ => none
+    partSteps := stepsOf
+    partDepth := 16 }
 
 /-- The setting with the carried set of the table read from the source. -/
 def program8 : StateSetting :=

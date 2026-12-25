@@ -304,7 +304,7 @@ def preheaderThenUpdate : List SourcePt := [sp "main" [1], sp "main" [1] 3]
 the start, under the fragment's state setting, whose history is `Unit`, with
 no root standing for a reference's referent. -/
 def firstArrivals (preds : SourcePt → List SourcePt) : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds (fun _ => none) firstMachines
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds (fun _ => []) (fun _ => none) firstMachines
 
 /-- Whether two stores hold the same roots and activations. -/
 def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
@@ -333,18 +333,24 @@ def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
 /-- The first case's machines as `Execution` lists them, newest first. -/
 def newest : List (Machine SourcePt) := firstMachines.reverse
 
+/-- The root of the state the started context's atomic statement opens, named
+`state` here, with the statement's binder `value`, to which the statement's
+row writes its reference. -/
+def opensState (p : SourcePt) : List (String × String) :=
+  if p == sp "wait_until_set" [0] then [("state", binderName "value" [0, 0])] else []
+
 /-- What `arrivalsOf` reads of the execution as `Execution` lists it, read
 from its start, under `referent`. -/
 def orderedArrivals (referent : String → Option String) :
     List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate) referent
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate) opensState referent
     (fromStart newest)
 
 /-- What `readyArrivals` reads of the execution as `Execution` lists it, read
 from its start: each ready strand of each machine. -/
 def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
   readyArrivals Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate)
-    (fun _ => none) (fromStart newest)
+    (fun _ => []) (fun _ => none) (fromStart newest)
 
 -- Read from its start, the execution as `Execution` lists it has the
 -- arrivals of both contexts, the root context's entry first; the header
@@ -371,9 +377,8 @@ def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
   ((fromStart newest).zip (fromStart newest).tail).any fun (m, m') =>
     (m'.strand? []).map (·.steps) != (m.strand? []).map (·.steps) && (readyOf m').any (·.1 == [0])
 
-/-- The state root of the started context's atomic statement, named `state`
-here, stands for what the statement's binder `value` refers to: the binding
-the statement's row writes its reference to. -/
+/-- The root `state` stands for what the statement's binder `value` refers
+to. -/
 def stateReferent (r : String) : Option String :=
   if r == "state" then some (binderName "value" [0, 0]) else none
 
@@ -384,7 +389,7 @@ def blockEntryState (referent : String → Option String) : Option (Place × Opt
     (a.place "state").map fun q => (q, a.store.get? q)
 
 -- At the started context's block entry, the state root is where the
--- statement's binder refers to, the state of the object the statement
+-- statement's binder referred to as the block was entered, the state of the object the statement
 -- names, which holds the 1 the root context wrote; read as the binding of
 -- its name, as a root no reference stands for is, it holds nothing.
 #guard match firstMachines.findSome? (atAtomic · [0]) with
@@ -496,7 +501,7 @@ place of the first case's: the return of `mark` releases its parameter
 `flag`, and the return of `observe` releases its binding `flag`, both
 handles of a `Shared<u8>`. Without them the started call would stop at its
 return, its parameter still holding a handle [STOR-3]. -/
-def joinBeforeUseParams : Params :=
+def joinBeforeUseParams : RowParams :=
   { firstCaseParams with
     release := fun pt act gone =>
       (gone.filter fun b =>
@@ -518,7 +523,7 @@ def joinBeforeUseParams : Params :=
 
 /-- A program whose atomic statement's block leaves by `kind`: a `break` of
 the loop around it, a delivery to the value initializer around it, or a
-return. -/
+return. Each ends with 0 (`Fixtures/LeavingAtomic.lean`). -/
 def leavingProgram (kind : String) : String :=
   let head := "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
     "  let cell = shared_new::<u64>(value: 0_u64);\n"
@@ -529,20 +534,6 @@ def leavingProgram (kind : String) : String :=
       "  } else {\n    give 1_u8;\n  }\n  return std::process::exit_status(code: code);\n}\n"
   | _ => head ++ "  " ++ block "return std::process::exit_status(code: 0_u8);" ++
       "  return std::process::exit_status(code: 1_u8);\n}\n"
-
--- An edge that leaves an atomic block other than at its end ends outside
--- the model, for a break, a delivery and a return alike: the statement
--- completes on that edge [SHARE-3], which the rows do not yet make. The
--- execution stops there, the root context stuck with that reason, and does
--- not go on holding the object.
-#guard ["break", "give", "return"].all fun kind =>
-  match sourceOf (leavingProgram kind) with
-  | some src =>
-    match Kernel.run ({ source := src, params := firstCaseParams } : SourceCodeK) {} 2000 with
-    | .stopped stops _ => stops.any fun (s, x) =>
-      s == [] && x == .stuck "an edge leaving an atomic block waits for the statement's completion on that edge"
-    | _ => false
-  | none => false
 
 /-! ## The host's termination
 

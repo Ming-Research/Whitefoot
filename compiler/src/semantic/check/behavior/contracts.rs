@@ -285,7 +285,7 @@ impl<'unit> Checker<'_, 'unit> {
             );
             bindings.insert(
                 parameter.declaration,
-                Checker::parameter_local(parameter, binding)?,
+                self.types.parameter_local(parameter, binding)?,
             );
         }
         let mut next_binding =
@@ -860,12 +860,16 @@ impl<'unit> DeclarationInventory<'unit> {
             requirement_places,
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
+            moved_clauses: Vec::new(),
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
+            entry_reference_statements: Vec::new(),
+            reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations: Vec::new(),

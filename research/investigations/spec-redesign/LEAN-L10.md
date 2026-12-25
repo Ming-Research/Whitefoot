@@ -1,5 +1,10 @@
 # Part L10 of the Lean model: the certificates of chapter 11
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L10/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 498 (L10) models the certificates of chapter 11 of
 `spec/next/kernel-spec.md`: PRF-1 and PRF-2, 17 counted lines, in four files
 of the library `Whitefoot` (`proof/Whitefoot/CertSetting.lean`,
@@ -223,7 +228,7 @@ REL-3's type sites; the lookup reads none of them.
 conformance case whose T3 line cites PRF-1 or PRF-2, and of each PRF-first
 case that writes the draft's step forms, over a toy derivation and setting.
 Its target is the T3 ledger's (`tests/conformance/next/ledger/t3.jsonl`), the
-ready line's (`T3-READY-LINES.jsonl`), or, for a case with no T3 line, the
+ready line's (`tests/conformance/next/ready/t3.jsonl`), or, for a case with no T3 line, the
 verdict of the PRF sentence named. Group (i) cases are decided by PRF-1's
 and PRF-2's own conditions. Group (ii) cases rest on the derivation (DER-1,
 DER-3): the toy's derived relations, basis and products are taken from what
@@ -236,7 +241,7 @@ model end to end.
 | `prf1-neg-duplicate-comparison-step` | ledger: reject PRF-1 | i | no two steps state one comparison |
 | `prf1-neg-duplicate-step-two-multiplicities` | ledger: reject PRF-1 | i | "whatever their multiplicities" |
 | `prf1-neg-signed-multiplicity` | no T3 line: reject PRF-1 | i | a multiplicity of an unsigned integer type |
-| `prf1-pos-full-use-capacity-nonredundant`, count | ready line: accept | i | at most 4096 steps |
+| `prf1-pos-full-use-capacity-nonredundant`, count | ledger: accept | i | at most 4096 steps |
 | `inv1-neg-arena-invariant-step-names-no-first-value` | ready line: reject PRF-2 | i | neither lookup finds the name |
 | `inv1-neg-loop-range-invariant-name-after-loop` | ready line: reject PRF-2 | i | the lexical lookup reads enclosing headers |
 | `inv1-neg-loop-range-invariant-name-before-loop` | ready line: reject PRF-2 | i | the lexical lookup reads enclosing headers |
@@ -247,7 +252,7 @@ model end to end.
 | `prf1-pos-derived-multiplicity` | no T3 line: run | ii | a live binding as multiplicity, the fold |
 | `prf1-pos-binder-multiplicity-comparison-step` | ledger: run | ii | the fold, either order |
 | `prf1-neg-unfolded-nonlinear-sum` | no T3 line: reject PRF-1 | ii | a product that folds to no result fails |
-| `prf1-pos-full-use-capacity-nonredundant`, accept | ready line: accept | ii | only the target enters |
+| `prf1-pos-full-use-capacity-nonredundant`, accept | ledger: accept | ii | only the target enters |
 | `inv1-pos-concrete-arena-invariant-written-instance`, rest | ready line: accept | ii | the instance is derived as a comparison is |
 | `inv1-pos-generic-arena-invariant-written-instance`, rest | ready line: accept | ii | the instance is derived as a comparison is |
 | `prf1-neg-mismatched-multiplicities-redundant` | ledger: reject PRF-1 | ii | redundancy |
@@ -255,22 +260,22 @@ model end to end.
 | `prf1-neg-certificate-redundant-after-exhaustion` | ledger: reject PRF-1 | ii | redundancy |
 | `prf1-neg-certificate-redundant-after-header-bound` | ledger: reject PRF-1 | ii | redundancy |
 | `prf1-neg-box-content-field-factor` | ledger: reject PRF-1 | ii | redundancy |
-| `prf1-pos-proof-to-postcondition` | ready line: reject PRF-1 | ii | redundancy |
-| `prf1-pos-explicit-affine-proof` | ready line: reject PRF-1 | ii | redundancy |
-| `prf1-pos-one-proof-many-consumers` | ready line: reject PRF-1 | ii | redundancy |
-| `prf1-neg-fact-killed-by-write` | ready line: reject PRF-1 | ii | redundancy |
-| `prf1-pos-reprove-replacement-image` | ready line: reject PRF-1 | ii | redundancy |
-| `prf1-pos-measure-named-field-factor` | ready line: reject PRF-1 | ii | redundancy |
-| `prf1-pos-full-use-capacity` | ready line: reject PRF-1 | ii | redundancy before the count |
+| `prf1-pos-proof-to-postcondition` | ledger: reject PRF-1 | ii | redundancy |
+| `prf1-pos-explicit-affine-proof` | ledger: reject PRF-1 | ii | redundancy |
+| `prf1-pos-one-proof-many-consumers` | ledger: reject PRF-1 | ii | redundancy |
+| `prf1-neg-fact-killed-by-write` | ledger: reject PRF-1 | ii | redundancy |
+| `prf1-pos-reprove-replacement-image` | ledger: reject PRF-1 | ii | redundancy |
+| `prf1-pos-measure-named-field-factor` | ledger: reject PRF-1 | ii | redundancy |
+| `prf1-pos-full-use-capacity` | ledger: reject PRF-1 | ii | redundancy before the count |
 | `prf1-neg-redundant-use-block` | no T3 line: reject PRF-1 | ii | redundancy |
 | `prf1-neg-redundant-counted-bound` | no T3 line: reject PRF-1 | ii | redundancy |
 | `prf1-neg-redundant-pair-bound` | no T3 line: reject PRF-1 | ii | redundancy |
 | `prf1-neg-redundant-range-use` | no T3 line: reject PRF-1 | ii | redundancy, after a lexical lookup |
 | `prf1-neg-step-over-replaced-image` | ledger: reject PRF-1 | ii | a step not derived |
 | `prf1-neg-unproved-premise` | ledger: reject PRF-1 | ii | a step not derived |
-| `prf1-neg-inexact-combination` | ready line: reject REL-6 | ii | a target not derived is the place's rejection |
-| `prf1-neg-wrapped-index-certificate` | ready line: reject REL-6 | ii | a target not derived is the place's rejection |
-| `inv1-neg-false-target-with-range-fact` | ready line: reject REL-6 | ii | a target not derived is the place's rejection |
+| `prf1-neg-inexact-combination` | ledger: reject REL-6 | ii | a target not derived is the place's rejection |
+| `prf1-neg-wrapped-index-certificate` | ledger: reject REL-6 | ii | a target not derived is the place's rejection |
+| `inv1-neg-false-target-with-range-fact` | ledger: reject REL-6 | ii | a target not derived is the place's rejection |
 | `prf1-pos-integer-tightening-midpoint` | ledger: run | ii | the target derived with the steps |
 | `prf1-neg-fact-killed-by-write-needs-certificate` | ledger: reject OP-17 | ii | the certificate holds; OP-17 rejects a later operation |
 
@@ -386,7 +391,8 @@ library at eb2fa8316, LEAN-L1.md's figure.
 Per counted line the definitions are above chapter 10's 17.3 (LEAN-L7.md):
 PRF-1's lines are long, its multiplicity bullet alone carries the fold, the
 multiplicity's lookup and DER-1's writing, and the payload's text and the
-ranking of failures by stage are written here for want of part L14. Of the
+ranking of failures by stage are written here, since no other part models
+the choice of the reported rejection. Of the
 proofs, about two thirds are `NamedInstanceSound`'s (from line 711 of
 `CertProofs.lean`): its substitution lemma is a walk of every form of a term
 and a relation, as formation, evaluation and definedness each walk them.

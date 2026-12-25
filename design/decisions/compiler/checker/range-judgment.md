@@ -7,7 +7,7 @@ The range judgment is its own forward walk over the checked program, run after e
 - rejected: an agent proposed keeping range facts as new families inside the entailment flow's fact domain; the owner rejected it, because every element write would kill them through the ordinary overlap events, and the flow's families relate no element reads.
 
 ### decision range-walk-reads-recorded-operand-intervals
-At each [ENT-3.S7] operation in a function that takes part, ordinary entailment records in the proof receipt the operand intervals S7 read, and the walk forms that row's relations from them.
+At each [ENT-3.S7] operation the walk uses the operand intervals ordinary entailment recorded in the receipt; a walk of a loop's body that withholds facts keeps only the bounds it proves again.
 - rejected: an agent proposed that the walk compute the intervals from its own state; the owner rejected it, because those differ from the ones S7 reads and would change which row conditions hold.
 - rejected: an agent proposed that ordinary entailment hand over the derived relations; the owner rejected it, because that would fix the walk's result names inside the flow.
 
@@ -63,7 +63,7 @@ Ordinary entailment runs first; the walk then proves each undischarged deferred 
 - rejected: an agent proposed deferring every shape of record and reporting the ones the walk cannot express as unsupported; the owner rejected it, because that turned ordinary rejections into checker gaps.
 
 ### decision range-scope-symbolic-or-concrete
-The range walk takes its scope explicitly: symbolic validation still discharges deferred ordinary obligations, while range-clause obligations are judged only at concrete instances.
+The active range walk takes its scope explicitly: symbolic validation still discharges deferred ordinary obligations, while range-clause obligations are judged only at concrete instances.
 - rejected: an agent proposed rejecting a generic body for a range clause; the owner rejected it, because [RANGE-1] forms the clause symbolically while a concrete substitution decides what it states, and its concrete instance may omit it.
 - rejected: an agent proposed turning the symbolic range walk off; the owner rejected it, because deferred ordinary obligations need it.
 
@@ -90,7 +90,7 @@ An imported whole-selection frame equality is expanded only for the projection r
 - rejected: an agent proposed adding every projection of the element type at once; the owner rejected it, because it would charge for fields the caller never reads.
 
 ### decision copied-containers-get-fresh-versions
-A copied container gets a fresh version whose value projections come from its source, while its whole-selection identity stays unknown.
+In the active range walk a copied container gets a fresh version whose value projections come from its source, while its whole-selection identity stays unknown.
 - replaced: A copy sharing every projection of its source's version was on main; the owner changed it, because a copied Array assigned back writes the whole container and could then prove its elements unchanged even when they were rewritten and restored.
 
 ### decision integer-match-exclusion-as-one-literal

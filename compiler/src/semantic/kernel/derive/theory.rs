@@ -9,8 +9,9 @@
 //! at every solution, an excluded expression is fixed to a member of its set
 //! (or an included one outside it), a domain atom holds with both
 //! polarities, or the inequalities, each tightened over the integers as it
-//! is written, have no rational solution: Fourier-Motzkin elimination, in
-//! any order, tightening nothing it derives.
+//! is written and made strict where its end value is excluded, have no
+//! rational solution: Fourier-Motzkin elimination, in any order, tightening
+//! nothing it derives.
 //!
 //! Ported from the range judgment's solver (`range_judgment/solver.rs`),
 //! over exact numbers. Each literal carries the splits it rests on, so a
@@ -103,6 +104,16 @@ impl Unit {
 pub(crate) struct TheoryWork {
     pub(crate) calls: usize,
     pub(crate) literals: usize,
+}
+
+impl TheoryWork {
+    /// One more call, handed `literals`.
+    fn count(&mut self, literals: usize) {
+        self.calls += 1;
+        self.literals += literals;
+        #[cfg(test)]
+        counted::add(literals);
+    }
 }
 
 /// Solved equalities: each solved atom's value over the free atoms, with
@@ -281,14 +292,14 @@ impl Theory<'_> {
     /// The splits a contradiction among the units rests on, or `None` when
     /// they are consistent in the theory.
     pub(crate) fn contradiction(&self, units: &[Unit], work: &mut TheoryWork) -> Option<Tags> {
-        work.calls += 1;
-        work.literals += units.len();
+        work.count(units.len());
         let solved = self.solve(units);
         if let Some(why) = solved.contradiction {
             return Some(why);
         }
         let mut domains: BTreeMap<(u32, bool), Tags> = BTreeMap::new();
         let mut inequalities = Vec::new();
+        let mut exclusions = Exclusions::default();
         for unit in units {
             let (lin, used) = solved.substituted(&unit.literal.lin);
             let mut why = unit.tags.clone();
@@ -299,11 +310,13 @@ impl Theory<'_> {
                     if lin.is_constant() && lin.constant.is_zero() {
                         return Some(why);
                     }
+                    exclusions.insert(lin, &ZERO, why);
                 }
                 Rel::Excluded(set) => {
                     if lin.is_constant() && set.binary_search(&lin.constant).is_ok() {
                         return Some(why);
                     }
+                    exclusions.insert(lin, set, why);
                 }
                 Rel::Included(set) => {
                     if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
@@ -320,6 +333,7 @@ impl Theory<'_> {
                 Rel::Le => inequalities.push((tightened(lin), why)),
             }
         }
+        exclusions.strengthen(&mut inequalities);
         eliminate(inequalities, None).err()
     }
 
@@ -328,14 +342,14 @@ impl Theory<'_> {
     /// least and greatest integers the form can take once tightened as a
     /// literal over it is [OP-18]. A side with no bound is `None`.
     pub(crate) fn bounds(&self, units: &[Unit], form: &Lin, work: &mut TheoryWork) -> Option<(Option<Num>, Option<Num>)> {
-        work.calls += 1;
-        work.literals += units.len();
+        work.count(units.len());
         let solved = self.solve(units);
         if solved.contradiction.is_some() {
             return None;
         }
         let mut domains: BTreeSet<(u32, bool)> = BTreeSet::new();
         let mut inequalities = Vec::new();
+        let mut exclusions = Exclusions::default();
         for unit in units {
             let (lin, _) = solved.substituted(&unit.literal.lin);
             match &unit.literal.rel {
@@ -344,11 +358,13 @@ impl Theory<'_> {
                     if lin.is_constant() && lin.constant.is_zero() {
                         return None;
                     }
+                    exclusions.insert(lin, &ZERO, Tags::default());
                 }
                 Rel::Excluded(set) => {
                     if lin.is_constant() && set.binary_search(&lin.constant).is_ok() {
                         return None;
                     }
+                    exclusions.insert(lin, set, Tags::default());
                 }
                 Rel::Included(set) => {
                     if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
@@ -364,6 +380,7 @@ impl Theory<'_> {
                 Rel::Le => inequalities.push((tightened(lin), Tags::default())),
             }
         }
+        exclusions.strengthen(&mut inequalities);
         // The form over the free atoms: k + g * m, m with coprime
         // coefficients. A literal `form <= c - 1` tightens to
         // `m <= floor((c - 1 - k) / g)`, contradictory exactly when that is
@@ -395,9 +412,104 @@ impl Theory<'_> {
             Err(_) => return None,
             Ok(range) => range,
         };
+        // The literal `m <= v - 1` is made strict past each excluded value
+        // too, so the least value is the first from there on that no literal
+        // excludes, and the greatest the last.
+        let (least, greatest) = (
+            least.map(|value| exclusions.admitted(&reduced, value, &Num::ONE)),
+            greatest.map(|value| exclusions.admitted(&reduced, value, &Num::ONE.neg())),
+        );
         let scale = |value: Num| form.constant.plus(&divisor.times(&value));
         Some((least.map(scale), greatest.map(scale)))
     }
+}
+
+/// The one value a disequality excludes.
+static ZERO: [Num; 1] = [Num::ZERO];
+
+/// The disequalities and exclusions of a set of literals, by the direction
+/// their terms point: their coefficients over the common divisor, the first
+/// of them positive.
+#[derive(Default)]
+struct Exclusions<'u>(BTreeMap<Vec<(AtomId, Num)>, Vec<Exclusion<'u>>>);
+
+/// `divisor * m + constant` is no member of `set`, `m` the direction it is
+/// kept under.
+struct Exclusion<'u> {
+    divisor: Num,
+    constant: Num,
+    set: &'u [Num],
+    why: Tags,
+}
+
+impl<'u> Exclusions<'u> {
+    /// `lin` is no member of `set`, which is sorted.
+    fn insert(&mut self, lin: Lin, set: &'u [Num], why: Tags) {
+        if lin.is_constant() {
+            return;
+        }
+        let (direction, flipped) = direction(&lin);
+        let divisor = lin.divisor();
+        self.0.entry(direction).or_default().push(Exclusion {
+            divisor: if flipped { divisor.neg() } else { divisor },
+            constant: lin.constant,
+            set,
+            why,
+        });
+    }
+
+    /// Each tightened bound `e <= 0` made `e + 1 <= 0` while the value `e`
+    /// ends at is excluded.
+    fn strengthen(&self, inequalities: &mut [(Lin, Tags)]) {
+        if self.0.is_empty() {
+            return;
+        }
+        for (bound, why) in inequalities {
+            // The bound's coefficients are coprime, so its terms take the
+            // value `-constant` where it ends.
+            let (direction, flipped) = direction(bound);
+            while let Some(exclusion) = self.excluding(&direction, flipped, &bound.constant.neg()) {
+                bound.constant = bound.constant.plus(&Num::ONE);
+                why.union(&exclusion.why);
+            }
+        }
+    }
+
+    /// The first value from `value` on, going by `step`, that no literal
+    /// excludes of the terms of `form`, whose coefficients are coprime.
+    fn admitted(&self, form: &Lin, mut value: Num, step: &Num) -> Num {
+        let (direction, flipped) = direction(form);
+        while self.excluding(&direction, flipped, &value).is_some() {
+            value = value.plus(step);
+        }
+        value
+    }
+
+    /// The literal that excludes `value` of terms with coprime coefficients
+    /// that point along `direction`, or against it where `flipped`.
+    fn excluding(&self, direction: &[(AtomId, Num)], flipped: bool, value: &Num) -> Option<&Exclusion<'u>> {
+        let along = if flipped { value.neg() } else { value.clone() };
+        self.0.get(direction)?.iter().find(|exclusion| {
+            exclusion
+                .set
+                .binary_search(&exclusion.divisor.times(&along).plus(&exclusion.constant))
+                .is_ok()
+        })
+    }
+}
+
+/// The terms of `lin` over their common divisor with the first coefficient
+/// positive, and whether that turned their signs.
+fn direction(lin: &Lin) -> (Vec<(AtomId, Num)>, bool) {
+    let divisor = lin.divisor();
+    let flipped = lin.terms.first().is_some_and(|(_, coefficient)| coefficient.is_negative());
+    let divisor = if flipped { divisor.neg() } else { divisor };
+    let terms = lin
+        .terms
+        .iter()
+        .map(|(atom, coefficient)| (*atom, coefficient.div_exact(&divisor).unwrap_or_default()))
+        .collect();
+    (terms, flipped)
 }
 
 /// `lin <= 0` divided by its coefficients' common divisor, the bound
@@ -464,7 +576,46 @@ impl Inequalities {
             }
         }
     }
+
+    /// Eliminates at once every atom but `keep` that only bounds of its own
+    /// name, as most atoms are named by their type's range alone. `Err` where
+    /// one's bounds cross.
+    fn settle_alone(&mut self, keep: Option<AtomId>) -> Result<(), Tags> {
+        let mut shared = keep.into_iter().collect::<BTreeSet<_>>();
+        for direction in self.0.keys().filter(|direction| direction.len() > 1) {
+            shared.extend(direction.iter().map(|(atom, _)| *atom));
+        }
+        let mut bounds: BTreeMap<AtomId, Bounds> = BTreeMap::new();
+        for (direction, bound) in std::mem::take(&mut self.0) {
+            match direction.as_slice() {
+                [(atom, coefficient)] if !shared.contains(atom) => {
+                    let (upper, lower) = bounds.entry(*atom).or_default();
+                    *(if coefficient.is_positive() { upper } else { lower }) = Some(bound);
+                }
+                _ => {
+                    self.0.insert(direction, bound);
+                }
+            }
+        }
+        for (atom, bounds) in bounds {
+            let (Some((upper, upper_why)), Some((lower, lower_why))) = bounds else {
+                continue;
+            };
+            let sum = upper
+                .scaled(&lower.coefficient(atom).neg())
+                .plus(&lower.scaled(&upper.coefficient(atom)));
+            if sum.constant.is_positive() {
+                let mut why = upper_why;
+                why.union(&lower_why);
+                return Err(why);
+            }
+        }
+        Ok(())
+    }
 }
+
+/// An atom's upper and lower bound.
+type Bounds = (Option<(Lin, Tags)>, Option<(Lin, Tags)>);
 
 /// Fourier-Motzkin elimination of every atom but `keep`. A contradiction is
 /// `Err` with the splits it rests on; otherwise the integer range the
@@ -481,6 +632,9 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
         }
         current.insert(inequality, why);
     }
+    #[cfg(test)]
+    super::census::inequalities(current.0.len());
+    current.settle_alone(keep)?;
     loop {
         // The atom with the fewest products, least identity first.
         let mut counts: BTreeMap<AtomId, (usize, usize)> = BTreeMap::new();
@@ -532,6 +686,8 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
             }
         }
         current = next;
+        #[cfg(test)]
+        super::census::inequalities(current.0.len());
     }
     // What is left names `keep` alone: a * t + b <= 0, a bound -b / a on t,
     // kept as a fraction with a positive denominator.
@@ -577,4 +733,33 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
 /// Whether the fraction `left` is below `right`, both denominators positive.
 fn fraction_below(left: &(Num, Num), right: &(Num, Num)) -> bool {
     left.0.times(&right.1) < right.0.times(&left.1)
+}
+
+/// The calls of the theory on this thread, whichever judgment made them.
+#[cfg(test)]
+pub(crate) mod counted {
+    use std::cell::Cell;
+
+    use super::TheoryWork;
+
+    thread_local! {
+        static WORK: Cell<TheoryWork> = const { Cell::new(TheoryWork { calls: 0, literals: 0 }) };
+    }
+
+    pub(super) fn add(literals: usize) {
+        WORK.with(|work| {
+            let TheoryWork { calls, literals: before } = work.get();
+            work.set(TheoryWork { calls: calls + 1, literals: before + literals });
+        });
+    }
+
+    /// The work since it was last taken.
+    pub(crate) fn take() -> TheoryWork {
+        WORK.with(Cell::take)
+    }
+
+    /// Makes the work since it was last taken `work`.
+    pub(crate) fn put(work: TheoryWork) {
+        WORK.with(|counted| counted.set(work));
+    }
 }

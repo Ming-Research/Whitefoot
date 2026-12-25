@@ -34,6 +34,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 def PrS (R : Realized C P Ty) (y : Strand P) (a : ActId) (x : String) : Prop :=
   ∃ g ∈ y.frames, g.act = a ∧ (OpenAt R g x ∨ Wt R y g x)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem pr_iff {a : ActId} {x : String} : Pr R m a x ↔ ∃ y ∈ m.strands, PrS R y a x := Iff.rfl
 
 /-- A strand waiting at a statement's begin: the binding already references the object. -/
@@ -70,6 +71,7 @@ structure HoldInv (R : Realized C P Ty) (m : Machine P) : Prop where
 
 /-! ## The stack of a strand -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The roots of the statements open in a stack's frames reference the held object. -/
 theorem sh_open_root {store : Store} :
     ∀ (fs : List (Frame P)) (objs : List ObjId), stackHolding R store fs objs →
@@ -99,6 +101,7 @@ theorem sh_open_root {store : Store} :
             obtain ⟨o, _, _, hrest⟩ := (sh_cons_open h1 h2 ha hl).mp h
             exact sh_open_root rest [] hrest g hg' x hopen
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A binding open or awaited at a machine of the invariant references an object's state. -/
 theorem pr_ref (hinv : HoldInv R m) {a : ActId} {x : String} (h : Pr R m a x) :
     ∃ o, m.store.root? (.binding a x) = some (.ref ⟨.state o, []⟩) := by
@@ -156,6 +159,7 @@ theorem plain_of_formed {c : Ctx Ty} {a0 : AState Ty} {node : Node Ty}
       · have hel : e = l := List.mem_singleton.mp hl2
         exact lp.2 x (by rw [hlast, ← hel, heq])
 
+omit [DecidableEq Ty] in
 /-- An edge out of a node that begins and ends no statement keeps its label. -/
 theorem label_edge {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String}
     (closed : b.atomicsClosed = true) (formed : b.edgesFormed = true) (atomic : b.hasAtomic = true)
@@ -174,6 +178,7 @@ theorem label_edge {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String
 
 /-! ## Replacing one strand -/
 
+omit [Code C P] [DecidableEq Ty] in
 theorem prS_setL {xs : List (Strand P)} {st' : Strand P} {a : ActId} {x : String}
     (h : ∃ y ∈ setL xs st', PrS R y a x) :
     PrS R st' a x ∨ ∃ y ∈ xs, y.id ≠ st'.id ∧ PrS R y a x := by
@@ -185,12 +190,13 @@ theorem prS_setL {xs : List (Strand P)} {st' : Strand P} {a : ActId} {x : String
   · right
     exact ⟨y, hy', hne, hp⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing a strand, and perhaps adding strands, where the roots of open and awaited
 bindings keep what they hold, keeps what `HoldInv` says of the stacks, begin roots,
 labels and releases of the others, and takes what the new strands' own facts say. -/
 theorem inv_set {m' : Machine P} {st st' : Strand P} {extra : List (Strand P)}
     (hinv : HoldInv R m) (hs : m'.strands = setL (m.strands ++ extra) st') (hid : st'.id = st.id)
-    (hst : st ∈ m.strands)
+    (_hst : st ∈ m.strands)
     (same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m'.store)
     (sh' : stackHolding R m'.store st'.frames st'.holding) (wr' : WRs R m'.store st')
     (wl' : WLs R st') (pn' : PNs R st')
@@ -257,6 +263,7 @@ theorem strand_eq_of_id (reach : R.Reached m) {y z : Strand P} (hy : y ∈ m.str
   rw [e] at h1
   exact Option.some.inj (h1.symm.trans h2)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A strand of the same frames whose mode, if it waits at a statement, did so before. -/
 theorem prS_of_same {st st' : Strand P} (hf : st'.frames = st.frames)
     (hmA : ∀ o hd seen next, st'.mode = .atomic o hd seen next →
@@ -270,6 +277,7 @@ theorem prS_of_same {st st' : Strand P} (hf : st'.frames = st.frames)
   · obtain ⟨seen₀, hm₀⟩ := hmA o hd seen next hm'
     exact .inr ⟨⟨o, hd, seen₀, next, hm₀⟩, rest, hf.symm.trans hfr, hb⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing a strand, and perhaps adding strands, where the roots of open and awaited
 bindings keep what they hold, with the new strands' facts and no destination a frame saves
 being the root of an open or awaited binding, keeps the invariant. -/
@@ -287,6 +295,7 @@ theorem set_inv_da {m₂ : Machine P} {st st' : Strand P} {extra : List (Strand 
   obtain ⟨hsh, hwr, hwl, hpn⟩ := inv_set hinv hs hid hmem same sh' wr' wl' pn' xsh xwr xwl xpn
   exact ⟨hsh, hwr, hwl, hpn, da⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing a strand by one that adds no open or awaited binding and saves no new
 destination, where the roots of open and awaited bindings keep what they hold, with the
 stack, begin-root, label and release facts of the new strand, keeps the invariant. -/
@@ -319,6 +328,7 @@ theorem set_inv {m₂ : Machine P} {st st' : Strand P} (hinv : HoldInv R m) (hme
   · exact hinv.da y hy' f hf' d hd hpath a x (hpr a x hpx)
   · cases hy'
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that keeps the strands, where the roots of open and awaited bindings keep what
 they hold, keeps the invariant. -/
 theorem store_inv {m₂ : Machine P} (hinv : HoldInv R m) (hs : m₂.strands = m.strands)
@@ -350,6 +360,7 @@ theorem store_inv {m₂ : Machine P} (hinv : HoldInv R m) (hs : m₂.strands = m
     rw [hs] at hy
     exact hinv.da y hy f hf d hd hpath a x (hpr a x hpx)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A strand that keeps its frames and what it holds, whose mode is only a statement's
 guard read again, and whose queue adds no release of a statement's binding, keeps the
 invariant where the roots of open and awaited bindings keep what they hold. -/
@@ -416,6 +427,7 @@ theorem da_head {g g' : Frame P} {rest : List (Frame P)} {st st' : Strand P}
     exact ⟨g, by rw [hfr]; exact List.mem_cons_self, hdd⟩
   · exact ⟨f, by rw [hfr]; exact List.mem_cons_of_mem _ hr, hdd⟩
 
+omit [DecidableEq Ty] in
 /-- A node whose last event begins a statement is in a body with atomic events. -/
 theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String} {h : RPlace Ty}
     {gd : List (RPlace Ty)} (hn : b.nodes[j]? = some node)

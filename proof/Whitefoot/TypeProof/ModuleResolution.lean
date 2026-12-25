@@ -172,7 +172,7 @@ private theorem value_shape {vs : List CVTok} {n : Nat} {args : List TyW}
       · cases t <;> simp only [values, Bool.and_eq_true] at h
         all_goals first | exact ih h later | exact ih h.2 later | split at h <;> first | contradiction | exact ih h later
 
-private theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
+theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
     ∃ fields, CVTok.construct c.callee c.bare c.member fields ∈ d.cvalue := by
   obtain ⟨⟨_, a, xs, v⟩, mem, rfl⟩ := List.mem_map.mp hc
   obtain ⟨t, ht, eq⟩ := List.mem_filterMap.mp (List.of_mem_zip mem).2
@@ -649,7 +649,7 @@ theorem resolved_scope {r : DeclRef} {a : DeclView}
     simp [yes] at no
   | some k => exact ⟨_,rfl,rfl⟩
 
-private theorem declared_scope {r : DeclRef} {a : DeclView}
+theorem declared_scope {r : DeclRef} {a : DeclView}
     (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
     ∃ dst, scopeOf (NameScope.of pr l3 p m f d) r a = some dst := by

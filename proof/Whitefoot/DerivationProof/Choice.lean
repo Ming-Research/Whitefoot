@@ -368,7 +368,7 @@ theorem theory_of_le {ch : TheoryChoice} {reads : List Read} {ls : List Lit} {so
     cases h : (sol.apply e).coeffs with
     | nil => rfl
     | cons _ _ => simp [Affine.isConst, h] at hk
-  rw [TheoryProof.tighten_nil hc, Affine.evalScaled_eq, hc, Affine.terms_nil, Int.add_zero] at h1
+  rw [TheoryProof.strictRow_nil hc, Affine.evalScaled_eq, hc, Affine.terms_nil, Int.add_zero] at h1
   exact Int.not_le.2 (Int.mul_pos hp hd) h1
 
 theorem theory_of_excl {ch : TheoryChoice} {reads : List Read} {ls : List Lit} {sol : Sol}
@@ -435,6 +435,15 @@ theorem heldApart_zero {sol sol' : Sol} {A : List Atom} (hF : Finer sol sol' A)
       obtain ⟨hk, hc⟩ := const_of_eval hv
       exact theory_of_le hs (hsub _ hl) hk (by rw [hc]; decide)
     | _ => simp at hm
+
+/-- A difference held apart by some literals is held apart by more. -/
+theorem heldApart_more {sol : Sol} {ls ls' : List Lit} (hsub : ∀ l ∈ ls, l ∈ ls') {d : Affine}
+    (hh : heldApart sol ls d = true) : heldApart sol ls' d = true := by
+  unfold heldApart at hh ⊢
+  rcases Bool.or_eq_true_iff.1 hh with hk | hany
+  · rw [hk, Bool.true_or]
+  · obtain ⟨l, hl, hm⟩ := List.any_eq_true.1 hany
+    exact Bool.or_eq_true_iff.2 (Or.inr (List.any_eq_true.2 ⟨l, hsub l hl, hm⟩))
 
 /-- A difference held apart by coarser solutions is held apart by finer
 ones, where they do not make it zero. -/
@@ -1625,9 +1634,10 @@ theorem fixed_kept (H : Prem) {c : Ctx} {L : Branch} {solL : Sol}
   cases m with
   | eq d => exact hF.zero hat hi
   | ne d =>
-    intro h0
+    refine ⟨fun h0 => ?_, heldApart_lift hF (ls := L.lits) (fun l hl => List.mem_append_right _
+      (List.mem_append_left _ hl)) litAtoms_bounds hat (hh d rfl)⟩
     have h1 := heldApart_zero hF (ls := L.lits) (fun l hl => List.mem_append_right _
-      (List.mem_append_left _ hl)) litAtoms_bounds hX hat hi (hh d rfl) h0
+      (List.mem_append_left _ hl)) litAtoms_bounds hX hat hi.1 (hh d rfl) h0
     rw [hT] at h1
     cases h1
   | le f =>
@@ -2457,7 +2467,8 @@ theorem fixed_ne {c : Ctx} {L : Branch} {solL : Sol} {d : Affine} (hne : solL.ap
     (hh : heldApart solL L.lits d = true)
     (hat : ∀ a ∈ d.atoms, a ∈ litAtoms (c.bounds ++ L.lits) ++ readAtoms c.reads)
     (hn : ∀ a ∈ d.atoms, a ∈ nearSet c L.lits) : Fixed c L solL (Lit.ne d) :=
-  ⟨hne, hat, hn, fun _ h => by cases h; exact hh⟩
+  ⟨⟨hne, heldApart_more (fun _ hl => List.mem_append_right _ hl) hh⟩, hat, hn,
+    fun _ h => by cases h; exact hh⟩
 
 theorem one_fixed {c : Ctx} {L : Branch} {solL : Sol} {m : Lit}
     (h : m ∈ L.lits ∨ Fixed c L solL m) : ∀ x ∈ [m], x ∈ L.lits ∨ Fixed c L solL x := by
@@ -2549,7 +2560,7 @@ theorem pick_ne {c c' : Ctx} {U : List Item} {R L : Branch} {solL : Sol} (hL : L
         have h1 : c.contra L.lits = true := theory_of_ne hL.base.sol (List.mem_append_right _ h) h0
         rw [hL.base.live] at h1
         cases h1
-      · exact h.1
+      · exact h.1.1
     by_cases hk : (solL.apply e).isConst = true
     · have hk0 : (solL.apply e).const ≠ 0 := fun h => hne (eq_zero_of_const hk h)
       by_cases hneg : (solL.apply e).const < 0

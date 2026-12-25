@@ -16,8 +16,9 @@ use super::super::goal::{
 use super::super::model::{
     BindingId, CheckedConst, CheckedConversionMode, CheckedExpression, CheckedFloatOperation,
     CheckedIntegerOperation, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep,
-    CheckedStatement, CheckedType, CheckedValue, expression_children,
+    CheckedStatement, CheckedType, CheckedValue, MovedClause, expression_children,
 };
+use super::super::RelationPlace;
 use super::super::places::{CapturedTerm, CapturedValue};
 use super::super::postcondition::{ParameterDenotation, PostconditionConstantOrigin};
 use super::super::kernel::relation::recording::Site;
@@ -581,6 +582,32 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         counters: &mut ControlCounters<'_>,
     ) -> Result<CheckedRequires, CheckStop> {
+        self.form_requires(context, block, bindings, counters, None)
+    }
+
+    /// [`Self::check_requires`], where each requirement the active formation
+    /// stops at and the new one formed joins `moved` in place of the stop: for
+    /// a caller that keeps the clause for the new checker. A stop in a
+    /// definition stands, since the clauses after it are formed through it.
+    pub(super) fn check_requires_moving(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        block: NodeId,
+        bindings: &mut HashMap<DeclarationId, LocalBinding>,
+        counters: &mut ControlCounters<'_>,
+        moved: &mut Vec<MovedClause>,
+    ) -> Result<CheckedRequires, CheckStop> {
+        self.form_requires(context, block, bindings, counters, Some(moved))
+    }
+
+    fn form_requires(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        block: NodeId,
+        bindings: &mut HashMap<DeclarationId, LocalBinding>,
+        counters: &mut ControlCounters<'_>,
+        mut moved: Option<&mut Vec<MovedClause>>,
+    ) -> Result<CheckedRequires, CheckStop> {
         let FunctionContext {
             check_context,
             function,
@@ -725,7 +752,17 @@ impl<'unit> Checker<'_, 'unit> {
             );
             let formed =
                 self.check_requirement(context, clause, expression, bindings, &expanded_bindings);
-            let (requirement, condition) = recorded(shadow, formed)?;
+            let node = self.types.declarations.tree.path(expression)?.clone();
+            let Some((requirement, condition)) = self.unless_moved(
+                moved.as_deref_mut(),
+                function.id,
+                RelationPlace::Requirement,
+                &node,
+                recorded(shadow, formed),
+            )?
+            else {
+                continue;
+            };
             requirements.push(requirement);
             requirement_places.push(clause_places.clause(&condition, &mut expanded_definitions));
         }
@@ -2630,10 +2667,10 @@ impl<'unit> TypeContext<'unit> {
             }
             CheckedExpression::ArrayIndex { .. }
             | CheckedExpression::BufferIndex { .. }
-            | CheckedExpression::BorrowRangeIndex { .. } => Some(None),
+            | CheckedExpression::BorrowRangeIndex { .. } => Some(false),
             _ => None,
         };
-        if subscripted_field == Some(None) {
+        if subscripted_field == Some(false) {
             return self.declarations.invalid_clause(clause, entry);
         }
         for child in expression_children(expression) {

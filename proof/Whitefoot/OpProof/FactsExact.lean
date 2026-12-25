@@ -9,11 +9,10 @@ from `CornerHullExact` (`resultFactsSoundExact_of_cornerHullExact`);
 proofs", names the statements this file may take as premises. Its lemmas are
 in the namespace `Kernel.FactsExact`, apart from the other pieces' files.
 
-- integer arithmetic: the truncating quotient and its remainder, abs, the
-  floor quotient by a power of two and the product by one, each with its
-  bounds and its monotonicity;
+- integer arithmetic: the truncating quotient and its remainder, abs and
+  powers of two, with their bounds, and the quotient's monotonicity;
 - the monotonicity `CornerHullExact` asks for, of each hull's expression on
-  its parts, and the operand values drawn from those parts;
+  its parts, from `Common.lean`'s `MonoOn` lemmas and the quotient's;
 - the value of a term in an application's environment, a row term's
   included, and what a comparison of two such terms means;
 - each exact row's facts at its value, then the domain queries and the
@@ -25,29 +24,14 @@ namespace FactsExact
 
 /-! ## An integer type's range -/
 
-theorem lo_of_signed {t : IntTy} (hs : t.signed = true) : t.lo = -t.hi - 1 := by
-  simp [IntTy.lo, IntTy.hi, hs] <;> omega
-
-theorem lo_of_unsigned {t : IntTy} (hs : t.signed = false) : t.lo = 0 := by
-  simp [IntTy.lo, hs]
-
-theorem hi_of_unsigned {t : IntTy} (hs : t.signed = false) : t.hi = ((2 ^ t.bits : Nat) : Int) - 1 := by
-  simp [IntTy.hi, hs]
-
 theorem one_le_hi (t : IntTy) : 1 ≤ t.hi := by
   cases t <;> first | decide | simp [IntTy.hi, IntTy.signed, IntTy.bits]
-
-theorem lo_le_zero (t : IntTy) : t.lo ≤ 0 := by
-  have h := one_le_hi t
-  cases hs : t.signed
-  · rw [lo_of_unsigned hs]; omega
-  · rw [lo_of_signed hs]; omega
 
 /-- A value between a value of T and 0 is a value of T. -/
 theorem mem_between {t : IntTy} {a z : Int} (ha : t.mem a = true)
     (h : (0 ≤ a ∧ 0 ≤ z ∧ z ≤ a) ∨ (a ≤ z ∧ z ≤ 0)) : t.mem z = true := by
   obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp ha
-  have h3 := lo_le_zero t
+  have h3 := IntTy.lo_le_zero t
   have h4 := one_le_hi t
   exact IntTy.mem_iff.mpr (by omega)
 
@@ -65,7 +49,7 @@ theorem natAbs_of_neg' {a : Int} (h : a < 0) : ((a.natAbs : Nat) : Int) = -a := 
 theorem natAbs_mem {t : IntTy} {a : Int} (hs : t.signed = true) (ha : t.mem a = true) (hne : a ≠ t.lo) :
     t.mem ((a.natAbs : Nat) : Int) = true := by
   obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp ha
-  have hlo := lo_of_signed hs
+  have hlo := IntTy.lo_eq_of_signed hs
   apply IntTy.mem_iff.mpr
   by_cases h : 0 ≤ a
   · rw [natAbs_of_nonneg' h]; omega
@@ -82,27 +66,6 @@ theorem natDiv_le_of_le {m m' : Nat} (d : Nat) (h : m ≤ m') : m / d ≤ m' / d
 theorem natDiv_le_of_ge {m d d' : Nat} (hd : 0 < d) (h : d ≤ d') : m / d' ≤ m / d := by
   apply (Nat.le_div_iff_mul_le hd).mpr
   exact Nat.le_trans (Nat.mul_le_mul (Nat.le_refl _) h) (Nat.div_mul_le_self m d')
-
-/-- The rounded-up quotient (m + d - 1) / d, d > 0, is at most m. -/
-theorem ceilDiv_le {m d : Nat} (hd : 0 < d) : (m + d - 1) / d ≤ m := by
-  have h1 : m * 1 ≤ m * d := Nat.mul_le_mul (Nat.le_refl m) (show 1 ≤ d from hd)
-  have h2 : (m + d - 1) / d < m + 1 := (Nat.div_lt_iff_lt_mul hd).mpr (by
-    rw [Nat.add_mul]
-    omega)
-  omega
-
-/-- The rounded-up quotient does not grow with the divisor. -/
-theorem ceilDiv_anti {m d d' : Nat} (hd : 0 < d) (h : d ≤ d') : (m + d' - 1) / d' ≤ (m + d - 1) / d := by
-  have k1 := Nat.div_add_mod (m + d - 1) d
-  have k2 := Nat.mod_lt (m + d - 1) hd
-  generalize (m + d - 1) / d = q at k1 ⊢
-  generalize (m + d - 1) % d = r at k1 k2
-  have k3 : q * d ≤ q * d' := Nat.mul_le_mul (Nat.le_refl q) h
-  have k4 : d * q = q * d := Nat.mul_comm d q
-  have k5 : (m + d' - 1) / d' < q + 1 := (Nat.div_lt_iff_lt_mul (Nat.lt_of_lt_of_le hd h)).mpr (by
-    rw [Nat.add_mul]
-    omega)
-  omega
 
 /-! ## The truncating quotient and its remainder -/
 
@@ -204,11 +167,11 @@ theorem tquot_mem {t : IntTy} {a b : Int} (ha : t.mem a = true) (hb : t.mem b = 
   have hQ0 : (0 : Int) ≤ ((a.natAbs / b.natAbs : Nat) : Int) := Int.ofNat_le.mpr (Nat.zero_le _)
   have h1 := one_le_hi t
   cases hs : t.signed
-  · have hlo := lo_of_unsigned hs
+  · have hlo := IntTy.lo_of_unsigned hs
     have ea := natAbs_of_nonneg' (show 0 ≤ a by omega)
     rw [p1 (by omega) (by omega)]
     omega
-  · have hlo := lo_of_signed hs
+  · have hlo := IntTy.lo_eq_of_signed hs
     by_cases ha0 : 0 ≤ a
     · have ea := natAbs_of_nonneg' ha0
       by_cases hb' : 0 ≤ b
@@ -308,87 +271,19 @@ theorem tquot_anti_left {a a' b : Int} (hb : b < 0) (h : a ≤ a') : tquot a' b 
 theorem fdivNat_of_nonneg {a : Int} (d : Nat) (h : 0 ≤ a) : fdivNat a d = ((a.toNat / d : Nat) : Int) := by
   simp [fdivNat, h]
 
-theorem fdivNat_of_neg {a : Int} (d : Nat) (h : a < 0) :
-    fdivNat a d = -((((-a).toNat + d - 1) / d : Nat) : Int) := by
-  simp [fdivNat, show ¬ 0 ≤ a by omega]
-
-/-- floor(a / d), d > 0, lies between a and 0. -/
-theorem fdivNat_between (a : Int) {d : Nat} (hd : 0 < d) :
-    (0 ≤ a ∧ 0 ≤ fdivNat a d ∧ fdivNat a d ≤ a) ∨ (a ≤ fdivNat a d ∧ fdivNat a d ≤ 0) := by
-  by_cases h : 0 ≤ a
-  · left
-    rw [fdivNat_of_nonneg d h]
-    have e := Int.toNat_of_nonneg h
-    have k : ((a.toNat / d : Nat) : Int) ≤ ((a.toNat : Nat) : Int) := Int.ofNat_le.mpr (Nat.div_le_self _ _)
-    have k0 : (0 : Int) ≤ ((a.toNat / d : Nat) : Int) := Int.ofNat_le.mpr (Nat.zero_le _)
-    omega
-  · right
-    rw [fdivNat_of_neg d (by omega)]
-    have e := Int.toNat_of_nonneg (show 0 ≤ -a by omega)
-    have k : (((-a).toNat + d - 1) / d : Nat) ≤ (-a).toNat := ceilDiv_le hd
-    have k' := Int.ofNat_le.mpr k
-    have k0 : (0 : Int) ≤ ((((-a).toNat + d - 1) / d : Nat) : Int) := Int.ofNat_le.mpr (Nat.zero_le _)
-    omega
-
-/-- floor(a / d) does not decrease with a. -/
-theorem fdivNat_mono_left {a a' : Int} (d : Nat) (h : a ≤ a') : fdivNat a d ≤ fdivNat a' d := by
-  have z1 : (0 : Int) ≤ ((a.toNat / d : Nat) : Int) := Int.ofNat_le.mpr (Nat.zero_le _)
-  have z2 : (0 : Int) ≤ ((a'.toNat / d : Nat) : Int) := Int.ofNat_le.mpr (Nat.zero_le _)
-  have z3 : (0 : Int) ≤ ((((-a).toNat + d - 1) / d : Nat) : Int) := Int.ofNat_le.mpr (Nat.zero_le _)
-  have z4 : (0 : Int) ≤ ((((-a').toNat + d - 1) / d : Nat) : Int) := Int.ofNat_le.mpr (Nat.zero_le _)
-  by_cases ha : 0 ≤ a
-  · rw [fdivNat_of_nonneg d ha, fdivNat_of_nonneg d (show 0 ≤ a' by omega)]
-    apply Int.ofNat_le.mpr
-    apply natDiv_le_of_le
-    have e1 := Int.toNat_of_nonneg ha
-    have e2 := Int.toNat_of_nonneg (show 0 ≤ a' by omega)
-    omega
-  · by_cases ha' : 0 ≤ a'
-    · rw [fdivNat_of_neg d (by omega), fdivNat_of_nonneg d ha']
-      omega
-    · rw [fdivNat_of_neg d (by omega), fdivNat_of_neg d (by omega)]
-      have k : ((-a').toNat + d - 1) / d ≤ ((-a).toNat + d - 1) / d := by
-        apply natDiv_le_of_le
-        have e1 := Int.toNat_of_nonneg (show 0 ≤ -a by omega)
-        have e2 := Int.toNat_of_nonneg (show 0 ≤ -a' by omega)
-        omega
-      have k' := Int.ofNat_le.mpr k
-      omega
-
-/-- floor(a / d) over d > 0: it does not grow with d where a >= 0, and does
-not shrink where a < 0. -/
-theorem fdivNat_mono_right {a : Int} {d d' : Nat} (hd : 0 < d) (h : d ≤ d') :
-    (0 ≤ a → fdivNat a d' ≤ fdivNat a d) ∧ (a < 0 → fdivNat a d ≤ fdivNat a d') := by
-  refine ⟨fun ha => ?_, fun ha => ?_⟩
-  · rw [fdivNat_of_nonneg d ha, fdivNat_of_nonneg d' ha]
-    exact Int.ofNat_le.mpr (natDiv_le_of_ge hd h)
-  · rw [fdivNat_of_neg d ha, fdivNat_of_neg d' ha]
-    have k' := Int.ofNat_le.mpr (ceilDiv_anti (m := (-a).toNat) hd h)
-    omega
-
 /-! ## Powers of two -/
-
-theorem one_le_two_pow (k : Nat) : 1 ≤ 2 ^ k := by
-  have h := Nat.pow_le_pow_right (show 2 > 0 by omega) (Nat.zero_le k)
-  simpa using h
-
-theorem two_pow_le_two_pow {k k' : Nat} (h : k ≤ k') : 2 ^ k ≤ 2 ^ k' :=
-  Nat.pow_le_pow_right (by omega) h
 
 /-- 2^b for b <= K - 1 is below 2^K. -/
 theorem two_pow_lt_bits {t : IntTy} {b : Nat} (hb : b + 1 ≤ t.bits) : 2 ^ b < 2 ^ t.bits := by
-  have h1 := two_pow_le_two_pow hb
+  have h1 := Nat.pow_le_pow_right (show 0 < 2 by decide) hb
   have h2 : 2 ^ (b + 1) = 2 ^ b * 2 := by
     first | rfl | exact Nat.pow_succ | rw [Nat.pow_succ]
-  have h3 := one_le_two_pow b
+  have h3 := Nat.two_pow_pos b
   omega
 
 /-- The Int power the hulls of the shifts read, at a shift amount given as an
 integer. -/
 theorem intPow_toNat (b : Nat) : (2 : Int) ^ ((b : Int).toNat) = ((2 ^ b : Nat) : Int) := by
-  first | simp | norm_cast
-
-theorem intPow_cast (k : Nat) : (2 : Int) ^ k = ((2 ^ k : Nat) : Int) := by
   first | simp | norm_cast
 
 /-- 1 * 2^b for an unsigned T and b <= K - 1 is a value of T, so `ishl`
@@ -398,7 +293,7 @@ theorem ishlValue_one {t : IntTy} (hs : t.signed = false) {b : Nat} (hb : b + 1 
   have h := two_pow_lt_bits hb
   have hm : t.mem (1 * ((2 ^ b : Nat) : Int)) = true := by
     apply IntTy.mem_iff.mpr
-    rw [lo_of_unsigned hs, hi_of_unsigned hs, Int.one_mul]
+    rw [IntTy.lo_of_unsigned hs, IntTy.hi_of_unsigned hs, Int.one_mul]
     have h' : ((2 ^ b : Nat) : Int) < ((2 ^ t.bits : Nat) : Int) := Int.ofNat_lt.mpr h
     have h0 : (0 : Int) ≤ ((2 ^ b : Nat) : Int) := Int.ofNat_le.mpr (Nat.zero_le _)
     omega
@@ -406,84 +301,6 @@ theorem ishlValue_one {t : IntTy} (hs : t.signed = false) {b : Nat} (hb : b + 1 
   rw [wrap_of_mem hm, Int.one_mul]
 
 /-! ## Monotone expressions on their parts -/
-
-/-- An expression of one operand is monotone on the parts where it is
-monotone on each part. -/
-theorem monotoneOnParts1 {g : Int → Int} {ps : List Itv}
-    (h0 : ∀ P ∈ ps,
-      (∀ x y, P.mem x = true → P.mem y = true → x ≤ y → g x ≤ g y) ∨
-      (∀ x y, P.mem x = true → P.mem y = true → x ≤ y → g y ≤ g x)) :
-    MonotoneOnParts (fun xs => g (arg xs 0)) [ps] := by
-  intro k p P base hk hP hin
-  obtain ⟨hl, _⟩ := hin
-  rcases base with _ | ⟨u, _ | ⟨v, rest⟩⟩
-  · simp at hl
-  · rcases k with _ | k
-    · simp at hk
-      subst hk
-      exact h0 P hP
-    · simp at hk
-  · simp at hl <;> omega
-
-/-- An expression of two operands is monotone on the parts where it is
-monotone in each operand on each of its parts, whatever the other operand's
-value drawn from its parts. -/
-theorem monotoneOnParts2 {g : Int → Int → Int} {ps qs : List Itv}
-    (h0 : ∀ P ∈ ps, ∀ v, (∃ Q ∈ qs, Q.mem v = true) →
-      (∀ x y, P.mem x = true → P.mem y = true → x ≤ y → g x v ≤ g y v) ∨
-      (∀ x y, P.mem x = true → P.mem y = true → x ≤ y → g y v ≤ g x v))
-    (h1 : ∀ Q ∈ qs, ∀ u, (∃ P ∈ ps, P.mem u = true) →
-      (∀ x y, Q.mem x = true → Q.mem y = true → x ≤ y → g u x ≤ g u y) ∨
-      (∀ x y, Q.mem x = true → Q.mem y = true → x ≤ y → g u y ≤ g u x)) :
-    MonotoneOnParts (fun xs => g (arg xs 0) (arg xs 1)) [ps, qs] := by
-  intro k p P base hk hP hin
-  obtain ⟨hl, hall⟩ := hin
-  rcases base with _ | ⟨u, _ | ⟨v, _ | ⟨w, rest⟩⟩⟩
-  · simp at hl
-  · simp at hl
-  · have hu : ∃ i ∈ ps, i.mem u = true := hall (u, ps) (by simp)
-    have hv : ∃ i ∈ qs, i.mem v = true := hall (v, qs) (by simp)
-    rcases k with _ | _ | k
-    · simp at hk
-      subst hk
-      exact h0 P hP v hv
-    · simp at hk
-      subst hk
-      exact h1 P hP u hu
-    · simp at hk
-  · simp at hl <;> omega
-
-theorem singleton_nonempty {I : Itv} (h : I.lo ≤ I.hi) : ∀ i ∈ [I], i.lo ≤ i.hi := by
-  intro i hi
-  rw [List.mem_singleton] at hi
-  subst hi
-  exact h
-
-theorem parts2_nonempty' {ps qs : List Itv} (h1 : ∀ i ∈ ps, i.lo ≤ i.hi) (h2 : ∀ i ∈ qs, i.lo ≤ i.hi) :
-    ∀ p ∈ [ps, qs], ∀ i ∈ p, i.lo ≤ i.hi := by
-  intro p hp
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with rfl | rfl
-  · exact h1
-  · exact h2
-
-/-- `CornerHullExact` at one operand: the hull holds the expression's value at
-a value of one of the parts. -/
-theorem hull_mem1 (hc : CornerHullExact) {g : Int → Int} {ps : List Itv} {i P : Itv} {x : Int}
-    (hm : MonotoneOnParts (fun xs => g (arg xs 0)) [ps]) (hne : ∀ j ∈ ps, j.lo ≤ j.hi)
-    (hH : hull1 g ps = some i) (hP : P ∈ ps) (hx : P.mem x = true) : i.mem (g x) = true :=
-  (hc _ _ i hm (fun p hp => by
-    rw [List.mem_singleton] at hp
-    subst hp
-    exact hne) hH).1 [x] (inParts1 hP hx)
-
-/-- `CornerHullExact` at two operands. -/
-theorem hull_mem2 (hc : CornerHullExact) {g : Int → Int → Int} {ps qs : List Itv} {i P Q : Itv}
-    {x y : Int} (hm : MonotoneOnParts (fun xs => g (arg xs 0) (arg xs 1)) [ps, qs])
-    (hne1 : ∀ j ∈ ps, j.lo ≤ j.hi) (hne2 : ∀ j ∈ qs, j.lo ≤ j.hi)
-    (hH : hull2 g ps qs = some i) (hP : P ∈ ps) (hQ : Q ∈ qs) (hx : P.mem x = true)
-    (hy : Q.mem y = true) : i.mem (g x y) = true :=
-  (hc _ _ i hm (parts2_nonempty' hne1 hne2) hH).1 [x, y] (inParts2 hP hQ hx hy)
 
 /-! ### The splits -/
 
@@ -532,50 +349,6 @@ theorem mem_splitDivisor {J : Itv} {y : Int} (hy : J.mem y = true) (h0 : y ≠ 0
     rw [ite_eq_left (by omega)]
     exact List.mem_singleton_self _
 
-theorem splitSigned_part {I P : Itv} (h : P ∈ splitSigned I) : P.hi ≤ -1 ∨ 0 ≤ P.lo := by
-  simp only [splitSigned, List.mem_append] at h
-  rcases h with h | h
-  · split at h
-    · rw [List.mem_singleton] at h
-      subst h
-      exact Or.inl (Int.min_le_right _ _)
-    · simp at h
-  · split at h
-    · rw [List.mem_singleton] at h
-      subst h
-      exact Or.inr (Int.le_max_right _ _)
-    · simp at h
-
-theorem splitSigned_nonempty {I : Itv} (hI : I.lo ≤ I.hi) : ∀ i ∈ splitSigned I, i.lo ≤ i.hi := by
-  intro i h
-  simp only [splitSigned, List.mem_append] at h
-  rcases h with h | h
-  · split at h
-    · rw [List.mem_singleton] at h
-      subst h
-      exact Int.le_min.mpr ⟨hI, by assumption⟩
-    · simp at h
-  · split at h
-    · rw [List.mem_singleton] at h
-      subst h
-      exact Int.max_le.mpr ⟨hI, by assumption⟩
-    · simp at h
-
-/-- A value in I lies in a part of I's split. -/
-theorem mem_splitSigned {I : Itv} {x : Int} (hx : I.mem x = true) : ∃ P ∈ splitSigned I, P.mem x = true := by
-  obtain ⟨h1, h2⟩ := Itv.mem_iff.mp hx
-  by_cases hn : x ≤ -1
-  · refine ⟨⟨I.lo, min I.hi (-1)⟩, ?_, Itv.mem_iff.mpr ⟨h1, Int.le_min.mpr ⟨h2, hn⟩⟩⟩
-    simp only [splitSigned, List.mem_append]
-    left
-    rw [ite_eq_left (by omega)]
-    exact List.mem_singleton_self _
-  · refine ⟨⟨max I.lo 0, I.hi⟩, ?_, Itv.mem_iff.mpr ⟨Int.max_le.mpr ⟨h1, by omega⟩, h2⟩⟩
-    simp only [splitSigned, List.mem_append]
-    right
-    rw [ite_eq_left (by omega)]
-    exact List.mem_singleton_self _
-
 /-- A shift amount b <= K - 1 in J lies in s, the interval the shifts' hulls
 read. -/
 theorem mem_shiftItv {t : IntTy} {J : Itv} {b : Nat} (hJ : J.mem (b : Int) = true) (hb : b + 1 ≤ t.bits) :
@@ -585,54 +358,23 @@ theorem mem_shiftItv {t : IntTy} {J : Itv} {b : Nat} (hJ : J.mem (b : Int) = tru
   · exact hJ
   · exact Itv.mem_iff.mpr ⟨show (0 : Int) ≤ (b : Int) by omega, show (b : Int) ≤ (t.bits : Int) - 1 by omega⟩
 
-theorem shiftItv_nonempty {t : IntTy} {J : Itv} (hJ : J.lo ≤ J.hi) :
-    ∀ i ∈ [shiftItv t J], i.lo ≤ i.hi := by
-  apply singleton_nonempty
-  unfold shiftItv
-  split
-  · exact hJ
-  · show (0 : Int) ≤ (t.bits : Int) - 1
-    have : 1 ≤ t.bits := by cases t <;> decide
-    omega
-
 /-! ### Each hull's expression -/
 
-theorem mono_mul (ps qs : List Itv) : MonotoneOnParts (fun xs => arg xs 0 * arg xs 1) [ps, qs] := by
-  apply monotoneOnParts2 (g := fun x y => x * y)
-  · intro P _ v _
-    by_cases hv : 0 ≤ v
-    · left
-      intro x y _ _ hxy
-      exact Int.mul_le_mul_of_nonneg_right hxy hv
-    · right
-      intro x y _ _ hxy
-      show y * v ≤ x * v
-      have := Int.mul_le_mul_of_nonneg_right hxy (show 0 ≤ -v by omega)
-      simp only [Int.mul_neg] at this
-      omega
-  · intro Q _ u _
-    by_cases hu : 0 ≤ u
-    · left
-      intro x y _ _ hxy
-      exact Int.mul_le_mul_of_nonneg_left hxy hu
-    · right
-      intro x y _ _ hxy
-      show u * y ≤ u * x
-      have := Int.mul_le_mul_of_nonneg_left hxy (show 0 ≤ -u by omega)
-      simp only [Int.neg_mul] at this
-      omega
+theorem mono_mul (ps qs : List Itv) : MonotoneOnParts (fun xs => arg xs 0 * arg xs 1) [ps, qs] :=
+  monotoneOnParts_two (g := fun x y => x * y) (fun P _ y _ => monoOn_mul_right P y)
+    (fun Q _ x _ => monoOn_mul_left Q x)
 
 theorem mono_div (ps : List Itv) (J : Itv) :
     MonotoneOnParts (fun xs => divValue (arg xs 0) (arg xs 1)) [ps, splitDivisor J] := by
-  apply monotoneOnParts2 (g := divValue)
+  apply monotoneOnParts_two (g := divValue)
   · intro P _ v hv
     obtain ⟨Q, hQ, hvQ⟩ := hv
     obtain ⟨hv1, hv2⟩ := Itv.mem_iff.mp hvQ
     rcases splitDivisor_part hQ with hp | hp
-    · left
+    · refine Or.inl ?_
       intro x y _ _ hxy
       exact tquot_mono_left (by omega) hxy
-    · right
+    · refine Or.inr ?_
       intro x y _ _ hxy
       exact tquot_anti_left (by omega) hxy
   · intro Q hQ u _
@@ -643,84 +385,35 @@ theorem mono_div (ps : List Itv) (J : Itv) :
       obtain ⟨_, hy2⟩ := Itv.mem_iff.mp hy
       omega
     by_cases hu : 0 ≤ u
-    · right
+    · refine Or.inr ?_
       intro x y hx hy hxy
       exact (tquot_mono_right (side x y hx hy) hxy).1 hu
-    · left
+    · refine Or.inl ?_
       intro x y hx hy hxy
       exact (tquot_mono_right (side x y hx hy) hxy).2 (by omega)
 
-theorem mono_abs (I : Itv) : MonotoneOnParts (fun xs => (((arg xs 0).natAbs : Nat) : Int)) [splitSigned I] := by
-  apply monotoneOnParts1 (g := fun x => ((x.natAbs : Nat) : Int))
-  intro P hP
-  rcases splitSigned_part hP with hp | hp
-  · right
-    intro x y hx hy hxy
-    obtain ⟨_, hx2⟩ := Itv.mem_iff.mp hx
-    obtain ⟨_, hy2⟩ := Itv.mem_iff.mp hy
-    show ((y.natAbs : Nat) : Int) ≤ ((x.natAbs : Nat) : Int)
-    rw [natAbs_of_neg' (by omega), natAbs_of_neg' (by omega)]
-    omega
-  · left
-    intro x y hx hy hxy
-    obtain ⟨hx1, _⟩ := Itv.mem_iff.mp hx
-    obtain ⟨hy1, _⟩ := Itv.mem_iff.mp hy
-    show ((x.natAbs : Nat) : Int) ≤ ((y.natAbs : Nat) : Int)
-    rw [natAbs_of_nonneg' (by omega), natAbs_of_nonneg' (by omega)]
-    exact hxy
+theorem mono_abs (I : Itv) : MonotoneOnParts (fun xs => (((arg xs 0).natAbs : Nat) : Int)) [splitSigned I] :=
+  monotoneOnParts_one (g := fun x => ((x.natAbs : Nat) : Int)) fun P hP =>
+    monoOn_natAbs (splitSigned_sign P hP)
 
 theorem mono_shl (ps qs : List Itv) :
-    MonotoneOnParts (fun xs => arg xs 0 * 2 ^ (arg xs 1).toNat) [ps, qs] := by
-  apply monotoneOnParts2 (g := fun x s => x * 2 ^ s.toNat)
-  · intro P _ v _
-    left
-    intro x y _ _ hxy
-    show x * 2 ^ v.toNat ≤ y * 2 ^ v.toNat
-    rw [intPow_cast]
-    exact Int.mul_le_mul_of_nonneg_right hxy (Int.ofNat_le.mpr (Nat.zero_le _))
-  · intro Q _ u _
-    have key : ∀ x y : Int, x ≤ y → ((2 ^ x.toNat : Nat) : Int) ≤ ((2 ^ y.toNat : Nat) : Int) :=
-      fun x y h => Int.ofNat_le.mpr (two_pow_le_two_pow (by first | exact Int.toNat_le_toNat h | omega))
-    by_cases hu : 0 ≤ u
-    · left
-      intro x y _ _ hxy
-      show u * 2 ^ x.toNat ≤ u * 2 ^ y.toNat
-      rw [intPow_cast, intPow_cast]
-      exact Int.mul_le_mul_of_nonneg_left (key x y hxy) hu
-    · right
-      intro x y _ _ hxy
-      show u * 2 ^ y.toNat ≤ u * 2 ^ x.toNat
-      rw [intPow_cast, intPow_cast]
-      have := Int.mul_le_mul_of_nonneg_left (key x y hxy) (show 0 ≤ -u by omega)
-      simp only [Int.neg_mul] at this
-      omega
+    MonotoneOnParts (fun xs => arg xs 0 * 2 ^ (arg xs 1).toNat) [ps, qs] :=
+  monotoneOnParts_two (g := fun x s => x * 2 ^ s.toNat) (fun P _ s _ => monoOn_shl_left P s)
+    (fun Q _ x _ => monoOn_shl_right Q x)
 
 theorem mono_shr (ps qs : List Itv) :
-    MonotoneOnParts (fun xs => fdivNat (arg xs 0) (2 ^ (arg xs 1).toNat)) [ps, qs] := by
-  apply monotoneOnParts2 (g := fun x s => fdivNat x (2 ^ s.toNat))
-  · intro P _ v _
-    left
-    intro x y _ _ hxy
-    exact fdivNat_mono_left _ hxy
-  · intro Q _ u _
-    have key : ∀ x y : Int, x ≤ y → 2 ^ x.toNat ≤ 2 ^ y.toNat :=
-      fun x y h => two_pow_le_two_pow (by first | exact Int.toNat_le_toNat h | omega)
-    by_cases hu : 0 ≤ u
-    · right
-      intro x y _ _ hxy
-      exact (fdivNat_mono_right (one_le_two_pow _) (key x y hxy)).1 hu
-    · left
-      intro x y _ _ hxy
-      exact (fdivNat_mono_right (one_le_two_pow _) (key x y hxy)).2 (by omega)
+    MonotoneOnParts (fun xs => fdivNat (arg xs 0) (2 ^ (arg xs 1).toNat)) [ps, qs] :=
+  monotoneOnParts_two (g := fun x s => fdivNat x (2 ^ s.toNat)) (fun P _ s _ => monoOn_shr_left P s)
+    (fun Q _ x _ => monoOn_shr_right Q x)
 
 /-- The hull of a * 2^s at a = 1 holds 2^b, b a shift amount the parts hold. -/
 theorem shl_one_mem (hc : CornerHullExact) {t : IntTy} {pc : FactCtx} {i : Itv} {k : Nat}
     (h1 : (iv pc 0).mem 1 = true) (hk1 : (iv pc 1).mem (k : Int) = true) (hkb : k + 1 ≤ t.bits)
     (hH : shlHull t pc = some i) : i.mem ((2 ^ k : Nat) : Int) = true := by
   have hm : i.mem (1 * 2 ^ ((k : Int).toNat)) = true :=
-    hull_mem2 hc (g := fun a s => a * 2 ^ s.toNat) (mono_shl _ _) (singleton_nonempty (Itv.lo_le_hi h1))
-      (shiftItv_nonempty (Itv.lo_le_hi hk1)) hH (List.mem_singleton_self _) (List.mem_singleton_self _)
-      h1 (mem_shiftItv hk1 hkb)
+    hull2_mem hc (g := fun a s => a * 2 ^ s.toNat) (mono_shl _ _)
+      (parts_two_nonempty (singleton_nonempty h1) (shiftItv_nonempty t hk1))
+      ⟨_, List.mem_singleton_self _, h1⟩ ⟨_, List.mem_singleton_self _, mem_shiftItv hk1 hkb⟩ hH
   rw [intPow_toNat, Int.one_mul] at hm
   exact hm
 
@@ -742,16 +435,11 @@ theorem le_natAbs' (a : Int) : a ≤ ((a.natAbs : Nat) : Int) := by
   · rw [natAbs_of_neg' (by omega)]
     omega
 
-theorem one_mem (t : IntTy) : t.mem 1 = true := by
-  have h1 := lo_le_zero t
-  have h2 := one_le_hi t
-  exact IntTy.mem_iff.mpr ⟨by omega, h2⟩
-
 /-- 2^b, b <= K - 1, is a value of an unsigned T. -/
 theorem pow_mem_unsigned {t : IntTy} {k : Nat} (hs : t.signed = false) (hkb : k + 1 ≤ t.bits) :
     t.mem ((2 ^ k : Nat) : Int) = true := by
   apply IntTy.mem_iff.mpr
-  rw [lo_of_unsigned hs, hi_of_unsigned hs]
+  rw [IntTy.lo_of_unsigned hs, IntTy.hi_of_unsigned hs]
   have h1 : ((2 ^ k : Nat) : Int) < ((2 ^ t.bits : Nat) : Int) := Int.ofNat_lt.mpr (two_pow_lt_bits hkb)
   have h0 : (0 : Int) ≤ ((2 ^ k : Nat) : Int) := Int.ofNat_le.mpr (Nat.zero_le _)
   exact ⟨h0, by omega⟩
@@ -761,13 +449,13 @@ for P where the hull of P has none. -/
 theorem pow_mem_default {t : IntTy} {k : Nat} (hkb : k + 1 ≤ t.bits) :
     (⟨1, 2 ^ (t.bits - 1)⟩ : Itv).mem ((2 ^ k : Nat) : Int) = true := by
   apply Itv.mem_iff.mpr
-  have h1 := one_le_two_pow k
-  have h2 : 2 ^ k ≤ 2 ^ (t.bits - 1) := two_pow_le_two_pow (by omega)
+  have h1 := Nat.two_pow_pos k
+  have h2 : 2 ^ k ≤ 2 ^ (t.bits - 1) := Nat.pow_le_pow_right (by decide) (by omega)
   refine ⟨?_, ?_⟩
   · show (1 : Int) ≤ ((2 ^ k : Nat) : Int)
     first | exact Int.ofNat_le.mpr h1 | omega
   · show ((2 ^ k : Nat) : Int) ≤ (2 : Int) ^ (t.bits - 1)
-    rw [intPow_cast]
+    rw [← natCast_two_pow]
     exact Int.ofNat_le.mpr h2
 
 theorem divDomain_ne {t : IntTy} {a b : Int} (hd : divDomain t a b = true) : b ≠ 0 := by
@@ -937,10 +625,6 @@ theorem subst_b_rb (Q P : Term) : Term.substMany [("r", Q), ("b", P)] (tOpd 1) =
 
 /-! ## Applying the rows the facts name -/
 
-theorem int2?_val {t : IntTy} {x y : Int} (hx : t.mem x = true) (hy : t.mem y = true) :
-    int2? [t.val x, t.val y] = some (t, x, y) := by
-  simp [int2?, IntTy.val, IntTy.ofShape?_self, hx, hy]
-
 theorem int1?_val {t : IntTy} {x : Int} (hx : t.mem x = true) : int1? [t.val x] = some (t, x) := by
   simp [int1?, IntTy.val, IntTy.ofShape?_self, hx]
 
@@ -958,39 +642,39 @@ theorem intShift?_val {t : IntTy} {x : Int} {k : Nat} (hx : t.mem x = true)
     | (simp [intShift?, IntTy.ofShape?_self, hx, hk, toNat_cast]; done)
     | (simp only [intShift?, IntTy.ofShape?_self, hx, hk, Bool.and_self, ↓reduceIte, toNat_cast])
 
-theorem eval_of {row : ScalarRow} {nr : NanRule} {o : Op} {targs : List Ty} {vs : List Owned} {d : row.In}
+theorem eval_of {row : ScalarRow} {o : Op} {targs : List Ty} {vs : List Owned} {d : row.In}
     (hd : row.decode o targs vs = some d) (hdom : row.domain o d = true) :
-    row.eval nr o targs vs = some (row.valueAt nr o d) := by
+    row.eval o targs vs = some (row.value o d) := by
   simp [ScalarRow.eval, hd, hdom]
 
-theorem apply_mul (nr : NanRule) (targs : List Ty) {t : IntTy} {x y : Int} (hx : t.mem x = true)
+theorem apply_mul (targs : List Ty) {t : IntTy} {x y : Int} (hx : t.mem x = true)
     (hy : t.mem y = true) (hxy : t.mem (x * y) = true) :
-    Op.apply nr .mul targs [t.val x, t.val y] = some (t.val (x * y)) := by
+    Op.apply .mul targs [t.val x, t.val y] = some (t.val (x * y)) := by
   rw [Op.apply_single rows_mul]
   exact eval_of (row := rowMul) (d := ((t, x, y) : IntTy × Int × Int)) (int2?_val hx hy) hxy
 
-theorem apply_div (nr : NanRule) (targs : List Ty) {t : IntTy} {x y : Int} (hx : t.mem x = true)
+theorem apply_div (targs : List Ty) {t : IntTy} {x y : Int} (hx : t.mem x = true)
     (hy : t.mem y = true) (hd : divDomain t x y = true) :
-    Op.apply nr .div targs [t.val x, t.val y] = some (t.val (tquot x y)) := by
+    Op.apply .div targs [t.val x, t.val y] = some (t.val (tquot x y)) := by
   rw [Op.apply_single rows_div]
   exact eval_of (row := rowDiv) (d := ((t, x, y) : IntTy × Int × Int)) (int2?_val hx hy) hd
 
-theorem apply_ishl (nr : NanRule) (targs : List Ty) {t : IntTy} {x : Int} {k : Nat} (hx : t.mem x = true)
+theorem apply_ishl (targs : List Ty) {t : IntTy} {x : Int} {k : Nat} (hx : t.mem x = true)
     (hk : IntTy.u32.mem (k : Int) = true) (hkb : k + 1 ≤ t.bits) :
-    Op.apply nr .ishl targs [t.val x, IntTy.u32.val (k : Int)] = some (t.val (ishlValue t x k)) := by
+    Op.apply .ishl targs [t.val x, IntTy.u32.val (k : Int)] = some (t.val (ishlValue t x k)) := by
   rw [Op.apply_single rows_ishl]
   exact eval_of (row := rowIshl) (d := ((t, x, k) : IntTy × Int × Nat)) (intShift?_val hx hk)
     (decide_eq_true hkb)
 
-theorem apply_defined2 {q : Op} (hq : q.rows = [rowDefined2]) (nr : NanRule) (targs : List Ty) {t : IntTy}
+theorem apply_defined2 {q : Op} (hq : q.rows = [rowDefined2]) (targs : List Ty) {t : IntTy}
     {x y : Int} (hx : t.mem x = true) (hy : t.mem y = true) :
-    Op.apply nr q targs [t.val x, t.val y] = some (Owned.bool (exactDomain q.exactOf t x y)) := by
+    Op.apply q targs [t.val x, t.val y] = some (Owned.bool (exactDomain q.exactOf t x y)) := by
   rw [Op.apply_single hq]
   exact eval_of (row := rowDefined2) (d := ((t, x, y) : IntTy × Int × Int)) (int2?_val hx hy) rfl
 
-theorem apply_defined1 {q : Op} (hq : q.rows = [rowDefined1]) (nr : NanRule) (targs : List Ty) {t : IntTy}
+theorem apply_defined1 {q : Op} (hq : q.rows = [rowDefined1]) (targs : List Ty) {t : IntTy}
     {x : Int} (hs : t.signed = true) (hx : t.mem x = true) :
-    Op.apply nr q targs [t.val x] = some (Owned.bool (unaryDomain t x)) := by
+    Op.apply q targs [t.val x] = some (Owned.bool (unaryDomain t x)) := by
   rw [Op.apply_single hq]
   exact eval_of (row := rowDefined1) (d := ((t, x) : IntTy × Int)) (sint1?_val hs hx) rfl
 
@@ -1113,12 +797,12 @@ theorem ok_of_checkedDiv {c1 c2 : Bool} {a z e1 e2 : Owned}
 /-! ## A term's value and type in an application's environment -/
 
 /-- A term's integer value in an environment's frame. -/
-def EvalInt (inv : Inventory) (n : NanRule) (lay : Layouts) (env : FactEnv) (tm : Term) (z : Int) : Prop :=
-  evalVal (factSetting inv [] n lay) (factFrame inv [] n lay env) tm = some (.int z)
+def EvalInt (inv : Inventory) (lay : Layouts) (env : FactEnv) (tm : Term) (z : Int) : Prop :=
+  evalVal (factSetting inv [] lay) (factFrame inv [] lay env) tm = some (.int z)
 
 /-- A term's type in an environment's frame. -/
-def TypeIs (inv : Inventory) (n : NanRule) (lay : Layouts) (env : FactEnv) (tm : Term) (ty : Ty) : Prop :=
-  typeOf (factSetting inv [] n lay) (factFrame inv [] n lay env).tyOf tm = some ty
+def TypeIs (inv : Inventory) (lay : Layouts) (env : FactEnv) (tm : Term) (ty : Ty) : Prop :=
+  typeOf (factSetting inv [] lay) (factFrame inv [] lay env).tyOf tm = some ty
 
 /-- The environment of a shift's application. -/
 abbrev shiftEnv (t : IntTy) (x : Int) (k : Nat) (z : Int) : FactEnv :=
@@ -1204,11 +888,11 @@ end Setting
 
 section Eval
 
-variable {inv : Inventory} {n : NanRule} {lay : Layouts}
+variable {inv : Inventory} {lay : Layouts}
 
 theorem factFrame_tyOf (env : FactEnv) (x : String) :
-    (factFrame inv [] n lay env).tyOf x = (List.lookup x env).map (·.2) := by
-  have hl := factFrame_lookup (inv := inv) (ctx := []) (n := n) (lay := lay) x env
+    (factFrame inv [] lay env).tyOf x = (List.lookup x env).map (·.2) := by
+  have hl := factFrame_lookup (inv := inv) (ctx := []) (lay := lay) x env
   unfold RelFrame.tyOf
   first | rw [hl] | simp only [hl]
   cases List.lookup x env with
@@ -1216,89 +900,89 @@ theorem factFrame_tyOf (env : FactEnv) (x : String) :
   | some p => rfl
 
 theorem evalInt_name {env : FactEnv} {nm : String} {s : IntTy} {z : Int} {ty : Ty}
-    (h : List.lookup nm env = some (s.val z, ty)) : EvalInt inv n lay env (.name nm) z := by
+    (h : List.lookup nm env = some (s.val z, ty)) : EvalInt inv lay env (.name nm) z := by
   unfold EvalInt
   rw [evalVal_name, h]
   try rfl
 
 theorem typeIs_name {env : FactEnv} {nm : String} {w : Owned} {ty : Ty}
-    (h : List.lookup nm env = some (w, ty)) : TypeIs inv n lay env (.name nm) ty := by
+    (h : List.lookup nm env = some (w, ty)) : TypeIs inv lay env (.name nm) ty := by
   unfold TypeIs
-  show (factFrame inv [] n lay env).tyOf nm = some ty
+  show (factFrame inv [] lay env).tyOf nm = some ty
   rw [factFrame_tyOf, h]
   try rfl
 
-theorem evalInt_lit (env : FactEnv) (b : Nat) (s : Bool) (z : Int) : EvalInt inv n lay env (.lit b s z) z := by
+theorem evalInt_lit (env : FactEnv) (b : Nat) (s : Bool) (z : Int) : EvalInt inv lay env (.lit b s z) z := by
   unfold EvalInt
   first | rfl | simp [evalVal]
 
 theorem typeIs_lit (env : FactEnv) (b : Nat) (s : Bool) (z : Int) :
-    TypeIs inv n lay env (.lit b s z) (.int b s) := by
+    TypeIs inv lay env (.lit b s z) (.int b s) := by
   unfold TypeIs
   rfl
 
-theorem evalInt_tK (env : FactEnv) (z : Int) : EvalInt inv n lay env (tK z) z := evalInt_lit env 128 true z
+theorem evalInt_tK (env : FactEnv) (z : Int) : EvalInt inv lay env (tK z) z := evalInt_lit env 128 true z
 
-theorem evalInt_add {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv n lay env a x)
-    (hb : EvalInt inv n lay env b y) : EvalInt inv n lay env (.add a b) (x + y) := by
+theorem evalInt_add {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv lay env a x)
+    (hb : EvalInt inv lay env b y) : EvalInt inv lay env (.add a b) (x + y) := by
   unfold EvalInt at ha hb ⊢
   simp [evalVal, ha, hb, Val.asInt]
 
-theorem evalInt_sub {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv n lay env a x)
-    (hb : EvalInt inv n lay env b y) : EvalInt inv n lay env (.sub a b) (x - y) := by
+theorem evalInt_sub {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv lay env a x)
+    (hb : EvalInt inv lay env b y) : EvalInt inv lay env (.sub a b) (x - y) := by
   unfold EvalInt at ha hb ⊢
   simp [evalVal, ha, hb, Val.asInt]
 
-theorem evalInt_mul {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv n lay env a x)
-    (hb : EvalInt inv n lay env b y) : EvalInt inv n lay env (.mul a b) (x * y) := by
+theorem evalInt_mul {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv lay env a x)
+    (hb : EvalInt inv lay env b y) : EvalInt inv lay env (.mul a b) (x * y) := by
   unfold EvalInt at ha hb ⊢
   simp [evalVal, ha, hb, Val.asInt]
 
 theorem ev_r {tys : List Ty} {vs : List Owned} {rt : Ty} {s : IntTy} {z : Int} :
-    EvalInt inv n lay (appEnv tys vs rt (s.val z)) tR z :=
+    EvalInt inv lay (appEnv tys vs rt (s.val z)) tR z :=
   evalInt_name (lookup_r tys vs rt (s.val z))
 
 theorem ty_r {tys : List Ty} {vs : List Owned} {rt : Ty} {r : Owned} :
-    TypeIs inv n lay (appEnv tys vs rt r) tR rt :=
+    TypeIs inv lay (appEnv tys vs rt r) tR rt :=
   typeIs_name (lookup_r tys vs rt r)
 
 theorem ev_a2 {u w rt : Ty} {s : IntTy} {x : Int} {y r : Owned} :
-    EvalInt inv n lay (appEnv [u, w] [s.val x, y] rt r) (tOpd 0) x :=
+    EvalInt inv lay (appEnv [u, w] [s.val x, y] rt r) (tOpd 0) x :=
   evalInt_name (lookup_a2 u w rt (s.val x) y r)
 
-theorem ty_a2 {u w rt : Ty} {x y r : Owned} : TypeIs inv n lay (appEnv [u, w] [x, y] rt r) (tOpd 0) u :=
+theorem ty_a2 {u w rt : Ty} {x y r : Owned} : TypeIs inv lay (appEnv [u, w] [x, y] rt r) (tOpd 0) u :=
   typeIs_name (lookup_a2 u w rt x y r)
 
 theorem ev_b2 {u w rt : Ty} {s : IntTy} {x : Owned} {y : Int} {r : Owned} :
-    EvalInt inv n lay (appEnv [u, w] [x, s.val y] rt r) (tOpd 1) y :=
+    EvalInt inv lay (appEnv [u, w] [x, s.val y] rt r) (tOpd 1) y :=
   evalInt_name (lookup_b2 u w rt x (s.val y) r)
 
-theorem ty_b2 {u w rt : Ty} {x y r : Owned} : TypeIs inv n lay (appEnv [u, w] [x, y] rt r) (tOpd 1) w :=
+theorem ty_b2 {u w rt : Ty} {x y r : Owned} : TypeIs inv lay (appEnv [u, w] [x, y] rt r) (tOpd 1) w :=
   typeIs_name (lookup_b2 u w rt x y r)
 
 theorem ev_a1 {u rt : Ty} {s : IntTy} {x : Int} {r : Owned} :
-    EvalInt inv n lay (appEnv [u] [s.val x] rt r) (tOpd 0) x :=
+    EvalInt inv lay (appEnv [u] [s.val x] rt r) (tOpd 0) x :=
   evalInt_name (lookup_a1 u rt (s.val x) r)
 
-theorem ty_a1 {u rt : Ty} {x r : Owned} : TypeIs inv n lay (appEnv [u] [x] rt r) (tOpd 0) u :=
+theorem ty_a1 {u rt : Ty} {x r : Owned} : TypeIs inv lay (appEnv [u] [x] rt r) (tOpd 0) u :=
   typeIs_name (lookup_a1 u rt x r)
 
 /-! ### A row applied to values -/
 
 theorem rowValue2 {r : String} {o : Op} {targs : List Ty} {s1 s2 : IntTy} {x y : Int}
     (hr : OpFamily.ofSpelling? r = some (.op o)) :
-    (factSetting inv [] n lay).rowValue r targs [s1.ty, s2.ty] [.int x, .int y] =
-      (Op.apply n o targs [s1.val x, s2.val y]).map Val.ofOwned := by
-  show opRowValue n r targs [s1.ty, s2.ty] [.int x, .int y] = _
+    (factSetting inv [] lay).rowValue r targs [s1.ty, s2.ty] [.int x, .int y] =
+      (Op.apply o targs [s1.val x, s2.val y]).map Val.ofOwned := by
+  show opRowValue r targs [s1.ty, s2.ty] [.int x, .int y] = _
   unfold opRowValue
   rw [hr]
   try rfl
 
 theorem rowValue1 {r : String} {o : Op} {targs : List Ty} {s1 : IntTy} {x : Int}
     (hr : OpFamily.ofSpelling? r = some (.op o)) :
-    (factSetting inv [] n lay).rowValue r targs [s1.ty] [.int x] =
-      (Op.apply n o targs [s1.val x]).map Val.ofOwned := by
-  show opRowValue n r targs [s1.ty] [.int x] = _
+    (factSetting inv [] lay).rowValue r targs [s1.ty] [.int x] =
+      (Op.apply o targs [s1.val x]).map Val.ofOwned := by
+  show opRowValue r targs [s1.ty] [.int x] = _
   unfold opRowValue
   rw [hr]
   try rfl
@@ -1306,24 +990,24 @@ theorem rowValue1 {r : String} {o : Op} {targs : List Ty} {s1 : IntTy} {x : Int}
 /-- A row term of two integer operands has the row's value at their values. -/
 theorem evalInt_row2 {env : FactEnv} {r : String} {o : Op} {a b : Term} {s1 s2 : IntTy}
     {x y : Int} {w : Owned} {z : Int} (hr : OpFamily.ofSpelling? r = some (.op o))
-    (ha : EvalInt inv n lay env a x) (hb : EvalInt inv n lay env b y)
-    (hta : TypeIs inv n lay env a s1.ty) (htb : TypeIs inv n lay env b s2.ty)
-    (hap : Op.apply n o [] [s1.val x, s2.val y] = some w) (hw : Val.ofOwned w = .int z) :
-    EvalInt inv n lay env (.row r [] (.cons a (.cons b .nil))) z := by
+    (ha : EvalInt inv lay env a x) (hb : EvalInt inv lay env b y)
+    (hta : TypeIs inv lay env a s1.ty) (htb : TypeIs inv lay env b s2.ty)
+    (hap : Op.apply o [] [s1.val x, s2.val y] = some w) (hw : Val.ofOwned w = .int z) :
+    EvalInt inv lay env (.row r [] (.cons a (.cons b .nil))) z := by
   unfold EvalInt at ha hb ⊢
   unfold TypeIs at hta htb
   have e1 := evalVals_two ha hb
   have e2 := typesOf_two hta htb
-  have e4 : (factSetting inv [] n lay).rowValue r [] [s1.ty, s2.ty] [.int x, .int y] = some (.int z) :=
+  have e4 : (factSetting inv [] lay).rowValue r [] [s1.ty, s2.ty] [.int x, .int y] = some (.int z) :=
     (rowValue2 (targs := []) hr).trans ((congrArg (Option.map Val.ofOwned) hap).trans (congrArg some hw))
   exact (evalVal_row_nil e2 e1).trans e4
 
 /-- A row term of two integer operands has the type of the row they select. -/
 theorem typeIs_row2 {env : FactEnv} {r : String} {o : Op} {a b : Term} {s1 s2 : IntTy}
     {row : ScalarRow} {rt : Ty} (hr : OpFamily.ofSpelling? r = some (.op o))
-    (hta : TypeIs inv n lay env a s1.ty) (htb : TypeIs inv n lay env b s2.ty)
+    (hta : TypeIs inv lay env a s1.ty) (htb : TypeIs inv lay env b s2.ty)
     (hs : Op.select? inv [] o [] [s1.ty, s2.ty] = some (row, rt)) :
-    TypeIs inv n lay env (.row r [] (.cons a (.cons b .nil))) rt := by
+    TypeIs inv lay env (.row r [] (.cons a (.cons b .nil))) rt := by
   unfold TypeIs at hta htb ⊢
   have e2 := typesOf_two hta htb
   have e4 : opRowType inv [] r [] [s1.ty, s2.ty] = some rt := by
@@ -1333,45 +1017,45 @@ theorem typeIs_row2 {env : FactEnv} {r : String} {o : Op} {a b : Term} {s1 s2 : 
 /-! ### Relations between values -/
 
 theorem holds_cmp {env : FactEnv} {op : Cmp} {a b : Term} {x y : Int}
-    (ha : EvalInt inv n lay env a x) (hb : EvalInt inv n lay env b y) :
-    relHolds inv [] n lay env (.cmp op a b) ↔ op.eval x y = true := by
+    (ha : EvalInt inv lay env a x) (hb : EvalInt inv lay env b y) :
+    relHolds inv [] lay env (.cmp op a b) ↔ op.eval x y = true := by
   unfold EvalInt at ha hb
   unfold relHolds
   simp [evalRel, ha, hb]
 
-theorem holds_le {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv n lay env a x)
-    (hb : EvalInt inv n lay env b y) (h : x ≤ y) : relHolds inv [] n lay env (rLe a b) :=
+theorem holds_le {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv lay env a x)
+    (hb : EvalInt inv lay env b y) (h : x ≤ y) : relHolds inv [] lay env (rLe a b) :=
   (holds_cmp ha hb).mpr (by simp [Cmp.eval, h])
 
-theorem holds_eq {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv n lay env a x)
-    (hb : EvalInt inv n lay env b y) (h : x = y) : relHolds inv [] n lay env (rEq a b) :=
+theorem holds_eq {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv lay env a x)
+    (hb : EvalInt inv lay env b y) (h : x = y) : relHolds inv [] lay env (rEq a b) :=
   (holds_cmp ha hb).mpr (by simp [Cmp.eval, h])
 
-theorem le_of_holds {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv n lay env a x)
-    (hb : EvalInt inv n lay env b y) (h : relHolds inv [] n lay env (rLe a b)) : x ≤ y := by
+theorem le_of_holds {env : FactEnv} {a b : Term} {x y : Int} (ha : EvalInt inv lay env a x)
+    (hb : EvalInt inv lay env b y) (h : relHolds inv [] lay env (rLe a b)) : x ≤ y := by
   have h' := (holds_cmp ha hb).mp h
   simpa [Cmp.eval] using h'
 
-theorem nonneg_of_holds {env : FactEnv} {a : Term} {x : Int} (ha : EvalInt inv n lay env a x)
-    (h : relHolds inv [] n lay env (rNonneg a)) : 0 ≤ x :=
+theorem nonneg_of_holds {env : FactEnv} {a : Term} {x : Int} (ha : EvalInt inv lay env a x)
+    (h : relHolds inv [] lay env (rNonneg a)) : 0 ≤ x :=
   le_of_holds (evalInt_tK env 0) ha h
 
 /-- An infix domain atom a `op.defined` b holds where the Domain of op holds
 at the operands. -/
 theorem holds_defined {env : FactEnv} {q : String} {o : Op} {t : IntTy} {x y : Int}
     (hq : OpFamily.ofSpelling? q = some (.op o)) (hrows : o.rows = [rowDefined2])
-    (ha : EvalInt inv n lay env (tOpd 0) x) (hb : EvalInt inv n lay env (tOpd 1) y)
-    (hta : TypeIs inv n lay env (tOpd 0) t.ty) (htb : TypeIs inv n lay env (tOpd 1) t.ty)
+    (ha : EvalInt inv lay env (tOpd 0) x) (hb : EvalInt inv lay env (tOpd 1) y)
+    (hta : TypeIs inv lay env (tOpd 0) t.ty) (htb : TypeIs inv lay env (tOpd 1) t.ty)
     (hx : t.mem x = true) (hy : t.mem y = true) (hdom : exactDomain o.exactOf t x y = true) :
-    relHolds inv [] n lay env (.defined q (tOpd 0) (tOpd 1)) := by
+    relHolds inv [] lay env (.defined q (tOpd 0) (tOpd 1)) := by
   unfold EvalInt at ha hb
   unfold TypeIs at hta htb
   have e1 := evalVals_two ha hb
   have e2 := typesOf_two hta htb
-  have e4 : (factSetting inv [] n lay).rowValue q [t.ty] [t.ty, t.ty] [.int x, .int y] =
+  have e4 : (factSetting inv [] lay).rowValue q [t.ty] [t.ty, t.ty] [.int x, .int y] =
       some (.other (Owned.bool true)) :=
     (rowValue2 (targs := [t.ty]) hq).trans
-      ((congrArg (Option.map Val.ofOwned) (apply_defined2 hrows n [t.ty] hx hy)).trans
+      ((congrArg (Option.map Val.ofOwned) (apply_defined2 hrows [t.ty] hx hy)).trans
         (by rw [hdom]; all_goals rfl))
   unfold relHolds
   exact (evalRel_defined hta).trans (evalQuery_true e2 e1 e4)
@@ -1380,19 +1064,19 @@ theorem holds_defined {env : FactEnv} {q : String} {o : Op} {t : IntTy} {x y : I
 row it names holds there. -/
 theorem holds_bare1 {env : FactEnv} {q : String} {o : Op} {t : IntTy} {x : Int}
     (hq : OpFamily.ofSpelling? q = some (.op o)) (hquery : o.isQuery = true) (hrows : o.rows = [rowDefined1])
-    (ha : EvalInt inv n lay env (tOpd 0) x) (hta : TypeIs inv n lay env (tOpd 0) t.ty)
+    (ha : EvalInt inv lay env (tOpd 0) x) (hta : TypeIs inv lay env (tOpd 0) t.ty)
     (hs : t.signed = true) (hx : t.mem x = true) (hdom : unaryDomain t x = true) :
-    relHolds inv [] n lay env (.bare (.row q [] (.cons (tOpd 0) .nil))) := by
+    relHolds inv [] lay env (.bare (.row q [] (.cons (tOpd 0) .nil))) := by
   unfold EvalInt at ha
   unfold TypeIs at hta
   have e1 := evalVals_one ha
   have e2 := typesOf_one hta
-  have hrq : (factSetting inv [] n lay).rowQuery q = true := by
+  have hrq : (factSetting inv [] lay).rowQuery q = true := by
     show opRowQuery q = true
     simp [opRowQuery, hq, hquery]
-  have e4 : (factSetting inv [] n lay).rowValue q [] [t.ty] [.int x] = some (.other (Owned.bool true)) :=
+  have e4 : (factSetting inv [] lay).rowValue q [] [t.ty] [.int x] = some (.other (Owned.bool true)) :=
     (rowValue1 (targs := []) hq).trans
-      ((congrArg (Option.map Val.ofOwned) (apply_defined1 hrows n [] hs hx)).trans
+      ((congrArg (Option.map Val.ofOwned) (apply_defined1 hrows [] hs hx)).trans
         (by rw [hdom]; all_goals rfl))
   unfold relHolds
   exact (evalRel_bare_row_nil hrq).trans (evalQuery_true e2 e1 e4)
@@ -1400,9 +1084,9 @@ theorem holds_bare1 {env : FactEnv} {q : String} {o : Op} {t : IntTy} {x : Int}
 /-! ### The facts of a hull, under a substitution -/
 
 theorem hullFacts_subst_holds {env : FactEnv} {m : List (String × Term)} {t : IntTy} {H : Option Itv}
-    {z : Int} (hR : EvalInt inv n lay env (Term.substMany m tR) z) (hz : t.mem z = true)
+    {z : Int} (hR : EvalInt inv lay env (Term.substMany m tR) z) (hz : t.mem z = true)
     (hin : ∀ i, H = some i → i.mem z = true) :
-    ∀ g ∈ hullFacts t H, (g.substMany m).Holds inv [] n lay env := by
+    ∀ g ∈ hullFacts t H, (g.substMany m).Holds inv [] lay env := by
   intro g hg
   cases H with
   | none => simp [hullFacts] at hg
@@ -1420,9 +1104,9 @@ theorem hullFacts_subst_holds {env : FactEnv} {m : List (String × Term)} {t : I
     · simp at hg
 
 theorem hullWhen_subst_holds {env : FactEnv} {m : List (String × Term)} {t : IntTy} {cnd : Bool}
-    {H : Option Itv} {z : Int} (hR : EvalInt inv n lay env (Term.substMany m tR) z)
+    {H : Option Itv} {z : Int} (hR : EvalInt inv lay env (Term.substMany m tR) z)
     (hz : t.mem z = true) (hin : cnd = true → ∀ i, H = some i → i.mem z = true) :
-    ∀ g ∈ hullWhen t cnd H, (g.substMany m).Holds inv [] n lay env := by
+    ∀ g ∈ hullWhen t cnd H, (g.substMany m).Holds inv [] lay env := by
   intro g hg
   unfold hullWhen at hg
   obtain ⟨g', hg', rfl⟩ := List.mem_map.mp hg
@@ -1437,14 +1121,14 @@ own facts are the instance of no substitution, `%`'s and `ishr`'s the
 instances that replace r by a row term for q, and for `ishr` b by one for p. -/
 theorem divFacts_subst_holds (hc : CornerHullExact) {env : FactEnv} {m : List (String × Term)}
     {c' : FactCtx} {t : IntTy} {x p : Int} (hti : c'.intTy? = some t)
-    (hR : EvalInt inv n lay env (Term.substMany m tR) (tquot x p))
-    (hRt : TypeIs inv n lay env (Term.substMany m tR) t.ty)
-    (hA : EvalInt inv n lay env (Term.substMany m (tOpd 0)) x)
-    (hB : EvalInt inv n lay env (Term.substMany m (tOpd 1)) p)
-    (hBt : TypeIs inv n lay env (Term.substMany m (tOpd 1)) t.ty)
+    (hR : EvalInt inv lay env (Term.substMany m tR) (tquot x p))
+    (hRt : TypeIs inv lay env (Term.substMany m tR) t.ty)
+    (hA : EvalInt inv lay env (Term.substMany m (tOpd 0)) x)
+    (hB : EvalInt inv lay env (Term.substMany m (tOpd 1)) p)
+    (hBt : TypeIs inv lay env (Term.substMany m (tOpd 1)) t.ty)
     (hx : t.mem x = true) (hp : t.mem p = true) (hd : divDomain t x p = true)
     (hx0 : (iv c' 0).mem x = true) (hp1 : (iv c' 1).mem p = true) :
-    ∀ g ∈ divFacts c', (g.substMany m).Holds inv [] n lay env := by
+    ∀ g ∈ divFacts c', (g.substMany m).Holds inv [] lay env := by
   have hp0 : p ≠ 0 := divDomain_ne hd
   have hq := tquot_mem hx hp hd
   intro g hg
@@ -1461,25 +1145,24 @@ theorem divFacts_subst_holds (hc : CornerHullExact) {env : FactEnv} {m : List (S
     exact ResultFact.holds_plain.mpr (holds_le hR hA (div_spec_pos ha0 (by omega)).2.1)
   rcases List.mem_append.mp hg with hg | hg
   · -- the hull, the divisor split at zero
-    obtain ⟨Q, hQ, hpQ⟩ := mem_splitDivisor hp1 hp0
-    exact hullFacts_subst_holds hR hq (fun i hi => hull_mem2 hc (g := divValue) (mono_div _ _)
-      (singleton_nonempty (Itv.lo_le_hi hx0)) (splitDivisor_nonempty (Itv.lo_le_hi hp1)) hi
-      (List.mem_singleton_self _) hQ hx0 hpQ) g hg
+    exact hullFacts_subst_holds hR hq (fun i hi => hull2_mem hc (g := divValue) (mono_div _ _)
+      (parts_two_nonempty (singleton_nonempty hx0) (splitDivisor_nonempty (Itv.lo_le_hi hp1)))
+      ⟨_, List.mem_singleton_self _, hx0⟩ (mem_splitDivisor hp1 hp0) hi) g hg
   cases hs : t.signed
   · simp only [hs, Bool.false_eq_true, ↓reduceIte] at hg
     have hx0' : 0 ≤ x := by
       have h := (IntTy.mem_iff.mp hx).1
-      rw [lo_of_unsigned hs] at h
+      rw [IntTy.lo_of_unsigned hs] at h
       exact h
     have hpp : 0 < p := by
       have h := (IntTy.mem_iff.mp hp).1
-      rw [lo_of_unsigned hs] at h
+      rw [IntTy.lo_of_unsigned hs] at h
       omega
     obtain ⟨hq0, _, hpq, hxlt⟩ := div_spec_pos hx0' hpp
     have hxh := (IntTy.mem_iff.mp hx).2
     have hmul0 : 0 ≤ p * tquot x p := Int.mul_nonneg (by omega) hq0
     have hpq' : t.mem (p * tquot x p) = true :=
-      IntTy.mem_iff.mpr ⟨by rw [lo_of_unsigned hs]; exact hmul0, by omega⟩
+      IntTy.mem_iff.mpr ⟨by rw [IntTy.lo_of_unsigned hs]; exact hmul0, by omega⟩
     have hqp : t.mem (tquot x p * p) = true := by
       rw [Int.mul_comm]
       exact hpq'
@@ -1489,11 +1172,11 @@ theorem divFacts_subst_holds (hc : CornerHullExact) {env : FactEnv} {m : List (S
       · -- r * b <= a
         simp only [ResultFact.substMany, subst_rLe, subst_row2]
         exact ResultFact.holds_plain.mpr (holds_le (evalInt_row2 (s1 := t) (s2 := t) spell_mul hR hB hRt hBt
-          (apply_mul n [] hq hp hqp) rfl) hA (by rw [Int.mul_comm]; exact hpq))
+          (apply_mul [] hq hp hqp) rfl) hA (by rw [Int.mul_comm]; exact hpq))
       · -- b * r <= a
         simp only [ResultFact.substMany, subst_rLe, subst_row2]
         exact ResultFact.holds_plain.mpr (holds_le (evalInt_row2 (s1 := t) (s2 := t) spell_mul hB hR hBt hRt
-          (apply_mul n [] hp hq hpq') rfl) hA hpq)
+          (apply_mul [] hp hq hpq') rfl) hA hpq)
       · -- r <= j where a - (j + 1) * b <= -1
         simp only [ResultFact.substMany]
         intro j
@@ -1534,7 +1217,7 @@ theorem divFacts_subst_holds (hc : CornerHullExact) {env : FactEnv} {m : List (S
 
 theorem add_facts (c : FactCtx) (t : IntTy) (x y : Int) :
     ∀ f ∈ rowAdd.facts .add c,
-      f.Holds inv [] n lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (x + y))) := by
+      f.Holds inv [] lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (x + y))) := by
   intro f hf
   have hf' : f = .plain (rEq tR (.add (tOpd 0) (tOpd 1))) := by simpa [rowAdd] using hf
   subst hf'
@@ -1542,14 +1225,14 @@ theorem add_facts (c : FactCtx) (t : IntTy) (x y : Int) :
 
 theorem sub_facts (c : FactCtx) (t : IntTy) (x y : Int) :
     ∀ f ∈ rowSub.facts .sub c,
-      f.Holds inv [] n lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (x - y))) := by
+      f.Holds inv [] lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (x - y))) := by
   intro f hf
   have hf' : f = .plain (rEq tR (.sub (tOpd 0) (tOpd 1))) := by simpa [rowSub] using hf
   subst hf'
   exact ResultFact.holds_plain.mpr (holds_eq ev_r (evalInt_sub ev_a2 ev_b2) rfl)
 
 theorem ineg_facts (c : FactCtx) (t : IntTy) (x : Int) :
-    ∀ f ∈ rowIneg.facts .ineg c, f.Holds inv [] n lay (appEnv [t.ty] [t.val x] t.ty (t.val (-x))) := by
+    ∀ f ∈ rowIneg.facts .ineg c, f.Holds inv [] lay (appEnv [t.ty] [t.val x] t.ty (t.val (-x))) := by
   intro f hf
   have hf' : f = .plain (rEq tR (.sub (tK 0) (tOpd 0))) := by simpa [rowIneg] using hf
   subst hf'
@@ -1558,15 +1241,15 @@ theorem ineg_facts (c : FactCtx) (t : IntTy) (x : Int) :
 theorem mul_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x y : Int} (hti : c.intTy? = some t)
     (hx0 : (iv c 0).mem x = true) (hy1 : (iv c 1).mem y = true) (hxy : t.mem (x * y) = true) :
     ∀ f ∈ rowMul.facts .mul c,
-      f.Holds inv [] n lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (x * y))) := by
+      f.Holds inv [] lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (x * y))) := by
   intro f hf
   have e : rowMul.facts .mul c = mulFacts c := rfl
   rw [e, mulFacts, atIntTy_of hti] at hf
   rcases List.mem_append.mp hf with hf | hf
   · exact hullFacts_holds (envInt_appEnv_r _ _ _ t (x * y)) hxy
-      (fun i hi => hull_mem2 hc (g := fun a b => a * b) (mono_mul _ _)
-        (singleton_nonempty (Itv.lo_le_hi hx0)) (singleton_nonempty (Itv.lo_le_hi hy1)) hi
-        (List.mem_singleton_self _) (List.mem_singleton_self _) hx0 hy1) f hf
+      (fun i hi => hull2_mem hc (g := fun a b => a * b) (mono_mul _ _)
+        (parts2_nonempty hx0 hy1) ⟨_, List.mem_singleton_self _, hx0⟩
+        ⟨_, List.mem_singleton_self _, hy1⟩ hi) f hf
   · cases h0 : c.constInt? 0 with
     | some k =>
       simp only [h0, List.mem_singleton] at hf
@@ -1591,7 +1274,7 @@ theorem div_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x y : Int} (
     (hx : t.mem x = true) (hy : t.mem y = true) (hd : divDomain t x y = true)
     (hx0 : (iv c 0).mem x = true) (hy1 : (iv c 1).mem y = true) :
     ∀ f ∈ rowDiv.facts .div c,
-      f.Holds inv [] n lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (tquot x y))) := by
+      f.Holds inv [] lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (tquot x y))) := by
   intro f hf
   rw [← fact_subst_nil f]
   exact divFacts_subst_holds hc hti (by rw [term_subst_nil]; exact ev_r) (by rw [term_subst_nil]; exact ty_r)
@@ -1602,7 +1285,7 @@ theorem rem_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x y : Int} (
     (hx : t.mem x = true) (hy : t.mem y = true) (hd : divDomain t x y = true)
     (hx0 : (iv c 0).mem x = true) (hy1 : (iv c 1).mem y = true) :
     ∀ f ∈ rowRem.facts .rem c,
-      f.Holds inv [] n lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (remValue x y))) := by
+      f.Holds inv [] lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (remValue x y))) := by
   have hy0 : y ≠ 0 := divDomain_ne hd
   obtain ⟨rs1, rs2⟩ := rem_spec (a := x) hy0
   have hD := natAbs_le_remD hy1
@@ -1658,10 +1341,10 @@ theorem rem_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x y : Int} (
       · simp only [hs, hk, List.not_mem_nil] at hf
       · simp only [hs, hk] at hf
         have hyk : y = k := const_eq hk hy1
-        have hQ : EvalInt inv n lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (remValue x y)))
+        have hQ : EvalInt inv lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (remValue x y)))
             divTerm (tquot x y) :=
-          evalInt_row2 (s1 := t) (s2 := t) spell_div ev_a2 ev_b2 ty_a2 ty_b2 (apply_div n [] hx hy hd) rfl
-        have hQt : TypeIs inv n lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (remValue x y)))
+          evalInt_row2 (s1 := t) (s2 := t) spell_div ev_a2 ev_b2 ty_a2 ty_b2 (apply_div [] hx hy hd) rfl
+        have hQt : TypeIs inv lay (appEnv [t.ty, t.ty] [t.val x, t.val y] t.ty (t.val (remValue x y)))
             divTerm t.ty :=
           typeIs_row2 (s1 := t) (s2 := t) spell_div ty_a2 ty_b2 (select_div inv t)
         rcases List.mem_cons.mp hf with rfl | hf
@@ -1678,16 +1361,15 @@ theorem rem_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x y : Int} (
 theorem iabs_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} (hti : c.intTy? = some t)
     (hs : t.signed = true) (hx : t.mem x = true) (hne : x ≠ t.lo) (hx0 : (iv c 0).mem x = true) :
     ∀ f ∈ rowIabs.facts .iabs c,
-      f.Holds inv [] n lay (appEnv [t.ty] [t.val x] t.ty (t.val ((x.natAbs : Nat) : Int))) := by
+      f.Holds inv [] lay (appEnv [t.ty] [t.val x] t.ty (t.val ((x.natAbs : Nat) : Int))) := by
   intro f hf
   have e : rowIabs.facts .iabs c =
       atIntTy c (fun t' => hullFacts t' (absHull c)) ++ [.plain (rLe (tOpd 0) tR)] := rfl
   rw [e, atIntTy_of hti] at hf
   rcases List.mem_append.mp hf with hf | hf
-  · obtain ⟨P, hP, hxP⟩ := mem_splitSigned hx0
-    exact hullFacts_holds (envInt_appEnv_r _ _ _ t _) (natAbs_mem hs hx hne)
-      (fun i hi => hull_mem1 hc (g := fun z => ((z.natAbs : Nat) : Int)) (mono_abs _)
-        (splitSigned_nonempty (Itv.lo_le_hi hx0)) hi hP hxP) f hf
+  · exact hullFacts_holds (envInt_appEnv_r _ _ _ t _) (natAbs_mem hs hx hne)
+      (fun i hi => hull1_mem hc (g := fun z => ((z.natAbs : Nat) : Int)) (mono_abs _)
+        (parts_one_nonempty (splitSigned_nonempty (Itv.lo_le_hi hx0))) (splitSigned_mem hx0) hi) f hf
   · have hf' : f = .plain (rLe (tOpd 0) tR) := by simpa using hf
     subst hf'
     exact ResultFact.holds_plain.mpr (holds_le ev_a1 ev_r (le_natAbs' x))
@@ -1695,7 +1377,7 @@ theorem iabs_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} (h
 theorem ishl_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} {k : Nat}
     (hti : c.intTy? = some t) (hkb : k + 1 ≤ t.bits) (hx0 : (iv c 0).mem x = true)
     (hk1 : (iv c 1).mem (k : Int) = true) :
-    ∀ f ∈ rowIshl.facts .ishl c, f.Holds inv [] n lay (shiftEnv t x k (ishlValue t x k)) := by
+    ∀ f ∈ rowIshl.facts .ishl c, f.Holds inv [] lay (shiftEnv t x k (ishlValue t x k)) := by
   intro f hf
   have e : rowIshl.facts .ishl c = shlFacts c := rfl
   rw [e, shlFacts, atIntTy_of hti] at hf
@@ -1704,9 +1386,9 @@ theorem ishl_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} {k
     simp only [Bool.and_eq_true] at hcnd
     exact hcnd.2
   have hm : i.mem (x * 2 ^ ((k : Int).toNat)) = true :=
-    hull_mem2 hc (g := fun a s => a * 2 ^ s.toNat) (mono_shl _ _) (singleton_nonempty (Itv.lo_le_hi hx0))
-      (shiftItv_nonempty (Itv.lo_le_hi hk1)) hi (List.mem_singleton_self _) (List.mem_singleton_self _)
-      hx0 (mem_shiftItv hk1 hkb)
+    hull2_mem hc (g := fun a s => a * 2 ^ s.toNat) (mono_shl _ _)
+      (parts_two_nonempty (singleton_nonempty hx0) (shiftItv_nonempty t hk1))
+      ⟨_, List.mem_singleton_self _, hx0⟩ ⟨_, List.mem_singleton_self _, mem_shiftItv hk1 hkb⟩ hi
   rw [intPow_toNat] at hm
   rw [hi] at hw
   obtain ⟨hw1, hw2⟩ := Itv.within_iff.mp (show i.within t.lo t.hi = true from hw)
@@ -1730,24 +1412,24 @@ theorem ishr_unsigned (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int}
             (·.substMany [("r", shrQ t), ("b", shrP t)]) ++
           (shlFacts { c with itvs := [some ⟨1, 1⟩, some (iv c 1)] }).map
             (·.substMany [("r", shrP t), ("a", tOne t)])),
-      f.Holds inv [] n lay (shiftEnv t x k (fdivNat x (2 ^ k))) := by
+      f.Holds inv [] lay (shiftEnv t x k (fdivNat x (2 ^ k))) := by
   have hx0' : 0 ≤ x := by
     have h := (IntTy.mem_iff.mp hx).1
-    rw [lo_of_unsigned hs] at h
+    rw [IntTy.lo_of_unsigned hs] at h
     exact h
   have hp0 : ((2 ^ k : Nat) : Int) ≠ 0 := by
-    have := one_le_two_pow k
+    have := Nat.two_pow_pos k
     omega
   have hp : t.mem ((2 ^ k : Nat) : Int) = true := pow_mem_unsigned hs hkb
   have hdp : divDomain t x ((2 ^ k : Nat) : Int) = true := divDomain_unsigned hs hp0
-  have hP : EvalInt inv n lay (shiftEnv t x k (fdivNat x (2 ^ k))) (shrP t) ((2 ^ k : Nat) : Int) :=
+  have hP : EvalInt inv lay (shiftEnv t x k (fdivNat x (2 ^ k))) (shrP t) ((2 ^ k : Nat) : Int) :=
     evalInt_row2 (s1 := t) (s2 := IntTy.u32) spell_ishl (evalInt_lit _ _ _ 1) ev_b2 (typeIs_lit _ _ _ 1)
-      ty_b2 (apply_ishl n [] (one_mem t) hk hkb) (by rw [ishlValue_one hs hkb]; try rfl)
-  have hPt : TypeIs inv n lay (shiftEnv t x k (fdivNat x (2 ^ k))) (shrP t) t.ty :=
+      ty_b2 (apply_ishl [] (IntTy.mem_one t) hk hkb) (by rw [ishlValue_one hs hkb]; try rfl)
+  have hPt : TypeIs inv lay (shiftEnv t x k (fdivNat x (2 ^ k))) (shrP t) t.ty :=
     typeIs_row2 (s1 := t) (s2 := IntTy.u32) spell_ishl (typeIs_lit _ _ _ 1) ty_b2 (select_ishl inv t)
-  have hQ : EvalInt inv n lay (shiftEnv t x k (fdivNat x (2 ^ k))) (shrQ t) (tquot x ((2 ^ k : Nat) : Int)) :=
-    evalInt_row2 (s1 := t) (s2 := t) spell_div ev_a2 hP ty_a2 hPt (apply_div n [] hx hp hdp) rfl
-  have hQt : TypeIs inv n lay (shiftEnv t x k (fdivNat x (2 ^ k))) (shrQ t) t.ty :=
+  have hQ : EvalInt inv lay (shiftEnv t x k (fdivNat x (2 ^ k))) (shrQ t) (tquot x ((2 ^ k : Nat) : Int)) :=
+    evalInt_row2 (s1 := t) (s2 := t) spell_div ev_a2 hP ty_a2 hPt (apply_div [] hx hp hdp) rfl
+  have hQt : TypeIs inv lay (shiftEnv t x k (fdivNat x (2 ^ k))) (shrQ t) t.ty :=
     typeIs_row2 (s1 := t) (s2 := t) spell_div ty_a2 hPt (select_div inv t)
   intro f hf
   rcases List.mem_cons.mp hf with rfl | hf
@@ -1770,10 +1452,9 @@ theorem ishr_unsigned (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int}
 theorem ishr_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} {k : Nat}
     (hti : c.intTy? = some t) (hx : t.mem x = true) (hk : IntTy.u32.mem (k : Int) = true)
     (hkb : k + 1 ≤ t.bits) (hx0 : (iv c 0).mem x = true) (hk1 : (iv c 1).mem (k : Int) = true) :
-    ∀ f ∈ rowIshr.facts .ishr c, f.Holds inv [] n lay (shiftEnv t x k (fdivNat x (2 ^ k))) := by
-  have hd0 : 0 < 2 ^ k := one_le_two_pow k
-  have hbtw := fdivNat_between x hd0
-  have hmem : t.mem (fdivNat x (2 ^ k)) = true := mem_between hx hbtw
+    ∀ f ∈ rowIshr.facts .ishr c, f.Holds inv [] lay (shiftEnv t x k (fdivNat x (2 ^ k))) := by
+  have hd0 : 0 < 2 ^ k := Nat.two_pow_pos k
+  have hmem : t.mem (fdivNat x (2 ^ k)) = true := fdivNat_mem hx hd0
   intro f hf
   have e : rowIshr.facts .ishr c = shrFacts c := rfl
   rw [e, shrFacts, atIntTy_of hti] at hf
@@ -1784,14 +1465,15 @@ theorem ishr_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} {k
     have ha0 := nonneg_of_holds ev_a2 hG
     apply ResultFact.holds_plain.mpr
     refine holds_le ev_r ev_a2 ?_
-    rcases hbtw with h | h <;> omega
+    rw [fdivNat_eq x hd0]
+    exact Int.ediv_le_self _ ha0
   rcases List.mem_append.mp hf with hf | hf
   · -- the hull of floor(a / 2^s)
     refine hullFacts_holds (envInt_appEnv_r _ _ _ t _) hmem (fun i hi => ?_) f hf
     have hm : i.mem (fdivNat x (2 ^ ((k : Int).toNat))) = true :=
-      hull_mem2 hc (g := fun a s => fdivNat a (2 ^ s.toNat)) (mono_shr _ _)
-        (singleton_nonempty (Itv.lo_le_hi hx0)) (shiftItv_nonempty (Itv.lo_le_hi hk1)) hi
-        (List.mem_singleton_self _) (List.mem_singleton_self _) hx0 (mem_shiftItv hk1 hkb)
+      hull2_mem hc (g := fun a s => fdivNat a (2 ^ s.toNat)) (mono_shr _ _)
+        (parts_two_nonempty (singleton_nonempty hx0) (shiftItv_nonempty t hk1))
+        ⟨_, List.mem_singleton_self _, hx0⟩ ⟨_, List.mem_singleton_self _, mem_shiftItv hk1 hkb⟩ hi
     rw [toNat_cast] at hm
     exact hm
   cases hs : t.signed
@@ -1808,8 +1490,8 @@ theorem ishr_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x : Int} {k
 payload the result can hold. -/
 theorem onOk_holds {env : FactEnv} {g : ResultFact} {w : Owned} {rt : Ty}
     (hr : List.lookup "r" env = some (w, rt))
-    (h : ∀ z, w = okValue z → g.Holds inv [] n lay (okEnv env z)) :
-    (ResultFact.onOk g).Holds inv [] n lay env := by
+    (h : ∀ z, w = okValue z → g.Holds inv [] lay (okEnv env z)) :
+    (ResultFact.onOk g).Holds inv [] lay env := by
   intro z hz
   rw [hr] at hz
   first
@@ -1824,9 +1506,9 @@ theorem checked_facts {c : FactCtx} {o : Op} {tys : List Ty} {vs : List Owned} {
     {cond : Bool} {e : Owned}
     (hok : ∀ z, okEnv (appEnv tys vs (Ty.result T E) W) z = appEnv tys vs T z)
     (hW : ∀ z, W = okValue z → cond = true ∧ z = e)
-    (hatom : cond = true → relHolds inv [] n lay (appEnv tys vs T e) (exactAtom o.exactOf))
-    (hex : cond = true → ∀ g ∈ exactFacts c o.exactOf, g.Holds inv [] n lay (appEnv tys vs T e)) :
-    ∀ f ∈ checkedFacts o c, f.Holds inv [] n lay (appEnv tys vs (Ty.result T E) W) := by
+    (hatom : cond = true → relHolds inv [] lay (appEnv tys vs T e) (exactAtom o.exactOf))
+    (hex : cond = true → ∀ g ∈ exactFacts c o.exactOf, g.Holds inv [] lay (appEnv tys vs T e)) :
+    ∀ f ∈ checkedFacts o c, f.Holds inv [] lay (appEnv tys vs (Ty.result T E) W) := by
   intro f hf
   unfold checkedFacts at hf
   rcases List.mem_cons.mp hf with rfl | hf
@@ -1847,7 +1529,7 @@ end Eval
 /-! ## Each row of the group -/
 
 theorem rowSub_sound : RowFactsSound rowSub := by
-  intro inv o targs tys rt n lay c vs v hs _ _ _ hty hev f hf
+  intro inv o targs tys rt lay c vs v hs _ _ _ hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .sub := by simpa [rowSub] using hops
   subst ho
@@ -1861,7 +1543,7 @@ theorem rowSub_sound : RowFactsSound rowSub := by
   exact sub_facts c t x y f hf
 
 theorem rowMul_sound (hc : CornerHullExact) : RowFactsSound rowMul := by
-  intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v hs hct _ hadm hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .mul := by simpa [rowMul] using hops
   subst ho
@@ -1876,7 +1558,7 @@ theorem rowMul_sound (hc : CornerHullExact) : RowFactsSound rowMul := by
     (hadm 1 t.bits t.signed y rfl) hdom f hf
 
 theorem rowDiv_sound (hc : CornerHullExact) : RowFactsSound rowDiv := by
-  intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v hs hct _ hadm hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .div := by simpa [rowDiv] using hops
   subst ho
@@ -1891,7 +1573,7 @@ theorem rowDiv_sound (hc : CornerHullExact) : RowFactsSound rowDiv := by
     (hadm 1 t.bits t.signed y rfl) f hf
 
 theorem rowRem_sound (hc : CornerHullExact) : RowFactsSound rowRem := by
-  intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v hs hct _ hadm hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .rem := by simpa [rowRem] using hops
   subst ho
@@ -1906,7 +1588,7 @@ theorem rowRem_sound (hc : CornerHullExact) : RowFactsSound rowRem := by
     (hadm 1 t.bits t.signed y rfl) f hf
 
 theorem rowIneg_sound : RowFactsSound rowIneg := by
-  intro inv o targs tys rt n lay c vs v hs _ _ _ hty hev f hf
+  intro inv o targs tys rt lay c vs v hs _ _ _ hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .ineg := by simpa [rowIneg] using hops
   subst ho
@@ -1920,7 +1602,7 @@ theorem rowIneg_sound : RowFactsSound rowIneg := by
   exact ineg_facts c t x f hf
 
 theorem rowIabs_sound (hc : CornerHullExact) : RowFactsSound rowIabs := by
-  intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v hs hct _ hadm hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .iabs := by simpa [rowIabs] using hops
   subst ho
@@ -1936,7 +1618,7 @@ theorem rowIabs_sound (hc : CornerHullExact) : RowFactsSound rowIabs := by
   exact iabs_facts hc (FactCtx.intTy?_of_tys hct) hsg hx hne (hadm 0 t.bits t.signed x rfl) f hf
 
 theorem rowIshl_sound (hc : CornerHullExact) : RowFactsSound rowIshl := by
-  intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v hs hct _ hadm hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .ishl := by simpa [rowIshl] using hops
   subst ho
@@ -1952,7 +1634,7 @@ theorem rowIshl_sound (hc : CornerHullExact) : RowFactsSound rowIshl := by
     (hadm 1 IntTy.u32.bits IntTy.u32.signed (k : Int) rfl) f hf
 
 theorem rowIshr_sound (hc : CornerHullExact) : RowFactsSound rowIshr := by
-  intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v hs hct _ hadm hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .ishr := by simpa [rowIshr] using hops
   subst ho
@@ -1969,25 +1651,25 @@ theorem rowIshr_sound (hc : CornerHullExact) : RowFactsSound rowIshr := by
 
 /-- The domain queries publish no fact. -/
 theorem rowDefined2_sound : RowFactsSound rowDefined2 := by
-  intro _ o _ _ _ _ _ c _ _ _ _ _ _ _ _ f hf
+  intro _ o _ _ _ _ c _ _ _ _ _ _ _ _ f hf
   have h : rowDefined2.facts o c = [] := rfl
   rw [h] at hf
   simp at hf
 
 theorem rowDefined1_sound : RowFactsSound rowDefined1 := by
-  intro _ o _ _ _ _ _ c _ _ _ _ _ _ _ _ f hf
+  intro _ o _ _ _ _ c _ _ _ _ _ _ _ _ f hf
   have h : rowDefined1.facts o c = [] := rfl
   rw [h] at hf
   simp at hf
 
 theorem rowDefinedShift_sound : RowFactsSound rowDefinedShift := by
-  intro _ o _ _ _ _ _ c _ _ _ _ _ _ _ _ f hf
+  intro _ o _ _ _ _ c _ _ _ _ _ _ _ _ f hf
   have h : rowDefinedShift.facts o c = [] := rfl
   rw [h] at hf
   simp at hf
 
 theorem rowChecked3_sound (hc : CornerHullExact) : RowFactsSound rowChecked3 := by
-  intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v hs hct _ hadm hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .addChecked ∨ o = .subChecked ∨ o = .mulChecked := by simpa [rowChecked3] using hops
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
@@ -2016,7 +1698,7 @@ theorem rowChecked3_sound (hc : CornerHullExact) : RowFactsSound rowChecked3 := 
     · exact mul_facts hc hti hx0 hy1 hdom
 
 theorem rowCheckedDiv_sound (hc : CornerHullExact) : RowFactsSound rowCheckedDiv := by
-  intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v hs hct _ hadm hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .divChecked ∨ o = .remChecked := by simpa [rowCheckedDiv] using hops
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
@@ -2044,7 +1726,7 @@ theorem rowCheckedDiv_sound (hc : CornerHullExact) : RowFactsSound rowCheckedDiv
     · exact rem_facts hc hti hx hy hdom hx0 hy1
 
 theorem rowChecked1_sound (hc : CornerHullExact) : RowFactsSound rowChecked1 := by
-  intro inv o targs tys rt n lay c vs v hs hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v hs hct _ hadm hty hev f hf
   obtain ⟨_, hops, hrt⟩ := Op.select?_some hs
   have ho : o = .inegChecked ∨ o = .iabsChecked := by simpa [rowChecked1] using hops
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev

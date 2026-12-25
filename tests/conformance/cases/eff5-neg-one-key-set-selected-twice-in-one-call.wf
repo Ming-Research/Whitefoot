@@ -1,0 +1,21 @@
+fn both(one: &Entries<u8>, i: u64, other: &Entries<u8>, j: u64) -> result: unit reads(one.len), reads(other.len), writes(one[i]), writes(other[j]) {
+  if i < one^.len {
+    set one^[i] = None<u8>();
+  }
+  if j < other^.len {
+    set other^[j] = Some<u8>(value: 1_u8);
+  }
+  return unit;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet, i: u64, j: u64) -> result: unit reads(keys), writes(m) {
+  if i == j {
+    return unit;
+  }
+  both(one: &m^[keys^], i: i, other: &m^[keys^], j: j);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

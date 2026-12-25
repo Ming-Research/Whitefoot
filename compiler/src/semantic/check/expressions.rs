@@ -9,6 +9,7 @@ use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
@@ -22,7 +23,7 @@ use super::super::model::{
     CheckedProjectedDrop, CheckedSetTarget, CheckedType, CheckedValue, CheckedWritablePlace,
     FloatType, IntegerType,
 };
-use super::super::places::ResolvedPlace;
+use super::super::places::{PlaceRoot, PlaceSets, Places, ResolvedPlace};
 use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
@@ -71,24 +72,24 @@ fn declaration_class_phrase(class: DeclarationClass) -> &'static str {
 
 /// One exact-target identity and every storage path a place may name.
 ///
-/// A reference with one resolved member uses that member as `identity`, so
+/// A reference that names one place uses that place as `identity`, so
 /// distinct holders known to name the same place satisfy exact same-target
 /// judgments. A true join carries one selected address at run time but no
 /// statically selected member, so its identity remains rooted at the holder.
-/// Structural judgments always range over `members`: effects, readonly
+/// Structural judgments always range over all of `members`: effects, readonly
 /// provenance, reference invalidation and overlap may not select one incoming
 /// path or replace several roots by a common prefix [REF-1].
 #[derive(Clone)]
 pub(in crate::semantic::check) struct ResolvedPlaceSet {
     pub(in crate::semantic::check) identity: ResolvedPlace,
-    pub(in crate::semantic::check) members: Vec<ResolvedPlace>,
+    pub(in crate::semantic::check) members: Places,
 }
 
 impl ResolvedPlaceSet {
-    pub(in crate::semantic::check) fn one(place: ResolvedPlace) -> Self {
+    pub(in crate::semantic::check) fn one(sets: &Arc<PlaceSets>, place: ResolvedPlace) -> Self {
         Self {
-            identity: place.clone(),
-            members: vec![place],
+            members: sets.one(&place),
+            identity: place,
         }
     }
 
@@ -97,16 +98,17 @@ impl ResolvedPlaceSet {
         step: super::super::places::PlaceStep,
     ) {
         self.identity.path.push(step);
-        for member in &mut self.members {
-            member.path.push(step);
-        }
+        self.members = self.members.below([step]);
     }
 
     pub(in crate::semantic::check) fn extend_fields(&mut self, fields: &[u32]) {
         self.identity.extend_fields(fields);
-        for member in &mut self.members {
-            member.extend_fields(fields);
-        }
+        self.members = self.members.below(
+            fields
+                .iter()
+                .copied()
+                .map(super::super::places::PlaceStep::Field),
+        );
     }
 }
 
@@ -123,12 +125,12 @@ pub(in crate::semantic::check) struct MutationTarget {
     /// binding for a `^` target, whose [REF-2] validity is rechecked at
     /// the commit.
     pub(in crate::semantic::check) declaration: DeclarationId,
-    /// The exact-target identity and complete resolved path set this target writes
+    /// The exact-target identity and complete set of places this target writes
     /// [REF-1, OWN-7].
     pub(in crate::semantic::check) place: ResolvedPlaceSet,
-    /// The writability judgment's admission of each member of `place`, which
+    /// The writability judgment's admission of the places of `place`, which
     /// the commit asks for.
-    pub(in crate::semantic::check) admissions: Vec<WriteAdmission>,
+    pub(in crate::semantic::check) admission: WriteAdmission,
     /// The reference binding the target is reached through, when it is
     /// `p^` or a path below one [SET-1]. Its [REF-2] validity is judged
     /// at target evaluation, after the right-hand side.
@@ -368,11 +370,8 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             );
         }
-        let resolved = ResolvedPlace::spelled(
-            crate::semantic::places::PlaceRoot::Binding(local.binding),
-            false,
-            fields.clone(),
-        );
+        let resolved =
+            ResolvedPlace::spelled(PlaceRoot::Binding(local.binding), false, fields.clone());
         // A dead root reached here has no suffixes and no old value to
         // release [SET-1]. Leave its reinitialization to the commit's
         // liveness judgment; a live target still owes [WIN-3] at entry.
@@ -380,18 +379,19 @@ impl<'unit> Checker<'_, 'unit> {
             self.types
                 .check_mutation_target_class(check_context, node, ty)?;
         }
+        let place = ResolvedPlaceSet::one(&self.types.places, resolved);
         let admission = self
             .types
-            .admit_write(check_context, node, &resolved, bindings)?;
+            .admit_write(check_context, node, &place.members, bindings)?;
         let mut effects = EffectSet::NONE;
-        for path in self.effect_paths_for_place(node, &resolved, bindings)? {
+        for path in self.effect_paths_for_place(&place.members, bindings) {
             effects.add_write(path, &admission);
         }
 
         Ok(MutationTarget {
             declaration,
-            place: ResolvedPlaceSet::one(resolved),
-            admissions: vec![admission],
+            place,
+            admission,
             through_reference: None,
             element: false,
             target: CheckedSetTarget::Place(CheckedWritablePlace {
@@ -1060,10 +1060,12 @@ impl<'unit> Checker<'_, 'unit> {
                 // and the same statement reinitializes the target. It is not
                 // [OWN-1]'s root-killing consume and derives no residual
                 // cleanup of the root's unselected content.
-                self.check_commit_place_live(
-                    &ResolvedPlace::fields(local.binding, fields.clone()),
+                self.check_commit_places_live(
+                    &self
+                        .types
+                        .places
+                        .one(&ResolvedPlace::fields(local.binding, fields.clone())),
                     use_node,
-                    false,
                 )?;
                 let read_out = !copy
                     && options.explicit_move
@@ -1123,13 +1125,14 @@ impl<'unit> Checker<'_, 'unit> {
                 // prefix names storage the move has carried away, and
                 // [REF-2] says a move never re-roots an existing reference.
                 if !copy && !read_out {
-                    self.record_held_write(
-                        use_node,
-                        &ResolvedPlace::fields(local.binding, fields.clone()),
-                    );
+                    let moved = self
+                        .types
+                        .places
+                        .one(&ResolvedPlace::fields(local.binding, fields.clone()));
+                    self.record_held_write(use_node, &moved);
                     self.types.invalidate_references(
                         bindings,
-                        &ResolvedPlace::fields(local.binding, fields.clone()),
+                        &moved,
                         &super::references::InvalidationEvent::PrefixMoved,
                     )?;
                     // [WIN-3, STOR-3] a move out of a field releases the
@@ -1139,7 +1142,10 @@ impl<'unit> Checker<'_, 'unit> {
                     for drop in &residual_drops {
                         self.types.invalidate_references(
                             bindings,
-                            &ResolvedPlace::fields(local.binding, drop.fields.clone()),
+                            &self
+                                .types
+                                .places
+                                .one(&ResolvedPlace::fields(local.binding, drop.fields.clone())),
                             &super::references::InvalidationEvent::PrefixReleased,
                         )?;
                     }
@@ -1152,7 +1158,10 @@ impl<'unit> Checker<'_, 'unit> {
                     if !fields.is_empty() {
                         self.types.invalidate_references(
                             bindings,
-                            &ResolvedPlace::binding(local.binding),
+                            &self
+                                .types
+                                .places
+                                .one(&ResolvedPlace::binding(local.binding)),
                             &super::references::InvalidationEvent::PrefixMoved,
                         )?;
                     }
@@ -1164,10 +1173,16 @@ impl<'unit> Checker<'_, 'unit> {
                 for drop in &residual_drops {
                     super::references::HandleWatch::observe(
                         bindings,
-                        &ResolvedPlace::fields(local.binding, drop.fields.clone()),
+                        &self
+                            .types
+                            .places
+                            .one(&ResolvedPlace::fields(local.binding, drop.fields.clone())),
                     );
                 }
-                let access = ResolvedPlace::fields(local.binding, access_fields);
+                let access = self
+                    .types
+                    .places
+                    .one(&ResolvedPlace::fields(local.binding, access_fields));
                 let mut effects = EffectSet::NONE;
                 // [SET-1, EFF-2] a read-out reads the target's own storage,
                 // exactly as [SET-2]'s exchange does, and the commit writes it.
@@ -1181,7 +1196,7 @@ impl<'unit> Checker<'_, 'unit> {
                 // all; the copy spelling is what would otherwise have made
                 // `return value;` declare a read of storage it never touches.
                 if matches!(access_kind, AccessKind::Read) || read_out {
-                    for path in self.effect_paths_for_place(use_node, &access, bindings)? {
+                    for path in self.effect_paths_for_place(&access, bindings) {
                         effects.add_read(path);
                     }
                 }
@@ -1345,8 +1360,9 @@ impl<'unit> Checker<'_, 'unit> {
         if place
             .resolved
             .members
+            .roots()
             .iter()
-            .any(|member| matches!(member.root, crate::semantic::places::PlaceRoot::Constant(_)))
+            .any(|root| matches!(root, PlaceRoot::Constant(_)))
         {
             return self.types.declarations.issue_node(
                 SemanticRule::Const2,
@@ -1354,27 +1370,19 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticIssueKind::ImmutableSetTarget,
             );
         }
-        let mut admissions = Vec::with_capacity(place.resolved.members.len());
-        for member in &place.resolved.members {
-            admissions.push(
-                self.types
-                    .admit_write(check_context, node, member, bindings)?,
-            );
-        }
+        let places = &place.resolved.members;
+        let admission = self
+            .types
+            .admit_write(check_context, node, places, bindings)?;
         let local = bindings
             .get(&place.declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         self.check_reference_valid(local, node)?;
-        let mut writable = true;
-        for member in &place.resolved.members {
-            writable &= self.reference_row_writes(function, member, bindings)?;
-        }
-        if !writable {
-            let mechanical_fix = place.resolved.members.iter().find_map(|member| {
-                self.rewritten_index_repair(context, node, member, bindings, None)
-                    .ok()
-                    .flatten()
-            });
+        if !self.reference_row_writes(function, places, bindings) {
+            let mechanical_fix = self
+                .rewritten_index_repair(context, node, places, bindings, None)
+                .ok()
+                .flatten();
             return self.types.declarations.issue_node(
                 SemanticRule::Set1,
                 node,
@@ -1389,10 +1397,8 @@ impl<'unit> Checker<'_, 'unit> {
         self.types
             .check_mutation_target_class(check_context, node, place.ty)?;
         let mut effects = EffectSet::NONE;
-        for (member, admission) in place.resolved.members.iter().zip(&admissions) {
-            for path in self.effect_paths_for_place(node, member, bindings)? {
-                effects.add_write(path, admission);
-            }
+        for path in self.effect_paths_for_place(places, bindings) {
+            effects.add_write(path, &admission);
         }
         let (binding, path, proof_base) = self
             .types
@@ -1401,11 +1407,11 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(MutationTarget {
             declaration: place.declaration,
             place: place.resolved,
-            admissions,
+            admission,
             through_reference: Some(place.declaration),
             element: false,
             target: CheckedSetTarget::Storage(super::super::model::CheckedContainerRoot {
-                root: crate::semantic::places::PlaceRoot::Binding(binding),
+                root: PlaceRoot::Binding(binding),
                 path,
                 ty: place.ty,
                 proof_base,
@@ -1413,52 +1419,6 @@ impl<'unit> Checker<'_, 'unit> {
             effects,
             unsupported: None,
         })
-    }
-
-    /// [SET-1, EFF-1] whether this target is writable through the reference
-    /// it is reached by.
-    ///
-    /// A reference *variable* names a path of this body, which the resolver
-    /// has already replaced by the path itself, so the question is asked of
-    /// the resolved root: a live own-mode local root is writable on its own
-    /// [SET-1], and a reference-parameter root needs this callable's declared
-    /// row to carry `writes` of the path, which is the same fact [EFF-5]
-    /// substitutes at every call.
-    pub(in crate::semantic::check) fn reference_row_writes(
-        &self,
-        function: &FunctionSignature,
-        place: &ResolvedPlace,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<bool, CheckStop> {
-        let crate::semantic::places::PlaceRoot::Binding(binding) = place.root else {
-            // A named const is immutable static storage [CONST-2].
-            return Ok(false);
-        };
-        let Some(local) = bindings.values().find(|local| local.binding == binding) else {
-            return Ok(false);
-        };
-        if !local.mode.is_reference() {
-            // [SET-1] a reference does not make a counted binder writable.
-            return Ok(local.live && !local.compiler_updated);
-        }
-        // [SET-1, SHARE-2] an atomic statement's binding names the state of
-        // a shared object, which is writable whatever row the callable
-        // declares: the state belongs to no binding and no caller.
-        if self.types.declarations.is_atomic_binder(local.declaration) {
-            return Ok(true);
-        }
-        let Some(target) = self.state_path(place, bindings)? else {
-            return Ok(false);
-        };
-        Ok(function.declared_effects.writes.iter().any(|declared| {
-            declared.root == target.root
-                && declared.steps.len() <= target.steps.len()
-                && declared
-                    .steps
-                    .iter()
-                    .zip(&target.steps)
-                    .all(|(left, right)| left == right)
-        }))
     }
 
     pub(super) fn check_match_expression(

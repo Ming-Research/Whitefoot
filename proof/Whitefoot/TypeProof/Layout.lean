@@ -573,7 +573,7 @@ private theorem node_fill (de : Declarations inv) (ar : Arity inv id ts cs fs) (
 private abbrev R (inv : Inventory) := summaries layoutFollow inv
 
 private def actuals (inv : Inventory) (n : Nat) (env : List (Option Pair))
-    (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :=
+    (id : DeclId) (ts : List Ty) (cs : List CArg) (_fs : List FnTy) :=
   (List.range ts.length).map fun j =>
     if ((R inv).get (id,capOf cs)).needs.contains j then
       layoutIn inv (R inv) n env (ts.getD j .unit)
@@ -690,7 +690,7 @@ private theorem short_fill (de : Declarations inv) (app : Applied inv t) (σ : L
     | _ => rw [leaf_steps _ _ (by simp)]; simp
 
 private def shape : Ty → Ty
-  | .named d ts cs fs => .named d (ts.map shape) (List.replicate cs.length (.lit 0)) []
+  | .named d ts cs _ => .named d (ts.map shape) (List.replicate cs.length (.lit 0)) []
   | .run b t => .run b (shape t)
   | t => t
 

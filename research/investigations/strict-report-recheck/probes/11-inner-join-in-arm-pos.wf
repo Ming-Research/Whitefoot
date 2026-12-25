@@ -1,0 +1,30 @@
+fn pick(x: u64, limit: u64) -> result: u64 pure contract {
+  requires x <= limit;
+} {
+  return x;
+}
+
+fn probe(x: u64, y: u64, c: Bool, d: Bool) -> result: u64 pure {
+  let kept = if c {
+    let inner = if d {
+      give x;
+    } else {
+      give y;
+    }
+    give inner;
+  } else {
+    give 0_u64;
+  }
+  if c {
+    if d {
+      if x <= 9_u64 {
+        return pick(x: kept, limit: 9_u64);
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

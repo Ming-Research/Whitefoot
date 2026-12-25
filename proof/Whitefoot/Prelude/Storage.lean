@@ -16,7 +16,7 @@ variable {P : Type}
 private def emptyWindow (t : Ty) (capacity : Nat) : Option Owned :=
   (construct Layouts.machine t (.fullArray []) capacity []).map (·.result)
 
-private def lengths : List Place → (List Nat → Row P) → Row P
+def lengths : List Place → (List Nat → Row P) → Row P
   | [], k => k []
   | p :: ps, k => .read p fun h =>
     match h with
@@ -28,7 +28,7 @@ private def lengths : List Place → (List Nat → Row P) → Row P
 /-- `array_filled::<T, N>(value: v)`: an array of `N` copies of `v`. -/
 def arrayFilled (n : Nat) (v : Owned) : Owned := .fullArray (List.replicate n v)
 
-private def constructed (v : Option Owned) : Row P :=
+def constructed (v : Option Owned) : Row P :=
   match v with
   | some x => .finish (.ret [x])
   | none => .outside "invalid storage construction"
@@ -78,9 +78,24 @@ def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List C
     return fun _ => constructed (some (u64V n))
   | _ => none
 
+-- spec OP-13 c1ed7db850e6c267
+/-- The result of a construction from the values it is given, as the step that
+runs it hands it back: a box holds the value as its content, a filled array
+holds it at every index, and a conversion holds each element at the index it
+was given at. None where the step returns no value for these operands. The
+lengths of segments are a range and no value, and a frozen object's content
+is no part of its handle, so this gives neither; their steps are
+`construction`'s and `objectOp`'s. -/
+def constructionResult (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List CArg)
+    (result : Ty) (args : List Owned) : Option Owned := do
+  let row ← construction (P := Unit) tc name ts cs result
+  match row (args.map Held.owned) with
+  | .finish (.ret [x]) => some x
+  | _ => none
+
 /-- All operands are fetched before either window of a two-window
 operation is written. Keep the window places in operand order. -/
-private def operands : List Held → (List Owned → List (Place × Owned) → Row P) → Row P
+def operands : List Held → (List Owned → List (Place × Owned) → Row P) → Row P
   | [], k => k [] []
   | .owned v :: xs, k => operands xs fun vs ws => k (v :: vs) ws
   | .ref p _ :: xs, k => .read p fun h =>
@@ -92,7 +107,7 @@ private def operands : List Held → (List Owned → List (Place × Owned) → R
 /-- A placement, insertion, or the receiving side of a transfer keeps
 existing element references. Write just its affected slots and length.
 Replacing the aggregate would end all those references under REF-2. -/
-private def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
+def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
     (next : Row P) : Row P :=
   match natAt? before [Layout.len], natAt? after [Layout.len], natAt? after [Layout.head],
       natAt? after [Layout.cap] with
@@ -106,18 +121,30 @@ private def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
       | none => .outside "unfilled destination slot") done
   | _, _, _, _ => .outside "missing window descriptor"
 
-private def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owned) →
+/-- The source of a split keeps its element references below the split: take
+out just the slots that leave it, then write its length. -/
+def shortenWindow (q : Place) (before after : Owned) (next : Row P) : Row P :=
+  match natAt? before [Layout.len], natAt? after [Layout.len], natAt? after [Layout.head],
+      natAt? after [Layout.cap] with
+  | some old, some len, some head, some cap =>
+    (List.range (old - len)).foldr (fun i rest =>
+      .consume (q.below (Layout.slotPath ((head + len + i) % (max cap 1)))) fun _ => rest)
+      (Row.write (q.below [Layout.len]) (.owned (u64V len)) next)
+  | _, _, _, _ => .outside "missing window descriptor"
+
+def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owned) →
     List Owned → Row P → Row P
   | _, [], [], next => next
   | i, (q, old) :: qs, v :: vs, next =>
     let rest := writeWindows op index (i + 1) qs vs next
     if op.endsRefs i || op == .grow || op == .growPaged then .write q (.owned v) rest
+    else if op == .splitOff && i == 0 then shortenWindow q old v rest
     else extendWindow q old v index rest
   | _, _, _, _ => .outside "window result count"
 
 /-- The clear row gives the elements with nonempty releases in logical
 order. Stage each as an owner and let pending releases run before return. -/
-private def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next : P) :
+def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next : P) :
     Row P :=
   let work := vs.zipIdx.map fun (v, i) => (Place.binding a s!"%cleared{i}", v)
   let ctl := Control.scopeExit (work.map (·.1.root)) (work.map fun x => (x.1, walk)) next

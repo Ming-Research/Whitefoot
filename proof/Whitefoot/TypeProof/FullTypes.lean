@@ -492,7 +492,7 @@ theorem readTy_congr {a b : NameScope} (good : TyW → Prop)
   | nil => cases sh <;> simp only [readTy, single _ ok, inner _ ok]
   | cons tok rest ih =>
     cases tok with
-    | run => cases sh <;> simp only [readTy, single _ ok, inner _ ok, ih _ (keep _ ok)]
+    | run => cases sh <;> simp only [readTy, single _ ok, ih _ (keep _ ok)]
     | _ => cases sh <;> simp only [readTy, single _ ok, inner _ ok]
 
 theorem elabTy_at_site {ty : Ty} (ok : elabTy sc pt s w = .ok ty) (t : Site) :

@@ -23,7 +23,7 @@ private theorem find_filter {α : Type} (p q : α → Bool) :
     ∀ l : List α, (l.filter p).find? q = l.find? (fun a => p a && q a)
   | [] => rfl
   | a :: l => by
-    cases hp : p a <;> cases hq : q a <;> simp [List.filter_cons, hp, hq, find_filter p q l]
+    cases hp : p a <;> cases hq : q a <;> simp [hp, hq, find_filter p q l]
 
 private theorem find_map {α β : Type} (f : α → β) (q : β → Bool) :
     ∀ l : List α, (l.map f).find? q = (l.find? (fun a => q (f a))).map f
@@ -136,10 +136,10 @@ private theorem program_row {pr : Modules.Params} {l3 : L3Params} {p : Modules.P
     apply find_congr
     intro a _
     cases hn : (a.2.kind == .struct || a.2.kind == .enum)
-    · simp [hn]
+    · simp
     · have notFn : (a.2.kind != .func) = true := by
         cases hk : a.2.kind <;> rw [hk] at hn <;> first | rfl | cases hn
-      simp [hn, notFn]
+      simp [notFn]
   have name : decl.name = n := by
     have hit := List.find?_some inMods
     simp only [Bool.and_eq_true, beq_iff_eq] at hit
@@ -167,8 +167,8 @@ private theorem program_row {pr : Modules.Params} {l3 : L3Params} {p : Modules.P
       (q := fun x => x.2.name == n && (x.2.kind == .struct || x.2.kind == .enum))
       (by
         intro a _
-        cases h1 : (a.2.name == n) <;>
-          cases h2 : (a.2.kind == .struct || a.2.kind == .enum) <;> simp [h1, h2])
+        cases (a.2.name == n) <;>
+          cases (a.2.kind == .struct || a.2.kind == .enum) <;> simp)
     rw [same, inMods]
     all_goals rfl
   unfold Inventory.find? Inventory.ofProgram Inventory.ofNominals
@@ -269,14 +269,14 @@ private theorem typeParts_length (xs : List Argument) :
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    cases x <;> simp [typeParts, typePart, Argument.kind, List.count_cons, ih]
+    cases x <;> simp [typeParts, typePart, Argument.kind, ih]
 
 private theorem constants_length (xs : List Argument) :
     (constants xs).length = (xs.map Argument.kind).count .const := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    cases x <;> simp [constants, Argument.kind, List.count_cons] at ih ⊢ <;> omega
+    cases x <;> simp [constants, Argument.kind] at ih ⊢ <;> omega
 
 /-- A nominal that fits its header and names a row is applied as that row asks. -/
 theorem arity_of {sc : NameScope} {id : DeclId} {xs : List Argument}
@@ -628,7 +628,7 @@ private theorem take_count_lt : ∀ (ks : List Kind) (i : Nat) (k : Kind),
     · subst hx
       simp only [List.count_cons_self]
       omega
-    · simp [List.count_cons, hx, rest]
+    · simp [hx, rest]
 
 private theorem lt_of_ordinal {ks : List Kind} {k : Kind} {j : Nat} (h : (ordinal? ks k j).isSome = true) :
     j < ks.count k := by

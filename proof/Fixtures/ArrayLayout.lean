@@ -145,7 +145,7 @@ def atWrite (z : Int) : List String :=
   let old := OwnFixture.full [RelProbe.pairV 1 2 3, RelProbe.pairV 4 5 6]
   let fresh := OwnFixture.full [RelProbe.pairV 7 8 9, RelProbe.pairV 10 11 12]
   let expected := OwnFixture.full [RelProbe.pairV 1 8 3, RelProbe.pairV 4 11 6]
-  (overlay StateProbe.stSetting old fresh (RelProbe.T.arr .pair) [.index "i", .field "hi"]).same expected
+  (headerOverlay StateProbe.stSetting false old fresh (RelProbe.T.arr .pair) [{ path := [.index "i", .field "hi"] }]).same expected
 
 -- The same referent type enters the loop as a plain reference or a
 -- captured range. In the latter case the capture reverses the two slots.
@@ -153,7 +153,7 @@ def headerFields (ranged : Bool) : Bool := Id.run do
   let fs := StateProbe.sig [("p", RelProbe.T.ref (.arr .pair), true)]
   let entering := entryRoots StateProbe.stSetting { fs with
     ranges := if ranged then [("p", .contiguous)] else [] }
-  let loop : HeaderInfo := { name := "L", writes := [("p^", [.index "i", .field "hi"])] }
+  let loop : HeaderInfo := { name := "L", writes := [("p^", { path := [.index "i", .field "hi"] })] }
   let st := headerValues StateProbe.stSetting StateProbe.derives entering loop
   let held : Held := if ranged then
       .range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
@@ -217,7 +217,7 @@ def selectionReads (ring : Bool) : Option (List Path) := do
 
 -- A caller with no subscript cell cannot choose a slot for this ring.
 -- The two slots hold distinct values so a direct read is observable.
-def missingCell : Params where
+def missingCell : RowParams where
   operation := Fixture.operation
   callee := Fixture.callee
   release := fun _ _ _ => []
@@ -316,7 +316,7 @@ def pairRow (a b : Int) : Owned :=
 #guard
   let fs := StateProbe.sig [("p", RelProbe.T.ref (.arr (.arr .pair)), true)]
   let entering := entryRoots StateProbe.stSetting { fs with ranges := [("p", .contiguous)] }
-  let h : HeaderInfo := { name := "L", writes := [("p^", [.index "i", .index "j", .field "hi"])] }
+  let h : HeaderInfo := { name := "L", writes := [("p^", { path := [.index "i", .index "j", .field "hi"] })] }
   let st := headerValues StateProbe.stSetting StateProbe.derives entering h
   let old := projection (pairRow 10 11) (pairRow 20 21)
   let fresh := projection (pairRow 30 31) (pairRow 40 41)

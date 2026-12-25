@@ -588,7 +588,7 @@ theorem evalInt_scaled {t : Term} {c z : Int} :
   · rename_i h
     have hc : c = 1 := by simpa using h
     subst hc
-    simp [eq_comm]
+    simp
   · rw [evalInt_mul]
     constructor
     · rintro ⟨x, y, hx, hy, rfl⟩

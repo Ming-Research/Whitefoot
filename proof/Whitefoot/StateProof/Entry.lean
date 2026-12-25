@@ -496,7 +496,7 @@ theorem params_apart {sig : EntrySig σ} (hf : sig.formed = true) :
   · exact h3 _ (List.mem_map_of_mem hp) _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hq, hr⟩))
   · have h := hF p hp
     obtain ⟨x, ty, r⟩ := p
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    simp only [beq_iff_eq] at h
     exact h
 
 theorem name_of_paramNodes {sig : EntrySig σ} {q : String × σ.Ty × Bool} {n : SNode σ}
@@ -1150,7 +1150,7 @@ theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.
     simp only at hb
     subst hb
     obtain ⟨rty, hrty⟩ := hrefOf x ty hq'
-    simp only [Bool.and_eq_true]
+    simp only
     refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩
     · rw [sh.names]
       simp only [Bool.not_eq_true', List.any_eq_false]
@@ -1335,13 +1335,13 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
           simp [contentValue, hc1]
         have hpq : (entryValuation σ sig a).place (referentName x) = some q := hq
         have own : (entryValuation σ sig a).own ("&" ++ x) = some (.ref q ks) := entryOwn_ref hf hp hpl hh
-        simp [hpq, hv1, hty1, walkPath, own, Held.selectors]
+        simp [hpq, hv1, hty1, walkPath, own, Held.selectors, Capture.isRun, Capture.mode?]
       | owned w => simp [captureTyped] at hct
       | range b es => simp [captureTyped, hm] at hct
     | some m =>
       cases h with
       | range b es =>
-        simp [entryValuation, entryOwn_ref hf hp hpl hh]
+        simp [entryValuation, entryOwn_ref hf hp hpl hh, Capture.isRun, Capture.mode?]
       | owned w => simp [captureTyped] at hct
       | ref q' => simp [captureTyped, hm] at hct
   rw [hnc]
@@ -1920,9 +1920,9 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     have hmd : (formalReads σ sig x).mode = none := hm
     rw [hm] at hproj
     simp only [Option.bind_none] at hproj
-    simp [hplace, hrv, hiv, htyq, hproj, hmd, pathTy, selectedPlace, hl.same_ty_refl]
+    simp [hplace, hrv, hiv, htyq, hproj, hmd, parentIn, pathTy, selectedPlace, hl.same_ty_refl]
   | range b es ks =>
-    simp only [captureTyped, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hct
+    simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
     obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
     replace hnd := placesApart_nodup hnd
     subst hqq
@@ -1944,10 +1944,10 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
         have hcov := ((Bool.and_eq_true _ _).mp (List.all_eq_true.1 hel q' hq')).1
         have hi : es.idxOf q' < es.length := List.idxOf_lt_length_iff.2 hq'
         rw [hcov, Bool.true_and]
-        simp [State.rangeSource, RangeSource.relative, hproj, hi, hq', guard]
-      simp only [hplace, hrv, hiv, htyq, hproj, hcont, hall, hmd, he, Bool.not_true, Bool.false_eq_true,
+        simp [State.rangeSource, RangeSource.relative, hproj, hi, guard]
+      simp only [hplace, hrv, hiv, htyq, hproj, parentIn, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
         ↓reduceIte, Option.map_some, Option.getD_some, List.isEmpty_nil, Bool.true_or, Bool.and_true]
-      simp [hnd]
+      simp [hnd, he, Capture.isRun, Capture.mode?, Capture.leadsTo]
 
 /-- The reads of the entry's clauses have their sources in the entry's roots
 under every valuation that covers them. -/

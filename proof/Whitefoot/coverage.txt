@@ -15,36 +15,42 @@
 # table in it. The header and separator rows of the two tables count in no
 # block, and their data rows count in their own block and in no rule's.
 #
-# Every block has exactly one of these entries:
+# Every block has exactly one entry:
 #
 #   rule ID              every line of the block is marked by a
 #                        `-- spec ID HASH` comment above the definition under
 #                        Whitefoot/ that formalizes it, or listed outside
-#   skip ID REASON       the block is left outside the model as a whole
-#   pending ID Lk        the block is not modeled yet; part Lk of the model,
-#                        L1 to L14 (SKELETON.md, "The Lean model"), owns it
 #
-# and a line of a `rule` block may be listed as
+# The check refuses a block left out as a whole or put off, so the list has no
+# `skip` and no `pending` entry. A line of a block may be listed as
 #
 #   outside ID HASH REASON
 #
-# only when it states nothing of the machine's behavior (`Rejection: none.`);
-# when it is the sentence stating the stage that judges the rule's rejection
-# [DIAG-4], which decides which rejection is reported and no verdict, and
-# which part L14's model of rejections reads; when another rule owns its whole
-# content, which the reason names with its part; or when it only attributes a
-# rejection that a marked sentence already decides, saying which rule a
-# rejection cites, where, with what payload or expected terminals, or which of
-# several defects comes first, so that it changes no verdict and no run
-# (#352's conclusion leaves diagnostics outside the proof's target). Appendix
-# B's host modules (PRE-2) have a further ground, the owner's choice that the
-# model has one host call layer: a host module's declaration text is read by
-# the grammar, type and module rules of parts L2, L3 and L13, and what it says
-# the host produces, or which histories it permits, is an input of the
-# execution that the trusted base constrains [HOST-3, SCOPE-3], which each
-# statement of part L6 that depends on it takes as a parameter (`HostPermits`),
-# so each such line is listed outside with that reason. Every rule or table row
-# a chapter adds needs its entry here in the same change (spec/next/README.md).
+# on one of these grounds only:
+#
+# - it states nothing of the machine's behavior (`Rejection: none.`);
+# - it is the sentence stating the stage that judges the rule's rejection
+#   [DIAG-4], which decides which rejection is reported and no verdict;
+# - another rule owns its whole content, which the reason names with its part;
+# - it only attributes, orders or repairs a rejection that a marked sentence
+#   already decides, saying which rule a rejection cites, where, with what
+#   payload or expected terminals, or which of several defects comes first, so
+#   that it changes no verdict and no run (#352's conclusion leaves diagnostics
+#   outside the proof's target);
+# - it says what the compiler or its tools do before, after or beside an
+#   execution, which the trusted base holds correct [SCOPE-3] and which is no
+#   step of the machine (`compiler:`);
+# - it is about the document itself and names no program, verdict or step.
+#
+# Appendix B's host modules (PRE-2) have a further ground, the owner's choice
+# that the model has one host call layer: a host module's declaration text is
+# read by the grammar, type and module rules of parts L2, L3 and L13, and what
+# it says the host produces, or which histories it permits, is an input of the
+# execution that the trusted base constrains [HOST-3, SCOPE-3]: the safety
+# statement's condition takes the permitted histories (`HostPermits`), and no
+# other statement of the model depends on them, so each such line is listed
+# outside with that reason. Every rule or table row a chapter adds needs its
+# entry here in the same change (spec/next/README.md).
 # Lines starting with `#` are comments.
 
 # Chapter 2, the execution model: part L1.
@@ -99,14 +105,14 @@ outside GRAM-4 85f24da71067893e invariant_stmt, header_invariant and affine_expr
 outside GRAM-4 07dbfaafb59d01dd attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-5 a8a3094bdca5e321 the relation and range clause productions are REL-1's (part L7)
 outside GRAM-5 f16f7b7482d1839e attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GRAM-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GRAM-6 595e144dae7127c9 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-7 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside GIVE-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GIVE-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GIVE-1 197bfd1110839707 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GIVE-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GIVE-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GIVE-2 4feca2621745bc6e attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-8 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GRAM-8 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GRAM-8 1c8ef6fcc678a1f9 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-9 6bf965a1695c9b6e attribution only: changes no verdict and no run, the forbidden start a derivation failure cites
 outside GRAM-9 35606fc7f623c223 attribution only: changes no verdict and no run, the forbidden-start table
@@ -116,25 +122,44 @@ outside GRAM-9 8305264c8228b2ad attribution only: changes no verdict and no run,
 outside GRAM-9 2033bcb9ffd1e7f7 attribution only: changes no verdict and no run, a row of the forbidden-start table
 outside GRAM-9 ec90bd2db6c83065 attribution only: changes no verdict and no run, a row of the forbidden-start table
 outside GRAM-9 b2a2161f56514b3f attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-12 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GRAM-12 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GRAM-12 fa1d9425984296d9 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-14 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside GRAM-14 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside GRAM-14 48e748c84fee0918 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-13 14958679fb5a8680 the attribution and projection of declared effects are EFF-2's (part L6), and allocation and release contribute none by STOR-8 (part L1)
 outside GRAM-13 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside EX-1 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 1, scope, trusted base and the safety statement: part L14.
-pending SCOPE-1 L14
-pending SCOPE-2 L14
-pending SCOPE-3 L14
-pending SAFE-1 L14
-pending SAFE-2 L14
-pending SAFE-3 L14
-pending CAP-1 L14
-pending ERR-4 L14
-pending EFF-4 L14
-pending META-2 L14
+rule SCOPE-2
+rule SCOPE-3
+rule SAFE-1
+rule SAFE-2
+rule SAFE-3
+rule CAP-1
+rule ERR-4
+rule EFF-4
+rule SCOPE-1
+rule META-2
+
+# Lines of chapter 1 that state nothing of the machine's behavior, whose whole
+# content another rule owns, or that are about the document or the compiler.
+outside SCOPE-1 68c1d9aaa27e985d a statement about the document, true of the rules taken together: it names no program, verdict or step
+outside SCOPE-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SCOPE-2 eec05a087c24d722 what gives the state a fact is STATE-2's (part L8), and no source form states one unchecked by the grammar of chapter 3 (part L2)
+outside SCOPE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SCOPE-3 5a3421540bb68c4f compiler: when an obligation is discharged is the order of the compiler's work; the obligations are the judgments of `Reader.Accepts` and STOR-6's (part L14)
+outside SCOPE-3 22066480ad7a757c what a strand does at exhaustion is EXEC-8's (part L1)
+outside SCOPE-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SAFE-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SAFE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SAFE-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside CAP-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside ERR-4 3d423160aadf37b5 compiler: an obligation of the target stage gives no verdict; what it owes is STOR-6's (part L14)
+outside ERR-4 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EFF-4 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside META-2 45039e1aa3a59c10 a statement about the document, true of the rules taken together: it names no program, verdict or step
+outside META-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 3, lexical structure and canonical form, and chapter 4, the grammar
 # and the construct table: part L2.
@@ -192,10 +217,11 @@ outside PROG-1 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside PROG-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside PROG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside MOD-2 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside PROG-3 48c5d3950837d64d the call ABI, result transfer and an engine's internal waiting are BUILD-1's (part L14)
+outside PROG-3 48c5d3950837d64d compiler: the call ABI, result transfer and an engine's internal waiting are the build's [BUILD-1]
 outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee is SCOPE-3's (part L14)
-outside PROG-5 db3f4a4a35fc5d87 a rejection's repair is DIAG-5's (part L14)
-outside MOD-13 7ab9d78becf7dede a rejection's repair is DIAG-5's (part L14)
+outside MOD-8 51d8ee6cdccbd011 attribution only: changes no verdict and no run, whose rejection a limit judged on an interface record is
+outside PROG-5 db3f4a4a35fc5d87 attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
+outside MOD-13 7ab9d78becf7dede attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
 outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages are GRAM-2's and FORM-2's (part L2)
 outside MOD-3 e91cad480b9ee40c constant dependencies are CONST-2's (part L3), group expansion and finite instantiation FN-3's and FN-6's (part L3), and layout STOR-6's (part L14)
 
@@ -226,6 +252,7 @@ rule FN-3
 rule FN-4
 rule FN-5
 rule FN-6
+rule FN-12
 
 # Lines of chapter 6 that state nothing of the machine's behavior, or whose
 # whole content another rule owns.
@@ -247,13 +274,15 @@ outside TYPE-6 af858b76a8c02f23 the visibility table's separator row states no b
 outside TYPE-6 aee264c37c7f7e3b a range clause's variables and name are visible as REL-3 gives, whose scope is part L7's; the record view holds no range clause
 outside FN-2 cd850362ce81f1a6 forming and judging each relation at an instance, its arguments substituted, is REL-5's and REL-6's judgment (part L7)
 outside FN-2 d8772834b9ec7243 whether an instance is uninhabited is STATE-1's judgment (part L8)
-outside FN-5 a55773cd6adbea3c what the checked program keeps of an instantiation is DIAG-2's record (part L14)
+outside FN-5 a55773cd6adbea3c compiler: what the checked program keeps of an instantiation [DIAG-2]
 outside FN-5 0abb84bc5559849b a template's hypothesis of a formal contract and a call's use of postconditions are CALL-6's (part L8)
 outside OP-9 c50d7c477109f9a3 allocator and address-index representability are STOR-6's (part L14), heap exhaustion the trusted base's resource failure, SCOPE-3's (part L14) and STOR-8's (part L1)
 outside OP-9 fbf20e397805d219 what is not program execution, target-layout and resource failure among it, is SCOPE-3's (part L14)
 outside OP-9 53e87809fe712882 Rejection: none.
-outside OP-16 49ade45bca04ef04 lowering is no step of the machine; what lowering may read is STOR-6's (part L14)
+outside OP-16 49ade45bca04ef04 compiler: lowering is no step of the machine, and what it may read is the compiler's [DIAG-2]
 outside OP-16 53e87809fe712882 Rejection: none.
+outside CONST-1 e60c96030a611ee5 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
+outside CONST-2 573e0b76d096cd2f a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside CONST-2 9fb3bc8527b0a1fd which consts an arm label or a relation admits is GRAM-12's (part L2) and REL-1's (part L7)
 
 # Chapter 7, places, ownership and references: part L4.
@@ -285,21 +314,21 @@ outside OWN-15 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside OWN-7 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside WIN-1 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside WIN-2 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside OWN-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside OWN-16 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside OWN-17 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside OWN-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside OWN-16 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside OWN-17 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside OWN-13 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside OWN-11 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside LIV-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside PROV-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside PROV-7 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside WIN-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside WIN-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside OWN-11 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside LIV-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside PROV-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside PROV-7 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside WIN-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside WIN-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside STOR-3 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside REF-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside REF-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside REF-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
-outside REF-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside REF-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside REF-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside REF-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside REF-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 outside OWN-9 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside OWN-8 53e87809fe712882 Rejection: none. states no behavior of the machine
 
@@ -325,7 +354,7 @@ outside OP-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside OP-15 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside OP-13 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside OP-7 8ec2a320c847ce30 whether a read consumes an affine root is OWN-1's (part L4); a row's accesses are the construct table's (GRAM-13, part L2)
-outside OP-10 a0f488849f91a8b3 effect rows are PRE-1's (part L13), reference validity REF-2's (part L4) and parallel permission PAR-1's (part L12); the facts are the rows' Result facts, marked at each row
+outside OP-10 3d0556d5586baa0e effect rows are PRE-1's (part L13), reference validity REF-2's (part L4) and parallel permission PAR-1's (part L12); the facts are the rows' Result facts, marked at each row, and the places they change STATE-3's (part L8)
 outside OP-11 30a430cb0ba1ec50 an exchange against another statement is judged by PAR-1's pairwise rule (part L12) on the write paths EFF-5 gives (part L6)
 outside OP-12 c546d963e992b231 the spelling of p's class is OWN-1's (part L4)
 outside OP-12 39229e8d04ada262 overlap permission is PAR-1's and PAR-2's (part L12)
@@ -353,6 +382,7 @@ outside FN-1 4e589a0bf2f241b6 a function parameter's formation is FN-3's and an 
 outside FN-1 6364ccf9f49254e0 the visibility of a signature is TYPE-6's table (part L3)
 outside FN-1 7f0caa5ccc3add6e a reference used where its referent's value is required is TYPE-7's (part L3), a returned reference REF-3's (part L4)
 outside FN-7 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EFF-1 b4724801160b5d71 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside EFF-2 9ae29c646d01beeb where a write is admitted is SET-1's (part L4); an effect path grants no permission
 outside EFF-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside EFF-5 c69a4722f43c6bb7 the invalidation of live references by a call's substituted writes is REF-2's (part L4)
@@ -373,7 +403,8 @@ rule REL-5
 rule REL-6
 
 # Lines of chapter 10 that state nothing of the machine's behavior.
-outside REL-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside REL-1 13f91179d6756f6d the stage that judges the rule's rejection
+outside REL-1 286081b7aa49f0a4 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside REL-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside REL-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside MSR-3 53e87809fe712882 Rejection: none. states no behavior of the machine
@@ -430,21 +461,163 @@ outside PAR-2 53e87809fe712882 Rejection: none. states no behavior of the machin
 outside PAR-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside HOST-1 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside SHARE-3 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside PAR-3 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
-outside WAIT-3 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
-outside SHARE-1 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
-outside SHARE-2 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
+outside PAR-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside WAIT-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside SHARE-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
+outside SHARE-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]
 
-# Chapter 13, rejections, diagnostics and checked compilation: part L14,
-# which states STOR-6's statement and whose check reads that the rejection
-# model, the diagnostics and BUILD-1 change no verdict and no run.
-pending DIAG-1 L14
-pending DIAG-4 L14
-pending DIAG-5 L14
-pending DIAG-3 L14
-pending BUILD-1 L14
-pending DIAG-2 L14
-pending STOR-6 L14
+# Chapter 13, rejections, diagnostics and checked compilation: part L14.
+# Its statements are STOR-6's (`TargetLayout.lean`), the conditions a source
+# bundle's records meet [BUILD-1] and that acceptance takes every judgment
+# [DIAG-4] (`Safety.lean`); the rest reports, repairs or compiles.
+rule DIAG-1
+rule DIAG-4
+rule DIAG-5
+rule DIAG-3
+rule BUILD-1
+rule DIAG-2
+rule STOR-6
+
+# DIAG-1's lines.
+outside DIAG-1 8cdc89a1ddd1a2ed attribution only: changes no verdict and no run, the form of a rejection: its rule, location and payload
+outside DIAG-1 24567a989e8b0c3c attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 2b8d2b6ecb4f097d attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 ae6f1a650c104708 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 bf9c11dab7e3d484 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 e06bd61d7c6405de attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 d3b26ede5f9edb92 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 bced66011650c756 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 cfe2881ba1fdee18 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 43d1af67c4b25db8 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 a9e09955ee28b246 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 de5321dda0acd9d0 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 6203051acd3cba22 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 af858b76a8c02f23 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 1ef1cc9aed3e73ce attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 d46ea844a150fe5c attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 8889177a7495e621 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 115a18a526b9fd2f attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 6e1efb450875124f attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 e43a892d88f18172 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 5eb1ad9ac7bfae94 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 ecbaecf0364bdc98 attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 c9facf66aa1157cb attribution only: changes no verdict and no run, the closed sum of a rejection's locations
+outside DIAG-1 ce48bab0edaa1340 attribution only: changes no verdict and no run, the stages that locate a rejection by bytes
+outside DIAG-1 dc24e396c348329c attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 8f98fc243ad5c6fd attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 337e212c5f6a9b7d attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 b83092e82ab0042d attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 7c66997ad5055093 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 23c91ef313fd7469 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 e555cc218b7acf66 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 e8ea320467459799 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 c518bd48ac14e32f attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 798434a2e88e3626 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 12885357e496937c attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 0ffa3f8afd38ab9a attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 daf8fae1d61b2239 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 bdcff07dce0d2052 attribution only: changes no verdict and no run, that one input gives one report; a verdict is a function of the program in the model (`Modules.check`, `Reader.Accepts`)
+outside DIAG-1 6776396b652376cf attribution only: changes no verdict and no run, what of a report two implementations share
+outside DIAG-1 66644ba3471a1dd9 compiler: a failure of the compiler, the target or a resource gives no verdict
+outside DIAG-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# DIAG-4's lines. That nothing is accepted unless every judgment succeeds is
+# marked at `Reader.Accepts`.
+outside DIAG-4 46db8362657627f7 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 9da125c2140338b8 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 49d54cc9ff9bfeb6 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 acb901b0b053cac4 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 962ca4cb83dd2990 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 276d06d243f2145a attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 7b3d1d4a80c6a2ce attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 1ae7eaaaad5e616b attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 652cc27fdc8c1b8c attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 6060ca33cf93afd8 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 16e4a8ae21080131 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 b1c41c7c1978d41a attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 d72f8a64b60801ff attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 16e8999f2a7f6819 attribution only: changes no verdict and no run, the order of the stages
+outside DIAG-4 34899d74c6ae37fd compiler: the target stage follows acceptance and adds no rejection
+outside DIAG-4 883896686660b52c attribution only: changes no verdict and no run, the stage a rule's text names
+outside DIAG-4 de4a2cf5b0085fe3 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 c1a0b2dfae1bc25e attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 a34e0b25158a24ab attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 4f807fe06e1056a3 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 32a71b7dc086b9cf attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 042ae9de87b7299f attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 7a55047e8a443e40 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 65677f9de1467aa6 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 6054330d261906e3 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 e9900bf1bd563304 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 84c9d6d8e137f12e attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 4d22948a8242bc68 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 d9d53e7d83f1166c compiler: the target stage follows acceptance and adds no rejection
+outside DIAG-4 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# DIAG-5's and DIAG-3's lines.
+outside DIAG-5 88e1c9b469bbcdab attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 2b32920aea9b7edc attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 07c1ddeb9e125a60 attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 0c7e2501e2b9622f attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 e956a9e753d9188c attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 6f3fd1871c7145cf attribution only: changes no verdict and no run, the repair a rejection carries
+outside DIAG-5 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside DIAG-3 39eddf61f2017a8d compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 161c3fbfc17e119f compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 4a3140f71a431425 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 91551fa11ccf5cc8 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 39990e1dc27c5931 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 3450b87d09c5f7ed compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# BUILD-1's lines.
+outside BUILD-1 ebc09bf7c763400d a supplied definition is SCOPE-3's (part L14), the entry a build selects PROG-3's and MOD-9's (part L13), and what the build does with the returned value is outside the execution
+outside BUILD-1 9384e41c36ba63ea compiler: a request that rewrites sources, outside acceptance; the rendering is FORM-2's (part L2)
+outside BUILD-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# DIAG-2's lines, all of the compiler's own state and its lowering.
+outside DIAG-2 79702b66ba335d9a compiler: what checking publishes and lowering reads
+outside DIAG-2 f651d9ef769958cd compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 a1661b998a0c50f4 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 2cfba6bb06e378cd compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 c17c68f90f411ff6 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 1d3c595d09690c41 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 ee8f688226c0af02 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 0386ae0850773227 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 83f80e7492dac5ff compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 19ad1955083a4a64 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 360662ad7a83e9a4 compiler: lowering adds no check; every obligation is discharged by a judgment of `Reader.Accepts`
+outside DIAG-2 3efb92899d28f89a compiler: a proof-only form has no code
+outside DIAG-2 f73fcb0a885ab860 compiler: where lowering discharges STOR-6's obligations (part L14)
+outside DIAG-2 06fd96b0ba0bc762 compiler: what optimization facts leave unchanged
+outside DIAG-2 5477c2619e1a0011 compiler: what lowering gives the backend
+outside DIAG-2 00071f75201563c7 compiler: what lowering gives the backend
+outside DIAG-2 e5fdbf2e466c0372 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 bcfd147d92988ae4 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 0bd2efe959afb3d0 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 4d63fd778fec76dc compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 e14622e03ed7cd80 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 278db8ba29a55990 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 bb84ed7df89671f2 compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 b88828c273a8ee6b compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 e2f3b4838f0d69ce compiler: no form of the language reports a failed proof, and EFF-4 (part L14) says no execution ends by one
+outside DIAG-2 2ca24da27ab729d4 compiler: the channels of other failures
+outside DIAG-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# STOR-6's lines. What qualification gives is stated in `TargetLayout.lean`;
+# how the compiler computes a layout and stops is its own.
+outside STOR-6 9973c5d7afd716af compiler: when target layout is judged, after acceptance
+outside STOR-6 01bbd7368efdc1dc compiler: target layout replaces no source judgment
+outside STOR-6 645bd02b120022b5 compiler: when the compiler selects the target
+outside STOR-6 32ce177cef5f6efd compiler: which layouts the compiler computes
+outside STOR-6 bcf85ababb0201d6 compiler: which layouts the compiler computes
+outside STOR-6 002542bd16269897 compiler: it stops at a layout it cannot represent
+outside STOR-6 91ce4fdca5efb59e compiler: it stops where a fact is not established
+outside STOR-6 cbd29640189c7d85 compiler: a stop is no rejection and no run
+outside STOR-6 0598ff18e344e7b7 compiler: stack capacity is not judged; its exhaustion is EXEC-8's (part L1)
+outside STOR-6 d8be60e1da2cb509 compiler: a limit of a tool or a target gives no verdict
+outside STOR-6 b7a4dc95010a8bd9 exhaustion is the trusted base's, SCOPE-3's (part L14), and what it does EXEC-8's (part L1)
+outside STOR-6 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # The appendices, each rule by the part whose subject it states: appendix A's
 # prelude, declarations every module receives, part L13; appendix B's host
@@ -500,17 +673,17 @@ outside PRE-2 ddef3205d6d61073 declaration text of a host module's interface rec
 outside PRE-2 309ae18c98e0f6dd declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 722dad0f56baa1a9 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 93d3846a72cb143f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 62b4a58a89398a8c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 d43e006cc1b0d6b3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 3698e1ba35ef494e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 5ff9cb7afb3a4ac3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1; and the Changes by itself cell of the type property table [TYPE-12], part L3
-outside PRE-2 f78eefff5b67824b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 cf440961b313fb64 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 a526fb47856eb065 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 a0ed50b053555ae1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ddd29aa0a5b1319e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 08706167eae2a90a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 74a4910e681eb7ce the Changes by itself cell of the type property table [TYPE-12], part L3; and what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 62b4a58a89398a8c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 d43e006cc1b0d6b3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 3698e1ba35ef494e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5ff9cb7afb3a4ac3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1; and the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 f78eefff5b67824b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 cf440961b313fb64 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 a526fb47856eb065 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 a0ed50b053555ae1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ddd29aa0a5b1319e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 08706167eae2a90a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 74a4910e681eb7ce the Changes by itself cell of the type property table [TYPE-12], part L3; and what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 5ccfee8ba2bff602 the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 bffaabd9ead241ce the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 b9307e4f317a0c47 the Changes by itself cell of the type property table [TYPE-12], part L3
@@ -574,94 +747,94 @@ outside PRE-2 95a5611bd0030970 declaration text of a host module's interface rec
 outside PRE-2 11b5d0f1bcae4855 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 6e36e829657d67b4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 0cadacbe84d7fbe4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 c73d002fae2e91cb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 a02b1a933b34dd67 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ae477a175efaa874 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 2b49faae42912db1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 735fafb0cc748d4f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 285e46c6c0a13488 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 52f70c29d95faae9 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 1a14b4c5ccf82c80 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ed4d3cfc506ec234 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 d25c58a27346cc28 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ce3bb43bec0ba253 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 0a762bac55563aac what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 d5c11e9bbf4bebbf what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ad58b611a3a87c4a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 e798867e687c7139 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 23e1e2a2452f24a3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 5918b208036f2172 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 6e80c1796f9266e8 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 60e2291d96d2303e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 c26f0cc872492978 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 5dd5418863a66d50 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 563b7a0c5c8f7c8d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 1120900f7498e18c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 67ac171febef76e7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 688131a424e984a7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 e19893efc30d5d17 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 3c46e71dc8e2fd11 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 94027d856ba66cfa what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 2bed942d8e2015e6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 6e851dec51d5c4a1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 220f6f640995907c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 61eec653a4c953d5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 8bd46d8a9acf9443 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 517481365e012507 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 aabe6a9eec680f50 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 fd755f0afa009ba3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 98cef9d475523505 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ac52952e955da093 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 95c2c72fd2995227 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 35b49bfbf3e481f5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 4705e6e03f3d2f9a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 bfb9d17cf1646105 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b4bdc28c3ff5d0bb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 a58bd4c97db4f6ff what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 d1b1816fa052e5cb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 d6005a012f739fdd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 1ae57d8cbd1c6bb9 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 189b72f46aea0583 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 06681681343d4fcd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 5516f197355a8a30 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 5d478b43eef37f87 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 682fe040444cbc9f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 357cac8ec09fefbd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 16a2bc3bc1c48b6a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 5d3f184310b194c0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 1b61b426566ad278 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 11ce55d3e6462cec what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 495261fd4bba3528 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 5a06808fa9b060da what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 7632176e15697f2e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 3cb0fd141eaa7232 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 860833c273f01a8a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 daace7954623a19e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b397365fc8cb300d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ec030aa5e05d7315 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 a9bff1ea0fa2f39b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ba6367e9efbd3ba4 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 a1d19a715cc5c043 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ebc79e157bada493 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 3f430e078b9d42bd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 faefaa7ec75bebd6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 024ae1e478e76189 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 de5a175209ef615c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 cbd95785cfbbfa3f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b41e9ecef26c3179 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 eb4051bfd19fac24 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b308d7f5f4d7b530 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 43e9f7c87e5a2ec7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 0a4037a11bf2083c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 4f8841e415f742a3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 13efea57c7b02d55 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 2d17c333221eb023 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 5133ae502f7b9e8f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 2c1597439536c5c3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 273f5f4a5f48e002 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 1fb7ae60e647ca69 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 9de98fdd8fb72761 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 1a8cd70ba2e78e6e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 c73d002fae2e91cb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 a02b1a933b34dd67 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ae477a175efaa874 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 2b49faae42912db1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 735fafb0cc748d4f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 285e46c6c0a13488 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 52f70c29d95faae9 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 1a14b4c5ccf82c80 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ed4d3cfc506ec234 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 d25c58a27346cc28 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ce3bb43bec0ba253 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 0a762bac55563aac what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 d5c11e9bbf4bebbf what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ad58b611a3a87c4a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 e798867e687c7139 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 23e1e2a2452f24a3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5918b208036f2172 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 6e80c1796f9266e8 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 60e2291d96d2303e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 c26f0cc872492978 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5dd5418863a66d50 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 563b7a0c5c8f7c8d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 1120900f7498e18c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 67ac171febef76e7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 688131a424e984a7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 e19893efc30d5d17 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 3c46e71dc8e2fd11 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 94027d856ba66cfa what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 2bed942d8e2015e6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 6e851dec51d5c4a1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 220f6f640995907c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 61eec653a4c953d5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 8bd46d8a9acf9443 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 517481365e012507 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 aabe6a9eec680f50 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 fd755f0afa009ba3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 98cef9d475523505 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ac52952e955da093 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 95c2c72fd2995227 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 35b49bfbf3e481f5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 4705e6e03f3d2f9a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 bfb9d17cf1646105 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 b4bdc28c3ff5d0bb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 a58bd4c97db4f6ff what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 d1b1816fa052e5cb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 d6005a012f739fdd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 1ae57d8cbd1c6bb9 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 189b72f46aea0583 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 06681681343d4fcd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5516f197355a8a30 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5d478b43eef37f87 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 682fe040444cbc9f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 357cac8ec09fefbd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 16a2bc3bc1c48b6a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5d3f184310b194c0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 1b61b426566ad278 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 11ce55d3e6462cec what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 495261fd4bba3528 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5a06808fa9b060da what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 7632176e15697f2e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 3cb0fd141eaa7232 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 860833c273f01a8a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 daace7954623a19e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 b397365fc8cb300d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ec030aa5e05d7315 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 a9bff1ea0fa2f39b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ba6367e9efbd3ba4 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 a1d19a715cc5c043 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ebc79e157bada493 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 3f430e078b9d42bd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 faefaa7ec75bebd6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 024ae1e478e76189 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 de5a175209ef615c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 cbd95785cfbbfa3f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 b41e9ecef26c3179 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 eb4051bfd19fac24 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 b308d7f5f4d7b530 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 43e9f7c87e5a2ec7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 0a4037a11bf2083c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 4f8841e415f742a3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 13efea57c7b02d55 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 2d17c333221eb023 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5133ae502f7b9e8f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 2c1597439536c5c3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 273f5f4a5f48e002 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 1fb7ae60e647ca69 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 9de98fdd8fb72761 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 1a8cd70ba2e78e6e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 0d642a34b4bac9c8 the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 6c5533d4bd7eee5d the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 d2156b9f16ed4e06 the Changes by itself cell of the type property table [TYPE-12], part L3
@@ -687,7 +860,7 @@ outside PRE-2 43975d6fad87a92a declaration text of a host module's interface rec
 outside PRE-2 b2890d5e06f23bfe declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 edd3c3a751626084 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 e19a21ac77078f38 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 529244d98b6503d8 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 529244d98b6503d8 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 2fd5119856498bd5 the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 e6bbbdd42229e217 the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 8657e717c1d333af which modules are host modules and their records [MOD-10], part L13
@@ -764,31 +937,31 @@ outside PRE-2 b14cd8b14c82caf2 declaration text of a host module's interface rec
 outside PRE-2 770bde69c4704ba0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 f9d31695e3e0a2ff declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 0792949b6bbe157b the constructors, fields, moves and linearity of a host module's types [TYPE-2, PROV-6, PROG-3], parts L3, L4 and L13
-outside PRE-2 0fa51e36f7dd2158 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 6b55987c4a47afc1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 89ab3a34e83ef1d3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 1c927cd5f1d30580 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 98638ac6f929492c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 27d7f08dce732145 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 527a0e0b54853167 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 247ae5885bbbc663 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 f76efd97d6f7beef what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 cca369a5a860f85b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 c4ef158965ba0a33 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 55cf74e7f1f63855 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b32ae409e69af457 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 cda1aee1b3a2f163 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 c582dc40e64ce10a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ab4b47aaf0aed14d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 70e3fd38460d5158 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 1216d2ba7fa28c1c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 82f8f213ad0b3636 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b364d0e5573401a4 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 50375e28ee6ad9bc what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 4be0f5e80714d173 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 15c3abbbb328efa7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 890bac3e7db3c58a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 faa07de2105859ba what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 0fa51e36f7dd2158 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 6b55987c4a47afc1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 89ab3a34e83ef1d3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 1c927cd5f1d30580 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 98638ac6f929492c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 27d7f08dce732145 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 527a0e0b54853167 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 247ae5885bbbc663 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 f76efd97d6f7beef what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 cca369a5a860f85b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 c4ef158965ba0a33 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 55cf74e7f1f63855 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 b32ae409e69af457 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 cda1aee1b3a2f163 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 c582dc40e64ce10a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ab4b47aaf0aed14d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 70e3fd38460d5158 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 1216d2ba7fa28c1c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 82f8f213ad0b3636 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 b364d0e5573401a4 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 50375e28ee6ad9bc what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 4be0f5e80714d173 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 15c3abbbb328efa7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 890bac3e7db3c58a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 faa07de2105859ba what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 eac36a1255303033 the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 26c4082d88595989 the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 9550111a5376bbfa the Changes by itself cell of the type property table [TYPE-12], part L3
@@ -827,9 +1000,9 @@ outside PRE-2 414247e33711aa89 declaration text of a host module's interface rec
 outside PRE-2 1e9bc7c24c6009de declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 3d38877103bea4c7 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 7f112d03f42e9137 the constructors, fields, moves and linearity of a host module's types [TYPE-2, PROV-6, PROG-3], parts L3, L4 and L13
-outside PRE-2 0b791dbfe53c2dc5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 2206733fcca07935 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b43836671e97f63a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 0b791dbfe53c2dc5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 2206733fcca07935 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 b43836671e97f63a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 d62f4b072a425349 the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 5938cdc1f187bc49 the Changes by itself cell of the type property table [TYPE-12], part L3
 outside PRE-2 21b816ecbd0e1500 the Changes by itself cell of the type property table [TYPE-12], part L3
@@ -874,33 +1047,33 @@ outside PRE-2 6f0d1862109ede6f declaration text of a host module's interface rec
 outside PRE-2 018f86e2aa48e366 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 948f7fc3ece411fe declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 6875c8bdb42dcda7 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 990391db285a9489 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 14fe3bbec9c208e4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 dd022e31c7110b24 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 b8662a60f52710dc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 308c7ba9f9ae7615 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 ae35d2f6440cf9e3 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 3adc6ef0ed9aa270 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 23dfb9ccf0330687 the constructors, fields, moves and linearity of a host module's types [TYPE-2, PROV-6, PROG-3], parts L3, L4 and L13
-outside PRE-2 fd1678de73a513c3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 4932ab2d0f9a1bfc what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 82ef20cfa3193e23 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 e225011db669791f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 a8e72e5c08a3600d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 a7549d2a9a51cec2 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 45fc28dc761e4b8d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 3122140ead5a2672 what the host produces or the histories it permits, and the code the build reports for the status an execution ends with: inputs of the execution and a report outside the machine, which the trusted base constrains [HOST-3, SCOPE-3, EXEC-8], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 5b8678297ade4a6e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 53b4614517870dd2 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b60f617fceef5974 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 c876f2542967dcf6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b0c45fe42626e082 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 31b225452ab47422 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 f129b1a98c541835 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 6b8b9e74a2060d52 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 ec0169036809696f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 4807b48173b996d0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 b700c6b3cc31ffa0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
-outside PRE-2 0da0f4be9d30f51f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 fd1678de73a513c3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 4932ab2d0f9a1bfc what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 82ef20cfa3193e23 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 e225011db669791f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 a8e72e5c08a3600d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 a7549d2a9a51cec2 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 45fc28dc761e4b8d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 3122140ead5a2672 what the host produces or the histories it permits, and the code the build reports for the status an execution ends with: inputs of the execution and a report outside the machine, which the trusted base constrains [HOST-3, SCOPE-3, EXEC-8]; owner's pre2-coverage, option 1
+outside PRE-2 5b8678297ade4a6e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 53b4614517870dd2 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 5c66437bae65423c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 c876f2542967dcf6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 b0c45fe42626e082 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 31b225452ab47422 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 f129b1a98c541835 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 6b8b9e74a2060d52 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 ec0169036809696f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 4807b48173b996d0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 b700c6b3cc31ffa0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 0da0f4be9d30f51f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Appendix B's row of the type property table, which part L3 states with the

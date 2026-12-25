@@ -5,7 +5,7 @@ import Whitefoot.FirstCaseDivision
 
 namespace Kernel
 
-private theorem firstCase_walks (src : Source) : firstCaseParams.Walks src Owned.handles where
+theorem firstCase_walks (src : Source) : firstCaseParams.Walks src Owned.handles where
   create := by
     intro path k w eq
     simp only [firstCaseParams] at eq
@@ -19,6 +19,7 @@ private theorem firstCase_walks (src : Source) : firstCaseParams.Walks src Owned
     rfl
   remaining := by simp [firstCaseParams]
   resultRelease := by simp [firstCaseParams]
+  object := fun _ _ _ => rfl
 
 theorem firstCase_codeFixed :
     CodeFixed firstCaseCode (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles :=

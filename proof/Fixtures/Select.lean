@@ -100,6 +100,8 @@ def selectFuel : Nat := 16
 
 /-! ## The precedence guard: one node, the rule the document defines first -/
 
+def bundleModule : ModId := ⟨[], []⟩
+
 def precedenceFile : FileId := ([], "precedence.wf")
 
 /-- A source bundle with the heap declaration whose struct's field writes
@@ -110,7 +112,8 @@ def precedenceProgram : Program :=
       { items := [.heap ⟨precedenceFile, 0, 16⟩,
           .decl { kind := .struct, name := "Cell", site := ⟨precedenceFile, 18, 31⟩,
                   fields := [{ name := "content", site := ⟨precedenceFile, 34, 52⟩ }],
-                  written := [([.head "Box" 1, .head "u64" 0], ⟨precedenceFile, 43, 51⟩)] }] })] }
+                  typing := [(bundleModule, {
+                    written := [([.head "Box" 1, .head "u64" 0], ⟨precedenceFile, 43, 51⟩)] })] }] })] }
 
 /-- A stand-in for a judgment of chapter 4 that rejects at the same written
 type in the semantic stage: GRAM-8 is defined before PROG-5. -/
@@ -121,8 +124,6 @@ def gram8StandIn : ModuleJudgment :=
 /-- A stand-in that rejects at a later site of the same stage. -/
 def laterStandIn : ModuleJudgment :=
   { stage := .semantic, judge := fun _ _ => [rej "MOD-17" ⟨precedenceFile, 60, 70⟩ []] }
-
-def bundleModule : ModId := ⟨[], []⟩
 
 -- PROG-5 rejects at the written type by itself.
 #guard (moduleVerdict selectParams (fixtureSelect fun _ => 0) [] precedenceProgram bundleModule).map (·.rule) ==

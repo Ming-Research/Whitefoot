@@ -87,6 +87,9 @@ structure St where
   seen : List Atom
   /-- each instance formed: its range fact's index and its tuple -/
   formed : List (Nat × List Affine)
+  /-- each instance formed below an unchanged atom: the index of the fact
+  that states it, the instance asserting it, and the path below its place -/
+  below : List (Nat × Impl × List Step) := []
 
 /-- The atom of the read of `ver` along `path`, a new one when the problem
 has no such read. -/
@@ -149,7 +152,7 @@ input: a case probing later drops still counts toward its nearness. -/
 def openChoice (jn : Join) (a : Atom) (cases : List (List Lit)) : Choice :=
   ⟨jn.id, jn.sel, a, jn.names ++ (casesAtoms cases).filter (fun x => x != jn.sel && x != a), cases⟩
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 2930eb7459e76546
 /-- Opens one read the problem reaches by its version's definition: a
 written version by STATE-3's cases over where the read's path meets the
 written place, and a joined version as a choice among the version each case
@@ -192,7 +195,7 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
         | none => (acc.1 ++ [conds], acc.2)) ([], st)
       { st with choices := st.choices ++ [openChoice jn r.atom cases] }
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 2930eb7459e76546
 /-- The choice a joined value opens: one case for each case of its join,
 its selector equality, conditions and the value it passes. -/
 def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
@@ -202,7 +205,7 @@ def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
       | some x => [.eq (Affine.var a - x)]
       | none => [])))
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 2930eb7459e76546
 /-- The definition a computed truth value opens: it holds `True` and the
 relation it states holds, or it holds `False` and that relation's negation
 does. -/
@@ -232,7 +235,7 @@ atoms, so while the problem holds at most 4096 atoms its progress is at most
 8192. -/
 def St.room (st : St) : Nat := 8193 - st.progress
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 2930eb7459e76546
 -- spec DER-2 1764f4b4b716f848
 /-- Step 2: passes until one opens nothing, or until the problem holds more
 than 4096 atoms, which puts it over DER-2's atoms' ceiling; every pass that
@@ -280,7 +283,7 @@ def rangeLits (s : Schema) (σ : List (Atom × Affine)) (ts : List Affine) : Lis
       | some h => [Lit.le (vt.2 - h.bind (substGet σ) + 1)]
       | none => [])) []
 
--- spec DER-1 8dcea450081a8a95
+-- spec DER-1 4dc7d437503cfa63
 /-- An instance of a range fact at a tuple: each conclusion, with the
 definedness of the reads it depends on, asserted where its ranges, its
 guards and that definedness hold [REL-4]. -/
@@ -318,6 +321,26 @@ def triggerValues (s : Schema) (x : Atom) (reads : List Read) : List Affine :=
         if e == Affine.var x then acc2 ++ reads.filterMap (matchAt s t k) else acc2
       | _ => acc2) []) []
 
+/-- The two whole reads an unchanged atom equates, each a version and the
+path of the atom's place; none of any other literal. -/
+def Lit.sides : Lit → List (Nat × List Step)
+  | .same v p v' p' true => [(v, p), (v', p')]
+  | _ => []
+
+-- spec DER-1 4dc7d437503cfa63
+/-- The values the reads `reads` select for the bound variable `x` through
+the places the fact's unchanged atoms name: a read at such a place or below
+it, in either version, selects as one of the fact's own reads does. -/
+def sideValues (s : Schema) (x : Atom) (reads : List Read) : List Affine :=
+  (s.concls.flatMap (fun c => c.1.sides)).flatMap (fun t =>
+    (List.range t.2.length).flatMap (fun k =>
+      match stepAt? t.2 k with
+      | some (.sub e) =>
+        if e == Affine.var x then
+          reads.filterMap (fun r => matchAt s ⟨0, t.1, t.2⟩ k { r with path := r.path.take t.2.length })
+        else []
+      | _ => []))
+
 /-- The values a literal compares the value `a` with: the other side of a
 comparison in which `a` stands alone, and each member of an exclusion or
 membership over such an expression, which compares it with each member. -/
@@ -336,24 +359,65 @@ def tuples : List (List Affine) → List (List Affine)
   | [] => [[]]
   | vs :: rest => vs.foldl (fun acc v => acc ++ (tuples rest).map (v :: ·)) []
 
--- spec DER-1 8dcea450081a8a95
+-- spec DER-1 4dc7d437503cfa63
 /-- One round of step 1: each range fact instantiated once at each tuple not
 yet formed whose every bound variable takes a value one of the reads
 `reads` selects through one of the fact's own reads whose subscript is that
 bare bound variable, a family at each value one of the literals `ls`
-compares its value with. -/
-def instRound (schemas : List Schema) (st : St) (reads : List Read) (ls : List Lit) : St × List Impl :=
-  ((List.range schemas.length).zip schemas).foldl (fun (acc : St × List Impl) ix =>
+compares its value with. It gives the instances formed, each with the index
+of its fact. -/
+def instRound (schemas : List Schema) (st : St) (reads : List Read) (ls : List Lit) :
+    St × List (Nat × Impl) :=
+  ((List.range schemas.length).zip schemas).foldl (fun (acc : St × List (Nat × Impl)) ix =>
     let s := ix.2
     let values := s.vars.map (fun v => dedup (match s.family with
       | some a => familyValues a ls
-      | none => triggerValues s v.atom reads))
-    (tuples values).foldl (fun (acc : St × List Impl) ts =>
+      | none => triggerValues s v.atom reads ++ sideValues s v.atom reads))
+    (tuples values).foldl (fun (acc : St × List (Nat × Impl)) ts =>
       if acc.1.formed.contains (ix.1, ts) then acc
       else
         let (new, st') := instantiate acc.1 s ts
-        ({ st' with insts := st'.insts ++ new, formed := st'.formed ++ [(ix.1, ts)] }, acc.2 ++ new))
+        ({ st' with insts := st'.insts ++ new, formed := st'.formed ++ [(ix.1, ts)] },
+          acc.2 ++ new.map (fun i => (ix.1, i))))
       acc) (st, [])
+
+/-- The rest of the path of a read at or below the place `side`, a version
+and a path, each step up to there written identically. -/
+def restBelow (side : Nat × List Step) (r : Read) : Option (List Step) :=
+  if r.ver == side.1 && r.path.take side.2.length == side.2 then some (r.path.drop side.2.length)
+  else none
+
+-- spec DER-1 4dc7d437503cfa63
+/-- What `f`, a fact or an instance of one, with its fact's index, gives
+below an unchanged atom it asserts: at each path below the atom's place that
+one of the reads `reads` takes in either version, the equality of the two
+versions' reads along that path, under `f`'s own premises, both reads
+registered. At the empty path they are the whole reads, which the atom
+itself equates. -/
+def belowStep (reads : List Read) (acc : St × List (Nat × Impl)) (f : Nat × Impl) :
+    St × List (Nat × Impl) :=
+  match f.2.concl with
+  | .same v p v' p' true =>
+    (dedup (reads.filterMap (restBelow (v, p)) ++ reads.filterMap (restBelow (v', p')))).foldl
+      (fun (acc : St × List (Nat × Impl)) q =>
+        if acc.1.below.contains (f.1, f.2, q) then acc
+        else
+          let (a, st1) := acc.1.register v (p ++ q)
+          let (b, st2) := st1.register v' (p' ++ q)
+          let i : Impl := ⟨f.2.prem, .eq (Affine.var a - Affine.var b)⟩
+          ({ st2 with insts := st2.insts ++ [i], below := st2.below ++ [(f.1, f.2, q)] },
+            acc.2 ++ [(f.1, i)])) acc
+  | _ => acc
+
+/-- One round of the instances below the unchanged atoms that the facts and
+instances `froms` assert, at the paths the reads `reads` take. -/
+def belowRound (froms : List (Nat × Impl)) (st : St) (reads : List Read) : St × List (Nat × Impl) :=
+  froms.foldl (belowStep reads) (st, [])
+
+/-- The facts of the problem with no bound variable, each under its
+condition, numbered from `n` on. -/
+def statedImpls (p : Problem) (n : Nat) : List (Nat × Impl) :=
+  ((List.range p.facts.length).zip p.facts).map (fun f => (n + f.1, ⟨f.2.1, f.2.2⟩))
 
 /-- The obligation's use in a problem: negated for the outcome proved,
 asserted for refuted, absent for a state's contradiction. -/
@@ -450,8 +514,8 @@ def St.allLits (st : St) : List Lit :=
     st.choices.flatMap (fun c => c.cases.flatMap id)).flatMap (Lit.clos true) ++
     implLits st.facts ++ implLits st.insts
 
--- spec DER-1 8dcea450081a8a95
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 4dc7d437503cfa63
+-- spec DER-1 2930eb7459e76546
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
 definitions, the second round at the reads of the first round's instances,
 and definitions. The second round forms the tuples every bound variable of
@@ -459,19 +523,26 @@ which a read of the first round's instances selects, not tuples that mix
 those values with the first round's. A family is instantiated in the first
 round at the values every literal of the problem compares its value with,
 and in the second at those the first round's instances' literals compare it
-with. -/
+with. Each round also forms the instances below the unchanged atoms that the
+facts and the instances formed so far assert, at the paths its reads take,
+and those of the first round are among the first round's instances. -/
 def elaborate (p : Problem) (u : Use) : Elab :=
   let (st0, schemas) := St.init p u
   let st1 := openAll p st0
+  let stated := statedImpls p schemas.length
   let (st2, inst1) := instRound schemas st1 st1.reads st1.allLits
-  let st3 := openAll p st2
-  let named1 := implAtoms inst1
+  let (st2b, below1) := belowRound (stated ++ inst1) st2 st1.reads
+  let first := (inst1 ++ below1).map (·.2)
+  let st3 := openAll p st2b
+  let named1 := implAtoms first
   let reads1 := st3.reads.filter (fun r => named1.contains r.atom)
-  let lits2 := implLits inst1
-  let (st4, _) := instRound schemas st3 reads1 lits2
-  let st5 := openAll p st4
-  let most := (List.range schemas.length).foldl (fun m i =>
-    Nat.max m (st5.formed.filter (fun f => f.1 == i)).length) 0
+  let lits2 := implLits first
+  let (st4, inst2) := instRound schemas st3 reads1 lits2
+  let (st4b, _) := belowRound (stated ++ inst1 ++ inst2) st4 reads1
+  let st5 := openAll p st4b
+  let most := (List.range (schemas.length + p.facts.length)).foldl (fun m i =>
+    Nat.max m ((st5.formed.filter (fun f => f.1 == i)).length +
+      (st5.below.filter (fun f => f.1 == i && !f.2.2.isEmpty)).length)) 0
   ⟨st5, st5.atomCount, most⟩
 
 /-! ## Step 4: the decision -/
@@ -792,10 +863,11 @@ def basis (ch : TheoryChoice) (p : Problem) : Bool :=
   let (st, _) := St.init p .negated
   theory ch st.reads (st.bounds ++ st.lits)
 
--- spec DER-3 f4c8c5a8315dfd13
-/-- A branch condition [OP-5] and a certificate [PRF-1] are redundant when
-the basis decides the relation they are asked for; a stronger derivation
-decides no further redundancy. -/
+-- spec DER-3 d9b4280d707d87fd
+/-- A branch condition is decided [OP-5] and a certificate is redundant
+[PRF-1] when the basis decides the relation they are asked for; a stronger
+derivation decides no further condition and makes no further certificate
+redundant. -/
 def redundant (ch : TheoryChoice) (p : Problem) : Bool := basis ch p
 
 /-- A shortcut of an implementation proves only what the derivation proves:

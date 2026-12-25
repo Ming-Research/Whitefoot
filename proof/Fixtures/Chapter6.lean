@@ -773,7 +773,7 @@ def constGenericWindow : Probe :=
   let slots := tyN "Slots" [tyP "u64", [.const { left := .num 2 }]]
   aliasedCase "const2-neg-generic-struct-window" .reject (some "CONST-2")
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
-    [{ kind := .struct, name := "Cell", generic := true, header := { generics := [{ name := "T" }] },
+    [{ kind := .struct, name := "Cell", header := { generics := [{ name := "T" }] },
        fields := [{ name := "value", ty := tyN "T", site := ⟨f, 112, 121⟩ }], site := ⟨f, 93, 109⟩ },
      constItem "cell" (tyN "Cell" [slots])
        [.construct (here "Cell") [slots] none ["value"], .list 2, .num 3 "u64", .num 5 "u64"]
@@ -824,7 +824,7 @@ def constGenericInstance : Probe :=
   let f := caseFile "const2-neg-generic-struct-instance"
   aliasedCase "const2-neg-generic-struct-instance" .reject (some "CONST-2")
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
-    [{ kind := .struct, name := "Marker", generic := true,
+    [{ kind := .struct, name := "Marker",
        header := { generics := [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }] },
        site := ⟨f, 93, 125⟩ },
      constItem "marker" (tyN "Marker" [tyP "u8", [.const { left := .num 2 }]])
@@ -1479,13 +1479,13 @@ def twoPoints : Program :=
     (fun d => d == .program rootMod "Point" || d == .program dataMod "Point") ==
   [.program dataMod "Point", .program rootMod "Point"]
 #guard [[.head (DeclRef.decl rootMod "Point").text 0], [.head (DeclRef.decl dataMod "Point").text 0]].all
-  (derivedTypes twoPoints rootMain "main").contains
+  (derivedTypes twoPoints rootMod rootMain "main").contains
 
 /-- `struct P<T> { x: T; }` and `struct S { p: P<S>; }`: `S` holds `P<S>`,
 which holds `S`. -/
 def layoutCycle : Program :=
   constructed
-    [.decl { kind := .struct, name := "P", generic := true, header := { generics := [{ name := "T" }] },
+    [.decl { kind := .struct, name := "P", header := { generics := [{ name := "T" }] },
              site := cat 10 20, fields := [{ name := "x", ty := tyN "T", site := cat 21 26 }] },
      .decl { kind := .struct, name := "S", site := cat 30 40,
              fields := [{ name := "p", ty := tyN "P" [tyN "S"], site := cat 41 49 }] },

@@ -243,10 +243,10 @@ in both directions. The construct rows have no map to chapter 7 nodes.
 Their own check is coverage.
 
 **The state table's acceptance over a source.** The source check first
-checks incoming control flow, matches calls against continuations and
-checks the formation of the arguments. The decider walks those
-continuations and checks each call's `owedAtCall` in the caller's state
-with part L7's `firstUnderived`.
+checks incoming control flow, matches calls against the symbolic code's
+calls and checks the formation of the arguments. The decider walks the
+ordinary calls' continuations and the starts of `spawn` and checks each
+call's `owedAtCall` in the caller's state with part L7's `firstUnderived`.
 
 **The two proof goals.**
 - By a kernel walk of the rows' code: no stuck strand or race, every end
@@ -518,8 +518,9 @@ reassigned. The only failing guard rebound `p` from a binding holding
 4 to one holding 5. The projection had no calls and acceptance still
 succeeded.
 
-`missingCalls` compares each statement's calls with the continuations
-visited by `callRejections`, using the caller, source position and callee.
+`missingCalls` compares each statement's calls with the calls
+`callRejections` checks, which are the ordinary calls' continuations and
+the starts of `spawn`, using the caller, source position and callee.
 It covers source functions and operations whose declarations require
 proofs. Before projection supported reads through rebound references, the
 rebinding guard required an incomplete projection naming `fill` at
@@ -677,7 +678,7 @@ on `a88c88cb7` restored the recorded totals with the original assignment
 collection, which walked the whole body of the loop, so an assignment
 that returns or leaves the loop was still listed at the header.
 
-`setsIn` now lists a direct assignment only when an edge from its
+`writesIn` now lists a direct assignment only when an edge from its
 statement reaches the loop's next header, by the same backward walk
 (`headerReach`) that `continuingReferenceWrites` uses. The resolution of
 the assigned place (scope, subscript wildcards, references left to their
@@ -823,7 +824,7 @@ remains with #1225.
    - W in the corpus;
    - the three readings;
    - the bridge and the state table's acceptance over a source;
-   - every statement as an open row of `theorems.txt` with a native run;
+   - every statement registered as open, with a native run;
    - the stand-ins listed.
 2. **Acceptance.** The kernel evaluates:
    - the parse and GIVE-1;

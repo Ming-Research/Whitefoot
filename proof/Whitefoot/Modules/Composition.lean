@@ -1,5 +1,6 @@
 import Whitefoot.Modules.Correspondence
 import Whitefoot.Step
+import Whitefoot.Types
 
 /-!
 # Module verdicts, composition and the no-heap requirement (part L13)
@@ -7,7 +8,7 @@ import Whitefoot.Step
 A module's source verdict is every judgment on its records [MOD-8]: the
 judgments of this chapter and those of the other chapters, which enter as a
 parameter. Each judgment gives every rejection it establishes; which one is
-reported is DIAG-4's choice (part L14), a parameter `Select`. A program
+reported is DIAG-4's choice, a parameter `Select`. A program
 composes when its selected modules' verdicts hold, every declared function
 has its definition, every required instance checks and its entry's target
 requirement holds [MOD-8, MOD-9, MOD-17]. Execution starts at the selected
@@ -25,7 +26,7 @@ structure ModuleJudgment where
   judge : Program → ModId → List Rejection
 
 /-- DIAG-4's choice of the reported rejection among those established, each
-with its stage (part L14): stage precedence, each stage's order of sites,
+with its stage: stage precedence, each stage's order of sites,
 the citation at one node of the rule this specification defines first, and
 the semantic stage's implementation-defined order at distinct nodes. It is
 a parameter here: a statement holds for every choice `SelectsByContent`
@@ -95,9 +96,10 @@ storage is on the heap, so it stays available. -/
 def prog5 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
   if !p.heapFree m then []
   else (p.recordsOf m).flatMap fun f => (p.view f).decls.flatMap fun d =>
-    (d.written.filterMap fun ts =>
+    let result := d.typingIn m
+    (result.written.filterMap fun ts =>
       if pr.ownStorageOnHeap ts.1 then some (rej "PROG-5" ts.2 [tyText ts.1]) else none) ++
-    d.calls.filterMap fun c =>
+    result.calls.filterMap fun c =>
       match c.callee with
       | .op k t => if heapAllocating pr k t then some (rej "PROG-5" c.site [tyText t]) else none
       | _ => none
@@ -157,7 +159,7 @@ judgment's stage. -/
 def tagged (js : List ModuleJudgment) (p : Program) (m : ModId) : List (Stage × Rejection) :=
   js.flatMap fun j => (j.judge p m).map fun r => (j.stage, r)
 
--- spec MOD-8 fb116de2629b2955
+-- spec MOD-8 6dcc65c3a4583a5b
 /-- A module's source verdict: every judgment on its records, this chapter's
 and the other chapters', the one DIAG-4 selects reported. It reads no other
 module's implementation record. -/
@@ -181,8 +183,8 @@ structure ScopeView where
 
 def ScopeView.of (scope : Program → ModId → List ModId) (p : Program) (m : ModId) : ScopeView :=
   { main := p.main, stdRoot := p.stdRoot, host := p.host, graphs := p.graphs,
-    records := (p.recordsOf m).map (fun f => (f, p.records.lookup f)),
-    interfaces := (scope p m).map (fun n => (n, p.records.lookup n.interfaceFile)) }
+    records := (p.recordsOf m).map (fun f => (f, (p.records.lookup f).map (·.forModule m))),
+    interfaces := (scope p m).map (fun n => (n, (p.records.lookup n.interfaceFile).map (·.forModule n))) }
 
 /-- A judgment reads only a scope's view: two programs with one view of a
 module give it the same rejections, up to their order. -/
@@ -248,13 +250,26 @@ def Inst.toTyRefList : List Inst → TyRef
   | i :: is => i.toTyRef ++ Inst.toTyRefList is
 end
 
-/-- A type with the instance's type actuals put for its type parameters, and
-its function actuals for the function parameters a nominal's list holds. -/
+/-- The value of an operation over the two literals that follow its token. -/
+def foldOperands (op : String) : TyRef → Option TyRef
+  | .const a :: .const b :: rest => (CArg.foldOp op a b).map fun n => .const n :: rest
+  | _ => none
+
+/-- Read one original token with what follows it already substituted. An
+operation CONST-1 rejects keeps its token and both operands. -/
+def substTok (i : Inst) (tok : TyTok) (rest : TyRef) : TyRef :=
+  match tok with
+  | .param k => i.tys[k]?.getD [.param k] ++ rest
+  | .fnParam k => (i.fns[k]?.map Inst.toTyRef).getD [.fnParam k] ++ rest
+  | .constTerm op 2 => (foldOperands op rest).getD (tok :: rest)
+  | _ => tok :: rest
+
+/-- A type with the instance's type actuals put for its type and const
+parameters and its function actuals for the function parameters a nominal's
+list holds, and with each operation whose operands become literals evaluated
+[CONST-1]. The fold reads the tokens of `t` alone, never those of an actual. -/
 def substTy (i : Inst) (t : TyRef) : TyRef :=
-  t.flatMap fun
-    | .param k => i.tys[k]?.getD [.param k]
-    | .fnParam k => (i.fns[k]?.map Inst.toTyRef).getD [.fnParam k]
-    | tok => [tok]
+  t.foldr (substTok i) []
 
 /-- The definition of a function: the declaration that writes its body, in
 its module's implementation records or a source bundle's. A pending
@@ -306,6 +321,16 @@ including when two bindings have separately written the same actual. -/
 def fnActuals (i : Inst) (args : List FnArg) : List Inst :=
   (fnActualsWith i (ShareCommon.shareCommon' args)).run' []
 
+/-- Instantiate one call template in the scope of its definition. -/
+def stepOf (pr : Params) (p : Program) (m : ModId) (f : FileId) (i : Inst) (c : CallView) :
+    Option CallStep :=
+  match c.callee with
+  | .formal k => (i.fns[k]?).map fun a => .inst a c.site
+  | .func q tys fns =>
+    (resolveFn pr p m f q).map fun r =>
+      .inst ⟨r, tys.map (substTy i), fnActuals i fns⟩ c.site
+  | .op k t => some (.op k t c.site)
+
 -- spec MOD-17 2665853b0618d6fb
 /-- What an instance's checked body calls, in every branch: each call of a
 function as the concrete instance the call selects [FN-2], its type
@@ -316,21 +341,14 @@ operation. An erased proof annotation writes no call. -/
 def callsOf (pr : Params) (p : Program) (i : Inst) : List CallStep :=
   match definitionOf p i.fn with
   | none => []
-  | some (n, f, d) =>
-    d.calls.filterMap fun c =>
-      match c.callee with
-      | .formal k => (i.fns[k]?).map fun a => .inst a c.site
-      | .func q tys fns =>
-        (resolveFn pr p n f q).map fun r =>
-          .inst ⟨r, tys.map (substTy i), fnActuals i fns⟩ c.site
-      | .op k t => some (.op k t c.site)
+  | some (n, f, d) => (d.typingIn n).calls.filterMap (stepOf pr p n f i)
 
 /-- The concrete types of an instance's parameters, results and the values
 its body evaluates, binds or releases. -/
 def typesOf (p : Program) (i : Inst) : List TyRef :=
   match definitionOf p i.fn with
   | none => []
-  | some (_, _, d) => d.types.map (substTy i)
+  | some (n, _, d) => (d.typingIn n).types.map (substTy i)
 
 -- spec MOD-17 c7f3b04a8b413f4c
 /-- An instance uses the heap on its own when its body calls a

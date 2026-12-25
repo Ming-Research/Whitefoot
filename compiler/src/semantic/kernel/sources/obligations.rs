@@ -1,15 +1,18 @@
 //! The checker's obligation records this block answers: the goal each poses
 //! over the state's values, at the point the analysis phase owes it
-//! [OP-4, OP-17, REF-4]; the key each is known by in the draft's ledger; and
+//! [OP-4, OP-17, REF-4], a question about places by its judgments
+//! ([`super::separations`]); the key each is known by in the draft's ledger; and
 //! the one table of draft obligations the walk forms with no record (decision
 //! `draft-only-obligations-come-from-one-table`).
+
+use std::collections::HashMap;
 
 use super::operations::{conversion_domain, integer_domain, relation, sum};
 use super::{Context, Goal, Unsupported, Walk, payloads};
 use crate::NodePath;
 use crate::diagnostic_repairs::described;
 use crate::ir::{
-    IrAnalysisInstruction, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrStep, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrProof, IrStep, IrValueId,
 };
 use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::kernel::invariant::identity;
@@ -18,6 +21,7 @@ use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedMeasure};
 use crate::semantic::{RelationPlace, SemanticRule};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
+use crate::semantic::postcondition::CheckedPostcondition;
 
 /// What one record asks, as this block answers it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,9 +30,9 @@ pub(crate) enum RecordKind {
     Bounds,
     /// [REL-3, REL-4] the bounds of a subscript a relation of the function
     /// reads, owed where the relation's place is judged, before the relation:
-    /// a requirement's at the entry after the earlier ones, a local
-    /// invariant's at its point and a loop header invariant's at each input
-    /// of its header. The walk forms no goal of a postcondition's.
+    /// a requirement's at the entry after the earlier ones, a
+    /// postcondition's at one exit that selects it, a local invariant's at
+    /// its point and a loop header invariant's at each input of its header.
     RelationBounds(RelationPlace),
     /// [REL-4, PRF-1] the bounds of a subscript a certificate's comparison
     /// step reads, which the certificate's own judgment answers.
@@ -42,6 +46,9 @@ pub(crate) enum RecordKind {
     RangeFormation(u8),
     /// [REL-3] one written requirement of the callee, owed at the call.
     CallRequirement,
+    /// [REL-4] the reads in the ranges of one of the function's own range
+    /// requirements, owed at its entry.
+    RangeEndpoints,
     /// [REL-6] one postcondition, owed at each exit.
     Postcondition,
     /// [REL-3, INV-2] a type invariant a callee's parameter carries, owed at
@@ -61,8 +68,18 @@ pub(crate) enum RecordKind {
     HeaderInvariant,
     /// [REL-3, PRF-1] a local invariant, owed at its point.
     LocalInvariant,
-    /// A kind another block answers: a condition or a separation.
-    Other,
+    /// [EFF-5] two accesses of one call.
+    CallSeparation,
+    /// [OP-11] an exchange's two places.
+    ExchangeSeparation,
+    /// [REF-2] a reference valid at its use through an event before it.
+    ReferencePreservation,
+    /// [HOLD-1] a write beside a block's protected regions.
+    HeldSeparation,
+    /// [SHARE-2] two targets of one atomic statement.
+    AtomicTargets,
+    /// A condition, which another block answers.
+    Condition,
 }
 
 impl RecordKind {
@@ -78,11 +95,30 @@ impl RecordKind {
             | Self::ConversionDomain
             | Self::RangeFormation(_)
             | Self::CallRequirement
+            | Self::RangeEndpoints
             | Self::Postcondition
             | Self::HeaderInvariant
             | Self::LocalInvariant
-            | Self::Other => false,
+            | Self::CallSeparation
+            | Self::ExchangeSeparation
+            | Self::ReferencePreservation
+            | Self::HeldSeparation
+            | Self::AtomicTargets
+            | Self::Condition => false,
         }
+    }
+
+    /// Whether the record is a question about places, which a judgment of
+    /// [`CheckedFunction::separations`] stands behind.
+    pub(crate) const fn separation(self) -> bool {
+        matches!(
+            self,
+            Self::CallSeparation
+                | Self::ExchangeSeparation
+                | Self::ReferencePreservation
+                | Self::HeldSeparation
+                | Self::AtomicTargets
+        )
     }
 }
 
@@ -97,10 +133,15 @@ pub(crate) enum DraftKind {
     IntegerDomain,
     ConversionDomain,
     CallRequirement,
-    /// [REL-3, INV-2] a type invariant a site owes where the checker forms
-    /// no record for it: a part's invariant lifted to its path, or one a
-    /// type carries at a site the active checker does not owe it at.
+    PostconditionReads,
+    /// [REL-3, INV-2] a type invariant a site owes, its own or a part's
+    /// lifted to its path, whether or not the checker forms a record for it:
+    /// the goal answers the record where there is one.
     CarriedInvariant,
+    /// [REL-4] the reads in the ranges of the function's own range
+    /// requirement, owed at its entry after its earlier requirements, which
+    /// the active checker judges nowhere.
+    RangeEndpoints,
     /// [REL-3] a callee's range requirement, owed at the call, which the
     /// active checker's range judgment judges with no record.
     RangeRequirement,
@@ -108,16 +149,45 @@ pub(crate) enum DraftKind {
     /// owed at each input of its header in its loop's batch, which the
     /// active checker's range judgment judges with no record.
     RangeHeaderInvariant,
+    /// [REL-3, REL-6] the function's own range postcondition, owed at each
+    /// exit its route selects, which the active checker's range judgment
+    /// judges with no record.
+    RangePostcondition,
+    /// The function's own requirement or postcondition the active formation
+    /// stops at ([`crate::semantic::model::MovedClause`]), or a callee's,
+    /// which nothing of the active checker judges: the bounds of each
+    /// subscript the requirement reads, at the entry after the earlier
+    /// requirements [REL-3, REL-4],
+    MovedRequirementReads,
+    /// a callee's requirement, owed at the call [REL-3],
+    MovedRequirement,
+    /// the bounds of each subscript the postcondition reads, and
+    MovedPostconditionReads,
+    /// its instance, at each exit its route selects [REL-3, REL-4, REL-6].
+    MovedPostcondition,
+}
+
+impl DraftKind {
+    /// Whether the goal is owed at an exit of the function.
+    pub(crate) const fn at_exit(self) -> bool {
+        matches!(self, Self::RangePostcondition | Self::MovedPostconditionReads | Self::MovedPostcondition)
+    }
 }
 
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 4] = [
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 10] = [
     DraftKind::RequirementReads,
     DraftKind::CarriedInvariant,
+    DraftKind::RangeEndpoints,
     DraftKind::RangeRequirement,
     DraftKind::RangeHeaderInvariant,
+    DraftKind::RangePostcondition,
+    DraftKind::MovedRequirementReads,
+    DraftKind::MovedRequirement,
+    DraftKind::MovedPostconditionReads,
+    DraftKind::MovedPostcondition,
 ];
 
 /// One record's key in the draft's ledger: DIAG-2's terminal-root identity
@@ -142,8 +212,92 @@ pub(crate) struct Formed {
     pub(crate) site: Option<NodePath>,
     /// The clause, as written, for a contract's goal.
     pub(crate) clause: Option<String>,
+    /// The node the goal of a clause without a record is formed from.
+    pub(crate) relation: Option<NodePath>,
     /// The draft-only goals forming this one reached.
     pub(crate) drafts: Vec<(DraftKind, Formed)>,
+    /// A carried invariant's instance over the value the site names, where it
+    /// names one.
+    pub(crate) stated: Option<Stated>,
+}
+
+/// A carried invariant's instance as the source writes it [DIAG-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Stated {
+    pub(crate) instance: String,
+    /// Whether the name the instance is written with, an atomic statement's
+    /// binding, names another object where the block is left.
+    pub(crate) rebound: bool,
+    /// Whether the relation spelled by its values is the instance where each
+    /// has a spelling: a formed value has no name yet.
+    pub(crate) by_values: bool,
+}
+
+/// The postcondition the record `record` of `function` owes, where it owes
+/// one.
+pub(crate) fn postcondition(function: &CheckedFunction, record: u32) -> Option<&CheckedPostcondition> {
+    match function.obligations.get(record as usize)?.subject {
+        ObligationSubject::Postcondition { relation_ordinal } => function.postconditions.get(relation_ordinal as usize),
+        _ => None,
+    }
+}
+
+/// Which records of a function its exits answer, and how often.
+#[derive(Debug, Default)]
+pub(crate) struct ExitRecords {
+    /// How many reachable exits owe each postcondition record and each
+    /// record of a subscript a postcondition reads; none for a record no
+    /// reachable exit owes.
+    pub(crate) owed: HashMap<u32, usize>,
+    /// The records of the subscripts a postcondition reads at one exit, by
+    /// the postcondition's block and the exit's statement.
+    reads: HashMap<(NodePath, NodePath), Vec<u32>>,
+}
+
+impl ExitRecords {
+    pub(crate) fn of(state: &State<'_>, function: &CheckedFunction) -> Result<Self, StateFailure> {
+        let mut records = Self::default();
+        for (index, record) in (0_u32..).zip(&function.obligations) {
+            if let (OwedIn::Relation { place: RelationPlace::Postcondition, clause }, Some(exit)) = (&record.owed_in, &record.exit) {
+                records.reads.entry((clause.clone(), exit.clone())).or_default().push(index);
+            }
+        }
+        for (block, ir) in state.form().blocks.iter().enumerate() {
+            let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+            if !state.reachable(id) {
+                continue;
+            }
+            for (index, instruction) in ir.instructions.iter().enumerate() {
+                let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { record, .. })) = instruction else {
+                    continue;
+                };
+                *records.owed.entry(*record).or_default() += 1;
+                for read in records.reads_at(state, function, Point { block: id, index }, *record).to_vec() {
+                    *records.owed.entry(read).or_default() += 1;
+                }
+            }
+        }
+        Ok(records)
+    }
+
+    /// The records of the subscripts the postcondition of `record` reads at
+    /// the exit `point`, in record order.
+    pub(crate) fn reads_at(&self, state: &State<'_>, function: &CheckedFunction, point: Point, record: u32) -> &[u32] {
+        postcondition(function, record)
+            .zip(exit_statement(state, point))
+            .and_then(|(owed, exit)| self.reads.get(&(owed.selector.block.clone(), exit.clone())))
+            .map_or(&[][..], Vec::as_slice)
+    }
+}
+
+/// The statement of the exit that owes its postconditions at `point`, or
+/// that ends the block `point` is the end of: a `return`, or a propagation
+/// on its error edge [ERR-3].
+pub(crate) fn exit_statement<'f>(state: &State<'f>, point: Point) -> Option<&'f NodePath> {
+    let form = state.form();
+    let origin = form.blocks.get(point.block.index())?.origins.get(point.index).map(|origin| origin.node);
+    let node = origin.or_else(|| form.analysis.returns.get(&point.block.0).copied())?;
+    form.analysis.nodes.get(node.index())
 }
 
 /// The kind of a record of `function`.
@@ -158,7 +312,17 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
             ObligationFamily::IntegerDomain => RecordKind::IntegerDomain,
             ObligationFamily::ConversionDomain => RecordKind::ConversionDomain,
             ObligationFamily::RangeFormation => RecordKind::RangeFormation(*conjunct),
-            _ => RecordKind::Other,
+            ObligationFamily::CallSeparation(query) => {
+                // A held region's question is of the same family.
+                let held = function
+                    .call_separations
+                    .get(*query as usize)
+                    .is_some_and(|question| question.held_use.is_some());
+                if held { RecordKind::HeldSeparation } else { RecordKind::CallSeparation }
+            }
+            ObligationFamily::ExchangeSeparation(_) => RecordKind::ExchangeSeparation,
+            ObligationFamily::ReferencePreservation(_) => RecordKind::ReferencePreservation,
+            ObligationFamily::AtomicTargetSeparation(_) => RecordKind::AtomicTargets,
         },
         // [TYPE-11] a construction's type invariants are requirements the
         // function owes itself.
@@ -174,11 +338,11 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
         {
             Some(postcondition) if postcondition.selector.generated => RecordKind::CarriedPostcondition,
             Some(_) => RecordKind::Postcondition,
-            None => RecordKind::Other,
+            None => RecordKind::Condition,
         },
         ObligationSubject::LoopInvariant { .. } => RecordKind::HeaderInvariant,
         ObligationSubject::SourceProof => RecordKind::LocalInvariant,
-        ObligationSubject::Condition => RecordKind::Other,
+        ObligationSubject::Condition => RecordKind::Condition,
     }
 }
 
@@ -302,17 +466,22 @@ pub(crate) fn record_goal(
         RecordKind::RelationBounds(RelationPlace::Requirement) => super::contracts::requirement_bounds(walk, state, point, entry),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
-        RecordKind::CarriedRequirement => crate::semantic::kernel::invariant::boundary::requirement_goal(walk, state, point, entry),
-        RecordKind::Construction => crate::semantic::kernel::invariant::boundary::construction_goal(walk, state, point, entry),
-        // The state models no edge that leaves an atomic block yet (#477).
-        RecordKind::AtomicExit => Ok(Err(Unsupported::AtomicExit)),
         RecordKind::RelationBounds(_)
         | RecordKind::CertificateBounds
         | RecordKind::Postcondition
+        | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
+        | RecordKind::Construction
+        | RecordKind::AtomicExit
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
-        | RecordKind::Other => Ok(Err(Unsupported::NoInstruction)),
+        | RecordKind::RangeEndpoints
+        | RecordKind::CallSeparation
+        | RecordKind::ExchangeSeparation
+        | RecordKind::ReferencePreservation
+        | RecordKind::HeldSeparation
+        | RecordKind::AtomicTargets
+        | RecordKind::Condition => Ok(Err(Unsupported::NoInstruction)),
     }
 }
 
@@ -411,7 +580,9 @@ fn domain_goal(
             guarded: Some((block, index)),
             site: Some(site),
             clause: None,
+            relation: None,
             drafts: Vec::new(),
+            stated: None,
         }));
     }
     Ok(Err(Unsupported::NoInstruction))
@@ -530,7 +701,9 @@ fn bounds_goal(
         guarded: Some((point.block.index(), index)),
         site: Some(site),
         clause: None,
+        relation: None,
         drafts: Vec::new(),
+        stated: None,
     }))
 }
 
@@ -597,7 +770,9 @@ fn range_goal(
         guarded: Some((point.block.index(), index)),
         site: Some(site),
         clause: None,
+        relation: None,
         drafts: Vec::new(),
+        stated: None,
     }))
 }
 

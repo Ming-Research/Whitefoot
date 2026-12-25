@@ -2,9 +2,10 @@ use super::{compile, compile_and_run};
 
 /// Each integer pair reinterprets the operand its helper's parameter
 /// receives, so `main` observes the preserved bits at run time instead of a
-/// value the checker already knows from a literal.
+/// value the checker already knows from a literal. Each float pair starts from
+/// a NaN with bits of its own and reads back the one NaN's [OP-8].
 #[test]
-fn every_reinterpret_pair_preserves_its_source_bits() {
+fn every_reinterpret_pair_preserves_its_source_value() {
     let source = br#"fn u8_from_i8(bits: i8) -> result: u8 pure {
   return reinterpret::<i8, u8>(bits);
 }
@@ -84,7 +85,7 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 9_u8);
   }
   let i32_from_f32 = reinterpret::<f32, i32>(f32_from_i32);
-  if i32_from_f32 == 2143289345_i32 {
+  if i32_from_f32 == 2143289344_i32 {
   } else {
     return std::process::exit_status(code: 10_u8);
   }
@@ -94,7 +95,7 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 11_u8);
   }
   let u32_from_f32 = reinterpret::<f32, u32>(f32_from_u32);
-  if u32_from_f32 == 2143289346_u32 {
+  if u32_from_f32 == 2143289344_u32 {
   } else {
     return std::process::exit_status(code: 12_u8);
   }
@@ -104,7 +105,7 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 13_u8);
   }
   let i64_from_f64 = reinterpret::<f64, i64>(f64_from_i64);
-  if i64_from_f64 == 9221120237041090561_i64 {
+  if i64_from_f64 == 9221120237041090560_i64 {
   } else {
     return std::process::exit_status(code: 14_u8);
   }
@@ -114,7 +115,7 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 15_u8);
   }
   let u64_from_f64 = reinterpret::<f64, u64>(f64_from_u64);
-  if u64_from_f64 == 9221120237041090562_u64 {
+  if u64_from_f64 == 9221120237041090560_u64 {
   } else {
     return std::process::exit_status(code: 16_u8);
   }

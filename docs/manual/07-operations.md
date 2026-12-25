@@ -406,7 +406,7 @@ fn ratio(v: f64) -> result: i32 pure {
 
 ## 要保留位而不是值，写 `reinterpret`
 
-`reinterpret` 只给位宽相同的类型对：同宽的有符号和无符号整数，以及 `i32` 或 `u32` 与 `f32`、`i64` 或 `u64` 与 `f64`。位不变，包括 NaN 的负载和符号位。`cvt` 保留的是值。
+`reinterpret` 只给位宽相同的类型对：同宽的有符号和无符号整数，以及 `i32` 或 `u32` 与 `f32`、`i64` 或 `u64` 与 `f64`。整数之间、整数变浮点，位不变。浮点变整数读到值的位；每种浮点类型只有一个 NaN，它总是读成 `f32` 的 0x7FC00000 或 `f64` 的 0x7FF8000000000000，写进去的别的 NaN 位读不回来，要保留就用整数存。`cvt` 保留的是值。
 
 能过：
 
@@ -429,7 +429,7 @@ fn bits(v: i8) -> result: u16 pure {
 - 静默（结果变了）：`+wrap`、`-wrap`、`*wrap`、`cvt.wrap` 取模，不报错。拿它们去消掉精确运算的拒绝，会让溢出悄悄变成取模，而不是证明它不会发生。`iabs.wrap` 对最小值仍给最小值。
 - 静默（结果变了）：`+sat` 钳位；`ishl.wrap`、`ishr.wrap` 把移位量对位宽取模，`ishl.wrap(x, 32_u32)` 等于没移；精确 `ishl` 会丢掉高位。
 - 静默（精度）：`cvt.nearest` 舍入到最近，不报精度损失，也不留任何关于输入的事实。`cvt.checked` 对有小数部分的浮点给 `Err`，不舍入；要四舍五入成整数，先 `froundeven` 再 `cvt.checked`。
-- 静默（浮点的边角）：`fmin`、`fmax` 遇到 NaN 给 NaN；`feq(x, x)` 对 NaN 为假，`fne` 为真；`frem` 的余数跟被除数同号，不是 IEEE 的余数。
+- 静默（浮点的边角）：`fcopysign` 的第二个参数是 NaN 时算正；`fmin`、`fmax` 遇到 NaN 给 NaN；`feq(x, x)` 对 NaN 为假，`fne` 为真；`frem` 的余数跟被除数同号，不是 IEEE 的余数。
 - 静默（只算不证）：算出 `+defined` 或 `cvt.defined` 的 `Bool` 本身什么也不证明，只有放进 `if` 的条件里，真分支才有。
 
 ## 怎样选

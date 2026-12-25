@@ -103,7 +103,10 @@ private theorem slotRule (slot : ConstSlot) {x : Staged} (hx : x ∈ slot.faults
     split at ht <;> try contradiction
     rw [← Option.some.inj ht] <;> rfl
   split at hx
-  · contradiction
+  · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hx
+    rw [Option.mem_toList, constTermFault] at hr
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hr
+    rfl
   split at hx
   · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hx
     rw [Option.mem_toList, const4Fault] at hr
@@ -112,11 +115,11 @@ private theorem slotRule (slot : ConstSlot) {x : Staged} (hx : x ∈ slot.faults
     rfl
   · contradiction
 
-private theorem placementRule {inv : Inventory} {qs : List LocatedQuestion} {r : Modules.Rejection}
-    (h : r ∈ placementReports inv qs) : r.rule = "TYPE-9" := by
-  rw [placementReports, Option.mem_toList] at h
+private theorem placementRule {inv : Inventory} {S : PlaceTable} {qs : List LocatedQuestion} {r : Modules.Rejection}
+    (h : r ∈ placementReportsIn inv S qs) : r.rule = "TYPE-9" := by
+  rw [placementReportsIn, Option.mem_toList] at h
   obtain ⟨⟨q, site⟩, _, hx⟩ := List.exists_of_findSome?_eq_some h
-  simp only [judgeType9, List.map_cons, List.map_nil] at hx
+  simp only [judgeType9In, List.map_cons, List.map_nil] at hx
   repeat' first | contradiction | (cases hx; rfl) | split at hx
 
 private theorem from_dedup {α : Type} [BEq α] {xs : List α} {x : α}

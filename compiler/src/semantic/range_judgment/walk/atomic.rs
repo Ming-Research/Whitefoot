@@ -59,12 +59,12 @@ impl Walker<'_> {
                     .function
                     .reference_origins
                     .get(target.binding.0 as usize)
-                    .and_then(|origins| origins.first());
+                    .and_then(super::super::super::places::Places::leading);
                 targets
                     .iter()
                     .map(|other| {
                         target.binding == other.binding
-                            || origin.is_some_and(|origin| {
+                            || origin.as_ref().is_some_and(|origin| {
                                 origin.atomic_aliases.contains(&other.binding)
                             })
                     })

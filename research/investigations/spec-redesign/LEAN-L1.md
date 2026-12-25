@@ -1,5 +1,10 @@
 # Part L1 of the Lean model: the machine of chapter 2
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L1/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 489 (L1) began the Lean model of the redesigned specification: the
 library `Whitefoot` in `proof/`, namespace `Kernel`, beside the model of the
 active specification, `WhitefootProof`. It models chapter 2 of
@@ -22,10 +27,11 @@ graph LR
 - `Coverage.lean` checks both models in two passes. The second reads the
   draft, cuts the data rows of the construct table and of the operation table
   into blocks of their own (`TABLE.construct`, `TABLE.operation`), and needs
-  exactly one `rule`, `skip` or `pending ID Lk` entry for every block, so what
-  remains to model shows in `proof/Whitefoot/coverage.txt`.
-- `StandardAxioms.lean` checks the declarations of both libraries, and fails
-  when either contributes none.
+  exactly one entry for every block in `proof/Whitefoot/coverage.txt`. While
+  the model was being written an entry could be `pending ID Lk`; the check now
+  takes only `rule`.
+- `StandardAxioms.lean` checks the declarations of both libraries and of
+  `Fixtures`, and fails when one of the three contributes none.
 - `Theorems.lean`, new, checks `proof/Whitefoot/theorems.txt` against the
   built library: every closed `Prop` definition is a statement listed once,
   with its part, and a `proved` line names a theorem whose type is exactly the

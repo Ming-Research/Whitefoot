@@ -18,7 +18,7 @@ use super::super::model::{
 use super::super::places::WindowPart;
 use super::floats::parse_float_literal;
 use super::generics::GenericSubstitution;
-use super::{CheckStop, Checker, EffectSet, FunctionSignature, ParameterSignature, PreludeType};
+use super::{CheckStop, Checker, EffectRow, FunctionSignature, ParameterSignature, PreludeType};
 
 /// [TYPE-5]'s two sides where a type spelling that takes no type arguments
 /// carries a written `<...>` list.
@@ -1458,12 +1458,11 @@ impl<'unit> DeclarationInventory<'unit> {
         let [terminal] = self.tree.direct_token_indices(operator)? else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
-        match self.tree.token_bytes(*terminal)? {
-            b"+" => Ok(ConstOperation::Add),
-            b"-" => Ok(ConstOperation::Subtract),
-            b"*" => Ok(ConstOperation::Multiply),
-            b"/" => Ok(ConstOperation::Divide),
-            b"%" => Ok(ConstOperation::Remainder),
+        let spelling = self.tree.token_bytes(*terminal)?;
+        if let Some(operation) = ConstOperation::of(spelling) {
+            return Ok(operation);
+        }
+        match spelling {
             b"+wrap" | b"+checked" | b"+sat" | b"-wrap" | b"-checked" | b"-sat" | b"*wrap"
             | b"*checked" | b"*sat" | b"/checked" | b"%checked" => self.issue_node(
                 SemanticRule::Const1,
@@ -2345,20 +2344,20 @@ impl<'unit> TypeContext<'unit> {
         check_context: &CheckContext<'_>,
         node: NodeId,
         parameters: &[ParameterSignature],
-    ) -> Result<EffectSet, CheckStop> {
+    ) -> Result<EffectRow, CheckStop> {
         if self
             .declarations
             .tree
             .has_fixed(node, FixedTerminal::Pure)?
         {
-            return Ok(EffectSet::NONE);
+            return Ok(EffectRow::PURE);
         }
         let effects = self
             .declarations
             .tree
             .children_with(node, Production::Effect)?;
         let mut previous = None;
-        let mut declared = EffectSet::NONE;
+        let mut declared = EffectRow::PURE;
         let mut written = [Vec::new(), Vec::new()];
         // Every entry in written order with its category and `effect` node,
         // for the subsumption judgment once the whole row is read.
@@ -2412,7 +2411,7 @@ impl<'unit> TypeContext<'unit> {
                 if ordinal == 0 {
                     declared.add_read(path);
                 } else {
-                    declared.add_declared_write(path);
+                    declared.add_write(path);
                 }
             }
         }

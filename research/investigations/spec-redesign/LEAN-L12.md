@@ -1,5 +1,10 @@
 # Part L12 of the Lean model: concurrency and overlap permission
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 500 (L12) models chapter 12 of `spec/next/kernel-spec.md` in the
 library `Whitefoot` of `proof/`: the overlap permission (PAR-1 to PAR-4), the
 order of host effects (HOST-1), starting calls (WAIT-3) and shared objects
@@ -53,7 +58,8 @@ a join; part L1's machine did each of these in a narrower form.
   (`Machine.members`), which the statements read.
 - **Atomic statements.** A statement names one object (SHARE-2 line 1); L1's
   took a list. Its header (`Atomic`) gives whether its handle is read-only,
-  the one-word cells its guard reads and the guard's test. Each word read is
+  the one-word cells its guard reads (none in a source's statement [SHARE-2])
+  and the guard's test. Each word read is
   a step of its own and a shared effect before the point; the point is a step
   at which no other strand holds the object and the test, on the state then
   and on the values read, is true (`atomicStep`). A test that is false reads
@@ -157,24 +163,26 @@ one exists.
 
 | Premise | Of | Part that gives it | On main |
 | --- | --- | --- | --- |
-| `CoveredIn` (`AccessCovered`, `OwnRoot`) | each program access in the trace, including consumption of a binding that holds a handle | L4 and L6 give the effect cover from L2's footprints (PAR-1). L1 identifies the separate release of the object itself (EXEC-2, EXEC-6, STOR-8). | `Machine.objectReleaseAt` checks the trace index and object record. EXEC-4 still compares that event. |
+| `CoveredIn` (`AccessCovered`, `OwnRoot`) | each program access of a taken member in the trace, including consumption of a binding that holds a handle | L4 and L6 give the effect cover from L2's footprints (PAR-1). L1 identifies the separate release of the object itself (EXEC-2, EXEC-6, STOR-8). | `Machine.objectReleaseAt` checks the trace index and object record. EXEC-4 still compares that event. |
 | `SitesFaithfulIn` (`wordCallsIn`, `Machine.privateWord`) | each launch and waiting step. At each prefix and for each enclosing member, the declared boundary reaches a one-word cell or the cell and every object through which it can be reached remain private to that member. | L2 supplies views (GRAM-13), L6 declared boundaries and L3 the type classification (PAR-1, PAR-2, TYPE-12). L1 gives the creating origin and begun statements (EXEC-2). L4 supplies the locations of retained handles, including those in object states (OWN-1, SHARE-1, SHARE-2, WAIT-3). | `Machine.handlesConfined` checks the set of enclosing objects. `SitesFaithfulIn.wordPrivate` applies `MemberSite.unbarred` to word reads and claims. |
 | `RowsStayLocalIn` (`RowSources`, `LocalTo`) | each executed row names places selected before that row. A word starts without handles. A claim leaves it unchanged or installs a value without handles or references. Inputs and both kinds of host result deliver values. | L4 supplies `rootSel` and location and reference facts (REF-1, REF-3, WAIT-3). L1 supplies values (EXEC-7, HOST-2). L2 and L3 supply the creation and claim rows for the opaque verdict (SHARE-3 and the appendix's DecisionCell operations). | a waiting host outcome is checked on delivery |
 | `Control.handleSelected` in `RowSources` | a share or the beginning of an atomic statement reads a handle for its target. The atomic target must be a live shared object with a positive count before the statement begins. | L2 gives the operand reads (GRAM-13, SHARE-2), L4 their selections (REF-1, SHARE-1) and L1 the target identity and count (EXEC-2). | applies to actual rows in every context and to isolated shares in `SoloRow` |
 | `HandleSources` (`SelectsHandle`, `ReadIn`), `Machine.guardWordSource` | a frozen read, word read or claim follows concrete reads of its handle sources, including intermediate frozen fields. The header selects each guard word. At every actual read or retry the frame still selects a handle for that word and the object has the right kind, is live and has positive count. | L2 and L4 supply the selections and handle validity (GRAM-13, REF-1, SHARE-1, SHARE-2, SHARE-3). L1 supplies the object record (EXEC-2). | applies in every context, including rows outside members, guard tests and isolated rows. The concurrent realization still owes these facts. |
-| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | `countHandles_of_suspended` proves `Realized.CountHandles` for the realized fragment under [block H's premises](LEAN-L4.md#block-hs-parts) |
+| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | `countHandles` proves `Realized.CountHandles` for every realized program under [block H's premises](LEAN-L4.md#block-hs-parts) |
 | `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
-| `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
+| `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, with `FirstFrameTailsIn` (a tail transfer of a member's first frame only where its view may leave; L2 and L6, PAR-1) and `CopiesUnnamedIn` (`CopyNamesApart`, below, at every step taken) | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
-| `¬ Race m.trace` (`TakenFaithful.raceFree`), for the pieces of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
-| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement |
+| `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment, and no strand stuck at any of them) | every execution that takes no more sites than the choice at hand, whatever its orders, with the views of each machine reached; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3). That no strand is stuck is the conclusion of the safety theorem (`safeRunsUnderEnv`), no assumption about the source program | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
+| `HandlesFaithful` (`HandleFacts`: `MembersEndNoOutsideShared`, `FrozenHoldsNoShared`, `owed`) | the same executions; the three simulation statements take it, and pieces 2 and 3 | `MembersEndNoOutsideShared`: PAR-1, once it refuses a member that ends a handle of a shared object it was given. `FrozenHoldsNoShared`: SHARE-1 and TYPE-12. `owed`: `CleanupOwned`, the release walk of each frozen or one-word object's type (STOR-3), whichever strand cleans it up and wherever that stands in its queue. One item under #918 proves the three (`LEAN-L12-PROOF.md`, section 6) | none; the first overlap case has it (`overlapCaseHandlesFaithful`) |
+| `¬ Race m.trace` (`TakenFaithful.raceFree`), for pieces 2 and 3 of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
+| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | the model's step rule: a guard reads a word again after a later claim; a source's guard reads none (SHARE-2) | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
 | `CellsAccumulate` | the code | L2, the construct table's dataflow (PAR-4) | none; it cannot be of the execution at hand: it compares two runs of one member from different starting values of the cell, which no one execution takes |
 | `StartArgsAreValues` | the code | L2 and L6, the starting calls (WAIT-3) | none; unchanged |
 | `ObligationsSound` | every solo prefix from an actual `MemberStart`, including the next operation and the program accesses in every successful extension | L9 and L4 give the independent obligations of PAR-1 and PAR-2. L1 supplies per-origin outcomes and inputs with orders open (EXEC-7). L2 and L6 give the enclosing footprints (GRAM-13, EFF-5). | a failed step has no event. Object release uses the same distinction as `CoveredIn`. |
 | `SoloRow`, `SelectsHandle` | the isolated frame selects locations before executing the row. A share, frozen read or private word access requires concrete reads of its handle sources. | L2, L4 and L6 from GRAM-13, REF-1, REF-3, SHARE-1, SHARE-2, SHARE-3, EXEC-2 and PAR-1's nonwaiting and one-word restrictions | the current L4 realization alone does not supply this for concurrent code |
 | `MemberSite.Targets` | the post-row store and starter's reach at each taken launch, including the prospective reduction accesses and coverage in all enclosing taken views | L2 and L6 give cell identity, separate cells and footprints (GRAM-13, PAR-1, PAR-4). L3 gives types and `CellsLawfulIn`. L4 gives selection and existence (REF-1, EXEC-2, EXEC-5). L12 uses the starter's holdings (WAIT-2, SHARE-3). | no join event required |
-| `CopyNamesApart` | program operands, reference targets and parameters avoid the machine's copy names before redirection on executed rows and isolated paths, including varied starts | L2 gives the source names (GRAM-13), L4 reserves machine names (`machineName` in `Realizes.lean`), L1 redirects cell accesses under WAIT-2 | applies to successful rows only |
+| `CopyNamesApart` | program operands, reference targets and parameters avoid the machine's copy names before redirection on executed rows (`CopiesUnnamedIn`) and isolated paths, including varied starts | L2 gives the source names (GRAM-13), L4 reserves machine names (`machineName` in `Realizes.lean`), L1 redirects cell accesses under WAIT-2 | applies to successful rows only |
 | `MemberSite.Contributions` | Compare two legal copy starts, including the actual launch at identity or absence. Each access to a copy must reach the same destination when its suffix is restored on the starter. | L2 dataflow under PAR-4, L3 types and OP-17, L4 operand locations and L1 redirection under WAIT-2 | `Cell.copyAccess` checks the accessed path. `CellsAccumulate` remains the premise for whole executions. |
 | `MemberResources` | stored handles and the type walk or end of life currently pending on a member | L2, L3 and L4 from EXEC-2, EXEC-6, STOR-3 and LIV-1, with L1's object records and L12's exclusion of waiting closes | the count at each prefix comes from `StepsFaithful.counted` |
 | `MemberFacts.soloHandles` (`StoredHandlesLive`, `HandlesCountedIn`) | every machine of a member's run alone from an actual `MemberStart`, through its cleanup and its return | L4 (EXEC-2: no step installs a handle of a dead object, and each live object's count is the handles held), as for the actual execution | an isolated run from a reinstalled copy owes neither; the live count alone misses a handle written after its object died (section 4 of `LEAN-L12-PROOF.md`) |
@@ -195,6 +203,12 @@ The source parts still owe their discharge in L14. Section 4 of
 a step (item 823).
 `LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
 rest, and `theorems.txt` groups the rows by block.
+
+`MembersNeverWait` says that no overlapped member comes to a step that waits
+(`Control.waits`), where the choice overlaps only what is permitted, the
+sites passed are faithful and each step named only its frame's places
+(`ConcurrencyProof/MembersNeverWait.lean`). Part L14 takes it to exclude the
+stop `whyMemberHost`.
 
 The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
@@ -304,8 +318,7 @@ every step other than the member's own strand step, including host
 production. `ConcurrencyProof/MemberPrefixInduction.lean` proves the
 [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof);
 `MemberPrefixPositions`, `MemberPrefixesMatch` and `TakenMemberStepsDefined`
-stay open only because they still need the open `MemberStepTransfers` and
-`MemberJoinTransfers`.
+stay open only because they still need the open `MemberJoinTransfers`.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
@@ -314,12 +327,16 @@ same environment, by one of the permitted choice with the same store, end and
 history. A member that does not return in order may be followed by later
 members when the site is taken, which write their own parts (`stuckMember`):
 PAR-1 promises the in-order values at the end of the members, and
-`NonCompletingIteration` states the other case. Each final execution
-of the permitted choice whose members completed is matched by one that
-overlaps nothing under a member-reordering of its environment
+`NonCompletingIteration` states the other case, as it does for an execution
+another strand ended before a taken site's join (`cutBeforeJoin`). Each final execution
+of the permitted choice that the host did not terminate, that is past the
+join of every taken site and that leaves no strand owing a step
+(`Machine.Settled`) is matched by one that overlaps nothing under a member-reordering of its environment
 (`MemberReordering`): the same host outcomes, input values, trusted base and
 release order, its orders differing only in the relative places of origins of
-different members of one taken site. That environment is needed because the
+different members of one taken site, except the order in which a frozen or
+word object's handles end, which is free (`nestedRelease`): another member may
+end the last one and so clean the object up. That environment is needed because the
 order of two members' host effects is itself an input, and the execution
 that overlaps nothing can follow only member order; the fixture `twoHosts`
 shows an environment under which only the taken choice ends.
@@ -334,23 +351,26 @@ when taken, so the two choices' histories would otherwise differ where the
 host observes nothing (`hostAccumulate`). Read on the taken execution, a pair
 of accumulations of one cell is no conflict, as PAR-1 counts it.
 
-## Two readings
+## One reading
 
-- PAR-1 line 5 and WAIT-3 line 2 say that a member or a starting call's
-  callee "may wait", which no rule defines. The model reads it as WAIT-1's
-  declared kind: a member has no permission when it contains a waiting call
-  or an atomic statement, and a starting call's callee is a waiting function.
-  The conformance cases agree (`wait3-neg-callee-does-not-wait`).
-- PAR-2 line 5 says that after an iteration that does not reach its
-  continuation the overlapped execution has no observable, while HOST-1 line
-  3 lets an independent member produce host effects while an earlier one
-  never completes. The model reads PAR-2's observables as the state's, which
-  the join publishes and which a starter that never passes its join never
-  publishes, and host effects as HOST-1 orders them
-  (`NonCompletingIteration`: the same end and the same shared objects' states
-  as an in-order execution, and its history merged with `late` host effects of
-  the site's later members; `HostEffectsFollowSharedState` states the same
-  merge for every execution, final or not).
+- PAR-1 line 7 and WAIT-3 line 2 said that a member or a starting call's
+  callee "may wait", which no rule defined. The model read it as WAIT-1's
+  declared kind, and item 1781 wrote that reading into WAIT-1: a member has no
+  permission when it contains a waiting step, which is a waiting call, an
+  atomic statement or a join of a started strand, and a starting call is a
+  waiting call. The conformance cases agree
+  (`wait3-neg-callee-does-not-wait`).
+
+## An iteration that does not complete
+
+PAR-2 line 6 gives the overlapped execution only the state-place observables
+the in-order one has before that point, and leaves the other iterations' host
+effects to HOST-1, whose line 3 lets an independent member produce them while
+an earlier one never completes. `NonCompletingIteration` states both: the same
+end and the same shared objects' states as an in-order execution, and its
+history merged with `late` host effects of the site's later members.
+`HostEffectsFollowSharedState` states the same merge for every execution,
+final or not.
 
 ## The lead block of "Overlap permission"
 

@@ -31,6 +31,8 @@ location.
 
 namespace Kernel.RowInvalidation
 
+variable {kw : KeyWidths}
+
 open RowShares
 
 section
@@ -137,13 +139,13 @@ theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
 
 /-- The write of a whole binding, the access an event that binds references
 makes for each name it binds. -/
-def bindWrite (y : String) : SAccess Ty := ⟨.write, [bindingLoc y], false, none⟩
+def bindWrite (y : String) : SAccess Ty := ⟨.write, [bindingLoc y], false, none, none⟩
 
 /-- An event that binds references reads, then writes the binding of each
 name it binds, in order. -/
 theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : e.boundRefs ≠ [])
-    (nonempty : evAccesses c st k e ≠ []) :
-    ∃ lead, evAccesses c st k e = lead ++ e.boundRefs.map bindWrite ∧ ∀ y ∈ lead, y.kind = .read := by
+    (nonempty : evAccesses kw c st k e ≠ []) :
+    ∃ lead, evAccesses kw c st k e = lead ++ e.boundRefs.map bindWrite ∧ ∀ y ∈ lead, y.kind = .read := by
   cases e with
   | formRef r q => exact ⟨_, rfl, RowEditEvents.allRead_resolveAccesses c st q⟩
   | formRange r b lo hi =>
@@ -151,13 +153,13 @@ theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : 
     | none => exact (nonempty (by simp [evAccesses, ht])).elim
     | some t =>
       exact ⟨_, by simp [evAccesses, ht, Ev.boundRefs, bindWrite],
-        RowEditEvents.allRead_resolveAccesses c st (b.extend [.range t lo hi])⟩
+        RowEditEvents.allRead_resolveAccesses (kw := kw) c st (b.extend [.range t lo hi])⟩
   | selectRef q v bs =>
     exact ⟨_, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindWrite],
-      RowEditEvents.allRead_resolveAccesses c st q⟩
+      RowEditEvents.allRead_resolveAccesses (kw := kw) c st q⟩
   | formEntries r m keys i =>
-    refine ⟨resolveAccesses c st m ++ resolveAccesses c st keys ++
-        [⟨.read, resolve st keys, false, some keys⟩],
+    refine ⟨resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
+        [⟨.read, resolve st keys, false, some keys, none⟩],
       by simp [evAccesses, Ev.boundRefs, bindWrite], ?_⟩
     intro y hy
     simp only [List.mem_append, List.mem_singleton] at hy
@@ -170,10 +172,10 @@ theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : 
 /-- A non-read access of an event that binds references writes the binding
 of the name at its offset among the event's last accesses. -/
 theorem bound_write_at (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : e.boundRefs ≠ [])
-    {left right : List (SAccess Ty)} {sa : SAccess Ty} (inside : evAccesses c st k e = left ++ sa :: right)
+    {left right : List (SAccess Ty)} {sa : SAccess Ty} (inside : evAccesses kw c st k e = left ++ sa :: right)
     (nonread : sa.kind ≠ .read) :
     ∃ i y0, e.boundRefs[i]? = some y0 ∧ sa = bindWrite y0 ∧
-      left.length + e.boundRefs.length = (evAccesses c st k e).length + i := by
+      left.length + e.boundRefs.length = (evAccesses kw c st k e).length + i := by
   obtain ⟨lead, shape, reads⟩ := bound_lead c st k e bound (by rw [inside]; simp)
   have get : (lead ++ e.boundRefs.map bindWrite)[left.length]? = some sa := by
     rw [← shape, inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
@@ -277,7 +279,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     by_cases nowhere : sa.place = none
     · exact .inr nowhere
     · exact absurd ⟨p, dest, he, nonread, nowhere⟩ pop
-  have le : left.length ≤ (evAccesses d.context (d.captures pre).input pre.length e).length := by
+  have le : left.length ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by
     rw [inside, List.length_append, List.length_cons]
     omega
   have snap : d.snapshot ((d.captures pre).accesses + left.length) = some x.before := by
@@ -286,12 +288,12 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   have carried : ∀ h, Passes d pre e left.length h → ∃ w, WitnessIn d G x.before h w :=
     walk (begin_obligations d G) events boundary atBoundary left.length le x.before snap
   obtain ⟨w', hw'⟩ := carried h (passes_of_carried events hc _)
-  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by rw [inside]; simp
+  have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by rw [inside]; simp
   exact RowEditAccess.Case.keeps_selected (d := d)
     ⟨pre, e, s, prior, G, x, sa, h, w', boundary, (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary,
       atEvent, facts, popOnly, compare_at d facts, select_at events inside count read popOnly carried,
       (fun n q g he => by rw [he] at writes; simp [refWrites] at writes), shared, hc.1,
-      RowEditAccess.answers_of_survives events mem popOnly hc.2.2.1 hc.2.1, (fun _ _ _ => hc.2.2.1),
+      RowEditAccess.answers_of_survives events mem popOnly hc.2.2.1 hc.2.1,
       hc.2.1, (fun m => hc.2.2.2 (List.mem_append_left _ m)), hw'⟩
     read known hd
 

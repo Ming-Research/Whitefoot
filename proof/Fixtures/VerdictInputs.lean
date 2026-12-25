@@ -312,7 +312,7 @@ def fieldOnly : Program :=
 def prefilled : Program :=
   let main := mainView [stdExitWith "0" (vsite 130 175)] (vsite 42 88) stdMainSig
   bundleProgram mvFile
-    { items := [.decl { main with calls := [⟨.func touchPath [] [], vsite 90 125⟩] }] }
+    { items := [.decl { main with typing := [(bundleModule, { calls := [⟨.func touchPath [] [], vsite 90 125⟩] })] }] }
     [(vectorFile, vectorInterface)]
 
 #guard prefilled.unitModules.contains vectorMod
@@ -433,8 +433,8 @@ def checkErasure (p : Program) : Bool :=
 def contaminated (d : DeclView) (us : List Use := []) : Program :=
   bundleProgram mvFile { items := [.decl d], uses := us }
 
-#guard !unfilled (contaminated { touchMain with types := [[]] })
-#guard !unfilled (contaminated { touchMain with written := [([], useSite)] })
+#guard !unfilled (contaminated { touchMain with typing := [(bundleModule, { types := [[]] })] })
+#guard !unfilled (contaminated { touchMain with typing := [(bundleModule, { written := [([], useSite)] })] })
 #guard !unfilled (contaminated touchMain [useAt mvFile (.field (.decl rootMod "S") "x") 2 3])
 
 def typeUse : Use := sigUse mvFile missingPath 16 38

@@ -9,11 +9,11 @@ boundary like any function; its outcome and what it writes through its
 arguments are inputs of the execution (`Inputs.hostOutcome`,
 `Inputs.hostWrites`); and the host's own steps produce outcomes and
 terminate the execution (`produceStep`, `terminateStep`). Which histories each host module of
-appendix B permits is not modeled function by function: a statement whose
-truth depends on the outcomes or histories the host produces takes the
-permitted histories as a parameter (`HostPermits`), so it holds of every
-host that meets the appendix, and a statement that holds for every input
-takes none.
+appendix B permits is not modeled function by function. The condition of the
+safety statement takes the permitted histories (`HostPermits`;
+`Reader.TrustedBase`, `Safety.lean`). No other statement of the model does,
+so each of those holds whatever history the host gives, and so of every host
+that meets the appendix.
 -/
 
 namespace Kernel
@@ -62,15 +62,11 @@ permits, and a host that meets the appendix gives no other history. A host
 call's outcome and what it writes through its arguments are inputs of the
 execution, constrained only by its contract [REL-1] and by these histories,
 and it promises no type invariant [REL-3]. The model states no host module's
-permitted histories: a statement whose truth depends on the outcomes or
-histories the host produces holds for every `HostPermits`, the trusted base
-giving the one a real host meets. -/
+permitted histories: the safety statement takes them as a parameter
+(`Reader.TrustedBase`, `Safety.lean`), and every other statement holds
+whatever history the host gives. `Fixtures/Calls.lean` writes a clock's as an
+example. -/
 abbrev HostPermits := List Event → Prop
-
-/-- The inputs of executions of code give histories a host permits: every
-machine an execution reaches has a permitted history so far. -/
-def InputsPermitted {C P : Type} [Code C P] (permits : HostPermits) (c : C) (env : Env) : Prop :=
-  ∀ m : Machine P, Reaches c env (Machine.start c) m → permits (history m.trace)
 
 -- spec HOST-3 66b5f4bb91d5c5b0
 /-- The places a host call may write through its arguments: the places of

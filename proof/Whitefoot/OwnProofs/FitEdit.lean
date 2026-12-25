@@ -51,6 +51,7 @@ theorem route_between {A q : Place} {T U : Ty} (ta : RowEdit.addressTy tc s rt A
     have := RowEdit.route_cut ta' tq'
     rwa [root_path] at this
 
+omit [DecidableEq Ty] in
 /-- Where the lower place holds a value, its type is read along the path from
 the value above. -/
 theorem typed_between {A q : Place} {T U : Ty} {v : Owned} (ta : RowEdit.addressTy tc s rt A = some T)
@@ -61,6 +62,7 @@ theorem typed_between {A q : Place} {T U : Ty} {v : Owned} (ta : RowEdit.address
   rw [RowKept.walk_owned hv] at walk
   exact ⟨l, rfl, walk⟩
 
+omit [DecidableEq Ty] in
 /-- A value under a fitting place fits its address type. -/
 theorem fit_down (law : LawfulCells tc) {A q : Place} {T U : Ty} {w : Owned}
     (fit : holdsFitExcept tc s T A [] = true)
@@ -116,10 +118,11 @@ theorem no_map {m : Nat} {S e : Ty} {hp : Bool} {tag b : Nat} {sg : Bool} {n : I
   | true =>
     cases m with
     | zero => simp [fitsF] at fit
-    | succ m => simp [fitsF, show ([] : List Path).contains [] = false from rfl, he, hk] at fit
+    | succ m => simp [fitsF, he, hk] at fit
 
 /-! ## Slots that hold a value -/
 
+omit [DecidableEq Ty] in
 /-- A place strictly under a fitting one that holds a value counts as filled
 where it is a slot. -/
 theorem filled_under {A q : Place} {T : Ty} (fit : holdsFitExcept tc s T A [] = true)
@@ -152,6 +155,7 @@ theorem word_apart {p W : Place} {i j : Nat} (inside : (p.below [Layout.slots, j
       exact absurd eq.1 hi
   simp [Place.overlaps, h1, h2]
 
+omit [DecidableEq Ty] in
 /-- A write at or under a place leaves it as filled as it was. -/
 theorem filled_kept {W q : Place} {w : Option Held} (put : s.put W w = some u) (inside : q.covers W = true) :
     slotFilled tc u rt q = slotFilled tc s rt q := by
@@ -169,6 +173,7 @@ theorem filled_kept {W q : Place} {w : Option Held} (put : s.put W w = some u) (
 
 /-! ## An edit under a hole, and the hole closed -/
 
+omit [DecidableEq Ty] in
 /-- An edit at or under a place keeps the fit above it with that place
 exempt. -/
 theorem fit_edit {A q p : Place} {T U : Ty} (edit : RowKept.Edit s u p) (inside : q.covers p = true)
@@ -205,6 +210,7 @@ theorem fit_edit {A q p : Place} {T U : Ty} (edit : RowKept.Edit s u p) (inside 
     .inr ⟨path, mem, rest, x, U, ty, by rw [← split]; exact set⟩
   exact holdsFit_mk hv' (RowKept.transport tc _ _ _ _ _ rel hf (v'.size + 1) (Nat.lt_succ_self _))
 
+omit [DecidableEq Ty] in
 /-- The fit above a place with that place exempt, closed by the place's own
 fit where it counts as filled. -/
 theorem fit_close (law : LawfulCells tc) {A q : Place} {T U : Ty} (above : q.covers A = false)
@@ -240,6 +246,7 @@ theorem same_of_cover {A W : Place} (h : W.covers A = true) (le : A.path.length 
   simp only at hr eq
   rw [hr, eq]
 
+omit [DecidableEq Ty] in
 /-- A write of a value of its place's type, over a value, keeps the fit and
 the address type of a place it is not strictly above. -/
 theorem put_fit (law : LawfulCells tc) {A W : Place} {T U : Ty} {x : Owned} {m : Nat}
@@ -345,7 +352,7 @@ theorem window_take (law : LawfulCells tc) {S e : Ty} (he : tc.elem S = some e) 
         | _ => simp [afterSlots] at after
     · intro j hj
       have old := each j hj
-      simp only [filledLen, List.contains_nil, Bool.false_or, less] at old ⊢
+      simp only [filledLen, Bool.false_or, less] at old ⊢
       by_cases hs : j = (tc.subscript S).slot head.toNat cap.toNat (len.toNat - 1)
       · rw [hs, WinFacts.get?_set?_self _ _ _ _ set]
         simp only [Bool.not_eq_true']
@@ -392,6 +399,7 @@ theorem put_below {q : Place} {l : Path} {w : Option Held} (hl : l ≠ [])
         simpa [Store.get?, hq, eq, Store.root?_setRoot_self, Owned.at?] using
           congrArg (Option.map Held.owned) after
 
+omit [DecidableEq Ty] in
 /-- The consumption of a window's last slot and the write of its length one
 less keep the fit of the window and of every place above it or apart from
 it [OP-10, WIN-1]. -/
@@ -442,7 +450,7 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
         have form : ∃ hp tag ps, v = .agg hp tag ps := by
           obtain ⟨_, _, _, _, _, rfl, _⟩ := RowKept.edit_part e1 fun s h => by
             rw [h] at hf
-            simp [fitsF, show ([] : List Path).contains [] = false from rfl] at hf
+            simp [fitsF] at hf
           exact ⟨_, _, _, rfl⟩
         obtain ⟨hp, tag, ps, rfl⟩ := form
         have hk : tc.keyed S = false := by
@@ -677,7 +685,7 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
             intro j hj
             obtain ⟨w, hw⟩ := there j hj
             rw [hw]
-            simp only [List.contains_nil, Bool.false_or]
+            simp only [Bool.false_or]
             exact full j hj
     | [], len => simp at len
     | [_], len => simp at len
@@ -760,11 +768,14 @@ theorem source_fit {b : Body Ty} {t : Ty} {src : Src Ty} {vs : List (Option Held
           exact build _ typed
         | cons a l =>
           simp only [hv] at typed ⊢
-          cases hs : (a :: l)[tag]? with
-          | none => simp [hs] at typed
-          | some fs =>
-            simp only [hs] at typed ⊢
-            exact build _ typed
+          cases heap with
+          | true => simp at typed
+          | false =>
+            cases hs : (a :: l)[tag]? with
+            | none => simp [hs] at typed
+            | some fs =>
+              simp only [hs, Bool.false_eq_true, ↓reduceIte] at typed ⊢
+              exact build _ typed
     · cases gives
 
 /-- What an arm's binder takes from a fitting operand fits the binder's

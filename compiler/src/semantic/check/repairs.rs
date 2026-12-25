@@ -38,12 +38,13 @@ use super::super::goal::{
     EvaluatedValueOccurrence, GoalDatum, GoalExpression, GoalOperation, GoalProjection,
 };
 use super::super::model::{
-    BindingId, CheckedCallSeparationPositions, CheckedConversionMode, CheckedExpression,
-    CheckedFunction, CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
+    BindingId, CheckedConversionMode, CheckedExpression, CheckedFunction,
+    CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
 };
 use super::super::permission::visit_read_bindings;
 use super::super::places::{CapturedTerm, CapturedValue};
 use crate::NodePath;
+use crate::diagnostic_repairs::SeparationForm;
 
 /// [MSR-1] observe the measure that has no declared field to reference.
 pub(super) fn derived_measure_borrow(place: &str) -> String {
@@ -199,6 +200,12 @@ pub(super) fn empty_delivery_repair(binding: &str, form: &str) -> String {
 
 pub(super) const fn instantiation_cycle_repair() -> &'static str {
     "use the caller's parameter at the same position and kind, or a term containing none of the caller's parameters, with the callee's required kind and bounds; otherwise move the changing instantiation off the cycle"
+}
+
+/// [FN-12] the condition an edit has to reach, and three edits of one
+/// application, each made at as many of them as that condition needs.
+pub(super) const fn expansion_limit_repair() -> &'static str {
+    "change as many of the listed applications as needed until the argument lists that arrive at this declaration are at most 16 times the open applications left on the way: write an argument that contains none of its writer's parameters, which closes the application; or write the same argument as the writer's other application of that declaration, so that only one type wraps the parameter at that level; or call a function or name a type without generic parameters in its place"
 }
 
 /// [FN-9] an unsupported selector cannot state this postcondition. Removing
@@ -1189,6 +1196,18 @@ pub(super) const NO_SELECTED_EXIT: &str = "no `return` of this function delivers
 /// [RANGE-3] a range postcondition no exit the range walk reaches selects.
 pub(super) const NO_SELECTED_RANGE_EXIT: &str = "no `return` the range judgment reaches delivers a value this clause's route selects: return such a value on a path the walk reaches, or delete the clause";
 
+/// [RANGE-5] a certificate that lacks an invariant the body states, because
+/// one iteration by itself does not prove it.
+pub(super) const APART_UNPROVED_INVARIANT: &str = "state each invariant one iteration by itself does not prove so that it does, from the iteration's own values, or remove `apart` to leave the loop sequential";
+
+/// [RANGE-5] a certificate that lacks what an operation yields or a call
+/// ensures, because one iteration by itself does not prove what it requires.
+pub(super) const APART_UNPROVED_REQUIREMENT: &str = "give each operation and call whose requirements one iteration by itself does not prove operands for which it proves them, and state each invariant so that it proves it, from the iteration's own values, or remove `apart` to leave the loop sequential";
+
+/// [RANGE-5] an invariant or a step's requirement whose proof in one iteration
+/// by itself reached a structural ceiling [RANGE-3].
+pub(super) const APART_BODY_CAPACITY: &str = "remove `apart` to leave the loop sequential, or move the invariant or statement whose proof reached the ceiling ahead of the reads that proof does not need";
+
 /// [OP-2] an exact integer operation's `.defined` domain.
 pub(super) fn integer_domain(case: &GoalCase<'_>, forms: Option<&str>) -> String {
     let total = forms.map_or_else(String::new, |forms| format!("; or write the {forms} form"));
@@ -1643,7 +1662,7 @@ pub(super) fn loop_invariant_backedge(disposition: Disposition, name: &str) -> S
 }
 
 /// [EFF-5] a call whose two substituted entries no admitted family separated,
-/// by the first position the checker handed over and by whether one argument
+/// by what is not proved of them and by whether one argument
 /// supplies both entries. The facts may already refute the separation, so
 /// proving it is offered only where it can hold; changing what the call
 /// passes works either way [DIAG-1]. A position beside a window's `next` or
@@ -1653,34 +1672,37 @@ pub(super) fn loop_invariant_backedge(disposition: Disposition, name: &str) -> S
 /// supplies both entries, the callee's row can instead name their common path
 /// once.
 pub(super) fn call_separation(
-    position: Option<CheckedCallSeparationPositions>,
+    form: SeparationForm,
     one_argument: bool,
 ) -> &'static str {
-    use CheckedCallSeparationPositions as Positions;
-    match (position, one_argument) {
-        (Some(Positions::Live(_)), false) => {
+    match (form, one_argument) {
+        (SeparationForm::INDEX_AND_WINDOW, false) => {
             "when the index can be below the window's length here, prove that before this call; otherwise pass an index this call proves below it"
         }
-        (Some(Positions::Live(_)), true) => {
+        (SeparationForm::INDEX_AND_WINDOW, true) => {
             "when the index can be below the window's length here, prove that before this call; otherwise pass an index this call proves below it, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
-        (Some(Positions::IndexOutsideRange(..)), false) => {
+        (SeparationForm::INDEX_OUTSIDE_RANGE, false) => {
             "when the index can lie outside the range here, prove before this call that it is below the range's start or at or after its end; otherwise pass positions this call proves apart"
         }
-        (Some(Positions::IndexOutsideRange(..)), true) => {
+        (SeparationForm::INDEX_OUTSIDE_RANGE, true) => {
             "when the index can lie outside the range here, prove before this call that it is below the range's start or at or after its end; otherwise pass positions this call proves apart, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
-        (Some(Positions::RangeWithinLength(_)), false) => {
+        (SeparationForm::RANGE_WITHIN_LENGTH, false) => {
             "when the range can end at or below the window's length here, prove that before this call; otherwise pass a range this call proves ends there"
         }
-        (Some(Positions::RangeWithinLength(_)), true) => {
+        (SeparationForm::RANGE_WITHIN_LENGTH, true) => {
             "when the range can end at or below the window's length here, prove that before this call; otherwise pass a range this call proves ends there, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
-        (Some(Positions::Ranges(..)), false) => {
+        (SeparationForm::RANGES, false) => {
             "when the two ranges can lie apart here, prove before this call that one ends at or before the other starts, or that one is empty; otherwise pass ranges this call proves apart"
         }
-        (Some(Positions::Ranges(..)), true) => {
+        (SeparationForm::RANGES, true) => {
             "when the two ranges can lie apart here, prove before this call that one ends at or before the other starts, or that one is empty; otherwise pass ranges this call proves apart, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
+        }
+        (SeparationForm::PLACES_APART, false) => "pass places this call proves do not overlap",
+        (SeparationForm::PLACES_APART, true) => {
+            "pass places this call proves do not overlap, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
         (_, false) => {
             "when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap"
@@ -1690,6 +1712,10 @@ pub(super) fn call_separation(
         }
     }
 }
+
+/// [OP-11] an exchange whose two places are not proved to be apart, or to be
+/// two of one length.
+pub(super) const EXCHANGE_SEPARATION: &str = "prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation";
 
 /// Where an opaque struct that a constructor `call` or a destructuring `let`
 /// names comes from, which selects the repair of its refusal [TYPE-2].
@@ -2025,3 +2051,7 @@ pub(in crate::semantic) fn certificate_repair(
 }
 
 pub(super) const PENDING_SPAWN: &str = "a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there";
+
+/// [INV-1, PRF-1, ENT-2] a measure factor whose subscript is itself read
+/// below a subscript.
+pub(super) const NESTED_MEASURE_OFFSET: &str = "bind the subscript's value with one `let` before the invariant, and before the loop when the invariant is in a loop header, and write that local as the subscript";

@@ -770,3 +770,49 @@ This record does not claim the whole-round target is met in the wide scope.
 [fast]: https://github.com/Ming-Research/Whitefoot/actions/runs/49830032445
 [conversion]: https://github.com/Ming-Research/Whitefoot/actions/runs/50477434939
 [order]: https://github.com/Ming-Research/Whitefoot/actions/runs/50480886570
+
+## ThinLTO off for the corpus parts, 2026-12-24 (item 1977)
+
+Written before the runs.
+
+The step `compiler/test-build-corpus` grew with the compiler crate, and the
+five Linux corpus parts still pay Rust's local ThinLTO, which the unit parts
+turn off. The [December 16 receipts pair](#first-stage-trials-on-december-16)
+saved 28.13 s of build and added 21.12 s of tests, when that part's tests took
+far longer than now.
+
+**Question.** For each hosted Linux corpus part (`walk-1/3`, `walk-2/3`,
+`walk-3/3`, `receipts`, `rest`), does `CARGO_PROFILE_GATE_LTO=off` shorten the
+cold build by more than it lengthens the tests?
+
+**Comparison.** One hosted `ubuntu-24.04` runner per part, two empty target
+directories, `make -C compiler test-build-corpus` and then `test-corpus` for
+that part, once with the `gate` profile as it is and once with only
+`CARGO_PROFILE_GATE_LTO=off`. Optimization level, debug assertions, overflow
+checks and test selection are the same. The order of the two arms alternates
+from part to part.
+
+**Rejection.** Reject if in any part the passed, failed or ignored test names
+differ between the arms, if any part's build does not take less time with
+ThinLTO off, or if build plus test seconds summed over the five parts do not
+fall.
+
+### Result: adopted
+
+[Run 51563095475](https://github.com/Ming-Research/Whitefoot/actions/runs/51563095475)
+ran the comparison on `936156edb`. In every part the reported names and
+outcomes were the same in both arms. Seconds of the two stages:
+
+| part | CPU | first arm | build, ThinLTO | build, off | tests, ThinLTO | tests, off |
+|---|---|---|---:|---:|---:|---:|
+| walk-1/3 | Xeon 6975P-C | ThinLTO | 137.51 | 101.71 | 81.55 | 87.44 |
+| walk-2/3 | EPYC 9V74 | off | 138.58 | 104.20 | 96.84 | 104.46 |
+| walk-3/3 | EPYC 9V45 | ThinLTO | 110.89 | 82.79 | 70.88 | 74.33 |
+| receipts | EPYC 9V74 | off | 143.00 | 108.49 | 86.84 | 99.71 |
+| rest | Xeon 6975P-C | ThinLTO | 138.15 | 103.70 | 70.77 | 70.13 |
+| sum | | | 668.13 | 500.89 | 406.88 | 436.07 |
+
+The build fell 24 to 26% in every part and build plus tests fell from
+1,075.01 to 936.96 s (12.8%), so none of the rejection criteria holds. Each
+part is one pair on one host; no pair ran on EPYC 7763 or Xeon 8573C. The
+root Makefile now turns local ThinLTO off for the hosted Linux corpus parts.

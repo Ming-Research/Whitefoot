@@ -44,7 +44,7 @@ An unrouted postcondition, and so a type invariant over a written reference para
 - rejected: an agent proposed giving a caller exit-state relations only on the success arm; the owner rejected it, because that would take from every caller facts that a body restoring its state before propagating can prove.
 
 ### decision window-transfer-length-facts
-Moving a window publishes an empty source and a destination length at least its entry length, and splitting publishes the split index as the source length; callers read exact totals after.
+The declared contract of moving a window ensures an empty source and a destination no shorter than before, and of splitting it a source as long as the split index; exact totals are read after.
 - rejected: an agent proposed two entry measures on one relation side, so moving or splitting a window could publish their exact sum; the owner rejected it, because the chosen extension admits one scalar parameter as the addend, and the caller can read the exact length after the call.
 
 ### decision linked-calls-same-boundary
@@ -60,7 +60,7 @@ A requirement's places are formed at the callee's body entry, after the requirem
 - rejected: an agent proposed forming a requirement's places in each caller's instantiated goal; the owner rejected it, because the fact is established in the callee's entry state, where the caller's proof of the subscript is not available.
 
 ### decision postcondition-places-at-returns
-A postcondition's places are formed at each return that selects it, judged over what each place denotes there, and a formal subscript offset is replaced by each caller's actual.
+A postcondition's places are formed at each return that selects it; a caller's actual replaces a formal offset; the draft reads a rebound offset at entry, the active rules refuse it.
 - rejected: an agent proposed forming a postcondition's places at body entry; the owner rejected it, because a routed clause's subscript could not rely on the guard that selects its success return.
 - rejected: an agent proposed judging the subscript on the offset's current binding and the base's length at the return; the owner rejected it, because the clause names the entry element, so an index equal to the entry length passed once the body appended.
 - rejected: an agent proposed reading the relation over a rebound offset through an entry datum of the offset; the owner rejected it, because a place's offset must be a tracked place or a constant, so that kills reach the place through the offset's support.

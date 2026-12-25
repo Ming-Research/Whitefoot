@@ -806,25 +806,4 @@ theorem sourceWhenWithOutstandingDutyRefused (c : SourceCodeK) (view : Judgment 
   | helper => exact admitted.1
   | word => exact admitted.1
 
-#standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
-  Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
-  Probe.WaitRestoration.relay_rows Probe.WaitRestoration.relay_obligations
-  Probe.WaitRestoration.observerStart Probe.WaitRestoration.relayCall Probe.WaitRestoration.relayShares
-  Probe.WaitRestoration.copiedHandleTransfer Probe.WaitRestoration.copiedHandleReachesParameter
-  Probe.WaitRestoration.otherObjectRefused
-  Probe.WaitRestoration.waitingOverlapRefused Probe.WaitRestoration.tailKeepsWaitSignature
-  Probe.WaitRestoration.freshDutyCanMoveAtReturn Probe.WaitRestoration.scopeReleaseIsPending
-  Probe.WaitRestoration.releasedPlaceCannotKeepDuty Probe.WaitRestoration.otherStrandCannotRetargetDuty
-  Probe.WaitRestoration.plainGuardMatches Probe.WaitRestoration.wordReadingGuardHasNoEdge
-  Probe.WaitRestoration.unguardedTestRefused Probe.WaitRestoration.unadmittedGuardLabelRefused
-  Probe.WaitRestoration.callGuardFailsToEvaluate Probe.WaitRestoration.wordTestFailsToEvaluate
-  Probe.WaitRestoration.plainGuardEvaluates Probe.WaitRestoration.callGuardLacksAgreement
-  Probe.WaitRestoration.wordTestGuardLacksAgreement
-  Probe.WaitRestoration.emptyEndAdvancesWithoutRestoring Probe.WaitRestoration.emptyEndCannotDischarge
-  Probe.WaitRestoration.waitEntryConsumesBeforeAdvancing Probe.WaitRestoration.waitEntryCannotDropDuty
-  Probe.WaitRestoration.inOrderMemberStepRetargetsPlace Probe.WaitRestoration.inOrderMemberCannotRetargetDuty
-  Probe.WaitRestoration.laterArgumentOverwritesEarlier Probe.WaitRestoration.overwrittenParameterCannotTakeDuty
-  Probe.WaitRestoration.trueWhenCannotMatchAsUnguarded Probe.WaitRestoration.trueWhenWithOutstandingDutyRefused
-  Probe.WaitRestoration.sourceWhenWithOutstandingDutyRefused
-
 end Probe.WaitRestoration

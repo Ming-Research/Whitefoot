@@ -870,8 +870,8 @@ each of the following?
   candidate.
 - **Cycles per comparable handler.** For v2h and wasmi, from sampled time
   shares, per-handler counts and total cycles on the M5.
-- **Machines.** The M5 has hardware counters; the 14900K remains the
-  yardstick.
+- **Machines.** The M5 has hardware counters; the 14900K was the yardstick
+  (the 14900K times nothing now).
 
 **Outcome**
 ([results](../../experiments/match-dispatch/RESULTS.md#stage-3-where-v2hs-time-goes-against-wasmi)).
@@ -1419,8 +1419,8 @@ counters decide between demanded joins and this broader evaluation;
 | 5. Validated code | L2, L3, and R1's reading of range facts at a read if chosen | Q139, Q145 A2 | The executor carries no per-dispatch code test. |
 | 6. The residual | attribute what remains against wasmi, then nano, per handler | — | Parity or an explained limit. |
 
-The measurement rule throughout: CoreMark on the 14900K gains at least
-2% per step, and Halo's `fib` and `loop` are not more than 2% slower.
+The measurement rule throughout: CoreMark on the NUC (the 14900K until it
+stopped timing) gains at least 2% per step, and Halo's `fib` and `loop` are not more than 2% slower.
 Halo's interpreter, in Halo-wf, also uses the `musttail` spelling; its
 move to `loop { match }` follows phase 1.
 
@@ -1589,8 +1589,8 @@ ordered the candidates:
    integer operation having its accumulator forms.
 5. Branches on `and` and on not-`and`.
 
-Each step: CoreMark 2K on the 14900K against its base with a twin, adopted
-at +2% or more.
+Each step: CoreMark 2K against its base with a twin, adopted at +2% or more,
+on the 14900K until it stopped timing and on the NUC since.
 
 **Step 0, observed** (hosted runner, run 37792262615, the branch's compiler
 at `9b9f14ac3`):

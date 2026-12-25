@@ -22,10 +22,11 @@ use std::collections::HashMap;
 use crate::syntax::NodeId;
 use crate::{DeclarationId, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
-use super::super::super::model::{CheckedMode, CheckedSetTarget, CheckedStatement};
-use super::super::super::places::{PlaceRoot, ResolvedPlace};
+use super::super::super::model::{CheckedMode, CheckedReferenceEvent, CheckedSetTarget, CheckedStatement};
+use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::{MutationTarget, ResolvedPlaceSet, WIN3_LINEAR_TARGET};
 use super::super::references::{InvalidationEvent, RequiredReferent};
+use super::super::separations::EventSite;
 use super::super::{CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding};
 use super::{ControlScope, StatementResult};
 
@@ -53,23 +54,29 @@ pub(in crate::semantic::check) struct CommitReadOut {
 }
 
 impl<'unit> Checker<'_, 'unit> {
+    /// Where the first of `places` that a read-out of this statement spent
+    /// stands in their order [OP-12].
+    pub(in crate::semantic::check) fn first_spent(&self, places: &Places) -> Option<Vec<u32>> {
+        let targets = self.body.commit_read_outs.iter();
+        targets
+            .filter(|target| target.read_out)
+            .filter_map(|target| places.first_contained_by(&target.place.members))
+            .min()
+    }
+
     /// [OP-12] a read-out spends the target for the rest of the right-hand
     /// side, including later scalar reads or references of its descendants. A
     /// measure reads only its descriptor, so reading an enclosing run's
     /// descriptor does not read a spent element [MSR-2].
-    pub(in crate::semantic::check) fn check_commit_place_live(
+    pub(in crate::semantic::check) fn check_commit_places_live(
         &self,
-        place: &ResolvedPlace,
+        places: &Places,
         node: NodeId,
-        descriptor: bool,
     ) -> Result<(), CheckStop> {
         let targets = &self.body.commit_read_outs;
-        let spent = targets.iter().any(|target| {
-            target.read_out
-                && target.place.members.iter().any(|member| {
-                    member.contains(place) && (!descriptor || member.path.len() <= place.path.len())
-                })
-        });
+        let spent = targets
+            .iter()
+            .any(|target| target.read_out && target.place.members.contains(places));
         if spent {
             return self.types.declarations.issue_node(
                 SemanticRule::Own1,
@@ -274,22 +281,20 @@ impl<'unit> Checker<'_, 'unit> {
         // [REF-2] the write invalidates every live reference whose path this
         // target is a proper prefix of. Writing the storage at the target's
         // own path, or below it, is a content write and invalidates nothing.
-        for place in &mutation.place.members {
-            if !mutation
-                .admissions
-                .iter()
-                .any(|admission| admission.admits(place))
-            {
-                return Err(SemanticCompilerFailure::InvalidResolution.into());
-            }
-            self.record_held_write(node, place);
-            self.types.invalidate_references_with_separation(
-                bindings,
-                place,
-                &InvalidationEvent::PrefixWritten,
-                Some(self.types.declarations.tree.path(node)?),
-            )?;
+        let places = &mutation.place.members;
+        if !mutation.admission.admits(places) {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
+        self.record_held_write(node, places);
+        self.types.invalidate_references_with_separation(
+            bindings,
+            places,
+            &InvalidationEvent::PrefixWritten,
+            Some(EventSite {
+                path: self.types.declarations.tree.path(node)?,
+                event: CheckedReferenceEvent::Target,
+            }),
+        )?;
         if Checker::commit_reinitializes_binding(&mutation) {
             bindings
                 .get_mut(&mutation.declaration)
@@ -517,7 +522,11 @@ impl<'unit> Checker<'_, 'unit> {
             .ok_or(SemanticCompilerFailure::InvalidResolution)?
             .reference = Some(reference);
         self.types
-            .supersede_reference_offsets(bindings, &ResolvedPlace::binding(binding), true);
+            .supersede_reference_offsets(
+                bindings,
+                &self.types.places.one(&ResolvedPlace::binding(binding)),
+                true,
+            );
         let reference = bindings
             .get(&declaration)
             .and_then(|local| local.reference.as_ref())
@@ -543,8 +552,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         // [REF-1] rebinding replaces this reference value, not the selected
         // target retained by an earlier alias or match witness.
-        self.body
-            .record_reference_origins(binding, &reference.paths);
+        self.body.record_reference(binding, &reference);
         let local = bindings
             .get_mut(&declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;

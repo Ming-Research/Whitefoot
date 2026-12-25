@@ -126,7 +126,7 @@ def RowShapeStep : Prop :=
     BoundaryShaped d (pre ++ [e]) s'
 
 /-- Where the boundary before an event is shaped, its valid references
-selected and the parameters' key sets held, `RowFormedPlacesPresent`'s conclusion holds at each access of the
+selected and occupied and the parameters' key sets held, `RowFormedPlacesPresent`'s conclusion holds at each access of the
 event (`FormedPlacesPresentAt`): a place a formation selects exists, from the
 fit and typed path of what it starts at, and fits outside the activation
 [REF-1, REF-4, OP-4, WIN-1]. `RowFormedStep.rowFormedStep` proves it. -/
@@ -135,6 +135,7 @@ def RowFormedStep : Prop :=
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
     d.node.evs = pre ++ e :: post → d.boundary pre s prior →
     BoundaryShaped d pre s → EntryKeySetsHeld d s → BoundarySelected d pre s prior →
+    RowOccupied.BoundaryOccupied d pre s →
     ∀ x : RowAccess d.toRowRun,
       (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length →
       (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses →
@@ -160,6 +161,7 @@ section Composition
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- A name an event binds is a name the event names. -/
 theorem boundRef_name {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
   cases e with

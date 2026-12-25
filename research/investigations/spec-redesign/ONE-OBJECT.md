@@ -122,7 +122,8 @@ leaving edge"). Main's walk has none of it: `judge_atomic_exit` in
 The owner split the work in four (question `c10-parts`, option 1): part 1, item
 477, puts the draft's shared-state rules in the front end; part 2 brings the
 lock units within one object to lowering, the emitter and the runtime; part 3
-lets a guard or block read a watch's cancellation flag; part 4 removes the
+lets a guard or block read a watch's cancellation flag, for which the draft's
+SHARE-2 has no design yet ([T7-TARGETS.md](T7-TARGETS.md#a-guard-that-reads-a-cancellation-flag)); part 4 removes the
 statement of several objects after the switch. Part 1 adds a rule set to the
 front end, `RuleSet` in `compiler/src/spec.rs`. The active rules are the
 acceptance path, the command line's and the build caches' rules; the draft's
@@ -140,9 +141,8 @@ rules:
   block that rebinds its binding [TYPE-11], with the branch's repair naming the
   rebinding `set`.
 
-Lowering stops at a map outside a shared object's whole state as an
-unsupported capability (`compiler/src/lowering/builder/map_values.rs`) until
-part 2. Run b also found that the branch's commit e8209da89 belongs to part 1:
+Lowering stopped at a map outside a shared object's whole state as an
+unsupported capability until [part 2](#part-2-on-main). Run b also found that the branch's commit e8209da89 belongs to part 1:
 a match through a reference reads a non-copy element in place [OWN-13]. The
 active specification states the same, so that change holds under both rule
 sets (`compiler/src/semantic/check/expressions/flat_storage.rs`), for every
@@ -263,7 +263,10 @@ Under part 1's draft rules a case that reads `fired` is refused TYPE-5 or
 EFF-1, and a case that passes a map to `release_map_reserve` is refused TYPE-5,
 or accepted where it passes the handle the active record takes. Run b lists
 the 16 such cases of the branch: a ledger entry for one cannot pass before
-part 3 (the flag) or part 2 (the record).
+part 3 (the flag) or part 2 (the record). Item 1778 made the record of part 2:
+the draft's appendix B and the library records the compiler forms under the
+draft's rules give `release_map_reserve` the map itself, and the ledger holds
+its cases.
 
 ### Run a: the manifest under the draft's rules
 
@@ -403,7 +406,7 @@ there is nothing to pin, and the pair goes with the active forms in part 4.
 | `indexed-handle-places-range-reference-possibly-equal.wf` | its two targets are refused SHARE-2 | no rejection under the draft: part 4 |
 | `indexed-handle-places-same-index.wf` | its two targets are refused SHARE-2 | no rejection under the draft: part 4 |
 | `map-placement-type-argument.wf` | `shared_map_new` unresolved; the draft places a map in a type argument | no rejection under the draft: part 4 |
-| `map-placement-field.wf` | the front end accepts it; lowering stops as unsupported | no rejection under the draft: part 4 |
+| `map-placement-field.wf` | the front end accepts it, and lowering too since part 2 | no rejection under the draft: part 4 |
 
 The module pair tables (`module_pairs.rs`, `module_kind_pairs.rs`) name no
 shared object, map or atomic statement, so the run left them out. The draft
@@ -411,14 +414,47 @@ table also pins the repairs the draft's rules add: a second target, an entry
 target, a key-set target, a map constructed with its type's name and a block
 that rebinds its binding.
 
+### Part 2 on main
+
+Item 1778 brings the draft's maps to lowering, the emitter and the runtime.
+A program compiled under the draft's rules is run only by tests:
+`compiler/tests/programs/draft_maps.rs` over `tests/programs/next/`, and the
+ledger test, which runs each `run` target whose program calls `map_new` and
+compares its exit code. It differs from the stopped branch in five ways.
+
+- **Writes.** The branch kept a record of every written key on a map no
+  statement holds, from its first write on. A map that one context alone
+  reaches, by owning it, by its object's lock or by a whole hold, is now
+  written in the index at once, and only nodes that may be `None` are listed,
+  to be removed when no reference can name them. The checker says per
+  statement whether a named reference to an entry may still be valid. The
+  release of a whole hold wakes the map's guards whenever the statement may
+  have written the map, which lowering knows and the runtime does not: a
+  write below an entry's payload calls no function of it.
+- **In-place updates.** `set s^.m = f(map: move s^.m)` gave the callee the
+  map's own address and stored the one it returned, though another statement
+  may read that address without the object's lock. The callee now gets a new
+  map with the entries, and the result's entries are exchanged back. A write
+  of a value that holds maps at struct field paths stores none of their
+  addresses, not even unchanged: ThreadSanitizer reported that store as a race
+  with a statement that reads the address (run 51228904913).
+- **Keys.** A statement whose paths release or move the key's bytes or their
+  owner takes the map whole, as one that rebinds or writes the key does.
+- **Clears.** The values a `map_clear` takes out are released when the
+  statement has given up every lock, wherever the map lies.
+- **Reserve.** A field map passed directly to `release_map_reserve` takes no
+  lock for that use.
+
+`cancellation.wf` is the one program of the branch for this part that is left
+out: it reads a watch's `fired`, which part 3 brings.
+
 ### Repairs left to parts 2 and 3
 
 - Part 3: the guard that reads a clock (`SHARE2_WAIT_FOR_THE_TIME_OUTSIDE_THE_GUARD`
   in `compiler/src/semantic/check/control/atomic.rs`), whose draft wording on
   the branch reads a watch's `fired` in the guard, with the pair
   `atomic-guard-reads-wall-clock.wf`.
-- Part 2: none. Its shapes stop in lowering as an unsupported capability,
-  which carries no repair.
+- Part 2: none. It refuses nothing.
 
 ### The rebinding rule switched off
 

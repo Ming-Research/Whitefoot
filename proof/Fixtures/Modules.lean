@@ -1,6 +1,6 @@
 import Fixtures.Select
 import Fixtures.GraphReader
-import Whitefoot.ModuleInputs
+import Whitefoot.ExpansionLimit
 
 /-!
 # Probes of chapter 5's judgments on conformance cases
@@ -826,7 +826,6 @@ def workFormal : Generic :=
 `run`, which calls its function-kind formal, or `keep`, which does not. -/
 def runDef (name : String) (a b : Nat) (body : List StmtW) : DeclView :=
   { fnDef name rootMain a b body with
-    generic := true,
     header := { u8Sig with generics := [workFormal] } }
 
 -- tests/conformance/cases/stor8-neg-called-allocating-actual
@@ -1083,7 +1082,7 @@ def typeArgument : Program :=
         .decl { fnDef "hold" rootMain 93 130
                   [letCall "empty" { callW (here "None") (mainAt 145 155) with bare := [tyN "T"] } (mainAt 133 156),
                    retAtom (lit "0" "u8" (mainAt 166 170)) (mainAt 159 171)] with
-                generic := true, header := { u8Sig with generics := [{ name := "T" }] } },
+                header := { u8Sig with generics := [{ name := "T" }] } },
         .decl (mainDef rootMain 180 220
           [letCall "code" (callW (here "hold") (mainAt 234 251) [] [tyN "Box" [tyP "u8"]]) (mainAt 223 252),
            exitWithBinder "code" (mainAt 255 286) (mainAt 280 284)])] }),
@@ -1115,30 +1114,31 @@ field's written type, the calls each function writes in written order, types
 of values each function evaluates or binds, a nominal named by its identity,
 and the struct whose field `main` selects or constructs. -/
 
-def derivedDecl (p : Program) (f : FileId) (name : String) : Option DeclView :=
-  ((p.typed fixtureParams l3Fixture).view f).decls.find? (·.name == name)
+def derivedDecl (p : Program) (m : ModId) (f : FileId) (name : String) : Option DeclTyping :=
+  let ds := ((p.typed fixtureParams l3Fixture).view f).decls
+  (ds.find? (·.name == name)).bind fun d => d.typing.lookup m
 
-def derivedCalls (p : Program) (f : FileId) (name : String) : List Callee :=
-  ((derivedDecl p f name).map fun d => d.calls.map (·.callee)).getD []
+def derivedCalls (p : Program) (m : ModId) (f : FileId) (name : String) : List Callee :=
+  ((derivedDecl p m f name).map fun d => d.calls.map (·.callee)).getD []
 
-def derivedTypes (p : Program) (f : FileId) (name : String) : List TyRef :=
-  ((derivedDecl p f name).map (·.types)).getD []
+def derivedTypes (p : Program) (m : ModId) (f : FileId) (name : String) : List TyRef :=
+  ((derivedDecl p m f name).map (·.types)).getD []
 
-def derivedWritten (p : Program) (f : FileId) (name : String) : List TyRef :=
-  ((derivedDecl p f name).map fun d => d.written.map (·.1)).getD []
+def derivedWritten (p : Program) (m : ModId) (f : FileId) (name : String) : List TyRef :=
+  ((derivedDecl p m f name).map fun d => d.written.map (·.1)).getD []
 
 def exitStatusRef : TyRef := prim "std::process::ExitStatus"
 
-#guard (derivedWritten namesBox namesBoxFile "Cell").contains (boxOf (prim "u64"))
-#guard derivedCalls noHeapProgram noHeapFile "main" ==
+#guard (derivedWritten namesBox bundleModule namesBoxFile "Cell").contains (boxOf (prim "u64"))
+#guard derivedCalls noHeapProgram bundleModule noHeapFile "main" ==
   [.op .construction [.head "Slots" 2, .param 0, .param 1], .op .other [.head "unit" 0],
    .func (here "exit_status") [] [], .func (here "exit_status") [] []]
-#guard [exitStatusRef, prim "u8"].all (derivedTypes noHeapProgram noHeapFile "main").contains
-#guard (derivedWritten noHeapProgram noHeapFile "main").contains (prim "u64")
-#guard derivedCalls forwardVisibility aFile "main" == [.func (here "narrow") [] [], .func (here "exit_status") [] []]
-#guard [exitStatusRef, prim "u8"].all (derivedTypes forwardVisibility aFile "main").contains
-#guard [prim "u64", prim "u8"].all (derivedTypes forwardVisibility bFile "narrow").contains
-#guard ((forwardVisibility.typed fixtureParams l3Fixture).view aFile).uses ==
+#guard [exitStatusRef, prim "u8"].all (derivedTypes noHeapProgram bundleModule noHeapFile "main").contains
+#guard (derivedWritten noHeapProgram bundleModule noHeapFile "main").contains (prim "u64")
+#guard derivedCalls forwardVisibility rootMod aFile "main" == [.func (here "narrow") [] [], .func (here "exit_status") [] []]
+#guard [exitStatusRef, prim "u8"].all (derivedTypes forwardVisibility rootMod aFile "main").contains
+#guard [prim "u64", prim "u8"].all (derivedTypes forwardVisibility rootMod bFile "narrow").contains
+#guard ((forwardVisibility.typed fixtureParams l3Fixture).view aFile).usesIn rootMod ==
   [useAt aFile (.construct (.decl rootMod "Point") ["x"]) 219 234, useAt aFile (.field (.decl rootMod "Point") "x") 263 266]
 
 /-! ## The standard library's graph is judged as every package's
@@ -1402,13 +1402,23 @@ def twoCalls := inLibrary { items := [.decl (fnView "f" {}
   items := [.decl (fnView "f" {} [stmt (.call (callW target (atX 40))) (atX 40)] (atX 10))]
   uses := [{ kind := .path .callable target, site := atX 40 }] }) == [atX 40]
 
-def passedFn := inLibrary { items := [.decl
+private def passing : ItemView := .decl
   { fnView "f" {} [stmt (.call (callW (here "apply") (atX 40) [] [[.fnArg target 0]])) (atX 40)] (atX 10) with
-    rawArgSites := [(0, atX 45)] }] }
+    rawArgSites := [(0, atX 45)] }
+private def applied : ItemView := .decl (fnView "apply"
+  { generics := [{ name := "work", kind := "fn", fnSig := some {} }] } [] (atX 70))
+def passedFn := inLibrary { items := [passing, applied] }
 #guard prefixSites passedFn == [atX 45]
-#guard ((passedFn.typed fixtureParams l3Fixture).view x.interfaceFile).decls.flatMap (·.calls) ==
+#guard ((passedFn.typed fixtureParams l3Fixture).view x.interfaceFile).decls.flatMap (fun d => (d.typingIn x).calls) ==
   [{ callee := .func (here "apply") [] [.ref (.decl x "f") [] []], site := atX 40 }]
 #guard prefixSites (passedFn.typed fixtureParams l3Fixture) == [atX 45]
+-- A callee that names nothing leaves no record. MOD-10 reads the prefix in
+-- its argument from the source.
+private def passedToNone := inLibrary { items := [passing] }
+#guard ((passedToNone.typed fixtureParams l3Fixture).view x.interfaceFile).decls.all
+  fun d => (d.typingIn x).calls.isEmpty
+#guard prefixSites passedToNone == [atX 45]
+#guard prefixSites (passedToNone.typed fixtureParams l3Fixture) == [atX 45]
 def nestedTy := inLibrary { items := [.decl
   { kind := .constDecl, name := "k", site := atX 10,
     constTy := [.name (here "Box") 1, .name (stdP ["x", "T"]) 0],

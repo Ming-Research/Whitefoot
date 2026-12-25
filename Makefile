@@ -14,8 +14,11 @@ CHECK_RUN := perl $(CURDIR)/.github/run-check.pl
 # worst produce a harmless doubled separator. Set the variable to keep the
 # work somewhere durable: a temporary directory may be cleared on reboot.
 WHITEFOOT_SCRATCH_ROOT ?= $(patsubst %/,%,$(if $(TMPDIR),$(TMPDIR),/tmp))/whitefoot
-RESEARCH_TEST_TMP := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-research-tests-tmp
-RESEARCH_CARGO_TARGET := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-research-tests-target
+# Two checkouts on one machine keep their own scratch directories: this one's
+# name ends in the checksum of the repository's path.
+CHECKOUT_ID := $(shell printf '%s' '$(CURDIR)' | cksum | cut -d ' ' -f 1)
+RESEARCH_TEST_TMP := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-research-tests-tmp-$(CHECKOUT_ID)
+RESEARCH_CARGO_TARGET := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-research-tests-target-$(CHECKOUT_ID)
 
 # One group inventory for local execution and the hosted correctness matrix.
 # The _check-<group> recipes below own the commands on both paths. CI reads
@@ -52,7 +55,7 @@ endif
 # silently grows: `check` times each stage and ends with the breakdown, so a
 # stage that doubled is visible in the run that doubled it rather than a month
 # later. `make -C compiler check` prints its own breakdown the same way.
-STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages
+STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages-$(CHECKOUT_ID)
 
 # Keep an unexpected executable stop from leaving a large core artifact in the
 # gate workspace. Such a stop fails the adapter; it is never a corpus verdict.
@@ -136,6 +139,14 @@ _check-unit:
 	@$(MAKE) -C compiler test-unit SHARD="$(SHARD)"
 
 .PHONY: _check-corpus
+# Local ThinLTO costs each hosted Linux part more build than it saves in tests
+# (research/investigations/test-economy/unit-and-receipt-job-costs.md,
+# "ThinLTO off for the corpus parts").
+ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
+ifneq ($(SHARD),all)
+_check-corpus: export CARGO_PROFILE_GATE_LTO := off
+endif
+endif
 _check-corpus:
 	@$(MAKE) -C compiler test-build-corpus
 	@$(TOOLCHAIN_READY)
@@ -234,6 +245,7 @@ _repository-files:
 	@sh .github/test-gate-both-platforms.sh
 	@sh .github/test-compiler-release-retention.sh
 	@bash .github/test-check-runtime-frames.sh
+	@$(PY) .github/toolchain/corpus-windows.py --self-test
 	@$(PY) .github/junit.py --self-test
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl

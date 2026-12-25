@@ -9,6 +9,7 @@ import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.Layout
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Placement
+import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.SourceFormat
 import Fixtures.Chapter6Testing
@@ -148,10 +149,10 @@ example {u : BoundUnit} (v : L3.Selection.InUnit u (scope (consumer "U"))) :
 end MemberScope
 
 -- The fixture's operation rows keep the caller's domain. The prelude
--- half is PRE-1's own statement, whatever the parameters.
-theorem fixture_rows (prelude : PreludeSignatureTypes) : RowsInDomain l3Fixture := by
+-- half is PRE-1's own theorem, whatever the parameters.
+theorem fixture_rows : RowsInDomain l3Fixture := by
   intro inv program
-  refine ⟨?_, prelude inv program⟩
+  refine ⟨?_, preludeSignatureTypes inv program⟩
   intro ctx nc op ts us t result args
   simp only [l3Fixture] at result
   split at result
@@ -270,8 +271,8 @@ set_option maxRecDepth 4096 in
 private theorem unknownResult (kind : String) : ¬ validSig (resultSig kind (tyN "Unknown")) := by
   intro h
   obtain ⟨t, ok, _⟩ := resultInDomain h
-  have impossible := congrArg Except.toOption ok
-  change (none : Option Ty) = some t at impossible
+  have impossible : (none : Option Ty) = some t :=
+    Eq.trans (by kernel_rfl) (congrArg Except.toOption ok)
   cases impossible
 
 example : ¬ validSig (resultSig "" (tyN "Unknown")) := unknownResult ""
@@ -354,13 +355,9 @@ example : ExpandedArguments → ModuleVerdictSources → RawExchangeSources := r
 #print axioms Kernel.parameterHeadExpansions_of
 #print axioms Kernel.rawExchangeSources_of
 #print axioms Kernel.scopeTypeSources_of
-#print axioms Kernel.argumentKindsAndScope_of
-#print axioms Kernel.expandedArguments_of_graph
-
--- The expanded arguments wait only for the construction headers the draft
--- does not yet give (#1415): `Modules.acceptedGraphAcyclic` is proved.
-example : Modules.AcceptedGraphAcyclic → ConstructionHeaders → ExpandedArguments :=
-  expandedArguments_of_graph
+#print axioms Kernel.constructionHeaders
+#print axioms Kernel.argumentKindsAndScope
+#print axioms Kernel.expandedArguments
 
 example (once : InventoryConditionsGiveOnce) (reports : ApplicationReportChecks)
     (kinds : ArgumentKindsAndScope)
@@ -428,7 +425,9 @@ private def cells := actualCells (Inventory.of []) (fun _ => none)
 #guard ownedPartTypes cells (Ty.prelude "Array" [Ty.u8] [.lit 0]) == [Ty.u8]
 #guard ownedPartTypes cells (Ty.prelude "Box" [Ty.u8]) == [Ty.u8]
 #guard ownedPartTypes cells (Ty.prelude "Entries" [Ty.u8]) == []
-#guard !(cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
+-- Offsets below one set's entries name distinct keys; two keys of a map may be one.
+#guard (cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
+#guard !(cells.subscript (Ty.prelude "ConcurrentHashMap" [Ty.u8])).injective
 
 namespace ReleaseProjection
 
@@ -789,7 +788,7 @@ private def importedItem : Program :=
 -- Grandchild, and neither field's site replaces the original use.
 #guard
   let parent : DeclView := {
-    kind := .struct, name := "Parent", generic := true, site := cat 2 10,
+    kind := .struct, name := "Parent", site := cat 2 10,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "child", ty := tyN "Child" [tyN "T"], site := cat 12 22 }] }
   let child := { parent with
@@ -932,7 +931,7 @@ private def entryProbe (program : Nat → Program) (n : Nat) : Option (Site × L
 private def fieldProbe (boxed : Bool) :
     Option (List Ty × List Rejection × List Rejection × List (Stage × Rejection)) :=
   let d : DeclView := {
-    kind := .struct, name := "Holder", generic := true, site := cat 2 12,
+    kind := .struct, name := "Holder", site := cat 2 12,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "value", ty := tyN "T", site := cat 20 21 }] }
   let pages := tyN "Paged" [tyP "u64"]
@@ -1082,7 +1081,9 @@ private def nestedScope (width : String) : NameScope :=
   (b.constArgs sc).flatMap (fun (c, t, pt, s) => const1Faults sc c t pt s) ==
     [(.semantic, condRej "CONST-1" 4 (cat 32 48) ["256", "256", "u8"])]
 
--- Both forms put the arguments directly after the nominal's name.
+-- Both forms put the arguments directly after the nominal's name. GRAM-4
+-- derives no arguments in a destructuring, so no source gives the second
+-- record; `SourceFormat` excludes it.
 #guard
   let args : List TyW := [[.const { left := .num 255 }]]
   let tag : DeclView := {
@@ -1433,14 +1434,16 @@ private theorem tagOrigin (first : Bool) :
     ¬ NominalReport [nominalRejection other tagId [.ty] []] (o.atToken tok) tagId [.ty] [] := by
   intro sel o tok other
   have read (s : Site) : Expands o.sc none s [tyN "Tag"] [.nominal tagId []] := by
-    cases first <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
+    cases first <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] (by kernel_rfl) rfl
+      (by kernel_rfl) (.nil ..)
   have skip : Expands o.sc none o.parent [tyN "A"] [] := by
-    cases first <;> exact FullArguments.reads.1 _ _ _ _ _ rfl
+    cases first <;> exact FullArguments.reads.1 _ _ _ _ _ (by kernel_rfl)
   have pick : Picks o.sc o.pt o.parent o.tok sel.items 0 tok (tyN "Tag") 0 := by
     cases first with
     | false => exact .first _ _ _ _ _ (read _) (by decide)
     | true => exact .later 1 _ _ [] 0 _ _ _ skip (.first _ _ _ _ _ (read _) (by decide))
-  have plain : groupTarget o.sc o.pt o.parent (here "Tag") = none := by cases first <;> rfl
+  have plain : groupTarget o.sc o.pt o.parent (here "Tag") = none := by
+    cases first <;> kernel_rfl
   have token : NominalToken (o.atToken tok) (here "Tag") [] tagId [] := by
     let pre := [WTok.name (here "Run") 2] ++ (if first then tyN "A" else [])
     let tail := if first then [] else tyN "A"
@@ -1475,9 +1478,10 @@ private theorem tagSelected (first : Bool) :
     SelectedUse (context first (tyN "Tag")) (cat 20 50) (.nominal tagId []) tagId [] (chosen first) := by
   have read (b : Bool) :
       Expands (context b (tyN "Tag")) none (cat 20 50) [tyN "Tag"] [.nominal tagId []] := by
-    cases b <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
+    cases b <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] (by kernel_rfl) rfl
+      (by kernel_rfl) (.nil ..)
   have skip (b : Bool) : Expands (context b (tyN "Tag")) none (cat 20 50) [tyN "A"] [] := by
-    cases b <;> exact FullArguments.reads.1 _ _ _ _ _ rfl
+    cases b <;> exact FullArguments.reads.1 _ _ _ _ _ (by kernel_rfl)
   have whole : Expands (context first (tyN "Tag")) none (cat 20 50) (children first (tyN "Tag"))
       [.nominal tagId []] := by
     cases first with
@@ -2375,7 +2379,8 @@ example : elementAt [tyN "A", tyP "u8"] 2 (cat 38 40) := by
     (ifaceView "I" [] (cat 2 9))
   have empty : Expands sc none sc.d.site [tyN "A"] [] :=
     .binding sc none sc.d.site (here "A") (.decl bundleModule "A") src.d src (here "I") [] dst [] []
-      rfl rfl rfl ⟨.decl bundleModule "I", dst.d, rfl, rfl⟩ (.nil ..) rfl rfl (.nil ..)
+      (by kernel_rfl) (by kernel_rfl) rfl ⟨.decl bundleModule "I", dst.d, by kernel_rfl, by kernel_rfl⟩
+      (.nil ..) (by kernel_rfl) rfl (.nil ..)
   exact Picks.later 1 (tyN "A") [tyP "u8"] [] 0 2 (tyP "u8") 0
     empty
     (.first 2 (tyP "u8") [] [.int 8 false] 0

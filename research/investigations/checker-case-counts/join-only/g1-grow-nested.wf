@@ -1,0 +1,25 @@
+fn probe(cell: &Box<Slots<u64>>, value: u64) -> pushed: Bool writes(cell) {
+  let length = cell^.inner.len;
+  if length >= 1073741824_u64 {
+    return False();
+  }
+  let capacity = cell^.inner.cap;
+  if length >= capacity {
+    if capacity == 0_u64 {
+      grow(cell: cell, capacity: 4_u64);
+    } else {
+      let doubled = capacity +sat capacity;
+      if doubled > length {
+        grow(cell: cell, capacity: doubled);
+      } else {
+        return False();
+      }
+    }
+  }
+  place_back(window: &cell^.inner, value: value);
+  return True();
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

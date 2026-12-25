@@ -35,11 +35,11 @@ def inv0 : Inventory := Inventory.of []
 `jmax`. -/
 def holds (jmax : Nat) : ResultFact → FactEnv → Bool
   | .plain r, env =>
-    evalRel (factSetting inv0 [] .canonical Layouts.machine) (factFrame inv0 [] .canonical Layouts.machine env) r ==
+    evalRel (factSetting inv0 [] Layouts.machine) (factFrame inv0 [] Layouts.machine env) r ==
       some true
   | .whenC c f, env => !c || holds jmax f env
   | .whenG g f, env =>
-    !(evalRel (factSetting inv0 [] .canonical Layouts.machine) (factFrame inv0 [] .canonical Layouts.machine env) g ==
+    !(evalRel (factSetting inv0 [] Layouts.machine) (factFrame inv0 [] Layouts.machine env) g ==
         some true) ||
       holds jmax f env
   | .family f, env => (List.range (jmax + 1)).all fun j => holds jmax (f j) env
@@ -124,7 +124,7 @@ def failuresOf (jmax : Nat) (row : ScalarRow) (rt : Ty) (o : Op) (targs tys : Li
     let facts := row.stepFacts o c
     let acc := { acc with selected := acc.selected + 1, published := acc.published + facts.length }
     (combos (picks.map (·.2))).foldl (init := acc) fun acc vs =>
-      match row.eval .canonical o targs vs with
+      match row.eval o targs vs with
       | none => acc
       | some v =>
         let env := appEnv tys vs rt v

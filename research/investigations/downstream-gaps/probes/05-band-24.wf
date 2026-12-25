@@ -1,0 +1,35 @@
+fn probe(a: u64, b: u64) -> r: u64 pure {
+  let c1 = a < 5_u64;
+  let c2 = b < 5_u64;
+  let c3 = band(c2, c1);
+  let c4 = band(c3, c2);
+  let c5 = band(c4, c3);
+  let c6 = band(c5, c4);
+  let c7 = band(c6, c5);
+  let c8 = band(c7, c6);
+  let c9 = band(c8, c7);
+  let c10 = band(c9, c8);
+  let c11 = band(c10, c9);
+  let c12 = band(c11, c10);
+  let c13 = band(c12, c11);
+  let c14 = band(c13, c12);
+  let c15 = band(c14, c13);
+  let c16 = band(c15, c14);
+  let c17 = band(c16, c15);
+  let c18 = band(c17, c16);
+  let c19 = band(c18, c17);
+  let c20 = band(c19, c18);
+  let c21 = band(c20, c19);
+  let c22 = band(c21, c20);
+  let c23 = band(c22, c21);
+  let c24 = band(c23, c22);
+  if c24 {
+    invariant small: a < 5_u64;
+    return a;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,26 +1,16 @@
 //! Ordinary structural callable-held contracts [HOLD-1].
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::{DeclarationId, DeferredUseRole, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 use crate::syntax::NodeId;
-use super::{CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature};
-use super::super::model::{CheckedCallSeparation, CheckedHeldProtectionUse, CheckedMode, CheckedNominalKind, CheckedShared, CheckedType};
+use super::{CheckStop, Checker, EffectRow, FunctionSignature, LocalBinding, ParameterSignature};
+use super::super::model::{CheckedHeldProtectionUse, CheckedMode, CheckedNominalKind, CheckedShared, CheckedType};
 use super::generics::{GenericArgument, GenericSubstitution};
-use super::super::places::{CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, places_overlap};
-
-/// HOLD-1 compares captures from every state in the block, not two places
-/// known live against one length. Keep OWN-7's structural/value separations,
-/// but supply no state-relative WIN-2 separation.
-struct BlockSeparations;
-
-impl SeparationOracle for BlockSeparations {
-    fn indices_distinct(&self, _left: CapturedValue, _right: CapturedValue) -> bool { false }
-    fn ranges_disjoint(&self, _left: CapturedRange, _right: CapturedRange) -> bool { false }
-    fn index_outside_range(&self, _index: CapturedValue, _range: CapturedRange) -> bool { false }
-    fn index_is_live(&self, _window: &ResolvedPlace, _index: CapturedValue) -> bool { false }
-    fn range_within_length(&self, _window: &ResolvedPlace, _range: CapturedRange) -> bool { false }
-    fn window_length_is_shared(&self, _window: &ResolvedPlace) -> bool { false }
-}
+use super::super::place_graph::Side;
+use super::super::places::compare::{Comparison, Known, Meeting};
+use super::super::places::{CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace};
+use super::separations::{OpenPairs, OpenRule, block_step, held_open};
 
 pub(super) const REPAIR: &str = "declare one nonempty held group of distinct reference parameters on a nonwaiting callable with a pure or reads row; pass references from one atomic block or the enclosing declared held group, and prove writes disjoint from their protected regions or move those writes outside the block";
 
@@ -121,7 +111,7 @@ impl Checker<'_, '_> {
         self.types.declarations.issue_node(SemanticRule::Hold1, node, SemanticIssueKind::InvalidHeldContract { reason, mechanical_fix: REPAIR.to_owned() })
     }
 
-    pub(super) fn form_held_parameters(&self, node: NodeId, parameters: &[ParameterSignature], waits: bool, effects: &EffectSet) -> Result<Vec<usize>, CheckStop> {
+    pub(super) fn form_held_parameters(&self, node: NodeId, parameters: &[ParameterSignature], waits: bool, effects: &EffectRow) -> Result<Vec<usize>, CheckStop> {
         let Some(block) = self.types.declarations.tree.first_child_with(node, Production::ContractBlock)? else { return Ok(Vec::new()); };
         let mut group = Vec::new();
         let mut found = false;
@@ -147,7 +137,7 @@ impl Checker<'_, '_> {
 
     /// Origins are already flattened by REF-1, including aliases and joins.
     /// A local copy creates a new root and therefore cannot acquire this fact.
-    pub(super) fn check_held_call(&mut self, node: NodeId, caller: &FunctionSignature, callee: &FunctionSignature, actuals: &[Vec<ResolvedPlace>], bindings: &HashMap<DeclarationId, LocalBinding>) -> Result<(), CheckStop> {
+    pub(super) fn check_held_call(&mut self, node: NodeId, caller: &FunctionSignature, callee: &FunctionSignature, actuals: &[Places], bindings: &HashMap<DeclarationId, LocalBinding>) -> Result<(), CheckStop> {
         if callee.held_parameters.is_empty() { return Ok(()); }
         if self.body.held_guard { return self.held_failure(node, "the call occurs in an atomic guard rather than its committed block".to_owned()); }
         let symbolic = caller.held_parameters.iter().filter_map(|ordinal| bindings.get(&caller.parameters[*ordinal].declaration).map(|local| local.binding)).collect::<HashSet<_>>();
@@ -156,7 +146,7 @@ impl Checker<'_, '_> {
         for ordinal in &callee.held_parameters {
             let paths = actuals.get(*ordinal).ok_or(SemanticCompilerFailure::InvalidResolution)?;
             if paths.is_empty() { return self.held_failure(node, format!("{} has no held reference origin", callee.parameters[*ordinal].name)); }
-            for path in paths {
+            for path in paths.covering() {
                 let origin = match path.root {
                     PlaceRoot::Binding(binding) if self.body.held_atomic_roots.contains(&binding) => Some(false),
                     PlaceRoot::Binding(binding) if symbolic.contains(&binding) => Some(true),
@@ -169,13 +159,13 @@ impl Checker<'_, '_> {
                     };
                     return self.held_failure(node, format!("{} has an alternative rooted at {}, outside the caller's held origins", callee.parameters[*ordinal].name, self.types.declarations.declaration_spelling(root)?));
                 };
-                if !self.within_held_cover(path, bindings)? {
+                if !self.within_held_cover(&path, bindings)? {
                     return self.held_failure(node, format!("{} follows a handle beyond the protected owned region", callee.parameters[*ordinal].name));
                 }
                 if common.is_some_and(|previous| previous != origin) { return self.held_failure(node, "the argument origins belong to different held statements".to_owned()); }
                 common = Some(origin);
-                protected.push(path.clone());
             }
+            protected.push(paths.clone());
         }
         let block = self.types.declarations.tree.first_child_with(callee.node, Production::ContractBlock)?.ok_or(SemanticCompilerFailure::InvalidResolution)?;
         let mut requirement = None;
@@ -190,7 +180,6 @@ impl Checker<'_, '_> {
             site: self.types.declarations.tree.path(node)?.clone(),
             requirement: self.types.declarations.tree.path(requirement)?.clone(),
             atomic: if common == Some(false) { self.body.held_atomic_node.clone() } else { None },
-            protected: protected.clone(),
         });
         if common == Some(false) { self.body.held_calls.push((node, protected)); }
         Ok(())
@@ -201,7 +190,9 @@ impl Checker<'_, '_> {
         let local = bindings.values().find(|local| local.binding == root).ok_or(SemanticCompilerFailure::InvalidResolution)?;
         let mut ty = local.ty;
         let mut range = local.mode.is_range();
-        for step in &path.path {
+        // [SHARE-2] an indexed target's own type is what its selector chose.
+        let selected = self.types.atomic_index_prefix(local.declaration, path)?;
+        for step in &path.path[selected..] {
             if matches!(step, PlaceStep::Index(_) | PlaceStep::Page(_)) && range {
                 range = false;
                 continue;
@@ -247,6 +238,10 @@ impl Checker<'_, '_> {
                     CheckedNominalKind::Shared { shape: CheckedShared::Map { entry }, .. } => *entry,
                     _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
                 },
+                (PlaceStep::Entries(_), ty) => {
+                    range = true;
+                    self.types.table_entry_of(Some(ty))?.ok_or(SemanticCompilerFailure::InvalidResolution)?
+                }
                 (PlaceStep::Part(_), ty) => ty,
                 (PlaceStep::Measure(_), _) => return Ok(true),
                 _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
@@ -257,96 +252,101 @@ impl Checker<'_, '_> {
 
     /// Compare the complete conservative footprint before SHARE-2 frames it
     /// out. OWN-7 still owns field, payload, window and prefix separation.
-    pub(super) fn record_held_write(&mut self, node: NodeId, place: &ResolvedPlace) {
+    pub(super) fn record_held_write(&mut self, node: NodeId, places: &Places) {
         if self.body.atomic_depth > 0 {
-            self.body.held_writes.push((node, place.clone()));
+            self.body.held_writes.push((node, places.clone()));
         }
     }
 
     /// A source occurrence inside a loop denotes many evaluations. Likewise,
     /// a mutable offset spelling cannot identify its value at two block states.
-    /// Widen those captures before either structural separation or a proof
-    /// request; unchanged ordinary bindings and value-determined offsets retain
-    /// the existing ENT-6 admission.
-    fn block_place(place: &ResolvedPlace, writes: &[(NodeId, ResolvedPlace)], bindings: &HashMap<DeclarationId, LocalBinding>) -> ResolvedPlace {
-        let stable = |value: CapturedValue| match value.term {
-            CapturedTerm::Literal(_) | CapturedTerm::Const(_) => value,
+    /// [`block_step`] widens those captures before either structural separation
+    /// or a proof request; unchanged ordinary bindings and value-determined
+    /// offsets retain the existing ENT-6 admission.
+    fn unstable_captures<'p>(&self, places: impl IntoIterator<Item = &'p Places>, writes: &[(NodeId, Places)], bindings: &HashMap<DeclarationId, LocalBinding>) -> Result<HashSet<CapturedValue>, CheckStop> {
+        let stable = |value: &CapturedValue| match value.term {
+            CapturedTerm::Literal(_) | CapturedTerm::Const(_) => true,
             CapturedTerm::Binding(binding) => {
-                let local = bindings.values().find(|local| local.binding == binding);
-                if local.is_some_and(|local| local.loop_depth == 0 && !local.compiler_updated)
-                    && !writes.iter().any(|(_, write)| places_overlap(&BlockSeparations, &ResolvedPlace::binding(binding), write))
-                { value } else { CapturedValue::unknown() }
+                let storage = self.types.places.one(&ResolvedPlace::binding(binding));
+                bindings.values().find(|local| local.binding == binding).is_some_and(|local| local.loop_depth == 0 && !local.compiler_updated)
+                    && !writes.iter().any(|(_, write)| storage.overlaps(write, &Comparison::of(Known::Block)))
             }
             CapturedTerm::Superseded(_)
             | CapturedTerm::Place(_)
             | CapturedTerm::SupersededPlace(_)
-            | CapturedTerm::Opaque => CapturedValue::unknown(),
+            | CapturedTerm::Opaque => false,
         };
-        let mut result = place.clone();
-        // A Descendant identity denotes a current target within one state,
-        // not the same node at every loop iteration. Across the complete
-        // block only its containing owned cover is stable: suffix fields
-        // below two generations cannot establish sibling separation.
-        if let Some(depth) = result.path.iter().position(|step| matches!(step, PlaceStep::Descendant(_))) {
-            result.path.truncate(depth);
-        }
-        for step in &mut result.path {
-            *step = match *step {
-                PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
-                PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
-                PlaceStep::Range(range) => PlaceStep::Range(CapturedRange { start: stable(range.start), end: stable(range.end) }),
-                other => other,
-            };
-        }
-        result
-    }
-
-    /// Descriptor mutation can retarget a projection without writing its old
-    /// logical index (a Ring head shift is one example). Element/descriptor
-    /// separation remains correct for one state; it cannot establish stability
-    /// of an address selected through that descriptor across this block.
-    fn writes_selection_support(region: &ResolvedPlace, write: &ResolvedPlace) -> bool {
-        for (depth, step) in region.path.iter().enumerate() {
-            if !matches!(step, PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_)) { continue; }
-            for measure in [super::super::model::CheckedMeasure::Length, super::super::model::CheckedMeasure::Capacity, super::super::model::CheckedMeasure::Head] {
-                let mut support = region.clone();
-                support.path.truncate(depth);
-                support.path.push(PlaceStep::Measure(measure));
-                if places_overlap(&BlockSeparations, &support, write) { return true; }
+        let mut unstable = HashSet::new();
+        for step in places.into_iter().flat_map(Places::steps).collect::<HashSet<_>>() {
+            if let PlaceStep::Entries(selection) = step {
+                if !self.selected_once(selection)? { unstable.insert(selection); }
+            } else {
+                unstable.extend(step.captured().filter(|value| !stable(value)));
             }
         }
-        false
+        Ok(unstable)
     }
 
-    pub(super) fn check_held_protection(&mut self, writes: &[(NodeId, ResolvedPlace)], bindings: &HashMap<DeclarationId, LocalBinding>, calls: &[(NodeId, Vec<ResolvedPlace>)]) -> Result<(), CheckStop> {
-        for (node, protected) in calls {
+    /// Whether one block evaluates the borrow that formed `selection` at most
+    /// once: no loop lies between the borrow and the atomic statement holding
+    /// it. The selection then names one key set's entries at every state of
+    /// the block, so its positions still separate them [SHARE-2].
+    fn selected_once(&self, selection: CapturedValue) -> Result<bool, CheckStop> {
+        let CaptureId::Source(occurrence) = selection.capture else { return Ok(false); };
+        let tree = &self.types.declarations.tree;
+        let mut node = NodeId::from_index(occurrence as usize);
+        while let Some(current) = node {
+            match tree.production(current)? {
+                Production::AtomicStmt => return Ok(true),
+                Production::LoopStmt | Production::ForStmt => return Ok(false),
+                _ => node = tree.parent(current)?,
+            }
+        }
+        Ok(true)
+    }
+
+    /// OWN-7 owns field, payload, window and prefix separation. Descriptor
+    /// mutation can retarget a projection without writing its old logical
+    /// index (a Ring head shift is one example): element/descriptor
+    /// separation remains correct for one state and cannot establish
+    /// stability of an address selected through that descriptor across this
+    /// block, so a write that reaches a selection's descriptor is refused
+    /// whatever its position [`Meeting::reaches_support`].
+    pub(super) fn check_held_protection(&mut self, writes: &[(NodeId, Places)], bindings: &HashMap<DeclarationId, LocalBinding>, calls: &[(NodeId, Vec<Places>)]) -> Result<(), CheckStop> {
+        if calls.is_empty() || writes.is_empty() { return Ok(()); }
+        let compared = calls.iter().flat_map(|(_, regions)| regions).chain(writes.iter().map(|(_, write)| write));
+        let unstable = Rc::new(self.unstable_captures(compared, writes, bindings)?);
+        let reading = |step| block_step(&unstable, step);
+        let comparison = Comparison { reading: Some(&reading), support: true, ..Comparison::of(Known::Block) };
+        for (node, regions) in calls {
             let site = self.types.declarations.tree.path(*node)?.clone();
             let requirement = self.body.checked_held_calls.iter().find(|call| call.site == site).map(|call| call.requirement.clone()).ok_or(SemanticCompilerFailure::InvalidResolution)?;
             for (write_node, write) in writes {
-                for region in protected {
-                    let compared_region = Self::block_place(region, writes, bindings);
-                    let compared_write = Self::block_place(write, writes, bindings);
-                    let selection_changed = Self::writes_selection_support(&compared_region, &compared_write);
-                    if !selection_changed && !places_overlap(&BlockSeparations, &compared_region, &compared_write) { continue; }
-                    if let Some((positions, None)) = (!selection_changed).then(|| Self::separable_by_position(&compared_region, &compared_write)).flatten() {
-                        let proof_site = if self.types.declarations.tree.coordinate(*write_node)?.start().value() > self.types.declarations.tree.coordinate(*node)?.start().value() { *write_node } else { *node };
-                        self.body.call_separations.push(CheckedCallSeparation {
-                            site: self.types.declarations.tree.path(proof_site)?.clone(),
-                            occasion: super::super::model::CheckedSeparationOccasion::Call,
-                            reference_use: None,
-                            held_use: Some(CheckedHeldProtectionUse { site: site.clone(), requirement: requirement.clone() }),
-                            positions,
-                            contract_indices: Vec::new(),
-                            window: None,
-                            left_spelling: self.types.render_resolved_place(region, bindings)?,
-                            right_spelling: self.types.render_resolved_place(write, bindings)?,
-                            one_argument: false,
-                        });
-                        continue;
-                    }
+                let met = regions.iter().map(|region| region.ends(write, &comparison)).collect::<Vec<_>>();
+                let refused = |meeting: Meeting| !held_open(meeting);
+                if met.iter().flatten().any(|meeting| refused(*meeting)) {
+                    // The refusal names the first write, and beside it the
+                    // first region, that no proof separates.
+                    let first = regions.iter().enumerate()
+                        .flat_map(|(at, region)| region.pairs(write, &comparison, Side::Right, refused, true, Listing::Rejection).into_iter().map(move |pair| (at, pair)))
+                        .min_by(|(at, (_, one)), (after, (_, other))| (&one.order, at).cmp(&(&other.order, after)));
+                    let (_, (region, write)) = first.ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     let requirement_node = self.types.declarations.tree.node_with_path(&requirement).ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                    return self.held_failure(*node, format!("{} protects {} which the complete atomic block writes through {}", self.types.declarations.tree.source_spelling(requirement_node)?, self.types.render_resolved_place(region, bindings)?, self.types.render_resolved_place(write, bindings)?));
+                    return self.held_failure(*node, format!("{} protects {} which the complete atomic block writes through {}", self.types.declarations.tree.source_spelling(requirement_node)?, self.types.render_resolved_place(&region.path.place, bindings)?, self.types.render_resolved_place(&write.path.place, bindings)?));
                 }
+                if met.iter().all(Vec::is_empty) { continue; }
+                let proof_site = if self.types.declarations.tree.coordinate(*write_node)?.start().value() > self.types.declarations.tree.coordinate(*node)?.start().value() { *write_node } else { *node };
+                let open = OpenPairs {
+                    site: self.types.declarations.tree.path(proof_site)?.clone(),
+                    names: self.types.event_names(regions.iter().chain([write]), bindings),
+                    rule: OpenRule::Held {
+                        write: write.clone(),
+                        regions: regions.clone(),
+                        unstable: Rc::clone(&unstable),
+                        held: CheckedHeldProtectionUse { site: site.clone(), requirement: requirement.clone() },
+                    },
+                };
+                self.body.open_pairs.push(open);
             }
         }
         Ok(())

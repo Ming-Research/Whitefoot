@@ -1,0 +1,365 @@
+import Fixtures.OwnershipCounterexamples
+import Fixtures.OwnershipTesting
+import Fixtures.OwnershipStuckRows
+
+/-!
+# The reads of a map's key and of a segment's index
+
+A map's subscript evaluates its key when the place is resolved: it reads the
+reference the key is written as, then each byte the reference names, in order
+[OP-4]. A step realizes its node with exactly these reads, a row covers them
+[EFF-1], and a key read through an invalid reference is refused [REF-2]. Each
+program here writes or references the entry of `table` under a run of
+`bytes`, whose elements are 7, 97, 255 and 0. A segment step reads the
+binding its index is written as; the last programs form a reference to a
+segment of `run`.
+-/
+
+namespace KeyReads
+
+open Kernel OwnFixture OwnCounter
+
+private def byte (n : Nat) : Owned := .int 8 false n
+private def some7 : Owned := .agg false 1 (.full (byte 7) .nil)
+private def written : Leaf T := lit some7
+private def source : Owned := full [byte 7, byte 97, byte 255, byte 0]
+
+/-- The entry the key names, `table[k^]`. -/
+private def entry : RPlace T := at_ "table" [.key 5]
+
+/-- What a program does with the entry: form a reference to it, or assign it. -/
+inductive Use where
+  | form | assign
+  deriving DecidableEq
+
+private def Use.events : Use → List (Ev T)
+  | .form => [.formRef "e" entry]
+  | .assign => [.assign entry (.leaf written), .scopeExit []]
+
+/-- `k = &bytes[lo..hi]`, then, after the events `between`, one use of
+`table[k^]`. `syms` gives the binding the key's symbol is captured from, and
+`extra` further bindings, the owned ones initialized by `first`. -/
+def keyed (use : Use) (lo hi : Nat) (between : List (Ev T) := []) (syms : List (Sym × String) := [(5, "k")])
+    (extra : List (String × T × BindMode) := []) (first : List (Ev T) := []) : Lowered :=
+  { prog := [{
+      locals := [("table", "Map<u8>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref),
+        ("e", "Option<u8>", .ref)] ++ extra,
+      syms,
+      nodes := [
+        nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
+        nd (.init "bytes" (.leaf (lit source)) :: first) [2],
+        nd [.formRange "k" (B "bytes") lo hi] [3],
+        nd (between ++ [.scopeExit []]) [4],
+        nd use.events [5],
+        nd [.scopeExit [["table", "bytes", "k", "e"] ++ extra.map (·.1)]] [6],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le lo hi), (0, .leLen hi (B "bytes"))] }
+
+/-- The entry of a map the caller passes, under a key it passes, assigned by
+a function whose row reads the key or leaves that out. -/
+def passed (readsKey : Bool) : Lowered :=
+  { prog := [{
+      locals := [("table", "Map<u8>", .own), ("bytes", "Array<u8>", .own)],
+      nodes := [
+        nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
+        nd [.init "bytes" (.leaf (lit source))] [2],
+        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] none false] [3],
+        nd [.scopeExit [["table", "bytes"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("m", "Map<u8>", .ref), ("k", "Range<u8>", .ref)],
+      row := rowWrites "m" :: (if readsKey then [rowReads "k"] else []),
+      syms := [(5, "k")],
+      nodes := [
+        nd [.assign (via "m" [.key 5]) (.leaf written), .scopeExit [["m", "k"]]] [1],
+        nd [retUnit] []] }],
+    facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes"))] }
+
+/-! ## The reads the source alone gives -/
+
+/-- The locations and the key reads of the first `n` accesses of the use's
+node, with `kw` reads of each key's bytes. -/
+private def listed (kw : KeyWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
+  let L := keyed use 1 3
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
+  let first := (nodeAccesses kw c a node.evs).take n
+  guard (first.all (·.kind == .read))
+  return first.map fun s => (s.locs, s.key)
+
+private def binding : List (Loc T) × Option KeyRead := ([bindingLoc "k"], some ⟨"k", 5, none⟩)
+private def keyByte (n : Nat) : List (Loc T) × Option KeyRead :=
+  ([.path (at_ "bytes" [.range "Array<u8>" 1 3])], some ⟨"k", 5, some n⟩)
+
+-- The static list holds the reference and one read of what it names.
+#guard [Use.form, .assign].all fun use => listed oneRead use 2 == some [binding, keyByte 0]
+#guard [Use.form, .assign].all fun use =>
+  listed (keyWidths fun _ => Sparse.index [97, 255]) use 3 == some [binding, keyByte 0, keyByte 1]
+-- An empty key has no byte to read: the next access is not a read.
+#guard listed (keyWidths fun _ => Sparse.index []) .form 1 == some [binding]
+#guard (listed (keyWidths fun _ => Sparse.index []) .form 2).isNone
+
+/-! ## Accepted programs whose rows make the reads -/
+
+#eval expectEq "a key of two bytes, and an empty key: rejections, premises missed, first unrealized step, exit"
+  ([keyed .form 1 3, keyed .assign 1 3, keyed .form 1 1, keyed .assign 1 1, passed true].map fun L =>
+    (rejectionsOf L, premisesMissed L, firstUnrealized L, (checkRun L).exit))
+  (List.replicate 5 ([], [], none, some 0))
+
+#eval expectEq "a key of two bytes, and an empty key: findings"
+  ([keyed .form 1 3, keyed .assign 1 3, keyed .form 1 1, keyed .assign 1 1, passed true].flatMap fun L =>
+    (checkRun L).findings) []
+
+/-- The places the row at `pt` reads. -/
+private def readsAt (L : Lowered) (pt : Pt) : Option (List Place) := do
+  let (_, _, .ok _ rows _) ← stepAt L pt | none
+  return ((RowEvent.accesses rows).filter (·.kind == .read)).map (·.place)
+
+private def main : ActId := ([], 0)
+private def element (i : Nat) : Place := (Place.binding main "bytes").below [Layout.slots, i]
+
+#eval expectEq "the reads of a formation under a key of two bytes" (reprStr (readsAt (keyed .form 1 3) (0, 4)))
+  (reprStr (some [Place.binding main "k", element 1, element 2]))
+#eval expectEq "the reads of a formation under an empty key" (reprStr (readsAt (keyed .form 1 1) (0, 4)))
+  (reprStr (some [Place.binding main "k"]))
+
+/-! ## Steps that make other reads -/
+
+/-- The row with the reads of its two-byte key made by `reads`, from their
+places and what follows them. -/
+private def withReads (reads : Place → Place → (Held → Held → Row Pt) → Row Pt) : Row Pt → Row Pt
+  | .read k f => .read k fun h =>
+    match f h with
+    | .read p g =>
+      match g (.owned (byte 97)) with
+      | .read q _ => reads p q fun x y =>
+        match g x with
+        | .read _ rest => rest y
+        | row => row
+      | row => row
+    | row => row
+  | row => row
+
+/-- The row that reads the reference and goes on as for an empty key. -/
+private def asEmpty : Row Pt → Row Pt
+  | .read k f => .read k fun h =>
+    match h with
+    | .range base _ deps => f (.range base [] deps)
+    | h => f h
+  | row => row
+
+/-- Whether the step at the use of the entry realizes its node, where the
+key's symbol has the code of `key`. -/
+private def realizedAs (use : Use) (key : List (Fin 256)) (patch : Row Pt → Row Pt) : Option Bool := do
+  let L := { keyed use 1 3 with patch := [((0, 4), patch)] }
+  let (m, f, res) ← stepAt L (0, 4)
+  let (st, _) ← rootFrame m
+  let val : Valuation := fun s => if s == 5 then Sparse.index key else s.own
+  return stepRealizes cells val L.prog some L.pr 0 4 m.store f.act (stepStoreBefore L m) st.frames res
+
+private def both (key : List (Fin 256)) (patch : Row Pt → Row Pt) : List (Option Bool) :=
+  [realizedAs .form key patch, realizedAs .assign key patch]
+
+#eval expectEq "each byte once, in order"
+  (both [97, 255] (withReads fun p q k => .read p fun x => .read q (k x))) [some true, some true]
+#eval expectEq "a byte not read"
+  (both [97, 255] (withReads fun p _ k => .read p fun x => k x (.owned (byte 255)))) [some false, some false]
+#eval expectEq "a byte past the key read"
+  (both [97, 255] (withReads fun p q k => .read p fun x => .read q fun y => .read (element 3) fun _ => k x y))
+  [some false, some false]
+#eval expectEq "the bytes read in another order"
+  (both [97, 255] (withReads fun p q k => .read q fun y => .read p fun x => k x y)) [some false, some false]
+-- The place agrees with the symbol's value and not with the bytes read.
+#eval expectEq "the entry of a key other than the bytes read"
+  (both [97, 9] (withReads fun p q k => .read p fun x => .read q fun _ => k x (.owned (byte 9))))
+  [some false, some false]
+#eval expectEq "no byte read, and the entry of the empty key" (both [] asEmpty) [some false, some false]
+#eval expectEq "no byte read, and the entry of the empty key under the key's own value" (both [97, 255] asEmpty)
+  [some false, some false]
+
+/-! ## The row covers the key's bytes -/
+
+#eval expectEq "a row that leaves out the key read: rejections and premises missed"
+  (rejectionsOf (passed false), premisesMissed (passed false)) ([], ["rowsCover"])
+
+/-! ## A key read through an invalid reference -/
+
+/-- The whole array is written after the key's reference to part of it is formed. -/
+private def staleKey (use : Use) : Lowered := keyed use 1 3 [.assign (B "bytes") (.leaf (lit source))]
+
+#eval expectEq "a key whose reference a write ended: rejections" ([Use.form, .assign].map (rejectionsOf ∘ staleKey))
+  [["REF-2 at node 4"], ["REF-2 at node 4"]]
+
+/-! ## The operand a key step takes
+
+The checker accepts each of these programs, and `keysTyped` alone makes them
+miss `callsTyped`. No other premise judges a symbol captured from no binding
+or from a reference that names something else. A symbol captured from an own
+binding misses `rowsCover` too: that binding holds no reference, so the place
+of the bytes read keeps its referent step. -/
+
+/-- The uses under a key symbol captured from no binding, from a reference to
+a number, from a reference to a range whose elements are not primitive, from
+an own number and from an own array of bytes. -/
+private def otherOperands (use : Use) : List Lowered :=
+  let number : List (Ev T) := [.init "i" (.leaf (lit (u 7)))]
+  let outers : List (Ev T) := [.init "outers" (.leaf (lit (full [strct [strct [u 1], u 2]])))]
+  let ranged := keyed use 1 3 [.formRange "r" (B "outers") 0 1] [(5, "r")]
+    [("outers", "Array<Outer>", .own), ("r", "Range<Outer>", .ref)] outers
+  [keyed use 1 3 [] [],
+   keyed use 1 3 [.formRef "r" (B "i")] [(5, "r")] [("i", "u64", .own), ("r", "u64", .ref)] number,
+   { ranged with facts := ranged.facts ++ [(0, .le 0 1), (0, .leLen 1 (B "outers"))] },
+   keyed use 1 3 [] [(5, "i")] [("i", "u64", .own)] number,
+   keyed use 1 3 [] [(5, "bytes")]]
+
+#eval expectEq "a key captured from no reference to bytes: rejections and premises missed"
+  ([Use.form, .assign].map fun use => (otherOperands use).map fun L => (rejectionsOf L, premisesMissed L))
+  (List.replicate 2 (List.replicate 3 ([], ["callsTyped"]) ++ List.replicate 2 ([], ["callsTyped", "rowsCover"])))
+
+/-- An atomic statement whose guard reads the entry the key names, after the
+events `between`. -/
+private def guarded (syms : List (Sym × String)) (between : List (Ev T) := []) : Lowered :=
+  { prog := [{
+      locals := [("table", "Map<u8>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref),
+        ("h", "Shared", .own), ("v", "u64", .ref)],
+      syms,
+      nodes := [
+        nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
+        nd [.init "bytes" (.leaf (lit source))] [2],
+        nd [.formRange "k" (B "bytes") 1 3] [3],
+        nd (between ++ [.scopeExit []]) [4],
+        nd [.share "h" (.leaf (lit (u 1))) "u64"] [5],
+        nd [.atomicBegin "v" (B "h") [entry]] [6],
+        nd [.atomicEnd "v"] [7],
+        nd [.scopeExit [["v"]]] [8],
+        nd [.scopeExit [["table", "bytes", "k", "h"]]] [9],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes"))] }
+
+#eval expectEq "a guard's key captured from a reference to bytes, and from no binding"
+  ([[(5, "k")], []].map fun syms => (rejectionsOf (guarded syms), premisesMissed (guarded syms)))
+  [([], []), ([], ["callsTyped"])]
+
+/-! ## What a row or a guard attempts with a key
+
+A row that is stuck is compared with its node up to the access it is stuck
+at, so the reads of a key are compared there as in a completed row. -/
+
+/-- Whether the row at the use of the entry attempts its node's accesses. -/
+private def attempts (use : Use) (patch : Row Pt → Row Pt) : Option Bool := do
+  let L := { keyed use 1 3 with patch := [((0, 4), patch)] }
+  let (m, _, _) ← stepAt L (0, 4)
+  return OwnStuck.attemptsAt L m fun _ s => if s == 5 then Sparse.index [97, 255] else s.own
+
+#eval expectEq "each byte attempted once, in order"
+  ([Use.form, .assign].map fun use => attempts use (withReads fun p q k => .read p fun x => .read q (k x)))
+  [some true, some true]
+#eval expectEq "the bytes attempted in another order"
+  ([Use.form, .assign].map fun use => attempts use (withReads fun p q k => .read q fun y => .read p fun x => k x y))
+  [some false, some false]
+
+-- A valid reference holds the key, though no reference is a live owner. The
+-- checker refuses a guard's key read through an invalid one, and so does the
+-- premise.
+#eval expectEq "a key's reference before and after a write that ends it"
+  ([keyed .form 1 3, guarded [(5, "k")], guarded [(5, "k")] [.assign (B "bytes") (.leaf (lit source))]].map fun L =>
+    (rejectionsOf L, programPlacesNamed cells L.pr L.prog))
+  [([], true), ([], true), (["REF-2 at node 5"], false)]
+
+/-! ## The reads of forming a reference to a segment or to `all` [REF-4] -/
+
+/-- Cells whose `Segments<u64>` of two elements has two segments of one. -/
+private def segments : TypeCells T := OwnTesting.SegmentCall.table false
+
+/-- `s = &run[i]` with `i` 1. The lowering has no segment step, so the row is
+given here: `reads` goes on from the index it reads at the place of `i`, given
+the run, and the row then binds `s` to the one element of that segment. -/
+private def segmentFormed (reads : Place → Place → (Nat → Row Pt) → Row Pt) : Lowered :=
+  { prog := [{
+      locals := [("run", "Box<Segments<u64>>", .own), ("i", "u64", .own), ("s", "Range<u64>", .ref)],
+      syms := [(5, "i")],
+      nodes := [
+        nd [.init "run" (.leaf (lit (boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0]))))] [1],
+        nd [.init "i" (.leaf (lit (u 1)))] [2],
+        nd [.formRef "s" (at_ "run" [.field 0, .segment "Segments<u64>" 5])] [3],
+        nd [.scopeExit [["run", "i", "s"]]] [4],
+        nd [retStatus 0] []] }],
+    facts := [(0, .ltLen 5 (at_ "run" [.field 0]))],
+    patch := [((0, 2), fun _ =>
+      let run := (Place.binding main "run").below [0]
+      reads (Place.binding main "i") run fun n => .write (Place.binding main "s") (.range run [run.below [Layout.slots, n]] []) (.finish (.goto (0, 3))))] }
+
+/-- The index, then the run's boundaries. -/
+private def segmentReads : Place → Place → (Nat → Row Pt) → Row Pt :=
+  fun i run k => .read i fun h => .read (run.below [Layout.bounds]) fun _ => k (natOf h)
+
+#eval expectEq "a segment formed: rejections and premises missed"
+  ((checkOwnership segments (segmentFormed segmentReads).pr (segmentFormed segmentReads).prog).map (·.rule),
+    (dischargedPremises (segmentFormed segmentReads) segments).filterMap fun (p, ok) => if ok then none else some p)
+  ([], [])
+#eval expectEq "a segment formed: exit and findings"
+  (let r := checkRun (segmentFormed segmentReads) (cells := segments); (r.exit, r.findings)) (some 0, [])
+
+/-- Whether the run's first step that does not realize its node is the
+formation at node 2. -/
+private def formationUnrealized (L : Lowered) : Bool :=
+  (((checkRun L (cells := segments)).of "realizes").head?).any (·.startsWith "function 0 node 2")
+
+private def segmentUnrealized (reads : Place → Place → (Nat → Row Pt) → Row Pt) : Bool :=
+  formationUnrealized (segmentFormed reads)
+
+#eval expectEq "a segment's index not read"
+  (segmentUnrealized fun _ run k => .read (run.below [Layout.bounds]) fun _ => k 1) true
+#eval expectEq "a segment's index read twice"
+  (segmentUnrealized fun i run k => .read i fun _ => segmentReads i run k) true
+#eval expectEq "a segment other than the index read"
+  (segmentUnrealized fun i run k => segmentReads i run fun _ => k 0) true
+#eval expectEq "a segment's boundaries not read"
+  (segmentUnrealized fun i _ k => .read i fun h => k (natOf h)) true
+#eval expectEq "a segment's boundaries read before its index"
+  (segmentUnrealized fun i run k => .read (run.below [Layout.bounds]) fun _ => .read i fun h => k (natOf h)) true
+#eval expectEq "the segment count read in place of a segment's boundaries"
+  (segmentUnrealized fun i run k => .read i fun h => .read (run.below [Layout.len]) fun _ => k (natOf h)) true
+
+/-- `s = &run.all`, whose row makes `reads` of the run and then binds `s` to
+its two elements. -/
+private def allFormed (reads : Place → Row Pt → Row Pt) : Lowered :=
+  { prog := [{
+      locals := [("run", "Box<Segments<u64>>", .own), ("i", "u64", .own), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "run" (.leaf (lit (boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0]))))] [1],
+        nd [.init "i" (.leaf (lit (u 1)))] [2],
+        nd [.formRef "s" (at_ "run" [.field 0, .segAll "Segments<u64>"])] [3],
+        nd [.scopeExit [["run", "i", "s"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 2), fun _ =>
+      let run := (Place.binding main "run").below [0]
+      reads run (.write (Place.binding main "s")
+        (.range run [run.below [Layout.slots, 0], run.below [Layout.slots, 1]] []) (.finish (.goto (0, 3)))))] }
+
+private def allRead : Lowered := allFormed fun run k => .read (run.below [Layout.cap]) fun _ => k
+
+#eval expectEq "`all` formed: rejections and premises missed"
+  ((checkOwnership segments allRead.pr allRead.prog).map (·.rule),
+    (dischargedPremises allRead segments).filterMap fun (p, ok) => if ok then none else some p) ([], [])
+#eval expectEq "`all` formed: exit and findings"
+  (let r := checkRun allRead (cells := segments); (r.exit, r.findings)) (some 0, [])
+#eval expectEq "the element total not read, and the boundaries read in its place"
+  (([fun _ k => k, fun run k => .read (run.below [Layout.bounds]) fun _ => k] : List (Place → Row Pt → Row Pt)).map
+    fun reads => formationUnrealized (allFormed reads)) [true, true]
+
+/-- The parts of the run that resolving `run` followed by `steps` reads. -/
+private def partsRead (steps : List (StepR T)) : Option (List Nat) := do
+  let L := segmentFormed segmentReads
+  let (c, a, _) ← nodeAt? segments L.prog L.pr 0 2
+  return (resolveAccesses oneRead c a (at_ "run" (.field 0 :: steps))).filterMap fun sa =>
+    match sa.place.bind (·.steps.getLast?) with
+    | some (.measure w) => some w
+    | _ => none
+
+-- Selecting a segment as the base of an element, a range or a measure forms
+-- no reference to it and reads no length [OP-4].
+#eval expectEq "the lengths read by a segment, `all`, an element, a range and a segment's length"
+  ([[.segment "Segments<u64>" 5], [.segAll "Segments<u64>"], [.segment "Segments<u64>" 5, .index "Range<u64>" 0],
+    [.segment "Segments<u64>" 5, .range "Range<u64>" 0 1], [.segment "Segments<u64>" 5, .measure Layout.len]].map partsRead)
+  [some [Layout.bounds], some [Layout.cap], some [], some [], some []]
+
+end KeyReads

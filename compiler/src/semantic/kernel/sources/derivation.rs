@@ -14,9 +14,9 @@ use super::super::number::Num;
 use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::{self, Outcome, Shortcuts};
-use super::super::relation::{Atom, DomainAtom, Relation};
+use super::super::relation::{Atom, DomainAtom, RangeClause, Relation};
 use super::super::state::loops::CountedLoop;
-use super::super::state::values::ValueId;
+use super::super::state::values::{Condition, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked, one};
 use super::{Claim, Goal};
@@ -34,6 +34,9 @@ pub(crate) struct Judged {
     /// A failed endpoint atom can name bound variables, which have no
     /// state value. Keep its source spelling for REL-6.
     pub(crate) endpoint: Option<String>,
+    /// For a range clause's goal of several conclusions, the first of them
+    /// not derived, in written order [REL-6].
+    pub(crate) conclusion: Option<usize>,
 }
 
 impl Judged {
@@ -41,12 +44,17 @@ impl Judged {
     /// proved.
     pub(crate) fn whole(outcome: Outcome, goal: &Goal) -> Self {
         let residual = match (&outcome, &goal.claim) {
-            (Outcome::Proved, _) | (_, Claim::Clause { .. } | Claim::Instance(_) | Claim::Defined(_)) => Vec::new(),
+            (Outcome::Proved, _)
+            | (_, Claim::Clause { .. } | Claim::Instance(_) | Claim::Defined(_) | Claim::Separation(_)) => Vec::new(),
             (_, Claim::Relation(relation)) => vec![relation.clone()],
         };
-        Self { outcome, residual, endpoint: None }
+        Self { outcome, residual, endpoint: None, conclusion: None }
     }
 }
+
+/// The most conclusions of one range clause a rejection looks through for the
+/// first not derived; past it the payload names the whole clause.
+const NAMED: usize = 64;
 
 /// The one derivation, as the fact sources read it.
 pub(crate) trait Derivation {
@@ -75,6 +83,17 @@ pub(crate) trait Derivation {
 
     /// Whether the state at `point` is contradictory [STATE-1].
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
+
+    /// Whether two steps that meet where `condition` holds are apart in the
+    /// state at `point` [OWN-7], as [`derive::meeting`] says it.
+    fn meeting(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        condition: &Condition,
+    ) -> Result<Outcome, StateFailure> {
+        derive::meeting(state, point, None, &[], &(condition.clone(), (0, 0))).map(|(outcome, _)| outcome)
+    }
 }
 
 /// The one derivation [DER-1], with the work it did for the sources.
@@ -90,6 +109,25 @@ pub(crate) struct One {
 }
 
 impl One {
+    /// What a range clause's goal, one of its instances or one of its reads'
+    /// conditions gives in the state at `point`.
+    fn range(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        goal: &Goal,
+        posed: derive::Posed<'_>,
+    ) -> Result<Option<Judged>, StateFailure> {
+        let Some(judgment) = derive::decide_goal_in(state, point, self.iterations.as_ref(), &goal.assuming, posed, self.shortcuts)? else {
+            return Ok(None);
+        };
+        self.work = derive::add(self.work, judgment.work);
+        Ok(Some(Judged {
+            endpoint: judgment.endpoint,
+            ..Judged::whole(judgment.outcome, goal)
+        }))
+    }
+
     pub(crate) fn new(shortcuts: Shortcuts) -> Self {
         Self {
             shortcuts,
@@ -286,6 +324,7 @@ impl One {
             outcome: judgment.outcome,
             residual,
             endpoint: None,
+            conclusion: None,
         }))
     }
 }
@@ -321,21 +360,34 @@ impl Derivation for One {
     /// cells as well [OP-17]; what remains is spelled as the goal is. An
     /// instance of a range clause at written values is derived whole [PRF-2].
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
-        let mut range = |posed| -> Result<Option<Judged>, StateFailure> {
-            let Some(judgment) = derive::decide_goal_in(state, point, self.iterations.as_ref(), &goal.assuming, posed, self.shortcuts)? else {
-                return Ok(None);
-            };
-            self.work = derive::add(self.work, judgment.work);
-            Ok(Some(Judged {
-                endpoint: judgment.endpoint,
-                ..Judged::whole(judgment.outcome, goal)
-            }))
-        };
         let relation = match &goal.claim {
             Claim::Relation(relation) => relation,
-            Claim::Defined(check) => return range(derive::Posed::Argument(check)),
-            Claim::Instance(instance) => return range(derive::Posed::Instance(instance)),
-            Claim::Clause { clause, at, roots } => return range(derive::Posed::Clause(clause, *at, roots)),
+            Claim::Defined(check) => return self.range(state, point, goal, derive::Posed::Argument(check)),
+            Claim::Instance(instance) => return self.range(state, point, goal, derive::Posed::Instance(instance)),
+            Claim::Clause { clause, at, roots } => {
+                let Some(mut judged) = self.range(state, point, goal, derive::Posed::Clause(clause, *at, roots))? else {
+                    return Ok(None);
+                };
+                // The clause is derived whole. What remains of one that is
+                // not is found by deriving each conclusion on its own.
+                if judged.outcome != Outcome::Proved && judged.endpoint.is_none() && (2..=NAMED).contains(&clause.conclusions.len()) {
+                    for index in 0..clause.conclusions.len() {
+                        let one = RangeClause {
+                            conclusions: clause.conclusions[index..=index].to_vec(),
+                            conclusion_reads: clause.conclusion_reads.get(index..=index).map_or_else(Vec::new, <[_]>::to_vec),
+                            ..clause.clone()
+                        };
+                        let posed = derive::Posed::Clause(&one, *at, roots);
+                        if self.range(state, point, goal, posed)?.is_some_and(|judged| judged.outcome != Outcome::Proved) {
+                            judged.conclusion = Some(index);
+                            break;
+                        }
+                    }
+                }
+                return Ok(Some(judged));
+            }
+            // Its conditions are asked one by one ([`Derivation::meeting`]).
+            Claim::Separation(_) => return Ok(None),
         };
         let judged = self.judge_as(state, point, goal, relation, relation)?;
         if judged.as_ref().is_none_or(|judged| judged.outcome == Outcome::Proved) {
@@ -349,8 +401,14 @@ impl Derivation for One {
     }
 
     fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        if !state.may_be_contradictory(point) {
+            return Ok(false);
+        }
         let (contradictory, theory) = derive::contradictory_with_no_split(state, point)?;
         self.work = derive::add(self.work, Work { theory, ..Work::default() });
+        if contradictory {
+            state.note_contradictory(point);
+        }
         Ok(contradictory)
     }
 
@@ -365,6 +423,17 @@ impl Derivation for One {
         let (decided, theory) = derive::basis_with(state, point, &facts, Some(relation))?;
         self.work = derive::add(self.work, Work { theory, ..Work::default() });
         Ok(decided)
+    }
+
+    fn meeting(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        condition: &Condition,
+    ) -> Result<Outcome, StateFailure> {
+        let (outcome, work) = derive::meeting(state, point, None, &[], &(condition.clone(), (0, 0)))?;
+        self.work = derive::add(self.work, work);
+        Ok(outcome)
     }
 }
 
@@ -397,6 +466,10 @@ impl Derivation for TypeRanges {
 
     fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
         Ok(false)
+    }
+
+    fn meeting(&mut self, _: &mut State<'_>, _: Point, _: &Condition) -> Result<Outcome, StateFailure> {
+        Ok(self.outcome.clone())
     }
 
     /// The types' ranges alone decide no target of a certificate.

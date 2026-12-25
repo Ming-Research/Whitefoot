@@ -65,8 +65,7 @@ expects the same place.
 
 ## The propositions
 
-Each is a closed `Prop` with a proved row of part L14 in
-[theorems.txt](../../../proof/Whitefoot/theorems.txt).
+Each is a closed `Prop` of part L14 and is proved.
 
 Part L6 (item #494) gave the machine two steps of the host: it produces the
 outcome of a waiting host call, and it terminates the execution with a
@@ -129,10 +128,11 @@ reads them through `fromStart`, the one place the list is reversed. An
 arrival is a step that brings a strand's running frame to a point with no
 release left to run on the way. It reads the store there and the store at
 the activation's first arrival. The history comes from `hist`. Each root
-is placed by `placesAt`: a root that stands for what a reference of the
-activation refers to, a reference parameter's referent or the state an
-atomic statement's handle reaches, is where the binding `referent` names
-for it refers; any other root is the activation's binding of its name.
+is placed by `placesAt`, where `referent` names the binding of a root that
+stands for what a reference refers to: a reference parameter's referent is
+where that binding pointed at the activation's entry, and the state an
+atomic statement's handle reaches is where its binding points at the
+arrival. Any other root is the activation's binding of its name.
 Each join records the predecessor it was reached from. The library reads
 the entry stores and the join edges in one pass over the machines,
 `arrivalRecords`, keyed by strand and activation. The runner's state
@@ -279,13 +279,15 @@ take the same `leavesBlock` and `returnWith` as a return does.
   fair execution.
   - Since #1180, `Fair` stays as it was, as weak fairness. The model states
     the rest of WAIT-2's promise for a begun statement as `StarvationFree`
-    (`Interpreter.lean`), conditional on WAIT-2's premise (`ReachesWaits`).
+    (`Interpreter.lean`), conditional on WAIT-2's premises: at most as many
+    contexts as drivers compute for ever (`BoundedComputing`), and every
+    statement's block ends (`BlocksEnd`).
     The promise is the two together, and a progress statement that needs it,
     such as one under contention or a join that waits on a contended
     statement, takes both as premises.
     [`Fixtures/Starvation.lean`](../../../proof/Fixtures/Starvation.lean)
     proves, on the contention script whose rounds are atomic statements
-    alone, an execution that is `Fair`, meets the premise and is not
+    alone, an execution that is `Fair`, meets the premises and is not
     `StarvationFree` (`contention_fair_not_starvationFree`), and another that
     is all three (`contention_served_fair_starvationFree`; commit
     `362ef8710`, `proof` check of fast workflow run 49538933791).
@@ -298,12 +300,17 @@ take the same `leavesBlock` and `returnWith` as a return does.
     `firstCase_fair_exists` (`FirstCaseProgress.lean`) and `fair_of_final`
     (`Fixtures/BoundContextSchedules.lean`).
   - The runtime is trusted, without proof, to keep WAIT-2's progress line,
-    which promises progress only while every strand keeps reaching its
-    completion or a legal wait. `Fair` is required of every execution, so a
+    which promises a context's next step only while at most as many contexts
+    as drivers compute without reaching their completion or a legal wait, and
+    a begun statement's effect only while, in addition, every statement's
+    block ends. `Fair` is required of every execution, so a
     statement under `Fair` is backed by the runtime's promise only on
-    executions where that premise holds. It holds of every fair execution of
-    the first case (`firstCase_reachesWaits` in
-    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean)):
+    executions where both premises hold. They hold of every fair execution of
+    the first case at every driver count, since each ends, which counts as
+    past every block, and no context computes for ever in one
+    (`firstCase_reachesWaits` in
+    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean),
+    with `boundedComputing_of_reachesWaits`):
     each ends (`firstCaseProgress`), and `ReachesWaits` counts an execution's
     end as reached, since no strand steps after it
     (`reachesWaits_of_ended`, `FairEnd.lean`). The end must count, as the
@@ -611,12 +618,10 @@ writes `cell`'s state from inside `run`.
   machines, 40 times the first case's 2595, and its longest execution takes
   45 steps. The native count and walk took 1161 ms together, and the walk is
   true. The count is past 20 000, so the probe did not run the kernel.
-- **Decision.** By the criterion, the relay's evidence for
-  `RelayWaitingChildKept` is the native walk, class run: `#guard relayWalkB`
-  in [Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean).
-  `relayWaitingChildKept_of_walk` proves the statement from a true walk, so
-  the native evaluation is the one step the kernel does not check, and the
-  statement stays open in `theorems.txt`.
+- **Decision.** By the criterion, #1197 kept the native walk as the relay's
+  evidence for `RelayWaitingChildKept` and left the statement open. Item
+  #1209 replaced both: the kernel checks the distinct machines, and the
+  statement is proved ("The relay program: distinct states", below).
 - **Proved on the relay.** `RelayWaitingChildMet` (`relayWaitingChildMet`,
   kernel): six steps of the root context, three of the started context and
   two of the root context reach the root context's write of `cell`'s state,
@@ -628,6 +633,132 @@ writes `cell`'s state from inside `run`.
   `proof` job took 218 s (commit `93af4ecad`, run 49518756996), against
   211 s before (commit `b21bbbb21`); the caveat about restored builds above
   holds, so this bounds the added test only loosely.
+
+#### The relay program: distinct states (item #1209)
+
+Written before the run.
+
+- **Question.** Can the kernel check `RelayWaitingChildKept` when each
+  distinct state is taken once, at a cost a proof build can carry on every
+  run? A state is the machine with its trace reduced to its external history
+  and every strand's count of steps reset (`Machine.forget`), compared by
+  `Machine.sameKeyB`, with the functions the code fixes put back before each
+  test and step (`Machine.fixUp`).
+- **Comparison.** Two probes, `RelayKeysCount.lean` and
+  `RelayKeysKernel.lean`, run as modules of `proof/Fixtures/` in one fast
+  `proof` check. The first gathers the states natively and counts them and
+  their steps, and checks at all 104 628 machines of the walk that a step
+  from the reduced machine records the events the step itself does. Where
+  gathering needs at most 1 000 states, the second has the kernel gather and
+  check them with the walk's own test (`relayNode`), by `decide +kernel`,
+  between two readings of the process's peak memory.
+- **Criterion.** The check over distinct states is taken if the kernel
+  accepts it in at most 60 s with the process at or below 4 GiB, the limits
+  the walk's own criterion and the first case's closures were held to, and
+  the events agree at every machine. Otherwise the numbers decide between a
+  smaller state and splitting the check over modules.
+
+**First run** (commit `5429e4f65`, fast workflow run 51385903725, Xeon
+8573C). Natively there are 828 distinct states and 1 112 steps between them;
+57 of the states have the started context waiting while the root context
+steps, and 4 of those steps write the state. The set is closed, and the
+events agree at every machine of the walk. The kernel did not finish: after
+81 s the build reached the job's memory limit of 13 934 MiB. Gathering
+compares each step's machine with every state met so far, and the check of
+the gathered set compares it with every state again.
+
+**Second comparison, written before its run.** The same states taken level
+by level: a level holds the distinct machines one step from the level before,
+so a machine is compared only with those of its own level, nothing is checked
+twice, and the test at every level proves the statement by induction on the
+length of an execution. The native file reports the levels' sizes. The kernel
+checks the first 12 and 20 levels, then all of them in a module of its own.
+The criterion stays the one above. If the whole fails it, the prefixes show
+how its cost grows.
+
+**Second run** (commit `08ff08d71`, fast workflow run 51386716541, EPYC
+7763). There are 46 levels; the widest holds 91 states. The kernel accepts
+every level in 26.1 s, the module's process peaking at 5 695 704 KiB (5.43
+GiB) from 1 812 444 KiB after its imports. The first 12 levels took 1.7 s and
+the first 20, in the same process after them, 8.3 s with a peak of 3 080 380
+KiB. The time meets the criterion; the memory, above 4 GiB, does not.
+
+**Third comparison, written before its run.** Three modules, each a process
+of its own: every level with machines compared by their strands' frames
+before the rest (`sameQuick`); the same without the test at each machine,
+which tells the test's cost from the steps' and comparisons'; and the levels
+from the twenty-third on, the earlier ones only followed, which is what the
+larger half of a proof split in two would cost. The criterion stays. Where
+the whole passes, one module holds the proof; where only the half does, two.
+
+**Third run** (commit `aa2c08f63`, fast workflow run 51388039654, Xeon
+8573C). The kernel accepts all three; the times are the clock's between the
+readings, the memory the process's peak.
+
+| Module | Time | Peak |
+| --- | --- | --- |
+| Every level, frames compared first | 30.3 s | 6 121 996 KiB |
+| The same without the test at each machine | 27.3 s | 5 870 044 KiB |
+| The levels from the twenty-third on | 27.4 s | 5 925 588 KiB |
+
+None meets the 4 GiB. Comparing the frames first gains nothing, the test is a
+small part, and a split leaves its larger half as large as the whole. The
+first case's plain walk took 9.0 s for 2 595 machines (measurement 1's
+program, [FIRST-CASE-PROOF.md](FIRST-CASE-PROOF.md), measurement 2), so
+about 1 100 steps should cost some 4 s: the comparisons are the likely rest.
+
+**Fourth comparison, written before its run.** Each state carries the number
+of steps the root context took on the way to it, and two states are compared
+only where these numbers are equal, a comparison of two numerals. Leaving a
+pair uncompared is sound: a state may then be kept twice, never lost. The
+native file reports how many are. The criterion stays.
+
+**Fourth run** (commit `c71b7dd6d`, fast workflow run 51389167894, Xeon
+6975P-C). No state is kept twice: 828 again. The kernel takes 19.0 s and the
+process peaks at 4 955 196 KiB (4.73 GiB) from 1 812 620 KiB after its
+imports. The first 20 levels of the second comparison took 7.4 s on this CPU
+against 8.3 s on the second run's, so the comparisons at different numbers
+cost about a fifth. The memory still misses.
+
+**Fifth comparison, written before its run.** Two changes at once: a state
+also carries a number read off the order of its store's roots, since states
+reached by the same numbers of steps differ mostly there, and only states with
+both numbers equal are compared; and the module imports only the code, the
+walk's test and the comparison, 116 of the library's modules instead of 149. The native file
+reports the comparisons left. The criterion stays.
+
+**Fifth run** (commit `67fb2eed4`, fast workflow run 51390110199, Xeon
+8573C). 828 states again, at most 1 958 comparisons and 285 steps that lead
+to a state already met. The kernel takes 17.9 s and the process peaks at
+4 128 652 KiB (3.94 GiB) from 1 739 036 KiB after its imports. Without the
+test at each machine it takes 16.2 s and 3 925 856 KiB.
+
+**Verdict.** The criterion is met: the kernel accepts the levels in 17.9 s,
+within 60 s, at 65 644 KiB under 4 GiB, and the events agree at every machine
+of the walk (first run). The memory margin is narrow, 1.6 %. About 845 of the
+comparisons are of different states, so a number that also reads the order of
+`endedBindings` is the next saving if a change of the machine uses the
+margin up. The probes were removed after the run; the commits named hold
+them.
+
+**The proof.** `relay_levels`
+([RelayLevels.lean](../../../proof/Whitefoot/RelayLevels.lean)) is the fifth
+run's check by the library's definitions
+([Levels.lean](../../../proof/Whitefoot/Levels.lean)). It took 22.0 s and
+its process peaked at 4 107 356 KiB (3.92 GiB) from 1 692 944 KiB after its
+imports (commit `5c9fd42b7`, whose readings were then removed, fast workflow
+run 51392909409, EPYC 9V45), within both limits. `levels_reaches`
+([LevelsProof.lean](../../../proof/Whitefoot/LevelsProof.lean)) carries a
+true check of any code to every machine an execution reaches. It rests on
+`stepBy_forget_events`
+([ForgetProof.lean](../../../proof/Whitefoot/ForgetProof.lean)): a step from
+the reduced machine records the events of the step itself, which the first
+run saw only on this program. So `relayWaitingChildKept`
+([WaitingChildKept.lean](../../../proof/Whitefoot/WaitingChildKept.lean))
+proves `RelayWaitingChildKept` with no premise.
+[Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean) runs
+the same check natively on the relay program that writes 0 for 7 and with one
+level too few, which it refuses, and counts the 828 machines and 46 levels.
 
 ## What other items use of this work
 

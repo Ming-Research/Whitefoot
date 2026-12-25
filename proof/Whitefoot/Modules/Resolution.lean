@@ -140,14 +140,14 @@ def mod5 (p : Program) (m : ModId) : List Rejection :=
       match aliasTarget p m f a with
       | .notNameable n => some (rej "MOD-5" a.site [a.path.text, s!"the module may not name {n.text}"])
       | _ => none) ++
-    (p.view f).uses.filterMap (mod5Use p m f)
+    ((p.view f).usesIn m).filterMap (mod5Use p m f)
 
 -- spec MOD-10 fbcc7851d6e72968
 /-- Every `std` prefix in a standard library record. -/
 def mod10StdPrefix (p : Program) (m : ModId) : List Rejection :=
   if m.pkg != p.stdRoot then []
   else (p.recordsOf m).flatMap fun f =>
-    let occurrences := (p.view f).pathSites.filter (·.1.root == .std)
+    let occurrences := ((p.view f).pathSites m).filter (·.1.root == .std)
     (dedup occurrences).map fun (q, s) =>
       rej "MOD-10" s [q.text, "a std prefix in a standard library record"]
 

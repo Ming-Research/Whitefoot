@@ -15,10 +15,11 @@ The facts of a join, a loop header and a call are `StateJoin.lean`'s and
 
 namespace Kernel
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- STATE-2's type row: wherever a value is read, it lies in its type's
 range: an integer from the type's least to its greatest value, and a value
-whose type has variants holds one of them. -/
+whose type has one or more variants holds one of them; a type with none gives
+no fact. -/
 def typeFacts (σ : StateSetting) (x : String) (ty : σ.Ty) : List Stated :=
   match σ.range ty, σ.variants ty with
   | some (lo, hi), _ =>
@@ -31,7 +32,7 @@ namespace State
 
 variable {σ : StateSetting}
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- Publish the type facts at this read, which may name an older value. -/
 def addTypeFacts (st : State σ) (site value : String) (ty : σ.Ty) : State σ :=
   (typeFacts σ value ty).zipIdx.foldl (fun st (s, i) => st.addFact s!"{site}:type{i}" [] s .type) st
@@ -42,7 +43,7 @@ def addValue (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) : State σ 
   else (st.addNode name (.val v) ty).addTypeFacts name name ty
 
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 9527736e58931a98
+-- spec STATE-3 8c36281e39a12048
 /-- The read of a version along a path, named `name`. The read of a whole
 version that holds a written value is that value, and the read of one
 version along one path is one value, so `name` then names the older value
@@ -64,6 +65,15 @@ def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
     | some x => (st.alias name x).addTypeFacts name x ty
     | none => st.addValue name (.read ver path) ty
 
+-- spec STATE-3 8c36281e39a12048
+/-- A value that its operands determine, named `name`: where an older node has
+the same definition and type the two are one value, so `name` then names the
+older one again, with its type's facts. -/
+def addSame (st : State σ) (name : String) (sv : SVal) (ty : σ.Ty) : State σ :=
+  match st.nodes.find? fun m => decide (m.kind = .val sv) && σ.sameTy ty m.ty with
+  | some m => (st.alias name m.name).addTypeFacts name m.name ty
+  | none => st.addValue name sv ty
+
 -- spec STATE-3 18d539ec46601c5f
 /-- The value of a place, named `name`: the read of its root's version along
 its path. -/
@@ -79,7 +89,7 @@ def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
   | none => st
 
 -- spec STATE-2 b9a36ec5455ea8a4
--- spec STATE-3 9527736e58931a98
+-- spec STATE-3 8c36281e39a12048
 /-- An application of an operation table row, its result named `name`, at
 the step that applies it: the row's result facts at its operands. The
 result of one row at operands that are one is one value, so `name` then
@@ -97,7 +107,7 @@ def applyRow (st : State σ) (name r : String) (args : List String) (ty : σ.Ty)
     (σ.rowFacts r (args.map st.termOf) (.name name)).zipIdx.foldl
       (fun st (f, i) => st.addFact s!"{name}:row{i}" [] (.rel f) .row) st
 
--- spec STATE-2 c14eb6946a052f7a
+-- spec STATE-2 d7ebf074b0e86428
 /-- A read of a measure of a value, named `name`: what the measure's
 Measures cell states of it in every state. -/
 def measureRead (st : State σ) (name x m : String) : State σ :=
@@ -106,6 +116,20 @@ def measureRead (st : State σ) (name x m : String) : State σ :=
   | some ty =>
     let st := st.addValue name (.measure x m) (σ.int 64 false)
     (σ.measureFacts ty m (st.termOf x) (.name name)).zipIdx.foldl
+      (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
+  | none => st
+
+-- spec STATE-2 d7ebf074b0e86428
+-- spec STATE-3 8c36281e39a12048
+/-- A program's read of a measure of the value `x`, named `name`: one value
+with an older read of that measure, with what the measure's Measures cell
+states of it. -/
+def measureOf (st : State σ) (name x m : String) : State σ :=
+  let x := st.canon x
+  match st.tyOf x with
+  | some ty =>
+    let st := st.addSame name (.measure x m) (σ.int 64 false)
+    (σ.measureFacts ty m (st.termOf x) (.name (st.canon name))).zipIdx.foldl
       (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
   | none => st
 
@@ -143,8 +167,20 @@ def unused (st : State σ) (base : String) (extra : List String := []) : String 
   freshName (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
     st.roots.map (·.1) ++ st.facts.map (·.id)) base
 
+/-- The length of the reference value `ref` to a run of elements, a property
+of its capture alone [REF-4]: the older node of it, or a new one. Each read of
+the length then names one value. -/
+def lengthNode (st : State σ) (ref : String) : State σ × String :=
+  let sv := SVal.extent (st.canon ref)
+  match st.nodes.find? fun m => decide (m.kind = .val sv) && σ.sameTy (σ.int 64 false) m.ty with
+  | some m => (st, m.name)
+  | none =>
+    let z := st.unused ("length " ++ ref)
+    (st.addNode z (.val sv) (σ.int 64 false), z)
+
 /-- The selector and its operands belong to the reference's formation.
-Later selections read the captured length even if a descriptor changes. -/
+The length is that of the capture, which later selections read even if a
+descriptor changes. -/
 def formRange (st : State σ) (name length root : String) (path : SPath)
     (ty : σ.Ty) (selector : Capture) (extent : Term) : State σ :=
   match st.rootVer root with
@@ -153,17 +189,46 @@ def formRange (st : State σ) (name length root : String) (path : SPath)
     let path := path.canonical st.canon
     let target : RefTarget := { cond := [], root, ver, path, capture := selector.canonical st.canon }
     let st := st.addValue name (.ref [target]) ty
-    let st := st.addValue length .own (σ.int 64 false)
+    let st := st.addValue length (.extent name) (σ.int 64 false)
     st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
 
+/-- The run of the elements from `lo` up to `hi` of the run one target `t` of
+the reference value `ref` refers to, in the version its root holds now. -/
+def sliceTarget (st : State σ) (ref : String) (mode : RangeMode) (lo hi : String) (t : RefTarget) :
+    Option RefTarget :=
+  (st.rootVer t.root).map fun ver =>
+    { t with ver, capture := .interval mode lo hi (some ref), projection := none }
+
+/-- A reference to the elements from `lo` up to `hi` of the run the reference
+value `ref` refers to, each of whose paths it keeps, with its length [REF-1,
+REF-4]. -/
+def slice (st : State σ) (name length ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty)
+    (extent : Term) : State σ :=
+  let ts := (st.targetsOf st.nodes.length ref).filterMap
+    (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi))
+  let st := st.addValue name (.ref ts) ty
+  let st := st.addValue length (.extent name) (σ.int 64 false)
+  st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
+
+/-- The place `path` below one target `t` of the reference value `ref`, in the
+version its root holds now. -/
+def partTarget (st : State σ) (ref : String) (path : SPath) (t : RefTarget) : Option RefTarget :=
+  (st.rootVer t.root).map fun ver =>
+    match t.capture with
+    | .plain => { t with ver, path := t.path ++ path }
+    | .element parent below => { t with ver, capture := .element parent (below ++ path) }
+    | _ => { t with ver, capture := .element ref path, projection := st.projectionOf t.root }
+
 -- spec STATE-3 711c05229c6e3288
-/-- The referent of a payload binder that a selection binds through a
-reference: the read of the scrutinee's version along the scrutinee's path
-followed by the arm's payload step, as each path of the scrutinee
-reference names it. -/
-def payloadRef (st : State σ) (name scrutinee variant field : String) (ty : σ.Ty) : State σ :=
-  let ts := (st.targetsOf st.nodes.length scrutinee).filterMap fun t =>
-    (st.rootVer t.root).map fun ver => { t with ver := ver, path := t.path ++ [.payload variant field] }
+/-- A reference to the place `path` below what the reference value `ref`
+refers to, each of whose paths it extends [REF-1]. Below a reference to a run
+the path starts with the offset of an element, which it takes among those that
+reference captured [REF-4]. The referent of a payload
+binder that a selection binds through a reference is one: the read of the
+scrutinee's version along the scrutinee's path followed by the arm's payload
+step [STATE-3]. -/
+def refPart (st : State σ) (name ref : String) (path : SPath) (ty : σ.Ty) : State σ :=
+  let ts := (st.targetsOf st.nodes.length ref).filterMap (st.partTarget (st.canon ref) (path.canonical st.canon))
   st.addValue name (.ref ts) ty
 
 /-- A binding comes to exist holding a value: its root, named `root`, gets
@@ -537,6 +602,21 @@ def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
         u.selection == some false && st.pathNames (u.keepPosition σ d req) path u.term
       d.requirements.any (names true) || d.postconditions.any (names false)
 
+/-- Whether the measure `m` of a place is a version read: a row entry that
+names the measure at that place, or a contract's read of it, protects the word
+that stores it, and nothing else of the place [EFF-1]. -/
+def measureKnown (st : State σ) (root : String) (path : SPath) (m : String) : Bool :=
+  match st.formal? root with
+  | none => true
+  | some d =>
+    (d.rows.any fun row => row.selection == .measure m && row.suffix.isEmpty && row.path.length == path.length &&
+        st.rowCovers row.path path) ||
+      let names := fun (req : Bool) (u : ReadUse) =>
+        u.selection == some false && (match u.term with
+          | .measure t k => k == m && st.pathNames (u.keepPosition σ d req) path t
+          | _ => false)
+      d.requirements.any (names true) || d.postconditions.any (names false)
+
 /-- A position frozen by EFF-5 depends on the versions read in its
 subscript, including the target of each dereference. The entry version of
 a target agrees with the store at what its own formal observes alone, so
@@ -569,7 +649,7 @@ def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
   | some d =>
     if atEntry && activation && ver == entryVerName t.root then true
     else if st.versionRead t.root t.path then true
-    else activation && d.parameter == x && d.capture == st.canon ref && t.path.isEmpty &&
+    else (t.capture == .plain || t.capture.isRun) && activation && d.parameter == x && d.capture == st.canon ref && t.path.isEmpty &&
       (m.requested x atEntry).any fun us => us.all fun u =>
         let matchesUse := fun (req : Bool) (a : ReadUse) =>
           u.same a && st.positionsKept d req u u.term
@@ -584,6 +664,14 @@ def readKey (st : State σ) (ver : String) (p : SPath) : String :=
   let key := versionReadName ver (p.canonical st.canon)
   if (st.aliases.lookup key).isSome then st.unused (alternateReadName key) else key
 
+/-- The type of the one place a target names, `base` being a version of its
+root: that at the end of its path, or below an element of the run its parent
+refers to. -/
+def placeTy (st : State σ) (base : String) (t : RefTarget) : Option σ.Ty :=
+  match t.capture with
+  | .element parent below => ((st.tyOf parent).bind σ.referent).bind fun ty => pathTy σ ty below
+  | _ => (st.tyOf base).bind fun ty => pathTy σ ty t.path
+
 /-- Materialize one requested store version. An independent observation
 has a fresh name even when another observation used this same root
 version. Private vectors and proper selections give no whole-value
@@ -592,20 +680,24 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
     (target : σ.Ty) (atEntry activation : Bool) (ver name : String) :
     State σ × ReadMap × Option String :=
   let us := m.requested x atEntry
-  let isRange := t.capture != .plain
+  let isRange := t.capture.isRun
   let ty := if isRange then σ.projectionTy target else target
   if us.any List.isEmpty || !st.isVer ver then (st, m, none)
   else if isRange && us.any (fun reads => reads.all fun u => match u.term with
     | .measure (.deref _) "len" => true
     | _ => false) then (st, m, some ref)
   else if !st.knownSelection m x ref t atEntry activation ver ||
-      (!isRange && !((st.tyOf ver).bind fun base => pathTy σ base t.path).any (σ.sameTy target)) then
+      (!isRange && !t.capture.isSaved && !(st.placeTy ver t).any (σ.sameTy target)) then
     let fresh := st.unused ("observation " ++ name)
     let i : ReadInput := ⟨fresh, x, atEntry⟩
     (st.addNode fresh (.val .own) ty, { m with inputs := i :: m.inputs }, some fresh)
   else if isRange then
     let fresh := st.unused ("projection " ++ name)
     let val := SVal.projection ver (st.rangeSource t.root ref)
+    (st.addNode fresh (.val val) ty, m, some fresh)
+  else if t.capture != .plain then
+    let fresh := st.unused ("slot " ++ name)
+    let val := SVal.slot ver (st.rangeSource t.root (t.capture.source ref)) t.capture.below
     (st.addNode fresh (.val val) ty, m, some fresh)
   else if let some base := st.projectionOf t.root then
     let fresh := st.unused ("slot " ++ name)
@@ -639,10 +731,10 @@ def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
     let (st, m, initial) := match entry with
       | none => (st, m, none)
       | some (ev, en) => st.mapLeg m x ref t target true activation ev en
-    let (st, len) := if t.capture == .plain || (current.isNone && initial.isNone) then (st, none)
+    let (st, len) := if !t.capture.isRun || (current.isNone && initial.isNone) then (st, none)
       else
-        let z := st.unused ("length " ++ ref)
-        (st.addValue z (.extent (st.canon ref)) (σ.int 64 false), some z)
+        let (st, z) := st.lengthNode ref
+        (st.addTypeFacts z z (σ.int 64 false), some z)
     let guards := if t.choice.isNone && t.cond.isEmpty then [] else [t]
     let (st, current) := st.guardRead guards current
     let (st, initial) := st.guardRead guards initial
@@ -653,14 +745,15 @@ def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
       length := fun y => if y == x then len else m.length y })
   | _, _ => (st, m)
 
-/-- Several header paths can name different root versions.
-Only a checked choice permits a frame observation in that case, and only
-where the paths are all of one kind, whole values or ranges: the type of the
+/-- Several paths can name different root versions.
+Only what selects one of them at an arrival, a join's input or a header's
+choice, permits a frame observation in that case, and only
+where the paths are all of one kind, single places or runs: the type of the
 observation and whether it has a length do not depend on the path taken. -/
 def hasAlternatives (st : State σ) (ref : String) : Bool :=
   match st.targetsOf st.nodes.length ref with
   | t :: u :: ts => (t :: u :: ts).all fun a =>
-    a.choice.isSome && (a.capture == .plain) == (t.capture == .plain)
+    (a.choice.isSome || !a.cond.isEmpty) && a.capture.isRun == t.capture.isRun
   | _ => false
 
 def readsTarget (st : State σ) (ref : String) : Bool :=
@@ -675,7 +768,7 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
   | none => (st, m)
   | some ty =>
     let ts := st.targetsOf st.nodes.length ref
-    let isRange := ts.all (·.capture != .plain)
+    let isRange := ts.all (·.capture.isRun)
     let ty := if isRange then σ.projectionTy ty else ty
     let (s, m) := [false, true].foldl (fun (acc : State σ × ReadMap) atEntry =>
       let (s, m) := acc
@@ -691,8 +784,7 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
         (s.addNode name (.val (.guarded ts none)) ty, m)) (st, m)
     if !isRange || ((m.deref x).isNone && (m.entryDeref x).isNone) then (s, m)
     else
-      let z := s.unused ("length " ++ ref)
-      let s := s.addNode z (.val (.extent (s.canon ref))) (σ.int 64 false)
+      let (s, z) := s.lengthNode ref
       let (s, len) := s.guardRead ts (some z)
       (s, { m with length := fun y => if y == x then len else m.length y })
 
@@ -817,6 +909,12 @@ def bindingsApart (st : State σ) (xs : List String) : Bool :=
     | .name x => (σ.constant x).isNone
     | _ => true
 
+/-- Whether each reference that a clause may read through has a known place.
+Its reads would otherwise speak of the join inputs that have one alone. -/
+def namedPlacesKnown (st : State σ) (xs : List String) : Bool :=
+  xs.all fun x => ((st.names.lookup x).bind st.rootVer).all fun ver =>
+    ((st.tyOf ver).bind σ.referent).isNone || st.placesKnown ver
+
 /-- The reads a transfer that adds clauses over the names a point reads
 makes: the names `valuesFor` reads of those the clauses read, and each
 clause's reads of roots, a selected referent's among them. -/
@@ -928,7 +1026,7 @@ def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
     (σ.carriedClause c).2.substMany [((σ.carriedClause c).1,
       if sig.params.any fun (y, _, r) => y == x && r then Term.deref (.name x) else .name x)]
 
--- spec REL-3 35503342afb4244a
+-- spec REL-3 4a404f549b5621e9
 /-- What a call of the function owes for the type invariants REL-3 gives its
 parameters as requirements: each clause the entry state adds
 (`entryInvariants`), with the arguments' values before the call for the
@@ -1041,7 +1139,8 @@ end State
 
 /-- A step of a program point's symbolic code, each a transfer of STATE-3 or
 a source of STATE-2: a literal, the read of a place, a row's application, a
-construction from its fields' values, a measure's read, a constant's read and a value of its own enter as values;
+construction from its fields' values, a measure's read of a place or of what
+a reference names, a run's length, a constant's read and a value of its own enter as values;
 a reference's formation, a payload binder's referent, a binding's coming to
 exist, a write of a place and a write through a reference change roots; a
 branch's edge and a selection's arm add their facts; the entry of an
@@ -1055,12 +1154,15 @@ inductive Act (σ : StateSetting) where
   | readThrough (name ref : String) (path : SPath)
   | row (name r : String) (args : List String) (ty : σ.Ty)
   | construct (name : String) (tag : Nat) (fields : List (SStep × String)) (ty : σ.Ty)
-  | measure (name x m : String)
+  | measureThrough (name ref : String) (path : SPath) (m : String)
+  | measureAt (name root : String) (path : SPath) (m : String)
+  | lengthOf (name ref : String)
   | constant (name c : String)
   | own (name : String) (ty : σ.Ty)
   | form (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term)
   | formRange (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture) (extent : Term)
-  | payloadRef (name scrutinee variant field : String) (ty : σ.Ty)
+  | refPart (name ref : String) (path : SPath) (ty : σ.Ty)
+  | slice (name length ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term)
   | declare (x root v ver : String)
   | write (root : String) (place : SPath) (w : WriteKind) (ver : String)
   | through (ref : String) (place : SPath) (w : WriteKind) (ver : String)
@@ -1082,6 +1184,31 @@ def readPlace (st : State σ) (name root : String) (path : SPath) : State σ :=
     match ((st.rootVer root).bind st.tyOf).bind (fun ty => pathTy σ ty path) with
     | some ty => st.addValue name .own ty
     | none => st
+
+/-- The value a measure at a place is read of, named `name`: the place's own
+value where a read of the place gives one of its version, and otherwise, where
+only the measure is a version read, the version's read, a private value that
+gets no fact of its type and no name of the program's. Where neither holds the
+value is the observation's own. -/
+def readMeasured (st : State σ) (name root : String) (path : SPath) (m : String) : State σ :=
+  if st.versionRead root path || !st.measureKnown root path m then st.readPlace name root path
+  else
+    match st.rootVer root with
+    | none => st
+    | some ver =>
+      match (st.tyOf ver).bind (fun ty => pathTy σ ty path) with
+      | none => st
+      | some ty =>
+        let sv := match st.projectionOf root with
+          | none => SVal.read ver (path.canonical st.canon)
+          | some ref => .slot ver (st.rangeSource root ref) (path.canonical st.canon)
+        match st.nodes.find? fun n => decide (n.kind = .val sv) && σ.sameTy ty n.ty with
+        | some n => st.alias name n.name
+        | none => st.addNode name (.val sv) ty
+
+/-- The name of the value `readMeasured` gives the read `name` of a measure. -/
+def measuredName (st : State σ) (name : String) : String :=
+  st.unused ("measured " ++ name) [name]
 
 /-- An origin shared by several inputs keeps the conditions that all its
 routes imply. The route table retains the choices used at an arrival. -/
@@ -1148,33 +1275,61 @@ def selectedReadTargets (st : State σ) (ref : String) (v : SValuation)
     targets.filterMap fun (name, t) =>
       if origin == some name && t.selected v memo then some t else none
 
-/-- Resolve an ordinary path through the reference as it is now, then pair
-each target with the version its root holds at the read. -/
-def refReads (st : State σ) (ref : String) (suffix : SPath) :
+/-- Whether a path begins with the offset of an element. -/
+def startsAtOffset : SPath → Bool
+  | .index _ :: _ => true
+  | _ => false
+
+/-- The read of a value of type `ty` along `suffix` below one target of the
+reference value `ref`, whose targets the node `origin` stores: of the
+version the target's root holds now, along the target's path and the suffix.
+Below a run the path begins with an element's offset among those the
+reference to it captured. The read of the version must then be known for the whole
+of the place the run lies in, since that offset is not one of the place. The version
+of a run parameter's root holds the run's own elements, so a path of one place
+in it begins with an element's offset too. Where the
+read is only of the measure `m` of one place, it is enough that the version
+is known for that measure. -/
+def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (origin : String) (target : RefTarget)
+    (m : Option String := none) : Option RefRead := do
+  let version ← st.rootVer target.root
+  if target.capture == .plain then
+    guard (target.projection.isNone || startsAtOffset (target.path ++ suffix))
+    let path := target.path ++ suffix
+    guard (st.isVer version && path.subscripts.all st.isVal &&
+      (st.versionRead target.root path || m.any (st.measureKnown target.root path)))
+    let selected ← (st.tyOf version).bind fun base => pathTy σ base path
+    guard (σ.sameTy selected ty)
+    return { target, version, path, origin }
+  else
+    let path := target.capture.below ++ suffix
+    guard ((!target.capture.isRun || startsAtOffset suffix) && st.isVer version && path.subscripts.all st.isVal &&
+      st.versionRead target.root target.path)
+    return { target, version, path, origin, source := some (st.rangeSource target.root (target.capture.source ref)) }
+
+/-- Resolve a path through the reference as it is now, then pair
+each target with the version its root holds at the read, whose whole value
+there is read, or only its measure `m`. -/
+def refReads (st : State σ) (ref : String) (suffix : SPath) (m : Option String := none) :
     Option (σ.Ty × RefSelection × List RefRead) := do
   let suffix := suffix.canonical st.canon
   let ty ← (st.tyOf (st.canon ref)).bind σ.referent >>= fun ty => pathTy σ ty suffix
   let (selection, targets) ← st.readTargets ref
   guard (!targets.isEmpty)
-  let reads ← targets.mapM fun (origin, target) => do
-    guard (target.capture == .plain && target.projection.isNone)
-    let version ← st.rootVer target.root
-    let path := target.path ++ suffix
-    guard (st.isVer version && path.subscripts.all st.isVal && st.versionRead target.root path)
-    let selected ← (st.tyOf version).bind fun base => pathTy σ base path
-    guard (σ.sameTy selected ty)
-    return ({ target, version, path, origin } : RefRead)
+  let reads ← targets.mapM fun (origin, target) => st.refReadAt ty ref suffix origin target m
   return (ty, selection, reads)
 
 /-- Two reads with the same selection, versions and paths share one value.
-Changing a selected root's version leaves the earlier read's facts on it. -/
+Changing a selected root's version leaves the earlier read's facts on it. A
+read of one element of a run is no read of its version along a path, since
+the offset is one of the run's. -/
 def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
   if let some (ty, selection, reads) := st.refReads ref path then Id.run do
     if let [r] := reads then
-      if selection.joins.isEmpty && r.target.cond.isEmpty && r.target.choice.isNone then
+      if selection.joins.isEmpty && r.target.cond.isEmpty && r.target.choice.isNone && r.source.isNone then
         return st.readVer name r.version r.path
     let sameReads := fun (r s : RefRead) =>
-      r.origin == s.origin && r.version == s.version && r.path == s.path &&
+      r.origin == s.origin && r.version == s.version && r.path == s.path && r.source == s.source &&
         r.target.cond == s.target.cond && r.target.choice == s.target.choice
     if let some older := st.nodes.find? (fun n => match n.kind with
       | .val (.refRead rs selected) => selected == selection && listSame sameReads reads rs && σ.sameTy ty n.ty
@@ -1182,6 +1337,30 @@ def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
       return (st.alias name older.name).addTypeFacts name older.name ty
     return st.addValue name (.refRead reads selection) ty
   else st
+
+/-- The value reads through one selection give: the read of a version where
+the reference names one place always. -/
+def refReadValue (selection : RefSelection) (reads : List RefRead) : SVal :=
+  match reads with
+  | [r] =>
+    if selection.joins.isEmpty && r.target.cond.isEmpty && r.target.choice.isNone && r.source.isNone then
+      .read r.version r.path
+    else .refRead reads selection
+  | _ => .refRead reads selection
+
+/-- The value the measure `m` along `path` below what the reference value
+`ref` names is read of, named `name`: that of a read through the reference,
+or, where only the measure is a version read, a private value as in
+`readMeasured`. -/
+def readMeasuredThrough (st : State σ) (name ref : String) (path : SPath) (m : String) : State σ :=
+  if (st.refReads ref path).isSome then st.readThrough name ref path
+  else
+    match st.refReads ref path (some m) with
+    | none => st
+    | some (ty, selection, reads) =>
+      match st.nodes.find? fun n => decide (n.kind = .val (refReadValue selection reads)) && σ.sameTy ty n.ty with
+      | some n => st.alias name n.name
+      | none => st.addNode name (.val (refReadValue selection reads)) ty
 
 /-- The private observation used by both the extent fact and its source check. -/
 def formationTarget (st : State σ) (name : String) : String :=
@@ -1213,6 +1392,11 @@ def canonWrite (st : State σ) : WriteKind → WriteKind
   | .value x => .value (st.canon x)
   | w => w
 
+/-- A term with each name of a value it reads replaced by the value the name
+stands for. A fact names values and not the names given them again. -/
+def canonTerm (st : State σ) (t : Term) : Term :=
+  t.substMany (t.names.map fun x => (x, .name (st.canon x)))
+
 -- spec STATE-2 a4926a6a26dc2751
 /-- A step's transfer. A fact enters only by one of STATE-2's rows, at the
 point or on the edge it names and under the condition of the branches taken
@@ -1226,12 +1410,17 @@ def perform (st : State σ) : Act σ → State σ
   | .row name r args ty => st.applyRow name r args ty
   | .construct name tag fields ty =>
     st.addValue name (.construct tag (fields.map fun (s, x) => (s, st.canon x))) ty
-  | .measure name x m => st.measureRead name x m
+  | .measureThrough name ref path m =>
+    (st.readMeasuredThrough (st.measuredName name) ref path m).measureOf name (st.measuredName name) m
+  | .measureAt name root path m =>
+    (st.readMeasured (st.measuredName name) root path m).measureOf name (st.measuredName name) m
+  | .lengthOf name ref => st.addSame name (.extent (st.canon ref)) (σ.int 64 false)
   | .constant name c => st.constRead name c
   | .own name ty => st.addValue name .own ty
   | .form name root path ty extent => st.formRef name root path ty extent
-  | .formRange name len root path ty sel e => st.formRange name len root path ty sel e
-  | .payloadRef name s v f ty => st.payloadRef name s v f ty
+  | .formRange name len root path ty sel e => st.formRange name len root path ty sel (st.canonTerm e)
+  | .refPart name ref path ty => st.refPart name ref path ty
+  | .slice name len ref mode lo hi ty e => st.slice name len ref mode lo hi ty (st.canonTerm e)
   | .declare x root v ver => st.declare x root v ver
   | .write root place w ver => st.write root (place.canonical st.canon) (st.canonWrite w) ver
   | .through ref place w ver =>
@@ -1295,13 +1484,27 @@ def placementFresh (st : State σ) (root : String) : Bool :=
     st.nodes.all fun n =>
       match n.kind with
       | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
+      | .val (.refRead reads _) => reads.all fun r => r.source.all (·.root != root)
       | .val (.slot _ src _) | .val (.projection _ src)
       | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => src.root != root
+      | .val (.handed call) => call.targets.all (·.src.root != root)
+      | .ver (.stored _ call _ t) => t.src.root != root && call.targets.all (·.src.root != root)
       | _ => true
 
 def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
   path.subscripts.all st.readsVal && (st.versionType root path).any fun selected =>
     (σ.referent ty).any (σ.sameTy selected)
+
+/-- Whether a target names one place whose type is that of the referent of
+`ty`. Below an element of a run the path starts with the element's offset,
+and the run is taken of a place of the root [REF-4]. -/
+def placeFormed (st : State σ) (t : RefTarget) (ty : σ.Ty) : Bool :=
+  match t.capture with
+  | .plain => st.referencePath t.root t.path ty
+  | .element _ below =>
+    below.subscripts.all st.readsVal && (st.versionType t.root t.path).isSome &&
+      (st.placeTy t.ver t).any fun selected => (σ.referent ty).any (σ.sameTy selected)
+  | _ => false
 
 def referenceRange (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
   path.subscripts.all st.readsVal && σ.rangeCells.any fun tc =>
@@ -1358,10 +1561,19 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       (st.formal? root).all fun d => d.mode.isNone || match path with
         | .index _ :: _ => true
         | _ => false
-  | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome
+  | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome && st.placesKnown ref
   | .row name r args _ => st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)
   | .construct name _ fields _ => st.fresh name && fields.all fun f => st.readsVal f.2
-  | .measure name x _ => st.fresh name && st.readsVal x
+  | .measureThrough name ref path m => st.fresh name && (st.refReads ref path (some m)).isSome && st.placesKnown ref
+  | .measureAt name root path _ =>
+    st.fresh name && st.capturePath root path &&
+      (st.formal? root).all fun d => d.mode.isNone || match path with
+        | .index _ :: _ => true
+        | _ => false
+  | .lengthOf name ref =>
+    let targets := st.targetsOf st.nodes.length ref
+    st.fresh name && st.readsVal ref && !targets.isEmpty &&
+      targets.all (fun t => t.capture.mode?.isSome) && st.placesKnown ref
   | .constant name k => st.fresh name && st.constantFormed k
   | .own name _ => st.fresh name
   | .form name root path ty extent =>
@@ -1370,18 +1582,25 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .formRange name len root path ty sel e =>
     st.fresh name && st.fresh len &&
       name != len && st.referenceRange root path ty &&
-      sel.operands.all st.readsVal && st.termReadsValues e &&
+      sel.operands.all st.readsVal && st.termReadsValues (st.canonTerm e) &&
       match sel with
-      | .plain | .formal _ => false
+      | .plain | .formal _ | .saved _ | .element .. => false
       | .interval mode _ _ (some parent) =>
         let ts := st.targetsOf st.nodes.length parent
         !ts.isEmpty && ts.all fun t =>
           t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
       | _ => true
-  | .payloadRef name s variant field ty =>
-    let targets := st.targetsOf st.nodes.length s
-    st.fresh name && st.readsVal s && !targets.isEmpty && targets.all fun t =>
-      t.capture == .plain && st.referencePath t.root (t.path ++ [.payload variant field]) ty
+  | .refPart name ref path ty =>
+    let targets := st.targetsOf st.nodes.length ref
+    st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && st.placesKnown ref &&
+      targets.all fun t => (!t.capture.isRun || State.startsAtOffset path) &&
+        (st.partTarget (st.canon ref) path t).any fun part => st.placeFormed part ty
+  | .slice name len ref mode lo hi ty e =>
+    let targets := st.targetsOf st.nodes.length ref
+    st.fresh name && st.fresh len && name != len && st.readsVal ref && [lo, hi].all st.readsVal &&
+      st.termReadsValues (st.canonTerm e) && !targets.isEmpty && st.placesKnown ref &&
+      (st.tyOf (st.canon ref)).any (σ.sameTy ty) &&
+      targets.all fun t => t.capture.mode? == some mode && (st.rootVer t.root).isSome
   | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&
@@ -1393,11 +1612,14 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .through ref place w ver =>
     let targets := st.targetsOf st.nodes.length ref
     st.readsVal ref && !targets.isEmpty && st.writeReads w &&
-      targets.all (fun t => st.capturePath t.root (t.path ++ place) &&
-        (t.capture == .plain || (match place with | .index _ :: _ => true | _ => false))) &&
+      targets.all (fun t =>
+        (if t.capture == .plain then st.capturePath t.root (t.path ++ place)
+         else st.capturePath t.root t.path && (t.capture.below ++ place).subscripts.all st.readsVal &&
+          (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)).isSome) &&
+        (!t.capture.isRun || State.startsAtOffset place)) &&
       ((List.range targets.length).all fun i =>
         st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)) &&
-      st.formalsRooted
+      st.formalsRooted && st.placesKnown ref
   | .branch c _ _ => st.readsVal c
   | .arm s arms _ _ =>
     st.readsVal s && arms.all fun p =>
@@ -1451,7 +1673,8 @@ its name would change the root's content. A branch expands a row's
 operands and a whole read reuses a stored value directly. Both can put
 these names in facts, so they must name values. The branch states an operand
 of a truth row as a relation, so it has the truth type. A reusable read, including
-one occupying its canonical name, must carry the selected type. -/
+one occupying its canonical name, must carry the selected type; that of an
+element of a run has the type its reference gives an element. -/
 def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
@@ -1461,7 +1684,8 @@ def nodeKinds (st : State σ) : Bool :=
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
       | .val (.refRead reads _) => reads.all fun r =>
-        st.isVer r.version && ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty)
+        st.isVer r.version && (r.source.isSome ||
+          ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty))
       | _ => true
 
 -- spec STATE-1 6b86ef172e8ca499
@@ -1483,7 +1707,7 @@ def WellFormed (st : State σ) : Bool :=
     st.nodes.all (fun n => (σ.constant n.name).isNone) &&
     st.facts.all (fun f => st.readsValues f.stated && f.stated.scoped) &&
     ((st.nodeKinds && st.nodes.all readNamed && st.facts.all (fun f => st.routeReads f.route &&
-      (f.stated.stable && (f.route.isNone || f.source == .call)))) &&
+      (f.stated.stable && (f.route.isNone || f.source == .call || f.source == .join)))) &&
       (st.carried.all (fun c => c.rel.stable && st.readsValues (.rel c.rel)) &&
         noRepeat (st.known.map (·.1)) &&
         (st.aliases.all (fun a => !st.has a.1) &&

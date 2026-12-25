@@ -1,6 +1,13 @@
 //! The canonical comparison atom [REL-1]: one relation, one atom.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
 use super::*;
+use crate::Production;
+use crate::semantic::tests::with_resolved_semantics;
+use crate::syntax::NodeId;
+use crate::syntax::views::{PlaceSuffix, SyntaxView};
 
 fn x() -> Sum<&'static str> {
     Sum::term("x")
@@ -449,4 +456,188 @@ fn exact_integers_satisfy_their_definitions_past_i128() {
     assert_eq!(top.plus(&one).small(), None);
     assert_eq!(top.plus(&one).neg().small(), Some(i128::MIN));
     assert_eq!(Num::from(i128::MIN).minus(&one).small(), None);
+}
+
+/// A shared value is equal, ordered and hashed as the value it holds is,
+/// whether two places hold one of it or each its own.
+#[test]
+fn a_shared_value_is_equal_and_ordered_as_its_value() {
+    let linear = |key: &'static str, constant: i128| Linear {
+        terms: vec![(key, Num::ONE)],
+        constant: Num::from(constant),
+    };
+    let values = [
+        linear("x", 0),
+        linear("x", 1),
+        linear("y", 0),
+        linear("x", 0),
+    ];
+    let hashed = |shared: &Shared<Linear<&'static str>>| {
+        let mut hasher = DefaultHasher::new();
+        shared.hash(&mut hasher);
+        hasher.finish()
+    };
+    for left in &values {
+        for right in &values {
+            let (one, other) = (Shared::new(left.clone()), Shared::new(right.clone()));
+            assert_eq!(one.cmp(&other), left.cmp(right));
+            assert_eq!(one == other, left == right);
+            assert_eq!(hashed(&one) == hashed(&other), left == right);
+        }
+        let one = Shared::new(left.clone());
+        assert!(one == one.clone());
+    }
+}
+
+/// The environment of a postcondition of `grown(rows: &[Slots<u8, 8>],
+/// at: u64) -> r: u64`, whose row writes `rows`. It answers by the names the
+/// clause writes, with no checker behind it, so it also forms an entry former
+/// the active checker refuses before it forms the relation.
+struct GrownEnsures<'unit> {
+    tree: SyntaxView<'unit>,
+}
+
+impl Env for GrownEnsures<'_> {
+    fn tree(&self) -> &SyntaxView<'_> {
+        &self.tree
+    }
+
+    fn domain_side(&self) -> DomainSide {
+        DomainSide::ProvedBefore
+    }
+
+    /// [MSR-3] `rows` has an entry and an exit version, `at` its one version
+    /// at entry, and the result the exit's.
+    fn version(&self, root: &Root, entry: bool) -> Option<Version> {
+        match root {
+            Root::Parameter(0) => Some(if entry { Version::Entry } else { Version::Exit }),
+            Root::Parameter(_) => (!entry).then_some(Version::Entry),
+            _ => (!entry).then_some(Version::Exit),
+        }
+    }
+
+    fn binder(&self) -> Option<Root> {
+        None
+    }
+
+    fn binder_declaration(&self, _: NodeId) -> Option<DeclarationId> {
+        None
+    }
+
+    fn used_declaration(&self, _: NodeId) -> Option<DeclarationId> {
+        None
+    }
+
+    fn pending_read(&self, _: NodeId) -> Option<PendingRead> {
+        None
+    }
+
+    fn name(&self, _: NodeId, pbase: NodeId) -> Result<Name, Unanswered> {
+        let text = self.tree.source_spelling(pbase).map_err(|_| Unanswered::Malformed)?;
+        let integer = CheckedType::Integer(IntegerType::U64);
+        let (root, selected) = match text.as_str() {
+            "r" => (Root::Result(0), Selected::Value(integer)),
+            "at" => (Root::Parameter(1), Selected::Value(integer)),
+            rows if rows == "rows" || rows.starts_with("entry(rows") => {
+                (Root::Parameter(0), Selected::Holder { ty: integer, range: true })
+            }
+            _ => return Err(Unanswered::Malformed),
+        };
+        Ok(Name::Value { root, selected })
+    }
+
+    fn literal(&self, _: NodeId, _: usize) -> Result<Literal, Unanswered> {
+        Err(Unanswered::Malformed)
+    }
+
+    fn step(&self, selected: Selected, suffix: NodeId, _: Option<NodeId>) -> Result<StepForm, Unanswered> {
+        match (self.tree.place_suffix(suffix).map_err(|_| Unanswered::Malformed)?, selected) {
+            (PlaceSuffix::Dereference, Selected::Holder { ty, .. }) => Ok(StepForm::Referent(Selected::Run(ty))),
+            (PlaceSuffix::Index { .. }, Selected::Run(ty)) => Ok(StepForm::Element(Selected::Value(ty))),
+            (PlaceSuffix::Member(_), Selected::Run(_) | Selected::Value(_)) => Ok(StepForm::Measure {
+                measure: CheckedMeasure::Length,
+                consumed: 1,
+            }),
+            _ => Err(Unanswered::Malformed),
+        }
+    }
+
+    fn const_generic_name(&self, _: DeclarationId) -> Option<String> {
+        None
+    }
+
+    fn const_field(&self, _: DeclarationId, _: &[u32]) -> Option<Num> {
+        None
+    }
+
+    fn parts(&self, _: CheckedType) -> Parts {
+        Parts::Integer
+    }
+
+    fn argument(&self, _: CheckedType) -> bool {
+        false
+    }
+
+    fn admits_bare_truth(&self) -> bool {
+        false
+    }
+
+    fn variant(&self, _: CheckedType, _: NodeId) -> Result<u32, Unanswered> {
+        Err(Unanswered::Malformed)
+    }
+
+    fn call(&self, _: NodeId, _: &[CheckedType]) -> Result<CallForm, Unanswered> {
+        Err(Unanswered::Malformed)
+    }
+
+    fn infix(&self, _: NodeId, _: &[CheckedType]) -> Result<CallForm, Unanswered> {
+        Err(Unanswered::Malformed)
+    }
+}
+
+/// [MSR-3, REL-4] `entry(rows^[at].len)` and `entry(rows)^[at].len` are one
+/// read, the length of the element `at` selects in `rows` as it was at entry,
+/// and owe one subscript: `at`, at its one version, in the entry `rows`.
+#[test]
+fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
+    let clause = |written: &str| {
+        let source = format!(
+            "fn grown(rows: &[Slots<u8, 8>], at: u64) -> r: u64 writes(rows) contract {{\n  requires at < rows^.len;\n  ensures r <= {written};\n}} {{\n  return 0_u64;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        with_resolved_semantics(source.as_bytes(), |resolved, _| {
+            let env = GrownEnsures {
+                tree: SyntaxView::new(resolved.syntax()).expect("the tree"),
+            };
+            let node = env
+                .tree
+                .descendants_with(env.tree.root(), Production::ClauseExpr)
+                .expect("the clauses")
+                .into_iter()
+                .find(|node| env.tree.source_spelling(*node).is_ok_and(|text| text.contains(written)))
+                .expect("the clause");
+            let mut text = WrittenText::default();
+            let formed = form_with_text(node, &env, &mut text).expect("the relation forms");
+            let subscripts = text.subscripts.into_iter().map(|owed| (owed.base, owed.offset)).collect::<Vec<_>>();
+            (formed, subscripts)
+        })
+    };
+    let read = |root, version, steps| Read {
+        root: Root::Parameter(root),
+        steps,
+        version,
+        domain: DomainSide::ProvedBefore,
+    };
+    let at = Linear::term(read(1, Version::Entry, Vec::new()));
+    let rows = read(0, Version::Entry, vec![Step::Referent]);
+    let width = read(0, Version::Entry, vec![Step::Referent, Step::Index(Shared::new(at.clone())), Step::Measure(CheckedMeasure::Length)]);
+    let result = Read {
+        root: Root::Result(0),
+        ..read(0, Version::Exit, Vec::new())
+    };
+    let expected = Formed::Plain(compare(&Sum::term(result), Written::LessEqual, &Sum::term(width)));
+    for written in ["entry(rows^[at].len)", "entry(rows)^[at].len"] {
+        let (formed, subscripts) = clause(written);
+        assert_eq!(formed, expected, "{written}");
+        assert_eq!(subscripts, [(rows.clone(), at.clone())], "{written}");
+    }
 }

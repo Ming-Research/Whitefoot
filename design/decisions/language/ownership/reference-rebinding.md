@@ -5,9 +5,12 @@ Reference variables that change target: joins, references carried around loops, 
 ### decision rebound-reference-keeps-all-targets
 A reference variable may be rebound, and a join keeps every incoming target, with every check applying to each target.
 - rejected: an agent proposed one fixed resolved root for each reference variable; the owner rejected it, because a local name can stand for alternatives without becoming storage or needing a new type.
+- rejected: an agent proposed comparing two joined references arm by arm at a call; the overseer rejected it for the owner, because the check covers combinations of arms and needs a limit of its own, while a call in each arm is accepted.
 
 ### decision loop-carried-location-summaries
-A loop-carried reference has one finite description per root: the entering static shapes while they agree, and otherwise a containing prefix with an unknown tail.
+Under the draft's rules, a loop-carried reference has one static shape per root or else a containing prefix with an unknown tail; the active rules keep all entering shapes while no other joins.
+- replaced: keeping every entering shape in the draft while no other joins was on main; the overseer changed it for the owner, because the shapes double at each two-way choice before the loop, and comparing two such sets exactly cannot avoid that growth.
+- rejected: an agent proposed keeping up to 64 entering shapes of a root; the overseer rejected it for the owner, because it puts an arbitrary number in the rule and could not be lowered later without refusing accepted programs (data: `research/investigations/loop-header-paths/README.md`).
 - replaced: Refusing every path that extends itself around a loop, and so every iterative descent, was on main; the owner changed it, because recursion and indexed pools do not give the iterative cursor edits that owned lists and trees need.
 - rejected: an agent proposed promising convergence after one more visit of the body; the owner rejected it, because shortening prefixes over finite roots gives checking that is deterministic and ends, without losing the separations of the entering shapes.
 - rejected: an agent proposed treating targets with equal descendant covers as equal; the owner rejected it, because two cursors can select different nodes under the same root, so a cover shows possible interference but never equal targets.

@@ -9,6 +9,9 @@ import Whitefoot.StateCode
 /-!
 # The first concurrent case: its statement
 
+Part L14 covers chapter 1's safety statement, stated first of this one
+program.
+
 The program `tests/programs/bound_context_block_end.wf` starts a context that
 waits at an atomic statement's guard until its starter sets the shared cell,
 and joins the context's unused result at the end of the loop body [WAIT-3].
@@ -122,14 +125,14 @@ def exitStatusValue (c : Int) : Owned := .agg false 0 (.full (.int 8 false c) .n
 
 /-- The parameters the rows of the first case run with, each standing in for
 the part that will give it. -/
-def firstCaseParams : Params where
-  -- Part L5's operation table (`tableOperation`, the canonical NaN rule),
+def firstCaseParams : RowParams where
+  -- Part L5's operation table (`tableOperation`),
   -- and the row of the host function `std::process::exit_status`, which
   -- appendix B declares [HOST-1]: an exit status reporting its `u8` code.
   operation := fun row targs xs =>
     match row, targs, xs with
     | "std::process::exit_status", [], [.int 8 false c] => .ok (exitStatusValue c)
-    | _, _, _ => tableOperation NanRule.canonical row targs xs
+    | _, _, _ => tableOperation row targs xs
   -- PRE-1 gives the object operation. For this program the only created
   -- state is a u64, so its release walk ends no handles.
   callee := fun src path =>
@@ -177,13 +180,14 @@ def firstCaseTypes : TypeTable where
 
 /-- What the views of the first case read of typing, parts L3 and L4 (#762):
 its type table; `u64` as the one type argument it writes; a `Shared` handle
-at both atomic statements; a guard that reaches the `u64` state; and a
-result type with the drop property, `unit`. -/
+at both atomic statements; a guard that reaches the `u64` state; no function
+whose declared boundary reaches a one-word cell; and a result type with the drop property, `unit`. -/
 def firstCaseTyping : SourceTyping where
   table := firstCaseTypes
   typeOf := fun t => if t == "u64" then 0 else 2
   handle := fun _ _ => .shared
   guardReaches := fun fn _ => if fn == "wait_until_set" then [0] else []
+  reachesCell := fun _ => false
   resultDrops := fun _ => true
 
 /-- The first case's code: the construct table's rows over its source, each

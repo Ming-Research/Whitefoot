@@ -551,7 +551,7 @@ structure Valid (m : Machine P) : Prop where
   acts : ∀ a ∈ m.store.acts, Used m a.1
   strands : ∀ t ∈ m.strands, Thread m t
 
-private theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
+theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
   refine ⟨rfl, ?_, ?_, ?_⟩
   · intro r h mem
     obtain ⟨x, _, eq⟩ := List.mem_map.mp mem
@@ -1000,7 +1000,7 @@ private theorem returned {results : List Owned} (ok : Valid m) (id : Used m t.id
     exact stopped ok _ (.inl (List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp root).1))
   cases fs with
   | nil =>
-    simp only [List.isEmpty_nil, eq_self_iff_true, ↓reduceIte] at step
+    simp only [List.isEmpty_nil, ↓reduceIte] at step
     repeat' (split at step <;> try (rename_i hc; simp at hc; done))
     all_goals first
       | (cases step; done)
@@ -1266,14 +1266,14 @@ private theorem afterRow {row : Row P} {r : StrandReach} {store : Store} {evs : 
 variable [Code C P] {c : C} {y : StrandId} {key : MemberKey} {start : Machine P}
   {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
 
-private structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop where
+structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop where
   valid : Valid n
   keep : ∀ p ∈ m.members, p ∈ n.members
   birth : ∀ z key, (z, key) ∈ n.members → (z, key) ∉ m.members → key.taken = true →
     ∀ last, Reaches c env (Machine.start c) m → Reaches c env n last →
     z ≠ [] ∧ ∃ b : MemberSite P, b.Occurs c env last ∧
       key.origin = b.frame.origin ∧ key.site = (b.before.counts b.frame.origin).sites ∧
-      key.index < b.entries.length
+      key.index < b.entries.length ∧ b.before = m ∧ b.start = n
   live : s ≠ [] → ∀ source, SoloRow c source m s → n.ended = m.ended
 
 private theorem Keeps.step (h : Keeps m n) : StepFacts c env m (commit n e) s := by
@@ -1337,7 +1337,7 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
           facts.birth z key mem (by rw [before.members]; exact absent) taken
         rw [Machine.afterRow_counts] at chosen site
         let b : MemberSite P := ⟨m, t, f, entries, cells, next, store, commit n e⟩
-        refine ⟨ne, b, ?_, origin, site, index⟩
+        refine ⟨ne, b, ?_, origin, site, index, rfl, rfl⟩
         exact ⟨reached, by change m.strand? t.id = _; rw [id]; exact lookup,
           mode, empty, ⟨fs, frames⟩, ⟨evs, row⟩, chosen,
           by change stepBy c env m t.id = _; rw [id]; exact step, suffix⟩
@@ -1345,7 +1345,7 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
         have no := (rows _ _ _ _ _ _ lookup mode empty frames row).1
         exact (facts.live (show t.id ≠ [] by rw [id]; exact nonroot) no).trans before.live
 
-private theorem progress (ok : Valid m) (step : stepBy c env m s = some n) :
+theorem progress (ok : Valid m) (step : stepBy c env m s = some n) :
     StepFacts c env m n s := by
   obtain ⟨u, e, raw⟩ := stepBy_next step
   have eq : n = commit u e := by
@@ -1407,7 +1407,7 @@ private theorem produced {hs : List ObjId} {call : Nat} {v : Held} {ws : List (P
     have k := ((Keeps.refl ok).emit s _).writes w
     exact ⟨⟨k.valid.record, k.valid.roots, k.valid.acts, k.valid.strands⟩, k.up, k.members⟩
 
-private theorem progressAt {src : StepSource} (ok : Valid m) (step : stepAt c env m src = some n) :
+theorem progressAt {src : StepSource} (ok : Valid m) (step : stepAt c env m src = some n) :
     Valid n ∧ ∀ p ∈ m.members, p ∈ n.members := by
   cases src with
   | strand s =>
@@ -1472,6 +1472,10 @@ private theorem path (ok : Valid m) (steps : Reaches c env m n) :
     obtain ⟨valid, keep⟩ := ih first.1
     exact ⟨valid, fun p h => keep p (first.2 p h)⟩
 
+/-- Every machine an execution reaches is valid. -/
+theorem reachedValid (reached : Reaches c env (Machine.start c) m) : Valid m :=
+  (path (initial c) reached).1
+
 private theorem snoc (prior : StepsAlone c env y (fun _ => True) start u)
     (step : stepBy c env u y = some n) : StepsAlone c env y (fun _ => True) start n := by
   induction prior with
@@ -1504,7 +1508,7 @@ theorem fromBirth (facts : MemberFacts c env J V den T m)
       Valid n ∧ n.ended = none := by
   obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := id birth
   have born := progress (path (initial c) reached).1 step
-  obtain ⟨ne, b, launch, origin, site, index⟩ :=
+  obtain ⟨ne, b, launch, origin, site, index, _⟩ :=
     born.birth y key mem absent taken m reached suffix
   have free := MemberSite.unbarred launch facts.faithful.sites facts.permitted index
   simp [Member.barred] at free
@@ -1922,6 +1926,30 @@ private theorem takenLaunch (ok : Valid m)
   rw [commitStrand]
   exact childLookup (t := parent) ok (ok.strands _ present).1 strands ha
 
+/-- Each strand the starter waits for at a taken launch is a new one that has
+not completed, listed as a taken member. -/
+theorem takenChildren (ok : Valid m)
+    (run : Running c env m t f fs store evs (.overlap es cells next))
+    (choice : env.overlap f.origin (m.counts f.origin).sites = true)
+    (step : stepBy c env m t.id = some n)
+    (same : n.strand? t.id = some st) (waiting : st.mode = .joining ids cells next)
+    {z : StrandId} (mem : z ∈ ids) :
+    m.strand? z = none ∧ ∃ child key, n.strand? z = some child ∧ child.completed = false ∧
+      key.taken = true ∧ (z, key) ∈ n.members := by
+  obtain ⟨inst, order, kids⟩ := takenLaunch ok run choice step same waiting
+  rw [order] at mem
+  obtain ⟨j, e, he, eq⟩ := columnMem mem
+  have name : z = f.origin ++ [(m.counts f.origin).started + j] := eq
+  subst name
+  refine ⟨?_, _, ⟨f.origin, (m.counts f.origin).sites, j, true⟩, kids j e he, rfl, rfl,
+    (inst.entry j e he).1⟩
+  apply List.find?_eq_none.mpr
+  intro x hx found
+  have id : x.id = f.origin ++ [(m.counts f.origin).started + j] := beq_iff_eq.mp found
+  have used := (ok.strands x hx).1
+  rw [id] at used
+  exact Used.fresh (Nat.le_add_right _ j) used
+
 private theorem orderedLaunch (ok : Valid m)
     (run : Running c env.solo m t f fs store evs (.overlap es cells next))
     (step : stepBy c env.solo m t.id = some n) :
@@ -2140,11 +2168,11 @@ theorem launchRecord (restrict : MemberFactsRestrict) (places : MemberPlacesStab
     exact solo.lookup
   exact ⟨after, _, t, move, parent, here, rfl, rfl⟩
 
-/-- A child the actual launch started runs. -/
-theorem childMode (wait : MemberWaiting c env m y key st b ids n)
+/-- A child the actual launch started runs and owes nothing. -/
+theorem childStart (wait : MemberWaiting c env m y key st b ids n)
     (pos : MemberPosition c env b.before y key b.starter start n)
     {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
-    child.mode = .run := by
+    child.mode = .run ∧ child.pending = [] := by
   obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=
     wait.launch
   obtain ⟨_, _, raw⟩ := stepBy_next step
@@ -2166,35 +2194,7 @@ theorem childMode (wait : MemberWaiting c env m y key st b ids n)
   rw [hz'] at look
   have same := Option.some.inj (look.symm.trans found)
   rw [same]
-  rfl
-
-/-- A child the actual launch started owes nothing. -/
-theorem childEmpty (wait : MemberWaiting c env m y key st b ids n)
-    (pos : MemberPosition c env b.before y key b.starter start n)
-    {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
-    child.pending = [] := by
-  obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=
-    wait.launch
-  obtain ⟨_, _, raw⟩ := stepBy_next step
-  obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
-  have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
-  subst x
-  have run : Running c env b.before b.starter b.frame fs b.store events
-      (.overlap b.entries b.cells b.next) :=
-    ⟨live, lookup, active, room, empty, mode, frames, row⟩
-  have ok := (path (initial c) reached).1
-  obtain ⟨_, names, children⟩ := takenLaunch ok run choice step
-    (by rw [pos.id]; exact wait.same) wait.waiting
-  rw [names] at hz
-  obtain ⟨j, e, he, hze⟩ := columnMem hz
-  have hz' : z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] := hze
-  have found : b.start.strand? (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j]) =
-      some (childStrand b.starter.id b.frame.origin b.cells b.starter.reach
-        ((b.before.counts b.frame.origin).started + j) e) := children j e he
-  rw [hz'] at look
-  have same := Option.some.inj (look.symm.trans found)
-  rw [same]
-  rfl
+  exact ⟨rfl, rfl⟩
 
 /-- The record of a child the actual launch started: it runs, owes nothing,
 belongs to a member, holds no statement of its own and reaches what the

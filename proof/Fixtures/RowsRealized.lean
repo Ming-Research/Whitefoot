@@ -145,7 +145,7 @@ def fixtureRelease (pt : SourcePt) (act : ActId) (gone : List String) : List (Pl
 
 /-- The fixture's parameters: its operations, callees and release, no field step, and the
 forwarding construct's reading with the tags `Res` declares. -/
-def prm : Params where
+def prm : RowParams where
   operation := fixtureOperation
   callee := fixtureCallee
   release := fixtureRelease

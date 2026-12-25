@@ -79,22 +79,22 @@ def inOrder (xs want : List SourcePt) : Bool :=
 handle bindings `handles` names, each a function and a binding: the stand-in
 for part L4's releases [STOR-3] that `firstCaseParams` gives the first case,
 for another program's handles of a `Shared` object. -/
-def releasing (handles : List (String × String)) : Params :=
+def releasing (handles : List (String × String)) : RowParams :=
   { firstCaseParams with
     release := fun pt act gone =>
       (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, Owned.handles) }
 
 /-- The code of a program's text under parameters. -/
-def codeFor (text : String) (prm : Params) : Option SourceCodeK :=
+def codeFor (text : String) (prm : RowParams) : Option SourceCodeK :=
   (sourceOf text).map fun src => { source := src, params := prm }
 
 /-- How the interpreter's run of a program's text ends. -/
-def runText (text : String) (prm : Params) : Option (Outcome SourcePt) :=
+def runText (text : String) (prm : RowParams) : Option (Outcome SourcePt) :=
   (codeFor text prm).map fun c => Kernel.run c {} 4000
 
 /-- The points the root context arrives at in the interpreter's run of a
 program's text, in order. -/
-def rootArrivals (text : String) (prm : Params) : List SourcePt :=
+def rootArrivals (text : String) (prm : RowParams) : List SourcePt :=
   match codeFor text prm with
   | some c =>
     ((arrivalSteps (picked c {} 4000 (Machine.start c))).filter (·.1.strand == [])).map (·.1.frame.point)
@@ -172,7 +172,7 @@ def middleProgram (middle : List String) : String := textOf (waitSetLines ++ [
 
 /-- The releases of the middle programs: the started call's parameter and
 `main`'s `cell`. -/
-def middleParams : Params := releasing [("wait_set", "cell"), ("main", binderName "cell" [0])]
+def middleParams : RowParams := releasing [("wait_set", "cell"), ("main", binderName "cell" [0])]
 
 /-- Middle statements that neither name `r` nor leave the loop's body: their
 `break`, `continue`, labelled `break` and delivery each go to a target
@@ -319,7 +319,7 @@ def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String 
   match codeFor (joinBetweenCalls ["  observe(value: 2_u8);"] ["  observe(value: 4_u8);"]) Fixture.params with
   | none => ["the text derives no tree"]
   | some base =>
-    let splitSites : List Site := [{ fn := "main", first := [2], count := 2 },
+    let splitSites : List SourceSite := [{ fn := "main", first := [2], count := 2 },
       { fn := "main", first := [4], count := 2 }]
     let code := siteCodeOf base
     checkJoinBetweenCalls "site choice declined" (Kernel.run code {} 100) ++
@@ -332,7 +332,7 @@ def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String 
   | none => ["the text derives no tree"]
   | some base =>
     let sites := (siteCodeOf base).sites
-    let expected : List Site := [{ fn := "main", first := [2], count := 3 },
+    let expected : List SourceSite := [{ fn := "main", first := [2], count := 3 },
       { fn := "main", first := [5], count := 2 }]
     problem (sites == expected) s!"expected a three-member site followed by a two-member site, got {reprStr sites}"
 
@@ -1126,13 +1126,11 @@ def share2PosBindingNamedOnlyInInvariantStmt : String := textOf [
     problem (eventsInOrder (traceOf o) [isAtomicEffectOf [], rootEvent (.join [0]), isAtomicEffectOf []])
       "the context is not joined between run's atomic statement and main's"
 
-/-! ## Atomic blocks left at their end, and by `continue` [SHARE-3]
+/-! ## Atomic blocks left at their end [SHARE-3]
 
 A loop, a conditional and a delivery that stay inside an atomic statement's
-block reach its end, where the statement completes. A `continue` of the loop
-around the statement leaves the block before its end, which the rows report
-as outside the model (`leavingAtomic`) rather than running on while holding
-the object. -/
+block reach its end, where the statement completes. Edges that leave it
+before its end are in `Fixtures/LeavingAtomic.lean`. -/
 
 /-- An atomic statement's block from `block`, after which `main` exits with
 4 when the block left 4 in `seen`. -/
@@ -1162,11 +1160,6 @@ def staysInAtomic : List (String × List String) := [
     let o := runText (atomicProgram block) (releasing [("main", binderName "cell" [0])])
     problem (endsWith o 4) s!"{what}: {shown o}"
 
-/-- The reason the rows give an edge that leaves an atomic block before its
-end, as `Rows.lean`'s `leavingAtomic` states it. -/
-def leavingAtomicText : String :=
-  "an edge leaving an atomic block waits for the statement's completion on that edge"
-
 /-- A `continue` of the counted loop around an atomic statement, inside its
 block. -/
 def continueFromAtomic : String := textOf [
@@ -1180,12 +1173,6 @@ def continueFromAtomic : String := textOf [
   "  }",
   "  return std::process::exit_status(code: 0_u8);",
   "}"]
-
-#eval expectNone "a continue that leaves an atomic block" <|
-  let o := runText continueFromAtomic (releasing [("main", binderName "cell" [0])])
-  problem (match o with
-    | some (.stopped stops _) => stops.contains ([], .stuck leavingAtomicText)
-    | _ => false) (shown o)
 
 /-! ## The views of chapter 12 on other programs
 
@@ -1215,6 +1202,23 @@ def atomicNaming (rhs : String) : String := textOf [
   s!"    set seen = {rhs};",
   "  }",
   "  return std::process::exit_status(code: seen);",
+  "}"]
+
+/-- The program of `atomicNaming "value^"` whose function does not wait [WAIT-1]. -/
+def atomicWithoutWaits : String := (atomicNaming "value^").replace " waits " " "
+
+/-- A program whose atomic statement's guard calls `is_set` on the state's
+value. -/
+def guardCalling : String := textOf [
+  "fn is_set(x: u8) -> result: Bool pure {",
+  "  return x != 0_u8;",
+  "}",
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  let cell = shared_new::<u8>(value: 1_u8);",
+  "  atomic value = &cell when is_set(x: value^) {",
+  "    set value^ = 2_u8;",
+  "  }",
+  "  return std::process::exit_status(code: 0_u8);",
   "}"]
 
 /-- A starting call assigned by `set`, which is neither a whole statement nor
@@ -1252,8 +1256,12 @@ def viewCases : List (String × String × SourceTyping × List String) := [
   ("share-neg-nested", shareNegNested, viewTyping, ["SHARE-2"]),
   ("share-neg-waiting-call-in-block", shareNegWaitingCallInBlock, viewTyping, ["SHARE-2"]),
   ("share-neg-guard-writes", shareNegGuardWrites, viewTyping, ["SHARE-2"]),
+  ("a guard that calls a function", guardCalling, viewTyping, []),
+  ("a guard that calls a function whose declared boundary reaches a one-word cell", guardCalling,
+    { viewTyping with reachesCell := (· == ["is_set"]) }, ["SHARE-2"]),
   ("an atomic block that names its binding", atomicNaming "value^", viewTyping, []),
   ("an atomic block that names no binding of its statement", atomicNaming "1_u8", viewTyping, ["SHARE-2"]),
+  ("an atomic statement in a function that does not wait", atomicWithoutWaits, viewTyping, ["WAIT-1"]),
   ("a starting call assigned by set", spawnInSet, viewTyping, ["WAIT-3"]),
   ("a starting call delivered by give", spawnInGive, viewTyping, ["WAIT-3"])]
 

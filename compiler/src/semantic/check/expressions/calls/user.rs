@@ -14,25 +14,30 @@ use super::super::super::super::goal::{
     GoalProjection,
 };
 use super::super::super::super::model::{
-    BindingId, CheckedCallContract, CheckedCallSeparation, CheckedCallSeparationPositions,
-    CheckedEffectStep, CheckedEffects, CheckedExpression, CheckedMode, CheckedNominalKind,
-    CheckedRangeSource, CheckedSegmentSelect, CheckedSegmentSource, CheckedSeparationOccasion,
+    BindingId, CheckedCallAccess, CheckedCallContract, CheckedEffectStep, CheckedEffects, CheckedExpression, CheckedMode, CheckedNominalKind,
+    CheckedRangeSource, CheckedReferenceEvent, CheckedSegmentSelect, CheckedSegmentSource,
     CheckedSetTarget, CheckedStatePath, CheckedType,
 };
 use super::super::super::super::places::{
-    CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
-    SeparationOracle, UnprovedSeparations, WindowPart, overlaps_at_every_position, places_overlap,
+    CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace,
+    WindowPart, overlaps_at_every_position,
 };
-use super::super::super::contract_reads::{ContractReadStep, range_term_goal};
+use super::super::super::super::place_graph::Side;
+use super::super::super::super::places::compare::{
+    Comparison, Known, Meeting, separable_by_position,
+};
+use super::super::super::separations::{ComparedEntry, EventSite, OpenPairs, OpenRule, call_comparison};
+use super::super::super::contract_reads::{ContractReadStep, range_term_goal, row_call_steps};
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
-use super::super::super::references::{InvalidationEvent, ReferenceInfo};
+use super::super::super::references::InvalidationEvent;
 use super::super::super::write_admission::WriteAdmission;
 use super::super::super::{
     CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
     TypedExpression,
 };
+use super::super::super::super::SemanticUnsupported;
 
 /// What one entry of a call's substituted row does at its place.
 #[derive(Clone)]
@@ -65,83 +70,36 @@ impl EntryAccess {
 /// how it was spelled.
 #[derive(Clone)]
 struct SubstitutedEntry {
+    /// The entry in the call's own terms, for the judgments a proof answers.
+    stated: CheckedCallAccess,
     /// A proof-only contract observation; compared only across arguments.
     contract_read: bool,
+    /// The stop of a contract read whose place ends above a position the
+    /// footprint cannot state.
+    stop: Option<SemanticUnsupported>,
     /// A key set the argument's reference depends on [SHARE-2], compared
     /// with every effect of the call, the argument's own included [EFF-5].
     key_set: bool,
     contract_indices: Vec<(CapturedValue, GoalExpression)>,
-    place: ResolvedPlace,
+    /// Every place the entry may name: each path of the actual, whose steps
+    /// the caller formed, with the declared row's own steps supplied below
+    /// it. Those take the values other arguments supply and are bounded by
+    /// no obligation at the call [EFF-5, WIN-2].
+    place: Places,
     access: EntryAccess,
     /// The argument ordinal this entry came from, so the pairwise comparison
     /// can attribute an entry to the parameter that supplied it.
     argument: usize,
     /// The declared effect (or by-value contribution) that produced this
-    /// entry. One declared effect can expand to several mutually exclusive
-    /// paths when a joined reference is passed; those alternatives are not a
-    /// pairwise conflict with each other. Distinct effects still compare when
-    /// they came through the same actual argument [EFF-5].
+    /// entry. Distinct effects still compare when they came through the same
+    /// actual argument, and the places one entry may name are alternatives
+    /// that never conflict with each other [EFF-5].
     origin: usize,
-    /// How many leading steps of `place` the caller formed: the actual
-    /// argument's own path. Every later step is the declared row's suffix,
-    /// whose index positions take the values other arguments supply and are
-    /// bounded by no obligation at the call [EFF-5, WIN-2].
-    formed: usize,
 }
 
-/// [EFF-5, WIN-2] the separation oracle of one pair of substituted entries.
-///
-/// A window part is named only by a row, so the index beside it is the other
-/// entry's. An index of an actual's own path was formed at the call and
-/// discharged [OP-4] there, or is named by a reference that stays valid only
-/// while that bound holds [OP-10], so it is live in the call's entry state.
-/// An index a row supplies is the value of another argument, which no
-/// obligation at the call bounds by the window's length, so this oracle holds
-/// it not live and the pair overlaps; the pairwise comparison then hands the
-/// pair to the entailment fragment, which separates it where the call's entry
-/// state proves the bound (`CheckedCallSeparationPositions::Live`). Every
-/// other question is answered as [`UnprovedSeparations`] answers it, and the
-/// index and range pairs its families discharge are handed over the same way.
-struct EntryPairSeparations<'entry> {
-    entries: [&'entry SubstitutedEntry; 2],
-}
-
-impl SeparationOracle for EntryPairSeparations<'_> {
-    fn indices_distinct(&self, left: CapturedValue, right: CapturedValue) -> bool {
-        UnprovedSeparations.indices_distinct(left, right)
-    }
-
-    fn ranges_disjoint(&self, left: CapturedRange, right: CapturedRange) -> bool {
-        UnprovedSeparations.ranges_disjoint(left, right)
-    }
-
-    fn index_is_live(&self, window: &ResolvedPlace, index: CapturedValue) -> bool {
-        let depth = window.path.len();
-        self.entries.iter().all(|entry| {
-            depth < entry.formed || entry.place.path.get(depth) != Some(&PlaceStep::Index(index))
-        })
-    }
-
-    fn index_outside_range(&self, index: CapturedValue, range: CapturedRange) -> bool {
-        UnprovedSeparations.index_outside_range(index, range)
-    }
-
-    /// A range of an actual's own path was formed at the call, discharging
-    /// its [REF-4] bound there, or is named by a reference valid only while
-    /// that bound holds [OP-10], so it lies within the length of the call's
-    /// entry state, as an index of that path is live; a range a row supplies
-    /// takes its endpoints from other arguments and is bounded by nothing
-    /// until the entailment fragment proves it [EFF-5, WIN-2].
-    fn range_within_length(&self, window: &ResolvedPlace, range: CapturedRange) -> bool {
-        let depth = window.path.len();
-        self.entries.iter().all(|entry| {
-            depth < entry.formed || entry.place.path.get(depth) != Some(&PlaceStep::Range(range))
-        })
-    }
-
-    fn window_length_is_shared(&self, window: &ResolvedPlace) -> bool {
-        UnprovedSeparations.window_length_is_shared(window)
-    }
+/// An argument's position in its call.
+fn parameter_position(argument: usize) -> Result<u32, CheckStop> {
+    u32::try_from(argument).map_err(|_| SemanticCompilerFailure::CounterOverflow.into())
 }
 
 /// A bound call's row and contract come from the same instantiated formal.
@@ -366,14 +324,14 @@ impl<'unit> Checker<'_, 'unit> {
         // has more than one member only where the actual is a reference a
         // control-flow join gave more than one path [REF-1]; every check must
         // then hold for every member.
-        let mut actual_paths: Vec<Vec<ResolvedPlace>> = Vec::with_capacity(fields.len());
+        let mut actual_paths: Vec<Places> = Vec::with_capacity(fields.len());
         // [SHARE-2] the key sets each actual reference depends on, in
         // parameter order.
-        let mut actual_anchors: Vec<Vec<ResolvedPlace>> = Vec::with_capacity(fields.len());
-        // [TYPE-2] the admission of each path a written reference argument may
+        let mut actual_anchors: Vec<Places> = Vec::with_capacity(fields.len());
+        // [TYPE-2] the admission of the paths a written reference argument may
         // name, in parameter order; none for an argument the callee only reads
         // or takes by value.
-        let mut actual_admissions: Vec<Vec<WriteAdmission>> = Vec::with_capacity(fields.len());
+        let mut actual_admissions: Vec<Option<WriteAdmission>> = Vec::with_capacity(fields.len());
         let mut actual_captures = Vec::with_capacity(fields.len());
         let mut actual_modes = Vec::with_capacity(fields.len());
         let call = self.types.declarations.tree.path(node)?.clone();
@@ -396,12 +354,12 @@ impl<'unit> Checker<'_, 'unit> {
                 .first_child_with(field, Production::Atom)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             self.body.enter_atomic_update_argument(&call, ordinal);
-            let argument = self.check_call_argument_atom(context, atom, bindings, loop_depth)?;
+            let mut argument = self.check_call_argument_atom(context, atom, bindings, loop_depth)?;
             self.reject_failed_atomic_update_argument(atom)?;
             // [CONST-2, OWN-11, TYPE-2] every possible origin of a written
             // reference argument must be writable. The checked argument
             // retains those paths through aliases and control-flow joins.
-            let admissions = if parameter.mode.is_reference()
+            let admission = if parameter.mode.is_reference()
                 && signature
                     .declared_effects
                     .writes
@@ -415,7 +373,16 @@ impl<'unit> Checker<'_, 'unit> {
                     bindings,
                 )?
             } else {
-                Vec::new()
+                // A reference formed for a callee that writes nothing
+                // through it only reads: a map's entry it names is looked up
+                // and never made, so the call may run beside other readers
+                // of the map [SHARE-2, PAR-1].
+                if let CheckedExpression::BorrowAddressed { writable, .. }
+                | CheckedExpression::BorrowRangeIndex { writable, .. } = &mut argument.expression
+                {
+                    *writable = false;
+                }
+                None
             };
             // [TYPE-8] `&[T]` is a kind, so a checked range value carries the
             // element type T beside its `Range` mode. Comparing that element
@@ -522,11 +489,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .as_ref()
                 .map(|reference| reference.paths.clone())
                 .unwrap_or_else(|| {
-                    argument
-                        .accesses
-                        .iter()
-                        .map(|access| access.place.clone())
-                        .collect()
+                    Places::join(argument.accesses.iter().map(|access| access.place.clone()))
                 });
             let ordinal_index =
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
@@ -539,10 +502,7 @@ impl<'unit> Checker<'_, 'unit> {
                 parameter.mode,
                 parameter.ty,
                 &argument,
-                match paths.as_slice() {
-                    [unique] => Some(unique),
-                    _ => None,
-                },
+                paths.single().as_ref(),
                 bindings,
                 self.body.exactness(),
             )?);
@@ -557,14 +517,13 @@ impl<'unit> Checker<'_, 'unit> {
                     .map(|reference| reference.anchors.clone())
                     .unwrap_or_default(),
             );
-            actual_admissions.push(admissions);
+            actual_admissions.push(admission);
             if let Ok(spelling) = self.types.declarations.tree.source_spelling(atom) {
                 self.types.source_spellings.insert(atom, spelling);
             }
             actual_captures.push(
                 self.body.note_capture(
                     self.captured_of(atom, &argument.expression)
-                        .unwrap_or_else(CapturedValue::unknown)
                         .with_source(atom),
                     bindings,
                 ),
@@ -628,7 +587,13 @@ impl<'unit> Checker<'_, 'unit> {
         // [EFF-5] would otherwise report against that row.
         let atomic_target =
             self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
-        let contract_reads = self.contract_read_footprint(check_context, signature)?;
+        // [OP-11] an exchange's two arguments may name one place and it has no
+        // body that relies on what its contract reads, so it compares none.
+        let contract_reads = if Checker::is_swap_row(signature) {
+            Vec::new()
+        } else {
+            self.contract_read_footprint(check_context, signature)?
+        };
         let mut compared = substituted.clone();
         let origin_start = substituted
             .iter()
@@ -751,16 +716,17 @@ impl<'unit> Checker<'_, 'unit> {
                     }
                 }
             }
-            for actual in actual_paths.get(argument).into_iter().flatten() {
-                let mut place = actual.clone();
-                let formed = place.path.len();
-                place.path.extend(suffix.iter().copied());
+            if let Some(actual) = actual_paths.get(argument).filter(|actual| !actual.is_empty()) {
                 compared.push(SubstitutedEntry {
+                    stated: CheckedCallAccess::Below {
+                        argument: parameter_position(argument)?,
+                        steps: self.types.contract_call_steps(read, signature, node),
+                    },
                     contract_read: true,
+                    stop: read.stop.clone(),
                     key_set: false,
-                    contract_indices: contract_indices.clone(),
-                    place,
-                    formed,
+                    contract_indices,
+                    place: actual.supplied(suffix),
                     access: EntryAccess::Read,
                     argument,
                     origin: origin_start
@@ -775,19 +741,22 @@ impl<'unit> Checker<'_, 'unit> {
             .checked_add(contract_reads.len())
             .ok_or(SemanticCompilerFailure::CounterOverflow)?;
         for (argument, anchors) in actual_anchors.iter().enumerate() {
-            for anchor in anchors {
-                let place = ReferenceInfo::key_set_of(anchor);
-                compared.push(SubstitutedEntry {
-                    contract_read: false,
-                    key_set: true,
-                    contract_indices: Vec::new(),
-                    formed: place.path.len(),
-                    place,
-                    access: EntryAccess::Read,
-                    argument,
-                    origin: key_set_origin,
-                });
+            if anchors.is_empty() {
+                continue;
             }
+            compared.push(SubstitutedEntry {
+                stated: CheckedCallAccess::KeySets {
+                    argument: parameter_position(argument)?,
+                },
+                contract_read: false,
+                stop: None,
+                key_set: true,
+                contract_indices: Vec::new(),
+                place: anchors.above_last_index(),
+                access: EntryAccess::Read,
+                argument,
+                origin: key_set_origin,
+            });
         }
         self.check_call_pairwise_disjointness(node, signature, &compared, bindings)?;
         self.check_held_call(node, function, signature, &actual_paths, bindings)?;
@@ -818,7 +787,6 @@ impl<'unit> Checker<'_, 'unit> {
         )?;
         if formal.is_none() && self.body.repair_calls.is_some() {
             let call = self.effect_repair_call(
-                node,
                 function,
                 signature,
                 &actual_paths,
@@ -987,7 +955,7 @@ impl<'unit> Checker<'_, 'unit> {
     fn check_atomic_update_row(
         &self,
         node: NodeId,
-        actual_paths: &[Vec<ResolvedPlace>],
+        actual_paths: &[Places],
         entries: &[SubstitutedEntry],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<Option<ResolvedPlace>, CheckStop> {
@@ -1000,33 +968,41 @@ impl<'unit> Checker<'_, 'unit> {
         // "where the first argument of the call is the target place itself":
         // the target enters `f` by value, so its actual names exactly one
         // place and that place is the target.
-        let Some([first]) = actual_paths.first().map(Vec::as_slice) else {
+        let Some(first) = actual_paths.first().and_then(Places::single) else {
             return Ok(None);
         };
         // Both are resolved before any effect of the call, so equal offset
         // terms denote one value.
-        if first.clone().term_identity() != target.clone().term_identity() {
+        if first.term_identity() != target.clone().term_identity() {
             return Ok(None);
         }
+        let updated = self.types.places.one(&target);
+        let reaches = |meeting: Meeting| meeting.may_be_prefix(true);
         for entry in entries {
             // The target argument's own by-value contribution is the update's
             // own transfer, not a reach of the row; every other argument's
             // write, consume, or free is the row reaching the caller's
             // storage, and a prefix of the target is what [OP-12] refuses.
-            if !entry.access.writes()
-                || entry.argument == 0
-                || !entry
-                    .place
-                    .may_be_prefix_of(&UnprovedSeparations, &target, true)
-            {
+            if !entry.access.writes() || entry.argument == 0 {
                 continue;
             }
+            let reached = entry.place.pairs(
+                &updated,
+                &Comparison::prefix(Known::OneState),
+                Side::Left,
+                reaches,
+                true,
+                Listing::Rejection,
+            );
+            let Some((reached, _)) = reached.first() else {
+                continue;
+            };
             return self.types.declarations.issue_node(
                 SemanticRule::Op12,
                 node,
                 SemanticIssueKind::AtomicUpdateReachesTargetPrefix {
                     target: self.types.render_resolved_place(&target, bindings)?,
-                    effect: self.types.render_resolved_place(&entry.place, bindings)?,
+                    effect: self.types.render_resolved_place(&reached.path.place, bindings)?,
                     mechanical_fix: "declare a row that reaches no prefix of the updated place: reading anything and writing storage disjoint from it is admitted, and an update whose callee must reach the place is written as ordinary statements instead",
                 },
             );
@@ -1052,6 +1028,11 @@ impl<'unit> Checker<'_, 'unit> {
     /// is compared with every effect, its own argument's included: an entry
     /// it reaches may hold the set that selects it. The caller's kills and reference
     /// invalidations still take every substituted write [REF-2, ENT-5].
+    ///
+    /// A contract read that ends above a position the footprint cannot state
+    /// is separated by its root and the fields above that position alone:
+    /// where they do not separate it, whether it overlaps is not known, so
+    /// the call has the clause's own stop, unless another pair is refused.
     fn check_call_pairwise_disjointness(
         &mut self,
         node: NodeId,
@@ -1061,7 +1042,11 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let exchange = Checker::is_swap_row(signature);
         let formal = Checker::formal_row_places(signature)?;
+        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
+        let mut unstated = None;
         for (index, left) in entries.iter().enumerate() {
+            let mut open = Vec::new();
+            let mut refused = Vec::new();
             for right in entries.iter().skip(index + 1) {
                 let key_set = left.key_set || right.key_set;
                 if key_set && exchange {
@@ -1072,9 +1057,7 @@ impl<'unit> Checker<'_, 'unit> {
                 if (left.contract_read || right.contract_read) && left.argument == right.argument {
                     continue;
                 }
-                if left.origin == right.origin
-                    || !(left.access.writes() || right.access.writes())
-                {
+                if !(left.access.writes() || right.access.writes()) {
                     continue;
                 }
                 if left.argument == right.argument
@@ -1084,13 +1067,10 @@ impl<'unit> Checker<'_, 'unit> {
                 {
                     continue;
                 }
-                let oracle = EntryPairSeparations {
-                    entries: [left, right],
-                };
-                if !places_overlap(&oracle, &left.place, &right.place) {
-                    continue;
-                }
-                if exchange && left.place.exchange_safe(&oracle, &right.place) {
+                if let Some(stop) = left.stop.as_ref().or(right.stop.as_ref()) {
+                    if left.place.ends(&right.place, &comparison).into_iter().any(met) {
+                        unstated.get_or_insert(stop);
+                    }
                     continue;
                 }
                 // A pair whose only unseparated steps are index or range
@@ -1099,202 +1079,136 @@ impl<'unit> Checker<'_, 'unit> {
                 // now. A position whose value no fact names is no question
                 // the families can answer, so a pair separable only there is
                 // one no position separates.
-                let separable = Checker::separable_by_position(&left.place, &right.place);
-                let named = separable.as_ref().and_then(|(positions, window)| {
-                    let positions = positions
-                        .iter()
-                        .copied()
-                        .filter(|candidate| candidate.names_its_values())
-                        .collect::<Vec<_>>();
-                    // The window is read only by a position beside its part.
-                    let window = window.clone().filter(|_| {
-                        positions.iter().any(|candidate| {
-                            matches!(
-                                candidate,
-                                CheckedCallSeparationPositions::Live(_)
-                                    | CheckedCallSeparationPositions::RangeWithinLength(_)
-                            )
-                        })
-                    });
-                    (!positions.is_empty()).then_some((positions, window))
-                });
-                let unnamed_positions = separable.is_some() && named.is_none();
-                if let Some((positions, window)) = named {
-                    // [OWN-7] positions below different range frames are
-                    // relative to those frames. Name the range pair the
-                    // proof actually compares, rather than descendant runs
-                    // whose endpoints can already satisfy the printed repair.
-                    let mut left_diagnostic = left.place.clone();
-                    let mut right_diagnostic = right.place.clone();
-                    if matches!(
-                        positions.first(),
-                        Some(CheckedCallSeparationPositions::Ranges(..))
-                    ) && let Some(depth) = left
-                        .place
-                        .path
-                        .iter()
-                        .zip(&right.place.path)
-                        .position(|(first, second)| {
-                            matches!((first, second), (PlaceStep::Range(_), PlaceStep::Range(_)))
-                                && first != second
-                        })
-                    {
-                        left_diagnostic.path.truncate(depth + 1);
-                        right_diagnostic.path.truncate(depth + 1);
+                let mut asked = false;
+                for meeting in left.place.ends(&right.place, &comparison) {
+                    if !met(meeting) {
+                        continue;
                     }
-                    self.body.call_separations.push(CheckedCallSeparation {
-                        site: self.types.declarations.tree.path(node)?.clone(),
-                        occasion: if exchange {
-                            CheckedSeparationOccasion::Exchange
-                        } else {
-                            CheckedSeparationOccasion::Call
-                        },
-                        reference_use: None,
-                        held_use: None,
-                        positions,
-                        contract_indices: left
-                            .contract_indices
-                            .iter()
-                            .chain(&right.contract_indices)
-                            .cloned()
-                            .collect(),
-                        window,
-                        left_spelling: self
-                            .types
-                            .render_resolved_place(&left_diagnostic, bindings)?,
-                        right_spelling: self
-                            .types
-                            .render_resolved_place(&right_diagnostic, bindings)?,
-                        // Merging row entries separates no key set from a
-                        // write, so that repair is not offered for one.
-                        one_argument: left.argument == right.argument && !key_set,
-                    });
-                    continue;
-                }
-                return self.types.declarations.issue_node(
-                    if exchange {
-                        SemanticRule::Op11
+                    if meeting.admitted() {
+                        asked = true;
                     } else {
-                        SemanticRule::Eff5
-                    },
-                    node,
-                    SemanticIssueKind::OverlappingCallEffects {
-                        first: self.types.render_resolved_place(&left.place, bindings)?,
-                        second: self.types.render_resolved_place(&right.place, bindings)?,
-                        // No position separates this pair, so proving one
-                        // distinct is no repair here [DIAG-1]. One
-                        // argument's pair got here because this call gives
-                        // the declared positions that tell its entries apart
-                        // the same values over one place the argument names,
-                        // or because no family this checker poses at a call
-                        // separates the steps at which the two paths differ,
-                        // as for two places a joined argument may name, or
-                        // whose positions there no fact names. Only the first
-                        // is repaired at the call's positions.
-                        mechanical_fix: if exchange {
-                            "exchange equal or disjoint places without an ancestor relation"
-                        } else if key_set {
-                            super::super::super::repairs::KEY_SET_OVERLAP
-                        } else if left.argument == right.argument
-                            && !unnamed_positions
-                            && left.place.root == right.place.root
-                            && left.place.path.get(..left.formed)
-                                == right.place.path.get(..right.formed)
-                            && let (Some(left_formal), Some(right_formal)) =
-                                (formal.get(left.origin), formal.get(right.origin))
-                            && Checker::separable_by_position(left_formal, right_formal).is_some()
-                        {
-                            "this call gives these two entries of the callee's row the same positions: pass positions this call proves do not overlap, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
-                        } else if left.argument == right.argument && unnamed_positions {
-                            super::super::super::repairs::joined_argument_overlap(true)
-                        } else if left.argument == right.argument {
-                            super::super::super::repairs::joined_argument_overlap(false)
-                        } else {
-                            "pass places that do not overlap, or pass the shared place through one argument only"
-                        },
-                    },
-                );
+                        refused.push(right);
+                        break;
+                    }
+                }
+                if asked {
+                    open.push(right);
+                }
             }
+            if !refused.is_empty() {
+                return self.refuse_call_pair(node, exchange, left, &refused, &formal, bindings);
+            }
+            if open.is_empty() {
+                continue;
+            }
+            let compared = |entry: &SubstitutedEntry| ComparedEntry {
+                stated: entry.stated.clone(),
+                place: entry.place.clone(),
+                contract_indices: entry.contract_indices.clone(),
+                argument: entry.argument,
+                key_set: entry.key_set,
+            };
+            let pairs = OpenPairs {
+                site: self.types.declarations.tree.path(node)?.clone(),
+                names: self.types.event_names(
+                    std::iter::once(left)
+                        .chain(open.iter().copied())
+                        .map(|entry| &entry.place),
+                    bindings,
+                ),
+                rule: OpenRule::Call {
+                    exchange,
+                    left: compared(left),
+                    rights: open.into_iter().map(compared).collect(),
+                },
+            };
+            self.body.open_pairs.push(pairs);
         }
-        Ok(())
+        match unstated {
+            Some(stop) => Err(CheckStop::Unsupported(stop.clone())),
+            None => Ok(()),
+        }
     }
 
-    /// The ordered position disagreements an admitted [OWN-7] family can
-    /// still separate. Index suffixes remain candidates; a divergence with a
-    /// range step is the final candidate because its coordinate frames then
-    /// differ, whether against another range or against an index, and so is
-    /// a position beside a window's `next` or `free`, which [WIN-2] separates
-    /// by a bound on that window's length, together with the window it reads.
-    /// Beside `last` or `filled` a position overlaps whatever its value.
-    pub(in crate::semantic::check) fn separable_by_position(
-        left: &ResolvedPlace,
-        right: &ResolvedPlace,
-    ) -> Option<(
-        Vec<super::super::super::super::model::CheckedCallSeparationPositions>,
-        Option<ResolvedPlace>,
-    )> {
-        use super::super::super::super::model::CheckedCallSeparationPositions;
-        let mut candidates = Vec::new();
-        let mut window = None;
-        for (depth, steps) in left.path.iter().zip(&right.path).enumerate() {
-            match steps {
-                (PlaceStep::Index(first), PlaceStep::Index(second))
-                | (PlaceStep::Page(first), PlaceStep::Page(second))
-                    if first.provably_same(*second) =>
+    /// Refuses the first pair of paths of `left` and one of `rights` that no
+    /// position a proof can name separates.
+    fn refuse_call_pair(
+        &self,
+        node: NodeId,
+        exchange: bool,
+        left: &SubstitutedEntry,
+        rights: &[&SubstitutedEntry],
+        formal: &[ResolvedPlace],
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
+        let refused = |meeting: Meeting| met(meeting) && !meeting.admitted();
+        let first = rights
+            .iter()
+            .enumerate()
+            .flat_map(|(at, right)| {
+                left.place
+                    .pairs(
+                        &right.place,
+                        &comparison,
+                        Side::Left,
+                        refused,
+                        true,
+                        Listing::Rejection,
+                    )
+                    .into_iter()
+                    .map(move |pair| (at, pair))
+            })
+            .min_by(|(at, (one, _)), (after, (other, _))| {
+                (&one.order, at).cmp(&(&other.order, after))
+            });
+        let Some((at, (one, other))) = first else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        };
+        let right = rights[at];
+        let (one, other) = (one.path, other.path);
+        let unnamed_positions = separable_by_position(&one.place, &other.place).is_some();
+        self.types.declarations.issue_node(
+            if exchange {
+                SemanticRule::Op11
+            } else {
+                SemanticRule::Eff5
+            },
+            node,
+            SemanticIssueKind::OverlappingCallEffects {
+                first: self.types.render_resolved_place(&one.place, bindings)?,
+                second: self.types.render_resolved_place(&other.place, bindings)?,
+                // No position separates this pair, so proving one distinct
+                // is no repair here [DIAG-1]. One argument's pair got here
+                // because this call gives the declared positions that tell
+                // its entries apart the same values over one place the
+                // argument names, or because no family this checker poses at
+                // a call separates the steps at which the two paths differ,
+                // as for two places a joined argument may name, or whose
+                // positions there no fact names. Only the first is repaired
+                // at the call's positions.
+                mechanical_fix: if exchange {
+                    "exchange equal or disjoint places without an ancestor relation"
+                } else if left.key_set || right.key_set {
+                    super::super::super::repairs::KEY_SET_OVERLAP
+                } else if left.argument == right.argument
+                    && !unnamed_positions
+                    && one.place.root == other.place.root
+                    && one.place.path.get(..one.formed) == other.place.path.get(..other.formed)
+                    && let (Some(left_formal), Some(right_formal)) =
+                        (formal.get(left.origin), formal.get(right.origin))
+                    && separable_by_position(left_formal, right_formal).is_some()
                 {
-                    continue;
-                }
-                (PlaceStep::Range(first), PlaceStep::Range(second))
-                    if first.start.provably_same(second.start)
-                        && first.end.provably_same(second.end) =>
-                {
-                    continue;
-                }
-                (PlaceStep::Index(first), PlaceStep::Index(second)) => {
-                    candidates.push(CheckedCallSeparationPositions::Indices(*first, *second));
-                }
-                (PlaceStep::Page(first), PlaceStep::Page(second)) => {
-                    candidates.push(CheckedCallSeparationPositions::Indices(*first, *second));
-                    break;
-                }
-                (PlaceStep::Range(first), PlaceStep::Range(second)) => {
-                    candidates.push(CheckedCallSeparationPositions::Ranges(*first, *second));
-                    break;
-                }
-                (PlaceStep::Index(index), PlaceStep::Range(range))
-                | (PlaceStep::Range(range), PlaceStep::Index(index)) => {
-                    candidates.push(CheckedCallSeparationPositions::IndexOutsideRange(
-                        *index, *range,
-                    ));
-                    break;
-                }
-                (PlaceStep::Index(_) | PlaceStep::Range(_), PlaceStep::Part(part))
-                | (PlaceStep::Part(part), PlaceStep::Index(_) | PlaceStep::Range(_))
-                    if matches!(part, WindowPart::Next | WindowPart::Free) =>
-                {
-                    let position = match steps {
-                        (PlaceStep::Index(index), _) | (_, PlaceStep::Index(index)) => {
-                            CheckedCallSeparationPositions::Live(*index)
-                        }
-                        (PlaceStep::Range(range), _) | (_, PlaceStep::Range(range)) => {
-                            CheckedCallSeparationPositions::RangeWithinLength(*range)
-                        }
-                        _ => break,
-                    };
-                    candidates.push(position);
-                    window = Some(ResolvedPlace {
-                        atomic_aliases: left.atomic_aliases.clone(),
-                        root: left.root,
-                        path: left.path[..depth].to_vec(),
-                    });
-                    break;
-                }
-                (first, second) if first == second => continue,
-                _ if candidates.is_empty() => return None,
-                _ => break,
-            }
-        }
-        (!candidates.is_empty()).then_some((candidates, window))
+                    "this call gives these two entries of the callee's row the same positions: pass positions this call proves do not overlap, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
+                } else if left.argument == right.argument && unnamed_positions {
+                    super::super::super::repairs::joined_argument_overlap(true)
+                } else if left.argument == right.argument {
+                    super::super::super::repairs::joined_argument_overlap(false)
+                } else {
+                    "pass places that do not overlap, or pass the shared place through one argument only"
+                },
+            },
+        )
     }
 
     /// [OP-11] the one operation whose two reference arguments may name the
@@ -1319,26 +1233,19 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let caller = context.function;
         for entry in entries {
-            for path in self.effect_paths_for_place(node, &entry.place, bindings)? {
+            let mut noted = !entry.access.writes();
+            for path in self.effect_paths_for_place(&entry.place, bindings) {
                 if !caller
                     .parameters
                     .iter()
-                    .any(|parameter| parameter.declaration == path.path.root)
-                    && !self.is_atomic_binder(path.path.root)
+                    .any(|parameter| parameter.declaration == path.root)
+                    && !self.is_atomic_binder(path.root)
                 {
                     continue;
                 }
-                if entry.access.writes() && self.body.rewritten_index_repair.is_none() {
-                    self.body.rewritten_index_repair = self
-                        .rewritten_index_repair(
-                            context,
-                            node,
-                            &entry.place,
-                            bindings,
-                            Some(signature),
-                        )
-                        .ok()
-                        .flatten();
+                if !noted {
+                    noted = true;
+                    self.note_rewritten_index_call(caller, node, &entry.place, bindings, signature);
                 }
                 let through_reference = retain_reference_parameters
                     && signature.parameters[entry.argument].mode != CheckedMode::Own;
@@ -1371,8 +1278,8 @@ impl<'unit> TypeContext<'unit> {
         &self,
         check_context: &CheckContext<'_>,
         signature: &FunctionSignature,
-        actual_paths: &[Vec<ResolvedPlace>],
-        actual_admissions: &[Vec<WriteAdmission>],
+        actual_paths: &[Places],
+        actual_admissions: &[Option<WriteAdmission>],
         actual_captures: &[CapturedValue],
         actual_modes: &[CheckedMode],
     ) -> Result<Vec<SubstitutedEntry>, CheckStop> {
@@ -1398,33 +1305,36 @@ impl<'unit> TypeContext<'unit> {
                     return Err(SemanticCompilerFailure::InvalidResolution.into());
                 };
                 let steps = Checker::substitute_effect_steps(signature, formal, actual_captures)?;
-                for base in actual_paths.get(index).into_iter().flatten() {
-                    let mut place = base.clone();
-                    place.path.extend_from_slice(&steps);
-                    let access = if write {
-                        // A written argument whose path the judgment did not
-                        // admit is a missing judgment, whatever its root.
-                        let admission = actual_admissions
-                            .get(index)
-                            .into_iter()
-                            .flatten()
-                            .find(|admission| admission.admits(base))
-                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                        EntryAccess::Write(admission.clone())
-                    } else {
-                        EntryAccess::Read
-                    };
-                    entries.push(SubstitutedEntry {
-                        contract_read: false,
-                        key_set: false,
-                        contract_indices: Vec::new(),
-                        formed: base.path.len(),
-                        place,
-                        access,
-                        argument: index,
-                        origin,
-                    });
-                }
+                let Some(actual) = actual_paths.get(index).filter(|actual| !actual.is_empty())
+                else {
+                    continue;
+                };
+                let access = if write {
+                    // A written argument whose paths the judgment did not
+                    // admit is a missing judgment, whatever its root.
+                    let admission = actual_admissions
+                        .get(index)
+                        .and_then(Option::as_ref)
+                        .filter(|admission| admission.admits(actual))
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                    EntryAccess::Write(admission.clone())
+                } else {
+                    EntryAccess::Read
+                };
+                entries.push(SubstitutedEntry {
+                    stated: CheckedCallAccess::Below {
+                        argument: parameter_position(index)?,
+                        steps: row_call_steps(signature, &formal.steps),
+                    },
+                    contract_read: false,
+                    stop: None,
+                    key_set: false,
+                    contract_indices: Vec::new(),
+                    place: actual.supplied(steps),
+                    access,
+                    argument: index,
+                    origin,
+                });
             }
         }
         // [EFF-5] clause 2: a by-value argument contributes a consumption
@@ -1437,15 +1347,18 @@ impl<'unit> TypeContext<'unit> {
             next_origin = next_origin
                 .checked_add(1)
                 .ok_or(SemanticCompilerFailure::CounterOverflow)?;
-            for place in actual_paths.get(index).into_iter().flatten() {
+            if let Some(place) = actual_paths.get(index).filter(|place| !place.is_empty()) {
                 let consuming = self
                     .is_copy_place_type(check_context, signature, index)
                     .is_none_or(|copy| !copy);
                 entries.push(SubstitutedEntry {
+                    stated: CheckedCallAccess::Value {
+                        argument: parameter_position(index)?,
+                    },
                     contract_read: false,
+                    stop: None,
                     key_set: false,
                     contract_indices: Vec::new(),
-                    formed: place.path.len(),
                     place: place.clone(),
                     // A `move` empties the place, which [EFF-1] classes with
                     // the writes; a copy argument observes it.
@@ -1527,7 +1440,8 @@ impl<'unit> TypeContext<'unit> {
                 // while references below `p` still die under [REF-2]'s
                 // proper-prefix write rule. Every other consuming argument
                 // retains the ordinary move invalidation, including equality.
-                if entry.argument == 0 && atomic_target.is_some_and(|target| entry.place == *target)
+                if entry.argument == 0 && atomic_target
+                        .is_some_and(|target| entry.place.single().as_ref() == Some(target))
                 {
                     InvalidationEvent::CallWrite
                 } else {
@@ -1540,7 +1454,10 @@ impl<'unit> TypeContext<'unit> {
                 bindings,
                 &entry.place,
                 &event,
-                Some(self.declarations.tree.path(node)?),
+                Some(EventSite {
+                    path: self.declarations.tree.path(node)?,
+                    event: CheckedReferenceEvent::Call(entry.stated.clone()),
+                }),
             )?;
         }
         Ok(())
@@ -1881,6 +1798,9 @@ impl<'unit> TypeContext<'unit> {
                 PlaceStep::Page(page) => {
                     projections.push(GoalProjection::Page(page));
                 }
+                PlaceStep::Entries(selection) => {
+                    projections.push(GoalProjection::Entries(selection));
+                }
                 // A window-part effect is not a value projection. Failing
                 // to represent a value must not substitute its parent.
                 PlaceStep::Part(_) | PlaceStep::Descendant(_) => {
@@ -1948,7 +1868,7 @@ impl<'unit> TypeContext<'unit> {
                         (
                             match exactness.exact_path(local) {
                                 Some(path) => self.goal_referent_image(
-                                    path,
+                                    &path,
                                     local.ty,
                                     place,
                                     admission.clone(),
@@ -2117,25 +2037,16 @@ impl<'unit> TypeContext<'unit> {
             // A row entry names a part or a measure word of the window --
             // `writes(window.filled)`, `writes(window.len)` -- and the window
             // whose bound the call may change is the place below that step.
-            let cut = entry
-                .place
-                .path
-                .iter()
-                .position(|step| matches!(step, PlaceStep::Part(_) | PlaceStep::Measure(_)))
-                .unwrap_or(entry.place.path.len());
+            let named_part =
+                |step: PlaceStep| matches!(step, PlaceStep::Part(_) | PlaceStep::Measure(_));
             let takes_back = !prelude
-                && matches!(
-                    entry.place.path.get(cut),
-                    Some(PlaceStep::Part(WindowPart::Last | WindowPart::Filled))
-                );
+                && entry.place.steps().into_iter().any(|step| {
+                    matches!(step, PlaceStep::Part(WindowPart::Last | WindowPart::Filled))
+                });
             if !window_operation && !takes_back {
                 continue;
             }
-            let window = ResolvedPlace {
-                atomic_aliases: entry.place.atomic_aliases.clone(),
-                root: entry.place.root,
-                path: entry.place.path[..cut].to_vec(),
-            };
+            let window = entry.place.above(named_part);
             let shifts_origin =
                 prelude && matches!(signature.name.as_str(), "place_front" | "take_front");
             // OP-10 explicitly invalidates selections at these removal
@@ -2149,7 +2060,11 @@ impl<'unit> TypeContext<'unit> {
             if shifts_origin || removes_selection {
                 Checker::invalidate_window_references(bindings, &window, shifts_origin);
             } else {
-                self.preserve_window_references(site, bindings, &window)?;
+                let asked = EventSite {
+                    path: site,
+                    event: CheckedReferenceEvent::Call(entry.stated.clone()),
+                };
+                self.preserve_window_references(&asked, bindings, &window)?;
             }
         }
         Ok(())

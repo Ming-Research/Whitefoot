@@ -18,12 +18,6 @@ struct Table {
   right: Slots<Slots<u8, 8>, 4>;
 }
 
-struct Span {
-  start: u64;
-  end: u64;
-  invariant ordered(span): span.start <= span.end;
-}
-
 ";
 
 /// `probe` with `contract` and `body`, `head` being its generics and
@@ -35,18 +29,23 @@ fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
 /// The draft's verdict on `source`, the new checker having decided every
 /// instance of `probe`.
 pub(super) fn decided(source: &str) -> Result<(), CompilationFailure> {
+    decided_of(source, "probe")
+}
+
+/// [`decided`] of the function `name` instead of `probe`.
+pub(super) fn decided_of(source: &str, name: &str) -> Result<(), CompilationFailure> {
     let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
     let made = made
         .iter()
-        .filter(|(function, _)| function.starts_with("probe"))
+        .filter(|(function, _)| function.starts_with(name))
         .map(|(_, decision)| decision)
         .collect::<Vec<_>>();
     let accepted = verdict.is_ok();
-    assert!(!made.is_empty(), "{source}");
+    let said = verdict.as_ref().map_or_else(ToString::to_string, |()| String::new());
+    assert!(!made.is_empty(), "{source}\n{said}");
     assert!(
         made.iter().all(|decision| **decision == Decision::Decided { accepted }),
-        "{source}\n{made:?}\n{}",
-        verdict.as_ref().map_or_else(ToString::to_string, |()| String::new())
+        "{source}\n{made:?}\n{said}"
     );
     verdict
 }
@@ -84,6 +83,7 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length_under_the_draft
             NESTED,
             "  requires i < rows^.len;\n  requires k < rows^[i].len;\n  requires rows^[i][k].len >= 1_u64;\n",
         ),
+        ("(rows: &Paged<u8>, at: u64)", "  requires at < rows^.pages.len;\n  requires rows^.pages[at].len >= 1_u64;\n"),
     ] {
         let source = probe(head, "pure", contract, "");
         assert!(decided(&source).is_ok(), "{head}\n{contract}");
@@ -135,6 +135,14 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length_under_the_draft
             "  requires rows^.inner[at].len >= 1_u64;\n",
             "[at]",
             "requires rows^.inner[at].len >= 1_u64;",
+        ),
+        // A page's subscript is bounded by the page count, not by the number
+        // of elements.
+        (
+            "(rows: &Paged<u8>, at: u64)",
+            "  requires at < rows^.len;\n  requires rows^.pages[at].len >= 1_u64;\n",
+            "[at]",
+            "requires rows^.pages[at].len >= 1_u64;",
         ),
         // Another base's length is none of this one's.
         (
@@ -263,29 +271,37 @@ fn a_requirement_over_an_element_reaches_only_that_element_in_the_body_under_the
 }
 
 /// [REL-3, REL-4, REL-6] a definition's subscript is owed by the relation
-/// that reads it, a requirement before a postcondition, and a function a type
-/// invariant's requirement keeps at the active verdict cites the same rule.
+/// that reads it, a requirement before a postcondition, and a function an
+/// equality of too many parts leaves to the active verdict cites the same
+/// rule.
 #[test]
 fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_the_draft_rules() {
     let width = "  define width = rows^[at].len;\n";
-    for (head, contract, place, clause) in [
+    for (head, body, contract, place, clause) in [
         (
             ROWS,
+            "",
             format!("{width}  requires width >= 1_u64;\n  ensures result <= width;\n"),
             "Requirement",
             "requires width >= 1_u64;",
         ),
-        (ROWS, format!("{width}  ensures result <= width;\n"), "Postcondition", "ensures result <= width;"),
+        (ROWS, "", format!("{width}  ensures result <= width;\n"), "Postcondition", "ensures result <= width;"),
         (
-            "(rows: &[Slots<u8, 8>], at: u64, span: Span)",
+            "(rows: &[Slots<u8, 8>], at: u64, left: Array<u8, 4097>, right: Array<u8, 4097>)",
+            // [OP-16] of more parts than one relation holds.
+            "  let same = left == right;\n",
             READ.to_owned(),
             "Requirement",
             "requires rows^[at].len >= 1_u64;",
         ),
     ] {
-        let source = probe(head, "pure", &contract, "");
-        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        let source = probe(head, "pure", &contract, body);
+        let ((failure, cited), made) = decisions(|| rejected(&source, RuleSet::Draft));
         let text = failure.to_string();
+        let kept = made
+            .iter()
+            .any(|(function, decision)| function == "probe" && matches!(decision, Decision::Kept { .. }));
+        assert_eq!(kept, !body.is_empty(), "{made:?}");
         assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
         assert_eq!(cited, "[at]", "{text}");
         assert_eq!(field(&text, "place"), place, "{text}");

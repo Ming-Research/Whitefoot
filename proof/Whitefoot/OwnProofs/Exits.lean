@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowNext
+import Whitefoot.OwnProofs.StackNext
 import Whitefoot.OwnProofs.Store
 
 /-!
@@ -113,7 +114,7 @@ theorem sel_trace (A : Machine P) (t : StrandId) (es : List Root) (hr : A.record
     simp [h]
   · right
     refine ⟨⟨t, .scopeEnd es, A.originOf t, false⟩, rfl, ?_⟩
-    simp only [h, ↓reduceIte]
+    simp only [h]
     exact emit_scopeEnd_trace A t es hr
 
 end Machines
@@ -273,6 +274,7 @@ theorem pendingHeld_store {R : Realized C P Ty} {x y : Machine P} {g above : Fra
   unfold Realized.PendingHeld
   rw [hs] <;> exact Iff.rfl
 
+omit [Code C P] in
 /-- The frames that wait agree after an event that ends bindings none of
 their valid references names, at a machine with the same store and the
 valuation of the first. -/
@@ -369,21 +371,11 @@ theorem scopeExitStepAgrees_of_obligations
     ScopeExitStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs es rs n hfrom hp hm hfr hres
   have real := hfrom.1.1
-  have reach := hfrom.1.2.2.1
-  have step := hfrom.2.2.2.1
-  have hst := hfrom.2.2.1
   have hag := hfrom.2.1
-  obtain ⟨_, _, hss⟩ := stepBy_next step
-  have hend := (stepStrand_next_shape hss).1
-  have run : RunningFrame R.code R.env m s st f := ⟨reach, hend, hst, hp, hm, callers, hfr⟩
-  have hred : st.redirect = [] := (exitStackOrigins C P Ty R m s st hfrom.1 hend hst).1
-  have stack := hag.2 hend s st hst
-  rw [hp] at stack
-  have both : R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
-    rw [hfr] at stack ⊢
-    exact stack
+  obtain ⟨run, both⟩ := StackNext.before hfrom hp hm hfr
+  have hred : st.redirect = [] := (exitStackOrigins C P Ty R m s st hfrom.1 run.2.1 hfrom.2.2.1).1
   have hw : (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames [] f callers :=
-    waiting C P Ty R m s st f callers store evs (.scopeExit es rs n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2.2 hres
+    waiting C P Ty R m s st f callers store evs (.scopeExit es rs n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2.2.1 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := both.1
   obtain ⟨g, i, hg, hz⟩ := realizes_at real run
   rw [hj] at hg
@@ -408,13 +400,10 @@ theorem scopeExitStepAgrees_of_obligations
       have control := acts.2
       simp [controlMatches, single, nodeReleases, nodeReleasesFrom, Ev.goesOn, Ev.endsStep] at control
   obtain ⟨k, hk, hedge⟩ := ScopeExit.next_of_scopeExit hn acts.2
-  have hlt := ExitHistory.edge_lt (R := R) real.2.1 hb hn hedge
   obtain ⟨extra, pass⟩ := Joins.final_pass real.1 real.2.1 hb
   have hjlt := (List.getElem?_eq_some_iff.mp hn).1
   obtain ⟨o, ho⟩ : ∃ o, R.outAt fn j = some o :=
     ⟨_, Realized.outAt_of (R := R) hb (pass.atNode hjlt).after⟩
-  obtain ⟨a', ha'⟩ : ∃ a', R.stateAt fn k = some a' :=
-    ⟨_, Realized.stateAt_of (R := R) hb (pass.atNode hlt).before⟩
   have recs : ExitFacts.records store (m.afterRow s store evs).trace f.act o (· ∉ es) ∧
       ∀ g ∈ callers, ExitFacts.atFrame R g fun _ a =>
         ExitFacts.records store (m.afterRow s store evs).trace g.act a (· ∉ es) :=
@@ -422,7 +411,7 @@ theorem scopeExitStepAgrees_of_obligations
   have aft : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
       (R.rootTy st.frames store) b f.act [] (rs.map (·.1)) o = true :=
     row C P Ty R m s st f fn j b node a o store evs (.scopeExit es rs n) hfrom.1 run hj hb hn ordinary ha ho
-      before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2 hres
+      before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres
   obtain ⟨X, hXid, hXfr, hXpend, hnew, hstore, hrecord, hext⟩ :=
     ScopeExit.scopeExit_after hfrom hp hm hfr hres hred
   have agreeO : frameAgrees R.tc (R.val m f) store m'.trace (R.rootTy st.frames store) b f.act []
@@ -432,43 +421,19 @@ theorem scopeExitStepAgrees_of_obligations
       exact aft
     · rw [h]
       exact ScopeExit.frameAgrees_push ev es hev recs.1 aft
-  have carried : CapturesCarried R.tc (reboundAt b k) a' (R.val m f) (R.val m' { f with point := n })
-      store f.act := by
-    have hc := (capturesKept_of_realizes real m m' s s s st X f { f with point := n } reach step hst
-      (by rw [hfr]; exact List.mem_cons_self) hnew rfl).1 callers hXfr fn k b a' hk hb
-      (Realized.ins_of_stateAt hb ha')
-    rw [hstore] at hc
-    exact hc.1
-  have edgeRes := edgeKeepsAgreement C P Ty R fn j k b node o a' (R.val m f)
-    (R.val m' { f with point := n }) store m'.trace (R.rootTy st.frames store) f.act []
-    (rs.map (·.1)) real.1 real.2.1 hb hn hedge ho ha' carried agreeO
-  have hrt : R.rootTy ({ f with point := n } :: callers) = R.rootTy st.frames := by
-    rw [hfr]
-    exact stackRootTy_point hj hk
   refine ⟨hrecord.trans hag.1, ?_⟩
   intro hend' t x hx
   by_cases hts : t = s
   · rw [hts] at hx
     have hxX : x = X := Option.some.inj (hx.symm.trans hnew)
     subst hxX
-    rw [hXfr, hXpend]
-    change R.FrameAgreesAt m' ({ f with point := n } :: callers) { f with point := n } []
-        (rs.map (·.1)) ∧
-      R.SuspendedAgree m' ({ f with point := n } :: callers) [] { f with point := n } callers
-    constructor
-    · refine ⟨fn, k, b, a', hk, hb, ha', ?_⟩
-      rw [hstore, hrt]
-      exact edgeRes
-    · apply (suspendedAgree_after (R := R) real reach step hst hfr hnew hXfr
-        ({ f with point := n } :: callers) []).mp
-      have hrest : (R.valuedAt m).SuspendedAgree m' st.frames [] f callers :=
-        ScopeExit.suspendedAgree_extend (R := R.valuedAt m) (x := m.afterRow s store evs) (y := m')
-          (frames := st.frames) (store := store) (ends := es) hstore (Machine.afterRow_store m s store evs)
-          (fun _ => rfl) hext callers (fun g hg => recs.2 g hg) [] f hw
-      have above := (suspendedAgree_point (R := R.valuedAt m) (m := m') (frames := st.frames)
-        hj hk [] callers).mpr hrest
-      exact Creation.stack_types (R := R.valuedAt m) (fs := st.frames) hrt [] { f with point := n }
-        callers above
+    rw [hXpend]
+    refine StackNext.along hfrom hfr (cs := f.children) (releasing := rs.map (·.1)) hnew hXfr hj hb hn hk hedge ho ?_ ?_
+    · rw [hstore]
+      exact agreeO
+    · exact ScopeExit.suspendedAgree_extend (R := R.valuedAt m) (x := m.afterRow s store evs) (y := m')
+        (frames := st.frames) (store := store) (ends := es) hstore (Machine.afterRow_store m s store evs)
+        (fun _ => rfl) hext callers (fun g hg => recs.2 g hg) [] f hw
   · exact other C P Ty R m m' s st f callers store evs es rs n hfrom hp hm hfr hres hend' t x hts hx
 
 end Kernel

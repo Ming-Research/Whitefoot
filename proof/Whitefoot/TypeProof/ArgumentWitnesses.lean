@@ -19,7 +19,7 @@ variable {sc : NameScope} {pt : Point} {w : TyW} {s : Site}
 
 /-- The binding induction in a declaration of a unit module: the checks of
 the declaration, every supplier's arguments and every member's table. -/
-private theorem supplied (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+theorem supplied (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
     (encoding : ArgumentEncoding) :
     OnArgumentScopes fun sc => ArgumentsPass sc.pr sc.l3 sc.p → CompleteRecords sc.p →
       ∃ u, Checked u sc ∧ (∀ ref, SuppliedAt sc.pr sc.l3 sc.p u ref) ∧ MemberResults sc := by
@@ -98,7 +98,7 @@ theorem Readers.row (r : Readers sc)
   | header h =>
     have shape := (header_row r.shape h).2
     exact r.typeRow (Slice.of_type mem (header_at h)) shape
-      (fun _ read path => r.clean.header_arguments h read path)
+      (fun _ read _ => r.clean.header_arguments h read)
   | generic g hg =>
     have pos := generic_at (d := sc.d) (row := (none, g.ty, sc.d.site))
       (List.mem_map.mpr ⟨g, hg, rfl⟩)

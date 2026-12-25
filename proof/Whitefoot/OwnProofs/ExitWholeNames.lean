@@ -14,6 +14,8 @@ operands only read bindings.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace WholeNames
 
 variable {Ty : Type} [DecidableEq Ty]
@@ -80,7 +82,7 @@ theorem AllWhole.map {α : Type} {l : List α} {f : α → SAccess Ty}
 
 omit [DecidableEq Ty] in
 theorem wholeIn_read {ls : List (Loc Ty)} {u : Bool} {pl : Option (RPlace Ty)} :
-    WholeIn ns (⟨.read, ls, u, pl⟩ : SAccess Ty) := fun _ hk => (hk rfl).elim
+    WholeIn ns (⟨.read, ls, u, pl, none⟩ : SAccess Ty) := fun _ hk => (hk rfl).elim
 
 omit [DecidableEq Ty] in
 theorem wholeIn_word (ls : List (Loc Ty)) (p : RPlace Ty) (n : Nat) :
@@ -88,83 +90,41 @@ theorem wholeIn_word (ls : List (Loc Ty)) (p : RPlace Ty) (n : Nat) :
 
 omit [DecidableEq Ty] in
 theorem wholeIn_placed {k : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RPlace Ty} :
-    WholeIn ns (⟨k, ls, u, some p⟩ : SAccess Ty) := fun h => by simp at h
+    WholeIn ns (⟨k, ls, u, some p, none⟩ : SAccess Ty) := fun h => by simp at h
 
 omit [DecidableEq Ty] in
 theorem wholeIn_binding {k : AccessKind} {u : Bool} {y : String} (h : ns y) :
-    WholeIn ns (⟨k, [bindingLoc y], u, none⟩ : SAccess Ty) :=
+    WholeIn ns (⟨k, [bindingLoc y], u, none, none⟩ : SAccess Ty) :=
   fun _ _ _ hl => ⟨y, List.mem_singleton.mp hl, h⟩
 
 omit [DecidableEq Ty] in
 theorem wholeIn_empty {k : AccessKind} {u : Bool} :
-    WholeIn ns (⟨k, [], u, none⟩ : SAccess Ty) := fun _ _ _ hl => by cases hl
+    WholeIn ns (⟨k, [], u, none, none⟩ : SAccess Ty) := fun _ _ _ hl => by cases hl
 
 /-! ## Accesses that only read -/
 
 def AllReads (xs : List (SAccess Ty)) : Prop := ∀ sa ∈ xs, sa.kind = .read
 
 omit [DecidableEq Ty] in
-theorem AllReads.nil : AllReads ([] : List (SAccess Ty)) := fun _ h => by cases h
-
-omit [DecidableEq Ty] in
-theorem AllReads.cons {a : SAccess Ty} {xs : List (SAccess Ty)} (h : a.kind = .read)
-    (hs : AllReads xs) : AllReads (a :: xs) := by
-  intro sa hsa
-  rcases List.mem_cons.mp hsa with rfl | hsa
-  · exact h
-  · exact hs sa hsa
-
-omit [DecidableEq Ty] in
-theorem AllReads.append {xs ys : List (SAccess Ty)} (hx : AllReads xs) (hy : AllReads ys) :
-    AllReads (xs ++ ys) := by
-  intro sa hsa
-  rcases List.mem_append.mp hsa with h | h
-  · exact hx sa h
-  · exact hy sa h
-
-omit [DecidableEq Ty] in
-theorem AllReads.flatMap {α : Type} {l : List α} {f : α → List (SAccess Ty)}
-    (h : ∀ a ∈ l, AllReads (f a)) : AllReads (l.flatMap f) := by
-  intro sa hsa
-  obtain ⟨a, ha, hsa⟩ := List.mem_flatMap.mp hsa
-  exact h a ha sa hsa
-
-omit [DecidableEq Ty] in
 theorem AllWhole.of_reads {xs : List (SAccess Ty)} (h : AllReads xs) : AllWhole ns xs :=
   fun sa hsa _ hk => absurd (h sa hsa) hk
 
 omit [DecidableEq Ty] in
-theorem allReads_sym (b : Body Ty) (i : Sym) : AllReads (symRead b i) := by
-  unfold symRead
-  split
-  · exact .cons rfl .nil
-  · exact .nil
-
 theorem allReads_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    AllReads (resolveAccesses c st p) := by
-  unfold resolveAccesses
-  dsimp only
-  refine .append ?_ (.flatMap fun n _ => ?_)
-  all_goals
-    try dsimp only
-    repeat' first
-      | exact AllReads.nil
-      | exact allReads_sym _ _
-      | exact rfl
-      | refine AllReads.append ?_ ?_
-      | refine AllReads.cons ?_ ?_
-      | split
+    AllReads (resolveAccesses kw c st p) := fun _ h => resolveAccesses_read h
 
+omit [DecidableEq Ty] in
 theorem allWhole_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
-    AllWhole ns (leafAccesses c st l) := by
+    AllWhole ns (leafAccesses kw c st l) := by
   cases l with
   | lit => exact .nil
   | use p mode =>
     cases mode <;> simp only [leafAccesses] <;>
       exact .append (.of_reads (allReads_resolve c st p)) (.cons wholeIn_placed .nil)
 
+omit [DecidableEq Ty] in
 theorem allWhole_leaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) :
-    AllWhole ns (ls.flatMap (leafAccesses c st)) :=
+    AllWhole ns (ls.flatMap (leafAccesses kw c st)) :=
   .flatMap fun l _ => allWhole_leaf c st l
 
 /-! ## The events -/
@@ -179,7 +139,7 @@ abbrev Ev.WholeName (b : Body Ty) (e : Ev Ty) (y : String) : Prop :=
     ∃ (f n i : Nat) (t : Ty) (m : BindMode), e = Ev.transfer f n ∧ b.params[i]? = some (y, t, m)
 
 theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
-    AllWhole (Ev.WholeName c.body e) (evAccesses c st k e) := by
+    AllWhole (Ev.WholeName c.body e) (evAccesses kw c st k e) := by
   have machine (y : String) (h : machineName y = true) : Ev.WholeName c.body e y :=
     Or.inr (Or.inr (Or.inr (Or.inl h)))
   cases e with

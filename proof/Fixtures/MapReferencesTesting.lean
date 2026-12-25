@@ -27,9 +27,10 @@ private def body : Body Ty :=
     locals := [("chosen", keySetTy, .ref), ("entries", entriesOf Ty.u8, .ref), ("slot", Ty.option Ty.u8, .ref)] }
 
 -- The derivation grants bounds and variants, and `told` is whether it also
--- proves the positions 1 and 2 distinct.
-private def ctx (told : Bool) : Ctx Ty :=
-  { tc, body, node := 0,
+-- proves the positions 1 and 2 distinct. `direct` is whether the call at the
+-- node applies a window row itself and not a function that declares it.
+private def ctx (told : Bool) (direct : Bool := false) : Ctx Ty :=
+  { tc, body := { body with rowCalls := if direct then [0] else [] }, node := 0,
     pr := fun _ q => match q with
       | .ltLen .. | .variant .. => true
       | .ne i j => told && ((i == 1 && j == 2) || (i == 2 && j == 1))
@@ -47,8 +48,8 @@ private def selected (c : Ctx Ty) (set : RPlace Ty) : AState Ty × List OwnRejec
 
 /-- Whether the selection forms, and `entries` and `slot` both stay usable
 after `e` (`some true`) or both end by REF-2 (`some false`). -/
-private def usable (set : RPlace Ty) (e : Ev Ty) (told : Bool := false) : Option Bool := do
-  let c := ctx told
+private def usable (set : RPlace Ty) (e : Ev Ty) (told : Bool := false) (direct : Bool := false) : Option Bool := do
+  let c := ctx told direct
   let (s, []) := selected c set | none
   let after := (evStep c s e).1
   let rule := fun r => (accessRejection c after (via r)).map (·.rule)
@@ -78,7 +79,7 @@ private def len : List (StepR Ty) := [.measure Layout.len]
 -- ref2-neg-one-entry-after-the-window-of-its-key-set-is-cleared,
 -- ref2-neg-entries-after-a-callee-takes-from-the-window-of-their-key-set,
 -- ref2-pos-one-entry-after-a-key-set-is-placed-behind-its-own [OP-10]
-#guard usable (setAt 1) (rowOf [part .filled, len]) == some false
+#guard usable (setAt 1) (rowOf [part .filled, len]) (direct := true) == some false
 #guard usable (setAt 1) (rowOf [part .last, len]) == some false
 #guard usable (setAt 1) (.pop (wholeOf "sets") "taken") == some false
 #guard usable (setAt 1) (rowOf [part .next, len]) == some true
@@ -100,12 +101,15 @@ private def len : List (StepR Ty) := [.measure Layout.len]
 #guard usable ⟨.state "s", [.field 0]⟩ (.atomicEnd "s") == some false
 #guard usable ⟨.state "s", [.field 0]⟩ (.atomicEnd "t") == some true
 
--- A set whose reference has ended, or a consumed set, selects nothing.
-private def reselect (before : Ev Ty) (set : RPlace Ty) : Bool :=
-  let c := ctx false
+-- A set whose reference has ended, or a consumed set, selects nothing. A
+-- clearing ends the reference though its bound is granted; the call of a
+-- function whose row writes the same parts keeps it then [OP-10].
+private def reselect (before : Ev Ty) (set : RPlace Ty) (direct : Bool := false) : Bool :=
+  let c := ctx false direct
   let s := (evStep c (selected c (setAt 1)).1 before).1
   (evStep c s (.formEntries "entries" (wholeOf "m") set 9)).2.isEmpty
-#guard !reselect (rowOf [part .filled, len]) (via "chosen")
+#guard !reselect (rowOf [part .filled, len]) (via "chosen") (direct := true)
+#guard reselect (rowOf [part .filled, len]) (via "chosen")
 #guard reselect (rowOf [part .next, len]) (via "chosen")
 #guard !reselect (.init "taken" (.leaf (.use (wholeOf "keys") .move))) (wholeOf "keys")
 #guard reselect (.init "taken" (.leaf (.use (wholeOf "spare") .move))) (wholeOf "keys")

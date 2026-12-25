@@ -2,8 +2,15 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::{HashMap, HashSet};
 
+mod expansion_limit;
 mod finiteness;
 mod operands;
+mod written_uses;
+
+#[cfg(test)]
+pub(in crate::semantic::check) use expansion_limit::count_instance;
+#[cfg(test)]
+pub(crate) use expansion_limit::take_expansion_work;
 
 use crate::syntax::NodeId;
 use crate::{
@@ -1181,7 +1188,9 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return Err(SemanticCompilerFailure::UnsupportedGenericHostAbi.into());
         }
-        let symbol = if template.generic_parameters.is_empty() || host {
+        let symbol = if host {
+            crate::library::host_symbol(base, self.types.declarations.rule_set())
+        } else if template.generic_parameters.is_empty() {
             base
         } else {
             // An instance's symbol names its template and a digest of its
@@ -1346,6 +1355,7 @@ impl<'unit> Checker<'_, 'unit> {
                     });
             }
         }
+        self.form_generic_invariants(check_context)?;
         self.install_call_requirements(check_context, &mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
         let callees = self.types.entailment_callees(&phase_a)?;
@@ -1422,7 +1432,7 @@ impl<'unit> Checker<'_, 'unit> {
             .iter()
             .map(|checked| &checked.function)
             .collect::<Vec<_>>();
-        let ranges = super::super::range_judgment::judge_program(
+        let mut ranges = super::super::range_judgment::judge_program(
             &range_functions,
             &self.types.nominals,
             &self.types.elements,
@@ -1431,6 +1441,7 @@ impl<'unit> Checker<'_, 'unit> {
             super::super::range_judgment::JudgmentScope::Symbolic,
             self.types.declarations.resolved,
         );
+        self.types.drop_decided_range_issues(&range_functions, &mut ranges);
         for (index, declaration) in canonical {
             let checked = functions
                 .get(*index)
@@ -1439,8 +1450,8 @@ impl<'unit> Checker<'_, 'unit> {
             self.types
                 .entailment_rejection_after_range(
                     &checked.function,
-                    &ranges[*index].discharged,
-                    &ranges[*index].inconclusive,
+                    &range_functions,
+                    &ranges[*index],
                 )
                 .map_err(|stop| {
                     self.types.explain_unavailable_summary(

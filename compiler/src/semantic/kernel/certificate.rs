@@ -33,7 +33,7 @@ pub(crate) mod rejection;
 
 use super::derive::Outcome as Derived;
 use super::number::Num;
-use super::derive::problem::{Former, integer_constant};
+use super::derive::problem::Former;
 use super::relation::{
     Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Root, Subscript,
     Sum, Written, WrittenComparison, compare,
@@ -42,10 +42,12 @@ use super::sources::contracts::{Binder, length_text, subscript_bound};
 use super::sources::derivation::{Derivation as Deriving, Judged};
 use super::sources::operations::integer_domain;
 use super::sources::{Claim, Goal};
-use super::state::facts::{ClauseRoots, Fact, Instance};
+use super::state::facts::{ClauseRoot, ClauseRoots, Fact, Instance};
+use super::state::type_parts::PARTS;
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
 use crate::NodePath;
+use crate::diagnostic_repairs::described;
 use crate::ir::{IrBlockId, IrInstruction, IrIntegerOperation, IrOperation};
 use crate::semantic::model::CheckedType;
 use rejection::{Alternative, Condition, Derivation, Disposition, Lookup, Prf1, Prf2, Rejection};
@@ -290,7 +292,7 @@ impl FormedStep {
         match &self.claim {
             Claim::Relation(relation) => Some(Fact::Relation(relation.clone())),
             Claim::Instance(instance) => Some(Fact::Instance(instance.clone())),
-            Claim::Clause { .. } | Claim::Defined(_) => None,
+            Claim::Clause { .. } | Claim::Defined(_) | Claim::Separation(_) => None,
         }
     }
 }
@@ -516,6 +518,7 @@ pub(crate) fn judge_owed(
         }
         checks.push((step.claim.clone(), written.spelling.clone()));
         for (claim, goal) in checks {
+            let named = claim.named();
             let posed = Goal { claim, assuming: Vec::new() };
             let Some(judged) = derivation.judge(state, point, &posed)? else {
                 return Ok(Outcome::Unsupported(format!(
@@ -524,7 +527,7 @@ pub(crate) fn judge_owed(
                 )));
             };
             if judged.outcome != Derived::Proved {
-                return Ok(rejected(step_not_derived(state, written, &goal, &judged)));
+                return Ok(rejected(step_not_derived(state, written, &goal, &named, &judged)?));
             }
         }
         let fact = match &step.multiplied {
@@ -581,8 +584,16 @@ fn rejected(payload: Prf1) -> Outcome {
 /// one is established first; one over a ceiling is made smaller [DIAG-1].
 /// An open step's residual names, after the step, each join whose choice
 /// the derivation left undecided, described in words: a join has no source
-/// spelling.
-fn step_not_derived(state: &State<'_>, step: &Step, goal: &str, judgment: &Judged) -> Prf1 {
+/// spelling; and each integer or measure among `named`, the values the goal
+/// names, that a join left with no bound because it comes after those it
+/// bounds [STATE-4].
+fn step_not_derived(
+    state: &mut State<'_>,
+    step: &Step,
+    goal: &str,
+    named: &[ValueId],
+    judgment: &Judged,
+) -> Result<Prf1, StateFailure> {
     let (disposition, repair) = match &judgment.outcome {
         Derived::Refuted => (
             Disposition::Refuted,
@@ -612,8 +623,15 @@ fn step_not_derived(state: &State<'_>, step: &Step, goal: &str, judgment: &Judge
     };
     if let Derived::Open { undecided } = &judgment.outcome {
         residual.extend(undecided.iter().map(|join| undecided_join(state, *join)));
+        for value in named {
+            if let Some(path) = state.past_bounded_parts(*value)? {
+                residual.push(described(&format!(
+                    "{path} of the value the branches join comes after the first {PARTS} integers and lengths of its type, so the join gives it no bound"
+                )));
+            }
+        }
     }
-    Prf1 {
+    Ok(Prf1 {
         node: step.node.clone(),
         step: Some(step.spelling.clone()),
         condition: Condition::Derivation,
@@ -623,7 +641,7 @@ fn step_not_derived(state: &State<'_>, step: &Step, goal: &str, judgment: &Judge
             residual,
         }),
         repair: vec![repair],
-    }
+    })
 }
 
 /// A join the derivation left undecided, in words between marks [DIAG-1]:
@@ -704,7 +722,7 @@ fn named(
         };
         // Type invariants have one binder, read only at the point of
         // substitution, including reads that cancel from the comparison.
-        let roots = vec![(Root::Parameter(0), super::relation::Version::AtPoint, *first)];
+        let roots = vec![(Root::Parameter(0), super::relation::Version::AtPoint, ClauseRoot::Value(*first))];
         if let Some(written) = type_bound {
             bound = Some(bound_values(written, |read| state.clause_value(point, &roots, &[], read))?);
         }
@@ -999,7 +1017,7 @@ fn product(
             let operands = [state.class(*left)?, state.class(*right)?];
             let matches = |state: &State<'_>, operand: ValueId| match factor {
                 Factor::Value(factor) => operand == *factor,
-                Factor::Const(factor) => integer_constant(state, operand).as_ref() == Some(factor),
+                Factor::Const(factor) => state.integer(operand).as_ref() == Some(factor),
             };
             let one_with = (operands[1] == value && matches(&*state, operands[0]))
                 || (operands[0] == value && matches(&*state, operands[1]));

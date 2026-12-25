@@ -3373,7 +3373,7 @@ impl<'p> SubscriptWalk<'p> {
                         captured: subscript.captured,
                         obligation: &subscript.obligation,
                     });
-                    PlaceStep::Index(subscript.captured)
+                    subscript.place_step()
                 }
             };
             self.push(step);

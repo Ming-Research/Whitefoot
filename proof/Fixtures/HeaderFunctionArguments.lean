@@ -26,7 +26,7 @@ private def callable : FnSigW := { results := [{ name := "r", ty := tyP "unit" }
 
 /-- `struct S<fn apply() -> r: unit pure> { public x: u8 }`. -/
 private def holder : DeclView :=
-  { kind := .struct, name := "S", isPublic := true, generic := true, site := at' 0 9,
+  { kind := .struct, name := "S", isPublic := true, site := at' 0 9,
     header := { generics := [{ name := "apply", kind := "fn", fnSig := some callable }] },
     fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' 2 4 }] }
 
@@ -50,11 +50,10 @@ private def helper (n : String) (a : Nat) : DeclView :=
 `aliases` the alias header of the implementation record. -/
 private def program (declared defined : Sig) (extra : List DeclView) (aliases : List ItemView := []) : Program :=
   let declaration : DeclView :=
-    { kind := .func, name := "f", isPublic := true, doc := true, generic := !declared.generics.isEmpty,
+    { kind := .func, name := "f", isPublic := true, doc := true,
       header := declared, site := at' 90 99 }
   let definition : DeclView :=
-    { fnDef "f" rootMain 50 70 [retAtom (lit "0" "u8" (mainAt 80 84)) (mainAt 73 85)] defined with
-      generic := !defined.generics.isEmpty }
+    fnDef "f" rootMain 50 70 [retAtom (lit "0" "u8" (mainAt 80 84)) (mainAt 73 85)] defined
   let decls : List DeclView :=
     [holder, group "I" 10, bound "B" "h" 20, bound "C" "k" 30, helper "h" 40, helper "k" 50] ++ extra ++ [declaration]
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -258,7 +257,6 @@ private def passing (gs : List String) (a : String) : Sig :=
       .lit ">", .lit "0"]]
 private def generic : DeclView :=
   { helper "g" 60 with
-    generic := true
     header := { generics := [parameter "w"], params := [{ name := "x", ty := tyP "u64" }],
                 results := [{ name := "r", ty := tyP "u64" }], row := [.lit "pure"] } }
 private def passedRenamed : Program := program (passing ["n"] "n") (passing ["a"] "a") [generic]

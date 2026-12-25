@@ -34,7 +34,7 @@ theorem normalize_interface {res : Modules.Path → String} {s : Sig} {i : Nat} 
       N.bounds.head? = some (Modules.NTok.ident (res q)) := by
   simp only [Modules.normalize, List.getElem?_map, h, Option.map_some]
   refine ⟨_, rfl, rfl, ?_⟩
-  simp [Modules.Generic.ntoks, bound, ty, group, Modules.ntok, Modules.ntok0, Modules.TyW.toks]
+  simp [Modules.Generic.ntoks, bound, ty, group, Modules.ntok, Modules.TyW.toks]
 
 theorem generics_length {res₁ res₂ : Modules.Path → String} {s₁ s₂ : Sig}
     (h : Modules.normalize res₁ s₁ = Modules.normalize res₂ s₂) :
@@ -365,8 +365,8 @@ theorem const_names_one (site : Modules.Site) (g : Generic) :
   · by_cases hc : (g.kind == "const") = true
     · simp [hi, hc, headerLocal_const, headerLocal_name, sort_beq]
     · by_cases hf : (g.kind == "fn") = true
-      · simp [hi, hc, hf, headerLocal_const, headerLocal_name, sort_beq]
-      · simp [hi, hc, hf, headerLocal_const, headerLocal_name, sort_beq]
+      · simp [hi, hc, hf, headerLocal_const, sort_beq]
+      · simp [hi, hc, hf, headerLocal_const, sort_beq]
 
 theorem const_names (site : Modules.Site) : ∀ gs : List Generic,
     (((gs.flatMap (headerLocals site)).map Modules.LocalName.decl).filter isConstHeader).map (·.name) =
@@ -489,20 +489,20 @@ theorem take_count {gsB gsD : List Generic} (len : gsB.length = gsD.length)
   | 0 => rfl
   | i + 1 => by
     have ih := take_count len agree i
-    rw [List.take_succ, List.take_succ]
+    rw [List.take_add_one, List.take_add_one]
     cases hb : gsB[i]? with
     | none =>
       have hd : gsD[i]? = none := by
         rw [List.getElem?_eq_none_iff] at hb ⊢
         omega
-      simp [hb, hd, ih]
+      simp [hd, ih]
     | some gb =>
       have lt : i < gsD.length := by
         have := (List.getElem?_eq_some_iff.mp hb).1
         omega
       have hd : gsD[i]? = some gsD[i] := List.getElem?_eq_getElem lt
       have := agree i gb _ hb hd
-      simp only [hb, hd, Option.toList_some, constBinders_append, List.length_append]
+      simp only [hd, Option.toList_some, constBinders_append, List.length_append]
       rw [ih, this]
 
 theorem args_agree {dI d : DeclView} {ρ : List CArg} (ndB : (constBinders dI.header.generics).Nodup)

@@ -50,6 +50,74 @@ fn is_proof(instruction: &IrInstruction) -> bool {
     matches!(instruction, IrInstruction::Analysis(analysis) if analysis.is_proof())
 }
 
+/// An atomic statement one arm of whose block writes the state it holds.
+const HELD: &[u8] = br#"fn raise(cell: Shared<u64>, up: Bool) -> r: u64 pure waits {
+  atomic value = &cell {
+    if up {
+      set value^ = 7_u64;
+    }
+    return value^;
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [SHARE-2] the storage an atomic statement holds is reached by the address
+/// its binding holds once the function is attached: the hold gives the
+/// binding its content, no borrow or rebinding follows it, and the join after
+/// a write of that storage carries no content of it.
+#[test]
+fn attaching_gives_an_atomic_binding_the_address_of_its_state() {
+    let mut function = analysis_of(HELD, "raise");
+    let storage = |function: &IrFunction, root: crate::IrRootId| {
+        matches!(function.analysis.roots[root.index()].key, crate::IrRootKey::Storage(_))
+    };
+    let holds = |function: &IrFunction| {
+        function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => Some(*root),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let carried = |function: &IrFunction, held: crate::IrRootId| {
+        function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.parameter_roles)
+            .filter(|role| role.of == crate::IrParameterOf::Content(held))
+            .count()
+    };
+    let [held] = holds(&function)[..] else {
+        panic!("one hold");
+    };
+    assert!(storage(&function, held));
+    assert_eq!(carried(&function, held), 1, "the join after the write carries the state");
+    let count = |function: &IrFunction| {
+        function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .filter(|instruction| !is_proof(instruction))
+            .count()
+    };
+    let before = count(&function);
+    assert_eq!(attach(&mut function), Ok(()));
+    assert_eq!(validated(&function), Ok(()));
+    let [binding] = holds(&function)[..] else {
+        panic!("one hold");
+    };
+    assert!(!storage(&function, binding));
+    assert_eq!(carried(&function, held), 0);
+    assert_eq!(count(&function), before - 2, "the borrow and the rebinding are erased");
+}
+
 #[test]
 fn attaching_erases_every_proof_instruction_and_nothing_else() {
     let built = analysis_of(PROOFS, "bounded");
@@ -64,6 +132,7 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
                 IrProof::SourceProof(_) => "local invariant",
                 IrProof::Postcondition { .. } => "postcondition",
                 IrProof::Obligation { .. } => "obligation",
+                IrProof::Separation { .. } => "separation",
             }),
             _ => None,
         })
@@ -78,7 +147,12 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
     assert_eq!(attach(&mut attached), Ok(()));
     assert_eq!(attached.phase, IrPhase::Attached);
     assert_eq!(validated(&attached), Ok(()));
-    assert_eq!(attached.analysis, built.analysis);
+    // The loops' inputs and the exits' returns say where a proof is owed.
+    let mut tables = built.analysis.clone();
+    assert!(!tables.returns.is_empty(), "the fixture returns");
+    tables.loops.clear();
+    tables.returns.clear();
+    assert_eq!(attached.analysis, tables);
     assert_eq!(attached.values, built.values);
     assert_eq!(attached.blocks.len(), built.blocks.len());
     for (after, before) in attached.blocks.iter().zip(&built.blocks) {

@@ -9,8 +9,9 @@ A process memory reading needs the opaque `nocopy` `MemoryMeter` of `std::proces
 - rejected: an agent proposed paying a reading with a handle-factory credit; the owner rejected it, because the observed resource is the process, not a host handle.
 
 ### decision map-reserve-release-writes-the-meter
-Releasing a map's reserve is the generic host function `std::process::release_map_reserve`, with `reads(map)` and `writes(meter)`.
+Releasing a map's reserve is the generic host function `std::process::release_map_reserve`, with `reads(map)` and `writes(meter)`; the draft's takes the map itself, not its handle.
 - replaced: The prelude function `shared_map_release_reserve` writing the map's handle was on main; the owner changed it, because it forced callers to claim a write of an unchanged handle, while writing the meter orders the release with heap readings.
+- rejected: an agent proposed that the draft keep taking the shared handle; the owner rejected it, because a map in a field, an array or a local then has no way to give back its spare storage.
 
 ### decision heap-in-use-counts-requests
 `heap_in_use` counts emitted allocations by requested bytes and live runtime-pool blocks by granted bytes, and deducts their releases.

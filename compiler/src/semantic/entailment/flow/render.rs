@@ -413,7 +413,10 @@ impl Input<'_, '_> {
         let index_prefix = usize::from(
             matches!(place.root, PlaceRoot::Binding(binding)
                 if self.summary(binding).is_some_and(|summary| summary.indexed_atomic))
-                && matches!(place.path.first(), Some(PlaceStep::Index(_))),
+                && matches!(
+                    place.path.first(),
+                    Some(PlaceStep::Index(_) | PlaceStep::Entries(_))
+                ),
         );
         self.render_place_projections_at(
             rendered,
@@ -681,7 +684,10 @@ impl Input<'_, '_> {
                 let index_prefix = usize::from(
                     self.summary(*root)
                         .is_some_and(|summary| summary.indexed_atomic)
-                        && matches!(projections.first(), Some(GoalProjection::Subscript(_))),
+                        && matches!(
+                            projections.first(),
+                            Some(GoalProjection::Subscript(_) | GoalProjection::Entries(_))
+                        ),
                 );
                 self.render_goal_projections_at(
                     base,

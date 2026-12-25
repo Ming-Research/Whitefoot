@@ -2,7 +2,7 @@ import Whitefoot.TypeProof.InputInventory
 
 /-! # The inventory reads of TYPE-9's questions on a module's input (#1662)
 
-`type9Questions` reads an inventory through `placeStepTys`, `placeSumAt`,
+`type9Questions` reads an inventory through `placeStepTys`, `placeSumIn`,
 `bindingTemplates`, `supplyingArgument` and `resultSite`. Two inventories
 that `Agree` on the identities a type names give the same answer for each
 type that names only them (`Known`), so the question lists of the restricted
@@ -108,12 +108,12 @@ theorem needsSearch_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known
     needs.findSome? (fun n => do
       let (actual, atSite) ← args[n / siteCount]?
       let dest ← ValuePlace.all[n % siteCount]?
-      guard ((placeSumAt ia actual dest).refused == some fault)
+      guard ((placeSumIn ia (placeSummaries ia) actual dest).refused == some fault)
       return atSite) =
     needs.findSome? (fun n => do
       let (actual, atSite) ← args[n / siteCount]?
       let dest ← ValuePlace.all[n % siteCount]?
-      guard ((placeSumAt ib actual dest).refused == some fault)
+      guard ((placeSumIn ib (placeSummaries ib) actual dest).refused == some fault)
       return atSite) := by
   apply findSome?_congr'
   intro n _
@@ -122,21 +122,22 @@ theorem needsSearch_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known
   | some x =>
     obtain ⟨actual, atSite⟩ := x
     have ka : Known key actual := hargs _ (List.mem_of_getElem? hn)
-    simp only [Option.bind_eq_bind, Option.bind_some, placeSumAt_eq A ka]
+    simp only [Option.bind_eq_bind, Option.bind_some, placeSumIn_eq A ka]
 
 theorem supplyingArgument_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     {part u : Ty} (hp : Known key part) (hu : Known key u) (s : ValuePlace) :
-    supplyingArgument ia args part u s = supplyingArgument ib args part u s := by
+    supplyingArgument ia (placeSummaries ia) args part u s =
+      supplyingArgument ib (placeSummaries ib) args part u s := by
   cases part with
   | param k => rfl
   | _ =>
     unfold supplyingArgument
-    simp only [placeSumAt_eq A hp, placeSumAt_eq A hu, needsSearch_eq A hargs]
+    simp only [placeSumIn_eq A hp, placeSumIn_eq A hu, needsSearch_eq A hargs]
 
 theorem partSupply_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     {t u : Ty} (kt : Known key t) (hu : Known key u) (j : Nat) (s : ValuePlace) :
-    ((placeStepTys ia t)[j]?.bind fun x => supplyingArgument ia args x.1 u s) =
-      (placeStepTys ib t)[j]?.bind fun x => supplyingArgument ib args x.1 u s := by
+    ((placeStepTys ia t)[j]?.bind fun x => supplyingArgument ia (placeSummaries ia) args x.1 u s) =
+      (placeStepTys ib t)[j]?.bind fun x => supplyingArgument ib (placeSummaries ib) args x.1 u s := by
   rw [placeStepTys_eq A kt]
   cases hj : (placeStepTys ib t)[j]? with
   | none => simp only [Option.bind_none]
@@ -147,7 +148,8 @@ theorem partSupply_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known 
 theorem resultSite_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     (site : Site) {template : Option Ty} (ht : ∀ t, template = some t → Known key t)
     (j : Nat) {u : Ty} (hu : Known key u) (s : ValuePlace) :
-    resultSite ia site args template j u s = resultSite ib site args template j u s := by
+    resultSite ia (placeSummaries ia) site args template j u s =
+      resultSite ib (placeSummaries ib) site args template j u s := by
   cases template with
   | none => simp only [resultSite, Option.bind_eq_bind, Option.bind_none]
   | some t =>
@@ -191,10 +193,10 @@ theorem toRejection_none_iff (v : Verdict) (site : Site) : v.toRejection site = 
   cases v <;> simp [Verdict.toRejection]
 
 omit A in
-theorem placementReports_nil_iff {inv : Inventory} {qs : List LocatedQuestion} :
-    placementReports inv qs = [] ↔ ∀ x ∈ qs, judgeType9 inv [x.1] = .accept := by
-  unfold placementReports
-  cases e : qs.findSome? (fun (q, site) => (judgeType9 inv [q]).toRejection site) with
+theorem placementReportsIn_nil_iff {inv : Inventory} {S : PlaceTable} {qs : List LocatedQuestion} :
+    placementReportsIn inv S qs = [] ↔ ∀ x ∈ qs, judgeType9In inv S [x.1] = .accept := by
+  unfold placementReportsIn
+  cases e : qs.findSome? (fun (q, site) => (judgeType9In inv S [q]).toRejection site) with
   | none =>
     have all := List.findSome?_eq_none_iff.mp e
     refine ⟨fun _ x hx => ?_, fun _ => rfl⟩
@@ -202,7 +204,7 @@ theorem placementReports_nil_iff {inv : Inventory} {qs : List LocatedQuestion} :
     exact (toRejection_none_iff _ _).mp (all (q, site) hx)
   | some r =>
     refine ⟨fun h => by simp at h, fun h => ?_⟩
-    have n : qs.findSome? (fun (q, site) => (judgeType9 inv [q]).toRejection site) = none :=
+    have n : qs.findSome? (fun (q, site) => (judgeType9In inv S [q]).toRejection site) = none :=
       List.findSome?_eq_none_iff.mpr fun x hx => by
         obtain ⟨q, site⟩ := x
         exact (toRejection_none_iff _ _).mpr (h (q, site) hx)
@@ -210,14 +212,14 @@ theorem placementReports_nil_iff {inv : Inventory} {qs : List LocatedQuestion} :
     cases e
 
 omit A in
-theorem judgeType9_accept_iff (inv : Inventory) (q : PlaceQuestion) :
-    judgeType9 inv [q] = .accept ↔
-      ∀ t, q.placed = .value t → (placeSumAt inv t q.site).refused = none := by
-  unfold judgeType9
+theorem judgeType9In_accept_iff (inv : Inventory) (S : PlaceTable) (q : PlaceQuestion) :
+    judgeType9In inv S [q] = .accept ↔
+      ∀ t, q.placed = .value t → (placeSumIn inv S t q.site).refused = none := by
+  unfold judgeType9In
   cases hp : q.placed with
   | reference r => simp [firstReject, hp]
   | value t =>
-    cases e : (placeSumAt inv t q.site).refused with
+    cases e : (placeSumIn inv S t q.site).refused with
     | none => simp [firstReject, hp, e]
     | some w =>
       obtain ⟨x, site⟩ := w
@@ -229,11 +231,12 @@ inventories agree on. -/
 theorem placementReports_carry {qs : List LocatedQuestion}
     (hk : ∀ x ∈ qs, ∀ u, x.1.placed = .value u → Known key u)
     (h : placementReports ia qs = []) : placementReports ib qs = [] := by
-  rw [placementReports_nil_iff] at h ⊢
+  have h := placementReportsIn_nil_iff.mp h
+  refine placementReportsIn_nil_iff.mpr ?_
   intro x hx
-  have hj := (judgeType9_accept_iff ia x.1).mp (h x hx)
-  refine (judgeType9_accept_iff ib x.1).mpr fun t eq => ?_
-  rw [← placeSumAt_eq A (hk x hx t eq)]
+  have hj := (judgeType9In_accept_iff ia _ x.1).mp (h x hx)
+  refine (judgeType9In_accept_iff ib _ x.1).mpr fun t eq => ?_
+  rw [← placeSumIn_eq A (hk x hx t eq)]
   exact hj t eq
 
 end Kernel.L3.InputInventory

@@ -10,8 +10,8 @@ boundaries and bodies (`Prog`). `RealizesCalls` relates the two: each point
 of the code is a node of a function's body, and at the nodes chapter 9
 judges the code's row does what the rule says. Every statement of part L6
 about executions takes it as a premise, with the premises below. Each names
-the part that owes it; the few that no part owes say what they rest on: a
-condition on the trusted base, or a premise no rule of the draft gives.
+the part that owes it; the few that no part owes rest on a condition on the
+trusted base.
 -/
 
 namespace Kernel
@@ -20,19 +20,28 @@ namespace Kernel
 is at; the point each function's activation starts at; what OWN-7's judgment
 reads at each node (`states`), the state's answers and each path's resolution
 into part L4's places [REF-1], in which a program is judged (`Accepted`);
-the values of a frame's captured symbols (`val`), part L4's form; the
-variant a value of a type is, and the tags of the success-or-failure enum's
+the values of a frame's captured symbols (`val`), part L4's form; what the
+target of each loop-header summary is in a frame (`targets`), by loop head and
+reference variable, the selection the variable held as the frame last arrived
+at the head [REF-1]; the variant a value of a type is, and the tags of the success-or-failure enum's
 two variants. `supplied` gives the function a point belongs to when the build
 supplies that function's definition and no host module declares it, a
 prelude function [PRE-1]: such a point is at no node, since the function has
-no body. A path's machine places at a frame are part L4's
+no body. `inMember` gives the function a placed point belongs to when the
+members of an overlapped run execute it, and `memberEnd` the function whose
+member ends at the point [WAIT-2]: such a point is at no node either, since
+where a member ends is no statement of the body (`MembersRealized`). A path's
+machine places at a frame are part L4's
 (`Realization.placesAt`), so no definition here gives them another way. -/
 structure Realization (T P : Type) where
   site : P → Option (String × Nat)
   entry : String → Option P
   supplied : P → Option String := fun _ => none
+  inMember : P → Option String := fun _ => none
+  memberEnd : P → Option String := fun _ => none
   states : String → Nat → OverlapAt T
   val : Machine P → Frame P → Valuation
+  targets : Machine P → Frame P → Nat × String → Option Sel := fun _ _ _ => none
   variantOf : T → Owned → Option String
   okTag : Nat
   errTag : Nat
@@ -53,7 +62,25 @@ step, so a path whose positions or referent change between two steps of one
 activation names each step's places. -/
 def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
     (i : Nat) (a : CodePath) : List Place :=
-  (r.states fn i).places (r.val m fr) m.store fr.act a
+  (r.states fn i).places (r.val m fr) m.store fr.act (r.targets m fr) a
+
+/-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
+function `fn`, the conditions under which OWN-7's judgment speaks of its
+places: it resolves, its subscripts, ranges and shapes are within bounds in
+the machine's store (`Loc.heldAt`), and, where it names a loop-header summary,
+the summary's current target is one (`Loc.targetHeld`). `comparedTargetsHeld`
+(`ViewsProof/Targets.lean`) gives the last of every path a call compares, from
+`CoverTargetsHeld`. -/
+def Realization.standsAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+    (i : Nat) (a : CodePath) : Bool :=
+  ((r.states fn i).resolve a).any fun l =>
+    l.heldAt (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) &&
+      l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr)
+
+/-- `RPlace.heldAt` at frame `fr` of machine `m`, at node `i` of `fn`. -/
+def Realization.placeHeld [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+    (i : Nat) (p : RPlace T) : Bool :=
+  p.heldAt (r.states fn i).tc (r.val m fr) m.store fr.act
 
 /-- The reasons a step is not defined that chapter 9's judgments exclude,
 each defined once beside the machine's other reasons (`Interpreter.lean`) and
@@ -311,7 +338,7 @@ def RefArgsRealized (prog : Prog T K) (places : CodePath → List Place) (site :
   ∀ (k : Nat) (paths : List CodePath) (h : Held), site.args[k]? = some (.ref paths) →
     (args.map (·.2))[k]? = some h →
     (∃ x ∈ paths, h.targets = some (places x)) ∧
-    ∀ (g : Fn T K) (p : Param T), prog.fn? site.callee = some g → g.boundary.params[k]? = some p →
+    ∀ (g : Fn T K) (p : BoundaryParam T), prog.fn? site.callee = some g → g.boundary.params[k]? = some p →
       (entryName p.name, h) ∈ args
 
 /-- What the control a node's row ends with gives through the node's paths,
@@ -358,23 +385,19 @@ ordinary function here as in every other judgment, and a waiting call
 executes as an ordinary call in its caller's context unless it is started
 [WAIT-3]. Part L4's `RealizesProgram` states the same of chapter 7's
 constructs over chapter 7's view of a body (its `OwnProgram`, by function index
-and `nodeOf`); neither relation can be a conjunct of the other until both
-views are read from one resolved program, with the map between their nodes,
-which the model's reading of a written program from part L13's record view
-gives (#762). The places and the valuation are part L4's already.
+and `nodeOf`). `ViewsAgree` (`ViewsAgree.lean`) says that the two views
+describe one program, which the model's reading of a written program from
+part L13's record view proves (#762), and `RunsAgree` that the two layouts
+place a point at one node. The places and the valuation are part L4's
+already.
 
-It does not yet admit the end of an overlapped run's member [WAIT-2]. A
+The end of an overlapped run's member is outside this relation [WAIT-2]. A
 member's activation ends only by a return (`Control.ret`), whether the run
-is overlapped or executed in order, and `NodeRealized` admits a return only
-at a return node, at the return sink and in the forwarding construct's
-failure continuation: the body's view marks no node where a member ends, and
-a member's last statement is no return node. So no faithful code of a
-program in which a member completes meets this relation, and no statement
-that takes it speaks of such a program. Where a member ends is read off the
-construct table's rows for runs and counted loops [WAIT-2, GRAM-13], which
-no part realizes on the machine yet; the reading of a body (#762) and part
-L12 mark that node, and this relation then admits a member's return there
-and nowhere else. -/
+is overlapped or executed in order, and a body has no node for it: a
+member's last statement is no return node, and `NodeRealized` admits a return
+only at a return node, at the return sink and in the forwarding construct's
+failure continuation. So a member ends at a point placed at no node
+(`Realization.memberEnd`), whose row `MembersRealized` gives. -/
 def RealizesCalls [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
@@ -467,15 +490,18 @@ def Control.memberEntries : Control P → List P
 structural graph. The code's entry is the entry point of a function of the
 program with a body; each such function's entry point is at its body's
 entry; every point a row at a node's point goes on at is at one of that
-node's successors in the same function; and every member entry of an
-overlapped run is at a node of the same function, since a member is a
-statement of a run or an iteration of a counted loop of the body [WAIT-2,
-PAR-1, PAR-2]. A return
+node's successors in the same function, or where a member of the function
+ends; and every member entry of an overlapped run is at a node of the same
+function, since a member is a statement of a run or an iteration of a counted
+loop of the body [WAIT-2, PAR-1, PAR-2], or where such a member ends, since a
+member with nothing to execute ends where it starts. `MembersRealized` says
+which rows go on at a member's end. A return
 continuation that queues releases goes on at a point placed at the body's
 return sink (`ReturnsWith`), so the return sink is a successor of a return
 node and of the forwarding node, the construct table's failure edge. With
 `SuppliedCodeConfined`, every frame an execution reaches is at a point the
-layout places or at a point of a supplied definition. Every body's vertices
+layout places, at a member's end or at a point of a supplied definition. Every
+body's vertices
 are numbered below its count (`BodyView.numbered`), so the search for the
 vertices its entry reaches closes within `vertices` rounds (`reachableVertices`): the
 count is the structural graph's, which the reading of a body (#762) gives. -/
@@ -487,15 +513,59 @@ def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization
   (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     RowEnds (fun ctl =>
-        (∀ n ∈ ctl.continuations, ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∧
-        ∀ n ∈ ctl.memberEntries, ∃ j, r.site n = some (fn, j))
+        (∀ n ∈ ctl.continuations,
+          (∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∨ r.memberEnd n = some fn) ∧
+        ∀ n ∈ ctl.memberEntries, (∃ j, r.site n = some (fn, j)) ∨ r.memberEnd n = some fn)
       (fun _ => True) (Code.rowAt c pt act)) ∧
   ∀ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f → f.body = some b →
     b.numbered = true
 
+/-- The controls that end a frame's activation without going on in it: a
+return and a self-tail transfer. -/
+def Control.leaves : Control P → Bool
+  | .ret _ => true
+  | .tail _ _ _ => true
+  | _ => false
+
+/-- Whether point `pt` is one at which an overlapped run's member of function
+`fn` is: a point its rows execute at, or the point it ends at. -/
+def Realization.memberPoint (r : Realization T P) (fn : String) (pt : P) : Prop :=
+  r.inMember pt = some fn ∨ r.memberEnd pt = some fn
+
+/-- Owed by part L2 [WAIT-2, GRAM-13]: the members of an overlapped run stay
+at their own points and end where the layout says. A member is a statement of
+a run or an iteration of a counted loop, in a new activation of the
+starter's function whether the run is overlapped or executed in order, so it
+ends by a return that gives no value, which no node of the body is.
+
+- A member's end is at no node, in no supplied definition and no point a
+  member goes on from, and its row returns nothing and does nothing else.
+- A point members execute at is a node's of the same function. Its rows go on
+  only at such points or at a member's end, and none leaves the activation: a
+  statement that can leave its run is no member of one [PAR-1].
+- A run's members start at such a point or, where they have nothing to
+  execute, at a member's end: a counted loop with an empty body executes no
+  statement in an iteration.
+- A function's activation begins at neither, and the rows at its other points
+  go on at neither. So no activation of a function reaches a member's end,
+  where it would return without its results (`whyResults`). -/
+def MembersRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
+  (∀ (pt : P) (fn : String), r.memberEnd pt = some fn →
+    r.site pt = none ∧ r.supplied pt = none ∧ r.inMember pt = none ∧
+      ∀ act : ActId, Code.rowAt c pt act = .finish (.ret [])) ∧
+  (∀ (pt : P) (fn : String), r.inMember pt = some fn → ∃ i, r.site pt = some (fn, i)) ∧
+  (∀ (fn : String) (e : P), r.entry fn = some e → r.inMember e = none ∧ r.memberEnd e = none) ∧
+  ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
+    r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
+    RowEnds (fun ctl =>
+        (∀ n ∈ ctl.memberEntries, r.memberPoint fn n) ∧
+        (r.inMember pt = some fn → ctl.leaves = false ∧ ∀ n ∈ ctl.continuations, r.memberPoint fn n) ∧
+        (r.inMember pt = none → ∀ n ∈ ctl.continuations, r.inMember n = none ∧ r.memberEnd n = none))
+      (fun _ => True) (Code.rowAt c pt act)
+
 /-- A condition on the build's implementations of appendix A's definitions
 [PRE-1, FN-1]. The model links concrete entries in `Prelude/Supplied.lean`.
-Part L14 requires confinement of the implementation. The code of a function
+The trusted base gives it (`SuppliedConfined`, `Safety.lean`). The code of a function
 whose definition the build supplies and no host module declares stays among
 its own points, which the layout places at no node: it calls nothing,
 starts nothing, makes no host call, ends no execution and transfers
@@ -579,53 +649,106 @@ def ChildrenJoinedBeforeLeave [Code C P] (c : C) (env : Env) : Prop :=
     stepStrand c env m s ≠ .stop (.stuck whyReturnUnjoined) ∧
     stepStrand c env m s ≠ .stop (.stuck whyTailUnjoined)
 
-/-- Owed by part L4 [OWN-7], read through chapter 9's view: where OWN-7's
-judgment (`judge`) proves two paths disjoint at a node over the state's own
-answers (`Realization.states`), no place one names at a running frame there
-overlaps a place the other names. It is part L4's `OverlapSound` for chapter
-9's nodes, over the same places and valuation (`Realization.placesAt`). The
+/-- OWN-7's judgment read through chapter 9's view, at one machine: where it
+proves two paths disjoint at a node over the state's own answers
+(`Realization.states`), no place one names at a running frame there overlaps
+a place the other names, for paths that meet the conditions of part L4's
+`OverlapSound` in the machine's store (`Realization.standsAt`). A subscript
+past its base's length may select, through a ring's slot map, the slot of
+another offset, so the verdict says nothing of a path without them. The
 node's whole answer is the state's with the function's row and requirements
-answering whether two different roots are apart
-(`(r.states fn i).withRow`, `rowApart`), which is true by this premise
-together with part L6's `RowApartSound`.
+answering whether two different roots are apart (`(r.states fn i).withRow`,
+`rowApart`), which is true by this together with part L6's `RowApartSound`.
 
-To derive this premise, #762 must relate `BodyView` to L4's `Body` through
-L13's record view. L4's `OverlapSound` needs `heldWellFormed` from its frame
-invariant and `LawfulCells` from L3 through `RealizesProgram`. It also needs
-`boundsHold` and `shapedAlong` in the current store for both resolved paths.
-This premise quantifies over every pair the resolver lets `judge` separate,
-so the common reading must establish those conditions for each such pair. -/
-def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
+`resolvedOverlapAt` (`ViewsProof/Overlap.lean`) proves it of each machine at
+which the type cells are lawful, the state's answers are true
+(`AnswersHoldAt`) and the references the running frames' stores hold are well
+formed (`ReferencesHeldAt`). The last is a conjunct of part L4's frame
+invariant, which is proved by induction over an execution with the answers
+true at each machine before it; so the induction that proves the answers of
+`rowApart` true takes this statement of one machine, not of all. -/
+def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) :
+    Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
+    r.standsAt m fr fn i a = true → r.standsAt m fr fn i b = true →
     ∀ p ∈ r.placesAt m fr fn i a, ∀ q ∈ r.placesAt m fr fn i b, p.overlaps q = false
 
-/-- Owed by part L4, the effect-cover lemma [EFF-2] (its `EffectCover`),
-read through chapter 9's view, over the same accesses and guard: every
-access of the row a running frame at a node of a function's body executes
-(`RowEvent.accesses` of `execRow`), at a place of another activation
-(`OutsideActivation`), lies under a machine place of a path the body
-exhibits (`exhibited`) at the step, a write under a written path. Part L4's
-`EffectCover` gives the write half once both views are read from one
-resolved program (#762), with the map between their nodes; no
-statement of part L4 gives the read half. A control's writes are in neither
-half: the host's are `HostCallWithinRow`'s, and a return's write into an
-update's target is `CallRowComposes`'s. -/
-def RowCoverHyp [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
+/-- `ResolvedOverlapSoundAt` of every machine of an execution. -/
+def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
+  ∀ m : Machine P, ResolvedOverlapSoundAt c env r m
+
+/-- The state's own answers at a running frame's node are true in the
+machine's store (`Query.holds`), parts L8 and L9. -/
+def AnswersHoldAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (q : Query T),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).pr q = true →
+    q.holds (r.states fn i).tc (r.val m fr) m.store fr.act = true
+
+/-- Owed by part L4's frame invariant (#814): at each running frame, the
+references the store holds are well formed for its activation
+(`heldWellFormed`). -/
+def ReferencesHeldAt [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P), RunningFrame c env m s st fr →
+    heldWellFormed m.store fr.act = true
+
+/-- Owed by part L4's frame invariant (#814): each loop-header summary that a
+running frame's node names (`BodyView.pathsAt`) has its current target under
+its known prefix (`Loc.targetHeld`), as part L4's `targetsShared` says of the
+reference variable's own locations. `comparedTargetsHeld`
+(`ViewsProof/Targets.lean`) carries it to the paths a call compares, its
+callee's row and contract substituted. -/
+def CoverTargetsHeld [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (b : BodyView T) (a : CodePath) (l : Loc T),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
+    a ∈ b.pathsAt i → (r.states fn i).resolve a = some l →
+    l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = true
+
+/-- Whether each access of one kind that the row of a running frame at a node
+of a function's body executes (`RowEvent.accesses` of `execRow`), at a place
+of another activation (`OutsideActivation`), lies under a machine place of a
+path the body exhibits (`exhibited`) at the step, a write under a written
+path. -/
+def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    ∀ a ∈ RowEvent.accesses evs, OutsideActivation fr.act a.place →
-      ∃ e ∈ exhibited prog f.boundary b, (a.writes = true → e.write = true) ∧
+    ∀ a ∈ RowEvent.accesses evs, a.writes = write → OutsideActivation fr.act a.place →
+      ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
         ∃ q ∈ r.placesAt m fr fn i e.path, q.covers a.place = true
 
+/-- The write half of the effect-cover lemma [EFF-2] over chapter 9's view
+(`RowKindCovered`). `rowWrites_of_views` (`ViewsProof/Written.lean`) proves it
+from the two views' agreement and part L4's accesses. -/
+def RowWritesCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
+    Prop :=
+  RowKindCovered true c env prog r
+
+/-- The read half, owed by #508: no statement of part L4 gives it. -/
+def RowReadsCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
+    Prop :=
+  RowKindCovered false c env prog r
+
+/-- The effect-cover lemma [EFF-2] over chapter 9's view: every access of a
+running frame's row at a place of another activation lies under a place of a
+path the body exhibits, a write under a written one. A control's writes are in
+neither half: the host's are `HostCallWithinRow`'s, and a return's write into
+an update's target is `CallRowComposes`'s. -/
+def RowCoverHyp [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
+    Prop :=
+  RowWritesCovered c env prog r ∧ RowReadsCovered c env prog r
+
 /-- A condition on the trusted base that starts the entry with its
-invocation inputs [PROG-3]; no part from L1 to L13 models them, and part L14
-lists this beside `SuppliedCodeConfined`. In the entry's first activation, at
+invocation inputs [PROG-3], as chapter 9's proofs read it; part L14 states
+that condition of the arguments themselves (`EntryMeets`, `Safety.lean`). In
+the entry's first activation, at
 its body's entry node, two places the entry's row and contract hold apart
-(`rowApart`) select no overlapping places. It is the base of
+(`rowApart`) select no overlapping places, where their subscripts, ranges and
+shapes are within bounds (`Realization.placeHeld`). It is the base of
 `RowApartSound`'s induction over activations: every other activation is
 begun by a step, at a call node by a call, a start or a self-tail transfer,
 whose node judged its arguments [EFF-5], and at another node by an
@@ -640,10 +763,11 @@ def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     (b : BodyView T) (p q : RPlace T),
     RunningFrame c env m s st fr → fr.act = ([], 0) → r.site fr.point = some (fn, b.entry) →
     prog.fn? fn = some f → f.body = some b → rowApart f.boundary (r.states fn b.entry) p q = true →
+    r.placeHeld m fr fn b.entry p = true → r.placeHeld m fr fn b.entry q = true →
     ∀ x ∈ r.selAt m fr fn b.entry p, ∀ y ∈ r.selAt m fr fn b.entry q, x.overlaps y = false
 
-/-- Owed by the reading of a body (#762) and part L4 [SHARE-2, WAIT-1]: at a
-running frame no path rooted at a reference parameter of its function selects
+/-- Owed by #1225, from the reading of a body (#762) and part L4 [SHARE-2,
+WAIT-1]: at a running frame no path rooted at a reference parameter of its function selects
 a place that a path rooted at the state an atomic statement of the function
 opens selects, neither path with a referent step (`besideOpened`). It speaks
 of no other state root: a parameter may name a state its caller opened. Part
@@ -701,7 +825,8 @@ cover gave at a running frame at the body's entry node (`coversWithin`).
 members [WAIT-2], executed in order on the starter's strand or as strands of
 their own (`inOrderMembers`, `startMembers`), each a new activation whose
 reference arguments are the starter's and which runs at nodes of the
-starter's own function (`ControlCellsStructural`): at every later running
+starter's own function and at its member's end, which is at no node
+(`ControlCellsStructural`, `MembersRealized`): at every later running
 frame of the activation each place a cover gives is a place the same cover
 gave at the starter's frame at the step (`coversWithin`). A position name of
 a row or a requirement stands for the value parameter's value at the call,
@@ -769,7 +894,8 @@ callee's row writes. It is not a judgment of part L6: CONST-2 owns the
 rejection ("no declared row may write a path rooted at one", rejected at the
 argument that writes a const item), and part L3's judgment of it takes the
 const items an argument writes as its input (`ConstProgram.writes`), which
-the model's reading of a body (#762) fills from these call nodes. -/
+the model's reading of a body (#762) fills from these call nodes
+(`constWritesOf`). -/
 def constArgsUnwritten (prog : Prog T K) : Bool :=
   prog.all fun f =>
     match f.body with
@@ -784,65 +910,44 @@ def constArgsUnwritten (prog : Prog T K) : Bool :=
 /-- Owed by part L3 [CONST-2]: no call of the program passes a named constant
 to a reference parameter its callee's row writes (`constArgsUnwritten`).
 `RowApartSound` takes it for the case of a reference parameter beside a
-constant. -/
+constant. `constArgs_of_const2` (`ViewsProof/Constants.lean`) gives it from
+CONST-2's judgment of a program that lists `constWritesOf`. -/
 def ConstArgsUnwritten (prog : Prog T K) : Prop :=
   constArgsUnwritten prog = true
 
-/-- A premise no rule of the draft gives [EFF-3]: in every execution of `c`
-under `env`, two calls of `callee`, a function with a definition, that
-receive equal argument values return equal results. A call is the step whose
-row ends in a call of the callee's entry, and its return the step, reached
-while the call's frames stay above its caller's, at which the frame directly
-above the caller's returns. It covers everything the callee's body reads: the
-outcomes and writes of the host calls it makes, those whose rows name the
-callee's own locals included, and the values the operation table or appendix
-A or B states to be inputs [EXEC-7]. EFF-3's ground names the heap,
-creations and waiting calls, not what a licensed body reads, so
-`PureLicenceSound` takes this as a hypothesis for a callee with a
-definition, as it takes `HostDeterministic` for a host callee. -/
-def SourceCallDeterministic [Code C P] (c : C) (r : Realization T P) (env : Env) (callee : String) :
-    Prop :=
-  ∀ (e : P) (m₁ m₂ m₁' m₂' n₁ n₂ : Machine P) (s₁ s₂ : StrandId) (a₁ a₂ b₁ b₂ : Strand P)
-    (f₁ f₂ g₁ g₂ : Frame P) (k₁ k₂ : P) (args₁ args₂ : List (String × Held)) (d₁ d₂ : List Place)
-    (t₁ t₂ u₁ u₂ : Store) (x₁ x₂ y₁ y₂ : List RowEvent) (rs₁ rs₂ : List Owned),
-    r.entry callee = some e →
-    Reaches c env (Machine.start c) m₁ → m₁.strand? s₁ = some a₁ → a₁.frames.head? = some f₁ →
-    execRow a₁.reach (Code.rowAt c f₁.point f₁.act) m₁.store [] = .ok t₁ x₁ (.call e args₁ d₁ k₁) →
-    stepBy c env m₁ s₁ = some m₁' → ReachesAbove c env s₁ a₁.frames.length m₁' n₁ →
-    n₁.strand? s₁ = some b₁ → b₁.frames.length = a₁.frames.length + 1 → b₁.frames.head? = some g₁ →
-    execRow b₁.reach (Code.rowAt c g₁.point g₁.act) n₁.store [] = .ok u₁ y₁ (.ret rs₁) →
-    Reaches c env (Machine.start c) m₂ → m₂.strand? s₂ = some a₂ → a₂.frames.head? = some f₂ →
-    execRow a₂.reach (Code.rowAt c f₂.point f₂.act) m₂.store [] = .ok t₂ x₂ (.call e args₂ d₂ k₂) →
-    stepBy c env m₂ s₂ = some m₂' → ReachesAbove c env s₂ a₂.frames.length m₂' n₂ →
-    n₂.strand? s₂ = some b₂ → b₂.frames.length = a₂.frames.length + 1 → b₂.frames.head? = some g₂ →
-    execRow b₂.reach (Code.rowAt c g₂.point g₂.act) n₂.store [] = .ok u₂ y₂ (.ret rs₂) →
-    args₁.map (·.2) = args₂.map (·.2) → rs₁ = rs₂
+/-- The const items a call passes to reference parameters its callee's row
+writes. -/
+def constWritesAt (prog : Prog T K) (site : CallSite) : List String :=
+  match boundaryOf prog site.callee with
+  | none => []
+  | some g =>
+    (List.range site.args.length).flatMap fun (k : Nat) =>
+      match (site.args[k]? : Option CallArg), g.params[k]? with
+      | some (CallArg.ref paths), some p =>
+        if g.row.any fun e => e.root == p.name && e.cat == .writes then
+          paths.filterMap fun x => match x.root with
+            | .constant c => some c
+            | _ => none
+        else []
+      | _, _ => []
 
-/-- The controls that start a strand: a start [WAIT-3] and an overlapped
-run, whose members are strands [WAIT-2]. -/
-def startsNone : Control P → Prop
-  | .start .. => False
-  | .overlap .. => False
-  | _ => True
-
-/-- A premise no rule of the draft gives [EFF-3, WAIT-3]: a call of `callee`
-starts no strand. No row at a point placed in a function the callee reaches
-through call nodes (`fnReach`) starts a context or an overlapped run.
-Leaving such a call out would leave out the strands it starts, whose host
-effects and end are observable, and renumber the strands its context starts
-later, whose events the external history names (`Counts.started`). EFF-3
-asks of a licensed call no new storage identity [EXEC-2], which a strand is
-not, and says nothing of a started context or of a run's members, so
-`PureLicenceSound` takes this as a hypothesis. -/
-def LicensedStartsNone [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (callee : String) :
-    Prop :=
-  ∀ (pt : P) (act : ActId) (fn : String) (i : Nat),
-    r.site pt = some (fn, i) → fn ∈ fnReach prog callee →
-    RowEnds startsNone (fun _ => True) (Code.rowAt c pt act)
+/-- The const items the arguments of a program's calls write: the part of
+`ConstProgram.writes` CONST-2's judgment reads from its call nodes. -/
+def constWritesOf (prog : Prog T K) : List String :=
+  prog.flatMap fun f =>
+    match f.body with
+    | none => []
+    | some b =>
+      b.nodes.flatMap fun n =>
+        match n with
+        | .call site _ => constWritesAt prog site
+        | .tail site _ => constWritesAt prog site
+        | _ => []
 
 /-- The points of the code of the functions a call of `callee` may run
 (`fnReach`): those the layout places at a node of one, and those of one whose
-definition the build supplies (`Realization.supplied`). -/
+definition the build supplies (`Realization.supplied`). A member's end is
+none: its row returns nothing and does nothing else (`MembersRealized`). -/
 def CalleePoint (prog : Prog T K) (r : Realization T P) (callee : String) (pt : P) : Prop :=
   ∃ g ∈ fnReach prog callee, (∃ i, r.site pt = some (g, i)) ∨ r.supplied pt = some g
 
@@ -852,15 +957,54 @@ def createsNone : Control P → Prop
   | .create .. => False
   | _ => True
 
-/-- EFF-3's condition that a licensed call creates no new storage identity,
-neither an allocation nor an object [EXEC-2], said of the code: no row at a
+/-- The controls that read an input of the execution [EXEC-7]: a host call,
+whose outcome and writes the host produces, a host call that ends the
+execution, and a step a declaration states to give an input. -/
+def takesNoInput : Control P → Prop
+  | .host .. => False
+  | .endExecution .. => False
+  | .input .. => False
+  | _ => True
+
+/-- EFF-3's condition that executing a licensed call "reads no input of the
+execution [EXEC-7]", said of the code: the callee is no host function, whose
+every call reads its outcome, and no row at a point of a function the callee
+may run (`CalleePoint`) ends in a control that reads an input. The machine
+gives an input to a strand at those controls alone, and at the later steps of
+a waiting host call one of them began. Parts L2 and L3 owe it from the
+program; `PureLicenceSound` takes it as a hypothesis. -/
+def LicensedReadsNone [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (callee : String) :
+    Prop :=
+  prog.isHost callee = false ∧
+    ∀ (pt : P) (act : ActId), CalleePoint prog r callee pt →
+      RowEnds takesNoInput (fun _ => True) (Code.rowAt c pt act)
+
+/-- The controls that execute a starting call [WAIT-3]. An overlap site is
+none: its members run as strands only by the implementation's choice. -/
+def startsNoContext : Control P → Prop
+  | .start .. => False
+  | _ => True
+
+-- spec EFF-3 646a1863e1fbe99f
+/-- EFF-3's condition that executing a licensed call "executes no starting
+call [WAIT-3]", said of the code: no row at a point of a function the callee
+may run (`CalleePoint`) starts a context. An overlap site is admitted, since
+"a member that an implementation overlaps [PAR-1, PAR-2] is no starting call,
+so that choice does not change whether a call is licensed". Parts L2 and L3
+owe it from the program; `PureLicenceSound` takes it as a hypothesis. -/
+def LicensedStartsNone [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (callee : String) :
+    Prop :=
+  ∀ (pt : P) (act : ActId), CalleePoint prog r callee pt →
+    RowEnds startsNoContext (fun _ => True) (Code.rowAt c pt act)
+
+/-- EFF-3's condition that a licensed call "creates no new storage identity,
+neither an allocation nor an object [EXEC-2]", said of the code: no row at a
 point of a function the callee may run (`CalleePoint`) ends in a creation.
 Of the machine's steps only a row ending in `Control.create` raises an
 origin's count of creations (`Counts.creations`), by which an object is
-numbered; the machine has no allocation apart from an object, an
-activation's count numbers no storage, and a started strand is
-`LicensedStartsNone`'s. Parts L3 and L4 owe it from the program;
-`PureLicenceSound` takes it as a hypothesis. -/
+numbered; an allocation is a node of a value (`Owned.agg`) and has no number.
+Parts L3 and L4 owe it from the program; `PureLicenceSound` takes it as a
+hypothesis. -/
 def LicensedCreatesNone [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (callee : String) :
     Prop :=
   ∀ (pt : P) (act : ActId), CalleePoint prog r callee pt →
@@ -889,8 +1033,9 @@ inductive RowSharesNone : Row P → Prop where
   | outside (why : String) : RowSharesNone (.outside why)
   | finish (c : Control P) : sharesNoneCtl c → RowSharesNone (.finish c)
 
-/-- EFF-3's conditions that a licensed call makes no shared effect, said of
-the code: no row at a point of a function the callee may run
+/-- EFF-3's conditions that a licensed call's "boundary reaches no one-word
+cell [SHARE-3]" and that "it is not a waiting call [WAIT-1]", said of the code
+as no shared effect: no row at a point of a function the callee may run
 (`CalleePoint`) reads or claims a one-word cell's word, closes a handle or
 begins an atomic statement. A shared effect takes a place in the one total
 order of shared effects, which a deduplicated call would shift. EFF-3's

@@ -219,7 +219,7 @@ def Disposition.tag : Disposition → String
 -- spec PRF-1 38142ad43ba2bef6
 -- spec PRF-2 5882e69a8c0a21b8
 /-- A rejection's payload as text, for a rule whose payload is text (part
-L12's `Rejection`): the step or the certificate, the condition it fails with
+L12's `PermissionRejection`): the step or the certificate, the condition it fails with
 what that names, and for a derivation its goal, disposition and residual,
 and the repair that deletes the steps. -/
 def PrfRejection.describe (r : PrfRejection) : String :=
@@ -490,7 +490,7 @@ def StepJudge.at (C : CertSetting σ D) (sc : Scope σ) (st : D.State) : StepJud
   written := sc.concrete.isNone
 
 -- spec PRF-1 03a02565f6f6e6f1
--- spec FN-2 cf0eb184c18db9af
+-- spec FN-2 07534810e7f6d4a9
 /-- The repeated step a certificate rejects for, which is judged of the
 written body and not again at a concrete instance. -/
 def StepJudge.repeated (S : StepJudge) (formed : List FormedStep) : Option (Nat × Nat) :=
@@ -500,7 +500,7 @@ def StepJudge.repeated (S : StepJudge) (formed : List FormedStep) : Option (Nat 
 -- spec PRF-1 03a02565f6f6e6f1
 -- spec PRF-1 941dff16565563be
 -- spec PRF-1 465c4b7ef7a18625
--- spec FN-2 cf0eb184c18db9af
+-- spec FN-2 07534810e7f6d4a9
 /-- The judgment of a certificate's steps, in PRF-1's order: each step's
 formation and multiplicity, in source order, a named step's lookups among
 them; the certificate's redundancy, when it has steps and its basis decides

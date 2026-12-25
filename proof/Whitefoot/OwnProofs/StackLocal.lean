@@ -145,6 +145,7 @@ theorem hloc_of_eq (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} 
   exact List.any_eq_true.mpr ⟨l0, hl0,
     locHolds_local hf h hact l0 (heldIn_targets hh ht) (heldIn_base hh) (held_ne ht) hl0'⟩
 
+omit [Code C P] in
 /-- A frame of a strand whose reads lie under `Z` agrees after a step that
 leaves the roots `Z` names as they were, appends events none of which names one
 of them, keeps the stack's root types and gives the frame a valuation that
@@ -219,6 +220,7 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
   rw [hrt]
   exact key
 
+omit [Code C P] in
 /-- The case where `Z` names the bindings of every frame of the stack, which
 keeps the stack's root types. -/
 theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
@@ -240,7 +242,8 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
         CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act)
     (ha : R.FrameAgreesAt m frames g holes releasing) : R.FrameAgreesAt m' frames g holes releasing :=
   frameAgreesAt_roots h nd nd' hf (hframes g hg)
-    (stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h frames hframes) hz hrange origins hstates hnew hval ha
+    (stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h frames fun g' hg' => .of_all (hframes g' hg'))
+    hz hrange origins hstates hnew hval ha
 
 omit [Code C P] in
 theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Frame P}
@@ -300,6 +303,7 @@ theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames ol
       hP g ho above habove rest _ hrest' h3,
       suspendedAgree_local hsub hT hW hP rest (holes ++ above.dests) g hg hrest' h4⟩
 
+omit [Code C P] in
 theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {releasing : List Place} :
     ∀ (frames : List (Frame P)),
       (∀ g ∈ frames, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →

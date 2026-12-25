@@ -21,13 +21,14 @@ mod chunks;
 mod contexts;
 mod guards;
 mod probe;
-#[cfg(test)]
+mod units;
 mod wait_sites;
 
 pub(crate) use callback::Callback;
 pub(crate) use chunks::{Outlined, OutlinedFamily, retarget};
 #[cfg(test)]
-pub(crate) use wait_sites::{WaitSite, WaitSiteKind, wait_sites};
+pub(crate) use wait_sites::WaitSite;
+pub(crate) use wait_sites::{WaitSiteKind, wait_sites};
 
 use std::collections::HashMap;
 
@@ -116,6 +117,12 @@ pub(crate) struct Layout {
     /// Each borrow of the entries a key set names in a map an atomic
     /// statement holds whole, by the key set's value.
     pub(crate) held_entries: HashMap<IrValueId, HeldEntries>,
+    /// The offset of each subscript that names the entry an atomic
+    /// statement holds alone, with the map's lock.
+    pub(crate) entry_keys: HashMap<IrValueId, crate::IrAtomicUnit>,
+    /// The borrows of entries of maps their atomic statements only read,
+    /// which write nothing though the checked tree permits it.
+    pub(crate) read_borrows: std::collections::HashSet<IrValueId>,
     /// The blocks the expansions added, which, unlike a join, are entered
     /// with no parameter for each binding in scope.
     pub(crate) added: std::collections::HashSet<IrBlockId>,
@@ -260,6 +267,8 @@ pub(crate) fn expand(
         ledgers,
         callbacks,
         held_entries,
+        entry_keys,
+        read_borrows,
         exits,
     } = atomic::atomics(function, context, &regions, &statements, &mut placement, &split)?;
     probe::probes(function, storages.slots(), &statements, &mut placement)?;
@@ -282,6 +291,8 @@ pub(crate) fn expand(
             tail_entry,
             awaited,
             held_entries,
+            entry_keys,
+            read_borrows,
             added,
             exits,
             declined: Vec::new(),

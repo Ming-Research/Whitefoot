@@ -28,7 +28,7 @@ impl GoalReads<'_> {
 }
 
 /// Forming a selected goal can fail before the solver sees it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum GoalFailure {
     Unrepresentable,
     Arithmetic,
@@ -757,16 +757,7 @@ impl Walker<'_> {
         if !self.has_ordinary(site, &subject) {
             return;
         }
-        let goals = match (value, ty) {
-            (Value::Int(value), CheckedType::Integer(ty)) => {
-                let (low, high) = integer_range(ty);
-                Some(vec![
-                    literal(value.clone(), Relation::GreaterEqual, Linear::constant(low)),
-                    literal(value.clone(), Relation::LessEqual, Linear::constant(high)),
-                ])
-            }
-            _ => None,
-        };
+        let goals = range_goals(value, ty);
         self.ordinary_goal(
             state,
             site,
@@ -931,6 +922,19 @@ pub(super) fn boolean(operation: CheckedBooleanOperation, parts: Vec<Cond>) -> O
         ])),
         _ => None,
     }
+}
+
+/// The domain of an operation whose exact result is `value`: the range of
+/// `ty`.
+pub(super) fn range_goals(value: &Value, ty: CheckedType) -> Option<Vec<Literal>> {
+    let (Value::Int(value), CheckedType::Integer(ty)) = (value, ty) else {
+        return None;
+    };
+    let (low, high) = integer_range(ty);
+    Some(vec![
+        literal(value.clone(), Relation::GreaterEqual, Linear::constant(low)),
+        literal(value.clone(), Relation::LessEqual, Linear::constant(high)),
+    ])
 }
 
 /// Counterexamples to the fixed OP-2 domains whose results RANGE-2 leaves

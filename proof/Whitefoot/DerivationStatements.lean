@@ -17,7 +17,6 @@ theory step over sets of literals: its verdict depends on the set and grows
 with it (`DerTheorySetMonotone`), what its solutions fix is kept as literals
 are added (`DerSolvedSetMonotone`), and a literal its solutions already decide
 changes nothing (`DerInertLiterals`).
-`theorems.txt` lists each with whether it is proved, and
 `research/investigations/spec-redesign/LEAN-L9.md` which item proves it.
 -/
 
@@ -57,7 +56,7 @@ def DerSolveEqsExact : Prop :=
 `e <= 0` contradictory exactly when they have no rational solution, a
 rational point being integers over a positive common denominator. The rows
 are normal (`Affine.Normal`), as every row the theory step hands it is,
-written over the parameters and tightened: elimination reads a row's
+written over the parameters, tightened and made strict: elimination reads a row's
 coefficient of an atom as its one term for that atom. -/
 def DerFMDecidesRational : Prop :=
   ∀ (ch : TheoryChoice) (rows : List Affine), (∀ r ∈ rows, r.Normal) →
@@ -127,12 +126,13 @@ def DerSolvedSetMonotone : Prop :=
           (sol'.apply e).isConst = true ∧ (sol'.apply e).const = (sol.apply e).const)
 
 /-- A literal the solutions `sol` of the literals `ls` already decide: an
-equality zero at every solution, a disequality not zero at every solution,
-or a bound whose expression the solutions fix at or below zero or write as
+equality zero at every solution, a disequality not zero at every solution
+and held apart (`heldApart`), so that it makes no bound strict that `ls` does
+not, or a bound whose expression the solutions fix at or below zero or write as
 they write a bound of `ls`. Its type is not `Prop`, so it is no statement. -/
 def Der.Inert (sol : Sol) (ls : List Lit) : Lit → Prop
   | .eq e => sol.apply e = 0
-  | .ne e => sol.apply e ≠ 0
+  | .ne e => sol.apply e ≠ 0 ∧ heldApart sol ls e = true
   | .le f => ((sol.apply f).isConst = true ∧ (sol.apply f).const ≤ 0) ∨
       ∃ e, Lit.le e ∈ ls ∧ sol.apply f = sol.apply e
   | _ => False

@@ -75,7 +75,7 @@ theorem RowRun.cut (d : RowRun C P Ty) (n : Nat)
 theorem RowRun.boundary_exists (d : RowRun C P Ty) (pre : List (Ev Ty))
     (hp : pre <+: d.node.evs) : ∃ s prior, d.boundary pre s prior := by
   obtain ⟨tail, ht⟩ := hp
-  have le : (nodeAccesses d.context d.input pre).length ≤ (RowEvent.accesses d.events).length := by
+  have le : (nodeAccesses d.widths d.context d.input pre).length ≤ (RowEvent.accesses d.events).length := by
     rw [d.access_count, ← ht, (d.capturePositions pre).2.2.2 tail, List.length_append]
     exact Nat.le_add_right _ _
   obtain ⟨s, prior, row, hn, path, rest⟩ := d.cut _ le
@@ -134,7 +134,7 @@ theorem RowRun.boundary_invariant (d : RowRun C P Ty) {Q : Store → Prop} (entr
 
 theorem RowAccess.static_at {d : RowRun C P Ty} {x : RowAccess d}
     {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (h : x.atEvent pre e sa) :
-    (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses x.prior).length]? = some sa := by
+    (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses x.prior).length]? = some sa := by
   obtain ⟨post, left, right, events, inside, count⟩ := h
   obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
   rw [events, splitAt, hi, nodeAccessesFrom, inside, count, hn]
@@ -220,17 +220,17 @@ theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
   let a := d.captures pre
   let e := Ev.call fn args writes dest true
   let operands := args.flatMap fun
-    | .own l => leafAccesses d.context a.input l
-    | .ref p => resolveAccesses d.context a.input p
+    | .own l => leafAccesses d.widths d.context a.input l
+    | .ref p => resolveAccesses d.widths d.context a.input p
   let start := a.accesses + operands.length
-  let stop := a.accesses + (evAccesses d.context a.input a.index e).length
+  let stop := a.accesses + (evAccesses d.widths d.context a.input a.index e).length
   have finish : (d.captures (pre ++ [e])).accesses = stop := by
     unfold RowRun.captures capturesThrough
     rw [List.foldl_append]
     rfl
   have count : stop = start + args.length := by
-    have suffix : evAccesses d.context a.input a.index e = operands ++
-        (List.range args.length).map (fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩) :=
+    have suffix : evAccesses d.widths d.context a.input a.index e = operands ++
+        (List.range args.length).map (fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩) :=
       rfl
     unfold stop start
     rw [suffix, List.length_append, List.length_map, List.length_range, Nat.add_assoc]
@@ -251,8 +251,8 @@ theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
 theorem RowRun.swap_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
     (p q : RPlace Ty) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .swap p q :: post) :
     let a := d.captures pre
-    let first := a.accesses + (resolveAccesses d.context a.input p).length +
-      (resolveAccesses d.context a.input q).length
+    let first := a.accesses + (resolveAccesses d.widths d.context a.input p).length +
+      (resolveAccesses d.widths d.context a.input q).length
     let accs := RowEvent.accesses d.events
     (∃ read write, accs[first]? = some read ∧ accs[first + 2]? = some write ∧ read.place = write.place) ∧
     (∃ read write, accs[first + 1]? = some read ∧ accs[first + 3]? = some write ∧ read.place = write.place) := by

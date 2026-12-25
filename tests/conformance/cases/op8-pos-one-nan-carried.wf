@@ -1,0 +1,313 @@
+fn sign_of<T: Float>(value: T) -> result: T pure {
+  return fcopysign(1_T, value);
+}
+
+struct Reading32 {
+  first: f32;
+  second: f32;
+  third: f32;
+}
+
+fn readings32(value: f32) -> result: Reading32 pure {
+  let flipped = fneg(value);
+  return Reading32(first: value, second: 1.0_f32, third: flipped);
+}
+
+fn some32(value: f32, present: Bool) -> result: Option<f32> pure {
+  if present {
+    return Some<f32>(value: value);
+  }
+  return None<f32>();
+}
+
+fn difference32(value: f32) -> result: f32 pure waits {
+  let difference = fsub.strict(value, value);
+  return fneg(difference);
+}
+
+fn carried32(one: f32) -> result: u8 pure waits {
+  doc "Zero, or the number of the first read of a carried NaN, or of an ordinary value beside one, that has other bits than expected.";
+  let infinity = fdiv.strict(one, 0.0_f32);
+  let values = array_filled::<f32, 64>(value: one);
+  for (i in 0_u64..32_u64) {
+    set values[i] = infinity;
+  }
+  let differences = array_filled::<f32, 64>(value: one);
+  let bits = array_filled::<u32, 64>(value: 1_u32);
+  let flipped_bits = array_filled::<i32, 64>(value: 1_i32);
+  let signs = array_filled::<f32, 64>(value: 0.0_f32);
+  let flipped_signs = array_filled::<f32, 64>(value: 0.0_f32);
+  let remainders = array_filled::<u32, 64>(value: 1_u32);
+  for (i in 0_u64..64_u64) {
+    let value = values[i];
+    let difference = fsub.strict(value, value);
+    set differences[i] = difference;
+    let flipped = fneg(difference);
+    set bits[i] = reinterpret::<f32, u32>(difference);
+    set flipped_bits[i] = reinterpret::<f32, i32>(flipped);
+    set signs[i] = fcopysign(one, difference);
+    set flipped_signs[i] = fcopysign(one, flipped);
+  }
+  for (i in 0_u64..64_u64) {
+    let remainder = frem(values[i], one);
+    set remainders[i] = reinterpret::<f32, u32>(remainder);
+  }
+  for (i in 0_u64..64_u64) {
+    let expected = 0_u32;
+    let flipped_expected = -2147483648_i32;
+    let flipped_sign = -1.0_f32;
+    if i < 32_u64 {
+      set expected = 2143289344_u32;
+      set flipped_expected = 2143289344_i32;
+      set flipped_sign = 1.0_f32;
+    }
+    if bits[i] != expected {
+      return 1_u8;
+    }
+    if flipped_bits[i] != flipped_expected {
+      return 2_u8;
+    }
+    if fne(signs[i], 1.0_f32) {
+      return 3_u8;
+    }
+    if fne(flipped_signs[i], flipped_sign) {
+      return 4_u8;
+    }
+    if remainders[i] != expected {
+      return 5_u8;
+    }
+    let stored = reinterpret::<f32, u32>(differences[i]);
+    if stored != expected {
+      return 6_u8;
+    }
+  }
+  let nan = differences[7_u64];
+  let turned = nan;
+  for (i in 0_u64..7_u64) {
+    let negated = fneg(turned);
+    set turned = fadd.strict(negated, one);
+  }
+  let turned_bits = reinterpret::<f32, u32>(turned);
+  if turned_bits != 2143289344_u32 {
+    return 7_u8;
+  }
+  let readings = readings32(value: nan);
+  let first_bits = reinterpret::<f32, u32>(readings.first);
+  if first_bits != 2143289344_u32 {
+    return 8_u8;
+  }
+  let third_sign = fcopysign(one, readings.third);
+  if fne(third_sign, 1.0_f32) {
+    return 9_u8;
+  }
+  let present = feq(one, 1.0_f32);
+  match some32(value: readings.third, present: present) {
+    Some(value: payload) => {
+      let payload_bits = reinterpret::<f32, u32>(payload);
+      if payload_bits != 2143289344_u32 {
+        return 10_u8;
+      }
+    }
+    None() => {
+      return 11_u8;
+    }
+  }
+  let boxed = box_new::<f32>(value: readings.third);
+  let boxed_bits = reinterpret::<f32, u32>(boxed.inner);
+  if boxed_bits != 2143289344_u32 {
+    return 12_u8;
+  }
+  let generic_sign = sign_of::<f32>(value: readings.third);
+  if fne(generic_sign, 1.0_f32) {
+    return 13_u8;
+  }
+  let made = spawn difference32(value: infinity);
+  let made_bits = reinterpret::<f32, u32>(made);
+  if made_bits != 2143289344_u32 {
+    return 14_u8;
+  }
+  let again = reinterpret::<u32, f32>(made_bits);
+  let again_bits = reinterpret::<f32, u32>(again);
+  if again_bits != 2143289344_u32 {
+    return 15_u8;
+  }
+  let widened = cvt::<f32, f64>(readings.third);
+  let widened_bits = reinterpret::<f64, u64>(widened);
+  if widened_bits != 9221120237041090560_u64 {
+    return 16_u8;
+  }
+  return 0_u8;
+}
+
+struct Reading64 {
+  first: f64;
+  second: f64;
+  third: f64;
+}
+
+fn readings64(value: f64) -> result: Reading64 pure {
+  let flipped = fneg(value);
+  return Reading64(first: value, second: 1.0_f64, third: flipped);
+}
+
+fn some64(value: f64, present: Bool) -> result: Option<f64> pure {
+  if present {
+    return Some<f64>(value: value);
+  }
+  return None<f64>();
+}
+
+fn difference64(value: f64) -> result: f64 pure waits {
+  let difference = fsub.strict(value, value);
+  return fneg(difference);
+}
+
+fn carried64(one: f64) -> result: u8 pure waits {
+  doc "Zero, or the number of the first read of a carried NaN, or of an ordinary value beside one, that has other bits than expected.";
+  let infinity = fdiv.strict(one, 0.0_f64);
+  let values = array_filled::<f64, 64>(value: one);
+  for (i in 0_u64..32_u64) {
+    set values[i] = infinity;
+  }
+  let differences = array_filled::<f64, 64>(value: one);
+  let bits = array_filled::<u64, 64>(value: 1_u64);
+  let flipped_bits = array_filled::<i64, 64>(value: 1_i64);
+  let signs = array_filled::<f64, 64>(value: 0.0_f64);
+  let flipped_signs = array_filled::<f64, 64>(value: 0.0_f64);
+  let remainders = array_filled::<u64, 64>(value: 1_u64);
+  for (i in 0_u64..64_u64) {
+    let value = values[i];
+    let difference = fsub.strict(value, value);
+    set differences[i] = difference;
+    let flipped = fneg(difference);
+    set bits[i] = reinterpret::<f64, u64>(difference);
+    set flipped_bits[i] = reinterpret::<f64, i64>(flipped);
+    set signs[i] = fcopysign(one, difference);
+    set flipped_signs[i] = fcopysign(one, flipped);
+  }
+  for (i in 0_u64..64_u64) {
+    let remainder = frem(values[i], one);
+    set remainders[i] = reinterpret::<f64, u64>(remainder);
+  }
+  for (i in 0_u64..64_u64) {
+    let expected = 0_u64;
+    let flipped_expected = -9223372036854775808_i64;
+    let flipped_sign = -1.0_f64;
+    if i < 32_u64 {
+      set expected = 9221120237041090560_u64;
+      set flipped_expected = 9221120237041090560_i64;
+      set flipped_sign = 1.0_f64;
+    }
+    if bits[i] != expected {
+      return 1_u8;
+    }
+    if flipped_bits[i] != flipped_expected {
+      return 2_u8;
+    }
+    if fne(signs[i], 1.0_f64) {
+      return 3_u8;
+    }
+    if fne(flipped_signs[i], flipped_sign) {
+      return 4_u8;
+    }
+    if remainders[i] != expected {
+      return 5_u8;
+    }
+    let stored = reinterpret::<f64, u64>(differences[i]);
+    if stored != expected {
+      return 6_u8;
+    }
+  }
+  let nan = differences[7_u64];
+  let turned = nan;
+  for (i in 0_u64..7_u64) {
+    let negated = fneg(turned);
+    set turned = fadd.strict(negated, one);
+  }
+  let turned_bits = reinterpret::<f64, u64>(turned);
+  if turned_bits != 9221120237041090560_u64 {
+    return 7_u8;
+  }
+  let readings = readings64(value: nan);
+  let first_bits = reinterpret::<f64, u64>(readings.first);
+  if first_bits != 9221120237041090560_u64 {
+    return 8_u8;
+  }
+  let third_sign = fcopysign(one, readings.third);
+  if fne(third_sign, 1.0_f64) {
+    return 9_u8;
+  }
+  let present = feq(one, 1.0_f64);
+  match some64(value: readings.third, present: present) {
+    Some(value: payload) => {
+      let payload_bits = reinterpret::<f64, u64>(payload);
+      if payload_bits != 9221120237041090560_u64 {
+        return 10_u8;
+      }
+    }
+    None() => {
+      return 11_u8;
+    }
+  }
+  let boxed = box_new::<f64>(value: readings.third);
+  let boxed_bits = reinterpret::<f64, u64>(boxed.inner);
+  if boxed_bits != 9221120237041090560_u64 {
+    return 12_u8;
+  }
+  let generic_sign = sign_of::<f64>(value: readings.third);
+  if fne(generic_sign, 1.0_f64) {
+    return 13_u8;
+  }
+  let made = spawn difference64(value: infinity);
+  let made_bits = reinterpret::<f64, u64>(made);
+  if made_bits != 9221120237041090560_u64 {
+    return 14_u8;
+  }
+  let again = reinterpret::<u64, f64>(made_bits);
+  let again_bits = reinterpret::<f64, u64>(again);
+  if again_bits != 9221120237041090560_u64 {
+    return 15_u8;
+  }
+  let rounded = cvt.nearest::<f64, f32>(readings.third);
+  let rounded_bits = reinterpret::<f32, u32>(rounded);
+  if rounded_bits != 2143289344_u32 {
+    return 16_u8;
+  }
+  match cvt.checked::<f64, f32>(readings.third) {
+    Ok(value: narrowed) => {
+      let narrowed_sign = fcopysign(1.0_f32, narrowed);
+      if fne(narrowed_sign, 1.0_f32) {
+        return 17_u8;
+      }
+      let narrowed_bits = reinterpret::<f32, u32>(narrowed);
+      if narrowed_bits != 2143289344_u32 {
+        return 18_u8;
+      }
+    }
+    Err(error: refused) => {
+      return 19_u8;
+    }
+  }
+  return 0_u8;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "A NaN that arithmetic made at run time reads as the one NaN after it is carried by array elements through loops the optimizer may vectorize, a loop-carried variable, struct fields, an enum payload, a Box, a generic call, a started context and a conversion. The other half of each loop holds zeros, whose bits and signs stay their own. The exit status names the first wrong read, 1 to 16 for f32 and 101 to 119 for f64. The run-time operand comes from the argument count, so it is no constant of the program.";
+  let count = std::text::args_count(args: &inputs.args);
+  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let one32 = cvt.nearest::<u64, f32>(count);
+  let code32 = carried32(one: one32);
+  if code32 != 0_u8 {
+    return std::process::exit_status(code: code32);
+  }
+  let one64 = cvt.nearest::<u64, f64>(count);
+  let code64 = carried64(one: one64);
+  if code64 != 0_u8 {
+    let failed64 = code64 +wrap 100_u8;
+    return std::process::exit_status(code: failed64);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

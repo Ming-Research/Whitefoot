@@ -21,11 +21,14 @@ bound of a form is the least `c` for which `F >= c + 1` is so contradictory,
 which `TheorySup` asks of it, found by halving between the form's least and
 greatest value over the box. Its derivation derives an obligation when the
 state's facts with no condition, bounds common to the versions a read can
-select, and its literal values' equalities with their constants,
-with the obligation's premises, are contradictory with the
-obligation's negation, or contradictory alone; it
-derives no `defined` obligation but that of a measure of a name whose type
-has that measure. It finds less than DER-1's derivation. For the limits
+select, its literal values' equalities with their constants and its
+constructions' fields' with what they were given, the fields the obligation
+reads of a version with what was last written there, with the obligation's
+premises, are contradictory with the negation of each of the obligation's
+conjuncts, or contradictory alone; it derives no `defined` obligation but
+that of a measure of a name whose type has that measure, that of an
+element of an array whose type fixes its length and that of the referent of
+a reference parameter. It finds less than DER-1's derivation. For the limits
 of the checks and the premises on reads of named goals, see
 `research/investigations/spec-redesign/LEAN-L8.md`.
 It is removed when the fixtures run part L9's derivation.
@@ -160,6 +163,21 @@ def litRels {σ : StateSetting} (st : State σ) : List Rel :=
     | .val (.lit (.int b s z)) => some (.cmp .eq (.name n.name) (.lit b s z))
     | _ => none
 
+/-- Each field of a value a construction made as an equality with the value it
+was given for the field [TYPE-5]. -/
+def fieldRels {σ : StateSetting} (st : State σ) : List Rel :=
+  st.nodes.flatMap fun n =>
+    match n.kind with
+    | .val (.construct _ fields) => fields.filterMap fun
+      | (.field f, x) => some (.cmp .eq (.field (.name n.name) f) (st.termOf x))
+      | _ => none
+    | _ => []
+
+/-- The relations whose conjunction a relation is. -/
+def conjuncts : Rel → List Rel
+  | .truth2 .band a b => conjuncts a ++ conjuncts b
+  | r => [r]
+
 /-- The value a path selects in a value: the value itself, or the one a
 construction was given for the path's first field, and on below it. -/
 def constructedAt {σ : StateSetting} (st : State σ) : SPath → String → Option String
@@ -203,6 +221,7 @@ def termBounds (σ : StateSetting) (box : List Interval) (term : Term) : Option 
 
 def alternativeBounds (σ : StateSetting) (st : State σ) (box : List Interval)
     (r : RefRead) : Option (Int × Int) := do
+  guard r.source.isNone
   let term ← readTerm st r.path r.target.cond r.target.choice (namedRead st r.path) st.nodes.length r.version
   let selected := st.facts.filterMap fun f =>
     if f.cond.isEmpty || f.route.isSome || !(f.cond.all r.target.cond.contains) then none
@@ -213,7 +232,8 @@ def alternativeBounds (σ : StateSetting) (st : State σ) (box : List Interval)
   termBounds σ box term
 
 /-- A read present on all paths is bounded by the interval containing
-each alternative's interval. Visit older reads first so a write that
+each alternative's interval. An element of a run has none here, its offset
+being one of the run and not of its version. Visit older reads first so a write that
 copies a read can use its bound. Keep these bounds local to the query. -/
 def readRels (σ : StateSetting) (st : State σ) (facts : List Rel) : List Rel :=
   let initial := boxOf (facts.flatMap (Rel.asBounds σ.toRelSetting))
@@ -239,6 +259,24 @@ def readRels (σ : StateSetting) (st : State σ) (facts : List Rel) : List Rel :
     | none => acc) (initial, [])
   rels.reverse
 
+/-- The name a term selects fields of, with the fields' path. -/
+def fieldPath : Term → Option (String × SPath)
+  | .name x => some (x, [])
+  | .field t f => (fieldPath t).map fun (x, path) => (x, path ++ [.field f])
+  | _ => none
+
+/-- Each field a relation reads of a value a version was read for, as an
+equality with what was last written there: a write of the field, or of a
+constructed value above it, fixes the field and leaves the value read a value
+of its own [STATE-3]. -/
+def partRels {σ : StateSetting} (st : State σ) (rs : List Rel) : List Rel :=
+  (rs.flatMap Rel.reads).filterMap fun t => do
+    let (x, below) ← fieldPath t
+    guard !below.isEmpty
+    let some ⟨_, .val (.read ver path), _⟩ := st.node? (st.canon x) | none
+    let written ← readTerm st (path ++ below) [] none (fun _ => none) st.nodes.length ver
+    return .cmp .eq t written
+
 /-- Whether the stand-in derives a goal with premises in a state. -/
 def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
   let names := (g.names ++ ps.flatMap Stated.names).eraseDups
@@ -248,12 +286,16 @@ def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : B
     -- Independent inputs have DER-1 type ranges, even when no
     -- unconditional fact about the whole referent is published.
     let ranges := rangeRels σ st' (m.inputs.map (·.name))
-    let facts := litRels st' ++ st'.plainRels ++ ranges ++ premises
+    let facts := litRels st' ++ fieldRels st' ++ partRels st' (r :: premises) ++ st'.plainRels ++ ranges ++ premises
     let facts := facts ++ readRels σ st' facts
-    match negation r with
-    | some n => σ.theoryContra facts || σ.theoryContra (n :: facts)
-    | none => false
+    σ.theoryContra facts || (conjuncts r).all fun r => (negation r).any fun n => σ.theoryContra (n :: facts)
   | _, _ => false
+
+/-- The type of a name in scope or of the referent it selects. -/
+def baseTy (σ : StateSetting) (st : State σ) : Term → Option σ.Ty
+  | .name x => ((st.names.lookup x).bind st.rootVer).bind st.tyOf
+  | .deref (.name x) => (baseTy σ st (.name x)).bind σ.referent
+  | _ => none
 
 /-- The stand-in derivation. -/
 def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
@@ -265,6 +307,19 @@ def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
     match rm.name x with
     | some v => ((st'.tyOf v).map fun ty => σ.hasMeasure ty m).getD false || σ.theoryContra st'.plainRels
     | none => false
+  | .defined _ _ (.index base i) =>
+    -- An element of a base whose type fixes its length, at an offset that is
+    -- a name in scope or a literal.
+    let plain := match i with
+      | .name _ | .lit .. => true
+      | _ => false
+    match (baseTy σ st base).bind fun ty => fixedLen σ ty base with
+    | some n => plain && goal σ st [] (.rel (.cmp .le (.lit 64 false 0) i)) && goal σ st [] (.rel (.cmp .lt i n))
+    | none => false
+  | .defined _ _ (.deref (.name x)) =>
+    -- A reference parameter that still holds what its argument gave: the
+    -- referent it was passed is valid through the call.
+    (st.formal? (referentName x)).isSome && (st.names.lookup x).bind st.rootVer == some (entryVerName x)
   | .defined _ _ _ => false
   | .scopedDefined .. => false
 

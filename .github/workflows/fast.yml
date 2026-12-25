@@ -21,13 +21,14 @@
 # is one test of the results. One entry of the verdict ledger is named
 # `ledger/<id>`, its id in tests/conformance/next/ledger/: the ledger test then
 # judges only the entries named (WHITEFOOT_LEDGER_ENTRIES), and each is one
-# test of the results. A test that walks the whole corpus or the whole ledger
-# is not run by this workflow: `fast-state.sh names` refuses it before
-# anything is built, from the list `.github/fast-whole-walks.txt` of main's
-# commit (decision fast-checks-never-run-a-whole-walk), and the results say of
-# the name that it failed, with the part to name instead; the full check runs
-# the whole walk. A `ledger/<id>` is refused for a commit whose ledger test
-# does not read the entries named.
+# test of the results. A test that walks the whole corpus or the whole ledger,
+# or that the list `.github/fast-whole-walks.txt` of main's commit names
+# (decision fast-checks-never-run-a-whole-walk), is not run by this workflow:
+# `fast-state.sh names` skips it before anything is built, and the results record
+# the name as a skipped test with the reason; the reason names the part to name
+# instead where the list gives one, and the full check runs the test whole. A
+# `conformance/<id>` or `ledger/<id>` is refused, as a failed test, for a commit
+# whose corpus or ledger test does not read the names named.
 #
 # The tests run asking libtest for each test's seconds (`-Z unstable-options
 # --report-time`), which .github/junit.py writes as the testcase's time, so
@@ -122,7 +123,7 @@ on:
         required: false
         default: ''
       work:
-        description: Work number for reusing a broad Lean build across fast checks
+        description: Work number of the request
         required: false
         default: ''
       # The time limits, here and nowhere else. The engine does not send them,
@@ -153,7 +154,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ fromJSON(inputs.tests_job_minutes) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -197,13 +198,13 @@ jobs:
       # One name a line, or names apart by white space where the input holds no
       # line break; each trimmed and listed in the log, and sorted by
       # `fast-state.sh names` from the commit's sources (the files `names`,
-      # `cases`, `ledger`, `named` and `refused` in $RUNNER_TEMP): a name that
-      # is the form of a libtest name, words of letters, digits and `_` joined
-      # by `::`, is given to cargo; `conformance/` and a case's id, of
+      # `cases`, `ledger`, `named`, `skipped` and `refused` in $RUNNER_TEMP): a
+      # name that is the form of a libtest name, words of letters, digits and
+      # `_` joined by `::`, is given to cargo; `conformance/` and a case's id, of
       # lowercase letters, digits and `-`, to the corpus test; `ledger/` and an
       # entry's id to the ledger test; a name on the list of whole walks is
-      # refused with the part to name instead. Any other is no test's name: it
-      # is said, and given to none.
+      # skipped, with the part to name instead where the list gives one. Any
+      # other is no test's name: it is said, and given to none.
       - name: Read the names
         id: names
         env:
@@ -385,8 +386,9 @@ jobs:
 
       # Where no name was the form of a test's, nothing ran and the file holds
       # an empty suite: the engine says of each name that no test has it. A name
-      # refused is a failed test of its name that says the part to name instead
-      # (`--refused`); the results are read by main's .github/junit.py.
+      # skipped is a skipped test of its name with the reason (`--skipped`); a
+      # name refused, which this commit cannot read, is a failed test of its
+      # name (`--refused`). The results are read by main's .github/junit.py.
       - name: Name the results
         if: ${{ !cancelled() }}
         env:
@@ -398,10 +400,10 @@ jobs:
         run: |
           if [ "$ANY" != true ]; then
             python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
-              --refused "$RUNNER_TEMP/refused"
+              --skipped "$RUNNER_TEMP/skipped" --refused "$RUNNER_TEMP/refused"
             exit 0
           fi
-          more=(--named "$RUNNER_TEMP/named" --refused "$RUNNER_TEMP/refused" --listed "$RUNNER_TEMP/list.log")
+          more=(--named "$RUNNER_TEMP/named" --skipped "$RUNNER_TEMP/skipped" --refused "$RUNNER_TEMP/refused" --listed "$RUNNER_TEMP/list.log")
           if [ -s "$RUNNER_TEMP/cases" ] || [ -s "$RUNNER_TEMP/ledger" ]; then more+=(--cases-log "$RUNNER_TEMP/cases.log"); fi
           if [ -s "$RUNNER_TEMP/budget-out" ]; then more+=(--budget-out "$(cat "$RUNNER_TEMP/budget-out")"); fi
           python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
@@ -410,7 +412,7 @@ jobs:
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the tests stages to their budgets' \
             "${more[@]}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-tests
@@ -428,7 +430,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
@@ -470,7 +472,9 @@ jobs:
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
-        run: make check-group GROUP=static
+        run: |
+          set -o pipefail
+          make check-group GROUP=static 2>&1 | tee "$RUNNER_TEMP/stage.log"
 
       - name: Write the stage seconds
         id: timing
@@ -486,7 +490,7 @@ jobs:
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
           fi
-          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command static --job static --unit static \
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command static --job static --unit=static \
             --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
 
       - name: Hold the static stages to their budgets
@@ -503,10 +507,11 @@ jobs:
           BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job static --out "$RUNNER_TEMP/junit/static.xml" \
+            --log "$RUNNER_TEMP/stage.log" \
             --tests-step static --step "$STAGE" static \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the static stages to their budgets'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-static
@@ -519,7 +524,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -550,7 +555,9 @@ jobs:
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
-        run: make check-group GROUP=runtime
+        run: |
+          set -o pipefail
+          make check-group GROUP=runtime 2>&1 | tee "$RUNNER_TEMP/stage.log"
 
       - name: Write the stage seconds
         id: timing
@@ -566,7 +573,7 @@ jobs:
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
           fi
-          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command runtime --job runtime --unit runtime \
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command runtime --job runtime --unit=runtime \
             --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
 
       - name: Hold the runtime stages to their budgets
@@ -583,10 +590,11 @@ jobs:
           BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job runtime --out "$RUNNER_TEMP/junit/runtime.xml" \
+            --log "$RUNNER_TEMP/stage.log" \
             --tests-step runtime --step "$STAGE" runtime \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the runtime stages to their budgets'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-runtime
@@ -606,8 +614,12 @@ jobs:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # Listing the cache's entries needs the read scope.
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -617,39 +629,22 @@ jobs:
         if: ${{ inputs.batch_manifest != '' }}
         run: python3 -B .github/lot_manifest.py dispatch-base
 
-      - name: Name the Lake cache keys
-        id: lake-keys
-        env:
-          WORK: ${{ inputs.work }}
-          CONFIG: ${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
-          SOURCE: ${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-        run: |
-          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
-          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
-          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
-          if [[ -n $WORK ]]; then
-            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
-            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
-            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
-            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Scripts come from the checked commit when available. The fallback
-      # driver and its cache helpers come from this workflow's commit.
+      # The driver and its helpers come from the checked commit, or from this
+      # workflow's commit where the checked one is older than the driver. The
+      # script that chooses the kept build is this workflow's, so that an older
+      # commit's check starts by the same rule.
       - name: Take the check's scripts
+        id: scripts
         run: |
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
           mkdir "$RUNNER_TEMP/proof-check"
-          for script in proof-check.sh; do
-            if git cat-file -e "HEAD:.github/$script" 2>/dev/null; then
-              git show "HEAD:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
-            else
-              git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
-              git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
-              if [ "$script" = proof-check.sh ]; then
-                for helper in proof-cache.pl proof-cache-modules.lean; do
-                  git show "$GITHUB_SHA:.github/$helper" > "$RUNNER_TEMP/proof-check/$helper"
-                done
-              fi
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
+          from=HEAD
+          git cat-file -e HEAD:.github/proof-check.sh 2>/dev/null || from=$GITHUB_SHA
+          for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
+            if git cat-file -e "$from:.github/$script" 2>/dev/null; then
+              git show "$from:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
             fi
           done
           echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
@@ -663,34 +658,43 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      # The engine dispatches on main, where both sets of keys are visible.
-      # Try exact main, exact work, newest compatible work, then compatible main.
+      # How long each module took in main's last passing build, a few tens of
+      # kilobytes that only proof.yml on main saves. The choice below, a build
+      # from nothing and one from a failed build's directory estimate from it.
+      - name: Restore the kept module timings
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      # The kept build of these sources' history that leaves the least to
+      # rebuild, a passed or a failed one, with the next ones after it
+      # (.github/proof-sources.pl).
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
+
       - name: Restore the kept Lake build directory
         id: lake-cache
-        uses: actions/cache/restore@v4
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v6
         with:
           path: proof/.lake
-          key: ${{ steps.lake-keys.outputs.main_key }}
-          restore-keys: |
-            ${{ steps.lake-keys.outputs.work_key }}
-            ${{ steps.lake-keys.outputs.work_prefix }}
-            ${{ steps.lake-keys.outputs.main_prefix }}
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
 
       - name: Name the kept build directory
         if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
-        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
-
-      # With no Lake directory to restore, the module timings main's last
-      # passing build kept give the build from nothing its estimate
-      # (.github/proof-check.sh). Only proof.yml on main saves them.
-      - name: Restore the kept module timings
-        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
-        uses: actions/cache/restore@v4
-        with:
-          path: proof/whitefoot-times
-          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-          restore-keys: |
-            proof-times-${{ runner.os }}-
+        env:
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: |
+          echo "Restored $MATCHED"
+          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
@@ -706,30 +710,43 @@ jobs:
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
-          # The driver says in build-class whether the build was cold, wide or
-          # narrow. A commit with an older driver has no such file and is told
-          # by its build stage's label.
-          logs=$RUNNER_TEMP/proof-logs
-          if [ -f "$logs/build-class" ]; then
-            if [ "$(cat "$logs/build-class")" != narrow ] && grep -Eq '^proof-build(-cached|-unestimated)? 0$' "$logs/stages"; then
-              echo 'wide=true' >> "$GITHUB_OUTPUT"
-            fi
-          elif grep -Eq '^proof-build(-cached-wide|-unestimated)? 0$' "$logs/stages"; then
-            echo 'wide=true' >> "$GITHUB_OUTPUT"
-          fi
 
-      # Keep successful cold or broad builds by source, one per exact key.
-      - name: Save this work's Lake build
-        if: >-
-          steps.stage.outcome == 'success' &&
-          steps.stage.outputs.wide == 'true' &&
-          steps.lake-keys.outputs.work_key != '' &&
-          steps.lake-cache.outputs.cache-hit != 'true' &&
-          steps.lake-cache.outputs.cache-matched-key != steps.lake-keys.outputs.work_key
-        uses: actions/cache/save@v4
+      # A cold or broad build is kept by its sources, one per tree of `proof/`,
+      # and a failed one too, with the modules it finished.
+      - name: Name the build to keep
+        id: keep
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          KEPT: ${{ steps.start.outputs.kept }}
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
+
+      # The steps of .github/actions/cache-save, written out: a local action is
+      # read from the checked commit, which may be older than the action.
+      - name: Keep the Lake build directory
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        uses: actions/cache/save@v6
         with:
           path: proof/.lake
-          key: ${{ steps.lake-keys.outputs.work_key }}
+          key: ${{ steps.keep.outputs.key }}
+
+      - name: Look for the kept build directory
+        id: kept
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.keep.outputs.key }}
+          lookup-only: true
+
+      - name: Say that the Lake build directory was not kept
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' && steps.kept.outputs.cache-hit != 'true' }}
+        env:
+          KEY: ${{ steps.keep.outputs.key }}
+        run: |
+          echo "::warning::The cache $KEY was not saved."
+          echo "**The cache \`$KEY\` was not saved:** a run that needs it builds its content again." >> "$GITHUB_STEP_SUMMARY"
 
       # The commit may be older than this workflow: `--when-supported` writes
       # nothing for one whose run-check.pl records no stages.
@@ -746,7 +763,7 @@ jobs:
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
           fi
-          python3 -B "$PROOF_CHECK/junit.py" stages --when-supported --command proof --job proof --unit proof \
+          python3 -B "$PROOF_CHECK/junit.py" stages --when-supported --command proof --job proof --unit=proof \
             --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
 
       - name: Hold the proof stages to their budgets
@@ -771,12 +788,16 @@ jobs:
             junit=$PROOF_CHECK/junit.py
             note=(--note "$RUNNER_TEMP/proof-logs/memory")
           fi
+          logs=()
+          for log in "$RUNNER_TEMP"/proof-logs/proof-build*.log; do
+            if [ -f "$log" ]; then logs+=(--log "$log"); fi
+          done
           python3 -B "$junit" job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
-            --tests-step proof --step "$STAGE" proof \
+            ${logs[@]+"${logs[@]}"} --tests-step proof --step "$STAGE" proof \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets' \
             ${note[@]+"${note[@]}"}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-proof
@@ -865,7 +886,7 @@ jobs:
           [ -z "$missing" ] || echo "::error::No result made since the start of its job for: $(printf '%s\n' "$missing" | paste -sd, -)"
           [ -z "$unmatched" ] || echo "::error::These artifacts match no job of the run: $(printf '%s\n' "$unmatched" | paste -sd, -)"
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         continue-on-error: true
         with:

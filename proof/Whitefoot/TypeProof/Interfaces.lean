@@ -1,4 +1,4 @@
-import Whitefoot.ModuleInputs
+import Whitefoot.ExpansionLimit
 import Whitefoot.TypeProof.EntryChecks
 
 /-! # Chapter 6 on a module's own records and reachable interfaces
@@ -49,7 +49,13 @@ theorem sameReports (pr : Modules.Params) (l3 : L3Params)
     (p q : Modules.Program) (m : ModId) (same : read p m = read q m) :
     j.judge p m = j.judge q m := by
   simp only [chapter6Judgments, List.mem_cons, List.not_mem_nil, or_false] at hj
-  rcases hj with rfl | rfl | rfl <;> simp only [judgment, same]
+  rcases hj with rfl | rfl | rfl | rfl
+  · simp only [judgment, same]
+  · simp only [judgment, same]
+  · simp only [judgment, same]
+  · simp only [ExpansionLimit.judgment, ExpansionLimit.reports, ExpansionLimit.siteOf,
+      ExpansionLimit.readsRefusal, ExpansionLimit.moduleRefusal, ExpansionLimit.interfaceRefusal,
+      ExpansionLimit.wholeRefusal, ExpansionLimit.moduleTemplates, ExpansionLimit.ownTemplates, same]
 
 theorem readsOnly_of (determined : ModuleInputDetermined) (pr : Modules.Params) (l3 : L3Params) :
     ∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly closureScope j := by
@@ -62,10 +68,43 @@ theorem requested (p : Modules.Program) (m : ModId) :
     (read p m).interfaces = (ofView m (ownView (withEntries p []) m)).requests := by
   simp [read, readView, ofView, Function.comp_def]
 
+/-- Erasure forgets every reader's results, so it also forgets a projection
+to one reader's. -/
+theorem untyped_forModule (r : Modules.RecordView) (m : ModId) :
+    (r.forModule m).untyped = r.untyped := by
+  simp only [Modules.RecordView.untyped, Modules.RecordView.forModule, Modules.RecordView.mapDecls,
+    List.map_map]
+  congr 1
+  apply List.map_congr_left
+  intro i _
+  cases i <;> rfl
+
+/-- An erased record has no results, so a projection leaves it as it is. -/
+theorem forModule_untyped (r : Modules.RecordView) (m : ModId) :
+    r.untyped.forModule m = r.untyped := by
+  simp only [Modules.RecordView.untyped, Modules.RecordView.forModule, Modules.RecordView.mapDecls,
+    List.map_map]
+  congr 1
+  apply List.map_congr_left
+  intro i _
+  cases i <;> rfl
+
+theorem erased_projection (r : Option Modules.RecordView) (m : ModId) :
+    (r.map (·.forModule m)).map Modules.RecordView.untyped = r.map Modules.RecordView.untyped := by
+  cases r with
+  | none => rfl
+  | some r => exact congrArg some (untyped_forModule r m)
+
+theorem projected_erasure (r : Option Modules.RecordView) (m : ModId) :
+    (r.map Modules.RecordView.untyped).map (·.forModule m) = r.map Modules.RecordView.untyped := by
+  cases r with
+  | none => rfl
+  | some r => exact congrArg some (forModule_untyped r m)
+
 theorem ownView_eq (p : Modules.Program) (m : ModId) :
     ownView p m = ScopeView.of (fun _ _ => []) p.untyped m := by
   simp only [ownView, ScopeView.of, List.map_map, Function.comp_def,
-    Modules.Program.untyped, ReportModules.lookupRecord] <;> rfl
+    Modules.Program.untyped, ReportModules.lookupRecord, erased_projection, projected_erasure] <;> rfl
 
 /-- A proof equation only. Moving erasure past each first lookup makes
 the existing erasure and entry lemmas applicable without changing what
@@ -132,6 +171,7 @@ structure LocalChecks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program
   prefixes : Modules.mod10StdPrefix p m = []
   inventory : type6Inventory pr l3 (read p m).program m = []
   clean : Clean ((read p m).checks pr l3)
+  expansion : ExpansionLimit.reports pr l3 p m = []
 
 /-- Selection and the checks on every supplier are available together.
 In particular a binding in another interface has its own FN-3 check. -/
@@ -164,9 +204,11 @@ theorem checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
   have inv := six _ List.mem_cons_self
   have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  have limit := six (ExpansionLimit.judgment pr l3) (by simp [chapter6Judgments])
+  simp only [ExpansionLimit.judgment] at limit
   let i := read p m
   have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) i.nominals i.order) res sem
-  exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged⟩
+  exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged, limit⟩
 
 /-! ## The readers of one module
 
@@ -258,6 +300,9 @@ structure Expansions (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
   shapes : ∀ n f d, retained p m n f d → ∀ pt w s, (pt, w, s) ∈ rawItems d →
     shapeTy (NameScope.of pr l3 (read p m).program n f d) pt s w =
       shapeTy (NameScope.of pr l3 p n f d) pt s w
+  suffixes : ∀ n f d, retained p m n f d → ∀ pt w s, (pt, w, s) ∈ rawItems d → ∀ j,
+    shapeArgs (NameScope.of pr l3 (read p m).program n f d) pt s false 1 (w.drop j) =
+      shapeArgs (NameScope.of pr l3 p n f d) pt s false 1 (w.drop j)
 
 /-- Include misses in both the own and foreign modules. A foreign
 nominal, if declared, must be visible in the retained interface.

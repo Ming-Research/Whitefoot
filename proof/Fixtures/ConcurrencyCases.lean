@@ -43,16 +43,16 @@ structure Case where
   program : Option (Script × Env) := none
 
 /-- A view's rejection, if the judgment gives one. -/
-def View.judge : View → Option Rejection
+def View.judge : View → Option PermissionRejection
   | .start c => startingCall c
   | .share T c => shareTypes T c
-  | .atomic T a => atomicStatement T a
+  | .atomic T a => atomicRejection T a
   | .certificate J l => J.certificate l
 
 /-- What the model gives for a record: the first rejection of its views, or
 else, with a script, how its run ends, or else acceptance. -/
 inductive Verdict where
-  | reject (r : Rejection)
+  | reject (r : PermissionRejection)
   | exit (code : Option Int)
   | accept
 
@@ -277,6 +277,13 @@ def nestedStatement : Case :=
   { id := "share-neg-nested", kind := .reject, rule := "SHARE-2",
     views := [.atomic guardTypes { location := "atomic outer = &first", handle := .shared, nested := true }] }
 
+/-- `atomic state = &counter^ {` in `helper`, which does not declare `waits`
+and which `outer` calls inside its own atomic statement on the same object. -/
+def atomicInPlainFunction : Case :=
+  { id := "wait1-neg-atomic-statement-in-plain-function", kind := .reject, rule := "WAIT-1",
+    views := [.atomic guardTypes { location := "atomic state = &counter^", functionWaits := false,
+                                   handle := .shared }] }
+
 /-- `when claim(value: value)`, whose row writes `value`. -/
 def guardWrites : Case :=
   { id := "share-neg-guard-writes", kind := .reject, rule := "SHARE-2",
@@ -289,6 +296,12 @@ def guardReadsClock : Case :=
   { id := "share-neg-guard-reads-clock-in-a-box", kind := .reject, rule := "SHARE-2",
     views := [.atomic guardTypes { location := "atomic g = &state", handle := .shared,
                                    guardReaches := [0, 3] }] }
+
+/-- `when is_written(cell: &cell)`, reading a `DecisionCell`. -/
+def guardReadsCell : Case :=
+  { id := "decision-cell-neg-guard-read", kind := .reject, rule := "SHARE-2",
+    views := [.atomic guardTypes { location := "atomic byte = &target", handle := .shared,
+                                   guardCellCalls := ["is_written"] }] }
 
 /-- `set observed^.ready = True();` through a `SharedRead<State>`. -/
 def readOnlyFieldWrite : Case :=
@@ -359,8 +372,9 @@ def all : List Case :=
     frozenDecisionCell, frozenSharedPart, frozenGenericPart, frozenMoveInner, linearOwnHandle,
     symbolicOwnHandle, linearStateCloses, frozenRead,
     targetNotShared, decisionCellTarget, waitingCallInBlock, waitingHostCallInBlock, nestedStatement,
+    atomicInPlainFunction,
     guardWrites,
-    guardReadsClock, readOnlyFieldWrite, readOnlyConsume, twoTargets, guardBesideClock,
+    guardReadsClock, guardReadsCell, readOnlyFieldWrite, readOnlyConsume, twoTargets, guardBesideClock,
     guardedConsumer,
     factDoesNotSeparate, unplacedCall, unaccessedArgument ]
 

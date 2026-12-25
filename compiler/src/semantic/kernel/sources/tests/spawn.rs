@@ -46,7 +46,7 @@ impl Derivation for Relations {
         Ok(Some(Judged {
             outcome: judgment.outcome,
             residual: judgment.residual,
-            endpoint: None,
+            endpoint: None, conclusion: None,
         }))
     }
 
@@ -352,7 +352,8 @@ fn the_join_delivers_range_roots_and_routed_facts() {
             let Claim::Clause { roots, .. } = &needed.answer.goal.claim else { panic!("a range requirement") };
             let (_, _, expected) = roots.iter().find(|(root, _, _)|
                 matches!(root, crate::semantic::kernel::relation::Root::Parameter(1))).unwrap();
-            assert_eq!(*expected == starts[0].1, case == "pos-range-elements-launch-copy", "{case}");
+            let expected = state.read_root(*expected, &[], &[]).unwrap();
+            assert_eq!(expected == Some(starts[0].1), case == "pos-range-elements-launch-copy", "{case}");
         }
         assert_eq!(delivered.len(), if case == "pos-two-range-headers-at-join" { 2 } else { 1 }, "{case}");
     }

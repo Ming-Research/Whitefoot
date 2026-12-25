@@ -171,36 +171,138 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [ENT-2, DIAG-1] an enum-payload place is a clause (a) tracked place, so
-/// `table^[c^.Some.value].len` is a clause (b) term the specification admits.
-/// This compiler gives a payload offset no captured identity; reading that
-/// measure is the capability stop, never a later source rejection of the
-/// guarded element read for want of the fact.
+/// [ENT-2, ENT-5] an enum-payload place is a clause (a) tracked place, so
+/// `table^[c^.Some.value].len` is a clause (b) term: its guard discharges the
+/// element read, and a write of the payload between them ends it.
 #[test]
-fn a_payload_offset_measure_reports_the_unrepresented_capability() {
-    super::assert_unsupported(
-        br#"fn select(table: &[Slots<u8, 8>], c: &Option<u64>, i: u64) -> result: u8 reads(table), reads(c) {
-  match &c^ {
-    None() => {
+fn a_payload_offset_names_one_measure_term_until_the_payload_is_written() {
+    let source = |row: &str, body: &str| {
+        format!(
+            "fn select(table: &[Slots<u8, 8>], c: &Option<u64>, i: u64) -> result: u8 reads(table), {row} {{
+  match &c^ {{
+    None() => {{
       return 0_u8;
-    }
-    Some(value: inner) => {
-      if c^.Some.value < table^.len {
-        if i < table^[c^.Some.value].len {
-          return table^[c^.Some.value][i];
-        }
-      }
+    }}
+    Some(value: inner) => {{
+      if c^.Some.value < table^.len {{
+        if i < table^[c^.Some.value].len {{
+{body}        }}
+      }}
       return 0_u8;
-    }
-  }
+    }}
+  }}
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        )
+    };
+    super::assert_accepts(
+        source(
+            "reads(c)",
+            "          return table^[c^.Some.value][i];\n",
+        )
+        .as_bytes(),
+    );
+    // The second match establishes the payload again, so only the bound over
+    // the value the write replaced is missing.
+    super::assert_rule_kind(
+        source(
+            "writes(c)",
+            "          set c^.Some.value = 5_u64;
+          match &c^ {
+            None() => {
+              return 0_u8;
+            }
+            Some(value: again) => {
+              return table^[c^.Some.value][i];
+            }
+          }
+",
+        )
+        .as_bytes(),
+        crate::SemanticRule::Op4,
+        |_| true,
+    );
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+/// [REF-1, OP-4] a measure written as a subscript keeps the value it had at
+/// the formation, and owes the bound over the length the state holds there.
+#[test]
+fn a_measure_written_as_a_subscript_owes_its_bound_where_it_is_read() {
+    let source = |between: &str| {
+        format!(
+            "fn probe(source: &Slots<u64, 8>, table: &Slots<Slots<u64, 4>, 16>) -> result: u64 reads(table), writes(source) contract {{
+  requires source^.len < table^.len;
+}} {{
+{between}  let row = &table^[source^.len];
+  if 1_u64 <= row^.len {{
+    return row^[0_u64];
+  }}
+  return 0_u64;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
   return std::process::exit_status(code: 0_u8);
-}
-"#,
-        crate::UnsupportedSemanticFeature::CompositeValues,
+}}
+"
+        )
+    };
+    let grown = "  if source^.len < source^.cap {
+    place_back(window: source, value: 1_u64);
+  }
+";
+    super::assert_rule_kind(source(grown).as_bytes(), crate::SemanticRule::Op4, |_| true);
+    let after = source("").replace(
+        "  if 1_u64 <= row^.len {\n",
+        &format!("{grown}  if 1_u64 <= row^.len {{\n"),
     );
+    super::assert_accepts(after.as_bytes());
+}
+
+/// [REF-1, ENT-3.S15] an arm's variant fact serves a payload selected through
+/// the same subscript again, while neither the enum nor the subscript's
+/// binding was written since, in a loop's later rounds as in the first.
+#[test]
+fn a_payload_is_selected_again_through_an_unwritten_subscript() {
+    let source = |row: &str, body: &str| {
+        format!(
+            "enum Maybe {{
+  Held(value: u64);
+  Empty();
+}}
+
+fn probe(values: &Slots<Maybe, 8>, at: u64, other: u64) -> result: u64 {row} contract {{
+  requires at < values^.len;
+  requires other < values^.len;
+}} {{
+  match &values^[at] {{
+    Held(..) => {{
+{body}    }}
+    Empty() => {{
+      return 0_u64;
+    }}
+  }}
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        )
+    };
+    super::assert_accepts(source("reads(values[at])", "      return values^[at].Held.value;\n").as_bytes());
+    for body in [
+        "      set at = other;\n      return values^[at].Held.value;\n",
+        "      set values^[other] = Maybe::Empty();\n      return values^[at].Held.value;\n",
+        "      return values^[other].Held.value;\n",
+        "      if other < at {\n        set at = other;\n      }\n      return values^[at].Held.value;\n",
+        "      let total = 0_u64;\n      for @rounds (round in 0_u64..2_u64) {\n        set total = total +wrap values^[at].Held.value;\n        set at = other;\n      }\n      return total;\n",
+    ] {
+        super::assert_rule_kind(source("writes(values)", body).as_bytes(), crate::SemanticRule::Ref1, |_| true);
+    }
 }
 
 /// Source-backed coverage replaces the retired synthetic payload-origin

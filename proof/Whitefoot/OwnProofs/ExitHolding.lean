@@ -1,3 +1,4 @@
+import Whitefoot.Reachability
 import Whitefoot.OwnProofs.ExitHoldEnd
 import Whitefoot.OwnProofs.ExitHoldCall
 import Whitefoot.OwnProofs.ExitHoldWait
@@ -37,7 +38,7 @@ theorem start_body (h : R.Reached m) : ∃ b, R.prog[0]? = some b := by
     ⟨Reaches.refl _, rfl, by first | rfl | simp [Machine.strand?, Machine.start], rfl, rfl,
       [], rfl⟩
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 hrun
-  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.2.1
+  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
   have e3 : (fn, j) = (0, 0) := Option.some.inj (hn.symm.trans hentry)
   have efn : fn = 0 := (Prod.mk.inj e3).1
   have ej : j = 0 := (Prod.mk.inj e3).2
@@ -54,7 +55,7 @@ theorem start_body (h : R.Reached m) : ∃ b, R.prog[0]? = some b := by
 first function, closed on entry, and no statement is open or awaited. -/
 theorem hold_start (h : R.Reached m) : HoldInv R (Machine.start R.code : Machine P) := by
   obtain ⟨b, hb⟩ := start_body h
-  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.2.1
+  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro y hy
     simp only [Machine.start, List.mem_singleton] at hy
@@ -138,10 +139,9 @@ theorem hold_step (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {m�
 
 /-- Every machine a realized run reaches holds the invariant. -/
 theorem hold_inv (h : R.Reached m) : HoldInv R m := by
-  refine reaches_invariant (c := R.code) (env := R.env) (fun m => HoldInv R m) (hold_start h) ?_
-    h.2.2.1
-  intro m₁ m₂ src hrm inv step
-  have hr : R.Reached m₁ := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
+  refine h.invariant (fun m => HoldInv R m) (hold_start h) ?_
+  intro m₁ m₂ src hr _ inv step
+  have hrm := hr.2.2.1
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m₁ s = some m₂ := step
@@ -158,6 +158,19 @@ theorem hold_inv (h : R.Reached m) : HoldInv R m := by
   | terminate =>
     obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
     exact store_inv inv hs (fun a x _ => RootKept.Same.of_eq hst)
+
+/-- The object a creation makes is none its strand holds: those exist, and
+their identities are below the origin's count. -/
+theorem unheld {s : StrandId} {st : Strand P} (reach : R.Reached m) (hs : m.strand? s = some st) (z : StrandId) :
+    (z, (m.counts z).creations) ∉ st.holding := by
+  intro held
+  obtain ⟨ob, found, _⟩ := reach.statementsLive st
+    (List.mem_of_find?_eq_some hs) _ (.inl held)
+  obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
+  have same : q = (z, (m.counts z).creations) := by simpa using List.find?_some hq
+  subst same
+  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+  exact Nat.lt_irrefl _ (wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq))
 
 end Hold
 

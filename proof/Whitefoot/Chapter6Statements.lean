@@ -6,8 +6,8 @@ import Whitefoot.TypeProof.Execution
 The consequences chapter 6 of the draft states of its name resolution,
 declarations, generics, typing and assignment, and the agreement of each
 computed judgment with its definition, each written as a closed `Prop`.
-`theorems.txt` lists each with its part, L3, and whether it is proved;
-`lake exe theorems` checks the list against this library.
+`lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel
@@ -267,7 +267,7 @@ def TypingFillsView : Prop :=
   ∀ (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId) (d : DeclView),
     d.kind = .func →
     let sc := NameScope.of pr l3 p m f d
-    (typedDecl pr l3 inv p m f d).1.calls = d.writtenCalls.filterMap fun (i, c) =>
+    (typedDecl pr l3 inv p m f d).calls = d.writtenCalls.filterMap fun (i, c) =>
       (calleeView sc (typeBinders d.header.generics).length i c).map fun ce =>
         ({ callee := ce, site := c.site } : Modules.CallView)
 

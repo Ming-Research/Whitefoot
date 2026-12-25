@@ -597,7 +597,7 @@ theorem batch_derived {derives : State σ → Obligation → Bool} {h : HeaderIn
     dsimp only at hr
     intro s hs o ho
     have h1 : (rejectAt (stateDerivation σ derives) s h.name h.batch).map Sum.inr =
-        (none : Option (Failure ⊕ Rejection6)) := RelSubst.findSome_none hr s hs
+        (none : Option (Failure ⊕ Rejection6)) := List.findSome?_eq_none_iff.1 hr s hs
     have h2 := Option.map_eq_none_iff.1 h1
     unfold rejectAt at h2
     have h3 : firstUnderived (stateDerivation σ derives) s h.batch = none := Option.map_eq_none_iff.1 h2
@@ -939,7 +939,7 @@ theorem headerInvariantsCovered : HeaderInvariantsCovered := by
   refine ⟨w.supply (m.batch σ (pointFrame σ (headerValues σ derives entering h) w a)), ?_, ?_⟩
   · unfold header
     dsimp only
-    rw [if_pos (List.all_eq_true.2 (batch_derived hr _ List.mem_cons_self))]
+    rw [ite_eq_left (List.all_eq_true.2 (batch_derived hr _ List.mem_cons_self))]
     have hv' : (headerValues σ derives entering h).valuesFor
         ((h.invariants.map HeaderInvariant.stated).flatMap Stated.names).eraseDups (fun _ => none)
         (some ((h.invariants.map HeaderInvariant.stated).flatMap Stated.readUses)) = (t, m) := hv

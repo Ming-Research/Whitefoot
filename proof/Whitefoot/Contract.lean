@@ -36,11 +36,11 @@ inductive RootKind where
   | counted
   deriving DecidableEq, Repr
 
--- spec MSR-3 a3aed1492b7bf9e4
+-- spec MSR-3 f3419f87f4271e28
 /-- The version a root is read at. A read names its version, so a read at
 the entry version and the same read at the exit version are two reads, with
 distinct values even where their contents are equal: no rule identifies them
-by their spelling. -/
+by their spelling. `P unchanged` states that their contents are equal. -/
 inductive Version where
   /-- The function's entry. -/
   | entry
@@ -95,7 +95,7 @@ structure PlaceRow where
 
 -- spec REL-3 f1c8e3c6f5dfdac6
 -- spec REL-3 5f68437a7766dda9
--- spec REL-3 783f65730ccf48ce
+-- spec REL-3 258c2950cb8d4e3a
 -- spec REL-3 ba36446874e19d2a
 -- spec REL-3 938f98c118b7d77f
 -- spec MSR-3 dc1ae5fc8e19624a
@@ -181,6 +181,9 @@ structure PlaceCtx (σ : RelSetting) where
   pending : List (String × String) := []
   counted : Option (String × σ.Ty) := none
   supplied : Bool := false
+  /-- Whether the function is the exchange [OP-11], which owes no type
+  invariant of its parameters. -/
+  exchange : Bool := false
   declAdmits : Bool := true
 
 namespace PlaceCtx
@@ -479,15 +482,18 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
       else some (fail k 1 "a value that is no relation")
     | _ => some (fail k 1 "a value that is no relation")
 
--- spec REL-5 c6aa95e9de471201
+-- spec REL-5 4de324db114a1c93
 /-- Condition 5's second half: no conclusion requires two variants at one
 key or a variant its guards exclude. A conclusion requires the variant of
 each payload selection in its own reads and its guards' reads and of each
 guard `e is V`, and excludes the variant of each guard `e is not V`, keyed
 by the read up to the value with variants; two keys are one exactly where
-they are written identically after formation, in which the entry former
-encloses a read's root (`Term.norm`). -/
-def impossibleConclusion (guards : List Rel) (c : Rel) : Bool :=
+they are the same once each definition is expanded, as formation has done
+here, and each named constant is replaced by its value (`consts`), in the
+form formation gives a read, in which the entry former encloses its root
+(`Term.norm`). -/
+def impossibleConclusion (consts : List (String × Term)) (guards : List Rel) (c : Rel) : Bool :=
+  let same : Term → Term → Bool := fun e e' => (e.substMany consts).beq (e'.substMany consts)
   let required := c.payloads ++ guards.flatMap Rel.payloads ++
     guards.filterMap fun g =>
       match g with
@@ -497,8 +503,20 @@ def impossibleConclusion (guards : List Rel) (c : Rel) : Bool :=
     match g with
     | .isV e true v => some (e.norm, v)
     | _ => none
-  required.any (fun (e, v) => required.any fun (e', v') => e.beq e' && v != v') ||
-    required.any fun (e, v) => excluded.any fun (e', v') => e.beq e' && v == v'
+  required.any (fun (e, v) => required.any fun (e', v') => same e e' && v != v') ||
+    required.any fun (e, v) => excluded.any fun (e', v') => same e e' && v == v'
+
+/-- Each named integer constant of the place with the typed literal of its
+value, but those a bound variable's name hides. -/
+def constValues (σ : RelSetting) (ctx : PlaceCtx σ) (bound : List String) : List (String × Term) :=
+  ctx.consts.filterMap fun x =>
+    match σ.constant x with
+    | some (ty, some z) =>
+      if bound.contains x then none
+      else
+        (([8, 16, 32, 64].flatMap fun b => [(b, false), (b, true)]).find? fun (b, s) => σ.sameTy (σ.int b s) ty).map
+          fun (b, s) => (x, .lit b s z)
+    | _ => none
 
 /-- Conditions 1 and 2 on a range clause's ranges, in order: each range's
 ends formed with `inScope` and the bound variables before it in scope. -/
@@ -512,7 +530,7 @@ def rangesFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) :
     | none, none => rangesFailure σ ctx k (b.var :: inScope) bs
 
 -- spec REL-3 8f704866abb8bb24
--- spec REL-5 c6aa95e9de471201
+-- spec REL-5 4de324db114a1c93
 /-- Condition 5 and conditions 1 and 2 on a range clause: one or two bound
 variables and at least one conclusion; each bound variable joins the roots,
 in scope in the ranges after its own, in the guards and in the conclusions;
@@ -529,7 +547,7 @@ def rangeFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : 
       match (c.guards ++ c.concl).findSome? (relFailure σ ctx k all) with
       | some e => some e
       | none =>
-        if c.concl.any (impossibleConclusion c.guards) then
+        if c.concl.any (impossibleConclusion (constValues σ ctx all) c.guards) then
           some (fail k 5 "a conclusion that requires two variants at one key, or one its guards exclude")
         else none
 
@@ -704,21 +722,23 @@ def selectionFailure (contradictory : Bool) (exits : List ExitInfo) (variants : 
     some (fail .typeInvariant 7 "a type invariant postcondition no exit of the body selects")
   else none
 
--- spec REL-3 35503342afb4244a
--- spec REL-3 783f65730ccf48ce
+-- spec REL-3 4a404f549b5621e9
+-- spec REL-3 258c2950cb8d4e3a
 /-- The type invariant positions at a function boundary, judged on the
 instance's types after substitution, each with the carried invariant it
 owes or gives [INV-2]: as requirements, each parameter whose type, or whose
-referent's type, carries an invariant; as postconditions, each result whose
-type carries one and each written reference whose referent's type carries
-one, unless the build supplies the definition, which owes the requirements
-and gains none of these. They are in parameter or result order, then in the
+referent, carries an invariant; as postconditions, each result whose type
+carries one and each written reference whose referent carries one, unless the build supplies the definition, which owes the requirements
+and gains none of these. The exchange owes no requirement either. They are in parameter or result order, then in the
 carried set's order. -/
 def invariantPositions (σ : RelSetting) (ctx : PlaceCtx σ) :
     List (String × σ.Carried × PlaceKind) :=
   let viaRef := fun (ty : σ.Ty) => ((σ.referent ty).map σ.carries).getD []
-  let reqs := ctx.params.flatMap fun (x, ty) =>
-    (σ.carries ty ++ viaRef ty).map fun c => (x, c, PlaceKind.requirement)
+  let reqs :=
+    if ctx.exchange then []
+    else
+      ctx.params.flatMap fun (x, ty) =>
+        (σ.carries ty ++ viaRef ty).map fun c => (x, c, PlaceKind.requirement)
   let posts :=
     if ctx.supplied then []
     else

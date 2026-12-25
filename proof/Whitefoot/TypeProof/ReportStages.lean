@@ -182,7 +182,7 @@ private theorem initializerStages (sc : NameScope) (inv : Inventory) :
   have ok := TypingState.resolveStages (TCtx.of sc inv) none c
   generalize Id.run ((resolveCallee (TCtx.of sc inv) none c).run {}) = pair at ok ⊢
   obtain ⟨found, st⟩ := pair
-  repeat' first | exact ok | stage_step
+  repeat' first | exact ok | exact .inr rfl | stage_step
 
 private theorem boundStages (sc : NameScope) (inv : Inventory) (d : DeclView) :
     Stages (applicationBoundFaults sc inv d) := by

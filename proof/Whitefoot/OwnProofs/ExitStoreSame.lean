@@ -180,7 +180,7 @@ theorem joinResults_same {s : StrandId} {sr : StrandReach} {r : Root} :
 
 theorem foldDrop_same {r : Root} : ∀ (acts : List ActId) (s : Store),
     (∀ a ∈ acts, ∀ y, r ≠ Root.binding a y) → Same r s (acts.foldl Store.dropActivation s)
-  | [], s, _ => Same.refl _ _
+  | [], _s, _ => Same.refl _ _
   | a :: acts, s, h =>
     (dropActivation_same s a (h a List.mem_cons_self)).trans
       (foldDrop_same acts (s.dropActivation a) (fun b hb => h b (List.mem_cons_of_mem _ hb)))

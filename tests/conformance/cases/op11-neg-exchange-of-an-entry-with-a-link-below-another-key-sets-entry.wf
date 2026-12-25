@@ -1,0 +1,24 @@
+struct Node {
+  next: Option<Box<Node>>;
+}
+
+fn call(m: &ConcurrentHashMap<Box<Node>>, first: &KeySet, second: &KeySet) -> result: unit reads(first), reads(second), writes(m) {
+  let left = &m^[first^];
+  let right = &m^[second^];
+  if 0_u64 < left^.len {
+    if 1_u64 < right^.len {
+      match right^[1_u64] {
+        Some(value: kept) => {
+          swap(first: &left^[0_u64], second: &kept^.inner.next);
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

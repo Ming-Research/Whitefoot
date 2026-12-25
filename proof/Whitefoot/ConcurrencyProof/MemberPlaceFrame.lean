@@ -1547,11 +1547,11 @@ theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress
   pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
   row := fun h exec => h.row _ exec
   set := fun h _ _ _ _ _ _ _ => h.strand _
-  emit := fun h _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl rfl rfl
-  drop := fun h => h.drop _
+  drop := fun h _ => h.drop _
   write := fun h ok => h.lifecycle ok
-  counts := fun h _ ha hs _ => h.count ha hs
+  counts := fun h _ ha hs _ => h.count (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm)
   call := by
     intro a m y o args h _ _
     refine h.callAct ?_ ?_ ?_ ?_

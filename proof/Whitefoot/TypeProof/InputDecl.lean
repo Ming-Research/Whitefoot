@@ -127,6 +127,7 @@ theorem reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions p
   written := (E.scopes n f d h).2.2.1
   writtenKnown := fun _ _ _ hw _ ok => written_known C L h hw ok
   shapes := E.shapes n f d h
+  suffixes := E.suffixes n f d h
   shapesKnown := fun _ _ _ hw _ ok => shape_known C L h hw ok
   header := fun _ hx => paramAt E h (paramMem (List.mem_append_left _ hx))
   headerKnown := fun _ hx => header_known C L h (List.mem_append_left _ hx)

@@ -51,6 +51,11 @@ def stepSources (m : Machine P) : List StepSource :=
 def nextMachines (c : C) (env : Env) (m : Machine P) : List (Machine P) :=
   (stepSources m).filterMap (stepAt c env m)
 
+/-- Each step of a strand of machine `m` the inputs allow, with the
+strand. -/
+def strandSteps (c : C) (env : Env) (m : Machine P) : List (StrandId × Machine P) :=
+  m.strands.filterMap fun st => (stepBy c env m st.id).map (st.id, ·)
+
 /-- Whether every machine reached from `m` in fewer than `n` steps passes
 `node`, every machine reached where no strand has a step passes `leaf` with
 the value `carry` gave along the way from `a`, and no sequence of steps from
@@ -140,6 +145,11 @@ theorem strand_of_stepBy {m m' : Machine P} {s : StrandId} (h : stepBy c env m s
   | some st =>
     have hf : m.strands.find? (·.id == s) = some st := hs
     exact ⟨st, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩
+
+theorem mem_strandSteps {m x : Machine P} {s : StrandId} (h : stepBy c env m s = some x) :
+    (s, x) ∈ strandSteps c env m := by
+  obtain ⟨st, hst, hid⟩ := strand_of_stepBy h
+  exact List.mem_filterMap.mpr ⟨st, hst, by simp [hid, h]⟩
 
 /-- A source that steps is one of the machine's sources. -/
 theorem source_of_stepAt {m m' : Machine P} {src : StepSource} (h : stepAt c env m src = some m') :

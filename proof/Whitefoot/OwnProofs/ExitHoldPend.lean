@@ -28,7 +28,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 theorem endHandle_pend {m m' : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
     {pend : List Pending} (h : endHandle m s o recv = .ok (m', pend)) :
     ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r := by
-  simp only [endHandle, ite_self] at h
+  simp only [endHandle] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
@@ -113,6 +113,7 @@ theorem objRoot_ne {k : ObjKind} {o : ObjId} {a : ActId} {x : String} :
   intro h
   cases k <;> simp [ObjKind.root] at h
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that replaces a strand by one of the same frames, holding and mode, queuing work
 that is no release of a binding of a statement, and keeps the roots of open and awaited
 bindings, keeps the invariant. -/

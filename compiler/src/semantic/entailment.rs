@@ -29,7 +29,7 @@ mod state;
 mod term;
 mod work;
 
-pub(crate) use flow::{computed_integer_image, matching_requirement, operation_facts};
+pub(crate) use flow::{computed_integer_image, matching_requirement, operation_facts, separation_form};
 
 pub(crate) use state::DerivationId;
 #[cfg(test)]
@@ -139,13 +139,17 @@ pub(crate) struct EntailmentCallee {
     /// postcondition.
     pub(crate) range_boundary: bool,
     /// Whether the callee states a range requirement, which the range
-    /// judgment discharges at each call to it [RANGE-3]; a range
+    /// judgment discharges at each call to it [RANGE-3], or a requirement
+    /// only the draft's formation forms, which the new checker does; a range
     /// postcondition is owed at the callee's own exits and supplies facts at
     /// the call.
     pub(crate) range_requirements: bool,
     /// The prelude storage row this callee is [OP-10, OP-11], whose Result
     /// value cell the state reads in place of the declared row.
     pub(crate) storage_row: Option<super::kernel::state::StorageRow>,
+    /// What the draft says of this callee's result beyond its contract, where
+    /// it is a prelude function it says so of [OP-13, STATE-2].
+    pub(crate) given_result: Option<super::kernel::state::GivenResult>,
     pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
     pub(crate) parameter_modes: Vec<CheckedMode>,
     /// Each parameter's type, or its referent's.
@@ -168,17 +172,18 @@ pub(crate) struct EntailmentCallee {
 
 impl EntailmentCallee {
     /// The callee row of one signature, and the prelude storage row its name
-    /// and declaration select, which `is_prelude` decides only for the name
-    /// of a storage row.
+    /// and declaration select, or what the draft gives of its result, which
+    /// `is_prelude` decides only for the name of such a callee.
     pub(crate) fn of_signature<Failure>(
         parameters: impl Iterator<Item = (crate::DeclarationId, CheckedMode, CheckedType)>,
         writes: &[super::model::CheckedStatePath],
         exhibited: Option<&[super::model::CheckedStatePath]>,
         name: &str,
-        is_prelude: impl FnOnce() -> Result<bool, Failure>,
+        is_prelude: impl Fn() -> Result<bool, Failure>,
     ) -> Result<Self, Failure> {
         let mut callee = Self::from_signature(parameters, writes, exhibited);
-        callee.storage_row = super::kernel::state::StorageRow::of(name, is_prelude)?;
+        callee.storage_row = super::kernel::state::StorageRow::of(name, &is_prelude)?;
+        callee.given_result = super::kernel::state::GivenResult::of(name, &is_prelude)?;
         Ok(callee)
     }
 
@@ -234,6 +239,7 @@ impl EntailmentCallee {
             range_boundary: false,
             range_requirements: false,
             storage_row: None,
+            given_result: None,
             parameter_reads: None,
             parameter_exhibited_writes: exhibited.map(rooted),
             parameter_declarations: parameters
@@ -499,11 +505,12 @@ pub(crate) struct Reliance {
     pub(crate) fact: Option<NodePath>,
 }
 
-/// [PAR-2] a fact an obligation in a counted loop's body uses that only
-/// another iteration establishes, such as the loop's written invariant.
+/// [PAR-2] a fact a proof in a counted loop's body uses that only another
+/// iteration establishes, such as the loop's written invariant.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct IterationReliance {
-    /// The obligation's node.
+    /// The obligation's node, the `apart` of a certificate inside [RANGE-5],
+    /// or the second statement of a separation question.
     pub(crate) obligation: NodePath,
     /// The node that states or establishes the fact, where the walk names
     /// one inside the loop.
@@ -535,9 +542,18 @@ pub(crate) struct PermissionEvidence {
     /// For each planned separation query, in plan order, the latest statement
     /// before its first whose fact its proof rests on.
     pub(crate) separation_reliance: Vec<Option<Reliance>>,
+    /// For each planned separation query, in plan order, what its proof rests
+    /// on in each block around its pair's whose statement holding the pair
+    /// can overlap others: the latest statement before that one.
+    pub(crate) separation_enclosing: Vec<Vec<Reliance>>,
     /// For each counted loop, by its `for_stmt` node, the first body
-    /// obligation that rests on a fact another iteration establishes.
+    /// obligation or certificate inside that rests on a fact another
+    /// iteration establishes.
     pub(crate) iterations: BTreeMap<NodePath, IterationReliance>,
+    /// For each planned separation query, in plan order, the counted loops
+    /// around its pair whose other iterations establish a fact its proof
+    /// rests on.
+    pub(crate) separation_iterations: Vec<BTreeMap<NodePath, IterationReliance>>,
 }
 
 impl PermissionEvidence {
@@ -549,6 +565,8 @@ impl PermissionEvidence {
         let mut evidence = Self {
             separations: separations.iter().map(|proof| proof.discharged).collect(),
             separation_reliance: vec![None; separations.len()],
+            separation_enclosing: vec![Vec::new(); separations.len()],
+            separation_iterations: vec![BTreeMap::new(); separations.len()],
             ..Self::default()
         };
         for outcome in obligations.iter().filter(|outcome| outcome.discharged) {

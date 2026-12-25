@@ -1760,6 +1760,82 @@ fn pair_trailing(n: u64, x: u64, y: u64, m: u64) -> result: u64 pure {
     assert!(first < addition && addition < second, "{dependent}");
 }
 
+/// [PAR-1, SHARE-2] a call that uses an entries reference is not handed out
+/// beside a call that writes its key set, and is beside one that writes
+/// another set.
+#[test]
+fn a_call_is_not_handed_out_beside_a_write_of_its_key_set() {
+    let source = br#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+fn weigh(entries: &Entries<u8>, rounds: u64) -> result: u64 reads(entries) {
+  let left = rounds;
+  let sum = 0_u64;
+  loop {
+    if left == 0_u64 {
+      break;
+    }
+    set left = left - 1_u64;
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: byte) => {
+          let wide = cvt::<u8, u64>(byte^);
+          set sum = sum +wrap wide;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return sum;
+}
+
+fn fill(keys: &KeySet, rounds: u64) -> result: unit writes(keys) {
+  for (round in 0_u64..rounds) {
+    key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  }
+  return unit;
+}
+
+fn same(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = weigh(entries: entries, rounds: 1000000_u64);
+  fill(keys: keys, rounds: 1000000_u64);
+  return count;
+}
+
+fn apart_sets(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  let count = weigh(entries: entries, rounds: 1000000_u64);
+  fill(keys: other, rounds: 1000000_u64);
+  return count;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let keys = key_set_new(capacity: 1_u64);
+  let other = key_set_new(capacity: 1_u64);
+  let sum = 0_u64;
+  atomic t = &store {
+    let first = apart_sets(m: t, keys: &keys, other: &other);
+    let second = same(m: t, keys: &keys);
+    set sum = first +wrap second;
+  }
+  if sum == 0_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+"#;
+    let module = emit_with_overlap(source);
+    let hand_outs = |name| {
+        function_body(&module, name)
+            .matches("call void @wf__par_publish(")
+            .count()
+    };
+    assert_eq!(hand_outs("@wf_same"), 0);
+    assert_eq!(hand_outs("@wf_apart_sets"), 1);
+}
+
 /// [SHARE-2, PAR-1] two calls that each read through their own entries
 /// reference overlap, and the one handed out reads the entries its argument
 /// names, whichever thread runs it.

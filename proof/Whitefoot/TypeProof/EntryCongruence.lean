@@ -702,10 +702,14 @@ theorem nominalHeaderEq (id : DeclId) :
     L3.nominalHeader (inScope es sc) id = L3.nominalHeader sc id := by
   simp only [L3.nominalHeader, constructionHeaderEq]
 
+private theorem constructedEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
+    constructedTy (inContext es cx) pt c id v = constructedTy cx pt c id v := by
+  simp only [constructedTy, cxInv, expandedEq, kindsEq, cxScope, constructionHeaderEq, noteEq,
+    writtenFnsEq, checkOperandsEq, checkArgsEq]
+
 private theorem constructEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
     constructionTy (inContext es cx) pt c id v = constructionTy cx pt c id v := by
-  simp only [constructionTy, cxInv, expandedEq, kindsEq, cxScope, constructionHeaderEq, noteEq,
-    writtenFnsEq, checkOperandsEq, checkArgsEq]
+  simp only [constructionTy, constructedEq, cxInv]
 
 theorem memberAppEq (r : DeclRef) (c : CallW) (pt : Point) :
     memberApp (inScope es sc) r c pt = memberApp sc r c pt := by
@@ -729,7 +733,7 @@ private theorem formalEq (g : Generic) :
 
 private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
-  simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
+  simp only [callTy, resolveEq, constructEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
     formalEq, scPr, scProgram, ofEq, paramsEq, writtenBoundsEq, sourceSigEq, expandedEq,
     kindsEq, mismatchEq, writtenFnsEq, checkOperandsEq, callArgsEq, operandsEq]
 
@@ -741,9 +745,31 @@ private theorem binderEq (pt : Point) (xs : List String) (c : CallW) :
     binderListTy (inContext es cx) pt xs c = binderListTy cx pt xs c := by
   simp only [binderListTy, callEq]
 
+private theorem rootGivenEq (pt : Point) (p : PlaceW) (borrowed : Bool) :
+    rootGiven (inScope es sc) pt p borrowed = rootGiven sc pt p borrowed := by
+  simp only [rootGiven, lookupEq]
+
+private theorem exprGivenEq (pt : Point) (selected : Bool) (e : ExprW) :
+    exprGiven (inScope es sc) pt selected e = exprGiven sc pt selected e := by
+  rcases e with (_ | p | p | p) | _ | _ <;> simp only [exprGiven, rootGivenEq]
+
+private theorem rebindsEq (i : Nat) (s : StmtW) : rebinds (inScope es sc) i s = rebinds sc i s := by
+  unfold rebinds
+  simp only [exprGivenEq, rootGivenEq, scDecl]
+
+private theorem setConditionsEq (pt : Point) (target : PlaceW) (pl : PlaceTy) (live : Bool) :
+    setConditions (inScope es sc) pt target pl live = setConditions sc pt target pl live := by
+  have refs : readOnlyReferences (inScope es sc) pt = readOnlyReferences sc pt := by
+    simp only [readOnlyReferences, scDecl, rebindsEq]
+  have root : writableRooted (inScope es sc) pt target pl = writableRooted sc pt target pl := by
+    obtain ⟨mt, root⟩ := pl
+    cases root <;> simp only [writableRooted, rootGivenEq, refs]
+  unfold setConditions
+  rw [root]
+
 private theorem assignEq (pt : Point) (pl : PlaceW) (e : ExprW) (live : Bool) :
     assignTy (inContext es cx) pt pl e live = assignTy cx pt pl e live := by
-  simp only [assignTy, exprEq, placeEq]
+  simp only [assignTy, exprEq, placeEq, cxScope, setConditionsEq]
 
 private theorem jumpEq (i : Nat) (label : Option String) (site : Site) :
     jumpTy (inContext es cx) i label site = jumpTy cx i label site := by
@@ -771,8 +797,29 @@ theorem resolveAtEq (inv : Inventory) (pt : Point) (c : CallW) :
       resolveCallee (TCtx.of sc inv) pt c := by
   rw [ctxEq, resolveEq]
 
+private theorem headerType8Eq (inv : Inventory) (position : Option String) (root : Nat) (parent : Site)
+    (w : TyW) (t : Ty) :
+    headerType8Faults (inScope es sc) inv position root parent w t =
+      headerType8Faults sc inv position root parent w t := by
+  simp only [headerType8Faults, argumentShapes, argsEq, scDecl]
+
 private theorem headerFaultsEq : headerFaults (inContext es cx) = headerFaults cx := by
-  simp only [headerFaults, cxScope, scDecl, formEq, cxInv]
+  simp only [headerFaults, cxScope, scDecl, formEq, cxInv, headerType8Eq]
+
+private theorem exprMTEq (pt : Point) (e : ExprW) : exprMT (inContext es cx) pt e = exprMT cx pt e := by
+  simp only [exprMT, exprEq]
+
+private theorem operandFaultsEq (pt : Point) : operandFaults (inContext es cx) pt = operandFaults cx pt := by
+  funext e
+  cases e <;> simp only [operandFaults, exprMTEq, resolveEq, cxScope, scL3, expandedEq]
+
+private theorem statementFaultsEq (pt : Point) (s : StmtW) :
+    statementFaults (inContext es cx) pt s = statementFaults cx pt s := by
+  simp only [statementFaults, exprMTEq, cxScope, cxInv, scDecl, tyEq]
+
+private theorem referencesEq (pt : Point) (s : StmtW) :
+    checkReferences (inContext es cx) pt s = checkReferences cx pt s := by
+  simp only [checkReferences, statementFaultsEq, operandFaultsEq]
 
 /-! ## The statement walk
 
@@ -831,8 +878,22 @@ private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyT
   simp only [bodyTy, cxScope, scDecl]
   refine bodyMap es cx _ _ ?_
   rintro ⟨i, ⟨block, kind, site⟩⟩ ⟨c, pending⟩
-  cases kind <;>
-    simp only [inLoop, exprEq, cxScope, lookupEq, localEq, cxLocals, binderEq, destrEq,
+  simp only [inLoop, referencesEq]
+  refine sameBind fun _ => ?_
+  cases kind
+  case give e =>
+    simp only [exprEq, cxLocals]
+    refine sameBind fun m => ?_
+    split
+    · rename_i path x xpt xsc _
+      by_cases absent : (c.locals.lookup (x, xpt, .block xsc)).isNone = true
+      · simp only [absent, ↓reduceIte]
+        cases m <;> rfl
+      · simp only [absent, ↓reduceIte, Bool.false_eq_true]
+        rfl
+    · rfl
+  all_goals
+    simp only [exprEq, cxScope, cxLocals, binderEq, destrEq,
       assignEq, callEq, atomEq, jumpEq, matchEq, ↓boolBranch]
   all_goals
     repeat' first | rfl | apply sameBind; intro a | split
@@ -869,14 +930,14 @@ private theorem resultTemplatesEq (callee : Option CalleeIs) :
         | some mem => simp only [Option.map_some, paramEq]
     | _ => rfl
 
-private theorem bindingSitesEq (i : Nat) (kind : Modules.StmtKind) (sub : Ty → Ty)
+private theorem bindingSitesEq (S : PlaceTable) (i : Nat) (kind : Modules.StmtKind) (sub : Ty → Ty)
     (qs : List LocatedQuestion) :
-    bindingSites (inContext es cx) i kind sub qs = bindingSites cx i kind sub qs := by
+    bindingSites (inContext es cx) S i kind sub qs = bindingSites cx S i kind sub qs := by
   simp only [bindingSites, cxScope, scDecl, resolveEq, resultTemplatesEq, callTypeSitesEq, cxInv]
 
-private theorem intermediateQuestionsEq (i : Nat) (s : StmtW) (sub : Ty → Ty) :
-    intermediateQuestions (inContext es cx) i s sub = intermediateQuestions cx i s sub := by
-  simp only [intermediateQuestions, atomEq, exprEq, resolveEq, callEq, cxInv, cxScope, scL3,
+private theorem intermediateQuestionsEq (S : PlaceTable) (i : Nat) (s : StmtW) (sub : Ty → Ty) :
+    intermediateQuestions (inContext es cx) S i s sub = intermediateQuestions cx S i s sub := by
+  simp only [intermediateQuestions, exchangeOperand, atomEq, exprEq, resolveEq, callEq, cxInv, cxScope, scL3,
     callTypeSitesEq, resultTemplatesEq]
 
 private theorem rawExchangesEq (sub : Ty → Ty) :
@@ -902,10 +963,10 @@ theorem nominalPlacementQuestionsEq (σ : List Ty) (ρ : List CArg) (φ : List F
     nominalPlacementQuestions (inScope es sc) σ ρ φ = nominalPlacementQuestions sc σ ρ φ := by
   simp only [nominalPlacementQuestions, scDecl, tyOrUnitEq, rawExchangesEq, introducedExchangesEq]
 
-theorem functionQuestionsAt (inv : Inventory) (args : Option (List Ty × List CArg × List FnTy)) :
-    functionQuestions (typeDecl (inScope es sc) inv).2 args =
-      functionQuestions (typeDecl sc inv).2 args := by
-  simp only [typeDecl, typeDeclEq, functionQuestions, declarationQuestions, cxScope, scDecl,
+theorem declarationQuestionsAt (inv : Inventory) (S : PlaceTable) (args : Option (List Ty × List CArg × List FnTy)) :
+    declarationQuestions (typeDecl (inScope es sc) inv).2 S args [] =
+      declarationQuestions (typeDecl sc inv).2 S args [] := by
+  simp only [typeDecl, typeDeclEq, declarationQuestions, cxScope, scDecl,
     paramEq, rawExchangesEq, introducedExchangesEq, exprEq, cxLocals, bindingSitesEq, intermediateQuestionsEq]
   rfl
 
@@ -923,12 +984,15 @@ private theorem valuesEq : valueTypes (inContext es cx) = valueTypes cx := by
 
 private theorem calleeEq (nt i : Nat) (c : CallW) :
     calleeView (inScope es sc) nt i c = calleeView sc nt i c := by
-  simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, resolvedEq]
+  have resolved : calleeOf (inScope es sc) (some i) c = calleeOf sc (some i) c :=
+    congrArg (fun x : TM (Option CalleeIs) => (Id.run (x.run {})).1)
+      (resolveEq (es := es) (cx := { sc, inv := ⟨[]⟩, bounds := [] }) (some i) c)
+  simp only [calleeView, resolved, bindersEq, memberAppEq, scL3, functionView, resolvedEq, ↓boolBranch]
 
 private theorem writtenPartsEq (nt : Nat) :
     writtenParts (inScope es sc) nt = writtenParts sc nt := by
-  funext item
-  simp only [writtenParts, formTyEq]
+  funext root typed item
+  simp only [writtenParts, formTyEq, scDecl]
 
 theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (m : ModId) (f : FileId) (d : DeclView) :

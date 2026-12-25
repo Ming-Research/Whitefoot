@@ -65,20 +65,6 @@ theorem isContext_below {z x : StrandId} {m : Machine P} :
 
 /-! ## The invariants at the launch, on the actual path -/
 
-private theorem along {m : Machine P} (adv : Ordinary.Advances c env m) (r : Machine P)
-    (compat : ∀ t, PassesThrough c env m t → Ordinary.Compatible r t)
-    {u v : Machine P} (pre : Reaches c env (Machine.start c) u) (path : Reaches c env u v)
-    (post : Reaches c env v m) (start : Ordinary.State r u) :
-    Ordinary.State r v ∧ Ordinary.Keeps u v := by
-  induction path with
-  | refl => exact ⟨start, .refl⟩
-  | step a b d src step tail ih =>
-    have reach := pre.tail step
-    have suffix := appendPath tail post
-    have one := adv r a b src pre step suffix start (compat b ⟨reach, suffix⟩)
-    obtain ⟨last, keep⟩ := ih reach post one.state
-    exact ⟨last, one.keeps.trans keep⟩
-
 /-- The invariants against `r`, at a machine of the actual path, when every
 context of `r` is a context of the endpoint. -/
 theorem launchState {m : Machine P} (facts : MemberFacts c env J V den T m) (live : m.ended = none)
@@ -86,22 +72,9 @@ theorem launchState {m : Machine P} (facts : MemberFacts c env J V den T m) (liv
     (pre : Reaches c env (Machine.start c) u) (post : Reaches c env u m) :
     Ordinary.State r u ∧ Ordinary.Compatible r u := by
   have adv := Ordinary.advances facts live
-  have empty : ∀ t, PassesThrough c env m t → Ordinary.Compatible ({} : Machine P) t := by
-    rintro t _ x k _ ⟨a, lookup, _⟩
-    cases lookup
-  have index : ∀ u : Machine P, Reaches c env (Machine.start c) u → Reaches c env u m →
-      Ordinary.State ({} : Machine P) u :=
-    fun u p q => (along adv {} empty (.refl _) p q (.initial _ _)).1
-  have keep : ∀ a b : Machine P, Reaches c env (Machine.start c) a → Reaches c env a b →
-      Reaches c env b m → Ordinary.Keeps a b :=
-    fun a b p q r' => (along adv {} empty p q r' (index a p (appendPath q r'))).2
-  have compat : ∀ t, PassesThrough c env m t → Ordinary.Compatible m t := by
-    rintro t ⟨pre, post⟩ x k listed
-    exact (index m facts.reached (.refl _)).index.apart x k
-      ((keep t m pre post (.refl _)).members _ listed)
-  have compatR : ∀ t, PassesThrough c env m t → Ordinary.Compatible r t :=
-    fun t h x k listed ctx => compat t h x k listed (hr x ctx)
-  exact ⟨(along adv r compatR (.refl _) pre post (.initial _ _)).1, compatR u ⟨pre, post⟩⟩
+  have compat : ∀ t, PassesThrough c env m t → Ordinary.Compatible r t :=
+    fun t h x k listed ctx => Ordinary.compatibleAlong adv t h x k listed (hr x ctx)
+  exact ⟨(Ordinary.along adv r compat (.refl _) pre post (.initial _ _)).1, compat u ⟨pre, post⟩⟩
 
 /-! ## Steps that read nothing the row did not name
 
@@ -637,9 +610,9 @@ theorem traceLocal {r u v : Machine P} {s z : StrandId} (mv : Move r u v s) (hs 
       have n := ctlNo e h
       rw [hk] at n
       exact n
-    have ok := (mok e (by rw [same]; exact he)).2
+    have ok := (mok e (by rw [same]; exact he)).2.2
     rw [hk] at ok
-    have iss : Issued r u a' x.place := ok w
+    have iss : Issued r u a' x.place := ok.2 w
     have loc := Issued.local' iss
     have hid : a'.id = s := idOf look
     rw [hid, hs] at loc
@@ -668,7 +641,7 @@ theorem Inv.commit {r : Machine P} {z : StrandId} {b0 v : Machine P} (h : Inv r 
   exact ⟨⟨state.index.data rfl rfl (fun _ => Nat.le_refl _) state.index.objects,
     state.refs, state.strands,
     fun d hd p hp => (state.pending d hd p hp).move (fun _ w => w) rfl rfl rfl,
-    state.parent, state.within, state.live, state.exclusive⟩,
+    state.parent, state.within, state.exclusive⟩,
     h.members, h.mode, h.trace⟩
 
 /-- A row step. -/
@@ -784,7 +757,7 @@ theorem pendingCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Str
 /-- One step of the isolated run. -/
 theorem soloStep (values : StartArgsAreValues c) {r : Machine P} {z : StrandId} {b0 w v : Machine P}
     (su : Setup r z b0) (inv : Inv r z b0 w) (rows : SoloRow c env w z)
-    (counted : HandlesCountedIn w) (step : stepBy c env.solo w z = some v)
+    (step : stepBy c env.solo w z = some v)
     (live : v.ended = none) : Inv r z b0 v := by
   obtain ⟨v', eff, raw⟩ := stepBy_next step
   have eq : v = Kernel.commit v' eff := by
@@ -799,7 +772,7 @@ theorem soloStep (values : StartArgsAreValues c) {r : Machine P} {z : StrandId} 
   have mode : a.mode = .run := inv.mode a (List.mem_of_find?_eq_some found) id
   have found' : w.strand? a.id = some a := by rw [id]; exact found
   have raw' : stepStrand c env.solo w a.id = .next v' eff := by rw [id]; exact raw
-  have cur : Ordinary.Current r w a := Ordinary.currentOfStep inv.state counted raw' found' active
+  have cur : Ordinary.Current r w a := Ordinary.currentOfStep inv.state raw' found' active
   refine Inv.commit ?_ eff
   cases pending : a.pending with
   | cons p rest =>
@@ -840,8 +813,7 @@ theorem walk {m : Machine P} (facts : MemberFacts c env J V den T m) {z : Strand
     have after := snoc prior step
     have lv : b.ended = none := ended_none tail live
     have sound := facts.obligations z key b0 birth proved a prior
-    have counted := (facts.soloHandles z key b0 birth a prior).2
-    exact ih after live (soloStep facts.values su inv sound.2.1 counted step lv)
+    exact ih after live (soloStep facts.values su inv sound.2.1 step lv)
 
 end ChildLocal
 
@@ -870,7 +842,7 @@ theorem memberChildLocal : MemberChildLocal := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, info⟩ := ctx.launched.stack
   obtain ⟨hzo, _, _, _, _, _, _, _, ⟨ch, hch, _⟩, _⟩ :=
     info j z b.entries[j].1 b.entries[j].2 hj he
-  have chMode : ch.mode = .run := Launch.childMode ctx.ready.wait ctx.paused hz hch
+  have chMode : ch.mode = .run := (Launch.childStart ctx.ready.wait ctx.paused hz hch).1
   have inv0 : Inv (below z m) z b.start b.start := by
     refine ⟨st0, fun x hx => Or.inl hx, ?_, ⟨[], by simp, by simp⟩⟩
     intro x hx hid

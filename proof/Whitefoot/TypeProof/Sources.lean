@@ -248,9 +248,16 @@ def ConstLookups (sc : NameScope) (errors : List Staged) : Prop :=
       ∀ miss, lookup sc u = .error miss →
         ∃ r, missRejection u miss = some r ∧ (Modules.Stage.resolution, r) ∈ errors
 
+/-- The value of a literal or a named const that lies outside `u64`. -/
+def outsideTerm (a : ConstSlot) (t : Modules.CTerm) : Option Int :=
+  (ctermInt a.source a.point a.sites.argument t).bind fun v =>
+    if 0 ≤ v ∧ v < 2 ^ 64 then none else some v
+
 /-- Independently require the diagnostics that can be decided at
 formation. Resolution is checked even when there is no receiver.
-For a symbolic argument only the range check awaits substitution. -/
+A symbolic argument reports its first term outside `u64` here. Its
+divisor, its operation's value and the receiver's range await
+substitution. -/
 def WrittenReports (a : ConstSlot) (ty : Ty) (errors : List Staged) : Prop :=
   let site := a.sites.argument
   let c := a.value
@@ -266,9 +273,11 @@ def WrittenReports (a : ConstSlot) (ty : Ty) (errors : List Staged) : Prop :=
   else match mismatch with
     | some (n, tt) => (Modules.Stage.semantic, condRej "CONST-1" 3 site [n, tt.text, ty.text]) ∈ errors
     | none =>
-      ∀ arg fault, elabConst a.source a.point site c = .ok arg → arg.closed = true →
+      (∀ arg fault, elabConst a.source a.point site c = .ok arg → arg.closed = true →
         evalConstArg (some ty) (constNameInt a.source a.point site) arg = some (.error fault) →
-        (Modules.Stage.semantic, condRej "CONST-1" 4 site (c.spelling :: fault.payload)) ∈ errors
+        (Modules.Stage.semantic, condRej "CONST-1" 4 site (c.spelling :: fault.payload)) ∈ errors) ∧
+      ∀ v, terms.any (ctermSymbolic a.source a.point site) = true → terms.findSome? (outsideTerm a) = some v →
+        (Modules.Stage.semantic, condRej "CONST-1" 4 site [c.spelling, toString v, Ty.u64.text]) ∈ errors
 
 def constNominalUse (q : Modules.Path) (pt : Point) : NameUse :=
   let u := typeNameUse q pt default
@@ -576,11 +585,8 @@ def BoundaryConstsQuiet : Prop :=
 /-- #1658. Under MOD-15 a defined function's interface declaration, whose
 header a caller's const arguments are checked against, has at each position a
 const parameter of an integer type exactly when its definition has one of the
-same type. The two need not expand to one type where it is no integer type:
-`elabCTerm` keeps the written name of a const below zero, and the two headers
-may name one const by different aliases (`NegativeConst` in
-`Fixtures/RootArgumentsProbe.lean`). `Facts.constInteger` reads the integer
-case, the only one a supplied argument admits [CONST-1].
+same type. It says nothing of any other type: `Supply.constInteger` reads the
+integer case, the only one a supplied argument admits [CONST-1].
 `TypeProof/BoundaryTypes.lean` proves it. -/
 def BoundaryConstTypes : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →

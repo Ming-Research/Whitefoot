@@ -9,6 +9,19 @@ use super::{
     emitted_function, test_directory,
 };
 use crate::OverlapLowering;
+use std::os::unix::process::ExitStatusExt;
+
+/// Linked into a damaged program that faults. A Linux host that pipes core
+/// dumps to a collector keeps the faulting process alive until the dump is
+/// written, which under load outlasts the test programs' deadline; a zero
+/// core limit (`ulimit -c 0`) does not stop a piped dump.
+const NO_CORE_DUMP: &str = r#"#ifdef __linux__
+#include <sys/prctl.h>
+__attribute__((constructor)) static void wf_test_no_core_dump(void) {
+    prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+}
+#endif
+"#;
 
 /// Keep every ledger witness on the ordinary source-to-emission path used by
 /// the dispatch ledger. The entry is used on every path; only the body's
@@ -352,8 +365,13 @@ fn assert_detects_read_selection_in_write_position(name: &str, expected: i32) {
         changes > 0,
         "{name}: the write-selection damage was applied"
     );
-    let output = compile_and_run(&damaged);
+    let output = compile_link_and_run(&damaged, Some(NO_CORE_DUMP), &[]);
     assert_ne!(output.status.code(), Some(expected), "{name}");
+    // This can fail only on a host that writes core dumps.
+    assert!(
+        !output.status.core_dumped(),
+        "{name}: the damaged program dumped core: {output:?}"
+    );
 }
 
 #[test]

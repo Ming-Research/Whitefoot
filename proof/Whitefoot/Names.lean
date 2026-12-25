@@ -17,7 +17,7 @@ among the record's aliases, the module's inventory and the prelude; a
 qualified path goes to L13's `resolvePath`. A missing or inaccessible
 target is L13's, an accessible target of the wrong class the role's.
 The key that orders events is
-DIAG-4's (part L14), for which `Select` stands.
+DIAG-4's, which changes no verdict and for which `Select` stands.
 
 The PRE-1 records supply the constructors, built-in bounds and callable
 signatures for every module. `L3Params` supplies the operation names,
@@ -685,7 +685,7 @@ directly contains its carrier; one class; its role ordinal, its place among
 its owner's roles ordered by their carriers' coordinates and, at one
 coordinate, by class; and its subtoken ordinal, zero for a complete carrier
 and from one for the suffix that names T in a generic numeric literal,
-whose coordinate is the suffix's bytes. Its key is DIAG-4's (part L14),
+whose coordinate is the suffix's bytes. Its key is DIAG-4's event key,
 read from these; part L2's derivation gives the owner and the coordinate,
 which the view carries as the site of what a role is written in. -/
 structure RoleEvent where

@@ -90,7 +90,7 @@ theorem lookup_record {act : ActId} {g : String} {o : Option Sel} :
             | true =>
               have gx : g = x := beq_iff_eq.mp hgx
               subst gx
-              simp [boundSoFar, List.lookup] at h
+              simp [boundSoFar] at h
               exact ⟨ts, base, List.mem_cons_self, h⟩
           · simp [boundSoFar, ha] at h
         | _ => simp [boundSoFar] at h
@@ -200,6 +200,7 @@ end Records
 section Steps
 variable {Ty : Type} [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- One step of a selection selects places under the places it starts
 from, the referent step aside. -/
 theorem sel_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {x z : Sel} {a : StepR Ty}
@@ -410,7 +411,7 @@ with no exempt place. -/
 theorem held_fit_typed (d : RowContext C P Ty) {g : Holder Ty} (gm : g ∈ d.input.holders)
     (gv : g.invalid = none) {held : Held} (hr : d.m.store.root? (.binding d.f.act g.name) = some held)
     {t : Place} (ht : t ∈ held.targets.getD []) :
-    ∃ U, typedAt d.R.tc d.m.store (RowKept.startTy d) U t = true ∧
+    ∃ U, placeTyped d.R.tc d.m.store (RowKept.startTy d) U t = true ∧
       holdsFitExcept d.R.tc d.m.store U t [] = true := by
   obtain ⟨held', ts, hr', _, _, _, _, fits⟩ := holder_of_frameAgrees d.agrees gm gv
   rw [hr] at hr'
@@ -424,7 +425,8 @@ theorem held_fit_typed (d : RowContext C P Ty) {g : Holder Ty} (gm : g ∈ d.inp
   split at fits
   · rename_i u decl
     simp only [decl] at typed
-    exact target_fit hr typed (Bool.and_eq_true_iff.mp fits).1 ht
+    exact target_fit hr ((Bool.or_eq_true_iff.mp typed).imp id fun word => (Bool.and_eq_true_iff.mp word).2)
+      (Bool.and_eq_true_iff.mp fits).1 ht
   · contradiction
 
 /-- An outermost entry slot under the target of a reference variable valid
@@ -441,10 +443,12 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
   obtain ⟨g, gm, gv, held, hr, t, ht, tq⟩ := src
   obtain ⟨U, typed, fit⟩ := held_fit_typed d gm gv hr ht
   have troot : q.root = t.root := (ov_covers_iff.mp tq).1
-  refine filled_of_fit (CallFill.address_of_typed (fun c h => nonconst c (troot.trans h)) typed) fit (by simp)
-    (ov_covers_trans tq qe) ?_ (entry_present d he)
-  rintro rfl
-  exact ne (covers_antisymm qe tq)
+  have apart : t ≠ p.below [Layout.slots, j] := by
+    rintro rfl
+    exact ne (covers_antisymm qe tq)
+  have typed := typed_above (RowEditAccess.lawful d) typed fit (ov_covers_trans tq qe) apart (entry_present d he)
+  exact filled_of_fit (CallFill.address_of_typed (fun c h => nonconst c (troot.trans h)) typed) fit (by simp)
+    (ov_covers_trans tq qe) apart (entry_present d he)
 
 /-- The root of a formed place is a slot path's (`slotRootTyped`). -/
 theorem formed_root (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {name : String}

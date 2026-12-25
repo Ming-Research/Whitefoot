@@ -8,6 +8,7 @@ An `if` or `value_if` condition is rejected when every fact its selected branch 
 - rejected: an agent proposed warning about decided tests instead; the owner rejected it, because source should hold only the tests its proofs still need.
 - rejected: an agent proposed judging only the goal origins, or deciding by any one origin; the owner rejected it, because deleting a test one origin decides removes the facts its other origins set up, and a later goal that needed them fails.
 - rejected: an agent proposed a language form for a program's run-time check of its own final result; the owner rejected it, because the harness that runs the program can check its output.
+- rejected: an agent proposed accepting a decided condition where no deletion alone repairs it; the owner rejected it, because always-true tests would stay in source, and whether one condition is rejected would depend on what its branch holds.
 
 ### decision generic-test-judged-once
 A generic body's condition is judged once, at the symbolic instance of its own parameters under their written bounds.

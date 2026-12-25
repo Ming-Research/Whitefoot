@@ -2,7 +2,12 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::TypeContext;
 use std::collections::HashSet;
 
-use crate::{BuiltinPreludeId, SemanticCompilerFailure, UnsupportedSemanticFeature};
+use crate::syntax::NodeId;
+use crate::{
+    BuiltinPreludeId, DeclarationClass, DeclarationRole, LexicalUseRole, Production,
+    ResolvedTarget, SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
+    UnsupportedSemanticFeature,
+};
 
 use super::super::model::{
     CellContent, CheckedConst, CheckedConstructor, CheckedField, CheckedNominal,
@@ -54,6 +59,15 @@ impl<'unit> Checker<'_, 'unit> {
     }
 }
 
+/// A field that closes a cycle of owned parts [TYPE-2].
+struct LayoutCycle {
+    position: (crate::SourceId, crate::ByteOffset),
+    node: NodeId,
+    field: String,
+    /// The nominals from the one the field holds to the one that declares it.
+    path: Vec<NominalId>,
+}
+
 impl<'unit> TypeContext<'unit> {
     /// Appends one nominal instance, a change to the table.
     pub(super) fn push_nominal(&mut self, nominal: CheckedNominal) {
@@ -83,7 +97,16 @@ impl<'unit> TypeContext<'unit> {
             | CheckedNominalKind::Opaque
             | CheckedNominalKind::Shared { .. } => Vec::new(),
         };
-        let mut pending: Vec<_> = fields.into_iter().map(|field| field.ty).collect();
+        self.embedded_nominals(fields.into_iter().map(|field| field.ty).collect())
+    }
+    /// The nominals whose layout the layout of a value of each type of
+    /// `pending` reads, other than through a `Box`.
+    ///
+    /// The draft's rules read an element type's size and alignment at a
+    /// constant capacity of zero too [TYPE-2, TYPE-12]; under the active
+    /// rules an array of length zero reads none.
+    fn embedded_nominals(&self, mut pending: Vec<CheckedType>) -> Result<Vec<NominalId>, CheckStop> {
+        let reads_empty = self.declarations.rule_set() == crate::RuleSet::Draft;
         let mut visited = HashSet::new();
         let mut dependencies = Vec::new();
         while let Some(ty) = pending.pop() {
@@ -96,7 +119,8 @@ impl<'unit> TypeContext<'unit> {
                         dependencies.push(id);
                     }
                 }
-                CheckedType::Array { element, length } if length != CheckedConst::Value(0) => {
+                CheckedType::Array { element, length } if reads_empty || length != CheckedConst::Value(0) =>
+                {
                     pending.push(self.element_type(element)?);
                 }
                 CheckedType::Window { element, .. } => {
@@ -122,7 +146,13 @@ impl<'unit> TypeContext<'unit> {
     /// `Box`. The selected roots and their dependencies are walked again
     /// only after an instance was appended or completed or the selected
     /// view changed; each such change invalidates the cached judgment.
-    pub(super) fn reject_recursive_nominal_layouts(&mut self) -> Result<(), CheckStop> {
+    ///
+    /// The draft's rules reject the declaration [TYPE-2]; the active rules
+    /// state no rejection for it, so there it stops as unsupported.
+    pub(super) fn reject_recursive_nominal_layouts(
+        &mut self,
+        check_context: &CheckContext<'_>,
+    ) -> Result<(), CheckStop> {
         if self.nominal_layouts_acyclic_at == Some(self.nominal_generation) {
             return Ok(());
         }
@@ -147,6 +177,9 @@ impl<'unit> TypeContext<'unit> {
                         stack.push((dependency, 0, self.nominal_dependencies(dependency)?));
                     }
                     Some(1) => {
+                        if self.declarations.rule_set() == crate::RuleSet::Draft {
+                            return self.reject_self_containment(check_context);
+                        }
                         let node = stack
                             .iter()
                             .filter_map(|(index, _, _)| {
@@ -166,6 +199,165 @@ impl<'unit> TypeContext<'unit> {
         }
         self.nominal_layouts_acyclic_at = Some(self.nominal_generation);
         Ok(())
+    }
+    /// [TYPE-2] reports a nominal type among its own proper owned parts, at
+    /// the first field or payload field in source order that lies on such a
+    /// cycle and whose written type names a nominal type of it.
+    fn reject_self_containment(&self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
+        let mut first: Option<LayoutCycle> = None;
+        for &holder in &self.view.nominals {
+            for (node, field) in self.source_fields(holder)? {
+                let written = self
+                    .declarations
+                    .tree
+                    .first_child_with(node, Production::Type)?
+                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+                let coordinate = self.declarations.tree.coordinate(node)?;
+                let position = (coordinate.source(), coordinate.start());
+                if first.as_ref().is_some_and(|found| found.position <= position)
+                    || !self.names_layout_nominal(check_context, written)?
+                {
+                    continue;
+                }
+                for held in self.embedded_nominals(vec![field.ty])? {
+                    if let Some(cycle) = self.layout_path(held, holder)? {
+                        first = Some(LayoutCycle {
+                            position,
+                            node,
+                            field: field.name.clone(),
+                            path: cycle,
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+        let LayoutCycle { node, field, path, .. } =
+            first.ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        // The path runs from the nominal the field holds to the one that
+        // declares the field, with which the payload begins.
+        let mut cycle = Vec::with_capacity(path.len());
+        for id in path.last().into_iter().chain(&path[..path.len() - 1]) {
+            cycle.push(self.checked_type_name(CheckedType::Nominal(*id))?);
+        }
+        let written = self
+            .declarations
+            .tree
+            .first_child_with(node, Production::Type)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let written = self.declarations.tree.source_spelling(written)?;
+        self.declarations.issue_node(
+            SemanticRule::Type2,
+            node,
+            SemanticIssueKind::NominalContainsItself {
+                cycle,
+                mechanical_fix: format!(
+                    "hold the field through a `Box`: write its type as `{field}: Box<{written}>`"
+                ),
+            },
+        )
+    }
+    /// Each field a source declaration writes for this nominal, a struct's
+    /// fields or an enum's payload fields, with its node, in source order; a
+    /// nominal no source declares, and one with no fields, has none.
+    ///
+    /// A nominal not complete yet has none either: the type arguments of
+    /// its fields are judged before its own fields are kept, so no cycle
+    /// found by then passes through it.
+    fn source_fields(&self, id: NominalId) -> Result<Vec<(NodeId, &CheckedField)>, CheckStop> {
+        if self.nominal_states.get(id.0 as usize).copied() != Some(2) {
+            return Ok(Vec::new());
+        }
+        let Some((template, _)) = self
+            .source_nominal_instances
+            .get(id.0 as usize)
+            .and_then(Option::as_ref)
+        else {
+            return Ok(Vec::new());
+        };
+        let template = self
+            .nominal_templates
+            .get(*template)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let tree = &self.declarations.tree;
+        let (nodes, fields): (_, Vec<&CheckedField>) = match &self.nominal(id)?.kind {
+            CheckedNominalKind::Struct { fields } if template.role == DeclarationRole::Struct => (
+                tree.children_with(template.node, Production::Field)?,
+                fields.iter().collect(),
+            ),
+            CheckedNominalKind::Enum { variants } => {
+                let mut nodes = Vec::new();
+                for variant in tree.children_with(template.node, Production::Variant)? {
+                    if let Some(list) = tree.first_child_with(variant, Production::VfieldList)? {
+                        nodes.extend(tree.children_with(list, Production::Vfield)?);
+                    }
+                }
+                let fields = variants.iter().flat_map(|variant| &variant.fields);
+                (nodes, fields.collect())
+            }
+            _ => return Ok(Vec::new()),
+        };
+        if nodes.len() != fields.len() {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        }
+        Ok(nodes.into_iter().zip(fields).collect())
+    }
+    /// Whether a written type names a nominal type with fields. A written
+    /// type that embeds a nominal and names none embeds it through a type
+    /// parameter.
+    fn names_layout_nominal(
+        &self,
+        check_context: &CheckContext<'_>,
+        written: NodeId,
+    ) -> Result<bool, CheckStop> {
+        // The descendants leave the written type itself out.
+        let nested = self.declarations.tree.descendants_with(written, Production::Type)?;
+        for node in std::iter::once(written).chain(nested) {
+            if !self.declarations.tree.names_nominal(node)? {
+                continue;
+            }
+            match self
+                .declarations
+                .use_at(check_context, node, LexicalUseRole::Type)?
+                .target()
+            {
+                ResolvedTarget::Source {
+                    class: DeclarationClass::NominalType,
+                    ..
+                } => return Ok(true),
+                ResolvedTarget::Prelude(id)
+                    if id == BuiltinPreludeId::OPTION || id == BuiltinPreludeId::RESULT =>
+                {
+                    return Ok(true);
+                }
+                _ => {}
+            }
+        }
+        Ok(false)
+    }
+    /// The shortest chain of nominals from `from` to `to`, both included,
+    /// each embedding the next in its layout.
+    fn layout_path(
+        &self,
+        from: NominalId,
+        to: NominalId,
+    ) -> Result<Option<Vec<NominalId>>, CheckStop> {
+        let mut paths = std::collections::VecDeque::from([vec![from]]);
+        let mut seen = HashSet::from([from]);
+        while let Some(path) = paths.pop_front() {
+            let last = path[path.len() - 1];
+            if last == to {
+                return Ok(Some(path));
+            }
+            for next in self.nominal_dependencies(last.0 as usize)? {
+                if seen.insert(next) {
+                    let mut longer = path.clone();
+                    longer.push(next);
+                    paths.push_back(longer);
+                }
+            }
+        }
+        Ok(None)
     }
     /// [OWN-1] whether this type has the copy capability: every part it
     /// owns has it and its declaration does not remove it.

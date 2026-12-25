@@ -3,7 +3,7 @@
 The new checker's one derivation over the state's values: the obligations it judges beside the active checker, the bounds it records at joins, the join choices it probes, and its shortcut.
 
 ### decision new-derivation-runs-beside-the-active-checker
-The new derivation answers the fact sources' records, local invariants and their certificates included, beside the active checker, deciding some under the draft's rules; overlaps run in tests.
+The new derivation answers the fact sources' records, invariants, certificates and separations included, beside the active checker, deciding some under the draft's rules; overlaps run in tests.
 - replaced: judging certificates on the stand-in's facts in the compiler's tests was on main; the architect changed it for the owner, because the stand-in held no range facts, so a named step's instance could not be judged and the comparison would not show the new checker's verdict.
 - replaced: The derivation judging only in the compiler's tests, through a stand-in for the fact sources, was on main; the owner changed it, because the ledger could guard only verdicts the draft's front end gives.
 - rejected: an agent proposed merging the derivation only after its fact sources, then comparing every obligation and writing the verdict ledger's entries case by case; the owner rejected it, because the derivation and the four blocks that wait for it would wait for the fact sources too.
@@ -28,6 +28,26 @@ The new derivation's join takes an arm form from each comparison over fork value
 A join takes state forms only from comparisons its fork's facts state under no condition on a join, route or "when G:", in the draft's STATE-4, its Lean model and the new derivation alike.
 - rejected: an agent proposed also using facts under such a condition, each bound recorded under it; the overseer rejected it for the owner, because rule and checker would need a bound with conditions, more of them at each join, and the checking cost would have to be measured again.
 
+### decision each-place-that-held-a-value-keeps-its-relations
+A join keeps a fork value's relations for each place that held it, their other old values replaced by the first place or kept, in the draft's STATE-4, its Lean model and the new derivation alike.
+- replaced: keeping them for the first place that held the value alone was on main; the owner changed it, because `b < n` was refused where `a` and `b` both held `x`, and swapping their declarations refused `a` instead (data: `research/investigations/downstream-gaps/README.md`).
+- rejected: an agent proposed letting any two old values of a relation take any of their places together; the owner rejected it, because the checking work grew 6.17 times per doubling, past the 5 allowed (data: `research/investigations/downstream-gaps/README.md`).
+
+### decision a-checked-result-gets-no-bound-at-a-join
+Where every input passes one checked result, the draft's STATE-4 records no bound of what its `Ok` holds, so a program matches the result in each arm that knows more.
+- rejected: an agent proposed bounding what `Ok` holds by the greatest bound of the inputs; the owner rejected it, because joins would get one more case and more bounds to work out, and a `match` in each arm is accepted by both rule sets.
+
+### decision joins-bound-the-parts-of-a-value
+A join bounds the first 512 integers and lengths in a value, its fields, `Box` contents and a payload, by constants, values no join made and other parts of it; a plain integer gets no such relation.
+- replaced: bounding no integer in a payload or field was on main; the owner changed it, because a payload's bound was lost over two joins and a product of two fields after one, so programs accepted today would be refused after the switch.
+- rejected: an agent proposed bounding payload integers alone, by constants; the owner rejected it, because products of struct fields after one join and `at < count` after two would be refused after the switch.
+- rejected: an agent proposed bounding payload and field integers by constants alone; the owner rejected it, because `at < count` after two joins would be refused after the switch.
+- rejected: an agent proposed leaving out relations between two parts of one value; the overseer rejected it for the owner, because a type's invariant such as `low <= high` would be lost over two joins, for under 0.02% more work (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+- rejected: an agent proposed bounding no payload length, `Box` integer or length by another value; the overseer rejected it for the owner, because programs accepted today would be refused, for at most 0.9% more time (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+- rejected: an agent proposed bounds by values that earlier joins made; the owner rejected it, because work grew 6.04 times per doubling, past the 5 allowed (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+- rejected: an agent proposed bounding, with no ceiling, only the integers and lengths the function reads later; the overseer rejected it for the owner, because what a join records would depend on the code after it, a computation that the rules, the checker and the Lean model would each need.
+- rejected: an agent proposed bounding every integer and length, with no ceiling; the overseer rejected it for the owner, because the bounds double with each level of nested structs, and past 4,096 every later proof is refused (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+
 ### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
 Only an operation row asks whether its point is contradictory before it publishes, by the theory step with no split; no verdict asks whether a proved goal's state is.
 - replaced: asking the whole state for a contradiction before each source publishes and at each proved goal was on main; the owner changed it, because q-guarded-goals' and q-steps' literals grew 7.35 to 7.73 times per doubling (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
@@ -37,6 +57,10 @@ Only an operation row asks whether its point is contradictory before it publishe
 The new derivation first runs its own decision on the given literals connected to the goal, within the ceilings, and answers only proved from it; a setting turns it off.
 - rejected: an agent proposed porting ENT-6's AUTO and MSR-4's steps to values as written; the owner rejected it, because a second linear prover proves part of what the theory step does, with twice the code and one more Lean ground (data: `research/investigations/derivation-shortcuts/RESULTS.md`).
 - rejected: an agent proposed a difference closure before the shortcut, if it could save 1% of a build; the architect rejected it for the owner, because on Firn, Halo and Snowghost it could save at most 0.84% (data: `research/investigations/derivation-shortcuts/DOWNSTREAM.md`).
+
+### decision join-choices-are-probed-never-split
+A join's choice is probed and never split into cases, in the draft's DER-1 step 4, its Lean model and the new derivation alike.
+- rejected: an agent proposed trying a join's cases nested up to k levels like other open items; the architect rejected it for the owner, because the draft's rule and Lean proof would change and the checking work would grow.
 
 ### decision near-values-only-grow
 A join's choice is near through values that only grow along a branch, compared by name, in the draft's DER-1 step 4, its Lean model and the new derivation's search alike.

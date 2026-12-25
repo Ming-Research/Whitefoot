@@ -54,7 +54,7 @@ private theorem literal {s : String} {f : FloatFmt} {neg : Bool} {whole frac : L
   · rename_i same _
     cases same
     cases ok
-    exact Values.hasType_float inv (Values.zeroBits_lt _ _)
+    exact Values.hasType_float inv (Values.zeroBits_value _ _)
   · rename_i same denoted
     cases same
     cases ok
@@ -64,7 +64,7 @@ private theorem literal {s : String} {f : FloatFmt} {neg : Bool} {whole frac : L
     obtain ⟨b, rounded, eq⟩ := Option.map_eq_some_iff.mp denoted
     cases eq
     apply Values.hasType_float inv
-    apply Values.finBits_lt
+    apply Values.finBits_value
     exact Values.roundBinary_m_lt (decimalDen _ _) rounded
 
 private theorem floatValue (text s : String) (f : FloatFmt) (fmt : floatFormat? s = some f)

@@ -134,7 +134,7 @@ theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (know
     simp only [Machine.counts, counts]
   obtain ⟨refs, acts⟩ := stage.refs.bind (childId v o, 0) args places
   refine ⟨extendIndex stage.index known d key strands members count objects child,
-    by rw [store]; exact refs, ?_, ?_, by rw [trace]; exact stage.log, ?_, ?_, ?_⟩
+    by rw [store]; exact refs, ?_, ?_, by rw [trace]; exact stage.log, ?_, ?_⟩
   · intro x hx
     rw [strands]
     exact List.mem_append_left _ (stage.keep x hx)
@@ -143,8 +143,6 @@ theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (know
     exact List.mem_append_left _ (stage.members x hx)
   · intro q z
     simpa only [Zero, Machine.obj?, objects] using stage.zero q z
-  · intro q l nz
-    simpa only [Live, Machine.obj?, objects] using stage.live q l nz
   · intro act changed
     rw [store, acts, List.mem_cons] at changed
     by_cases eq : act = (childId v o, 0)
@@ -157,14 +155,14 @@ theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (know
       exact Known.fresh v o used
     · exact stage.acts act (by simpa [eq] using changed)
 
-theorem bindChecks (W : Place → Prop) (act : ActId) (args : List (String × Held)) :
+theorem bindChecks (W : Access → Prop) (act : ActId) (args : List (String × Held)) :
     ∀ k ∈ bindEvents act args, Checks W k := by
   intro k hk
   obtain ⟨⟨name, val⟩, _, eq⟩ := List.mem_filterMap.mp hk
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
   trivial
 
-theorem startChecks (W : Place → Prop) (x : StrandId) (args : List (String × Held)) :
+theorem startChecks (W : Access → Prop) (x : StrandId) (args : List (String × Held)) :
     ∀ k ∈ EvKind.start x :: bindEvents (x, 0) args, Checks W k := by
   intro k hk
   rcases List.mem_cons.mp hk with rfl | mem
@@ -235,7 +233,7 @@ theorem Current.spawn (cur : Current m u a) (stage : Stage m u a v)
   right
   refine ⟨?_, rfl, rfl, rfl, fun _ => rfl, by simp [started]⟩
   refine ⟨?_, by simp [started, Copies, Strand.reach], by simp [started], by simp [started],
-    ?_, by simp [started]⟩
+    ?_, by simp [started], by simp [started]⟩
   · intro f hf
     cases List.mem_singleton.mp hf
     exact firstFrame _ _ _
@@ -295,7 +293,8 @@ private theorem underJoin (cur : Current m u a) (pending : a.pending = [])
   have above := (cur.stageOrigin stage).2.2
   rw [origin] at above
   refine ⟨?_, rfl, rfl, rfl, by simp [member], ?_⟩
-  · refine ⟨?_, ?_, by simp [member], by simp [member], by simp [member], by simp [member]⟩
+  · refine ⟨?_, ?_, by simp [member], by simp [member], by simp [member], by simp [member],
+      by simp [member]⟩
     · intro f hf
       cases List.mem_singleton.mp hf
       exact firstFrame _ _ _
@@ -313,7 +312,7 @@ theorem Current.taken (cur : Current m u a) (pending : a.pending = [])
     (run : startMembers v a.id o site cells a.reach k entries = (w, ids)) :
     (∀ x ∈ v.members, x ∈ w.members) ∧
     (Compatible m w → Stage m u a v → Passes m a.id entries →
-      Stage m u a w ∧ (∀ x ∈ ids, ∃ i, x = o ++ [i]) ∧
+      Stage m u a w ∧ (∀ x ∈ ids, (∃ i, x = o ++ [i]) ∧ Same m a.id x) ∧
       ∀ d ∈ w.strands, d ∈ v.strands ∨ UnderJoin m a d cells next ids) := by
   induction entries generalizing v w ids k with
   | nil =>
@@ -371,7 +370,7 @@ theorem Current.taken (cur : Current m u a) (pending : a.pending = [])
       refine ⟨result, ?_, ?_⟩
       · intro id hid
         rcases List.mem_cons.mp hid with eq | mem
-        · exact ⟨_, eq⟩
+        · exact ⟨⟨_, eq⟩, eq ▸ family⟩
         · exact children _ mem
       · intro d hd
         rcases new d hd with present | nested

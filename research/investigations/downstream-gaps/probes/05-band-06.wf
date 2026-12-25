@@ -1,0 +1,17 @@
+fn probe(a: u64, b: u64) -> r: u64 pure {
+  let c1 = a < 5_u64;
+  let c2 = b < 5_u64;
+  let c3 = band(c2, c1);
+  let c4 = band(c3, c2);
+  let c5 = band(c4, c3);
+  let c6 = band(c5, c4);
+  if c6 {
+    invariant small: a < 5_u64;
+    return a;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,5 +1,10 @@
 # Part L9 of the Lean model: the one derivation
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L9/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 497 (L9) models the one derivation of chapter 11 of
 `spec/next/kernel-spec.md`, DER-1 to DER-3, in the library `Whitefoot` in
 `proof/`: `Whitefoot/Problem.lean` (the problem and its meaning),
@@ -282,7 +287,8 @@ below a written aggregate, and DER-2's ceilings at 4096/4097 atoms and
 256/257 instances.
 
 The rest check DER-1 step 3's arithmetic (integer solving in both orders,
-tightening, no tightening after elimination), the exclusion gaps, DER-2's
+tightening, a bound made strict where its end value is excluded and not where
+the disequality always holds, no tightening after elimination), the exclusion gaps, DER-2's
 ceilings and the atom count of an exclusion, a join left undecided and one
 decided by probing, and one outcome under each of the six orders in which
 three open items can be split.
@@ -325,7 +331,7 @@ graph LR
 | --- | --- | --- | --- | --- |
 | 798 | `Solve.lean` | `DerSolveEqsExact`, `DerSolveExact` | none | `reduceEq`'s remainders `c_j emod c` lie below the pivot `c`, the least coefficient in absolute value, so the sum it recurs on falls; a new parameter is `x + Σ q_j·x_j`, which is one to one; part (iv) holds of a run of `solveWork`, not of any end state: a link fired in the smaller run has its differences zero on every solution of the larger run, by induction along the run |
 | 799 | `FM.lean` | `DerFMDecidesRational` | none | completeness over one common denominator |
-| 800 | `Theory.lean` | `DerTheorySound`, `DerTheoryChoiceFree`, `DerContradictionMonotone`, each as an implication | `DerSolveExact`, `DerFMDecidesRational` | tightening is unchanged by a unimodular change of parameters; monotonicity by `k·⌊B/(g·k)⌋ <= ⌊B/g⌋` |
+| 800 | `Theory.lean` | `DerTheorySound`, `DerTheoryChoiceFree`, `DerContradictionMonotone`, each as an implication | `DerSolveExact`, `DerFMDecidesRational` | tightening is unchanged by a unimodular change of parameters; monotonicity by `k·⌊B/(g·k)⌋ <= ⌊B/g⌋`, and, where a bound is made strict, by its last value being no excluded one (`row_end`, `strict_transfer`) |
 | 801 | `Elaborate.lean` | `DerElaborationSound` | none | the valuation extended to each atom registered, a read by its version's content and a bound variable of a clause's negation by its witness |
 | 802 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerContradictionMonotone` | the exclusion's gaps cover every value outside its set, sorted or not, by the first member above it |
 | 803 | `DerivationStatements.lean` and the fixtures | no statement: it found five problems whose outcome the order changed, amended DER-1 step 4 and fixed the model ("Fixes to the shared statements"), and wrote the three joints of the theory step over sets with their checks | | [DER-1-ORDER.md](DER-1-ORDER.md) |
@@ -364,8 +370,8 @@ item 840's proof and item 841's statements:
   solutions fix the same way.
 - `DerInertLiterals`: literals over a list's atoms and the reads that its
   solutions already decide (`Der.Inert`: an equality zero at every solution,
-  a disequality not zero at every solution, a bound fixed at or below zero or
-  written as a bound of the list is) leave a solution that fixes nothing
+  a disequality not zero at every solution and held apart, a bound fixed at or
+  below zero or written as a bound of the list is) leave a solution that fixes nothing
   more, and make the list contradictory only where it was.
 
 `Fixtures/DerivationTesting.lean` checks each over the 455 sets of

@@ -24,11 +24,15 @@
 //! once captured [REF-1, OWN-7], while the proof that separates two such
 //! values is available only along the control-flow edges it dominates.
 
+pub(crate) mod compare;
 mod offsets;
+pub(crate) mod sets;
 
 pub(crate) use offsets::{
     CapturedPlaceId, CapturedPlaceTable, FormalOffsetId, tracked_offset_place,
 };
+
+pub(crate) use sets::{Listing, PlaceSets, Places};
 
 use std::collections::HashMap;
 
@@ -239,6 +243,18 @@ impl CapturedValue {
     /// as though both were relative to one proved-identical frame.
     pub(crate) const fn unknown() -> Self {
         Self::new(UNKNOWN_CAPTURE, CapturedTerm::Opaque)
+    }
+
+    /// The selection of entries the key set written at `set` makes each time
+    /// that borrow is formed [SHARE-2].
+    pub(crate) fn selection(set: NodeId) -> Result<Self, crate::SemanticCompilerFailure> {
+        Ok(Self::new(
+            CaptureId::source(
+                u32::try_from(set.index())
+                    .map_err(|_| crate::SemanticCompilerFailure::CounterOverflow)?,
+            ),
+            CapturedTerm::Opaque,
+        ))
     }
 
     /// The datum standing for the length word the formation of a page with
@@ -469,6 +485,11 @@ pub(crate) enum PlaceStep {
     /// `(r.head + i) mod r.cap`, which is [WIN-1]'s business and no rule of
     /// the overlap relation mentions.
     Index(CapturedValue),
+    /// The run of entries one `&t^[ks]` selects [SHARE-2], identified by the
+    /// evaluation that formed it. The keys of one set are distinct, so the
+    /// index steps below it name distinct entries within that one formation;
+    /// another formation, or a key, may name the same entry.
+    Entries(CapturedValue),
     /// One initialized page of Paged; never separated from a logical element or range.
     Page(CapturedValue),
     /// One range step [REF-4] with both endpoints captured at formation.
@@ -480,10 +501,69 @@ pub(crate) enum PlaceStep {
 }
 
 impl PlaceStep {
+    /// The step with the value it captured of `source` no longer spelled by
+    /// it, for the one `capture` where one is named.
+    pub(crate) fn superseding(mut self, capture: Option<CaptureId>, source: CapturedTerm) -> Self {
+        if let Self::Index(index) | Self::Page(index) = &mut self
+            && index.term == source
+            && capture.is_none_or(|capture| index.capture == capture)
+        {
+            index.term = match source {
+                CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
+                CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
+                _ => source,
+            };
+        }
+        self
+    }
+
+    /// The selector that still names its current place.
+    pub(crate) fn spelled_index(self) -> Option<(CaptureId, CapturedTerm)> {
+        match self {
+            Self::Index(index) | Self::Page(index)
+                if matches!(
+                    index.term,
+                    CapturedTerm::Binding(_) | CapturedTerm::Place(_)
+                ) =>
+            {
+                Some((index.capture, index.term))
+            }
+            _ => None,
+        }
+    }
+
+    /// The superseded selector, as its original current-place class.
+    pub(crate) fn superseded_index(self) -> Option<(CaptureId, CapturedTerm)> {
+        let (Self::Index(index) | Self::Page(index)) = self else {
+            return None;
+        };
+        match index.term {
+            CapturedTerm::Superseded(binding) => {
+                Some((index.capture, CapturedTerm::Binding(binding)))
+            }
+            CapturedTerm::SupersededPlace(place) => {
+                Some((index.capture, CapturedTerm::Place(place)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The values the step captured.
+    pub(crate) fn captured(self) -> impl Iterator<Item = CapturedValue> {
+        match self {
+            Self::Index(index) | Self::Entries(index) | Self::Page(index) => [Some(index), None],
+            Self::Range(range) => [Some(range.start), Some(range.end)],
+            _ => [None, None],
+        }
+        .into_iter()
+        .flatten()
+    }
+
     /// This step without its captured values: its kind [REF-1].
     const fn kind(self) -> Self {
         match self {
             Self::Index(_) => Self::Index(CapturedValue::unknown()),
+            Self::Entries(_) => Self::Entries(CapturedValue::unknown()),
             Self::Page(_) => Self::Page(CapturedValue::unknown()),
             Self::Range(_) => Self::Range(CapturedRange {
                 start: CapturedValue::unknown(),
@@ -690,7 +770,9 @@ impl ResolvedPlace {
                 ))
             };
             match step {
-                PlaceStep::Index(index) | PlaceStep::Page(index) => *index = identity(0)?,
+                PlaceStep::Index(index)
+                | PlaceStep::Entries(index)
+                | PlaceStep::Page(index) => *index = identity(0)?,
                 PlaceStep::Range(range) => {
                     range.start = identity(0)?;
                     range.end = identity(1)?;
@@ -706,82 +788,25 @@ impl ResolvedPlace {
         Ok(carried)
     }
 
-    /// The same path once `binding` has been written.
+    /// The same path once the storage `source` spells has been written.
     ///
-    /// An index this path captured from `binding` still holds the value the
-    /// binding had when the path was formed [REF-1], but the binding's
-    /// spelling now names another value, and an index term is interned by
-    /// that spelling [`CapturedValue::goal_identity`]. Such an index keeps
-    /// its occurrence, which still names the value it read, and loses the
-    /// spelling, so no fact about the binding's new value reaches a term over
-    /// this path. A range endpoint needs no conversion: its goal identity is
-    /// already its formation capture.
-    pub(crate) fn supersede_binding(&mut self, binding: BindingId) {
-        self.supersede_term(CapturedTerm::Binding(binding));
-    }
-
-    /// Keep a formed reference's offset value after its source support changes.
+    /// An index this path captured from `source` still holds the value it had
+    /// when the path was formed [REF-1], but the spelling now names another
+    /// value, and an index term is interned by that spelling
+    /// [`CapturedValue::goal_identity`]. Such an index keeps its occurrence,
+    /// which still names the value it read, and loses the spelling, so no fact
+    /// about the new value reaches a term over this path. A range endpoint
+    /// needs no conversion: its goal identity is already its formation
+    /// capture.
     pub(crate) fn supersede_term(&mut self, source: CapturedTerm) {
         for step in &mut self.path {
-            if let PlaceStep::Index(index) | PlaceStep::Page(index) = step
-                && index.term == source
-            {
-                index.term = match source {
-                    CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
-                    CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
-                    _ => source,
-                };
-            }
-        }
-    }
-
-    /// A join retains a capture's superseded classification on every edge.
-    pub(crate) fn supersede_capture(&mut self, capture: CaptureId, source: CapturedTerm) {
-        for step in &mut self.path {
-            if let PlaceStep::Index(index) | PlaceStep::Page(index) = step
-                && index.capture == capture
-                && index.term == source
-            {
-                index.term = match source {
-                    CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
-                    CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
-                    _ => source,
-                };
-            }
+            *step = step.superseding(None, source);
         }
     }
 
     /// Current-place selectors retained by these formed reference paths.
     pub(crate) fn spelled_indices(&self) -> impl Iterator<Item = (CaptureId, CapturedTerm)> + '_ {
-        self.path.iter().filter_map(|step| match step {
-            PlaceStep::Index(index) | PlaceStep::Page(index)
-                if matches!(
-                    index.term,
-                    CapturedTerm::Binding(_) | CapturedTerm::Place(_)
-                ) =>
-            {
-                Some((index.capture, index.term))
-            }
-            _ => None,
-        })
-    }
-
-    /// Superseded selectors, expressed as their original current-place class.
-    pub(crate) fn superseded_indices(
-        &self,
-    ) -> impl Iterator<Item = (CaptureId, CapturedTerm)> + '_ {
-        self.path.iter().filter_map(|step| match step {
-            PlaceStep::Index(index) | PlaceStep::Page(index) => match index.term {
-                CapturedTerm::Superseded(binding) => {
-                    Some((index.capture, CapturedTerm::Binding(binding)))
-                }
-                CapturedTerm::SupersededPlace(place) => {
-                    Some((index.capture, CapturedTerm::Place(place)))
-                }
-                _ => None,
-            },
-            _ => None,
-        })
+        self.path.iter().filter_map(|step| step.spelled_index())
     }
 
     /// The [ENT-2] steps shared by term and Goal formation. Resolved storage
@@ -886,6 +911,19 @@ impl ResolvedPlace {
                 .all(|(left, right)| steps_provably_same(*left, *right))
     }
 
+    /// Whether the two paths positively select one storage. `offsets_current`
+    /// says that no source of an index of `self` was written since that index
+    /// read it, so an index of `other`, formed at this point, that reads the
+    /// same source holds the same value.
+    pub(crate) fn same_storage_while(&self, other: &Self, offsets_current: bool) -> bool {
+        self.roots_overlap(other)
+            && self.path.len() == other.path.len()
+            && self.path.iter().zip(&other.path).all(|(left, right)| {
+                steps_provably_same(*left, *right)
+                    || offsets_current && steps_read_one_source(*left, *right)
+            })
+    }
+
     /// [REF-2]'s own question: whether this place is a *proper* prefix of
     /// `other`, which is what invalidates a reference whose path is `other`.
     /// Writing the storage at `other` or below it is a content write and
@@ -935,14 +973,17 @@ impl ResolvedPlace {
     /// `x[k]` although it is one step longer; a run a path ends at lies
     /// between its base and the base's elements [REF-4]. Counting steps would
     /// let a write through a range frame miss a reference to the element it
-    /// replaces [REF-2].
+    /// replaces [REF-2]. The entries a key set selects are such a run of the
+    /// map's entries: `m^[ks]^[i]` lies at the level of `m^[k]` [SHARE-2].
     fn storage_depth(&self) -> usize {
         let last = self.path.len().saturating_sub(1);
         self.path
             .iter()
             .enumerate()
             .map(|(position, step)| match step {
-                PlaceStep::Range(_) | PlaceStep::Page(_) => usize::from(position == last),
+                PlaceStep::Entries(_) | PlaceStep::Range(_) | PlaceStep::Page(_) => {
+                    usize::from(position == last)
+                }
                 _ => 2,
             })
             .sum()
@@ -958,7 +999,9 @@ impl ResolvedPlace {
     /// [REF-1, ENT-2]: no `R.**` cover, and every captured selector is a
     /// formation's own evaluation rather than a loop-header target identity,
     /// which stands for a different selection in each iteration, or the
-    /// unknown-offset marker every such offset shares.
+    /// unknown-offset marker every such offset shares. No [ENT-2] term spells
+    /// a selection of entries, whose length is a term of the reference that
+    /// holds it [SHARE-2], so a path through one describes no other term.
     pub(crate) fn is_exact_path(&self) -> bool {
         let identified = |value: &CapturedValue| {
             !matches!(
@@ -967,14 +1010,17 @@ impl ResolvedPlace {
             )
         };
         self.path.iter().all(|step| match step {
-            PlaceStep::Descendant(_) => false,
+            PlaceStep::Descendant(_) | PlaceStep::Entries(_) => false,
             PlaceStep::Index(index) | PlaceStep::Page(index) => {
                 // ENT-2 admits projected offsets as terms without extending
-                // its literal/const/binding selectors for exact aliases.
+                // its literal/const/binding selectors for exact aliases, and
+                // a computed offset is neither.
                 identified(index)
                     && !matches!(
                         index.term,
-                        CapturedTerm::Place(_) | CapturedTerm::SupersededPlace(_)
+                        CapturedTerm::Place(_)
+                            | CapturedTerm::SupersededPlace(_)
+                            | CapturedTerm::Opaque
                     )
             }
             PlaceStep::Range(range) => identified(&range.start) && identified(&range.end),
@@ -988,14 +1034,19 @@ impl ResolvedPlace {
 
     /// Exchange may tolerate equality, never possible proper ancestry.
     /// Positions in one fixed slot shape are equal or disjoint even when
-    /// their index values are unknown. Unknown targets need actual identity.
+    /// their index values are unknown, and so are two entries of one map,
+    /// whichever key sets select them [SHARE-2]. Unknown targets need actual
+    /// identity.
     pub(crate) fn exchange_safe(&self, oracle: &dyn SeparationOracle, other: &Self) -> bool {
         !places_overlap(oracle, self, other)
             || (self.roots_overlap(other)
                 && self.path.len() == other.path.len()
                 && self.path.iter().zip(&other.path).all(|(left, right)| {
-                    matches!((left, right), (PlaceStep::Index(_), PlaceStep::Index(_)))
-                        || steps_provably_same(*left, *right)
+                    matches!(
+                        (left, right),
+                        (PlaceStep::Index(_), PlaceStep::Index(_))
+                            | (PlaceStep::Entries(_), PlaceStep::Entries(_))
+                    ) || steps_provably_same(*left, *right)
                 }))
     }
 
@@ -1036,12 +1087,26 @@ fn steps_provably_same(left: PlaceStep, right: PlaceStep) -> bool {
             },
         ) => left_variant == right_variant && left_field == right_field,
         (PlaceStep::Index(left), PlaceStep::Index(right))
+        | (PlaceStep::Entries(left), PlaceStep::Entries(right))
         | (PlaceStep::Page(left), PlaceStep::Page(right)) => left.provably_same(right),
         (PlaceStep::Range(left), PlaceStep::Range(right)) => {
             left.start.provably_same(right.start) && left.end.provably_same(right.end)
         }
         (PlaceStep::Part(left), PlaceStep::Part(right)) => left == right,
         (PlaceStep::Measure(left), PlaceStep::Measure(right)) => left == right,
+        _ => false,
+    }
+}
+
+/// Whether two index or page steps read one binding or tracked place, neither
+/// of them superseded by a write of it.
+fn steps_read_one_source(left: PlaceStep, right: PlaceStep) -> bool {
+    match (left, right) {
+        (PlaceStep::Index(left), PlaceStep::Index(right))
+        | (PlaceStep::Page(left), PlaceStep::Page(right)) => {
+            matches!(left.term, CapturedTerm::Binding(_) | CapturedTerm::Place(_))
+                && left.term == right.term
+        }
         _ => false,
     }
 }
@@ -1128,6 +1193,20 @@ fn separation(
                 StepSeparation::Same
             }
         }
+        // Two selections of entries by key sets [SHARE-2]. Positions name
+        // distinct entries within one formation only: two sets may hold one
+        // key at different positions.
+        (PlaceStep::Entries(left), PlaceStep::Entries(right)) => {
+            if left.provably_same(right) {
+                StepSeparation::Same
+            } else {
+                StepSeparation::Overlapping
+            }
+        }
+        // The entry under one key beside the entries under a key set, which
+        // may hold that key.
+        (PlaceStep::Index(_), PlaceStep::Entries(_))
+        | (PlaceStep::Entries(_), PlaceStep::Index(_)) => StepSeparation::Overlapping,
         // Two range steps. Every subsequent step is relative to its
         // containing range, so an unseparated pair of different frames stops
         // the walk: unequal subscripts below two different range steps never
@@ -1230,16 +1309,45 @@ fn separation(
         }
         (
             PlaceStep::Measure(_),
-            PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_),
+            PlaceStep::Index(_)
+            | PlaceStep::Entries(_)
+            | PlaceStep::Page(_)
+            | PlaceStep::Range(_)
+            | PlaceStep::Part(_),
         )
         | (
-            PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_),
+            PlaceStep::Index(_)
+            | PlaceStep::Entries(_)
+            | PlaceStep::Page(_)
+            | PlaceStep::Range(_)
+            | PlaceStep::Part(_),
             PlaceStep::Measure(_),
         ) => StepSeparation::Separate,
         // Everything left is a pair no admitted family discharges, so the
         // pair is overlapping [OWN-7].
         _ => StepSeparation::Overlapping,
     }
+}
+
+/// [SHARE-2, MSR-2] whether one of two paths, which meet at `depth`, ends in
+/// the length of the entries a key set selects and the other reaches an entry
+/// of the same map, by one key or below a selection.
+///
+/// That length is the set's, held by the entries reference and stored in no
+/// entry, so whichever subscript reaches the entry it is another storage. The
+/// step pair alone cannot tell: two selections overlap, and only the step
+/// below each says whether it names an entry or the length.
+fn entries_length_beside_entry(left: &[PlaceStep], right: &[PlaceStep]) -> bool {
+    let length = |path: &[PlaceStep]| {
+        matches!(path, [PlaceStep::Entries(_), PlaceStep::Measure(_), ..])
+    };
+    let entry = |path: &[PlaceStep]| {
+        matches!(
+            path,
+            [PlaceStep::Index(_), ..] | [PlaceStep::Entries(_), PlaceStep::Index(_), ..]
+        )
+    };
+    (length(left) && entry(right)) || (entry(left) && length(right))
 }
 
 /// [OWN-7] over two complete resolved paths that share a root.
@@ -1249,7 +1357,11 @@ fn paths_overlap(
     left: &[PlaceStep],
     right: &[PlaceStep],
 ) -> bool {
+    let (left_path, right_path) = (left, right);
     for (depth, (left, right)) in left.iter().zip(right).enumerate() {
+        if entries_length_beside_entry(&left_path[depth..], &right_path[depth..]) {
+            return false;
+        }
         // The window a [WIN-2] answer is read of is the place the two steps
         // hang below, which is the common prefix walked so far.
         let window = ResolvedPlace {
@@ -1298,6 +1410,9 @@ pub(crate) fn overlaps_at_every_position(left: &ResolvedPlace, right: &ResolvedP
         // an empty range cannot separate a declared path from itself.
         if steps_provably_same(*left_step, *right_step) {
             continue;
+        }
+        if entries_length_beside_entry(&left.path[depth..], &right.path[depth..]) {
+            return false;
         }
         let window = ResolvedPlace {
             atomic_aliases: left.atomic_aliases.clone(),
@@ -1461,6 +1576,9 @@ pub(crate) struct BindingSummary {
     /// Every target established for this holder during the final structural
     /// walk. This function-wide inventory is not its target at a particular use.
     pub(crate) reference_paths: Vec<ResolvedPlace>,
+    /// The key sets this holder depends on [SHARE-2], gathered as its targets
+    /// are.
+    pub(crate) reference_key_sets: Vec<ResolvedPlace>,
     /// References have no storage of their own. Keep their kind even when an
     /// incomplete summary supplies no target, so resolution fails closed.
     pub(crate) reference: bool,
@@ -1641,7 +1759,12 @@ impl PlaceMap {
         for (summary, paths) in map.bindings.iter_mut().zip(&function.reference_origins) {
             if !paths.is_empty() {
                 summary.reference = true;
-                summary.reference_paths.clone_from(paths);
+                summary.reference_paths = paths.list(Listing::HandOver);
+            }
+        }
+        for (binding, key_sets) in function.reference_key_sets.iter().enumerate() {
+            if let Some(summary) = map.bindings.get_mut(binding) {
+                summary.reference_key_sets = key_sets.list(Listing::HandOver);
             }
         }
         map.collect_block_bindings(
@@ -1702,6 +1825,15 @@ impl PlaceMap {
         let holder = ResolvedPlace::binding(binding);
         (summary.reference && summary.reference_paths.as_slice() != std::slice::from_ref(&holder))
             .then_some(holder)
+    }
+
+    /// The key sets the reference variable `binding` depends on [SHARE-2],
+    /// which every statement that names it reads [PAR-1]; none for a binding
+    /// that is no reference. An incoming reference has none this function can
+    /// name: its caller compares them with the call's effects [EFF-5].
+    pub(crate) fn reference_key_sets(&self, binding: BindingId) -> &[ResolvedPlace] {
+        self.summary(binding)
+            .map_or(&[], |summary| &summary.reference_key_sets)
     }
 
     /// Resolves a written holder and suffix through its complete origin inventory.
@@ -1841,7 +1973,7 @@ mod tests {
     use super::{
         CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions,
         PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, UnprovedSeparations,
-        WindowPart,
+        WindowPart, overlaps_at_every_position,
     };
     use crate::semantic::model::{BindingId, CheckedLoopId, CheckedMeasure, CheckedType};
 
@@ -2062,7 +2194,7 @@ mod tests {
         );
         assert!(formed.is_exact_path());
         let mut superseded = formed.clone();
-        superseded.supersede_binding(BindingId(4));
+        superseded.supersede_term(CapturedTerm::Binding(BindingId(4)));
         assert!(superseded.is_exact_path());
 
         let carried = formed
@@ -2545,6 +2677,92 @@ mod tests {
         ));
     }
 
+    /// [SHARE-2] the entries map 0 has under one key set, and `below` them.
+    fn entries(selection: u32, below: &[PlaceStep]) -> ResolvedPlace {
+        let mut path = vec![PlaceStep::Entries(opaque(selection))];
+        path.extend_from_slice(below);
+        place(0, &path)
+    }
+
+    /// [OWN-7, SHARE-2] the keys of one set are distinct, so positions
+    /// separate below one formation; another set, or one key, may name the
+    /// same entry at any position.
+    #[test]
+    fn positions_separate_entries_below_one_selection_only() {
+        let map = PlaceMap::default();
+        let overlap = |left: &ResolvedPlace, right: &ResolvedPlace| {
+            let answer = map.overlaps(&DENIED, left, right);
+            assert_eq!(answer, map.overlaps(&DENIED, right, left));
+            assert_eq!(answer, overlaps_at_every_position(left, right));
+            answer
+        };
+        let first = entries(1, &[PlaceStep::Index(literal(2, 0))]);
+        let second = entries(1, &[PlaceStep::Index(literal(3, 1))]);
+        let other = entries(4, &[PlaceStep::Index(literal(3, 1))]);
+        let keyed = place(0, &[PlaceStep::Index(CapturedValue::unknown())]);
+        assert!(!map.overlaps(&DENIED, &first, &second));
+        assert!(overlap(&first, &other));
+        assert!(overlap(&first, &keyed));
+        assert!(overlap(&entries(1, &[]), &entries(4, &[])));
+    }
+
+    /// [MSR-2, SHARE-2] the length of a selection is its set's and lies in no
+    /// entry, whichever subscript reaches the entry; a write of the whole map
+    /// or of the selection itself still reaches it.
+    #[test]
+    fn a_selection_length_is_separate_from_every_entry() {
+        let map = PlaceMap::default();
+        let length = entries(1, &[PlaceStep::Measure(CheckedMeasure::Length)]);
+        let payload = PlaceStep::Payload {
+            variant: 1,
+            field: 0,
+        };
+        let at = PlaceStep::Index(literal(2, 0));
+        for entry in [
+            entries(1, &[at]),
+            entries(4, &[at]),
+            entries(4, &[at, payload]),
+            place(0, &[PlaceStep::Index(CapturedValue::unknown())]),
+            place(0, &[PlaceStep::Index(CapturedValue::unknown()), payload]),
+        ] {
+            assert!(!map.overlaps(&DENIED, &length, &entry), "{entry:?}");
+            assert!(!map.overlaps(&DENIED, &entry, &length), "{entry:?}");
+        }
+        assert!(map.overlaps(&DENIED, &length, &length));
+        assert!(map.overlaps(&DENIED, &length, &entries(1, &[])));
+        assert!(map.overlaps(&DENIED, &length, &entries(4, &[])));
+        assert!(map.overlaps(&DENIED, &length, &place(0, &[])));
+    }
+
+    /// [REF-1, SHARE-2] a reference carried around a loop holds an earlier
+    /// iteration's selection, not the one its source occurrence forms now.
+    #[test]
+    fn a_loop_carried_selection_is_no_current_selection() {
+        let at = PlaceStep::Index(literal(2, 0));
+        let next = PlaceStep::Index(literal(3, 1));
+        let carried = entries(1, &[at])
+            .loop_carried(
+                CheckedLoopId(3),
+                BindingId(9),
+                &mut HeaderPositions::default(),
+            )
+            .expect("small carried identity");
+        assert!(matches!(carried.path[0], PlaceStep::Entries(_)));
+        assert!(PlaceMap::default().overlaps(&DENIED, &carried, &entries(1, &[next])));
+    }
+
+    /// [OP-11, OWN-7] two entries selected by key sets are equal or
+    /// disjoint, whichever sets select them; an entry under one key beside
+    /// one below a selection has a path of another length.
+    #[test]
+    fn entries_of_two_selections_may_be_exchanged() {
+        let first = entries(1, &[PlaceStep::Index(literal(2, 0))]);
+        let other = entries(4, &[PlaceStep::Index(literal(3, 1))]);
+        let keyed = place(0, &[PlaceStep::Index(CapturedValue::unknown())]);
+        assert!(first.exchange_safe(&DENIED, &other));
+        assert!(!first.exchange_safe(&DENIED, &keyed));
+    }
+
     /// [WIN-2] the measure `r.len` is a descriptor word an effect row may
     /// write, and it overlaps no slot.
     #[test]
@@ -2638,7 +2856,7 @@ mod tests {
                 (CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))
             ]
         );
-        path.supersede_binding(BindingId(1));
+        path.supersede_term(CapturedTerm::Binding(BindingId(1)));
         let PlaceStep::Index(superseded) = path.path[0] else {
             unreachable!("the first step is an index");
         };

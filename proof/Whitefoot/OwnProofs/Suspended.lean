@@ -45,8 +45,8 @@ theorem level (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.f
   obtain ⟨fn, r, b, a, waits⟩ := waits_of d.reached waiting
   refine ⟨fn, r, b, a, ⟨stack, suffix, waits, apart, structural⟩, ?_, ?_⟩
   · obtain ⟨fn', r', b', a', G, point, body, state, held⟩ :=
-      d.history.share d.running.2.1 d.strand d.st d.running.2.2.1 g
-        (suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self))
+      (d.history.share d.running.2.1 d.strand d.st d.running.2.2.1 g
+        (suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self))).1
     rw [waits.point] at point
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
     rw [waits.body] at body

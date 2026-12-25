@@ -104,8 +104,8 @@ theorem put_keeps (x : RowAccess d.toRowRun) (names : List String) (wr : x.acces
 
 theorem Here.held (H : Here d pre e post s prior) :
     writesHeld d.R.tc d.snapshot (RowEvent.accesses d.events) (d.captures pre).accesses
-      (evAccesses d.context (d.captures pre).input pre.length e)
-      (evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+      (evAccesses d.widths d.context (d.captures pre).input pre.length e)
+      (evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
         (d.captures pre).accesses e) = true := by
   have h := (d.toRowRun.event_writes H.split).2
   rw [(d.capturePositions pre).1] at h
@@ -134,7 +134,7 @@ theorem Here.mid (H : Here d pre e post s prior) : Mid d pre s (d.captures pre).
 
 theorem Here.write_at (H : Here d pre e post s prior) {left right : List (SAccess Ty)} {sa : SAccess Ty} {u : Store}
     {w : Written Ty} {ws : List (Written Ty)}
-    (inside : evAccesses d.context (d.captures pre).input pre.length e = left ++ sa :: right)
+    (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = left ++ sa :: right)
     (wr : sa.kind = .write)
     (held : writesHeld d.R.tc d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses + left.length)
       (sa :: right) (w :: ws) = true)
@@ -158,7 +158,7 @@ theorem Here.write_at (H : Here d pre e post s prior) {left right : List (SAcces
     by simpa [Nat.add_assoc] using rest⟩
 
 theorem Here.read_at (H : Here d pre e post s prior) {left right : List (SAccess Ty)} {sa : SAccess Ty} {u : Store}
-    (inside : evAccesses d.context (d.captures pre).input pre.length e = left ++ sa :: right)
+    (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = left ++ sa :: right)
     (rd : sa.kind = .read)
     (at' : d.snapshot ((d.captures pre).accesses + left.length) = some u) :
     ∃ x : RowAccess d.toRowRun, (RowEvent.accesses x.prior).length = (d.captures pre).accesses + left.length ∧
@@ -177,7 +177,7 @@ theorem Here.read_at (H : Here d pre e post s prior) {left right : List (SAccess
   exact ⟨x, count, ev, bef, by simpa [Nat.add_assoc] using next, found, v, hv⟩
 
 /-- The access that writes a whole binding. -/
-def bindWrite (n : String) : SAccess Ty := ⟨.write, [bindingLoc n], false, none⟩
+def bindWrite (n : String) : SAccess Ty := ⟨.write, [bindingLoc n], false, none, none⟩
 
 theorem bind_place {x : RowAccess d.toRowRun} {sa : SAccess Ty} {n : String} (ev : x.atEvent pre e sa)
     (locs : sa.locs = [bindingLoc n]) :
@@ -192,7 +192,7 @@ theorem bind_place {x : RowAccess d.toRowRun} {sa : SAccess Ty} {n : String} (ev
 binding, where they are distinct, what its entry says. -/
 theorem Here.binds (H : Here d pre e post s prior) :
     ∀ (ns : List String) {u : Store} {left right : List (SAccess Ty)} {ws rest : List (Written Ty)},
-      evAccesses d.context (d.captures pre).input pre.length e = left ++ (ns.map bindWrite ++ right) →
+      evAccesses d.widths d.context (d.captures pre).input pre.length e = left ++ (ns.map bindWrite ++ right) →
       writesHeld d.R.tc d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses + left.length)
         (ns.map bindWrite ++ right) (ws ++ rest) = true →
       ws.length = ns.length →
@@ -273,14 +273,26 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
     (hs : rootSel d.m.store d.f.act (.refParam p) = some sel) {v : Ty}
     (hv : RowFormedStep.placeTy d.R.tc tp sel = some v) {l : Place} (hl : l ∈ sel.places)
     (fit : holdsFitExcept d.R.tc s v l [] = true) (nc : ∀ c, l.root ≠ .constant c) : Whole d s v l := by
-  refine ⟨fit, .inr ⟨?_, nc⟩⟩
+  refine ⟨fit, placeAt_of_typed nc ?_⟩
   obtain ⟨ks, saved⟩ := rootSel_param hs
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
   simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
   have bt := ok.1
-  have start : typedAt d.R.tc d.m.store (RowKept.startTy d) v l = true := by
+  have start : placeTyped d.R.tc d.m.store (RowKept.startTy d) v l = true := by
+    rcases Bool.or_eq_true_iff.mp bt with bt | word
+    case inr =>
+      obtain ⟨q, _, held, word⟩ := bindingWord_iff.mp (Bool.and_eq_true_iff.mp word).2
+      rw [saved] at held
+      cases sel with
+      | one z =>
+        obtain rfl : l = z := List.mem_singleton.mp hl
+        obtain rfl : tp = v := Option.some.inj hv
+        cases held
+        exact placeTyped_of_word word
+      | elems => cases held
+    refine placeTyped_of_typed ?_
     cases sel with
     | one q =>
       obtain rfl : l = q := List.mem_singleton.mp hl
@@ -303,11 +315,11 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
     | one q => simpa [Held.targets, Sel.places] using hl
     | elems b es => simpa [Held.targets, Sel.places] using hl
   refine d.toRowRun.boundary_invariant
-    (Q := fun u => typedAt d.R.tc u (RowKept.startTy d) v l = true) start (fun x before => ?_) H.cut
+    (Q := fun u => placeTyped d.R.tc u (RowKept.startTy d) v l = true) start (fun x before => ?_) H.cut
   rcases RowKept.edit_of_advance x.advance with eq | ⟨wr, edit, nc'⟩
   · rw [← eq]
     exact before
-  · exact edit.typed (EntriesTyped.protected_write d row saved (target _ saved) start x wr nc') before
+  · exact edit.place (EntriesTyped.protected_write d row saved (target _ saved) start x wr nc') before
 
 /-- The key sets the reference parameters were passed with stay held from one
 boundary of the row to another: no access of the row writes over one
@@ -421,7 +433,7 @@ theorem Here.shaped_of (H : Here d pre e post s prior) (next : post ≠ []) {u :
 /-- The store after the event's accesses is the boundary's. -/
 theorem finish {u u' : Store} {prior' : List RowEvent} {L : List (SAccess Ty)}
     (cut' : d.boundary (pre ++ [e]) u prior')
-    (inside : evAccesses d.context (d.captures pre).input pre.length e = L)
+    (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = L)
     (at' : d.snapshot ((d.captures pre).accesses + L.length) = some u') : u' = u := by
   have snap : d.snapshot (d.captures (pre ++ [e])).accesses = some u :=
     (d.toRowRun.position_of_boundary _ _ _ cut').2.2.2.1
@@ -479,6 +491,7 @@ theorem machine_none {n : String} (h : machineName n = true) {t : Ty} {m : BindM
 
 /-! ## Events that write only whole bindings -/
 
+omit [DecidableEq Ty] in
 /-- The operand places of a source are the event's. -/
 theorem src_places {src : Src Ty} : ∀ l ∈ src.leaves, ∀ p m, l = .use p m → p ∈ src.places := by
   intro l hl p m eq
@@ -487,14 +500,14 @@ theorem src_places {src : Src Ty} : ∀ l ∈ src.leaves, ∀ p m, l = .use p m 
 
 theorem Here.source_step (H : Here d pre e post s prior) (src : Src Ty) {right : List (SAccess Ty)}
     (places : ∀ p ∈ src.places, p ∈ e.places)
-    (inside : evAccesses d.context (d.captures pre).input pre.length e =
-      src.leaves.flatMap (leafAccesses d.context (d.captures pre).input) ++ right)
+    (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e =
+      src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++ right)
     (clean : (useLeaves d.context (d.captures pre).input src.leaves).2 = []) :
     ∃ u1, Mid d pre s (useLeaves d.context (d.captures pre).input src.leaves).1 u1 ∧
       d.snapshot ((d.captures pre).accesses +
-        (src.leaves.flatMap (leafAccesses d.context (d.captures pre).input)).length) = some u1 ∧
+        (src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input)).length) = some u1 ∧
       ∀ w t, srcTyped d.R.tc d.b t src = true →
-        srcGives d.R.tc src (leafValues d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events)
+        srcGives d.R.tc src (leafValues d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events)
           (d.captures pre).accesses src.leaves) w = true →
         ∃ v m, w = .owned v ∧ fitsF d.R.tc m t v [] = true := by
   obtain ⟨u1, M1, at1, len, good⟩ := H.leaves_step src.leaves H.mid (left := []) (right := right) (rs := [])
@@ -506,13 +519,13 @@ theorem Here.source_step (H : Here d pre e post s prior) (src : Src Ty) {right :
 theorem Here.init {x : String} {src : Src Ty} (H : Here d pre (.init x src) post s prior) (next : post ≠ [])
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.init x src]) u prior') :
     BoundaryShaped d (pre ++ [.init x src]) u := by
-  have inside : evAccesses d.context (d.captures pre).input pre.length (.init x src) =
-      src.leaves.flatMap (leafAccesses d.context (d.captures pre).input) ++ ([x].map bindWrite ++ []) := rfl
+  have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.init x src) =
+      src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++ ([x].map bindWrite ++ []) := rfl
   obtain ⟨u1, M1, at1, good⟩ := H.source_step src (fun p hp => hp) inside H.clean
   have held := H.held
   rw [inside, RowWrites.held_skip (RowWrites.noWrites_leaves _ _ _)] at held
   obtain ⟨u2, at2, roots, _, vals⟩ := H.binds [x] (right := []) (rest := [])
-    (ws := [.source src (leafValues d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events)
+    (ws := [.source src (leafValues d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events)
       (d.captures pre).accesses src.leaves)]) inside held rfl at1
   obtain rfl := finish cut' (inside.trans (by simp)) at2
   refine H.shaped_binds next cut' M1 [x] roots (fun n hn => ?_) (fun n hn t hd => ?_)
@@ -540,12 +553,12 @@ theorem Here.arm {l : Leaf Ty} {v : Option Nat} {bs : List (String × Nat)} {cov
     (H : Here d pre e post s prior) (next : post ≠ [])
     (places : ∀ p m, l = .use p m → p ∈ e.places) (operands : e.operands = [l])
     (writes : e.valueWrites = bs.map Prod.fst)
-    (inside : evAccesses d.context (d.captures pre).input pre.length e =
-      leafAccesses d.context (d.captures pre).input l ++ ((bs.map Prod.fst).map bindWrite ++
+    (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e =
+      leafAccesses d.widths d.context (d.captures pre).input l ++ ((bs.map Prod.fst).map bindWrite ++
         (if l.consumes then cov.map (coverName pre.length) else []).map bindWrite))
-    (value : leafValue d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events)
+    (value : leafValue d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events)
       (d.captures pre).accesses l = operand)
-    (entries : evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+    (entries : evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
       (d.captures pre).accesses e =
       bs.map (fun b => Written.value (heldPart operand b.2)) ++
         (if l.consumes then cov else []).map fun i => Written.value (heldPart operand i))
@@ -668,8 +681,8 @@ theorem Here.destructure {l : Leaf Ty} {bs : List (String × Nat)} {cov : List N
 /-- An event that reads, and binds only references. -/
 theorem Here.refs (H : Here d pre e post s prior) (next : post ≠ []) {rs : List (SAccess Ty)} (ns : List String)
     (reads : RowEditEvents.AllRead rs)
-    (inside : evAccesses d.context (d.captures pre).input pre.length e = rs ++ (ns.map bindWrite ++ []))
-    (len : (evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+    (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = rs ++ (ns.map bindWrite ++ []))
+    (len : (evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
       (d.captures pre).accesses e).length = ns.length)
     (writes : e.valueWrites = []) (refs : ∀ n ∈ ns, d.b.isRef n = true)
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [e]) u prior') :
@@ -678,7 +691,7 @@ theorem Here.refs (H : Here d pre e post s prior) (next : post ≠ []) {rs : Lis
   have held := H.held
   have quiet : RowOwners.NoWrites rs := fun a ha => by rw [reads a ha]; exact fun h => nomatch h
   rw [inside, RowWrites.held_skip quiet] at held
-  generalize evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+  generalize evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
     (d.captures pre).accesses e = W at held len
   obtain ⟨u2, at2, roots, _, _⟩ := H.binds ns (right := []) (ws := W) (rest := []) inside (by simpa using held)
     len (by simpa using at1)
@@ -694,8 +707,8 @@ theorem Here.refs (H : Here d pre e post s prior) (next : post ≠ []) {rs : Lis
 
 /-- A run of reads. -/
 theorem Here.reads (H : Here d pre e post s prior) (next : post ≠ [])
-    (reads : RowEditEvents.AllRead (evAccesses d.context (d.captures pre).input pre.length e))
-    (empty : evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+    (reads : RowEditEvents.AllRead (evAccesses d.widths d.context (d.captures pre).input pre.length e))
+    (empty : evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
       (d.captures pre).accesses e = []) (writes : e.valueWrites = [])
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [e]) u prior') :
     BoundaryShaped d (pre ++ [e]) u :=
@@ -718,9 +731,9 @@ theorem Here.formEntries {r : String} {m ks : RPlace Ty} {i : Sym}
     (H : Here d pre (.formEntries r m ks i) post s prior) (next : post ≠ []) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [.formEntries r m ks i]) u prior') :
     BoundaryShaped d (pre ++ [.formEntries r m ks i]) u := by
-  have reads : RowEditEvents.AllRead (resolveAccesses d.context (d.captures pre).input m ++
-      resolveAccesses d.context (d.captures pre).input ks ++
-      [(⟨.read, resolve (d.captures pre).input ks, false, some ks⟩ : SAccess Ty)]) :=
+  have reads : RowEditEvents.AllRead (resolveAccesses d.widths d.context (d.captures pre).input m ++
+      resolveAccesses d.widths d.context (d.captures pre).input ks ++
+      [(⟨.read, resolve (d.captures pre).input ks, false, some ks, none⟩ : SAccess Ty)]) :=
     .append (.append (RowEditEvents.allRead_resolveAccesses _ _ m) (RowEditEvents.allRead_resolveAccesses _ _ ks))
       fun a ha => by rw [List.mem_singleton.mp ha]
   refine H.refs next [r] reads ?_ rfl rfl (fun n hn => ?_) cut'
@@ -742,7 +755,7 @@ theorem Here.formRange {r : String} {b : RPlace Ty} {lo hi : Sym} (H : Here d pr
   split at h
   · rename_i t tb hd ht
     have ht' : d.context.body.placeTy d.context.tc b = some tb := ht
-    refine H.refs next [r] (RowEditEvents.allRead_resolveAccesses d.context (d.captures pre).input
+    refine H.refs next [r] (RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input
       (b.extend [.range tb lo hi])) ?_ ?_ rfl (fun n hn => ?_) cut'
     · simp only [evAccesses, ht']
       rfl
@@ -754,8 +767,8 @@ theorem Here.formRange {r : String} {b : RPlace Ty} {lo hi : Sym} (H : Here d pr
 theorem Here.selectRef {p : RPlace Ty} {v : Nat} {bs : List (String × Nat)}
     (H : Here d pre (.selectRef p v bs) post s prior) (next : post ≠ []) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [.selectRef p v bs]) u prior') : BoundaryShaped d (pre ++ [.selectRef p v bs]) u := by
-  refine H.refs next (bs.map Prod.fst) (RowEditEvents.allRead_resolveAccesses d.context (d.captures pre).input p)
-    ?_ ?_ rfl (fun n hn => ?_) cut'
+  refine H.refs next (bs.map Prod.fst)
+    (RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input p) ?_ ?_ rfl (fun n hn => ?_) cut'
   · simp only [evAccesses, List.append_nil, List.map_map]
     rfl
   · simp [evWrites]
@@ -777,8 +790,8 @@ theorem Here.read {p : RPlace Ty} (H : Here d pre (.read p) post s prior) (next 
     {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.read p]) u prior') :
     BoundaryShaped d (pre ++ [.read p]) u := by
   refine H.reads next (fun a ha => ?_) rfl rfl cut'
-  have ha' : a ∈ resolveAccesses d.context (d.captures pre).input p ++
-      [⟨.read, resolve (d.captures pre).input p, false, some p⟩] := ha
+  have ha' : a ∈ resolveAccesses d.widths d.context (d.captures pre).input p ++
+      [⟨.read, resolve (d.captures pre).input p, false, some p, none⟩] := ha
   rcases List.mem_append.mp ha' with h | h
   · exact RowEditEvents.allRead_resolveAccesses _ _ p a h
   · rw [List.mem_singleton.mp h]
@@ -811,8 +824,8 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
     (H : Here d pre (.call fn args writes dest true) post s prior) (next : post ≠ []) {u : Store}
     {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.call fn args writes dest true]) u prior') :
     BoundaryShaped d (pre ++ [.call fn args writes dest true]) u := by
-  have inside : evAccesses d.context (d.captures pre).input pre.length (.call fn args writes dest true) =
-      args.flatMap (RowTail.argAccesses d.context (d.captures pre).input) ++
+  have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true) =
+      args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input) ++
         (((List.range args.length).map (tempName "arg")).map bindWrite ++ []) := by
     rw [RowTail.call_accesses, List.append_nil, List.map_map]
     rfl
@@ -832,10 +845,10 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
       · cases h
   subst noDest
   have held := H.held
-  have skip : RowOwners.NoWrites (args.flatMap (RowTail.argAccesses d.context (d.captures pre).input)) :=
+  have skip : RowOwners.NoWrites (args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input)) :=
     RowOwners.noWrites_args _ _ args
   rw [inside, RowWrites.held_skip skip] at held
-  have len : (evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+  have len : (evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
       (d.captures pre).accesses (.call fn args writes none true)).length =
       ((List.range args.length).map (tempName "arg")).length := by
     rw [RowWrites.evWrites_length, inside, List.filter_append, RowWrites.filter_none skip, List.append_nil,
@@ -844,7 +857,7 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
     · intro a ha
       obtain ⟨n, _, rfl⟩ := List.mem_map.mp ha
       rfl
-  generalize evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+  generalize evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
     (d.captures pre).accesses (.call fn args writes none true) = W at held len
   obtain ⟨u2, at2, roots, _, _⟩ := H.binds _ (right := []) (ws := W) (rest := []) inside (by simpa using held) len
     (by simpa using at1)

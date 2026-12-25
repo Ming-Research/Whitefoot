@@ -747,7 +747,7 @@ theorem replayed :
   words := fun o _ _ => by
     have h := (agree_except (s := soloLaunch.store) (t := soloResumed.store) (x := (childId, 0))
       (by decide +kernel) (p := ⟨.word o, []⟩) (fun name => by simp)).2 ⟨.word o, []⟩
-      (by simp [Place.covers, List.isPrefixOf_iff_prefix])
+      (by simp [Place.covers])
     simpa [Store.get?] using h.symm
   untouched := by
     intro p ord _ _ _

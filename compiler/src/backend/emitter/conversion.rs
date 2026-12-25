@@ -30,7 +30,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         }
         // [OP-8] Rounding lowers exactly as the exact conversion of the same
         // float-destination pair: the direct cast rounds to nearest, ties to
-        // even, and the float-format NaN selection is part of both results.
+        // even.
         let mode = if mode == IrConversionMode::Nearest {
             IrConversionMode::Exact
         } else {
@@ -42,8 +42,8 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             }
             if matches!(mode, IrConversionMode::Exact | IrConversionMode::Wrap) {
                 let ty = self.output.type_name(self.program, source_type)?;
-                // `select` is a representation copy. Floating arithmetic here
-                // could quiet a signaling NaN or change a signed zero.
+                // `select` is a copy. Floating arithmetic here could change a
+                // signed zero.
                 return writeln!(
                     self.output,
                     "  {} = select i1 true, {ty} {}, {ty} {}",

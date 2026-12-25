@@ -190,13 +190,13 @@ def comparedCovers [ContractReads K] (self : Boundary T K) : List (Bool × CodeP
     (selfFootprint self).map fun f => (false, f.access.path)
 
 /-- Whether a path `c` of a function's code covers a resolved place at the
-point: its resolution is at most as long, and OWN-7's judgment, with the
+point: it resolves to a path, that path is at most as long, and OWN-7's judgment, with the
 state's own answers, finds it one place with the place's prefix of its
 length, the form of part L4's `RowCovers`. -/
 def OverlapAt.covers [DecidableEq T] (o : OverlapAt T) (c : CodePath) (p : RPlace T) : Bool :=
   match o.resolve c with
-  | some w => decide (w.steps.length ≤ p.steps.length) && judge o.tc o.pr w (p.take w.steps.length) == .same
-  | none => false
+  | some (.path w) => decide (w.steps.length ≤ p.steps.length) && judge o.tc o.pr w (p.take w.steps.length) == .same
+  | _ => false
 
 /-- Whether `p` is rooted at a reference parameter of `self` and `q` at the
 state an atomic statement of its body opens (`OverlapAt.opened`), and neither
@@ -221,7 +221,9 @@ validity relations, which read the state through `Ctx.proves`, and part
 L12's permission judgment take their answers as a parameter with no boundary
 in reach, and read this answer once their answer at a node is built from the
 same row; until then they answer that such places overlap, which refuses more
-and admits no pair this answer refuses. Three cases are apart.
+and admits no pair this answer refuses. A place that holds a referent step is
+apart from none: the step may select another root's storage. Three cases are
+apart.
 - The places are rooted at different reference parameters, each lies under a
   path a caller compares at its parameter (`comparedCovers`: an entry of the
   row, or a read of `self`'s own requirements), and at least one of the two
@@ -254,6 +256,7 @@ def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : Overla
     (p q : RPlace T) : Bool :=
   let covers := comparedCovers self
   let under := fun (r : RPlace T) (write : Bool) => covers.any fun (w, c) => (!write || w) && o.covers c r
+  !p.hasDeref && !q.hasDeref &&
   match p.root, q.root with
   | .refParam x, .refParam y =>
     x != y && ((under p true && under q false) || (under p false && under q true))
@@ -325,10 +328,11 @@ structure Wait1Fail where
   callee : String
   deriving DecidableEq, Repr
 
--- spec WAIT-1 8bb9c265b87833f7
+-- spec WAIT-1 19f0573947cc2621
 -- spec WAIT-1 8dbb3a4be1eb1ba0
--- spec WAIT-1 41d78378e1aaf263
-/-- WAIT-1's judgment of a call: a waiting call, one whose callee resolves to
+-- spec WAIT-1 9f07d76a24ec2362
+/-- WAIT-1's judgment of a call (`atomicInWaitingFunction` is its judgment of
+an atomic statement): a waiting call, one whose callee resolves to
 a waiting function directly, through a named interface member or through a
 function parameter whose signature waits, is admitted only in the body of a
 waiting function. -/
@@ -358,8 +362,8 @@ def err3Check [DecidableEq T] [TypeSys T] (self : Boundary T K) (mode : PassMode
     | _, _, _ => false
   if ok then none else some ⟨operand, self.results⟩
 
--- spec EFF-3 38210c689a08019b
--- spec EFF-3 602dc1a382a60d3d
+-- spec EFF-3 8d0361049ee0f58c
+-- spec EFF-3 0d2315e704f4e297
 -- spec EFF-3 5cba61994223e8c2
 /-- Whether a call licenses deduplication with, and reordering past, an
 equal call with equal arguments: its row is empty, its boundary reaches no
@@ -370,7 +374,10 @@ duplicated take is a different program [STOR-8]; two creations give two
 objects with storage of their own [SHARE-1]; and a waiting call's changes
 to shared objects, like a one-word cell's reads and claims, take effect in
 the execution's order and appear in no row [SHARE-3]. The empty row excludes
-state reads and writes and promises no termination. -/
+state reads and writes and promises no termination. EFF-3's two conditions on
+executing the call, that it reads no input of the execution and executes no
+starting call, are of the code the callee runs: `LicensedReadsNone` and
+`LicensedStartsNone` (`Realize.lean`) say them. -/
 def licensed (callee : Boundary T K) (reachesWord creates : Bool) : Bool :=
   callee.row.isEmpty && !reachesWord && !callee.waits && !creates
 

@@ -31,7 +31,7 @@ theorem atKey_other {t : Nat × String} (h : machineName t.2 = false) : G.atKey 
 structure Reads (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty) (act : ActId)
     (G : TargetMap) (q : Place) (l : Loc Ty) : Prop where
   known : l.known.steps.all StepR.placed = true
-  suffix : ∀ p t suf, l = .cover p t suf → suf.all StepR.placed = true
+  suffix : ∀ p t suf crossed, l = .cover p t suf crossed → suf.all StepR.placed = true
   selects : locHolds tc v s act l [q] none = true
   typed : l.knownTyped tc v s rt act = true
   below : l.typedBelow tc v s rt (G.atKey q) (.ref q []) = true
@@ -43,14 +43,14 @@ theorem reads_iff : l.selectsKey tc v s rt act G q = true ↔ Reads tc v s rt ac
   · intro h
     simp only [Bool.and_eq_true] at h
     refine ⟨h.1.1, ?_, h.2.1.1, h.2.1.2, h.2.2.1, h.2.2.2⟩
-    rintro p t suf rfl
+    rintro p t suf _ rfl
     exact h.1.2
   · intro h
     simp only [Bool.and_eq_true]
     refine ⟨⟨h.known, ?_⟩, ⟨h.selects, h.typed⟩, h.below, h.key⟩
     cases l with
     | path => rfl
-    | cover p t suf => exact h.suffix p t suf rfl
+    | cover p t suf _ => exact h.suffix p t suf _ rfl
 
 omit [DecidableEq Ty] in
 theorem resolved_of_placed (h : l.known.steps.all StepR.placed = true) : Joins.Resolved l := by
@@ -60,24 +60,24 @@ theorem resolved_of_placed (h : l.known.steps.all StepR.placed = true) : Joins.R
   cases this
 
 /-- A head's cover for the key set reads it with no suffix. -/
-theorem own_below {p : RPlace Ty} {t : Nat × String} (h : machineName t.2 = true) :
-    Loc.typedBelow tc v s rt (G.atKey q) (.ref q []) (.cover p t []) = true := by
+theorem own_below {p : RPlace Ty} {t : Nat × String} {crossed : Bool} (h : machineName t.2 = true) :
+    Loc.typedBelow tc v s rt (G.atKey q) (.ref q []) (.cover p t [] crossed) = true := by
   simp [Loc.typedBelow, Loc.readsBelow, atKey_machine h, stepsFrom, basesTyped, Sel.wellFormed,
     Sel.matchesCapture, Held.targets, Held.base]
 
 theorem stable_reads {t : Nat × String} (h : machineName t.2 = true) :
     StableAt t (fun l => l.selectsKey tc v s rt act G q = true) := by
-  intro l p hl hr hp
+  intro l p _ hl hr hp hm
   have old := reads_iff.mp hl
   obtain ⟨tail, eq⟩ := id hp
   obtain ⟨_, held⟩ := stable_known tc v s rt act [q] none (t := t) (l := l) (p := p)
-    ⟨resolved_of_placed old.known, Bool.and_eq_true_iff.mpr ⟨old.selects, old.typed⟩⟩ hr hp
+    ⟨resolved_of_placed old.known, Bool.and_eq_true_iff.mpr ⟨old.selects, old.typed⟩⟩ hr hp hm
   obtain ⟨selects, typed⟩ := Bool.and_eq_true_iff.mp held
   refine reads_iff.mpr ⟨?_, ?_, selects, typed, own_below h, old.key⟩
   · have known := old.known
     rw [← eq, List.all_append] at known
     exact (Bool.and_eq_true_iff.mp known).1
-  · rintro _ _ _ eq'
+  · rintro _ _ _ _ eq'
     cases eq'
     rfl
 
@@ -96,7 +96,7 @@ theorem reads_header (hg : machineName g = true) (h : Reads tc v s rt act G q l)
   refine ⟨?_, ?_, (locHolds_atHeader k g l [q] none).trans h.selects, (known_header k g l).trans h.typed, ?_, h.key⟩
   · rw [known_atHeader]
     exact (placed_header k g l.known.root [] l.known.steps).trans h.known
-  · intro p t suf eq
+  · intro p t suf _ eq
     cases l with
     | path => cases eq
     | cover =>
@@ -109,7 +109,7 @@ theorem reads_header (hg : machineName g = true) (h : Reads tc v s rt act G q l)
 /-- A location reads the same key set under two valuations that agree on its
 symbols, and under two maps that agree on its identity. -/
 theorem reads_congr (hv : ∀ i ∈ l.syms, w i = v i)
-    (hG : ∀ p t suf, l = .cover p t suf → G'.atKey q t = G.atKey q t)
+    (hG : ∀ p t suf crossed, l = .cover p t suf crossed → G'.atKey q t = G.atKey q t)
     (h : Reads tc v s rt act G q l) : Reads tc w s rt act G' q l := by
   have known : ∀ i ∈ l.known.steps.flatMap StepR.syms, w i = v i := fun i hi => hv i (Loc.mem_syms_of_known hi)
   refine ⟨h.known, h.suffix, (locHolds_congr l [q] none known).trans h.selects, ?_, ?_, h.key⟩
@@ -119,10 +119,10 @@ theorem reads_congr (hv : ∀ i ∈ l.syms, w i = v i)
     exact typed
   · cases l with
     | path => rfl
-    | cover p t suf =>
+    | cover p t suf _ =>
       have below := h.below
       have hs : ∀ i ∈ suf.flatMap StepR.syms, w i = v i := fun i hi => hv i (List.mem_append.mpr (.inr hi))
-      have hm := hG p t suf rfl
+      have hm := hG p t suf _ rfl
       cases hg : G.atKey q t with
       | none => simp [Loc.typedBelow, Loc.readsBelow, hg] at below
       | some sel =>
@@ -136,7 +136,7 @@ theorem header_loc_syms (l : Loc Ty) : ∀ i ∈ (l.atHeader k g).syms, i.keyed 
   intro i hi
   cases l with
   | path p => exact header_syms k g p.root [] p.steps i hi
-  | cover p t suf =>
+  | cover p t suf _ =>
     simp only [Loc.atHeader, Loc.syms, List.flatMap_nil, List.append_nil] at hi
     exact header_syms k g p.root [] p.steps i hi
 
@@ -150,11 +150,12 @@ theorem rekey_vals (val' v : Valuation) : KeyVals val' (rekey val' v) := by
 
 theorem rekey_keyed {i : Sym} (hi : i.keyed = true) : rekey val' v i = v i := by simp [rekey, hi]
 
+omit [DecidableEq Ty] in
 /-- An identity a key set's location names on entry to a head stands for the
 same selection in the renewed map: it is a key set's, or an earlier head's. -/
-theorem renewed (h : KeyLoc k l) : ∀ p t suf, l = .cover p t suf →
+theorem renewed (h : KeyLoc k l) : ∀ p t suf crossed, l = .cover p t suf crossed →
     (renew k s act G).atKey q t = G.atKey q t := by
-  rintro p t suf rfl
+  rintro p t suf _ rfl
   have either : (machineName t.2 = true ∧ suf = []) ∨ (machineName t.2 = false ∧ t.1 < k) := h
   rcases either with ⟨m, _⟩ | ⟨m, lt⟩
   · rw [atKey_machine m, atKey_machine m]
@@ -163,8 +164,8 @@ theorem renewed (h : KeyLoc k l) : ∀ p t suf, l = .cover p t suf →
 
 theorem stable_rooted {t : Nat × String} (h : machineName t.2 = true) {A : SRoot → Prop} :
     StableAt t (fun l => A l.known.root ∧ l.selectsKey tc v s rt act G q = true) := by
-  intro l p hl hr hp
-  exact ⟨hr ▸ hl.1, stable_reads h hl.2 hr hp⟩
+  intro l p _ hl hr hp hm
+  exact ⟨hr ▸ hl.1, stable_reads h hl.2 hr hp hm⟩
 
 /-- Every key set a dependency selects before an edge is selected by one of
 the same variable's dependencies after it, from a root of the same kind. -/
@@ -190,7 +191,7 @@ theorem transfer {rb : List String} {o a : AState Ty} (tr : Transfer k (o.atHead
       reads_header (keys_machine _) (reads_iff.mp reads)
     have moved : Reads tc (rekey val' h) s rt act G q (d.selector.atHeader k ("$keys" ++ y.name)) :=
       reads_congr (fun i hi => rekey_keyed ((header_loc_syms d.selector i hi).trans (keys_machine _)))
-        (fun _ _ _ _ => rfl) start
+        (fun _ _ _ _ _ => rfl) start
     have root : A (d.selector.atHeader k ("$keys" ++ y.name)).known.root := by
       rw [known_atHeader]
       exact rooted

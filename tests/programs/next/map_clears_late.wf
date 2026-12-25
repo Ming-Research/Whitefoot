@@ -1,0 +1,174 @@
+alias MemoryMeter = std::process::MemoryMeter;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 1> =[97_u8];
+
+struct State {
+  shelf: Array<ConcurrentHashMap<Box<Array<u8, 65536>>>, 2>;
+  nested: ConcurrentHashMap<ConcurrentHashMap<Box<Array<u8, 65536>>>>;
+  left: ConcurrentHashMap<Box<Array<u8, 65536>>>;
+  right: ConcurrentHashMap<Box<Array<u8, 65536>>>;
+}
+
+fn filled() -> made: ConcurrentHashMap<Box<Array<u8, 65536>>> pure {
+  doc "A map with one entry whose value owns 65536 bytes.";
+  let made = map_new::<Box<Array<u8, 65536>>>(capacity: 1_u64);
+  let bytes = array_filled::<u8, 65536>(value: 7_u8);
+  let cell = box_new::<Array<u8, 65536>>(value: bytes);
+  let key = &names[0_u64..1_u64];
+  set made[key] = Some<Box<Array<u8, 65536>>>(value: move cell);
+  return move made;
+}
+
+fn fresh() -> made: State pure {
+  doc "A state whose five maps each hold one entry, the nested one's a map of one entry.";
+  let slots = slots_new::<ConcurrentHashMap<Box<Array<u8, 65536>>>, 2>();
+  let first = filled();
+  place_back(window: &slots, value: move first);
+  let second = filled();
+  place_back(window: &slots, value: move second);
+  let shelf = slots_into_array::<ConcurrentHashMap<Box<Array<u8, 65536>>>, 2>(values: move slots);
+  let nested = map_new::<ConcurrentHashMap<Box<Array<u8, 65536>>>>(capacity: 1_u64);
+  let inner = filled();
+  let key = &names[0_u64..1_u64];
+  set nested[key] = Some<ConcurrentHashMap<Box<Array<u8, 65536>>>>(value: move inner);
+  let left = filled();
+  let right = filled();
+  return State(shelf: move shelf, nested: move nested, left: move left, right: move right);
+}
+
+fn empty(map: &ConcurrentHashMap<Box<Array<u8, 65536>>>) -> result: unit writes(map) {
+  doc "Clears the map, which this function knows only by the reference.";
+  map_clear::<Box<Array<u8, 65536>>>(map: map);
+  return unit;
+}
+
+fn judged(before: u64, during: u64, after: u64, freed: u64) -> code: u8 pure {
+  doc "Zero if the reading fell by at least freed bytes only once the statement had ended; 1 if it fell inside the statement, 2 if it did not fall.";
+  let floor = before -wrap 4096_u64;
+  if during < floor {
+    return 1_u8;
+  }
+  let limit = during -wrap freed;
+  if after > limit {
+    return 2_u8;
+  }
+  return 0_u8;
+}
+
+fn clear_in_array(state: &Shared<State>, meter: &MemoryMeter) -> code: u8 reads(state), writes(meter) waits {
+  let before = 0_u64;
+  let during = 0_u64;
+  atomic s = &state^ {
+    set before = std::process::heap_in_use(meter: meter);
+    map_clear::<Box<Array<u8, 65536>>>(map: &s^.shelf[0_u64]);
+    set during = std::process::heap_in_use(meter: meter);
+  }
+  let after = std::process::heap_in_use(meter: meter);
+  return judged(before: before, during: during, after: after, freed: 60000_u64);
+}
+
+fn clear_in_array_by_a_callee(state: &Shared<State>, meter: &MemoryMeter) -> code: u8 reads(state), writes(meter) waits {
+  let before = 0_u64;
+  let during = 0_u64;
+  atomic s = &state^ {
+    set before = std::process::heap_in_use(meter: meter);
+    empty(map: &s^.shelf[1_u64]);
+    set during = std::process::heap_in_use(meter: meter);
+  }
+  let after = std::process::heap_in_use(meter: meter);
+  return judged(before: before, during: during, after: after, freed: 60000_u64);
+}
+
+fn clear_in_locked_entry(state: &Shared<State>, meter: &MemoryMeter) -> code: u8 reads(state), writes(meter) waits {
+  doc "The statement locks the one entry of the outer map alone.";
+  let key = &names[0_u64..1_u64];
+  let before = 0_u64;
+  let during = 0_u64;
+  atomic s = &state^ {
+    set before = std::process::heap_in_use(meter: meter);
+    match &s^.nested[key] {
+      Some(value: inner) => {
+        map_clear::<Box<Array<u8, 65536>>>(map: inner);
+      }
+      None() => {
+      }
+    }
+    set during = std::process::heap_in_use(meter: meter);
+  }
+  let after = std::process::heap_in_use(meter: meter);
+  return judged(before: before, during: during, after: after, freed: 60000_u64);
+}
+
+fn clear_in_entry_of_a_held_map(state: &Shared<State>, meter: &MemoryMeter) -> code: u8 reads(state), writes(meter) waits {
+  doc "The statement counts the outer map, so it holds that map whole.";
+  let key = &names[0_u64..1_u64];
+  let counted = 0_u64;
+  let before = 0_u64;
+  let during = 0_u64;
+  atomic s = &state^ {
+    set counted = map_count::<ConcurrentHashMap<Box<Array<u8, 65536>>>>(map: &s^.nested);
+    set before = std::process::heap_in_use(meter: meter);
+    match &s^.nested[key] {
+      Some(value: inner) => {
+        empty(map: inner);
+      }
+      None() => {
+      }
+    }
+    set during = std::process::heap_in_use(meter: meter);
+  }
+  let after = std::process::heap_in_use(meter: meter);
+  if counted != 1_u64 {
+    return 3_u8;
+  }
+  return judged(before: before, during: during, after: after, freed: 60000_u64);
+}
+
+fn clear_two(state: &Shared<State>, meter: &MemoryMeter) -> code: u8 reads(state), writes(meter) waits {
+  doc "The two clears write apart, so the compiler may run them at the same time.";
+  let before = 0_u64;
+  let during = 0_u64;
+  atomic s = &state^ {
+    set before = std::process::heap_in_use(meter: meter);
+    empty(map: &s^.left);
+    empty(map: &s^.right);
+    set during = std::process::heap_in_use(meter: meter);
+  }
+  let after = std::process::heap_in_use(meter: meter);
+  return judged(before: before, during: during, after: after, freed: 120000_u64);
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "Clears a map of a shared state in each place a statement can reach one. The heap reading taken inside the statement after the clear still counts the cleared values, and the one after the statement does not. The status adds 1, 2, 4, 8 and 16 for a wrong reading of the array's map, that map cleared by a callee, the map in an entry locked alone, the two maps cleared together and the map in an entry of a map held whole.";
+  let std::process::Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let start = fresh();
+  let state = shared_new::<State>(value: move start);
+  let array = clear_in_array(state: &state, meter: &meter);
+  let callee = clear_in_array_by_a_callee(state: &state, meter: &meter);
+  let locked = clear_in_locked_entry(state: &state, meter: &meter);
+  let two = clear_two(state: &state, meter: &meter);
+  let again = fresh();
+  let other = shared_new::<State>(value: move again);
+  let whole = clear_in_entry_of_a_held_map(state: &other, meter: &meter);
+  let wrong = 0_u8;
+  if array != 0_u8 {
+    set wrong = wrong +wrap 1_u8;
+  }
+  if callee != 0_u8 {
+    set wrong = wrong +wrap 2_u8;
+  }
+  if locked != 0_u8 {
+    set wrong = wrong +wrap 4_u8;
+  }
+  if two != 0_u8 {
+    set wrong = wrong +wrap 8_u8;
+  }
+  if whole != 0_u8 {
+    set wrong = wrong +wrap 16_u8;
+  }
+  return exit_status(code: wrong);
+}

@@ -836,6 +836,22 @@ candidate spent 1.230 s more on cleanup and 2.410 s less on the build. The sum
 of the three phases fell by 1.280 s in this run. The sample covers an exact
 cache hit on one runner, with the baseline run first.
 
+## The present policy (item 1820, 2026-12-23)
+
+[Where a Lean check starts](lean-build-starts.md) has the comparison this rests
+on. An entry is named by the runner's system, the hash of the toolchain and
+lakefile and the Git tree of `proof/`, so that it can be found from any commit.
+A check starts from the entry of its commit's history whose modules to rebuild
+last took the least time, or from one of main's history where it has none.
+`proof.yml` keeps each passed build of a run on main's ref, the engine's check
+before a merge included. `fast.yml` keeps its cold and wide builds, and of a
+failed one the modules it finished. Formal checks start only from builds of
+`proof.yml`. The repository's cache limit is 30 GB, raised from GitHub's free
+10 GB on 2026-12-23. It needs a budget for the space above 10 GB, since GitHub
+makes the cache read-only once the budget is spent. The organization's Actions
+budget is 5 USD a month and stops use beyond it. The policies in the sections above and below are the
+earlier ones.
+
 ## A fast build shared within one work
 
 Two fast checks of W505 restored the same main entry. The checked commits

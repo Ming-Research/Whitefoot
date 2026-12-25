@@ -34,7 +34,7 @@ theorem firstCase_set_noSite :
   decide +kernel
 
 theorem firstCaseParams_div (vs : List Owned) :
-    firstCaseParams.operation "/" [] vs = tableOperation .canonical "/" [] vs := by
+    firstCaseParams.operation "/" [] vs = tableOperation "/" [] vs := by
   rfl
 
 /-- Read the value directly, checking that the started context is ready,
@@ -78,7 +78,7 @@ private theorem divisor_from_stop (src : Source)
   have ready : Ready m [0] f := ⟨he, st, hs, hc, hp, hm, rest, hf⟩
   rw [← point] at site
   rw [divisionDomainFails_eq] at stop
-  obtain ⟨t, a, d, value, _, zero⟩ := divisionStuckOnlyAtZero ⟨src, firstCaseParams⟩ .canonical valueBinding
+  obtain ⟨t, a, d, value, _, zero⟩ := divisionStuckOnlyAtZero ⟨src, firstCaseParams⟩ valueBinding
     firstCaseEnv.unordered m [0] f st firstCaseParams_div ready hs hr site stop
   rw [held] at value
   simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq] at value

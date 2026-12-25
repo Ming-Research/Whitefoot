@@ -21,6 +21,7 @@
 //! places (`semantic::place_graph`), each position judged on its own by the
 //! same table of steps ([`position`]) [OWN-7].
 
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 
 use super::values::{Condition, Step, ValueId};
@@ -116,9 +117,13 @@ pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
     Overlap::Meet { conditions, meet }
 }
 
-/// Whether `path` reads the `len` of a range, which is no storage [REF-4].
+/// Whether `path` reads the `len` of a range or of a selection of entries,
+/// which is no storage [REF-4, SHARE-2].
 const fn range_length(path: &[Step]) -> bool {
-    matches!(path, [.., Step::Range { .. }, Step::Measure(CheckedMeasure::Length)])
+    matches!(
+        path,
+        [.., Step::Range { .. } | Step::Entries(_), Step::Measure(CheckedMeasure::Length)]
+    )
 }
 
 /// The answer for one step of the read path beside the written path's step
@@ -162,8 +167,17 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
                 Pair::If(Condition::Equal(left, right))
             }
         }
-        (Step::Page(left), Step::Page(right))
-        | (Step::Key(left), Step::Key(right))
+        // [OWN-7] two pages whose offsets are proved distinct are disjoint;
+        // nothing below two that may be one is compared.
+        (Step::Page(left), Step::Page(right)) => {
+            if left == right && same(left) {
+                Pair::Same
+            } else {
+                Pair::IfThenStop(Condition::Equal(left, right))
+            }
+        }
+        (Step::Key(left), Step::Key(right))
+        | (Step::Entries(left), Step::Entries(right))
         | (Step::Tail(left), Step::Tail(right))
             if left == right && same(left) =>
         {
@@ -277,17 +291,54 @@ pub(crate) enum Answer {
     OverCeiling,
 }
 
+/// The lengths a page step's window had where each reference that names the
+/// page was formed [REF-4]; `None` where one is not known.
+pub(crate) type FormedUnder<'p> = Option<&'p [ValueId]>;
+
 /// How two steps at one position stand, where `ask` says what the condition
 /// under which they meet comes to, given with whether its first operand
 /// group is the left step's: the left operand of `Equal` and `RangesMeet`,
-/// the index of `Within` and `AtOrPast`, and the run of `RangePast`. A value
-/// both steps name is one storage only where `same` says so.
+/// the index of `Within` and `AtOrPast`, the run of `RangePast`, and the part
+/// beside a page. A value both steps name is one storage only where `same`
+/// says so.
+///
+/// `formed` gives what the pages of the left and of the right step were
+/// formed under: a page ends at or below that length, so it is apart from a
+/// window's `next` and `free` where each such length is at most the length
+/// the part begins at [WIN-2].
 pub(crate) fn position<F>(
     left: Step,
     right: Step,
+    formed: [FormedUnder<'_>; 2],
     same: &dyn Fn(ValueId) -> bool,
-    ask: impl FnOnce(Condition, bool) -> Result<Answer, F>,
+    mut ask: impl FnMut(Condition, bool) -> Result<Answer, F>,
 ) -> Result<Position, F> {
+    let beside = match (left, right) {
+        (Step::Page(_), Step::Part { part: WindowPart::Next | WindowPart::Free, length: Some(length) }) => {
+            formed[0].map(|formed| (length, formed, false))
+        }
+        (Step::Part { part: WindowPart::Next | WindowPart::Free, length: Some(length) }, Step::Page(_)) => {
+            formed[1].map(|formed| (length, formed, true))
+        }
+        _ => None,
+    };
+    if let Some((length, formed, part_first)) = beside {
+        let (mut apart, mut over) = (!formed.is_empty(), false);
+        for formed in formed {
+            let answer = ask(Condition::Less(length, *formed), part_first)?;
+            apart &= answer == Answer::Fails;
+            over |= answer == Answer::OverCeiling;
+        }
+        return Ok(if apart {
+            Position::Apart
+        } else {
+            Position::Meet {
+                surely: false,
+                on: false,
+                over,
+            }
+        });
+    }
     let (pair, left_first) = pair(left, right, same);
     let (condition, on) = match pair {
         Pair::Same => return Ok(Position::SAME),
@@ -320,8 +371,8 @@ pub(crate) fn position<F>(
     })
 }
 
-/// The places of `node` that are storage: the `len` of a range is none
-/// [REF-4]; `None` where no place is left.
+/// The places of `node` that are storage: the `len` of a range or of a
+/// selection of entries is none [REF-4, SHARE-2]; `None` where no place is left.
 pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> Option<PlaceId> {
     let mut kept = Vec::new();
     for arm in graph.arms(node) {
@@ -332,7 +383,7 @@ pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> O
         let measured = graph
             .arms(parent)
             .into_iter()
-            .filter(|above| !matches!(graph.last(*above), Some((_, Step::Range { .. }))))
+            .filter(|above| !matches!(graph.last(*above), Some((_, Step::Range { .. } | Step::Entries(_)))))
             .collect::<Vec<_>>();
         if let Some(measured) = graph.join(measured) {
             kept.push(graph.step(measured, step));
@@ -341,11 +392,70 @@ pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> O
     graph.join(kept)
 }
 
+/// The places of `node`, whose subscripts all have one unknown value, with
+/// each element of a slice named as an element of the slice's base, which it
+/// is at some subscript [REF-4]. So a write through a slice is compared with
+/// a read of the base's elements below the subscript too. `named` keeps the
+/// answer of each node met, as arms share what is above them, and the ranges
+/// above one subscript are passed once each, as a slice of a joined slice
+/// shares its base with the slices beside it.
+pub(super) fn in_bases(
+    graph: &mut PlaceGraph<IrRootId, Step>,
+    node: PlaceId,
+    named: &mut HashMap<PlaceId, PlaceId>,
+) -> PlaceId {
+    if let Some(known) = named.get(&node) {
+        return *known;
+    }
+    let mut arms = Vec::new();
+    for arm in graph.arms(node) {
+        let Some((parent, step)) = graph.last(arm) else {
+            arms.push(arm);
+            continue;
+        };
+        let mut above = in_bases(graph, parent, named);
+        if matches!(step, Step::Index(_)) {
+            let mut bases = Vec::new();
+            let mut pending = graph.arms(above);
+            let mut met = pending.iter().copied().collect::<HashSet<_>>();
+            while let Some(one) = pending.pop() {
+                #[cfg(test)]
+                place_graph::counted::add(1, 0);
+                match graph.last(one) {
+                    Some((base, Step::Range { .. })) => {
+                        pending.extend(graph.arms(base).into_iter().filter(|below| met.insert(*below)));
+                    }
+                    _ => bases.push(one),
+                }
+            }
+            above = graph.join(bases).unwrap_or(above);
+        }
+        arms.push(graph.step(above, step));
+    }
+    let answer = graph.join(arms).unwrap_or(node);
+    named.insert(node, answer);
+    answer
+}
+
 /// Whether some place of `left` may overlap one of `right`, whatever the
 /// values of their subscripts: where [`compare`] finds not every pair of
 /// their paths disjoint.
 pub(crate) fn may_overlap(graph: &mut PlaceGraph<IrRootId, Step>, left: PlaceId, right: PlaceId) -> bool {
-    struct Unasked<'g>(&'g PlaceGraph<IrRootId, Step>);
+    may_meet(graph, left, right, &|_| false)
+}
+
+/// [`may_overlap`], where a condition `never` names is known to hold in no
+/// state.
+pub(crate) fn may_meet(
+    graph: &mut PlaceGraph<IrRootId, Step>,
+    left: PlaceId,
+    right: PlaceId,
+    never: &dyn Fn(&Condition) -> bool,
+) -> bool {
+    struct Unasked<'g> {
+        graph: &'g PlaceGraph<IrRootId, Step>,
+        never: &'g dyn Fn(&Condition) -> bool,
+    }
 
     impl Judge for Unasked<'_> {
         type Root = IrRootId;
@@ -353,20 +463,83 @@ pub(crate) fn may_overlap(graph: &mut PlaceGraph<IrRootId, Step>, left: PlaceId,
         type Failure = Infallible;
 
         fn graph(&self) -> &PlaceGraph<IrRootId, Step> {
-            self.0
+            self.graph
         }
 
-        fn shares(&self, _: IrRootId) -> bool {
-            true
+        fn shares(&self, left: IrRootId, right: IrRootId) -> bool {
+            left == right
         }
 
         fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
-            position(left, right, &|_| true, |_, _| Ok(Answer::Open))
+            position(left, right, [None, None], &|_| true, |condition, _| {
+                Ok(if (self.never)(&condition) { Answer::Fails } else { Answer::Open })
+            })
         }
     }
 
     let (Some(left), Some(right)) = (stored(graph, left), stored(graph, right)) else {
         return false;
     };
-    place_graph::stands(&mut Unasked(graph), left, right).map_or_else(|never| match never {}, |stands| stands.overlap)
+    place_graph::stands(&mut Unasked { graph, never }, left, right).map_or_else(|never| match never {}, |stands| stands.overlap)
+}
+
+/// Whether the path `read` below `root` lies above some place of `written`:
+/// where [`compare`] says so of it and some path of theirs, whatever the
+/// values of their subscripts.
+pub(crate) fn above(graph: &mut PlaceGraph<IrRootId, Step>, root: IrRootId, read: &[Step], written: PlaceId) -> bool {
+    if range_length(read) {
+        return false;
+    }
+    let Some(written) = stored(graph, written) else {
+        return false;
+    };
+    let mut aligned = Aligned {
+        graph,
+        root,
+        read,
+        known: HashMap::new(),
+    };
+    aligned.graph.along(written).into_iter().any(|one| {
+        let Some((parent, step)) = aligned.graph.last(one) else {
+            return false;
+        };
+        aligned.some(parent, read.len())
+            || (1..=read.len()).any(|depth| {
+                matches!(pair(read[depth - 1], step, &|_| true).0, Pair::Contains) && aligned.some(parent, depth - 1)
+            })
+    })
+}
+
+/// The paths of a graph that agree with the first steps of a read path.
+struct Aligned<'g> {
+    graph: &'g PlaceGraph<IrRootId, Step>,
+    root: IrRootId,
+    read: &'g [Step],
+    known: HashMap<(PlaceId, usize), bool>,
+}
+
+impl Aligned<'_> {
+    /// Whether some path of `node` has `depth` steps, each selecting the
+    /// storage the read path's does, or doing so under a condition.
+    fn some(&mut self, node: PlaceId, depth: usize) -> bool {
+        self.graph.fits(node, depth) && self.graph.arms(node).into_iter().any(|one| self.one(one, depth))
+    }
+
+    fn one(&mut self, one: PlaceId, depth: usize) -> bool {
+        if !self.graph.fits(one, depth) {
+            return false;
+        }
+        if let Some(known) = self.known.get(&(one, depth)) {
+            return *known;
+        }
+        let agrees = match (self.graph.last(one), depth.checked_sub(1)) {
+            (Some((parent, step)), Some(above)) => {
+                matches!(pair(self.read[above], step, &|_| true).0, Pair::Same | Pair::If(_)) && self.some(parent, above)
+            }
+            (None, None) => self.graph.roots(one).contains(&self.root),
+            _ => false,
+        };
+        self.known.insert((one, depth), agrees);
+        agrees
+    }
 }

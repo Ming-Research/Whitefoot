@@ -680,7 +680,7 @@ pub(crate) fn with_checked<ResultValue>(
     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
         panic!("lowering test source must resolve");
     };
-    let outcome = check_semantics(&resolved);
+    let outcome = check_semantics(&resolved, crate::VerdictScope::BUNDLE);
     let SemanticOutcome::Complete(checked) = outcome else {
         panic!("lowering test source must check: {outcome:?}");
     };
@@ -2132,7 +2132,7 @@ fn nested_indexed_aliases_capture_enclosing_blocks_and_dense_families() {
                     definitions
                         .iter()
                         .find_map(|(result, operation)| {
-                            matches!(operation, IrOperation::SliceFromRun { run } if *run == cells)
+                            matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == cells)
                                 .then_some(*result)
                         })
                         .expect("the indexed range comes from the leaf's cells")
@@ -2505,6 +2505,82 @@ fn main() -> status: std::process::ExitStatus pure waits {
     });
 }
 
+/// [SHARE-2] in a function that may write a map, a selection formed as the
+/// argument of a call that writes nothing through it makes no cell and notes
+/// no key, for one entry and for a key set's. One handed to a call that
+/// writes, and one bound to a name, select to write.
+#[test]
+fn a_selection_handed_to_a_reading_call_writes_nothing_of_the_map() {
+    let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn look(slot: &Option<u8>) -> found: u8 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u8;
+    }
+  }
+}
+
+fn put(slot: &Option<u8>) -> result: unit writes(slot) {
+  set slot^ = Some<u8>(value: 1_u8);
+  return unit;
+}
+
+fn count(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn one_entry(map: &ConcurrentHashMap<u8>) -> result: unit writes(map) {
+  let key = &names[0_u64..1_u64];
+  let first = look(slot: &map^[key]);
+  put(slot: &map^[key]);
+  let named = &map^[key];
+  let second = look(slot: named);
+  return unit;
+}
+
+fn key_set(map: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
+  let read = count(entries: &map^[keys^]);
+  let named = &map^[keys^];
+  let again = count(entries: named);
+  map_clear::<u8>(map: map);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let keys = key_set_new(capacity: 2_u64);
+  atomic t = &store {
+    one_entry(map: t);
+    key_set(map: t, keys: &keys);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    with_ir(source, |program| {
+        let selections = |name| {
+            function(program, name)
+                .blocks()
+                .iter()
+                .flat_map(|block| block.instructions())
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Define {
+                        operation:
+                            IrOperation::TableHeldEntry { write, .. } | IrOperation::TableHeldEntries { write, .. },
+                        ..
+                    } => Some(*write),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(selections("one_entry"), [false, true, true]);
+        assert_eq!(selections("key_set"), [false, true]);
+    });
+}
+
 #[test]
 fn table_reads_and_borrows_materialize_only_writable_roots() {
     let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
@@ -2516,6 +2592,8 @@ fn read(store: &Shared<ConcurrentHashMap<u8>>, keys: &KeySet) -> result: unit re
   atomic t = &store^ {
     let a = &t^[first];
     let b = &t^[second];
+    let through_first = a^;
+    let through_second = b^;
     let copied = t^[first];
     let es = &t^[keys^];
     let unused = es^.len;
@@ -3004,6 +3082,69 @@ fn main() -> status: std::process::ExitStatus pure waits {
                     }
                 }
             }
+            assert_eq!(retains, expected, "{name}: counted handles");
+        }
+    });
+}
+
+/// [REF-1, SHARE-2] A reference a join left with two targets may name either,
+/// so a write through it, or of either target of a handle place it names,
+/// counts the handle when only the second arm meets it. The neighbours write
+/// a field no arm names beside the handle and count nothing.
+#[test]
+fn atomic_statements_count_a_handle_a_later_arm_may_lose() {
+    let function_text = |name: &str, first: &str, later: &str, target: &str, written: &str| {
+        format!(
+            r#"fn {name}(flag: Bool) -> result: u64 pure waits {{
+  let a = shared_new::<u64>(value: 1_u64);
+  let b = shared_new::<u64>(value: 2_u64);
+  let c = shared_new::<u64>(value: 3_u64);
+  let trio = Trio(first: move a, second: move b, third: move c);
+  let seen = 0_u64;
+  let chosen = &trio.{first};
+  if flag {{
+    set chosen = &trio.{later};
+  }}
+  atomic state = &{target} {{
+    let fresh = shared_new::<u64>(value: 4_u64);
+    set {written} = move fresh;
+    set seen = state^;
+  }}
+  return seen;
+}}
+
+"#
+        )
+    };
+    let cases = [
+        ("written_through_a_later_arm", ("first", "third", "trio.third", "chosen^"), 1),
+        ("written_beside_both_arms", ("first", "second", "trio.third", "chosen^"), 0),
+        ("read_from_a_later_arm", ("first", "third", "chosen^", "trio.third"), 1),
+        ("read_beside_the_written_field", ("first", "second", "chosen^", "trio.third"), 0),
+    ];
+    let mut source = String::from(
+        "struct Trio {\n  first: Shared<u64>;\n  second: Shared<u64>;\n  third: Shared<u64>;\n}\n\n",
+    );
+    for (name, (first, later, target, written), _) in cases {
+        source.push_str(&function_text(name, first, later, target, written));
+    }
+    source.push_str("fn main() -> status: std::process::ExitStatus pure waits {\n  return std::process::exit_status(code: 0_u8);\n}\n");
+    with_ir(source.as_bytes(), |program| {
+        for (name, _, expected) in cases {
+            let retains = function(program, name)
+                .blocks()
+                .iter()
+                .flat_map(|block| block.instructions())
+                .filter(|instruction| {
+                    matches!(
+                        instruction,
+                        IrInstruction::Define {
+                            operation: IrOperation::SharedRetain { .. },
+                            ..
+                        }
+                    )
+                })
+                .count();
             assert_eq!(retains, expected, "{name}: counted handles");
         }
     });

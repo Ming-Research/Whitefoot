@@ -50,7 +50,7 @@ the bound unit that selects x. -/
 /-- `struct P<T> { rest: Box<P<Option<T>>>; }` in x's interface. -/
 def growsInX : Program :=
   let d : DeclView :=
-    { kind := .struct, name := "P", isPublic := true, generic := true,
+    { kind := .struct, name := "P", isPublic := true,
       site := ⟨x.interfaceFile, 40, 47⟩, header := { generics := [{ name := "T" }] },
       fields := [{ name := "rest", ty := tyN "Box" [tyN "P" [tyN "Option" [tyN "T"]]],
                    site := ⟨x.interfaceFile, 48, 72⟩ }] }

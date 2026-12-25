@@ -158,8 +158,8 @@ example : LawfulCells partedCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
-  · intro t _ h c i hi
-    exact hi
+  · intro t _ h c
+    exact ⟨fun _ hi => hi, fun _ _ _ _ he => he⟩
   · intro t h
     cases h
 
@@ -214,7 +214,7 @@ def looseCells : TypeCells T :=
 access of its own. -/
 def structuralAccess (e : Ev T) : Bool :=
   !programEvsAll partedCells (wordRow e).pr (wordRow e).prog fun _ b c st e =>
-    (evAccesses c st 0 e).all fun acc => acc.kind == .read || !acc.place.any (b.structural partedCells)
+    (evAccesses oneRead c st 0 e).all fun acc => acc.kind == .read || !acc.place.any (b.structural partedCells)
 
 /- The check also reads a node's own write, an update's target and the window
 of an end take. The update's target has a type with copy, so the event only
@@ -283,5 +283,52 @@ so `f`'s write needs no row of `main`'s. -/
 #eval expectEq "a write to an opened object's state two calls down"
   [openedWaits fun _ s => s, openedWaits besidePart]
   [some (true, [true, true]), some (true, [false, true])]
+
+/-- `main` opens an object and updates a part of its state in place. The
+update takes that part and passes its callee the word beside it, which the
+callee writes while `main` waits with the statement open. -/
+def openedUpdate : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.update (via "v" [.field 0]) 1 [.ref (via "v" [.field 1])] [via "v" [.field 1]]] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("old", "Inner", .own), ("q", "u64", .ref)], row := [rowWrites "q"], result := some "Inner",
+      nodes := [
+        nd [.assign (via "q") (.leaf (lit (u 9))), .scopeExit []] [1],
+        nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+/-- While the update's callee runs, with its entry target moved to `part` of
+the state where one is given: whether its row's write and the place its
+result goes to are both in the state, and the clause between it and
+`main`. -/
+def updateWaits (part : Option Path) : Option (Bool × Bool) := do
+  let (m, f, _) ← stepAt openedUpdate (1, 0)
+  let st ← m.strands.head?
+  let above :: g :: _ := st.frames | none
+  let b ← openedUpdate.prog[1]?
+  let s := match part, m.store.root? (.binding f.act (entryName "q")) with
+    | some path, some (.ref q) => m.store.setRoot (.binding f.act (entryName "q")) (some (.ref ⟨q.root, path⟩))
+    | _, _ => m.store
+  let inState := (writeEntryPlaces s b f.act ++ above.dests).map fun q => match q.root with
+    | .state _ => true
+    | _ => false
+  return (inState == [true, true],
+    waitsHeld cells openedUpdate.prog openedUpdate.pr s g.point.1 g.point.2 g.act above.point.1 above.act
+      above.dests)
+
+#guard clean openedUpdate
+
+/- `main` has the object open, so the write needs no row of its own. It must
+still miss the place the update took: a callee that writes there, or in it,
+would write where the result goes. -/
+#eval expectEq "a write beside the part of an opened state an update took"
+  [updateWaits none, updateWaits (some [1]), updateWaits (some [0]), updateWaits (some [0, 0])]
+  [some (true, true), some (true, true), some (true, false), some (true, false)]
 
 end OwnershipPayloadWrites

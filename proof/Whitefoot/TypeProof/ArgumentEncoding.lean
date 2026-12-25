@@ -112,7 +112,7 @@ theorem encoded_functions (xs : List Argument) :
 mutual
 /-- A function argument's key writes the tokens the same argument has inside
 a type. -/
-private theorem key_tokens (r : Modules.DeclRef) (xs : List Argument) (closed : closedArgs xs = true) :
+theorem key_tokens (r : Modules.DeclRef) (xs : List Argument) (closed : closedArgs xs = true) :
     Inst.toTyRef ⟨r, keyTys xs, encodeFns xs⟩ =
       (FnTy.fn r (typeParts xs) (constants xs) (fnParts xs)).toTyRef 0 := by
   have types (ts : List Ty) : (ts.map (Ty.toTyRef 0)).flatten = Ty.toTyRefList 0 ts := by

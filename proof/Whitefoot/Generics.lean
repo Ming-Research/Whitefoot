@@ -208,7 +208,7 @@ inductive ConstFault where
   | outside (v : Int) (range : Ty)
   | zeroDivisor
 
--- spec CONST-1 642e304bb7b7a78d
+-- spec CONST-1 ca0a6c1bb886ae66
 /-- What a fault adds to its rejection's payload after the spelling: for a
 value, the value and the range it leaves. -/
 def ConstFault.payload : ConstFault → List String
@@ -234,7 +234,7 @@ def CArg.value (named : String → Option Int) : CArg → Option (Except ConstFa
         | some v => inU64 v
         | none => .error .zeroDivisor
 
--- spec CONST-1 582884225570e6d2
+-- spec CONST-1 7e5a63049e946fb2
 -- spec CONST-1 ee9cb88fda8f6cf5
 /-- A const argument's value under `const-reject`, exactly over `u64`, each
 named const it holds by name read at `named`'s value: a term or an
@@ -260,6 +260,25 @@ def const4Fault (sc : NameScope) (pt : Point) (site : Site) (p : Option Ty) (c :
   match evalConstArg p (constNameInt sc pt site) a with
   | some (.error f) => some (condRej "CONST-1" 4 site (c.spelling :: f.payload))
   | _ => none
+
+/-- The value of a literal or of a named const. A const generic, whose
+value an instance fixes, and a named const with no value have none. -/
+def ctermInt (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Int
+  | .num n => some n
+  | .name s => constNameInt sc pt site s
+
+/-- The fault of one written term, whose value lies outside `u64`. -/
+def ctermFault (sc : NameScope) (pt : Point) (site : Site) (t : CTerm) : Option ConstFault :=
+  (ctermInt sc pt site t).bind fun v =>
+    match inU64 v with
+    | .ok _ => none
+    | .error f => some f
+
+/-- CONST-1's condition 4 on the terms of a const argument: the first in
+written order that has a fault. -/
+def constTermFault (sc : NameScope) (pt : Point) (site : Site) (c : ConstW) : Option Rejection :=
+  ((c.left :: (c.op.map (·.2.2)).toList).findSome? (ctermFault sc pt site)).map fun f =>
+    condRej "CONST-1" 4 site (c.spelling :: f.payload)
 
 /-- A literal or an operation over literals needs no name lookup.
 An operation can still fail under `const-reject`. -/
@@ -332,15 +351,16 @@ def constResolution (sc : NameScope) : List Staged :=
 -- spec CONST-1 189a03f95758b836
 -- spec CONST-1 2383bb9063a99517
 -- spec CONST-1 37abda90e5fb4ac7
--- spec CONST-1 365b18fb79e0f8c7
--- spec CONST-1 642e304bb7b7a78d
+-- spec CONST-1 7c8d5f8741831a6b
+-- spec CONST-1 ca0a6c1bb886ae66
 /-- CONST-1 on a const argument written for a parameter of type P, as its
 fence writes it: at most one operation over two terms, a decimal literal or
 a name. An operator with a mode word is condition 2; a name declared with
 another type than P condition 3; a value outside `u64`, a named const's
 below zero among them, a zero divisor or a value outside P's range condition
-4, judged where it is written when it names no const generic, and otherwise
-at each instance. A named const that CONST-2 gives no value leaves the
+4. A literal or a named const outside `u64` is judged where it is written.
+The rest is judged there when the argument names no const generic, and
+otherwise at each instance. A named const that CONST-2 gives no value leaves the
 argument with none, and CONST-2 refuses that const. -/
 def constSemantics (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point)
     (sites : Modules.ArgumentSites) : List Staged :=
@@ -354,7 +374,8 @@ def constSemantics (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point)
       | .name s, some pt', some tt => if tt == pt' then none else some (Modules.Stage.semantic, condRej "CONST-1" 3 site [s, tt.text, pt'.text])
       | _, _, _ => none
     if !typeFaults.isEmpty then typeFaults.take 1
-    else if terms.any (ctermSymbolic sc pt site) then []
+    else if terms.any (ctermSymbolic sc pt site) then
+      (constTermFault sc pt site c).toList.map fun r => (Modules.Stage.semantic, r)
     else
       match elabConst sc pt site c with
       | .ok a => (const4Fault sc pt site p c a).toList.map fun r => (Modules.Stage.semantic, r)
@@ -378,7 +399,8 @@ theorem ConstSlot.faultStage (a : ConstSlot) (x : Staged) (h : x ∈ a.faults) :
     split at ht <;> try contradiction
     rw [← Option.some.inj ht]
   split at h
-  · contradiction
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
+    rfl
   split at h
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
     rfl
@@ -408,7 +430,7 @@ def concreteArg (s : String) : Bool :=
 -- spec FN-3 2d8f2340016cb7ff
 -- spec FN-3 c5977790f6f7c7ad
 -- spec FN-3 d1386dbbfa36515e
--- spec FN-3 145cfc482123b1b7
+-- spec FN-3 d0b75c9aef31218e
 -- spec FN-3 2178c70e628856fa
 -- spec FN-3 5cb1d07f9afe2221
 /-- FN-3 on a declaration's generic list and on an interface's members: each

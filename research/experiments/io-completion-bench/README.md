@@ -362,9 +362,10 @@ range and the ratio of each doubling, and ends with `RESULT: reached`,
 `harness-limited`, `miss` or `invalid`. `echo-scale-summary-check.sh` feeds it
 fabricated samples, rows written by the sweep's own row writer included, and
 `placement-check.sh` runs the placement rule on fabricated hosts shaped like
-the i9-14900K and like a four-core NUC; both run first (`make net-scale-check`). The
-`scale_echo` input of the `io-bench` workflow runs the sweep on the runner
-`compare_runner` names.
+the i9-14900K and like a four-core NUC, and the pieces `measure/compare-firn`
+chooses on the latter; both run first (`make net-scale-check`). No workflow runs
+the sweep: a hosted runner cannot hold its server and client cores, so it is run
+by hand, or by a later measurement on the NUC.
 
 `redis-bench.sh` measures firn, the server of Redis's protocol in
 `apps/firn`, against `redis-server` and its competitors, all driven by
@@ -393,7 +394,8 @@ line per run, prefixed with the server line, the pass and the pipeline depth.
 With `scale` it instead runs the suite's lines on each server CPU count in
 `SCALE`, the client on the host's other CPUs, for the tests in `SCALE_TESTS`
 at the depths in `SCALE_PIPELINES`, for a host with many more CPUs than the
-four the suite assumes.
+four the suite assumes. No workflow runs it: it is run by hand, or by a later
+measurement on the NUC.
 With `quick` it instead compares firn on `QUICK_CPUS` server CPUs with the
 fastest of Garnet and Dragonfly in under two minutes, for the loop of
 changing firn and measuring again: those two are measured once per CPU count
@@ -418,9 +420,7 @@ of the symbols in `PERF_ANNOTATE`. The measurement `compare-firn` of
 `wf-agents.toml` (`measure/compare-firn`) takes the rates of the images on the
 NUC; the `compare-firn` job of `.github/workflows/io-bench.yml` builds each
 named revision's firn with its own compiler and runs this mode with no pass,
-for the profile, on a GitHub runner or on the owner's
-i9-14900K machine (`compare_runner=14900k`, which needs the owner's nod: the
-job takes the whole machine). `mset-after-redesign.csv` holds the samples of the
+for the profile, on a GitHub runner. `mset-after-redesign.csv` holds the samples of the
 shared-state investigation's MSET measurements
 (`research/investigations/shared-state/DESIGN.md`, "MSET after the
 redesign").

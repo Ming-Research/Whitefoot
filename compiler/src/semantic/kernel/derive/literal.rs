@@ -220,6 +220,19 @@ impl Literal {
         self.lin.atoms()
     }
 
+    /// Whether a comparison of constants holds; `None` for any other literal.
+    pub(crate) fn constant_truth(&self) -> Option<bool> {
+        if !self.lin.is_constant() {
+            return None;
+        }
+        match &self.rel {
+            Rel::Le => Some(!self.lin.constant.is_positive()),
+            Rel::Eq => Some(self.lin.constant.is_zero()),
+            Rel::Ne => Some(!self.lin.constant.is_zero()),
+            Rel::Excluded(_) | Rel::Included(_) | Rel::Domain { .. } => None,
+        }
+    }
+
     /// The negation, as alternatives one of which holds wherever this does
     /// not: `e <= 0` as `-e + 1 <= 0`, an equality as either strict side, a
     /// disequality as the equality, an exclusion as its members, an

@@ -5,7 +5,7 @@
 
 use super::super::super::derive::instances::Ceiling;
 use super::super::super::derive::{self, Outcome, Shortcuts};
-use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Written};
+use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Version, Written};
 use super::super::derivation::{Derivation, One};
 use super::super::obligations::{self, RecordKind};
 use super::super::payloads::Disposition;
@@ -141,6 +141,36 @@ fn a_cancelled_endpoint_of_an_empty_postcondition_still_owes_its_read() {
             };
             let judged = one().judge(state, at, &goal).expect("judgment").expect("supported");
             assert_eq!(judged.outcome, expected);
+        });
+    }
+}
+
+/// [MSR-3, REL-4] A range end is read at the version it names: the
+/// length of an element of the window as it was at entry is defined where
+/// the entry length bounds the subscript, whatever the append adds.
+#[test]
+fn a_range_end_of_an_entry_element_owes_its_read_at_entry() {
+    let items = |bound: &str| {
+        format!(
+            "fn inner(rows: &Slots<Slots<u8, 8>, 4>, at: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {{
+  requires rows^.len < rows^.cap;
+  requires {bound};
+  ensures forall below(k in 0_u64..entry(rows)^[at].len): k == k;
+}} {{
+  let fresh = slots_new::<u8, 8>();
+  place_back(window: rows, value: move fresh);
+  return 0_u64;
+}}
+"
+        )
+    };
+    for (bound, proved) in [("at < rows^.len", true), ("at <= rows^.len", false)] {
+        with_sources_of(&items(bound), "inner", &mut one(), |_, _, sources| {
+            let goals = sources.draft_only.iter().filter(|goal| goal.kind == obligations::DraftKind::RangePostcondition).collect::<Vec<_>>();
+            let [goal] = goals.as_slice() else {
+                panic!("one exit: {goals:?} {:?}", sources.unformed);
+            };
+            assert_eq!(goal.answer.outcome == Outcome::Proved, proved, "{bound}: {:?}", goal.answer.outcome);
         });
     }
 }
@@ -324,7 +354,14 @@ fn caller() -> result: u64 pure {
             .expect("read")
             .expect("the payload's first cell");
         let length = state
-            .clause_linear(at, roots, &[zero], &clause.binders[0].1, Some(IntegerType::U64))
+            .clause_linear(
+                at,
+                roots,
+                &[zero],
+                &clause.binders[0].1,
+                Some(IntegerType::U64),
+                &mut Default::default(),
+            )
             .expect("upper bound")
             .expect("the payload's length");
         let exists = holds(&[(length, 1)], Written::Greater, &[], 0);
@@ -368,6 +405,70 @@ fn a_state_clause_counts_selected_pairs_against_the_instances_ceiling() {
         let over = derive::judge_with(state, at, &extra, &goal, Shortcuts::On).expect("judged");
         assert_eq!(over.outcome, Outcome::OverCeiling(Ceiling::Instances));
     });
+}
+
+/// A callee keeps each element but one whole, and its caller knows the field
+/// `slot` of each. An element has `fields` more fields.
+fn kept_elements(fields: usize) -> String {
+    let more = (0..fields).map(|field| format!("  more{field}: u64;\n")).collect::<String>();
+    format!(
+        "struct Block {{
+  slot: u64;
+{more}}}
+
+fn keep(cell: &Array<Block, 4>, i: u64) -> r: unit writes(cell) contract {{
+  requires i < 4_u64;
+  ensures forall kept(k in 0_u64..4_u64) when k != i: cell^[k] unchanged;
+}} {{
+  set cell^[i].slot = 0_u64;
+  return unit;
+}}
+
+fn inner(cell: &Array<Block, 4>) -> r: unit writes(cell) contract {{
+  requires forall seven(k in 0_u64..4_u64): cell^[k].slot == 7_u64;
+}} {{
+  keep(cell: cell, i: 0_u64);
+  return unit;
+}}
+"
+    )
+}
+
+/// The outcome of "the element `index`'s `slot` is 7" after the call, and
+/// the size of the largest problem formed for it.
+fn slot_after_the_call(fields: usize, index: i128) -> (Outcome, usize) {
+    let mut answer = None;
+    with_sources_of(&kept_elements(fields), "inner", &mut one(), |kept, state, _| {
+        let mut reads = Vec::new();
+        relation_keys(&range_requirement(kept).conclusions[0], &mut reads);
+        reads[0].version = Version::AtPoint;
+        let slot = element(state, return_point(&kept.form), &reads[0], index);
+        let goal = atom(&[(slot, 1)], Written::Equal, &[], 7);
+        derive::census::start();
+        let judged = derive::judge(state, return_point(&kept.form), &goal).expect("judged");
+        let atoms = derive::census::take().problems.iter().map(|problem| problem.size).max();
+        answer = Some((judged.outcome, atoms.expect("a problem")));
+    });
+    answer.expect("judged")
+}
+
+/// [DER-1] An `unchanged` fact gives a field the problem reads below the
+/// element, in either version, and the caller's own fact of that field is
+/// then instantiated in the second round. The one element the callee does
+/// not keep has no such equality.
+#[test]
+fn an_unchanged_element_gives_the_field_a_goal_reads() {
+    assert_eq!(slot_after_the_call(0, 1).0, Outcome::Proved);
+    assert!(matches!(slot_after_the_call(0, 0).0, Outcome::Open { .. }));
+}
+
+/// [DER-1, DER-2] Only the fields the problem reads are read below an
+/// `unchanged` element, so the fields it does not read add no atom.
+#[test]
+fn an_unchanged_element_adds_no_field_the_problem_does_not_read() {
+    let (narrow, wide) = (slot_after_the_call(0, 1), slot_after_the_call(40, 1));
+    assert_eq!(wide.0, Outcome::Proved);
+    assert_eq!(narrow.1, wide.1);
 }
 
 /// The range requirement of `kept`'s function, as the relation formation
@@ -517,7 +618,7 @@ fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
                 ExitAnswer::Judged { answer, .. } => Some(answer.outcome.clone()),
                 _ => None,
             })),
-            Slot::Other | Slot::Certified => {}
+            Slot::Other | Slot::Certified | Slot::Unowed => {}
             other => panic!("an unanswered record: {other:?}"),
         }
     }
@@ -553,9 +654,7 @@ fn a_range_requirement_keeps_the_character_literals_of_its_call() {
 /// caller names: a requirement where the caller's entry has a name for each
 /// value the clause reads, never a condition, and always a loop before the
 /// call. Each route, carried out, is a valid program and proves the call's
-/// range requirement. The loop's own invariant over the element the body
-/// writes is a goal the derivation does not form yet, which item 1664 gives,
-/// so only the requirement's program has every goal proved.
+/// range requirement, with every other goal of its.
 #[test]
 fn a_range_requirements_repair_is_in_its_callers_names() {
     use crate::diagnostic_repairs::sources as words;
@@ -609,10 +708,9 @@ fn a_range_requirements_repair_is_in_its_callers_names() {
                     .map(|goal| goal.answer.outcome.clone())
                     .collect::<Vec<_>>();
                 let outcomes = outcomes(sources);
-                let unformed = usize::from(source.contains("  for ("));
                 if called != [Outcome::Proved]
                     || outcomes.iter().any(|outcome| *outcome != Outcome::Proved)
-                    || sources.unformed.len() != unformed
+                    || !sources.unformed.is_empty()
                 {
                     wrong.push(format!("case {case}, repair {index}: {outcomes:?}; unformed {:?}", sources.unformed));
                 }

@@ -103,9 +103,9 @@ theorem param_row {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEvent p
   obtain ⟨_, matched, _⟩ := x.positions.2 _ _ _ ev
   obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
-  have mem : sa ∈ nodeAccesses d.context d.input d.node.evs := List.mem_of_getElem? (x.static_at ev)
+  have mem : sa ∈ nodeAccesses d.widths d.context d.input d.node.evs := List.mem_of_getElem? (x.static_at ev)
   have under := List.all_eq_true.mp (List.all_eq_true.mp
-    (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) sa mem) l hl
+    (nodeAccessesUnderRow (kw := d.widths) (RowEditEvents.node_at d.toRowRun) rowsCovered) sa mem) l hl
   obtain rfl := direct l hl
   exact inRow_of (c := d.context) under root
 
@@ -121,7 +121,7 @@ theorem Here.occupied_at (H : Here d pre e post s prior) {a : AState Ty} {u : St
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨sel, _, mem, fresh, _⟩ := operand p hp
   obtain ⟨T0, hT0⟩ := root_typed ty
-  obtain ⟨T, Z, cov, whole, same⟩ := H.cover_at M bef ev hp ready noPart noState locs hT0
+  obtain ⟨T, Z, cov, whole, same, _⟩ := H.cover_at M bef ev hp ready noPart noState locs hT0
   have sameW : u.root? x.access.place.root = s.root? x.access.place.root := by
     rw [(ov_covers_iff.mp cov).1]
     exact same
@@ -205,7 +205,7 @@ theorem Here.place_ty (H : Here d pre e post s prior) {x : RowAccess d.toRowRun}
   obtain ⟨_, _, _, _, edit⟩ := operand p hp
   rw [types_at H.before.noBegin x] at edit
   cases ty : d.b.placeTy d.R.tc p with
-  | some t => exact ⟨t, rfl, edit_address edit nm ty⟩
+  | some t => exact ⟨t, rfl, edit_address edit (by rw [write]; decide) nm ty⟩
   | none =>
     exfalso
     have ty' : d.context.body.placeTy d.context.tc p = none := ty
@@ -233,8 +233,8 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
   have typed := H.typed
   simp only [evTyped, Bool.and_eq_true, Bool.not_eq_true'] at typed
   obtain ⟨noPart, typed⟩ := typed
-  have quiet : RowOwners.NoWrites (src.leaves.flatMap (leafAccesses d.context (d.captures pre).input) ++
-      resolveAccesses d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p) :=
+  have quiet : RowOwners.NoWrites (src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++
+      resolveAccesses d.widths d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p) :=
     RowOwners.noWrites_append.mpr ⟨RowWrites.noWrites_leaves _ _ _, RowOwners.noWrites_resolve _ _ _⟩
   have held := H.held
   have facts := RowEditEvents.ev_facts d H.split
@@ -249,20 +249,20 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
   cases hj : targetJudgment d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p with
   | rejected r => exact absurd hj (after.2.1 r)
   | reinit x =>
-    have inside : evAccesses d.context (d.captures pre).input pre.length (.assign p src) =
-        src.leaves.flatMap (leafAccesses d.context (d.captures pre).input) ++
-          (resolveAccesses d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p ++
-            [⟨.write, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p⟩]) := by
+    have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.assign p src) =
+        src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++
+          (resolveAccesses d.widths d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p ++
+            [⟨.write, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p, none⟩]) := by
       simp [evAccesses, hj]
     obtain ⟨u1, M1, at1, good⟩ := H.source_step src (fun q hq => List.mem_cons_of_mem _ hq) inside clean
     have at2 := H.reads_keep _ _ _ (RowEditEvents.allRead_resolveAccesses _ _ p) inside at1
-    have inside' : evAccesses d.context (d.captures pre).input pre.length (.assign p src) =
-        (src.leaves.flatMap (leafAccesses d.context (d.captures pre).input) ++
-          resolveAccesses d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p) ++
-            ⟨.write, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p⟩ :: [] := by
+    have inside' : evAccesses d.widths d.context (d.captures pre).input pre.length (.assign p src) =
+        (src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++
+          resolveAccesses d.widths d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p) ++
+            ⟨.write, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p, none⟩ :: [] := by
       rw [inside, List.append_assoc]
-    have entries : evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
-        (d.captures pre).accesses (.assign p src) = [.source src (leafValues d.context (d.captures pre).input
+    have entries : evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+        (d.captures pre).accesses (.assign p src) = [.source src (leafValues d.widths d.context (d.captures pre).input
           d.snapshot (RowEvent.accesses d.events) (d.captures pre).accesses src.leaves)] := by
       simp only [evWrites, hj, List.nil_append]
     rw [entries, inside', RowWrites.held_skip quiet] at held
@@ -295,30 +295,30 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
         obtain ⟨v, m, rfl, fit⟩ := good w t typed val
         exact FitEdit.fit_of_get hw fit
   | displaces =>
-    have inside : evAccesses d.context (d.captures pre).input pre.length (.assign p src) =
-        src.leaves.flatMap (leafAccesses d.context (d.captures pre).input) ++
-          (resolveAccesses d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p ++
-            (⟨.read, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p⟩ ::
+    have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.assign p src) =
+        src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++
+          (resolveAccesses d.widths d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p ++
+            (⟨.read, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p, none⟩ ::
               ([tempName "old" pre.length].map bindWrite ++
-              [⟨.write, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p⟩]))) := by
+              [⟨.write, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p, none⟩]))) := by
       simp [evAccesses, hj, bindWrite]
     obtain ⟨u1, M1, at1, good⟩ := H.source_step src (fun q hq => List.mem_cons_of_mem _ hq) inside clean
     have at2 := H.reads_keep _ _ _ (RowEditEvents.allRead_resolveAccesses _ _ p) inside at1
-    generalize hL : src.leaves.flatMap (leafAccesses d.context (d.captures pre).input) ++
-      resolveAccesses d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p = L at at2 quiet
+    generalize hL : src.leaves.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++
+      resolveAccesses d.widths d.context (useLeaves d.context (d.captures pre).input src.leaves).1 p = L at at2 quiet
     have inside2 := inside.trans (List.append_assoc ..).symm
     rw [hL] at inside2
     obtain ⟨_, _, _, _, at3, _⟩ := H.read_at inside2 rfl at2
     have inside3 := inside2.trans (List.append_cons ..)
-    have entries : evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+    have entries : evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
         (d.captures pre).accesses (.assign p src) = [.value (foundAt d.snapshot (RowEvent.accesses d.events)
           ((d.captures pre).accesses +
-            (evAccesses d.context (d.captures pre).input pre.length (.assign p src)).length - 3))] ++
-          [.source src (leafValues d.context (d.captures pre).input
+            (evAccesses d.widths d.context (d.captures pre).input pre.length (.assign p src)).length - 3))] ++
+          [.source src (leafValues d.widths d.context (d.captures pre).input
           d.snapshot (RowEvent.accesses d.events) (d.captures pre).accesses src.leaves)] := by
       simp only [evWrites, hj]
     have quiet3 : RowOwners.NoWrites (L ++
-        [(⟨.read, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p⟩ : SAccess Ty)]) :=
+        [(⟨.read, resolve (useLeaves d.context (d.captures pre).input src.leaves).1 p, false, some p, none⟩ : SAccess Ty)]) :=
       RowOwners.noWrites_append.mpr ⟨quiet, fun z hz => by
         rw [List.mem_singleton.mp hz]
         exact fun h => nomatch h⟩
@@ -363,13 +363,13 @@ theorem admitted {a : AState Ty} {p : RPlace Ty} (accept : accessRejection d.con
   refine ⟨FirstEvent.access accept, ?_⟩
   cases h : namesPart p with
   | false => rfl
-  | true => simp [accessRejection, h] at accept
+  | true => simp [accessRejection, placeRejection, h] at accept
 
 /-- A valid reference the exchange's second operand goes through selects no
 place strictly under the first's. -/
 theorem Here.swap_apart {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) {L right : List (SAccess Ty)}
     {wp wq : SAccess Ty}
-    (inside : evAccesses d.context (d.captures pre).input pre.length (.swap p q) = L ++ wp :: wq :: right)
+    (inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.swap p q) = L ++ wp :: wq :: right)
     (kq : wq.kind = .write) (hq : wq.place = some q)
     {x : RowAccess d.toRowRun} (count : (RowEvent.accesses x.prior).length = (d.captures pre).accesses + L.length)
     (bef : x.before = s) (kind : x.access.kind = .write) (wr : x.access.writes = true)
@@ -418,27 +418,27 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
   have locsP := H.locs_at H.mid readyP
   have locsQ := H.locs_at H.mid readyQ
   have places := d.toRowRun.swap_positions pre p q post H.split
-  have readsPQ : RowEditEvents.AllRead (resolveAccesses d.context (d.captures pre).input p ++
-      resolveAccesses d.context (d.captures pre).input q) :=
+  have readsPQ : RowEditEvents.AllRead (resolveAccesses d.widths d.context (d.captures pre).input p ++
+      resolveAccesses d.widths d.context (d.captures pre).input q) :=
     .append (RowEditEvents.allRead_resolveAccesses _ _ p) (RowEditEvents.allRead_resolveAccesses _ _ q)
-  have inside : evAccesses d.context (d.captures pre).input pre.length (.swap p q) =
-      (resolveAccesses d.context (d.captures pre).input p ++ resolveAccesses d.context (d.captures pre).input q) ++
-        (⟨.read, resolve (d.captures pre).input p, false, some p⟩ ::
-          ⟨.read, resolve (d.captures pre).input q, false, some q⟩ ::
-          ⟨.write, resolve (d.captures pre).input p, false, some p⟩ ::
-          [⟨.write, resolve (d.captures pre).input q, false, some q⟩]) := rfl
+  have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.swap p q) =
+      (resolveAccesses d.widths d.context (d.captures pre).input p ++ resolveAccesses d.widths d.context (d.captures pre).input q) ++
+        (⟨.read, resolve (d.captures pre).input p, false, some p, none⟩ ::
+          ⟨.read, resolve (d.captures pre).input q, false, some q, none⟩ ::
+          ⟨.write, resolve (d.captures pre).input p, false, some p, none⟩ ::
+          [⟨.write, resolve (d.captures pre).input q, false, some q, none⟩]) := rfl
   have at0 := H.reads_keep _ [] _ readsPQ inside (by simpa using H.start)
   rw [List.nil_append] at at0
   dsimp only at places
   rw [Nat.add_assoc, ← List.length_append] at places
-  generalize resolveAccesses d.context (d.captures pre).input p ++
-    resolveAccesses d.context (d.captures pre).input q = L at inside at0 places readsPQ
+  generalize resolveAccesses d.widths d.context (d.captures pre).input p ++
+    resolveAccesses d.widths d.context (d.captures pre).input q = L at inside at0 places readsPQ
   obtain ⟨x1, c1, ev1, bef1, at1, found1, v1, hv1⟩ := H.read_at inside rfl at0
   have inside1 := inside.trans (List.append_cons ..)
   obtain ⟨x2, c2, ev2, bef2, at2, found2, v2, hv2⟩ := H.read_at inside1 rfl at1
   have inside2 := inside1.trans (List.append_cons ..)
-  have quiet : RowOwners.NoWrites ((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ : SAccess Ty)]) ++
-      [(⟨.read, resolve (d.captures pre).input q, false, some q⟩ : SAccess Ty)]) := by
+  have quiet : RowOwners.NoWrites ((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p, none⟩ : SAccess Ty)]) ++
+      [(⟨.read, resolve (d.captures pre).input q, false, some q, none⟩ : SAccess Ty)]) := by
     intro z hz
     have rd : z.kind = .read := by
       rcases List.mem_append.mp hz with hz | hz
@@ -449,20 +449,20 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
     rw [rd]
     exact fun h => nomatch h
   have held := H.held
-  have entries : evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+  have entries : evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
       (d.captures pre).accesses (.swap p q) =
       [.value (foundAt d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses +
-          (L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ : SAccess Ty)]).length)),
+          (L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p, none⟩ : SAccess Ty)]).length)),
         .value (foundAt d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses + L.length))] := by
     have e1 : (d.captures pre).accesses +
-        (evAccesses d.context (d.captures pre).input pre.length (.swap p q)).length - 3 =
+        (evAccesses d.widths d.context (d.captures pre).input pre.length (.swap p q)).length - 3 =
         (d.captures pre).accesses +
-          (L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ : SAccess Ty)]).length := by
+          (L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p, none⟩ : SAccess Ty)]).length := by
       rw [inside]
       simp only [List.length_append, List.length_cons, List.length_nil]
       omega
     have e2 : (d.captures pre).accesses +
-        (evAccesses d.context (d.captures pre).input pre.length (.swap p q)).length - 4 =
+        (evAccesses d.widths d.context (d.captures pre).input pre.length (.swap p q)).length - 4 =
         (d.captures pre).accesses + L.length := by
       rw [inside]
       simp only [List.length_append, List.length_cons, List.length_nil]
@@ -480,19 +480,19 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
     have h1 := x1.access_get
     have h3 := x3.access_get
     rw [c1, hr1] at h1
-    rw [c3, show (d.captures pre).accesses + ((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ :
-      SAccess Ty)]) ++ [(⟨.read, resolve (d.captures pre).input q, false, some q⟩ : SAccess Ty)]).length =
+    rw [c3, show (d.captures pre).accesses + ((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p, none⟩ :
+      SAccess Ty)]) ++ [(⟨.read, resolve (d.captures pre).input q, false, some q, none⟩ : SAccess Ty)]).length =
       (d.captures pre).accesses + L.length + 2 by simp [Nat.add_assoc], hw1] at h3
     rw [← Option.some.inj h1, ← Option.some.inj h3]
     exact same1
   have placeQ : x2.access.place = x4.access.place := by
     have h2 := x2.access_get
     have h4 := x4.access_get
-    rw [c2, show (d.captures pre).accesses + (L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ :
+    rw [c2, show (d.captures pre).accesses + (L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p, none⟩ :
       SAccess Ty)]).length = (d.captures pre).accesses + L.length + 1 by simp [Nat.add_assoc], hr2] at h2
-    rw [c4, show (d.captures pre).accesses + (((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p⟩ :
-      SAccess Ty)]) ++ [(⟨.read, resolve (d.captures pre).input q, false, some q⟩ : SAccess Ty)]) ++
-      [(⟨.write, resolve (d.captures pre).input p, false, some p⟩ : SAccess Ty)]).length =
+    rw [c4, show (d.captures pre).accesses + (((L ++ [(⟨.read, resolve (d.captures pre).input p, false, some p, none⟩ :
+      SAccess Ty)]) ++ [(⟨.read, resolve (d.captures pre).input q, false, some q, none⟩ : SAccess Ty)]) ++
+      [(⟨.write, resolve (d.captures pre).input p, false, some p, none⟩ : SAccess Ty)]).length =
       (d.captures pre).accesses + L.length + 3 by simp [Nat.add_assoc], hw2] at h4
     rw [← Option.some.inj h2, ← Option.some.inj h4]
     exact same2
@@ -507,9 +507,11 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
   simp only [evTyped, tyP, tyQ] at typed
   obtain rfl := beq_iff_eq.mp typed
   rw [bef3] at addrP
-  obtain ⟨o1, m1, rfl, fit1⟩ := H.value_at H.mid bef1 ev1 rfl readyP noPartP noStateP locsP tyP
+  obtain ⟨o1, m1, rfl, fit1⟩ := H.value_at H.mid bef1 ev1 rfl readyP noPartP noStateP locsP
+    (H.layout (List.mem_cons_self ..)) tyP
     (by rw [placeP]; exact hv1)
-  obtain ⟨o2, m2, rfl, fit2⟩ := H.value_at H.mid bef2 ev2 rfl readyQ noPartQ noStateQ locsQ tyQ
+  obtain ⟨o2, m2, rfl, fit2⟩ := H.value_at H.mid bef2 ev2 rfl readyQ noPartQ noStateQ locsQ
+    (H.layout (List.mem_cons_of_mem _ (List.mem_cons_self ..))) tyQ
     (by rw [placeQ]; exact hv2)
   have first := put_keeps x3 (d.captures pre).input.live k3 (by rw [bef3]; exact addrP)
     ⟨o1, by rw [bef3]; exact hv1⟩ left3 fit2
@@ -570,14 +572,14 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
         rw [refs hd] at hx
         exact H.swap_apart inside2 rfl rfl c3 bef3 k3 wr hg hx m strict.1
     · have wholeQ : Whole d s t x4.access.place := by
-        refine ⟨FitEdit.fit_of_get hv2 fit2, .inl ?_⟩
+        refine ⟨FitEdit.fit_of_get hv2 fit2, ?_⟩
         obtain ⟨_, _, _, operand⟩ := x2.positions.2 _ _ _ ev2
         obtain ⟨_, _, _, _, edit⟩ := operand q rfl
         obtain ⟨_, matched, _⟩ := x4.positions.2 _ _ _ ev4
         obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
         rw [types_at H.before.noBegin x2, bef2] at edit
         rw [← placeQ]
-        exact edit_address edit (RowEditEvents.nonmeasure_of_kept facts.2 hl) tyQ
+        exact edit_placed edit (RowEditEvents.nonmeasure_of_kept facts.2 hl) tyQ
       exact fit_value (wholeQ.put put3 addrP ⟨o1, hv1⟩ fit2 fun c =>
         Nat.le_of_not_lt fun lt => strict ⟨c, lt⟩).1
   have second := put_keeps x4 (d.captures pre).input.live k4 addrQ (by rw [bef4]; exact occ) left4 fit1
@@ -628,11 +630,7 @@ theorem Whole.put_below {s u : Store} {T : Ty} {Z W : Place} {l : Path} {x : Opt
     rw [c1] at c
     cases c
   refine ⟨FitEdit.fit_of_same (StateProof.get?_put_apart put (by simp [Place.overlaps, c1, c2])) h.1, ?_⟩
-  rcases h.2 with ty | ⟨ty, nc⟩
-  · left
-    rw [RowEdit.addressTy_put put safe]
-    exact ty
-  · exact .inr ⟨RowKept.Edit.typed (.inr ⟨_, put⟩) (RowKept.protect safe) ty, nc⟩
+  exact h.2.put put safe
 
 /-- The part an end take consumes is of the window type its place has, and is
 the slot of the last element. -/
@@ -713,39 +711,39 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     · cases destTy
   have nth : ∀ (i : Nat) a, [len, head, cap, take, shorten, put][i]? = some a →
       (RowEvent.accesses d.events)[(d.captures pre).accesses +
-        (resolveAccesses d.context (d.captures pre).input p).length + i]? = some a := by
+        (resolveAccesses d.widths d.context (d.captures pre).input p).length + i]? = some a := by
     intro i a h
     rw [← six, List.getElem?_take] at h
     split at h
     · rw [List.getElem?_drop] at h
       exact h
     · cases h
-  have inside : evAccesses d.context (d.captures pre).input pre.length (.pop p dest) =
-      resolveAccesses d.context (d.captures pre).input p ++
+  have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.pop p dest) =
+      resolveAccesses d.widths d.context (d.captures pre).input p ++
         (wordRead (resolve (d.captures pre).input p) p Layout.len ::
           wordRead (resolve (d.captures pre).input p) p Layout.head ::
           wordRead (resolve (d.captures pre).input p) p Layout.cap ::
           ⟨.consume, (resolve (d.captures pre).input p).map (·.extend [.part t .last]), false,
-            some (p.extend [.part t .last])⟩ ::
+            some (p.extend [.part t .last]), none⟩ ::
           ⟨.write, (resolve (d.captures pre).input p).map (·.extend [.measure Layout.len]), false,
-            some (p.extend [.measure Layout.len])⟩ :: ([dest].map bindWrite ++ [])) := by
+            some (p.extend [.measure Layout.len]), none⟩ :: ([dest].map bindWrite ++ [])) := by
     simp only [evAccesses, ty', Option.map_some]
     rfl
-  have entries : evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
+  have entries : evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
       (d.captures pre).accesses (.pop p dest) =
       .value (heldPred (foundAt d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses +
-        (resolveAccesses d.context (d.captures pre).input p).length))) ::
+        (resolveAccesses d.widths d.context (d.captures pre).input p).length))) ::
       ([.value (foundAt d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses +
-        (resolveAccesses d.context (d.captures pre).input p).length + 3))] ++ []) := by
+        (resolveAccesses d.widths d.context (d.captures pre).input p).length + 3))] ++ []) := by
     have e1 : (d.captures pre).accesses +
-        (evAccesses d.context (d.captures pre).input pre.length (.pop p dest)).length - 6 =
-        (d.captures pre).accesses + (resolveAccesses d.context (d.captures pre).input p).length := by
+        (evAccesses d.widths d.context (d.captures pre).input pre.length (.pop p dest)).length - 6 =
+        (d.captures pre).accesses + (resolveAccesses d.widths d.context (d.captures pre).input p).length := by
       rw [inside]
       simp only [List.length_append, List.length_cons, List.length_map, List.length_nil]
       omega
     have e2 : (d.captures pre).accesses +
-        (evAccesses d.context (d.captures pre).input pre.length (.pop p dest)).length - 3 =
-        (d.captures pre).accesses + (resolveAccesses d.context (d.captures pre).input p).length + 3 := by
+        (evAccesses d.widths d.context (d.captures pre).input pre.length (.pop p dest)).length - 3 =
+        (d.captures pre).accesses + (resolveAccesses d.widths d.context (d.captures pre).input p).length + 3 := by
       rw [inside]
       simp only [List.length_append, List.length_cons, List.length_map, List.length_nil]
       omega
@@ -753,11 +751,11 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     rfl
   have at0 := H.reads_keep _ [] _ (RowEditEvents.allRead_resolveAccesses _ _ p) inside (by simpa using H.start)
   rw [List.nil_append] at at0
-  have quiet := RowOwners.noWrites_resolve d.context (d.captures pre).input p
-  have reads := RowEditEvents.allRead_resolveAccesses d.context (d.captures pre).input p
+  have quiet := RowOwners.noWrites_resolve (kw := d.widths) d.context (d.captures pre).input p
+  have reads := RowEditEvents.allRead_resolveAccesses (kw := d.widths) d.context (d.captures pre).input p
   have held := H.held
   rw [entries, inside, RowWrites.held_skip quiet] at held
-  generalize resolveAccesses d.context (d.captures pre).input p = L at inside at0 nth held quiet reads
+  generalize resolveAccesses d.widths d.context (d.captures pre).input p = L at inside at0 nth held quiet reads
   -- the three words, read at the boundary
   obtain ⟨x1, c1, ev1, bef1, at1, found1, v1, hv1⟩ := H.read_at inside rfl at0
   have inside1 := inside.trans (List.append_cons ..)
@@ -774,7 +772,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
   have inside4 := inside3.trans (List.append_cons ..)
   have held4 : writesHeld d.R.tc d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses + L.length + 4)
       (⟨.write, (resolve (d.captures pre).input p).map (·.extend [.measure Layout.len]), false,
-        some (p.extend [.measure Layout.len])⟩ :: ([dest].map bindWrite ++ []))
+        some (p.extend [.measure Layout.len]), none⟩ :: ([dest].map bindWrite ++ []))
       (.value (heldPred (foundAt d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses + L.length))) ::
       ([.value (foundAt d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses + L.length + 3))] ++ [])) =
       true := held
@@ -782,7 +780,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
       [wordRead (resolve (d.captures pre).input p) p Layout.head]) ++
       [wordRead (resolve (d.captures pre).input p) p Layout.cap]) ++
       [(⟨.consume, (resolve (d.captures pre).input p).map (·.extend [.part t .last]), false,
-        some (p.extend [.part t .last])⟩ : SAccess Ty)])).length = (d.captures pre).accesses + L.length + 4 := by
+        some (p.extend [.part t .last]), none⟩ : SAccess Ty)])).length = (d.captures pre).accesses + L.length + 4 := by
     simp [Nat.add_assoc]
   obtain ⟨x5, c5, ev5, k5, bef5, at5, val5, held5⟩ := H.write_at inside4 rfl (by rw [four]; exact held4)
     (by simpa [Nat.add_assoc] using at4)
@@ -813,7 +811,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     have start : (d.captures pre).accesses = (RowEvent.accesses prior).length :=
       (d.capturePositions pre).2.1.trans count.symm
     have static : ∀ i < L.length + 3, ∃ sa,
-        (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses prior).length + i]? = some sa ∧
+        (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses prior).length + i]? = some sa ∧
           sa.kind = .read := by
       intro i lt
       have lt' : i < (((L ++ [wordRead (resolve (d.captures pre).input p) p Layout.len]) ++
@@ -865,7 +863,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     exact ready
   have locs := H.locs_at H.mid ready
   obtain ⟨T0, hT0⟩ := root_typed tq
-  obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at H.mid bef1 ev1 rfl readyW
+  obtain ⟨T, Z, cov, whole, _, near⟩ := H.cover_at H.mid bef1 ev1 rfl readyW
     (by simpa [namesPart, RPlace.extend] using noPart) (fun z hz => noState z hz) (fun l hl => by
       obtain ⟨l0, hl0, rfl⟩ := List.mem_map.mp hl
       rw [holder]
@@ -876,7 +874,13 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
         exact live
       · exact .inr ⟨none, rfl⟩) (T0 := T0) (by rw [place1]; exact hT0)
   rw [place1] at cov hv1 found1
-  have cq := whole.over_word storage (by decide) cov
+  have cq : Z.covers q = true := by
+    rcases near q Layout.len (by simp [RPlace.extend]) place1 with cq | hole
+    · exact cq
+    rcases whole.over_word storage (by decide) cov with cq | ⟨eq, _⟩
+    · exact cq
+    · rw [eq] at hole
+      exact (EntryOccupancy.no_take d (by simp) hole H.split H.cut k window).elim
   obtain ⟨vw, _, hvw, _⟩ := whole.value
   have owned : ∃ w, v1 = .owned w := by
     obtain ⟨hr, ⟨l, hl⟩⟩ := ov_covers_iff.mp cov
@@ -953,7 +957,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     have stored := value_leaves (found4.trans hve) val
     have elemTy : d.context.body.placeTy d.context.tc (p.extend [.part t .last]) = some tx :=
       OccupiedSlots.append_type ty elemT
-    have addr := edit_address edit4 (by simp [RPlace.extend]) elemTy
+    have addr := edit_address edit4 (by rw [k4]; decide) (by simp [RPlace.extend]) elemTy
     have cz : Z.covers x4.access.place = true := by
       rw [place4]
       exact ov_covers_trans cq (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)

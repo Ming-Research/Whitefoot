@@ -3,7 +3,7 @@ import Whitefoot.CarriedLimit
 /-!
 # The statements of part L11
 
-Each statement is a closed `Prop` listed in `theorems.txt`; the proofs are in
+Each statement is a closed `Prop`; the proofs are in
 `CarriedProofs.lean`, and those of the limit on carried invariants in
 `CarriedLimitProofs.lean`.
 -/
@@ -65,14 +65,14 @@ def followedStepTys (inv : Inventory) (t : Ty) : List Ty :=
   | _ => ownedStepTys inv t
 
 /-- The steps `stepsOf` gives a nominal L3 type reach the types its Parts
-cell gives (`followedStepTys`), in order; the one step of a segment, a run
-of elements side by side, reaches its element; and no other type has a step,
-the run of pages a `&Run<T>` names among them. -/
+cell gives (`followedStepTys`), in order; the one step of a run of elements,
+a segment or what a range reference names, reaches its element; and no other
+type has a step. -/
 def StepsOfAreOwnedParts : Prop :=
   ∀ (inv : Inventory) (t : Ty), (stepsOf inv t).map PartStep.ty =
     match t with
     | .named .. => followedStepTys inv t
-    | .run false e => [e]
+    | .run _ e => [e]
     | _ => []
 
 /-! ## The limit on carried invariants

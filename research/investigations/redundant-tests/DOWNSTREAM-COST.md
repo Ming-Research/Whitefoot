@@ -509,8 +509,8 @@ module jobs may use different hosted machines: compare compilers within each
 job, not their absolute times across hosts as a controlled ranking. The
 ranking selects where to look next. Do not compare the sum of isolated-module
 times with the old modules-plus-entries total. Precise confirmation, if needed,
-uses interleaved uninstrumented repeats and a twin on the CI 14900K runner,
-after checking its availability through the coordinator.
+uses interleaved uninstrumented repeats and a twin on the NUC, as a
+measurement the engine runs.
 
 The experiment's 600 s censoring limit is not a gate budget or an acceptance
 limit. This change adds no ordinary gate stage or budget, and removes no
