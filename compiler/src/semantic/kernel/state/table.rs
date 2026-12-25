@@ -2108,7 +2108,9 @@ impl State<'_> {
 pub(super) fn never_holds(values: &Values, condition: &Condition) -> bool {
     let constant = |value: ValueId| match values.node(value) {
         Node::Operation { row, operands } if operands.is_empty() => match values.row_at(*row) {
-            Some(IrOperation::Constant(crate::IrConstant::Integer { ty, bits })) => Some((Some(*ty), constant_value(*ty, *bits))),
+            Some(IrOperation::Constant(crate::IrConstant::Integer { ty: IrType::Integer { width, signed }, bits })) => {
+                Some((Some((*width, *signed)), constant_value((*width, *signed), *bits)))
+            }
             _ => None,
         },
         Node::Constant(value) => Some((None, Num::from(*value))),

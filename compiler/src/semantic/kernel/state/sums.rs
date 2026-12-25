@@ -28,7 +28,7 @@ impl State<'_> {
             Node::Operation { row, operands } if operands.is_empty() => {
                 match (self.values.row_at(*row), self.values.ty(value)) {
                     (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
-                        Some(constant_value(ty, *bits))
+                        Some(constant_value((ty.width(), ty.signed()), *bits))
                     }
                     _ => None,
                 }
@@ -187,16 +187,16 @@ impl State<'_> {
     }
 }
 
-/// The integer an integer constant's bits denote at its type: the low
-/// `width` bits, read as two's complement where the type is signed.
-pub(super) fn constant_value(ty: IntegerType, bits: u64) -> Num {
-    let width = u32::from(ty.width());
+/// The integer an integer constant's bits denote at a type of `width` bits:
+/// the low `width` bits, read as two's complement where the type is signed.
+pub(super) fn constant_value((width, signed): (u8, bool), bits: u64) -> Num {
+    let width = u32::from(width);
     let masked = if width >= 64 {
         i128::from(bits)
     } else {
         i128::from(bits & ((1_u64 << width) - 1))
     };
-    Num::from(if ty.signed() && masked >> (width - 1) & 1 == 1 {
+    Num::from(if signed && masked >> (width - 1) & 1 == 1 {
         masked - (1_i128 << width)
     } else {
         masked
