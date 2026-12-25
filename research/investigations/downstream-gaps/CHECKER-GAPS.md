@@ -37,7 +37,8 @@ as cases: with either change disabled, all cases written for them still passed (
 51747332630). A join's choice is still probed and never split. So where a last join
 chooses among values that earlier joins chose, only the bounds those joins recorded,
 or that the reads gave, refute its inputs. The cases named above are of that shape,
-and each accepted one is rejected with only its change disabled.
+and each accepted one is rejected with only its change disabled (run 51757818522,
+over main `8d1aee757`).
 
 Gap 1b was found while looking for them (run 51751293469). Of three branches one
 after the other that write `x + n`, only the first join recorded `x' - x - n <= 0`.
@@ -79,7 +80,9 @@ rests on the first statement's postcondition.
 
 The new checker of main and the changed one were run over the corpus, 39,507
 answers and permissions each, and over Firn, Halo and Snowghost at the pins of
-`.github/measure-programs.pin`.
+`.github/measure-programs.pin`. Run 51757818523 repeated all of it over main
+`8d1aee757`, with 39,609 lines a side for the corpus, and found the same
+differences and no other.
 
 - Obligations: no answer differs, over the corpus (run 51583662419), Snowghost
   (run 51581156349) or Firn and Halo (run 51574527009).
@@ -105,9 +108,9 @@ answers and permissions each, and over Firn, Halo and Snowghost at the pins of
 
 Before, each of these met an access whose place the checker did not know.
 
-Under the draft's rules, main at `d044fed1f` and this change merged with it were
+Under the draft's rules, main at `8d1aee757` and this change merged with it were
 compared over every case of the corpus and of `tests/conformance/next/cases` that
-main has (run 51741932317). Two cases took over 90 s in this instrument on both
+main has (run 51757818560). Two cases took over 90 s in this instrument on both
 sides and were not compared: `rel6-neg-instances-of-two-rounds-past-the-ceiling`
 and `rel6-pos-instances-of-two-rounds-at-the-ceiling`; the ledger's check holds
 their verdicts.
