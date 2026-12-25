@@ -257,6 +257,7 @@ import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
+import Fixtures.ClauseReadInstances
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree

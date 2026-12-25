@@ -22,7 +22,7 @@ what its statement needs to say so:
   `StateCounterexamples.ConsumedHeader`: the obligations of the invariant are
   derived, and what it reads holds no value.
 - `Listing`: the premise that the body lists those reads. It fails of the body
-  that lists none.
+  that lists none, and asks for the reads of a range clause too.
 - `Counts`: the premise that a range's count is a `u64`.
 -/
 
@@ -399,6 +399,19 @@ theorem holds_listed :
     subst this
     cases hx
     exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_singleton.2 rfl⟩
+
+/-- `forall kept(k in 0_u64..n^): r^[k] == b`. -/
+def ranged : Stated := .range {
+  name := "kept"
+  binders := [{ var := "k", lo := .lit 64 false 0, hi := .deref (.name "n") }]
+  guards := []
+  concl := [.cmp .eq (.index (.deref (.name "r")) (.name "k")) (.name "b")] }
+
+-- The premise asks for each read of a range clause: the one of its endpoint
+-- and the two of its conclusion, of a referent and of a binding, but not for
+-- its bound variable. `InBody` shows how each of the two kinds is judged.
+#guard (ranged.readUses.filter fun u => !u.scope.any (·.var == u.root)).map (fun u => (u.root, u.selection.isSome)) ==
+  [("n", true), ("r", true), ("b", false)]
 
 end Listing
 
