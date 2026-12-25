@@ -291,6 +291,7 @@ pub(super) fn block_step(unstable: &HashSet<CapturedValue>, step: PlaceStep) -> 
         PlaceStep::Range(range) => PlaceStep::Range(super::super::places::CapturedRange {
             start: stable(range.start),
             end: stable(range.end),
+            all: range.all,
         }),
         other => other,
     })
@@ -686,7 +687,9 @@ impl TypeContext<'_> {
                     Listing::Questions,
                 ) {
                     let path = &reference.path.place;
-                    let depth = window.path.place.path.len();
+                    let Some(depth) = window.path.place.step_below(path) else {
+                        continue;
+                    };
                     if let Ok(position) = below_window(path.path.get(depth).copied()) {
                         let mut window = path.clone();
                         window.path.truncate(depth);

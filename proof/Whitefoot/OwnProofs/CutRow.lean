@@ -394,6 +394,16 @@ theorem access_at {row next : Row P} {s t : Store} {acc added : List RowEvent} {
 
 variable {d}
 
+/-- An access the row made before its cut makes no claim. -/
+theorem made_claimless {a : Access} (mem : a ∈ RowEvent.accesses d.events) : a.claim = false := by
+  obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp mem
+  obtain ⟨row, s, acc, a', added, next, t, rest, path, move, count, eq⟩ :=
+    cut_at d.path (List.getElem?_eq_some_iff.mp at_).1
+  have same := (access_made move eq).1
+  rw [count, at_] at same
+  cases same
+  exact (access_at d path move).1
+
 /-! ## The accesses of the events before a boundary -/
 
 variable {pre post : List (Ev Ty)} {e : Ev Ty}

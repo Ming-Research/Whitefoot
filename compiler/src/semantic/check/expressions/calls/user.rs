@@ -1006,6 +1006,7 @@ impl<'unit> Checker<'_, 'unit> {
                     PlaceStep::Range(super::super::super::super::places::CapturedRange {
                         start: captured(*start),
                         end: captured(*end),
+                        all: false,
                     })
                 }
                 CheckedEffectStep::Part(part) => PlaceStep::Part(*part),

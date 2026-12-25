@@ -786,8 +786,8 @@ end FirstAccess
 
 /-- OWN-1, OWN-17, REF-2 and FN-10: in a realized run whose rows attempt what
 their nodes do, no row of a running frame is stuck at its first access, a
-transfer's included. It is the part of `RowStopsExcluded` that the frame
-invariant alone gives. -/
+transfer's included. It is the part of `RowStopsExcluded` (`RowStops.lean`)
+that the frame invariant alone gives. -/
 def FirstAccessesDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P), R.premises m → RowsAttemptTheirNode R →
@@ -799,49 +799,58 @@ namespace FirstAccess
 section Run
 variable {P : Type} {r : StrandReach} {row : Row P} {s : Store} {acc : Access} {v : Option Held}
 
-/-- An access at a place that is there, and that its root admits, goes on. -/
-theorem goes_on (starts : row.attempt r = .access acc v) (plain : acc.claim = false)
+/-- An access whose place is there, that the strand may make, and whose value
+can be stored, goes on. -/
+theorem advance (starts : row.attempt r = .access acc v) (plain : acc.claim = false)
     (there : s.placeExists acc.place = true) (full : acc.kind ≠ .write → s.holds acc.place = true)
-    (whole : acc.kind = .write → acc.place.path = [])
-    (admits : (∃ a x, acc.place.root = .binding a x) ∨ ∃ x, acc.place.root = .constant x ∧ acc.kind = .read) :
+    (reads : acc.kind = .read → acc.admitted r.holding = true)
+    (writes : acc.kind ≠ .read → acc.admitted r.writeHolding = true)
+    (put : acc.kind = .write → ∀ x, v = some x → ∃ t, s.put acc.place (some x) = some t) :
     ∃ added next t, RowAdvance r row s acc added next t := by
-  have defined : ∀ holding, acc.defined s holding = true := by
-    intro holding
-    unfold Access.defined
+  have defined : ∀ holding, acc.admitted holding = true → acc.defined s holding = true := by
+    intro holding root
     have held : (acc.kind == .write || s.holds acc.place) = true := by
       by_cases w : acc.kind = .write
       · simp [w]
       · simp [full w]
-    have root : acc.admitted holding = true := by
-      unfold Access.admitted
-      rcases admits with ⟨a, x, e⟩ | ⟨x, e, k⟩ <;> simp [*]
-    simp [there, held, root]
+    simp [Access.defined, there, held, root]
   cases row with
   | read p k =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
     obtain ⟨rfl, _⟩ := starts
     obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (full (by simp))
-    exact ⟨_, _, _, .read rfl (defined _) hx⟩
+    exact ⟨_, _, _, .read rfl (defined _ (reads rfl)) hx⟩
   | consume p k mark =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
     obtain ⟨rfl, _⟩ := starts
     have holds := full (by simp)
     obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp holds
     obtain ⟨t, ht⟩ := put_none holds
-    exact ⟨_, _, _, .consume rfl (defined _) hx ht⟩
+    exact ⟨_, _, _, .consume rfl (defined _ (writes (by simp))) hx ht⟩
   | write p x next =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
-    obtain ⟨rfl, _⟩ := starts
-    have root := whole rfl
-    exact ⟨_, _, s.setRoot (p.redirectBy r.redirect).root (some x), .write rfl (defined _) (by
-      simp only at root
-      simp only [Store.put, root])⟩
+    obtain ⟨rfl, value⟩ := starts
+    obtain ⟨t, ht⟩ := put rfl x value.symm
+    exact ⟨_, _, t, .write rfl (defined _ (writes (by simp))) ht⟩
   | claim p u k =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
     obtain ⟨rfl, _⟩ := starts
     cases plain
   | outside => cases starts
   | finish => cases starts
+
+/-- An access at a place that is there, and that its root admits, goes on. -/
+theorem goes_on (starts : row.attempt r = .access acc v) (plain : acc.claim = false)
+    (there : s.placeExists acc.place = true) (full : acc.kind ≠ .write → s.holds acc.place = true)
+    (whole : acc.kind = .write → acc.place.path = [])
+    (admits : (∃ a x, acc.place.root = .binding a x) ∨ ∃ x, acc.place.root = .constant x ∧ acc.kind = .read) :
+    ∃ added next t, RowAdvance r row s acc added next t := by
+  have may : ∀ holding, acc.admitted holding = true := by
+    intro holding
+    unfold Access.admitted
+    rcases admits with ⟨a, x, e⟩ | ⟨x, e, k⟩ <;> simp [*]
+  exact advance starts plain there full (fun _ => may _) (fun _ => may _) fun w x _ =>
+    ⟨s.setRoot acc.place.root (some x), by simp only [Store.put, whole w]⟩
 
 /-- A binding of an activation that exists is a place. -/
 theorem binding_there {act : ActId} (alive : act ∈ s.acts) (x : String) :
@@ -1059,17 +1068,17 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         simp only [Bool.and_eq_true] at held
         have inside : acc.place ∈ sel.places := List.contains_iff_mem.mp held.1
         rcases root with ⟨x, hx⟩ | ⟨x, hx, rd⟩
-        · have there := place_there law rfl (K := fun r => r = .binding d.f.act x) rfl parts (fun z start plain => ?_)
-            fresh inside held.2
-          · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
+        · have there := place_there law rfl (K := fun r => r = .binding d.f.act x) (gone := []) (by simp) rfl parts
+            (fun z start plain => ?_) fresh inside held.2
+          · exact goes_on starts plain there.2.1 (fun _ => there.2.2.1) (fun w => absurd w nw')
               (.inl ⟨d.f.act, x, there.1⟩)
           · have start := start_root through start
             rw [hx] at start
             have plain : .deref ∉ p.steps := by rwa [written_none through] at plain
             obtain rfl : Sel.one (Place.binding d.f.act x) = z := Option.some.inj start
-            intro q hq
+            intro q hq _
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            refine ⟨rfl, .inl (root_good rfl fun u ty => ?_)⟩
             have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := ty
             obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
             rw [stack] at ty
@@ -1077,16 +1086,16 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             have own : ownRoot d.context p = some x := by
               simp [ownRoot, hx, context, ctxAt, Body.isOwn, decl, plain]
             exact ⟨binding_there ready.active _, live_fit live (owner plain x own) decl⟩
-        · have there := place_there law rfl (K := fun r => r = .constant x) rfl parts (fun z start _ => ?_)
-            fresh inside held.2
-          · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
+        · have there := place_there law rfl (K := fun r => r = .constant x) (gone := []) (by simp) rfl parts
+            (fun z start _ => ?_) fresh inside held.2
+          · exact goes_on starts plain there.2.1 (fun _ => there.2.2.1) (fun w => absurd w nw')
               (.inr ⟨x, there.1, kind.trans rd⟩)
           · have start := start_root through start
             rw [hx] at start
             obtain rfl : Sel.one ⟨.constant x, []⟩ = z := Option.some.inj start
-            intro q hq
+            intro q hq _
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            refine ⟨rfl, .inl (root_good rfl fun u ty => ?_)⟩
             have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := ty
             exact ⟨rfl, d.constant_fit ty⟩
       · cases held

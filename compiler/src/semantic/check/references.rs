@@ -1926,6 +1926,7 @@ impl<'unit> Checker<'_, 'unit> {
                 crate::semantic::CheckedSegmentSelect::All(CapturedRange {
                     start: CapturedValue::unknown(),
                     end: CapturedValue::unknown(),
+                    all: true,
                 })
             };
         let step = segment.place_step();
@@ -2302,6 +2303,7 @@ impl<'unit> Checker<'_, 'unit> {
         let captured = CapturedRange {
             start: captured_start,
             end: captured_end,
+            all: false,
         };
         let places = base_places.below([PlaceStep::Range(captured)]);
         let expression = CheckedExpression::RangeOf {
