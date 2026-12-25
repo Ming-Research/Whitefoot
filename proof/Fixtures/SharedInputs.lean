@@ -4,14 +4,11 @@ import Whitefoot.FirstCaseState
 import Whitefoot.StateAcceptance
 
 /-!
-# A join two edges from one point reach
+# A conditional whose block is empty
 
-A conditional whose block is empty goes to its join from its test either way,
-so both of the join's inputs come from one point. The record an arrival is
-read from tells an input by the point it comes from and would name the first
-one for both, so a program with such a join gets no verdict (`sharedInputs`).
-The same conditional with a statement in its block has an input from each of
-two points.
+A block that runs no statement has a point of its own, its normal exit
+[FN-11], so the join after the conditional has an input from each of two
+points, as it has where the block holds a statement.
 -/
 
 namespace SharedInputsProbe
@@ -32,6 +29,6 @@ def joins (body : List String) : Nat × List SourcePt :=
   (c.joins.length, sharedInputs c)
 
 #guard joins ["    let b = a;"] == (1, [])
-#guard (joins []).1 == 1 && (joins []).2.length == 1
+#guard joins [] == (1, [])
 
 end SharedInputsProbe

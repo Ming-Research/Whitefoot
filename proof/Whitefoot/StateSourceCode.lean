@@ -459,13 +459,17 @@ structure FnCode (σ : StateSetting) where
   settled : Bool := true
 
 /-- The phases the rows of the statement at `pos` may run in: those of any
-statement, and, for a return, two for each expression of its result list
-(`listStage?`). -/
+statement; for a return, two for each expression of its result list
+(`listStage?`); and for a conditional or a `match`, one for each block
+(`emptyBlockPhase`). -/
 def stmtPhases (f : SourceFn) (pos : SPos) : List Nat :=
   let listed := match (stmtAt f.body pos).map (·.stmt) with
     | some s => if s.prod == "return_stmt" then (s.kids.filter (·.prod == "expr")).length else 0
     | none => 0
-  List.range 18 ++ (List.range (2 * listed)).map (20 + ·)
+  let blocks := match (stmtAt f.body pos).map (·.stmt) with
+    | some s => if (testKind? s).isSome then (blocksOf s).length else 0
+    | none => 0
+  List.range 18 ++ (List.range (2 * listed)).map (20 + ·) ++ (List.range blocks).map emptyBlockPhase
 
 /-- The symbolic code of one function: its points with how each state
 arises, its headers' next-header inputs, how an arrival over each edge from a

@@ -652,6 +652,12 @@ def startsWhole (body : List Tree) : Bool :=
     | some s => (spawnStatement? s).isSome
     | none => false
 
+/-- The phase of the point that block `k` of a conditional or `match` has
+where the block runs no statement: the block's normal exit [FN-11], at the
+statement's position. The ways into two such blocks thus come to what follows
+the statement from two points. -/
+def emptyBlockPhase (k : Nat) : Nat := 20 + k
+
 -- spec GRAM-13 4157197529794437
 -- spec WAIT-3 9dd439ed7b3159fa
 /-- Where control goes from index `i` of the block at `b`: the first statement
@@ -659,7 +665,8 @@ to run there; at the end of an ordinary loop's body, its body entry, or the
 loop itself when the body is empty; at the end of a counted loop's body, its
 update; at the end of an atomic statement's block, the statement's end
 (phase 7); at the end of a block of a conditional or match statement, what
-follows that statement; at the end of the body or of a value initializer's
+follows that statement, or, where the block runs none, the block's own point
+(`emptyBlockPhase`); at the end of the body or of a value initializer's
 arm or branch, none [GRAM-13]. With it, in order, what the walk passes: the
 header of each ordinary loop whose body it starts, and each invariant
 statement it skips, the trailing ones of a block it leaves included. Where
@@ -698,7 +705,8 @@ def resumeCore (body : List Tree) : Nat → Bool → SPos → Nat → Option Arr
             | some "for_stmt" => some ((q, 3), passed)
             | some "atomic_stmt" => some ((q, 7), passed)
             | some "if_stmt" | some "match_stmt" =>
-              after (resumeCore body fuel true q.dropLast (q.getLast?.getD 0 + 1))
+              if (firstRunnable ss 0).isNone then some ((q, emptyBlockPhase (b.getLast?.getD 0)), passed)
+              else after (resumeCore body fuel true q.dropLast (q.getLast?.getD 0 + 1))
             | _ => none)
 
 /-- Where control goes from index `i` of the block at `b`, with what the
@@ -1994,6 +2002,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       match expr? s with
       | some c => evalThen c (branch 2)
       | none => .outside "a conditional with no condition"
+    else if ph ≥ emptyBlockPhase 0 then jump next
     else resumed (branch 2)
   | "set_stmt", ph =>
     let target := s.kids.find? (·.prod == "place")
@@ -2066,6 +2075,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       match expr? s with
       | some c => matchOn c
       | none => .outside "a match with no scrutinee"
+    else if ph ≥ emptyBlockPhase 0 then jump next
     else resumed (dispatch none)
   | "loop_stmt", _ => jump (enterWith f.body pt.pos 0)
   | "for_stmt", ph =>

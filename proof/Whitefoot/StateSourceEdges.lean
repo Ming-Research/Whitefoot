@@ -647,6 +647,9 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
         | none => []
     | none => []
   | "match_stmt", 1 => armEdges [] [] (nm0 "result") (some (.value held (nm0 "result")))
+  | "if_stmt", ph | "match_stmt", ph =>
+    -- The normal exit of a block that runs no statement.
+    if ph ≥ emptyBlockPhase 0 then edge 0 next [] none [] else []
   | "loop_stmt", 0 => edge 0 (enterWith f.body pt.pos 0) [] none []
   | "for_stmt", 0 =>
     -- The preheader evaluates both endpoints into the hidden captures and
