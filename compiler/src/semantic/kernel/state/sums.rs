@@ -11,30 +11,17 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use super::super::number::Num;
-use super::values::{Node, Path, Step, ValueId};
+use super::values::{Node, Path, Step, ValueId, Values};
 use super::{State, StateFailure};
 use crate::IrOperation;
 use crate::ir::IrConstant;
 use crate::semantic::model::{CheckedType, IntegerType};
 
 impl State<'_> {
-    /// The integer `value` is where it is an integer constant: an integer
-    /// literal's value at its type, or a storage row's constant.
+    /// The integer `value` is where it is an integer constant
+    /// ([`integer_constant`]).
     pub(crate) fn integer(&self, value: ValueId) -> Option<Num> {
-        match self.values.node(value) {
-            Node::Constant(constant) => Some(Num::from(*constant)),
-            Node::Sum { terms, constant } if terms.is_empty() => Some(constant.clone()),
-            // The row's type is the checked type the value is read at.
-            Node::Operation { row, operands } if operands.is_empty() => {
-                match (self.values.row_at(*row), self.values.ty(value)) {
-                    (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
-                        Some(constant_value((ty.width(), ty.signed()), *bits))
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
+        integer_constant(&self.values, value)
     }
 
     /// The value `constant + sum coefficient * value`: one value for one sum
@@ -187,16 +174,33 @@ impl State<'_> {
     }
 }
 
-/// The integer an integer constant's bits denote at a type of `width` bits:
-/// the low `width` bits, read as two's complement where the type is signed.
-pub(super) fn constant_value((width, signed): (u8, bool), bits: u64) -> Num {
-    let width = u32::from(width);
+/// The integer `value` is where it is an integer constant: an integer
+/// literal's value at its type, or a storage row's constant.
+pub(super) fn integer_constant(values: &Values, value: ValueId) -> Option<Num> {
+    match values.node(value) {
+        Node::Constant(constant) => Some(Num::from(*constant)),
+        Node::Sum { terms, constant } if terms.is_empty() => Some(constant.clone()),
+        // The row's type is the checked type the value is read at.
+        Node::Operation { row, operands } if operands.is_empty() => match (values.row_at(*row), values.ty(value)) {
+            (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
+                Some(constant_value(ty, *bits))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The integer an integer constant's bits denote at its type: the low
+/// `width` bits, read as two's complement where the type is signed.
+fn constant_value(ty: IntegerType, bits: u64) -> Num {
+    let width = u32::from(ty.width());
     let masked = if width >= 64 {
         i128::from(bits)
     } else {
         i128::from(bits & ((1_u64 << width) - 1))
     };
-    Num::from(if signed && masked >> (width - 1) & 1 == 1 {
+    Num::from(if ty.signed() && masked >> (width - 1) & 1 == 1 {
         masked - (1_i128 << width)
     } else {
         masked
