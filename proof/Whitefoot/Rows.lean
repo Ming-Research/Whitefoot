@@ -652,11 +652,17 @@ def startsWhole (body : List Tree) : Bool :=
     | some s => (spawnStatement? s).isSome
     | none => false
 
+/-- The phase of the point an ordinary loop's body that runs no statement
+has, at the loop's position: entering the loop passes its header to that
+point, and each iteration comes back to it. The loop's own point is where
+control is before the loop, so the two are apart. -/
+def emptyBodyPhase : Nat := 1
+
 -- spec GRAM-13 4157197529794437
 -- spec WAIT-3 9dd439ed7b3159fa
 /-- Where control goes from index `i` of the block at `b`: the first statement
 to run there; at the end of an ordinary loop's body, its body entry, or the
-loop itself when the body is empty; at the end of a counted loop's body, its
+body's own point (`emptyBodyPhase`) when the body is empty; at the end of a counted loop's body, its
 update; at the end of an atomic statement's block, the statement's end
 (phase 7); at the end of a block of a conditional or match statement, what
 follows that statement; at the end of the body or of a value initializer's
@@ -694,7 +700,8 @@ def resumeCore (body : List Tree) : Nat → Bool → SPos → Nat → Option Arr
             let q := b.dropLast
             match (stmtAt body q).map (·.stmt.prod) with
             | some "loop_stmt" =>
-              if (firstRunnable ss 0).isSome then after (resumeCore body fuel true b 0) else some ((q, 0), passed)
+              if (firstRunnable ss 0).isSome then after (resumeCore body fuel true b 0)
+              else some ((q, emptyBodyPhase), passed)
             | some "for_stmt" => some ((q, 3), passed)
             | some "atomic_stmt" => some ((q, 7), passed)
             | some "if_stmt" | some "match_stmt" =>
