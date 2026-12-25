@@ -134,7 +134,7 @@ The wf-agents engine can take a single ready work or a larger lot up to the decl
 - rejected: an agent proposed first running real lots in a repository apart from main and raising the lot size to 4 only once unrelated failures stayed under 3%; the owner rejected it, because that repository needed the owner's separate authorization, which was never given.
 
 ### decision waiting-works-are-prechecked-by-proof-yml
-Whitefoot's declaration runs proof.yml on each waiting work before its turn, at most eight at once; a pass never stands in for the merge check and saves no build or timings.
+[ci.full] precheck runs proof.yml on each waiting work before its turn, at most eight at once (precheck_most); a pass never stands in for the merge check and saves no build or timings.
 - rejected: an agent proposed starting with two prechecks and raising the count to eight after three batches; the architect rejected it for the owner, because the budget and the 30 GB cache cap were confirmed, and the full count returns failing works sooner.
 - rejected: an agent proposed four works checked at once, to fit GitHub's Free limit of 20 jobs; the architect rejected it for the owner, because about 16 jobs at eight works fit the organization's standard-runner cap of 120, and eight returns failing works sooner.
 - rejected: an agent proposed saving a passed precheck's build and timings for the next lot; the architect rejected it for the owner, because the cache was over 30 GB and each save of 815 MB would displace builds formal checks need (data: `research/investigations/test-economy/lean-build-starts.md`).
