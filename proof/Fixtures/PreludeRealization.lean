@@ -73,8 +73,8 @@ private theorem invokes (params : f.boundary.params = [param]) :
     change f.boundary.params.map _ = _
     rw [params]
     rfl
-  have bound : bindArgs (referencesOf [("shared", PassMode.ref)]) [("shared", Held.ref q ks)] = bindings q ks := by
-    simp [bindArgs, referencesOf, bindings]
+  have bound : boundArgs (referencesOf [("shared", PassMode.ref)]) [("shared", Held.ref q ks)] = bindings q ks := by
+    simp [boundArgs, referencesOf, bindings]
   unfold Definition.invoke
   rw [h]
   exact congrArg (fun args => (Row.finish (.call (.enter 0) args [Place.binding a "handle"] (.source 1)) : Row PC)) bound

@@ -23,7 +23,7 @@ its own. The node of an in-place update contributes the write of its target,
 and the call itself writes its result there [OP-12] (`targetUpdateRow`).
 
 Every one of these calls binds its arguments and their entry targets through
-`bindArgs`, a source function's among them, so one lemma (`bound_refArgs`)
+`boundArgs`, a source function's among them, so one lemma (`bound_refArgs`)
 gives the reference arguments of each.
 -/
 
@@ -302,7 +302,7 @@ private theorem passed_give {ps : List (String × PassMode)} {k : List Held → 
       .ok s' evs c) :
     ∃ (hs : List Held) (args : List (String × Held)) (s₁ : Store) (acc₁ : List RowEvent),
       ArgsGive reach prm src act scope fuel as s acc hs ∧ passArgs ps hs = .ok args ∧
-        execRow reach (k hs (bindArgs (referencesOf ps) args)) s₁ acc₁ = .ok s' evs c := by
+        execRow reach (k hs (boundArgs (referencesOf ps) args)) s₁ acc₁ = .ok s' evs c := by
   obtain ⟨hs, s₁, acc₁, gave, went⟩ := atoms_give hx
   unfold withPassed at went
   split at went
@@ -384,7 +384,7 @@ private theorem passArgs_ok : ∀ (ps : List (String × PassMode)) (hs : List He
       · exact ⟨by simp [names], by simp [values], later fun e => by cases e⟩
       · exact ⟨by simp [names], by simp [values], later fun e => by cases e⟩
 
-/-- What a call binds (`bindArgs`) holds the reference arguments its site
+/-- What a call binds (`boundArgs`) holds the reference arguments its site
 resolves, each at its parameter and once more at the parameter's entry
 target, where `refs` names each parameter passed one. -/
 private theorem bound_refArgs {prog : Prog T K} {places : CodePath → List Place} {site : CallSite}
@@ -394,8 +394,8 @@ private theorem bound_refArgs {prog : Prog T K} {places : CodePath → List Plac
     (arity : site.args.length = args.length) (sel : SelectsPaths places site hs)
     (refer : ∀ (k : Nat) (paths : List CodePath) (p : BoundaryParam T) (h : Held), site.args[k]? = some (.ref paths) →
       callee.boundary.params[k]? = some p → hs[k]? = some h → h.targets.isSome = true → p.name ∈ refs) :
-    RefArgsRealized prog places site (bindArgs refs args) := by
-  unfold bindArgs
+    RefArgsRealized prog places site (boundArgs refs args) := by
+  unfold boundArgs
   refine ⟨by rw [arity, List.length_append]; exact Nat.le_add_right _ _, ?_⟩
   intro k paths h ref got
   have small : k < args.length := arity ▸ (List.getElem?_eq_some_iff.mp ref).1
@@ -426,7 +426,7 @@ private theorem passed_refArgs {prog : Prog T K} {places : CodePath → List Pla
     (known : prog.fn? site.callee = some callee)
     (params : ps = callee.boundary.params.map fun p => (p.name, p.mode)) (arity : site.args.length = ps.length)
     (pass : passArgs ps hs = .ok args) (sel : SelectsPaths places site hs) :
-    RefArgsRealized prog places site (bindArgs (referencesOf ps) args) := by
+    RefArgsRealized prog places site (boundArgs (referencesOf ps) args) := by
   obtain ⟨names, values, modes⟩ := passArgs_ok ps hs args pass
   have len : args.length = ps.length := by simpa using congrArg List.length names
   refine bound_refArgs known (by rw [names, params, List.map_map]; rfl) values (by rw [arity, len]) sel ?_
@@ -760,7 +760,7 @@ private theorem host_writes {fn : HostFn} {writes : List String} {ends : Bool} {
     {args : List (String × Held)} (call : DescribesCall t callee site)
     (host : DescribesHost callee site fn writes ends) (pass : passArgs t.params hs = .ok args)
     (sel : SelectsPaths places site hs) :
-    (writes.flatMap fun x => (((bindArgs (referencesOf t.params) args).lookup x).bind (·.targets)).getD []) =
+    (writes.flatMap fun x => (((boundArgs (referencesOf t.params) args).lookup x).bind (·.targets)).getD []) =
       hostWritePlaces places ((callee.boundary.substRow site.args).map (·.access)) := by
   obtain ⟨names, values, _⟩ := passArgs_ok _ _ _ _ pass
   have names' : args.map (·.1) = callee.boundary.params.map (·.name) := by
@@ -803,7 +803,7 @@ private theorem host_writes {fn : HostFn} {writes : List String} {ends : Bool} {
     obtain ⟨h, got⟩ : ∃ h, hs[i]? = some h := ⟨_, List.getElem?_eq_getElem small⟩
     obtain ⟨x, hx, selects⟩ := sel i [p] h arg got
     rw [List.mem_singleton.mp hx] at selects
-    have found : (bindArgs (referencesOf t.params) args).lookup e.root = some h :=
+    have found : (boundArgs (referencesOf t.params) args).lookup e.root = some h :=
       passed_lookup _ e.root callee.boundary.params args i h names' param (by rw [values]; exact got)
     simp [param, arg, steps, found, selects]
 
@@ -919,7 +919,7 @@ theorem callRow_control {g : SourceFn} {named : List (String × Tree)}
   unfold callRow withArgs at hx
   obtain ⟨hs, s₁, acc₁, gave, went⟩ := atoms_give hx
   have went' : execRow reach (.finish (.call (mk (entryWith g).1 (entryWith g).2)
-      (bindArgs g.refParams ((named.map (·.1)).zip hs)) [dest] next)) s₁ acc₁ = .ok s' evs ctl := went
+      (boundArgs g.refParams ((named.map (·.1)).zip hs)) [dest] next)) s₁ acc₁ = .ok s' evs ctl := went
   cases finish_ok went'
   have len : hs.length = (named.map (·.1)).length := by rw [given_length gave, List.length_map, List.length_map]
   refine And.intro (results_bound own fun d hd => by cases List.mem_singleton.mp hd; exact binding)

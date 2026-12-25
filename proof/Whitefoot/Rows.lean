@@ -1694,7 +1694,7 @@ variable [EFF-2]. A rebinding of the parameter writes no storage [REF-1] and
 changes neither, so the target at entry keeps a name of its own. Every call
 binds through this, whatever its callee is, but the start of a source
 function, which takes no reference [WAIT-3]. -/
-def bindArgs (refs : List String) (args : List (String × Held)) : List (String × Held) :=
+def boundArgs (refs : List String) (args : List (String × Held)) : List (String × Held) :=
   args ++ (args.filter fun a => refs.contains a.1).map fun a => (entryName a.1, a.2)
 
 /-- Each argument's value at its parameter, in order [FN-1]; or why the values
@@ -1711,10 +1711,10 @@ def passArgs : List (String × PassMode) → List Held → Except String (List (
   | _, _ => .error "a call whose arguments are not one for each parameter"
 
 /-- Go on with the bindings of a call of a function whose parameters are `ps`
-(`bindArgs`), which keeps the k-th argument the k-th binding. -/
+(`boundArgs`), which keeps the k-th argument the k-th binding. -/
 def withPassed {Q : Type} (ps : List (String × PassMode)) (hs : List Held) (k : List (String × Held) → Row Q) : Row Q :=
   match passArgs ps hs with
-  | .ok args => k (bindArgs (referencesOf ps) args)
+  | .ok args => k (boundArgs (referencesOf ps) args)
   | .error why => .outside why
 
 /-- The first point of a function, with what the walk to it passes. -/
@@ -1734,7 +1734,7 @@ def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     match resume with
     | some r =>
       let (e, passed) := entryWith g
-      .finish (.call (mk e passed) (bindArgs g.refParams args) dests r)
+      .finish (.call (mk e passed) (boundArgs g.refParams args) dests r)
     | none => .outside whyNormalExit
 
 /-- A call of a function with no source body on its arguments' values, passed
@@ -1868,7 +1868,7 @@ def updateRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams)
       match resume with
       | some r =>
         let (e, passed) := entryWith u.fn
-        .finish (.call (mk e passed) (bindArgs u.fn.refParams ((u.param, v) :: args)) [q] r)
+        .finish (.call (mk e passed) (boundArgs u.fn.refParams ((u.param, v) :: args)) [q] r)
       | none => .outside whyNormalExit
 
 /-- Take the updated place's value (`takeUpdated`) and evaluate the other
