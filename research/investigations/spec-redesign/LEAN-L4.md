@@ -1083,7 +1083,7 @@ proof already read:
   `resultsLandDead`), and what it holds fits that type (`fit_update`, from
   `pendingFit`).
 
-`fitsF` keeps its definition; its docstring now states the convention.
+`fitsF` kept its definition; its docstring states the convention.
 
 Routes weighed. Each was not taken for the reason given:
 
@@ -9144,8 +9144,9 @@ alongside the five guards above.
   is accepted. Changing the word type to `Pair` still passed typing,
   though the integer 1 fails `fitsTy` for that type. This is a test of
   the abstract interface, not a source program. `windowShapedExcept`
-  represents the three descriptor words as integers, `fitsF` checks an
-  integer by `tc.primitive`, and `LawfulCells` gives no primitive-word
+  represents the three descriptor words as integers, `fitsF` checked an
+  integer by `tc.primitive` alone then ([LEAN-L4/1879.md](LEAN-L4/1879.md)
+  says what it asks now), and `LawfulCells` gave no primitive-word
   law (#1637 has since added one, `LawfulCells.word_primitive`). Call typing
   requires that fact where a measure is passed by reference.
 
