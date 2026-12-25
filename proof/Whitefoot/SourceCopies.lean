@@ -690,9 +690,16 @@ private theorem targetOf {s t : Tree} {x : String} {r : List (String × Tree)} (
 private theorem spawnedOf {s : Tree} {x : String} {ck : List Tree} (e : spawnBinding? s = some (x, ck))
     (h : s.Clean) : PlainName x := spawned h e
 
+/-! The side conditions of the walk below. A name the table makes for itself
+is a string built from a position, so comparing two of them by unfolding is
+costly: each condition is first tried without unfolding. -/
+
+/-- Try a tactic without unfolding, then with it. -/
+local macro "lightly " t:tactic : tactic => `(tactic| first | with_reducible $t:tactic | $t:tactic)
+
 /-- Close that a tree a statement's row reads is clean. -/
 local macro "tree_clean" : tactic => `(tactic|
-  first
+  lightly first
     | assumption
     | exact single (firstOf (by assumption) (by assumption))
     | exact single (foundOf (by assumption) (by assumption))
@@ -704,10 +711,11 @@ local macro "tree_clean" : tactic => `(tactic|
 /-- Close that a name a statement's row writes is no copy's. -/
 local macro "name_plain" : tactic => `(tactic|
   first
-    | exact letName (by assumption)
-    | exact SourceNames.binder (by assumption) _
-    | exact enclosingInit_plain (by assumption) (by assumption)
-    | exact targetOf (by assumption) (by assumption)
+    | (lightly first
+        | exact letName (by assumption)
+        | exact SourceNames.binder (by assumption) _
+        | exact enclosingInit_plain (by assumption) (by assumption)
+        | exact targetOf (by assumption) (by assumption))
     | (rename_i h
        repeat' split at h
        all_goals first
@@ -718,10 +726,12 @@ local macro "name_plain" : tactic => `(tactic|
 /-- Close that a place a statement's row names is no copy. -/
 local macro "place_plain" : tactic => `(tactic|
   first
-    | assumption
+    | with_reducible assumption
+    | with_reducible exact binding_plain (hidden _ _)
+    | with_reducible exact binding_plain displaced_plain
+    | exact binding_plain (binder_plain (by name_plain) _)
     | exact binding_plain (hidden _ _)
-    | exact binding_plain displaced_plain
-    | exact binding_plain (binder_plain (by name_plain) _))
+    | assumption)
 
 /-- Close that a started call's destination is no copy. -/
 local macro "dest_plain" : tactic => `(tactic|
@@ -732,7 +742,9 @@ local macro "dest_plain" : tactic => `(tactic|
 /-- Close that a call's destinations are no copies. -/
 local macro "dests_plain" : tactic => `(tactic|
   first
-    | exact noDests
+    | with_reducible exact noDests
+    | with_reducible exact resultDests
+    | with_reducible exact listDests (by assumption)
     | exact oneDest (by place_plain)
     | exact resultDests
     | exact listDests (by assumption))
@@ -740,7 +752,7 @@ local macro "dests_plain" : tactic => `(tactic|
 /-- Close that the bindings an edge establishes, or a statement ends, have
 plain names. -/
 local macro "names_plain" : tactic => `(tactic|
-  first
+  lightly first
     | exact noNames
     | exact taken_plain
     | exact takenIf
@@ -749,18 +761,19 @@ local macro "names_plain" : tactic => `(tactic|
 /-- Close that the releases a statement owes are of no copy. -/
 local macro "owed_plain" : tactic => `(tactic|
   first
-    | exact noReleases
+    | with_reducible exact noReleases
+    | with_reducible exact namedReleases resultNames
     | exact oneRelease (by place_plain)
     | exact namedReleases resultNames)
 
 /-- Close that a value a statement's row writes selects no copy. -/
 local macro "value_plain" : tactic => `(tactic|
-  first
+  lightly first
     | assumption
     | exact owned_plain _
     | exact ref_plain rfl)
 
-set_option maxHeartbeats 32000000 in
+set_option maxHeartbeats 16000000 in
 private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : SourcePt} {pi : PosInfo}
     (hc : pi.stmt.Clean) (hs : ScopePlain pi.scope) :
     RowPlain (stmtRow mk prm src posInfo pt act f pi) := by
@@ -773,12 +786,14 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
     | with_reducible exact .outside _
     | (with_reducible refine finishing ?_
        first
-         | exact finishRet
+         | with_reducible exact finishRet
+         | with_reducible exact finishExit (endsPlain (return_plain hf)) (rd.release _ _ _ (return_plain hf))
+         | with_reducible exact finishExit noEnds noReleases
          | exact finishJoinOne (by place_plain)
-         | exact finishStart (by assumption) (by dest_plain)
-         | exact finishExit (endsPlain (return_plain hf)) (rd.release _ _ _ (return_plain hf))
+         | exact finishStart (by lightly assumption) (by dest_plain)
          | exact finishExit noEnds (oneRelease (by place_plain))
          | exact finishExit resultEnds (oneRelease (by place_plain))
+         | exact finishExit (endsPlain (return_plain hf)) (rd.release _ _ _ (return_plain hf))
          | exact finishBegin rfl
          | exact .finish rfl rfl)
     | (with_reducible refine plain_edge hf rd ?_ ?_ ?_
@@ -786,20 +801,20 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
        · owed_plain
        · names_plain)
     | (with_reducible refine plain_callRow hs ?_ ?_
-       · exact call fns (by assumption) (by tree_clean)
+       · exact call fns (by lightly assumption) (by tree_clean)
        · dests_plain)
     | (with_reducible refine plain_updateRow hs ?_
-       exact update fns hc (by assumption))
+       exact update fns hc (by lightly assumption))
     | (with_reducible refine plain_apply ?_ ?_
-       · assumption
+       · lightly assumption
        · place_plain)
     | (with_reducible refine plain_propagate ?_ ?_ _ <;> intros)
     | (with_reducible refine plain_writeAll ?_ ?_
        · first
+           | with_reducible exact keptWrites (by assumption)
+           | with_reducible exact keptWrites (consValues (by value_plain) noValues)
            | exact armWrites hc rfl (through := none) destNone
-           | exact armWrites hc rfl (through := some _) (destSome (by assumption))
-           | exact keptWrites (by assumption)
-           | exact keptWrites (consValues (by value_plain) noValues)
+           | exact armWrites hc rfl (through := some _) (destSome (by lightly assumption))
            | exact partWrites hc)
     | (with_reducible refine .write ?_ ?_ ?_
        · place_plain
@@ -818,7 +833,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
        · place_plain
        intro _ _)
     | (with_reducible refine plain_withArgs hs ?_ ?_
-       · exact spawn fns (by assumption) (by tree_clean)
+       · exact spawn fns (by lightly assumption) (by tree_clean)
        intro _ _)
     | (with_reducible refine plain_withPlace hs ?_; intro _ _)
     | (with_reducible refine plain_withAtom hs ?_; intro _ _)
