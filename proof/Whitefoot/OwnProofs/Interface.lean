@@ -2016,7 +2016,7 @@ def CompareAt (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId) :
     AtComparedCut c.tc val entry now act p x → AtComparedCut c.tc val entry now act q y →
     x.beside y) ∧
   (∀ G l r x y, Loc.selectsUnder c.tc val now act G l x → Loc.selectsUnder c.tc val now act G r y →
-    (mayProperPrefix c.tc c.proves l r = false →
+    (mayProperPrefixAt c l r = false →
       (∀ w ∈ x.places, ∀ z ∈ y.places, machineRel.properPrefix w z = false) ∧ x.missesBase y) ∧
     (mayPrefixOrSelf c.tc c.proves l r = false →
       (∀ w ∈ x.places, ∀ z ∈ y.places, w.covers z = false) ∧ x.missesBase y) ∧
@@ -2029,6 +2029,8 @@ def RowComparisonSound : Prop :=
     LawfulCells c.tc → heldWellFormed entry act = true → heldWellFormed now act = true →
     (∀ name, rootSel now act (.refParam name) = rootSel entry act (.refParam name)) →
     (∀ q, c.proves q = true → q.holds c.tc val entry act = true) →
+    (∀ p q, c.proves (.apart p q) = true →
+      apartGround c.tc c.proves c.body val entry act p q = true) →
     RowComparisons c val entry now act → CompareAt c val entry now act
 
 /-- Part 5c4b: at a frame that agrees with the state on entry to its node and
@@ -2059,7 +2061,7 @@ def SharedTargetsApart : Prop :=
     resolvePlaceWith (formationStep R.tc (R.val m f) store) b store f.act [] p = some sel →
     h ∈ a.holders → h.invalid = none → store.root? (.binding f.act h.name) = some held →
     held.targets = some ts →
-    (∀ lw ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefix R.tc (R.pr fn j) lw l = false) →
+    (∀ lw ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefixAt (ctxAt R.tc (R.pr fn) b j) lw l = false) →
     ∀ w ∈ sel.places, (∀ q ∈ ts, machineRel.properPrefix w q = false) ∧ ∀ c ∈ held.base, w.covers c = false
 
 /-! ### Part 5c4c, correspondence at event and access boundaries -/
@@ -2602,7 +2604,7 @@ def RowCallApart : Prop :=
     d.store.root? (.binding d.f.act h.name) = some held →
     ((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
     (∀ l ∈ resolve a p, ∀ t ∈ h.targets,
-      mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
+      mayProperPrefixAt c (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
     ∀ q ∈ heldRowPlaces r.path (some v), (∀ y ∈ held.targets.getD [],
       machineRel.properPrefix q y = false) ∧ ∀ b ∈ held.base, q.covers b = false
 

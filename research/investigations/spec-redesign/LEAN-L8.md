@@ -2060,7 +2060,8 @@ on `44c4ffb2e` passed with guards that record each failure.
 
 The first three corrections change a statement or a premise, which no
 `#guard` sees, so their evidence is a proof: `clauses_agree` that the
-statement's conclusion holds of the instance's clause, `not_sourced` and
+statement's conclusion holds of the instance's clause (now in `MixedPaths`),
+`not_sourced` and
 `not_returned` that the premises are false of the instances. The guards of
 the other three assert the corrected result. On `60a0f8bcb`, which has this
 evidence and none of the corrections, the `proof` check failed at each of
