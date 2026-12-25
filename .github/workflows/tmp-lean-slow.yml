@@ -35,46 +35,15 @@ jobs:
           path: proof/.lake
           key: ${{ steps.start.outputs.key }}
           restore-keys: ${{ steps.start.outputs.restore_keys }}
-      - name: Build both sides
-        run: |
-          git worktree add ../base 8d1aee757796998c3aa08603e2535ca1b3fae388
-          if [ -d proof/.lake ]; then cp -a proof/.lake ../base/proof/.lake; fi
-          mods='Whitefoot/FactsClosure Whitefoot/FirstCaseProof/FactsParts'
-          for i in 0 1 2 3 4 5; do mods="$mods Whitefoot/FirstCaseProof/FactsPart$i"; done
-          for i in 0 1 2 3 4 5; do mods="$mods Whitefoot/FirstCaseProof/DivisionPart$i"; done
-          mods="$mods Whitefoot/FirstCaseProof/FactsClosure Whitefoot/FirstCaseProof/DivisionClosure Fixtures/SecondCaseWalk Fixtures/SecondCasePrefixes Fixtures/SecondCaseRealizes Whitefoot/SecondCaseProof/Parses"
-          echo "MODS=$mods" >> "$GITHUB_ENV"
-          for side in . ../base; do
-            (cd "$side/proof" && perl "$GITHUB_WORKSPACE/.github/run-check.pl" tmp-lean-build lake build Whitefoot Fixtures.SecondCaseRealizes > "$RUNNER_TEMP/build.log" 2>&1) || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }
-            # Build the measured modules again in both sides, for Lake's seconds of their native parts.
-            for m in $mods; do
-              find "$side/proof/.lake/build" \( -name "${m##*/}.*" -path "*/${m%/*}/*" -o -name "*_$(echo "$m" | tr / _).so" \) -delete
-            done
-            (cd "$side/proof" && lake build Whitefoot Fixtures.SecondCaseRealizes > "$RUNNER_TEMP/build.log" 2>&1) || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }
-            echo "=== side $side"
-            for m in $mods; do
-              grep -E "Built $(echo "$m" | tr / .)(:[a-z.]+)? \(" "$RUNNER_TEMP/build.log" || true
-            done
-          done
-      - name: Time base against candidate
-        run: |
-          grep -m1 'model name' /proc/cpuinfo
-          for round in warm-up 1 2 3; do
-            for m in $MODS; do
-              for side in ../base .; do
-                (cd "$side/proof" && /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean "$m.lean" > "$RUNNER_TEMP/p.log" 2>&1) || { echo "exit $?"; grep -A8 error "$RUNNER_TEMP/p.log" | head -n 20; }
-                echo "round $round $side $m $(tail -n 1 "$RUNNER_TEMP/t")"
-              done
-            done
-          done
       - name: Split a part of the first case's walk
         run: |
           mkdir -p proof/Scratch
-          cp research/experiments/lean-slow-modules/probes/WalkNode.lean proof/Scratch/
+          cp research/experiments/lean-slow-modules/probes/WalkShare.lean proof/Scratch/
           cd proof
-          lake lean Scratch/WalkNode.lean -- --profile -Dtrace.profiler=true -Dtrace.profiler.threshold=300 > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
-          grep -E "^.{0,4}\[Kernel\] \[|^\[Elab.command\] \[|^\[Elab.async\] \[|error|type checking" "$RUNNER_TEMP/p.log" | head -n 60 | cut -c1-220
-      - name: Read which of these modules the recorded runs built
-        run: |
-          python3 -B research/experiments/lean-slow-modules/collect.py "$RUNNER_TEMP/rebuilt.tsv" research/experiments/lean-slow-modules/runs.tsv $(echo "$MODS" | tr / .)
-          cat "$RUNNER_TEMP/rebuilt.tsv"
+          perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1 || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }
+          grep -m1 'model name' /proc/cpuinfo
+          for round in 1 2; do
+            /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean Scratch/WalkShare.lean -- --profile -Dtrace.profiler=true -Dtrace.profiler.threshold=300 > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
+            grep -E "^.{0,4}\[Elab.command\] \[|^\[Elab.command\] \[|error|type checking" "$RUNNER_TEMP/p.log" | head -n 40 | cut -c1-220
+            tail -n 1 "$RUNNER_TEMP/t"
+          done
