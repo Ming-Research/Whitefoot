@@ -512,7 +512,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_vacant reach run old running hfr res S hss
     · have same := joining_states reach hend hs hcomp hexh hp hmode hjoin hss
-      obtain ⟨st', strands, id, _, _, _, frames⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨st', strands, id, _, _, _, frames, _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       have own := mine fun _ _ o _ => same o
       rw [hfr] at own
       exact still strands id (fun _ _ o _ => same o)

@@ -24,11 +24,6 @@ namespace Kernel
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- The event passes `args` to the body `cb`, from its parameter `off` on. -/
-def PassesArgs (prog : OwnProgram Ty) (e : Ev Ty) (cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Prop :=
-  (∃ f ws dest tail, e = .call f args ws dest tail ∧ off = 0 ∧ prog[f]? = some cb) ∨
-    ∃ q f ws, e = .update q f args ws ∧ off = 1 ∧ prog[f]? = some cb
-
 omit [DecidableEq Ty] in
 theorem PassesArgs.calledRow {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}
     (h : PassesArgs prog e cb args off) : ∃ ws, e.calledRow prog = some (substRow cb args off, ws) := by

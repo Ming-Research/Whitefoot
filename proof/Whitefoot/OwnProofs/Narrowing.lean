@@ -67,7 +67,7 @@ private theorem sels_none (steps : List RowStep) : rowSels steps none = none := 
   | nil => rfl
   | cons _ _ ih => exact ih
 
-private theorem has_targets {steps : List RowStep} {h : Held} {q : Place}
+theorem has_targets {steps : List RowStep} {h : Held} {q : Place}
     (hq : q ∈ ovPlaces (rowSels steps h.sel?)) : ∃ ts, h.targets = some ts := by
   cases h with
   | owned => simp [Held.sel?, sels_none, ovPlaces] at hq
@@ -99,7 +99,7 @@ theorem Within.entry (h : Within chosen b act s) {e : RowEntry} (he : e ∈ b.ro
 omit [DecidableEq Ty] in
 /-- Resolution replaces only an initial dereference. Appending the row
 steps therefore extends the resolved path or the suffix of its cover. -/
-private theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
+theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
     (hl : l ∈ resolve a p) (path : RowPath) :
     l.extend (path.steps.map RowStep.toStepR) ∈ resolve a (path.subst p) := by
   obtain ⟨root, steps⟩ := p

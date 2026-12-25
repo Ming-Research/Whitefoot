@@ -713,10 +713,11 @@ argument reads or names leaves that argument, or the callee through it, a
 place that holds no value, an update's target included, whose old value its
 first argument takes [OP-12]. The second is [OP-11]'s exclusion of a possible
 ancestor exchanged with its descendant: a first write above the second target
-would remove the place the second write goes to. It is a premise of `RealizesProgram`, read over
-chapter 7's view; once #762 reads that view and chapter 9's from one program,
-the first is EFF-5's judgment of the same program (part L6's `eff5Check`); the
-second is what `programOp11` finds where it admits every exchange. -/
+would remove the place the second write goes to. It is a premise of `RealizesProgram`. Where
+chapter 9's view describes the same program (`ViewsAgree`), the first follows
+from EFF-5's judgment (part L6's `eff5Check`) within `coarseCallsOk`; the
+second is what `programOp11` finds where it admits every exchange
+(`programArgs_of_views`). -/
 def programArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
@@ -1090,12 +1091,12 @@ a map, a key set or an entries view, whose values only the prelude's own
 bodies make [PRE-1], of a storage type, as a window's constructor gives one
 (`storagePartsTyped`), or of a struct, or of the variant of an enum its tag
 names, each operand of its field's type; or an operation of result type `t`, whose value realization checks is of `t`'s
-shape (`writesMatchSources`). The heap flag an aggregate carries is not read:
-no shape reads it (`fitsF`). -/
+shape (`writesMatchSources`). An enum's aggregate carries no heap flag, and
+no other shape reads the flag (`fitsF`). -/
 def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
   | .leaf l => leafTyped tc b t l
   | .op u _ => u == t
-  | .agg _ tag parts =>
+  | .agg heap tag parts =>
     !tc.primitive t && !tc.handle t && (tc.entryView t).isNone && !tc.keyed t && !tc.keySet t &&
     match tc.elem t with
     | some e => storagePartsTyped tc b t e parts
@@ -1103,7 +1104,7 @@ def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
       let fields : Option (List Ty) :=
         match tc.variants t with
         | [] => some (tc.fields t)
-        | vs => vs[tag]?
+        | vs => if heap then none else vs[tag]?
       match fields with
       | some fs => parts.length == fs.length && (parts.zip fs).all fun (l, f) => leafTyped tc b f l
       | none => false
@@ -1266,16 +1267,18 @@ with its base type's layout (`layoutTyped`) [TYPE-2], and each key step
 takes a reference to bytes (`keysTyped`) [OP-4], in a guard's places too. This also covers
 the implicit range of a formation and the last slot of a pop.
 
-`RealizesProgram` takes this premise over chapter 7's view. Once #762 reads
-both views of the program, GRAM-8 (L2's `namesFailures`) gives one argument
-per parameter. L3's typing [TYPE-5, TYPE-8] gives the arguments' modes and
-types, the types and layouts along slot paths and the types of destinations, formations,
-selection and destructuring binders and created handles, and the variant an
-owned selection names or the struct a destructuring reads with the fields its
-binders and `..` name [OWN-13]. An update's first argument is also
-its destination by that typing and L5's `judgeOp12` [OP-12]. L6's
-`returnCheck` and `fn10Check` give the return and self-transfer conditions
-[FN-1, FN-10]. A formation or a selection at a parameter's target, as a slot
+`RealizesProgram` takes this premise over chapter 7's view. Where chapter 9's
+view describes the same program (`ViewsAgree`), `callsTyped_of_views` gives
+its conditions on calls, updates, starts, transfers and returns from the
+written calls (`CallsRead`): GRAM-8 (L2's `namesFailures`) gives one argument
+per parameter, L3's typing [TYPE-5] the arguments' modes and types and the
+destinations' types, L5's `judgeOp12` that an update's first argument is also
+its destination [OP-12], and L6's `returnCheck` and `fn10Check` the return and
+self-transfer conditions [FN-1, FN-10]. The rest is `otherEventsTyped`
+(`ViewsTyped.lean`), of L3's typing [TYPE-8]: the types and layouts along slot
+paths and the types of formations, selection and destructuring binders and
+created handles, and the variant an owned selection names or the struct a
+destructuring reads with the fields its binders and `..` name [OWN-13]. A formation or a selection at a parameter's target, as a slot
 path there, names a parameter its row reaches [EFF-1]. -/
 def callsTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
@@ -1327,9 +1330,9 @@ def programEvsAll (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (
 names, in the state before the call, only targets and selecting sets under
 the function's reference parameters [FN-10, condition 2]:
 the transfer that follows ends that storage. It is a premise of
-`RealizesProgram`, read over chapter 7's view; once #762 reads that view and
-chapter 9's from one program, it follows from FN-10's judgment of the same
-program (part L6's `fn10Check`). -/
+`RealizesProgram`. Where chapter 9's view describes the same program
+(`ViewsAgree`), it follows from FN-10's judgment (part L6's `fn10Check`,
+`tailArgs_of_views`). -/
 def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ _ _ st e =>
     match e with
@@ -1639,8 +1642,10 @@ needs no comparison and no row entry: no reference parameter names a state a
 statement of the function opens [OWN-7, WAIT-1], which `atomicSources` checks
 of a realized step (`parameterStateApart`). L4's
 `RowStep` stops before positions and window parts. L6's `comparedCovers`
-also includes requirement reads and finer paths. Those must retain their
-actual comparison when the two views of a function are connected. -/
+also includes requirement reads and finer paths, so `apartGround_of_views`
+takes that the row alone holds the two places apart (`RowAloneSeparates`,
+#1891) and what the store owes to the covering entries (`CutEntriesApart`,
+#1891 and #814). -/
 def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (b : Body Ty)
     (val : Valuation) (st : Store) (act : ActId) (p q : RPlace Ty) : Bool :=
   let row := b.row
@@ -1713,10 +1718,10 @@ at its object's state need no entry [SHARE-2]. Also whether a structural
 window of an end take, whose own accesses are only at its slot and its length
 (`structuralWritesCovered`).
 Each path or cover anchor must be resolved in the state before its event
-[REF-1]. To derive this premise of `RealizesProgram`, #762 must relate those
-locations in chapter 7's view to the resolved accesses of the same program
-that part L6's `eff1Check` and `eff2Check` judge in chapter 9's view, and
-derive the last part from the types the two views give one place. -/
+[REF-1]. Where chapter 9's view describes the same program (`ViewsAgree`),
+`rowsCover_of_views` derives this premise of `RealizesProgram` from part L6's
+`eff1Check` and `eff2Check`, CONST-2's judgment and, for the last part, the
+types of written places (`writtenStructural`). -/
 def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   structuralWritesCovered tc pr prog && programEvsAll tc pr prog fun _ b c st e =>
     let under := fun (write : Bool) (l : Loc Ty) => underRow c.tc c.proves b.row write l
@@ -1734,10 +1739,9 @@ def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog
 /-- Whether every call and atomic update records as its written paths
 exactly its callee's `writes` entries, substituted at the call [EFF-5]: the
 paths the callee may write through its arguments, which the call's judgment
-reads in place of the callee's body. It is a premise of `RealizesProgram`,
-read over chapter 7's view; once #762 reads that view and chapter 9's from one
-program, it follows from EFF-5's judgment of the same program (part L6's
-`eff5Check`). -/
+reads in place of the callee's body. It is a premise of `RealizesProgram`. No
+judgment of chapter 9 speaks of the paths chapter 7's view records, so it is a
+clause of `viewsAgree`, which the reading of a program proves (#762). -/
 def writesFromRows (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun e =>
     match e.calledRow prog with
@@ -1785,9 +1789,9 @@ before the event [EFF-5], including the first argument of a copying update
 apart from every write and consumption of the call (`argSetsApart`). Two
 places rooted at two reference parameters of the caller
 are apart where the caller's state answers that they are (`Query.apart`).
-It is a premise of `RealizesProgram`, read over chapter 7's view; once #762
-reads that view and chapter 9's from one program, it follows from EFF-5's
-judgment of the same program (part L6's `eff5Check`). -/
+It is a premise of `RealizesProgram`. Where chapter 9's view describes the same
+program (`ViewsAgree`), it follows from EFF-5's judgment (part L6's
+`eff5Check`) within `coarseCallsOk` (`refArgs_of_views`). -/
 def refArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ _ c st e =>
     match e.calledRow prog with
@@ -3999,9 +4003,12 @@ whose calls pass a self transfer only its reference parameters' places
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record
 their callees' substituted `writes` entries as their written paths
 (`writesFromRows`) and keep a written entry apart from another parameter's
-(`refArgsApart`). Once #762 reads chapter 7's and chapter 9's views from
-one program, these six premises follow from the judgments of parts L2, L3,
-L5 and L6 named in their doc comments. Calls bind distinct names and source
+(`refArgsApart`). Where chapter 9's view describes the same program,
+`viewsRealize` (`ViewsProof/Realized.lean`) derives five of these six premises
+and `apartGround` from the judgments named in their doc comments; the sixth,
+`writesFromRows`, no judgment gives, and it is a clause of the two views'
+agreement (`viewsAgree`). `RealizesRest` (`ViewsStatements.lean`) is what is
+left. Calls bind distinct names and source
 names avoid the machine's bindings (`namesFormed`). That the program writes no
 measure is the judgment's [TYPE-2] (`writesMeasure`). Its entry is node 0 of
 the entry function, which takes no parameter (`entryTakesNothing`).

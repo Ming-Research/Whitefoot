@@ -311,7 +311,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
   · intro d hd
     obtain ⟨y, t, _, rfl, decl, result⟩ := site d hd
     refine ⟨fa, 0, cb, t, hen, hcb, result, ?_⟩
-    simp [pendingPosition, slotFilled, typedAt, typeUnder, Place.binding, Realized.rootTy,
+    simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, Realized.rootTy,
       stackRootTy, hk, hb, decl, ov_covers_refl]
 
 /-- The saved position is checked in the calling store. Binding
@@ -535,7 +535,8 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     ctx.updateNotConstant all pend root
   have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
     rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
-    · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩, slotB⟩
+    · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,
+        Bool.and_eq_true_iff.mpr ⟨slotB, CallFill.last_of_get read.read⟩⟩
     · exact posT
   have sameT : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = mid.root? r :=
     fun r hr => call.writtenRoot (d := ctx) he hc snapshot r (fun y _ _ => hr y)

@@ -491,14 +491,15 @@ A prepared argument is the only other record of this activation outside the
 atomic and source ones, and it is written to a machine name, which no holder
 of the analysis has. An atomic reference names a shared state, and every
 other record names a source binder. -/
-theorem inherited (d : RowRun C P Ty) {a : ActId} {name : String}
+theorem inherited_held (d : RowRun C P Ty) {a : ActId} {name : String}
     (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites ∧ machineName name = false) :
-    ∀ r, RootPoints d.store a name r → RootPoints d.m.store a name r := by
+    ∀ held ts, d.store.root? (.binding a name) = some held → held.targets = some ts →
+      d.m.store.root? (.binding a name) = some held := by
   refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
     d.store d.events d.ctl d.result
-    (fun s _ => ∀ r, RootPoints s a name r → RootPoints d.m.store a name r) (fun _ h => h) ?_
-  intro row s acc z added next t path step rest ih r point
-  obtain ⟨held, ts, hv, ht, sel⟩ := point
+    (fun s _ => ∀ held ts, s.root? (.binding a name) = some held → held.targets = some ts →
+      d.m.store.root? (.binding a name) = some held) (fun _ _ h _ => h) ?_
+  intro row s acc z added next t path step rest ih held ts hv ht
   let w : RowAccess d := ⟨row, s, acc, z, added, next, t, path, step, rest⟩
   obtain ⟨_, events⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
   have claims k value (mem : RowEvent.access k value ∈ added) (claim : k.claim = true) :
@@ -512,7 +513,7 @@ theorem inherited (d : RowRun C P Ty) {a : ActId} {name : String}
     simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at check
     exact check.1
   rcases step.reference_origin claims hv ht with prior | record
-  · exact ih r ⟨held, ts, prior, ht, sel⟩
+  · exact ih held ts prior ht
   rcases d.source_records.2 w _ _ _ record with tr | atomic |
       ⟨pre, e, post, i, y, split, binder, eq, _⟩
   · obtain ⟨i, _, _, eq, _⟩ :=
@@ -529,6 +530,13 @@ theorem inherited (d : RowRun C P Ty) {a : ActId} {name : String}
     subst y
     exact ((free ea).1 (List.mem_flatMap.mpr ⟨e, by simp [split],
       List.mem_append_left _ (List.mem_of_getElem? binder)⟩)).elim
+
+/-- The same read as the roots the binding selects or depends on. -/
+theorem inherited (d : RowRun C P Ty) {a : ActId} {name : String}
+    (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites ∧ machineName name = false) :
+    ∀ r, RootPoints d.store a name r → RootPoints d.m.store a name r := by
+  rintro r ⟨held, ts, get, ht, sel⟩
+  exact ⟨held, ts, inherited_held d free held ts get ht, ht, sel⟩
 
 /-- The holder an atomic begin binds selects the state of its statement. -/
 private theorem atomic_holder {c : Ctx Ty} {st : AState Ty} {x : String} {p : RPlace Ty}

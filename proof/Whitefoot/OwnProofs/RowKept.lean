@@ -237,6 +237,36 @@ theorem SameHead.bounds {x y : Option Held} (h : SameHead x y) (i : Nat) :
   | agg len => simp [inBounds, len]
   | keyed => rfl
 
+theorem last_eq {q : Place} {i : Nat} (hl : q.path.getLast? = some i) :
+    lastPart s q = inBounds i (s.get? ⟨q.root, q.path.dropLast⟩) := by
+  unfold lastPart
+  rw [hl]
+  generalize s.get? ⟨q.root, q.path.dropLast⟩ = y
+  cases y with
+  | none => rfl
+  | some z =>
+    cases z with
+    | owned v => cases v <;> rfl
+    | ref | range => rfl
+
+theorem last_parent {q : Place} {i : Nat} (hl : q.path.getLast? = some i) :
+    (⟨q.root, q.path.dropLast⟩ : Place).covers q = true ∧ q.path.dropLast.length < q.path.length := by
+  obtain ⟨l, hq⟩ := List.getLast?_eq_some_iff.mp hl
+  have hd : q.path.dropLast ++ [i] = q.path := by simp [hq]
+  refine ⟨ov_covers_iff.mpr ⟨rfl, [i], hd⟩, ?_⟩
+  have lt := congrArg List.length hd
+  simp only [List.length_append, List.length_cons, List.length_nil] at lt
+  omega
+
+/-- An edit at or below no place above `q` leaves `q` a part of its parent. -/
+theorem Edit.last (h : Edit s t p) (safe : Protected p q) : lastPart t q = lastPart s q := by
+  cases hl : q.path.getLast? with
+  | none => simp [lastPart, hl]
+  | some i =>
+    obtain ⟨cover, lt⟩ := last_parent hl
+    rw [last_eq hl, last_eq hl]
+    exact ((h.head (safe _ cover lt)).bounds i).symm
+
 theorem Edit.existsAt (h : Edit s t p) (safe : Protected p q) (old : s.placeExists q = true) :
     t.placeExists q = true := by
   simp only [Store.placeExists, Bool.and_eq_true, List.all_eq_true, List.mem_range] at old ⊢
@@ -996,9 +1026,9 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
             cases hh : (f :: fs)[tag]? with
             | none => simp [he, hv, hh] at body
             | some ts =>
-              simp only [he, hv, hh] at body ⊢
+              simp only [he, hv, hh, Bool.and_eq_true] at body ⊢
               obtain ⟨len, children⟩ := fields (fs := ts) rel no he (by simp [partTy, hv, hh])
-              exact parts_fit ih holes 0 _ _ _ len (by simpa using children) body size
+              exact ⟨body.1, parts_fit ih holes 0 _ _ _ len (by simpa using children) body.2 size⟩
         | some e =>
           simp only [he] at body ⊢
           split at body

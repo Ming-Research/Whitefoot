@@ -56,21 +56,42 @@ def noReference : Store :=
 
 /-! ## A reference bound again -/
 
-/-- `live` after the body binds the parameter `x` to `y`, and with the binding
-`b@[0]` an atomic statement declares, which points to `cell`. -/
-def boundAgain : Store :=
+/-- The binding `b@[0]` an atomic statement declares, and its state's root. -/
+def opener : String := binderName "b" [0]
+def state : String := referentName opener
+
+/-- `live` after the body binds the parameter `x` to `y`, and with the atomic
+statement's binding pointing to `target`. -/
+def boundTo (target : Place) : Store :=
   { roots := [(Root.binding act "x", Held.ref (Place.binding act "y")), (cell.root, five),
-      (Root.binding act "y", zero), (Root.binding act (binderName "b" [0]), Held.ref cell)] }
+      (Root.binding act "y", zero), (Root.binding act opener, Held.ref target)] }
+
+/-- As the statement's block is entered: its binding points to `cell`. -/
+def boundAgain : Store := boundTo cell
+
+/-- What the entry of the block records. -/
+def entered : List (String × Place) := openedAfter boundAgain act [(state, opener)] []
+
+/-- The places while the block runs, whatever the store. -/
+def inBlock : String → Option Place := placesAt atEntry entered act referentBinding
 
 -- A parameter's referent stays the place the call passed; what it holds is
 -- read in the store at the point [REF-1, STATE-6].
-#guard placesAt atEntry boundAgain act referentBinding "x^" == some cell
-#guard rootHeldBy referentBinding atEntry boundAgain act "x^" == some five
+#guard inBlock "x^" == some cell
+#guard rootHeldBy referentBinding atEntry boundAgain inBlock act "x^" == some five
 -- One store alone gives the place the binding points to there.
 #guard rootHeld boundAgain act "x^" == some zero
--- The binding of an atomic statement has no value at entry and is read at the
--- point.
-#guard placesAt atEntry boundAgain act referentBinding (referentName (binderName "b" [0])) == some cell
+-- An atomic statement's state stays where the statement's binding pointed as
+-- its block was entered, though the block points the binding at `y` [REF-1].
+#guard inBlock state == some cell
+#guard rootHeldBy referentBinding atEntry (boundTo (Place.binding act "y")) inBlock act state == some five
+#guard referredPlace (boundTo (Place.binding act "y")) act opener == some (Place.binding act "y")
+-- The next entry of the block places it anew, and leaves the others.
+#guard openedAfter (boundTo (Place.binding act "y")) act [(state, opener)] (entered ++ [("o^", cell)]) ==
+  [(state, Place.binding act "y"), ("o^", cell)]
+-- Before the first entry, as for a binding no statement opens, the name is a
+-- binding's, which the activation does not have.
+#guard placesAt atEntry [] act referentBinding state == some (Place.binding act state)
 
 -- The entry version of a value parameter is its binding's value at entry, the
 -- entry version of a reference parameter's referent the referent's.

@@ -934,10 +934,11 @@ private theorem UpdateRead.positions {tc : TypeCells Ty} {rt : Root → Option T
   · have change : RowKept.Edit s t dest := .inr ⟨none, put⟩
     have typed := change.typed (RowKept.protect (fun _ => Nat.le_refl _))
       (EntriesTyped.typed_of_address addr ⟨_, h.read⟩)
-    exact Bool.and_eq_true_iff.mpr ⟨typed, (CallFill.slot_eq change).trans slot⟩
+    exact Bool.and_eq_true_iff.mpr ⟨typed, Bool.and_eq_true_iff.mpr ⟨(CallFill.slot_eq change).trans slot,
+      (change.last (RowKept.protect (fun _ => Nat.le_refl _))).trans (CallFill.last_of_get h.read)⟩⟩
   · have typed := copy h.same ((StateProof.get?_of_same_root dest h.same).trans h.read)
     rw [CallFill.typed_root h.same] at typed
-    exact Bool.and_eq_true_iff.mpr ⟨typed, slot⟩
+    exact Bool.and_eq_true_iff.mpr ⟨typed, Bool.and_eq_true_iff.mpr ⟨slot, CallFill.last_of_get h.read⟩⟩
 
 private theorem CheckedCall.updateRead {p : RPlace Ty} {actuals : List (Arg Ty)}
     {dest : Place} {old : Owned} {ty : Ty} {G : TargetMap}
@@ -3482,7 +3483,8 @@ theorem RowContext.passedReady (d : RowContext C P Ty)
             · obtain ⟨_, tH, wH, pos, getH, fitsH⟩ := dests H hd outH
               have pos := Bool.and_eq_true_iff.mp pos
               obtain rfl : t = tH := Option.some.inj (addrH.symm.trans (CallFill.address_of_typed ncH pos.1))
-              exact ⟨by simpa [holdsFitExcept, exemptUnder, getH, fitsTy, fitsTyExcept] using fitsH, pos.2⟩
+              exact ⟨by simpa [holdsFitExcept, exemptUnder, getH, fitsTy, fitsTyExcept] using fitsH,
+                (Bool.and_eq_true_iff.mp pos.2).1⟩
             · obtain ⟨tH, typedH, fitH⟩ := entries H hole outH
               obtain rfl : t = tH := Option.some.inj (addrH.symm.trans
                 (RowHeldFit.address_of_placed ncH typedH addrH (ov_covers_refl _)))

@@ -364,11 +364,11 @@ premises. Proved in `StateProof/Described.lean`. -/
 def DescribedRunsCovered : Prop :=
   ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
-    CoveredRuns σ sym code env derives hist joinOf preds referent pointOf
+    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds opens referent pointOf →
+    CoveredRuns σ sym code env derives hist joinOf preds opens referent pointOf
 
 /-- What a join says at an execution's arrivals: under the premises of
 `DescribedRunsCovered`, each ready strand of every execution is covered by
@@ -380,11 +380,11 @@ covered; this is of every join an execution reaches, whose inputs' cover
 def JoinBoundsAtArrivals : Prop :=
   ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
-    ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
+    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds opens referent pointOf →
+    ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
       ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
         (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
           fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →
