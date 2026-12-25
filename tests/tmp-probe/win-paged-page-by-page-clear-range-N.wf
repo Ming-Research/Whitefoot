@@ -1,0 +1,23 @@
+fn probe(outer: &Paged<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  if outer^.pages.len == 0_u64 {
+    return 0_u64;
+  }
+  let page = &outer^.pages[0_u64];
+  if page^.len == 0_u64 {
+    return 0_u64;
+  }
+  if page^[0_u64].len < 4_u64 {
+    return 0_u64;
+  }
+  let win = &page^[0_u64];
+  let kept = &page^[0_u64][1_u64..3_u64];
+  clear(window: win);
+  return kept^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,32 @@
+fn pop_if(window: &Slots<u64, 4>) -> result: u64 writes(window.last), writes(window.len) {
+  if 0_u64 < window^.len {
+    let taken = take_back(window: window);
+    return taken;
+  }
+  return 0_u64;
+}
+
+fn probe(outer: &Paged<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let run = &outer^[0_u64..1_u64];
+  if outer^.pages.len == 0_u64 {
+    return 0_u64;
+  }
+  let page = &outer^.pages[0_u64];
+  if page^.len == 0_u64 {
+    return 0_u64;
+  }
+  if run^[0_u64].len < 4_u64 {
+    return 0_u64;
+  }
+  let win = &page^[0_u64];
+  let kept = &run^[0_u64][1_u64..3_u64];
+  let got = pop_if(window: win);
+  return kept^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
