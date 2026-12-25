@@ -31,7 +31,8 @@ jobs:
       - name: Build
         run: |
           perl .github/run-check.pl growth-build cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib --no-run --message-format=json > "$RUNNER_TEMP/build.json"
-          bin=$(jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable != null) | .executable' "$RUNNER_TEMP/build.json" | tail -1)
+          bin=$(grep -a '^{' "$RUNNER_TEMP/build.json" | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable != null) | .executable' | tail -1)
+          test -x "$bin"
           echo "PROBE=$bin" >> "$GITHUB_ENV"
       - name: Pinned source
         if: matrix.part == 'firn' || matrix.part == 'halo'
@@ -133,52 +134,3 @@ jobs:
               profile "${{ matrix.part }}" 0 p permission::judge::permissions
               ;;
           esac
-  eval:
-    name: eval at ${{ matrix.commit }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        commit: [1cc362bde, 0d21db038, fc8fe4b94, afd2dcac3, 03c37abe3]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - run: |
-          git checkout --detach ${{ matrix.commit }}
-          python3 -I - <<'P'
-          path = "compiler/src/driver/tests/shortcut_study.rs"
-          text = open(path).read()
-          mark = "    let [on, off] = SETTINGS.map(|(_, shortcuts)| run(function, form, inputs, &names, shortcuts, vacuity, false));\n"
-          assert text.count(mark) == 1
-          probe = """    if function.name != "eval" && !function.name.ends_with("::eval") {
-                  return;
-              }
-          """ + mark + """    for (setting, judged) in [("on", &on), ("off", &off)] {
-                  if let Ok(judged) = judged {
-                      let mut tallied = BTreeMap::new();
-                      let _ = tally(function, &judged.sources, &mut tallied);
-                      println!("GROWTH eval {setting} {:?} {:?} records {} {tallied:?}", judged.judge, judged.work, judged.sources.answers.len());
-                  }
-              }
-          """
-          open(path, "w").write(text.replace(mark, probe))
-          P
-          grep -n 'derive' compiler/src/semantic/kernel/derive/search.rs | grep -n struct || true
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - name: Run
-        env:
-          MEASURE_CANDIDATE: ${{ github.workspace }}
-          MEASURE_CACHE_ROOT: ${{ runner.temp }}/growth-sources
-          WHITEFOOT_SHORTCUT_PROGRAM: firn
-          WHITEFOOT_SHORTCUT_MODE: time
-          WHITEFOOT_SHORTCUT_ROUNDS: 1
-          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/rows.tsv
-        run: |
-          WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source firn-test)
-          export WHITEFOOT_SHORTCUT_SOURCE
-          status=0
-          perl .github/run-check.pl growth-eval cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/out" 2>&1 || status=$?
-          grep -aE '^(GROWTH|error|test result)|panicked' -A6 "$RUNNER_TEMP/out" | cut -c1-3000 | head -80
-          exit $status
