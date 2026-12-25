@@ -683,7 +683,7 @@ impl<'unit> Checker<'_, 'unit> {
                 bindings,
             )?;
             let expanded = self.types.build_clause_expression(
-                check_context,
+                context,
                 expression,
                 value,
                 bindings,
@@ -821,7 +821,7 @@ impl<'unit> Checker<'_, 'unit> {
         let root = self
             .types
             .build_clause_expression(
-                check_context,
+                context,
                 expression,
                 &condition.expression,
                 bindings,
@@ -1325,7 +1325,7 @@ impl<'unit> TypeContext<'unit> {
     /// supplies the uniquely selected row and types.
     pub(super) fn build_clause_expression(
         &mut self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         source: NodeId,
         checked: &CheckedExpression,
         bindings: &HashMap<DeclarationId, LocalBinding>,
@@ -1337,7 +1337,7 @@ impl<'unit> TypeContext<'unit> {
         match self.declarations.tree.production(source)? {
             Production::ClauseExpr => {
                 return self.build_clause_root(
-                    check_context,
+                    context,
                     source,
                     checked,
                     bindings,
@@ -1346,7 +1346,7 @@ impl<'unit> TypeContext<'unit> {
             }
             Production::AffineExpr | Production::AffineTerm | Production::AffineFactor => {
                 return self.build_clause_affine(
-                    check_context,
+                    context,
                     source,
                     None,
                     checked,
@@ -1378,7 +1378,7 @@ impl<'unit> TypeContext<'unit> {
                 .first_child_with(source, Production::Atom)?
         {
             return self.build_clause_atom(
-                check_context,
+                context,
                 atom,
                 Some(checked),
                 bindings,
@@ -1495,7 +1495,7 @@ impl<'unit> TypeContext<'unit> {
                 .zip(checked_arguments)
                 .map(|(atom, argument)| {
                     self.build_clause_operand(
-                        check_context,
+                        context,
                         atom,
                         Some(argument),
                         bindings,
@@ -1522,7 +1522,7 @@ impl<'unit> TypeContext<'unit> {
                 return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
             }
             let argument =
-                self.build_clause_atom(check_context, atoms[0], None, bindings, expanded_bindings)?;
+                self.build_clause_atom(context, atoms[0], None, bindings, expanded_bindings)?;
             let row = match (checked, argument.ty()) {
                 (
                     CheckedExpression::ArrayMeasure {
@@ -1575,7 +1575,7 @@ impl<'unit> TypeContext<'unit> {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         }
         self.build_clause_operand(
-            check_context,
+            context,
             atoms[0],
             Some(checked),
             bindings,
@@ -1586,7 +1586,7 @@ impl<'unit> TypeContext<'unit> {
     /// `clause_op` whose row the typer has already selected.
     fn build_clause_root(
         &mut self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         source: NodeId,
         checked: &CheckedExpression,
         bindings: &HashMap<DeclarationId, LocalBinding>,
@@ -1596,7 +1596,7 @@ impl<'unit> TypeContext<'unit> {
             [side] => {
                 let side = *side;
                 self.build_clause_affine(
-                    check_context,
+                    context,
                     side,
                     None,
                     checked,
@@ -1646,7 +1646,7 @@ impl<'unit> TypeContext<'unit> {
                     result,
                     arguments: vec![
                         self.build_clause_affine(
-                            check_context,
+                            context,
                             left,
                             None,
                             checked_left,
@@ -1654,7 +1654,7 @@ impl<'unit> TypeContext<'unit> {
                             expanded_bindings,
                         )?,
                         self.build_clause_affine(
-                            check_context,
+                            context,
                             right,
                             None,
                             checked_right,
@@ -1676,7 +1676,7 @@ impl<'unit> TypeContext<'unit> {
     /// walk uses, so the two walks stay in step over `a + b - c`.
     fn build_clause_affine(
         &mut self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         source: NodeId,
         terms: Option<usize>,
         checked: &CheckedExpression,
@@ -1694,7 +1694,7 @@ impl<'unit> TypeContext<'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
                 if count == 1 {
                     return self.build_clause_affine(
-                        check_context,
+                        context,
                         last,
                         None,
                         checked,
@@ -1703,7 +1703,7 @@ impl<'unit> TypeContext<'unit> {
                     );
                 }
                 self.build_clause_affine_operation(
-                    check_context,
+                    context,
                     (source, Some(count - 1)),
                     last,
                     checked,
@@ -1718,7 +1718,7 @@ impl<'unit> TypeContext<'unit> {
                     .children_with(source, Production::AffineFactor)?;
                 match factors.as_slice() {
                     [factor] => self.build_clause_affine(
-                        check_context,
+                        context,
                         *factor,
                         None,
                         checked,
@@ -1726,7 +1726,7 @@ impl<'unit> TypeContext<'unit> {
                         expanded_bindings,
                     ),
                     [left, right] => self.build_clause_affine_operation(
-                        check_context,
+                        context,
                         (*left, None),
                         *right,
                         checked,
@@ -1739,7 +1739,7 @@ impl<'unit> TypeContext<'unit> {
             Production::AffineFactor => {
                 let child = self.declarations.tree.only_child(source)?;
                 self.build_clause_affine(
-                    check_context,
+                    context,
                     child,
                     None,
                     checked,
@@ -1748,7 +1748,7 @@ impl<'unit> TypeContext<'unit> {
                 )
             }
             _ => self.build_clause_operand(
-                check_context,
+                context,
                 source,
                 Some(checked),
                 bindings,
@@ -1759,7 +1759,7 @@ impl<'unit> TypeContext<'unit> {
     /// One binary node of a clause side's affine fold [MSR-5].
     fn build_clause_affine_operation(
         &mut self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         (left, left_terms): (NodeId, Option<usize>),
         right: NodeId,
         checked: &CheckedExpression,
@@ -1789,7 +1789,7 @@ impl<'unit> TypeContext<'unit> {
             result: *result,
             arguments: vec![
                 self.build_clause_affine(
-                    check_context,
+                    context,
                     left,
                     left_terms,
                     checked_left,
@@ -1797,7 +1797,7 @@ impl<'unit> TypeContext<'unit> {
                     expanded_bindings,
                 )?,
                 self.build_clause_affine(
-                    check_context,
+                    context,
                     right,
                     None,
                     checked_right,
@@ -1813,7 +1813,7 @@ impl<'unit> TypeContext<'unit> {
     /// against the row the typer already selected for it.
     fn build_clause_operand(
         &mut self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         node: NodeId,
         checked: Option<&CheckedExpression>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
@@ -1821,7 +1821,7 @@ impl<'unit> TypeContext<'unit> {
     ) -> Result<ExpandedClauseExpression, CheckStop> {
         if self.declarations.tree.production(node)? == Production::Atom {
             return self.build_clause_atom(
-                check_context,
+                context,
                 node,
                 checked,
                 bindings,
@@ -1829,11 +1829,11 @@ impl<'unit> TypeContext<'unit> {
             );
         }
         let checked = checked.ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        self.build_clause_expression(check_context, node, checked, bindings, expanded_bindings)
+        self.build_clause_expression(context, node, checked, bindings, expanded_bindings)
     }
     fn build_clause_atom(
         &mut self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         atom: NodeId,
         checked: Option<&CheckedExpression>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
@@ -1841,14 +1841,14 @@ impl<'unit> TypeContext<'unit> {
     ) -> Result<ExpandedClauseExpression, CheckStop> {
         if self
             .declarations
-            .postcondition_selector_use_inside(check_context, atom)?
+            .postcondition_selector_use_inside(context.check_context, atom)?
         {
-            let ty = check_context
+            let ty = context.check_context
                 .active_postcondition
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?
                 .result_type;
             if let Some(expanded) =
-                self.build_clause_result_place(check_context, atom, bindings, expanded_bindings)?
+                self.build_clause_result_place(context, atom, bindings, expanded_bindings)?
             {
                 return Ok(expanded);
             }
@@ -1868,7 +1868,7 @@ impl<'unit> TypeContext<'unit> {
             let generic = crate::syntax::terminal::is_generic_numeric_literal(bytes);
             let origin = if generic {
                 let usage = self.declarations.use_at(
-                    check_context,
+                    context.check_context,
                     atom,
                     LexicalUseRole::GenericNumericSuffix,
                 )?;
@@ -1901,7 +1901,7 @@ impl<'unit> TypeContext<'unit> {
         // reads that value rather than re-resolving the parameter.
         if let Some(declaration) = self
             .declarations
-            .clause_const_generic_base(check_context, atom)?
+            .clause_const_generic_base(context.check_context, atom)?
         {
             let Some(CheckedExpression::Constant(value)) = checked else {
                 return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
@@ -1919,7 +1919,7 @@ impl<'unit> TypeContext<'unit> {
             .tree
             .first_child_with(atom, Production::Place)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let result = self.build_clause_place(check_context, place, bindings, expanded_bindings)?;
+        let result = self.build_clause_place(context, place, bindings, expanded_bindings)?;
         if checked.is_some_and(|expression| expression.ty() != result.ty()) {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
@@ -1942,7 +1942,7 @@ impl<'unit> TypeContext<'unit> {
     /// invalid selector use.
     fn build_clause_result_place(
         &mut self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         atom: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         expanded_bindings: &HashMap<BindingId, ExpandedClauseExpression>,
@@ -1956,7 +1956,7 @@ impl<'unit> TypeContext<'unit> {
         };
         let Some((ordinal, datum_type)) = self
             .declarations
-            .postcondition_selector_place_base(check_context, place)?
+            .postcondition_selector_place_base(context.check_context, place)?
         else {
             return Ok(None);
         };
@@ -1974,7 +1974,7 @@ impl<'unit> TypeContext<'unit> {
             )));
         }
         let Some(measure) = self.clause_trailing_measure(
-            check_context,
+            context,
             &suffixes,
             datum_type,
             false,
@@ -1985,7 +1985,7 @@ impl<'unit> TypeContext<'unit> {
             // [CALL-4] a fragment-integer place reached through struct-field
             // and `Box` content steps is a datum as its own value.
             let (projections, reached, _) = self.clause_member_projections(
-                check_context,
+                context,
                 &suffixes,
                 datum_type,
                 false,
@@ -2009,7 +2009,7 @@ impl<'unit> TypeContext<'unit> {
             )));
         };
         let (projections, measured_type, measured_range) = self.clause_member_projections(
-            check_context,
+            context,
             &suffixes[..suffixes.len()
                 - if measure == CheckedMeasure::Pages {
                     2
@@ -2044,7 +2044,7 @@ impl<'unit> TypeContext<'unit> {
     /// of that name, as it is in an expression.
     fn clause_trailing_measure(
         &self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         suffixes: &[NodeId],
         base: CheckedType,
         range_referent: bool,
@@ -2066,7 +2066,7 @@ impl<'unit> TypeContext<'unit> {
                 == ".pages"
         {
             let (_, reached, reached_range) = self.clause_member_projections(
-                check_context,
+                context,
                 &prefix[..prefix.len() - 1],
                 base,
                 range_referent,
@@ -2089,7 +2089,7 @@ impl<'unit> TypeContext<'unit> {
             (base, range_referent)
         } else {
             let (_, reached, reached_range) = self.clause_member_projections(
-                check_context,
+                context,
                 prefix,
                 base,
                 range_referent,
@@ -2119,7 +2119,7 @@ impl<'unit> TypeContext<'unit> {
     /// an element of that type rather than indexing a value of it.
     fn clause_member_projections(
         &self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         suffixes: &[NodeId],
         mut ty: CheckedType,
         mut range_referent: bool,
@@ -2137,7 +2137,7 @@ impl<'unit> TypeContext<'unit> {
             // a composite value this version cannot represent.
             if self.declarations.tree.subscript_offset(*suffix)?.is_some() {
                 let (projection, element) = self.clause_subscript_projection(
-                    check_context,
+                    context,
                     *suffix,
                     ty,
                     range_step,
@@ -2201,7 +2201,7 @@ impl<'unit> TypeContext<'unit> {
                 continue;
             }
             let (fields, reached) =
-                self.resolve_struct_path(check_context, std::slice::from_ref(suffix), ty)?;
+                self.resolve_struct_path(context.check_context, std::slice::from_ref(suffix), ty)?;
             projections.extend(fields.into_iter().map(GoalProjection::Field));
             ty = reached;
         }
@@ -2225,7 +2225,7 @@ impl<'unit> TypeContext<'unit> {
     /// clause place is refused first.
     fn clause_subscript_projection(
         &self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         suffix: NodeId,
         base: CheckedType,
         range_referent: bool,
@@ -2275,12 +2275,12 @@ impl<'unit> TypeContext<'unit> {
         }
         if let Some(declaration) = self
             .declarations
-            .clause_const_generic_base(check_context, offset)?
+            .clause_const_generic_base(context.check_context, offset)?
         {
             return Ok((
-                GoalProjection::Subscript(value(crate::semantic::places::CapturedTerm::Const(
-                    declaration,
-                ))),
+                GoalProjection::Subscript(value(
+                    context.function.substitution.captured_const(declaration),
+                )),
                 element,
             ));
         }
@@ -2311,7 +2311,7 @@ impl<'unit> TypeContext<'unit> {
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let usage = self
             .declarations
-            .use_at(check_context, pbase, LexicalUseRole::PlaceBase)?;
+            .use_at(context.check_context, pbase, LexicalUseRole::PlaceBase)?;
         let ResolvedTarget::Source { declaration, class } = usage.target() else {
             return self
                 .declarations
@@ -2391,7 +2391,7 @@ impl<'unit> TypeContext<'unit> {
         // the checked measure member needs more than an ordinary field path.
         if self
             .clause_trailing_measure(
-                check_context,
+                context,
                 suffixes,
                 *ty,
                 false,
@@ -2405,7 +2405,7 @@ impl<'unit> TypeContext<'unit> {
                 .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, suffix);
         }
         let (members, ty, _) = self.clause_member_projections(
-            check_context,
+            context,
             suffixes,
             *ty,
             false,
@@ -2450,13 +2450,13 @@ impl<'unit> TypeContext<'unit> {
     }
     fn build_clause_place(
         &mut self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         place: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         expanded_bindings: &HashMap<BindingId, ExpandedClauseExpression>,
     ) -> Result<ExpandedClauseExpression, CheckStop> {
         let (expression, holder_pending, _) =
-            self.build_clause_place_inner(check_context, place, bindings, expanded_bindings)?;
+            self.build_clause_place_inner(context, place, bindings, expanded_bindings)?;
         if holder_pending {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
@@ -2474,7 +2474,7 @@ impl<'unit> TypeContext<'unit> {
     /// parameter name the path itself, drops it instead.
     fn build_clause_place_inner(
         &mut self,
-        check_context: &CheckContext<'_>,
+        context: FunctionContext<'_, '_>,
         place: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         expanded_bindings: &HashMap<BindingId, ExpandedClauseExpression>,
@@ -2487,7 +2487,7 @@ impl<'unit> TypeContext<'unit> {
         let (mut expression, mut holder_pending, mut range_referent) = {
             let usage =
                 self.declarations
-                    .use_at(check_context, pbase, LexicalUseRole::PlaceBase)?;
+                    .use_at(context.check_context, pbase, LexicalUseRole::PlaceBase)?;
             let ResolvedTarget::Source { declaration, class } = usage.target() else {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             };
@@ -2566,7 +2566,7 @@ impl<'unit> TypeContext<'unit> {
         // [MSR-1] gives it no storage below itself, so it is the last written
         // suffix and everything before it is the ordinary field path.
         let measure = self.clause_trailing_measure(
-            check_context,
+            context,
             suffixes,
             expression.ty(),
             range_referent,
@@ -2588,7 +2588,7 @@ impl<'unit> TypeContext<'unit> {
         }
         if !fields_only.is_empty() {
             let (projections, final_ty, selected_range) = self.clause_member_projections(
-                check_context,
+                context,
                 fields_only,
                 expression.ty(),
                 range_referent,
