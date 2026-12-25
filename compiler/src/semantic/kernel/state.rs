@@ -50,6 +50,7 @@ pub(crate) mod values;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub(crate) use point::{Below, Evaluated, ReadBase};
 #[cfg(test)]
@@ -208,7 +209,7 @@ pub(crate) struct State<'f> {
     conditions: Rc<RefCell<conditions::Conditions>>,
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
-    added: Vec<Vec<(usize, Rc<Fact>)>>,
+    added: Vec<Vec<(usize, Arc<Fact>)>>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.

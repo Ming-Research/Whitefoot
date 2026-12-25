@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::facts::Fact;
 use super::{State, StateFailure};
@@ -60,10 +61,10 @@ impl State<'_> {
     }
 
     /// `fact` where the join at `join` was reached by one of `arms`.
-    pub(crate) fn through(&self, join: IrBlockId, arms: Vec<usize>, fact: Fact) -> Result<Fact, StateFailure> {
+    pub(crate) fn on_arms(&self, join: IrBlockId, arms: Vec<usize>, fact: Fact) -> Result<Fact, StateFailure> {
         let (fact, further) = match fact {
             Fact::Guarded { condition, fact } => (fact, Some(condition)),
-            fact => (Rc::new(fact), None),
+            fact => (Arc::new(fact), None),
         };
         let condition = self.conditions.borrow_mut().number(join, vec![(arms, further)])?;
         Ok(Fact::Guarded { condition, fact })

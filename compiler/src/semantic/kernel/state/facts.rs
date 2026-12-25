@@ -19,7 +19,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::super::number::Num;
 use super::super::derive::{self, search::Work};
@@ -89,7 +89,7 @@ pub(crate) enum Fact {
     Relation(Relation<ValueId>),
     /// `fact`, which is under no condition of a join itself, holds where the
     /// joins passed were reached as `condition` says.
-    Guarded { condition: ConditionId, fact: Rc<Fact> },
+    Guarded { condition: ConditionId, fact: Arc<Fact> },
     /// `fact` holds where `guard` holds: a result fact after "when G:"
     /// [OP-17], a routed postcondition where its result holds its variant
     /// [CALL-6], or a join's bound of a part in a payload where the joined
@@ -229,8 +229,8 @@ pub(crate) fn relation_keys<K: Clone>(relation: &Relation<K>, keys: &mut Vec<K>)
 /// A fact a join gives: one every remaining arm holds, or one under the arms
 /// that hold it, each with what it was under there.
 enum Joined<'a> {
-    Kept(&'a Rc<Fact>),
-    Under(&'a Rc<Fact>, Vec<Alternative>),
+    Kept(&'a Arc<Fact>),
+    Under(&'a Arc<Fact>, Vec<Alternative>),
 }
 
 /// The facts of a join of `arms`, each arm's facts at its end, those in
@@ -253,7 +253,7 @@ fn join(block: usize, arms: &[FactChain], left_out: &[usize], conditions: &RefCe
     let mut seen = HashSet::new();
     let mut joined = Vec::new();
     // Where among `joined` the entry of each fact under this join is.
-    let mut places: HashMap<&Rc<Fact>, usize> = HashMap::new();
+    let mut places: HashMap<&Arc<Fact>, usize> = HashMap::new();
     for entry in added.iter().flatten().copied() {
         if !seen.insert(entry) {
             continue;
@@ -278,10 +278,10 @@ fn join(block: usize, arms: &[FactChain], left_out: &[usize], conditions: &RefCe
     let mut facts = Vec::with_capacity(joined.len());
     for entry in joined {
         facts.push(match entry {
-            Joined::Kept(fact) => Rc::clone(fact),
-            Joined::Under(fact, alternatives) => Rc::new(Fact::Guarded {
+            Joined::Kept(fact) => Arc::clone(fact),
+            Joined::Under(fact, alternatives) => Arc::new(Fact::Guarded {
                 condition: conditions.borrow_mut().number(join, alternatives)?,
-                fact: Rc::clone(fact),
+                fact: Arc::clone(fact),
             }),
         });
     }
@@ -341,7 +341,7 @@ struct Within {
 
 impl Within {
     /// `base` with those of the block's `added` facts at `places`, in order.
-    fn at(&mut self, base: FactChain, added: &[(usize, Rc<Fact>)], places: Vec<usize>) -> FactChain {
+    fn at(&mut self, base: FactChain, added: &[(usize, Arc<Fact>)], places: Vec<usize>) -> FactChain {
         if !self.base.is(&base) {
             *self = Self { base, ..Self::default() };
         }
@@ -349,7 +349,7 @@ impl Within {
             return self.base.clone();
         };
         let take = |from: &FactChain, places: &mut dyn Iterator<Item = usize>| {
-            let facts = places.map(|place| Rc::clone(&added[place].1)).collect::<Vec<_>>();
+            let facts = places.map(|place| Arc::clone(&added[place].1)).collect::<Vec<_>>();
             #[cfg(test)]
             counted::add([0, facts.len(), 0]);
             from.with(facts)
@@ -545,7 +545,7 @@ impl State<'_> {
         let block = point.block.index();
         self.revision += 1;
         if let Some(added) = self.added.get_mut(block) {
-            added.push((point.index, Rc::new(fact)));
+            added.push((point.index, Arc::new(fact)));
         }
         if let Some(position) = self.graph.rank(block) {
             self.cache.entries.truncate(position + 1);
@@ -638,13 +638,13 @@ impl State<'_> {
                 let facts = self.facts_at(self.end(block_id(edge.from)?))?;
                 let mut more = Vec::new();
                 if let Some((scrutinee, selected)) = &edge.selects {
-                    more.extend(self.selection(*scrutinee, selected.clone())?.map(Rc::new));
+                    more.extend(self.selection(*scrutinee, selected.clone())?.map(Arc::new));
                 }
                 let id = EdgeId {
                     from: block_id(edge.from)?,
                     slot: edge.slot,
                 };
-                more.extend(self.edge_added.get(&id).into_iter().flatten().cloned().map(Rc::new));
+                more.extend(self.edge_added.get(&id).into_iter().flatten().cloned().map(Arc::new));
                 arms.push(facts.with(more));
             }
             let here = match arms.len() {
@@ -656,7 +656,7 @@ impl State<'_> {
                     } else {
                         self.leave_out(block, &arms)?;
                         let here = join(block, &arms, self.left_out(block_id(block)?), &self.conditions)?;
-                        here.with(self.bounds_of(block, arms)?.into_iter().map(Rc::new))
+                        here.with(self.bounds_of(block, arms)?.into_iter().map(Arc::new))
                     }
                 }
             };

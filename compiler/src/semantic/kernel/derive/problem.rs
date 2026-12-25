@@ -662,7 +662,7 @@ impl<'s, 'f> Former<'s, 'f> {
             cases.facts.push((arms.clone(), conclusions.clone()));
         }
         if condition.alternatives.iter().any(|(_, further)| further.is_some()) {
-            let under = Some(self.condition(under, Taken::Further)?);
+            let under = Some(self.joins_condition(under, Taken::Further)?);
             self.problem.rules.push(Rule {
                 condition: Vec::new(),
                 under,
@@ -710,7 +710,7 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// The problem's condition that is the state's `condition`, or `taken` of
     /// its alternatives, formed once with those it names.
-    fn condition(&mut self, condition: ConditionId, taken: Taken) -> Result<usize, StateFailure> {
+    fn joins_condition(&mut self, condition: ConditionId, taken: Taken) -> Result<usize, StateFailure> {
         if let Some(known) = self.conditions.get(&(self.copy, condition, taken)) {
             return Ok(*known);
         }
@@ -736,7 +736,7 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(condition.alternatives.iter().filter_map(|(_, further)| *further).collect())
     }
 
-    /// [`Self::condition`] where those `condition` names are formed.
+    /// [`Self::joins_condition`] where those `condition` names are formed.
     fn form_condition(&mut self, condition: ConditionId, taken: Taken) -> Result<usize, StateFailure> {
         let formed = self.state.condition(condition)?;
         let mut alternatives = Vec::with_capacity(formed.alternatives.len());
@@ -779,7 +779,7 @@ impl<'s, 'f> Former<'s, 'f> {
             return Ok(None);
         };
         self.name_at_joins(condition, named)?;
-        self.condition(condition, Taken::All).map(Some)
+        self.joins_condition(condition, Taken::All).map(Some)
     }
 
     /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where

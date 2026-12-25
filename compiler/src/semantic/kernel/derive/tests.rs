@@ -732,7 +732,6 @@ fn wide(count: usize) -> Problem {
 /// Reads of the version 0 at the subscripts 0, 2, 4, and so on, then
 /// `extra` plain atoms.
 fn reads(count: usize, extra: usize) -> Problem {
-    conditions: Vec::new(),
     let mut atoms = (0..count)
         .map(|index| AtomKind::Read {
             base: 0,

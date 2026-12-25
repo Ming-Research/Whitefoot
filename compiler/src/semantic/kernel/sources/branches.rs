@@ -97,7 +97,7 @@ pub(crate) fn where_variant(
             holds.extend(held_where(state, end, wrote, tag)?);
         }
         for fact in holds {
-            facts.push(state.through(join, vec![arm], fact)?);
+            facts.push(state.on_arms(join, vec![arm], fact)?);
         }
     }
     Ok(facts)

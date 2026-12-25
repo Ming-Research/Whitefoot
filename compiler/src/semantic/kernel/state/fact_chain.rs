@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::facts::Fact;
 
@@ -16,7 +17,7 @@ pub(crate) struct FactChain(Option<Rc<Segment>>);
 /// The facts a chain adds to the one it continues, at least one.
 struct Segment {
     before: FactChain,
-    facts: Vec<Rc<Fact>>,
+    facts: Vec<Arc<Fact>>,
     /// The hash of each of `facts` with its place there, sorted.
     places: Vec<(u64, usize)>,
     /// How many facts the chain that ends here has, and how many segments.
@@ -85,12 +86,12 @@ impl FactChain {
     }
 
     /// The facts after `base`, a chain this one continues.
-    pub(crate) fn since(&self, base: &Self) -> Vec<&Rc<Fact>> {
+    pub(crate) fn since(&self, base: &Self) -> Vec<&Arc<Fact>> {
         self.segments(base).into_iter().rev().flat_map(|segment| &segment.facts).collect()
     }
 
     pub(crate) fn iter(&self) -> std::vec::IntoIter<&Fact> {
-        self.since(&Self::default()).into_iter().map(Rc::as_ref).collect::<Vec<_>>().into_iter()
+        self.since(&Self::default()).into_iter().map(Arc::as_ref).collect::<Vec<_>>().into_iter()
     }
 
     pub(crate) fn contains(&self, fact: &Fact) -> bool {
@@ -125,11 +126,11 @@ impl FactChain {
     }
 
     /// This chain with those of `facts` it does not hold, each once, in order.
-    pub(crate) fn with(&self, facts: impl IntoIterator<Item = Rc<Fact>>) -> Self {
+    pub(crate) fn with(&self, facts: impl IntoIterator<Item = Arc<Fact>>) -> Self {
         let mut seen = HashSet::new();
         let facts = facts
             .into_iter()
-            .filter(|fact| !self.contains(fact) && seen.insert(Rc::clone(fact)))
+            .filter(|fact| !self.contains(fact) && seen.insert(Arc::clone(fact)))
             .collect::<Vec<_>>();
         if facts.is_empty() {
             return self.clone();
@@ -153,7 +154,7 @@ impl FactChain {
 
 impl FromIterator<Fact> for FactChain {
     fn from_iter<I: IntoIterator<Item = Fact>>(facts: I) -> Self {
-        Self::default().with(facts.into_iter().map(Rc::new))
+        Self::default().with(facts.into_iter().map(Arc::new))
     }
 }
 

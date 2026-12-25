@@ -182,7 +182,7 @@ impl Former<'_, '_> {
         let Some(mut formed) = self.clause(clause, at, roots)? else {
             return Ok(None);
         };
-        formed.under = under.map(|under| self.condition(under, Taken::All)).transpose()?;
+        formed.under = under.map(|under| self.joins_condition(under, Taken::All)).transpose()?;
         Ok(Some(formed))
     }
 
