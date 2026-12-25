@@ -535,7 +535,7 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
         split
         · split
           · refine fine_of_one (k := 0) (.inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨?_, rfl, fun h => h,
-              later_phase (by decide)⟩⟩)
+              later_phase (phase := afterPartMove) (by decide)⟩⟩)
             exact (goes_own (f := f) (pt := pt) (phase := afterPartMove) (by decide) (by decide)
               (by decide) (by decide) _ rfl run).1
           · exact fine_nil
