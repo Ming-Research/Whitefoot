@@ -899,9 +899,13 @@ fn adjacent_loops_work_grows_at_most_five_fold_when_they_double() {
 }
 
 /// [PAR-4] the places one iteration accumulates, any two of which may be one
-/// cell, each read copied into a binding first.
+/// cell, each read copied into a binding first. Following what the values
+/// read reach walks instructions, in proportion to the places. A read's value
+/// names every write before it, and the state that holds these values is
+/// copied for each statement judged alone, so the values copied are bounded by
+/// the cube of the places.
 #[test]
-fn accumulated_places_work_grows_at_most_five_fold_when_they_double() {
+fn accumulated_places_walk_at_most_three_times_as_much_when_they_double() {
     let sized = |count| {
         format!(
             "fn alone(hist: &Array<u64, 8>{}) -> result: unit {}writes(hist) contract {{\n{}}} {{\n  let count = a1^.len;\n  for (k in 0_u64..count) {{\n{}  }}\n  return unit;\n}}\n",
@@ -919,7 +923,7 @@ fn accumulated_places_work_grows_at_most_five_fold_when_they_double() {
         report.push(now);
     }
     eprintln!("accumulated places: instructions, values, theory calls, literals: {report:?}");
-    let within = report.windows(2).all(|pair| (0..4).all(|at| pair[1][at] <= 5 * pair[0][at].max(1)));
+    let within = report.windows(2).all(|pair| (0..4).all(|at| pair[1][at] <= [3, 8, 5, 5][at] * pair[0][at].max(1)));
     assert!(within, "{report:?}");
 }
 

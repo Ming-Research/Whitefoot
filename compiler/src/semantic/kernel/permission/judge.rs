@@ -20,9 +20,9 @@
 //! are disjoint where some position separates every pair of paths, refuted
 //! where some pair surely meets at every position, and open otherwise. Two
 //! members' accesses are judged with the facts each member has at its own
-//! access as well, its branch conditions among them; where those are
-//! contradictory together no two members make both, and the two are disjoint
-//! whatever their places [DER-1]. A loop whose
+//! access as well, its branch conditions among them. A certificate's
+//! obligation for a pair is proved, too, where those facts are contradictory
+//! together: no two iterations make both accesses [DER-1]. A loop whose
 //! certificate holds needs no judgment of its pairs [PAR-3]. Two
 //! iterations' values are named once per iteration, so a value of the loop
 //! is never the same in both. Nor is a value of a loop inside one of two
@@ -382,7 +382,7 @@ pub(super) fn pairs(
         together: HashMap::new(),
         ceiling: None,
     };
-    'judged: for (position, one) in first.iter().enumerate() {
+    for (position, one) in first.iter().enumerate() {
         let others = if matches!(members, Members::Iterations(_)) { &second[position..] } else { second };
         for other in others {
             if !one.access.kind.writes() && !other.access.kind.writes() {
@@ -409,10 +409,6 @@ pub(super) fn pairs(
             if first_found.is_none() {
                 first_found = Some(overlapping);
             }
-            // Only whether a pair is refuted is asked, and the first is it.
-            if refuted.is_some() && matches!(decide, Decide::Surely) {
-                break 'judged;
-            }
         }
     }
     Ok(Judged {
@@ -431,8 +427,8 @@ fn site(tree: &Tree<'_>, met: &Met) -> AccessSite {
 }
 
 impl Pairing<'_, '_, '_> {
-    /// How two accesses stand: `None` where they are disjoint, by their places
-    /// or because no two members make both [PAR-1, DER-1].
+    /// How two accesses stand: `None` where they are disjoint, or, of a
+    /// certificate's two iterations, where no two make both [PAR-3, DER-1].
     fn disposition(&mut self, one: &Met, other: &Met) -> Result<Option<Disposition>, StateFailure> {
         self.reached = match self.members {
             Members::Iterations(_) => vec![(1, one.point), (2, other.point)],
@@ -443,29 +439,24 @@ impl Pairing<'_, '_, '_> {
         let Some(disposition) = self.of_places(one, other)? else {
             return Ok(None);
         };
-        let left_open = matches!(self.decide, Decide::Surely) && disposition != Disposition::Refuted;
-        Ok((self.met || left_open || self.together()?).then_some(disposition))
+        Ok((self.met || self.together()?).then_some(disposition))
     }
 
-    /// Whether some two members may make the accesses at `reached`, by the
-    /// facts both hold there, asked once of two points.
+    /// Whether some two iterations may make the accesses at `reached`, by the
+    /// facts both hold there, asked once of two points and for a certificate
+    /// alone.
     fn together(&mut self) -> Result<bool, StateFailure> {
-        if self.reached.is_empty() {
+        let (Members::Iterations(counted), Decide::WithSteps(_) | Decide::Basis) = (self.members, self.decide) else {
             return Ok(true);
-        }
+        };
         if let Some(together) = self.together.get(&self.reached) {
             return Ok(*together);
         }
-        let counted = match self.members {
-            Members::Iterations(counted) => Some(counted),
-            Members::Statements { .. } => None,
+        let steps = match self.decide {
+            Decide::WithSteps(steps) => Some(steps),
+            _ => None,
         };
-        let (steps, basis): (&[Fact], bool) = match self.decide {
-            Decide::Standard | Decide::Surely => (&[], false),
-            Decide::WithSteps(steps) => (steps, false),
-            Decide::Basis => (&[], true),
-        };
-        let together = !derive::never_together(self.state, self.at, counted, &self.reached, steps, basis)?;
+        let together = !derive::never_together(self.state, counted, &self.reached, steps)?;
         self.together.insert(self.reached.clone(), together);
         Ok(together)
     }
