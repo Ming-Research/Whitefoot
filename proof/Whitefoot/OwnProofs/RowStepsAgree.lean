@@ -38,18 +38,18 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 where the stack it leaves its strand agrees. -/
 private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {n : P}
-    (hfrom : R.StepFrom m s st m') (pend : st.pending = []) {M : Machine P} {e : List Effect}
+    (hfrom : R.StepFrom m s st m') (pend : st.pending = []) (mode : st.mode = .run) {M : Machine P} {e : List Effect}
     (left : m' = commit (M.setStrand
       { st with steps := st.steps + 1, frames := { f with point := n } :: callers }) e)
     (strands : M.strands = m.strands)
     (stack : ∀ X : Strand P, m'.strand? s = some X → X.frames = { f with point := n } :: callers →
-      R.StackAgrees m' [] X.frames) : R.AllAgree m' := by
+      R.StackAgrees m' [] [] X.frames) : R.AllAgree m' := by
   have here := RowControl.acting_found hfrom left strands rfl
   refine RowControl.allAgree_of_others otherStrandsAgree hfrom here (fun _ => ?_)
     (fun _ t x old new => RowControl.none_started hfrom left strands rfl t x old new)
   have now := stack _ here rfl
-  show R.StackAgrees m' (pendingPlaces st.pending) _
-  rw [pend]
+  show R.StackAgrees m' st.awaited (pendingPlaces st.pending) _
+  rw [Strand.awaited_run mode, pend]
   exact now
 
 /-- While a transfer binds the parameters, its old state has no live
@@ -124,7 +124,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
     · exact Nat.lt_of_le_of_lt (Nat.zero_le j) lt
   obtain ⟨a', ha'⟩ : ∃ a', R.stateAt fn k = some a' :=
     ⟨_, Realized.stateAt_of (R := R) hb (pass.atNode reaches).before⟩
-  refine next_agrees hfrom hp left (Machine.afterRow_strands m s store evs) fun X found now =>
+  refine next_agrees hfrom hp hm left (Machine.afterRow_strands m s store evs) fun X found now =>
     StackNext.moved hfrom hfr (cs := f.children) found now hj hb hk ha' ?_ ?_
   · intro carried
     rw [hs] at carried ⊢
@@ -251,7 +251,7 @@ private theorem create_row (d : RowDone C P Ty) {callers : List (Frame P)} {m' :
       d.running frames ⟨d.fn, d.j, d.b, d.input, d.point, d.body, d.state, d.agrees⟩ below d.history res)
   have top := created_frame d frames res (WaitingCreate.step_of hfrom d.running frames res)
     (Hold.unheld d.reached d.running.2.2.1 d.f.origin) last target after
-  exact next_agrees hfrom hp left
+  exact next_agrees hfrom hp hm left
     ((create_strands made).trans (Machine.afterRow_strands d.m d.strand d.store d.events)) fun X found now =>
     StackNext.along hfrom frames (cs := d.f.children) found now d.point d.body d.atNode next edge d.out top rest
 

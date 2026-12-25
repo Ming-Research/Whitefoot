@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.HandleStops
+import Whitefoot.OwnProofs.HostStops
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.ReturnWrites
 import Whitefoot.OwnProofs.RowAgrees
@@ -20,9 +21,9 @@ Each step of the group of releases finds what it needs in what a run keeps:
 - a creation, a share and a join write a whole binding of a frame, whose
   activation exists (`frameActivationsExist`).
 
-With this group the rows alone give `OwnershipStepsProgress`
-(`ownershipStepsProgress_of`), which `RowStops.lean` applies to the rows'
-exclusion.
+With this group and the host's (`HostStops.lean`) the rows alone give
+`OwnershipStepsProgress` (`ownershipStepsProgress_of`), which `RowStops.lean`
+applies to the rows' exclusion.
 -/
 
 namespace Kernel
@@ -552,7 +553,7 @@ end ReleaseStops
 open ReleaseStops StrandCount
 
 theorem releaseStopsExcluded : ReleaseStopsExcluded := by
-  intro C P Ty _ _ R m s why premises _ headers readOnly received keeps exits starts inputs graph copies
+  intro C P Ty _ _ R m s why premises _ headers readOnly received keeps quiet exits starts inputs graph copies
     ⟨step, owned, site, hsite, group⟩
   have reach := Realized.reached_of_premises premises
   have run : R.AgreedRun m := allAgree_of_agreeing returnAgrees R m reach
@@ -562,7 +563,7 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have edged : Edged R m := ⟨framesAgree_of_agreeing returnAgrees, inputs, premises.2.2.2.2.1⟩
   have count : Count R (fun _ => 0) m := by
-    rcases CountSteps.counted keeps exits starts reach run with count | ⟨ended, _⟩
+    rcases CountSteps.counted keeps quiet exits starts reach run with count | ⟨ended, _⟩
     · exact count
     · rw [live] at ended
       cases ended
@@ -591,7 +592,8 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
       simp only [pendingStep, idle, Bool.false_eq_true, ↓reduceIte] at step
       cases step
   | nil =>
-    rcases shape.mode with mode | ⟨g, _, ids, next, frames, mode, waits⟩ | ⟨g, _, o, h, seen, next, _, mode, _⟩
+    rcases shape.mode with mode | ⟨g, _, ids, next, frames, mode, waits⟩ | ⟨g, _, o, h, seen, next, _, mode, _⟩ |
+        ⟨g, _, k, dest, writes, produced, _, mode⟩
     · rw [stepStrand_row live found open_ more due mode] at step
       simp only [due, mode] at hsite
       cases frames : st.frames with
@@ -627,7 +629,8 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
           cases step
           rw [join_stops reach found shape.redirect frames waits joined] at owned
           exact Stops.other (o := .contexts) owned (by decide +kernel) (by decide)
-    · simp only [due, mode] at hsite
+    all_goals
+      simp only [due, mode] at hsite
       cases hsite
       cases group
 
@@ -635,20 +638,21 @@ open Stops in
 /-- Chapter 7 excludes its reasons where the rows exclude theirs, which
 `rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
-  intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
+  intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep quiet walks
     starts edges owners copies waiting contents types literals
     m s why path step owned
-  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts waiting contents types
+  have premises : R.premises m := premises_of_realizes real holds consts keep quiet walks starts waiting contents types
     literals m path (free m path)
   obtain ⟨site, hsite⟩ := site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩
   cases hg : siteGroup site why with
   | rows => exact rows C P Ty R m s why premises attempt headers transfers named states (stop _ hg)
-  | handles => exact handleStopsExcluded C P Ty R m s why premises keep walks starts (stop _ hg)
+  | handles => exact handleStopsExcluded C P Ty R m s why premises keep quiet walks starts (stop _ hg)
   | releases =>
-    exact releaseStopsExcluded C P Ty R m s why premises attempt headers states results keep walks starts edges owners
-      copies (stop _ hg)
+    exact releaseStopsExcluded C P Ty R m s why premises attempt headers states results keep quiet walks starts edges
+      owners copies (stop _ hg)
+  | hosts => exact (hostStopsExcluded C P Ty R m s premises headers states).1 why (stop _ hg)
   | machine => exact machineStopsExcluded C P R.code R.env m s why path (stop _ hg)
   | unadmitted => exact unadmittedStopsExcluded C P Ty R m s why premises (stop _ hg)
 

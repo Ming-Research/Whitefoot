@@ -297,7 +297,7 @@ theorem controlRecord {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Fra
   case input dest next =>
     exact line _ (ReplaySteps.input_strands h) rfl
       ⟨ok.member, fun _ => List.cons_ne_nil _ _, heads _ rfl rfl, ok.drops⟩
-  case endExecution fn args status =>
+  case endExecution fn args status dest =>
     have member := ok.member
     simp only [applyControl] at h
     repeat' split at h
