@@ -276,7 +276,7 @@ theorem releaseEnded (reach : Reaches c env (Machine.start c) m) :
         simp [runs] at step
       | terminate =>
         have strands := HeldLive.terminateStrands step
-        refine (ih t (strands ▸ ht) p w mem).imp id ?_
+        refine (ih t (strands ▸ ht) p w mem).imp (fun admits => admits) ?_
         rintro ⟨kind, o, root, e, he, strand, life⟩
         exact ⟨kind, o, root, e, pre.subset he, strand, life⟩
 
