@@ -148,7 +148,8 @@ jobs:
     # it is about to merge. The jobs below run only where this one says so.
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # A checkout of the history took 213 s once, and most often under 20.
+    timeout-minutes: 10
     outputs:
       run: ${{ steps.scope.outputs.run }}
       lot: ${{ steps.scope.outputs.lot }}
@@ -241,15 +242,15 @@ jobs:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
         run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" formal
 
-      # `began` is before any part makes a file. A commit whose proof-check.sh
-      # cannot build a part is built on one machine. `part_jobs` names each
+      # `began` is before any part makes a file, and `part_jobs` names each
       # part's job for the check of the stage files.
-      # So is a waiting work that the engine checks before its turn: several are
-      # checked at once, and their parts would take the runners a lot's check
-      # needs. The engine gives such a commit the subject below (`message` of its
-      # act `precheck`); under another subject the check is only divided. The
-      # early run of the next lot, "Run of W... before its turn", is divided, as
-      # that lot's check waits for it.
+      # A commit whose proof-check.sh cannot build a part is built on one
+      # machine. So is a waiting work that the engine checks before its turn:
+      # several are checked at once, and their parts would take the runners a
+      # lot's check needs. The engine gives such a commit the subject below
+      # (`message` of its act `precheck`); under another subject the check is
+      # only divided. The early run of the next lot, "Run of W... before its
+      # turn", is divided, as that lot's check waits for it.
       - name: Divide the build over the machines
         id: split
         if: ${{ steps.scope.outputs.run == 'true' }}

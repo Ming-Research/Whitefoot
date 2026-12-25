@@ -137,8 +137,8 @@ runners = ["github"]
 # each test's seconds.
 test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. The
-# longest, proof.yml, runs four jobs one after another, of at most 5, 60, 90
-# and 5 minutes: the choice, the parts of a divided Lean build, the job that
+# longest, proof.yml, runs four jobs one after another, of at most 10, 60,
+# 90 and 5 minutes: the choice, the parts of a divided Lean build, the job that
 # judges it and the results.
 too_long = "170m"
 # After a lot's check passes, the engine publishes a check run named
