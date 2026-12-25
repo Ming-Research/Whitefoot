@@ -12,6 +12,7 @@ use super::{
 };
 use crate::semantic::model::{BindingId, CheckedCallSeparationPositions, CheckedMeasure};
 use crate::semantic::place_graph::Fold;
+use crate::semantic::storage_depth::Selected;
 use crate::syntax::NodeId;
 
 /// One step of a kept path. A call forms an entry's path from its actual's
@@ -400,10 +401,11 @@ pub(crate) struct Meeting {
     selections: Selections,
     positions: Positions,
     /// The right path's storage depth less the left's, in half levels, each
-    /// without a range or page step it ends at.
+    /// without what a run it ends at adds.
     depth: i32,
-    left_run: bool,
-    right_run: bool,
+    /// What each path selects so far.
+    left_selects: Selected,
+    right_selects: Selected,
     /// Every pair of steps provably selects one storage.
     same: bool,
     /// Every pair of steps does, or is two positions of one shape.
@@ -430,8 +432,8 @@ impl Meeting {
             ended: false,
         },
         depth: 0,
-        left_run: false,
-        right_run: false,
+        left_selects: Selected::Place,
+        right_selects: Selected::Place,
         same: true,
         exchange: true,
         cover: false,
@@ -468,7 +470,7 @@ impl Meeting {
         if self.cover {
             return !self.right_contains() || include_equal && self.left_contains();
         }
-        let depth = self.depth + i32::from(self.right_run) - i32::from(self.left_run);
+        let depth = self.depth + self.right_selects.at_end() - self.left_selects.at_end();
         if include_equal { depth >= 0 } else { depth > 0 }
     }
 
@@ -617,15 +619,6 @@ impl Comparison<'_> {
     }
 }
 
-/// Half levels a step adds once another follows it, and whether it is a run
-/// that adds one where the path ends at it [`ResolvedPlace::storage_depth`].
-const fn storage(step: PlaceStep) -> (i32, bool) {
-    match step {
-        PlaceStep::Entries(_) | PlaceStep::Range(_) | PlaceStep::Page(_) => (0, true),
-        _ => (2, false),
-    }
-}
-
 impl Fold for Comparison<'_> {
     type Root = KeptRoot;
     type Step = KeptStep;
@@ -659,9 +652,10 @@ impl Fold for Comparison<'_> {
         }
         let same = steps_provably_same(one, other);
         if self.prefix {
-            let ((left_depth, left_run), (right_depth, right_run)) = (storage(one), storage(other));
+            let (left_depth, left_selects) = state.left_selects.then(one.selects());
+            let (right_depth, right_selects) = state.right_selects.then(other.selects());
             state.depth += right_depth - left_depth;
-            (state.left_run, state.right_run) = (left_run, right_run);
+            (state.left_selects, state.right_selects) = (left_selects, right_selects);
             state.cover |= matches!(one, PlaceStep::Descendant(_))
                 || matches!(other, PlaceStep::Descendant(_));
         }
@@ -729,9 +723,9 @@ impl Fold for Comparison<'_> {
         }
         state.longer = Longer::Left;
         if self.prefix {
-            let (depth, run) = storage(step);
+            let (depth, selects) = state.left_selects.then(step.selects());
             state.depth -= depth;
-            state.left_run = run;
+            state.left_selects = selects;
             state.cover |= matches!(step, PlaceStep::Descendant(_));
         }
         Some(state)
@@ -751,9 +745,9 @@ impl Fold for Comparison<'_> {
         }
         state.longer = Longer::Right;
         if self.prefix {
-            let (depth, run) = storage(step);
+            let (depth, selects) = state.right_selects.then(step.selects());
             state.depth += depth;
-            state.right_run = run;
+            state.right_selects = selects;
             state.cover |= matches!(step, PlaceStep::Descendant(_));
         }
         if self.window {
