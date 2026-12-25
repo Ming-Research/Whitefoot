@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.SerialMember
 import Whitefoot.ConcurrencyProof.SerialFirst
 import Whitefoot.ConcurrencyProof.SerialBeside
 import Whitefoot.ConcurrencyProof.JoinAvailable
+import Whitefoot.ConcurrencyProof.JoinStorage
 
 /-!
 # Where a step of the running member starts
