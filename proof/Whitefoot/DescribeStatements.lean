@@ -21,8 +21,11 @@ what each takes and who proves it.
    selected target, and what the clauses read is there. `RowActsStatements.lean`
    divides the first and the third into parts (#1998 to #2001), and the last
    is #2002.
-3. `EntriesAndReturns` (#1912): an activation begins, and goes on after a
-   call, as the entry and the continuation say.
+3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
+   the entry and the continuation say. `EntryReturnStatements.lean` divides it
+   into four parts (#1992 to #1995), three of which take that a call's writes
+   are apart from what other roots read (#1993), and
+   `DescribeProof/Entries.lean` proves it from them.
 4. `JoinsAndHeaders` (#1913): the machine's record keeps the edge a join took,
    and a loop's header is reached as its invariants' batches assume.
 5. `OthersAndAtomic` and `ObjectStatesKept` (#1914): other sources leave what
@@ -429,9 +432,9 @@ derivation; and what the other chapters' statements take. `callsRead` says that
 chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `compared` is EFF-5's judgment in the store of each
-call (`ComparedCallsApart`) of an execution that reached no parallel group. `lengths` is the limit on lookups beside a length
-(`LookupLengthsRead`), which #1997 removes; only the proofs of
-`ReturnsKeepStore` and `InPlaceCallsDescribed` may use it. -/
+call (`ComparedCallsApart`) of an execution that reached no parallel group.
+`lengths` is the limit on lookups beside a length (`LookupLengthsRead`), which
+#1997 removes; only the proof of `CallWritesApart` may use it. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src

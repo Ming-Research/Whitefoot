@@ -5,7 +5,8 @@ import Whitefoot.DescribeProof.CallerRecords
 # The parts give what entries and returns are (part L8)
 
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
-`EntryReturnStatements.lean` states and `ReferencesSelect`. The first arrival
+`EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
+take, and `ReferencesSelect`. The first arrival
 of an activation reads the machine it arrives in (`first_reading`). An
 activation that arrives again after a point that makes a call left that point
 by a row (`left_from`, `left_row`), and the row's control says which part
@@ -179,10 +180,10 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
 end DescribeProof
 
 open DescribeProof in
-/-- Entries and returns, from the four parts and the target each reference
-selects. -/
-theorem entriesAndReturns (references : ReferencesSelect) (entries : EntriesDescribed) (store : ReturnsKeepStore)
-    (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) : EntriesAndReturns := by
+/-- Entries and returns, from the four parts, that a call's writes are apart
+from what other roots read, and the target each reference selects. -/
+theorem entriesAndReturns (references : ReferencesSelect) (entries : EntriesDescribed) (writes : CallWritesApart)
+    (store : ReturnsKeepStore) (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) : EntriesAndReturns := by
   intro covered formed others rows reads R w permits src env h free m prior so
   exact entersAndReturns so (reads covered formed R w permits src env h free m prior so)
     (fun p a inputs run => by
@@ -191,8 +192,8 @@ theorem entriesAndReturns (references : ReferencesSelect) (entries : EntriesDesc
       exact ⟨st, state⟩)
     (fun n later sub => (rows covered formed others R w permits src env h free n later (soFar_before so sub)).calls)
     (entries covered formed others rows references reads R w permits src env h free m prior so)
-    (store covered formed others rows references reads R w permits src env h free m prior so)
-    (guarantees covered formed others rows references reads R w permits src env h free m prior so)
-    (inPlace covered formed others rows references reads R w permits src env h free m prior so)
+    (store writes covered formed others rows references reads R w permits src env h free m prior so)
+    (guarantees writes covered formed others rows references reads R w permits src env h free m prior so)
+    (inPlace writes covered formed others rows references reads R w permits src env h free m prior so)
 
 end Kernel

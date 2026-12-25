@@ -410,8 +410,13 @@ private theorem separated_of : ∀ {parts : List ComparedPart},
 
 /-- EFF-5's judgment of a call gives the states' comparison at the callee's
 entry, where each place the states compare is chosen by an effect chapter 9
-compares. `chosen` is of the program and its layout alone: that the two views
-select one place for one path is what is left for the entry (#1992). -/
+compares. `chosen` is what is left for the entry (#1992), and it is of the
+step and not of the program alone: the states take a place from the reference
+the step passed, and `chosen` asks that the path the call's node names stands
+in this store and selects that place. So it needs that the reference passed is
+the one the node names (`DescribeProof.reference_passed`) and that the
+positions have the values passed (`ArgumentsApart.positions`), besides that
+the two layouts select one place for one path. -/
 theorem comparedApart_of_apart {σ : StateSetting} {sig : EntrySig σ} {store : Store}
     {params : List (RootEntry σ.toRelSetting)} (h : ArgumentsApart r m fr fn i site callee args)
     (all : (comparisonParts σ sig store params).any (chosen r m fr fn i site callee) = true) :

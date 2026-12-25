@@ -397,8 +397,8 @@ def Boundary.lengthsRead [ContractReads K] (b : Boundary T K) : Bool :=
 length its lookups use where another parameter's row may write it. `PlaceApart`
 refuses a write of a length beside an element another root shows, though the
 two overlap nowhere [WIN-2], so of a function outside the limit the store after
-a call is not described. Only the proofs of `ReturnsKeepStore` (#1993) and
-`InPlaceCallsDescribed` (#1995) may use it. -/
+a call is not described. Only the proof of `CallWritesApart` (#1993) may use
+it. -/
 def LookupLengthsRead [ContractReads K] (src : Source) (functions : Prog T K) : Bool :=
   src.fns.all fun f => (boundaryOf functions f.name).all Boundary.lengthsRead
 

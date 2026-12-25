@@ -19,16 +19,20 @@ proved.
 - `InPlaceCallsDescribed` (#1995): all of it for a call that a row makes in
   place, which enters no body.
 
+The last three owe that a call's writes are apart from what every other root
+reads (`PlaceApart`). `CallWritesApart` (#1993) says it once, for a call of
+each kind, and they take it.
+
 The parts meet at the row that made the call (`CallRow`), the arrival its
 arguments are evaluated at (`ArgumentsAt`), the machine in which the call
 ended (`CallEnds`) and the arrival after the call: the second and the fourth
 part give one, and the third speaks of any that is `StoreKept`, so neither
 proof needs the other's.
 
-`EntriesDescribed` and `ReturnsGiveGuarantees` rest on no limit; the other two
-may use `DescribePremises.lengths` until #1997 removes it, since they alone
-owe that a call's writes are apart from what another root reads
-(`PlaceApart`).
+Only the proof of `CallWritesApart` may use the limit
+`DescribePremises.lengths`, until #1997 removes it. The three parts that take
+the statement rest on the limit through it alone, `ReturnsGiveGuarantees` for
+the join of a started call.
 -/
 
 namespace Kernel
@@ -136,6 +140,52 @@ def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine S
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs → ReferencesSelect → ClauseReadsAvailable →
     EveryDescribed S
 
+/-! ## What a call writes is apart from what other roots read (#1993) -/
+
+/-- A store after a call, as far as what the call's row writes is concerned:
+`a1` is the arrival its arguments are evaluated at. Every place apart from
+those the row writes is as it was, the values around those keep their shape,
+and those hold what they hold in the machine in which the call ended. -/
+structure TakenAfter (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
+    (events : List RowEvent) (c : Control SourcePt) (written : List (String × Place))
+    (a1 a2 : ArrivalAt (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting))
+    (atEnd : Machine SourcePt) : Prop where
+  same : a1.sameBut a2
+  ended : CallEnds R src prior s made earlier g store events params atEnd c
+  outside : ∀ p, (∀ w ∈ written, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p
+  around : ∀ w ∈ written, ancestorsKept a1.store a2.store w.2 = true
+  taken : ∀ w ∈ written, a2.store.get? w.2 = atEnd.store.get? w.2
+
+/-- Each place a call's row writes (`callPlaces`) lies under a place the
+caller's own row declares it writes, and is apart from what every other root
+of the caller reads, in the store before the call and in the one after it. It
+is EFF-5's judgment of the caller's own arguments and of this call. A lookup
+of another root that reads a length the call writes is what the limit
+`DescribePremises.lengths` is for: `PlaceApart` compares that word, and EFF-5
+does not [WIN-2]. It is one statement for a call that ran a body, a started
+call at its join and a call made in place, so that #1997 changes one place. -/
+def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+    ∀ made earlier g strand store events c, CallRow R src prior s f.act made earlier g strand store events c →
+    ∀ start before info after st inputs a1 args,
+      ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+      attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧ PlaceApart (st.applyAll before) a1 w.1 w.2 ∧
+        ∀ a2 params atEnd,
+          TakenAfter R src prior s made earlier g store events c
+            (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
+          PlaceApart (st.applyAll before) a2 w.1 w.2
+
+def CallWritesApart : Prop := OfEntries CallWriteApart
+
+/-- A part that speaks of the store after a call takes `CallWritesApart` as
+well. -/
+def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
+    (_ : List (Machine SourcePt)), Prop) : Prop := CallWritesApart → OfEntries S
+
 /-! ## Entries (#1992) -/
 
 /-- The first arrival of an activation, as the machine reads it, meets what
@@ -175,7 +225,7 @@ def ReturnKeepsStore (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine S
         BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
           a1 args a2 params result atEnd h rs
 
-def ReturnsKeepStore : Prop := OfEntries ReturnKeepsStore
+def ReturnsKeepStore : Prop := OfCalls ReturnKeepsStore
 
 /-! ## What a callee guarantees (#1994) -/
 
@@ -222,7 +272,7 @@ structure ReturnGivesGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (m 
   body : BodyGuarantees R src m prior
   joined : JoinGuarantees R src m prior
 
-def ReturnsGiveGuarantees : Prop := OfEntries ReturnGivesGuarantees
+def ReturnsGiveGuarantees : Prop := OfCalls ReturnGivesGuarantees
 
 /-! ## Calls made in place (#1995) -/
 
@@ -257,6 +307,6 @@ structure InPlaceCallDescribed (R : Reader) (src : SourceProgram) (env : Env) (m
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src (m :: prior) s f rs
 
-def InPlaceCallsDescribed : Prop := OfEntries InPlaceCallDescribed
+def InPlaceCallsDescribed : Prop := OfCalls InPlaceCallDescribed
 
 end Kernel
