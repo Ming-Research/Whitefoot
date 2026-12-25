@@ -846,6 +846,13 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let contract =
             self.check_behavior_contracts(check_context, node, instance, formal, &bound_actual)?;
+        self.check_supplied_contract_reads(
+            check_context,
+            node,
+            formal,
+            actual,
+            [&boundary.reads, &boundary.writes],
+        )?;
         // [FN-5] the immediate call judgment stays wholly in the formal
         // parameter namespace, including its row roots. Keep a second copy of
         // the same row rebased onto the actual parameter declarations only

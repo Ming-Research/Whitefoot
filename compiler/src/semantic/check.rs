@@ -2,6 +2,7 @@ mod acceptance;
 mod behavior;
 #[cfg(test)]
 pub(crate) use behavior::counted as instance_work;
+mod boundary_names;
 mod cleanup;
 mod contract_reads;
 mod control;
@@ -325,7 +326,10 @@ struct LocalBinding {
     /// passed on every path to here. An index names a row's index parameter
     /// only while it does, since a row evaluates that parameter once at the
     /// call. A write of the binding ends it, and a join or loop header holds
-    /// it only when every incoming edge does.
+    /// it only when every incoming edge does. For a reference parameter it is
+    /// the referent that is as the call passed it: a write anywhere in the
+    /// referent ends it, and so does every loop header, without a restart
+    /// that would ask whether the loop writes there.
     call_value: bool,
 }
 

@@ -441,6 +441,22 @@ def calleesOf (fs : List (String × Boundary FTy Clause)) : Prog FTy Clause :=
 #guard (callCheck (calleesOf [("helper",
     bnd [refP "frame", refP "other"] [ent .writes "frame" [.field "items"], ent .writes "other" [.field "items"]])])
   measureCaller (overlapAt []) 0 { callee := "helper", args := [par "first", par "first"] }).isSome
+-- FN-4, EFF-5 and STATE-6: `act(p, q)` writes `p.left` and `q` and ensures a
+-- fact of `p^.right`. `outer(p, q)` has the same row and passes both on: its
+-- callers compare `p.right` with `q` only where a clause of `outer` reads it.
+def actRight (param : String) : FootRead := ⟨param, [.plain (.field "right")]⟩
+def actB : Boundary FTy Clause :=
+  { bnd [refP "p", refP "q"] [ent .writes "p" [.field "left"], ent .writes "q" []] with ensures := [⟨[actRight "p"]⟩] }
+def outerB (r e : Bool) : Boundary FTy Clause :=
+  { bnd [refP "p", refP "q"] [ent .writes "p" [.field "left"], ent .writes "q" []]
+      (reqs := if r then [⟨[actRight "p"]⟩] else []) with
+    ensures := if e then [⟨[actRight "p"]⟩] else [] }
+def outerCall (r e : Bool) : Option (L6Fail FTy) :=
+  callCheck (calleesOf [("act", actB)]) (outerB r e) (overlapAt []) 0
+    { callee := "act", args := [par "p", par "q"] }
+#guard (outerCall false false).isSome
+#guard (outerCall true false).isNone
+#guard (outerCall false true).isNone
 -- EFF-5 clause 1 and STATE-6, no conformance case: two reference parameters
 -- whose entries in the enclosing row are both reads may be one referent, so a
 -- helper that writes through one beside a read of the other is refused.
@@ -496,6 +512,24 @@ example : (rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] ["s"]) ⟨.refPa
 def callBody (site : CallSite) : BodyView FTy :=
   { nodes := [.call site 0], statements := [0], entry := 0, normalExit := 2, returnSink := 1, vertices := 3,
     succ := fun _ => [], contributes := fun _ => [] }
+
+-- EFF-2, EFF-5 and DIAG-1: `outer(p, q)` passes both parameters to a callee
+-- that writes `q`, which `outer`'s row does not state. The call also fails
+-- EFF-5, and the function is rejected at EFF-2, defined first, as the write
+-- of `q`: eff2-neg-written-argument-missing-from-the-row (`copy_to`) and
+-- eff2-neg-written-argument-missing-beside-a-contract-read (`act`). With both
+-- writes in its row and no clause, `outer` is rejected at EFF-5.
+def copyToB : Boundary FTy Clause :=
+  bnd [refP "p", refP "q"] [ent .reads "p" [.field "left"], ent .writes "q" []]
+def outerCheck (callee : String) (outer : Boundary FTy Clause) : Option (L6Fail FTy) :=
+  fnCheck (calleesOf [("copy_to", copyToB), ("act", actB)]) (fun _ => overlapAt [])
+    { name := "outer", boundary := outer, body := some (callBody { callee, args := [par "p", par "q"] }) }
+def undeclaredWrite (param : String) : Option (L6Fail FTy) → Bool
+  | some (.eff2 (.undeclared a)) => a == ⟨true, { root := .refParam param, steps := [] }⟩
+  | _ => false
+#guard undeclaredWrite "q" (outerCheck "copy_to" (bnd [refP "p", refP "q"] [ent .reads "p" [.field "left"]]))
+#guard undeclaredWrite "q" (outerCheck "act" (bnd [refP "p", refP "q"] [ent .writes "p" [.field "left"]]))
+#guard match outerCheck "act" (outerB false false) with | some (.eff5 0 _) => true | _ => false
 
 /-- `main` calls `g(a: &K)`, `K` a named constant, `g`'s row being `row`. -/
 def constProg (row : EffRow) : Prog FTy Clause :=
@@ -567,6 +601,19 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 -- widens.
 #guard (footprint (relCallee [] [relEns]) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items"]]
+
+/-- `requires b.len <= 4`. -/
+def relLen : RelClause :=
+  RelClause.ofRequires emptyBlock ["i"] (.rel (.cmp .le (.measure (.deref (.name "b")) "len") (.lit 64 false 4)))
+/-- `relCallee` with `b` of parameter mode `m`. -/
+def lengthCallee (m : PassMode) : Boundary FTy RelClause :=
+  { relCallee [relLen] [] with params := [refP "a" .u8, { refP "b" .u8 with mode := m }, valP "i"] }
+
+-- EFF-5: eff5-pos-captured-length-needs-no-name. The length of a
+-- range reference was captured where the reference was formed, so its read
+-- joins no comparison; the length of the storage itself does.
+#guard (footprint (lengthCallee .rangeRef) (relArgs "x" "y")).isEmpty
+#guard (footprint (lengthCallee .ref) (relArgs "x" "y")).map (·.access.path) == [loc "y" [.measure "len"]]
 
 /-- The fixture types in part L7's probe setting. -/
 def relTy : FTy → RelProbe.setting.Ty

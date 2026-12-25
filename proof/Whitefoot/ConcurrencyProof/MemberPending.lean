@@ -7,6 +7,7 @@ import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.MemberPlaces
+import Whitefoot.ConcurrencyProof.MemberTakes
 import Whitefoot.ConcurrencyProof.ReplayCleanup
 import Whitefoot.ConcurrencyProof.ReplayRelease
 import Whitefoot.ConcurrencyProof.SoloHeld
@@ -353,8 +354,8 @@ theorem Near.cleanup {u : Machine P} (facts : MemberFacts c env J V den T m) (li
     (active : t.completed = false) {x : Pending} {ys : List Pending} (owes : t.pending = x :: ys)
     (skip : Pending.programPlace n x = false) {K : List ObjId}
     (cover : ∀ o, (n.obj? o).isSome = true → o ∈ K) :
-    ∃ n₁ t₁, Near c env u y st start n₁ t₁ ∧ StepsAlone c env.solo y (fun _ => True) n n₁ ∧ t₁.completed = false ∧
-      (∀ o, (n₁.obj? o).isSome = true → (n.obj? o).isSome = true) ∧
+    ∃ n₁ t₁, Near c env u y st start n₁ t₁ ∧ StepsAlone c env.solo y (·.OwesCleanup y) n n₁ ∧
+      t₁.completed = false ∧ (∀ o, (n₁.obj? o).isSome = true → (n.obj? o).isSome = true) ∧
       ReplayOwed.msum (fun o => ReplayOwed.weight (n₁.obj? o)) K + t₁.pending.length <
         ReplayOwed.msum (fun o => ReplayOwed.weight (n.obj? o)) K + t.pending.length := by
   have F := ReplaySides.soloFacts facts birth live near.alone
@@ -364,7 +365,7 @@ theorem Near.cleanup {u : Machine P} (facts : MemberFacts c env J V den T m) (li
     owes (soloQuiet facts live birth near.alone t near.look x mem) skip
   have kept := filterTail F.inv cleaned.progress (List.mem_of_find?_eq_some near.look) owes counted
   refine ⟨commit nn e, { t with steps := t.steps + 1, pending := pend ++ ys }, ?_,
-    .step _ _ _ trivial step (.refl _), active,
+    .step _ _ _ ⟨t, x, ys, near.look, owes, skip⟩ step (.refl _), active,
     cleaned.recorded, ?_⟩
   · refine ⟨ReplayControl.snoc near.alone trivial step, look₁,
       fun o pre => (near.counts o pre).trans (counts o).symm, near.frames, near.completed, near.reach, ?_,
@@ -392,7 +393,7 @@ theorem settle {u : Machine P} (facts : MemberFacts c env J V den T m) (live : m
     ∀ (N : Nat) (n : Machine P) (t : Strand P), Near c env u y st start n t → t.completed = false →
       (∀ o, (n.obj? o).isSome = true → o ∈ K) →
       ReplayOwed.msum (fun o => ReplayOwed.weight (n.obj? o)) K + t.pending.length ≤ N →
-      ∃ n₁ t₁, Near c env u y st start n₁ t₁ ∧ StepsAlone c env.solo y (fun _ => True) n n₁ ∧
+      ∃ n₁ t₁, Near c env u y st start n₁ t₁ ∧ StepsAlone c env.solo y (·.OwesCleanup y) n n₁ ∧
         ∀ p ∈ t₁.pending.head?, p.programPlace n₁ = true := by
   intro N
   induction N with
@@ -542,14 +543,58 @@ theorem bindingAgrees (hist : MemberHistory c env start m y k st)
   near.agree _ (by trivial) (hist.bindingOutside memberPlaceFrame own name)
 
 /-- What the step gives beside its definedness: the member's next record and
-a point of its run alone short of the next program place. -/
+the point of its run alone beside it, short of the next program place. The run
+alone stays where the step cleans up an object, and takes the same step
+elsewhere. -/
 def Goes (c : C) (env : Env) (m : Machine P) (y : StrandId) (st : Strand P) (start n : Machine P)
     (x : Pending) (rest : List Pending) : Prop :=
   ∃ n' e, pendingStep m { st with steps := st.steps + 1, pending := rest } x = .next n' e ∧
     (stepBy c env m y = some (commit n' e) → ∃ pend n₁ t₁,
       (commit n' e).strand? y = some { st with steps := st.steps + 1, pending := pend } ∧
       Near c env (commit n' e) y { st with steps := st.steps + 1, pending := pend } start n₁ t₁ ∧
-      StepsAlone c env.solo y (fun _ => True) n n₁ ∧ t₁.completed = false)
+      (if Pending.programPlace m x then MemberTakes.Matches c env y m (commit n' e) n n₁ else n₁ = n) ∧
+      t₁.completed = false)
+
+/-- Two steps whose only access is the consumption of one place, which the
+stores after them agree at. -/
+theorem consumes_match {m' n' : Machine P} {p : Place} (step : stepBy c env.solo n y = some n')
+    (left : ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) m m')
+    (right : ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) n n')
+    (seen : ∃ e ∈ stepEvents n n', ∃ a, e.kind = .access a ∧ p = a.place)
+    (seen' : ∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ p = a.place)
+    (same : PlaceAgrees m'.store n'.store p) : MemberTakes.Matches c env y m m' n n' := by
+  have only : ∀ {u v : Machine P},
+      ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) u v →
+      ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a → a = { kind := .consume, place := p } := by
+    rintro u v ⟨es, trace, only⟩ e he a kind
+    unfold stepEvents at he
+    rw [trace, show u.trace.size = u.trace.toList.length by simp, List.drop_left] at he
+    exact only e he a kind
+  have follows : ∀ {u u' v v' : Machine P},
+      ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) u u' →
+      ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) v v' →
+      (∃ e ∈ stepEvents v v', ∃ a, e.kind = .access a ∧ p = a.place) → MemberTakes.Follows u u' v v' := by
+    intro u u' v v' left right seen e he a kind
+    obtain ⟨e', he', a', kind', _⟩ := seen
+    rw [only left e he a kind]
+    have eq := only right e' he' a' kind'
+    exact ⟨e', he', a', kind', congrArg Access.place eq, fun _ => (congrArg Access.writes eq).trans rfl⟩
+  refine ⟨step, follows left right seen, fun e he a kind => ?_, follows right left seen'⟩
+  rw [only right e he a kind]
+  exact same
+
+/-- Two steps that access no place. -/
+theorem quiet_match {m' n' : Machine P} (step : stepBy c env.solo n y = some n')
+    (left : ReplaySides.Adds ReplayOwed.NoAccess m m') (right : ReplaySides.Adds ReplayOwed.NoAccess n n') :
+    MemberTakes.Matches c env y m m' n n' := by
+  have none : ∀ {u v : Machine P}, ReplaySides.Adds ReplayOwed.NoAccess u v →
+      ∀ e ∈ stepEvents u v, ∀ a, e.kind ≠ .access a := by
+    rintro u v ⟨es, trace, only⟩ e he a kind
+    unfold stepEvents at he
+    rw [trace, show u.trace.size = u.trace.toList.length by simp, List.drop_left] at he
+    exact only e he a kind
+  exact ⟨step, fun e he a kind => absurd kind (none left e he a),
+    fun e he a kind => absurd kind (none right e he a), fun e he a kind => absurd kind (none right e he a)⟩
 
 /-- The next record of a member whose step sets it. -/
 theorem nextLook {n' : Machine P} {e : List Effect} {x : Strand P} (look : m.strand? y = some st)
@@ -569,7 +614,8 @@ theorem cleanupGoes (facts : MemberFacts c env J V den T m) (live : m.ended = no
     { st with steps := st.steps + 1, pending := rest }
   obtain ⟨pend, strands, cleaned⟩ := ReplayCleanup.cleanedStep (inv.owes st mem)
     (by rw [owes]; exact List.mem_cons_self) calm skip hstep
-  refine ⟨n', e, hstep, fun step => ⟨pend ++ rest, n, t, nextLook look rfl strands, ?_, .refl _, ?_⟩⟩
+  refine ⟨n', e, hstep, fun step => ⟨pend ++ rest, n, t, nextLook look rfl strands, ?_,
+    by simp only [skip, Bool.false_eq_true, ↓reduceIte], ?_⟩⟩
   · have counts : ∀ o, (commit n' e).counts o = m.counts o :=
       fun o => ReplaySteps.pendingCounts (n := n') hstep o
     exact near.actual step inv (ReplaySides.soloFacts facts birth live near.alone).inv look heldM counted owes skip counts cleaned
@@ -604,6 +650,7 @@ theorem releaseGoes (facts : MemberFacts c env J V den T m) (live : m.ended = no
     {p : Place} {walk : Owned → List ObjId} {rest ts : List Pending}
     (owesM : st.pending = .release p walk :: rest) (owesN : t.pending = .release p walk :: ts)
     (program : Pending.programPlace n (.release p walk) = true)
+    (programM : Pending.programPlace m (.release p walk) = true)
     (tails : rest.filter (Pending.programPlace m) = ts.filter (Pending.programPlace n)) :
     Goes c env m y st start n (.release p walk) rest := by
   have mem := List.mem_of_find?_eq_some look
@@ -624,18 +671,22 @@ theorem releaseGoes (facts : MemberFacts c env J V den T m) (live : m.ended = no
     StorePut.putDefined (x := none) existsM (fun _ no => by cases no)
   obtain ⟨n', e, hstepM⟩ := actualRelease facts mem member owesM getM putM
     { st with steps := st.steps + 1, pending := rest }
-  obtain ⟨_, pm, _, putM', strandsM, endsM, _⟩ := releasedStep hstepM
+  obtain ⟨_, pm, _, putM', strandsM, endsM, addsM⟩ := releasedStep hstepM
+  have edited : MemberEdits.Edited m.store n.store n'.store nn.store := .put putM' putN existsM existsN
   refine ⟨n', e, hstepM, fun stepM => ⟨pm ++ rest, commit nn eN,
-    { t with steps := t.steps + 1, pending := pn ++ ts }, nextLook look rfl strandsM, ?_,
-    .step _ _ _ trivial stepN (.refl _), activeN⟩⟩
+    { t with steps := t.steps + 1, pending := pn ++ ts }, nextLook look rfl strandsM, ?_, ?_, activeN⟩⟩
+  case refine_2 =>
+    rw [ite_eq_left programM]
+    exact consumes_match stepN addsM addsN (consumed (src := .strand y) F.frame stepN getN putN addsN)
+      (consumed (src := .strand y) (FrameStep.inv_reaches facts.reached (FrameStep.inv_start c)) stepM getM
+        putM' addsM) (edited.place p same)
   have countsM : ∀ o, (commit n' e).counts o = m.counts o :=
     fun o => ReplaySteps.pendingCounts (n := n') hstepM o
   have countsN : ∀ o, (commit nn eN).counts o = n.counts o :=
     fun o => ReplaySteps.pendingCounts (n := nn) hstepN o
   exact near.both stepM stepN inv F.inv look (actualHeld facts live mem active).2
     (soloHeld facts live birth near.alone near.look activeN).2 owesM owesN tails
-    (nextLook near.look rfl strandsN) endsM endsN countsM countsN
-    (.put putM' putN existsM existsN)
+    (nextLook near.look rfl strandsN) endsM endsN countsM countsN edited
 
 /-- The drop at the head of both queues. -/
 theorem dropGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)
@@ -662,7 +713,8 @@ theorem dropGoes (facts : MemberFacts c env J V den T m) (live : m.ended = none)
   obtain ⟨n', e, hstepM⟩ := dropRuns (st := { st with steps := st.steps + 1, pending := rest }) clean
   refine ⟨n', e, hstepM, fun stepM => ⟨[] ++ rest, commit nn eN,
     { t with steps := t.steps + 1, pending := [] ++ ts }, nextLook look rfl (dropStrands hstepM framesM), ?_,
-    .step _ _ _ trivial stepN (.refl _), activeN⟩⟩
+    Eq.mpr (ite_eq_left rfl) (quiet_match stepN (ReplayCleanup.dropFacts hstepM).2.2.2
+      (ReplayCleanup.dropFacts hstepN).2.2.2), activeN⟩⟩
   have countsM : ∀ o, (commit n' e).counts o = m.counts o :=
     fun o => ReplaySteps.pendingCounts (n := n') hstepM o
   have countsN : ∀ o, (commit nn eN).counts o = n.counts o :=
@@ -681,9 +733,14 @@ end PendingStep
 
 open PendingStep in
 /-- The step a member owes is defined and takes both executions to a next
-position. -/
-theorem memberPendingTransfers : MemberPendingTransfers := by
-  intro C P Q _ c env J V den T m facts y k st queued start n member taken live pos active needs
+position, by the steps `MemberTakes` tells. -/
+theorem pendingTransfer {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {y : StrandId} {k : MemberKey} {st : Strand P} (queued : st.pending ≠ []) {start n : Machine P}
+    (taken : k.taken = true) (member : (y, k) ∈ m.members) (live : m.ended = none)
+    (pos : MemberPosition c env m y k st start n) (active : st.completed = false)
+    (needs : ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) :
+    MemberStepResult c env m y (MemberTakes.MemberTransfer c env m y k st start n) := by
   have owing : st.pending ≠ [] := queued
   obtain ⟨t, look, ⟨frames, done, reach, queue, head, mode, run, _, isMember, memberN, result, resultN⟩,
     agree⟩ := pos.control
@@ -707,7 +764,7 @@ theorem memberPendingTransfers : MemberPendingTransfers := by
           have programN : Pending.programPlace n (.release p walk) = true :=
             head _ (by rw [owesN]; rfl)
           exact releaseGoes facts live pos.birth pos.strand active isMember near needs owes owesN
-            programN tails
+            programN program tails
         | drop a =>
           have hist := memberLineage C P Q c env J V den T m facts y k st start member taken live
             pos.strand active pos.birth
@@ -717,13 +774,30 @@ theorem memberPendingTransfers : MemberPendingTransfers := by
     refine ⟨n', e, raw, fun turn => ?_⟩
     have step : stepBy c env m y = some (commit n' e) := by
       simp only [stepBy, raw, turn, ↓reduceIte]
-    obtain ⟨pend, n₁, t₁, look₁, near₁, path₁, active₁⟩ := post step
+    obtain ⟨pend, n₁, t₁, look₁, near₁, how, active₁⟩ := post step
     obtain ⟨n₂, t₂, near₂, path₂, head₂⟩ := PendingStep.settle facts live pos.birth
       ((OtherStep.Inv.path facts.reached (OtherStep.Inv.start c)).step (src := .strand y) step).next
       (n₁.objects.map Prod.fst) _ n₁ t₁ near₁ active₁ (fun _ ho => ReplayOwed.keyOf ho) (Nat.le_refl _)
     obtain ⟨before, s, reached, first, path, fresh, born, _⟩ := pos.birth
-    exact ⟨_, .inl ⟨n₂, near₂.position
+    refine ⟨_, .inl ⟨n₁, n₂, near₂.position
       ⟨before, s, reached, first, path.tail (s := .strand y) step, fresh, born, taken⟩ look₁ mode isMember
-      result head₂, path₁.trans path₂⟩⟩
+      result head₂, path₂, ?_⟩⟩
+    cases program : Pending.programPlace m x with
+    | false =>
+      simp only [program, Bool.false_eq_true, ↓reduceIte] at how
+      exact .inl ⟨⟨st, x, rest, pos.strand, owes, program⟩, how⟩
+    | true =>
+      simp only [program, ↓reduceIte] at how
+      refine .inr ⟨?_, how⟩
+      rintro ⟨st', x', rest', look', owes', no⟩
+      obtain rfl := Option.some.inj (pos.strand.symm.trans look')
+      obtain ⟨rfl, _⟩ := List.cons.inj (owes.symm.trans owes')
+      rw [program] at no
+      cases no
+
+theorem memberPendingTransfers : MemberPendingTransfers := by
+  intro C P Q _ c env J V den T m facts y k st queued start n member taken live pos active needs
+  obtain ⟨n', e, raw, post⟩ := pendingTransfer facts queued taken member live pos active needs
+  exact ⟨n', e, raw, fun turn => (post turn).advance⟩
 
 end Kernel

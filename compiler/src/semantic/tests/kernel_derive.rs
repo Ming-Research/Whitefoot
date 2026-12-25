@@ -517,6 +517,26 @@ fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
 }
 
+/// [STATE-4] the range of a type gives a join no form: each arm sets a `u8` to
+/// a result that is at most the old value, and at most 5 or 7. As a state
+/// form, `x <= 255` would have the margin 0 and stand in place of the interval
+/// form; the join records `x <= 7`, which the basis decides with no join
+/// probed, and not `x <= 6`.
+#[test]
+fn the_range_of_a_type_gives_a_join_no_form() {
+    for (bound, decided) in [(7, true), (6, false)] {
+        let items = format!(
+            "fn five(v: u8) -> r: u8 pure contract {{\n  ensures r <= v;\n  ensures r <= 5_u8;\n}} {{\n  if v <= 5_u8 {{\n    return v;\n  }}\n  return 5_u8;\n}}\n\nfn seven(v: u8) -> r: u8 pure contract {{\n  ensures r <= v;\n  ensures r <= 7_u8;\n}} {{\n  if v <= 7_u8 {{\n    return v;\n  }}\n  return 7_u8;\n}}\n\nfn chosen(given: u8, flag: Bool) -> r: u8 pure {{\n  let x = given;\n  if flag {{\n    let low = five(v: x);\n    set x = low;\n  }} else {{\n    let high = seven(v: x);\n    set x = high;\n  }}\n  invariant small: x <= {bound}_u8;\n  return x;\n}}\n"
+        );
+        let (kept, records) = checked(&items, "chosen");
+        let mut state = kept.state().expect("the state forms");
+        invariants::walk(&kept, &mut state, Shortcuts::On);
+        let (point, node) = invariant_point(&kept, "small");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{:?}", state.facts(point));
+    }
+}
+
 /// [STATE-4, DER-3] a join bounds a measure the function reads of a
 /// container its inputs leave at different values: after `swap` in one arm
 /// `first.len` is `second`'s old length, each at most 3 by a branch, so the

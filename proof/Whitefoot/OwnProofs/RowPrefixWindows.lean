@@ -63,13 +63,6 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
     · cases h
       exact .inl rfl
 
-private theorem covered_prefix {c : Ctx Ty} {name : String} {w : Bool}
-    {p : RPlace Ty} {e : RowEntry} (cover : entryCovers c.tc c.proves name w p e = true) :
-    e.path.place = p.take (e.path.place (Ty := Ty)).steps.length ∧
-      (e.path.place (Ty := Ty)).steps.length ≤ p.steps.length := by
-  simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq] at cover
-  exact ⟨ov_judge_same (beq_iff_eq.mp cover.2), cover.1.2⟩
-
 private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {name : String} {p : RPlace Ty} {x outer : Sel} {e : RowEntry} {w : Bool}
     (root : p.root = .refParam name) (mem : e ∈ c.body.row)
@@ -77,7 +70,7 @@ private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Stor
     (cut : AtComparedCut c.tc val entry now act p x)
     (selected : concretize c.tc val entry act e.path.place = some outer) :
     CoveringSelection c val entry now act p x e.path.place w outer := by
-  obtain ⟨path, len⟩ := covered_prefix cover
+  obtain ⟨path, len⟩ := RowComparison.covered_prefix cover
   obtain ⟨l, resolved, holds, choice⟩ := cut
   have nowSelected : concretize c.tc val (formationStore entry now act (e.path.place (Ty := Ty)).root)
       act e.path.place = some outer := by
@@ -129,19 +122,6 @@ private theorem constant_selection {c : Ctx Ty} {val : Valuation} {entry now : S
   rw [root]
   exact ⟨rfl, rfl⟩
 
-omit [DecidableEq Ty] in
-private theorem compared_places {tc : TypeCells Ty} {val : Valuation} {entry : Store}
-    {act : ActId} {r s : RPlace Ty} (h : coveringPathsApart tc val entry act r s = true) :
-    ∃ u v, concretize tc val entry act r = some u ∧ concretize tc val entry act s = some v ∧
-      (Query.apart r s).holds tc val entry act = true := by
-  simp only [coveringPathsApart, Bool.and_eq_true] at h
-  cases hr : concretize tc val entry act r with
-  | none => simp [hr] at h
-  | some u =>
-    cases hs : concretize tc val entry act s with
-    | none => simp [hs] at h
-    | some v => exact ⟨u, v, rfl, rfl, h.2⟩
-
 /-- A comparison can use a shorter right cut if every covering entry that
 actually selects in the entry store already covers the cut. This lets a
 caller omit the unselected suffix on a captured range. -/
@@ -173,7 +153,7 @@ theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {a
     obtain ⟨f, hf, fOk⟩ := List.any_eq_true.mp others
     obtain ⟨fCovers, apart⟩ := Bool.and_eq_true_iff.mp fOk
     obtain ⟨coverQ, writes⟩ := Bool.and_eq_true_iff.mp fCovers
-    obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
+    obtain ⟨u, v, hu, hv, apart⟩ := RowComparison.compared_places apart
     refine ⟨?_, .inl ⟨e.path.place, f.path.place, e.cat == .writes, f.cat == .writes, u, v,
       ?_, ?_, Bool.or_eq_true_iff.mp writes, apart⟩⟩
     · intro eq
@@ -183,12 +163,12 @@ theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {a
       exact param_selection hq hf (by cases hc : f.cat <;> simpa [entryCovers, hc] using cover) qy hv
   · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
+    obtain ⟨u, v, hu, hv, apart⟩ := RowComparison.compared_places apart
     exact ⟨by simp, .inl ⟨e.path.place, _, true, false, u, v,
       param_selection hp he cover px hu, constant_selection hq qy hv, .inl rfl, apart⟩⟩
   · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
+    obtain ⟨u, v, hu, hv, apart⟩ := RowComparison.compared_places apart
     refine ⟨by simp, .inl ⟨_, e.path.place, false, true, v, u,
       constant_selection hp px hv, param_selection hq he (short _ _ _ _ cover hu) qy hu, .inr rfl, ?_⟩⟩
     exact RowComparison.apart_of_beside hv hu (RowComparison.swap (RowComparison.query_beside apart hu hv))
