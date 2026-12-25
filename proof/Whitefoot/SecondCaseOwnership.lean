@@ -29,7 +29,7 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
     cases hs : stAt fn j with
     | none => simp [hs] at he
     | some state =>
-      cases hw : (arrivalRecords r.joinOf r.preds (fromStart (m :: prior)))[prior.length]? with
+      cases hw : (arrivalRecords r.joinOf r.preds r.opens (fromStart (m :: prior)))[prior.length]? with
       | none => simp [hw] at he
       | some w =>
         cases hr : r.readAt w s f m with

@@ -706,11 +706,24 @@ def slotFilled (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Pl
       | none => false
   | _ => true
 
-/-- A waiting call can install a result of type `t` here. A slot must
-still belong to its storage's window, even while the update has taken
-its contents [FN-3, OP-12, WIN-1]. -/
+/-- Whether the last step of place `q`'s path names a part of the value it
+steps into, whether or not the part holds one. Where the root of `q` exists
+too, the place does (`Store.placeExists`). -/
+def lastPart (s : Store) (q : Place) : Bool :=
+  match q.path.getLast? with
+  | none => true
+  | some i =>
+    match s.get? ⟨q.root, q.path.dropLast⟩ with
+    | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+    | some (.owned (.keyed _)) => true
+    | _ => false
+
+/-- A waiting call can install a result of type `t` here. The place must
+still be a part of the value above it, and a slot must still belong to its
+storage's window, even while the update has taken its contents [FN-3, OP-12,
+WIN-1]. -/
 def pendingPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) (d : Place) : Bool :=
-  typedAt tc s rt t d && slotFilled tc s rt d
+  typedAt tc s rt t d && (slotFilled tc s rt d && lastPart s d)
 
 /-- The places a row of activation `act` of body `b` may leave without a value
 of its type's shape outside the activation: the places `dests` its control

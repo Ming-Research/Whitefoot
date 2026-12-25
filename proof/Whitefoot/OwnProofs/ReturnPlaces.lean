@@ -564,7 +564,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
     · have same : ∀ y ∈ m.strands, y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r → Outer R r →
           RootKept.Same r m.store m₂.store := fun _ hy here _ read out =>
         joining_outer reach hend hs hcomp hexh hp hmode hfr hjoin hss out hy here read
-      obtain ⟨st', strands, id, _, _, _, frames⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨st', strands, id, _, _, _, frames, _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       have own := mine same
       rw [hfr] at own
       exact still strands id same

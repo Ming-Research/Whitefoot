@@ -1357,8 +1357,8 @@ private theorem aggregate_field_fit
     | none => simp [hv, ht] at hb
     | some fields =>
       simp only [partTy, hv, ht, Option.getD_some] at hi
-      simp only [hv, ht] at hb
-      obtain ⟨w, hget, hfit⟩ := field_at_fit hb hi
+      simp only [hv, ht, Bool.and_eq_true] at hb
+      obtain ⟨w, hget, hfit⟩ := field_at_fit hb.2 hi
       exact ⟨w, by simp [Owned.at?, hget], hfit⟩
 
 omit [DecidableEq Ty] in

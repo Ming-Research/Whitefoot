@@ -261,37 +261,6 @@ def StepCountsFromEvents : Prop :=
       m'.hostDone = m.hostDone + (stepEvents m m').countP Event.host ∧
       m'.ends = m.ends + (stepEvents m m').countP Event.ending
 
-/-- An event with the roots a scope's end names left out. -/
-def Event.key (e : Event) : Event :=
-  match e.kind with
-  | .scopeEnd _ => { e with kind := .scopeEnd [] }
-  | _ => e
-
-/-- The roots a scope's end names; none for another event. -/
-def Event.scopeRoots (e : Event) : List Root :=
-  match e.kind with
-  | .scopeEnd rs => rs
-  | _ => []
-
-/-- Two lists of events are alike: the same events in the same order, the
-roots a scope's end names in any order. The order a store lists an
-activation's roots in follows the order the roots were written, which two
-executions of independent steps in either order do not share; nothing reads
-it but the roots a scope's end lists. -/
-def EventsAlike (l l' : List Event) : Prop :=
-  l.map Event.key = l'.map Event.key ∧
-    ∀ (i : Nat) (r : Root), (((l.map Event.scopeRoots)[i]?).getD []).count r =
-      (((l'.map Event.scopeRoots)[i]?).getD []).count r
-
-theorem EventsAlike.refl (l : List Event) : EventsAlike l l := ⟨rfl, fun _ _ => rfl⟩
-
-theorem EventsAlike.symm {l l' : List Event} (h : EventsAlike l l') : EventsAlike l' l :=
-  ⟨h.1.symm, fun i r => (h.2 i r).symm⟩
-
-theorem EventsAlike.trans {l l' l'' : List Event} (h₁ : EventsAlike l l') (h₂ : EventsAlike l' l'') :
-    EventsAlike l l'' :=
-  ⟨h₁.1.trans h₂.1, fun i r => (h₁.2 i r).trans (h₂.2 i r)⟩
-
 /-- What the test of a begun atomic statement's guard reads: the statement's
 object, which no other strand may hold; the one-word cells whose words the
 guard has read, whose counts of claims say whether it reads them again; and
@@ -891,41 +860,6 @@ def HoldersKeepOrder : Prop :=
         ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k
 
 /-! ## The exchange of two steps -/
-
-/-- Two machines hold the same state apart from how their lists are ordered
-and how their histories interleave the strands: the same value at each root,
-the same activations, binding ends, objects, walks, strands, counts and members, the same
-end and counts of ordered effects, and each strand's events alike
-(`EventsAlike`). -/
-structure Machine.Alike {P : Type} (m n : Machine P) : Prop where
-  store : SameStore m.store n.store
-  acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
-  bindingEnds : ∀ r, r ∈ m.endedBindings ↔ r ∈ n.endedBindings
-  objects : ∀ o, m.obj? o = n.obj? o
-  walks : ∀ o, m.walk? o = n.walk? o
-  strands : ∀ s, m.strand? s = n.strand? s
-  counts : ∀ o, m.counts o = n.counts o
-  members : ∀ x, x ∈ m.members ↔ x ∈ n.members
-  record : m.record = n.record
-  ended : m.ended = n.ended
-  shared : m.shared = n.shared
-  hostDone : m.hostDone = n.hostDone
-  ends : m.ends = n.ends
-  events : ∀ s, EventsAlike (strandEvents m.trace s) (strandEvents n.trace s)
-
-theorem Machine.Alike.refl (m : Machine P) : Machine.Alike m m :=
-  ⟨fun _ => rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
-    fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, fun _ => EventsAlike.refl _⟩
-
-theorem Machine.Alike.trans {m n k : Machine P} (h₁ : Machine.Alike m n) (h₂ : Machine.Alike n k) :
-    Machine.Alike m k :=
-  ⟨fun r => (h₁.store r).trans (h₂.store r), fun a => (h₁.acts a).trans (h₂.acts a),
-    fun r => (h₁.bindingEnds r).trans (h₂.bindingEnds r),
-    fun o => (h₁.objects o).trans (h₂.objects o), fun o => (h₁.walks o).trans (h₂.walks o),
-    fun s => (h₁.strands s).trans (h₂.strands s), fun o => (h₁.counts o).trans (h₂.counts o),
-    fun x => (h₁.members x).trans (h₂.members x), h₁.record.trans h₂.record, h₁.ended.trans h₂.ended,
-    h₁.shared.trans h₂.shared, h₁.hostDone.trans h₂.hostDone, h₁.ends.trans h₂.ends,
-    fun s => (h₁.events s).trans (h₂.events s)⟩
 
 /-- What a step shows of itself: its source, the events it made, what the
 test of a guard read, where it tested one (`Machine.guardReads`), and the

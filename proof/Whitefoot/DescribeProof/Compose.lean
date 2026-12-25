@@ -233,11 +233,11 @@ theorem all_described
 
 section Records
 
-variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
 
 theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalState P) (m : Machine P) (i : Nat),
     i < rest.length →
-      (recordsAfter joinOf preds w m (rest ++ more))[i]? = (recordsAfter joinOf preds w m rest)[i]?
+      (recordsAfter joinOf preds opens w m (rest ++ more))[i]? = (recordsAfter joinOf preds opens w m rest)[i]?
   | [], _, _, _, i, h => absurd h (Nat.not_lt_zero i)
   | _ :: _, _, _, _, 0, _ => rfl
   | m' :: rest, more, w, m, i + 1, h => by
@@ -246,7 +246,7 @@ theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalSta
 
 /-- The records of an execution up to a machine are those of its beginning. -/
 theorem arrivalRecords_append (l more : List (Machine P)) (i : Nat) (h : i < l.length) :
-    (arrivalRecords joinOf preds (l ++ more))[i]? = (arrivalRecords joinOf preds l)[i]? := by
+    (arrivalRecords joinOf preds opens (l ++ more))[i]? = (arrivalRecords joinOf preds opens l)[i]? := by
   cases l with
   | nil => exact absurd h (Nat.not_lt_zero i)
   | cons m rest =>
@@ -284,7 +284,7 @@ strands is reached by a symbolic run. -/
 theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     (all : R.DescribedBefore src env start ms) :
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of ms := by
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of ms := by
   intro x hx
   obtain ⟨i, m, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
   have ready : Ready m s f := (readyOf_iff (strandIds_nodup (execution_reaches ex _ _ at_))).mp ready
@@ -292,11 +292,11 @@ theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.sta
   have described : R.Described src env start (m :: before) := all _ ⟨more, eq.symm⟩
   obtain ⟨inputs, traced, _⟩ := described.1 s f ready
   have whole : fromStart ms = fromStart (m :: before) ++ fromStart more := by simp [fromStart, eq]
-  have records : (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (fromStart ms))[i]? =
+  have records : (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens (fromStart ms))[i]? =
       R.recordsOf src (m :: before) := by
     have lt : i < (fromStart (m :: before)).length := by simp [fromStart, size]
     rw [whole, arrivalRecords_append _ _ i lt]
-    show _ = (arrivalRecords _ _ (fromStart (m :: before)))[before.length]?
+    show _ = (arrivalRecords _ _ _ (fromStart (m :: before)))[before.length]?
     rw [size]
   refine ⟨inputs, ?_⟩
   rw [records]
@@ -315,11 +315,11 @@ theorem piecesDescribe : PiecesDescribe := by
   have pieces : RaceFreeRuns (R.started src start received) env → ∀ m prior,
       DescribedSoFar (R := R) src env start received m prior → PiecesAt R src env start m prior := fun free m prior so =>
     { others := others R w permits src env start received h free m prior so
-      rows := rows others R w permits src env start received h free m prior so
-      objects := objects others rows R w permits src env start received h free m prior so
-      reads := reads R w permits src env start received h free m prior so
+      rows := rows covered formed others R w permits src env start received h free m prior so
+      objects := objects covered formed others rows R w permits src env start received h free m prior so
+      reads := reads covered formed R w permits src env start received h free m prior so
       enters := enters others rows reads R w permits src env start received h free m prior so
-      joins := joins formed others rows R w permits src env start received h free m prior so }
+      joins := joins covered formed others rows R w permits src env start received h free m prior so }
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
     exact arrivals_described ex (all_described (pieces free) prior m ex none_)

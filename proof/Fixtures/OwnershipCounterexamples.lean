@@ -1765,8 +1765,8 @@ def derefAlias : Lowered :=
 every step that selects slots, but `.measure m` takes any word, and the word
 `Layout.slots` is the
 part every slot lies under: `w.slots` and `w[0]` overlap. A measure now
-separates from a step that selects slots only when it names a word before
-them, `m < Layout.slots`. -/
+separates from a step that selects slots only when it names another part of
+the storage, `m ≠ Layout.slots`. -/
 
 /-- The measure at the slots' word. -/
 def measureSlots : RPlace T := at_ "w" [.measure Layout.slots]

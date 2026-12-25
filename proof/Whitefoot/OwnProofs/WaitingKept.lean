@@ -1038,13 +1038,15 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
 theorem position (hq : q ∈ above.dests) {t : Ty}
     (old : pendingPosition d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t q = true) :
     pendingPosition d.R.tc d.store (d.R.rootTy (g :: rest) d.store) t q = true := by
-  obtain ⟨typed, filled⟩ := Bool.and_eq_true_iff.mp old
+  obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp old
+  obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
   have kept := (h.dest_left hq typed).1
   have root := suffix_root d.reached (strand (d := d)) h.suf typed
   rw [types_kept d.reached d.running d.result d.point d.body d.atNode (fun k hk => h.suf.subset hk)
     fun k hk act => ((h.outside (Foot.mono (xs := [k]) (fun x hx => by
       rw [List.mem_singleton.mp hx]; exact hk) (Foot.own ""))).own "" (by rw [act])).elim]
-  refine Bool.and_eq_true_iff.mpr ⟨(chain d).typed kept typed, ?_⟩
+  refine Bool.and_eq_true_iff.mpr ⟨(chain d).typed kept typed,
+    Bool.and_eq_true_iff.mpr ⟨?_, ((chain d).last kept).trans last⟩⟩
   rw [← filled_root root, (chain d).filled kept, filled_root root]
   exact filled
 
