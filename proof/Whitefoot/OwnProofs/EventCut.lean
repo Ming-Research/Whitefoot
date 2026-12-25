@@ -323,13 +323,12 @@ def Captured (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
   ∃ s ∈ p.steps, ∃ i ∈ s.syms, ∃ y, c.body.syms.find? (·.1 == i) = some y ∧ y.2 = x
 
 omit [DecidableEq Ty] in
-/-- A read of a resolution, but of a key's byte, is of a whole binding, or at
-the locations of a place with the root and the reference variable of the one
-resolved. -/
-theorem resolve_locs (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte sa) :
+/-- A read of a resolution, but of a key's byte, is of a whole binding, or of a
+word of the storage the place before one of its slot steps is. -/
+theorem resolve_reads (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte sa) :
     (∃ x, sa.locs = [bindingLoc x] ∧ (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
-      (∃ e ∈ p.steps, e.isSlot = true) ∧
-        ∃ q : RPlace Ty, q.root = p.root ∧ holderOf c q = holderOf c p ∧ sa.locs = resolve st q := by
+      ∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
+        holderOf c ((p.take m).extend [.measure w]) = holderOf c p := by
   unfold resolveAccesses at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
@@ -355,50 +354,49 @@ theorem resolve_locs (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte
         · rename_i y x found
           exact ⟨x, by rw [List.mem_singleton.mp h], .inr (.inl ⟨e, ms, i, hi, _, found, rfl⟩)⟩
         · cases h
-      have word : ∀ w, sa = wordRead (resolve st (p.take (d + n))) (p.take (d + n)) w →
-          ∃ q : RPlace Ty, q.root = p.root ∧ holderOf c q = holderOf c p ∧ sa.locs = resolve st q := by
-        intro w eq
-        refine ⟨(p.take (d + n)).extend [.measure w], rfl, cut_holder cut n w, ?_⟩
-        rw [eq]
-        exact StateLanding.resolve_extend_step st _ (by simp)
-      have words : ∀ (q : Prop) [Decidable q] (u v : Nat),
+      have word : e.isSlot = true → ∀ w, sa = wordRead (resolve st (p.take (d + n))) (p.take (d + n)) w →
+          ∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
+            holderOf c ((p.take m).extend [.measure w]) = holderOf c p := fun slot w eq =>
+        ⟨d + n, w, e, eq, by rw [cut, written_at, written]; exact hs, slot, cut_holder cut n w⟩
+      have words : e.isSlot = true → ∀ (q : Prop) [Decidable q] (u v : Nat),
           sa ∈ (if q then [wordRead (resolve st (p.take (d + n))) (p.take (d + n)) u,
             wordRead (resolve st (p.take (d + n))) (p.take (d + n)) v] else []) →
-          ∃ q : RPlace Ty, q.root = p.root ∧ holderOf c q = holderOf c p ∧ sa.locs = resolve st q := by
-        intro q _ u v h
+          ∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
+            holderOf c ((p.take m).extend [.measure w]) = holderOf c p := by
+        intro slot q _ u v h
         split at h
         · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-          rcases h with h | h <;> exact word _ h
+          rcases h with h | h <;> exact word slot _ h
         · cases h
       cases e with
       | index t i =>
         simp only [hs, List.mem_append] at inside
         rcases inside with h | h
         · exact .inl (sym i (by simp [StepR.syms]) h)
-        · exact .inr ⟨⟨_, ms, rfl⟩, words _ _ _ h⟩
+        · exact .inr (words rfl _ _ _ h)
       | range t lo hi =>
         simp only [hs, List.mem_append] at inside
         rcases inside with (h | h) | h
         · exact .inl (sym lo (by simp [StepR.syms]) h)
         · exact .inl (sym hi (by simp [StepR.syms]) h)
-        · exact .inr ⟨⟨_, ms, rfl⟩, words _ _ _ h⟩
+        · exact .inr (words rfl _ _ _ h)
       | page t i =>
         simp only [hs, List.mem_append, List.mem_singleton] at inside
         rcases inside with (h | h) | h
         · exact .inl (sym i (by simp [StepR.syms]) h)
-        · exact .inr ⟨⟨_, ms, rfl⟩, word _ h⟩
-        · exact .inr ⟨⟨_, ms, rfl⟩, words _ _ _ h⟩
+        · exact .inr (word rfl _ h)
+        · exact .inr (words rfl _ _ _ h)
       | segment t i =>
         simp only [hs, List.mem_append] at inside
         rcases inside with h | h
         · exact .inl (sym i (by simp [StepR.syms]) h)
         · split at h
-          · exact .inr ⟨⟨_, ms, rfl⟩, word _ (List.mem_singleton.mp h)⟩
+          · exact .inr (word rfl _ (List.mem_singleton.mp h))
           · cases h
       | segAll t =>
         simp only [hs] at inside
         split at inside
-        · exact .inr ⟨⟨_, ms, rfl⟩, word _ (List.mem_singleton.mp inside)⟩
+        · exact .inr (word rfl _ (List.mem_singleton.mp inside))
         · cases inside
       | key i =>
         simp only [hs, keyAccesses, Body.keyVar?] at inside
@@ -412,8 +410,21 @@ theorem resolve_locs (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte
             exact (byte ⟨_, _, m, by rw [← eq]⟩).elim
       | part t w =>
         simp only [hs, List.mem_cons, List.not_mem_nil, or_false] at inside
-        rcases inside with h | h | h <;> exact .inr ⟨⟨_, ms, rfl⟩, word _ h⟩
+        rcases inside with h | h | h <;> exact .inr (word rfl _ h)
       | _ => simp [hs] at inside
+
+omit [DecidableEq Ty] in
+/-- Such a read is of a whole binding, or at the locations of a place with the
+root and the reference variable of the one resolved. -/
+theorem resolve_locs (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte sa) :
+    (∃ x, sa.locs = [bindingLoc x] ∧ (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
+      (∃ e ∈ p.steps, e.isSlot = true) ∧
+        ∃ q : RPlace Ty, q.root = p.root ∧ holderOf c q = holderOf c p ∧ sa.locs = resolve st q := by
+  rcases resolve_reads mem byte with whole | ⟨m, w, e, eq, at_, slot, through⟩
+  · exact .inl whole
+  · refine .inr ⟨⟨e, List.mem_of_getElem? at_, slot⟩, (p.take m).extend [.measure w], rfl, through, ?_⟩
+    rw [eq]
+    exact StateLanding.resolve_extend_step st _ (by simp)
 
 /-- What is asked of a location an access is matched with: a binding it is
 rooted at is not one of `gone`, and a statement's state is named by an atomic

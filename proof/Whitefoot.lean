@@ -1124,6 +1124,7 @@ import Whitefoot.OwnProofs.EventAccesses
 import Whitefoot.OwnProofs.BindingEvents
 import Whitefoot.OwnProofs.PlaceWrites
 import Whitefoot.OwnProofs.EventSelections
+import Whitefoot.OwnProofs.TakenPlaces
 import Whitefoot.OwnProofs.ExchangeEvents
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops

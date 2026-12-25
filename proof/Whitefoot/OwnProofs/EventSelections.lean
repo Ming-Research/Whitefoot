@@ -88,6 +88,17 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 variable {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)} {sa : SAccess Ty}
   {acc : Access} {value : Option Held}
 
+/-- Reads alone leave every root as it was. -/
+theorem reads_roots (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
+    (reads : ∀ s ∈ left, s.kind = .read) (R : Root) : d.store.root? R = I.s₁.root? R := by
+  have le : (RowEvent.accesses I.acc₁).length ≤ (RowEvent.accesses d.events).length := by
+    have : (RowEvent.accesses d.events).length = _ := count
+    rw [this, I.count₁]
+    exact Nat.le_add_right _ _
+  exact roots_since (gone := []) (N := d.made) I.path₁ (fun i s low high at_ nonread =>
+    absurd (reads s (I.since eq count low high at_)) nonread) d.path le (Nat.le_refl _) R fun _ h => by cases h
+
 /-- The selection `x` is that of a location of the place `p`, resolved in the
 state before the event, in the store of the row that stands for the boundary.
 Where `p` goes through a reference variable, `x` lies at or below what that
@@ -104,93 +115,168 @@ theorem standing_ranges (I : Inside d pre post e) :
       heldWellFormed I.S.store d.f.act = true :=
   (rowPrefixReferences C P Ty I.S.row (rowPrefixBindings C P Ty I.S.row).1).2
 
+/-- The steps written in the place `p` start from the selection `z` at the
+boundary before the event: what the reference variable `p` goes through holds
+there, or the whole binding or constant `p` is rooted at. -/
+def Begins (I : Inside d pre post e) (p : RPlace Ty) (z : Sel) : Prop :=
+  (∃ r held, holderOf d.context p = some r ∧ I.s₁.root? (.binding d.f.act r) = some held ∧ held.sel? = some z) ∨
+    (holderOf d.context p = none ∧ ∃ R, z = .one ⟨R, []⟩ ∧
+      ((∃ y, p.root = .binding y ∧ R = .binding d.f.act y) ∨ ∃ y, p.root = .constant y ∧ R = .constant y))
+
+theorem Begins.same {I : Inside d pre post e} {p : RPlace Ty} {z z' : Sel} (h : Begins I p z) (h' : Begins I p z') :
+    z = z' := by
+  rcases h with ⟨r, held, through, root, sel⟩ | ⟨none_, R, eq, hR⟩ <;>
+    rcases h' with ⟨r', held', through', root', sel'⟩ | ⟨none', R', eq', hR'⟩
+  · obtain rfl := Option.some.inj (through.symm.trans through')
+    obtain rfl := Option.some.inj (root.symm.trans root')
+    exact Option.some.inj (sel.symm.trans sel')
+  · rw [through] at none'
+    cases none'
+  · rw [none_] at through'
+    cases through'
+  · rw [eq, eq']
+    rcases hR with ⟨y, hy, rfl⟩ | ⟨y, hy, rfl⟩ <;> rcases hR' with ⟨y', hy', rfl⟩ | ⟨y', hy', rfl⟩ <;>
+      rw [hy] at hy' <;> cases hy' <;> rfl
+
+/-- A range a place starts from selects slots of its base. -/
+theorem Begins.sibs {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (h : Begins I p z) : SibsO (some z) := by
+  rcases h with ⟨r, held, through, root, sel⟩ | ⟨_, R, rfl, _⟩
+  · obtain ⟨t, decl⟩ := RowTail.isRef_decl (RowTail.holder_some through).1
+    have user : machineName r = false := RowTail.decl_not_machine I.S.row.toRowRun decl
+    have ranges : rangesWellFormed I.S.store = true := (Bool.and_eq_true_iff.mp (standing_ranges I).2).2
+    exact held_sibs ranges ((I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).trans root) sel
+  · trivial
+
+/-- A resolution in the event starts where the boundary has it start: each
+reference variable still holds what it held. -/
+theorem begins (I : Inside d pre post e) {p : RPlace Ty}
+    (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
+    (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
+    (refs : ∀ x, d.b.isRef x = true → d.store.root? (.binding d.f.act x) = I.s₁.root? (.binding d.f.act x)) {z : Sel}
+    (start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+      (boundSoFar d.f.act d.events) p = some z) : Begins I p z := by
+  cases through : holderOf d.context p with
+  | none =>
+    have start := start_root through start
+    refine .inr ⟨through, ?_⟩
+    rcases root with ⟨y, hy⟩ | ⟨y, hy⟩
+    · rw [hy] at start
+      obtain rfl : Sel.one (Place.binding d.f.act y) = z := Option.some.inj start
+      exact ⟨_, rfl, .inl ⟨y, hy, rfl⟩⟩
+    · rw [hy] at start
+      obtain rfl : Sel.one ⟨.constant y, []⟩ = z := Option.some.inj start
+      exact ⟨_, rfl, .inr ⟨y, hy, rfl⟩⟩
+  | some r =>
+    obtain ⟨g, found, live⟩ := valid r through
+    have name : g.name = r := by simpa using List.find?_some found
+    subst name
+    obtain ⟨w, selected, _⟩ := I.B.held g (List.mem_of_find?_eq_some found) live
+    obtain ⟨stored, places, _⟩ := selectedIn_iff.mp selected
+    have stored : I.s₁.root? (.binding d.f.act g.name) = some w.held := stored
+    obtain ⟨ref, at_, _⟩ := RowTail.holder_some through
+    obtain ⟨z0, sel⟩ : ∃ z0, w.held.sel? = some z0 := by
+      cases h : w.held with
+      | owned v => rw [h] at places; cases places
+      | ref q ks => exact ⟨_, rfl⟩
+      | range c es ks => exact ⟨_, rfl⟩
+    have held : heldSel d.store d.f.act (boundSoFar d.f.act d.events) g.name = some z := by
+      have s := start
+      rw [at_] at s
+      simp only [RowTail.startSel, through] at s
+      exact s
+    obtain rfl := held_chosen d ((refs _ ref).trans stored) sel held
+    exact .inl ⟨_, _, through, stored, sel⟩
+
+/-- The steps written in the place `p` select `x` at the boundary before the
+event. -/
+def Reaches (I : Inside d pre post e) (p : RPlace Ty) (x : Sel) : Prop :=
+  .deref ∉ (writtenSteps d.context p).2 ∧ ∃ z, Begins I p z ∧
+    stepsFrom d.R.tc (d.R.val d.m d.f) I.s₁ z (writtenSteps d.context p).2 = some x
+
+theorem Reaches.same {I : Inside d pre post e} {p : RPlace Ty} {x x' : Sel} (h : Reaches I p x) (h' : Reaches I p x') :
+    x = x' := by
+  obtain ⟨_, z, start, walk⟩ := h
+  obtain ⟨_, z', start', walk'⟩ := h'
+  obtain rfl := start.same start'
+  exact Option.some.inj (walk.symm.trans walk')
+
 /-- What a place resolves to while the store holds at every root what the
 boundary left there. -/
-theorem fresh_chosen (I : Inside d pre post e) {G : TargetMap}
-    (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
-      d.input = true) (same : ∀ R, d.store.root? R = I.s₁.root? R) {p : RPlace Ty}
-    (named : Named d.context (d.after pre) p)
+theorem reaches_of_fresh (I : Inside d pre post e) (same : ∀ R, d.store.root? R = I.s₁.root? R) {p : RPlace Ty}
+    (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x) {rt : Root → Option Ty}
     {x : Sel} (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store rt d.f.act
-      (boundSoFar d.f.act d.events) p = some x) {W : Place} (hW : W ∈ x.places)
+      (boundSoFar d.f.act d.events) p = some x) : Reaches I p x := by
+  have plain := RowTail.fresh_noDeref fresh
+  unfold RowEdit.fresh at fresh
+  rw [RowTail.resolve_split] at fresh
+  cases start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+      (boundSoFar d.f.act d.events) p with
+  | none =>
+    rw [start, FormedFit.fold_none] at fresh
+    cases fresh
+  | some z =>
+    rw [start] at fresh
+    refine ⟨plain, z, begins I root valid (fun x _ => same _) start, ?_⟩
+    unfold stepsFrom
+    exact RowTail.fold_congr _ _ _ plain (RowEdit.fresh_fold _ _ fresh) (same _)
+
+/-- What a place reaches at the boundary, one of its locations selects in the
+row that stands for it. -/
+theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
+    (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
+      d.input = true) {p : RPlace Ty}
+    (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x) {x : Sel}
+    (reach : Reaches I p x) {W : Place} (hW : W ∈ x.places)
     (typed : (d.R.rootTy d.st.frames I.s₁ W.root).isSome = true) : Chosen I G p x := by
+  obtain ⟨plain, z, start, walk⟩ := reach
+  have sibs := start.sibs
   have good : Joins.Good (fun _ => True) (d.after pre) := by
     have h := RowEdit.prefix_good (d := I.S.row.toRowRun) (pre := pre) (List.prefix_refl _)
     rw [I.S.state] at h
     exact h
-  have ranges : rangesWellFormed I.S.store = true := (Bool.and_eq_true_iff.mp (standing_ranges I).2).2
-  have plain := RowTail.fresh_noDeref fresh
-  unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split] at fresh
-  have fold := RowEdit.fresh_fold _ _ fresh
-  have moved : ∀ {z : Sel}, SibsO (some z) → RowTail.startSel d.context
-      (formationStore d.m.store d.store d.f.act p.root) d.f.act (boundSoFar d.f.act d.events) p = some z →
-      stepsFrom d.R.tc (d.R.val d.m d.f) I.S.store z (writtenSteps d.context p).2 = some x := by
-    intro z sibs start
-    rw [start] at fold
-    have under := RowTail.fold_under _ _ _ (sibs_under sibs) plain fold
-    unfold stepsFrom
-    refine RowTail.fold_congr _ _ _ plain fold ?_
+  have walk : stepsFrom d.R.tc (d.R.val d.m d.f) I.S.store z (writtenSteps d.context p).2 = some x := by
+    unfold stepsFrom at walk ⊢
+    have under := RowTail.fold_under _ _ _ (sibs_under sibs) plain walk
+    refine RowTail.fold_congr _ _ _ plain walk ?_
     rw [RowTail.under_anchor under, ← RowTail.under_places under hW]
-    exact (same _).trans (I.S.typed_same typed).symm
+    exact (I.S.typed_same typed).symm
   unfold Chosen
-  cases through : holderOf d.context p with
-  | none =>
-    have steps : (writtenSteps d.context p).2 = p.steps := by rw [written_none through]
-    rw [steps] at plain
-    obtain ⟨z, start, root, sibs⟩ : ∃ z, RowTail.startSel d.context
-        (formationStore d.m.store d.store d.f.act p.root) d.f.act (boundSoFar d.f.act d.events) p = some z ∧
-        rootSel I.S.store d.f.act p.root = some z ∧ SibsO (some z) := by
-      have eq : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
-          (boundSoFar d.f.act d.events) p = rootSel (formationStore d.m.store d.store d.f.act p.root) d.f.act p.root := by
-        simp only [RowTail.startSel, through]
-      rcases named.root with ⟨y, hy⟩ | ⟨y, hy⟩
-      · exact ⟨.one (Place.binding d.f.act y), by rw [eq, hy]; rfl, by rw [hy]; rfl, trivial⟩
-      · exact ⟨.one ⟨.constant y, []⟩, by rw [eq, hy]; rfl, by rw [hy]; rfl, trivial⟩
-    have walk := moved sibs start
-    rw [steps] at walk
+  rcases start with ⟨r, held, through, root, sel⟩ | ⟨none_, R, rfl, hR⟩
+  · refine ⟨?_, fun y eq => ?_⟩
+    · obtain ⟨h, found, live⟩ := valid r through
+      have name : h.name = r := by simpa using List.find?_some found
+      subst name
+      have mem := List.mem_of_find?_eq_some found
+      obtain ⟨w, hw⟩ := RowShares.rowBoundaryWitnesses C P Ty I.S.row G entry pre I.S.store I.S.events
+        I.S.row.finalBoundary h (by rw [I.S.state]; exact mem) live
+      obtain ⟨old, ks, stored, oldSel, selected, _⟩ := RowShares.holder_selected good mem hw
+      obtain ⟨ref, at_, steps, shape⟩ := RowTail.holder_some through
+      obtain ⟨t, decl⟩ := RowTail.isRef_decl ref
+      have user : machineName h.name = false := RowTail.decl_not_machine I.S.row.toRowRun decl
+      have here : I.s₁.root? (.binding d.f.act h.name) = some (old.capture ks) :=
+        (I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).symm.trans stored
+      obtain rfl := Option.some.inj (here.symm.trans root)
+      obtain rfl := Option.some.inj (oldSel.symm.trans sel)
+      refine ⟨w.loc.extend (writtenSteps d.context p).2, ?_, selected.extend plain walk⟩
+      have below : (writtenSteps d.context p).2 = steps := by simp [writtenSteps, through, shape]
+      have res : resolve (d.after pre) p = h.targets.map (·.extend steps) := by
+        obtain ⟨pr, ps⟩ := p
+        obtain rfl : pr = .binding h.name := at_
+        obtain rfl : ps = .deref :: steps := shape
+        simp [resolve, found]
+      rw [below, res]
+      exact List.mem_map.mpr ⟨w.loc, hw.1.2.2.1, rfl⟩
+    · obtain rfl := Option.some.inj (through.symm.trans eq)
+      exact ⟨held, z, root, sel, sibs, RowComparison.encloses_steps plain walk (RowComparison.encloses_self _)⟩
+  · have steps : (writtenSteps d.context p).2 = p.steps := by rw [written_none none_]
+    rw [steps] at plain walk
+    have root : rootSel I.S.store d.f.act p.root = some (.one ⟨R, []⟩) := by
+      rcases hR with ⟨y, hy, rfl⟩ | ⟨y, hy, rfl⟩ <;> rw [hy] <;> rfl
     refine ⟨⟨.path p, by rw [RowShares.direct_location plain]; exact List.mem_singleton_self _,
-      RowComparison.direct plain ?_⟩, fun _ h => by cases h⟩
+      RowComparison.direct plain ?_⟩, fun _ h => by rw [none_] at h; cases h⟩
     rw [root]
     exact walk
-  | some r =>
-    obtain ⟨h, found, live⟩ := valid r through
-    have name : h.name = r := by simpa using List.find?_some found
-    subst name
-    have mem := List.mem_of_find?_eq_some found
-    obtain ⟨w, hw⟩ := RowShares.rowBoundaryWitnesses C P Ty I.S.row G entry pre I.S.store I.S.events
-      I.S.row.finalBoundary h (by rw [I.S.state]; exact mem) live
-    obtain ⟨old, ks, stored, oldSel, selected, _⟩ := RowShares.holder_selected good mem hw
-    obtain ⟨ref, root, steps, shape⟩ := RowTail.holder_some through
-    obtain ⟨t, decl⟩ := RowTail.isRef_decl ref
-    have user : machineName h.name = false := RowTail.decl_not_machine I.S.row.toRowRun decl
-    have here : I.s₁.root? (.binding d.f.act h.name) = some (old.capture ks) :=
-      (I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).symm.trans stored
-    cases start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
-        (boundSoFar d.f.act d.events) p with
-    | none =>
-      rw [start, FormedFit.fold_none] at fresh
-      cases fresh
-    | some z =>
-      have held : heldSel d.store d.f.act (boundSoFar d.f.act d.events) h.name = some z := by
-        have s := start
-        rw [root] at s
-        simp only [RowTail.startSel, through] at s
-        exact s
-      obtain rfl := held_chosen d ((same _).trans here) oldSel held
-      have sibs := held_sibs ranges stored oldSel
-      have walk := moved sibs start
-      refine ⟨⟨w.loc.extend (writtenSteps d.context p).2, ?_, selected.extend plain walk⟩, fun y eq => ?_⟩
-      · have below : (writtenSteps d.context p).2 = steps := by simp [writtenSteps, through, shape]
-        have res : resolve (d.after pre) p = h.targets.map (·.extend steps) := by
-          obtain ⟨pr, ps⟩ := p
-          obtain rfl : pr = .binding h.name := root
-          obtain rfl : ps = .deref :: steps := shape
-          simp [resolve, found]
-        rw [below, res]
-        exact List.mem_map.mpr ⟨w.loc, hw.1.2.2.1, rfl⟩
-      · obtain rfl := Option.some.inj eq
-        exact ⟨_, z, here, oldSel, sibs, RowComparison.encloses_steps plain walk (RowComparison.encloses_self _)⟩
 
 /-- The type at the address of a write or a consumption of a place itself. -/
 theorem access_address {p : RPlace Ty} (nonread : acc.kind ≠ .read) (nm : ∀ i, p.steps.getLast? ≠ some (.measure i)) {t : Ty}
@@ -227,10 +313,9 @@ theorem access_chosen (I : Inside d pre post e) {G : TargetMap}
   · rename_i x fresh
     have within : acc.place ∈ x.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held).1
     obtain ⟨T, top⟩ := (RowShape.edit_placed (Bool.and_eq_true_iff.mp held).2 nm ty).rooted
-    refine ⟨x, fresh_chosen I entry same named valid fresh within ?_, within⟩
     have types := types_since (d := d) (gone := []) (by simp) fun R _ => same R
-    rw [← types, top]
-    rfl
+    exact ⟨x, (reaches_of_fresh I same named.root valid fresh).chosen entry valid within
+      (Option.isSome_iff_exists.mpr ⟨T, by rw [← types]; exact top⟩), within⟩
   · cases held
 
 /-- The judgment keeps an event's arguments and an exchange's targets apart. -/
