@@ -272,13 +272,6 @@ theorem climbed (state : Lineage.State c env last u) (tk : Lineage.Taken u y k) 
 
 /-! ## The events of a step -/
 
-theorem event_index {e : Event} (h : e ∈ stepEvents u v) :
-    ∃ i : Nat, u.trace.size ≤ i ∧ v.trace[i]? = some e := by
-  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp h
-  unfold stepEvents at hj
-  rw [List.getElem?_drop, Array.getElem?_toList] at hj
-  exact ⟨u.trace.size + j, Nat.le_add_right _ _, hj⟩
-
 theorem event_mem {i : Nat} {e : Event} (le : u.trace.size ≤ i) (h : v.trace[i]? = some e) :
     e ∈ stepEvents u v := by
   refine List.mem_iff_getElem?.mpr ⟨i - u.trace.size, ?_⟩

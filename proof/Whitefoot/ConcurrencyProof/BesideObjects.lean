@@ -241,7 +241,7 @@ theorem leaf_ordinary (made : HandlesNotMade c env m) (lists : CreationsListHand
     (leaf : HandleLeaves.Leaf u.store o p) : ¬ ∃ t, p.root = .frozen t ∨ p.root = .word t := by
   intro root
   obtain ⟨content, found, inside⟩ := Store.handleAtRoot leaf (List.mem_singleton.mpr rfl)
-  have look := HandleLeaves.root_of_mem (recorded_passed made u path).store.unique found
+  have look := Store.root?_of_mem (recorded_passed made u path).store.unique found
   have none_ := frozen_passed made lists rows u path _ _ look root
   obtain ⟨ob, has, shared⟩ := kind
   have yes : u.holdsShared content = true := List.any_eq_true.mpr ⟨o, inside, by rw [has]; simp [shared]⟩

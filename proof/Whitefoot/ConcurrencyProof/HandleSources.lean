@@ -2,6 +2,7 @@ import Whitefoot.HandlePremises
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.ObjectRoots
+import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.Reachability
 
@@ -132,16 +133,6 @@ theorem Only.begun {y : StrandId} {o : ObjId} (h : Only K m.store) (ok : beginSt
   rw [StackOrder.begin_store ok]
   exact h
 
-theorem write_store {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
-    (ok : lifecycleWrite m y hs p v = .ok n) : m.store.put p (some v) = some n.store := by
-  simp only [lifecycleWrite] at ok
-  split at ok
-  · rename_i t _ put
-    cases ok
-    rw [Machine.emit_store]
-    exact put
-  · cases ok
-
 theorem write_obj {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : ObjId) : n.obj? o = m.obj? o := by
   simp only [lifecycleWrite] at ok
@@ -152,7 +143,7 @@ theorem write_obj {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
 
 theorem Only.write {y : StrandId} {hs : List ObjId} {p : Place} {v : Held} (h : Only K m.store)
     (ok : lifecycleWrite m y hs p v = .ok n) (fine : Fine K v) : Only K n.store :=
-  h.put (write_store ok) fun w e => by
+  h.put (StoreSame.lifecycleWrite_put ok) fun w e => by
     cases e
     exact fine
 

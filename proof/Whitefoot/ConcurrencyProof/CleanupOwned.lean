@@ -41,11 +41,6 @@ variable {C P : Type} {o : ObjId} {m n u v : Machine P} {k : ObjKind} {walk : Ow
 /-- An owned value that holds no handle. -/
 def Plain (h : Held) : Prop := ∃ w, h = .owned w ∧ w.handles = []
 
-theorem get_none {s : Store} {p : Place} (h : s.root? p.root = none) : s.get? p = none := by
-  unfold Store.get?
-  rw [h]
-  cases p.path <;> rfl
-
 /-- A value without handles put in a part of a value without handles. -/
 theorem claimed {s t : Store} {p : Place} {w : Owned} (unique : Unique s)
     (plain : ∀ h, s.root? p.root = some h → Plain h) (free : w.handles = [])
@@ -145,7 +140,7 @@ theorem row_root {r : Root} (target : Target o r) (reach : StrandReach) (act : A
           | ref | range => simp at origin
         have present : s.root? r ≠ none := fun none_ => by
           rw [atRoot] at none_
-          rw [get_none none_] at get
+          rw [FrameStep.get?_of_root?_none none_] at get
           cases get
         obtain ⟨x, root, none_⟩ := claimed unique (fun h at_ => plain word h (by rw [atRoot]; exact at_)) free put
         rw [← atRoot] at root
@@ -442,7 +437,7 @@ theorem owed_parts {x : Strand P} {s : StrandId} {p : Pending} {rest : List Pend
         by_cases at_ : r = q.root
         · refine .inr ⟨q, w, rfl, at_.symm, fun none_ => ?_, fun whole => ?_⟩
           · rw [at_] at none_
-            rw [get_none none_] at get
+            rw [FrameStep.get?_of_root?_none none_] at get
             cases get
           · show m'.store.root? r = none
             rw [stored]

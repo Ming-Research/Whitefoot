@@ -561,21 +561,6 @@ theorem sum_le {f g : Strand P → Nat} : ∀ {xs ys : List (Strand P)}, (xs.map
       simp only [List.map_append, List.map_cons, List.sum_cons, List.sum_append] at rest ⊢
       omega
 
-/-- With distinct identities the record of an identity is the one listed. -/
-theorem listed {xs : List (Strand P)} {z : Strand P} (nd : (xs.map Strand.id).Nodup) (mem : z ∈ xs) :
-    xs.find? (·.id == z.id) = some z := by
-  induction xs with
-  | nil => cases mem
-  | cons x xs ih =>
-    rw [List.map_cons, List.nodup_cons] at nd
-    rcases List.mem_cons.mp mem with same | old
-    · rw [same, List.find?_cons_of_pos (by simp)]
-    · have ne : x.id ≠ z.id := by
-        intro e
-        exact nd.1 (by rw [e]; exact List.mem_map_of_mem old)
-      rw [List.find?_cons_of_neg (by simpa using ne)]
-      exact ih nd.2 old
-
 theorem kids_mem {z : Strand P} {i : StrandId} :
     i ∈ StrandJoins.kids z ↔ i ∈ StrandOrigins.kidsOf z.frames z.mode := by
   unfold StrandJoins.kids StrandOrigins.kidsOf
@@ -656,7 +641,7 @@ theorem memberHands [Code C P] {c : C} {env : Env} {last last' : Machine P} {src
   -- the other strands
   have stays : ∀ {z : Strand P}, z ∈ u.strands → z.id ≠ src.concerns → z ∈ v.strands := by
     intro z mem ne
-    have hz : u.strand? z.id = some z := listed nd mem
+    have hz : u.strand? z.id = some z := OwnStep.find?_of_nodup nd mem
     have same : v.strand? z.id = u.strand? z.id := by
       by_cases eq : v.strand? z.id = u.strand? z.id
       · exact eq
@@ -666,7 +651,7 @@ theorem memberHands [Code C P] {c : C} {env : Env} {last last' : Machine P} {src
     exact List.mem_of_find?_eq_some (same.trans hz)
   have others : ∀ {z : Strand P}, z ∈ v.strands → z.id ≠ src.concerns →
       z ∈ u.strands ∨ StrandOrigins.Begun v z.id z := fun mem ne =>
-    (moved.others _ _ ne (listed nd' mem)).imp List.mem_of_find?_eq_some And.left
+    (moved.others _ _ ne (OwnStep.find?_of_nodup nd' mem)).imp List.mem_of_find?_eq_some And.left
   have claimedSame : ∀ {z : Strand P}, u.strand? z.id = some z → z.member = false →
       (z.id ∈ StrandJoins.claimed u.strands ↔ z.id ∈ StrandJoins.claimed v.strands) := by
     intro z hz context
@@ -675,14 +660,14 @@ theorem memberHands [Code C P] {c : C} {env : Env} {last last' : Machine P} {src
     constructor
     · rintro ⟨w, mem, kid⟩
       by_cases eq : w.id = src.concerns
-      · have found : u.strand? w.id = some w := listed nd mem
+      · have found : u.strand? w.id = some w := OwnStep.find?_of_nodup nd mem
         rw [eq, look] at found
         cases Option.some.inj found
         exact absurd kid (oldKid hz context)
       · exact ⟨w, stays mem eq, kid⟩
     · rintro ⟨w, mem, kid⟩
       by_cases eq : w.id = src.concerns
-      · have found : v.strand? w.id = some w := listed nd' mem
+      · have found : v.strand? w.id = some w := OwnStep.find?_of_nodup nd' mem
         rw [eq, here] at found
         cases Option.some.inj found
         exact absurd kid (newKid hz context)
@@ -694,8 +679,8 @@ theorem memberHands [Code C P] {c : C} {env : Env} {last last' : Machine P} {src
   have partSame : ∀ {z : Strand P}, z ∈ u.strands → z.id ≠ src.concerns →
       StrandCount.part (StrandJoins.claimed u.strands) z o = StrandCount.part (StrandJoins.claimed v.strands) z o := by
     intro z mem ne
-    have hz : u.strand? z.id = some z := listed nd mem
-    have hz' : v.strand? z.id = some z := listed nd' (stays mem ne)
+    have hz : u.strand? z.id = some z := OwnStep.find?_of_nodup nd mem
+    have hz' : v.strand? z.id = some z := OwnStep.find?_of_nodup nd' (stays mem ne)
     cases context : z.member with
     | true => rw [own reach before hz context, own reach' after hz' context]
     | false =>
@@ -704,7 +689,7 @@ theorem memberHands [Code C P] {c : C} {env : Env} {last last' : Machine P} {src
   unfold StrandCount.hands
   refine Nat.le_antisymm (sum_le nd' fun z mem => ?_) (sum_le nd fun z mem => ?_)
   · by_cases eq : z.id = src.concerns
-    · have found : v.strand? z.id = some z := listed nd' mem
+    · have found : v.strand? z.id = some z := OwnStep.find?_of_nodup nd' mem
       refine .inl (own reach' after found ?_)
       rw [eq, here] at found
       cases Option.some.inj found
@@ -721,7 +706,7 @@ theorem memberHands [Code C P] {c : C} {env : Env} {last last' : Machine P} {src
             · exact born.holding
           · exact absurd (same ▸ mem) old
   · by_cases eq : z.id = src.concerns
-    · have found : u.strand? z.id = some z := listed nd mem
+    · have found : u.strand? z.id = some z := OwnStep.find?_of_nodup nd mem
       refine .inl (own reach before found ?_)
       rw [eq, look] at found
       cases Option.some.inj found

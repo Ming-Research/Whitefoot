@@ -1,5 +1,7 @@
 import Whitefoot.ConcurrencyProof.ChildObjectEvents
+import Whitefoot.ConcurrencyProof.JoinFrozen
 import Whitefoot.ConcurrencyProof.JoinLaunchInputs
+import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 import Whitefoot.ConcurrencyProof.StarterPlaces
 
 /-! # A member ends no handle of a shared object stored outside it
@@ -29,7 +31,7 @@ machinery over part L1's machine.
 namespace Kernel
 namespace OutsideHandles
 
-open HandleLeaves (count_lt stored below)
+open HandleLeaves (count_lt below)
 open BesideObjects (Beside Turn held_open kinds_step)
 open OwnedCleanup (recorded_passed live_passed kind_of_some kind_some kind_unique)
 open RootChanges (KindIs)
@@ -45,11 +47,6 @@ theorem ownBinding {act : ActId} {name : String} : OwnRoot y (.binding act name)
 
 theorem ownState {t : ObjId} : OwnRoot y (.state t) ↔ y <+: t.1 :=
   List.isPrefixOf_iff_prefix
-
-theorem root_of_overlap {p q : Place} (over : p.overlaps q = true) : p.root = q.root :=
-  Classical.byContradiction fun apart => by
-    rw [ov_overlaps_of_root apart] at over
-    cases over
 
 /-- An object whose state is in the store has a record. -/
 theorem state_there (reach : Reaches c env (Machine.start c) u) {t : ObjId} {p : Place}
@@ -140,9 +137,9 @@ theorem no_write {e : Event} (he : e ∈ stepEvents u v) {a : Access} (kind : e.
   have inside : y <+: e.origin := by
     rw [origin]
     exact h.origin
-  obtain ⟨i, le, record⟩ := event_index he
+  obtain ⟨i, le, record⟩ := JoinSiblingsApart.mem_stepEvents he
   have listed : (y, k) ∈ v.members := next.records _ h.taken.1
-  have root := root_of_overlap over
+  have root := JoinFrozen.overlaps_root over
   obtain ⟨_, s, lookY, liveY, _, _⟩ := climbed h.state h.taken h.self h.active h.below
   cases rel : v.objectReleaseAt i with
   | false =>
@@ -226,7 +223,7 @@ theorem keeps {q : Place} (leaf : HandleLeaves.Leaf u.store o q) (shared : KindI
   have same : v.store.get? q = u.store.get? q := Classical.byContradiction fun ne => by
     rcases frameWrites C P c env u v src q h.reach h.step ne with
       ⟨e, he, a, kind, writes, over⟩ | ⟨act, name, root, changed⟩
-    · exact h.no_write he kind writes (by rw [root_of_overlap over]; exact far) over leaf shared
+    · exact h.no_write he kind writes (by rw [JoinFrozen.overlaps_root over]; exact far) over leaf shared
     · refine far ?_
       rw [root]
       exact ownBinding.mpr (ov_prefix_trans h.origin (h.move.acts act changed).above)
@@ -336,7 +333,7 @@ theorem launch : Guarded c env w start y hz start := by
       rw [root] at own
       have pre := ownBinding.mp own
       obtain ⟨content, found, inside⟩ := Store.handleAtRoot leaf (List.mem_singleton.mpr rfl)
-      have look := HandleLeaves.root_of_mem (recorded_passed h.given.made start path).store.unique found
+      have look := Store.root?_of_mem (recorded_passed h.given.made start path).store.unique found
       rw [root, ← eq] at look
       rcases launch_binding occurs look with used | ⟨i, _, _, at_, _⟩
       · exact unused act.1 pre used
@@ -616,7 +613,7 @@ theorem inner (inside : y <+: u.originOf src.concerns) (g : Guarded c env w star
         obtain ⟨count, count'⟩ := counts turn isMember look look' alive
         have pos : b.handles ≠ 0 := fun none_ => added ⟨b, look, none_⟩
         have has : o ∈ storeHandles u.store := List.count_pos_iff.mp (by omega)
-        obtain ⟨p, lp⟩ := stored has unique
+        obtain ⟨p, lp⟩ := HandleCells.storeAt unique has
         have outside : ∃ q, HandleLeaves.Leaf u.store o q ∧ ¬ OwnRoot y q.root := by
           by_cases own : OwnRoot y p.root
           · obtain ⟨q, lq, far, _⟩ := g.shield o ⟨b, look, shared⟩ foreign p lp own
