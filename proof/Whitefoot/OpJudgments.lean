@@ -195,10 +195,10 @@ def searchMax (p : Int → Bool) : Nat → Int → Int → Int
       let mid := lo + ((hi - lo + 1).toNat / 2 : Nat)
       if p mid then searchMax p fuel mid hi else searchMax p fuel lo (mid - 1)
 
--- spec OP-18 33101c6bda8a43ba
+-- spec OP-18 dffc836a03b17c5e
 /-- lo, the greatest integer c for which the facts together with v <= c - 1
-are contradictory by the theory step of the one derivation with no branch
-split (`refutes`, part L9). -/
+are contradictory by the theory step of the one derivation with no case
+tried (`refutes`, part L9). -/
 def IsIntervalLo (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (lo : Int) : Prop :=
   refutes (facts ++ [rLe v (tK (lo - 1))]) = true ∧
     ∀ c, lo < c → refutes (facts ++ [rLe v (tK (c - 1))]) = false
@@ -209,13 +209,13 @@ def IsIntervalHi (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (hi
   refutes (facts ++ [rLe (tK (hi + 1)) v]) = true ∧
     ∀ c, c < hi → refutes (facts ++ [rLe (tK (c + 1)) v]) = false
 
--- spec OP-18 33101c6bda8a43ba
+-- spec OP-18 dffc836a03b17c5e
 -- spec OP-18 2181d2a5ae66f9cb
--- spec OP-18 b292938165f34717
+-- spec OP-18 e2203bad0448c273
 /-- The interval of an integer value v of type t at a point whose facts are
 `facts`, searched over t's range [m, M]: the range is among the facts
 [STATE-2], so lo and hi lie in it. At a point whose facts are contradictory
-with no split no interval is read. `IntervalSound` states that this is the
+with no case tried no interval is read. `IntervalSound` states that this is the
 interval where `refutes` is monotone and refutes a bound just outside the
 range but not one at its ends. -/
 def intervalOf (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (t : IntTy) : Option Itv :=

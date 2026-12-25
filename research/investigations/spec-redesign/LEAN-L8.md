@@ -165,6 +165,7 @@ read premise of `DerivesSound`.
   rows' (the construct table's half of `Describes`);
   [the record of #1881](LEAN-L8/1881.md) compares the two form by form, and
   [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
+  [That of #1914](LEAN-L8/1914.md) says what other sources' steps keep.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
@@ -172,7 +173,9 @@ read premise of `DerivesSound`.
   every real entry and return. For the executions that reach no parallel
   group, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
   induction on the execution from the open statements of five pieces, which
-  [S5-PREMISES.md](S5-PREMISES.md) lists with their items. The premises at an
+  [S5-PREMISES.md](S5-PREMISES.md) lists with their items, and
+  [S5-PREMISES/1824.md](S5-PREMISES/1824.md) for the objects an execution
+  starts with. The premises at an
   entry and a return are `EntriesAndReturns` (#1912), whose proof has:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
@@ -3028,7 +3031,7 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `Describes` for a
-program owes two things. The first is `OthersAndAtomic` (#1914, open), which
+program owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
 `EntriesAndReturns` (#1912, open):
 
@@ -3040,7 +3043,7 @@ also says it of a strand waiting at a guard, and the second is part of
   of what relations read.
 
 The entry of an atomic statement's block adds the invariants of the object's
-type as facts (`ActTaken`). `ObjectStatesKept` (#1914, open) gives them:
+type as facts (`ActTaken`). `ObjectStatesKept` (#2011, open) gives them:
 `Reader.ObjectStatesHold` says that the state of each object no strand holds
 satisfies them, and the induction of `piecesDescribe` carries it from the
 object's creation and from each edge that leaves a block on it, where

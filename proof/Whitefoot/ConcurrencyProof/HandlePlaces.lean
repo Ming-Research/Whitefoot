@@ -253,15 +253,25 @@ theorem of_step (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? = 
     (Machine.start c : Machine P).trace.size ≤ i :=
   Nat.le_of_not_lt fun less => no e (start_mem reach less hi) rfl
 
-/-- An object the start creates has a record there. -/
-theorem start_there (mem : e ∈ (Machine.start c : Machine P).trace.toList) (made : e.kind = .create o) :
-    (Machine.start c : Machine P).obj? o ≠ none := by
+/-- An object an event of the start names has a record there. -/
+theorem start_names {g : Bool} (mem : e ∈ (Machine.start c : Machine P).trace.toList)
+    (named : e.kind.objectUse = some (o, g)) : (Machine.start c : Machine P).obj? o ≠ none := by
   obtain ⟨_, _, _, ⟨n, x, get, kind | kind⟩ | ⟨_, _, _, _, _, kind⟩⟩ := Machine.start_event mem
-  · cases made.symm.trans kind
+  · rw [kind] at named
+    cases named
     rw [Machine.start_obj?_of_get get]
     simp
-  · cases made.symm.trans kind
-  · cases made.symm.trans kind
+  · rw [kind] at named
+    cases named
+    rw [Machine.start_obj?_of_get get]
+    simp
+  · rw [kind] at named
+    cases named
+
+/-- An object the start creates has a record there. -/
+theorem start_there (mem : e ∈ (Machine.start c : Machine P).trace.toList) (made : e.kind = .create o) :
+    (Machine.start c : Machine P).obj? o ≠ none :=
+  start_names (g := false) mem (by rw [made]; rfl)
 
 theorem bind_not_create {act : ActId} {args : List (String × Held)} {k : EvKind}
     (mem : k ∈ bindEvents act args) : k ≠ .create o := by
@@ -270,34 +280,40 @@ theorem bind_not_create {act : ActId} {args : List (String × Held)} {k : EvKind
   intro eq
   cases eq
 
+/-- No event of the start that names an object comes before a creation of it. -/
 theorem startEvents_creates (s : EntryStart) :
-    (startEvents s).Pairwise fun a b => ∀ o, a = .create o → b ≠ .create o := by
-  have own {n k : Nat} {o : ObjId}
-      (h : EvKind.create o ∈ EvKind.create ([], k) :: List.replicate n (.share ([], k))) : o = ([], k) := by
+    (startEvents s).Pairwise fun a b => ∀ o g, a.objectUse = some (o, g) → b ≠ .create o := by
+  have own {n k : Nat} {o : ObjId} {g : Bool} {a : EvKind}
+      (h : a ∈ EvKind.create ([], k) :: List.replicate n (.share ([], k)))
+      (named : a.objectUse = some (o, g)) : o = ([], k) := by
     rcases List.mem_cons.mp h with h | h
-    · cases h
+    · rw [h] at named
+      cases named
       rfl
-    · cases List.eq_of_mem_replicate h
+    · rw [List.eq_of_mem_replicate h] at named
+      cases named
+      rfl
   have keys : s.objects.zipIdx.Pairwise fun a b => a.2 ≠ b.2 := by
     have nd : (s.objects.zipIdx.map Prod.snd).Nodup := by
       rw [List.zipIdx_map_snd]
       exact List.nodup_range'
     exact List.pairwise_map.mp nd
   refine List.pairwise_append.mpr ⟨List.pairwise_flatMap.mpr ⟨fun _ _ => ?_, keys.imp ?_⟩, ?_, ?_⟩
-  · refine List.pairwise_cons.mpr ⟨fun _ hb _ _ eq => ?_, List.pairwise_replicate.mpr (.inr fun _ eq => ?_)⟩
+  · refine List.pairwise_cons.mpr ⟨fun _ hb _ _ _ eq => ?_, List.pairwise_replicate.mpr (.inr fun _ _ _ eq => ?_)⟩
     · cases (List.eq_of_mem_replicate hb).symm.trans eq
     · cases eq
-  · intro x y ne a ha b hb o ea eb
-    subst ea eb
-    exact ne (Prod.mk.inj ((own ha).symm.trans (own hb))).2
-  · exact List.pairwise_iff_getElem.mpr fun _ _ hi _ _ _ eq =>
-      absurd eq (bind_not_create (List.getElem_mem hi))
-  · exact fun _ _ _ hb _ _ => bind_not_create hb
+  · intro x y ne a ha b hb o g named made
+    have again : b.objectUse = some (o, false) := congrArg EvKind.objectUse made
+    exact ne (Prod.mk.inj ((own ha named).symm.trans (own hb again))).2
+  · exact List.pairwise_iff_getElem.mpr fun _ _ _ hj _ _ _ _ => bind_not_create (List.getElem_mem hj)
+  · exact fun _ _ _ hb _ _ _ => bind_not_create hb
 
-/-- The start creates an object once. -/
-theorem start_creates_once {e' : Event} (lt : i < j) (hi : (Machine.start c : Machine P).trace[i]? = some e)
-    (hj : (Machine.start c : Machine P).trace[j]? = some e') (made : e.kind = .create o)
-    (again : e'.kind = .create o) : False := by
+/-- The start creates an object before each of its other events that names it,
+and once. -/
+theorem start_creates_first {e' : Event} {g : Bool} (lt : i < j)
+    (hi : (Machine.start c : Machine P).trace[i]? = some e)
+    (hj : (Machine.start c : Machine P).trace[j]? = some e') (named : e.kind.objectUse = some (o, g))
+    (made : e'.kind = .create o) : False := by
   have tr : (Machine.start c : Machine P).trace.toList =
       (startEvents (Code.entryStart c)).map fun k => ({ strand := [], kind := k, origin := [] } : Event) := rfl
   rw [← Array.getElem?_toList, tr, List.getElem?_map] at hi hj
@@ -305,8 +321,14 @@ theorem start_creates_once {e' : Event} (lt : i < j) (hi : (Machine.start c : Ma
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hj
   obtain ⟨la, ea⟩ := List.getElem?_eq_some_iff.mp ha
   obtain ⟨lb, eb⟩ := List.getElem?_eq_some_iff.mp hb
-  exact List.pairwise_iff_getElem.mp (startEvents_creates (Code.entryStart c)) i j la lb lt o
-    (ea.trans made) (eb.trans again)
+  exact List.pairwise_iff_getElem.mp (startEvents_creates (Code.entryStart c)) i j la lb lt o g
+    ((congrArg EvKind.objectUse ea).trans named) (eb.trans made)
+
+/-- The start creates an object once. -/
+theorem start_creates_once {e' : Event} (lt : i < j) (hi : (Machine.start c : Machine P).trace[i]? = some e)
+    (hj : (Machine.start c : Machine P).trace[j]? = some e') (made : e.kind = .create o)
+    (again : e'.kind = .create o) : False :=
+  start_creates_first (g := false) lt hi hj (by rw [made]; rfl) again
 
 /-- Each event of the start happens before every later one: the start's are the
 root context's, and every other strand is started after them. -/

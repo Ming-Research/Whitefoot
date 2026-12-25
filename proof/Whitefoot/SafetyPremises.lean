@@ -19,7 +19,8 @@ from them for one program.
 
 Each field also names the item that owes it.
 `research/investigations/spec-redesign/S5-PREMISES.md` lists them conjunct by
-conjunct, with the statement that gives each where there is one. #762 owes
+conjunct, with the statement that gives each where there is one, and
+`S5-PREMISES/1824.md` beside it those of what the entry receives. #762 owes
 every view the reader gives.
 
 These are conditions of the proof and none of acceptance: a program that
@@ -245,8 +246,8 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
 - `sound`: the one derivation is sound (part L9, #1205).
 - `ordered`: the symbolic code read from the source lists its points in an
   order (part L8, #1881 from the statements of its five pieces, #1910 to
-  #1914). That each of its steps is formed is a condition of acceptance
-  (`unformedSteps`).
+  #1913, #2021 and #2011). That each of its steps is formed is a condition
+  of acceptance (`unformedSteps`).
 - `noMember`: the executions that reach no parallel group (#1881, from the
   same statements).
 - `inOrder`: those that reach one and take no permission, whose members run

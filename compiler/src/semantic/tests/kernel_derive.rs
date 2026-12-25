@@ -9,6 +9,7 @@
 //! the relations the new formation formed, and the test asks the state.
 
 mod adversarial;
+mod combinations;
 mod held_values;
 mod invariants;
 mod joined_values;
@@ -23,7 +24,9 @@ mod read_growth;
 mod read_values;
 mod reads;
 pub(crate) mod redundancy;
+mod shared_facts;
 mod stopped_joins;
+mod truth_tables;
 mod truths;
 mod window_measures;
 
@@ -247,10 +250,20 @@ fn wait_restoration_reads_the_checked_bound_join_locations() {
 fn each_invariant(
     items: &str,
     name: &str,
-    mut run: impl FnMut(&IrFunction, &mut State<'_>, Point, &str, &Relation<ValueId>),
+    run: impl FnMut(&IrFunction, &mut State<'_>, Point, &str, &Relation<ValueId>),
 ) {
     let (kept, records) = checked(items, name);
     let mut state = kept.state().expect("the state forms");
+    each_invariant_of(&kept, &records, &mut state, run);
+}
+
+/// [`each_invariant`] on a state already formed of `kept`.
+fn each_invariant_of(
+    kept: &KeptForm,
+    records: &[FormationRecord],
+    state: &mut State<'_>,
+    mut run: impl FnMut(&IrFunction, &mut State<'_>, Point, &str, &Relation<ValueId>),
+) {
     let mut posed = 0;
     for (block, body) in kept.form.blocks.iter().enumerate() {
         for (index, instruction) in body.instructions.iter().enumerate() {
@@ -261,12 +274,12 @@ fn each_invariant(
                 block: block_id(block),
                 index,
             };
-            let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &proof.node_path));
-            run(&kept.form, &mut state, point, &proof.name, &goal);
+            let goal = over_values(state, point, formed(records, Site::LocalInvariant, &proof.node_path));
+            run(&kept.form, state, point, &proof.name, &goal);
             posed += 1;
         }
     }
-    assert!(posed > 0, "{name} has a local invariant");
+    assert!(posed > 0, "{} has a local invariant", kept.form.name);
 }
 
 /// The outcome of each local invariant of `name`, by name.
