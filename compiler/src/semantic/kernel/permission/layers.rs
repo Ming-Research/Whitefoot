@@ -32,7 +32,7 @@
 //! pairs inside its own statements, which then are inside a permission too.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use super::super::sources::Unsupported;
@@ -41,7 +41,7 @@ use super::accumulate::Summaries;
 use super::alone::{Alone, Cut, Judged, Layer, Loop, Pause, Start, Walked, copied};
 use super::judge::{self, Decide, Facts};
 use super::members::Tree;
-use super::{Apart, Body, Overlapping, Permissions, Program, Resting, Verdict, apart};
+use super::{Apart, Overlapping, Permissions, Read, Resting, Verdict, apart};
 use crate::NodePath;
 use crate::ir::IrRegionId;
 use crate::semantic::model::CheckedLoopId;
@@ -111,6 +111,33 @@ impl<'x, 'f> Frame<'x, 'f> {
     }
 }
 
+/// The verdict of each separation certificate of the function `read`, by its
+/// loop [PAR-3]. The permissions of the function bear on none of them. A
+/// failure of the function's state is the gap of every one.
+pub(crate) fn certificates(read: Read<'_>) -> BTreeMap<CheckedLoopId, Apart> {
+    verdicts(read).unwrap_or_else(|failure| {
+        let loops = read.function.range_facts.loops.iter();
+        loops
+            .filter(|(_, counted)| counted.apart.is_some())
+            .map(|(id, _)| (*id, Apart::Gap(failure.0.clone())))
+            .collect()
+    })
+}
+
+fn verdicts(read: Read<'_>) -> Result<BTreeMap<CheckedLoopId, Apart>, StateFailure> {
+    let state = read.state()?;
+    let tree = Tree::new(read.form, read.function, &state);
+    let contradicted = OnceCell::new();
+    let mut layers = Layers::new(read, &tree, &contradicted);
+    layers.certified()?;
+    let Layers { mut certificates, .. } = layers;
+    Ok(tree
+        .counted_loops()
+        .into_iter()
+        .filter_map(|(region, id)| Some((id, certificates.remove(&region)?)))
+        .collect())
+}
+
 /// The permissions of one function being judged.
 pub(super) struct Layers<'a, 'f> {
     alone: Alone<'a, 'f>,
@@ -133,13 +160,12 @@ pub(super) struct Layers<'a, 'f> {
 
 impl<'a, 'f> Layers<'a, 'f> {
     pub(super) fn new(
-        program: &'a Program<'f>,
-        body: &'f Body,
+        read: Read<'f>,
         tree: &'a Tree<'f>,
         contradicted: &'a OnceCell<Rc<Contradicted>>,
     ) -> Self {
         Self {
-            alone: Alone { program, body, tree, contradicted },
+            alone: Alone { read, tree, contradicted },
             items: Vec::new(),
             pairs: Vec::new(),
             loops: Vec::new(),
@@ -235,13 +261,13 @@ impl<'a, 'f> Layers<'a, 'f> {
                 Kind::Pair(_, member) | Kind::Loop(member, _) => tree.statement(member).len(),
             })
             .sum::<usize>();
-        let whole = self.alone.body.form.blocks.iter().map(|block| block.instructions.len()).sum::<usize>();
+        let whole = self.alone.read.form.blocks.iter().map(|block| block.instructions.len()).sum::<usize>();
         inside > 2 * whole
     }
 
     /// Whether the loop `id` carries a separation certificate.
     fn certificate(&self, id: CheckedLoopId) -> bool {
-        let loops = &self.alone.body.function.range_facts.loops;
+        let loops = &self.alone.read.function.range_facts.loops;
         loops.get(&id).is_some_and(|counted| counted.apart.is_some())
     }
 
@@ -268,7 +294,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             let cut = Cut { layer: Layer::Loop(Loop { id, region, certified: true }), kept_after: Vec::new() };
             let walked = Walked { start: &start, around: &[], cuts: &[&cut], withheld: &[] };
             let verdict = alone
-                .view(walked, &[region], |judged| Ok(apart::judge(alone.body, alone.tree, (region, id), judged)))
+                .view(walked, &[region], |judged| Ok(apart::judge(alone.read, alone.tree, (region, id), judged)))
                 .map_or_else(|failure| Some(Apart::Gap(failure.0)), |(verdict, _)| verdict);
             certificates.extend(verdict.map(|verdict| (region, verdict)));
             Ok(())
@@ -800,7 +826,7 @@ impl<'a, 'f> Layers<'a, 'f> {
         let tree = self.alone.tree;
         match layer {
             Layer::Loop(counted) if counted.certified => {
-                let verdict = apart::judge(self.alone.body, tree, (counted.region, counted.id), judged);
+                let verdict = apart::judge(self.alone.read, tree, (counted.region, counted.id), judged);
                 Ok(self.uncertified(counted.region, verdict))
             }
             Layer::Loop(counted) => {
@@ -871,7 +897,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             let walked = Walked { start, around: &around, cuts: &cuts, withheld };
             let (resting, _) = alone.view(walked, cut.layer.statements(), |judged| {
                 Ok(certificates.iter().find_map(|(counted, _)| {
-                    self.uncertified(counted.0, apart::judge(alone.body, alone.tree, *counted, judged))
+                    self.uncertified(counted.0, apart::judge(alone.read, alone.tree, *counted, judged))
                 }))
             })?;
             Ok::<_, StateFailure>(resting)
@@ -921,7 +947,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             withheld: frame.map_or(&[], |frame| frame.withheld),
         };
         let ((verdict, certified), withheld) = alone.view(walked, &[region], |judged| {
-            let certificate = holds.then(|| apart::judge(alone.body, tree, (region, id), judged)).flatten();
+            let certificate = holds.then(|| apart::judge(alone.read, tree, (region, id), judged)).flatten();
             let certified = certificate == Some(Apart::Holds);
             let verdict = if certified {
                 Verdict::Granted
