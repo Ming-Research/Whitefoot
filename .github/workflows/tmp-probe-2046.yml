@@ -17,7 +17,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Judge under both rule sets
-        run: perl .github/run-check.pl probe-draft cargo test --manifest-path compiler/Cargo.toml --locked --offline --profile gate --lib driver::tests::tmp_probe::verdicts -- --exact --nocapture 2>&1 | grep -E 'PROBE|error|test result|warning: unused' -A3
+        run: |
+          perl .github/run-check.pl probe-draft cargo test --manifest-path compiler/Cargo.toml --locked --offline --profile gate --lib driver::tests::tmp_probe::verdicts -- --exact --nocapture 2>&1 | grep -E 'PROBE|error|test result' -A3
   runs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
