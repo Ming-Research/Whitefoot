@@ -303,7 +303,7 @@ def Awaits (R : Realized C P Ty) (m : Machine P) (x : Strand P) (k : Nat) (dest 
 
 /-- Where the row of a call that waits ends, its frame already stands where the
 call goes on, and the places it names take their values there. -/
-theorem call_awaits {d : RowContext C P Ty} (stack : d.st.frames = d.f :: callers) (live : d.st.completed = false)
+theorem call_awaits {d : RowDone C P Ty} (stack : d.st.frames = d.f :: callers) (live : d.st.completed = false)
     {name : String} {args : List Owned} (ctl : d.ctl = .host name args true dest writes next)
     (store : m'.store = d.store) :
     Awaits d.R m' (HostCalls.waiting d.st d.f callers (d.m.counts d.f.origin).hostCalls dest writes next none)

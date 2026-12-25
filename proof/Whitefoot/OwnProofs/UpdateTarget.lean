@@ -35,7 +35,7 @@ started from and the state after its node, where the row leaves the entry
 references of its activation as they were. Where it is in a state, the
 statement open there holds that object (`held`): the frame names no state its
 statement's binding selects. -/
-theorem target_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (Arg Ty)}
+theorem target_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (Arg Ty)}
     {ws : List (RPlace Ty)} (last : d.node.evs.getLast? = some (.update p fa args ws)) {q : Place}
     (pending : q ∈ d.ctl.pendingDest) (kept : CallScope.EntriesFrom d.m.store d.store d.f.act) {opened : Prop}
     (held : ∀ o, q.root = .state o → opened ∨ StateHeld.Names d.m.trace d.f o) :
@@ -61,23 +61,23 @@ theorem target_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : Lis
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
   have entries := WritableStates.entry_selection d kept nd here
-  rcases WriteSource.location_source d under here entries with
+  rcases WriteSource.location_source d.toRowRun under here entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩
   · refine .inr (.inl ⟨y, root, fun own => ?_⟩)
-    refine updateTargetLive (accepted_last_event accepted d.nodeAtRow last)
+    refine updateTargetLive (accepted_last_event accepted d.nodeAtNode last)
       (d.reached.targetsBeforeLast d.body d.atNode d.state) (fun g mem => ?_) hl nd
       ((Joins.known_root l).symm.trans known) own
     refine d.prefix_ref (List.dropLast_prefix _) ?_
     rw [(d.capturePositions d.node.evs.dropLast).2.2.1]
     exact mem
   · have mem : Ev.update p fa args ws ∈ d.node.evs := Ev.mem_of_getLast? last
-    have good := RowBinding.state_good (d := d) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
+    have good := RowBinding.state_good (d := d.toRowRun) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
     rw [(d.capturePositions d.node.evs.dropLast).2.2.1] at good
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
-      (fun name eq => (RowTail.place_not_state d mem (p := p) (by simp [Ev.places]) name eq).elim) hl
+      (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans known)
-    have start := WriteSource.binder_start d binder (fun z g begins => by
+    have start := WriteSource.binder_start d.toRowRun binder (fun z g begins => by
       rw [d.atomic_only begins] at last
       simp at last) d.finalBoundary bound
     rcases held o root with opened | named
@@ -87,15 +87,15 @@ theorem target_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : Lis
 
 /-- The place a row saves for its update's result, for the frame that waits
 where the call resumes. -/
-theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
+theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (last : d.node.evs.getLast? = some (.update p fa args ws)) {entry resume : P} {actual : List (String × Held)}
     {q : Place} (ctl : d.ctl = .call entry actual [q] resume) :
     Source d.b d.f.act (evStep d.context (stateBeforeLast d.context d.input d.node.evs) (.update p fa args ws)).1.live
       (StateHeld.Opened d.R { d.f with point := resume }) d.m.store q := by
   obtain ⟨_, stack⟩ := d.running.2.2.2.2.2
   refine target_source d last (by rw [ctl]; exact List.mem_singleton_self _)
-    (CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result)) fun o root => ?_
-  exact ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).calls entry actual [q] resume
+    (CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran)) fun o root => ?_
+  exact ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).calls entry actual [q] resume
     ctl o (.inr ⟨q, List.mem_singleton_self _, root⟩)).imp_left And.right
 
 /-! ## The entry references of a frame that agrees -/
@@ -140,7 +140,7 @@ theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached pr
     ExitOthers.row_node before run res (fun _ h => by cases h) point body
   rw [atNode] at atNode'
   obtain rfl := Option.some.inj atNode'
-  let d : RowRun C P Ty :=
+  let d : RowWhole C P Ty := StepRow.whole
     { R, m := prev, strand := sid, st := caller, f := site, fn := fi, j := k, b, node, input, output
       store := post, events, ctl := .call entry actual [q] g.point, reached := before, running := run, point, body
       atNode, ordinary, state := start, out, result := res }

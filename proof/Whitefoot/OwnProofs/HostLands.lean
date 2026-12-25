@@ -240,7 +240,7 @@ theorem ready_lands {u : Store} {gives : List Held} {outcome : Held} (ready : Ho
 /-! ## A place in a state is a writable statement's -/
 
 section Row
-variable {d : RowContext C P Ty} {callers : List (Frame P)}
+variable {d : RowDone C P Ty} {callers : List (Frame P)}
 
 /-- A place a host call names in a state is one that the row's own entries
 write, or lies in the state of the statement open at the call, whose handle is
@@ -256,7 +256,7 @@ theorem host_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
     unfold Node.beginsAtomic at no
     exact Bool.false_ne_true (no.symm.trans (List.any_eq_true.mpr ⟨_, begins, rfl⟩))
   rcases List.mem_cons.mp mem with rfl | written
-  · refine pending_source d.toRowRun readOnly stack same plain input
+  · refine pending_source d.toRowWhole readOnly stack same plain input
       (by rw [HostSites.pending h]; exact List.mem_singleton_self _) (fun p fa actual ws last => ?_) root
     have ev := h.last.symm.trans last
     rcases h.kind with ⟨_, _, call, _⟩ | ⟨_, _, _, update, res, _⟩
@@ -285,7 +285,7 @@ theorem host_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
       rw [sel, rowSels_none] at chosen
       exact absurd chosen ov_mem_none
     | some z =>
-      exact argument_source d.toRowRun readOnly stack same plain input h.last h.callee h.called sub arg targets hl
+      exact argument_source d.toRowWhole readOnly stack same plain input h.last h.callee h.called sub arg targets hl
         holds sel (actual.selection.formed.trans sel) _ chosen o root
 
 /-- So a frame of the strand has a statement open whose handle is not
@@ -307,7 +307,7 @@ theorem row_writable (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
 theorem onward_writable (stack : d.st.frames = d.f :: callers) {name : String} {args : List Owned} {waits : Bool}
     {n : P} (ctl : d.ctl = .host name args waits dest writes n) (write : Writable d.R d.f) :
     Writable d.R { d.f with point := n } := by
-  obtain ⟨fn, j, b, node, facts⟩ := Hold.row_facts d.reached d.running d.result
+  obtain ⟨fn, j, b, node, facts⟩ := Hold.row_facts d.reached d.running d.ran
   have goes := facts.edge
   rw [ctl] at goes
   obtain ⟨plain, k, next, edge⟩ := goes
@@ -346,7 +346,7 @@ theorem enters_state (headers : HeadersMatchTheirStatements R) (reach : R.Reache
 theorem frames_live (reach : R.Reached m) {x : Strand P} (mem : x ∈ m.strands) : ∀ g ∈ x.frames, g.act ∈ m.store.acts :=
   fun g hg => frameActivationsExist C P R.code R.env m x.id x reach.2.2.1 (OtherRoots.strand_of reach mem) g hg
 
-theorem row_live (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers) :
+theorem row_live (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers) :
     ∀ g ∈ d.f :: callers, g.act ∈ d.store.acts := fun g hg => by
   rw [RowFormedStep.acts_boundary d.toRowRun d.finalBoundary]
   exact frames_live d.reached (HostSites.strand d) g (by rw [stack]; exact hg)
@@ -354,7 +354,7 @@ theorem row_live (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.s
 /-! ## The steps -/
 
 /-- A host call that does not wait writes the host's values and its outcome. -/
-theorem now_lands {d : RowContext C P Ty} {callers : List (Frame P)} (headers : HeadersMatchTheirStatements d.R)
+theorem now_lands {d : RowDone C P Ty} {callers : List (Frame P)} (headers : HeadersMatchTheirStatements d.R)
     (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) (stack : d.st.frames = d.f :: callers)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (live : d.st.completed = false) {name : String}
     {args : List Owned} {waits : Bool} {n : P} (ctl : d.ctl = .host name args waits dest writes n) {k : EvKind}
@@ -369,7 +369,7 @@ theorem now_lands {d : RowContext C P Ty} {callers : List (Frame P)} (headers : 
   have level : Level d.R (rowFrames d callers) x [dest] :=
     (level_row stack below h).still (store.trans (Machine.afterRow_store d.m d.strand d.store d.events).symm) record
       (fun r => by rw [trace]) fun r ok => by rw [trace]; exact ok
-  have res := d.result
+  have res := d.ran
   rw [ctl] at res
   have held := StateHeld.host_held atomicStackHolds d.reached d.running stack res
   refine ready_lands ready d.reached (static_row stack) ((Machine.emit_store _ _ _).trans store) (level.emit s inert)

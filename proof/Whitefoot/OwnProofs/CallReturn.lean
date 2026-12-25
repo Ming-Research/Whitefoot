@@ -284,7 +284,7 @@ function's row may write through the argument it is passed. The call compared th
 the update: taking a value compares the whole argument, copying one compares
 only the storage the write selects. Sharing at later boundaries alone would
 lose a holder invalidated by this very event. -/
-theorem RowContext.updateApart (d : RowContext C P Ty) {p : RPlace Ty} {fa : Nat}
+theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
     {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {cb : Body Ty} {args : List (String × Held)}
     {dest w : Place} {old : Owned} {r : RowEntry} {i : Nat} {q : RPlace Ty} {v : Held}
     (last : d.node.evs.getLast? = some (.update p fa actuals ws)) (body : d.R.prog[fa]? = some cb)
@@ -299,8 +299,8 @@ theorem RowContext.updateApart (d : RowContext C P Ty) {p : RPlace Ty} {fa : Nat
       (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
     dest.overlaps w = false := by
   obtain ⟨G, now, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
-  have ready := updateReady (accepted_last_event d.reached.1.1 d.toRowRun.nodeAtRow last)
-  obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := d) (old := old)
+  have ready := updateReady (accepted_last_event d.reached.1.1 d.toRowWhole.nodeAtNode last)
+  obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := d.toRowContext) (old := old)
     (split_last last) cut good shared ready pending selected matched
   have formed := call.rowBefore (d := d) (e := .update p fa actuals ws) last (fa := fa) (ws := ws) rfl body cut
     _ _ _ _ a
@@ -308,7 +308,7 @@ theorem RowContext.updateApart (d : RowContext C P Ty) {p : RPlace Ty} {fa : Nat
   rw [cat] at entry
   obtain ⟨_, _, apart, _, _, _, _, compared, _⟩ := d.reached.1
   unfold refArgsApart at compared
-  obtain ⟨ha, checked⟩ := checkedLast apart compared d.toRowRun.nodeAtRow last
+  obtain ⟨ha, checked⟩ := checkedLast apart compared d.toRowWhole.nodeAtNode last
   simp only [Ev.calledRow, body, Option.map_some, Bool.and_eq_true] at checked
   cases take : targetConsumed d.context p with
   | true =>
@@ -334,7 +334,7 @@ theorem RowContext.updateApart (d : RowContext C P Ty) {p : RPlace Ty} {fa : Nat
         exact List.mem_map_of_mem hl')
     exact ((RowComparison.compare facts left right).2.2 sep).1 dest includes w hx
 
-/-- Strict separation at each update push (`RowContext.updateApart`). -/
+/-- Strict separation at each update push (`RowDone.updateApart`). -/
 theorem updateEntryApart : UpdateEntryApart := by
   intro C P Ty _ _ R u
   have selected := u.selected

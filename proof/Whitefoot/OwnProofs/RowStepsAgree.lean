@@ -197,7 +197,7 @@ private theorem created_tracked {R : Realized C P Ty} {m : Machine P} {s : Stran
 
 /-- The running frame agrees with the state after its node once both writes
 of a creation are made. -/
-private theorem created_frame (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P}
+private theorem created_frame (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P}
     (frames : d.st.frames = d.f :: callers) {w : Owned → List ObjId} {x : Owned} {dest : Place} {n : P} {o : ObjId}
     (res : d.R.result d.m d.st d.f = .ok d.store d.events (.create .shared w x dest n))
     (written : WaitingCreate.Step d.R d.m m' d.strand d.st d.f callers d.store d.events x dest o n)
@@ -232,15 +232,15 @@ private theorem created_frame (d : RowContext C P Ty) {callers : List (Frame P)}
   rw [target, ← types] at middle
   exact install.agrees receives (by simp [fitsTy, fitsF, handle]) (whole _ _) middle _ _ trace
 
-private theorem create_row (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P}
+private theorem create_row (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P}
     (hfrom : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {w : Owned → List ObjId} {x : Owned} {dest : Place}
     {n : P} (ctl : d.ctl = .create .shared w x dest n) : d.R.AllAgree m' := by
   have hp := d.running.2.2.2.1
   have hm := d.running.2.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := RowControl.after_row d rowEventsAgreeShared
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have control := acts.2
   rw [ctl] at res after control

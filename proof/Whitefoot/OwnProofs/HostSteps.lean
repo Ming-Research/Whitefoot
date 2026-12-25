@@ -48,12 +48,12 @@ theorem ended_of {env : Env} {m1 m2 : Machine P} {st : Strand P} {f : Frame P} {
 
 /-! ## An input -/
 
-variable (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P}
+variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P}
 
 /-- What the row's control is judged by. -/
 theorem matched_control : controlMatches d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f) d.input d.node.evs
     d.store d.f.act d.ctl = true := by
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   exact acts.2
 
@@ -62,7 +62,7 @@ theorem input_value (h : d.R.StepFrom d.m d.strand d.st m') {dest : Place} {n : 
     {x : String} {t : Ty} (last : d.node.evs.getLast? = some (.input x t)) :
     ∃ v, d.R.env.inputs.inputValue d.f.origin (d.m.counts d.f.origin).inputs = .owned v ∧
       fitsTy d.R.tc t v = true := by
-  have fit := HostCalls.values_fit d.reached.1 d.running (open_strand h) d.result d.point d.body d.atNode
+  have fit := HostCalls.values_fit d.reached.1 d.running (open_strand h) d.ran d.point d.body d.atNode
   rw [ctl] at fit
   simp only [controlValuesFit, last] at fit
   exact HostCalls.ownedFits_owned fit
@@ -71,7 +71,7 @@ theorem input_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fram
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {dest : Place} {n : P}
     (ctl : d.ctl = .input dest n) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have goes := control_edge d
   have matched := matched_control d
   rw [ctl] at res goes matched
@@ -139,7 +139,7 @@ theorem waiting_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fr
   have after := after_row d rowEventsAgreeShared
   have below := waits_after_row d frames waits
   have goes := control_edge d
-  have res := d.result
+  have res := d.ran
   rw [ctl] at res after below goes
   obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h d.running.2.2.2.1 d.running.2.2.2.2.1 frames res
   simp only [applyControl, ↓reduceIte] at control

@@ -99,7 +99,7 @@ end Facts
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The frames of a row, the running one at the state its node leaves. -/
-abbrev rowFrames (d : RowContext C P Ty) (callers : List (Frame P)) : Frames P Ty where
+abbrev rowFrames (d : RowDone C P Ty) (callers : List (Frame P)) : Frames P Ty where
   f := d.f
   callers := callers
   b := d.b
@@ -107,7 +107,7 @@ abbrev rowFrames (d : RowContext C P Ty) (callers : List (Frame P)) : Frames P T
   v := d.R.val d.m
   objects := d.st.holding
 
-variable {d : RowContext C P Ty} {callers : List (Frame P)} {dest q : Place} {writes : List Place}
+variable {d : RowDone C P Ty} {callers : List (Frame P)} {dest q : Place} {writes : List Place}
 
 /-! ## The node -/
 
@@ -125,7 +125,7 @@ theorem quiet (h : HostCall d dest writes) : d.node.beginsAtomic = false := by
     simp [Ev.callee] at callee
   | _ => simp at is
 
-theorem formed (d : RowContext C P Ty) : nodeFormed d.context d.input d.node.evs = true :=
+theorem formed (d : RowDone C P Ty) : nodeFormed d.context d.input d.node.evs = true :=
   Creation.formed_at d.reached.1.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
 
 theorem unprepared (h : HostCall d dest writes) : noPreparedRefs d.store d.f.act = true := by
@@ -135,9 +135,9 @@ theorem unprepared (h : HostCall d dest writes) : noPreparedRefs d.store d.f.act
       · rw [ev]
         rfl
 
-theorem row_at (d : RowContext C P Ty) :
+theorem row_at (d : RowDone C P Ty) :
     SharesKept.At d.R d.m d.st d.f d.store d.events d.ctl d.fn d.j d.b d.node d.input d.output := by
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of d.reached d.running d.result
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of d.reached d.running d.ran
   have point := at'.point
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
@@ -155,15 +155,15 @@ theorem row_at (d : RowContext C P Ty) :
   obtain rfl := Option.some.inj left
   exact at'
 
-theorem types (h : HostCall d dest writes) : d.R.rootTy d.st.frames d.store = startTy d :=
-  RowShares.boundary_types d (quiet h) d.finalBoundary
+theorem types (h : HostCall d dest writes) : d.R.rootTy d.st.frames d.store = startTy d.toRowContext :=
+  RowShares.boundary_types d.toRowContext (quiet h) d.finalBoundary
 
-theorem strand (d : RowContext C P Ty) : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
+theorem strand (d : RowDone C P Ty) : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
 
-theorem nodup (d : RowContext C P Ty) : (d.store.roots.map (·.1)).Nodup := SharesKept.roots_nodup d.reached d.result
+theorem nodup (d : RowDone C P Ty) : (d.store.roots.map (·.1)).Nodup := SharesKept.roots_nodup d.reached d.ran
 
 /-- The state in which the calling frame goes on, and what the edge to it keeps. -/
-theorem onward (d : RowContext C P Ty) {n : P} (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node n) :
+theorem onward (d : RowDone C P Ty) {n : P} (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node n) :
     ∃ k a, d.R.nodeOf n = some (d.fn, k) ∧ (k ∈ d.node.succ ∨ d.node.back = some k) ∧
       d.R.stateAt d.fn k = some a ∧ Joins.Transfer k (d.output.atHeader k (reboundAt d.b k)) a := by
   obtain ⟨k, next, takes⟩ := goes
@@ -218,13 +218,13 @@ theorem stack_order : (d.f :: callers).Pairwise fun f g => g.act.2 < f.act.2 := 
   exact order.imp And.right
 
 include stack h in
-theorem all_types : d.R.rootTy (d.f :: callers) d.store = startTy d := by
+theorem all_types : d.R.rootTy (d.f :: callers) d.store = startTy d.toRowContext := by
   rw [← stack]
   exact types h
 
 include stack h in
 theorem after : SharesKept.After d.R d.m d.st d.f callers d.store d.b d.node d.output :=
-  SharesKept.after_row d.reached d.history d.running stack d.result (row_at d) d.ordinary fun begins => by
+  SharesKept.after_row d.reached d.history d.running stack d.ran (row_at d) d.ordinary fun begins => by
     rw [quiet h] at begins
     cases begins
 
@@ -234,7 +234,7 @@ theorem caller {above g : Frame P} {rest : List (Frame P)} (suf : (above :: g ::
     {fn r : Nat} {b : Body Ty} {a : AState Ty} (point : d.R.nodeOf g.point = some (fn, r))
     (body : d.R.prog[fn]? = some b) (state : d.R.stateAt fn r = some a) :
     Here d callers above g rest fn r b a ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true := by
+      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true := by
   obtain ⟨_, _, _, _, here, _, agree⟩ := UpdateReturn.callers_here stack below (by rw [stack]; exact suf)
   obtain ⟨rfl, rfl, rfl, rfl⟩ := UpdateReturn.same_node here point body state
   exact ⟨here, agree⟩
@@ -246,13 +246,13 @@ theorem names_low {g : Frame P} (mem : g ∈ callers) {fn r : Nat} {b : Body Ty}
   obtain ⟨above, rest, suf⟩ := suffix_of (x := d.f) mem
   rw [← stack] at suf
   rintro x r ⟨held, ts, root, targets, _⟩
-  rcases CallScope.row_reference d.reached d.running d.result root targets with prior | ⟨⟨n, eq⟩, _⟩
+  rcases CallScope.row_reference d.reached d.running d.ran root targets with prior | ⟨⟨n, eq⟩, _⟩
   · exact reference_name d.reached d.running ((List.suffix_cons above _).trans suf) point body prior targets
   · exact (OpenStates.lower_act d.reached (strand d) stack mem (Root.binding.inj eq).1).elim
 
 include stack in
 theorem names_top : ReferenceNames.Names d.store d.f.act d.b := by
-  refine ReferenceNames.ordinary_names d.toRowRun ?_
+  refine ReferenceNames.ordinary_names d.toRowWhole ?_
   rintro x r ⟨held, ts, root, targets, _⟩
   exact reference_name d.reached d.running (rest := callers) (by rw [stack]; exact List.suffix_refl _) d.point
     d.body root targets
@@ -332,14 +332,14 @@ include stack below h in
 place the outcome goes to. -/
 theorem level_row : Level d.R (rowFrames d callers) (RowControl.rowMachine d) [dest] := by
   have store : (RowControl.rowMachine d).store = d.store := Machine.afterRow_store _ _ _ _
-  have fits := OpenStates.row_fit d.reached d.history d.history.fits d.running stack d.result
+  have fits := OpenStates.row_fit d.reached d.history d.history.fits d.running stack d.ran
   rw [pending h, stack] at fits
   refine { record := (Machine.afterRow_record _ _ _ _).trans (ExitHistory.recording d.reached)
            recorded := fun r w ts root targets => ?_, rests := by rw [store]; exact rests_row stack below h
            top := by rw [store]; exact top_row stack h
            low := low_row stack below h, fits := by rw [store]; exact fits }
   rw [store] at root
-  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result r w ts root targets
+  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran r w ts root targets
   exact ⟨i, last⟩
 
 /-! ## The place a value goes to -/
@@ -360,7 +360,7 @@ theorem fixed {live : List String}
   · rw [root] at root'
     cases root'
 
-theorem top_parts (d : RowContext C P Ty) :
+theorem top_parts (d : RowDone C P Ty) :
     rowsApartHeld d.m.store d.b d.f.act = true ∧ heldWellFormed d.m.store d.f.act = true := by
   have agree := d.agrees
   unfold frameAgrees at agree
@@ -414,7 +414,7 @@ theorem top_site {ty : Ty} (src : UpdateReturn.Source d.b d.f.act d.output.live 
       · exact EntriesTyped.protect_apart same
 
 /-- What each frame that waits below names after the row lies off place `q`. -/
-def LowClear (d : RowContext C P Ty) (callers : List (Frame P)) (q : Place) : Prop :=
+def LowClear (d : RowDone C P Ty) (callers : List (Frame P)) (q : Place) : Prop :=
   ∀ {above g : Frame P} {rest : List (Frame P)} {fn r : Nat} {b : Body Ty} {a : AState Ty},
     Here d callers above g rest fn r b a → ∀ z ∈ a.holders, z.invalid = none →
       ∀ w, d.store.root? (.binding g.act z.name) = some w →
@@ -547,7 +547,7 @@ theorem low_clear {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc 
     obtain ⟨u, holds, work⟩ := UpdateReturn.selector_work (low_live stack below h here z hz valid _ root o ho) cover
     obtain rfl := Option.some.inj (value.symm.trans holds)
     have work : v.releaseWork = true := work
-    rw [RowOwners.primitive_quiet (RowEdits.lawful d.toRowRun) prim fit] at work
+    rw [RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim fit] at work
     cases work
   | false =>
     have place : WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) y.1 :=
@@ -562,7 +562,7 @@ theorem low_clear {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc 
       | range => cases targets
     | some ts =>
       have prior : d.m.store.root? (.binding g.act z.name) = some w := by
-        rcases CallScope.row_reference d.reached d.running d.result root targets with prior | ⟨⟨n, eq⟩, _⟩
+        rcases CallScope.row_reference d.reached d.running d.ran root targets with prior | ⟨⟨n, eq⟩, _⟩
         · exact prior
         · exact (OpenStates.lower_act d.reached (strand d) stack low (Root.binding.inj eq).1).elim
       rcases place with ⟨u, hu, cover⟩ | off
@@ -643,7 +643,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
         simp only [inRow, beq_self_eq_true, Bool.and_self, ↓reduceIte]
         exact target
       by_cases same : E = y.1
-      · rw [← same, EntryOccupancy.occupancy_kept d d.finalBoundary hole]
+      · rw [← same, EntryOccupancy.occupancy_kept d.toRowContext d.finalBoundary hole]
         exact d.entrySlot d.history.agree (d.entryValue decl inRow target) (fun _ root => d.entryHolds target root)
           (WriteSource.entry_place he cat (by rw [hr]; exact hz)) (by rw [same]; exact cover)
       · obtain ⟨U, fits, typed⟩ := RowHeldFit.entry_target d rowEntriesTyped hole
@@ -744,7 +744,7 @@ theorem dest_ready : ∃ td, h.cb.result = some td ∧
     have check := h.check
     rw [ev] at check
     have ok : (evStep d.context (stateBeforeLast d.context d.input d.node.evs) (.update p h.f eargs h.ws)).2 = [] :=
-      accepted_last_event d.reached.1.1 d.toRowRun.nodeAtRow last
+      accepted_last_event d.reached.1.1 d.toRowWhole.nodeAtNode last
     have pend := pending h
     have agree := d.history.agree
     obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
@@ -861,7 +861,7 @@ theorem given (h : HostCall d dest writes) (live : d.st.completed = false) :
       ∀ x ∈ (hostWriteTargets d.R.tc h.cb h.hs).zip (d.R.env.inputs.hostWrites o k),
         ∃ t w, x.1.2 = some t ∧ x.2 = .owned w ∧ fitsTy d.R.tc t w = true := by
   obtain ⟨name, args, waits, n, ctl⟩ := h.control
-  have fit := HostCalls.values_fit d.reached.1 d.running live d.result d.point d.body d.atNode
+  have fit := HostCalls.values_fit d.reached.1 d.running live d.ran d.point d.body d.atNode
   have passed := h.passed _ _ _ _ ctl
   simp only [RowRun.context, ctxAt] at passed
   rw [ctl] at fit

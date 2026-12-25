@@ -80,7 +80,7 @@ theorem control_excluded (headers : HeadersMatchTheirStatements R)
                 ∃ N₂, lifecycleWrite N₁ st.id st.writes dest
                   (R.env.inputs.hostOutcome f.origin (m.counts f.origin).hostCalls) = .ok N₂))
           (fun d stack ctl headers readOnly live stored evs res trace => by
-            have same := d.result.symm.trans res
+            have same := d.ran.symm.trans res
             injection same with _ events _
             rw [← events, ExitOthers.strand_id d.running.2.2.1] at trace
             exact now_lands (k := k) headers readOnly stack (OpenStates.running_agrees d.history d.running stack).2 live ctl
