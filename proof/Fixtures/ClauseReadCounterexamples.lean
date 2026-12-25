@@ -12,10 +12,10 @@ what its statement needs to say so:
   parameter is read at. The hypotheses the statement had hold, and the read is
   not available.
 - `AfterWrite`: the history of an arrival after an act that changes the store.
-- `InBody`: that acceptance judges what an invariant reads. A reference that
-  has ended, or a binding that was moved, is refused in a statement's read
-  [REF-2, OWN-17], and an invariant's read of the same is no event of a body.
-  What a state then lacks is in `StateCounterexamples.ConsumedInvariant` and
+- `InBody`: that acceptance judges what an invariant reads. Each program is
+  accepted where its body lists nothing of that, and refused where the body
+  lists it (`Node.reads`), if the reference has ended [REF-2] or the binding
+  was moved [OWN-17]. What a state then lacks is in `StateCounterexamples.ConsumedInvariant` and
   `StateCounterexamples.ConsumedHeader`: the obligations of the invariant are
   derived, and what it reads holds no value.
 -/
@@ -270,12 +270,44 @@ def rebound : Lowered := {
         nd [.formRef "p" (B "t"), .scopeExit [["t"]]] [3],
         nd [retUnit] []] }] }
 
-/-- The rules of the rejections of a program whose first body lists nothing
-of what its invariants read. -/
-def rules (L : Lowered) : List String := (checkOwnership cells L.pr L.prog).map (·.rule)
+/-- The program with `reads` listed at node `j` of its first body. -/
+def listing (L : Lowered) (j : Nat) (reads : List (ClauseRead T)) : Lowered :=
+  { L with prog := match L.prog with
+    | b :: rest => { b with nodes := b.nodes.modify j fun n => { n with reads } } :: rest
+    | [] => [] }
 
-#guard [ended, formedAgain, moved, kept, entered, repeated, twoBlocks, afterCall, rebound].all fun L =>
-  rules L == [] && accepted cells L.pr L.prog
+/-- The rules of a program's rejections, with the nodes they are at. -/
+def rules (L : Lowered) : List (String × Nat) := (checkOwnership cells L.pr L.prog).map fun r => (r.rule, r.node)
+
+def ok (L : Lowered) : Bool := accepted cells L.pr L.prog && rules L == []
+
+-- With nothing listed each is accepted.
+#guard [ended, formedAgain, moved, kept, entered, repeated, twoBlocks, afterCall, rebound].all ok
+-- An invariant before a statement: through an ended reference, through one
+-- formed again, and of the owner, which the assignment leaves live.
+#guard rules (listing ended 3 [{ place := via "r" }]) == [("REF-2", 3)]
+#guard ok (listing formedAgain 4 [{ place := via "r" }])
+#guard ok (listing ended 3 [{ place := B "x" }])
+-- Before the assignment of the same node 2 the reference is valid.
+#guard ok (listing ended 2 [{ place := via "r" }])
+#guard rules (listing ended 2 [{ place := via "r", after := 1 }]) == [("REF-2", 2)]
+-- At a block's end: a moved binding and a live one.
+#guard rules (listing moved 2 [{ place := B "b" }]) == [("OWN-17", 2)]
+#guard ok (listing kept 2 [{ place := B "b" }])
+-- A loop's invariant: entered with the reference ended, and repeated so. The
+-- reference is valid just before the second loop.
+#guard rules (listing entered 3 [{ place := via "r" }]) == [("REF-2", 3)]
+#guard rules (listing repeated 2 [{ place := via "r" }]) == [("REF-2", 2)]
+#guard ok (listing repeated 1 [{ place := via "r", after := 1 }])
+-- An outer block's end, after the inner block has ended with the referent. At
+-- the inner block's end the reference is valid.
+#guard rules (listing twoBlocks 4 [{ place := via "r", left := 1 }]) == [("REF-2", 4)]
+#guard ok (listing twoBlocks 4 [{ place := via "r" }])
+#guard ok (listing twoBlocks 4 [{ place := B "k", left := 1 }])
+-- After a call that ends an arm, whose other arm ends the reference, and
+-- after the join of the two.
+#guard ok (listing afterCall 3 [{ place := via "r", after := 1 }])
+#guard rules (listing afterCall 5 [{ place := via "r" }]) == [("REF-2", 5)]
 
 end InBody
 
