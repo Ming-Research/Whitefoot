@@ -52,7 +52,8 @@ theorem projection_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {
     have hz : z.root = R := (congrArg Place.root eq).symm.trans hb
     exact lengthPlace_iff.mpr ⟨z, n, t, eq,
       (RowTail.storageAt_congr (by rw [hz]; exact root) (by rw [hz]; exact types)).trans storage, keyed,
-      (RowTail.get_congr (show u.root? b.root = s.root? b.root by rw [hb]; exact root)).trans value⟩
+      (RowTail.get_congr (p := b.below [Layout.lengths, es.length])
+        (show u.root? b.root = s.root? b.root by rw [hb]; exact root)).trans value⟩
 
 omit [DecidableEq Ty] in
 theorem walk_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {x y : Sel} {ss : List (StepR Ty)}
