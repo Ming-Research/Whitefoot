@@ -381,7 +381,7 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
     refine Bool.eq_false_iff.mpr fun cover => ?_
     have off := off cover
     rcases word_base fresh mem with ⟨q, base, at_, none_⟩ | ⟨len, _⟩
-    swap
+    rotate_left
     · -- the length is still there, so it was not taken
       obtain ⟨_, _, _, _, _, _, value⟩ := lengthPlace_iff.mp len
       have bad := CallReplay.uncovered E.put ((RowTail.get_congr (E.rest _ off)).symm.trans value)

@@ -76,7 +76,7 @@ theorem not_above {X Y z : Sel} (sibs : SibsO (some z)) (below : Joins.Encloses 
   refine Nat.le_of_not_lt fun strict => ?_
   obtain ⟨r, hr, above⟩ := below.1 Q hQ
   rcases hr with hr | ⟨b, es, n, eq, _, rfl⟩
-  swap
+  rotate_left
   · -- `Q` is at or under the length of the entries `z` holds
     obtain rfl := Option.some.inj eq
     obtain ⟨k, rfl⟩ := sibs q hq

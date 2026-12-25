@@ -275,7 +275,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
   have off : ∀ R, Off d [] R := fun _ _ h => by cases h
   rcases word_base fresh (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1) with
     ⟨q₁, first, at_, _⟩ | ⟨_, base, es, first⟩
-  swap
+  rotate_left
   · -- the element taken was in one window, not in a range
     cases reach₂.same (E.reaches_under named.root valid first (R := base.root)
       (fun _ h => (RowTail.under_anchor h).symm) (off _))
