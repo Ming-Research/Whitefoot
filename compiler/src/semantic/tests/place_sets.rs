@@ -447,13 +447,49 @@ fn atomic_position(position: Position) -> bool {
         ))
 }
 
+/// Where `path` takes its step one below `window`, stated on whole paths: at
+/// the first length, from the window's own on, at which it lies in as many
+/// storages as the window does. An element taken of `all` lies in a segment
+/// too, and a run is half way to its elements.
+fn below(window: &ResolvedPlace, path: &ResolvedPlace) -> Option<usize> {
+    let of_all = |step: &PlaceStep| matches!(step, PlaceStep::Range(range) if range.all);
+    let run = |step: &PlaceStep| {
+        matches!(
+            step,
+            PlaceStep::Range(_) | PlaceStep::Page(_) | PlaceStep::Entries(_)
+        )
+    };
+    let halves = |path: &[PlaceStep]| {
+        let mut halves = usize::from(path.last().is_some_and(run));
+        for (at, _) in path.iter().enumerate().filter(|(_, step)| !run(step)) {
+            let mut runs = path[..at].iter().rev().take_while(|above| run(above));
+            halves += if runs.any(of_all) { 4 } else { 2 };
+        }
+        halves
+    };
+    let covered = |path: &[PlaceStep]| {
+        path.iter()
+            .any(|step| matches!(step, PlaceStep::Descendant(_)))
+    };
+    let reached = |at: &usize| {
+        covered(&window.path)
+            || covered(&path.path[..*at])
+            || halves(&path.path[..*at]) >= halves(&window.path)
+    };
+    let at = (window.path.len()..path.path.len()).find(reached)?;
+    let level = covered(&window.path)
+        || covered(&path.path[..at])
+        || halves(&path.path[..at]) == halves(&window.path);
+    level.then_some(at)
+}
+
 /// What [OP-10] does with a reference to one listed place at a call that may
 /// move the window's boundary: nothing, a bound question, or invalidation.
 fn bound(window: &ResolvedPlace, path: &ResolvedPlace) -> Decision {
     if !window.may_be_prefix_of(&UnprovedSeparations, path, false) {
         return Decision::Separated;
     }
-    match below_window(path.path.get(window.path.len()).copied()) {
+    match below_window(below(window, path).and_then(|at| path.path.get(at).copied())) {
         Ok(_) => Decision::Open,
         Err(BelowWindow::Measure) => Decision::Separated,
         Err(_) => Decision::Refused,
@@ -461,7 +497,7 @@ fn bound(window: &ResolvedPlace, path: &ResolvedPlace) -> Decision {
 }
 
 fn unbound(window: &ResolvedPlace, path: &ResolvedPlace) -> Decision {
-    let descriptor = path.path.len() == window.path.len() + 1
+    let descriptor = below(window, path).is_some_and(|at| at + 1 == path.path.len())
         && matches!(path.path.last(), Some(PlaceStep::Measure(_)));
     decided(
         !descriptor && window.may_be_prefix_of(&UnprovedSeparations, path, false),
@@ -476,6 +512,8 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     let mut random = Lcg(1765);
     let mut told = std::collections::BTreeMap::<&str, [usize; 4]>::new();
     let mut whole = 0;
+    // Bound questions of a path that comes to the window after a step more.
+    let mut late = 0;
     let (mut contained, mut not_contained, mut separated) = (0, 0, 0);
     let (mut refused_first, mut contained_first) = (0, 0);
     for case in 0..6000 {
@@ -682,6 +720,12 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         }
         for one in &left.list {
             for other in &right.list {
+                late += usize::from(
+                    !one.has_descendant()
+                        && !other.has_descendant()
+                        && bound(one, other) == Decision::Open
+                        && below(one, other).is_some_and(|at| at > one.path.len()),
+                );
                 let wrong = places_overlap(&UnprovedSeparations, one, other)
                     && whole_levels(one) < whole_levels(other);
                 whole += usize::from(
@@ -692,7 +736,9 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
             }
         }
     }
-    eprintln!("separated, open, refused, a dropped arm told apart: {told:?}; whole levels {whole}");
+    eprintln!(
+        "separated, open, refused, a dropped arm told apart: {told:?}; whole levels {whole}, late {late}"
+    );
     for (name, [separated, open, refused, lacking]) in told {
         assert!(
             separated >= 100 && refused >= 100 && lacking > 0,
@@ -705,6 +751,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     );
     assert!(contained >= 100 && not_contained >= 100 && separated >= 20);
     assert!(refused_first >= 100 && contained_first >= 100);
+    assert!(late >= 20, "{late} bounds below a run beside its element");
     assert!(whole > 0, "a depth in whole levels is told apart");
 }
 
