@@ -5,26 +5,13 @@ import Whitefoot.WalkTests
 import Fixtures.KernelRfl
 
 /-!
-# Rows that `TypedRowsEnd` and `FormedRowsEnd` speak of
+# Two programs for the statements of rows
 
-The two open statements take conditions of a program: that its rows'
-parameters and types agree (`SourceTypes.Sound`), that a row's walk finds no
-fault over what its reads give, that its source is formed (`SourceFormed`) and
-that the code leads to the row's point. Here each condition is proved of two
-programs, at rows their runs reach, and there each statement's conclusion too
-(`TypedRowEnds`, `FormedRowEnds`):
-
-- the call row of a member of an overlap site, which stands outside the
-  statement's own row;
-- the header of a counted loop, which reads its binder and its endpoint, each
-  a `u64`;
-- a return whose expression applies an operation of the parameters.
-
-The programs are the first case of automatic overlap and the first concurrent
-case, with parameters whose operation is the one the return applies. The types
-of `SourceTyped` are given at each row by hand (its tape): a counted loop's
-endpoint is a binding chapter 7's view has no name for until #1942 changes the
-row, so no view of the whole program gives them yet.
+The first case of automatic overlap and the first concurrent case, with the
+types of the values their rows read, and the conditions of `TypedRowsEnd` and
+`FormedRowsEnd` that are of a whole program: the types agree with the rows'
+parameters (`sound`), and a derived source is formed (`formed_of`). The rows
+the statements are shown at are in `TypedRows.lean`.
 -/
 
 namespace Probe.TypedRows
@@ -36,7 +23,10 @@ open Kernel RowPoints
 /-- Why the parameters give nothing for an operand or a name. -/
 def whyOutside : String := "outside the fixture's parameters"
 
+/-- The operations the overlap case applies. -/
 def operation : String → List String → List Owned → Except String Owned
+  | "+wrap", [], [.int 64 false a, .int 64 false b] => .ok (.int 64 false ((a + b) % 2 ^ 64))
+  | "==", [], [.int 64 false a, .int 64 false b] => .ok (.agg false (if a = b then 1 else 0) .nil)
   | "std::process::exit_status", [], [.int 8 false c] => .ok (exitStatusValue c)
   | _, _, _ => .error whyOutside
 

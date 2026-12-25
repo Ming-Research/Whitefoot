@@ -166,6 +166,6 @@ def ends (text : String) : Bool :=
 -- And the reason a program stops for is not taken for another.
 #guard !stopsFor byteOffset "a condition that is no Bool" (.row [value Ty.u8])
 -- Over reads of the right types the walk finds no fault.
-#guard !stopsFor byteOffset "a subscript offset that is no u64" (.row [value Ty.u64])
+#guard !stopsFor byteOffset "a subscript offset that is no u64" (.row [value Ty.u64, value Ty.u8])
 
 end Probe.TypeStops
