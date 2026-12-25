@@ -68,7 +68,7 @@ A join's choice is probed and never split into cases, in the draft's DER-1 step 
 
 ### decision a-join-has-one-choice
 A join has one choice, whose cases each give all of its joined values their values on one input, in the draft's DER-1, its Lean model and the new derivation alike.
-- replaced: a choice for each joined value, in the Lean model, was on main; the overseer changed it for the owner, because a sum over two values of one three-way join, which the checker proves, was then left open in the model (data: `research/investigations/spec-redesign/written-gaps-1974/README.md`).
+- replaced: a choice for each joined value, in the Lean model, was on main; the overseer changed it for the owner, because a sum over two values of one three-way join, which the checker proves, stayed open in the model (data: `research/investigations/spec-redesign/written-gaps-1974/README.md`).
 
 ### decision near-values-only-grow
 A join's choice is near through values that only grow along a branch, compared by name, in the draft's DER-1 step 4, its Lean model and the new derivation's search alike.
