@@ -622,17 +622,23 @@ theorem seen_shown {from_ : FactsCarry → FactsCarry → Store} :
       · exact seen_shown n _ _ (.step k m ran next') before' s h
     · cases h
 
+/-- A bound on the steps of the run, which the end of `main` comes before: its
+one loop goes round four times, and the second whole program, which has two
+such loops, takes 86. -/
+def runSteps : Nat := 86
+
 /-- The run's entries and returns with the places written taken so. -/
 def seenFrom (from_ : FactsCarry → FactsCarry → Store) : List (Seen × Bool) :=
-  seen from_ 40 (factsStart (SecondCaseWalk.spec sym) (Machine.start code)) []
+  seen from_ runSteps (factsStart (SecondCaseWalk.spec sym) (Machine.start code)) []
 
 /-- The places a call writes are taken from the machine that returns. -/
 def shown : List (Seen × Bool) := seenFrom fun _ k => k.prev.store
 
 /-- The entry of `fill`, its return, and the return of `exit_status`, each by
-its function and statement. -/
+its function and statement. `fill`'s call stands alone, so it returns to a row
+of its own statement, which releases the result (`discardPhase`). -/
 def wanted : List (Option (String × SPos) × String × SPos) :=
-  [(none, "fill", [0]), (some ("main", [3]), "main", [4]), (some ("main", [4]), "main", [5])]
+  [(none, "fill", [0]), (some ("main", [3]), "main", [3]), (some ("main", [4]), "main", [5])]
 
 def named (s : Seen) : Option (String × SPos) × String × SPos :=
   (s.1.map fun p => (p.fn, p.pos), s.2.fn, s.2.pos)
@@ -653,6 +659,6 @@ theorem parts_shown : ∀ x ∈ wanted, ∃ s : Seen, named s = x ∧ Shown s :=
   obtain ⟨all, each⟩ := Bool.and_eq_true_iff.mp shown_pass
   obtain ⟨⟨s, ok⟩, hs, at_⟩ := List.any_eq_true.mp (List.all_eq_true.mp each x hx)
   obtain rfl : ok = true := List.all_eq_true.mp all _ hs
-  exact ⟨s, of_decide_eq_true at_, seen_shown 40 _ [] .start (fun _ h => by cases h) s hs⟩
+  exact ⟨s, of_decide_eq_true at_, seen_shown runSteps _ [] .start (fun _ h => by cases h) s hs⟩
 
 end EntryReturnInstances

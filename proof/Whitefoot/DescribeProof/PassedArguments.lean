@@ -18,8 +18,8 @@ namespace DescribeProof
 variable {T K C P : Type}
 
 /-- A row that takes its bindings to return them passes no arguments. -/
-theorem consumes_pass_none {reach : StrandReach} : ∀ {qs : List Place} {got : List Held} {row : Row P},
-    ConsumesToReturn qs got row → ∀ {s s' : Store} {acc evs : List RowEvent} {k : Control P},
+theorem takes_pass_none {copy : T → Bool} {reach : StrandReach} : ∀ {qs : List (Place × T)} {got : List Held}
+    {row : Row P}, TakesToReturn copy qs got row → ∀ {s s' : Store} {acc evs : List RowEvent} {k : Control P},
       execRow reach row s acc = .ok s' evs k → k.passed = none
   | [], got, row, h, s, s', acc, evs, k, hx => by
     have h : ReturnsHeld got row := h
@@ -33,11 +33,16 @@ theorem consumes_pass_none {reach : StrandReach} : ∀ {qs : List Place} {got : 
       have hx : (RowResult.stuck why : RowResult P) = .ok s' evs k := hx
       cases hx
   | q :: qs, got, row, h, s, s', acc, evs, k, hx => by
-    obtain ⟨j, rfl, next⟩ := h
-    simp only [execRow] at hx
-    split at hx
-    · first | exact consumes_pass_none (next _) hx
-    · cases hx
+    obtain ⟨j, taken, next⟩ := h
+    rcases taken with rfl | ⟨_, rfl⟩
+    · simp only [execRow] at hx
+      split at hx
+      · exact takes_pass_none (next _) hx
+      · cases hx
+    · simp only [execRow] at hx
+      split at hx
+      · exact takes_pass_none (next _) hx
+      · cases hx
 
 /-- At a step whose row ends with a call or a start, the arguments passed are
 the ones the call of its node resolves to. -/
@@ -75,7 +80,7 @@ theorem refArgs_passed [DecidableEq T] [Code C P] {c : C} {env : Env} {prog : Pr
       cases ran
     · split at node
       · obtain ⟨qs, _, takes⟩ := node
-        rw [consumes_pass_none takes ran] at passed
+        rw [takes_pass_none takes ran] at passed
         cases passed
       · rw [e] at node
         obtain ⟨_, _, _, eq, _⟩ := RowEnds.exec node ran
