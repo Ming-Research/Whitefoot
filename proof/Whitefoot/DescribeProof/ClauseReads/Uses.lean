@@ -1,4 +1,4 @@
-import Whitefoot.RelSubstitution
+import Whitefoot.RelReads
 import Whitefoot.StateSources
 
 /-!
@@ -20,29 +20,6 @@ variable {σ : RelSetting}
 root names. -/
 def RootUse (ctx : PlaceCtx σ) (k : PlaceKind) (u : ReadUse) : Prop :=
   ∃ ty, ctx.rootTy k [] u.root = some ty ∧ (u.selection.isSome = true → (σ.referent ty).isSome = true)
-
-mutual
-/-- Formation's form of a term keeps its type. -/
-theorem typeOf_normAt (tyOf : String → Option σ.Ty) :
-    ∀ (e : Bool) (t : Term), typeOf σ tyOf (t.normAt e) = typeOf σ tyOf t
-  | _, .lit .. => rfl
-  | e, .name x => by cases e <;> rfl
-  | _, .entry t => typeOf_normAt tyOf true t
-  | e, .field t _ => by simp only [Term.normAt, typeOf, typeOf_normAt tyOf e t]
-  | e, .payload t _ _ => by simp only [Term.normAt, typeOf, typeOf_normAt tyOf e t]
-  | e, .deref t => by simp only [Term.normAt, typeOf, typeOf_normAt tyOf e t]
-  | e, .index t _ => by simp only [Term.normAt, typeOf, typeOf_normAt tyOf e t]
-  | e, .measure t _ => by simp only [Term.normAt, typeOf, typeOf_normAt tyOf e t]
-  | _, .row _ _ args => by simp only [Term.normAt, typeOf, typesOf_normAt tyOf args]
-  | e, .add a _ => typeOf_normAt tyOf e a
-  | e, .sub a _ => typeOf_normAt tyOf e a
-  | e, .mul a _ => typeOf_normAt tyOf e a
-
-theorem typesOf_normAt (tyOf : String → Option σ.Ty) :
-    ∀ ts : Terms, typesOf σ tyOf (Terms.normAt ts) = typesOf σ tyOf ts
-  | .nil => rfl
-  | .cons t r => by simp only [Terms.normAt, typesOf, typeOf_normAt tyOf false t, typesOf_normAt tyOf r]
-end
 
 /-- The names in scope at a term are its binders'. -/
 def Scoped (B : List String) (bs : List Binder) : Prop := ∀ x, B.contains x = bs.any (·.var == x)
@@ -128,7 +105,7 @@ theorem term_uses (noInt : ∀ b s, σ.referent (σ.int b s) = none) {ctx : Plac
     | none =>
       rcases deref_uses (by simpa only [Term.normAt] using hu) with ⟨x, hs, hx⟩ | hu
       · have ht : typeOf σ (ctx.rootTy k B) t = ctx.rootTy k B x := by
-          rw [← typeOf_normAt _ e t]
+          rw [← rel_typeOf_norm _ t e]
           rcases hs with hs | hs <;> rw [hs] <;> rfl
         cases h1 : (ctx.rootTy k B x).bind σ.referent with
         | none =>
