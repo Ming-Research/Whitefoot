@@ -107,6 +107,7 @@ import Whitefoot.RelSetting
 import Whitefoot.Relation
 import Whitefoot.RelMeaning
 import Whitefoot.Contract
+import Whitefoot.ContractPlaces
 import Whitefoot.RelStatements
 import Whitefoot.RelReads
 import Whitefoot.RelProofs
@@ -307,7 +308,21 @@ import Whitefoot.ConcurrencyProof.SerialLike
 import Whitefoot.ConcurrencyProof.SerialStep
 import Whitefoot.ConcurrencyProof.SerialChildren
 import Whitefoot.ConcurrencyProof.SerialLower
+import Whitefoot.ConcurrencyProof.SerialReduce
+import Whitefoot.ConcurrencyProof.SerialBeside
+import Whitefoot.ConcurrencyProof.SerialMemberRow
+import Whitefoot.ConcurrencyProof.SerialFirst
 import Whitefoot.ConcurrencyProof.SerialMember
+import Whitefoot.ConcurrencyProof.SerialMemberStart
+import Whitefoot.ConcurrencyProof.SerialControl
+import Whitefoot.ConcurrencyProof.SerialMemberPlaces
+import Whitefoot.ConcurrencyProof.SerialMemberTwin
+import Whitefoot.ConcurrencyProof.SerialMemberStep
+import Whitefoot.ConcurrencyProof.SerialMemberOwed
+import Whitefoot.ConcurrencyProof.SerialEffects
+import Whitefoot.ConcurrencyProof.SerialMemberEffect
+import Whitefoot.ConcurrencyProof.SerialMemberRuns
+import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
 import Whitefoot.ConcurrencyProof.SerialAbove
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
@@ -406,6 +421,7 @@ import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
 import Whitefoot.ConcurrencyProof.MemberPlaces
+import Whitefoot.ConcurrencyProof.MemberTakes
 import Whitefoot.ConcurrencyProof.MemberRows
 import Whitefoot.ConcurrencyProof.MemberPending
 import Whitefoot.ConcurrencyProof.MemberTransfer
