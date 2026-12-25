@@ -681,7 +681,9 @@ jobs:
         run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
 
       # The estimate of a build is at most its work, so one with less work than
-      # the limit is not divided, and nothing more is asked for it. A commit whose
+      # the limit is not divided, and nothing more is asked for it. The work can
+      # be more than said only from a failed build whose key names no roots; one
+      # machine may then build a larger one. A commit whose
       # proof-check.sh cannot build a part is built on one machine.
       - name: Tell a small build
         id: size
@@ -696,8 +698,8 @@ jobs:
             echo "large=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # A failed build's key does not say which modules it did not finish; its
-      # directory does.
+      # A failed build's key names at most the roots of what it did not finish;
+      # its directory names every module.
       - name: Restore the failed build to start from
         if: ${{ steps.size.outputs.large == 'true' && contains(steps.start.outputs.key, '-partial-') }}
         uses: actions/cache/restore@v6
@@ -858,6 +860,11 @@ jobs:
     permissions:
       contents: read
       actions: read
+    # The build kept and the commit checked, where the cache holds the save:
+    # the job `supersede` deletes what that build supersedes.
+    outputs:
+      kept: ${{ steps.kept.outputs.cache-hit == 'true' && steps.keep.outputs.key || '' }}
+      commit: ${{ steps.keep.outputs.commit }}
     steps:
       # The job's 90 minutes: the build ends by minute 75 and the later stages
       # by minute 80, which leaves 10 to save the build directory and report
@@ -981,7 +988,8 @@ jobs:
 
       # A cold or broad build is kept by its sources, under one passed entry per
       # tree of `proof/`; a failed or stopped one too, with the modules it
-      # finished, again when it finished more (.github/proof-sources.pl `keep`).
+      # finished, again when it finished more (.github/proof-sources.pl `keep`),
+      # until a newer build of the same work is kept (the job `supersede`).
       - name: Name the build to keep
         id: keep
         if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
@@ -989,7 +997,9 @@ jobs:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
           KEPT: ${{ needs.proof-start.outputs.kept }}
           MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
-        run: perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
 
       # The steps of .github/actions/cache-save, written out: a local action is
       # read from the checked commit, which may be older than the action.
@@ -1109,6 +1119,39 @@ jobs:
           name: junit-proof
           path: ${{ runner.temp }}/junit
           if-no-files-found: ignore
+
+  # A work keeps its newest fast build: once one is saved, the fast builds it
+  # supersedes are deleted (.github/proof-sources.pl supersede), so that they
+  # do not push other builds out of the cache or add to its hourly peak. This is
+  # the one job with a token that can delete, so it runs this workflow's script,
+  # reads the checked commit's history and checks out and runs none of its files.
+  # A failure here fails no check.
+  supersede:
+    name: Delete superseded Lean builds
+    needs: proof
+    if: ${{ !cancelled() && needs.proof.outputs.kept != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Delete what the kept build supersedes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEPT: ${{ needs.proof.outputs.kept }}
+          COMMIT: ${{ needs.proof.outputs.commit }}
+        run: |
+          git cat-file -e "$COMMIT^{commit}" 2>/dev/null || git fetch --quiet --no-tags --filter=blob:none origin "$COMMIT"
+          perl .github/proof-sources.pl supersede "$KEPT" "$COMMIT"
 
   # The results of every job that ran, in the one artifact the engine reads.
   # Where no job kept results there is nothing to put together, and the
