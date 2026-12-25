@@ -1,5 +1,4 @@
 import Fixtures.OwnershipStopsTesting
-import Fixtures.OwnershipTesting
 
 /-!
 # Handles and updates the ownership form has to state (#1918)
@@ -12,7 +11,7 @@ each control misses the premise named.
 
 namespace StatedForms
 
-open Kernel OwnFixture OwnStuck OwnStopsTesting OwnTesting
+open Kernel OwnFixture OwnStuck OwnStopsTesting
 
 /-- What stops a program, and the premises it misses. -/
 def judged (L : Lowered) : Option String × List String :=
@@ -72,24 +71,19 @@ def callsOver (t : T) (v : Owned) : Lowered :=
       { result := some t, nodes := [nd [.ret (some (.leaf (lit v))) none] []] }] }
 
 #eval expectEq "a call's result over a live u64" (judged (callsOver "u64" (u 1))) (none, [])
-#eval expectEq "a call's result over a live struct with copy" (judged (callsOver "Pair" (strct [u 1, u 2]))) (none, [])
 #eval expectEq "refused: a call's result over a live box" ((missed (callsOver "Box<u64>" (boxed (u 1)))).contains "programFormed") true
 
-/-- What `checkRun` finds along a run, whatever the program's form says. -/
-def alongRun (L : Lowered) : Option String × Option Nat × List String :=
-  let r := checkRun L
-  ((OwnStops.stop L).map (·.1), r.exit, r.findings.map fun (n, x) => n ++ " " ++ x)
+/-- A function that returns its parameter `old` through the binding `out`, as
+a return holds its value while the parameters' scope ends. The type has copy,
+so the value is read back out and `out` is live at the return [OWN-16]. -/
+def returnsHeld (t : T) (v : Owned) : Lowered :=
+  { prog := (updatesWhole t v).prog.take 1 ++ [
+      { params := [("old", t, .own)], locals := [("out", t, .own)], result := some t,
+        nodes := [nd [.init "out" (.leaf (bare (B "old"))), .scopeExit [["old"]]] [1],
+          nd [.ret (some (.leaf (bare (B "out")))) none] []] }] }
 
-/-- `h` returns its first parameter, a value of type `t`: read into `out`
-before the parameters' scope ends, or straight out of the parameter. -/
-def returnsFirst (t : T) (params : List (String × T × BindMode)) (row : List RowEntry) (use : List (Ev T)) (taken : Bool) : Body T :=
-  { params := ("old", t, .own) :: params, locals := [("out", t, .own)], row, result := some t,
-    nodes := [nd (use ++ [.init "out" (.leaf (bare (B "old"))), .scopeExit ["old" :: params.map (·.1)]]) [1],
-      nd [.ret (some (.leaf (if taken then mv (B "out") else bare (B "out")))) none] []] }
-
-#eval IO.println s!"P1 return of a copy taken out: {judged { prog := (updatesWhole "Pair" (strct [u 1, u 2])).prog.take 1 ++ [returnsFirst "Pair" [] [] [] true] }}"
-#eval IO.println s!"P2 return of a copy read out: {judged { prog := (updatesWhole "Pair" (strct [u 1, u 2])).prog.take 1 ++ [returnsFirst "Pair" [] [] [] false] }}"
-#eval IO.println s!"P3 copyInsidePair: {alongRun copyInsidePair}, {missed copyInsidePair}"
+#eval expectEq "a returned u64 held while its scope ends" (judged (returnsHeld "u64" (u 1))) (none, [])
+#eval expectEq "a returned struct with copy held while its scope ends" (judged (returnsHeld "Pair" (strct [u 1, u 2]))) (none, [])
 
 /-- `g(y: &Pair)` updates `y^` through `h(y^, &y^.a)`, and `h` passes its
 reference on to `k`, which reads it; `main` waits with a reference into the
@@ -116,7 +110,7 @@ def deepInside (pass : Bool) : Lowered :=
     { params := [("z", "u64", .ref)], row := [rowReads "z"], result := some "unit",
       nodes := [nd [.read (via "z")] [1], nd [retUnit] []] }] }
 
-#eval IO.println s!"P4 an interior reference read: {alongRun (deepInside false)}, {missed (deepInside false)}"
-#eval IO.println s!"P5 an interior reference passed on: {alongRun (deepInside true)}, {missed (deepInside true)}"
+#eval expectEq "a reference into the updated struct, read by the callee and passed on"
+  ([false, true].map fun pass => judged (deepInside pass)) [(none, []), (none, [])]
 
 end StatedForms
