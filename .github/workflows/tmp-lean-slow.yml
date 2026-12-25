@@ -38,12 +38,12 @@ jobs:
       - name: Split a part of the first case's walk
         run: |
           mkdir -p proof/Scratch
-          cp research/experiments/lean-slow-modules/probes/WalkShare.lean proof/Scratch/
+          cp research/experiments/lean-slow-modules/probes/WalkLeaf.lean proof/Scratch/
           cd proof
           perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1 || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }
           grep -m1 'model name' /proc/cpuinfo
-          for round in 1 2; do
-            /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean Scratch/WalkShare.lean -- --profile -Dtrace.profiler=true -Dtrace.profiler.threshold=300 > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
+          for round in 1; do
+            /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean Scratch/WalkLeaf.lean -- --profile -Dtrace.profiler=true -Dtrace.profiler.threshold=300 > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
             grep -E "^.{0,4}\[Elab.command\] \[|^\[Elab.command\] \[|error|type checking" "$RUNNER_TEMP/p.log" | head -n 40 | cut -c1-220
             tail -n 1 "$RUNNER_TEMP/t"
           done
