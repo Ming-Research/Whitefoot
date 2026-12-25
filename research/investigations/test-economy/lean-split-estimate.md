@@ -62,12 +62,26 @@ module seconds against 485,638 one by one. Two files each (cut at 300) save
 ## Why so little
 
 The six files' changes seldom are what makes a merge's rebuild wide. 63 of
-the 117 merges change one of them, and most of these also change a definition
-that as many modules import, such as `Interpreter` (1,220 modules behind it),
+the 117 merges change one of them. In 42 of the 63 the merge's other changes
+alone rebuild at least 90% of the same seconds: they touch another file as
+many modules import, such as `Interpreter` (1,220 modules behind it),
 `Modules.View` (1,341), `PropertyTable` (1,238), `Contract` (1,201) or
-`References` (1,014). And what a merge changes in the six is mostly what the
-others are built on: of `Concurrency`'s and `ConcurrencyLemmas`'s
-declarations, the ones the ownership proofs reach are also edited.
+`References` (1,014).
+
+## The works in progress
+
+On 2026-12-24 the branches of 20 unmerged works changed one of the six
+files: 1043, 1205, 1770, 1824, 1839, 1841, 1876, 1879, 1882, 1891, 1915,
+1916, 1917, 1943, 1959, 1965, 1972, 1998, 1999 and 2001. The same replay of
+each branch's changed modules gives 4,388 to 7,299 module seconds a work.
+Only for 1943, 1965, 1998 and 1999 would the rebuild shrink by over 1% if
+the six files' changes cost nothing (1943 from 5,928 s to 4,314 s, 1965 from
+4,597 s to 644 s, 1998 and 1999 from about 4,400 s to 3,835 s).
+
+Built one by one the 20 come to 122,960 module seconds. In lots of four they
+come to 32,718 with the widest together and to 34,738 to 35,907 in 30 random
+groupings. Landing in full lots saves about 71%, and which works share a lot
+changes little.
 
 ## Imports nothing uses
 
