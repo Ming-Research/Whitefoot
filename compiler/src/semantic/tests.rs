@@ -89,6 +89,7 @@ mod range_ordinary;
 mod range_references;
 mod range_type_invariants;
 mod recursive_postconditions;
+mod reference_table;
 mod references;
 mod reinterpret;
 mod requires;
