@@ -465,6 +465,7 @@ theorem turned_beside (near : Near b z acts) (recordM : FrameStep.Inv m) (inv : 
         rw [ReplayTurn.ended_store, ReplayTurn.ended_store]
         exact S.drop near sites own (.inl (inside more))
       rw [ReplayTurn.zipMap (σ := b.onStack z) (a := t'.reached) (d := t.reached) f.dests _ stands] at ok'
+      show b.Beside z base acts _ freed y.store x.store
       refine writes_beside near _ sites (fun x hx => ?_) dropped ok' ok
       refine ⟨written _ logs (writeAt x.1) (List.mem_map.mpr ⟨x, hx, rfl⟩), ?_⟩
       obtain ⟨p, q⟩ := x
@@ -558,19 +559,19 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     refine (ReplaySteps.rowMachine_counts _ _ _ _ _).trans (Eq.trans ?_ (h.position.counts _ origin).symm)
     unfold Machine.counts
     rw [h.twin.origins]
-  have lookRow : ∀ {w : Machine P} {r : Strand P} (s : StrandId) (store : Store) (evs : List RowEvent),
-      w.strand? r.id = some r → (ReplaySteps.rowMachine w s store evs).strand? r.id = some r :=
+  have lookRow : ∀ {w : Machine P} {i : StrandId} {r : Strand P} (s : StrandId) (store : Store)
+      (evs : List RowEvent), w.strand? i = some r → (ReplaySteps.rowMachine w s store evs).strand? i = some r :=
     fun s store evs look => (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ s store evs) _).trans look
   have lookV' : o.varied.strand? v.id = some v := by rw [idV]; exact lookV
   have lookA' : o.actual.strand? v.id = some v := by rw [idV, ← tv]; exact lookA
   have turnA := turned calls last ctlA
-  have strandA := turnA.strand (lookRow _ _ _ lookA')
+  have strandA : uc.strand? v.id = _ := turnA.strand (lookRow v.id storeA evs lookA')
   have twins : wc.strand? v.id = uc.strand? v.id := by
     rw [idV]
     exact tw.strand
   have last' : fs = [] → ∀ r, ctl' ≠ .ret r := by
     rintro rfl r rfl
-    obtain ⟨res, over⟩ := last_strand memberT namedV ctlV (lookRow _ _ _ lookV')
+    obtain ⟨res, over⟩ := last_strand memberT namedV ctlV (lookRow v.id alone evs' lookV')
     have no : true = v.completed :=
       congrArg Strand.completed (Option.some.inj (over.symm.trans (twins.trans strandA)))
     rw [activeV] at no
@@ -583,7 +584,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     have no := (List.append_eq_nil_iff.mp none_).2
     simp only [Strand.goto, eq] at no
     cases no) down
-  have same := (turnV.strand (lookRow _ _ _ lookV')).symm.trans (twins.trans strandA)
+  have same := (turnV.strand (lookRow v.id alone evs' lookV')).symm.trans (twins.trans strandA)
   rw [countsV, countsA] at same
   have same := Option.some.inj same
   have stacks : stack f fs (n.counts f.origin).acts ctl' = stack f fs (n.counts f.origin).acts ctl :=
