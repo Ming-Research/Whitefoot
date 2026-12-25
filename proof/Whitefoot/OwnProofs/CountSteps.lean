@@ -731,8 +731,7 @@ theorem start (reach : R.Reached m) : Count R (fun _ => 0) (Machine.start R.code
     obtain ⟨i, x, rfl, get, _⟩ := Machine.start_obj?_some found
     have held := EntryStart.Holds.object get
     rw [(entry.objects i x get).1] at held
-    rw [Machine.start_root?_of_holds held]
-    rfl
+    exact Option.isSome_iff_exists.mpr ⟨_, Machine.start_root?_of_holds held⟩
 
 /-- Every machine of an agreed run keeps the count of its handles, but one
 whose execution the host has ended, which says so in its trace and holds what

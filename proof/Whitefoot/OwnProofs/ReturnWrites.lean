@@ -445,7 +445,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
       rw [stack, StackBelow] at below
       have waiting := before
       simp only [Realized.SuspendedAgree] at waiting
-      exact writesNotConstant d.reached fs _ g _ waiting.2.2.2 below.2.2.2 fi next b here.waits.point here.waits.body
+      exact writesNotConstant fs _ g _ waiting.2.2.2 below.2.2.2 fi next b here.waits.point here.waits.body
         z (WriteSource.entry_place he writes hz) c ((ov_covers_iff.mp cover).1.symm.trans eq)
     · rw [root] at eq
       cases eq
