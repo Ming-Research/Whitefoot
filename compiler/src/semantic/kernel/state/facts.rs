@@ -121,7 +121,7 @@ pub(crate) enum Fact {
 }
 
 /// What a named step's lookups find a range clause by [PRF-2].
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum ClauseName {
     /// Neither lookup finds it: a local invariant's or a postcondition's.
     Unnamed,
