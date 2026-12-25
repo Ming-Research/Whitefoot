@@ -70,12 +70,24 @@ pub(crate) struct Choice {
 /// no condition from the start [DER-1].
 #[derive(Clone, Debug)]
 pub(crate) struct Rule {
-    /// What the joins the fact is under must have taken: asked of the theory
-    /// step and never assumed.
+    /// What the joins the fact is under must have taken, `condition` and
+    /// `under`, one of the problem's conditions: asked of the theory step and
+    /// never assumed.
     pub(crate) condition: Vec<Literal>,
+    pub(crate) under: Option<usize>,
     pub(crate) guards: Vec<Literal>,
     pub(crate) conclusions: Vec<Literal>,
 }
+
+impl Rule {
+    fn unconditional(&self) -> bool {
+        self.condition.is_empty() && self.under.is_none()
+    }
+}
+
+/// Alternatives, one of which must be entailed: a literal and, with one, the
+/// condition of that number among the problem's, which comes before this one.
+pub(crate) type Condition = Vec<(Literal, Option<usize>)>;
 
 /// A literal of the problem, and whether it makes the values it names
 /// reached: a join's bound and a type's range do not.
@@ -92,6 +104,7 @@ pub(crate) struct Problem {
     pub(crate) given: Vec<Given>,
     pub(crate) choices: Vec<Choice>,
     pub(crate) rules: Vec<Rule>,
+    pub(crate) conditions: Vec<Condition>,
     /// Each named combination's truth value, with the choices that define it.
     pub(crate) named: Vec<(AtomId, Vec<usize>)>,
 }
@@ -152,6 +165,9 @@ struct Branch<'p> {
     closed: Vec<bool>,
     /// The rules whose condition is entailed, with the trials that rests on.
     live: Vec<Option<Tags>>,
+    /// The problem's conditions that are entailed, with the trials that rests
+    /// on.
+    entailed: Vec<Option<Tags>>,
     reached: BTreeSet<AtomId>,
     /// Integer points at which every literal is true; `None` where the theory
     /// step is asked everything.
@@ -468,7 +484,7 @@ impl<'p> Run<'p> {
         {
             reached.extend(given.literal.atoms());
         }
-        for rule in problem.rules.iter().filter(|rule| rule.condition.is_empty()) {
+        for rule in problem.rules.iter().filter(|rule| rule.unconditional()) {
             for literal in rule.guards.iter().chain(&rule.conclusions) {
                 reached.extend(literal.atoms());
             }
@@ -500,8 +516,9 @@ impl<'p> Run<'p> {
             live: problem
                 .rules
                 .iter()
-                .map(|rule| rule.condition.is_empty().then(Tags::default))
+                .map(|rule| rule.unconditional().then(Tags::default))
                 .collect(),
+            entailed: vec![None; problem.conditions.len()],
             reached,
             points,
             near,
@@ -644,6 +661,54 @@ impl<'p> Run<'p> {
         Ok(true)
     }
 
+    /// Finds which conditions of the rules not yet live the literals entail,
+    /// each condition asked once however many rules and conditions name it.
+    fn settle_conditions(&mut self, branch: &mut Branch<'p>) {
+        let problem = self.problem;
+        let conditions = &problem.conditions;
+        let mut asked = vec![false; conditions.len()];
+        for (index, rule) in problem.rules.iter().enumerate() {
+            if let Some(under) = rule.under
+                && !branch.closed[index]
+                && branch.live[index].is_none()
+            {
+                asked[under] = true;
+            }
+        }
+        // A condition names only earlier ones: each is asked after all that
+        // name it, where the literal beside it is entailed, and answered
+        // before them.
+        let mut waiting = Vec::new();
+        for number in (0..conditions.len()).rev() {
+            if !asked[number] || branch.entailed[number].is_some() {
+                continue;
+            }
+            let mut further = Vec::new();
+            for (literal, next) in &conditions[number] {
+                #[cfg(test)]
+                super::super::state::conditions::counted::add(1);
+                let Some(known) = self.follows(branch, literal, false).filter(|known| known.holds) else {
+                    continue;
+                };
+                let Some(next) = next else {
+                    branch.entailed[number] = Some(known.tags);
+                    break;
+                };
+                asked[*next] = true;
+                further.push((known.tags, *next));
+            }
+            waiting.push((number, further));
+        }
+        for (number, further) in waiting.into_iter().rev() {
+            if branch.entailed[number].is_none() {
+                branch.entailed[number] = further.into_iter().find_map(|(mut tags, next)| {
+                    tags.union(branch.entailed[next].as_ref()?);
+                    Some(tags)
+                });
+            }
+        }
+    }
+
     /// Adds each guard of an instance that follows from the literals and the
     /// negation of each that contradicts them, and the conclusions of each
     /// instance whose guards all hold; whether it added any.
@@ -657,6 +722,7 @@ impl<'p> Run<'p> {
         // again only after that.
         let mut asked: HashMap<Literal, Option<(bool, Tags)>> = HashMap::new();
         let mut found = Vec::new();
+        self.settle_conditions(branch);
         'rules: for (index, rule) in problem.rules.iter().enumerate() {
             if branch.closed[index] {
                 continue;
@@ -668,6 +734,12 @@ impl<'p> Run<'p> {
                         Some(known) if known.holds => because.union(&known.tags),
                         _ => continue 'rules,
                     }
+                }
+                if let Some(under) = rule.under {
+                    let Some(tags) = &branch.entailed[under] else {
+                        continue;
+                    };
+                    because.union(tags);
                 }
                 branch.live[index] = Some(because);
                 // It is an open item from here on.

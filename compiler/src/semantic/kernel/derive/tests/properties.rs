@@ -329,11 +329,13 @@ pub(super) fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: b
     let rules = (0..stream.next(2))
         .map(|_| Rule {
             condition: Vec::new(),
+            under: None,
             guards: vec![literal(stream, count, domains)],
             conclusions: vec![literal(stream, count, domains)],
         })
         .collect();
     Problem {
+        conditions: Vec::new(),
         atoms,
         given,
         choices,
@@ -370,6 +372,7 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
         for _ in 0..2 {
             let renaming = Renaming::shuffled(&mut stream, problem.atoms.len());
             let mut other = Problem {
+                conditions: Vec::new(),
                 atoms: renaming.atoms(&problem.atoms),
                 given: problem
                     .given
@@ -400,6 +403,7 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
                     .iter()
                     .map(|rule| Rule {
                         condition: rule.condition.clone(),
+                        under: rule.under,
                         guards: rule.guards.iter().map(|literal| renaming.literal(literal)).collect(),
                         conclusions: rule.conclusions.iter().map(|literal| renaming.literal(literal)).collect(),
                     })
@@ -451,6 +455,7 @@ fn the_decision_is_not_contradictory_where_a_valuation_satisfies_the_problem() {
 fn an_open_outcome_names_a_join_only_a_trial_decides() {
     let (a, j, selector, b) = (0, 1, 2, 3);
     let problem = Problem {
+        conditions: Vec::new(),
         atoms: plain(4),
         given: vec![Given {
             literal: Literal::at_most(&c(2), &x(a)),

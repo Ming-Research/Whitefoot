@@ -1,7 +1,7 @@
 //! Facts: what holds of values at each point. A match edge's selection, and
 //! each fact a source adds on an edge, holds wherever the edge dominates; at
-//! a join, a fact some arms end with enters once, guarded by the arms that
-//! lack it; a loop header takes only what holds where the loop is entered, so
+//! a join, a fact some arms end with enters once, under the arms that hold it
+//! ([`super::conditions`]); a loop header takes only what holds where the loop is entered, so
 //! no fact of a value one iteration computed reaches the next.
 //!
 //! Each block's entry facts are formed on demand in reverse postorder, up to
@@ -17,18 +17,23 @@
 //! last ends gives what follows the facts each of them ends with. Nor does a
 //! value one of them writes stand in the next (`State::resume`).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use super::super::number::Num;
 use super::super::derive::{self, search::Work};
 use super::super::relation::{Atom, RangeClause, Read, Relation, Root, Version};
+use super::conditions::{Alternative, ConditionId, Conditions};
 use super::fact_chain::FactChain;
 use super::values::{Step, ValueId};
 use super::{EdgeId, Point, State, StateFailure};
 use crate::ir::{IrBlockId, IrParameterOf, IrRootId, IrRootKey, IrValueId};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
+
+#[cfg(test)]
+pub(crate) mod reference;
 
 /// What each root a range clause reads stands for, by the version it is read
 /// at [CALL-6].
@@ -82,13 +87,9 @@ pub(crate) enum Fact {
     Selection { value: ValueId, selected: Selected },
     /// A relation over values [REL-1].
     Relation(Relation<ValueId>),
-    /// `fact` holds unless the join was reached by one of the arms in
-    /// `excluded`, numbered as `Graph::arms` orders the join's arms.
-    Guarded {
-        join: IrBlockId,
-        excluded: Vec<usize>,
-        fact: Box<Fact>,
-    },
+    /// `fact`, which is under no condition of a join itself, holds where the
+    /// joins passed were reached as `condition` says.
+    Guarded { condition: ConditionId, fact: Rc<Fact> },
     /// `fact` holds where `guard` holds: a result fact after "when G:"
     /// [OP-17], a routed postcondition where its result holds its variant
     /// [CALL-6], or a join's bound of a part in a payload where the joined
@@ -225,12 +226,20 @@ pub(crate) fn relation_keys<K: Clone>(relation: &Relation<K>, keys: &mut Vec<K>)
     }
 }
 
+/// A fact a join gives: one every remaining arm holds, or one under the arms
+/// that hold it, each with what it was under there.
+enum Joined<'a> {
+    Kept(&'a Rc<Fact>),
+    Under(&'a Rc<Fact>, Vec<Alternative>),
+}
+
 /// The facts of a join of `arms`, each arm's facts at its end, those in
-/// `left_out` aside [STATE-4]: one entry per fact, guarded by the arms that
-/// lack it and those left out, where a remaining arm lacks it. What the
-/// remaining arms continue in common they all hold, so only what each added
-/// after it is joined.
-fn join(block: usize, arms: &[FactChain], left_out: &[usize]) -> Result<FactChain, StateFailure> {
+/// `left_out` aside [STATE-4]. What every remaining arm holds under one
+/// condition, or under none, stays as it is; the other entries of one fact
+/// become one, under the arms that hold each. What the remaining arms
+/// continue in common they all hold, so only what each added after it is
+/// joined.
+fn join(block: usize, arms: &[FactChain], left_out: &[usize], conditions: &RefCell<Conditions>) -> Result<FactChain, StateFailure> {
     let join = block_id(block)?;
     let remaining = (0..arms.len()).filter(|arm| !left_out.contains(arm)).collect::<Vec<_>>();
     let Some(first) = remaining.first() else {
@@ -243,22 +252,40 @@ fn join(block: usize, arms: &[FactChain], left_out: &[usize]) -> Result<FactChai
     let held = added.iter().map(|facts| facts.iter().copied().collect::<HashSet<_>>()).collect::<Vec<_>>();
     let mut seen = HashSet::new();
     let mut joined = Vec::new();
-    for fact in added.iter().flatten().copied() {
-        if !seen.insert(fact) {
+    // Where among `joined` the entry of each fact under this join is.
+    let mut places: HashMap<&Rc<Fact>, usize> = HashMap::new();
+    for entry in added.iter().flatten().copied() {
+        if !seen.insert(entry) {
             continue;
         }
-        let holding = remaining.iter().zip(&held).filter(|(_, held)| held.contains(fact)).map(|(arm, _)| *arm).collect::<Vec<_>>();
-        joined.push(if holding.len() == remaining.len() {
-            Rc::clone(fact)
-        } else {
-            Rc::new(Fact::Guarded {
-                join,
-                excluded: (0..arms.len()).filter(|arm| !holding.contains(arm)).collect(),
-                fact: Box::new(fact.as_ref().clone()),
-            })
+        let holding = remaining.iter().zip(&held).filter(|(_, held)| held.contains(entry)).map(|(arm, _)| *arm).collect::<Vec<_>>();
+        if holding.len() == remaining.len() {
+            joined.push(Joined::Kept(entry));
+            continue;
+        }
+        let (fact, further) = match entry.as_ref() {
+            Fact::Guarded { condition, fact } => (fact, Some(*condition)),
+            _ => (entry, None),
+        };
+        let place = *places.entry(fact).or_insert_with(|| {
+            joined.push(Joined::Under(fact, Vec::new()));
+            joined.len() - 1
+        });
+        if let Joined::Under(_, alternatives) = &mut joined[place] {
+            alternatives.push((holding, further));
+        }
+    }
+    let mut facts = Vec::with_capacity(joined.len());
+    for entry in joined {
+        facts.push(match entry {
+            Joined::Kept(fact) => Rc::clone(fact),
+            Joined::Under(fact, alternatives) => Rc::new(Fact::Guarded {
+                condition: conditions.borrow_mut().number(join, alternatives)?,
+                fact: Rc::clone(fact),
+            }),
         });
     }
-    Ok(shared.with(joined))
+    Ok(shared.with(facts))
 }
 
 fn block_id(block: usize) -> Result<IrBlockId, StateFailure> {
@@ -625,10 +652,10 @@ impl State<'_> {
                 1 => arms.pop().unwrap_or_default(),
                 _ => {
                     if self.graph.is_header(block) {
-                        join(block, &arms, &[])?
+                        join(block, &arms, &[], &self.conditions)?
                     } else {
                         self.leave_out(block, &arms)?;
-                        let here = join(block, &arms, self.left_out(block_id(block)?))?;
+                        let here = join(block, &arms, self.left_out(block_id(block)?), &self.conditions)?;
                         here.with(self.bounds_of(block, arms)?.into_iter().map(Rc::new))
                     }
                 }
@@ -646,7 +673,7 @@ impl State<'_> {
         fn under(fact: &Fact) -> (&Fact, usize) {
             let (mut fact, mut depth) = (fact, 0);
             while let Fact::Guarded { fact: inner, .. } = fact {
-                (fact, depth) = (inner, depth + 1);
+                (fact, depth) = (inner.as_ref(), depth + 1);
             }
             (fact, depth)
         }
@@ -884,6 +911,11 @@ pub(crate) mod counted {
 
     pub(super) fn add(more: [usize; 3]) {
         WORK.with(|work| work.set(std::array::from_fn(|at| work.get()[at] + more[at])));
+    }
+
+    /// The counts since they were last taken.
+    pub(crate) fn so_far() -> [usize; 3] {
+        WORK.with(Cell::get)
     }
 
     /// The facts the arms of joins added after what they share, the facts

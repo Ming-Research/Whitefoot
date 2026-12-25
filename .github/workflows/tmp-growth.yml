@@ -20,9 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [new-checker, active-checker, firn]
+        part: [new-checker, firn, halo, snowghost]
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - run: |
           sudo sysctl -w kernel.core_pattern=core kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           sudo apt-get update -qq && sudo apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" > /dev/null
@@ -30,18 +32,29 @@ jobs:
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Build
         run: |
-          perl .github/run-check.pl growth-build cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib --no-run --message-format=json > "$RUNNER_TEMP/build.json"
-          bin=$(grep -a '^{' "$RUNNER_TEMP/build.json" | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable != null) | .executable' | tail -1)
-          test -x "$bin"
-          echo "PROBE=$bin" >> "$GITHUB_ENV"
+          build() { # directory name
+            (cd "$1" && perl .github/run-check.pl growth-build cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib --no-run --message-format=json > "$RUNNER_TEMP/$2.json")
+            bin=$(grep -a '^{' "$RUNNER_TEMP/$2.json" | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable != null) | .executable' | tail -1)
+            test -x "$bin" || { grep -a '^{' "$RUNNER_TEMP/$2.json" | jq -r 'select(.reason=="compiler-message") | .message.rendered'; return 1; }
+            echo "$2=$bin" >> "$GITHUB_ENV"
+          }
+          build . PROBE
+          if [ "${{ matrix.part }}" != new-checker ]; then
+            git worktree add -q --detach "$RUNNER_TEMP/base" 21bd3618502379a87a0f9d1f2a4d59c90a7a7585
+            sed -i 's/any(|one| name == one ||/any(|one| one == "all" || name == one ||/' "$RUNNER_TEMP/base/compiler/src/driver/tests/growth_probe.rs" "$RUNNER_TEMP/base/compiler/src/semantic/kernel/permission/recording.rs"
+            build "$RUNNER_TEMP/base" BASE
+          fi
       - name: Pinned source
-        if: matrix.part == 'firn' || matrix.part == 'halo'
+        if: matrix.part != 'new-checker'
         env:
           MEASURE_CANDIDATE: ${{ github.workspace }}
           MEASURE_CACHE_ROOT: ${{ runner.temp }}/growth-sources
         run: |
-          pin=firn-test; graph=firn/modules.wfg
-          if [ "${{ matrix.part }}" = halo ]; then pin=halo-e2e; graph=tests/halo-e2e/modules.wfg; fi
+          case "${{ matrix.part }}" in
+            firn) pin=firn-test; graph=firn/modules.wfg ;;
+            halo) pin=halo-e2e; graph=tests/halo-e2e/modules.wfg ;;
+            snowghost) pin=snowghost; graph=renderer/modules.wfg ;;
+          esac
           echo "WF_GROWTH_GRAPH=$(python3 -B .github/measure-firn.py source "$pin")/$graph" >> "$GITHUB_ENV"
       - name: Run
         run: |
@@ -98,34 +111,43 @@ jobs:
           case "${{ matrix.part }}" in
             new-checker)
               export WF_GROWTH_ONLY=probe
-              for trial in off on; do
-                [ $trial = off ] || export WF_GROWTH_TRIAL=1
-                echo "TRIAL $trial"
-                for n in 4 6 7 8 9 10 11 12 13 14; do echo "SIZE pair $n"; run pair $n p; done
-                {
-                  for n in 10 12 13 14 16; do echo readfact $n s; echo plain $n s; done
-                  for n in 2 4 6 8 10 12; do echo exits $n s; echo exits $n a; done
-                  for n in 8 12; do echo window $n s; done
-                } | xargs -P 3 -L 1 bash -c 'run "$@"' _
-              done
-              profile exits 10 s judge_state
-              profile pair 9 p permission::judge::permissions
-              ;;
-            active-checker)
-              export WF_GROWTH_ONLY=probe WF_GROWTH_TRIAL=1
-              for n in 4 8 12 16 20 40; do echo bindings $n ad; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
-              profile bindings 20 a ''
+              for n in 6 7 8 9 10 12; do run pair $n p; done
+              {
+                for n in 10 12 14 16; do echo readfact $n s; echo plain $n s; done
+                for n in 2 4 6 8 10 12 16; do echo exits $n s; done
+                for n in 8 12; do echo window $n s; done
+              } | xargs -P 3 -L 1 bash -c 'run "$@"' _
+              profile exits 12 s judge_state
               ;;
             *)
-              for trial in off on; do
-                [ $trial = off ] || export WF_GROWTH_TRIAL=1
-                echo "TRIAL $trial"
-                export WF_GROWTH_ONLY=next,eval
-                run "${{ matrix.part }}" 0 s 900
-                run "${{ matrix.part }}" 0 p 900
+              part="${{ matrix.part }}"
+              for side in BASE PROBE; do
+                for stage in s p; do
+                  WF_GROWTH_ONLY=all WF_GROWTH_PROGRAM=$part WF_GROWTH_SIZE=0 WF_GROWTH_STAGES=$stage timeout 900 \
+                    "${!side}" driver::tests::growth_probe::growth_probe --exact --ignored --nocapture > "$RUNNER_TEMP/$side-$stage.out" 2>&1
+                  echo "SIDE $side $stage ended with $?"
+                  grep -aE 'panicked' "$RUNNER_TEMP/$side-$stage.out" | head -5
+                  grep -aE '^GROWTH' "$RUNNER_TEMP/$side-$stage.out" | grep -aE '(sources|verdicts) [0-9a-f]+$' > "$RUNNER_TEMP/$side-$stage.hashes"
+                  wc -l < "$RUNNER_TEMP/$side-$stage.hashes"
+                  grep -aE '^GROWTH' "$RUNNER_TEMP/$side-$stage.out" | grep -aE ' (next|eval) ' | cut -c1-500
+                  python3 -I - "$RUNNER_TEMP/$side-$stage.out" <<'P'
+          import re, sys
+          unit = {"s": 1.0, "ms": 1e-3, "µs": 1e-6, "ns": 1e-9}
+          took = []
+          for line in open(sys.argv[1], errors="replace"):
+              found = re.match(r"GROWTH (?:.* s (\S+) sources|permission (\S+)) ([0-9.]+)(s|ms|µs|ns) ", line)
+              if found:
+                  took.append((float(found[3]) * unit[found[4]], found[1] or found[2]))
+          took.sort(reverse=True)
+          print("SECONDS", len(took), "functions", round(sum(t for t, _ in took), 3), [(name, round(t, 3)) for t, name in took[:6]])
+          P
+                done
+              done
+              for stage in s p; do
+                echo "DIFFERENCES $stage"
+                diff "$RUNNER_TEMP/BASE-$stage.hashes" "$RUNNER_TEMP/PROBE-$stage.hashes" | head -40
               done
               export WF_GROWTH_ONLY=next
-              profile "${{ matrix.part }}" 0 s judge_state
-              profile "${{ matrix.part }}" 0 p permission::judge::permissions
+              [ $part = snowghost ] || { profile $part 0 s judge_state; profile $part 0 p permission::judge::permissions; }
               ;;
           esac

@@ -385,6 +385,7 @@ fn a_rule_fires_only_on_entailed_premises() {
     let (a, b) = (0, 1);
     let rule = Rule {
         condition: Vec::new(),
+        under: None,
         guards: vec![Literal::at_most(&c(3), &x(a))],
         conclusions: vec![Literal::equal(&x(b), &c(0))],
     };
@@ -694,6 +695,7 @@ fn the_theory_agrees_with_the_range_solver_on_generated_problems() {
             let (conclusion, old_conclusion) = literal(&mut stream);
             problem.rules.push(Rule {
                 condition: Vec::new(),
+                under: None,
                 guards: vec![guard],
                 conclusions: vec![conclusion],
             });
@@ -730,6 +732,7 @@ fn wide(count: usize) -> Problem {
 /// Reads of the version 0 at the subscripts 0, 2, 4, and so on, then
 /// `extra` plain atoms.
 fn reads(count: usize, extra: usize) -> Problem {
+    conditions: Vec::new(),
     let mut atoms = (0..count)
         .map(|index| AtomKind::Read {
             base: 0,
@@ -800,6 +803,7 @@ fn read_at_bound(offset: i128) -> Key {
 fn clause(conclusions: Vec<Conclusion>) -> Clause {
     Clause {
         condition: Vec::new(),
+        under: None,
         ranges: vec![(Template::constant(n(0)), Template::constant(n(1000)))],
         guards: Vec::new(),
         cancelled: Vec::new(),
@@ -1076,6 +1080,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
             .collect();
         let fill = Clause {
             condition: Vec::new(),
+            under: None,
             ranges: vec![(Template::constant(n(0)), Template::constant(n(1)))],
             guards: Vec::new(),
             cancelled: Vec::new(),
@@ -1312,6 +1317,7 @@ fn the_shortcut_does_not_pair_a_read_named_only_by_an_instance_and_its_type_rang
             .to_vec(),
         rules: vec![Rule {
             condition: Vec::new(),
+            under: None,
             guards: vec![Literal::at_most(&c(0), &x(i))],
             conclusions: vec![Literal::equal(&x(next), &x(i)), Literal::equal(&x(at_next), &c(0))],
         }],
@@ -1384,6 +1390,7 @@ fn the_shortcut_holds_the_negation_s_alternatives_as_its_one_choice() {
         (vec![Literal::at_most(&x(x0), &x(y))], false),
     ] {
         let mut problem = Problem {
+            conditions: Vec::new(),
             atoms: plain(3),
             given: given(facts.clone()),
             choices: vec![Choice {
@@ -1419,6 +1426,7 @@ fn the_shortcut_takes_no_literal_of_a_case() {
     let none = Literal::at_most(&x(x0), &c(0));
     let low = Literal::at_most(&x(u), &c(0));
     let mut problem = Problem {
+        conditions: Vec::new(),
         atoms: plain(3),
         given: given(vec![Literal::at_most(&x(s), &c(3))]),
         choices: vec![
@@ -1438,6 +1446,7 @@ fn the_shortcut_takes_no_literal_of_a_case() {
         ],
         rules: vec![Rule {
             condition: Vec::new(),
+            under: None,
             guards: vec![Literal::at_most(&x(u), &c(-1))],
             conclusions: vec![none],
         }],

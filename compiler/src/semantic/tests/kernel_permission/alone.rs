@@ -845,6 +845,22 @@ fn a_run_s_work_grows_at_most_five_fold_when_its_statements_double() {
     grows_at_most_five_fold("a run", [4, 8, 16], sized, |count| [count - 1, 1, 0]);
 }
 
+/// [PAR-1, PAR-2] a statement judged alone begins with what holds at the first
+/// of those it is overlapped with, and no fact is copied for it: the record of
+/// the judgment counts what joins went through, what blocks added and what was
+/// copied.
+#[test]
+fn a_statement_judged_alone_copies_no_fact() {
+    for (name, source) in [("a run", format!("{SETTLED}{BOUND}")), ("loops in runs", in_runs(PROVED_TWICE))] {
+        let functions = concrete(&source);
+        let (record, _) = function(&functions, "alone");
+        let shown = report(&functions, "alone");
+        let counts = record.counts;
+        assert!(counts.values > 0 && counts.joined > 0 && counts.placed > 0, "{name}: {shown}");
+        assert_eq!(counts.copied, 0, "{name}: {shown}");
+    }
+}
+
 /// [PAR-1] pairs one inside the other: each call is overlapped with the
 /// branch that holds the next.
 #[test]

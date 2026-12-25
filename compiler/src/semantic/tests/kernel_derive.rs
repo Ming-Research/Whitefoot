@@ -16,6 +16,7 @@ mod joined_values;
 mod left_out;
 mod listed_reads;
 mod measure_joins;
+mod nested_exits;
 mod probes;
 mod random_joins;
 mod read_arms;

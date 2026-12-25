@@ -96,12 +96,9 @@ pub(crate) fn where_variant(
         if wrote != *input {
             holds.extend(held_where(state, end, wrote, tag)?);
         }
-        let excluded = (0..arms.len()).filter(|other| *other != arm).collect::<Vec<_>>();
-        facts.extend(holds.into_iter().map(|fact| Fact::Guarded {
-            join,
-            excluded: excluded.clone(),
-            fact: Box::new(fact),
-        }));
+        for fact in holds {
+            facts.push(state.through(join, vec![arm], fact)?);
+        }
     }
     Ok(facts)
 }

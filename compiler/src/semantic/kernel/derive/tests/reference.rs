@@ -268,6 +268,7 @@ fn rich(stream: &mut Stream) -> Problem {
         };
         problem.rules.push(Rule {
             condition,
+            under: None,
             guards,
             conclusions: literals(stream, count, true, 2),
         });
@@ -323,5 +324,80 @@ fn the_decision_is_the_one_the_draft_s_sentences_give() {
     assert!(
         first[0] > 60 && first[1] > 15 && first[2] > 0 && open > 60 && named > 15 && conditioned > 60,
         "{first:?} refuted first at each level, {open} open, {named} naming joins, {conditioned} with a condition"
+    );
+}
+
+/// [`rich`] with conditions that name earlier ones, and most of its instances
+/// under one of them.
+fn layered(stream: &mut Stream) -> Problem {
+    let mut problem = rich(stream);
+    let count = problem.atoms.len();
+    for number in 0..1 + stream.next(5) as usize {
+        let alternatives = (0..1 + stream.next(3))
+            .map(|_| {
+                let further = (number > 0 && stream.next(2) == 0).then(|| stream.next(number as u64) as usize);
+                (literals(stream, count, true, 1).remove(0), further)
+            })
+            .collect();
+        problem.conditions.push(alternatives);
+    }
+    for rule in &mut problem.rules {
+        if stream.next(4) > 0 {
+            rule.under = Some(stream.next(problem.conditions.len() as u64) as usize);
+        }
+    }
+    problem
+}
+
+/// `problem` with an instance for each path of the condition it is under.
+fn by_paths(problem: &Problem) -> Problem {
+    fn paths(problem: &Problem, under: usize, passed: &[Literal], out: &mut Vec<Vec<Literal>>) {
+        for (literal, further) in &problem.conditions[under] {
+            let mut passed = passed.to_vec();
+            passed.push(literal.clone());
+            match further {
+                Some(further) => paths(problem, *further, &passed, out),
+                None => out.push(passed),
+            }
+        }
+    }
+    let mut rules = Vec::new();
+    for rule in &problem.rules {
+        let mut conditions = Vec::new();
+        match rule.under {
+            Some(under) => paths(problem, under, &rule.condition, &mut conditions),
+            None => conditions.push(rule.condition.clone()),
+        }
+        rules.extend(conditions.into_iter().map(|condition| Rule { condition, under: None, ..rule.clone() }));
+    }
+    Problem { rules, conditions: Vec::new(), ..problem.clone() }
+}
+
+/// [DER-1] an instance under a condition that the paths of many joins share
+/// takes part exactly where one with the literals of one path does.
+#[test]
+fn a_shared_condition_holds_where_one_of_its_paths_does() {
+    let mut stream = Stream(0x1853_0002);
+    let (mut refuted_with, mut open, mut shared) = (0, 0, 0);
+    for _ in 0..400 {
+        let problem = layered(&mut stream);
+        let each = by_paths(&problem);
+        let (reference, root) = Reference::new(&each);
+        let mut refuted = false;
+        for level in 0..=2_u8 {
+            refuted = refuted || reference.refuted(&mut root.clone(), level);
+            assert_eq!(problem.contradictory_within(level).0, refuted, "level {level}: {problem:#?}");
+        }
+        let without = Problem {
+            rules: problem.rules.iter().filter(|rule| rule.under.is_none()).cloned().collect(),
+            ..problem.clone()
+        };
+        refuted_with += usize::from(refuted && !without.contradictory_within(2).0);
+        open += usize::from(!refuted);
+        shared += usize::from(each.rules.len() > problem.rules.len());
+    }
+    assert!(
+        refuted_with > 20 && open > 60 && shared > 100,
+        "{refuted_with} refuted by an instance under a condition, {open} open, {shared} with more paths than instances"
     );
 }

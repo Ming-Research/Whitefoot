@@ -369,11 +369,7 @@ fn deciding_facts_are_spelled_as_source() {
     assert_eq!(
         spell(
             &state,
-            &Fact::Guarded {
-                join: block_id(0),
-                excluded: vec![0],
-                fact: Box::new(Fact::Relation(at_most(7))),
-            }
+            &state.through(block_id(0), vec![1], Fact::Relation(at_most(7))).expect("a condition"),
         ),
         "x <= 7_u64 \u{2039}on the paths through an earlier join that keep it\u{203a}"
     );

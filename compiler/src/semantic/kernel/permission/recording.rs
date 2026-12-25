@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::sources::Names;
 use super::super::sources::contracts::ContractTable;
-use super::super::state::{StateFailure, Types};
+use super::super::state::{StateFailure, Types, facts};
 use crate::semantic::analysis_form::AnalysisInputs;
 use super::accumulate::Summaries;
 use super::coverage::{Coverage, coverage};
@@ -86,11 +86,53 @@ pub(crate) struct GroupRecord {
     pub(crate) old: Option<Vec<OldVerdict>>,
 }
 
+/// What judging one function's permissions once took.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Counts {
+    /// The instructions walked and the values copied for members judged alone.
+    pub(crate) walked: usize,
+    pub(crate) values: usize,
+    /// The facts joins went through, those placed in blocks, and those copied
+    /// for a state of its own (`state::facts::counted`).
+    pub(crate) joined: usize,
+    pub(crate) placed: usize,
+    pub(crate) copied: usize,
+}
+
+impl Counts {
+    /// The counts of this thread so far.
+    fn so_far() -> Self {
+        let ([walked, values], [joined, placed, copied]) = (super::alone::counted::so_far(), facts::counted::so_far());
+        Self { walked, values, joined, placed, copied }
+    }
+
+    fn since(self, before: Self) -> Self {
+        Self {
+            walked: self.walked - before.walked,
+            values: self.values - before.values,
+            joined: self.joined - before.joined,
+            placed: self.placed - before.placed,
+            copied: self.copied - before.copied,
+        }
+    }
+}
+
+impl std::fmt::Display for Counts {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            out,
+            "{} instructions walked, {} values copied, {} facts joined, {} placed, {} copied",
+            self.walked, self.values, self.joined, self.placed, self.copied
+        )
+    }
+}
+
 /// One function's permissions.
 #[derive(Debug)]
 pub(crate) struct FunctionRecord {
     pub(crate) function: String,
     pub(crate) permissions: Result<Permissions, StateFailure>,
+    pub(crate) counts: Counts,
     /// The runs the active checker gives the function, each statement by its
     /// node; none where it did not judge them.
     pub(crate) old_runs: Option<Vec<Vec<NodePath>>>,
@@ -353,13 +395,15 @@ fn judge_group(group: Group) -> GroupRecord {
     for (id, body) in &group.bodies {
         if let Some(only) = &probed {
             let name = &body.function.name;
-            if only.split(',').any(|one| name == one || name.ends_with(&format!("::{one}"))) {
+            if only.split(',').any(|one| one == "all" || name == one || name.ends_with(&format!("::{one}"))) {
                 super::alone::counted::take();
                 super::super::derive::theory::counted::take();
+                facts::counted::take();
                 let began = std::time::Instant::now();
                 let judged = permissions(&program, body, &mut summaries);
                 let took = began.elapsed();
                 let verdicts = format!("{judged:?}");
+                println!("GROWTH permission {name} facts joined, placed, copied {:?}", facts::counted::take());
                 println!(
                     "GROWTH permission {name} {:?} pairs {:?} walked and copied {:?} theory {:?}",
                     took,
@@ -382,7 +426,9 @@ fn judge_group(group: Group) -> GroupRecord {
             }
             continue;
         }
+        let before = Counts::so_far();
         let first = permissions(&program, body, &mut summaries);
+        let counts = Counts::so_far().since(before);
         // Counted once [#1751].
         let again = super::super::derive::census::paused(|| permissions(&program, body, &mut summaries_again));
         let permissions = agree(first, again);
@@ -392,6 +438,7 @@ fn judge_group(group: Group) -> GroupRecord {
         functions.push(FunctionRecord {
             function: body.function.name.clone(),
             permissions,
+            counts,
             old_runs: group.old_runs.as_ref().map(|runs| runs.get(id).cloned().unwrap_or_default()),
             coverage: group
                 .footprints

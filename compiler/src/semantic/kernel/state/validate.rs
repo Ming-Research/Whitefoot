@@ -87,19 +87,32 @@ impl State<'_> {
     }
 
     fn check_fact(&self, fact: &Fact, at: At) -> Result<(), StateFailure> {
-        if let Fact::Guarded {
-            join,
-            excluded,
-            fact,
-        } = fact
-        {
-            for (arm, edge) in self.graph.arms(join.index()).iter().enumerate() {
-                if !excluded.contains(&arm) {
-                    self.check_fact(fact, At::End(edge.from))?;
+        let Fact::Guarded { condition, fact } = fact else {
+            return self.check_named(fact, at);
+        };
+        let mut seen = HashSet::from([*condition]);
+        let mut pending = vec![*condition];
+        while let Some(condition) = pending.pop() {
+            let condition = self.condition(condition)?;
+            let edges = self.graph.arms(condition.join.index());
+            for (arms, further) in &condition.alternatives {
+                for arm in arms {
+                    let edge = edges
+                        .get(*arm)
+                        .ok_or_else(|| StateFailure(format!("a fact {fact:?} is under an arm the join {condition:?} lacks")))?;
+                    if further.is_none() {
+                        self.check_named(fact, At::End(edge.from))?;
+                    }
                 }
+                pending.extend(further.filter(|further| seen.insert(*further)));
             }
-            return Ok(());
         }
+        Ok(())
+    }
+
+    /// Whether what `fact`, under no join's condition, names is defined at
+    /// `at`.
+    fn check_named(&self, fact: &Fact, at: At) -> Result<(), StateFailure> {
         for value in fact.values() {
             let mut anchors = Vec::new();
             self.anchors(value, &mut HashSet::new(), &mut anchors);

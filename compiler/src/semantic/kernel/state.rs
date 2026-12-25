@@ -23,6 +23,7 @@
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
+pub(crate) mod conditions;
 pub(crate) mod constants;
 mod dependencies;
 pub(crate) mod fact_chain;
@@ -46,6 +47,7 @@ mod unread;
 mod validate;
 pub(crate) mod values;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -202,6 +204,8 @@ pub(crate) struct State<'f> {
     /// Each block's facts where it begins, formed for the first blocks of
     /// the reverse postorder, and the bounds each join recorded.
     cache: facts::Cache,
+    /// The conditions the facts of joins are under, which copies share.
+    conditions: Rc<RefCell<conditions::Conditions>>,
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
     added: Vec<Vec<(usize, Rc<Fact>)>>,
@@ -317,6 +321,7 @@ impl<'f> State<'f> {
             looking: HashSet::new(),
             parts: 0,
             cache: facts::Cache::default(),
+            conditions: Rc::default(),
             added: vec![Vec::new(); blocks],
             bridges: vec![Vec::new(); blocks],
             formed_within: None,

@@ -251,7 +251,7 @@ fn judge(label: &str, function: &CheckedFunction, form: &IrFunction, inputs: &An
 }
 
 fn wanted(name: &str, only: &[String]) -> bool {
-    only.iter().any(|one| name == one || name.ends_with(&format!("::{one}")))
+    only.iter().any(|one| one == "all" || name == one || name.ends_with(&format!("::{one}")))
 }
 
 /// Runs the stages `WF_GROWTH_STAGES` names, a letter each, over `check`.

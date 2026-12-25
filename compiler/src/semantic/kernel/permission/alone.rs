@@ -637,6 +637,11 @@ pub(crate) mod counted {
         });
     }
 
+    /// The counts since they were last taken.
+    pub(crate) fn so_far() -> [usize; 2] {
+        WORK.with(Cell::get)
+    }
+
     /// The instructions walked and the values copied since they were last
     /// taken.
     pub(crate) fn take() -> [usize; 2] {
