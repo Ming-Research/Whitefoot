@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.EndingSteps
 import Whitefoot.ConcurrencyProof.HandleHolders
 import Whitefoot.ConcurrencyProof.HandleTurns
 import Whitefoot.ConcurrencyProof.IndependentReads
+import Whitefoot.ConcurrencyProof.StateAccesses
 import Whitefoot.ConcurrencyProof.StepSquare
 
 /-! # How a step moves handles (#1949)
@@ -53,7 +54,7 @@ theorem ending_of (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
   refine ⟨s, x, eq, look, ?_⟩
   generalize e.kind = k at from' ends
   cases from' with
-  | complete _ h => exact h
+  | complete _ ran => exact .inr ⟨_, _, _, _, _, ran, rfl⟩
   | close _ _ h => exact h
   | handleEnd _ _ h => exact h
   | idle h => exact absurd (placid_of_idle h) ends
@@ -334,7 +335,7 @@ theorem take_ends (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n)
   have after := recorded reach step found
   rw [found'] at after
   obtain rfl := Option.some.inj after
-  have more := fold_more (o := o) (es := stepEvents m n) (fun e he k => no ⟨e, he, k⟩) ob
+  have more := StateOrder.handles_grow (o := o) (stepEvents m n) (fun e he k => no ⟨e, he, k⟩) ob
   have kept : ∀ h', n.heldAt o h' = true → m.heldAt o h' = true := fun h' after =>
     (holders_gain reach step h' after).resolve_right (by rw [none' h' after]; exact nofun)
   have gone : n.heldAt o h = false := by

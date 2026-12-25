@@ -320,29 +320,6 @@ theorem fold_fewer : ∀ {es : List Event}, (∀ e ∈ es, e.kind ≠ .share o �
     · split <;> exact Nat.le_refl _
     · exact Nat.le_refl _
 
-theorem fold_more : ∀ {es : List Event}, (∀ e ∈ es, e.kind ≠ .handleEnd o) →
-    ∀ ob : Obj, ob.handles ≤ (es.foldl (Obj.after o) ob).handles
-  | [], _, _ => Nat.le_refl _
-  | e :: es, no, ob => by
-    refine Nat.le_trans ?_ (fold_more (fun e' he => no e' (List.mem_cons_of_mem _ he)) _)
-    have h := no e List.mem_cons_self
-    unfold Obj.after
-    split
-    · split
-      · exact Nat.le_succ _
-      · exact Nat.le_refl _
-    · split
-      · exact Nat.le_succ _
-      · exact Nat.le_refl _
-    · rename_i x k
-      split
-      · rename_i eq
-        exact absurd (by rw [k, eq]) h
-      · exact Nat.le_refl _
-    · split <;> exact Nat.le_refl _
-    · split <;> exact Nat.le_refl _
-    · exact Nat.le_refl _
-
 /-- No event brings an object back to life. -/
 theorem fold_live : ∀ {es : List Event} {ob : Obj}, (es.foldl (Obj.after o) ob).live = true → ob.live = true
   | [], _, h => h
