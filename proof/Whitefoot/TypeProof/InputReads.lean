@@ -26,13 +26,13 @@ theorem paramAt (E : Expansions pr l3 p m) {n : ModId} {f : FileId} {d : DeclVie
 /-! ## Operation results -/
 
 /-- An operation's result names only nominals its arguments name. -/
-theorem opsKnown (O : Operations l3) {op : String} {ts us : List Ty} {t : Ty}
-    (get : l3.readResult op ts us = some t) (args : ∀ u ∈ ts ++ us, Known (key p m) u) :
+theorem opsKnown (O : Operations pr l3 p m) {ctx : List Bound} {op : String} {ts us : List Ty} {t : Ty}
+    (get : opRowType (Inventory.ofProgram pr l3 p) ctx op ts us = some t) (args : ∀ u ∈ ts ++ us, Known (key p m) u) :
     Known (key p m) t := by
   intro id hid
   cases id with
   | program n k =>
-    obtain ⟨x, hx, e⟩ := List.mem_map.mp ((O.origin op ts us t get).2 n k hid)
+    obtain ⟨x, hx, e⟩ := List.mem_map.mp (O.origin _ ctx op ts us t get n k hid)
     obtain ⟨u, hu, hxu⟩ := InputInventory.namedInList_mem.mp hx
     have k' := args u hu x.1 (List.mem_map.mpr ⟨x, hxu, rfl⟩)
     rwa [e] at k'
