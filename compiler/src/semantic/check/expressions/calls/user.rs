@@ -73,9 +73,8 @@ impl EntryAccess {
 struct SubstitutedEntry {
     /// The entry in the call's own terms, for the judgments a proof answers.
     stated: CheckedCallAccess,
-    /// Compared only with what other arguments supply [EFF-5]: a proof-only
-    /// contract observation, or the key bytes a by-value argument reads.
-    across_arguments: bool,
+    /// A proof-only contract observation; compared only across arguments.
+    contract_read: bool,
     /// Key bytes named by a reference that [REF-2] judges after an update's
     /// take of its target [OP-12]: not compared with that take again.
     after_take: bool,
@@ -103,6 +102,12 @@ struct SubstitutedEntry {
 }
 
 impl SubstitutedEntry {
+    /// Whether this is compared only with what other arguments supply [EFF-5]:
+    /// a contract read, or the key bytes a by-value argument reads.
+    fn across_arguments(&self) -> bool {
+        self.contract_read || matches!(self.stated, CheckedCallAccess::KeyBytes { .. })
+    }
+
     /// Whether this is the first argument's move out of its own place, which
     /// takes the target of an in-place update [OP-12].
     fn takes_the_target(&self) -> bool {
@@ -760,7 +765,7 @@ impl<'unit> Checker<'_, 'unit> {
                         argument: parameter_position(argument)?,
                         steps: self.types.contract_call_steps(read, signature, node),
                     },
-                    across_arguments: true,
+                    contract_read: true,
                     after_take: false,
                     stop: read.stop.clone(),
                     key_set: false,
@@ -786,7 +791,7 @@ impl<'unit> Checker<'_, 'unit> {
                     argument: parameter_position(argument)?,
                 },
                 after_take: after_take.contains(&keys),
-                across_arguments: true,
+                contract_read: false,
                 stop: None,
                 key_set: false,
                 contract_indices: Vec::new(),
@@ -806,7 +811,7 @@ impl<'unit> Checker<'_, 'unit> {
                 stated: CheckedCallAccess::KeySets {
                     argument: parameter_position(argument)?,
                 },
-                across_arguments: false,
+                contract_read: false,
                 after_take: false,
                 stop: None,
                 key_set: true,
@@ -1122,7 +1127,7 @@ impl<'unit> Checker<'_, 'unit> {
                     // entries after its writes, so it compares no key set.
                     continue;
                 }
-                if (left.across_arguments || right.across_arguments)
+                if (left.across_arguments() || right.across_arguments())
                     && left.argument == right.argument
                 {
                     continue;
@@ -1551,7 +1556,7 @@ impl<'unit> TypeContext<'unit> {
                         argument: parameter_position(index)?,
                         steps: row_call_steps(signature, &formal.steps),
                     },
-                    across_arguments: false,
+                    contract_read: false,
                     after_take: false,
                     stop: None,
                     key_set: false,
@@ -1581,7 +1586,7 @@ impl<'unit> TypeContext<'unit> {
                     stated: CheckedCallAccess::Value {
                         argument: parameter_position(index)?,
                     },
-                    across_arguments: false,
+                    contract_read: false,
                     after_take: false,
                     stop: None,
                     key_set: false,
