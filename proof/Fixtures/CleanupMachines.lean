@@ -39,10 +39,14 @@ def liveStates (c : Script) (env : Env) : List (Machine Pt) := (openStates c env
 
 /-! ## The conditions on a machine -/
 
+/-- `StoredHandlesCounted` decided. -/
+def storedCountedB (n : Machine Pt) : Bool :=
+  n.objects.all fun (o, ob) => !ob.live || (storeHandles n.store).count o ≤ ob.handles
+
 /-- `Machine.Cleanable` decided but for its last two clauses. -/
 def cleanableButTraceB (n : Machine Pt) : Bool :=
   let queues := n.strands.flatMap (·.pending)
-  distinctB n && handlesCountedAt n && frozenHoldsNoSharedAt n && cleanupOwnedAt n &&
+  distinctB n && storedCountedB n && frozenHoldsNoSharedAt n && cleanupOwnedAt n &&
     n.objects.all (fun (o, _) => !n.unshared o || queues.countP (n.cleans o) ≤ 1) &&
     n.strands.all fun st => (!st.completed || st.pending.isEmpty) &&
       (List.range st.pending.length).all fun i =>
@@ -58,9 +62,9 @@ def cleanableButTraceB (n : Machine Pt) : Bool :=
 /-- The last two clauses of `Machine.Cleanable` decided. -/
 def traceKeptB (n : Machine Pt) : Bool :=
   n.record && n.trace.all fun e =>
-    match e.kind with
-    | .endOfLife o _ => (n.obj? o).any (!·.live)
-    | _ => true
+    match e.source, e.kind with
+    | .strand _, .endOfLife o _ => (n.obj? o).any (!·.live)
+    | _, _ => true
 
 /-- `Machine.Cleanable` decided. -/
 def cleanableB (n : Machine Pt) : Bool := cleanableButTraceB n && traceKeptB n

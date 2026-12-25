@@ -44,8 +44,10 @@ def edgeReleasesFor (tc : TypeCells Ty) (b : Body Ty) (st : AState Ty) (scopes :
 point `pt` that leaves the bindings `gone`, the releases `edgeReleasesFor`
 derives [STOR-3]. `edge` gives, for the point and those bindings, the body of
 the point's function, the analysis state at the point and the scopes the
-edge leaves, innermost first, each in declaration order, which is what
-reading a body off the derivation tree gives. -/
+edge leaves. A body read off the derivation tree gives each binding a scope
+of its own, the last declared first, as the rows' controls list the bindings
+that leave scope. The releases and their order are those of one scope per
+block with its bindings in declaration order (`edgeReleases`). -/
 def releaseParam (tc : TypeCells Ty)
     (edge : SourcePt → List String → Body Ty × AState Ty × List (List String)) :
     SourcePt → ActId → List String → List (Place × (Owned → List ObjId)) :=

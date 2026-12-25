@@ -65,8 +65,8 @@ use super::super::model::{
 };
 use crate::DeclarationId;
 use crate::ir::{
-    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrIntegerOperation, IrOperation, IrRegionId, IrRootId, IrRootKey, IrType,
-    IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrCheckedType, IrConstant, IrFunction, IrInstruction, IrIntegerOperation, IrOperation,
+    IrRegionId, IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::place_graph::{PlaceGraph, PlaceId};
@@ -121,6 +121,8 @@ pub(crate) struct State<'f> {
     /// The storage roots that name a run of elements: those of the
     /// function's range-reference parameters [REF-4].
     runs: HashSet<IrRootId>,
+    /// The atomic statement that holds each root that is a held state.
+    held_in: HashMap<IrRootId, IrRegionId>,
     graph: graph::Graph,
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
@@ -212,6 +214,10 @@ pub(crate) struct State<'f> {
     formed_within: Option<HashSet<usize>>,
     /// The facts later sources added on each edge.
     edge_added: HashMap<EdgeId, Vec<Fact>>,
+    /// How often what holds at a point may have changed [`State::revision`].
+    revision: usize,
+    /// What the derivation formed of the facts at the point last judged.
+    pub(crate) judged: super::derive::Judged,
     /// The names of the two iterations of the counted loop last asked for
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
@@ -222,8 +228,8 @@ pub(crate) struct State<'f> {
     /// The joins a value that selects among their arms was formed for, which
     /// an arm left out afterwards does not change.
     selected: HashSet<usize>,
-    /// Where the walk under way found the facts contradictory with no branch
-    /// split [`State::note_contradictory`].
+    /// Where the walk under way found the facts contradictory with no case
+    /// tried [`State::note_contradictory`].
     silent: HashSet<Point>,
     /// Where a walk with every fact this state may hold found them
     /// contradictory: fewer facts are contradictory nowhere else.
@@ -273,6 +279,15 @@ impl<'f> State<'f> {
             callees,
             types,
             runs: HashSet::new(),
+            held_in: form
+                .blocks
+                .iter()
+                .flat_map(|block| block.instructions.iter().zip(&block.origins))
+                .filter_map(|(instruction, origin)| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => Some((*root, origin.statement)),
+                    _ => None,
+                })
+                .collect(),
             graph: graph::Graph::new(form)?,
             values: values::Values::default(),
             classes: HashMap::new(),
@@ -316,6 +331,8 @@ impl<'f> State<'f> {
             bridges: vec![Vec::new(); blocks],
             formed_within: None,
             edge_added: HashMap::new(),
+            revision: 0,
+            judged: super::derive::Judged::default(),
             iteration_names: None,
             left_out: HashMap::new(),
             selected: HashSet::new(),
@@ -736,7 +753,7 @@ impl<'f> State<'f> {
         self.truths.insert(value, stated);
     }
 
-    /// Notes that the facts at `point` are contradictory with no branch split.
+    /// Notes that the facts at `point` are contradictory with no case tried.
     pub(crate) fn note_contradictory(&mut self, point: Point) {
         self.silent.insert(point);
     }
@@ -756,7 +773,7 @@ impl<'f> State<'f> {
         self.contradicted = Some(known);
     }
 
-    /// Whether the facts at `point` may be contradictory with no branch split.
+    /// Whether the facts at `point` may be contradictory with no case tried.
     pub(crate) fn may_be_contradictory(&self, point: Point) -> bool {
         self.contradicted.as_ref().is_none_or(|known| known.points.contains(&point))
     }
@@ -764,6 +781,7 @@ impl<'f> State<'f> {
     /// Notes that the fact sources publish into this state, before any of
     /// its facts is asked for.
     pub(crate) const fn note_sources(&mut self) {
+        self.revision += 1;
         self.sourced = true;
     }
 
