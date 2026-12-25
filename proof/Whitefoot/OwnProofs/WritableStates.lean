@@ -1,0 +1,528 @@
+import Whitefoot.Attempts
+import Whitefoot.OwnProofs.CallHistory
+import Whitefoot.OwnProofs.ExitOthers
+import Whitefoot.OwnProofs.Narrowing
+import Whitefoot.OwnProofs.OpenBelow
+import Whitefoot.OwnProofs.WriteSource
+
+/-!
+# A state a frame writes for its callers is a writable handle's
+
+A frame writes the state of an atomic statement its callers have open in two
+ways: through what the `writes` entries of its row select, and through a
+destination an update saved for its result. The analysis accepts neither
+where the statement names a read-only handle (`readOnlyStatesKept`)
+[SHARE-2, EFF-5], but it judges each call by itself, at the locations of the
+caller's own body. The induction of `FrameSteps.lean` carries the judgment
+through a chain of calls (`writableTracking`): where a frame can write a
+state in one of the two ways, a frame below it has a statement open whose
+handle is not read-only.
+
+At a call, a written place that selects a state is under one of the caller's
+own written entries, and then the caller had the fact, or one of its locations
+is rooted at the binding of the statement the caller has open
+(`StateLanding.place_targets`), and there the premise judges it
+(`state_source`).
+
+The written entries are read at the last records of the bindings they select
+from, for the bindings that still hold a reference. A step beside the frame
+keeps both, and at the end of a row they are what the store holds
+(`records_within`, `within_records`).
+-/
+
+namespace Kernel
+namespace WritableStates
+
+open ExitFacts ExitHistory StateLanding StateRuns FrameSteps
+
+section Records
+
+variable {Ty : Type} {S : Prop} {u v : Store} {t t' : History} {act : ActId} {b : Body Ty}
+
+/-- `S` holds where the place lies in the state of an object. -/
+def StateIn (S : Prop) (q : Place) : Prop :=
+  ∀ o, q.root = .state o → S
+
+/-- `S` holds where a `writes` entry of the body selects a place in a state,
+from the last record of an entry target or an argument temporary that still
+holds a reference. -/
+def Records (S : Prop) (u : Store) (t : History) (act : ActId) (b : Body Ty) : Prop :=
+  ∀ e ∈ b.row, e.cat = .writes → ∀ x, CallScope.Slot b e x → (∃ r, RootPoints u act x r) →
+    ∀ k ts base, lastBind t (.binding act x) = some (k, ts, base) →
+      ∀ q ∈ ovPlaces (rowSels e.path.steps (recordSel ts base.base)), StateIn S q
+
+theorem Records.keep (k : FrameSteps.Holds u t v t' act) (h : Records S u t act b) : Records S v t' act b :=
+  fun e he hw x slot ⟨r, p⟩ i ts base last =>
+    h e he hw x slot ⟨r, k.1 x r p⟩ i ts base ((k.2 x).symm.trans last)
+
+theorem record_sel {h : Held} {ts : List Place} (ht : h.targets = some ts) : recordSel ts h.base = h.sel? := by
+  cases h <;> cases ht <;> rfl
+
+/-- A reference selects a root, an empty range its base's. -/
+theorem held_points {x : String} {h : Held} {ts : List Place} (get : u.root? (.binding act x) = some h)
+    (ht : h.targets = some ts) : ∃ r, RootPoints u act x r := by
+  cases h with
+  | owned w => cases ht
+  | ref q ks => exact ⟨q.root, _, _, get, rfl, .inl (.inl ⟨q, List.mem_singleton_self q, rfl⟩)⟩
+  | range q es ks => exact ⟨q.root, _, _, get, rfl, .inl (.inr ⟨q, rfl, rfl⟩)⟩
+
+theorem records_within (log : Logged u t) (h : Records S u t act b) :
+    CallScope.Within (StateIn S) b act u := by
+  intro e he hw x slot held get q hq
+  obtain ⟨ts, ht⟩ := CallScope.has_targets hq
+  obtain ⟨k, _, last, _⟩ := log _ held ts get ht
+  refine ⟨q, h e he hw x slot (held_points get ht) k ts held.support last q ?_, ov_covers_refl q⟩
+  change q ∈ ovPlaces (rowSels e.path.steps (recordSel ts held.base))
+  rw [record_sel ht]
+  exact hq
+
+theorem within_records (log : Logged u t) (h : CallScope.Within (StateIn S) b act u) : Records S u t act b := by
+  rintro e he hw x slot ⟨r, held, ts', get, ht, _⟩ k ts base last q hq o root
+  obtain ⟨_, _, logged, _⟩ := log _ held ts' get ht
+  have same := last.symm.trans logged
+  simp only [Option.some.injEq, Prod.mk.injEq] at same
+  obtain ⟨_, rfl, rfl⟩ := same
+  change q ∈ ovPlaces (rowSels e.path.steps (recordSel ts held.base)) at hq
+  rw [record_sel ht] at hq
+  obtain ⟨p, hp, cover⟩ := h e he hw x slot held get q hq
+  exact hp o ((ov_covers_iff.mp cover).1.symm.trans root)
+
+/-- What an entry selects from the binding of its entry target. -/
+theorem Records.entry (log : Logged u t) (h : Records S u t act b) {e : RowEntry} (he : e ∈ b.row)
+    (hw : e.cat = .writes) {z q : Place} (hz : z ∈ heldRowPlaces e.path (u.root? (.binding act (entryName e.path.param))))
+    (cover : z.covers q = true) {o : ObjId} (root : q.root = .state o) : S := by
+  cases hr : u.root? (.binding act (entryName e.path.param)) with
+  | none => simp [hr, heldRowPlaces, rowSels_none] at hz
+  | some held =>
+    rw [hr] at hz
+    have hz' : z ∈ ovPlaces (rowSels e.path.steps held.sel?) := by
+      cases hs : rowSels e.path.steps held.sel? with
+      | none => simp [heldRowPlaces, hs] at hz
+      | some y => simpa [heldRowPlaces, ovPlaces, hs] using hz
+    obtain ⟨p, hp, over⟩ := records_within log h e he hw _ (.inl rfl) held hr z hz'
+    exact hp o ((ov_covers_iff.mp over).1.symm.trans ((ov_covers_iff.mp cover).1.symm.trans root))
+
+end Records
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- The frame has a statement open whose handle is not read-only. -/
+def Writable (R : Realized C P Ty) (g : Frame P) : Prop :=
+  ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ labelAt b j = some (some x) ∧
+    b.readsOnly R.tc x = false
+
+/-! ## Where a row that calls writes a state -/
+
+section Row
+
+variable (d : RowRun C P Ty)
+
+/-- A row that calls leaves the entry targets a location selects from as they
+were when it started. -/
+theorem entry_selection {entry n : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests n) {l : Loc Ty} {q : Place} (nd : l.known.hasDeref = false)
+    (here : concretizesB d.R.tc (d.R.val d.m d.f) d.store d.f.act l q = true) :
+    ∀ name, l.known.root = .refParam name →
+      rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
+  have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
+    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result)
+  intro name root
+  obtain ⟨r, hr, _⟩ := rootCovers nd here
+  rw [root] at hr
+  cases held : d.store.root? (.binding d.f.act (entryName name)) with
+  | none =>
+    simp only [rootSel, held] at hr
+    exact absurd hr ov_mem_none
+  | some v =>
+    cases v with
+    | owned v =>
+      simp only [rootSel, held] at hr
+      exact absurd hr ov_mem_none
+    | ref x => simp only [rootSel, held, kept name _ _ held rfl]
+    | range x es => simp only [rootSel, held, kept name _ _ held rfl]
+
+/-- Where `readOnlyStatesKept` accepts a write at the location. -/
+def Keeps (l : Loc Ty) : Bool :=
+  match l.root with
+  | .state x => !d.b.readsOnly d.R.tc x
+  | _ => true
+
+/-- A state a row that calls writes at an accepted location is one that the
+row's own entries write, or that of the statement open at the node, whose
+handle is not read-only. -/
+theorem state_source {entry n : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests n) {S : Prop} (input : Records S d.m.store d.m.trace d.f.act d.b)
+    {l : Loc Ty} {q : Place} {o : ObjId} {locs : List (Loc Ty)}
+    (under : underRow d.context.tc d.context.proves d.b.row true l = true)
+    (here : concretizesB d.R.tc (d.R.val d.m d.f) d.store d.f.act l q = true)
+    (binder : ∀ y, l.known.root = .state y → y ∈ d.b.atomicBinders) (root : q.root = .state o)
+    (kept : locs.all (Keeps d) = true)
+    (origin : entryRecords (after d) d.f.act d.b o ∨ ∃ x, labelAt d.b d.j = some (some x) ∧
+      Joins.Has (fun l => l.root = .state x) locs) :
+    S ∨ ∃ x, labelAt d.b d.j = some (some x) ∧ d.b.readsOnly d.R.tc x = false := by
+  have nd : l.known.hasDeref = false := by
+    have h := under
+    unfold underRow at h
+    simpa using (Bool.and_eq_true_iff.mp h).1
+  rcases WriteSource.location_source d under here (entry_selection d ctl nd here) with
+    ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root'⟩ | ⟨y, o', known, root', ks, bound⟩
+  · exact .inl (input.entry (recordedAt d.reached) mem writes hz cover root)
+  · cases root'.symm.trans root
+  · rcases origin with named | ⟨x, label, l', hl, rl⟩
+    · obtain rfl : o' = o := by
+        have eq := root'.symm.trans root
+        cases eq
+        rfl
+      have start := WriteSource.binder_start d (binder y known) (fun p g begins => by
+        cases (StateHeld.call_edge d ctl).2 _ begins) d.finalBoundary bound
+      exact (OpenBelow.binder_unnamed d.reached d.running d.point d.body (binder y known)
+        ⟨_, [⟨.state o', []⟩], start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩
+        (StateHeld.ordinary_names d (.inl named))).elim
+    · have ok := List.all_eq_true.mp kept l' hl
+      unfold Keeps at ok
+      rw [rl] at ok
+      exact .inr ⟨x, label, by simpa using ok⟩
+
+/-- What the row check says of a reference argument of the node's last event. -/
+theorem argument_facts {pre : List (Ev Ty)} {e : Ev Ty} (he : d.node.evs = pre ++ [e]) {fa : Nat}
+    {ws : List (RPlace Ty)} (callee : e.callee = some (fa, ws)) {p : RPlace Ty} (mem : p ∈ e.refArgs) :
+    .deref ∉ (writtenSteps d.context p).2 ∧ p ∈ e.places ∧
+      (holderOf d.context p).all (fun r =>
+        ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true := by
+  have he' : d.node.evs = pre ++ e :: [] := he
+  have reference : ∀ args : List (Arg Ty), p ∈ args.filterMap (fun
+      | .ref p => some p
+      | .own _ => none) → Arg.ref p ∈ args := by
+    intro args h
+    obtain ⟨a, ha, eq⟩ := List.mem_filterMap.mp h
+    cases a with
+    | own => cases eq
+    | ref p' =>
+      cases eq
+      exact ha
+  rcases Ev.callee_some callee with ⟨args, dest, rfl⟩ | ⟨q, args, rfl⟩
+  · have arg := reference args mem
+    exact ⟨d.refArg_noDeref he' (.inl ⟨fa, args, ws, dest, false, rfl, arg⟩), RowTail.ref_place arg,
+      arg_valid d (call_clean d he') arg⟩
+  · have arg := reference args mem
+    exact ⟨d.refArg_noDeref he' (.inr ⟨q, fa, args, ws, rfl, arg⟩),
+      List.mem_cons_of_mem _ (List.mem_append_right ws (List.mem_filterMap.mpr ⟨_, arg, rfl⟩)),
+      arg_valid d (update_clean d he') arg⟩
+
+omit [DecidableEq Ty] in
+/-- Neither a call nor an update binds a reference variable. -/
+theorem call_quiet {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} (callee : e.callee = some (fa, ws)) :
+    ∀ y ∈ [e], refWrites y = [] := by
+  intro y hy
+  rw [List.mem_singleton.mp hy]
+  rcases Ev.callee_some callee with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+
+/-- The state a location of a place the event names is rooted at is a
+statement's of the body. -/
+theorem location_binder {pre : List (Ev Ty)} {e : Ev Ty} (he : d.node.evs = pre ++ [e]) {p : RPlace Ty}
+    (mem : p ∈ e.places) {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) (steps : List (StepR Ty)) :
+    ∀ y, (l.extend steps).known.root = .state y → y ∈ d.b.atomicBinders := by
+  intro y known
+  have good := RowBinding.state_good (d := d) (pre := pre) ⟨[e], he.symm⟩
+  have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
+    (fun name eq => (RowTail.place_not_state d (by rw [he]; simp) mem name eq).elim) hl
+  refine state y ?_
+  rw [← LiveTargets.root_extend l steps, ← Joins.known_root]
+  exact known
+
+/-- What the program's checks of written places say of the last event of a
+node: the row covers each written path of its callee and an update's target,
+and neither lies in the state of a read-only handle. -/
+theorem written_checks (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {pre : List (Ev Ty)} {e : Ev Ty}
+    (he : d.node.evs = pre ++ [e]) :
+    (∀ sub ws, e.calledRow d.R.prog = some (sub, ws) → ∀ i w, (i, RowCat.writes, w) ∈ sub →
+      (∀ l ∈ resolve (d.captures pre).input w, underRow d.context.tc d.context.proves d.b.row true l = true) ∧
+        (resolve (d.captures pre).input w).all (Keeps d) = true) ∧
+    ∀ p fa args ws, e = .update p fa args ws →
+      (∀ l ∈ resolve (d.captures pre).input p, underRow d.context.tc d.context.proves d.b.row true l = true) ∧
+        (resolve (d.captures pre).input p).all (Keeps d) = true := by
+  have he' : d.node.evs = pre ++ e :: [] := he
+  obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
+  have rows := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
+    (Realized.ins_of_stateAt d.body d.state) he'
+  have only := RowOwners.evs_check _ readOnly d.body d.atNode (Realized.ins_of_stateAt d.body d.state) he'
+  rw [(d.capturePositions pre).2.2.1]
+  have rows' := Bool.and_eq_true_iff.mp rows
+  have only' := Bool.and_eq_true_iff.mp only
+  refine ⟨fun sub ws row i w mem => ?_, fun p fa args ws eq => ?_⟩
+  · have under := (Bool.and_eq_true_iff.mp rows'.1).2
+    have keeps := (Bool.and_eq_true_iff.mp only'.1).2
+    simp only [row] at under keeps
+    refine ⟨fun l hl => ?_, ?_⟩
+    · have one := List.all_eq_true.mp under (i, .writes, w) mem
+      exact List.all_eq_true.mp one l hl
+    · rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp keeps (i, .writes, w) mem) with bad | ok
+      · simp at bad
+      · exact ok
+  · subst eq
+    exact ⟨fun l hl => List.all_eq_true.mp rows'.2 l hl, only'.2⟩
+
+variable {callers : List (Frame P)}
+
+/-- The place an update saves for its result lies in a state that the row's
+own entries write, or that of the statement open at the node, whose handle is
+not read-only. -/
+theorem target_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
+    (frames : d.st.frames = d.f :: callers) {entry n : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests n) {S : Prop} (input : Records S d.m.store d.m.trace d.f.act d.b)
+    {q : Place} (hq : q ∈ dests) {o : ObjId} (root : q.root = .state o) :
+    S ∨ ∃ x, labelAt d.b d.j = some (some x) ∧ d.b.readsOnly d.R.tc x = false := by
+  rcases RowOwners.pending_shape (StateHeld.ordinary_control d) (q := q) (by rw [ctl]; exact hq) with
+    ⟨_, _, _, _, eq⟩ | ⟨p, fa, actual, ws, last, _, hit⟩
+  · rw [eq] at root
+    cases root
+  have he := StructuralRow.split_last last
+  have tin := StateHeld.tracked_in atomicStackHolds d.reached d.running frames _ _ _ _ d.point d.body d.state
+  obtain ⟨_, target⟩ := written_checks d readOnly he
+  obtain ⟨under, keeps⟩ := target p fa actual ws rfl
+  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  have hl' : l ∈ resolve (d.captures d.node.evs.dropLast).input p := by
+    rw [(d.capturePositions _).2.2.1]
+    exact hl
+  have cm := (stepLeaves_parts d.stepChecks.2).callArgsMatch
+  rw [ctl] at cm
+  simp only [callArgsMatch, last, Bool.and_eq_true] at cm
+  have taken := cm.1.1
+  split at taken
+  · have matched := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp taken).1).2
+    unfold updateMatches at matched
+    split at matched
+    · rename_i q' res
+      have saved : dests = [q'] := beq_iff_eq.mp (Bool.and_eq_true_iff.mp matched).1
+      rw [saved] at hq
+      obtain rfl := List.mem_singleton.mp hq
+      have origin := place_targets d tin he (call_quiet (ws := ws) rfl)
+        (step := selStep d.R.tc (d.R.val d.m d.f) d.store) (fun _ _ _ h => h)
+        (StateHeld.target_noDeref d (Ev.mem_of_getLast? last)) List.mem_cons_self (StateHeld.target_valid d he)
+        res (show SelUses (.one q) o from root)
+      refine state_source d ctl input (under l hl') here (fun y known => ?_) root keeps origin
+      have same : l.extend [] = l := by cases l <;> simp [Loc.extend, RPlace.extend]
+      exact location_binder d he List.mem_cons_self hl' [] y (by rw [same]; exact known)
+    · contradiction
+  · contradiction
+
+/-- A place in a state that a `writes` entry of the callee selects at its
+entry is one that the caller's own entries write, or lies in the state of the
+statement open at the call, whose handle is not read-only. -/
+theorem written_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
+    (frames : d.st.frames = d.f :: callers) {entry n : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests n) {S : Prop} (input : Records S d.m.store d.m.trace d.f.act d.b)
+    {callee : Nat} {cb : Body Ty} (enter : d.R.nodeOf entry = some (callee, 0)) (body : d.R.prog[callee]? = some cb)
+    {r : RowEntry} (hr : r ∈ cb.row) (hw : r.cat = .writes) :
+    ∃ h ts, (entryName r.path.param, h) ∈ args ∧ h.targets = some ts ∧
+      ∀ q ∈ ovPlaces (rowSels r.path.steps h.sel?), ∀ o, q.root = .state o →
+        S ∨ ∃ x, labelAt d.b d.j = some (some x) ∧ d.b.readsOnly d.R.tc x = false := by
+  have tin := StateHeld.tracked_in atomicStackHolds d.reached d.running frames _ _ _ _ d.point d.body d.state
+  have res := d.result
+  rw [ctl] at res
+  obtain ⟨_, fa, e, ws, _, _, enter', last, hcallee, _⟩ :=
+    callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode (by rw [← ctl]; exact StateHeld.ordinary_control d)
+  obtain ⟨cb', hcb, _, _, _, a, state, all⟩ :=
+    call_writes d.reached.1 d.running d.point res d.body d.atNode last hcallee
+  obtain rfl : fa = callee := (Prod.mk.inj (Option.some.inj (enter'.symm.trans enter))).1
+  obtain rfl : cb' = cb := Option.some.inj (hcb.symm.trans body)
+  obtain rfl : a = d.input := Option.some.inj (state.symm.trans d.state)
+  obtain ⟨h, p, sel, sub, i, mem, hsel, formed, row, written, arg, ts, ht, l, hl, holds⟩ := all r hr hw
+  refine ⟨h, ts, mem, ht, fun q hq o root => ?_⟩
+  have he := StructuralRow.split_last last
+  obtain ⟨paths, _⟩ := written_checks d readOnly he
+  obtain ⟨under, keeps⟩ := paths sub ws row i _ written
+  obtain ⟨nd, place, valid⟩ := argument_facts d he hcallee arg
+  have hl' : l ∈ resolve (d.captures d.node.evs.dropLast).input p := by
+    rw [(d.capturePositions _).2.2.1]
+    exact hl
+  have here := CallScope.extend_selection ht (Bool.and_eq_true_iff.mp holds).2 hq
+  have uses : SelUses sel o := by
+    have hq' := hq
+    rw [hsel, ← fold_rowSteps (tc := d.R.tc) (val := d.R.val d.m d.f) (st := d.store)] at hq'
+    cases walk : (r.path.steps.map RowStep.toStepR).foldl (ovStep d.R.tc (d.R.val d.m d.f) d.store) (some sel) with
+    | none =>
+      rw [walk] at hq'
+      exact absurd hq' ov_mem_none
+    | some y =>
+      rw [walk] at hq'
+      refine RowTail.fold_uses (tc := d.R.tc) (val := d.R.val d.m d.f) (st := d.store)
+        (step := selStep d.R.tc (d.R.val d.m d.f) d.store) (fun _ _ _ h => h)
+        (r.path.steps.map RowStep.toStepR) sel y ?_ walk ?_
+      · intro m
+        obtain ⟨s, _, eq⟩ := List.mem_map.mp m
+        cases s <;> cases eq
+      · cases y with
+        | one q' =>
+          rw [ov_mem_one] at hq'
+          subst hq'
+          exact root
+        | elems b es => exact .inr ⟨q, ov_mem_elems.mp hq', root⟩
+  have origin := place_targets d tin he (call_quiet hcallee)
+    (step := formationStep d.R.tc (d.R.val d.m d.f) d.store) (fun _ _ _ h => RowTail.formation_sel h)
+    nd place valid formed uses
+  refine state_source d ctl input (under _ (CallScope.resolve_subst hl' r.path)) here
+    (location_binder d he place hl' _) root keeps ?_
+  rcases origin with named | ⟨x, label, l₁, hl₁, rl⟩
+  · exact .inl named
+  · exact .inr ⟨x, label, _, CallScope.resolve_subst hl₁ r.path, by
+      show (l₁.extend _).root = .state x
+      rw [LiveTargets.root_extend]
+      exact rl⟩
+
+/-- The statement open at a call is open where the caller resumes. -/
+theorem resumes_writable {entry n : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests n) {x : String} (label : labelAt d.b d.j = some (some x))
+    (write : d.b.readsOnly d.R.tc x = false) : Writable d.R { d.f with point := n } := by
+  obtain ⟨⟨k, point, edge⟩, plain⟩ := StateHeld.call_edge d ctl
+  refine ⟨d.fn, k, d.b, x, point, d.body, label_step d edge label ?_ ?_, write⟩
+  · intro y p gs mem
+    cases plain _ mem
+  · intro y mem
+    cases plain _ mem
+
+end Row
+
+/-! ## The instance -/
+
+/-- A frame of `rest` has a statement open whose handle is not read-only. -/
+abbrev Above (R : Realized C P Ty) (rest : List (Frame P)) : Prop :=
+  ∃ x ∈ rest, Writable R x
+
+/-- Where the frame can write a state, through its written entries or a saved
+destination, a frame of `rest` has a statement open whose handle is not
+read-only. -/
+def Kept (R : Realized C P Ty) (u : Store) (t : History) (g : Frame P) (rest : List (Frame P)) : Prop :=
+  (∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → Records (Above R rest) u t g.act b) ∧
+    ∀ q ∈ g.dests, StateIn (Above R rest) q
+
+variable {R : Realized C P Ty} {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+  {callers : List (Frame P)} {u : Store} {es : List RowEvent}
+
+/-- The frame a call begins has the fact. -/
+private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) {entry n : P}
+    {args : List (String × Held)} {dests : List Place} (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok u es (.call entry args dests n)) (input : Kept R m.store m.trace f callers)
+    (reachN : R.Reached N) (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
+    Kept R N.store N.trace
+      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
+      ({ f with point := n } :: callers) := by
+  obtain ⟨fn, j, b, _, rf⟩ := Hold.row_facts reach run res
+  obtain ⟨node, a, o', atNode, ordinary, state, out⟩ :=
+    ExitOthers.row_node reach run res (fun _ h => by cases h) rf.point rf.body
+  let d : RowRun C P Ty :=
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o'
+      store := u, events := es, ctl := .call entry args dests n, runs := reach.bare, running := run
+      point := rf.point, body := rf.body, atNode, ordinary, state, out, result := res }
+  have own := input.1 fn j b rf.point rf.body
+  have lift : (Above R callers ∨ ∃ x, labelAt b j = some (some x) ∧ b.readsOnly R.tc x = false) →
+      Above R ({ f with point := n } :: callers) := by
+    rintro (⟨x, hx, write⟩ | ⟨x, label, write⟩)
+    · exact ⟨x, List.mem_cons_of_mem _ hx, write⟩
+    · exact ⟨_, List.mem_cons_self, resumes_writable d rfl label write⟩
+  refine ⟨?_, fun q hq o root => lift (target_source d readOnly stack rfl own hq root)⟩
+  intro fn' j' cb pt hb
+  obtain ⟨callee, cb', hcb, hentry, names, nodup, _⟩ := call_entries reach.1 run res
+  change R.nodeOf entry = some (fn', j') at pt
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
+  obtain rfl : cb' = cb := Option.some.inj (hcb.symm.trans hb)
+  refine within_records (recordedAt reachN) ?_
+  intro e he hw x slot held get q hq
+  refine ⟨q, fun o root => ?_, ov_covers_refl q⟩
+  change N.store.root? (.binding (f.origin, (m.counts f.origin).acts) x) = some held at get
+  rw [hN] at get
+  rcases slot with rfl | ⟨i, _, _, rfl⟩
+  · obtain ⟨h, ts, mem, _, written⟩ := written_source d readOnly stack rfl own hentry hcb he hw
+    rw [Kernel.bindArgs_root nodup mem] at get
+    cases get
+    exact lift (written q hq o root)
+  · exfalso
+    obtain ⟨ts, ht⟩ := CallScope.has_targets hq
+    obtain ⟨r, point⟩ := held_points get ht
+    have noarg := ReleaseOwners.no_argument (by
+        obtain ⟨_, _, _, _, _, _, _, _, nm, _⟩ := reach.1
+        exact nm) hentry (by rw [hcb]; exact names) i
+    have top := top_frame reach run
+    have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
+      intro eq
+      have lt := top.2.2
+      rw [← eq] at lt
+      exact Nat.lt_irrefl _ lt
+    exact unbound reach run res ne (fresh_call reach f.origin) noarg point
+
+/-- The fact as one of the induction over a run. It reads the points of the
+frames below and no holding. -/
+def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) :
+    FrameSteps.Tracking R R.facts where
+  At u t _ g rest := Kept R u t g rest
+  Wait _ _ _ _ _ := True
+  Closed _ := True
+  keep hk _ k := ⟨fun fn j b pt hb => (k.1 fn j b pt hb).keep (hk _ List.mem_cons_self), k.2⟩
+  keepWait _ _ := trivial
+  children _ k := k
+  childrenWait _ _ := trivial
+  reheld _ _ _ k := k
+  closed _ _ _ _ _ _ := trivial
+  initial _ := by
+    refine ⟨fun _ _ _ _ _ _ _ _ _ _ _ k ts base last => ?_, fun _ hq => absurd hq List.not_mem_nil⟩
+    rw [start_unrecorded] at last
+    cases last
+  landing {m s st f callers u es ctl} reach run stack res idle input := by
+    obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
+    have kept : Records (Above R callers) u (m.afterRow s u es).trace f.act b :=
+      within_records (recordedAfter reach run res)
+        (CallScope.Within.row .whole (records_within (recordedAt reach) (input.1 fn j b rf.point rf.body))
+          rf.body reach run (fun _ => ⟨j, rf.point⟩) res)
+    have go : ∀ n, (∃ k, R.nodeOf n = some (fn, k)) →
+        Kept R u (m.afterRow s u es).trace { f with point := n } callers := by
+      rintro n ⟨k, hk⟩
+      refine ⟨fun fn' j' b' pt hb => ?_, input.2⟩
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hk.symm.trans pt))
+      obtain rfl : b = b' := Option.some.inj (rf.body.symm.trans hb)
+      exact kept
+    have to : ∀ {n}, Strands.EdgeTo R.nodeOf fn node n →
+        Kept R u (m.afterRow s u es).trace { f with point := n } callers :=
+      fun ⟨k, hk, _⟩ => go _ ⟨k, hk⟩
+    have edge := rf.edge
+    cases ctl
+    case goto n =>
+      rcases edge.2 with ⟨_, _, _, hn⟩ | next
+      · exact go n ⟨0, hn⟩
+      · exact to next
+    case scopeExit => exact to edge.2
+    case call => exact to edge.2.2
+    case ret => exact True.intro
+    case create kind walk value dest n =>
+      cases kind
+      · exact to edge.2
+      all_goals exact edge.elim
+    case start => exact to edge.2.2
+    case join => exact ⟨to edge.2, trivial⟩
+    case joinOne => exact ⟨to edge.2, trivial⟩
+    case share => exact to edge.2
+    case atomicBegin => exact ⟨to edge.1, trivial⟩
+    case atomicEnd => exact to edge.1
+    all_goals exact edge.elim
+  call reach run stack res input reachN hN _ := call_kept readOnly reach run stack res input reachN hN
+  start {m s st f callers u es entry n args dest walk N} reach run stack res _ _ _ passed := by
+    refine ⟨fun _ _ _ _ _ _ _ _ x _ _ k ts base last => ?_, fun _ hq => absurd hq List.not_mem_nil⟩
+    obtain ⟨v, mem, ht, _⟩ := passed _ k ts base last
+    have owned := (StateHeld.row_leaves atomicStackHolds reach run stack res).starts entry args dest n walk rfl _ mem
+    rw [show v.targets = none from owned] at ht
+    cases ht
+
+/-- Where a running frame saved a destination in a state, a frame below it has
+a statement open whose handle is not read-only. -/
+theorem dest_writable (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers) {q : Place} (hq : q ∈ f.dests)
+    {o : ObjId} (root : q.root = .state o) : ∃ x ∈ callers, Writable R x := by
+  have ready := FrameSteps.ready (writableTracking R readOnly) reach run.2.1
+    (List.mem_of_find?_eq_some run.2.2.1)
+  have all := ready.running run.2.2.2.2.1
+  rw [stack] at all
+  simp only [FrameSteps.Stack] at all
+  exact (show Kept R m.store m.trace f callers from all.1.2.2).2 q hq o root
+
+end WritableStates
+end Kernel

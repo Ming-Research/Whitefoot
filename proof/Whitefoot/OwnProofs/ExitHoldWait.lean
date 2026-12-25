@@ -28,7 +28,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-- A step of a strand waiting at an atomic statement reads a word or tries the guard
 again, the strand keeping its frames, queue and what it holds, or takes effect, the guard
-having read every word and no other strand holding the object. -/
+having read every word and no other strand holding the object: the strand is then
+read-only as the header is. -/
 theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : Strand P}
     {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P}
     {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
@@ -36,16 +37,18 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
     (h : stepStrand c env m s = .next m₂ e) :
     ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.id = st.id ∧ st'.pending = st.pending ∧
-      ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
+      ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next ∧
+          st'.readOnly = st.readOnly) ∨
         (st'.holding = [o] ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest ∧
           hd.words[seen.length]? = none ∧
-          m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false)) := by
+          m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false ∧
+          st'.readOnly = hd.readOnly)) := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
   simp only [atomicStep] at h
   split at h
   · split at h
     · cases h
-      exact Strands.pick (Machine.emit_strands _ _ _) ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl⟩⟩
+      exact Strands.pick (Machine.emit_strands _ _ _) ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl, rfl⟩⟩
     · cases h
   · rename_i words
     split at h
@@ -55,11 +58,11 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
       · cases h
       · cases h
         refine Strands.pick (Machine.emit_strands _ _ _)
-          ⟨?_, ?_, .inr ⟨?_, ?_, ?_, words, Bool.eq_false_iff.mpr free⟩⟩ <;>
+          ⟨?_, ?_, .inr ⟨?_, ?_, ?_, words, Bool.eq_false_iff.mpr free, ?_⟩⟩ <;>
           simp [Strand.goto, hfr, hp]
       · split at h
         · cases h
-          exact Strands.pick rfl ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl⟩⟩
+          exact Strands.pick rfl ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl, rfl⟩⟩
         · cases h
 
 /-- The statement a strand waits for takes effect: the frame moves to the node where the
@@ -76,7 +79,7 @@ theorem atomic_inv {K : Machine P → Prop} (_reach : R.ReachedWith K m) (hinv :
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store :=
     fun a x _ => RootKept.Same.of_eq hstore
   obtain ⟨st', hstr, hid, hpend, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
-  rcases hcase with ⟨hhold, hfr', seen', hmd⟩ | ⟨hhold, hmd, hfr', _⟩
+  rcases hcase with ⟨hhold, hfr', seen', hmd, _⟩ | ⟨hhold, hmd, hfr', _⟩
   · refine keep_inv hinv hmem hstr hid hfr' hhold ?_ ?_ (fun it hit => Or.inl (by rw [← hpend]; exact hit)) same
     · intro o' hd' seen'' next' h'
       rw [hmd] at h'
@@ -152,7 +155,8 @@ theorem joining_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : 
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .joining ids [] next)
     (hfr : st.frames = g :: rest) (h : stepStrand c env m s = .next m₂ e) :
     ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.id = st.id ∧ st'.pending = [] ∧
-      st'.holding = st.holding ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest := by
+      st'.holding = st.holding ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest ∧
+      st'.readOnly = st.readOnly := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · cases h
@@ -279,7 +283,7 @@ theorem joining_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
   have hsh := (reached_inv1 reach.1 reach.2.2.1).1
   have nd := hsh.1
   have hred : st.redirect = [] := (hsh.2.2 st hmem).redirect
-  obtain ⟨st', hstr, hid, hpend, hhold, hmd, hfr'⟩ := joining_out hend hs hc hx hp hm hfr h
+  obtain ⟨st', hstr, hid, hpend, hhold, hmd, hfr', _⟩ := joining_out hend hs hc hx hp hm hfr h
   have hw := joining_done hend hs hc hx hp hm h
   have hdone : ∀ i ∈ ids, ∀ y, m.strand? i = some y → y.completed = true := by
     intro i hi y hy

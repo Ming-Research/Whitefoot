@@ -161,9 +161,10 @@ read premise of `DerivesSound`.
   (`StateSource.lean`). The fragment's runs instantiate it from the
   fragment's readers (`Fixtures/SourceStates.lean`) and the first case from
   stand-ins read from its tree (`FirstCaseState.lean`). `RowTakesActs`
-  (`DescribeStatements.lean`, open, #1911) states that its steps are the
+  (`DescribeStatements.lean`, open) states that its steps are the
   rows' (the construct table's half of `Describes`);
-  [the record of #1881](LEAN-L8/1881.md) compares the two form by form.
+  [the record of #1881](LEAN-L8/1881.md) compares the two form by form, and
+  [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
@@ -185,8 +186,8 @@ read premise of `DerivesSound`.
     (`callRejections`) and the second at each end (`exitRejections`);
   - the reads of an entry's clauses, available in the entry frame
     (`ReadUse.available`, in `EntryArrival`): `ClauseReadsAvailable` states
-    it (open, #1911). It includes that a passed range has no more elements
-    than its length's type counts ("The reads of the entry's clauses");
+    it (open; #2001, with `ReferencesSelect` of #1999). It includes that a
+    passed range has no more elements than its length's type counts ("The reads of the entry's clauses");
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
     at the exit in the exit's view (`exitView`: the result binder reads the
@@ -2292,8 +2293,9 @@ call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
 runs a body, and one a row makes in place, of an operation table's row for
-one. Each has a `.continuation` point, and `RowTakesActs` (#1911) speaks
-only of the points that make no call. The composition (item 893) takes the
+one. Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
+its parts are #1998, #1999 and #2000) gives only the evaluation of the call's
+arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
 For `writesAlike` and `shownAlike` the argument carries one invariant along the
@@ -3688,7 +3690,7 @@ entry store and the edges its joins took from one pass over the machines,
 `arrivalRecords`, keyed by strand and activation, and place each root by
 `placesAt`: a reference parameter's referent where that reference pointed
 at the activation's entry, and what an atomic statement's binding refers to
-where the binding points at the arrival. `ReadyArrivalsProof.lean` proves three closed statements,
+where the binding pointed as the block was entered. `ReadyArrivalsProof.lean` proves three closed statements,
 listed with part L8: `ArrivalReady`, each arrival is a ready strand of its
 machine; `ReadySinceArrival`, each ready strand arrived at its frame at
 some step and its record has not changed since, a repeated arrival
@@ -4112,8 +4114,9 @@ into a slot of its own, and phase 17 returns them.
 **A parameter bound again.** The root `a^` of a reference parameter stands
 for the place the caller passed [REF-1, STATE-6]. `placesAt` reads that place
 from the activation's entry store, so `set a = b;` leaves it where it was. An
-atomic statement's binding has no value at entry and is bound once, so its
-referent is placed by the store at the point.
+atomic statement's binding has no value at entry, and an assignment in the
+block can point it elsewhere, so the record of the arrivals keeps where it
+pointed as the block was entered ([1911](LEAN-L8/1911.md)).
 
 `Fixtures/MissingStepsTesting.lean` and `Fixtures/UnboundHandlesTesting.lean`
 run programs over each of these and compare them with their states. They
@@ -4352,8 +4355,8 @@ each header version's content in the current iteration for the values of
 their own, the content of each other version with no cases an edge it took
 made (`base`, which the first case's object state needs), and the input
 each join last took. A root that stands for what a reference refers to is
-placed where the reference points, a parameter's where it pointed at entry
-(`placesAt`), and the monitor reads the
+placed where the reference pointed, a parameter's at the activation's entry
+and an atomic statement's as its block was entered (`placesAt`), and the monitor reads the
 state under any state setting, the fragment's or the first case's. STATE-1 says some valuation
 exists, so a failure may lie in the witness and not in the state. An
 arrival whose activation's roots hold the same contents as the last arrival

@@ -92,7 +92,18 @@ names the state it is rooted at [SHARE-2], then, step by step, the binding each
 captured symbol is read from, and the descriptor words a subscript, range,
 page or part step reads from the storage before it. A key step reads the
 binding of its reference and the bytes it names, `kw` of them
-(`keyAccesses`); a segment step reads its index. -/
+(`keyAccesses`); a segment step reads its index.
+
+A segment index or `all` as the last written step is the formation of the
+reference, for OP-4 admits a run selector only there, below its length and
+below a further subscript, and it then reads what determines the length the
+reference captures [REF-4]. `all` reads the element total, and a segment index
+the run's boundaries (`Layout.bounds`), which are one part of the storage: the
+model has no separate word for `s[i].len`, so this part stands for it. Only a
+write of the whole run changes either, as in the draft. A row entry
+`s[i]` or `s[i].len`, which covers the read of `s[i].len` [EFF-2], does not
+cover the boundaries here, just as an entry at a ring's element does not cover
+the ring's `head`: #762 must relate the two views (`rowsCover`). -/
 def resolveAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   let head : List (SAccess Ty) :=
     match holderOf c p, p.root with
@@ -104,12 +115,14 @@ def resolveAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace T
     let base := p.take (d + n)
     let pre := resolve st base
     let one := !pre.any Loc.elems
+    let last := n + 1 == written.length
     let reads := fun (t : Ty) =>
       if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
     match written[n]? with
     | some (.index t i) => symRead c.body i ++ reads t
     | some (.key i) => keyAccesses kw c.body st i
-    | some (.segment _ i) => symRead c.body i
+    | some (.segment _ i) => symRead c.body i ++ (if last then [wordRead pre base Layout.bounds] else [])
+    | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
     | some (.range t lo hi) => symRead c.body lo ++ symRead c.body hi ++ reads t
     | some (.page t k) => symRead c.body k ++ [wordRead pre base Layout.len] ++ reads t
     | some (.part _ _) =>
@@ -149,6 +162,7 @@ theorem resolveAccesses_read {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {p :
       | exact key _
       | exact sym _
       | rfl
+      | (split <;> rfl)
       | (simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl)
 
 /-- The accesses of an operand: its resolution, then a read of a bare place
@@ -698,10 +712,11 @@ argument reads or names leaves that argument, or the callee through it, a
 place that holds no value, an update's target included, whose old value its
 first argument takes [OP-12]. The second is [OP-11]'s exclusion of a possible
 ancestor exchanged with its descendant: a first write above the second target
-would remove the place the second write goes to. It is a premise of `RealizesProgram`, read over
-chapter 7's view; once #762 reads that view and chapter 9's from one program,
-the first is EFF-5's judgment of the same program (part L6's `eff5Check`); the
-second is what `programOp11` finds where it admits every exchange. -/
+would remove the place the second write goes to. It is a premise of `RealizesProgram`. Where
+chapter 9's view describes the same program (`ViewsAgree`), the first follows
+from EFF-5's judgment (part L6's `eff5Check`) within `coarseCallsOk`; the
+second is what `programOp11` finds where it admits every exchange
+(`programArgs_of_views`). -/
 def programArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
@@ -1064,12 +1079,12 @@ a map, a key set or an entries view, whose values only the prelude's own
 bodies make [PRE-1], of a storage type, as a window's constructor gives one
 (`storagePartsTyped`), or of a struct, or of the variant of an enum its tag
 names, each operand of its field's type; or an operation of result type `t`, whose value realization checks is of `t`'s
-shape (`writesMatchSources`). The heap flag an aggregate carries is not read:
-no shape reads it (`fitsF`). -/
+shape (`writesMatchSources`). An enum's aggregate carries no heap flag, and
+no other shape reads the flag (`fitsF`). -/
 def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
   | .leaf l => leafTyped tc b t l
   | .op u _ => u == t
-  | .agg _ tag parts =>
+  | .agg heap tag parts =>
     !tc.primitive t && !tc.handle t && (tc.entryView t).isNone && !tc.keyed t && !tc.keySet t &&
     match tc.elem t with
     | some e => storagePartsTyped tc b t e parts
@@ -1077,7 +1092,7 @@ def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
       let fields : Option (List Ty) :=
         match tc.variants t with
         | [] => some (tc.fields t)
-        | vs => vs[tag]?
+        | vs => if heap then none else vs[tag]?
       match fields with
       | some fs => parts.length == fs.length && (parts.zip fs).all fun (l, f) => leafTyped tc b f l
       | none => false
@@ -1240,16 +1255,18 @@ with its base type's layout (`layoutTyped`) [TYPE-2], and each key step
 takes a reference to bytes (`keysTyped`) [OP-4], in a guard's places too. This also covers
 the implicit range of a formation and the last slot of a pop.
 
-`RealizesProgram` takes this premise over chapter 7's view. Once #762 reads
-both views of the program, GRAM-8 (L2's `namesFailures`) gives one argument
-per parameter. L3's typing [TYPE-5, TYPE-8] gives the arguments' modes and
-types, the types and layouts along slot paths and the types of destinations, formations,
-selection and destructuring binders and created handles, and the variant an
-owned selection names or the struct a destructuring reads with the fields its
-binders and `..` name [OWN-13]. An update's first argument is also
-its destination by that typing and L5's `judgeOp12` [OP-12]. L6's
-`returnCheck` and `fn10Check` give the return and self-transfer conditions
-[FN-1, FN-10]. A formation or a selection at a parameter's target, as a slot
+`RealizesProgram` takes this premise over chapter 7's view. Where chapter 9's
+view describes the same program (`ViewsAgree`), `callsTyped_of_views` gives
+its conditions on calls, updates, starts, transfers and returns from the
+written calls (`CallsRead`): GRAM-8 (L2's `namesFailures`) gives one argument
+per parameter, L3's typing [TYPE-5] the arguments' modes and types and the
+destinations' types, L5's `judgeOp12` that an update's first argument is also
+its destination [OP-12], and L6's `returnCheck` and `fn10Check` the return and
+self-transfer conditions [FN-1, FN-10]. The rest is `otherEventsTyped`
+(`ViewsTyped.lean`), of L3's typing [TYPE-8]: the types and layouts along slot
+paths and the types of formations, selection and destructuring binders and
+created handles, and the variant an owned selection names or the struct a
+destructuring reads with the fields its binders and `..` name [OWN-13]. A formation or a selection at a parameter's target, as a slot
 path there, names a parameter its row reaches [EFF-1]. -/
 def callsTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
@@ -1301,9 +1318,9 @@ def programEvsAll (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (
 names, in the state before the call, only targets and selecting sets under
 the function's reference parameters [FN-10, condition 2]:
 the transfer that follows ends that storage. It is a premise of
-`RealizesProgram`, read over chapter 7's view; once #762 reads that view and
-chapter 9's from one program, it follows from FN-10's judgment of the same
-program (part L6's `fn10Check`). -/
+`RealizesProgram`. Where chapter 9's view describes the same program
+(`ViewsAgree`), it follows from FN-10's judgment (part L6's `fn10Check`,
+`tailArgs_of_views`). -/
 def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ _ _ st e =>
     match e with
@@ -1600,8 +1617,10 @@ statement of the function opens [OWN-7, WAIT-1]. That is a fact of each machine
 passed and no part of a realized step (`atomicSources` in
 `MachineFacts.outsideState`, read by `parameterStateApart`). L4's
 `RowStep` stops before positions and window parts. L6's `comparedCovers`
-also includes requirement reads and finer paths. Those must retain their
-actual comparison when the two views of a function are connected. -/
+also includes requirement reads and finer paths, so `apartGround_of_views`
+takes that the row alone holds the two places apart (`RowAloneSeparates`,
+#1891) and what the store owes to the covering entries (`CutEntriesApart`,
+#1891 and #814). -/
 def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (b : Body Ty)
     (val : Valuation) (st : Store) (act : ActId) (p q : RPlace Ty) : Bool :=
   let row := b.row
@@ -1674,10 +1693,10 @@ at its object's state need no entry [SHARE-2]. Also whether a structural
 window of an end take, whose own accesses are only at its slot and its length
 (`structuralWritesCovered`).
 Each path or cover anchor must be resolved in the state before its event
-[REF-1]. To derive this premise of `RealizesProgram`, #762 must relate those
-locations in chapter 7's view to the resolved accesses of the same program
-that part L6's `eff1Check` and `eff2Check` judge in chapter 9's view, and
-derive the last part from the types the two views give one place. -/
+[REF-1]. Where chapter 9's view describes the same program (`ViewsAgree`),
+`rowsCover_of_views` derives this premise of `RealizesProgram` from part L6's
+`eff1Check` and `eff2Check`, CONST-2's judgment and, for the last part, the
+types of written places (`writtenStructural`). -/
 def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   structuralWritesCovered tc pr prog && programEvsAll tc pr prog fun _ b c st e =>
     let under := fun (write : Bool) (l : Loc Ty) => underRow c.tc c.proves b.row write l
@@ -1695,10 +1714,9 @@ def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog
 /-- Whether every call and atomic update records as its written paths
 exactly its callee's `writes` entries, substituted at the call [EFF-5]: the
 paths the callee may write through its arguments, which the call's judgment
-reads in place of the callee's body. It is a premise of `RealizesProgram`,
-read over chapter 7's view; once #762 reads that view and chapter 9's from one
-program, it follows from EFF-5's judgment of the same program (part L6's
-`eff5Check`). -/
+reads in place of the callee's body. It is a premise of `RealizesProgram`. No
+judgment of chapter 9 speaks of the paths chapter 7's view records, so it is a
+clause of `viewsAgree`, which the reading of a program proves (#762). -/
 def writesFromRows (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun e =>
     match e.calledRow prog with
@@ -1746,9 +1764,9 @@ before the event [EFF-5], including the first argument of a copying update
 apart from every write and consumption of the call (`argSetsApart`). Two
 places rooted at two reference parameters of the caller
 are apart where the caller's state answers that they are (`Query.apart`).
-It is a premise of `RealizesProgram`, read over chapter 7's view; once #762
-reads that view and chapter 9's from one program, it follows from EFF-5's
-judgment of the same program (part L6's `eff5Check`). -/
+It is a premise of `RealizesProgram`. Where chapter 9's view describes the same
+program (`ViewsAgree`), it follows from EFF-5's judgment (part L6's
+`eff5Check`) within `coarseCallsOk` (`refArgs_of_views`). -/
 def refArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ _ c st e =>
     match e.calledRow prog with
@@ -2236,7 +2254,7 @@ def parentFits (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Se
         | .field _, .agg .. => true
         | _, _ => false
     | _, _ => false
-  | .one q, .measure i => (storageAt tc s rt q).isSome && decide (i < Layout.slots)
+  | .one q, .measure i => (storageAt tc s rt q).any fun t => tc.partBeside t i
   | _, .deref => false
   | _, _ => slotBase tc s rt z a
 
@@ -2403,59 +2421,69 @@ def rowStoreBefore {C P : Type} [Code C P] (code : C) (m : Machine P) (st : Stra
     | .ok s _ _ => some s
     | .stuck _ => none
 
-/-- A written page step reads the selected owner's length after evaluating
-its index [REF-4]. Count from the event's first access, including the
-reads to resolve its base. A page already held by a reference has no
-written page step and makes no new length read. -/
-def pageLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
+/-- The reads that determine the length a selected run captures [REF-4]: a
+written page step reads the selected owner's length after evaluating its
+index; a segment index that is the last step, and so forms the reference,
+reads the run's boundaries after evaluating its index; and `all` as the last
+step reads the element total. Count from the event's first access, including
+the reads to resolve the step's base. A run already held by a reference has no
+such written step and makes no new read. -/
+def runLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
     (a : AState Ty) (n : Nat) (p : RPlace Ty) : Option (List (Nat × Place)) := do
   let (d, written) := writtenSteps c p
   let mut reads : List (Nat × Place) := []
   for i in [:written.length] do
-    if let some (.page _ k) := written[i]? then
+    let last := i + 1 == written.length
+    let word : Option (Nat × Nat) :=
+      match written[i]? with
+      | some (.page _ k) => some ((symRead c.body k).length, Layout.len)
+      | some (.segment _ k) => if last then some ((symRead c.body k).length, Layout.bounds) else none
+      | some (.segAll _) => if last then some (0, Layout.cap) else none
+      | _ => none
+    if let some (index, w) := word then
       let base := p.take (d + i)
       let some (.one q) := resolvePlace c.tc c.body val s act base | none
-      let j := n + (resolveAccesses (keyWidths val) c a base).length + (symRead c.body k).length
-      reads := (j, q.below [Layout.len]) :: reads
+      let j := n + (resolveAccesses (keyWidths val) c a base).length + index
+      reads := (j, q.below [w]) :: reads
   return reads.reverse
 
-/-- Each written page step reads its own descriptor, even if another
-operand or an earlier event reads a length with the same value. -/
-def pageReadsMatch (accs : List Access) (reads : List (Nat × Place)) : Bool :=
+/-- Each selected run reads its own storage's length, even if another
+operand or an earlier event reads one with the same value. -/
+def runReadsMatch (accs : List Access) (reads : List (Nat × Place)) : Bool :=
   reads.all fun (i, q) => accs[i]?.any fun a => a.kind == .read && a.place == q
 
 /-- Arguments are evaluated in order [GRAM-13, FN-10]. An owned place
 has one access after resolution, a reference only its resolution accesses.
-A bare reference has no written page step [REF-1, REF-4]. -/
-def argPageReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+A bare reference has no written step and forms no run [REF-1, REF-4]. -/
+def argRunReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
     (accs : List Access) (a : AState Ty) (start : Nat) (args : List (Arg Ty)) : Bool := Id.run do
   let mut n := start
   for arg in args do
     match arg with
     | .own (.lit _) => pure ()
     | .own (.use p _) | .ref p =>
-      if !(pageLenReads c val store act a n p).any (pageReadsMatch accs) then return false
+      if !(runLenReads c val store act a n p).any (runReadsMatch accs) then return false
       n := n + (resolveAccesses (keyWidths val) c a p).length + (match arg with | .own _ => 1 | .ref _ => 0)
   return true
 
 /-- Use the call store for argument resolution as in `argsMatch` and
 `tailArgsHeld`. An update evaluates its target as its first argument
 [OP-12]. A self-tail call can precede the scope exit of its node. -/
-def callPageReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+def callRunReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
     (accs : List Access) : AState Ty → Nat → Nat → List (Ev Ty) → Bool
   | _, _, _, [] => true
   | a, k, n, e :: es =>
-    let check := argPageReadsMatch c val store act accs a n
+    let check := argRunReadsMatch c val store act accs a n
     let ok := match e with
       | .call _ args .. => check args
       | .update p _ args _ =>
         check (.own (.use p (if targetConsumed c p then .move else .bare)) :: args)
       | _ => true
-    ok && (es.isEmpty || callPageReadsMatch c val store act accs
+    ok && (es.isEmpty || callRunReadsMatch c val store act accs
       (evStep c a e).1 (k + 1) (n + (evAccesses (keyWidths val) c a k e).length) es)
 
 /-- One source binding, with the static targets just after its event,
-the formation store, the selection, the required page reads and the
+the formation store, the selection, the required length reads and the
 resolved key sets the selection depends on. -/
 structure RefCapture (Ty : Type) where
   name : String
@@ -2494,14 +2522,14 @@ def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
 capture symbol must encode exactly the keys at the recorded read. -/
 def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
     (now : Store) (e : Ev Ty) (p : RPlace Ty) : Option (List (Nat × Place)) := do
-  let reads ← pageLenReads c val now act s.input s.accesses p
+  let reads ← runLenReads c val now act s.input s.accesses p
   let .formEntries _ m keys i := e | return reads
   let .one q ← resolveFormation c val now act s.refs keys | none
   let .owned v ← now.get? q | none
   let set ← Prelude.KeySet.ofOwned v
   guard (val i == set.capture)
   let n := s.accesses + (resolveAccesses (keyWidths val) c s.input m).length
-  let extra ← pageLenReads c val now act s.input n keys
+  let extra ← runLenReads c val now act s.input n keys
   return reads ++ extra ++ [(n + (resolveAccesses (keyWidths val) c s.input keys).length, q)]
 
 def captureSelection (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
@@ -2589,9 +2617,9 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId
     (evs : List (Ev Ty)) (rows : List RowEvent) (captures : List (RefCapture Ty)) : Bool :=
   let accs := RowEvent.accesses rows
   atomicBindingRecorded act evs rows &&
-  (captures.all fun b => b.formed.any fun (_, _, reads) => pageReadsMatch accs reads) &&
+  (captures.all fun b => b.formed.any fun (_, _, reads) => runReadsMatch accs reads) &&
   (!evs.any (fun e => match e with | .call .. | .update .. => true | _ => false) ||
-    callPageReadsMatch c val store act accs st0 0 0 evs) &&
+    callRunReadsMatch c val store act accs st0 0 0 evs) &&
   matchRefRecords c.tc val st act
     (fun r ts base => transferBindMatches c val st store act st0 evs accs r ts base || atomicBindMatches act evs r ts base)
     captures rows
@@ -3950,9 +3978,12 @@ whose calls pass a self transfer only its reference parameters' places
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record
 their callees' substituted `writes` entries as their written paths
 (`writesFromRows`) and keep a written entry apart from another parameter's
-(`refArgsApart`). Once #762 reads chapter 7's and chapter 9's views from
-one program, these six premises follow from the judgments of parts L2, L3,
-L5 and L6 named in their doc comments. Calls bind distinct names and source
+(`refArgsApart`). Where chapter 9's view describes the same program,
+`viewsRealize` (`ViewsProof/Realized.lean`) derives five of these six premises
+and `apartGround` from the judgments named in their doc comments; the sixth,
+`writesFromRows`, no judgment gives, and it is a clause of the two views'
+agreement (`viewsAgree`). `RealizesRest` (`ViewsStatements.lean`) is what is
+left. Calls bind distinct names and source
 names avoid the machine's bindings (`namesFormed`). That the program writes no
 measure is the judgment's [TYPE-2] (`writesMeasure`). Its entry is node 0 of
 the entry function, which takes no parameter (`entryTakesNothing`).
