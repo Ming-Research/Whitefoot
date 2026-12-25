@@ -36,6 +36,9 @@ saved 1.7 s of 48 and 1.8 s of 25 in run 51810415682. Not taken.
 
 ## How often, and what a split can save
 
+These replays are exploratory, with no criterion written beforehand, and the
+programs that ran them are not kept.
+
 Of the 343 first-parent merges from 2026-12-18 to `9de3b4bbf` that change
 `proof/`, 242 recompile Ownership and 227 State.
 
@@ -63,15 +66,17 @@ downstream) and 7 import State (19), so an edit anywhere in either file
 rebuilds them all; the sampled sets of 22 to 69 modules are about this size.
 A name scan (approximate) finds that what downstream reads, with what that
 needs, is 87 of 634 named declarations and 751 lines of Ownership, and 257 of
-827 and 689 lines of State. So the split is by use: those definitions in a
-`Base` module that the importers import, and the checks in modules that only
-the file's index imports. An edit of a check section then rebuilds its module,
-the index, `Fixtures` and `StandardAxioms` (the last two 36.6 and 38 s in the
-kept timings).
+827 and 689 lines of State. The better split is therefore by use: those
+definitions in a `Base` module that the importers import, and the checks in
+modules that only an index of the file imports. An edit of a check section
+would then rebuild its module, the index, `Fixtures` and `StandardAxioms` (the
+last two 36.6 and 38 s in the kept timings).
 
 ## The edits the files get now
 
-The replay of commits above is mostly of a way of working that has ended.
+The replay of commits above is mostly of a way of working that has ended. (It
+counts 161 commits for Ownership because it reads the full history; the counts
+below use `git log`'s default simplification, which gives 154.)
 `ee604a4b5` (#1802, on main 2026-12-24 12:02 UTC) put in both file headers
 that a new group of instances goes in a new file under `Fixtures/`.
 
