@@ -1092,6 +1092,12 @@ starts=$work/starts
 cat > "$work/bin/gh" <<'STANDIN'
 #!/usr/bin/env bash
 [ -z "${FAKE_GH_STATUS:-}" ] || { echo 'HTTP 503' >&2; exit "$FAKE_GH_STATUS"; }
+if [ "$2" = --method ]; then
+    [ "$3" = DELETE ] || { echo "unknown method $3" >&2; exit 2; }
+    [ -z "${FAKE_GH_DELETE_STATUS:-}" ] || { echo 'HTTP 403' >&2; exit "$FAKE_GH_DELETE_STATUS"; }
+    jq -r --arg id "${4##*/}" '.[] | select((.id | tostring) == $id) | "\(.ref) \(.key)"' "$FAKE_GH_ENTRIES" >> "$FAKE_GH_DELETED"
+    exit 0
+fi
 query=${!#}
 prefix=${query##*&key=}
 jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]}]' "$FAKE_GH_ENTRIES"
@@ -1150,7 +1156,7 @@ entries() {
         IFS=: read -r space name seconds <<< "$word"
         case $space in formal) space=proof-lake-v2 ;; *) space=fast-proof-v3 ;; esac
         printf '%s %s-Linux-cfg-%s%s\n' "$ref" "$space" "$(tree_of "$name")" "${seconds:+-partial-$seconds}"
-    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}]' > "$work/entries"
+    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}] | to_entries | map(.value + {id: (.key + 1)})' > "$work/entries"
 }
 # expect_start CASE USE "KEPT KEY ...": the choice, with each tree by its name.
 expect_start() {
@@ -1192,6 +1198,59 @@ entries fast:head:9 formal:main1
 start_case expect_start 'a failed build of the same sources' fast 'partial-9 fast:head-partial-9 formal:main1'
 entries fast:head:9 fast:head:5
 start_case expect_start 'two failed builds of the same sources' fast 'partial-5 fast:head-partial-5 fast:head-partial-9'
+# make_partial UNFINISHED_STEM ...: sets partial_key to the key the driver gives
+# a failed build of `merge` that did not finish these modules, from a checkout of
+# `merge`.
+make_partial() {
+    local stem
+    git checkout -q tree/merge
+    rm -rf proof/.lake "$work/partial-logs" "$work/partial-output"
+    mkdir -p proof/.lake/build/lib/lean proof/.lake/build/ir "$work/partial-logs"
+    : > "$work/partial-logs/plan"
+    : > "$work/partial-logs/build.log"
+    for stem in Base Left Right Solo Far; do
+        case " $* " in
+        *" $stem "*) awk -v name="$stem.lean" '$2 == name' proof/whitefoot-times >> "$work/partial-logs/plan" ;;
+        *) touch -t 202001010000 "proof/.lake/build/ir/$stem.setup.json" "proof/.lake/build/lib/lean/$stem.trace" ;;
+        esac
+    done
+    printf 'proof-build-cached 1\n' > "$work/partial-logs/stages"
+    echo wide > "$work/partial-logs/build-class"
+    local unfinished count seconds finished roots now
+    now=$(date +%s)
+    unfinished=$(perl "$sources" partial "$now" "$now" "$work/partial-logs/plan" "$work/partial-logs/build.log")
+    read -r count seconds finished roots <<< "$unfinished"
+    echo "$seconds" > "$work/partial-logs/unfinished"
+    echo "${roots:--}" > "$work/partial-logs/unfinished-roots"
+    GITHUB_OUTPUT=$work/partial-output perl "$sources" keep "$work/partial-logs" Linux-cfg fast none '' > "$work/keep.txt" 2>&1 \
+        || fail "keeping a failed build: $(cat "$work/keep.txt")"
+    partial_key=$(sed -n '/^key<</{n;p;}' "$work/partial-output")
+    rm -rf proof/.lake
+    git checkout -q work
+    jq -Rn --arg partial "$partial_key" --arg main "proof-lake-v2-Linux-cfg-$(tree_of main1)" \
+        '[$partial, $main | {ref: "refs/heads/main", key: .}]' > "$work/entries"
+    partial_name=$(printf '%s' "$partial_key" | sed -f "$work/names")
+}
+start_times 2000
+make_partial Solo
+start_case expect_start 'a module both changed and unfinished counts once' fast "none $partial_name formal:main1"
+# Changed since `merge` is Solo, 5 s, and unfinished is Right, 30 s: together
+# 35 s, more than main's ancestor's 26 + 5.
+start_times 26000
+make_partial Right
+start_case expect_start 'a change and other unfinished modules are both counted' fast "none formal:main1 $partial_name"
+# Base and its importers were not finished: the key names Base alone, and the
+# cost is that of all of them and of Solo, 10 + 26 + 30 + 5 s.
+make_partial Base Left Right
+[[ $partial_key =~ -partial-[0-9]+-[0-9a-f]{8}$ ]] || start_case fail "the key of an unfinished import chain does not name one root: $partial_key"
+start_case expect_start "a root's importers are counted" fast "none formal:main1 $partial_name"
+grep -qF 'partial-' "$work/start.txt" && grep -qE ': 4 modules changed or import a change, 71 s of work$' "$work/start.txt" \
+    || start_case fail "the cost of an unfinished import chain: $(cat "$work/start.txt")"
+# A key with no roots, as older builds have, takes the larger of the two.
+entries fast:merge:30 formal:main1
+start_case expect_start 'a failed build with no roots takes the larger cost' fast 'none fast:merge-partial-30 formal:main1'
+start_times 20000
+
 entries fast:other fast:main2 formal:main2 formal:other
 start_case expect_start "no build of this history, one of main's" fast 'none formal:main2'
 entries fast:other fast:main2
@@ -1241,7 +1300,12 @@ expect_keep() {
     got=$(sed -n '/^key<</{n;p;}' "$work/keep-output" | sed -f "$work/names")
     [ "${got:--}" = "$8" ] || fail "$1: kept as '$got', not '$8': $(cat "$work/keep.txt")"
 }
+mkdir -p proof/.lake/build/bin && : > proof/.lake/build/bin/runs
+start_case expect_keep 'a build that is not kept' fast none formal:main1 0 narrow - -
+[ -e proof/.lake/build/bin/runs ] || start_case fail 'a build that is not kept lost its executables'
 start_case expect_keep 'a passed formal build' formal none formal:main1 0 narrow - formal:head
+[ ! -e proof/.lake/build/bin ] || start_case fail 'a kept build holds its executables'
+rm -rf proof/.lake
 start_case expect_keep 'a failed formal build' formal none formal:main1 1 wide 9 -
 start_case expect_keep 'a formal build of kept sources' formal full - 0 narrow - -
 start_case expect_keep 'a build that never ran' formal none - - - - -
@@ -1264,7 +1328,115 @@ start_case expect_keep 'a stopped build that finished nothing' fast none formal:
 start_case expect_keep 'a narrow pass after a failed build' fast none fast:main1-partial-9 0 narrow - fast:head
 start_case expect_keep 'a passed build over a failed one' fast partial-9 fast:head-partial-9 0 wide - fast:head
 start_case expect_keep 'a restored build of the same sources that was not listed' fast none formal:head 0 wide - -
-[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice of a kept build failed"
+# More roots than a key of GitHub's 512 characters holds: the key names none.
+many=$work/many
+mkdir -p "$many/proof/.lake/build"
+cd "$many"
+git -c init.defaultBranch=main init -q
+git config user.name test
+git config user.email test@example.invalid
+git config commit.gpgsign false
+: > plan
+for index in $(seq 60); do echo "def x := 1" > "proof/M$index.lean"; echo "1000 M$index.lean" >> plan; done
+git add proof && git commit -q -m many
+mkdir logs
+: > logs/build.log
+read -r count seconds finished roots <<< "$(perl "$sources" partial "$(date +%s)" "$(date +%s)" plan logs/build.log)"
+printf 'proof-build-cached 1\n' > logs/stages
+echo wide > logs/build-class
+echo "$seconds" > logs/unfinished
+echo "$roots" > logs/unfinished-roots
+GITHUB_OUTPUT=$many/output perl "$sources" keep logs Linux-cfg fast none '' > keep.txt || fail "keeping many roots: $(cat keep.txt)"
+many_key=$(sed -n '/^key<</{n;p;}' output)
+[[ $count = 60 && $many_key =~ -partial-60$ ]] || start_case fail "a build with 60 unfinished roots was kept as $many_key"
+
+# What a kept fast build supersedes (.github/proof-sources.pl supersede).
+#
+#   root (main) -- a1 -- a2 ------ a3 (merges b1) -- trial (merges; no trailer)
+#             \                  /
+#              \-- b1 ----------/       d1 (no change to proof/) -- d2, from b1
+#               \-- c1
+#                \-- e1 (no change to proof/) -- e2
+#
+# Work W1 made a1 to a3, W2 b1, W3 c1, W4 d1 and d2 and W5 e1 and e2.
+over=$work/supersede
+mkdir -p "$over/proof"
+cd "$over"
+git -c init.defaultBranch=main init -q
+git config user.name test
+git config user.email test@example.invalid
+git config commit.gpgsign false
+for stem in A B C D Root Trial; do echo "def x$stem := 1" > "proof/$stem.lean"; done
+git add proof && git commit -q -m root && git tag tree/root
+git update-ref refs/remotes/origin/main main
+# work_commit NAME MODULE WORK: a change of the module by the work, tagged.
+work_commit() {
+    echo "-- $1" >> "proof/$2.lean"
+    git commit -q -a -m "$1" -m "Work: $3"
+    git tag "tree/$1"
+}
+git checkout -q -b a
+work_commit a1 A W1
+work_commit a2 A W1
+git checkout -q -b b main
+work_commit b1 B W2
+git checkout -q -b d
+git commit -q --allow-empty -m d1 -m 'Work: W4' && git tag tree/d1
+work_commit d2 D W4
+git checkout -q -b c main
+work_commit c1 C W3
+# A commit that leaves proof/ as main has it, then one that changes it.
+git checkout -q -b e main
+git commit -q --allow-empty -m e1 -m 'Work: W5'
+work_commit e2 D W5
+git checkout -q a
+git merge -q --no-commit b
+echo '-- a3' >> proof/A.lean
+git commit -q -a -m a3 -m 'Work: W1' && git tag tree/a3
+# A trial merge has no trailer, with the work as its second or first parent.
+git checkout -q -b trial main
+git merge -q --no-ff --no-commit a
+echo '-- trial' >> proof/Trial.lean
+git commit -q -a -m 'Trial: not to be merged' && git tag tree/trial
+git checkout -q -b trial2 a
+git merge -q --no-ff --no-commit c
+echo '-- trial2' >> proof/Trial.lean
+git commit -q -a -m 'Trial: not to be merged either' && git tag tree/trial2
+git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
+    | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
+printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
+cat "$work/tree-names" >> "$work/names"
+# expect_supersede CASE NAME[:SECONDS] COMMIT "DELETED ...": the entries deleted
+# when the fast build of NAME is kept by a check of COMMIT.
+expect_supersede() {
+    local name seconds key got
+    IFS=: read -r name seconds <<< "$2"
+    key=fast-proof-v3-Linux-cfg-$(tree_of "$name")${seconds:+-partial-$seconds}
+    : > "$work/deleted"
+    GITHUB_REPOSITORY=o/r GITHUB_REF=${SUPERSEDE_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
+        perl "$sources" supersede "$key" "$(git rev-parse "tree/$3")" > "$work/supersede.txt" 2>&1 \
+        || fail "$1: it failed: $(cat "$work/supersede.txt")"
+    got=$(sed 's/^refs\/heads\/main //' "$work/deleted" | sed -f "$work/names" | LC_ALL=C sort | tr '\n' ' ')
+    [ "${got% }" = "$4" ] || fail "$1: deleted '${got% }', not '$4': $(cat "$work/supersede.txt")"
+}
+entries fast:root fast:a1 fast:a2 fast:b1 fast:c1 fast:a3 fast:a3:9 formal:a2 other:fast:a1
+start_case expect_supersede "a work's older builds, not another's, main's or a formal one" a3 a3 'fast:a1 fast:a2 fast:a3-partial-9'
+start_case expect_supersede 'an older check finishing late' a2 a2 'fast:a1'
+start_case expect_supersede 'a failed build over a passed one of the same sources' a3:9 a3 'fast:a1 fast:a2'
+start_case expect_supersede 'a trial merge of a work' trial trial ''
+start_case expect_supersede 'a trial merge from a work' trial2 trial2 ''
+entries fast:a1 fast:a3:5 fast:a3:9 fast:a3:12
+start_case expect_supersede 'a stopped build over less complete ones of the same sources only' a3:9 a3 'fast:a1 fast:a3-partial-12'
+entries fast:b1 fast:d2
+start_case expect_supersede "sources another work's commit has too" d2 d2 ''
+entries fast:root fast:e2
+start_case expect_supersede "sources main has too" e2 e2 ''
+entries fast:a1 other:fast:a2
+SUPERSEDE_REF=refs/heads/other start_case expect_supersede "a run on another ref than main" a3 a3 'refs/heads/other fast:a2'
+entries fast:a1 fast:a3
+FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
+grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
+[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
 
 # How a build is divided over machines (.github/proof-sources.pl split). The
 # numbers are the seconds of each module, and the arrows are imports:
