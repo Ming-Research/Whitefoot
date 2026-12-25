@@ -238,7 +238,7 @@ theorem act_names (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     have read := readMeasuredThrough_named laws (readable_of_wf wf) measured.1 measured.2
       (measuredName_ne_entry st name) ref path m
-    refine two formed.1.1 (unknown _ _) (Renames.trans (T := st.readMeasuredThrough (st.measuredName name) ref path m)
+    refine two (other := st.measuredName name) formed.1.1 (unknown _ _) (Renames.trans (T := st.readMeasuredThrough (st.measuredName name) ref path m)
       (fun z off => read.aliases z fun e => off ?_) (renames_measureOf _ List.mem_cons_self _ _))
     rw [e]
     exact List.mem_cons_of_mem _ List.mem_cons_self
@@ -246,7 +246,7 @@ theorem act_names (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     have read := readMeasured_named laws (readable_of_wf wf) measured.1 measured.2 (measuredName_ne_entry st name)
       root path m
-    refine two formed.1.1 (unknown _ _) (Renames.trans (T := st.readMeasured (st.measuredName name) root path m)
+    refine two (other := st.measuredName name) formed.1.1 (unknown _ _) (Renames.trans (T := st.readMeasured (st.measuredName name) root path m)
       (fun z off => read.aliases z fun e => off ?_) (renames_measureOf _ List.mem_cons_self _ _))
     rw [e]
     exact List.mem_cons_of_mem _ List.mem_cons_self
