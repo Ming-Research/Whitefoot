@@ -220,11 +220,11 @@ structure DescribedKind (K : Machine SourcePt → Prop) : Prop where
   describes : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.code src) env (m :: prior) → K m →
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of (m :: prior)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior)
   stops : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.code src) env (m :: prior) → K m →
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of (m :: prior) →
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior) →
     ∀ (s : StrandId) (why : String), stepStrand (R.code src) env m s = .stop (.stuck why) →
       stuckOwner why ≠ some .operations
 

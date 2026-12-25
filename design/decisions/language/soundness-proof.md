@@ -709,8 +709,9 @@ Part L4's `.apart` answer means that the places two paths select do not overlap 
 - rejected: an agent proposed keeping the meaning, asking the answer only of parameter pairs the row lists, and an invariant conjunct that no place a parameter may write covers another's range base; the architect rejected it for the owner, because every merged block would prove the conjunct kept.
 
 ### decision lean-arrivals-are-read-in-one-pass-from-the-start
-Part L8 reads arrivals in one pass from an execution's start, placing a parameter's referent where its reference pointed at the activation's entry, an atomic binding's state where it points.
+Part L8 reads arrivals in one pass from the start, placing a parameter's referent where its reference pointed at the activation's entry, an atomic state where its binding pointed at the block's entry.
 - rejected: an agent proposed keeping `arrivalsOf` and placing referent roots by a second reading proved equal to it; the architect rejected it for the owner, because `arrivalsOf` would keep the shared state's wrong place, and the second reading and a walk's equality lemma cost hundreds of lines.
+- replaced: placing an atomic statement's state where its binding points at each arrival was on main; the architect changed it for the owner, because an assignment to the binding inside the block moved the state's place.
 
 ### decision lean-model-forms-pages-and-segments-only-over-their-storage
 The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.

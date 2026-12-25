@@ -62,8 +62,8 @@ each join the input the activation took there most recently. Every root of
 the state must hold in the store, at the place of the root (`placesAt` under
 the case's `referent`, `referentBinding` for a source: a root that stands
 for a referent where a parameter's reference pointed at the activation's
-entry, or an atomic statement's binding points, any other its binding of that
-name), the content the state gives its version,
+entry, or an atomic statement's binding pointed as its block was entered, any
+other its binding of that name), the content the state gives its version,
 and every fact whose condition holds must be true; an arrival where either
 fails, or that no edge of the symbolic code gives, fails the case. An
 arrival whose roots hold what they held at the arrival last decided at that
@@ -543,6 +543,9 @@ structure MonitorEdge (σ : StateSetting) where
 the witness, and the point it arrives at. -/
 structure Hop (σ : StateSetting) where
   cands : List (MonitorEdge σ)
+  /-- The states the edge's point opens, with their bindings
+  (`SrcCode.opens`). -/
+  opens : List (String × String)
   target : Option (StateTarget σ)
 
 /-- What the monitor knows of a case before it runs: its code, its
@@ -587,7 +590,7 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
     let cands := xs.zipIdx.map fun (x, k) =>
       ({ arrival := x, reads := prepareReads states (i + 2 * k) x.reads,
          afterHeader := prepareReads states (i + 2 * k + 1) x.afterHeader } : MonitorEdge σ)
-    (i + 2 * xs.length, m.insert (s, d) { cands, target := targets[SPt.of d]? })) (start, {})
+    (i + 2 * xs.length, m.insert (s, d) { cands, opens := sym.opens s, target := targets[SPt.of d]? })) (start, {})
   { code, fns, rels, count, referent, history, targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
@@ -657,6 +660,7 @@ structure Witness where
   base : List (String × Owned) := []
   own : List (String × Held) := []
   took : List (String × Nat) := []
+  opened : List (String × Place) := []
   gen : Nat := 0
   seen : Std.HashMap Nat (List (Option Held) × Nat) := {}
 
@@ -797,10 +801,22 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
 def Cover.fail (cv : Cover) (why : String) : Cover :=
   if cv.failures.size ≥ 20 then cv else { cv with failures := cv.failures.push why }
 
+/-- What each root of an activation holds in `store`, placed as `atPoint`
+places it. -/
+def Witness.holds {σ : StateSetting} (w : Witness) (c : Case σ) (act : ActId) (store entry : Store) : String → Option Held :=
+  rootHeldBy c.referent entry store (placesAt entry w.opened act c.referent) act
+
+/-- The witness after an arrival in `store` from a point that opens the states
+`pairs` lists (`openedAfter`), a new generation where one opens. -/
+def Witness.enter (w : Witness) (store : Store) (act : ActId) (pairs : List (String × String)) : Witness :=
+  if pairs.isEmpty then w
+  else { w with opened := openedAfter store act pairs w.opened, gen := w.gen + 1 }
+
 /-- One activation's arrival and valuation at a point on its walk: its
 roots placed where `placesAt` puts them, a reference parameter's referent
-where the reference pointed at the activation's entry, the parameters' versions at entry read from the
-entry store, a run a parameter received among them, and the other versions
+where the reference pointed at the activation's entry and an atomic
+statement's state where its binding pointed as the block was entered, the
+parameters' versions at entry read from the entry store, a run a parameter received among them, and the other versions
 with no cases from the witness. -/
 def Witness.atPoint {σ : StateSetting} (w : Witness) (c : Case σ) (act : ActId) (dst : SourcePt)
     (store entry : Store) : ArrivalAt σ × SValuation :=
@@ -812,7 +828,7 @@ def Witness.atPoint {σ : StateSetting} (w : Witness) (c : Case σ) (act : ActId
     | some o => some o
     | none => w.base.lookup x
   let a : ArrivalAt σ :=
-    { store, entry, history := c.history, place := placesAt entry store act c.referent,
+    { store, entry, history := c.history, place := placesAt entry w.opened act c.referent,
       took := fun j => w.took.lookup j }
   let own : String → Option Held := fun x =>
     match w.own.lookup x with
@@ -832,7 +848,7 @@ def checkReads {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst
   | .ok b =>
     if b.checks.isEmpty then (cv, w)
     else
-      let held := rootHeldBy c.referent entry store act
+      let held := w.holds c act store entry
       if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots held b.roots k) then (cv, w)
       else
         let (a, v) := w.atPoint c act dst store entry
@@ -864,7 +880,7 @@ def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : 
   | none => (cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: the machine arrives at a point with no state", w)
   | some t =>
     let again := match w.seen[t.index]? with
-      | some (k, g) => g == w.gen && sameRoots (rootHeldBy c.referent entry store act) t.roots k
+      | some (k, g) => g == w.gen && sameRoots (w.holds c act store entry) t.roots k
       | none => false
     if again then ({ cv with again := cv.again + 1 }, w)
     else
@@ -878,7 +894,7 @@ def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : 
       -- The carried forms come first: a false one makes later facts false, and
       -- only the first failures are kept.
       let cv := (checkCarried σ t.state a v ++ r.problems).foldl (fun cv why => cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}") cv
-      let key := t.roots.map (rootHeldBy c.referent entry store act)
+      let key := t.roots.map (w.holds c act store entry)
       (cv, { w with seen := w.seen.insert t.index (key, w.gen) })
 
 /-- An arrival of an activation at a point: from its function's entry
@@ -887,8 +903,8 @@ call it made at `src`, whose callee returned `result`. The edge sets the
 witness: the join input it is, the header versions' contents in this
 iteration, and the call's result; each value it makes is set in the table
 its kind in the state it reaches names, a version with no cases in `base`,
-any other in `own`, from the root that holds it, which `placesAt` places with
-the stores `entry` and `store`. Where two edges from `src` reach the point,
+any other in `own`, from the root that holds it, which `placesAt` places. The
+states an atomic statement opens at `src` are placed first. Where two edges from `src` reach the point,
 the edge the conditional or the `match` takes chooses between them. -/
 def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
     (selected : Unit → Option Nat) (result : Option Held) (store entry : Store) : Cover :=
@@ -919,6 +935,7 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             hop.target)
         | some e =>
           let x := e.arrival
+          let w := w.enter store act hop.opens
           let isBase := fun (n : String) =>
             match hop.target.bind (fun (t : StateTarget σ) => t.state.node? n) with
             | some ⟨_, .ver .base, _⟩ => true
@@ -935,7 +952,7 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             | some n => w.setOwn n result
             | none => w
           let setOwn : Witness → String × String → Witness := fun w (n, r) =>
-            w.set (isBase n) n (rootHeldBy c.referent entry store act r)
+            w.set (isBase n) n (w.holds c act store entry r)
           let state : SPt → Option (State σ) := fun p => c.targets[p]?.map (·.state)
           let w := x.formed.foldl (fun (w : Witness) run =>
             w.set false run.name (run.held state (w.atPoint c act dst store entry).2 store)) w
@@ -994,13 +1011,14 @@ name, a root and its type, with whether it is a parameter, in the store
 `storeOf` gives that kind. A root is placed by `placesAt`: the binding of its
 name, or, for a root that stands for what a reference of the activation
 refers to (`referent` names the binding that holds the reference), where that
-reference points, a parameter's in the store `entry`. An entry's `root` is the root of that place; a place below
+reference pointed in the store `entry`. The fragment's relations are written
+in no atomic statement, so no state is open. An entry's `root` is the root of that place; a place below
 a root loses its path there. -/
 def readRoots (referent : String → Option String) (storeOf : Bool → Store) (entry : Store) (act : ActId)
     (reads : List (String × String × Whitefoot.Ty × Bool)) : List (RootEntry Fixture.fragmentSetting) :=
   reads.filterMap fun (x, b, ty, param) =>
     let store := storeOf param
-    (placesAt entry store act referent b).bind fun p =>
+    (placesAt entry [] act referent b).bind fun p =>
       (store.get? p).map fun h => { name := x, root := p.root, held := h, ty }
 
 /-- The roots a relation reads in an activation, each in the store its

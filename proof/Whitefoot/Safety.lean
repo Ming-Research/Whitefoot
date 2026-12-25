@@ -469,7 +469,7 @@ valuation STATE-1 gives the arrival, each root's version is what the store
 holds and each fact whose condition holds is true (`Covers`). -/
 def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
   ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms →
-    ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds
+    ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
         referentBinding (fromStart ms),
       ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
 

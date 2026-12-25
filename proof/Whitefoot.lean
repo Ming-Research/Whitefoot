@@ -1080,6 +1080,8 @@ import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
+import Whitefoot.RowActsStatements
+import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.TypeProof.PreludeSignatures
 
