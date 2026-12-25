@@ -1418,12 +1418,12 @@ def scopesClosed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
           | _, _ => true
         joins && backs && transfer
 
-/-- Whether every result a control writes lands on a place that owns
-nothing, which part L2's construct table owes, since realization does not
-judge which values a step overwrites: the binding a creation or a further
-handle writes its handle to, the destination of a call that is no self-tail call, and the binding a
-join writes a joined strand's result to, is not live before the event or is
-of a primitive type. An update's target, which its callee's return writes,
+/-- Whether every result a control writes, other than an update's, lands on a
+place that owns nothing, which part L2's construct table owes, since
+realization does not judge which values a step overwrites: the binding a
+creation or a further handle writes its handle to, the destination of a call
+that is no self-tail call, and the binding a join writes a joined strand's
+result to, is not live before the event or is of a primitive type. An update's target, which its callee's return writes,
 asks nothing here: its first argument consumes it unless its type has copy
 (`targetConsumed`), and what a copied target holds is checked where the
 control leaves (`pendingFit`) [OP-12]. -/
@@ -1576,8 +1576,9 @@ def Body.atomicsFormed (b : Body Ty) : Bool :=
 /-- Whether a program has the form part L2's construct table gives it: every
 reached node is formed (`programNodesFormed`), every edge of every body is the
 structural graph's (`Body.edgesFormed`), its scopes agree where its edges meet
-(`scopesClosed`), and every result a control writes lands on a place that owns
-nothing (`resultsLandDead`); its rows name only reference parameters
+(`scopesClosed`), and every result a control writes, other than an update's,
+lands on a place that owns nothing (`resultsLandDead`); a copied update target
+is checked as the program runs (`pendingFit`); its rows name only reference parameters
 (`rowsOnRefParams`), the form chapter 6 gives a row; and its atomic statements
 are formed (`Body.atomicsFormed`). -/
 def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=

@@ -490,9 +490,10 @@ and no handle, or of a type that is copied, whose value is
 `ReturnedCopiesOwnNothing`'s; every self-tail call is followed by its transfer
 (`tailCallsTransfer`), so that no argument temporary holds a value at a
 return; and a scope exit lists only declared bindings
-(`scopesNameDeclared`). That a control's result lands on a place that owns
-nothing is the program's form (`resultsLandDead`), which the frame invariant
-reads too. -/
+(`scopesNameDeclared`). That a control's result, other than an update's, lands
+on a place that owns nothing is the program's form (`resultsLandDead`), and
+that a copied update target owns nothing is realization's (`pendingFit`); the
+frame invariant reads both. -/
 def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     (prog : OwnProgram Ty) : Bool :=
   (programEvsAll tc pr prog fun _ b c st e =>
@@ -561,9 +562,11 @@ the first of which end exactly the handles of the values they meet
 (`ExitsWalkTheirType`, `StartsWalkTheirType`), its
 graphs leave no owner to a return or a scope exit's end
 (`programReleasesOwners`), and a value of a copied type that a return leaves
-in a binding owns nothing (`ReturnedCopiesOwnNothing`). That no edge drops an owner and no control's write
-overwrites one is the program's form (`scopesClosed`, `resultsLandDead`), which
-`R.premises` carries. -/
+in a binding owns nothing (`ReturnedCopiesOwnNothing`). That no edge drops an
+owner and no control's write overwrites one is the program's form
+(`scopesClosed`, `resultsLandDead`) and, for an update, that its target is
+consumed (`targetConsumed`) or holds a copy that owns nothing (`pendingFit`).
+`R.premises` and realization carry these. -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
     R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
