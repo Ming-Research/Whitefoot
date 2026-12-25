@@ -95,8 +95,8 @@ theorem walks_plain (rd : ActReads σ) : ∀ fuel, WalksPlain rd fuel
         · exact gives_map (gives_any _) fun _ _ => plain_one rfl
         · exact gives_none
       · split
-        · exact gives_map (ih.run ..) fun _ h => h
-        · refine gives_bind (ih.place ..) fun ⟨_, _⟩ h => ?_
+        · exact gives_map (ih.run _ _ _) fun _ h => h
+        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
           refine gives_bind (Q := fun a => lets a = false) ?_ fun _ h' => ?_
           · split
@@ -104,7 +104,7 @@ theorem walks_plain (rd : ActReads σ) : ∀ fuel, WalksPlain rd fuel
             · exact gives_map (gives_any _) fun _ _ => rfl
           · exact gives_some (plain_append h (plain_one h'))
       · exact gives_none
-      · refine gives_bind (ih.place ..) fun ⟨_, _⟩ h => ?_
+      · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only
         split
         · split
@@ -112,14 +112,14 @@ theorem walks_plain (rd : ActReads σ) : ∀ fuel, WalksPlain rd fuel
           · exact gives_none
         · exact gives_none
       · split
-        · exact gives_map (ih.measure ..) fun _ h => h
-        · refine gives_bind (ih.place ..) fun ⟨_, _⟩ h => ?_
+        · exact gives_map (ih.measure _ _ _ _) fun _ h => h
+        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           exact gives_bind (reading_plain _ name) fun _ h' => gives_some (plain_append h (plain_one h'))
       · exact gives_none
     · unfold runActs
-      refine gives_bind (ih.place ..) fun ⟨_, _⟩ ha => ?_
-      refine gives_bind (ih.atom ..) fun ⟨_, _⟩ hl => ?_
-      refine gives_bind (ih.atom ..) fun ⟨_, _⟩ hu => ?_
+      refine gives_bind (ih.place _ _) fun ⟨_, _⟩ ha => ?_
+      refine gives_bind (ih.atom _ _) fun ⟨_, _⟩ hl => ?_
+      refine gives_bind (ih.atom _ _) fun ⟨_, _⟩ hu => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       refine gives_bind (Q := fun a => lets a = false) ?_ fun _ h' => ?_
@@ -132,14 +132,14 @@ theorem walks_plain (rd : ActReads σ) : ∀ fuel, WalksPlain rd fuel
       | elements =>
         unfold measureActs
         split
-        · exact gives_map (ih.run ..) fun _ h => plain_append h (plain_one rfl)
-        · refine gives_bind (ih.place ..) fun ⟨_, _⟩ h => ?_
+        · exact gives_map (ih.run _ _ _) fun _ h => plain_append h (plain_one rfl)
+        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
           exact gives_bind (gives_any _) fun _ _ => gives_some (plain_append h (plain_one rfl))
       | _ =>
         unfold measureActs
         refine gives_bind (gives_any _) fun _ _ => ?_
-        refine gives_bind (ih.place ..) fun ⟨_, _⟩ h => ?_
+        refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only
         split
         · exact gives_some (plain_append h (plain_one rfl))
@@ -150,12 +150,12 @@ theorem walks_plain (rd : ActReads σ) : ∀ fuel, WalksPlain rd fuel
         dsimp only
         split
         · refine gives_bind (gives_any _) fun _ _ => ?_
-          refine gives_bind (ih.run ..) fun ⟨_, _⟩ h => ?_
-          exact gives_bind (ih.steps ..) fun ⟨_, _⟩ h' => gives_some (plain_append h h')
+          refine gives_bind (ih.run _ _ _) fun ⟨_, _⟩ h => ?_
+          exact gives_bind (ih.steps _ _ _) fun ⟨_, _⟩ h' => gives_some (plain_append h h')
         · split
           · split
-            · exact gives_map (ih.steps ..) fun _ h => plain_cons rfl h
-            · exact gives_map (ih.steps ..) fun _ h => h
+            · exact gives_map (ih.steps _ _ _) fun _ h => plain_cons rfl h
+            · exact gives_map (ih.steps _ _ _) fun _ h => h
           · exact gives_some plain_nil
       · exact gives_none
     · cases ss with
@@ -171,7 +171,7 @@ theorem walks_plain (rd : ActReads σ) : ∀ fuel, WalksPlain rd fuel
           · split
             · exact gives_none
             · exact gives_none
-            · exact gives_map (ih.steps ..) fun _ h => h
+            · exact gives_map (ih.steps _ _ _) fun _ h => h
         · exact gives_none
 
 theorem place_plain {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
@@ -186,7 +186,7 @@ theorem target_plain {rd : ActReads σ} {fuel : Nat} {name v : String} {p : Tree
     (h : targetActs rd fuel name v p = some acts) : Plain acts := by
   have : Gives (targetActs rd fuel name v p) Plain := by
     unfold targetActs
-    refine gives_bind ((walks_plain rd fuel).place ..) fun ⟨_, _⟩ h => ?_
+    refine gives_bind ((walks_plain rd fuel).place _ _) fun ⟨_, _⟩ h => ?_
     exact gives_bind (writing_plain _ v name) fun _ h' => gives_some (plain_append h (plain_one h'))
   exact this _ h
 
@@ -196,15 +196,15 @@ theorem expr_plain {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
   have walks := walks_plain rd fuel
   have operands : ∀ (as : List Tree),
       Gives ((as.zipIdx).mapM fun (a, i) => atomActs rd s!"{name} operand {i}" fuel a)
-        fun parts => ∀ y ∈ parts, Plain y.1 := fun as => gives_mapM _ fun _ _ => walks.atom ..
+        fun parts => ∀ y ∈ parts, Plain y.1 := fun as => gives_mapM _ fun ⟨_, _⟩ _ => walks.atom _ _
   suffices Gives (exprActs prm sp src rd truth fuel name e) fun x => Plain x.1 from this _ h
   unfold exprActs
   dsimp only
   split
-  · refine gives_bind (walks.atom ..) fun ⟨_, _⟩ ha => ?_
-    refine gives_bind (walks.atom ..) fun ⟨_, _⟩ hb => ?_
+  · refine gives_bind (walks.atom _ _) fun ⟨_, _⟩ ha => ?_
+    refine gives_bind (walks.atom _ _) fun ⟨_, _⟩ hb => ?_
     exact gives_bind (gives_any _) fun _ _ => gives_some (plain_append (plain_append ha hb) (plain_one rfl))
-  · exact walks.atom ..
+  · exact walks.atom _ _
   · exact gives_bind (operands _) fun _ h => gives_some (plain_append (plain_flat h) (plain_one rfl))
   · split
     · split
@@ -214,8 +214,8 @@ theorem expr_plain {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
     · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only
       unfold exchangeActs
-      refine gives_bind (walks.place ..) fun ⟨_, _⟩ ha => ?_
-      refine gives_bind (walks.place ..) fun ⟨_, _⟩ hb => ?_
+      refine gives_bind (walks.place _ _) fun ⟨_, _⟩ ha => ?_
+      refine gives_bind (walks.place _ _) fun ⟨_, _⟩ hb => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       refine gives_bind (reading_plain _ _) fun _ h1 => ?_
       refine gives_bind (reading_plain _ _) fun _ h2 => ?_
