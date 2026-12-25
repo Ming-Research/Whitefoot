@@ -187,6 +187,15 @@ def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuati
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
   (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
 
+/-- The locations a path reaches at the point: what it resolves to, and, for a
+read, the descriptor words that say which places those are
+(`Loc.positionReads`), which an access through the path reads first and no row
+names. A write reaches the path's own location alone. -/
+def OverlapAt.reached {T : Type} (o : OverlapAt T) (write : Bool) (a : CodePath) : List (Loc T) :=
+  match o.resolve a with
+  | some l => l :: if write then [] else l.positionReads o.tc
+  | none => []
+
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum
 type; for the prelude's success-or-failure enum [PRE-1], its success and

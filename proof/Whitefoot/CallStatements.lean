@@ -60,8 +60,10 @@ def CompletesByReturn : Prop :=
 lemma (`RowCoverHyp`), every access the row of a running frame of an
 accepted program's function makes at a place of another activation
 (`OutsideActivation`), through a callee's reference parameter included, lies
-under a machine place of an entry of the function's declared row, a write
-under a write entry. A return writes its results into the destinations its
+under a machine place an entry of the function's declared row reaches in the
+store the access is made in (`Realization.reachedAt`): a write under a place
+of a write entry's path, a read under a place of an entry's path or at a word
+that says which place a position of the path selects. A return writes its results into the destinations its
 call named, which may be in another activation: an update's target [OP-12]
 under a reference parameter of the caller. Such a place lies under a write
 entry of the caller's row where the call names it, since the caller's node
@@ -78,9 +80,10 @@ def CallRowComposes : Prop :=
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
     prog.fn? fn = some f → f.body = some b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    (∀ a ∈ RowEvent.accesses evs, OutsideActivation fr.act a.place →
+    (∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
+      rowStoreBefore c m st fr n = some now → OutsideActivation fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
-        ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
+        ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
     ∀ (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P),
       ctl = .call entry args dests resume →
       ∀ d ∈ dests, OutsideActivation fr.act d →

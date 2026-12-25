@@ -1,6 +1,6 @@
 import Whitefoot.Judge
 import Whitefoot.Host
-import Whitefoot.Release
+import Whitefoot.Realizes
 
 /-!
 # Code that realizes a program's calls, and the premises other parts owe
@@ -63,6 +63,17 @@ activation names each step's places. -/
 def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
     (i : Nat) (a : CodePath) : List Place :=
   (r.states fn i).places (r.val m fr) m.store fr.act (r.targets m fr) a
+
+/-- The machine places an access of a step reaches through path `a`
+(`OverlapAt.reached`), at frame `fr` of machine `m` and node `i` of function
+`fn`: read in the store `now` the step's accesses before it leave [EXEC-5], a
+reference parameter's root naming the target the step started with
+(`formationStore`). -/
+def Realization.reachedAt [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
+    (fn : String) (i : Nat) (write : Bool) (a : CodePath) : List Place :=
+  ((r.states fn i).reached write a).flatMap fun l =>
+    ((l.select (r.states fn i).tc (r.val m fr) (formationStore m.store now fr.act l.root) fr.act
+      (r.targets m fr)).map Sel.places).getD []
 
 /-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
 function `fn`, the conditions under which OWN-7's judgment speaks of its
