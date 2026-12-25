@@ -810,11 +810,6 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
 
-### decision l4-realization-admits-the-steps-of-the-host
-Chapter 7's realization in the Lean model admits host calls, external inputs and an end of the execution by a host call, and refuses self-tail calls and overlap sites.
-- rejected: an agent proposed admitting the self-tail call in the same item; the architect rejected it for the owner, because it rewrites the proofs of a jump to the function's start, shares almost nothing with the host steps and would delay their merge.
-- rejected: an agent proposed admitting all five steps in one item; the architect rejected it for the owner, because each step needs its proofs at once, and the hardest, overlap, would hold back the host steps and the work that waits for them.
-
 ### decision l4-host-calls-are-ordinary-calls
 Chapter 7's Lean model describes a host call as the call of a body with no node, which carries the host function's name and whether it waits.
 - rejected: an agent proposed an event of its own for a host call; the architect rejected it for the owner, because each judgment and theorem would gain a case, and the rules for arguments, writes and results would be written twice.
