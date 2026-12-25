@@ -433,7 +433,7 @@ theorem argumentSources_noDeref {c : Ctx Ty} {val : Valuation} {entry : Store}
 /-- Each reference argument of a call or an in-place update of a row's node
 has no referent step below its reference variable, which the node's check at
 the argument's operand gives. -/
-theorem RowRun.refArg_noDeref (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem RowWhole.refArg_noDeref (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) {p : RPlace Ty}
     (mem : (∃ f xs ws dst tl, e = .call f xs ws dst tl ∧ Arg.ref p ∈ xs) ∨
       (∃ q f xs ws, e = .update q f xs ws ∧ Arg.ref p ∈ xs)) :

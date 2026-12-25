@@ -244,7 +244,7 @@ end Values
 
 open ReturnStep UpdateReturn RowKept
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty}
   {callers fs : List (Frame P)} {g : Frame P} {y : Machine P} {q : Place} {ty : Ty} {v : Owned}
 
 /-- The binding of a waiting frame a result is written in holds a value of its
@@ -335,7 +335,7 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     exact OpenStates.state_type d.reached mem ((Hold.hold_inv d.reached).sh d.st mem)
       (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ hz) hk whole opened held
   · have fit := OpenStates.row_fit d.reached d.history (OpenStates.openFit d.reached d.history) d.running stack
-      d.result (d.f :: younger) k older whole T opened o held
+      d.ran (d.f :: younger) k older whole T opened o held
     rw [ctl] at fit
     have fit : holdsFitExcept d.R.tc d.store T ⟨.state o, []⟩ (d.f.dests ++ younger.flatMap (·.dests)) = true := fit
     rw [saved] at fit
@@ -365,7 +365,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
   obtain ⟨_, before⟩ := OpenStates.running_agrees d.history d.running stack
   have wf := reachableWellFormed C P d.R.code d.R.env d.m d.reached.2.2.1
   have clean : Reachability.Clean d.store := by
-    have exec := d.result
+    have exec := d.ran
     unfold Realized.result at exec
     exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup d.reached.2.2.1⟩ exec
   obtain ⟨head, ⟨_, ready⟩, older⟩ := popped stack ctl before clean.1
@@ -376,7 +376,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
       (d.R.rootTy (g :: fs) (d.store.dropActivation d.f.act)) t q = true := position
   have typed := (Bool.and_eq_true_iff.mp position).1
   have fit : fitsTy d.R.tc t v = true :=
-    CountRows.return_fits d.reached d.running (by rw [← ctl]; exact d.result) (by rw [pointA]; rfl) bodyA result
+    CountRows.return_fits d.reached d.running (by rw [← ctl]; exact d.ran) (by rw [pointA]; rfl) bodyA result
   rw [saved] at head older
   obtain ⟨fi, next, b, a, here, _, L, agree⟩ :=
     callers_here (above := d.f) (g := g) (rest := fs) stack before (by rw [stack]; exact List.suffix_refl _)
@@ -441,7 +441,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
     · have there := frameActivationsExist C P d.R.code d.R.env d.m d.strand d.st d.reached.2.2.1 found k
         (by rw [stack]; exact List.mem_cons_of_mem _ hk)
       have acts : d.store.acts = d.m.store.acts := by
-        have exec := d.result
+        have exec := d.ran
         unfold Realized.result at exec
         exact (PlaceFrame.rowFrame exec).1
       have other := OpenStates.lower_act d.reached mem stack hk

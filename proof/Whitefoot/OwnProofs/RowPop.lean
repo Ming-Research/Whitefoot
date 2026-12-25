@@ -131,7 +131,7 @@ private theorem adjacent_store {x prev : RowAccess d.toRowRun}
     x.before = prev.after := by
   have after := prev.snapshot_after
   rw [adjacent] at after
-  exact Option.some.inj (x.path.storeBefore.symm.trans after)
+  exact Option.some.inj ((x.path.storeBefore (point := d.f.point)).symm.trans after)
 
 /-- Accesses at one index of the row are one access. -/
 theorem matching_access {x z : RowAccess d.toRowRun}

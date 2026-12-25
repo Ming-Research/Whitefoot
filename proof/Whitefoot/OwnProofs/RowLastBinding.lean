@@ -43,14 +43,14 @@ variable the program declares. -/
 theorem RowRun.prefix_ref (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
     {g : Holder Ty} (mem : g ∈ (d.captures pre).input.holders) : d.b.isRef g.name = true := by
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := d.reached.1
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have hj := (List.getElem?_eq_some_iff.mp d.atWhole).1
   have declared : FirstEvent.Declared d.b (d.captures pre).input := by
     rw [(d.capturePositions pre).2.2.1]
     apply Joins.fold_inv (FirstEvent.Declared d.b)
     · exact FirstEvent.declared_at names typed d.body hj (Realized.ins_of_stateAt d.body d.state)
     · intro z hz e he
       exact FirstEvent.Declared.event (c := d.context) hz e
-        (callsTyped_at typed d.body (List.mem_of_getElem? d.atNode) (hp.subset he)).1
+        (callsTyped_at typed d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole (hp.subset he))).1
   exact declared g mem
 
 /-- So its name is no machine name and no argument temporary. -/
@@ -694,7 +694,8 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
         omega
     have hsx : s' = x.after := hs.trans xend.symm
     subst hsx
-    have acts := d.toRowRun.stepChecks.1
+    have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
+    have acts := (d.toRowRun.asWhole begins).stepChecks.1
     simp only [stepActs, Bool.and_eq_true] at acts
     obtain ⟨o, waiting, state⟩ := atomic_control acts.2 only
     have wroot := wit.1.1
@@ -843,7 +844,7 @@ accesses and the places the formation selects (`rowLastBinding_at`). -/
 theorem rowLastBinding_of (induct : RowSharingInduction) (present : RowFormedPlacesPresent) :
     RowLastBinding := by
   intro C P Ty _ _ d x h matched survives binds
-  exact rowLastBinding_at induct d x h (present C P Ty d x) matched survives binds
+  exact rowLastBinding_at induct d.toRowContext x h (present C P Ty d x) matched survives binds
 
 end Conclusion
 

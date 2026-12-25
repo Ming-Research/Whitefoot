@@ -2766,7 +2766,7 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
 
 /-- Events whose accesses must agree across different snapshots. -/
 def Ev.checksSavedSelections : Ev Ty → Bool
-  | .call _ _ _ _ true | .swap .. | .pop .. => true
+  | .call _ _ _ _ true | .swap .. => true
   | _ => false
 
 def sameAccessPlace (accs : List Access) (i j : Nat) : Bool :=
@@ -2777,11 +2777,9 @@ def sameAccessPlace (accs : List Access) (i j : Nat) : Bool :=
 /-- An exchange writes the places its two operands read [OP-11]. Each
 self-tail call ends with one temporary write per argument. Resolve its
 references just before these writes and check what they leave [FN-10],
-even if a later event overwrites the temporaries. A take changes the storage
-whose length it reads first, so a location of its operand holds that storage
-where a write may reach it [OP-10]. Its length write needs no comparison: it
-names its place after the consumption, which leaves the window it resolves to
-as it was (`RowPrefixWindows`). -/
+even if a later event overwrites the temporaries. A take needs no such
+check: its length write names its place after the consumption, which leaves
+the window it resolves to as it was (`RowPrefixWindows`) [OP-10]. -/
 def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
     (before : Nat → Option Store) (accs : List Access) : AState Ty → Nat → Nat → List (Ev Ty) → Bool
   | _, _, _, [] => true
@@ -2794,12 +2792,6 @@ def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
       | .call _ args _ _ true =>
         match before (stop - args.length), before stop with
         | some source, some prepared => preparedRefsMatch c val act args source prepared
-        | _, _ => false
-      | .pop p _ =>
-        let first := n + (resolveAccesses (keyWidths val) c a p).length
-        match before first, accs[first]? with
-        | some now, some len =>
-          (resolve a p).any (·.stored c.tc val now act ⟨len.place.root, len.place.path.dropLast⟩)
         | _, _ => false
       | _ => true
     ok && (es.isEmpty || eventSelectionsMatch c val act before accs (evStep c a e).1 (k + 1) stop es)
@@ -3439,6 +3431,9 @@ def argumentSources (c : Ctx Ty) (val : Valuation) (entry : Store) (rt : Store �
       argumentSources c val entry rt act before s (n + (resolveAccesses (keyWidths val) c s.input p).length) ts args
   | _, [], _ :: _ => false
 
+/-- What an event's sources are where it starts. A take changes the storage
+whose length it reads first, so a location of its operand holds that storage
+where a write may reach it [OP-10]. -/
 def eventSources (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (entry : Store)
     (rt : Store → Root → Option Ty) (act : ActId) (before : Nat → Option Store)
     (s : CaptureState Ty) (e : Ev Ty) : Bool :=
@@ -3447,6 +3442,10 @@ def eventSources (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (entry : 
   | .call f xs .. => args s.accesses (paramTys prog f) xs
   | .update p f xs _ =>
     args (s.accesses + (resolveAccesses (keyWidths val) c s.input p).length + 1) (paramTys prog f).tail xs
+  | .pop p _ => (before s.accesses).any fun now =>
+    match resolvePlaceWith (formationStep c.tc val now) c.body (formationStore entry now act p.root) act s.refs p with
+    | some (.one q) => (resolve s.input p).any (·.stored c.tc val now act q)
+    | _ => false
   | _ => e.boundRefs.all fun x =>
     match before s.accesses, e.formedPlace c x, c.body.decl? x with
     | some now, some p, some (t, .ref) =>

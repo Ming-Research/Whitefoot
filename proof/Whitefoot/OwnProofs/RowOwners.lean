@@ -2527,10 +2527,9 @@ theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes releasing :
 form says of each of the node's events. -/
 theorem node_facts {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
     {input : AState Ty} (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some input)
-    (ordinary : node.transfers = false) :
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some input) :
     RInv (ctxAt R.tc (R.pr fn) b j) input ∧
-      ∀ e ∈ node.evs, EvOk (ctxAt R.tc (R.pr fn) b j) R.prog fn e := by
+      ∀ e ∈ node.evs, e.isTransfer = false → EvOk (ctxAt R.tc (R.pr fn) b j) R.prog fn e := by
   obtain ⟨hacc, hform, _, htyped, _, _, _, _, hnames, _⟩ := real
   have ins := Realized.ins_of_stateAt body state
   obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp atNode
@@ -2549,29 +2548,28 @@ theorem node_facts {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b
   have hf := Creation.formed_at hform body ins atNode
   simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hproj⟩, -⟩, hvals⟩, -⟩, href⟩, hlive⟩ := hf
-  refine ⟨⟨htl, hlive, FirstEvent.declared_at hnames htyped body hj ins⟩, fun e he => ?_⟩
-  have hnt := ordinary
-  unfold Node.transfers at hnt
+  refine ⟨⟨htl, hlive, FirstEvent.declared_at hnames htyped body hj ins⟩, fun e he hnt => ?_⟩
   refine ⟨⟨href e he, hproj e he, (callsTyped_at htyped body (List.mem_of_getElem? atNode) he).1⟩,
     hvals e he, ?_⟩
-  simpa using List.any_eq_false.mp hnt e he
+  exact hnt
 
 /-- The same of a row's node. -/
-theorem row_facts {C P : Type} [Code C P] (d : RowContext C P Ty) :
+theorem row_facts {C P : Type} [Code C P] (d : RowRun C P Ty) :
     RInv (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input ∧
       ∀ e ∈ d.node.evs, EvOk (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.R.prog d.fn e :=
-  node_facts d.reached.1 d.body d.atNode d.state d.ordinary
+  have facts := node_facts d.reached.1 d.body d.atWhole d.state
+  ⟨facts.1, fun e he => facts.2 e (d.mem_whole he) (Bool.eq_false_iff.mpr (List.any_eq_false.mp d.ordinary e he))⟩
 
 /-- Only live owners, argument temporaries and places owed release hold
 release work after an ordinary node's step, and its pending destination
 holds none. -/
-private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
+private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
     ownersLive d.store d.b d.f.act d.ctl.pendingDest d.ctl.releasedPlaces d.output = true := by
   -- The step's realization at the node.
   obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  have run := d.result
+  have run := d.ran
   unfold Realized.result at run
   rw [run] at real
   obtain ⟨c, st0, node, hnode, acts, leaves⟩ := stepRealizes_ok real
@@ -2614,7 +2612,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
   simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hmid, -⟩, -⟩, -⟩, htt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hf
   -- The facts the walk over the node's events reads.
-  obtain ⟨hinv, hok⟩ := row_facts d
+  obtain ⟨hinv, hok⟩ := row_facts d.toRowRun
   have hunder := nodeAccessesUnderRow (kw := d.widths) hnode hrows
   have F : Facts (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.R.prog d.fn (d.R.val d.m d.f) d.m.store d.f.act
       d.ctl.pendingDest d.node.evs d.input (RowEvent.accesses d.events) :=
@@ -2698,7 +2696,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
 /-- After an ordinary node's step, each pending destination is a binding of
 the activation, holds nothing (a consuming update's target), or holds only
 values of a primitive type's shape (a copying update's target) [OP-12, TYPE-1]. -/
-theorem dest_holds {C P : Type} [Code C P] (d : RowContext C P Ty) {q : Place}
+theorem dest_holds {C P : Type} [Code C P] (d : RowDone C P Ty) {q : Place}
     (hq : q ∈ d.ctl.pendingDest) :
     (∃ y, q = Place.binding d.f.act y) ∨ d.store.get? q = none ∨
       ∃ t, d.R.tc.primitive t = true ∧
@@ -2707,7 +2705,7 @@ theorem dest_holds {C P : Type} [Code C P] (d : RowContext C P Ty) {q : Place}
   obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  have run := d.result
+  have run := d.ran
   unfold Realized.result at run
   rw [run] at real
   obtain ⟨c, st0, node, hnode, acts, leaves⟩ := stepRealizes_ok real

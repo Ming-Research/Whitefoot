@@ -290,12 +290,12 @@ private theorem read_keeps {r : StrandReach} {row next : Row P} {before after : 
 /-- Each cut in the read block has the incoming store and reference lookup. -/
 theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
     {origin : List RowEvent} (start : RowPrefix d.st.reach
-      (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s origin)
+      d.start d.m.store row s origin)
     (n : Nat) (reads : ∀ i < n, ∃ sa,
       (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses origin).length + i]? = some sa ∧
       sa.kind = .read) :
     ∀ k ≤ n, ∃ row' records, RowPrefix d.st.reach
-      (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row' s records ∧
+      d.start d.m.store row' s records ∧
       (RowEvent.accesses records).length = (RowEvent.accesses origin).length + k ∧
       boundSoFar d.f.act records = boundSoFar d.f.act origin := by
   intro k
@@ -526,8 +526,6 @@ once; the result write comes last. -/
 structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (s : Store) (prior : List RowEvent) where
   start : Nat
-  startAt : start = (d.captures pre).accesses +
-    (resolveAccesses d.widths d.context (d.captures pre).input p).length
   len : RowAccess d
   take : RowAccess d
   put : RowAccess d
@@ -573,8 +571,8 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   let resultType := d.b.placeTy d.R.tc p
   have typed := d.reached.1
   unfold RealizesProgram at typed
-  have typeCheck := callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atNode)
-    (show .pop p dest ∈ d.node.evs by rw [events]; simp)
+  have typeCheck := callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole)
+    (d.mem_whole (show .pop p dest ∈ d.node.evs by rw [events]; simp))
   have someType : ∃ t, resultType = some t := by
     cases ht : resultType with
     | none => simpa [evTyped, ← show resultType = d.b.placeTy d.R.tc p from rfl, ht] using typeCheck.1
@@ -732,38 +730,12 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     have before := resolved_before (p := p.extend [.measure Layout.len]) law clear fresh
     rw [kStore] at before
     exact measure_at resolved ⟨sel, before, mem⟩
-  refine ⟨⟨n, rfl, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
+  refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
     kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, kRefs, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
     resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
   exact ⟨t, q, last, l.access, h.access, c.access, k.access, w.access, u.access,
     type, resolved, lastSel, block, lPlace, measure_at resolved headHeld, measure_at resolved capHeld,
     takeKind, takeMark, lastPlace, updated, shortenKind, shortenPlace⟩
-
-/-- A location of a take's operand holds the window it takes from, where a
-write may reach it. -/
-theorem RowRun.TakeAccesses.stored {d : RowRun C P Ty} {pre : List (Ev Ty)} {p : RPlace Ty} {dest : String}
-    {s : Store} {prior : List RowEvent} (k : d.TakeAccesses pre p dest s prior) {post : List (Ev Ty)}
-    (events : d.node.evs = pre ++ .pop p dest :: post) :
-    ∃ l ∈ resolve (d.captures pre).input p,
-      l.stored d.R.tc (d.R.val d.m d.f) s d.f.act k.window = true := by
-  have check := d.take_position pre p dest post events
-  dsimp only at check
-  rw [← k.startAt] at check
-  obtain ⟨now, len, snap, lenAt, l, mem, stored⟩ := check
-  have before := k.len.path.storeBefore
-  rw [k.lenIndex, k.lenStore] at before
-  obtain rfl : s = now := Option.some.inj (before.symm.trans snap)
-  have agrees := k.agrees
-  unfold RowRun.endTake at agrees
-  dsimp only at agrees
-  rw [← k.startAt] at agrees
-  obtain ⟨_, q, _, a, _, _, _, _, _, _, resolved, _, block, place, _⟩ := agrees
-  obtain rfl : q = k.window := Sel.one.inj (Option.some.inj (resolved.symm.trans k.resolves))
-  have first := congrArg (fun xs => xs[0]?) block
-  simp only [List.getElem?_take, List.getElem?_drop, Nat.add_zero] at first
-  obtain rfl : len = a := Option.some.inj (lenAt.symm.trans (by simpa using first))
-  refine ⟨l, mem, ?_⟩
-  simpa [place, Place.below] using stored
 
 private theorem take_agrees (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
@@ -797,7 +769,7 @@ theorem rowPrefixWindows : RowPrefixWindows := by
     · intro name write e v cover _
       simpa [RPlace.extend] using cover
   exact ⟨fun pre s prior boundary p dest post events => take_agrees d.toRowRun pre p dest post events s prior boundary,
-    fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_end d.toRowRun)⟩
+    fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_boundary d d.finalBoundary)⟩
 
 end
 

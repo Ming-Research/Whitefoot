@@ -295,15 +295,15 @@ theorem refs_at {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {prior 
     obtain rfl := Option.some.inj last
     exact refs.2
 
-/-- The boundary before an event of a node that begins no statement. -/
-theorem before_at {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
-    {prior : List RowEvent} (split : d.node.evs = pre ++ e :: post)
-    (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false) (shaped : BoundaryShaped d pre s) :
-    Before d pre s := by
+/-- A boundary with no pending destination, of a node that begins no
+statement. -/
+theorem before_none {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    (none_ : boundaryHoles d pre = []) (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false)
+    (shaped : BoundaryShaped d pre s) : Before d pre s := by
   obtain ⟨params, held⟩ := refs_at cut
   obtain ⟨_, roots, _⟩ := PlaceFrame.reached d.reached.2.2.1
   obtain ⟨live, entries, opened⟩ := shaped
-  rw [boundaryHoles_nil d split] at live entries opened
+  rw [none_] at live entries opened
   exact {
     cut := ⟨prior, cut⟩
     noBegin
@@ -314,6 +314,13 @@ theorem before_at {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} 
     consts := d.toRowRun.boundary_invariant (Q := ConstantsKept.ConstsSame d.m.store) (ConstantsKept.ConstsSame.refl _)
       (fun x h => h.trans (advance_consts x.advance)) cut
     live, entries, opened }
+
+/-- The boundary before an event of a node that begins no statement. -/
+theorem before_at {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+    {prior : List RowEvent} (split : d.node.evs = pre ++ e :: post)
+    (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false) (shaped : BoundaryShaped d pre s) :
+    Before d pre s :=
+  before_none (boundaryHoles_nil d split) cut noBegin shaped
 
 theorem before_of (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {name : String} (split : d.node.evs = pre ++ e :: post)
@@ -399,23 +406,13 @@ theorem open_at (F : Before d pre s) {l : Place}
     unfold Body.openState at parts
     obtain ⟨y, hb, hs⟩ := Option.bind_eq_some_iff.mp parts
     obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
-    have ofit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
-      have h := d.stepChecks.2
-      simp only [stepLeaves, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
-    unfold openStateFit at ofit
-    simp only [RowRun.context, ctxAt, hb, hs] at ofit
-    cases hd : d.b.decl? y with
-    | none => simp [hd] at ofit
-    | some dm =>
-      obtain ⟨t, m⟩ := dm
-      cases m with
-      | own => simp [hd] at ofit
-      | ref =>
-        refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hopen⟩
-        have last := openStateRootTyped C P Ty d y t _ hb hd hs
-        rw [F.types]
-        exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
+    have binder := BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atWhole).1 y
+      (OpenStateRootTyped.label_of_open hb)
+    obtain ⟨t, hd⟩ := RowEditEvents.atomic_ref d.toRowRun binder
+    refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hopen⟩
+    have last := openStateRootTyped C P Ty d y t _ hb hd hs
+    rw [F.types]
+    exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
 
 /-- The entry target of a reached reference parameter is among the row's
 reached entry targets. -/
@@ -562,7 +559,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
   have he : e ∈ d.node.evs := by simp [split]
   obtain ⟨ready, noPart⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d) split) bound place
   have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
-    (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+    (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
   obtain ⟨p0, sameRoot, slot⟩ := RowOccupied.formed_root_typed (c := d.context) typed place
   have slot' : slotRootTyped d.b p0 = true := slot
   have noState : ∀ x, p.root ≠ .state x := by
@@ -675,8 +672,8 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
         have lroot := local_root F.outside resolved chosen.selection hz' hr
         have here := (d.toRowRun.capturePositions pre).2.2.1
         have live : n ∈ (d.captures pre).input.live := by
-          have all := validRootsLiveAfterPrefix C P Ty d.R d.fn d.j d.b d.node d.input pre (e :: post)
-            d.reached.1.1 d.reached.1.2.1 d.body d.atNode d.state split
+          have all := validRootsLiveAfterPrefix C P Ty d.R d.fn d.j d.b d.whole d.input pre (e :: _)
+            d.reached.1.1 d.reached.1.2.1 d.body d.atWhole d.state (d.whole_split split)
           rw [here] at gm ⊢
           exact all g gm valid w.loc chosen.member n lroot hown
         have inside : outsideAct d.f.act z = false := by simp [outsideAct, hr]
@@ -827,15 +824,9 @@ theorem event_keeps (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       have here : d.snapshot ((d.captures pre).accesses + k) = some x.before := by
         rw [← index]
         exact x.path.storeBefore
-      obtain ⟨tail, final⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-      have acts := d.stepChecks.1
-      simp only [stepActs, Bool.and_eq_true] at acts
       have claims : ∀ a value, RowEvent.access a value ∈ x.added → a.claim = true →
           (value.bind Held.targets).isNone = true := by
-        intro a value inside claim
-        have all := List.all_eq_true.mp acts.1.1.1 (.access a value) (by simp [final, inside])
-        simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
-        exact all.1
+        exact fun a value inside => d.claims a value (x.made inside)
       rcases x.advance.reference_origin claims get targets with before | bind
       · exact ih x.before (by omega) here before
       · exfalso
@@ -936,7 +927,7 @@ entry of the row, and a row's entries name parameters [EFF-1, EFF-2]. -/
 theorem keys_param {d : RowContext C P Ty} {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty} {i : Sym}
     (events : d.node.evs = pre ++ .formEntries y m keys i :: post) {z : String}
     (root : keys.root = .refParam z) : ∃ x ∈ d.b.params, x.1 = z := by
-  have under := nodeAccessesUnderRow (kw := d.widths) d.toRowRun.nodeAtRow d.reached.1.2.2.2.2.2.1
+  have under := d.toRowRun.accessesUnderRow d.reached.1.2.2.2.2.2.1
   have mem : (⟨.read, resolve (d.captures pre).input keys, false, some keys, none⟩ : SAccess Ty) ∈
       nodeAccesses d.widths d.context d.input d.node.evs := by
     obtain ⟨_, _, _, splitAt⟩ := d.capturePositions pre

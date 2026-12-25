@@ -6,12 +6,12 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 
 A statement begins only where its strand holds no state. So a reference
 parameter names no state that a statement of the function opens, whether or
-not the row reaches the parameter. `atomicSources` checks a step for it at
-both ends: a step of an activation that was passed a state begins no
-statement, and names that state through no binding of its own. Between the
-ends, an access of such a step binds no statement binding (`binder_kept`), so
-the same is true in the store before each access (`at_access`) and at each
-event boundary (`at_boundary`).
+not the row reaches the parameter. A step of an activation that was passed a
+state begins no statement (`RowRun.no_begin_of_state`), and names that state
+through no binding of its own when it starts (`RowRun.apart`). An access of
+such a step binds no statement binding (`binder_kept`), so the same is true in
+the store before each access (`at_access`) and at each event boundary
+(`at_boundary`), the last one included.
 -/
 
 namespace Kernel
@@ -122,10 +122,10 @@ private theorem opened_of (d : RowRun C P Ty) {now : Store}
     StatesOpened d.context.body d.m.store now d.f.act := by
   intro name t binder o ks v z param hb here saved target root
   cases begins : d.node.beginsAtomic with
-  | true => exact atomicSources_param d.atomic_sources begins param saved target o root
+  | true => exact absurd (d.no_begin_of_state param saved (.inl target) root) (by simp [begins])
   | false =>
     have before := kept begins binder hb _ _ here
-    have apart := (atomicSources_entry d.atomic_sources param saved target root).1
+    have apart := d.apart _ _ .ref _ _ _ param saved (.inl ⟨rfl, target⟩) root
     unfold Body.stateApart at apart
     have no := List.all_eq_true.mp apart binder hb
     simp [before] at no
@@ -133,14 +133,6 @@ private theorem opened_of (d : RowRun C P Ty) {now : Store}
 /-- In the store a step starts from. -/
 theorem at_start (d : RowRun C P Ty) : StatesOpened d.context.body d.m.store d.m.store d.f.act :=
   opened_of d fun _ _ _ _ _ h => h
-
-/-- In the store a step leaves. -/
-theorem at_end (d : RowRun C P Ty) : StatesOpened d.context.body d.m.store d.store d.f.act := by
-  intro name t binder o ks v z param hb here saved target root
-  have apart := (atomicSources_entry d.atomic_sources param saved target root).2
-  unfold Body.stateApart at apart
-  have no := List.all_eq_true.mp apart binder hb
-  simp [here] at no
 
 /-- In the store before each access of a step. -/
 theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :

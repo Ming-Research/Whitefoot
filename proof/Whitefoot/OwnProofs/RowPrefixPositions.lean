@@ -36,7 +36,7 @@ private theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
 
 theorem RowAccess.snapshot_after {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty}
     (x : RowAccess d) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
-  have after := (RowPrefix.step x.path x.advance).storeBefore
+  have after := (RowPrefix.step x.path x.advance).storeBefore (point := d.f.point)
   rw [advance_count x.prior x.advance] at after
   exact after
 
@@ -47,7 +47,7 @@ witness at the old count, including the rest of this same execution. -/
 theorem RowRun.access_at (d : RowRun C P Ty) :
     ∀ i, i < (RowEvent.accesses d.events).length →
       ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun _ es => ∀ i, i < (RowEvent.accesses es).length →
       ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i) ?_ ?_
@@ -63,7 +63,7 @@ binding. This also works at the very end, where no next access exists. -/
 theorem RowRun.cut (d : RowRun C P Ty) (n : Nat)
     (le : n ≤ (RowEvent.accesses d.events).length) :
     ∃ s prior row, (RowEvent.accesses prior).length = n ∧
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior ∧
+      RowPrefix d.st.reach d.start d.m.store row s prior ∧
       execRow d.st.reach row s prior = .ok d.store d.events d.ctl := by
   cases n with
   | zero => exact ⟨d.m.store, [], _, rfl, .entry, d.result⟩
@@ -99,14 +99,14 @@ cut of the execution: the accesses before a cut are the row's own. -/
 theorem RowRun.prefix_invariant (d : RowRun C P Ty) {Q : Store → Prop} (entry : Q d.m.store)
     (step : ∀ x : RowAccess d, Q x.before → Q x.after) :
     ∀ n, n ≤ (RowEvent.accesses d.events).length → ∀ {row : Row P} {s : Store} {acc : List RowEvent},
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
+      RowPrefix d.st.reach d.start d.m.store row s acc →
       (RowEvent.accesses acc).length = n → Q s := by
   intro n
   induction n with
   | zero =>
     intro _ row s acc path hn
     have same := path.same_cut d.f.point
-      (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
+      (RowPrefix.entry (r := d.st.reach) (start := d.start)
         (initial := d.m.store)) (by simpa [RowEvent.accesses] using hn)
     rw [same.1]
     exact entry
@@ -210,26 +210,26 @@ private theorem selections_suffix (c : Ctx Ty) (val : Valuation) (act : ActId)
 
 private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
     (post : List (Ev Ty)) (events : d.node.evs = pre ++ e :: post)
-    (kind : e.checksSavedSelections = true) :
+    (kind : e.checksSavedSelections = true)
+    (checked : (!d.node.evs.any Ev.checksSavedSelections ||
+      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
+        d.input 0 0 d.node.evs) = true) :
     let a := d.captures pre
     eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
       a.input a.index a.accesses (e :: post) = true := by
-  have check := (stepLeaves_parts d.stepChecks.2).eventSelections
   refine selections_suffix d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
     ⟨d.input, 0, 0, []⟩ pre e post ?_
   rw [← events]
   have mem : e ∈ d.node.evs := by rw [events]; simp
-  exact enabled_check check mem kind
+  exact enabled_check checked mem kind
 
-private theorem same_access_places {accs : List Access} {i j : Nat}
-    (ok : sameAccessPlace accs i j = true) :
-    ∃ read write, accs[i]? = some read ∧ accs[j]? = some write ∧ read.place = write.place := by
-  unfold sameAccessPlace at ok
-  split at ok <;> try contradiction
-  rename_i read write hr hw
-  exact ⟨read, write, hr, hw, beq_iff_eq.mp ok⟩
-
-theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
+/-- A self-tail call's preparation, where the selections the node's events were
+given are checked: in a completed row (`RowWhole.savedSelections`), and in any
+row that gave a temporary a reference (`RowRun.prepared`). -/
+theorem RowRun.preparation_positions (d : RowRun C P Ty)
+    (checked : (!d.node.evs.any Ev.checksSavedSelections ||
+      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
+        d.input 0 0 d.node.evs) = true) (pre : List (Ev Ty))
     (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
     (post : List (Ev Ty)) (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
     d.preparedAt pre fn args writes dest := by
@@ -250,7 +250,7 @@ theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
       rfl
     unfold stop start
     rw [suffix, List.length_append, List.length_map, List.length_range, Nat.add_assoc]
-  have check := selections_at d pre e post events rfl
+  have check := selections_at d pre e post events rfl checked
   dsimp only at check
   rw [eventSelectionsMatch] at check
   have ok := (Bool.and_eq_true_iff.mp check).1
@@ -263,43 +263,8 @@ theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
   rename_i source prepared hs hp
   exact ⟨source, prepared, hs, (congrArg d.snapshot finish).trans hp, ok⟩
 
-/-- Each write uses the address read before either operand was written. -/
-theorem RowRun.swap_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
-    (p q : RPlace Ty) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .swap p q :: post) :
-    let a := d.captures pre
-    let first := a.accesses + (resolveAccesses d.widths d.context a.input p).length +
-      (resolveAccesses d.widths d.context a.input q).length
-    let accs := RowEvent.accesses d.events
-    (∃ read write, accs[first]? = some read ∧ accs[first + 2]? = some write ∧ read.place = write.place) ∧
-    (∃ read write, accs[first + 1]? = some read ∧ accs[first + 3]? = some write ∧ read.place = write.place) := by
-  have check := selections_at d pre (.swap p q) post events rfl
-  dsimp only at check
-  rw [eventSelectionsMatch] at check
-  obtain ⟨left, right⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp check).1
-  exact ⟨same_access_places left, same_access_places right⟩
-
-/-- A location of a take's operand holds the storage whose length the take
-reads first, where a write may reach it. -/
-theorem RowRun.take_position (d : RowRun C P Ty) (pre : List (Ev Ty))
-    (p : RPlace Ty) (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post) :
-    let a := d.captures pre
-    let first := a.accesses + (resolveAccesses d.widths d.context a.input p).length
-    ∃ now len, d.snapshot first = some now ∧ (RowEvent.accesses d.events)[first]? = some len ∧
-      ∃ l ∈ resolve a.input p,
-        l.stored d.R.tc (d.R.val d.m d.f) now d.f.act ⟨len.place.root, len.place.path.dropLast⟩ = true := by
-  have check := selections_at d pre (.pop p dest) post events rfl
-  dsimp only at check
-  rw [eventSelectionsMatch] at check
-  have ok := (Bool.and_eq_true_iff.mp check).1
-  dsimp only at ok
-  split at ok <;> try contradiction
-  rename_i now len hs hl
-  obtain ⟨l, mem, stored⟩ := List.any_eq_true.mp ok
-  exact ⟨now, len, hs, hl, l, mem, stored⟩
-
 theorem rowPrefixPositions : RowPrefixPositions := by
   intro C P Ty _ _ d
-  exact ⟨d.boundary_exists, d.position_of_boundary, fun x => x.positions,
-    d.preparation_positions⟩
+  exact ⟨d.boundary_exists, d.position_of_boundary, fun x => x.positions⟩
 
 end Kernel
