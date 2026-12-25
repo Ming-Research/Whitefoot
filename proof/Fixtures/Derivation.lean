@@ -59,6 +59,9 @@ def twoX : Problem :=
 #guard outcome twoX == some .proved
 #guard basis TheoryChoice.first twoX
 
+-- The kernel evaluates the derivation, so a proof can decide an outcome.
+theorem twoX_proved : deriveCanon twoX = .proved := by decide +kernel
+
 -- `x == 3z, x == -2y, x == 3` (x = 0, y = 1, z = 2) has no integer
 -- solution, solved in either order.
 def chainEqs : List Lit :=
