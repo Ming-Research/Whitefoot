@@ -100,7 +100,7 @@ fn reads(relation: &Relation<Read>) -> Vec<&Read> {
             .collect(),
         Relation::Not(inner) => reads(inner),
         Relation::And(parts) | Relation::Or(parts) => parts.iter().flat_map(reads).collect(),
-        Relation::Differ(both) => both.iter().flat_map(reads).collect(),
+        Relation::Xor(sides) => sides.iter().flat_map(reads).collect(),
         Relation::True | Relation::False => Vec::new(),
     }
 }
@@ -1105,8 +1105,8 @@ fn a_merged_coefficient_beyond_i128_is_formed() {
 }
 
 /// [OP-16] a Bool formed as a relation, such as a `define` of a comparison,
-/// equals a Bool value where both hold or neither does, and `!=` is the
-/// complement of that.
+/// equals a Bool value where both hold or neither does, which is that not
+/// exactly one does, and `!=` is the complement of that.
 #[test]
 fn a_bool_equality_with_a_relation_is_their_equivalence() {
     let (records, outcome) = records(&contract(
@@ -1123,13 +1123,13 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
     };
     let less = Relation::Atom(Atom::Compare(comparison("x: u64, y: u64", "  requires x < y;\n", "x < y")));
     let equal = formed("lt == flag");
-    let Relation::Not(unequal) = &equal else {
+    let Relation::Not(differ) = &equal else {
         panic!("not exactly one: {equal:?}");
     };
-    let Relation::Differ(both) = unequal.as_ref() else {
-        panic!("not exactly one: {unequal:?}");
+    let Relation::Xor(sides) = differ.as_ref() else {
+        panic!("not exactly one: {equal:?}");
     };
-    let [left, right] = both.as_ref();
+    let [left, right] = sides.as_ref();
     assert_eq!(*left, less, "the define reads as its comparison");
     let Relation::Atom(Atom::Compare(flag)) = right else {
         panic!("the flag holds where its tag is True's: {right:?}");

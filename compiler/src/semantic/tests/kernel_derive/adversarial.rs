@@ -37,7 +37,7 @@ impl Stream {
 
 /// Whether `relation` holds where each value has the integer `value` gives
 /// it; `None` where it names a value `value` does not give, or a domain atom.
-fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+pub(super) fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
     Some(match relation {
         Relation::True => true,
         Relation::False => false,
@@ -56,7 +56,7 @@ fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>)
             }
             any
         }
-        Relation::Differ(both) => holds(&both[0], value)? != holds(&both[1], value)?,
+        Relation::Xor(sides) => holds(&sides[0], value)? != holds(&sides[1], value)?,
         Relation::Atom(Atom::Compare(atom)) => {
             let mut sum = atom.constant().small()?;
             for (key, coefficient) in atom.terms() {
@@ -442,7 +442,8 @@ impl Combination {
             Self::Band(left, right) => Relation::And(vec![left.relation(a, b), right.relation(a, b)]),
             Self::Bor(left, right) => Relation::Or(vec![left.relation(a, b), right.relation(a, b)]),
             Self::Bxor(left, right) => {
-                Relation::Differ(Box::new([left.relation(a, b), right.relation(a, b)]))
+                let (left, right) = (left.relation(a, b), right.relation(a, b));
+                Relation::xor(left, right)
             }
             Self::Bnot(inner) => not(inner.relation(a, b)),
         }

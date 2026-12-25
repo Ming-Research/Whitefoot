@@ -202,43 +202,20 @@ def ways : Lit → List (List Lit)
   | .inSet e s => s.map (fun c => [.eq (e - Affine.ofConst c)])
   | l => [[l]]
 
-/-- A bound on how often a literal's ways can be taken in turn: each literal of
-a way is smaller, and a negation is no larger. -/
-def size : Lit → Nat
-  | .band a b | .bor a b | .bxor a b => size a + size b + 1
-  | .bnot a => size a + 1
-  | .excl .. | .inSet .. => 1
-  | .le _ | .eq _ | .ne _ | .dom .. | .same .. => 0
-
-theorem size_neg (l : Lit) : l.neg.size ≤ l.size := by
-  induction l with
-  | band a b iha ihb => simp only [neg, size]; omega
-  | bor a b iha ihb => simp only [neg, size]; omega
-  | bxor a b iha _ => simp only [neg, size]; omega
-  | bnot a _ => simp only [neg, size]; omega
-  | _ => exact Nat.le_refl _
-
-/-- The literal, and every literal a way of it, or of a way's literals in
-turn, can add. -/
-def clos : Lit → List Lit
-  | .band a b => .band a b :: (clos a ++ clos b)
-  | .bor a b => .bor a b :: (clos a ++ clos b)
-  | .bxor a b => .bxor a b :: ((clos a ++ clos (neg b)) ++ (clos (neg a) ++ clos b))
-  | .bnot a => .bnot a :: clos (neg a)
-  | .inSet e s => .inSet e s :: s.map (fun c => .eq (e - Affine.ofConst c))
-  | .excl e s => [.excl e s]
-  | .le e => [.le e]
-  | .eq e => [.eq e]
-  | .ne e => [.ne e]
-  | .dom p c b => [.dom p c b]
-  | .same v p v' p' b => [.same v p v' p' b]
-termination_by l => l.size
-decreasing_by
-  all_goals simp only [size]
-  all_goals first
-    | omega
-    | (have := size_neg a; omega)
-    | (have := size_neg b; omega)
+/-- Every literal a way of this literal, or of a way's literals in turn, can
+add, at the polarity `pol`. -/
+def clos (pol : Bool) : Lit → List Lit
+  | .band a b => (if pol then .band a b else .bor (neg a) (neg b)) :: (clos pol a ++ clos pol b)
+  | .bor a b => (if pol then .bor a b else .band (neg a) (neg b)) :: (clos pol a ++ clos pol b)
+  | .bxor a b =>
+    (if pol then .bxor a b else .bxor (neg a) b) ::
+      (clos true a ++ clos false a ++ clos true b ++ clos false b)
+  | .bnot a => (if pol then .bnot a else a) :: clos (!pol) a
+  | .excl e s =>
+    if pol then [.excl e s] else .inSet e s :: s.map (fun c => .eq (e - Affine.ofConst c))
+  | .inSet e s =>
+    if pol then .inSet e s :: s.map (fun c => .eq (e - Affine.ofConst c)) else [.excl e s]
+  | l => [if pol then l else neg l]
 
 /-- The atoms a literal names. -/
 def atoms : Lit → List Atom
@@ -292,11 +269,17 @@ def ofCmp : Cmp → Affine → Affine → Lit
   | .eq, a, b => .eq (a - b)
   | .ne, a, b => .ne (a - b)
 
--- spec DER-1 51ab9b2feb706e96
+-- spec DER-1 5e8acc99c4cddf36
 /-- A variant atom: the tag of a value, an integer read whose range is a type
-fact [STATE-2], compared with the variant's number `k`; `e is not V` where `pos` is false. -/
+fact [STATE-2], compared with the variant's number `k`; `e is not V` where
+`pos` is false. -/
 def variantLit (tag : Atom) (k : Nat) (pos : Bool) : Lit :=
   if pos then .eq (Affine.var tag - Affine.ofConst k) else .ne (Affine.var tag - Affine.ofConst k)
+
+/-- That the truth value of tag `a` holds `True`, whose number is 0, or
+`False`, whose number is 1. -/
+def truthLit (a : Atom) (b : Bool) : Lit :=
+  .eq (Affine.var a - Affine.ofConst (if b then 0 else 1))
 
 /-- A value equality: the conjunction of its parts' comparisons, which
 [REL-1] gives (the normalization from part L7's `Rel.cmp` forms them); its
@@ -347,22 +330,23 @@ the definedness of the reads it depends on [REL-4], a payload read's
 including that its value holds the payload's variant. A read's subscripts
 may name the bound variables and the fact's earlier reads, as in
 `inv[perm[k]]`. A family names the value it is a fact about in `family` and
-has one bound variable. -/
+has one bound variable. `cond` is what the joins the fact is under must have
+taken, a list of selector equalities that name no placeholder; an owed clause
+has none. -/
 structure Schema where
   vars : List BVar
   guards : List Lit := []
   concls : List (Lit × List Lit)
   reads : List Read := []
   family : Option Atom := none
+  cond : List Lit := []
 
--- spec DER-1 2930eb7459e76546
+-- spec DER-1 00992e628d8e412f
 /-- A truth value that is the result of a comparison row, a domain query row
-or a truth row [OP-17], by its tag, with the numbers of the variants `True`
-and `False` and the relation the value states [STATE-2]. -/
+or a truth row [OP-17], by its tag, with the relation the value states
+[STATE-2]. -/
 structure TruthDef where
   tag : Atom
-  yes : Nat
-  no : Nat
   stated : Lit
 
 /-- An obligation: a relation, or a range clause. -/
@@ -465,8 +449,9 @@ def Schema.holdsAt (s : Schema) (I : Interp) (xs : List Int) : Prop :=
     (∀ g ∈ s.guards, Lit.holds (s.atTuple I xs) g) →
     ∀ c ∈ s.concls, (∀ d ∈ c.2, Lit.holds (s.atTuple I xs) d) → Lit.holds (s.atTuple I xs) c.1
 
+/-- A range fact holds where its condition does: at every tuple. -/
 def Schema.holds (s : Schema) (I : Interp) : Prop :=
-  ∀ xs : List Int, xs.length = s.vars.length → s.holdsAt I xs
+  (∀ c ∈ s.cond, Lit.holds I c) → ∀ xs : List Int, xs.length = s.vars.length → s.holdsAt I xs
 
 def Goal.holds (I : Interp) : Goal → Prop
   | .rel l => Lit.holds I l
@@ -504,11 +489,11 @@ def Join.holds (I : Interp) (j : Join) : Prop :=
 /-- A computed truth value holds the variant `True` where the relation it
 states holds, and `False` where it does not. -/
 def TruthDef.holds (I : Interp) (t : TruthDef) : Prop :=
-  (Lit.holds I t.stated ∧ I.val t.tag = (t.yes : Int)) ∨
-    (¬ Lit.holds I t.stated ∧ I.val t.tag = (t.no : Int))
+  (Lit.holds I t.stated ∧ I.val t.tag = 0) ∨ (¬ Lit.holds I t.stated ∧ I.val t.tag = 1)
 
 /-- `I` makes the problem's state true: every fact whose condition holds,
-every join bound, every type range and every range fact; reads are the
+every join bound, every type range and every range fact whose condition
+holds; reads are the
 contents of their versions, versions and computed truth values are as their
 definitions say, and each join took one of its cases [STATE-1]. -/
 structure Model (p : Problem) (I : Interp) : Prop where
@@ -523,6 +508,7 @@ structure Model (p : Problem) (I : Interp) : Prop where
 
 def Read.atoms (r : Read) : List Atom := r.atom :: pathAtoms r.path
 
+/-- The atoms a range fact names as values, its condition apart. -/
 def Schema.atoms (s : Schema) : List Atom :=
   s.vars.foldl (fun acc v => acc ++ v.atom :: v.lo.atoms ++ (v.hi.map Affine.atoms).getD []) [] ++
     s.guards.foldl (fun acc l => acc ++ l.atoms) [] ++
@@ -541,8 +527,8 @@ def VerDef.atoms : VerDef → List Atom
   | .joined _ _ => []
 
 /-- The atoms the problem names as values: everything it names but the
-conditions of its facts and of its joins' cases, its range facts'
-placeholders included. -/
+conditions of its facts, of its range facts and of its joins' cases, its range
+facts' placeholders included. -/
 def Problem.valueAtoms (p : Problem) : List Atom :=
   p.truths.foldl (fun acc t => acc ++ t.tag :: t.stated.atoms) [] ++
     p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ++
@@ -556,13 +542,21 @@ def Problem.valueAtoms (p : Problem) : List Atom :=
       | .rel l => l.atoms
       | .clause s => s.atoms)
 
+/-- The range facts of a problem with the goal's clause, if it is one. -/
+def Problem.allSchemas (p : Problem) : List Schema :=
+  p.schemas ++ (match p.goal with
+    | .clause s => [s]
+    | .rel _ => [])
+
 /-- Every atom the problem names: its values, its joins' selectors, and the
-atoms of the conditions of its facts and of its joins' cases. -/
+atoms of the conditions of its facts, of its joins' cases and of its range
+facts. -/
 def Problem.atoms (p : Problem) : List Atom :=
   p.valueAtoms ++
     p.facts.foldl (fun acc f => acc ++ f.1.foldl (fun a l => a ++ l.atoms) []) [] ++
     p.joins.foldl (fun acc j => acc ++ j.sel ::
-      j.cases.foldl (fun a c => a ++ c.foldl (fun b l => b ++ l.atoms) []) []) []
+      j.cases.foldl (fun a c => a ++ c.foldl (fun b l => b ++ l.atoms) []) []) [] ++
+    p.allSchemas.foldl (fun acc s => acc ++ s.cond.foldl (fun a l => a ++ l.atoms) []) []
 
 /-- Whether the literal names the selector `s` of a join of `n` cases only
 as a selector equality `s == k`, `k` one of the join's cases, or not at
@@ -574,19 +568,13 @@ def Lit.selectsOnly (s : Atom) (n : Nat) : Lit → Bool
       (e.coeffs == [(s, -1)] && 0 ≤ e.const && e.const < n)
   | l => !(l.atoms.contains s)
 
-/-- The range facts of a problem with the goal's clause, if it is one. -/
-def Problem.allSchemas (p : Problem) : List Schema :=
-  p.schemas ++ (match p.goal with
-    | .clause s => [s]
-    | .rel _ => [])
-
 /-- The problem's atoms are all below `next`, so the atoms the derivation
 introduces are fresh; a range fact's placeholders, the goal clause's
 included, are distinct, since its meaning gives a placeholder the first read
 that has it and its instance the last, and are named by nothing outside it;
 and a join's selector, which is no value but the form of a condition over the
-branches taken (reading (b)), is named only in the conditions of facts and of
-other joins' cases, each time as a selector equality that selects one of its
+branches taken (reading (b)), is named only in the conditions of facts, of
+range facts and of other joins' cases, each time as a selector equality that selects one of its
 join's cases. -/
 def Problem.WellFormed (p : Problem) : Prop :=
   (∀ a ∈ p.atoms, a < p.next) ∧
@@ -595,6 +583,7 @@ def Problem.WellFormed (p : Problem) : Prop :=
     a ∉ p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ∧ a ∉ p.reads.foldl (fun acc r => acc ++ r.atoms) []) ∧
   ∀ j ∈ p.joins, j.sel ∉ p.valueAtoms ∧
     (∀ f ∈ p.facts, ∀ l ∈ f.1, l.selectsOnly j.sel j.cases.length = true) ∧
+    (∀ s ∈ p.allSchemas, ∀ l ∈ s.cond, l.selectsOnly j.sel j.cases.length = true) ∧
     (∀ j' ∈ p.joins, ∀ c ∈ j'.cases, ∀ l ∈ c,
       (if j'.id == j.id then !(l.atoms.contains j.sel) else l.selectsOnly j.sel j.cases.length) = true)
 

@@ -160,6 +160,18 @@ theorem Writable.admitted {st : Strand P} {a : Access}
     simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at ok
     exact .inl ok.2
 
+/-- A place a statement of the strand may write: where it is an object's
+state, the strand holds that object. -/
+def Granted (m u : Machine P) (st : Strand P) (p : Place) : Prop :=
+  Writable m u st p ∧ ∀ o, p.root = .state o → o ∈ st.reach.holding
+
+theorem Granted.admitted {st : Strand P} {a : Access}
+    (loc : Local m st.id a.place) (write : a.writes = true)
+    (ok : a.admitted st.writes = true) : Granted m u st a.place := by
+  refine ⟨.admitted loc write ok, fun o root => ?_⟩
+  simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at ok
+  exact ok.2
+
 theorem Writable.object {st : Strand P} {o : ObjId} (zero : Zero u o) (k : ObjKind) :
     Writable m u st ⟨k.root o, []⟩ := by
   refine ⟨?_, ?_, ?_⟩
@@ -280,7 +292,7 @@ theorem RowLocal.run (loc : RowLocal m st f es ctl) {s t : Store} {row : Row P}
     (refs : Refs m s) (run : execRow st.reach row s [] = .ok t es ctl) :
     Refs m t ∧ t.acts = s.acts ∧
       ∀ k ∈ es.map RowEvent.toEvKind, Checks (fun a =>
-        Local m st.id a.place ∧ (a.writes = true → Writable m u st a.place)) k := by
+        Local m st.id a.place ∧ (a.writes = true → Granted m u st a.place)) k := by
   have data : Refs m t ∧ t.acts = s.acts ∧
       ∀ a ∈ RowEvent.accesses es, a.writes = true → a.admitted st.writes = true := by
     refine execRow_induction _ _ _ _ _ _ run (fun t events => Refs m t ∧ t.acts = s.acts ∧
@@ -331,7 +343,7 @@ theorem RowLocal.run (loc : RowLocal m st f es ctl) {s t : Store} {row : Row P}
   | access a val =>
     have h : a ∈ RowEvent.accesses es := List.mem_filterMap.mpr ⟨_, he, rfl⟩
     have selected := loc.places a.place (List.mem_flatMap.mpr ⟨_, he, List.mem_cons_self⟩)
-    exact ⟨selected, fun write => Writable.admitted selected write (data.2.2 a h write)⟩
+    exact ⟨selected, fun write => Granted.admitted selected write (data.2.2 a h write)⟩
 
 end
 
@@ -340,8 +352,26 @@ end
 variable {P : Type} {m u v t : Machine P} {st : Strand P} {o : ObjId}
   {new : Option ObjId}
 
+/-- The step strand `s` owes next consumes place `p`: it releases `p`, or it
+ends the life of the object whose root `p` is. -/
+def Cleans (u : Machine P) (s : StrandId) (p : Place) : Prop :=
+  ∃ t head rest, u.strand? s = some t ∧ t.pending = head :: rest ∧
+    ((∃ w, head = .release p w) ∨ ∃ (ob : Obj) (o : ObjId) (r : Option Place),
+      u.obj? o = some ob ∧ head = .endOfLife o r ∧ p = ⟨ob.kind.root o, []⟩)
+
+/-- Only the step a strand owes consumes the state of an object the strand
+does not hold; the other case is the root of an object the step creates. -/
 def Issued (m u : Machine P) (st : Strand P) (p : Place) : Prop :=
+  (Writable m u st p ∧ ((∀ o, p.root = .state o → o ∈ st.reach.holding) ∨ Cleans u st.id p)) ∨
+    ∃ k : ObjKind, ∃ o, p.root = k.root o ∧ u.obj? o = none
+
+/-- A place the strand may write, now or once the work it owes drains, or the
+root of an object no step has created. -/
+def Issuable (m u : Machine P) (st : Strand P) (p : Place) : Prop :=
   Writable m u st p ∨ ∃ k : ObjKind, ∃ o, p.root = k.root o ∧ u.obj? o = none
+
+theorem Issued.issuable {p : Place} (h : Issued m u st p) : Issuable m u st p :=
+  Or.imp_left And.left h
 
 /-- An access a step makes: a place on the strand's side of each context
 boundary, which the strand may write where the access writes. -/
@@ -353,7 +383,7 @@ activation a tail transfer replaced, or a returning context's last one,
 has the strand's running origin until the pending work drains. -/
 def Owed (m u : Machine P) (st : Strand P) : Pending → Prop
   | .release p _ => Writable m u st p
-  | .endOfLife o r => Zero u o ∧ ∀ p, r = some p → Writable m u st p
+  | .endOfLife o r => Zero u o ∧ ∀ p, r = some p → Granted m u st p
   | .drop act => act.1 = st.origin
 
 /-- What the data operations establish before control replaces the strand.
@@ -432,7 +462,7 @@ theorem row {f : Frame P} {s : Store} {es : List RowEvent} {ctl : Control P} {r 
   intro k hk
   have checked := checks k hk
   cases k <;> try trivial
-  exact ⟨checked.1, fun write => .inl (checked.2 write)⟩
+  exact ⟨checked.1, fun write => .inl ⟨(checked.2 write).1, .inl (checked.2 write).2⟩⟩
 
 theorem write (h : Built m u st v new) {p : Place} {val : Held}
     (loc : Local m st.id p) (owned : val.targets = none)
@@ -452,8 +482,9 @@ theorem write (h : Built m u st v new) {p : Place} {val : Held}
       cases hp : p.path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, owned, hp, RowEvent.toEvKind]
     rw [keys, List.mem_singleton] at mem
     subst k
-    exact ⟨loc, fun _ => .inl (Writable.admitted (a := { kind := .write, place := p })
-      loc rfl (Bool.and_eq_true_iff.mp defined).2)⟩
+    have granted : Granted m u st p := Granted.admitted (a := { kind := .write, place := p })
+      loc rfl (Bool.and_eq_true_iff.mp defined).2
+    exact ⟨loc, fun _ => .inl ⟨granted.1, .inl granted.2⟩⟩
   · cases run
 
 theorem share (h : Built m u st v) {p : Place}
@@ -531,6 +562,11 @@ theorem Writable.move {p : Place} {st' : Strand P} (h : Writable m u st p)
   rw [reach]
   exact (h.held o root).imp_right (zero o)
 
+theorem Granted.move {p : Place} {st' : Strand P} (h : Granted m u st p)
+    (zero : ∀ o, Zero u o → Zero v o) (id : st'.id = st.id) (reach : st'.reach = st.reach) :
+    Granted m v st' p :=
+  ⟨h.1.move zero id reach, by rw [reach]; exact h.2⟩
+
 theorem Owed.move {p : Pending} {st' : Strand P} (h : Owed m u st p)
     (zero : ∀ o, Zero u o → Zero v o) (id : st'.id = st.id) (reach : st'.reach = st.reach)
     (origin : st'.origin = st.origin) : Owed m v st' p := by
@@ -557,7 +593,7 @@ private theorem zero_set {ob b : Obj} (look : v.obj? o = some ob) (empty : b.han
   split <;> exact ⟨b, found, empty⟩
 
 theorem endHandle (h : Built m u st v) {r : Option Place}
-    (recv : ∀ p, r = some p → Writable m u st p)
+    (recv : ∀ p, r = some p → Granted m u st p)
     (run : Kernel.endHandle v st.id o r = .ok (t, ps)) :
     Built m u st t ∧ ∀ x ∈ ps, Owed m t st x := by
   simp only [Kernel.endHandle] at run
@@ -642,24 +678,30 @@ theorem close (h : Built m u st v) {p d : Place} (handle : Local m st.id p)
   split at run
   · rename_i o s defined admitted _ put
     obtain ⟨refs, acts⟩ := h.refs.put put (by simp)
-    have consume : Writable m u st p := Writable.admitted (a := { kind := .consume, place := p })
+    have consume : Granted m u st p := Granted.admitted (a := { kind := .consume, place := p })
       handle rfl (Bool.and_eq_true_iff.mp defined).2
-    have target : Writable m u st d := Writable.admitted (a := { kind := .write, place := d })
+    have target : Granted m u st d := Granted.admitted (a := { kind := .write, place := d })
       dest rfl admitted
     have next := (h.store refs acts).emit [.access { kind := .consume, place := p }, .close o]
-      (by simp [Checks, Allowed, Issued, consume, handle])
+      (by
+        intro k hk
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+        rcases hk with rfl | rfl
+        · exact ⟨handle, fun _ => .inl ⟨consume.1, .inl consume.2⟩⟩
+        · trivial)
     exact next.endHandle (by rintro _ eq; cases eq; exact target) run
   all_goals cases run
 
 theorem release (h : Built m u st v) {p : Place} {w : Owned → List ObjId}
-    (permit : Writable m u st p) (run : Kernel.release w v st.id p = .ok (t, ps)) :
+    (cleans : Cleans u st.id p) (permit : Writable m u st p)
+    (run : Kernel.release w v st.id p = .ok (t, ps)) :
     Built m u st t ∧ ∀ x ∈ ps, Owed m t st x := by
   unfold Kernel.release at run
   split at run
   · rename_i value s _ put
     obtain ⟨refs, acts⟩ := h.refs.put put (by simp)
     have next := (h.store refs acts).emit [.access { kind := .consume, place := p }]
-      (by simp [Checks, Allowed, Issued, permit, permit.loc])
+      (by simp [Checks, Allowed, Issued, permit, permit.loc, cleans])
     cases value with
     | ref | range =>
       cases run
@@ -676,8 +718,9 @@ theorem release (h : Built m u st v) {p : Place} {w : Owned → List ObjId}
       exact ⟨done.1, done.2.2⟩
   · cases run
 
-theorem endOfLife (h : Built m u st v) {r : Option Place} (z : Zero u o)
-    (recv : ∀ p, r = some p → Writable m u st p)
+theorem endOfLife (h : Built m u st v) {r : Option Place}
+    (cleans : ∀ ob, v.obj? o = some ob → Cleans u st.id ⟨ob.kind.root o, []⟩) (z : Zero u o)
+    (recv : ∀ p, r = some p → Granted m u st p)
     (run : Kernel.endOfLife v st.id o r = .ok (t, ps)) :
     Built m u st t ∧ ∀ x ∈ ps, Owed m t st x := by
   simp only [Kernel.endOfLife] at run
@@ -724,7 +767,11 @@ theorem endOfLife (h : Built m u st v) {r : Option Place} (z : Zero u o)
     have target := recv d rfl
     have root : Writable m u st ⟨ob.kind.root o, []⟩ := .object z _
     refine ⟨(next.store refs acts).emit _ ?_, by simp⟩
-    simp [Checks, Allowed, Issued, target, root, target.loc, root.loc]
+    intro k hk
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+    rcases hk with rfl | rfl
+    · exact ⟨root.loc, fun _ => .inl ⟨root, .inr (cleans ob found)⟩⟩
+    · exact ⟨target.1.loc, fun _ => .inl ⟨target.1, .inl target.2⟩⟩
 
 private theorem copyReads (acts : List ActId) (i : Nat) (same : ∀ a ∈ acts, Same m st.id a.1) :
     ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),

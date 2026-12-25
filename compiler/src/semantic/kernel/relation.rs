@@ -72,7 +72,7 @@ pub(crate) enum Meaning {
 /// `forall` over bounded variables, each `lower <= v < upper`, of every
 /// conclusion where the guards hold. Each conclusion is its own claim, held
 /// where its own reads and those of the ranges and guards are defined.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct RangeClause<K: Ord> {
     pub(crate) binders: Vec<(Linear<K>, Linear<K>)>,
     /// Lower and upper endpoint reads, before cancellation, in the
@@ -107,7 +107,7 @@ impl<K: Clone + Ord> RangeClause<K> {
 }
 
 /// Position in the formed clause, including each part of a value equality.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum RangePart {
     Guard(usize),
     Conclusion(usize),
@@ -115,14 +115,14 @@ pub(crate) enum RangePart {
 
 /// The complete reads select instances. Each selection along the way
 /// owes its own condition before the clause is judged [REL-4].
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Endpoint<K> {
     pub(crate) scope: usize,
     pub(crate) reads: Vec<K>,
     pub(crate) checks: Vec<ReadCheck<K>>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ReadCheck<K> {
     /// The read up to and including this subscript or payload.
     pub(crate) selection: K,
@@ -130,7 +130,7 @@ pub(crate) struct ReadCheck<K> {
     pub(crate) spelling: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum ReadCondition {
     Nonnegative,
     BelowLength,
@@ -145,8 +145,9 @@ pub(crate) enum Relation<K> {
     Not(Box<Relation<K>>),
     And(Vec<Relation<K>>),
     Or(Vec<Relation<K>>),
-    /// Exactly one of the two holds [OP-7].
-    Differ(Box<[Relation<K>; 2]>),
+    /// Exactly one of the two holds. Each side stands here once, however
+    /// deeply exclusive ors nest.
+    Xor(Box<[Relation<K>; 2]>),
 }
 
 /// The two kinds of atom [REL-1].
@@ -269,7 +270,7 @@ impl<K: Ord + Clone> Linear<K> {
 }
 
 /// An affine sum while a side is formed.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub(crate) struct Sum<K: Ord> {
     terms: BTreeMap<K, Num>,
     constant: Num,
@@ -356,7 +357,7 @@ pub(crate) struct WrittenComparison<K: Ord> {
 /// `sum op 0` as [DER-1] writes a comparison: its sides moved and its terms
 /// merged, before any division by a common divisor, which only the theory
 /// step does.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Bound<K: Ord> {
     pub(crate) sum: Sum<K>,
     pub(crate) op: CompareOp,
@@ -515,7 +516,7 @@ impl<K: Ord + Clone> Relation<K> {
             Self::Not(inner) => Relation::Not(Box::new(inner.map_keys(map))),
             Self::And(parts) => Relation::And(parts.iter().map(|part| part.map_keys(map)).collect()),
             Self::Or(parts) => Relation::Or(parts.iter().map(|part| part.map_keys(map)).collect()),
-            Self::Differ(both) => Relation::Differ(Box::new([both[0].map_keys(map), both[1].map_keys(map)])),
+            Self::Xor(sides) => Relation::xor(sides[0].map_keys(map), sides[1].map_keys(map)),
             Self::Atom(Atom::Compare(atom)) => {
                 let mut sum = Sum::constant(atom.constant.clone());
                 for (key, coefficient) in &atom.terms {
@@ -529,6 +530,13 @@ impl<K: Ord + Clone> Relation<K> {
                 positive: atom.positive,
             })),
         }
+    }
+}
+
+impl<K> Relation<K> {
+    /// Exactly one of `left` and `right` holds.
+    pub(crate) fn xor(left: Self, right: Self) -> Self {
+        Self::Xor(Box::new([left, right]))
     }
 }
 

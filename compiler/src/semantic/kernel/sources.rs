@@ -227,8 +227,8 @@ pub(crate) enum Unsupported {
     /// A place a judgment of places compares, at a point the walk reaches,
     /// that the state does not name [EFF-5, OP-11, REF-2]: at which node.
     UnresolvedPlace(NodePath),
-    /// Two targets of one atomic statement, which the draft gives one target
-    /// alone [SHARE-2].
+    /// Two targets of one atomic statement, whose places the draft does not
+    /// compare [SHARE-2].
     AtomicTargets,
 }
 
@@ -1308,13 +1308,13 @@ impl<'c> Walk<'c> {
     }
 
     /// Whether an operation row publishes nothing at `point`, whose facts the
-    /// theory step finds contradictory with no branch split [OP-17, OP-18].
+    /// theory step finds contradictory with no case tried [OP-17, OP-18].
     fn row_silent(
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
         point: Point,
     ) -> Result<bool, StateFailure> {
-        derivation.contradictory_with_no_split(state, point)
+        derivation.contradictory_with_no_case(state, point)
     }
 
     /// The result facts of one operation row, published where its domain is

@@ -137,11 +137,8 @@ impl Former<'_, '_> {
                 return Ok(None);
             };
             if let Some(route) = fact.route {
-                let Some((alternatives, _)) = self.plain(&route)? else {
+                let Some((selection, _)) = self.stated(&route)? else {
                     return Err(StateFailure("a routed range clause needs a result selection".to_owned()));
-                };
-                let [selection] = alternatives.as_slice() else {
-                    return Err(StateFailure("a result selection must name one variant".to_owned()));
                 };
                 clause.guards.extend(selection.iter().map(literal_template));
             }
@@ -173,8 +170,7 @@ impl Former<'_, '_> {
         values.iter().map(|value| self.lin(AtomKey::Value(*value))).collect()
     }
 
-    /// `clause` with the conditions of the joins in `guards` among its
-    /// guards.
+    /// `clause` under the conditions of the joins in `guards`.
     fn guarded_clause(
         &mut self,
         guards: &Guards,
@@ -185,9 +181,7 @@ impl Former<'_, '_> {
         let Some(mut formed) = self.clause(clause, at, roots)? else {
             return Ok(None);
         };
-        for premise in self.join_premises(guards)? {
-            formed.guards.push(literal_template(&premise));
-        }
+        formed.condition = self.join_premises(guards)?;
         Ok(Some(formed))
     }
 
@@ -315,7 +309,7 @@ impl Former<'_, '_> {
         written: Option<&Bound<Read>>,
     ) -> Result<Option<Vec<TemplateLiteral>>, StateFailure> {
         let Some(bound) = written else {
-            return self.literals(at, roots, relation, true);
+            return self.clause_literals(at, roots, relation, true);
         };
         let (terms, constant) = bound.sum.parts();
         let mut lin = Template::constant(constant.clone());
@@ -358,7 +352,7 @@ impl Former<'_, '_> {
 
     /// The literals whose conjunction is `relation`, or its negation where
     /// not `positive`; `None` for a relation that is no such conjunction.
-    fn literals(
+    fn clause_literals(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
@@ -372,11 +366,11 @@ impl Former<'_, '_> {
                 lin: Template::constant(Num::ONE),
                 rel: Rel::Le,
             }]),
-            Relation::Not(inner) => self.literals(at, roots, inner, !positive)?,
+            Relation::Not(inner) => self.clause_literals(at, roots, inner, !positive)?,
             Relation::And(parts) if positive => {
                 let mut all = Vec::new();
                 for part in parts {
-                    let Some(literals) = self.literals(at, roots, part, true)? else {
+                    let Some(literals) = self.clause_literals(at, roots, part, true)? else {
                         return Ok(None);
                     };
                     all.extend(literals);
@@ -1043,9 +1037,9 @@ fn relation_reads(relation: &Relation<Read>, reads: &mut Vec<Read>) {
                 relation_reads(part, reads);
             }
         }
-        Relation::Differ(both) => {
-            for part in both.as_ref() {
-                relation_reads(part, reads);
+        Relation::Xor(sides) => {
+            for side in sides.iter() {
+                relation_reads(side, reads);
             }
         }
         Relation::Atom(Atom::Compare(atom)) => {

@@ -331,9 +331,9 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
                 check_relation(state, part, defects);
             }
         }
-        Relation::Differ(both) => {
-            for part in both.as_ref() {
-                check_relation(state, part, defects);
+        Relation::Xor(sides) => {
+            for side in sides.iter() {
+                check_relation(state, side, defects);
             }
         }
         Relation::Atom(Atom::Compare(atom)) => {

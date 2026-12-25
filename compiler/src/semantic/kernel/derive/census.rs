@@ -1,12 +1,11 @@
-//! The counts of #1751: what the derivation of each proof problem does, how
-//! far a relation expands, and how many distinct paths a reference holder
-//! names. A test build only: a test starts the counting on its thread with
+//! The counts of #1751: what the derivation of each proof problem does, and
+//! how many distinct paths a reference holder names. A test build only: a test starts the counting on its thread with
 //! [`start`] and takes it with [`take`]; off, every hook returns at once.
 //! Counting changes no verdict: each count is made on the problem the
 //! derivation formed, by runs of its own.
 //!
-//! The level of a problem is the least number of nested case trials
-//! [`Problem::contradictory_within`] needs to prove it
+//! The level of a problem is the least number of nested case trials [DER-1]
+//! that proves it, asked for by [`Problem::at_level`]
 //! (research/investigations/checker-case-counts).
 
 use std::cell::{Cell, RefCell};
@@ -14,16 +13,13 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use super::search::Problem;
+use super::search::{AtLevel, Problem, TRIAL_LEVELS};
 use super::Ceiling;
-use super::super::relation::Relation;
 
 /// The deepest level asked of a problem; one not proved at it is above.
 pub(crate) const MAX_LEVEL: u8 = 4;
-/// The level the plan recommends: a problem the full search does not prove is
-/// tried up to it, so a bounded proof of an unprovable problem shows.
-pub(crate) const PROBE_LEVEL: u8 = 2;
-/// The case trials one bounded decision may make before its level is unknown.
+/// The case trials one decision above the checker's own level may make before
+/// the problem's level is unknown.
 pub(crate) const TRIALS: usize = 5_000;
 /// [`TRIALS`], or what [`limit_trials`] set for every thread of the run.
 static TRIAL_LIMIT: AtomicUsize = AtomicUsize::new(TRIALS);
@@ -48,7 +44,7 @@ pub(crate) fn limit_trials(trials: usize) {
     TRIAL_LIMIT.store(trials, Ordering::Relaxed);
 }
 
-/// The level of a problem the full search proves.
+/// The level of a problem some level may prove.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Level {
     At(u8),
@@ -68,21 +64,23 @@ pub(crate) struct ProblemCount {
     pub(crate) size: usize,
     /// The open items at its saturated root.
     pub(crate) items: usize,
-    /// The cases of splits the full search examined.
+    /// The cases the checker's own decision tried.
     pub(crate) cases: usize,
-    pub(crate) splits: usize,
     /// The most inequalities one elimination held.
     pub(crate) inequalities: usize,
+    /// Whether the checker's own decision proves it.
     pub(crate) proved: bool,
-    /// The level, for a proved problem, with a choice at a join never nested.
+    /// The level, with a choice at a join never nested; none where a branch
+    /// with no open item shows that no level proves the problem.
     pub(crate) level: Option<Level>,
-    /// Proved at [`PROBE_LEVEL`] only where a join's choice may also be nested.
+    /// Proved at [`TRIAL_LEVELS`] only where a join's choice may also be nested.
     pub(crate) only_with_joins: bool,
     /// The trials ran out before that was known.
     pub(crate) joins_out_of_trials: bool,
-    /// A bounded proof the full search or a deeper bound denies: a defect.
+    /// A level's proof the checker or a deeper level denies, or a proof of the
+    /// checker its own level denies: a defect.
     pub(crate) violation: Option<String>,
-    /// The case trials of a decision at [`PROBE_LEVEL`], without and with a
+    /// The case trials of a decision at [`TRIAL_LEVELS`], without and with a
     /// join's choice nested; none where they ran out.
     pub(crate) trials: Option<[Option<usize>; 2]>,
 }
@@ -100,18 +98,9 @@ pub(crate) struct HeaderPaths {
     pub(crate) added_shapes: usize,
 }
 
-/// The size of one expansion of a relation into alternatives.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Expansion {
-    pub(crate) nodes: usize,
-    pub(crate) alternatives: usize,
-    pub(crate) literals: usize,
-}
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Counts {
     pub(crate) problems: Vec<ProblemCount>,
-    pub(crate) expansions: Vec<Expansion>,
     /// By header content value and root.
     pub(crate) headers: BTreeMap<(u32, usize), HeaderPaths>,
     /// The distinct places per root of a holder at an ordinary join.
@@ -144,12 +133,12 @@ pub(crate) fn nesting_joins<T>(trials: Option<usize>, work: impl FnOnce() -> T) 
     (result, NESTED_OUT_OF_TRIALS.get())
 }
 
-/// Whether [`nesting_joins`] proves a problem the full search leaves open.
+/// Whether [`nesting_joins`] proves a problem the checker leaves open.
 pub(crate) fn proved_nesting_joins(problem: &Problem) -> bool {
     if !(NESTING_JOINS.get() && problem.has_join_choice()) {
         return false;
     }
-    let answer = problem.contradictory_within(PROBE_LEVEL, true, NESTED_LIMIT.get());
+    let answer = problem.at_level(TRIAL_LEVELS, true, NESTED_LIMIT.get()).refuted;
     if answer.is_none() {
         NESTED_OUT_OF_TRIALS.set(NESTED_OUT_OF_TRIALS.get() + 1);
     }
@@ -228,84 +217,65 @@ pub(crate) fn problem(kind: &str, problem: &Problem) {
 
 /// What one problem counts.
 pub(crate) fn count(kind: &str, problem: &Problem) -> ProblemCount {
-    count_with(kind, problem, &|level, joins| problem.contradictory_within(level, joins, TRIAL_LIMIT.load(Ordering::Relaxed)))
+    count_with(kind, problem, &|level, joins, most| problem.at_level(level, joins, most))
 }
 
-/// [`count`] with the bounded decision given, which a test replaces by a
+/// [`count`] with the decision at a level given, which a test replaces by a
 /// wrong one to show the counts' own check names it.
-fn count_with(kind: &str, problem: &Problem, bounded: &dyn Fn(u8, bool) -> Option<bool>) -> ProblemCount {
+fn count_with(kind: &str, problem: &Problem, at_level: &dyn Fn(u8, bool, usize) -> AtLevel) -> ProblemCount {
+    let limit = TRIAL_LIMIT.load(Ordering::Relaxed);
     INEQUALITIES.set(0);
     let (proved, work) = problem.contradictory();
     let inequalities = INEQUALITIES.get();
+    let level = level_of(at_level, limit);
     let mut count = ProblemCount {
         kind: kind.to_owned(),
         size: problem.size(),
         items: problem.open_items(),
-        cases: work.cases,
-        splits: work.splits,
+        cases: work.trials,
         inequalities,
         proved,
+        level,
         ..ProblemCount::default()
     };
-    if proved {
-        let level = level_of(bounded);
-        if let Level::At(level) = level
-            && level < MAX_LEVEL
-            && bounded(level + 1, false) == Some(false)
-        {
+    match level {
+        Some(Level::At(level)) if (level <= TRIAL_LEVELS) != proved => {
+            count.violation = Some(format!("proved at level {level}, by the checker: {proved}"));
+        }
+        Some(Level::At(level)) if level < MAX_LEVEL && at_level(level + 1, false, limit).refuted == Some(false) => {
             count.violation = Some(format!("proved at level {level} and not at {}", level + 1));
         }
-        count.level = Some(level);
-    } else if let Some(level) = (0..=PROBE_LEVEL).find(|level| bounded(*level, false) == Some(true)) {
-        count.violation = Some(format!("proved at level {level} and not by the full search"));
+        Some(Level::At(_)) => {}
+        _ if proved => count.violation = Some(format!("proved by the checker, its level {level:?}")),
+        _ => {}
     }
-    let settled = matches!(count.level, Some(Level::At(level)) if level <= PROBE_LEVEL);
-    if !settled && problem.has_join_choice() {
-        let nested = bounded(PROBE_LEVEL, true);
+    if !proved && problem.has_join_choice() {
+        let nested = at_level(TRIAL_LEVELS, true, limit).refuted;
         count.only_with_joins = nested == Some(true);
         count.joins_out_of_trials = nested.is_none();
     }
-    let limit = TRIAL_LIMIT.load(Ordering::Relaxed);
     if SUM_TRIALS.load(Ordering::Relaxed) {
         count.trials = Some([false, true].map(|joins| {
-            let (answer, used) = problem.trials_within(PROBE_LEVEL, joins, limit);
-            answer.is_some().then_some(used)
+            let decided = at_level(TRIAL_LEVELS, joins, limit);
+            decided.refuted.is_some().then_some(decided.trials)
         }));
     }
     count
 }
 
-/// The least level at which the problem is proved.
-fn level_of(bounded: &dyn Fn(u8, bool) -> Option<bool>) -> Level {
+/// The least level at which the problem is proved. The levels the checker
+/// itself reaches have no limit on their trials, as its decision has none.
+fn level_of(at_level: &dyn Fn(u8, bool, usize) -> AtLevel, limit: usize) -> Option<Level> {
     for level in 0..=MAX_LEVEL {
-        match bounded(level, false) {
-            Some(true) => return Level::At(level),
+        let decided = at_level(level, false, if level <= TRIAL_LEVELS { usize::MAX } else { limit });
+        match decided.refuted {
+            Some(true) => return Some(Level::At(level)),
+            Some(false) if decided.ended => return None,
             Some(false) => {}
-            None => return Level::Unknown,
+            None => return Some(Level::Unknown),
         }
     }
-    Level::Above
-}
-
-/// A relation expanded into `alternatives` alternatives of `literals`
-/// literals in all.
-pub(crate) fn expansion<V>(relation: &Relation<V>, alternatives: usize, literals: usize) {
-    with(|counts| {
-        counts.expansions.push(Expansion {
-            nodes: nodes(relation),
-            alternatives,
-            literals,
-        });
-    });
-}
-
-fn nodes<V>(relation: &Relation<V>) -> usize {
-    match relation {
-        Relation::Not(inner) => 1 + nodes(inner),
-        Relation::And(parts) | Relation::Or(parts) => 1 + parts.iter().map(nodes).sum::<usize>(),
-        Relation::Differ(both) => 1 + both.iter().map(nodes).sum::<usize>(),
-        _ => 1,
-    }
+    Some(Level::Above)
 }
 
 /// A holder's paths at one root of a loop's header; a header solved in
