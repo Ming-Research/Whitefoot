@@ -47,7 +47,7 @@ theorem Walks.unique {W : (α → Row Q) → Row Q} {e e' : WalkEnd α} (h : Wal
       simp [execRow] at ends
     | stops why' =>
       have ends := (h (fun _ => .finish (.ret [])) []).symm.trans (h' (fun _ => .finish (.ret [])) [])
-      simp only [execRow, RowResult.stuck.injEq] at ends
+      simp only [RowResult.stuck.injEq] at ends
       rw [ends]
 
 /-- A walk after one that gives a value. -/
@@ -85,8 +85,8 @@ theorem ActsTaken.append {st : State σ} {xs ys : List (Act σ)} {a b c : Arriva
   | cons st act acts a a' a'' prior out taken _ ih => exact .cons st act _ a a' c prior _ taken (ih second)
 
 /-- A walk whose own acts hold an undefined one is taken so beside any acts
-after them. Where what is undefined is the use of the place the walk was to
-find, the use is one of those acts, and `WalkTaken.used` gives it. -/
+after them. Where the undefined act is the one that uses the place the walk was
+to find, `WalkTaken.used` gives it. -/
 theorem WalkTaken.stops_append {α : Type} {st : State σ} {xs : List (Act σ)} {a : ArrivalAt σ}
     {held : SValuation → Prop} {says : ArrivalAt σ → SValuation → α → Prop} {why : String}
     (first : WalkTaken st xs a held says [] (.stops why)) (ys : List (Act σ)) {β : Type}

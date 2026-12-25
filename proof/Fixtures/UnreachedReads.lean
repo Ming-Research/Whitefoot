@@ -28,10 +28,6 @@ namespace UnreachedReads
 
 open Kernel ArrayLayoutProbe Fixture RowActsInstances
 
-/-- Fails with the value where it is not the one expected. -/
-def expect {α : Type} [BEq α] [Repr α] (found wanted : α) : IO Unit :=
-  if found == wanted then pure () else throw (IO.userError s!"found {repr found}")
-
 /-! ## The walk and the acts -/
 
 abbrev nested : StateSetting := Subscripts.nested
@@ -110,9 +106,9 @@ def walked (i : Nat) (valid : Bool) : Option Walked := do
     taken := (StatementInstances.takeActs v st acts a v).isSome }
 
 -- The row stops at `i`, whatever becomes of `q`.
-#eval expect (walked 5 true) (some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := true })
-#eval expect (walked 5 false) (some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := false })
-#eval expect ((walked 0 true).map fun w => (w.covered, w.row, w.taken)) (some (true, "found", true))
+#guard walked 5 true == (some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := true })
+#guard walked 5 false == (some { covered := true, row := Subscripts.past, without := Subscripts.past, taken := false })
+#guard ((walked 0 true).map fun w => (w.covered, w.row, w.taken)) == some (true, "found", true)
 
 /-! ## Validity from chapter 7's judgment
 
@@ -152,6 +148,6 @@ def secondCaseReads : Nat × List (Nat × Nat × String) :=
           (fn, j, r, staticValid an j x || ((an.pass.ins[j]?).join.any fun a => a.live.contains x))
   (all.length, all.filterMap fun (fn, j, r, ok) => if ok then none else some (fn, j, r))
 
-#eval expect secondCaseReads (18, [])
+#guard secondCaseReads == (18, [])
 
 end UnreachedReads
