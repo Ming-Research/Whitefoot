@@ -6,6 +6,12 @@ permissions:
   contents: read
   actions: read
 jobs:
+  choice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: perl .github/run-check.pl test-proof-check bash .github/test-proof-check.sh
   runs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60

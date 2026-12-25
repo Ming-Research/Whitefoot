@@ -1084,6 +1084,29 @@ start_case expect_start 'the same sources' fast 'full fast:head formal:main1'
 start_case expect_start 'the same sources built by the fast check, formal' formal 'none formal:main1'
 entries fast:head:9 formal:main1
 start_case expect_start 'a failed build of the same sources' fast 'partial fast:head-partial-9 formal:main1'
+# A failed build of `merge` whose one unfinished module, Solo, is also the one
+# changed since: it takes 5 s, less than main's ancestor's 7 s, and counts once.
+# The driver writes its record and names its key from a checkout of `merge`.
+git checkout -q tree/merge
+mkdir -p proof/.lake/build/lib/lean proof/.lake/build/ir "$work/partial-logs"
+for stem in Base Left Right Far; do touch -t 202001010000 "proof/.lake/build/lib/lean/$stem.trace"; done
+echo '5000 Solo.lean' > "$work/partial-logs/plan"
+printf 'proof-build-cached 1\n' > "$work/partial-logs/stages"
+echo wide > "$work/partial-logs/build-class"
+unfinished=$(perl "$sources" partial "$(date +%s)" "$work/partial-logs/plan")
+echo "${unfinished#* }" > "$work/partial-logs/unfinished"
+rm -f "$work/partial-output"
+GITHUB_OUTPUT=$work/partial-output perl "$sources" keep "$work/partial-logs" Linux-cfg fast none '' > "$work/keep.txt" 2>&1 \
+    || fail "keeping a failed build: $(cat "$work/keep.txt")"
+partial_key=$(sed -n '/^key<</{n;p;}' "$work/partial-output")
+rm -rf proof/.lake
+git checkout -q work
+jq -Rn --arg partial "$partial_key" --arg main "proof-lake-v2-Linux-cfg-$(tree_of main1)" \
+    '[$partial, $main | {ref: "refs/heads/main", key: .}]' > "$work/entries"
+start_times 2000
+start_case expect_start 'a module both changed and unfinished counts once' fast \
+    "none $(printf '%s' "$partial_key" | sed -f "$work/names") formal:main1"
+start_times 20000
 entries fast:other fast:main2 formal:main2 formal:other
 start_case expect_start "no build of this history, one of main's" fast 'none formal:main2'
 entries fast:other fast:main2
