@@ -1,0 +1,282 @@
+import Fixtures.OwnershipCases
+import Fixtures.StateCounterexamples
+
+/-!
+# What a clause reads that is not there (#2001)
+
+`ClauseReadsAvailable` (`Whitefoot/DescribeStatements.lean`) says that what a
+contract or an invariant reads is there where it is judged. The sections show
+what its statement needs to say so:
+
+- `AtReturn`: which machine a call ended in, and which root a reference
+  parameter is read at. The hypotheses the statement had hold, and the read is
+  not available.
+- `AfterWrite`: the history of an arrival after an act that changes the store.
+- `InBody`: that acceptance judges what an invariant reads. A reference that
+  has ended, or a binding that was moved, is refused in a statement's read
+  [REF-2, OWN-17], and an invariant's read of the same is no event of a body.
+  What a state then lacks is in `StateCounterexamples.ConsumedInvariant` and
+  `StateCounterexamples.ConsumedHeader`: the obligations of the invariant are
+  derived, and what it reads holds no value.
+-/
+
+namespace ClauseReadCounterexamples
+
+/-! ## At a call's return -/
+
+namespace AtReturn
+
+open Kernel RelProbe StateProbe StateCounter
+open StateCounter.UnselectedRoute (arrPost arrInfo arrHeld arrA arrArg)
+
+/-- What `ReadsThere.returns` took of a return, `n` being the store and the
+history of any machine of the execution. -/
+structure Took (st : Cx) (info : CallInfo cx) (v : SValuation) (a1 a2 : ArrivalAt cx) (n : ArrivalAt cx)
+    (params : List (RootEntry cx.toRelSetting)) (result : RootEntry cx.toRelSetting) : Prop where
+  args : ReturnArgs cx st info v params
+  result : ResultEntry cx info result
+  constants : ConstantsKept cx.toRelSetting a1.store a2.store
+  history : a2.history = n.history
+  held : ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = n.store.get? p
+  posts : PostconditionsAtReturn cx info (returnFrame cx params result a1.store a2.store a2.history)
+
+/-- The callee returns a `Jump`, and its postcondition is of a `Branch`. -/
+def returned : RootEntry cx.toRelSetting := entryOf "out" T.insn (.owned (jump 4))
+
+/-- The read `q^` the postcondition makes, in the subscript `q^[out.t]`. -/
+def referent : ReadUse := ⟨[], "q", .index (deref "q") (.payload (n "out") "Branch" "t"), some false⟩
+
+theorem referent_read : ∃ s tag, (s, tag) ∈ arrInfo.returnClauses ∧ referent ∈ s.readUses :=
+  ⟨_, _, (List.mem_cons_self : ((arrPost.atResult "out").1, some "Branch") ∈ arrInfo.returnClauses),
+    (List.mem_cons_self : referent ∈ (arrPost.atResult "out").1.readUses)⟩
+
+theorem args (root : Root) :
+    ReturnArgs cx arrHeld arrInfo (val arrA []) [{ arrArg with root }] := by
+  refine ⟨rfl, by change ["out", "q"].Nodup; decide, ?_⟩
+  intro e he
+  obtain rfl := List.mem_singleton.mp he
+  exact ⟨rfl, Or.inr ⟨"rs", T.arr u64, rfl, rfl, rfl, rfl, Or.inl ⟨pl "s", [], rfl⟩⟩⟩
+
+theorem result : ResultEntry cx arrInfo returned := ⟨rfl, rfl, _, rfl, rfl⟩
+
+/-- The route is not the one the result selects, so the postcondition says
+nothing, whatever the stores and the history are. -/
+theorem posts (params : List (RootEntry cx.toRelSetting)) (before after : Store) (history : cx.History) :
+    PostconditionsAtReturn cx arrInfo (returnFrame cx params returned before after history) := by
+  intro e he
+  have he' : e ∈ [arrPost] := he
+  obtain rfl := List.mem_singleton.mp he'
+  intro h
+  have no : evalRel cx.toRelSetting (returnFrame cx params returned before after history)
+      (.isV (n "out") false "Branch") = some false := rfl
+  exact absurd (no.symm.trans h) (by decide)
+
+theorem unavailable_of_ended (params : List (RootEntry cx.toRelSetting)) (before after : Store)
+    (history : cx.History) (root : Root) (hp : params = [{ arrArg with root }]) (ended : history.contains root = false) :
+    ¬ referent.available cx (returnFrame cx params returned before after history) := by
+  subst hp
+  rintro ⟨e, ty, w, he, valid, _⟩
+  have he' : some { arrArg with root } = some e := he
+  cases he'
+  exact absurd (ended.symm.trans valid) (by decide)
+
+/-- A machine before the referent existed: nothing is stored and no reference
+was formed. -/
+def earlier : ArrivalAt cx := { arriveCx [] with history := ([] : List Root) }
+
+/-- The return read at a machine before the argument was formed. -/
+theorem of_an_earlier_machine :
+    Took arrHeld arrInfo (val arrA []) arrA earlier earlier [arrArg] returned ∧
+      ¬ referent.available cx (returnFrame cx [arrArg] returned arrA.store earlier.store earlier.history) :=
+  ⟨{ args := args (rootOf "rs"), result
+     constants := by
+       intro x ty k _
+       rfl
+     history := rfl
+     held := fun _ _ _ _ => rfl
+     posts := posts _ _ _ _ },
+   unavailable_of_ended _ _ _ _ (rootOf "rs") rfl rfl⟩
+
+/-- The return read at the right machine, with the parameter at a root that
+holds no reference. -/
+theorem of_another_root :
+    Took arrHeld arrInfo (val arrA []) arrA arrA arrA [{ arrArg with root := rootOf "other" }] returned ∧
+      ¬ referent.available cx
+        (returnFrame cx [{ arrArg with root := rootOf "other" }] returned arrA.store arrA.store arrA.history) :=
+  ⟨{ args := args (rootOf "other"), result
+     constants := fun _ _ _ _ => rfl
+     history := rfl
+     held := fun _ _ _ _ => rfl
+     posts := posts _ _ _ _ },
+   unavailable_of_ended _ _ _ _ (rootOf "other") rfl rfl⟩
+
+end AtReturn
+
+/-! ## After an act that changes the store -/
+
+namespace AfterWrite
+
+open Kernel StateCounter
+
+/-- An act that writes the store is taken into the arrival with no reference
+valid too, and there no read through a reference is available. -/
+theorem no_reference_valid {st : Cx} {v : SValuation} {a a' : ArrivalAt cx} {root ver : String} {place : SPath}
+    {w : WriteKind} (h : ActTaken cx st v a a' (.write root place w ver)) :
+    ActTaken cx st v a { a' with history := ([] : List Root) } (.write root place w ver) ∧
+      ∀ (roots : List (RootEntry cx.toRelSetting)) (u : ReadUse) (atEntry : Bool), u.selection = some atEntry →
+        ¬ u.available cx { entry := a'.entry, now := a'.store, history := ([] : List Root), roots } := by
+  refine ⟨h, fun roots u atEntry sel available => ?_⟩
+  unfold ReadUse.available at available
+  rw [sel] at available
+  obtain ⟨_, _, _, _, valid, _⟩ := available
+  exact Bool.false_ne_true valid
+
+end AfterWrite
+
+/-! ## In a body
+
+Each program is written with the place its invariant stands at. -/
+
+namespace InBody
+
+open Kernel OwnFixture
+
+def pair (x y : Nat) : Src T := .agg false 0 [lit (u x), lit (u y)]
+
+/-- `r = &x.0; x = (3, 4); invariant r^ == r^;`: the assignment ends `r`, and
+the invariant stands before node 3. -/
+def ended : Lowered := {
+  prog := [{
+    locals := [("x", "Pair", .own), ("r", "u64", .ref)],
+    nodes := [
+      nd [.init "x" (pair 1 2)] [1],
+      nd [.formRef "r" (at_ "x" [.field 0])] [2],
+      nd [.assign (B "x") (pair 3 4)] [3],
+      nd [.scopeExit [["x", "r"]]] [4],
+      nd [retStatus 0] []] }] }
+
+/-- The same with `r` formed again after the assignment, before node 4. -/
+def formedAgain : Lowered := {
+  prog := [{
+    locals := [("x", "Pair", .own), ("r", "u64", .ref)],
+    nodes := [
+      nd [.init "x" (pair 1 2)] [1],
+      nd [.formRef "r" (at_ "x" [.field 0])] [2],
+      nd [.assign (B "x") (pair 3 4)] [3],
+      nd [.formRef "r" (at_ "x" [.field 0])] [4],
+      nd [.scopeExit [["x", "r"]]] [5],
+      nd [retStatus 0] []] }] }
+
+/-- `b` moved into a call; the invariant that reads it stands before node 2,
+where the block ends. -/
+def moved : Lowered := {
+  prog := [{
+      locals := [("b", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.call 1 [.own (mv (B "b"))] [] none false] [2],
+        nd [.scopeExit [["b"]]] [3],
+        nd [retStatus 0] []] },
+    releaseFn "Box<u64>"] }
+
+/-- The same with `b` not moved. -/
+def kept : Lowered := {
+  prog := [{
+    locals := [("b", "Box<u64>", .own)],
+    nodes := [
+      nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
+      nd [] [2],
+      nd [.scopeExit [["b"]]] [3],
+      nd [retStatus 0] []] }] }
+
+/-- A loop entered with `r` ended. Node 3 is its head. -/
+def entered : Lowered := {
+  prog := [{
+    locals := [("x", "Pair", .own), ("r", "u64", .ref), ("c", "bool", .own)],
+    nodes := [
+      nd [.init "x" (pair 1 2), .init "c" (.leaf (lit (bool false)))] [1],
+      nd [.formRef "r" (at_ "x" [.field 0])] [2],
+      nd [.assign (B "x") (pair 3 4)] [3],
+      nd [] [4],
+      nd [.branch (B "c")] [5, 6],
+      nd [] [] (some 3),
+      nd [.scopeExit [["x", "r", "c"]]] [7],
+      nd [retStatus 0] []] }] }
+
+/-- A loop whose body points `r` at a binding of its own and repeats. Node 2
+is its head. -/
+def repeated : Lowered := {
+  prog := [{
+    locals := [("x", "u64", .own), ("r", "u64", .ref), ("c", "bool", .own), ("t", "u64", .own)],
+    nodes := [
+      nd [.init "x" (.leaf (lit (u 1))), .init "c" (.leaf (lit (bool false)))] [1],
+      nd [.formRef "r" (B "x")] [2],
+      nd [] [3],
+      nd [.branch (B "c")] [4, 6],
+      nd [.init "t" (.leaf (lit (u 2)))] [5],
+      nd [.formRef "r" (B "t"), .scopeExit [["t"]]] [] (some 2),
+      nd [.scopeExit [["x", "r", "c"]]] [7],
+      nd [retStatus 0] []] }] }
+
+/-- `{ let k; { let t; r = &t; } invariant r^ == r^; }`: node 4 ends both
+blocks, and the invariant stands between the two ends. -/
+def twoBlocks : Lowered := {
+  prog := [{
+    locals := [("x", "u64", .own), ("r", "u64", .ref), ("k", "u64", .own), ("t", "u64", .own)],
+    nodes := [
+      nd [.init "x" (.leaf (lit (u 1)))] [1],
+      nd [.formRef "r" (B "x")] [2],
+      nd [.init "k" (.leaf (lit (u 3))), .init "t" (.leaf (lit (u 2)))] [3],
+      nd [.formRef "r" (B "t")] [4],
+      nd [.scopeExit [["t"], ["k"]]] [5],
+      nd [.scopeExit [["x", "r"]]] [6],
+      nd [retStatus 0] []] }] }
+
+/-- `if c { bump(&z); invariant r^ == r^; } else { y = (3, 4); }`: the
+invariant ends an arm that has no binding of its own, after the call of node
+3, and the other arm ends `r`. -/
+def afterCall : Lowered := {
+  prog := [{
+      locals := [("y", "Pair", .own), ("z", "u64", .own), ("c", "bool", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "y" (pair 1 2), .init "z" (.leaf (lit (u 0))), .init "c" (.leaf (lit (bool true)))] [1],
+        nd [.formRef "r" (at_ "y" [.field 0])] [2],
+        nd [.branch (B "c")] [3, 4],
+        nd [.call 1 [.ref (B "z")] [B "z"] none false] [5],
+        nd [.assign (B "y") (pair 3 4)] [5],
+        nd [.scopeExit [["y", "z", "c", "r"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (u 1)))] [1],
+        nd [retUnit] []] }] }
+
+/-- A function that writes `p^`, points `p` at its own local and leaves the
+local's block. A postcondition on `p` reads the caller's storage
+[MSR-3], so its read is no read of the body's `p`. -/
+def rebound : Lowered := {
+  prog := [{
+      locals := [("z", "u64", .own)],
+      nodes := [
+        nd [.init "z" (.leaf (lit (u 0)))] [1],
+        nd [.call 1 [.ref (B "z")] [B "z"] none false] [2],
+        nd [.scopeExit [["z"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowWrites "p"],
+      locals := [("t", "u64", .own)],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (u 1)))] [1],
+        nd [.init "t" (.leaf (lit (u 2)))] [2],
+        nd [.formRef "p" (B "t"), .scopeExit [["t"]]] [3],
+        nd [retUnit] []] }] }
+
+/-- The rules of the rejections of a program whose first body lists nothing
+of what its invariants read. -/
+def rules (L : Lowered) : List String := (checkOwnership cells L.pr L.prog).map (·.rule)
+
+#guard [ended, formedAgain, moved, kept, entered, repeated, twoBlocks, afterCall, rebound].all fun L =>
+  rules L == [] && accepted cells L.pr L.prog
+
+end InBody
+
+end ClauseReadCounterexamples
