@@ -119,7 +119,9 @@ def namesPart (p : RPlace Ty) : Bool :=
 its steps read (`keyRejection`): a use of an invalid
 reference is [REF-2]'s rejection, with the invalidating event as its payload;
 the validity is the analysis's own record (`Holder.invalid`), a judgment of
-ownership and no fact of the state the derivation reads. A place that names a
+ownership and no fact of the state the derivation reads. An access through a
+reference to storage of a parameter the row has no entry for is [EFF-2]'s
+rejection. A place that names a
 window's part is no program's to read, write or reference [TYPE-10]. A use of
 a dead binding is [OWN-17]'s. -/
 def placeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
@@ -129,7 +131,8 @@ def placeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
     match st.holders.find? (·.name == r) with
     | some h =>
       match h.invalid with
-      | some why => some (c.reject "REF-2" s!"a use of the invalid reference {r}: {why}")
+      | some (.event why) => some (c.reject "REF-2" s!"a use of the invalid reference {r}: {why}")
+      | some .unread => some (c.reject "EFF-2" s!"an access through {r}, to a parameter the row has no entry for")
       | none => none
     | none => some (c.reject "REF-2" s!"a use of the reference {r}, which names no path here")
   | none => deadUseRejection c st p
@@ -174,7 +177,7 @@ invalid, recording the event. -/
 def AState.invalidate (c : Ctx Ty) (st : AState Ty) (e : InvEv (Loc Ty) String) (why : String) :
     AState Ty :=
   { st with holders := st.holders.map fun h =>
-      if h.invalid.isNone && h.endedBy c e then { h with invalid := some why }
+      if !h.refused && h.endedBy c e then { h with invalid := some (.event why) }
       else h }
 
 def AState.recordWrite (st : AState Ty) (targets : List (Loc Ty)) : AState Ty :=
@@ -398,7 +401,7 @@ private def AState.hasWrites (st : AState Ty) : Bool := !st.boundWrites.isEmpty
 private def capturedLength (st : AState Ty) (capture : BoundCapture Ty) : Option (CapturedLength Ty) := do
   guard capture.suffix.isEmpty
   let holder ← st.holders.find? (·.name == capture.holder)
-  guard (holder.invalid.isNone && holder.capturedRange)
+  guard (!holder.refused && holder.capturedRange)
   if capture.generation == 0 then
     let base : RPlace Ty := ⟨.binding capture.holder, [.deref]⟩
     some ⟨⟨holder.targets.map (fun l => (l, base)), some capture⟩, 0⟩
@@ -491,9 +494,82 @@ def indexAtFormationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Op
       some (c.reject "OP-4" "the subscript's bound at formation is not proved")
     else none
 
+/-- Whether a written place goes through a reference variable the body only
+passes on and forms from (`Ended.unread`). -/
+def AState.unreadAt (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Bool :=
+  (holderOf c p).any fun r => (st.holders.find? (·.name == r)).any Holder.unread
+
+/-- The checks of the place a formation selects: those of an access to it
+(`accessRejection`), but that a formation, which reads nothing of the place,
+may go through a reference the body does not read through. -/
+def selectionRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+  if st.unreadAt c p && !namesPart p then keyRejection c st p else accessRejection c st p
+
+theorem selection_access {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    (h : selectionRejection c st p = none) (read : st.unreadAt c p = false) : accessRejection c st p = none := by
+  simpa [selectionRejection, read] using h
+
+theorem access_read {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    (h : accessRejection c st p = none) : st.unreadAt c p = false := by
+  have placed := access_placed h
+  unfold placeRejection at placed
+  split at placed
+  · simp at placed
+  · cases hr : holderOf c p with
+    | none => simp [AState.unreadAt, hr]
+    | some r =>
+      cases hf : st.holders.find? (·.name == r) with
+      | none => simp [AState.unreadAt, hr, hf]
+      | some g =>
+        simp only [hr, hf] at placed
+        cases hi : g.invalid with
+        | none => simp [AState.unreadAt, hr, hf, Holder.unread, hi]
+        | some w => cases w <;> simp [hi] at placed
+
+theorem access_selection {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    (h : accessRejection c st p = none) : selectionRejection c st p = none := by
+  simp [selectionRejection, access_read h, h]
+
+/-- A formation's place passes the checks of an access, or goes through a
+reference the body does not read through. -/
+theorem selection_cases {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} (h : selectionRejection c st p = none) :
+    accessRejection c st p = none ∨ (namesPart p = false ∧ keyRejection c st p = none ∧
+      ∃ r g, holderOf c p = some r ∧ st.holders.find? (·.name == r) = some g ∧ g.invalid = some .unread) := by
+  cases hu : st.unreadAt c p with
+  | false => exact .inl (selection_access h hu)
+  | true =>
+    right
+    cases hn : namesPart p with
+    | true =>
+      simp [selectionRejection, hn, accessRejection, placeRejection] at h
+    | false =>
+      refine ⟨rfl, by simpa [selectionRejection, hu, hn] using h, ?_⟩
+      unfold AState.unreadAt at hu
+      obtain ⟨r, hr, hf⟩ := (Option.any_eq_true ..).mp hu
+      obtain ⟨g, hg, unread⟩ := (Option.any_eq_true ..).mp hf
+      refine ⟨r, g, hr, hg, ?_⟩
+      unfold Holder.unread at unread
+      split at unread
+      · assumption
+      · cases unread
+
+theorem selection_keyed {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    (h : selectionRejection c st p = none) : namesPart p = false ∧ keyRejection c st p = none := by
+  unfold selectionRejection at h
+  split at h
+  · next both =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at both
+    exact ⟨both.2, h⟩
+  · have placed := access_placed h
+    unfold placeRejection at placed
+    split at placed
+    · simp at placed
+    · next part => exact ⟨by simpa using part, (Option.or_eq_none_iff.mp h).2⟩
+
 /-- The checks of a formation of a reference to a written place, made
 wherever the formation is written, a call argument included [REF-4]: it names
-no reference variable as storage, its holder is valid and its root live, each
+no reference variable as storage, its holder is valid, or one the body does
+not read through, and its root live, each
 newly written payload step has its variant fact, each newly written range
 step its obligations, and each newly written segment index, `all` and page
 selection a base of its kind. A bare reference variable written with its
@@ -503,7 +579,7 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
   match refToRefRejection c p with
   | some x => some x
   | none =>
-    match accessRejection c st p with
+    match selectionRejection c st p with
     | some x => some x
     | none =>
       match payloadRejection c (resolve st p) p with
@@ -513,12 +589,14 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
         | some x => some x
         | none => (selectorRejection c p).orElse fun _ => indexAtFormationRejection c st p
 
-/-- The state with a reference variable bound to locations, valid. -/
+/-- The state with a reference variable bound to locations, valid, or only to
+pass on and form from (`Ended.unread`) where `unread`. -/
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
     (subjects : RefSubjects Ty := {}) (capturedRange : Bool := false)
-    (dependencies : List (SelectionDep Ty) := []) : AState Ty :=
+    (dependencies : List (SelectionDep Ty) := []) (unread : Bool := false) : AState Ty :=
   { st with holders := st.holders.filter (·.name != r) ++
-              [{ name := r, targets := ls, capturedRange, dependencies }],
+              [{ name := r, targets := ls, capturedRange, dependencies,
+                 invalid := if unread then some .unread else none }],
             refSubjects := (r, subjects) :: st.refSubjects }
 
 private def formationCapturesRange (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Bool :=
@@ -546,7 +624,7 @@ def AState.bindEntries (st : AState Ty) (c : Ctx Ty) (r : String) (map keys : RP
   let sets := resolve st keys ++ (dependenciesOf st keys).map (·.selector)
   let fresh := targets.flatMap fun t => sets.map fun k => SelectionDep.mk t k
   st.bindRef r targets (formationSubjects c st place) (formationCapturesRange c st place)
-    (dependenciesOf st place ++ fresh).eraseDups
+    (dependenciesOf st place ++ fresh).eraseDups (st.unreadAt c map || st.unreadAt c keys)
 
 -- spec REF-1 defaa6c7f111bee1
 -- spec REF-1 9ec65e18f02968c4
@@ -566,7 +644,7 @@ def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState 
   match formationRejection c st p with
   | some x => (st, [x])
   | none => (st.bindRef r (resolve st p) (formationSubjects c st p) (formationCapturesRange c st p)
-      (dependenciesOf st p), [])
+      (dependenciesOf st p) (st.unreadAt c p), [])
 
 -- spec REF-4 2e05072e12a54198
 -- spec REF-4 255041a4e4ba6297
@@ -659,7 +737,7 @@ def windowBounds (st : AState Ty) (x t : Loc Ty) : List (Query Ty) :=
       match p.steps.drop own.steps.length with
       | .index _ i :: _ => [.ltLen i own]
       | .range _ _ hi :: _ => [.leLen hi own]
-      | [.page u k] => (st.holders.filter fun h => h.invalid.isNone && h.targets.contains t).map fun h =>
+      | [.page u k] => (st.holders.filter fun h => !h.refused && h.targets.contains t).map fun h =>
           .pageFilled u k (.whole ⟨.binding h.name, [.deref]⟩) own
       | .page u k :: .index _ i :: _ => [.pageFilled u k (.index i) own]
       | .page u k :: .range _ _ hi :: _ => [.pageFilled u k (.upto hi) own]
@@ -905,29 +983,26 @@ def countedAt (b : Body Ty) (j : Nat) : List String :=
     | none => none
 
 /-- The state at the entry: own-mode parameters live, and each reference
-parameter naming its own target. -/
+parameter naming its own target, which the body reads and writes only where
+the row has an entry for the parameter (`Body.inRow`) [EFF-1]. -/
 def entryState (b : Body Ty) : AState Ty :=
   b.params.foldl (fun st (x, _, m) =>
     match m with
     | .own => st.bind x
-    | .ref => st.bindRef x [.path ⟨.refParam x, []⟩]) {}
+    | .ref => st.bindRef x [.path ⟨.refParam x, []⟩] (unread := !b.inRow x)) {}
 
 /-- Two descriptions of one reference variable joined. -/
 def mergeHolder (a b : Holder Ty) : Holder Ty :=
   { a with targets := (a.targets ++ b.targets).eraseDups,
            dependencies := (a.dependencies ++ b.dependencies).eraseDups,
            capturedRange := a.capturedRange && b.capturedRange,
-           invalid := match a.invalid with
-             | some w => some w
-             | none => b.invalid }
+           invalid := Ended.joined a.invalid b.invalid }
 
 /-- A reference variable's description on an edge into a join that does not
 bind it: no longer valid, since that edge gives it no reference. -/
 def unboundOnEdge (h : Holder Ty) : Holder Ty :=
   { h with capturedRange := false,
-           invalid := match h.invalid with
-             | some w => some w
-             | none => some "an incoming edge does not bind it" }
+           invalid := Ended.joined h.invalid (some (.event "an incoming edge does not bind it")) }
 
 -- spec REF-1 18dc0d42088d4b7f
 -- spec OWN-13 f98dfad96a3f4c32
@@ -1172,10 +1247,7 @@ def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder
              dependencies := (b.dependencies.filter fun d => !g.dependencies.contains d).foldl
                (contributeDep h g.name) acc.dependencies,
              capturedRange := acc.capturedRange && b.capturedRange,
-             invalid := match acc.invalid, g.invalid with
-               | some w, _ => some w
-               | none, none => b.invalid
-               | none, some _ => none }
+             invalid := if g.refused then acc.invalid else Ended.joined acc.invalid b.invalid }
 
 /-- Update the previous summary at the name of a holder at this head. -/
 def summarizeHolder (old : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) (g : Holder Ty) :=
@@ -1237,17 +1309,12 @@ def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summ
       { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
                dependencies := g.dependencies.foldl (contributeDep h e.name) e.dependencies,
                capturedRange := e.capturedRange && g.capturedRange,
-               invalid := match e.invalid with
-                 | some w => some w
-                 | none =>
-                   match g.invalid with
-                   | some w => some w
-                   | none =>
-                     if namesDeadLocal live g.targets then
-                       some "its loop header summary names a binding not live at the header"
-                     else if namesDeadLocal live (g.dependencies.map (·.selector)) then
-                       some "its loop header summary depends on a key set not live at the header"
-                     else none }
+               invalid := Ended.joined (Ended.joined e.invalid g.invalid)
+                 (if namesDeadLocal live g.targets then
+                   some (.event "its loop header summary names a binding not live at the header")
+                 else if namesDeadLocal live (g.dependencies.map (·.selector)) then
+                   some (.event "its loop header summary depends on a key set not live at the header")
+                 else none) }
     | none => e
 
 /-- A header's summary after a round: what the round's backedges added to
@@ -1391,7 +1458,7 @@ events bind, with locations of at most `roots` roots, the reference
 parameters' targets and the roots the binding events write. Each holder has
 one slot per root and two per pair of target and selector roots.
 A round that changes a summary adds a
-variable, ends a validity, loses the guarantee of a captured range,
+variable, marks one as not read through, ends a validity, loses the guarantee of a captured range,
 adds a root to a description, turns a root's shape
 into a cover once, shortens a cover's prefix, or marks a cover once as one
 that crossed a measure. A location a pass delivers
@@ -1410,7 +1477,7 @@ def summaryFuel (b : Body Ty) : Nat :=
   -- For each pair of target and selector roots two more prefixes can
   -- grow and shorten, each bounded by the same argument as a target.
   let slots := b.nodes.length * names * (roots + 2 * roots * roots)
-  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 3) + 2
+  4 * b.nodes.length * names + slots * (grow * (slots + 1) + 3) + 2
 
 /-- The contribution of a pass to each head's summary: what each backedge's
 state delivers, each variable the loop may rebind with opaque captured
@@ -1532,7 +1599,7 @@ def accepted (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog 
       | none => true
 
 /-- Whether the static judgment holds reference variable `r` valid on entry
-to node `j` of a body. -/
+to node `j` of a body, for the body to read through. -/
 def staticValid (an : Analysis Ty) (j : Nat) (r : String) : Bool :=
   match (an.pass.ins[j]?).bind id with
   | some st =>

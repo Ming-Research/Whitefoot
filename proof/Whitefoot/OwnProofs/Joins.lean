@@ -803,8 +803,8 @@ theorem Good.exit (ha : Good allow a) (ns : List String) : Good allow (a.exit ns
   exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
 theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls)
-    (subjects : RefSubjects Ty := {}) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
-    Good allow (a.bindRef x ls subjects capturedRange deps) := by
+    (subjects : RefSubjects Ty := {}) {capturedRange unread : Bool} {deps : List (SelectionDep Ty)} :
+    Good allow (a.bindRef x ls subjects capturedRange deps unread) := by
   refine ⟨ha.liveScope, ha.liveNodup, (ha.holders.filter _).append ?_ ?_⟩
   · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv
@@ -929,9 +929,9 @@ theorem PathFacts.extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : PathFacts all
     exact ⟨hd, hr, fun hm => (List.mem_append.mp hm).elim hl.suffix (fun h => hs _ h rfl),
       hl.knownParts, PartFree.append hl.suffixParts hp⟩
 
-theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
+theorem Good.selected (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     (hd : (!(writtenSteps c p).2.contains .deref) = true)
-    (hn : allow p.root) (hok : accessRejection c a p = none) : Paths allow (Kernel.resolve a p) := by
+    (hn : allow p.root) (hok : selectionRejection c a p = none) : Paths allow (Kernel.resolve a p) := by
   have nd : ∀ s ∈ (writtenSteps c p).2, s ≠ .deref := by
     intro s hs e
     subst s
@@ -939,7 +939,8 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
   have parts : PartFree p.steps := by
     intro t part hm
     have named : namesPart p = true := List.any_eq_true.mpr ⟨.part t part, hm, rfl⟩
-    simp [accessRejection, placeRejection, named] at hok
+    rw [(selection_keyed hok).1] at named
+    cases named
   unfold Kernel.resolve
   split
   · rename_i r rest hr he
@@ -957,11 +958,16 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
         (parts.subset (by rw [he]; intro _ hm; exact List.mem_cons_of_mem _ hm))
     · rename_i hg
       by_cases h : c.body.isRef r = true
-      · replace hok := access_placed hok
-        unfold placeRejection at hok
-        split at hok
-        · contradiction
-        · simp [holderOf, hr, he, h, hg] at hok
+      · rcases selection_cases hok with hok | ⟨_, _, r', g, hr', found, _⟩
+        · replace hok := access_placed hok
+          unfold placeRejection at hok
+          split at hok
+          · contradiction
+          · simp [holderOf, hr, he, h, hg] at hok
+        · have same : r = r' := by simpa [holderOf, hr, he, h] using hr'
+          subst same
+          rw [hg] at found
+          cases found
       · have : .deref ∈ (writtenSteps c p).2 := by simp [writtenSteps, holderOf, hr, he, h]
         exact absurd rfl (nd _ this)
   · rename_i other
@@ -973,6 +979,11 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     intro l hl
     rw [List.mem_singleton.mp hl]
     exact ⟨by simpa [Resolved, Loc.known, writtenSteps, hh] using nd, hn, trivial, parts, trivial⟩
+
+theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
+    (hd : (!(writtenSteps c p).2.contains .deref) = true)
+    (hn : allow p.root) (hok : accessRejection c a p = none) : Paths allow (Kernel.resolve a p) :=
+  ha.selected hd hn (access_selection hok)
 
 omit [DecidableEq Ty] in
 /-- A place resolves to locations at its own root or at that of a location of
@@ -999,7 +1010,7 @@ theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
   · exact ha
   · rename_i hok
     apply ha.bindRef (subjects := _)
-    apply ha.resolve hd hn
+    apply ha.selected hd hn
     unfold formationRejection at hok
     split at hok
     · contradiction
@@ -1068,12 +1079,12 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
       apply ha.bindRef (subjects := _)
       intro l hl
       obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
-      have ok : accessRejection c a p = none := by
+      have ok : selectionRejection c a p = none := by
         unfold formationRejection at hp
         split at hp
         · contradiction
         · split at hp <;> first | contradiction | assumption
-      exact (ha.resolve (c := c) hd he.2 ok u hu).extend (by simp) (by simp [PartFree])
+      exact (ha.selected (c := c) hd he.2 ok u hu).extend (by simp) (by simp [PartFree])
     all_goals exact ha
   | selectRef p v bs =>
     simp only [evStep]
@@ -1593,7 +1604,8 @@ def Carries (k : Nat) (xs ys : List (Holder Ty)) : Prop :=
 variable {k : Nat}
 
 theorem unbound_invalid (x : Holder Ty) : (unboundOnEdge x).invalid ≠ none := by
-  cases h : x.invalid <;> simp [unboundOnEdge, h]
+  intro h
+  simpa using (Ended.joined_none.mp h).2
 
 theorem FromEdge.trans (h : FromEdge k xs y) (hn : y.name = x.name) (hr : Retains k y x) :
     FromEdge k xs x := by
@@ -1620,9 +1632,7 @@ theorem from_join (h : FromEdge k (joinHolders xs ys) x) : FromEdge k xs x ∧ F
       simp only [hf] at he
       subst g
       have hb : b.name = a.name := by simpa using List.find?_some hf
-      have hv' : a.invalid = none ∧ b.invalid = none := by
-        cases hi : a.invalid <;> simp [mergeHolder, hi] at hv ⊢
-        exact hv
+      have hv' : a.invalid = none ∧ b.invalid = none := Ended.joined_none.mp hv
       constructor
       · refine ⟨a, ha, hn, hv'.1, ?_⟩
         constructor
@@ -1663,24 +1673,20 @@ theorem from_entry {j : Nat} {live : List String} (hm : x ∈ enterHolders j liv
   | some g =>
     simp only [hf] at eq
     subst x
-    cases hi : e.invalid with
-    | some w => simp [hi] at hv
-    | none =>
-      cases hg : g.invalid with
-      | some w => simp [hi, hg] at hv
-      | none =>
-        have hd : namesDeadLocal live g.targets = false := by
-          cases hn : namesDeadLocal live g.targets
-          · rfl
-          · simp [hi, hg, hn] at hv
-        refine ⟨⟨e, he, rfl, hi, ⟨fun hs hp => fold_has _ hs _ _ (.inl hp),
-          fun hs hp => fold_dep_has _ _ hs _ _ (.inl hp)⟩⟩, ?_⟩
-        intro u hu
-        change ys.find? (·.name == e.name) = some u at hu
-        rw [hf] at hu
-        cases Option.some.inj hu
-        exact ⟨hg, ⟨fun hs hp => fold_has _ hs _ _ (.inr hp),
-          fun hs hp => fold_dep_has _ _ hs _ _ (.inr hp)⟩, hd⟩
+    obtain ⟨both, live'⟩ := Ended.joined_none.mp hv
+    obtain ⟨hi, hg⟩ := Ended.joined_none.mp both
+    have hd : namesDeadLocal live g.targets = false := by
+      cases hn : namesDeadLocal live g.targets
+      · rfl
+      · simp [hn] at live'
+    refine ⟨⟨e, he, rfl, hi, ⟨fun hs hp => fold_has _ hs _ _ (.inl hp),
+      fun hs hp => fold_dep_has _ _ hs _ _ (.inl hp)⟩⟩, ?_⟩
+    intro u hu
+    change ys.find? (·.name == e.name) = some u at hu
+    rw [hf] at hu
+    cases Option.some.inj hu
+    exact ⟨hg, ⟨fun hs hp => fold_has _ hs _ _ (.inr hp),
+      fun hs hp => fold_dep_has _ _ hs _ _ (.inr hp)⟩, hd⟩
 
 /-- Joining a variable's locations into one description for each root keeps each
 witness of its locations that a contribution at the head keeps. -/
@@ -1735,15 +1741,17 @@ theorem from_back {j : Nat} {s : AState Ty} (hv : x.invalid = none)
     (h : (addBack x j y s).invalid = none ∧ Retains j (addBack x j y s) x) :
     (y.invalid = none ∧ Retains j y x) ∧ FromEdge j s.holders x := by
   obtain ⟨hi, hr⟩ := h
-  cases hy : y.invalid with
-  | some w => simp [addBack, hy] at hi
-  | none =>
-    refine ⟨⟨rfl, ⟨fun hs hp => hr.1 hs (fold_has _ hs _ _ (.inl hp)),
+  have heard : x.refused = false := by simp [Holder.refused, hv]
+  simp only [addBack, heard, Bool.false_eq_true, ↓reduceIte] at hi
+  obtain ⟨hy, hi⟩ := Ended.joined_none.mp hi
+  · refine ⟨⟨hy, ⟨fun hs hp => hr.1 hs (fold_has _ hs _ _ (.inl hp)),
       fun hs hp => hr.2 hs (fold_dep_has _ _ hs _ _ (.inl hp))⟩⟩, ?_⟩
     cases hf : s.holders.find? (·.name == x.name) with
-    | none => simp [addBack, hy, hv, hf, unboundOnEdge] at hi
+    | none =>
+      rw [hf] at hi
+      exact absurd hi (unbound_invalid _)
     | some b =>
-      simp only [addBack, hy, hv, hf, Option.getD_some] at hi
+      simp only [hf, Option.getD_some] at hi
       refine ⟨b, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, hi, ?_⟩
       constructor
       · rintro P hs ⟨l, hl, hp⟩
