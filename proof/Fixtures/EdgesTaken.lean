@@ -158,16 +158,16 @@ def returned : Step :=
 /-! ## A scope's exit with a release -/
 
 /-- A block whose end releases the binding it made. -/
-def scoped : String := program purseDecl ["  let one = 1_u64;", "  if one == 1_u64 {",
+def blockEnding : String := program purseDecl ["  let one = 1_u64;", "  if one == 1_u64 {",
   "    let s = make_purse(first: 6_u64);", "  }", "  let x = one;"]
 
 def left : Step :=
   { from_ := ([1, 0, 0], 1), to_ := ([2], 0), full := [], owed := 1, covered := true, places := true, state := true
     versions := true, slots := true }
 
-#guard stepsOf (releasing ["s"]) scoped "main" [1, 0, 0] 1 == [some left]
+#guard stepsOf (releasing ["s"]) blockEnding "main" [1, 0, 0] 1 == [some left]
 -- Another value of a binding that stays in scope is refused.
-#guard stepsOf (releasing ["s"]) scoped "main" [1, 0, 0] 1 (store := other (binderName "one" [0])) ==
+#guard stepsOf (releasing ["s"]) blockEnding "main" [1, 0, 0] 1 (store := other (binderName "one" [0])) ==
   [some { left with state := false, versions := false }]
 
 /-! ## An object, a context and an atomic block -/
@@ -181,9 +181,17 @@ def firstSteps (s : StrandId) (fn : String) (pos : SPos) (phase : Nat) (store : 
 def plain (from_ to_ : SPos × Nat) : Step :=
   { from_, to_, full := [], owed := 0, covered := true, places := true, state := true, versions := true, slots := true }
 
-#eval (firstSteps [] "main" [0] 0, firstSteps [] "main" [1, 0, 1] 0, firstSteps [] "main" [1, 0, 2] 0,
-  firstSteps [0] "wait_until_set" [0] 0)
-#eval (stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1,
-  stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0, stepsOf (releasing ["s"]) scoped "main" [1, 0, 0] 1)
+-- `main` makes the shared object, whose state no act puts in the store.
+#guard firstSteps [] "main" [0] 0 == [some (plain ([0], 0) ([1], 0))]
+-- It starts a context with the handle, which the store then has in the
+-- context's activation as well.
+#guard firstSteps [] "main" [1, 0, 1] 0 == [some (plain ([1, 0, 1], 0) ([1, 0, 2], 0))]
+-- It enters an atomic block that has no guard, and the context enters one
+-- after the test that holds. The step of a test that fails goes nowhere.
+#guard firstSteps [] "main" [1, 0, 2] 0 == [some (plain ([1, 0, 2], 0) ([1, 0, 2, 0, 0], 0))]
+#guard firstSteps [0] "wait_until_set" [0] 0 == [some (plain ([0], 0) ([0, 0, 0], 0))]
+-- Another handle in the place of the one it made is refused.
+#guard firstSteps [] "main" [0] 0 (store := other (binderName "cell" [0])) ==
+  [some { plain ([0], 0) ([1], 0) with state := false, versions := false }]
 
 end EdgesTaken
