@@ -1034,44 +1034,27 @@ fn fold(
     }
     for (term, (value, coefficient)) in terms.iter().enumerate() {
         match product(state, derivation, point, factor, *value)? {
-            Product::Result(result) => sum.add_term(result, coefficient),
-            Product::Missing => return Ok(Folded::Unfolded { term: term + 1 }),
-            Product::Two => {
-                return Ok(Folded::Unsupported(
-                    "two applications of the exact multiplication on every path to the step, one in each order, give two values, and PRF-1 does not say which the product folds to".to_owned(),
-                ));
-            }
+            Some(result) => sum.add_term(result, coefficient),
+            None => return Ok(Folded::Unfolded { term: term + 1 }),
         }
     }
     Ok(Folded::Relation(compare(&sum, written, &Sum::constant(Num::ZERO))))
 }
 
-/// What a product of the multiplicity and a value folds to.
-enum Product {
-    /// The one result of the exact multiplication applied on every path to
-    /// the step.
-    Result(ValueId),
-    /// No application on every path to the step.
-    Missing,
-    /// Two results, `n * w` and `w * n`, each applied on every path to the
-    /// step: the state holds them apart [STATE-3].
-    Two,
-}
-
 /// The result of an exact multiplication of the multiplicity and `value`
 /// applied on every path to `point` with its domain derived, where there is
-/// one. Applications are grouped by their result, which their operands'
-/// order selects [STATE-3], and each group covers the paths or not on its
-/// own; an application that lies on no path to the point covers nothing.
+/// one. The applications, in either order, have one result [STATE-3], and
+/// cover the paths together; an application that lies on no path to the point
+/// covers nothing.
 fn product(
     state: &mut State<'_>,
     derivation: &mut dyn Deriving,
     point: Point,
     factor: &Factor,
     value: ValueId,
-) -> Result<Product, StateFailure> {
+) -> Result<Option<ValueId>, StateFailure> {
     let form = state.form();
-    let mut applied = std::collections::BTreeMap::<ValueId, Vec<Point>>::new();
+    let mut applied: Option<(ValueId, Vec<Point>)> = None;
     for (block, body) in form.blocks.iter().enumerate() {
         let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
         if !state.reachable(block) {
@@ -1119,21 +1102,16 @@ fn product(
                 .judge(state, at, &Goal::relation(domain))?
                 .is_some_and(|judged| judged.outcome == Derived::Proved);
             if derived {
-                applied.entry(state.class(*result)?).or_default().push(at);
+                let result = state.class(*result)?;
+                let (one, points) = applied.get_or_insert_with(|| (result, Vec::new()));
+                if *one != result {
+                    return Err(StateFailure("one product has two results".to_owned()));
+                }
+                points.push(at);
             }
         }
     }
-    let mut covering = Vec::new();
-    for (result, points) in &applied {
-        if covers(state, points, point) {
-            covering.push(*result);
-        }
-    }
-    Ok(match covering.as_slice() {
-        [] => Product::Missing,
-        [result] => Product::Result(*result),
-        _ => Product::Two,
-    })
+    Ok(applied.filter(|(_, points)| covers(state, points, point)).map(|(result, _)| result))
 }
 
 /// Whether every path from the function's entry to `point` passes one of

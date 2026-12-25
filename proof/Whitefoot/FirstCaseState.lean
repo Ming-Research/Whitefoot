@@ -124,6 +124,7 @@ def firstCaseStateSetting : StateSetting :=
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := fun r ws =>
       let (row, targs) := rowKeyParts r
       (firstCaseParams.operation row targs ws).toOption

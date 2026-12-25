@@ -909,6 +909,14 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
+    /// [FN-4] a supplied function whose contract reads a place that neither
+    /// the formal's row nor its contract names.
+    UnnamedSuppliedRead {
+        /// The place, as the supplied function's clause spells it.
+        place: String,
+        /// The repair [DIAG-1].
+        mechanical_fix: &'static str,
+    },
     /// [FN-3] an interface application in an argument list whose written
     /// arguments are not, in order, the binders one in-scope introduction of
     /// that interface declares: a literal, a primitive or other concrete
@@ -1303,6 +1311,15 @@ pub enum SemanticIssueKind {
     OverlappingCallEffects {
         first: String,
         second: String,
+        mechanical_fix: &'static str,
+    },
+    /// The callee's contract reads a place below one reference parameter of
+    /// the enclosing function, and the call writes through another, but the
+    /// enclosing function's row and contract do not name the read place, so
+    /// its callers never compare the two [EFF-5].
+    UnpassedContractRead {
+        unnamed: String,
+        written: String,
         mechanical_fix: &'static str,
     },
     /// The row of the callee of an [OP-12] atomic in-place update reaches a
@@ -1955,7 +1972,9 @@ pub enum UnsupportedSemanticFeature {
     /// RANGE-2 forgets only what the body can write.
     RangeLoopNesting,
     /// A call's retained formal row has an unresolved index capture, or a
-    /// query needs a reference frame the range walk cannot version precisely.
+    /// query needs a reference frame the range walk cannot version precisely,
+    /// or a contract names a position whose value at the call this checker
+    /// cannot compare with the one a call inside the body reads.
     RangeCallFootprint,
     /// A page's length in a postcondition has no return-site measure term yet.
     PageLengthPostcondition,

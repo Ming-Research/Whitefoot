@@ -31,6 +31,11 @@ draft's cases and 7 in the programs. Twelve of the 14 are in seven cases that
 this item then rewrote so that their tests stay open; the table of differences
 leaves them out.
 
+#1841 later added a case with one more condition of the kind, 203 in the first
+set (run 51766221017): `v == 0_u64` in
+`eff5-pos-captured-length-outlives-the-replaced-window`, where `v` is an
+element of an array filled with 0. The table of differences does not list it.
+
 Twenty-two conditions are in no column, the same in both runs:
 
 - 20 in the module `data` of `mod1-pos-ordered-graph-and-entries`,
