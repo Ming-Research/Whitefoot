@@ -19,7 +19,7 @@ namespace Kernel.SerialRowMember
 
 open SerialSites SerialMember SerialMemberStart SerialMemberTwin SerialMemberStep SerialMemberShared
 open SerialMemberClose SerialRowShared SerialRowStore
-open SerialMemberCalls (logs_row)
+open SerialMemberCalls (logs_row writeAt beside_puts row_look frees_none drops_released)
 open ReplaySteps (rowMachine rowRaw)
 
 /-! ## The machine a row leaves before its control -/
@@ -45,13 +45,9 @@ theorem row_handles (m : Machine P) (s : StrandId) (store : Store) (evs : List R
   rw [row_obj, Option.map_map]
   rfl
 
-theorem row_look (look : m.strand? s = some t) (y : StrandId) (store : Store) (evs : List RowEvent) :
-    (rowMachine m y store evs).strand? s = some t :=
-  (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands m y store evs) s).trans look
-
 theorem row_origin (look : m.strand? t.id = some t) (frames : t.frames = f :: fs) (store : Store)
     (evs : List RowEvent) : (rowMachine m t.id store evs).originOf t.id = f.origin := by
-  rw [ChildWrites.found_origin (row_look look t.id store evs)]
+  rw [ChildWrites.found_origin (row_look t.id store evs look)]
   unfold Strand.origin
   rw [frames]
 
@@ -128,14 +124,7 @@ theorem set_look {d : Deed} {s y o : StrandId} {store : Store} {evs : List RowEv
     (same : Same (d.run (rowMachine m y store evs) o) u) (look : m.strand? s = some old) (id : t.id = s) :
     (u.setStrand t).strand? s = some t :=
   FrameStep.strand?_setStrand_self u id
-    ((StrandOrigins.strand?_same (same.strands.trans (run_strands _ _ _)) s).trans (row_look look y store evs))
-
-theorem frees_none (n : Machine P) (empty : x.pending = []) : n.Frees x = fun _ => False := by
-  funext r
-  refine propext ⟨?_, False.elim⟩
-  rintro ⟨_, _, _, _, pend, _⟩
-  rw [empty] at pend
-  cases pend
+    ((StrandOrigins.strand?_same (same.strands.trans (run_strands _ _ _)) s).trans (row_look y store evs look))
 
 /-- Going on and owing releases, a strand holds the activations it held. -/
 theorem held_same (frames : x.frames = f :: fs) (empty : x.pending = []) (j : Nat) (k : P) (g : Place → Place)
@@ -145,12 +134,10 @@ theorem held_same (frames : x.frames = f :: fs) (empty : x.pending = []) (j : Na
       frames := { f with point := k } :: fs
       pending := x.pending ++ rel.map fun q => Pending.release (g q.1) q.2 } : Strand P).activations =
       x.activations := by
-  have none : ∀ rel : List (Place × (Owned → List ObjId)),
-      StrandOrigins.dropsOf (rel.map fun q => Pending.release (g q.1) q.2) = [] := by
-    intro rel
-    induction rel with
-    | nil => rfl
-    | cons _ _ ih => exact ih
+  have none : StrandOrigins.dropsOf (rel.map fun q => Pending.release (g q.1) q.2) = [] := by
+    have none := drops_released (rel.map fun q => (g q.1, q.2))
+    rw [List.map_map] at none
+    exact none
   rw [activations_held, activations_held]
   show Frame.act { f with point := k } :: fs.map Frame.act ++
     StrandOrigins.dropsOf (x.pending ++ rel.map fun q => Pending.release (g q.1) q.2) =
@@ -186,14 +173,14 @@ theorem row_beside (h : Runner c env J T L n os o x st k)
   have named : ∀ p ∈ ctl.places, p.outsideCopies = true := fun p mem =>
     List.all_eq_true.mp (Bool.and_eq_true_iff.mp plain).1 p (List.mem_append_left _ mem)
   have all := ((logs_row record v.id alone evs).trans run.logs).events
-  have on : ∀ a ∈ RowEvent.accesses evs ++ (writes env v.reached f.origin d ctl).map wrote,
+  have on : ∀ a ∈ RowEvent.accesses evs ++ (writes env v.reached f.origin d ctl).map fun x => writeAt x.1,
       ReplayKeep.OnSite o.site x.id a.place := by
     intro a ha
     obtain ⟨ev, here, kind⟩ := (all a).mp ha
     exact sites ev here a kind
   have lands : ∀ w ∈ writes env v.reached f.origin d ctl, SerialBeside.Lands o.site x.id w.1 := by
     intro w hw
-    refine ⟨on (wrote w) (List.mem_append_right _ (List.mem_map.mpr ⟨w, hw, rfl⟩)), fun copy => ?_⟩
+    refine ⟨on (writeAt w.1) (List.mem_append_right _ (List.mem_map.mpr ⟨w, hw, rfl⟩)), fun copy => ?_⟩
     rcases writes_places hw with ⟨p, hp, eq⟩ | ⟨kind, i, eq⟩
     · have eq : w.1 = p.redirectBy x.reach.redirect := by
         rw [eq, ← reach]
@@ -285,7 +272,7 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
   have nowV := tw.strand.trans nowA
   have quiet' : ctl'.waits = false :=
     waits_not (st := { v with steps := v.steps + 1 }) memberT (kind'.trans kindC) keeps goes
-      (row_look ((congrArg o.varied.strand? idX).trans lookV) _ _ _) ctlV
+      (row_look _ _ _ ((congrArg o.varied.strand? idX).trans lookV)) ctlV
       ((congrArg wc.strand? idX).trans nowV) modeT
   obtain ⟨pt', rel', goV⟩ := goes_on (kind'.trans kindC) quiet' stays'
   obtain ⟨uV, eqV, doesV, knownV⟩ := control_does (st := { v with steps := v.steps + 1 }) goV

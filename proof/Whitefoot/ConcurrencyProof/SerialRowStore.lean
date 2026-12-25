@@ -6,41 +6,23 @@ import Whitefoot.ConcurrencyProof.SerialRowShared
 
 A control that goes on in the same activation writes a list of places
 (`writes`), each with an event of its own, and nothing else of the store
-(`control_wrote`). Two controls that write the same values, one at a member's
-places and one at the places those stand for on the starter's stack, keep the
-starter's store beside the member's run (`beside_puts`, `writes_stack`).
+(`control_wrote`). A control of the starter whose places are those the member's
+stand for writes the same values there (`writes_stack`).
 -/
 
 namespace Kernel.SerialRowStore
 
-open SerialBeside ReplayKeep
-open SerialMemberCalls (Logs logs_emit logs_silent)
-open SerialRowShared (goesOn)
+open SerialMemberCalls (Logs logs_emit logs_silent logs_writes writeAt Puts puts_writes)
+open SerialRowShared (goesOn same_writes)
 
 variable {P : Type} {l m n u : Machine P} {y : StrandId} {hs : List ObjId} {ws ws' : List (Place × Held)}
-
-/-- Writing `ws` in turn, each at a place that exists, takes the first store to
-the second. -/
-def Puts : Store → List (Place × Held) → Store → Prop
-  | s, [], t => t = s
-  | s, x :: ws, t => ∃ u, s.placeExists x.1 = true ∧ s.put x.1 (some x.2) = some u ∧ Puts u ws t
-
-theorem Puts.append : ∀ {ws ws' : List (Place × Held)} {s t u : Store}, Puts s ws t → Puts t ws' u →
-    Puts s (ws ++ ws') u
-  | [], _, _, _, _, a, b => by
-    obtain rfl := a
-    exact b
-  | _ :: _, _, _, _, _, ⟨v, live, put, rest⟩, b => ⟨v, live, put, rest.append b⟩
-
-/-- The access that writes a place. -/
-abbrev wrote (x : Place × Held) : Access := { kind := .write, place := x.1 }
 
 /-- `n` is `m` after the writes `ws`, each access among its new events one of
 them. -/
 structure Wrote (m n : Machine P) (ws : List (Place × Held)) : Prop where
   record : n.record = m.record
   puts : Puts m.store ws n.store
-  logs : Logs m n (ws.map wrote)
+  logs : Logs m n (ws.map fun x => writeAt x.1)
 
 theorem wrote_keep (store : n.store = m.store) (trace : n.trace = m.trace) (record : n.record = m.record) :
     Wrote m n [] :=
@@ -61,24 +43,12 @@ theorem wrote_silent (y : StrandId) {ks : List EvKind} (record : m.record = true
   exact ⟨Machine.emit_record m y ks, FrameStep.emit_store m y ks,
     logs_silent record y fun _ mem a eq => none a (eq ▸ mem)⟩
 
-theorem wrote_write {p : Place} {v : Held} (record : m.record = true) (ok : lifecycleWrite m y hs p v = .ok n) :
-    Wrote m n [(p, v)] := by
-  obtain ⟨defined, store, put, rfl⟩ := lifecycle_parts ok
-  exact ⟨Machine.emit_record _ _ _, ⟨store, ReplayRows.defined_exists defined, put, FrameStep.emit_store _ _ _⟩,
-    logs_emit (m := { m with store }) record y (log_ofWrite { kind := .write, place := p } p v)⟩
+theorem wrote_writes (record : m.record = true) (ok : writePairs m y hs ws = .ok n) : Wrote m n ws :=
+  ⟨(same_writes ok).record, puts_writes _ ok, logs_writes _ record ok⟩
 
-theorem wrote_writes : ∀ {ws : List (Place × Held)} {m n : Machine P}, m.record = true →
-    writePairs m y hs ws = .ok n → Wrote m n ws
-  | [], m, n, _, ok => by
-    obtain rfl : m = n := by simpa [writePairs] using ok
-    exact wrote_keep rfl rfl rfl
-  | (p, v) :: ws, m, n, record, ok => by
-    simp only [writePairs] at ok
-    split at ok
-    · rename_i u first
-      have one := wrote_write record first
-      exact one.trans (wrote_writes (one.record.trans record) ok)
-    · cases ok
+theorem wrote_write {p : Place} {v : Held} (record : m.record = true) (ok : lifecycleWrite m y hs p v = .ok n) :
+    Wrote m n [(p, v)] :=
+  wrote_writes (y := y) (hs := hs) record (by simp only [writePairs, ok])
 
 /-- An object is created with its state, whose root the step writes. -/
 theorem wrote_created (y : StrandId) (record : m.record = true) (kind : ObjKind) (i : ObjId) (v : Owned)
@@ -226,15 +196,6 @@ theorem writes_places {env : Env} {r : Place → Place} {o : StrandId} {c : Coun
     exact .inl ⟨d, List.mem_singleton_self _, rfl⟩
   all_goals cases mem
 
-theorem zip_stack {g r r' : Place → Place} : ∀ {ps : List Place} {vs : List Held},
-    (∀ p ∈ ps, r' p = g (r p)) →
-    (ps.map r').zip vs = ((ps.map r).zip vs).map fun x => (g x.1, x.2)
-  | [], _, _ => rfl
-  | _ :: _, [], _ => rfl
-  | p :: ps, v :: vs, same => by
-    simp only [List.map_cons, List.zip_cons_cons]
-    rw [same p List.mem_cons_self, zip_stack fun q hq => same q (List.mem_cons_of_mem _ hq)]
-
 /-- A control reached at the places `g` gives makes the same writes there. -/
 theorem writes_stack {env : Env} {g r r' : Place → Place} {o : StrandId} {c : Counts} {ctl : Control P}
     (places : ∀ p ∈ ctl.places, r' p = g (r p))
@@ -247,37 +208,9 @@ theorem writes_stack {env : Env} {g r r' : Place → Place} {o : StrandId} {c : 
     simp only [writes, List.map_cons, List.map_nil, places d (List.mem_singleton_self _)]
   case host fn args waits d ps k =>
     simp only [writes, List.map_append, List.map_cons, List.map_nil, places d List.mem_cons_self]
-    rw [zip_stack fun p hp => places p (List.mem_cons_of_mem _ hp)]
+    rw [ReplayTurn.zipMap (σ := g) (a := r) (d := r') ps _ fun p hp => (places p (List.mem_cons_of_mem _ hp)).symm]
   case input d k =>
     simp only [writes, List.map_cons, List.map_nil, places d (List.mem_singleton_self _)]
   all_goals rfl
-
-/-! ## The same writes on both sides -/
-
-section beside
-variable {b : MemberSite P} {z : StrandId} {base : Store} {acts : ActId → Prop} {freed : Root → Prop}
-
-theorem beside_puts (near : Near b z acts) :
-    ∀ {ws : List (Place × Held)} {log : List Access} {s t s' t' : Store},
-      b.Beside z base acts log freed t s →
-      (∀ a ∈ log, OnSite b z a.place) → (∀ x ∈ ws, Lands b z x.1) → Puts s ws s' →
-      Puts t (ws.map fun x => (b.onStack z x.1, x.2)) t' →
-      b.Beside z base acts (log ++ ws.map wrote) freed t' s'
-  | [], log, _, _, _, _, S, _, _, ps, pt => by
-    obtain rfl := ps
-    obtain rfl := pt
-    rw [List.map_nil, List.append_nil]
-    exact S
-  | x :: ws, log, _, _, _, _, S, sites, lands, ⟨_, es, ps, rs⟩, ⟨_, et, pt, rt⟩ => by
-    have one := S.put near sites (x := wrote x) (lands x List.mem_cons_self) rfl es et ps pt
-    have all := beside_puts near one (fun a ha => by
-      rcases List.mem_append.mp ha with old | new
-      · exact sites a old
-      · rw [List.mem_singleton.mp new]
-        exact (lands x List.mem_cons_self).1) (fun q hq => lands q (List.mem_cons_of_mem _ hq)) rs rt
-    rw [List.append_assoc] at all
-    exact all
-
-end beside
 
 end Kernel.SerialRowStore
