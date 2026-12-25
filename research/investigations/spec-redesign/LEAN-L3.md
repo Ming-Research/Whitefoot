@@ -3727,7 +3727,10 @@ record list. The examples in `proof/Fixtures/Modules.lean` supply the views
 by hand. None of these constructs the list from source derivations.
 The shared view still needs written declarations, signatures, clauses,
 types, constants, body statements with scopes, argument sites and uses
-at their source files. `CallW` has no spawn marker and `StmtKind` has no
+at their source files. A subscript's offset and a range step's two bounds are
+atoms (`AtomW`), as [GRAM-5] writes them, so `PStep`, `PlaceW` and `AtomW` are
+mutual types and a reader builds `x[s.n]` by reading `s.n` as a place of its
+own (#1918). `CallW` has no spawn marker and `StmtKind` has no
 atomic statement. The move of execution to this view belongs to #762.
 
 **Where syntax ends.** Can a group introduction store each complete
