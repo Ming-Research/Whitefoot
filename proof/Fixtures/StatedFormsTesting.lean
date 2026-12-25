@@ -160,8 +160,7 @@ def updatesPart (t part : T) (v : Owned) (steps : List (StepR T)) (now : Owned) 
           nd [.scopeExit [["x"]]] [4],
           nd [retStatus 0] []] },
       { params := [("old", part, .own)], result := some part,
-        nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret (some (.leaf (lit now))) none] []] }],
-    facts }
+        nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret (some (.leaf (lit now))) none] []] }] }
 
 /-- What the binding `x` of the first activation holds at some machine of the run. -/
 def everHolds (L : Lowered) (x : String) (v : Owned) : Bool :=

@@ -456,22 +456,23 @@ private def setAt (i : AtomW) (v : AtomW) : StmtW :=
 
 -- A generic numeric literal needs a parameter with a numeric bound [FORM-5, FN-2],
 -- and its suffix names a declared type [TYPE-5], as the same literals in a `let` show.
+private def hasReport (all one : String) : String := if (all.splitOn one).length > 1 then "true" else all
 private def generic (T : String) (s : Site := offA) : AtomW := .lit "0" (tyN T) s
 #eval agree [
   ("let y = 0_I", offsetBody [boundTo (generic "I")], ""),
   ("let y = 0_T", offsetBody [boundTo (generic "T")], "FN-2 123..124"),
   ("a[0_I]", under "a" (generic "I"), "OP-4 123..124"),
-  ("a[0_T] reports FN-2", toString (((under "a" (generic "T")).splitOn "FN-2 123..124").length > 1), "true"),
-  ("a[b^[0_T]] reports FN-2", toString (((under "a" (bAt (generic "T" inA))).splitOn "FN-2 134..135").length > 1), "true")]
+  ("a[0_T] reports FN-2", hasReport (under "a" (generic "T")) "FN-2 123..124", "true"),
+  ("a[b^[0_T]] reports FN-2", hasReport (under "a" (bAt (generic "T" inA))) "FN-2 134..135", "true")]
 #eval agree [
   ("let y = 0_Nope", offsetBody [boundTo (generic "Nope")], "TYPE-5 123..124"),
-  ("a[0_Nope] reports TYPE-5", toString (((under "a" (generic "Nope")).splitOn "TYPE-5 123..124").length > 1), "true")]
+  ("a[0_Nope] reports TYPE-5", hasReport (under "a" (generic "Nope")) "TYPE-5 123..124", "true")]
 
 -- A private field read in an offset is reached from its own module alone [MOD-5].
 private def privateOffset (nested : Bool) (field : String) : String :=
   let at_ (a b : Nat) : Site := ⟨dataIface, a, b⟩
   let types : List ItemView := [.decl { kind := .struct, name := "Item", isPublic := true, site := at_ 40 44,
-    fields := [{ name := "open", ty := tyP "u64", isPublic := true, site := at_ 45 50 },
+    fields := [{ name := "shown", ty := tyP "u64", isPublic := true, site := at_ 45 50 },
       { name := "hidden", ty := tyP "u64", site := at_ 51 56 }] }]
   let read (s : Site) : AtomW := rd "x" s [.referent, .field field]
   let f := unitDecl "f" [] 100 [boundTo (if nested then ofPlace "b" [.index (bAt (read inA))] else ofPlace "b" [.index (read inA)])]
@@ -483,7 +484,7 @@ private def privateOffset (nested : Bool) (field : String) : String :=
      (rootIface, rootInterface rootIface)]
   " ".intercalate ((reports p rootMod).map placed)
 #eval agree ([false, true].flatMap fun nested => [
-  (s!"a public field, nested {nested}", privateOffset nested "open", ""),
+  (s!"a public field, nested {nested}", privateOffset nested "shown", ""),
   (s!"a private field, nested {nested}", privateOffset nested "hidden", "MOD-5 134..135")])
 
 end Kernel.Modules.Fixtures.DraftAgreementTesting
