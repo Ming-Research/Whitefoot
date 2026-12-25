@@ -119,7 +119,7 @@ theorem unplaced {acts : List (Act σ)} (h : DescribeProof.Formed.Rootless acts)
     ∀ act ∈ acts, placed act ≠ some r := by
   intro act mem eq
   have := h act mem
-  cases act <;> first | cases eq | exact absurd this (by simp [DescribeProof.Formed.rooting])
+  cases act <;> first | exact absurd this (by simp [DescribeProof.Formed.rooting]) | cases eq
 
 end FormsProof
 

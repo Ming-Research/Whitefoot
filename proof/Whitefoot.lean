@@ -1105,6 +1105,7 @@ import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
+import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Formed.Arrivals
