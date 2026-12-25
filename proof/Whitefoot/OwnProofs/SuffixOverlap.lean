@@ -247,6 +247,11 @@ theorem ov_suffix_preserves (cmp : Nat → Nat → Bool) (s t : List (StepR Ty))
   obtain ⟨hc, hh⟩ := Bool.and_eq_true_iff.mp h
   simp [suffixMayReach, hc, hh]
 
+/-- A comparison that asks one more question answers no only where the
+question it extends does. -/
+theorem ov_and_of_or {a b c : Bool} (h : ((a || b) && c) = false) : (a && c) = false := by
+  cases a <;> cases b <;> cases c <;> first | rfl | exact h
+
 omit [DecidableEq Ty] in
 theorem ov_cut_prefix (t : List (StepR Ty)) (n : Nat) : takeLevels t n <+: t := by
   unfold takeLevels
@@ -355,7 +360,7 @@ theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
   refine ⟨?_, ?_, ?_⟩
   · intro h w hw
     simp only [mayProperPrefix, beq_self_eq_true, ↓reduceIte] at h
-    rcases pref (fun m n => decide (m < n)) (by intros; simp) h with ha | ⟨sx, sy, le⟩
+    rcases pref (fun m n => decide (m < n)) (by intros; simp) (ov_and_of_or h) with ha | ⟨sx, sy, le⟩
     · exact ⟨fun q hq => (ov_no_prefix_of_apart (ha.1 w (ov_places_reach hw) q (ov_places_reach hq))).1, ov_base_of_apart ha hw⟩
     · have ge : y.pathDepth ≤ x.pathDepth := by simpa using le
       refine ⟨?_, ov_base_of_depth sx ge hw⟩

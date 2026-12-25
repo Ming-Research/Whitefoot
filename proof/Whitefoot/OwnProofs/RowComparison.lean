@@ -879,7 +879,7 @@ theorem paths (f : Facts tc pr val entry now act)
         | false => rfl
         | true => exact absurd (List.isPrefixOf_iff_prefix.mp eq) hp
       rw [hpre, Bool.not_false, Bool.true_and] at hf
-      simpa using depth (fun a b => decide (a < b)) (by intros; simp) hf
+      simpa using depth (fun a b => decide (a < b)) (by intros; simp) (Bool.or_eq_false_iff.mp hf).1
   · intro h
     simp only [mayPrefixOrSelf] at h
     split at h

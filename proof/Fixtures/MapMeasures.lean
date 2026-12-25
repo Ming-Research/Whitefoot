@@ -38,7 +38,7 @@ def store (p : RPlace T) : Ev T := .init "n" (.leaf (bare p))
 
 def names : List (String × T × BindMode) :=
   [("table", "Map<u8>", .own), ("keys", "KeySet", .own), ("other", "KeySet", .own),
-   ("picked", "Entries<u8>", .ref), ("n", "u64", .own), ("r", "u64", .ref)]
+   ("picked", "Entries<u8>", .ref), ("n", "u64", .own), ("r", "u64", .ref), ("one", "Option<u8>", .ref)]
 
 /-- A node of a statement, which ends with its releases unless a call does. -/
 def stmt (evs : List (Ev T)) (next : Nat) : Node T :=
@@ -187,10 +187,10 @@ def coveredSelection : Lowered :=
   (true, ([], [], some 0, []), some 2)
 
 /-- `m` names one map of a pair before a loop and the other in it. After the
-loop `es = &m^[keys]`, `r = &es^.len`, then `es^[0] = Some(7)`, then
-`n = r^`: one cover describes the map, and the length and the entry each go on
-from it by the selecting step. -/
-def coveredMap : Lowered :=
+loop `es = &m^[keys]`, `r = &es^.len`, then `e`, then `n = r^`: one cover
+describes the map, and the length and the entries each go on from it by the
+selecting step. -/
+def coveredMap (e : Ev T) (others : List (Body T) := []) : Lowered :=
   { prog := [{
       locals := [("pair", "MapPair", .own), ("keys", "KeySet", .own), ("m", "Map<u8>", .ref),
         ("es", "Entries<u8>", .ref), ("more", "bool", .own), ("r", "u64", .ref), ("n", "u64", .own)],
@@ -204,14 +204,16 @@ def coveredMap : Lowered :=
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
         nd [.formEntries "es" (via "m") (B "keys") 9] [6],
         nd [borrow paramCount] [7],
-        nd [.assign (via "es" [.index "Entries<u8>" 0]) some7, .scopeExit []] [8],
+        stmt [e] 8,
         nd [store (via "r")] [9],
         nd [.scopeExit [["pair", "keys", "m", "es", "more", "r", "n"]]] [10],
-        nd [retStatus 0] []] }] }
+        nd [retStatus 0] []] } :: others }
 
-#guard coveredAt coveredMap 0 6 "es" && coveredAt coveredMap 0 7 "r"
+def entryOfMap : Lowered := coveredMap (.assign (via "es" [.index "Entries<u8>" 0]) some7)
+
+#guard coveredAt entryOfMap 0 6 "es" && coveredAt entryOfMap 0 7 "r"
 #eval expectEq "a length and a written entry of a map under one cover"
-  (coveredRun coveredMap, missedCover coveredMap, heldN coveredMap 9)
+  (coveredRun entryOfMap, missedCover entryOfMap, heldN entryOfMap 9)
   (true, ([], [], some 0, []), some 2)
 
 /-! ## What ends a reference to a length -/
@@ -229,6 +231,47 @@ def writeSet (x : String) : Ev T := .assign (B x) (.leaf (lit oneKey.owned))
   (rejectionsOf (across (writeSet "keys"))) ["REF-2 at node 4"]
 #eval expectEq "a key set's length after a write of the set"
   (rejectionsOf (mapMain twoKeys [[borrow (word 0)], [writeSet "keys"], [store (via "r")]])) ["REF-2 at node 3"]
+
+/-! ## A run written as a whole
+
+A call whose row writes a run writes a proper prefix of the path of the run's
+length and of each of its elements, which ends a reference to one [EFF-5,
+REF-2]. A reference to the run itself stays valid. -/
+
+/-- `fn(es) writes(es) { }`, `es` a reference to a run of the type `t`. -/
+def writesRun (t : T) : Body T :=
+  { params := [("es", t, .ref)], row := [rowWrites "es"], nodes := [nd [.scopeExit []] [1], nd [retUnit] []] }
+
+def fill (x : String) : Ev T := .call 1 [.ref (via x)] [via x] none false
+
+/-- Through `view = &bytes[lo..hi]`: `one = &view^[0]`, or `one = &bytes[0]`
+beside it, then a call that writes `view`, then a read of `p`. -/
+def rangeWritten (one : RPlace T) (p : RPlace T) : Lowered :=
+  { prog := [{
+      locals := [("bytes", "Array<u8>", .own), ("view", "Range<u8>", .ref), ("one", "u8", .ref)],
+      nodes := [
+        nd [.init "bytes" (.leaf (lit (full [.int 8 false 7, .int 8 false 97])))] [1],
+        nd [.formRange "view" (B "bytes") 0 2] [2],
+        nd [.formRef "one" one] [3],
+        nd [fill "view"] [4],
+        nd [.read p] [5],
+        nd [.scopeExit [["bytes", "view", "one"]]] [6],
+        nd [retStatus 0] []] }, writesRun "Range<u8>"],
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "bytes")), (0, .ltLen 0 (B "bytes"))] }
+
+#eval expectEq "what a call that writes a run ends"
+  ([("the entries' length", mapMain twoKeys [[pick], [borrow count], [fill "picked"], [store (via "r")]]),
+    ("one entry", mapMain twoKeys [[pick], [.formRef "one" firstEntry], [fill "picked"], [.read (via "one")]]),
+    ("the entries", mapMain twoKeys [[pick], [fill "picked"], [store count]])].map fun (n, L) =>
+      (n, rejectionsOf { L with prog := L.prog ++ [writesRun "Entries<u8>"] }))
+  [("the entries' length", ["REF-2 at node 4"]), ("one entry", ["REF-2 at node 4"]), ("the entries", [])]
+#eval expectEq "a length under a cover of the map after a call that writes the entries"
+  (rejectionsOf (coveredMap (fill "es") [writesRun "Entries<u8>"])) ["REF-2 at node 8"]
+#eval expectEq "what a call that writes an ordinary range ends"
+  [rejectionsOf (rangeWritten (via "view" [.index "Range<u8>" 0]) (via "one")),
+    rejectionsOf (rangeWritten (at_ "bytes" [.index "Array<u8>" 0]) (via "one")),
+    rejectionsOf (rangeWritten (at_ "bytes" [.index "Array<u8>" 0]) (via "view" [.index "Range<u8>" 0]))]
+  [["REF-2 at node 4"], ["REF-2 at node 4"], []]
 
 /-! ## Written -/
 

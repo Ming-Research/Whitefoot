@@ -342,6 +342,12 @@ def StepR.selectsElems : StepR Ty → Bool
   | .keys _ | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
   | _ => false
 
+/-- Whether a step selects a run of elements, which a path can end at as one
+place [REF-4]: every step that selects elements but a window's named part. -/
+def StepR.isRun : StepR Ty → Bool
+  | .part .. => false
+  | s => s.selectsElems
+
 /-- Whether the subscript cell of the base type a step carries, if it carries
 one, says distinct offsets select distinct slots [TYPE-12]. -/
 def StepR.injectiveIn (tc : TypeCells Ty) (s : StepR Ty) : Bool :=
@@ -566,7 +572,8 @@ def levelStep (acc : Nat × Bool) : StepR Ty → Nat × Bool
 `concretize` selects at: each step goes one level down, except a referent
 step, which goes none, and an index or a range step among the elements a step
 before it selected, which selects among them at their level. The length of
-such elements lies at their level too (`Layout.lengths`). -/
+such elements lies at their level too (`Layout.lengths`). The elements as a
+whole count as deep as one of them, which `runAbove` tells apart. -/
 def levelsOf (s : List (StepR Ty)) : Nat :=
   (s.foldl levelStep (0, false)).1
 
@@ -574,6 +581,14 @@ def levelsOf (s : List (StepR Ty)) : Nat :=
 place at that depth, or the elements it selects there. -/
 def takeLevels (s : List (StepR Ty)) (n : Nat) : List (StepR Ty) :=
   (((List.range (s.length + 1)).reverse.find? fun k => decide (levelsOf (s.take k) ≤ n)).map s.take).getD []
+
+/-- Whether `s` ends at a run and `t`, as many levels deep, ends at an element
+of one or at the length of one: a run a path ends at lies between its base and
+the base's elements, a difference the levels do not count [REF-4]. So `x[lo..hi]`
+may be a proper prefix of `x[lo..hi][i]` and of `x[k]`, and `m[ks]` of
+`m[ks].len`, while none of these is one of `x[lo..hi]` or `m[ks]`. -/
+def runAbove (s t : List (StepR Ty)) : Bool :=
+  levelsOf s == levelsOf t && s.getLast?.any StepR.isRun && !t.getLast?.any StepR.isRun
 
 /-- Whether the depth of a place below one root says nothing of its depth
 below the other: two different roots, one of them a reference parameter,
@@ -623,7 +638,8 @@ def suffixMayReach (cmp : Nat → Nat → Bool) (s t : List (StepR Ty)) : Bool :
 [REF-2]: possible proper ancestry, a judgment distinct from overlap. Ancestry
 is depth in storage, not the count of written steps: `x[lo..hi][i]` is the
 element `x[lo + i]`, one level below `x`, so `w` is compared with `t`'s place
-at `w`'s logical depth (`levelsOf`, `takeLevels`). A machine slot descends
+at `w`'s logical depth (`levelsOf`, `takeLevels`). A run a path ends at is above
+what lies among its elements (`runAbove`). A machine slot descends
 through the slots field too. A syntactic extension on one root is always
 a content write, including when it still has a referent step. Below roots whose depths are
 unknown to each other (`depthsUnknown`) the judgment is conservative, as
@@ -636,11 +652,12 @@ def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
     if depthsUnknown w.root t.root then judge tc pr w t != .disjoint
     else
       (decide (levelsOf w.steps < levelsOf t.steps) ||
-        (!t.steps.isPrefixOf w.steps && pathDepthMayReach (fun m n => decide (m < n)) w.root w.steps t.steps)) &&
+        (!t.steps.isPrefixOf w.steps &&
+          (pathDepthMayReach (fun m n => decide (m < n)) w.root w.steps t.steps || runAbove w.steps t.steps))) &&
         judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
   | .cover _ t s _, .cover _ u s' _ =>
     if t == u then
-      suffixMayReach (fun m n => decide (m < n)) s s' &&
+      (suffixMayReach (fun m n => decide (m < n)) s s' || runAbove s s') &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
   | .cover a u s m, .path t =>
