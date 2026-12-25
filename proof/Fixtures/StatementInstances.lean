@@ -744,7 +744,7 @@ theorem steps_taken {c : Code2} :
 
 /-! ## Every statement of the program -/
 
-def rows : List (Step × Bool) := steps secondCaseSym 45 (start secondCaseSym) []
+def rows : List (Step × Bool) := steps secondCaseSym 86 (start secondCaseSym) []
 
 /-- The statements the run executes, each by its text, its function and its
 position: every kind the program has. -/
@@ -779,7 +779,7 @@ theorem statements_taken : ∀ x ∈ statements, ∃ s : Step, s.1.fn = x.2.1 �
   obtain ⟨⟨s, ok⟩, hs, at_⟩ := List.any_eq_true.mp (List.all_eq_true.mp each x hx)
   simp only [Bool.and_eq_true, beq_iff_eq] at at_
   obtain rfl : ok = true := List.all_eq_true.mp all _ hs
-  exact ⟨s, at_.1, at_.2, steps_taken 45 _ [] (.refl _) (fun _ h => by cases h) s hs⟩
+  exact ⟨s, at_.1, at_.2, steps_taken 86 _ [] (.refl _) (fun _ h => by cases h) s hs⟩
 
 /-! ## The control: another operation -/
 
@@ -790,9 +790,9 @@ def otherSym : Code2 :=
 
 /-- The statements some step of which is not its symbolic step. -/
 def failing (c : Code2) : List (String × SPos) :=
-  ((steps c 45 (start c) []).filterMap fun s => if s.2 then none else some (s.1.1.fn, s.1.1.pos)).eraseDups
+  ((steps c 86 (start c) []).filterMap fun s => if s.2 then none else some (s.1.1.fn, s.1.1.pos)).eraseDups
 
-#guard (steps secondCaseSym 46 (start secondCaseSym) []).length == rows.length
+#guard (steps secondCaseSym 87 (start secondCaseSym) []).length == rows.length
 #guard failing secondCaseSym == []
 #guard failing otherSym == [("total", [1, 0, 1])]
 
