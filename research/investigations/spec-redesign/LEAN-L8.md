@@ -173,7 +173,8 @@ read premise of `DerivesSound`.
   every real entry and return. For the executions that reach no parallel
   group, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
   induction on the execution from the open statements of five pieces, which
-  [S5-PREMISES.md](S5-PREMISES.md) lists with their items. The premises at an
+  [S5-PREMISES.md](S5-PREMISES.md) lists with their items, and
+  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts. The premises at an
   entry and a return are `EntriesAndReturns` (#1912), whose proof has:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
@@ -2296,7 +2297,7 @@ row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
 runs a body, and one a row makes in place, of an operation table's row for
 one. Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #1998, #1999 and #2000) gives only the evaluation of the call's
+its parts are #1998, #1999, #2025 and #2026) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
