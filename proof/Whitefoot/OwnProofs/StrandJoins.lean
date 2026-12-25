@@ -726,10 +726,11 @@ theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : J
       have next : Joins R u.strands := step_joins starts here old hu
       exact next
     | host s =>
-      obtain ⟨_, _, _, _, _, _, _, mem, _, open_, mode, same⟩ := HostCalls.produced_strands step
+      obtain ⟨st, k, dest, writes, next, _, _, mem, _, open_, mode, same⟩ := HostCalls.produced_strands step
       rw [same]
-      exact old.keep (reached_inv1 here.1 here.2.2.1).1.1 mem rfl (by simp [kids, awaited, mode]) open_ open_
-        rfl rfl rfl rfl
+      exact old.keep
+        (st' := { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) })
+        (reached_inv1 here.1 here.2.2.1).1.1 mem rfl (by simp [kids, awaited, mode]) open_ open_ rfl rfl rfl rfl rfl
     | terminate =>
       obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate step
       rw [hs]

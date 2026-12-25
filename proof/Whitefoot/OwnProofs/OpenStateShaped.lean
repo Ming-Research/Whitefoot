@@ -1205,7 +1205,7 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') 
 
 /-- A strand that is read-only is inside statements on read-only handles only
 [SHARE-2]. -/
-theorem openReadOnly (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) (run : R.AgreedRun m)
+theorem openReadOnly (headers : HeadersMatchTheirStatements R) (run : R.AgreedRun m)
     {st : Strand P} (mem : st ∈ m.strands) (set : st.readOnly = true) {g : Frame P} (hg : g ∈ st.frames)
     {b : Body Ty} {x : String} (opened : OpenIn R g b x) : b.readsOnly R.tc x = true :=
   (run.fits st mem).2 headers.readOnly set g hg b x opened

@@ -313,7 +313,7 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     cases ro : d.st.readOnly with
     | false => rfl
     | true =>
-      have no := OpenStates.openReadOnly headers d.reached d.history mem ro (g := k)
+      have no := OpenStates.openReadOnly headers d.history mem ro (g := k)
         (by rw [stack]; exact List.mem_cons_of_mem _ hk) ⟨fnk, jk, point, body, atomic, label⟩
       rw [writable] at no
       cases no
