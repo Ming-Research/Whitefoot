@@ -386,7 +386,7 @@ class ManifestFileTests(unittest.TestCase):
             manifest.write_text(manifest_text)
             annotations.write_text(annotations_text)
             with mock.patch.object(runner, "MANIFEST", manifest), \
-                    mock.patch.object(runner, "ANNOTATIONS", annotations, create=True):
+                    mock.patch.object(runner, "ANNOTATIONS", annotations):
                 return runner.load_manifest()
 
     def test_each_file_loads_its_own_rows(self):
