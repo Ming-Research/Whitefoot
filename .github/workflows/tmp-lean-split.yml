@@ -24,11 +24,11 @@ jobs:
           restore-keys: proof-times-Linux-
       - id: p
         run: |
-          t=$(python3 .github/tmp-split.py fde560586c26f41aeb0bff2ab6711440aa3da4d2 8 proof/whitefoot-times)
+          t=$(python3 .github/tmp-split.py 4b825dc642cb6eb9a060e54bf8d69288fbee4904 8 proof/whitefoot-times)
           echo "targets=$t" >> "$GITHUB_OUTPUT"
   shard:
     needs: plan
-    strategy: {fail-fast: false, matrix: {args: ['plain', 'j1'], n: [0, 1, 2, 3, 4, 5, 6, 7]}}
+    strategy: {fail-fast: false, matrix: {args: ['j1'], n: [0, 1, 2, 3, 4, 5, 6, 7]}}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -37,12 +37,9 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
           sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none; echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           cd proof; "$HOME/.elan/bin/lake" --version; grep -m1 'model name' /proc/cpuinfo
-      - uses: actions/cache/restore@v6
-        with: {path: proof/.lake, key: '${{ env.KEY }}'}
       - name: Build this machine's modules
         env: {T: '${{ fromJSON(needs.plan.outputs.targets)[matrix.n] }}'}
         run: |
-          (cd proof && perl ../.github/proof-cache.pl)
           touch "$RUNNER_TEMP/mark"; sleep 1; cd proof
           [ ${{ matrix.args }} = plain ] || perl -0pi -e 's/(leanOptions := [^\n]*\n)/$1  weakLeanArgs := #["-j1"]\n/' lakefile.lean
           s=$(date +%s); lake build --wfail $T > "$RUNNER_TEMP/b.log" 2>&1 || { tail -40 "$RUNNER_TEMP/b.log"; exit 1; }
@@ -56,7 +53,7 @@ jobs:
         with: {name: 'split-${{ matrix.args }}-${{ matrix.n }}', path: '${{ runner.temp }}/d', compression-level: 0, retention-days: 1}
   merge:
     needs: shard
-    strategy: {fail-fast: false, matrix: {args: ['plain', 'j1']}}
+    strategy: {fail-fast: false, matrix: {args: ['j1']}}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -65,13 +62,10 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
           sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none; echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           cd proof; "$HOME/.elan/bin/lake" --version; grep -m1 'model name' /proc/cpuinfo
-      - uses: actions/cache/restore@v6
-        with: {path: proof/.lake, key: '${{ env.KEY }}'}
       - uses: actions/download-artifact@v7
         with: {pattern: 'split-${{ matrix.args }}-*', path: '${{ runner.temp }}/d'}
       - name: Put the products together
         run: |
-          (cd proof && perl ../.github/proof-cache.pl)
           cat "$RUNNER_TEMP"/d/*/sums | sort -u -k2 -k1 | awk '{e=$2; sub(/.*\//,"",e); sub(/^[^.]*/,"",e); n[e]+=(p!=$2); if (p==$2 && l!=$2) {d[e]++; l=$2; if (e==".olean") print "DIFFERS",$2} p=$2} END{for (e in n) print e,n[e],"files",d[e]+0,"differ"}'
           cd proof
           [ ${{ matrix.args }} = plain ] || perl -0pi -e 's/(leanOptions := [^\n]*\n)/$1  weakLeanArgs := #["-j1"]\n/' lakefile.lean
@@ -84,7 +78,7 @@ jobs:
           s=$(date +%s); lake build --wfail --no-build > /dev/null && echo "nothing left, $(( $(date +%s) - s )) s"
           for e in coverage theorems conformance runs syntax; do s=$(date +%s); lake exe $e > /dev/null && echo "$e ok $(( $(date +%s) - s )) s"; done
   whole:
-    strategy: {fail-fast: false, matrix: {n: [1, 2]}}
+    strategy: {fail-fast: false, matrix: {n: [1]}}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -93,11 +87,8 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
           sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none; echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           cd proof; "$HOME/.elan/bin/lake" --version
-      - uses: actions/cache/restore@v6
-        with: {path: proof/.lake, key: '${{ env.KEY }}'}
       - name: Build all of it with one thread a module
         run: |
-          (cd proof && perl ../.github/proof-cache.pl)
           touch "$RUNNER_TEMP/mark"; sleep 1; cd proof
           perl -0pi -e 's/(leanOptions := [^\n]*\n)/$1  weakLeanArgs := #["-j1"]\n/' lakefile.lean
           s=$(date +%s); lake build --wfail > "$RUNNER_TEMP/b.log" 2>&1 || tail -40 "$RUNNER_TEMP/b.log"
@@ -105,16 +96,29 @@ jobs:
           mkdir "$RUNNER_TEMP/d"; find .lake/build -type f -newer "$RUNNER_TEMP/mark" -name '*.olean' | sort | tr '\n' '\0' | xargs -0 sha1sum > "$RUNNER_TEMP/d/sums"
       - uses: actions/upload-artifact@v7
         with: {name: 'whole-${{ matrix.n }}', path: '${{ runner.temp }}/d', retention-days: 1}
-  same:
-    needs: [whole, shard]
-    if: ${{ !cancelled() }}
+  one-module:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      - uses: actions/download-artifact@v7
-        with: {pattern: 'whole-*', path: w}
-      - uses: actions/download-artifact@v7
-        with: {pattern: 'split-j1-*', path: j}
+      - uses: actions/checkout@v7
       - run: |
-          wc -l w/*/sums; diff w/whole-1/sums w/whole-2/sums | head -20
-          cat j/*/sums | grep '\.olean$' | sort -u -k2 > a; sort -k2 w/whole-1/sums > b
-          echo "split files $(wc -l < a); not in the whole build's $(comm -23 <(sort a) <(sort b) | wc -l)"
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none; echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        with: {path: proof/.lake, key: 'proof-lake-v2-Linux-bf421f66bbde7c57345832cbe7179a42cc0d75f74c5a9c6951bd08b4fb5dffe0-${{ env.tree }}'}
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-none
+          restore-keys: proof-times-Linux-
+      - name: Compile slow modules alone, by default and with one thread
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; cd proof
+          { sort -rn whitefoot-times | head -14; sort -rn whitefoot-times | sed -n '100,106p'; } | cut -d' ' -f2 | grep -v StandardAxioms > m
+          sed 's/$/ -/; s/ -$//' m | while read f; do
+            for o in "" "-j1" "" "-j1"; do
+              s=$(date +%s.%N); lake env lean $o -DautoImplicit=false $f > /dev/null 2> err || r=fail
+              echo "ALONE $f [${o:-default}] $(echo "$(date +%s.%N) - $s" | bc) ${r:-}"; r=
+            done
+          done
