@@ -201,13 +201,13 @@ def comparedCovers [ContractReads K] (self : Boundary T K) : List (Bool × CodeP
     (selfFootprint self).map fun f => (false, f.access.path)
 
 /-- Whether a path `c` of a function's code covers a resolved place at the
-point: its resolution is at most as long, and OWN-7's judgment, with the
+point: it resolves to a path, that path is at most as long, and OWN-7's judgment, with the
 state's own answers, finds it one place with the place's prefix of its
 length, the form of part L4's `RowCovers`. -/
 def OverlapAt.covers [DecidableEq T] (o : OverlapAt T) (c : CodePath) (p : RPlace T) : Bool :=
   match o.resolve c with
-  | some w => decide (w.steps.length ≤ p.steps.length) && judge o.tc o.pr w (p.take w.steps.length) == .same
-  | none => false
+  | some (.path w) => decide (w.steps.length ≤ p.steps.length) && judge o.tc o.pr w (p.take w.steps.length) == .same
+  | _ => false
 
 /-- Whether `p` is rooted at a reference parameter of `self` and `q` at the
 state an atomic statement of its body opens (`OverlapAt.opened`), and neither
@@ -232,7 +232,9 @@ validity relations, which read the state through `Ctx.proves`, and part
 L12's permission judgment take their answers as a parameter with no boundary
 in reach, and read this answer once their answer at a node is built from the
 same row; until then they answer that such places overlap, which refuses more
-and admits no pair this answer refuses. Three cases are apart.
+and admits no pair this answer refuses. A place that holds a referent step is
+apart from none: the step may select another root's storage. Three cases are
+apart.
 - The places are rooted at different reference parameters, each lies under a
   path a caller compares at its parameter (`comparedCovers`: an entry of the
   row, or a read of `self`'s own contract), and at least one of the two
@@ -265,6 +267,7 @@ def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : Overla
     (p q : RPlace T) : Bool :=
   let covers := comparedCovers self
   let under := fun (r : RPlace T) (write : Bool) => covers.any fun (w, c) => (!write || w) && o.covers c r
+  !p.hasDeref && !q.hasDeref &&
   match p.root, q.root with
   | .refParam x, .refParam y =>
     x != y && ((under p true && under q false) || (under p false && under q true))

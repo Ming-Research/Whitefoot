@@ -172,6 +172,7 @@ import Fixtures.CleanupTransfer
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsMore
 import Fixtures.CleanupMachines
+import Fixtures.ExchangeCounts
 import Fixtures.MemberPairs
 import Fixtures.CleanupCutByOrder
 import Fixtures.FrameReads
@@ -243,3 +244,10 @@ import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
+import Fixtures.DescribeCounterexamples
+import Fixtures.RowActsInstances
+import Fixtures.TwoViews
+import Fixtures.ViewsAgree
+import Fixtures.ViewsCases
+import Fixtures.ViewsRefused
+import Fixtures.ViewsGuards
