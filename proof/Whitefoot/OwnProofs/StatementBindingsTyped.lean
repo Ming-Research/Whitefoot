@@ -562,7 +562,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       unfold beginCapture
       rw [run.2.2.2.1, run.2.2.2.2.1, hfr]
       simp only [hex]
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
     obtain ⟨walks, typed⟩ := (states m reach.2.2.1 run.2.1 st hmem).2 f u ob capture
     have pick : ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m ob t ∧
         ∀ d', BinderNames R m ob d' → d' = some (t, .ref) := by
@@ -660,7 +660,7 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach hrun res
           exact row_back reach inv hrun res rf hfr hM1s hM1c hM1t hss
-    · obtain ⟨st', h2, _, _, _, _, hfr'⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', h2, _, _, _, _, hfr', _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       obtain ⟨fn, j, b, node, hg, _, _, ⟨k, hn, _⟩, _⟩ := hjoin
       have pl := StackOrder.joining_store hend hs hcomp hexh hp hmode StackOrder.Plain.refl
         (StackOrder.result_plain reach) hss

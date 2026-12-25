@@ -4,10 +4,13 @@
 
 use super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
-use crate::semantic::{RelationPlace, SemanticUnsupported};
+use crate::semantic::{RelationPlace, SemanticUnsupported, UnsupportedSemanticFeature};
+use crate::semantic::kernel::invariant::limit::CarriedSet;
+use crate::semantic::kernel::invariant::{Subject, carried_reads, positions};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::{Linear, Read, Root, Selected, Step};
+use crate::semantic::kernel::relation::{Linear, Read, Root, Selected, Step, Version};
 use crate::semantic::kernel::sources::contracts::read_reads;
+use crate::semantic::kernel::state::Types;
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::model::{CheckedCallOffset, CheckedCallStep, CheckedEffectStep, CheckedMeasure, MovedClause};
 use crate::semantic::places::{CaptureId, CapturedTerm, CapturedValue, PlaceStep};
@@ -20,8 +23,8 @@ use crate::semantic::range_facts::{
 pub(super) struct ContractReadPath {
     pub(super) root: DeclarationId,
     pub(super) steps: Vec<ContractReadStep>,
-    /// The active formation's stop of a clause only the new one forms, where
-    /// the read selects below `steps` at a position these steps cannot state:
+    /// The stop of a clause only the new formation forms, where the read
+    /// selects below `steps` at a position these steps cannot state:
     /// it is separated from a written place by its root or a field above that
     /// position, and otherwise the call returns this stop.
     pub(super) stop: Option<SemanticUnsupported>,
@@ -51,10 +54,15 @@ impl Checker<'_, '_> {
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
         let mut cursor = 0;
+        let mut nominals = self.types.nominals.len();
         while cursor < self.types.view.functions.len() {
             let id = self.types.view.functions[cursor];
             let signature = self.types.signatures[id.0 as usize].clone();
-            let reads = self.contract_read_footprint(check_context, &signature)?;
+            if self.types.nominals.len() != nominals {
+                nominals = self.types.nominals.len();
+                self.form_generic_invariants(check_context)?;
+            }
+            let reads = self.contract_reads_apart(check_context, &signature)?;
             self.types.signatures[id.0 as usize].contract_reads = Some(reads);
             cursor += 1;
         }
@@ -69,6 +77,17 @@ impl Checker<'_, '_> {
         if let Some(reads) = &signature.contract_reads {
             return Ok(reads.clone());
         }
+        // The signature was formed after the unit's inventory, and so may an
+        // instance of a generic struct one of its parameters holds.
+        self.form_generic_invariants(check_context)?;
+        self.contract_reads_apart(check_context, signature)
+    }
+
+    fn contract_reads_apart(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        signature: &FunctionSignature,
+    ) -> Result<Vec<ContractReadPath>, CheckStop> {
         // Contract formation owns ordinary body scratch (captures, anchors,
         // range clauses). Give it a separate frame, restoring the caller's
         // scratch on every result, including a source or capability failure.
@@ -234,7 +253,94 @@ impl Checker<'_, '_> {
                 &mut reads,
             );
         }
+        self.collect_carried(signature, &mut reads)?;
+        reads.retain(|read| !reads_captured_length(signature, read));
         Ok(reads)
+    }
+
+    /// [INV-2, REL-3] under the draft's rules, the reads of each invariant the
+    /// callee's reference parameters take that the active TYPE-11 clauses do
+    /// not state: one a part of the referent or an element of the run carries,
+    /// and one the active formation has no form of. A parameter the callee
+    /// writes promises them again at the exit.
+    fn collect_carried(
+        &self,
+        signature: &FunctionSignature,
+        reads: &mut Vec<ContractReadPath>,
+    ) -> Result<(), CheckStop> {
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            return Ok(());
+        }
+        let promises = !self.supplied_definition(signature)?;
+        let types = Types {
+            nominals: &self.types.nominals,
+            elements: &self.types.elements,
+            derived_consts: &self.types.derived_consts,
+            constants: &self.types.checked_constants,
+        };
+        let taken = positions::taken(signature.parameters.iter().map(|parameter| (parameter.mode, parameter.ty)));
+        for (taken, parameter) in taken.zip(&signature.parameters) {
+            if !taken.referent() {
+                continue;
+            }
+            let set = self
+                .types
+                .contracts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .carried(taken.owner, types);
+            // A type over the limit is refused at this position [INV-2].
+            let CarriedSet::Within(set) = &*set else {
+                continue;
+            };
+            let subject = Subject {
+                root: Root::Parameter(taken.ordinal),
+                version: Version::AtPoint,
+                referent: true,
+            };
+            let referent = match taken.owner {
+                positions::Owner::Value(ty) => Selected::Value(ty),
+                positions::Owner::Run(element) => Selected::Run(element),
+            };
+            let exit = promises && super::ensures::parameter_has_exit_state(signature, parameter);
+            for carried in set {
+                let node = &carried.invariant.node;
+                if carried.path.is_empty()
+                    && self.types.type_invariants.get(&carried.declaring).is_some_and(|formed| {
+                        carried.invariant.range || formed.iter().any(|invariant| invariant.clause == *node)
+                    })
+                {
+                    continue;
+                }
+                let mut formed = Vec::new();
+                for read in carried_reads(carried, &subject) {
+                    read_reads(&read, &mut formed);
+                }
+                for state in [ClauseState::Entry, ClauseState::Exit] {
+                    if matches!(state, ClauseState::Exit) && !exit {
+                        continue;
+                    }
+                    for read in &formed {
+                        let (Root::Parameter(ordinal), [Step::Referent, steps @ ..]) =
+                            (&read.root, read.steps.as_slice())
+                        else {
+                            continue;
+                        };
+                        let stated = self.stated_steps(signature, state, referent, steps)?;
+                        let stop = if stated.whole || stated.widened {
+                            None
+                        } else {
+                            Some(SemanticUnsupported {
+                                feature: UnsupportedSemanticFeature::UnresolvedPlace,
+                                node: self.types.declarations.node_location(node)?,
+                            })
+                        };
+                        add_stopped_read(signature, *ordinal, stated.steps, stop, reads);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The reads of a clause only the new formation formed: each its relation
@@ -303,6 +409,7 @@ impl Checker<'_, '_> {
             steps: Vec::new(),
             selected: None,
             whole: false,
+            widened: false,
         };
         for step in steps {
             let (step, next) = match (step, selected) {
@@ -365,6 +472,7 @@ impl Checker<'_, '_> {
                         Selected::Holder { .. } => return Ok(stated),
                     };
                     let Some(position) = self.stated_position(signature, state, offset, page)? else {
+                        stated.widened = state.widens_position(names_bound(offset), false);
                         return Ok(stated);
                     };
                     stated.steps.push(position);
@@ -466,6 +574,28 @@ impl Checker<'_, '_> {
     }
 }
 
+/// [EFF-5] whether `read` is of the length of a range-reference parameter. Its
+/// formation captured that length [REF-4], so no write changes it and the read
+/// is of no place.
+fn reads_captured_length(signature: &FunctionSignature, read: &ContractReadPath) -> bool {
+    matches!(
+        read.steps.as_slice(),
+        [ContractReadStep::Row(CheckedEffectStep::Measure(CheckedMeasure::Length))]
+    ) && signature
+        .parameters
+        .iter()
+        .any(|parameter| parameter.declaration == read.root && parameter.mode.is_range())
+}
+
+/// Whether `offset` reads a bound variable, in a term or below one.
+fn names_bound(offset: &Linear<Read>) -> bool {
+    let mut reads = Vec::new();
+    for (read, _) in &offset.terms {
+        read_reads(read, &mut reads);
+    }
+    reads.iter().any(|read| matches!(read.root, Root::Bound(_)))
+}
+
 /// The steps of one read of a clause only the new formation formed, as the
 /// footprint states them.
 struct StatedSteps {
@@ -475,6 +605,9 @@ struct StatedSteps {
     selected: Option<Selected>,
     /// Whether the steps state the whole read.
     whole: bool,
+    /// Whether the steps end before a position the footprint widens, so that
+    /// they state all it reads [EFF-5].
+    widened: bool,
 }
 
 fn add_read(

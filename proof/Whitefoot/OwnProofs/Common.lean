@@ -253,20 +253,6 @@ theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
   have impossible : false = true := Held.allStates_at checked target root
   contradiction
 
-/-- A reference parameter passed to a function names no state at a begin of
-that function, whether or not its row reaches the parameter. -/
-theorem atomicSources_param {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place}
-    (sources : atomicSources c entry after act a node callers = true) (beginning : node.beginsAtomic = true)
-    (mem : (x, t, .ref) ∈ c.body.params) (saved : entry.root? (.binding act (entryName x)) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (o : ObjId) : q.root ≠ .state o := by
-  intro root
-  unfold atomicSources at sources
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 _ mem
-  simp only [saved, Option.all_some, bne_self_eq_false, Bool.false_or] at h
-  have checked := Held.allStates_at h target root
-  simp [Node.noLocalState, beginning] at checked
-
 private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
@@ -401,7 +387,7 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
   obtain ⟨fn, j, hn, hz, _⟩ := hsteps m s st f hrun
   exact ⟨fn, j, hn, hz⟩
 
@@ -413,7 +399,7 @@ theorem joins_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
     joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
   obtain ⟨_, _, _, _, hj, _⟩ := hsteps m s st f hrun
   exact hj
 
@@ -832,7 +818,7 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
     CapturesKept c env tc pr prog nodeOf val := by
   unfold RealizesProgram at h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
   exact hk
 
 /-! ## Valuations that agree on the symbols read -/
@@ -993,7 +979,7 @@ theorem Loc.mem_syms_of_known {l : Loc Ty} {i : Sym} (hi : i ∈ l.known.steps.f
     i ∈ l.syms := by
   cases l with
   | path p => exact hi
-  | cover a t suf => exact List.mem_append.mpr (.inl hi)
+  | cover a t suf _ => exact List.mem_append.mpr (.inl hi)
 
 omit [DecidableEq Ty] in
 /-- A location holds a reference in a store under two valuations equal on the
@@ -1009,9 +995,9 @@ theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act :
     | path p =>
       have hc := concretize_congr (tc := tc) (st := st) (act := act) p h
       simp only [locSelects, hc]
-    | cover a t s =>
+    | cover a t s crossed =>
       have hc := concretize_congr (tc := tc) (st := st) (act := act) a h
-      have hf : concretizesB tc v st act (.cover a t s) = concretizesB tc w st act (.cover a t s) := by
+      have hf : concretizesB tc v st act (.cover a t s crossed) = concretizesB tc w st act (.cover a t s crossed) := by
         funext q
         simp only [concretizesB, hc]
       simp only [locSelects, hf, hc]

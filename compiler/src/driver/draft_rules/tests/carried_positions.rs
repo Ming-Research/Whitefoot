@@ -421,6 +421,49 @@ fn a_formed_values_instance_is_written_over_its_operands() {
     }
 }
 
+/// [REL-6, DIAG-5] A run's broken element is stated of the elements between
+/// the ends the call writes, and at an exit of the parameter's whole run.
+#[test]
+fn a_run_is_named_by_its_base_between_its_ends() {
+    let look = "fn look(part: &[Sealed]) -> result: unit pure {\n  return unit;\n}\n\n";
+    let pass = |ends: &str| {
+        format!(
+            "{look}fn pass(w: &Slots<Sealed, 4>, lo: u64) -> result: unit writes(w) contract {{
+  requires lo == 1_u64;
+  requires w^.len == 4_u64;
+}} {{
+  set w^[2_u64].value = 31_u64;
+  look(part: &w^[{ends}]);
+  return unit;
+}}
+"
+        )
+    };
+    let leave = "fn leave(part: &[Sealed]) -> result: unit writes(part) contract {
+  requires 0_u64 < part^.len;
+} {
+  set part^[0_u64].value = 31_u64;
+  return unit;
+}
+";
+    for (functions, site, instance) in [
+        (pass("1_u64..3_u64"), "look(part: &w^[1_u64..3_u64])", "forall each(k in 1_u64..3_u64): w^[k].value <= 30_u64"),
+        (pass("lo..3_u64"), "look(part: &w^[lo..3_u64])", "forall each(k in lo..3_u64): w^[k].value <= 30_u64"),
+        // The run leaves the broken element out, so the exit is refused.
+        (pass("0_u64..2_u64"), "return unit;", "forall each(k in 0_u64..w^.len): w^[k].value <= 30_u64"),
+        (leave.to_owned(), "return unit;", "forall each(k in 0_u64..part^.len): part^[k].value <= 30_u64"),
+    ] {
+        let failure = judge(&format!("{TYPES}{functions}{MAIN}"), RuleSet::Draft).expect_err(site);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        let text = failure.to_string();
+        assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
+        let repair = format!(
+            "\n  mechanical_fix: change what reaches `{site}`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `{instance}` holds there"
+        );
+        assert!(text.contains(&repair), "{text}");
+    }
+}
+
 /// [CONST-2, REL-3] A constant's construction owes its type's invariant below
 /// a field and an element as at the top.
 #[test]

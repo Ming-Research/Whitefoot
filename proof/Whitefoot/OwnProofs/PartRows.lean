@@ -75,7 +75,7 @@ end PartRows
 
 namespace RowPart
 
-open FirstAccess PartRows
+open FirstAccess PartRows PlaceReads
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
 
@@ -227,7 +227,8 @@ theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
     exact other x (List.mem_singleton_self x) (by rw [← eq, there]; rfl)
   · obtain rfl := List.mem_singleton.mp hn
     refine ⟨?_, .inl (List.mem_singleton_self _)⟩
-    exact ((RowOwners.node_facts d.reached.1 d.body d.atNode d.state ordinary).2 _ mem).values _
+    exact ((RowOwners.node_facts d.reached.1 d.body d.atNode d.state).2 _ mem
+      (Bool.eq_false_iff.mpr (List.any_eq_false.mp ordinary _ mem))).values _
       (List.mem_singleton_self _)
   · have step := (FirstEvent.leaves d.context d.input src.leaves).1.trans
       (write_restricts d.context (useLeaves d.context d.input src.leaves).1 (wholeOf x))

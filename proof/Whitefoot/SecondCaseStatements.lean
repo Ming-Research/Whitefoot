@@ -56,7 +56,7 @@ calls owe their instantiated requirements in the caller [REL-6]. -/
 def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) : SecondCaseJudgment := Id.run do
   let src := readSource tree
   let unreadableContracts := src.decls.filterMap fun decl =>
-    if decl.prod == "fn_decl" && (secondCaseContractOf decl).isNone then some (readFn decl).name else none
+    if decl.prod == "fn_decl" && (writtenContract decl).isNone then some (readFn decl).name else none
   if !unreadableContracts.isEmpty then
     return { unreadableContracts, others := false }
   let sym := secondCaseSymOf src
@@ -113,7 +113,7 @@ def SecondCaseEnds : Prop :=
 state part L8 derives at its point [STATE-1]. -/
 def SecondCaseCovered : Prop :=
   ∀ env, CoveredRuns secondCaseStateSetting secondCaseSym secondCaseCode env secondCaseDerives (fun _ => ())
-    secondCaseSym.joinOf secondCaseSym.preds referentBinding SPt.of
+    secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens referentBinding SPt.of
 
 /-- A code's realized run of the program's transcription, with part L8's
 answers. -/

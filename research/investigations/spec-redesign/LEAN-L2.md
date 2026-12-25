@@ -1,5 +1,10 @@
 # Part L2 of the Lean model: the lexical structure, the grammar and the construct table
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L2/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 490 (L2) models chapters 3 and 4 of `spec/next/kernel-spec.md` and the
 worked example EX-1 in the library `Whitefoot` (`proof/`, namespace
 `Kernel`), and states part L2's statements. This note records the gaps of the
@@ -39,8 +44,9 @@ graph LR
   workflow's check `proof`.
 - `Fixtures/Syntax.lean` probes each lexical defect kind, the literal
   judgments, EX-1 and the context judgments; `Fixtures/Rows.lean` runs
-  programs through the construct rows; `Fixtures/Provisional.lean` holds the
-  parameters parts L4, L5 and L13 will give.
+  programs through the construct rows; `Fixtures/FragmentRelations.lean` holds the
+  parameters parts L4, L5 and L13 will give, made of what
+  `Fixtures/Provisional.lean` computes.
 
 ## Reading an infix operand through a reference
 
@@ -162,8 +168,8 @@ Each class `lake exe syntax` found, on the overlay of the day:
 | a std::snapshot capture rejected by HOLD-1, which retires whole | 4 | the ledger: removed, `capability-retired`, as T8-HANDOFFS proposed; `t3.jsonl` of the T3 ledger (PR661) holds these four, and this work's 19 rows of the held clauses (the owner's answer retired-syntax-ledger) beside them, as its record `T3-TARGETS.md` section 8 expects |
 | a contract definition `a *wrap 3_u64`, which no relation derives | 1 | the ledger: `x-base64-rfc-vectors-run` is replaced by a copy writing the exact product, which the draft front end accepts |
 | a contract definition `x / 2_u64`, which no relation derives, while the T3 ledger (PR661) targeted REL-5 | 1 | the ledger: `fn8-neg-requires-partial-op` targets REL-1, a destination of the FN-8 it cites |
-| a reserved name as a binder or field, TYPE-6's under OP-7 | 3 | ready lines below |
-| a bare value as a range guard, or a call as a range endpoint, REL-5's | 5 | ready lines below |
+| a reserved name as a binder or field, TYPE-6's under OP-7 | 3 | ready lines |
+| a bare value as a range guard, or a call as a range endpoint, REL-5's | 5 | ready lines |
 | a certificate step chapter 11 retires (a decimal multiplicity, a bare name or a multiplied name), which `proof_use` does not derive | 30 | waiting for the switch: `CHAPTER-11.md` lists them among the sources that change with it |
 
 Six further cases write a retired step and already expect a rejection whose
@@ -175,45 +181,11 @@ The reserved-name and REL-5 classes are rejections the draft's text moves
 from a syntactic rule to a later stage, which the draft front end does not
 reach yet: the ledger test reached FORM-3, GRAM-5 and GRAM-9 on them (fast run 47814223214).
 The ledger holds an entry only where the draft front end reaches its target,
-so their lines wait here, and `proof/Whitefoot/waiting.txt` lists the cases
-with the rule the draft's text cites, which `lake exe syntax` compares them
-with. The retired steps' cases are listed there with GRAM-4, the rule of
-`proof_use`, until their sources change at the switch: 21 of them, since the
-T3 ledger (PR661) removed nine `prf1-*` cases, each replaced by a case that
-writes the comparison step, which the draft front end derives.
-
-### Ready lines
-
-Each moves into the ledger file named when the draft front end judges the
-named rule as the draft's text does, and its line in
-`proof/Whitefoot/waiting.txt` goes with it.
-
-In `tests/conformance/next/ledger/t5.jsonl`, replacing the entries there,
-when the draft front end judges reserved names in TYPE-6's inventory [OP-7]:
-
-```
-{"id": "form3-neg-counted-operation-name", "target": {"kind": "reject", "rule": "TYPE-6"}, "rules": ["TYPE-6", "OP-7"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: OP-1 splits among OP-17 and OP-7, and OP-7 holds the reservation; `cvt` is a reserved name, the dotless spelling of an operation family [OP-7], and a loop binding is a covered role, so TYPE-6's inventory rejects it [OP-7]; as a lower word it satisfies IDENT, so it derives and no FORM-3 condition fails."}
-{"id": "form3-neg-counted-mode-name", "target": {"kind": "reject", "rule": "TYPE-6"}, "rules": ["TYPE-6", "OP-7"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: OP-1 splits among OP-17 and OP-7, and OP-7 holds the reservation; `checked` is a reserved name, a mode word [OP-7], and a loop binding is a covered role, so TYPE-6's inventory rejects it [OP-7]; as a lower word it satisfies IDENT, so it derives and no FORM-3 condition fails."}
-```
-
-In `tests/conformance/next/ledger/t8.jsonl`, replacing the entry there, at
-the same time:
-
-```
-{"id": "form3-neg-nearest-field", "target": {"kind": "reject", "rule": "TYPE-6"}, "rules": ["TYPE-6", "OP-7"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: `nearest` is a reserved name, a mode word [OP-7], and a field is a covered role, so TYPE-6's inventory rejects it [OP-7]; as a lower word it satisfies IDENT, so it derives and no FORM-3 condition fails."}
-```
-
-In `tests/conformance/next/ledger/t8.jsonl`, the first replacing the entry
-there, when the draft front end derives relations by chapter 10's grammar and
-judges REL-5:
-
-```
-{"id": "gram9-neg-range-binder-call", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1", "REL-2"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a range binder's endpoints are affine expressions, which admit a call [REL-1], and GRAM-9 restricts neither endpoint, so the source derives; a function's result is no value REL-2 admits, so REL-5's first condition rejects the call in the semantic stage."}
-{"id": "range1-neg-bool-guard-integer", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a guard is a relation, and a relation may be one affine expression alone, so the source derives [REL-1]; an integer read alone is no atom REL-1 admits, so REL-5's first condition rejects it in the semantic stage."}
-{"id": "range1-neg-bool-guard-reference", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a guard is a relation, and a relation may be one affine expression alone, so the source derives [REL-1]; a Bool read alone is no atom REL-1 admits, so REL-5's first condition rejects it in the semantic stage."}
-{"id": "range1-neg-bool-guard-compound", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a guard is a relation, and a relation may be one affine expression alone, so the source derives [REL-1]; an integer sum alone is no atom REL-1 admits, so REL-5's first condition rejects it in the semantic stage."}
-{"id": "range1-neg-bool-guard-bare-bool", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "REL-1"], "class": "renumbered", "why": "Only the cited rule changes, the verdict stays reject: a guard is a relation, and a relation may be one affine expression alone, so the source derives [REL-1]; a Bool read alone is no atom REL-1 admits, so REL-5's first condition rejects it in the semantic stage."}
-```
+so their targets wait as ready lines in `tests/conformance/next/ready/`
+(`spec/next/README.md`), and the overlay gives each its ready target, which is
+what `lake exe syntax` compares it with. The retired steps' cases have GRAM-4,
+the rule of `proof_use`, or are removed for a case in the new spelling
+(`T3-TARGETS.md`, section 9).
 
 ## What exercises each construct row
 

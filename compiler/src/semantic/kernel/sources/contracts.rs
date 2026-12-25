@@ -23,14 +23,14 @@ use crate::semantic::kernel::certificate::recording::{
     Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate,
 };
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
-use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets};
+use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets, Owner};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     Bound, Formed as FormedRelation, Linear, Meaning, RangeClause, Read, Relation, Root,
     Step as ReadStep, Subscript, Sum, Version, Written, compare,
 };
 use crate::semantic::kernel::state::facts::{
-    ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
+    ClauseName, ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
 };
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{
@@ -39,8 +39,7 @@ use crate::semantic::kernel::state::{
 #[cfg(test)]
 use crate::semantic::kernel::tallies::{self, Tally};
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMeasure, CheckedType, FunctionId, IntegerType, MeasureCell,
-    NominalId,
+    BindingId, CheckedFunction, CheckedMeasure, FunctionId, IntegerType, MeasureCell, NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::postcondition::PayloadRoute;
@@ -179,9 +178,9 @@ impl ContractTable {
         keep(self.invariants.entry(nominal).or_default(), contract);
     }
 
-    /// The invariants `ty` carries, or its refusal [INV-2].
-    pub(crate) fn carried(&self, ty: CheckedType, types: Types<'_>) -> Arc<CarriedSet> {
-        self.carried.of(ty, types, self)
+    /// The invariants `owner` carries, or its refusal [INV-2].
+    pub(crate) fn carried(&self, owner: impl Into<Owner>, types: Types<'_>) -> Arc<CarriedSet> {
+        self.carried.of(owner.into(), types, self)
     }
 
     /// The ordinal, among its type's invariants, of the one declared at
@@ -756,7 +755,7 @@ pub(crate) fn unrecorded_requirement(
                 walk.draft(state, derivation, at, DraftKind::RangeEndpoints, formed)?;
             }
             Fact::Clause {
-                lexical: Some(contract.node.clone()),
+                name: ClauseName::Lexical(contract.node.clone()),
                 clause: clause.clone(),
                 at,
                 roots: Vec::new(),
@@ -1259,9 +1258,9 @@ pub(crate) fn launch(
             Err(unsupported) => walk.open(point, unsupported),
         }
     }
-    // A requirement is no fact. In an iteration judged alone one that cannot
+    // A requirement is no fact. In a member judged alone one that cannot
     // be judged matters only to what the call ensures, which [`deliver`]
-    // decides, and to the iteration's own obligations [PAR-1].
+    // decides, and to the member's own obligations [PAR-1].
     if walk.context.alone.is_some() {
         walk.sources.unformed.truncate(listed);
     }
@@ -1324,8 +1323,8 @@ pub(super) fn started<'f>(state: &State<'f>, start: IrValueId) -> Option<(Point,
 }
 
 /// [CALL-6] The ordinary return or the normal await makes the guarantees
-/// available. Entry reads still name the values supplied at launch. In an
-/// iteration judged alone they are facts only where each requirement of the
+/// available. Entry reads still name the values supplied at launch. In a
+/// member judged alone they are facts only where each requirement of the
 /// call is derived there [PAR-1]; where that cannot be judged they are facts
 /// not formed.
 pub(crate) fn deliver(
@@ -1339,7 +1338,7 @@ pub(crate) fn deliver(
     if call.formal_effects.is_some() {
         return Ok(());
     }
-    if walk.context.judged_alone(state, point.block)
+    if walk.context.judged_alone(state, point)
         && (!walk.context.contracts.postconditions(call.callee).is_empty()
             || crate::semantic::kernel::invariant::boundary::guarantees(walk, state, call, result)?)
     {
@@ -1367,7 +1366,7 @@ pub(crate) fn deliver(
             }
             Ok(FormedRelation::Forall(clause)) => match clause_roots(state, &binder, clause)? {
                 Ok(roots) => Fact::Clause {
-                    lexical: None,
+                    name: ClauseName::Unnamed,
                     clause: clause.clone(),
                     at: after,
                     roots,

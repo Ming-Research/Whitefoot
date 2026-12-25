@@ -29,6 +29,7 @@ ledger. This file defines the formats that check holds.
 | `rules/01.tsv` to `rules/13.tsv`, `rules/A.tsv`, `rules/B.tsv`, `rules/C.tsv` | the rule map rows of one chapter or appendix | that chapter's S item |
 | `rules/retired.tsv` | the rule map rows of retired rules | the S item each row names |
 | `tests/conformance/next/ledger/t1.jsonl` to `t8.jsonl` | the verdict ledger of one T item | that T item |
+| `tests/conformance/next/ready/*.jsonl` | the ready lines, one file per ledger file: the cases whose target the draft front end does not reach yet | the work that adds or answers the case |
 | `tests/conformance/next/cases/` | sources of cases new to the redesigned language | the T items |
 | `proof/Whitefoot/coverage.txt` | one entry for each rule of the two files and for each of the two table blocks below | the S item that adds the rule or the table's first row, then the L item that models it |
 
@@ -132,7 +133,7 @@ TYPE-12 in chapter 6 holds the type property table and its table of values.
 The property table's header is fixed:
 
 ```
-| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
 ```
 
 A row's Type form cell either names type forms, each in backticks with its
@@ -141,9 +142,9 @@ nothing in backticks, such as "an enum". A named row may name several forms
 whose other cells are the same, and `Array<T, N>` and `Array<T>` are two forms.
 Appendix B holds, before its rule `[PRE-2]`, a second table with the same
 header, whose one row names the fieldless opaque structs of the host modules.
-A Changes by itself cell `by host table` is read from the module tables that
-the section "Appendix B" below describes, which are the one statement of each
-host opaque struct's `yes` or `no`.
+A Changes by itself or Settles once cell `by host table` is read from the module
+tables that the section "Appendix B" below describes, which are the one
+statement of each host opaque struct's `yes` or `no`.
 
 The table of values, with the header `Column | Value | Meaning`, is in
 TYPE-12's block: one row per value of a column, its `Column` a header cell of
@@ -182,27 +183,32 @@ of the standard library's graph. For each module of those rows, in their
 order, it has:
 
 - the marker line ``std::<m>`, the record `<m>/module.wfm`:``;
-- the record's fence, equal byte for byte to `lib/std/<m>/module.wfm`;
+- the record's fence, equal byte for byte to `lib/std/<m>/module.wfm`, but for
+  the order of an effect row's entries, which the active specification's text
+  of the same records does not follow; the switch writes the draft's order in
+  `lib/std`;
 - the module's host calls, each stated as the outcomes the host may produce and
   the histories of chapter 9's host execution events the module permits;
-- a table headed `| Opaque struct | Changes by itself |` with one row
-  `` | `Name` | yes | `` or `` | `Name` | no | `` for each opaque struct the
-  record declares, which is that type's cell in the type property table's
-  column of the same name.
+- a table headed `| Opaque struct | Changes by itself | Settles once |` with one
+  row for each opaque struct the record declares, such as
+  `` | `Name` | yes | no | ``, whose cells are that type's `yes` or `no` in the
+  type property table's columns of the same names.
 
 The check holds:
 
 - Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
   graph rows' modules, in their order.
-- Each record's fence equals its `lib/std` record, so the compiler's own check
-  of the library's records judges the appendix's text. One line differs: a map
-  is an ordinary value in the draft, so `release_map_reserve` takes
-  `&ConcurrentHashMap<V>` there and `&Shared<ConcurrentHashMap<V>>` in
-  `lib/std` until the switch. The script holds that difference in
-  `DRAFT_RECORD_LINES`, and the compiler forms the same record under the
-  draft's rules (`compiler/src/library.rs`).
+- Each record's fence equals its `lib/std` record but for that order, so the
+  compiler's own check of the library's records judges the appendix's text. Two
+  more lines differ until the switch: a map is an ordinary value in the draft,
+  so `release_map_reserve` takes `&ConcurrentHashMap<V>` there and
+  `&Shared<ConcurrentHashMap<V>>` in `lib/std`; and `CancelState` is `nocopy`
+  there, so that a program makes no state of its own from one. The script holds
+  these two differences in `DRAFT_RECORD_LINES`, and the compiler forms the
+  draft's records, every difference included, under the draft's rules
+  (`compiler/src/library.rs`).
 - Each opaque struct of a record has exactly one row in its module's table,
-  every row names one, and its cell is `yes` or `no`.
+  every row names one, and each of its two cells is `yes` or `no`.
 - Outside the three tables and the grammar, `kernel-spec.md` names no struct,
   enum or function the records declare. The rows of the tables that the
   construct and type check above exempts, and a grammar fence (one whose info
@@ -212,7 +218,8 @@ The check holds:
 ### What the switch changes for appendix B
 
 - `release_map_reserve` in `lib/std/process/module.wfm` takes the draft's
-  parameter, and `DRAFT_RECORD_LINES` in the script goes.
+  parameter, `CancelState` in `lib/std/time/module.wfm` becomes `nocopy`, and
+  `DRAFT_RECORD_LINES` in the script goes.
 - The doc strings of `exit_now` and `release_map_reserve` in
   `lib/std/process/module.wfm` cite WAIT-2 and SHARE-1, whose sentences on them
   appendix B now states. The switch changes them to cite PRE-2, in
@@ -288,10 +295,13 @@ destinations are the distinct `new` values of its rows that do not retire, a
 
 - an id with one destination maps to it;
 - an id whose rows all retire is dropped;
-- an id with several destinations is ambiguous. A case that cites it needs a
-  ledger entry whose `rules` names the new ids the case exercises, and until it
-  has one it is owed. It is never spread over every destination, so a case does
-  not count as covering a part of a rule it does not exercise.
+- an id with several destinations is ambiguous, and so is an id part of whose
+  block retires while its one destination is another id, since the case may
+  exercise the part that is gone; an id that retires in part and keeps itself
+  maps to itself. A case that cites an ambiguous id needs a ledger entry or a
+  ready line whose `rules` names the new ids the case exercises. It is never
+  spread over every destination, so a case does not count as covering a part of
+  a rule it does not exercise.
 
 ## The verdict ledger
 
@@ -308,7 +318,8 @@ cited rules change, one JSON object per line:
   has at most one entry in all the ledger files.
 - An entry has exactly one of `target` and `removed`. `target` is an EXPECT of
   the manifest's own grammar (`tests/conformance/runner.py`), the `diagnostics`
-  form included. `removed: true` deletes the case at the switch, and
+  form included, and a rejection cites a rule whose Rejection line is not
+  `none`. `removed: true` deletes the case at the switch, and
   `replaced_by` lists the `new-case` entries that take its place.
 - `rules`, with a `target` only, replaces the case's mapped list. An entry for
   a case that cites an ambiguous id must give it.
@@ -363,15 +374,55 @@ a case of a retired capability also cites the kept rules it exercises, such as
 PRE-2 or SHARE-2. Any other removed entry needs a nonempty `replaced_by`, so a
 case that is still a valid check of a kept rule is not deleted.
 
+### The ready lines
+
+The ledger holds an entry only where the draft front end reaches its target. A
+target it does not reach yet is a ready line in
+`tests/conformance/next/ready/`: a line of the ledger's form with one more
+field, `waits`, a nonempty text naming the capability or the item the target
+waits for. The switch moves the lines into the ledger's form.
+
+The check holds:
+
+- A case has at most one ready line, and the line is judged as an entry is. Its
+  `replaced_by` may name a `new-case` line of the ledger or of the ready lines;
+  an entry's may name one of the ledger only.
+- Every manifest case whose mapped verdict does not stand by itself has an entry
+  or a ready line: a case that cites an ambiguous id, that rejects by a rule
+  whose Rejection line is `none`, or whose overlay fails the runner's
+  validation. So does every source in `tests/conformance/next/cases/`.
+- A case with both has two different targets. Its entry gives the verdict
+  reached today, and its `obligations` pairs the obligation the two differ in,
+  unless the entry rejects by a rule whose text names no semantic stage: such a
+  rejection comes before any obligation exists, and the ready line's `why`
+  states the difference.
+
+The ledger test also judges each ready line with a target and lists those whose
+target the draft's rules now reach, failing none. Such a line moves into the
+ledger, or says in `waits` why the verdict is reached for another reason. A
+line counts as reached only where the cited id is the target's own or maps to
+that one id.
+
+### Entries met through the rule map
+
+The draft front end cites active ids where active code still judges, so the
+ledger test takes a rejection as at its target when the cited id maps to the
+target's id. It lists and counts these entries, each with the cited id and how
+many destinations that id has: the draft's own rule has not answered them yet.
+The count fails nothing before the switch, which needs it to be zero. An id the
+two specifications share cannot be told apart by this report.
+
 ### The overlay
 
 No entry restates today's verdict: the manifest holds it. Laid over the
 manifest the ledger gives the complete verdict table of the redesigned
 language, and the switch writes it into the manifest:
 
-- A case's `rules` is its entry's `rules` when it has one, and otherwise its
+- A case's line is its ready line when it has one, since that gives the verdict
+  of the draft's text, and otherwise its entry.
+- A case's `rules` is its line's `rules` when it has them, and otherwise its
   mapped list, with repeats removed and the first order kept. A case's `expect`
-  is its entry's `target`, or else the manifest's.
+  is its line's `target`, or else the manifest's.
 - A removed case leaves the manifest, and its replacements enter it.
 - A coverage annotation's `rule` maps the same way; an annotation of a retired
   rule is dropped.
@@ -379,13 +430,11 @@ language, and the switch writes it into the manifest:
 `.github/check-spec-next.py --overlay FILE` writes this table, one JSON line
 per case, and the Lean model reads it through `proof/Overlay.lean` alone.
 
-The check validates each entry's overlaid case with the runner's own
+The check validates each line's overlaid case with the runner's own
 `expectation_errors`, over the ids defined in the two files or reserved in the
-map, and prints how many manifest cases are owed: those with no entry whose
-overlay fails it or cites an ambiguous id. Before the switch that count is
-information. At the switch the written-back manifest goes through the runner's
-ordinary validation against the then active specification, which needs it to be
-zero.
+map, and prints how many manifest cases have only a ready line where they need
+an entry. At the switch the written-back manifest goes through the runner's
+ordinary validation against the then active specification, which needs each of those lines to be reached.
 
 The self-test of `.github/check-spec-next.py` holds one fixture for each row:
 
@@ -394,10 +443,19 @@ The self-test of `.github/check-spec-next.py` holds one fixture for each row:
 | unchanged | a kept rule | none | its manifest verdict, the rule as cited |
 | renumbered | a merged and a kept rule | a target naming the receiver | the receiver and the kept rule |
 | ambiguous split, chosen | a rule split between two destinations | a target with `rules` | exactly the chosen ids |
-| ambiguous split, not chosen | the same | none | owed, and counted among the ambiguous |
+| ambiguous split, not chosen | the same | none | error: needs a ledger entry or a ready line |
+| retired in part, merged in part | an id whose one destination is another id | a target without `rules` | error: the entry must give `rules` |
+| retired in part, kept in part | an id whose one destination is itself | a target without `rules` | the id itself |
+| silent rule | a rule whose Rejection line is `none` | a rejection by it, in either form, or none for a case that maps to one | error naming the rule or the case |
 | sub-id | a sub-id | none | the sub-id's own destination |
 | real replacement | a kept rule | removed, `replaced_by` a `new-case` entry | the case leaves, the new case enters |
 | legal empty replacement | a retired and a kept rule | removed, empty `replaced_by`, `capability-retired` | the case leaves |
 | wrong deletion | only kept rules | removed, empty `replaced_by` | error: needs a cited rule that retires whole |
 | wrong class | a retired rule | removed, empty `replaced_by`, `tightened` | error: needs class `capability-retired` |
+| waits | the ambiguous split | a ready line alone | its target, and counted as waiting |
+| malformed ready line | any | a ready line without `waits` | error naming the fields |
+| new source | none | none for a source of `next/cases/` | error: no line names it |
+| entry and ready line, one target | any | both | error: delete the ready line |
+| entry and ready line, no pair | any | an entry that accepts, or rejects in the semantic stage, beside a ready line | error: must pair the obligation |
+| entry and ready line, lexical or grammar | any | an entry whose rule names no semantic stage, without a pair | the ready line's target |
 | wrong obligation pair | any | a pair with both ends `null`, or a key without a field | error naming the pair or the field |

@@ -373,7 +373,7 @@ theorem survives {l : Loc Ty} (hr : Joins.Resolved l) (hn : l.known.root = .bind
     (hs : mayProperPrefix c.tc c.proves (.path (wholeOf name)) l = false) :
     l = .path (wholeOf name) := by
   cases l with
-  | cover a token suffix =>
+  | cover a token suffix _ =>
     change a.root = _ at hn
     simp [mayProperPrefix, judgeLoc, separatedBefore, wholeOf, RPlace.take, judge, hn,
       judgeSteps] at hs
@@ -397,6 +397,11 @@ theorem survives {l : Loc Ty} (hr : Joins.Resolved l) (hn : l.known.root = .bind
         hz, decide_eq_true pos, Bool.true_or, Bool.true_and] at hs
       exact Bool.noConfusion ((hj _).symm.trans hs)
 
+/-- The row excludes nothing of a write of a whole binding. -/
+theorem reachedApart_binding {l : Loc Ty} :
+    reachedApart c (.path (wholeOf name)) l = false := by
+  cases l <;> rfl
+
 theorem valid_after_write {st : AState Ty} {h : Holder Ty} {l : Loc Ty}
     (hd : c.body.decl? name = some (ty, .own)) (hn : c.tc.primitive ty = false)
     (hm : h ∈ (writeEffect c st (wholeOf name)).holders) (hv : h.invalid = none)
@@ -414,7 +419,7 @@ theorem valid_after_write {st : AState Ty} {h : Holder Ty} {l : Loc Ty}
       simpa [hv, wholeOf] using no
     unfold Holder.endedBy at kept
     have hno := (Bool.or_eq_false_iff.mp kept).1
-    simpa [invalidates, staticRel] using List.any_eq_false.mp hno l hl
+    simpa [invalidates, staticRel, mayProperPrefixAt, reachedApart_binding] using List.any_eq_false.mp hno l hl
 
 /-- The whole binding that receives a control's owned result. -/
 structure Receiver (rootTy : Root → Option Ty) (b : Body Ty)
@@ -746,10 +751,10 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : l.known.root ≠ .st
   | path p =>
     change concretize tc val v act p = concretize tc val u act p at eq
     simpa only [locSelects, eq] using hl
-  | cover p token suffix =>
+  | cover p token suffix crossed =>
     change concretize tc val v act p = concretize tc val u act p at eq
-    have covers : concretizesB tc val v act (.cover p token suffix) =
-        concretizesB tc val u act (.cover p token suffix) := by
+    have covers : concretizesB tc val v act (.cover p token suffix crossed) =
+        concretizesB tc val u act (.cover p token suffix crossed) := by
       funext q
       simp only [concretizesB, eq]
     simpa only [locSelects, covers, eq] using hl
@@ -800,6 +805,14 @@ theorem binding_type {n : String} {x : Held} (hn : n ≠ name) (hr : u.root? (.b
     | none => rfl
     | some e => exact own_all_congr (fun q hq => h.typed (p := q) (ha q hq) _ _ _)
 
+theorem binding_word {n : String} {x : Held} (hn : n ≠ name) (hr : u.root? (.binding act n) = some x)
+    (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root)
+    (tc : TypeCells Ty) (rt : Root → Option Ty) (ty : Ty) :
+    bindingWord tc v rt act ty n = bindingWord tc u rt act ty n :=
+  bindingWord_moved hr ((h.binding hn).trans hr) (by
+    rintro p ks rfl
+    exact ⟨rfl, h.get (p := ⟨p.root, []⟩) (ha p List.mem_cons_self)⟩)
+
 theorem passed_targets {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = true)
     (hx : u.root? (.binding act n) = some x) :
     ∀ q ∈ x.targets.getD [], Untouched o act name q.root := by
@@ -818,6 +831,17 @@ theorem passed_type {n : String} (hn : (isEntryName n || isArgName n) = true)
     rw [eq, h.user] at hm
     cases hm
 
+theorem passed_word {n : String} (hn : (isEntryName n || isArgName n) = true)
+    (hm : machineName n = true) (tc : TypeCells Ty) (rt : Root → Option Ty) (ty : Ty) :
+    bindingWord tc v rt act ty n = bindingWord tc u rt act ty n := by
+  cases hx : u.root? (.binding act n) with
+  | none => simp only [bindingWord, h.machine hm, hx]
+  | some x =>
+    apply h.binding_word _ hx (h.passed_targets hn hx)
+    intro eq
+    rw [eq, h.user] at hm
+    cases hm
+
 theorem entries_typed (tc : TypeCells Ty) (rt : Root → Option Ty) (b : Body Ty) :
     entriesTyped tc v rt b act = entriesTyped tc u rt b act := by
   unfold entriesTyped
@@ -825,11 +849,13 @@ theorem entries_typed (tc : TypeCells Ty) (rt : Root → Option Ty) (b : Body Ty
   intro k _
   have he (x : String) := h.passed_type (by simp [ov_isEntryName]) (entry_machine x) tc rt
   have ha := h.passed_type (by simp [argument_name]) (argument_machine k) tc rt
+  have hew (x : String) := h.passed_word (by simp [ov_isEntryName]) (entry_machine x) tc rt
+  have haw := h.passed_word (by simp [argument_name]) (argument_machine k) tc rt
   cases b.params[k]? with
   | none => rfl
   | some param =>
     obtain ⟨x, ty, mode⟩ := param
-    cases mode <;> first | rfl | simp only [he, ha]
+    cases mode <;> first | rfl | simp only [argTyped, he, ha, hew, haw]
 
 omit [DecidableEq Ty] in
 theorem entry_fit (tc : TypeCells Ty) (b : Body Ty) :
@@ -870,17 +896,19 @@ theorem live_fit (dest : Receiver rootTy b out act name ty) (hv : fitsTy tc ty v
 
 /-- A valid holder selects either unchanged roots or the destination
 itself. In the latter case its referent type is the result type. -/
-theorem reference {n : String} {x : Held} {want : Ty}
+theorem reference {n : String} {x : Held} {want : Ty} {marked : Bool}
     (dest : Receiver rootTy b out act name ty) (hv : fitsTy tc ty value = true) (hn : n ≠ name)
     (hr : u.root? (.binding act n) = some x) (ht : x.targets = some ts)
-    (hp : Protected o act name ts x.base) (typed : bindingTyped tc u rootTy act want n = true)
+    (hp : Protected o act name ts x.base)
+    (typed : (bindingTyped tc u rootTy act want n || (marked && bindingWord tc u rootTy act want n)) = true)
     (fit : selFitsExcept tc u [Place.binding act name] want x.sel? = true) :
-    bindingTyped tc v rootTy act want n = true ∧ selFitsExcept tc v [] want x.sel? = true := by
+    (bindingTyped tc v rootTy act want n || (marked && bindingWord tc v rootTy act want n)) = true ∧
+      selFitsExcept tc v [] want x.sel? = true := by
   rcases hp with ha | ⟨he, hb⟩
   · have away : ∀ q ∈ x.targets.getD [], Untouched o act name q.root := by
       rw [ht]
       exact ha.1
-    rw [h.binding_type hn hr away, h.selected away]
+    rw [h.binding_type hn hr away, h.binding_word hn hr away, h.selected away]
     exact ⟨typed, fit⟩
   cases x with
   | owned => cases ht
@@ -889,7 +917,7 @@ theorem reference {n : String} {x : Held} {want : Ty}
     have hp : p = Place.binding act name := by simpa [Held.targets, he] using ht
     subst p
     have eq : ty = want := by
-      simpa [bindingTyped, hr, typedAt, Place.binding, dest.stack, typeUnder, Place.covers] using typed
+      simpa [bindingTyped, bindingWord, wordTyped_root, hr, typedAt, Place.binding, dest.stack, typeUnder, Place.covers] using typed
     subst want
     exact ⟨by simp [bindingTyped, h.binding hn, hr, typedAt, Place.binding, dest.stack,
       typeUnder, Place.covers], h.fit_result hv⟩

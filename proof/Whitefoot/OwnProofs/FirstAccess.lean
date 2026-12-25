@@ -1,10 +1,9 @@
 import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.DistinctReleases
 import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.OccupiedReleases
+import Whitefoot.OwnProofs.PlaceReads
 import Whitefoot.OwnProofs.RowPart
-import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.TransferArguments
 
 /-!
@@ -33,6 +32,8 @@ the temporary removes it, which the transfer makes once (`takes_once`).
 
 namespace Kernel
 namespace FirstAccess
+
+open PlaceReads
 
 /-! ## A place that is there can be emptied -/
 
@@ -188,46 +189,29 @@ theorem head_flatMap {α β : Type} {g : α → List β} {y : β} : ∀ {xs : Li
     · obtain ⟨z, mem, hz⟩ := head_flatMap h
       exact ⟨z, List.mem_cons_of_mem _ mem, hz⟩
 
-omit [DecidableEq Ty] in
-/-- A place cut from one that goes through no reference variable, with a word
-step after it, goes through none. -/
-theorem word_holder (h : holderOf c p = none) (n w : Nat) :
-    holderOf c ((p.take n).extend [.measure w]) = none := by
-  rcases p with ⟨r, steps⟩
-  cases r <;> cases steps <;> cases n <;> first
-    | rfl
-    | (rename_i s rest n; cases s <;> first | rfl | exact h)
-
 /-- The word at a base cut from a place is read at a place rooted as it is. -/
 theorem word_first (through : holderOf c p = none) (parts : namesPart p = false)
     (owner : ∀ x, ownRoot c p = some x → x ∈ a.live) (plain : .deref ∉ p.steps)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x) (ls : List (Loc Ty)) (n w : Nat) :
     First c a (wordRead ls (p.take n) w) := by
-  refine .at_ (by simp) (word_holder through n w) ?_ ?_ (root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
-  · unfold namesPart at parts ⊢
-    simp only [List.any_eq_false] at parts ⊢
-    intro s hs
-    rcases List.mem_append.mp hs with hs | hs
-    · exact parts s (List.mem_of_mem_take hs)
-    · rw [List.mem_singleton.mp hs]
-      simp
-  · intro _ x hx
-    apply owner x
-    have none_ : p.steps.contains .deref = false := by simpa using plain
-    unfold ownRoot at hx ⊢
-    change (match p.root with
-      | .binding y =>
-        if c.body.isOwn y && !((p.take n).extend [.measure w]).steps.contains .deref then some y else none
-      | _ => none) = some x at hx
-    cases hr : p.root with
-    | binding y =>
-      simp only [hr] at hx ⊢
-      split at hx
-      · rename_i own
-        rw [ite_eq_left (by rw [none_]; simpa using (Bool.and_eq_true_iff.mp own).1)]
-        exact hx
-      · cases hx
-    | _ => simp [hr] at hx
+  refine .at_ (by simp) (word_holder through n w) (cut_parts parts n w) ?_ (root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
+  intro _ x hx
+  apply owner x
+  have none_ : p.steps.contains .deref = false := by simpa using plain
+  unfold ownRoot at hx ⊢
+  change (match p.root with
+    | .binding y =>
+      if c.body.isOwn y && !((p.take n).extend [.measure w]).steps.contains .deref then some y else none
+    | _ => none) = some x at hx
+  cases hr : p.root with
+  | binding y =>
+    simp only [hr] at hx ⊢
+    split at hx
+    · rename_i own
+      rw [ite_eq_left (by rw [none_]; simpa using (Bool.and_eq_true_iff.mp own).1)]
+      exact hx
+    · cases hx
+  | _ => simp [hr] at hx
 
 /-- A read of a binding the state holds a value in. -/
 theorem readable_first {x : String} {key : Option KeyRead} (h : a.readable x = true) :
@@ -245,32 +229,6 @@ theorem sym_first {i : Sym} (live : ∀ x, c.body.syms.find? (·.1 == i) = some 
     rw [List.mem_singleton.mp h]
     exact readable_first (live _ found)
   · cases h
-
-/-- A slot path has a referent step only at its start, through a reference
-variable. -/
-theorem no_deref (typed : stepsTyped c.tc c.body p = true) (slot : ∃ s ∈ p.steps, s.isSlot = true)
-    (through : holderOf c p = none) : .deref ∉ p.steps := by
-  intro mem
-  obtain ⟨_, steps⟩ := slot_path_typed typed (List.any_eq_true.mpr slot)
-  obtain ⟨n, lt, at_⟩ := List.getElem_of_mem mem
-  have here := steps n lt
-  have get : p.steps[n]? = some .deref := by rw [List.getElem?_eq_getElem lt, at_]
-  unfold slotStepTyped at here
-  simp only [get] at here
-  split at here
-  · rename_i t s _ hs
-    obtain rfl := Option.some.inj hs
-    simp only [Bool.and_eq_true, beq_iff_eq] at here
-    obtain ⟨rfl, ref⟩ := here
-    rcases p with ⟨r, l⟩
-    cases l with
-    | nil => cases get
-    | cons s rest =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at get
-      subst get
-      cases r <;> simp at ref
-      simp [holderOf, ref] at through
-  · cases here
 
 /-- The first access of a place's resolution. -/
 theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = some sa) : First c a sa := by
@@ -328,8 +286,19 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = 
           · exact word rfl _ _
           · exact words rfl _ _ _ _ h
         | segment t i =>
+          simp only [hs, List.mem_append] at inside
+          rcases inside with h | h
+          · exact sym i (by simp [StepR.syms]) h
+          · split at h
+            · rw [List.mem_singleton.mp h]
+              exact word rfl _ _
+            · cases h
+        | segAll t =>
           simp only [hs] at inside
-          exact sym i (by simp [StepR.syms]) inside
+          split at inside
+          · rw [List.mem_singleton.mp inside]
+            exact word rfl _ _
+          · cases inside
         | key i =>
           simp only [hs, keyAccesses, Body.keyVar?] at here
           cases found : c.body.syms.find? (·.1 == i) with
@@ -811,123 +780,6 @@ theorem first_event : ∀ (es : List (Ev Ty)) (k : Nat), (nodeAccessesFrom kw c 
 
 end Static
 
-/-! ## What the store holds at the first access -/
-
-section Store
-variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {val : Valuation}
-
-omit [DecidableEq Ty] in
-/-- Each descriptor word of a storage that is there exists and holds a value. -/
-theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt [] q)
-    (base : RowEdit.storageAt tc s rt q = some S) (lt : i < Layout.slots) :
-    s.placeExists (q.below [i]) = true ∧ s.holds (q.below [i]) = true := by
-  obtain ⟨ty, plain, e, he⟩ := RowEdit.storage_facts base
-  obtain ⟨pq, fit⟩ := good S ty
-  obtain ⟨v, hg, hf⟩ := holdsFit_get fit (by simp [exemptUnder])
-  simp only [exemptUnder, List.filterMap_nil] at hf
-  simp only [Bool.or_eq_false_iff] at plain
-  obtain ⟨hp, tag, ps, rfl⟩ := FitEdit.agg_of_fit plain.1 plain.2 hf
-  have words : ∃ w0 w1 w2 rest, ps = .full w0 (.full w1 (.full w2 rest)) := by
-    simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-      Bool.and_eq_true, he] at hf
-    have body := hf.2
-    cases hk : tc.keyed S with
-    | true =>
-      simp only [hk, ↓reduceIte] at body
-      split at body
-      · exact ⟨_, _, _, _, rfl⟩
-      · cases body
-    | false =>
-      simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, eq⟩ := window_form body.1
-      cases eq
-      exact ⟨_, _, _, _, rfl⟩
-  obtain ⟨w0, w1, w2, rest, rfl⟩ := words
-  have bound : i < 3 := lt
-  have part : ∃ w, (Parts.full w0 (.full w1 (.full w2 rest))).get? i = some (some w) := by
-    rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl
-    · exact ⟨w0, rfl⟩
-    · exact ⟨w1, rfl⟩
-    · exact ⟨w2, rfl⟩
-  obtain ⟨w, hw⟩ := part
-  refine ⟨FormedFit.child_exists pq hg (by simp only [Parts.length]; omega), ?_⟩
-  simp [Store.holds, RowHeldFit.get_part hg hw]
-
-/-- A place resolved from a root that is there, at the type written, exists
-under that root and holds a value. -/
-theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act : ActId} {p : RPlace Ty}
-    {q0 W : Place} {sel : Sel} {acc : Access} {entry : Store} {refs : List (String × Option Sel)}
-    (at_ : acc.place = W) (through : holderOf c p = none) (parts : namesPart p = false)
-    (start : rootSel (formationStore entry s act p.root) act p.root = some (.one q0))
-    (good : .deref ∉ p.steps → FormedFit.Good tc s rt [] q0)
-    (fresh : RowEdit.fresh c val entry s rt act refs p = some sel) (mem : W ∈ sel.places)
-    (typed : RowEdit.editTyped c s rt acc p = true) :
-    W.root = q0.root ∧ s.placeExists W = true ∧ s.holds W = true := by
-  subst cells
-  unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split] at fresh
-  have written : (writtenSteps c p).2 = p.steps := by simp [writtenSteps, through]
-  have begin_ : RowTail.startSel c (formationStore entry s act p.root) act refs p = some (.one q0) := by
-    simp only [RowTail.startSel, through]
-    exact start
-  rw [written, begin_] at fresh
-  have plain : .deref ∉ p.steps := by
-    intro bad
-    rw [RowTail.fresh_fold_deref _ _ bad] at fresh
-    cases fresh
-  refine ⟨RowTail.under_places (RowTail.fold_under _ (.one q0) sel rfl plain (RowEdit.fresh_fold _ _ fresh)) mem, ?_⟩
-  have no : ∀ t w, StepR.part t w ∉ p.steps := by
-    intro t w bad
-    have : namesPart p = true := List.any_eq_true.mpr ⟨_, bad, rfl⟩
-    rw [parts] at this
-    cases this
-  have walk : ∀ (ss : List (StepR Ty)) {z : Sel}, (∀ x ∈ ss, x ∈ p.steps) →
-      ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep c.tc val s rt x a) (some (.one q0)) = some z →
-      ∀ d ∈ z.places, FormedFit.Good c.tc s rt [] d := by
-    intro ss z sub h d hd
-    exact (FormedFit.walk law (r0 := d.root) (R := True) (K := []) (fun _ q u _ _ _ _ bad => by simp [exemptUnder] at bad)
-      ss (.one q0) h (fun t w m => no t w (sub _ m))
-      (fun d' hd' _ => ⟨trivial, by rw [List.mem_singleton.mp hd']; exact good plain⟩) d hd rfl).2
-  by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
-  · obtain ⟨i, last⟩ := last
-    obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp last
-    rw [hys, List.foldl_append] at fresh
-    simp only [List.foldl_cons, List.foldl_nil] at fresh
-    obtain ⟨z, hz, one⟩ := Option.bind_eq_some_iff.mp fresh
-    have goods := walk ys (fun x hx => by rw [hys]; exact List.mem_append_left _ hx) hz
-    unfold RowEdit.freshStep at one
-    split at one
-    · rename_i parent
-      unfold formationStep at one
-      split at one
-      · cases z with
-        | one q =>
-          simp only [RowEdit.parentFits, Bool.and_eq_true, decide_eq_true_eq] at parent
-          obtain ⟨S, hS⟩ := Option.isSome_iff_exists.mp parent.1
-          simp only [selStep, Option.some.injEq] at one
-          subst one
-          rw [List.mem_singleton.mp mem]
-          exact word_there (goods q (List.mem_singleton_self q)) hS parent.2
-        | elems b es => simp [selStep] at one
-      · cases one
-    · cases one
-  · have nm : ∀ i, p.steps.getLast? ≠ some (.measure i) := fun i h => last ⟨i, h⟩
-    have some_ : ∃ t, c.body.placeTy c.tc p = some t := by
-      cases ht : c.body.placeTy c.tc p with
-      | some t => exact ⟨t, rfl⟩
-      | none =>
-        unfold RowEdit.editTyped at typed
-        split at typed <;> split at typed <;> first
-          | exact absurd ‹_› (nm _)
-          | simp [ht] at typed
-    obtain ⟨t, ht⟩ := some_
-    have ta := RowShape.edit_address typed nm ht
-    rw [at_] at ta
-    obtain ⟨there, fit⟩ := walk p.steps (fun _ h => h) fresh W mem t ta
-    exact ⟨there, holds_of_holdsFitExcept_nil fit⟩
-
-end Store
-
 end FirstAccess
 
 /-! ## The theorem -/
@@ -998,59 +850,6 @@ theorem binding_there {act : ActId} (alive : act ∈ s.acts) (x : String) :
 
 end Run
 
-theorem own_decl {Ty : Type} {b : Body Ty} {x : String} (own : b.isOwn x = true) :
-    ∃ t, b.decl? x = some (t, .own) := by
-  unfold Body.isOwn at own
-  cases hd : b.decl? x with
-  | none => simp [hd] at own
-  | some d =>
-    obtain ⟨t, md⟩ := d
-    simp [hd] at own
-    exact ⟨t, by rw [own]⟩
-
-/-- A live own-mode binding fits its declared type. -/
-theorem live_fit {Ty : Type} {tc : TypeCells Ty} {s : Store} {b : Body Ty} {act : ActId} {a : AState Ty}
-    (fits : liveFit tc s b act [] a = true) {x : String} (live : x ∈ a.live) {t : Ty}
-    (decl : b.decl? x = some (t, .own)) : holdsFitExcept tc s t (Place.binding act x) [] = true := by
-  unfold liveFit at fits
-  have here := List.all_eq_true.mp fits x live
-  simpa only [decl] using here
-
-/-- The place of an access whose static access is of a whole binding. -/
-theorem at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
-    {dests : List Place} {acc : Access} {sa : SAccess Ty}
-    (matched : accessMatches tc val entry now act dests acc sa = true) {x : String}
-    (locs : sa.locs = [bindingLoc x]) : acc.place = Place.binding act x := by
-  simp only [accessMatches, Bool.and_eq_true] at matched
-  have located := matched.2
-  rw [locs] at located
-  simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
-  exact RowTail.bindingLoc_place located.1
-
-section Frame
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
-  {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
-
-omit [DecidableEq Ty] in
-/-- A root of a running frame's own binding has a type only where the body
-declares it own. -/
-theorem decl_of_type (run : RunningFrame R.code R.env m s st f) (point : R.nodeOf f.point = some (fn, j))
-    (body : R.prog[fn]? = some b) {u : Store} {x : String} {t : Ty}
-    (ty : R.rootTy st.frames u (.binding f.act x) = some t) : b.decl? x = some (t, .own) := by
-  obtain ⟨rest, stack⟩ := run.2.2.2.2.2
-  simp only [Realized.rootTy, stackRootTy, stack, List.find?_cons, beq_self_eq_true, point, body, Option.bind_some] at ty
-  cases hd : b.decl? x with
-  | none => simp [hd] at ty
-  | some d =>
-    obtain ⟨t', md⟩ := d
-    cases md with
-    | own =>
-      simp only [hd, Option.some.injEq] at ty
-      rw [ty]
-    | ref => simp [hd] at ty
-
-end Frame
-
 /-! ## The accesses of a transfer -/
 
 section Transfer
@@ -1103,7 +902,7 @@ end FirstAccess
 
 namespace RowPart
 
-open FirstAccess
+open FirstAccess PlaceReads
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPart C P Ty}
 
@@ -1186,7 +985,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre) (move : e.isTransfer = false)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (ready : d.Ready (d.after pre)) :
     d.row.StartsDefined d.st.reach d.store := by
-  have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have live := ready.live
   unfold Row.StartsDefined
   cases starts : d.row.attempt d.st.reach with
@@ -1260,26 +1059,35 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         simp only [Bool.and_eq_true] at held
         have inside : acc.place ∈ sel.places := List.contains_iff_mem.mp held.1
         rcases root with ⟨x, hx⟩ | ⟨x, hx, rd⟩
-        · have start : rootSel (formationStore d.m.store d.store d.f.act p.root) d.f.act p.root =
-              some (.one (Place.binding d.f.act x)) := by rw [hx]; rfl
-          have there := place_there law rfl rfl through parts start (fun plainSteps => ?_) fresh inside held.2
+        · have there := place_there law rfl (K := fun r => r = .binding d.f.act x) rfl parts (fun z start plain => ?_)
+            fresh inside held.2
           · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
               (.inl ⟨d.f.act, x, there.1⟩)
-          · intro u hu
-            have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := by
-              simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route, Place.binding] using hu
-            have decl := decl_of_type d.running d.point d.body ty
+          · have start := start_root through start
+            rw [hx] at start
+            have plain : .deref ∉ p.steps := by rwa [written_none through] at plain
+            obtain rfl : Sel.one (Place.binding d.f.act x) = z := Option.some.inj start
+            intro q hq
+            rw [List.mem_singleton.mp hq]
+            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := ty
+            obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
+            rw [stack] at ty
+            have decl := decl_of_type d.point d.body ty
             have own : ownRoot d.context p = some x := by
-              simp [ownRoot, hx, context, ctxAt, Body.isOwn, decl, plainSteps]
-            exact ⟨binding_there ready.active _, live_fit live (owner plainSteps x own) decl⟩
-        · have start : rootSel (formationStore d.m.store d.store d.f.act p.root) d.f.act p.root =
-              some (.one ⟨.constant x, []⟩) := by rw [hx]; rfl
-          have there := place_there law rfl rfl through parts start (fun _ => ?_) fresh inside held.2
+              simp [ownRoot, hx, context, ctxAt, Body.isOwn, decl, plain]
+            exact ⟨binding_there ready.active _, live_fit live (owner plain x own) decl⟩
+        · have there := place_there law rfl (K := fun r => r = .constant x) rfl parts (fun z start _ => ?_)
+            fresh inside held.2
           · exact goes_on starts plain there.2.1 (fun _ => there.2.2) (fun w => absurd w nw')
               (.inr ⟨x, there.1, kind.trans rd⟩)
-          · intro u hu
-            have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := by
-              simpa [Realized.rootTy, RowEdit.addressTy, RowEdit.route] using hu
+          · have start := start_root through start
+            rw [hx] at start
+            obtain rfl : Sel.one ⟨.constant x, []⟩ = z := Option.some.inj start
+            intro q hq
+            rw [List.mem_singleton.mp hq]
+            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := ty
             exact ⟨rfl, d.constant_fit ty⟩
       · cases held
 

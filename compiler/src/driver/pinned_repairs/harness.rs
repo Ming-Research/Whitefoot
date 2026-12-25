@@ -61,6 +61,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::captured_indices::CAPTURED_INDICES)
         .chain(super::cell_consumption::CELL_CONSUMPTION)
         .chain(super::content_moves::CONTENT_MOVES)
+        .chain(super::contract_places::CONTRACT_PLACES)
         .chain(super::derived_measures::DERIVED_MEASURES)
         .chain(super::effect_row_categories::EFFECT_ROW_CATEGORIES)
         .chain(super::prelude_opaque::PRELUDE_OPAQUE)
@@ -362,8 +363,9 @@ pub(super) fn run() -> &'static Run {
 
 /// Every pair only the draft's rules carry out: those of its shared-state
 /// rules, of its relation formation, of the new checker's answers, of its
-/// limits on carried invariants and on generic expansion, and of the carried
-/// invariants themselves.
+/// limits on carried invariants and on generic expansion, of the carried
+/// invariants themselves, of a type that contains itself and of the references
+/// a loop header describes.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
@@ -371,6 +373,7 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(super::place_separations::DRAFT_SEPARATIONS)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
+        .chain(super::draft_types::DRAFT_TYPES)
         .chain(super::draft_type_invariants::DRAFT_TYPE_INVARIANTS)
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
         .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
@@ -504,6 +507,8 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NotAnInteger => "NotAnInteger",
         RelationRefusal::NotARelation => "NotARelation",
         RelationRefusal::BareTruth => "BareTruth",
+        RelationRefusal::RelationAsValue => "RelationAsValue",
+        RelationRefusal::TooManyNodes => "TooManyNodes",
         RelationRefusal::NoSuchStep => "NoSuchStep",
         RelationRefusal::UnboundRoot => "UnboundRoot",
         RelationRefusal::PendingSpawnResult => "PendingSpawnResult",

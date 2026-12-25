@@ -114,7 +114,7 @@ private theorem field_fit {i : Nat} {fs : List Ty}
       | cons u us =>
         simp only [hv] at ht shape
         rw [ht] at shape
-        exact shape
+        exact (Bool.and_eq_true_iff.mp shape).2
     obtain ⟨a, ha, hfit⟩ := part_fit hparts hp
     rw [hi] at ha
     cases ha
@@ -844,7 +844,7 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   have place := ready C P Ty R m st f fn j hr b node a hb hn ha ev hev p hp
   obtain ⟨prem, ⟨s, run⟩, point⟩ := hr
   obtain ⟨real, proves, reached, _, _, constants, _⟩ := prem
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
   obtain ⟨k, le, fit, nderef⟩ := start frame (constantsHeld_reached constants reached)
     (List.mem_of_getElem? hb) place root nonempty typed
   have all := follow law (proves m s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed

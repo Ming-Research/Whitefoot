@@ -51,7 +51,7 @@ use std::rc::Rc;
 pub(crate) use point::{Below, Evaluated, ReadBase};
 #[cfg(test)]
 pub(crate) use reading::Trial;
-pub(crate) use rows::StorageRow;
+pub(crate) use rows::{GivenResult, StorageRow};
 pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
@@ -65,7 +65,8 @@ use super::super::model::{
 };
 use crate::DeclarationId;
 use crate::ir::{
-    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrIntegerOperation, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrCheckedType, IrConstant, IrFunction, IrInstruction, IrIntegerOperation, IrOperation,
+    IrRegionId, IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::place_graph::{PlaceGraph, PlaceId};
@@ -74,6 +75,15 @@ use crate::semantic::place_graph::{PlaceGraph, PlaceId};
 /// analysis phase or of the state, never a property of the program.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StateFailure(pub(crate) String);
+
+/// Where a walk of the fact sources found the facts contradictory: the joins
+/// that leave an arm out [STATE-4], and the points whose operation row is
+/// silent [OP-17].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Contradicted {
+    joins: HashSet<usize>,
+    points: HashSet<Point>,
+}
 
 /// A point of a function: before instruction `index` of `block`, or before
 /// its terminator where `index` is the block's length.
@@ -103,6 +113,7 @@ impl Point {
 
 /// The state of one analysis-phase function under its program's callee
 /// rows and type declarations.
+#[derive(Clone)]
 pub(crate) struct State<'f> {
     form: &'f IrFunction,
     callees: &'f [EntailmentCallee],
@@ -110,10 +121,15 @@ pub(crate) struct State<'f> {
     /// The storage roots that name a run of elements: those of the
     /// function's range-reference parameters [REF-4].
     runs: HashSet<IrRootId>,
+    /// The atomic statement that holds each root that is a held state.
+    held_in: HashMap<IrRootId, IrRegionId>,
     graph: graph::Graph,
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
     leaves: HashMap<(IrValueId, Path), ValueId>,
+    /// The argument the result of each construction holds, by the result, with
+    /// where in the result it is [OP-13].
+    given: HashMap<ValueId, (GivenResult, ValueId)>,
     /// The value at a path below each joined or conditional value asked for.
     below_joins: HashMap<(ValueId, Path), ValueId>,
     /// What each value names through joins and conditions, and a count that
@@ -190,8 +206,18 @@ pub(crate) struct State<'f> {
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
     added: Vec<Vec<(usize, Fact)>>,
+    /// Where the facts that flow into a point are others than those the
+    /// code before it gives (`facts::Bridge`), by block, in the order they
+    /// apply.
+    bridges: Vec<Vec<facts::Bridge>>,
+    /// The blocks whose entry facts are formed, where not every block's are.
+    formed_within: Option<HashSet<usize>>,
     /// The facts later sources added on each edge.
     edge_added: HashMap<EdgeId, Vec<Fact>>,
+    /// How often what holds at a point may have changed [`State::revision`].
+    revision: usize,
+    /// What the derivation formed of the facts at the point last judged.
+    pub(crate) judged: super::derive::Judged,
     /// The names of the two iterations of the counted loop last asked for
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
@@ -202,6 +228,12 @@ pub(crate) struct State<'f> {
     /// The joins a value that selects among their arms was formed for, which
     /// an arm left out afterwards does not change.
     selected: HashSet<usize>,
+    /// Where the walk under way found the facts contradictory with no case
+    /// tried [`State::note_contradictory`].
+    silent: HashSet<Point>,
+    /// Where a walk with every fact this state may hold found them
+    /// contradictory: fewer facts are contradictory nowhere else.
+    contradicted: Option<Rc<Contradicted>>,
     /// How many arms were left out after such a value was formed.
     #[cfg(test)]
     pub(crate) left_out_late: usize,
@@ -247,10 +279,20 @@ impl<'f> State<'f> {
             callees,
             types,
             runs: HashSet::new(),
+            held_in: form
+                .blocks
+                .iter()
+                .flat_map(|block| block.instructions.iter().zip(&block.origins))
+                .filter_map(|(instruction, origin)| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => Some((*root, origin.statement)),
+                    _ => None,
+                })
+                .collect(),
             graph: graph::Graph::new(form)?,
             values: values::Values::default(),
             classes: HashMap::new(),
             leaves: HashMap::new(),
+            given: HashMap::new(),
             below_joins: HashMap::new(),
             names: HashMap::new(),
             most_names: HashMap::new(),
@@ -286,10 +328,16 @@ impl<'f> State<'f> {
             parts: 0,
             cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
+            bridges: vec![Vec::new(); blocks],
+            formed_within: None,
             edge_added: HashMap::new(),
+            revision: 0,
+            judged: super::derive::Judged::default(),
             iteration_names: None,
             left_out: HashMap::new(),
             selected: HashSet::new(),
+            silent: HashSet::new(),
+            contradicted: None,
             #[cfg(test)]
             left_out_late: 0,
             truths: HashMap::new(),
@@ -510,6 +558,8 @@ impl<'f> State<'f> {
     pub(crate) fn range_of(&self, value: ValueId) -> Option<(i128, i128)> {
         match self.values.named(value)? {
             types::Named::Value(CheckedType::Integer(ty)) => Some(integer_range(ty)),
+            // [STATE-2] a type with no variant gives no range fact.
+            types::Named::Tag(0) => None,
             types::Named::Tag(count) => Some((0, i128::from(count) - 1)),
             types::Named::Value(_) | types::Named::Run(_) => None,
         }
@@ -573,8 +623,16 @@ impl<'f> State<'f> {
         Ok(self.interned_row(&applied(IrIntegerOperation::DivideExact), vec![value, power]))
     }
 
-    /// The node of `row` applied to `operands`.
-    fn interned_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
+    /// The node of `row` applied to `operands`: one for both orders of the
+    /// exact multiplication's operands, whose results are one value [STATE-3].
+    fn interned_row(&mut self, row: &IrOperation, mut operands: Vec<ValueId>) -> ValueId {
+        if let IrOperation::Integer {
+            operation: IrIntegerOperation::MultiplyExact,
+            ..
+        } = row
+        {
+            operands.sort_unstable();
+        }
         let mut cleared = row.clone();
         for operand in cleared.operands_mut() {
             *operand = IrValueId(0);
@@ -703,16 +761,41 @@ impl<'f> State<'f> {
         self.truths.insert(value, stated);
     }
 
+    /// Notes that the facts at `point` are contradictory with no case tried.
+    pub(crate) fn note_contradictory(&mut self, point: Point) {
+        self.silent.insert(point);
+    }
+
+    /// Where the walk that went over this state found its facts contradictory.
+    pub(crate) fn contradicted(&self) -> Contradicted {
+        Contradicted {
+            joins: self.left_out.keys().copied().collect(),
+            points: self.silent.clone(),
+        }
+    }
+
+    /// Asks from here on only where `known` says whether the facts are
+    /// contradictory: this state holds no fact the walk that found `known`
+    /// did not.
+    pub(crate) fn contradictory_only_in(&mut self, known: Rc<Contradicted>) {
+        self.contradicted = Some(known);
+    }
+
+    /// Whether the facts at `point` may be contradictory with no case tried.
+    pub(crate) fn may_be_contradictory(&self, point: Point) -> bool {
+        self.contradicted.as_ref().is_none_or(|known| known.points.contains(&point))
+    }
+
     /// Notes that the fact sources publish into this state, before any of
     /// its facts is asked for.
     pub(crate) const fn note_sources(&mut self) {
+        self.revision += 1;
         self.sourced = true;
     }
 
     /// Whether a problem formed over this state reads what a computed truth
-    /// value states. The overlap permission judges states no fact source ran
-    /// on (decision `new-permission-judges-without-fact-sources`), and a
-    /// truth value there stays its own value.
+    /// value states. In a state no fact source ran on a truth value stays its
+    /// own value.
     pub(crate) const fn reads_truths(&self) -> bool {
         self.sourced
     }
@@ -758,6 +841,20 @@ impl<'f> State<'f> {
     /// has a greater one.
     pub(crate) fn rank(&self, block: IrBlockId) -> usize {
         self.graph.rank(block.index()).unwrap_or(usize::MAX)
+    }
+
+    /// Whether `point` is of the region `region` or of one inside it: its
+    /// instruction is, or, where it has none, its block was built for it.
+    pub(crate) fn in_region(&self, region: IrRegionId, point: Point) -> bool {
+        let regions = &self.form.analysis.regions;
+        let origin = self.form.blocks.get(point.block.index()).and_then(|body| body.origins.get(point.index));
+        match origin {
+            Some(origin) => std::iter::successors(Some(origin.statement), |inner| {
+                regions.get(inner.index()).and_then(|inner| inner.parent)
+            })
+            .any(|around| around == region),
+            None => regions.get(region.index()).is_some_and(|region| region.blocks.contains(&point.block.0)),
+        }
     }
 
     /// Whether `dominator` dominates `block`, both reached.

@@ -28,6 +28,15 @@ The new derivation's join takes an arm form from each comparison over fork value
 A join takes state forms only from comparisons its fork's facts state under no condition on a join, route or "when G:", in the draft's STATE-4, its Lean model and the new derivation alike.
 - rejected: an agent proposed also using facts under such a condition, each bound recorded under it; the overseer rejected it for the owner, because rule and checker would need a bound with conditions, more of them at each join, and the checking cost would have to be measured again.
 
+### decision each-place-that-held-a-value-keeps-its-relations
+A join keeps a fork value's relations for each place that held it, their other old values replaced by the first place or kept, in the draft's STATE-4, its Lean model and the new derivation alike.
+- replaced: keeping them for the first place that held the value alone was on main; the owner changed it, because `b < n` was refused where `a` and `b` both held `x`, and swapping their declarations refused `a` instead (data: `research/investigations/downstream-gaps/README.md`).
+- rejected: an agent proposed letting any two old values of a relation take any of their places together; the owner rejected it, because the checking work grew 6.17 times per doubling, past the 5 allowed (data: `research/investigations/downstream-gaps/README.md`).
+
+### decision a-checked-result-gets-no-bound-at-a-join
+Where every input passes one checked result, the draft's STATE-4 records no bound of what its `Ok` holds, so a program matches the result in each arm that knows more.
+- rejected: an agent proposed bounding what `Ok` holds by the greatest bound of the inputs; the owner rejected it, because joins would get one more case and more bounds to work out, and a `match` in each arm is accepted by both rule sets.
+
 ### decision joins-bound-the-parts-of-a-value
 A join bounds the first 512 integers and lengths in a value, its fields, `Box` contents and a payload, by constants, values no join made and other parts of it; a plain integer gets no such relation.
 - replaced: bounding no integer in a payload or field was on main; the owner changed it, because a payload's bound was lost over two joins and a product of two fields after one, so programs accepted today would be refused after the switch.
@@ -60,6 +69,7 @@ A join's choice is near through values that only grow along a branch, compared b
 - rejected: an agent proposed probing every undecided join in every round; the owner rejected it, because probes on join chains are inferred to grow 8 times per doubling, past the 5 allowed (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
 - rejected: an agent proposed counting every pair of reads; the owner rejected it, because a join whose inputs' facts name two reads held apart would be near whatever the obligation is about, and no measurement ran that rule (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
 
-### decision computed-truth-values-split-every-case
-The new derivation decides a truth value the program computed by trying every case of what it states, as the draft's DER-1 has it, the same way as a condition a contract writes.
+### decision computed-truth-values-are-tried-like-written-ones
+The new derivation tries the cases of a truth value the program computed to the depth of decision cases-are-tried-two-deep, like those of a combination a contract writes.
+- replaced: splitting such a value into every case until each branch closed was on main; the overseer changed it for the owner, because each further undecided `Bool` about doubled the branches (data: `research/investigations/bounded-case-trials/README.md`).
 - rejected: an agent proposed splitting no case of a computed truth value, taking one only where the known facts leave one; the owner rejected it, because programs the draft accepts would be rejected, and a contract's own conditions would still have the growth that rule avoids.

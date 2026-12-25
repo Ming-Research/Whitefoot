@@ -195,8 +195,8 @@ WHITEFOOT_PROOF_CACHE=restored FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit
     || fail "a check with no limit set did not keep run-check.pl's default: $(limits "$work/limit.txt")"
 
 # The build stage alone is stopped no earlier than 300 s past its budget: with
-# a budget of 200 s for it and for the theorem table and a limit of 10 s, the
-# build starts with 500 s and the theorem table with 10 s.
+# a budget of 200 s for it and for the theorem check and a limit of 10 s, the
+# build starts with 500 s and the theorem check with 10 s.
 printf '%s\n' 'cpu fast  Test Fast CPU' 'label fast macos windows' \
     'proof-build-unestimated 200 200 200' 'proof-theorems 200 200 200' > "$work/margin-budgets"
 printf 'model name\t: Test Fast CPU\n' > "$work/margin-cpuinfo"
@@ -938,7 +938,7 @@ keep_build
 if grep -q 'model name' "$work/nocpu.txt"; then fail "the check printed a model line with no CPU file"; fi
 unset WHITEFOOT_PROOF_CACHE
 
-# The build and the theorem table fail: the stages after them still run, the
+# The build and the theorem check fail: the stages after them still run, the
 # line naming the failed stages is the last of the output, and the status is 1.
 : > "$FAKE_LAKE_LOG"
 status=0
@@ -1243,7 +1243,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     # The budget row and a failure of a stage that is not the build also hold
     # under the limit: a restored directory with no record of its sources runs
     # the build as proof-build-unestimated, held to that row, and a
-    # failing theorem table is the one failed stage. The cases above that check
+    # failing theorem check is the one failed stage. The cases above that check
     # these run with no limit.
     rm -rf proof/.lake
     mkdir -p proof/.lake
@@ -1251,7 +1251,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     status=0
     WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_MEMORY_MAX=134217728 WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
         WHITEFOOT_CPUINFO=$work/proof-cpuinfo FAKE_LAKE_FAILS='exe theorems' bash "$script" "$work/logs-limit-row" > "$work/limit-row.txt" 2>&1 || status=$?
-    [ "$status" -eq 1 ] || fail "a failed theorem table under the memory limit exited $status, not 1: $(tail -n 5 "$work/limit-row.txt" | tr '\n' '|')"
+    [ "$status" -eq 1 ] || fail "a failed theorem check under the memory limit exited $status, not 1: $(tail -n 5 "$work/limit-row.txt" | tr '\n' '|')"
     grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-unestimated, held to proof-build-unestimated$' "$work/limit-row.txt" \
         || fail "the restored directory under the memory limit was not the build with no estimate: $(grep '^proof-check:' "$work/limit-row.txt" | tr '\n' '|')"
     [ "$(cat "$work/logs-limit-row/stages")" = "proof-coverage 0
@@ -1259,14 +1259,14 @@ proof-build-unestimated 0
 proof-theorems 1
 proof-conformance 0
 proof-runs 0
-proof-syntax 0" ] || fail "the stages file of a failed theorem table under the memory limit is wrong: $(tr '\n' ',' < "$work/logs-limit-row/stages")"
+proof-syntax 0" ] || fail "the stages file of a failed theorem check under the memory limit is wrong: $(tr '\n' ',' < "$work/logs-limit-row/stages")"
     grep -q '^== BUDGET proof-build-unestimated: [0-9.]* s of 300 s ([a-z]*) ==$' "$work/limit-row.txt" \
         || fail "the build under the memory limit was not held to the row of proof-build-unestimated"
     for label in proof-coverage proof-build-unestimated proof-theorems proof-conformance proof-runs proof-syntax; do
         grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-limit-row/$label.log" \
             || fail "the stage $label under the memory limit did not say how much it used"
     done
-    [ "$(tail -n 1 "$work/limit-row.txt")" = "proof check failed in: proof-theorems (exit 1)" ] || fail "the last line after a failed theorem table under the memory limit does not name it"
+    [ "$(tail -n 1 "$work/limit-row.txt")" = "proof check failed in: proof-theorems (exit 1)" ] || fail "the last line after a failed theorem check under the memory limit does not name it"
     [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a failed stage: $(leftover)"
     rm -rf proof/.lake
 

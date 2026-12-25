@@ -113,7 +113,8 @@ too_long = "95m"
 # concurrent map's sanitizers each check only where the change touches their
 # paths; and design readiness checks the change log of the specification. The
 # engine starts them together on the commit to merge and can repeat a run when
-# needed.
+# needed. `ahead` names those the engine may also start early, on the next
+# queued lot's commit; such a run is never a pass.
 workflows = [
   "gate.yml",
   "io-hosts.yml",
@@ -122,6 +123,7 @@ workflows = [
   "map-sanitizers.yml",
   "design-readiness.yml",
 ]
+ahead = ["proof.yml"]
 # The fast workflow runs this check beside the workflows above, on the same
 # commit; where it fails, the engine cancels those still running and runs it
 # again on the commit and on main's head to judge the work by it. Only
@@ -407,7 +409,7 @@ delete_branch = false
 # `publish_runs` of [ci.full] to false. If the engine cannot write the record
 # (for example, the GitHub App lacks Checks write permission), no lot merges.
 # Fix publication or have the owner merge the rollback outside the engine.
-lot_most = 2
+lot_most = 4
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the

@@ -88,7 +88,7 @@ impl<'unit> Checker<'_, 'unit> {
                     &template.region_parameters,
                 )?;
                 self.ensure_source_nominal_instance(check_context, template_index, substitution)?;
-                self.types.reject_recursive_nominal_layouts()
+                self.types.reject_recursive_nominal_layouts(check_context)
             })();
             self.types.select_view(checkpoint);
             match result {
@@ -151,7 +151,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         self.types.register_prelude_nominals()?;
         self.complete_pending_source_nominals(check_context)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_nominal_templates(check_context)
     }
 
@@ -168,7 +168,7 @@ impl<'unit> Checker<'_, 'unit> {
             self.ensure_source_constructor_instance(check_context, construct, substitution)?;
         }
         self.ensure_implicit_prelude_nominals(check_context, node, substitution, false)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_object_instances(check_context)
     }
 
@@ -218,7 +218,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         self.ensure_implicit_prelude_nominals(check_context, function, substitution, true)?;
         self.ensure_result_list_nominal(check_context, function, substitution)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_object_instances(check_context)
     }
 
@@ -804,7 +804,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .constructors = constructors;
             }
         }
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.types.select_view(checkpoint);
         Ok(())
     }

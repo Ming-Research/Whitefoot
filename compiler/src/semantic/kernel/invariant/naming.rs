@@ -34,11 +34,12 @@ pub(super) fn returned(leaves: &str, ordinal: u32) -> Option<String> {
     path(value.strip_prefix("move ").unwrap_or(value)).filter(|path| path != "unit")
 }
 
-/// The state the atomic statement `written` holds, by its one binding
-/// [SHARE-2]; `None` for a later target, which only the active rules admit.
+/// The state the atomic statement `written` holds by its target `target`, by
+/// that target's binding [SHARE-2].
 pub(super) fn held(written: &str, target: u32) -> Option<String> {
-    let (name, _) = written.strip_prefix("atomic ")?.split_once(" = ")?;
-    (target == 0).then(|| format!("{name}^"))
+    let targets = range_text::items(written.strip_prefix("atomic ")?);
+    let (name, _) = targets.get(target as usize)?.split_once(" = ")?;
+    path(name).map(|name| format!("{name}^"))
 }
 
 fn path(text: &str) -> Option<String> {
@@ -56,7 +57,7 @@ pub(super) fn referent(
     let Some(declared) = function
         .parameters
         .get(parameter as usize)
-        .filter(|declared| declared.mode == CheckedMode::Reference)
+        .filter(|declared| declared.mode != CheckedMode::Own)
     else {
         return Ok(None);
     };
@@ -72,12 +73,12 @@ pub(super) fn referent(
     Ok((named.is_some() && named == owed).then(|| format!("{}^", declared.name)))
 }
 
-/// `owed`'s invariant over the value of type `ty` that `construct` writes the
+/// `owed`'s invariant over the value of `owner` that `construct` writes the
 /// construction of: a part's over the operand that gives it, and the type's own
 /// with each field it reads as the operand written for it. `None` where the
 /// node writes no construction, as a `propagate` that forms its result.
-pub(super) fn formed(types: Types<'_>, owed: &Owed, ty: CheckedType, construct: &str) -> Option<String> {
-    let CheckedType::Nominal(nominal) = ty else {
+pub(super) fn formed(types: Types<'_>, owed: &Owed, owner: Owner, construct: &str) -> Option<String> {
+    let Owner::Value(CheckedType::Nominal(nominal)) = owner else {
         return None;
     };
     let kind = &types.nominals.get(nominal.0 as usize)?.kind;
@@ -95,10 +96,8 @@ pub(super) fn formed(types: Types<'_>, owed: &Owed, ty: CheckedType, construct: 
     let label = name.rsplit('.').next()?;
     let given = operand(label)?;
     let carrier = path(given.strip_prefix("move ").unwrap_or(given))?;
-    let Owner::Value(ty) = owned_parts(Owner::Value(ty), types).into_iter().find(|(own, _)| *own == step)?.1 else {
-        return None;
-    };
-    instance(types, invariant, rest, ty, &carrier)
+    let part = owned_parts(owner, types).into_iter().find(|(own, _)| *own == step)?.1;
+    instance(types, invariant, rest, part, &carrier)
 }
 
 /// The owned-part step a carried invariant's path takes.
@@ -114,21 +113,25 @@ const fn owned(step: &Step) -> Option<OwnedStep> {
     }
 }
 
-/// `invariant`, declared by the part at `steps` of a value of type `ty`, over
-/// the value `carrier` names; `None` where no relation of the source states
+/// `invariant`, declared by the part at `steps` below `owner`, over the
+/// value `carrier` names; `None` where no relation of the source states
 /// it: the path to its part takes a subscript whose range no length gives, or
 /// adds one to a range clause's own bound variable.
 pub(super) fn instance(
     types: Types<'_>,
     invariant: &Contract,
     steps: &[Step],
-    ty: CheckedType,
+    mut owner: Owner,
     carrier: &str,
 ) -> Option<String> {
     let declared = invariant.reads.iter().find(|(read, _)| read.root == Root::Parameter(0))?;
     let binder = *range_text::free_names(&declared.1).first()?;
+    // A run formed at a call is its base's elements between its ends.
+    let (carrier, ends) = match owner {
+        Owner::Run(_) => between(carrier).map_or((carrier, None), |(base, ends)| (base, Some(ends))),
+        Owner::Value(_) => (carrier, None),
+    };
     let mut part = carrier.to_owned();
-    let mut owner = Owner::Value(ty);
     let mut range = None;
     for step in steps {
         let step = owned(step)?;
@@ -138,7 +141,10 @@ pub(super) fn instance(
                     return None;
                 }
                 let bound = bound_name(carrier);
-                range = Some(format!("{bound} in 0_u64..{part}.len"));
+                range = Some(match ends {
+                    Some(ends) => format!("{bound} in {ends}"),
+                    None => format!("{bound} in 0_u64..{part}.len"),
+                });
                 part.push_str(&format!("[{bound}]"));
             }
             step => {
@@ -165,8 +171,28 @@ pub(super) fn instance(
 const fn counted(owner: Owner) -> bool {
     matches!(
         owner,
-        Owner::Value(CheckedType::Array { .. } | CheckedType::Buffer { .. } | CheckedType::Window { .. })
+        Owner::Run(_) | Owner::Value(CheckedType::Array { .. } | CheckedType::Buffer { .. } | CheckedType::Window { .. })
     )
+}
+
+/// The base and the ends of a path whose last step is a range, `base[lo..hi]`.
+fn between(path: &str) -> Option<(&str, &str)> {
+    let inner = path.strip_suffix(']')?;
+    let mut depth = 0_usize;
+    let open = inner.char_indices().rev().find_map(|(at, symbol)| match symbol {
+        ']' => {
+            depth += 1;
+            None
+        }
+        '[' if depth == 0 => Some(at),
+        '[' => {
+            depth -= 1;
+            None
+        }
+        _ => None,
+    })?;
+    let ends = &inner[open + 1..];
+    ends.contains("..").then_some((&inner[..open], ends))
 }
 
 /// A name for a subscript that `carrier` does not use.
@@ -194,7 +220,15 @@ fn member(kind: &CheckedNominalKind, step: OwnedStep) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{argument, held, returned};
+    use super::{argument, between, held, returned};
+
+    #[test]
+    fn a_run_formed_at_a_call_is_its_base_between_two_ends() {
+        assert_eq!(between("w^[0_u64..at[1_u64]]"), Some(("w^", "0_u64..at[1_u64]")));
+        assert_eq!(between("rows[1_u64][lo..hi]"), Some(("rows[1_u64]", "lo..hi")));
+        assert_eq!(between("segments[1_u64]"), None);
+        assert_eq!(between("part^"), None);
+    }
 
     #[test]
     fn a_site_names_the_value_it_hands_on() {
@@ -210,6 +244,9 @@ mod tests {
         assert_eq!(returned("return Index(value: 1_u64);", 0), None);
         assert_eq!(returned("break;", 0), None);
         assert_eq!(held("atomic s = &rows[i] {\n  set s^ = x;\n}", 0).as_deref(), Some("s^"));
-        assert_eq!(held("atomic s = &rows[i], t = &x {\n}", 1), None);
+        let two = "atomic s = &rows[i], t = &x when same(a: s^, b: t^) {\n  f(a: s^, b: t^);\n}";
+        assert_eq!(held(two, 0).as_deref(), Some("s^"));
+        assert_eq!(held(two, 1).as_deref(), Some("t^"));
+        assert_eq!(held(two, 2), None);
     }
 }

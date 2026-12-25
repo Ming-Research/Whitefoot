@@ -42,3 +42,4 @@ programs::containers::indexed_memberships_match_the_model_and_release_every_owne
 doc_examples::documentation_examples	-	walks every documented example in the guides, the manual and the READMEs; solo 12.409 s (run 51375685497), 2026-12-23
 programs::containers::hash_map_operations_preserve_owned_pairs_in_both_lowering_modes	-	solo 12.204 s (run 51375690951), 2026-12-23
 driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs	-	solo 8.3 s and 9.2 s (runs 51375676275, 51375678808); fast-request records 7.2 to 18.2 s, 21 of 39 over 10 s, runs up to 51381653115 (query in fast-check.md, 2026-12-23)
+driver::tests::decided_conditions::no_condition_the_new_checker_decides_is_contradicted_by_a_run	-	judges every conformance case that runs one file with no arrangement and runs those with a decided condition; 36.1 s in its unit part (run 51558394800), 2026-12-24

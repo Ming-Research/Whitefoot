@@ -1556,6 +1556,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.apply r ws = some z → args.mapM (fun t => evalVal σ.toRelSetting f t) = some (ws.map Val.ofOwned) →
     evalVal σ.toRelSetting f res = some (Val.ofOwned z) →
     ∀ rel ∈ σ.rowFacts r args res, evalRel σ.toRelSetting f rel = some true
+  row_commutes : ∀ (r : String) (x y : Owned), σ.commutes r = true → σ.apply r [y, x] = σ.apply r [x, y]
   row_cmp : ∀ (r : String) (op : Cmp) (x y z : Owned) (a b : Term) (f : RelFrame σ.toRelSetting),
     σ.rowCmp r = some op → σ.apply r [x, y] = some z →
     evalVal σ.toRelSetting f a = some (Val.ofOwned x) → evalVal σ.toRelSetting f b = some (Val.ofOwned y) →
@@ -1606,6 +1607,13 @@ structure StateLaws (σ : StateSetting) : Prop where
   (`slotsApart`). -/
   slots_apart : ∀ (a : Owned) (ty : σ.Ty) (sel : SRowSelection) (idx : String → Option Int) (q : LayoutQuery),
     slotsApart σ a ty sel idx q = true
+  /-- L3 lists every field and every payload field of a type among the steps
+  to its parts, so a walk by those steps misses no part a write below an
+  unknown tail may change [STATE-5]. -/
+  steps_fields : ∀ (ty : σ.Ty) (f : String) (i : Nat) (el : σ.Ty), σ.field ty f = some (i, el) →
+    (.field f, el) ∈ σ.partSteps ty
+  steps_payloads : ∀ (ty : σ.Ty) (vn f : String) (i : Nat) (el : σ.Ty), σ.payloadField ty vn f = some (i, el) →
+    (.payload vn f, el) ∈ σ.partSteps ty
   /-- L3 stores a measure in a word inside its value and never as the whole
   value, so a call that writes only a measure leaves the value one of its
   type's range. -/

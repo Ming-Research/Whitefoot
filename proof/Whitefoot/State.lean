@@ -1,7 +1,11 @@
 import Whitefoot.StateSetting
+import Whitefoot.Places
 
 /-!
 # The state and its meaning (STATE-1, STATE-3)
+
+The states and what they describe fill part L7's `Derivation`
+(`stateDerivation`).
 
 A state at a program point names its values and versions as nodes, gives
 each root a version, says which root each name in scope reads, and holds
@@ -21,7 +25,7 @@ namespace Kernel
 
 -- spec STATE-2 c56a9666fae18916
 -- spec STATE-2 953d76235c5d08e6
--- spec STATE-2 5ee7726ee894be6a
+-- spec STATE-2 940ecf60246802cb
 /-- The rows of STATE-2's table, the sources of facts. Each fact carries the
 row it entered by; the definition that forms a row's fact admits it at the
 point or on the edge the row's second column names, and nowhere else. -/
@@ -62,7 +66,7 @@ def FactSource.text : FactSource → String
   | .call => "a call"
   | .invariant => "a local invariant"
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- A fact: a relation of chapter 10 over the names of the state's values,
 the condition over the branches taken under which it holds, and the row of
 STATE-2 it entered by. `id` is the fact's own name, by which a join tells a
@@ -107,7 +111,7 @@ structure SNode (σ : StateSetting) where
   kind : NodeKind
   ty : σ.Ty
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 -- spec STATE-3 18d539ec46601c5f
 /-- The state at a program point. `nodes` are its values and versions,
 newest first, each naming only older ones; `roots` gives each root
@@ -389,7 +393,11 @@ def slotsBelow (σ : StateSetting) (projected : Bool) (ty : σ.Ty) : Path :=
 
 /-- The parts of a content that a path names, with their types. A subscript, a
 constant one included, stands for any offset, so it names every slot, and no
-fact is used to tell two of them apart [STATE-5]. -/
+fact is used to tell two of them apart [STATE-5]. A payload step names a part
+only where the content holds the step's variant: a write through one variant
+does not change what is read through another, for the enum holds the written
+one when it is made, and a change of the variant is a changed place of its
+own. -/
 def wildParts (σ : StateSetting) : Bool → Option Owned → σ.Ty → SPath → List (Path × σ.Ty)
   | _, _, ty, [] => [([], ty)]
   | _, o, ty, .field f :: rest =>
@@ -397,19 +405,46 @@ def wildParts (σ : StateSetting) : Bool → Option Owned → σ.Ty → SPath �
     | some (i, el) => (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
     | none => []
   | _, o, ty, .payload vn f :: rest =>
-    match σ.payloadField ty vn f with
-    | some (i, el) => (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
-    | none => []
+    match σ.variants ty, σ.payloadField ty vn f with
+    | some vs, some (i, el) =>
+      if (o.bind Owned.tag?).isSome && indexIn vn vs == o.bind Owned.tag? then
+        (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
+      else []
+    | _, _ => []
   | projected, o, ty, .index _ :: rest =>
     match σ.element ty, o.bind (·.at? (slotsBelow σ projected ty)) with
     | some el, some slots => slots.partNumbers.flatMap fun k =>
         (wildParts σ false (slots.at? [k]) el rest).map fun x => (slotsBelow σ projected ty ++ k :: x.1, x.2)
     | _, _ => []
 
-/-- The parts of `o` a changed place names: the whole slot sequence where the
-place ends at a subscript, the word where it is a measure, and else the parts
-its path names. -/
-def ChangedPlace.partsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+/-- What `f` gives for each of the parts of `o` that holds a value, each path
+from `o`. -/
+def underParts {τ β : Type} (o : Owned) (parts : List (Path × τ)) (f : Path → Owned → τ → List (Path × β)) :
+    List (Path × β) :=
+  parts.flatMap fun x =>
+    match o.at? x.1 with
+    | some w => (f x.1 w x.2).map fun y => (x.1 ++ y.1, y.2)
+    | none => []
+
+/-- The values at and below `o`, at any depth, with their types: what an
+unknown tail may lead to [REF-1, STATE-5]. The steps are those of the types,
+the walk is over the value, so a recursive type needs no bound on the depth.
+`n` steps suffice where `n` is the size of `o`. -/
+def tailValues (σ : StateSetting) : Nat → Bool → Owned → σ.Ty → List (Path × Owned × σ.Ty)
+  | 0, _, o, ty => [([], o, ty)]
+  | n + 1, projected, o, ty =>
+    ([], o, ty) :: ((σ.partSteps ty).map Prod.fst ++ [SStep.index "*"]).flatMap fun s =>
+      underParts o (wildParts σ projected (some o) ty [s]) fun _ w t => tailValues σ n false w t
+
+/-- The values at and below the parts of `o` that the path `R` names. -/
+def valuesBelow (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (R : SPath) :
+    List (Path × Owned × σ.Ty) :=
+  underParts o (wildParts σ projected (some o) ty R) fun q w t => tailValues σ w.size (projected && q.isEmpty) w t
+
+/-- The parts of `o` a changed place's own path names from `o`: the whole slot
+sequence where the place ends at a subscript, the word where it is a measure,
+and else the parts its path names. -/
+def ChangedPlace.partsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
   match c.word, c.path.getLast? with
   | some m, _ => (wildParts σ projected (some o) ty c.path).flatMap fun x =>
       (((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map (x.1 ++ ·)).toList
@@ -417,9 +452,28 @@ def ChangedPlace.partsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty 
       (σ.element x.2).map fun _ => x.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) x.2
   | none, _ => (wildParts σ projected (some o) ty c.path).map (·.1)
 
+/-- The slot sequences of the windows whose measure a changed place's own path
+names from `o`. -/
+def ChangedPlace.roomsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
+    List Path :=
+  if c.word.isSome then (wildParts σ projected (some o) ty c.path).map fun x => x.1 ++ σ.slotsPath x.2 else []
+
+/-- What `f` gives of `o`, or, below an unknown tail, of each value the tail
+may lead to. -/
+def ChangedPlace.fromEach (σ : StateSetting) (f : Bool → Owned → σ.Ty → List Path) (projected : Bool) (o : Owned)
+    (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+  match c.above with
+  | none => f projected o ty
+  | some R => (valuesBelow σ projected o ty R).flatMap fun y =>
+      (f (projected && y.1.isEmpty) y.2.1 y.2.2).map (y.1 ++ ·)
+
+/-- The parts of `o` a changed place names. -/
+def ChangedPlace.partsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+  c.fromEach σ (fun projected o ty => c.partsFrom σ projected o ty) projected o ty
+
 /-- The slot sequences of the windows whose measure a changed place is. -/
 def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
-  if c.word.isSome then (wildParts σ projected (some o) ty c.path).map fun x => x.1 ++ σ.slotsPath x.2 else []
+  c.fromEach σ (fun projected o ty => c.roomsFrom σ projected o ty) projected o ty
 
 /-- The content `w` with its slot sequence at `q` as long as `h`'s there, the
 slots behind its own holding no value, as a growth leaves them. The number of
@@ -572,7 +626,7 @@ def contentIndex (memo : List (String × Option Held)) (x : String) : Option Int
   | some (.int _ _ z) => some z
   | _ => none
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- Whether a content lies in a type's range, as STATE-2's type row states
 it of a value wherever it is read: at a type with a range, exactly an owned
 integer from its least to its greatest value; at a type with one or more
@@ -1056,7 +1110,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
         some (.owned (headerOverlay σ projected o h ty pats))
       | _, _, _ => contentIn memo entering
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- A node's content under a valuation: a version's is what its definition
 gives it, and a value's is what its definition gives it where that lies in
 the range of the value's type. A value lies in its type's range wherever it
@@ -1076,7 +1130,7 @@ node after the older ones it names. -/
 def evalAll (σ : StateSetting) (v : SValuation) (st : State σ) : List (String × Option Held) :=
   st.nodes.foldr (fun n memo => (n.name, evalNode σ v memo st.tyOf n) :: memo) []
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- What the frame of a state's values binds a value to: its content, or,
 where it has none, the content `defaultHeld` gives its type. STATE-1's
 valuation is free where a value's definition gives nothing at the arrival,
@@ -1098,7 +1152,7 @@ def frameEntry (σ : StateSetting) (memo : List (String × Option Held)) (n : SN
     (frameHeld σ memo n).map fun h => { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty }
   | .ver _ => none
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- The frame a state's facts are read in under a valuation: each value the
 state names, bound to its content, with its type (`frameEntry`); the stores
 are the arrival's. Constant selections can read either store. -/
@@ -1119,8 +1173,8 @@ def Stated.names : Stated → List String
     ((c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++ c.guards.flatMap Rel.names ++
       c.concl.flatMap Rel.names).eraseDups.filter (!bound.contains ·)
 
--- spec STATE-1 6b86ef172e8ca499
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-1 05d452202c647548
+-- spec STATE-2 9a18167327358c30
 /-- Each fact of a state whose condition holds is true under a valuation, in
 the frame of the state's values and these stores, and each value a fact of a
 value's type whose condition holds names has a content of its own. STATE-2's
@@ -1278,7 +1332,7 @@ def RootAgreement {σ : StateSetting} (st : State σ) (memo : List (String × Op
     (st.has (entryVerName root) = true → entry.get? p = contentIn memo (entryVerName root) ∧
       ∀ h ty, entry.get? p = some h → st.tyOf (entryVerName root) = some ty → typedHeld σ h ty = true)
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- STATE-1's meaning of a state for a frame of chapter 10, under a
 valuation. The valuation chooses among each join's inputs. The frame
 has no bound variables and binds exactly the readable names to their
@@ -1312,7 +1366,7 @@ structure ArrivalAt (σ : StateSetting) where
   place : String → Option Place
   took : String → Option Nat
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- STATE-1 for one arrival, under a valuation consistent with it: the
 valuation's places and join choices are the arrival's. Each root has
 a place and satisfies the same store comparisons as in ModelsUnder.
@@ -1621,11 +1675,11 @@ def targetsKnown (st : State σ) : Nat → String → Bool
 def placesKnown (st : State σ) (ref : String) : Bool :=
   st.targetsKnown st.nodes.length ref
 
--- spec STATE-3 74b4aaf5481d107f
+-- spec STATE-3 488362a04e61e213
 /-- STATE-3's first bullet: two values are one without a proof exactly when
-they are one name, the results of one row at operands that are one, the
-reads of one version along one path whose subscripts are one, or the value
-of a join whose every remaining input passes that value. The state names
+they are one name, the results of one row at operands that are one, which for
+the exact multiplication row may stand in either order, the reads of one
+version along one path whose subscripts are one, or the value of a join whose every remaining input passes that value. The state names
 such values once (`aliases`), so a transfer that makes a value one with an
 older one gives it the older one's name. A value of its own is one with
 another only through such a join. The comparison does not look into what a
@@ -1640,7 +1694,7 @@ def oneValue (st : State σ) : Nat → String → String → Bool
     a == b ||
       match st.node? a, st.node? b with
       | some ⟨_, .val (.row r xs), _⟩, some ⟨_, .val (.row s ys), _⟩ =>
-        r == s && xs.length == ys.length && (xs.zip ys).all fun (x, y) => st.oneValue n x y
+        r == s && σ.sameOperands (st.oneValue n) r xs ys
       | some ⟨_, .val (.read u p), _⟩, some ⟨_, .val (.read w q), _⟩ =>
         u == w && p.length == q.length && (p.zip q).all fun (s, t) =>
           match s, t with

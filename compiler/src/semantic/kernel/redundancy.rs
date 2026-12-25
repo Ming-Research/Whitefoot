@@ -715,6 +715,13 @@ fn spell_relation(state: &State<'_>, form: &IrFunction, function: &CheckedFuncti
                 .map(|part| spell_relation(state, form, function, part))
                 .collect(),
         ),
+        Relation::Xor(sides) => truth_row(
+            "bxor",
+            sides
+                .iter()
+                .map(|side| spell_relation(state, form, function, side))
+                .collect(),
+        ),
         Relation::Atom(Atom::Compare(atom)) => {
             // terms + constant OP 0, written as left OP right with every
             // coefficient positive and the constant on the right.

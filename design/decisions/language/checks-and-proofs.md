@@ -7,6 +7,20 @@ Automatic derivation uses fixed families that always run to completion, and a ha
 - rejected: an agent proposed SMT-backed acceptance; the owner rejected it, because acceptance must not depend on solver state, time, machine speed or a work budget.
 - rejected: an agent proposed limiting the certificate language to what the automatic families can already prove; the owner rejected it, because a certificate that can only restate an automatic proof adds no proof.
 
+### decision cases-are-tried-two-deep
+In the draft, its Lean model and the new derivation, open items' cases are tried in trials nested at most two deep; a refuted case is dropped and the last one left is added.
+- replaced: splitting every open item into all its cases until each branch closed was on main; the overseer changed it for the owner, because each undecided `Bool` about doubled the branches, exponential work (data: `research/investigations/bounded-case-trials/README.md`).
+- rejected: an agent proposed trials one level deep; the overseer rejected it for the owner, because more existing programs would be refused, and not even `bxor(f, g)` and `bxor(g, f)` could be proved equal.
+- rejected: an agent proposed trying every combination of cases while a problem has at most a fixed number of open items; the overseer rejected it for the owner, because measured problems have up to 55, and one unrelated fact more could refuse an accepted program.
+
+### decision every-conditional-fact-is-tried
+Every conclusion of an instance that takes part and has an undecided premise is an open item under decision cases-are-tried-two-deep, a function result's `when` clause as well as a range fact's.
+- rejected: an agent proposed trying only range facts' instances, less checking work; the overseer rejected it for the owner, because the rule would need a case of its own for them and a call provable in both ways would first need an `if`.
+
+### decision an-exclusive-or-gives-its-parity
+Every `bxor`, computed or in a contract, and every computed `==` or `!=` of `Bool`s gives one integer equality: an even number of `True`s among its sides and the exclusive or.
+- rejected: an agent proposed leaving `bxor` to trials like `band` and `bor`, one rule and proof step fewer; the overseer rejected it for the owner, because each further `Bool` could need one more level, so programs would be refused (data: `research/investigations/bounded-case-trials/README.md`).
+
 ### decision domains-only-from-proof
 A partial operation is admitted only where the specification's fixed proof system proves its domain from types, declarations, control-flow edges, verified contracts and checked invariants.
 - rejected: an agent proposed writer assertions or runtime traps as a source of a domain; the owner rejected it, because an unproved domain cannot authorize a partial operation.
@@ -27,6 +41,10 @@ In the draft `spec/next/`, a certificate step that is inactive at a concrete ins
 ### decision structural-proof-ceilings
 One `proof_use` block holds at most 4096 entries, and one invariant's affine formation at most 4096 expression nodes, 4096 input terms and 4096 result terms.
 - rejected: an agent proposed a time or work budget, or no structural ceiling; the owner rejected it, because the specification must fix these ceilings on the source, apart from any machine's capacity, even though the number itself is arbitrary.
+
+### decision each-relation-has-a-node-ceiling
+In the draft `spec/next/`, a relation has at most 4096 expression nodes with its definitions written out, and each range end, guard and conclusion of a range clause is counted on its own.
+- rejected: an agent proposed no ceiling on a relation's size; the overseer rejected it for the owner, because a few dozen definitions that each double the last would make checking exponential, which decision checking-work-never-grows-exponentially excludes.
 
 ### decision bounded-range-facts
 Beside affine facts, requirements, postconditions, loop header invariants and struct type invariants may state bounded range facts over element reads, which a separate range judgment proves.
@@ -98,7 +116,7 @@ A type invariant's function-boundary positions are judged on each parameter's an
 - rejected: an agent proposed covering a bare type-parameter parameter while judging a bare result by its written type; the owner rejected it, because a result written `Span` would promise the invariant and one written `T` at T = Span would promise nothing.
 
 ### decision supplied-callables-promise-no-invariants
-A supplied prelude or host callable requires its parameters' type invariants and promises none of its results; the draft's `swap` requires none, as each later hand-off of a swapped value still does.
+A supplied callable requires its parameters' type invariants and promises none of its results; in the draft `swap` requires none, and `shared_close` gives those of the state it hands back.
 - rejected: an agent proposed trusting a supplied definition with generated postconditions as with its written ones; the owner rejected it, because no body proves such a promise, and `take_back` or `remove_at` would hand out a stored element that no write checked.
 - replaced: requiring them of `swap` too, as of every supplied callable, was on main; the overseer changed it for the owner, because a safe program that repairs a value after exchanging it would be refused, though each later hand-off still owes the proof.
 
@@ -121,3 +139,11 @@ Under the draft's rules, in the Lean model and in the compiler, a type may carry
 ### decision map-entries-carry-no-invariant
 Under the draft's rules, in the Lean model and in the compiler, a map's entries carry no type invariant, a key being no integer offset, so a value read from a map is checked before it is relied on.
 - rejected: an agent proposed carrying each entry's invariant with a bound variable over keys; the owner rejected it, because each edge leaving an atomic block would owe it for all entries, clearing a map would need a new postcondition, and checkers would reason on key equality.
+
+### decision range-references-carry-element-invariants
+Under the draft's rules, the run a `&[T]` or a `&Run<T>` names carries its elements' type invariants: a call owes them, the callee may use them, and an exit owes them again once the run is written.
+- replaced: a range reference carrying nothing, in the draft, was on main; the owner changed it, because a caller could not hand its container on after a callee wrote part of it, and a generic function could not state the clause it needed.
+
+### decision constructions-hold-what-they-are-given
+Under the draft's rules, the result of a construction holds what it was given: a box's or frozen object's content, each converted element at its index, and the value at every index of filled storage.
+- rejected: an agent proposed covering only the box and the two conversions; the overseer rejected it for the owner, because two safe functions, one filling an array and one creating a frozen object, would still be refused.

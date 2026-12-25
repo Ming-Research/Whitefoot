@@ -138,6 +138,24 @@ section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
   {m n n' n₁ : Machine P} {os : List (LevelSite P)} {x y : Strand P} {e : List Effect} {f : Frame P}
 
+/-- A strand below holds what the one above does. -/
+theorem _root_.Kernel.SerialSites.Between.holding {u : Machine P} {t : StrandId} (b : Between c env J T L m n u os)
+    (look : m.strand? t = some y) (hw : u.strand? t = some x) : y.holding = x.holding := by
+  have none := (b.back look).1
+  by_cases here : ∃ o ∈ os, o.site.starter.id = t
+  · obtain ⟨o, ho, id⟩ := here
+    obtain ⟨st, wait, k⟩ := b.waiter ho
+    obtain ⟨y₀, hy, bare, _⟩ := b.starter ho wait k
+    rw [wait.id, id, look] at hy
+    have look' := wait.look
+    rw [wait.id, id, hw] at look'
+    obtain rfl : y = y₀ := Option.some.inj hy
+    obtain rfl : x = st := Option.some.inj look'
+    exact (congrArg Strand.holding bare :).trans (stacked_holding (b.rest_holding wait))
+  · have same := b.plain none fun o ho e => here ⟨o, ho, e⟩
+    rw [look, hw] at same
+    exact (congrArg Strand.holding (Option.some.inj same) :)
+
 /-- The root is in no open site's region. -/
 def Off (os : List (LevelSite P)) (r : Root) : Prop := ∀ o ∈ os, ¬ o.region r
 
@@ -159,6 +177,17 @@ structure Mover (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop
   out : ∀ o ∈ os, x.id ≠ o.site.starter.id ∧ ∀ z ∈ o.ids, ¬ z <+: x.id
   idle : ∀ js cells next, x.mode = .joining js cells next → x.pending = [] → Lineage.Clear n js
   early : ¬ AfterIncomplete n x.origin
+
+/-- The strand's row at both levels: the row above and the one below make the
+same events and end in the same control, they leave the same outside the
+sites, and the row names places on the strand's side of each context. -/
+structure RowPair (c : C) (m n : Machine P) (os : List (LevelSite P)) (x y : Strand P) (f : Frame P)
+    (above below : Store) (evs : List RowEvent) (ctl : Control P) : Prop where
+  high : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl
+  low : execRow y.reach (Code.rowAt c f.point f.act) m.store [] = .ok below evs ctl
+  roots : ∀ r, Off os r → below.root? r = above.root? r
+  acts : above.acts = n.store.acts ∧ below.acts = m.store.acts
+  named : Ordinary.RowLocal n x f evs ctl
 
 namespace Mover
 variable (h : Mover c env J T L m n os x)
@@ -186,7 +215,7 @@ theorem apart {o : LevelSite P} (ho : o ∈ os) :
   exact ⟨st, w.covers b.all b.reach b.live, fun side => cut (side z ctx)⟩
 
 /-- A place the strand may write is in no open site's region. -/
-theorem issued {p : Place} (i : Ordinary.Issued n n x p) : Off os p.root := by
+theorem issued {p : Place} (i : Ordinary.Issuable n n x p) : Off os p.root := by
   intro o ho
   have b := h.between
   obtain ⟨st, g, cut⟩ := h.apart ho
@@ -275,22 +304,8 @@ theorem record : ∃ y, m.strand? x.id = some y ∧ y.bare = x.bare := by
 has. -/
 theorem holding {t : StrandId} (look : m.strand? t = some y) :
     ∃ w, n.strand? t = some w ∧ y.holding = w.holding ∧ y.completed = w.completed := by
-  have b := h.between
-  obtain ⟨none, w, hw, agree⟩ := b.back look
-  refine ⟨w, hw, ?_, agree.completed⟩
-  by_cases here : ∃ o ∈ os, o.site.starter.id = t
-  · obtain ⟨o, ho, id⟩ := here
-    obtain ⟨st, wait, k⟩ := b.waiter ho
-    obtain ⟨y₀, hy, bare, _⟩ := b.starter ho wait k
-    rw [wait.id, id, look] at hy
-    have look' := wait.look
-    rw [wait.id, id, hw] at look'
-    obtain rfl : y = y₀ := Option.some.inj hy
-    obtain rfl : w = st := Option.some.inj look'
-    exact (congrArg Strand.holding bare :).trans (stacked_holding (b.rest_holding wait))
-  · have same := b.plain none fun o ho e => here ⟨o, ho, e⟩
-    rw [look, hw] at same
-    exact (congrArg Strand.holding (Option.some.inj same) :)
+  obtain ⟨_, w, hw, agree⟩ := h.between.back look
+  exact ⟨w, hw, h.between.holding look hw, agree.completed⟩
 
 /-! ## The strand's children and the strands it joins -/
 
@@ -355,53 +370,75 @@ theorem owes {p : Pending} (hp : p ∈ x.pending) : Owes (Off os) n p := by
   | release p walk => exact h.issued (.inl owe)
   | endOfLife o r =>
     exact ⟨fun ob _ => h.issued (.inl (Ordinary.Writable.object owe.1 ob.kind)),
-      fun p eq => h.issued (.inl (owe.2 p eq))⟩
+      fun p eq => h.issued (.inl (owe.2 p eq).1)⟩
   | drop act =>
     have own : act.1 = x.origin := owe
     exact fun name => h.binding (by rw [own]; exact h.ok.sameOrigin) name
 
 /-! ## The step -/
 
+/-- A begun statement's test reads outside the sites. -/
+theorem tested {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
+    (mode : x.mode = .atomic o hd seen next) : ∀ t reads,
+      n.strands.any (fun z => z.id != x.id && z.holding.contains o) = false → hd.words[seen.length]? = none →
+      evalTest [o] (hd.test (seen.map (·.1))) n.store [] = .ok (t, reads) → ∀ r ∈ reads, Off os r.place.root := by
+  intro t reads alone none test r hr
+  have b := h.between
+  obtain ⟨_, _, facts⟩ := b.all n b.reach
+  obtain ⟨some', le, _⟩ := (Guards.fine_reaches b.reach x h.mem).waits o hd seen next mode
+  have len : seen.length = hd.words.length := Nat.le_antisymm le (List.getElem?_eq_none_iff.mp none)
+  obtain ⟨f, fs, frames⟩ := List.exists_cons_of_ne_nil some'
+  have frame := h.ok.frames f (by rw [frames]; exact List.mem_cons_self)
+  have loc := b.ordinary.refs.selected (by rw [frame.act]; exact frame.same) h.ok.copies
+    ((facts.faithful.stayLocal.2.2.2 n x f fs o hd seen next t reads ⟨b.reach, .refl _⟩ h.mem mode frames
+      len test).2 r hr)
+  cases root : r.place.root with
+  | binding a name => exact h.binding (loc a name root) name
+  | state i =>
+    have eq := test_holds test (fun _ ha => by cases ha) r hr i root
+    rw [List.mem_singleton.mp eq]
+    exact h.state alone
+  | constant w => exact h.constant w
+  | frozen w => exact h.frozen w
+  | word w => exact h.word w
+
+theorem live_roots : ∀ r, (m.store.root? r).isSome = true → m.store.rootExists r = true := by
+  intro r hr
+  cases r with
+  | binding a name => exact List.contains_iff_mem.mpr (h.invM.bound a name hr)
+  | _ => rfl
+
 /-- The row the strand is at, and its control under the choice `g`, are carried
-out below too. The step the strand takes at the level above, `whole`, says what
-the row's places are; `g` may make another choice at the site than it does. -/
-theorem rowBelow {g : Env} {fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (owed : x.pending = []) (mode : x.mode = .run) (frames : x.frames = f :: fs)
-    (row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs ctl)
-    (whole : stepBy c (env.below (L + 1)) n x.id = some n') (room : m.exhausted (g.below L) = false)
+out below too, where the row is alike at both levels. `g` may make another
+choice at a site the row reaches than the execution does. -/
+theorem rowBelow {g : Env} {fs : List (Frame P)} {above below : Store} {evs : List RowEvent} {ctl : Control P}
+    (owed : x.pending = []) (mode : x.mode = .run) (frames : x.frames = f :: fs) (hy : m.strand? x.id = some y)
+    (pair : RowPair c m n os x y f above below evs ctl) (room : m.exhausted (g.below L) = false)
     (level : ctl.serialKind = .launch → f.origin.length ≠ L ∨
       g.overlap f.origin (n.counts f.origin).sites = false)
-    (ok : applyControl (g.below (L + 1)) (afterRow n x.id store evs) { x with steps := x.steps + 1 } f fs ctl
+    (ok : applyControl (g.below (L + 1)) (afterRow n x.id above evs) { x with steps := x.steps + 1 } f fs ctl
       (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next n₁ e) :
     ∃ m₁, stepStrand c (g.below L) m x.id = .next m₁ e ∧
       Like (Off os) (Kept L n os) (n.levelMember L) L x.id m₁ n₁ := by
-  have b := h.between
-  obtain ⟨_, _, after⟩ := b.all n' (b.reach.tail (s := .strand x.id) whole)
-  obtain ⟨y, hy, bare⟩ := h.record
-  have hf : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
-  obtain ⟨y', below, hy', _, rowM, roots, _, acts⟩ := outsideRow C P Q c env J T L m n n' os x.id x f fs store
-    evs ctl h.faithful h.pair h.sites h.holds h.out h.live (by rw [Machine.originOf, h.look]; exact h.early) h.look
-    h.active owed mode frames row whole
+  obtain ⟨y', hy', bare⟩ := h.record
   obtain rfl : y = y' := Option.some.inj (hy.symm.trans hy')
-  have frame := h.ok.frames f hf
+  have frame := h.ok.frames f (by rw [frames]; exact List.mem_cons_self)
   have own : Ordinary.Same n x.id f.act.1 := by rw [frame.act]; exact frame.same
-  have loc := Ordinary.RowLocal.ofSources
-    (after.faithful.stayLocal.1 n x f fs store evs ctl ⟨b.reach, n', whole, .refl _⟩ h.mem mode owed frames row)
-    b.ordinary.refs own h.ok.copies
+  have hf : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
   have start : Like (Off os) (Kept L n os) (n.levelMember L) L x.id (afterRow m x.id below evs)
-      (afterRow n x.id store evs) := by
-    refine ((h.like.store roots fun r z => ?_).emit h.kept _).noteClaims _
+      (afterRow n x.id above evs) := by
+    refine ((h.like.store pair.roots fun r z => ?_).emit h.kept _).noteClaims _
     have old := h.like.live r z
     cases r with
     | binding a name =>
-      show below.acts.contains a = store.acts.contains a
-      rw [acts.1, acts.2]
+      show below.acts.contains a = above.acts.contains a
+      rw [pair.acts.1, pair.acts.2]
       exact old
     | _ => rfl
-  have use : Uses g (Off os) (n.levelMember L) L (afterRow m x.id below evs) (afterRow n x.id store evs)
+  have use : Uses g (Off os) (n.levelMember L) L (afterRow m x.id below evs) (afterRow n x.id above evs)
       { x with steps := x.steps + 1 } f ctl := by
-    refine ⟨fun p hp => h.admits (loc.control p hp), fun p hp => h.admits (frame.dests p hp),
+    refine ⟨fun p hp => h.admits (pair.named.control p hp), fun p hp => h.admits (frame.dests p hp),
       fun name => h.binding own name, fun i hi => ?_, fun j le => ?_, fun kind => ?_, ?_⟩
     · rw [afterRow_strand, afterRow_strand]
       exact h.children hf i hi
@@ -411,21 +448,25 @@ theorem rowBelow {g : Env} {fs : List (Frame P)} {store : Store} {evs : List Row
       exact level kind
     · unfold afterRow
       rw [Machine.noteClaims_store, Machine.emit_store]
-      exact (Reachability.Clean.row _ (Reachability.reached h.pair.inside.reaches).1 rowM).1
+      exact (Reachability.Clean.row _ (Reachability.reached h.pair.inside.reaches).1 pair.low).1
   obtain ⟨m₁, run, like⟩ := SerialStep.control (a := { y with steps := y.steps + 1 })
     (b := { x with steps := x.steps + 1 }) start (alike bare) h.kept use ok
   refine ⟨m₁, ?_, like⟩
   rw [stepStrand_row h.endM hy ((completedSame bare).trans h.active) room ((pendingSame bare).trans owed)
     ((modeSame bare).trans mode)]
-  refine (rowStep_of (st := { y with steps := y.steps + 1 }) ((framesSame bare).trans frames) rowM).trans ?_
+  refine (rowStep_of (st := { y with steps := y.steps + 1 }) ((framesSame bare).trans frames) pair.low).trans ?_
   have same : afterRow m ({ y with steps := y.steps + 1 } : Strand P).id below evs = afterRow m x.id below evs :=
     congrArg (fun i => afterRow m i below evs) (idSame bare)
   rw [same]
   exact run
 
-/-- The strand's step is one below too, where neither is exhausted. -/
-theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
-    (whole : stepBy c (env.below (L + 1)) n x.id = some n') (room : m.exhausted (env.below L) = false)
+/-- The strand's step is one below too, where neither is exhausted and its row,
+where it runs one, is alike at both levels. -/
+theorem stepOf (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
+    (rows : ∀ f fs above evs ctl y, x.pending = [] → x.mode = .run → x.frames = f :: fs →
+      execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl → m.strand? x.id = some y →
+        ∃ below, RowPair c m n os x y f above below evs ctl)
+    (room : m.exhausted (env.below L) = false)
     (level : serialKind c n (.strand x.id) = .launch → x.origin.length ≠ L ∨
       env.overlap x.origin (n.counts x.origin).sites = false) :
     ∃ m₁, stepStrand c (env.below L) m x.id = .next m₁ e ∧
@@ -461,7 +502,8 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
       rename_i store evs ctl row'
       have row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs ctl := row'
       have origin : x.origin = f.origin := by simp only [Strand.origin, frames]
-      exact h.rowBelow owed mode frames row whole room (fun kind => by
+      obtain ⟨below, pair⟩ := rows f fs store evs ctl y owed mode frames row hy
+      exact h.rowBelow owed mode frames hy pair room (fun kind => by
         rw [← origin]
         refine level (Eq.trans ?_ kind)
         simp only [serialKind, h.look, owed, mode, frames, row, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true,
@@ -533,27 +575,35 @@ theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
           obtain ⟨w, hw, hold, _⟩ := h.holding (below.index.lookup z hz)
           refine List.any_eq_false.mp alone w (List.mem_of_find?_eq_some hw) ?_
           rw [← hold, Lineage.foundId hw]
-          exact test) (fun t reads alone none test r hr => by
-          obtain ⟨some', le, _⟩ := Guards.fine_reaches b.reach x h.mem o hd seen next mode
-          have len : seen.length = hd.words.length := Nat.le_antisymm le (List.getElem?_eq_none_iff.mp none)
-          obtain ⟨f, fs, frames⟩ := List.exists_cons_of_ne_nil some'
-          have frame := h.ok.frames f (by rw [frames]; exact List.mem_cons_self)
-          have loc := b.ordinary.refs.selected (by rw [frame.act]; exact frame.same) h.ok.copies
-            ((facts.faithful.stayLocal.2.2.2 n x f fs o hd seen next t reads ⟨b.reach, .refl _⟩ h.mem mode frames
-              len test).2 r hr)
-          cases root : r.place.root with
-          | binding a name => exact h.binding (loc a name root) name
-          | state i =>
-            have eq := test_holds test (fun _ ha => by cases ha) r hr i root
-            rw [List.mem_singleton.mp eq]
-            exact h.state alone
-          | constant w => exact h.constant w
-          | frozen w => exact h.frozen w
-          | word w => exact h.word w) (fun r hr => by
-          cases r with
-          | binding a name => exact List.contains_iff_mem.mpr (h.invM.bound a name hr)
-          | _ => rfl) ok
+          exact test) (h.tested mode) h.live_roots ok
       exact ⟨m₁, by rw [stepAtomic h.endM hy ly room oweM modeM]; exact run, like⟩
+
+/-- The row of a step the strand takes in the execution above is alike at both
+levels: what a row's places are is known of such steps. -/
+theorem rowPair {fs : List (Frame P)} {above : Store} {evs : List RowEvent} {ctl : Control P}
+    (whole : stepBy c (env.below (L + 1)) n x.id = some n') (owed : x.pending = []) (mode : x.mode = .run)
+    (frames : x.frames = f :: fs)
+    (row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl)
+    (hy : m.strand? x.id = some y) : ∃ below, RowPair c m n os x y f above below evs ctl := by
+  have b := h.between
+  obtain ⟨_, _, after⟩ := b.all n' (b.reach.tail (s := .strand x.id) whole)
+  obtain ⟨y', below, hy', _, rowM, roots, _, acts⟩ := outsideRow C P Q c env J T L m n n' os x.id x f fs above
+    evs ctl h.faithful h.pair h.sites h.holds h.out h.live (by rw [Machine.originOf, h.look]; exact h.early) h.look
+    h.active owed mode frames row whole
+  obtain rfl : y = y' := Option.some.inj (hy.symm.trans hy')
+  have frame := h.ok.frames f (by rw [frames]; exact List.mem_cons_self)
+  exact ⟨below, row, rowM, roots, acts, Ordinary.RowLocal.ofSources
+    (after.faithful.stayLocal.1 n x f fs above evs ctl ⟨b.reach, n', whole, .refl _⟩ h.mem mode owed frames row)
+    b.ordinary.refs (by rw [frame.act]; exact frame.same) h.ok.copies⟩
+
+/-- The strand's step is one below too, where neither is exhausted. -/
+theorem strandStep (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
+    (whole : stepBy c (env.below (L + 1)) n x.id = some n') (room : m.exhausted (env.below L) = false)
+    (level : serialKind c n (.strand x.id) = .launch → x.origin.length ≠ L ∨
+      env.overlap x.origin (n.counts x.origin).sites = false) :
+    ∃ m₁, stepStrand c (env.below L) m x.id = .next m₁ e ∧
+      Like (Off os) (Kept L n os) (n.levelMember L) L x.id m₁ n₁ :=
+  h.stepOf ok (fun _ _ _ _ _ _ owed mode frames row hy => h.rowPair whole owed mode frames row hy) room level
 
 /-- The host's production of the strand's outcome is one below too. -/
 theorem hostStep (ok : produceStep (env.below (L + 1)) n x.id = some n')

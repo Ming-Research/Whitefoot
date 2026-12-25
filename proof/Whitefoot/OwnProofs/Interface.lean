@@ -188,25 +188,63 @@ def bindingTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option T
     | none => false
   | _ => true
 
-/-- The parameter and temporary part of `refsTyped`. -/
+/-- Whether place `q` is a descriptor word, of the type `want`, of a storage
+that is a part of the root it lies under. No part of a type is a word, so
+`typedAt` holds of none outside a constant. -/
+def wordTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (want : Ty) (q : Place) : Bool :=
+  want == tc.word && q.path.getLast?.any (fun i => decide (i < Layout.slots)) &&
+    (rootTy q.root).any fun t =>
+      (typeUnder tc store t ⟨q.root, []⟩ ⟨q.root, q.path.dropLast⟩).any fun u =>
+        !(tc.primitive u || tc.handle u) && (tc.elem u).isSome
+
+/-- Whether one reference binding holds a reference to a descriptor word. -/
+def bindingWord (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (act : ActId)
+    (t : Ty) (x : String) : Bool :=
+  match store.root? (.binding act x) with
+  | some (.ref q _) => wordTyped tc store rootTy t q
+  | _ => false
+
+/-- What the binding `n`, which holds the argument of the parameter `x` of
+type `t`, selects: a part of the type, or a descriptor word where the row of
+`b` does not write through `x`. -/
+def argTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId)
+    (x : String) (t : Ty) (n : String) : Bool :=
+  bindingTyped tc store rootTy act t n || (!b.writesParam x && bindingWord tc store rootTy act t n)
+
+/-- What a reference argument for the parameter `x` of type `t` may select: a
+part of that type, or a placed descriptor word where the row of `b` does not
+write through `x`. -/
+def argPlaced (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty)
+    (x : String) (t : Ty) (z : Sel) : Bool :=
+  RowEdit.selectionTyped tc store rootTy t z || (!b.writesParam x && RowEdit.selectionPlaced tc store rootTy t z)
+
+/-- The parameter and temporary part of `refsTyped`. What a parameter the row
+does not write selects may be a descriptor word; what a written one selects is
+a part of its root's type. -/
 def entriesTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) :
     Bool :=
-  let of := bindingTyped tc store rootTy act
   (List.range b.params.length).all fun k =>
     match b.params[k]? with
-    | some (x, t, .ref) => (!b.inRow x || of t (entryName x)) && of t (tempName "arg" k)
+    | some (x, t, .ref) =>
+      (!b.inRow x || argTyped tc store rootTy b act x t (entryName x)) &&
+        argTyped tc store rootTy b act x t (tempName "arg" k)
     | _ => true
 
-/-- The typed positions of a valid holder. -/
+/-- The typed positions of a valid holder. It may refer to a descriptor word
+only where one of its locations says so (`Loc.mayWord`). -/
 def holderTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId)
     (h : Holder Ty) : Bool :=
   match b.decl? h.name with
-  | some (t, .ref) => bindingTyped tc store rootTy act t h.name
+  | some (t, .ref) => bindingTyped tc store rootTy act t h.name ||
+    (h.targets.any (Loc.mayWord b) && bindingWord tc store rootTy act t h.name)
   | _ => true
 
 /-- Whether each place a reference of activation `act` of body `b` selects is
-the part of the reference's type in the root it lies under (`typedAt`): the
-entry target of each reference parameter the row reaches (`Body.inRow`), the
+the part of the reference's type in the root it lies under (`typedAt`), or a
+descriptor word where the reference may name one (`wordTyped`): a parameter's
+where the row does not write through it (`argTyped`), a reference variable's
+where one of its locations may name a measure (`holderTyped`). It asks this of
+the entry target of each reference parameter the row reaches (`Body.inRow`), the
 target each argument temporary of a reference parameter holds, and the target
 of each reference variable the state `a` holds valid; a range's elements, of
 its element type, which the reference's type must have, as `selFitsExcept`
@@ -214,7 +252,10 @@ asks. A binding that holds no reference, such as an argument temporary
 outside a self transfer, selects nothing. A value of one type's shape may be of another's too (a
 window with no element is of every window type's shape), so the fit of a
 selected place does not give that a value of the reference's type written
-there keeps the values that contain it of their types' shapes; this does. -/
+there keeps the values that contain it of their types' shapes; this does,
+where the place is a part. A descriptor word is only read: the judgment refuses
+a write that may cross a measure (`writesMeasure`), and `rowsCover` one through
+a parameter the row does not write [TYPE-2]. -/
 def refsTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId)
     (a : AState Ty) : Bool :=
   entriesTyped tc store rootTy b act &&
@@ -278,7 +319,8 @@ reaches, argument temporaries); it holds a value whose release does work only
 where it owns one, and none at its holes (`ownersLive`); its reference
 parameters' entries are apart where one writes (`rowsApartHeld`); each place
 its references select is the part of the reference's type in its root, whose
-declared type `rootTy` gives (`refsTyped`); the targets its reference
+declared type `rootTy` gives, or a descriptor word where the reference may name
+one (`refsTyped`); the targets its reference
 parameters were passed and those its argument temporaries pass, and a passed
 range's base, lie outside its activation, and every range reference holds
 distinct slots of its base (`heldWellFormed`), which the overlap judgment
@@ -368,7 +410,7 @@ def Loc.readsBelow (tc : TypeCells Ty) (val : Valuation) (store : Store) (G : Ta
     (held : Held) : Bool :=
   match l with
   | .path _ => true
-  | .cover _ t suf =>
+  | .cover _ t suf _ =>
     match G t with
     | some sel => sel.wellFormed &&
       match stepsFrom tc val store sel suf with
@@ -383,7 +425,7 @@ def Loc.typedBelow (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root 
   l.readsBelow tc val s G held &&
     match l with
     | .path _ => true
-    | .cover _ t suf => basesTyped tc val s rt (G t) suf
+    | .cover _ t suf _ => basesTyped tc val s rt (G t) suf
 
 /-- Whether every reference variable the state `a` of activation `act` holds
 valid holds a reference that one of its locations selects (`locHolds`) and
@@ -402,7 +444,7 @@ def targetsShared (tc : TypeCells Ty) (val : Valuation) (store : Store) (rt : Ro
        | some held =>
          (match held.targets with
           | some ts =>
-            held.qualified tc store rt b h.name && h.targets.any fun l =>
+            held.qualified tc store rt b h && h.targets.any fun l =>
               (locHolds tc val store act l ts held.base && l.knownTyped tc val store rt act) &&
                 l.typedBelow tc val store rt G held
           | none => false)
@@ -439,7 +481,7 @@ def Loc.selectsKey (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root �
     (G : TargetMap) (q : Place) (l : Loc Ty) : Bool :=
   (l.known.steps.all StepR.placed && (match l with
     | .path _ => true
-    | .cover _ _ suf => suf.all StepR.placed)) &&
+    | .cover _ _ suf _ => suf.all StepR.placed)) &&
     ((locHolds tc v s act l [q] none && l.knownTyped tc v s rt act) &&
       (l.typedBelow tc v s rt (G.atKey q) (.ref q []) && (RowEdit.addressTy tc s rt q).any tc.keySet))
 
@@ -776,11 +818,24 @@ def slotFilled (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Pl
       | none => false
   | _ => true
 
-/-- A waiting call can install a result of type `t` here. A slot must
-still belong to its storage's window, even while the update has taken
-its contents [FN-3, OP-12, WIN-1]. -/
+/-- Whether the last step of place `q`'s path names a part of the value it
+steps into, whether or not the part holds one. Where the root of `q` exists
+too, the place does (`Store.placeExists`). -/
+def lastPart (s : Store) (q : Place) : Bool :=
+  match q.path.getLast? with
+  | none => true
+  | some i =>
+    match s.get? ⟨q.root, q.path.dropLast⟩ with
+    | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+    | some (.owned (.keyed _)) => true
+    | _ => false
+
+/-- A waiting call can install a result of type `t` here. The place must
+still be a part of the value above it, and a slot must still belong to its
+storage's window, even while the update has taken its contents [FN-3, OP-12,
+WIN-1]. -/
 def pendingPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) (d : Place) : Bool :=
-  typedAt tc s rt t d && slotFilled tc s rt d
+  typedAt tc s rt t d && (slotFilled tc s rt d && lastPart s d)
 
 /-- The places a row of activation `act` of body `b` may leave without a value
 of its type's shape outside the activation: the places `dests` its control
@@ -798,6 +853,13 @@ argument. A waiting begin has no open state on entry. -/
 def rowEntryTargets (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) : List Place :=
   rowHoles entry b act [] ++ (b.openState j entry act).toList
 
+/-- The places a row's occupancy is asked of (`slotFilled`): those in its
+activation, and those strictly under a reached entry target or the state of
+the statement open on entry. The shape of what a reference selects elsewhere
+outside the activation says it is there. -/
+def OccupancyAsked (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) (q : Place) : Prop :=
+  outsideAct act q = false ∨ ∃ t ∈ rowEntryTargets entry b act j, t.covers q = true ∧ t ≠ q
+
 /-- At an intermediate cut, the open statement may still be restoring
 its state. The row's end checks that state via `openStateFit`. -/
 def selectionHoles {P : Type} (entry : Store) (b : Body Ty) (act : ActId) (j : Nat)
@@ -809,7 +871,8 @@ def selectionHoles {P : Type} (entry : Store) (b : Body Ty) (act : ActId) (j : N
 selection `w` in store `s` and trace `trace`: its binding holds `w.held`,
 which selects `w.targets`; `w.loc`, one of its locations, selects them
 (`locHolds`); they exist; the trace keeps it valid (`refValid`); its places
-are of its type's parts in their roots (`holderTyped`) [TYPE-2]; and, where
+are of its type's parts in their roots, or a descriptor word where one of its
+locations may name one (`holderTyped`) [TYPE-2]; and, where
 they and a range's base lie outside the activation, they hold values of its
 type's shape but at the places `holes` (`heldFits`). Within the activation a
 row may write part of such a value before the rest [OP-10], so the shape is
@@ -1023,7 +1086,7 @@ def PreparedAt (R : Realized C P Ty) (store : Store) (frames : List (Frame P)) (
   ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     (∀ i x t, b.params[i]? = some (x, t, .ref) → ∀ v z,
       store.root? (.binding f.act (tempName "arg" i)) = some v → v.sel? = some z →
-      RowEdit.selectionTyped R.tc store (R.rootTy frames store) t z = true) ∧
+      argPlaced R.tc store (R.rootTy frames store) b x t z = true) ∧
     argumentKeysApart store b f.act
 
 /-- The invariant beside `AllAgree` of a machine of a realized run: while the
@@ -1346,10 +1409,119 @@ inductive RowPrefix {P : Type} (r : StrandReach) (start : Row P) (initial : Stor
       RowPrefix r start initial row s acc → RowAdvance r row s a added next t →
       RowPrefix r start initial next t (acc ++ added)
 
+/-- `rowStoreBefore` of any row: the store after the first `n` accesses of
+`start`, run from `entry` [EXEC-5]. -/
+def Row.storeBefore {P : Type} (r : StrandReach) (point : P) (start : Row P) (entry : Store) (n : Nat) :
+    Option Store :=
+  if n == 0 then some entry
+  else
+    let prefixRow := Row.beforeAccess point n start
+    match execRow r prefixRow entry [] with
+    | .ok s _ _ => some s
+    | .stuck _ => none
+
+/-- Whether each access of a row is its node's: at a place the static access
+at its index selects (`accessesMatch`), its written place as resolved then
+(`accessesHeld`), with the sources of the references the events form
+(`rowSources`), and leaving what its event writes (`writesMatchSources`). A
+reference an access writes is not judged here: the row's records say which it
+is (`RowRun.records`). -/
+def rowCompared {P Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (prog : OwnProgram Ty)
+    (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
+    (before : Nat → Option Store) (st0 : AState Ty) (evs : List (Ev Ty)) (events : List RowEvent)
+    (ctl : Control P) : Bool :=
+  accessesHeld c val entry before (stackRootTy prog nodeOf frames) act events
+      (nodeAccesses (keyWidths val) c st0 evs) &&
+    accessesMatch c.tc val entry before act ctl.pendingDest (RowEvent.accesses events)
+      (nodeAccesses (keyWidths val) c st0 evs) &&
+    rowSources c prog val entry (stackRootTy prog nodeOf frames) act before ⟨st0, 0, 0, []⟩ evs &&
+    writesMatchSources (keyWidths val) c before (RowEvent.accesses events) st0 evs ctl
+
+/-- A row of a realized run up to a cut between two events of its node: the
+data, and what holds of the accesses made, whether the row completes
+(`RowWhole`) or stops after the cut. `whole` is the program's node and `node`
+the same node with the events made alone. `start` is the row up to the cut:
+it makes the accesses made and ends, so `result` says that it runs, and
+nothing says that the row of the frame's point does. `store`, `events` and
+`output` are those at the cut.
+
+What is known of the accesses made: `compared`, each is its node's;
+`records`, the references recorded are those the node forms or prepares, in
+order; `claims`, a claim stored no reference; and `prepared`, where a
+self-tail call's temporary was given a reference, each holds what the call's
+argument selects. `apart` says that no statement binding of the activation
+names a state a parameter was passed. A begin is its node's one event, so a
+row that made one is whole (`begun`). -/
+structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
+  R : Realized C P Ty
+  m : Machine P
+  strand : StrandId
+  st : Strand P
+  f : Frame P
+  fn : Nat
+  j : Nat
+  b : Body Ty
+  whole : Node Ty
+  node : Node Ty
+  input : AState Ty
+  output : AState Ty
+  start : Row P
+  store : Store
+  events : List RowEvent
+  ctl : Control P
+  reached : R.Reached m
+  running : RunningFrame R.code R.env m strand st f
+  point : R.nodeOf f.point = some (fn, j)
+  body : R.prog[fn]? = some b
+  atWhole : b.nodes[j]? = some whole
+  within : node.evs <+: whole.evs
+  ordinary : node.transfers = false
+  state : R.stateAt fn j = some input
+  leaves : output = node.evs.foldl (fun s e => (evStep (ctxAt R.tc (R.pr fn) b j) s e).1) input
+  result : execRow st.reach start m.store [] = .ok store events ctl
+  compared : rowCompared (ctxAt R.tc (R.pr fn) b j) R.prog R.nodeOf st.frames (R.val m f) m.store f.act
+    (start.storeBefore st.reach f.point m.store) input node.evs events ctl = true
+  records : atomicBindingRecorded f.act node.evs events = true ∧
+    matchRefRecords R.tc (R.val m f) m.store f.act
+      (fun r ts support =>
+        transferBindMatches (ctxAt R.tc (R.pr fn) b j) (R.val m f) m.store store f.act input node.evs
+          (RowEvent.accesses events) r ts support ||
+        atomicBindMatches f.act node.evs r ts support)
+      (nodeCaptures (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act (start.storeBefore st.reach f.point m.store)
+        input node.evs) events = true
+  claims : ∀ a value, RowEvent.access a value ∈ events → a.claim = true → (value.bind Held.targets).isNone = true
+  prepared : ∀ (i : Nat) (ts : List Place) (support : RefSupport),
+    RowEvent.refBind (.binding f.act (tempName "arg" i)) ts support ∈ events →
+    (!node.evs.any Ev.checksSavedSelections ||
+      eventSelectionsMatch (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act (start.storeBefore st.reach f.point m.store)
+        (RowEvent.accesses events) input 0 0 node.evs) = true
+  apart : ∀ (x : String) (t : Ty) (mode : BindMode) (v : Held) (q : Place) (o : ObjId), (x, t, mode) ∈ b.params →
+    m.store.root? (.binding f.act (entryName x)) = some v →
+    (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.base = some q)) ∨ q ∈ v.selectors → q.root = .state o →
+    b.stateApart f.act m.store o = true
+  begun : node.beginsAtomic = true → whole = node ∧ start = Code.rowAt R.code f.point f.act
+
+/-- `RowRun` with the running frame's agreement and sharing on entry, and both
+invariants at the machines before the row. -/
+structure RowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun C P Ty where
+  agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
+  shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
+  history : R.AgreedRun m
+
+/-- A row that completed: every event of its node was made, by the row of the
+frame's point. -/
+structure RowWhole (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun C P Ty where
+  full : whole = node
+  starts : start = Code.rowAt R.code f.point f.act
+
+/-- A completed row with the running frame's agreement and sharing. -/
+structure RowDone (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowContext C P Ty, RowWhole C P Ty
+
 /-- The data and hypotheses of `RowEventsAgreeShared` that say what the
 step ran, before its conclusion: every one but the running frame's agreement
-and sharing on entry, which `RowContext` adds. -/
-structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
+and sharing on entry, which `StepRowContext` adds. `StepRow.whole` gives the
+completed row. -/
+structure StepRow (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   R : Realized C P Ty
   m : Machine P
   strand : StrandId
@@ -1376,7 +1548,7 @@ structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
 
 /-- Exactly the data and hypotheses of `RowEventsAgreeShared`, before its
 conclusion. -/
-structure RowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun C P Ty where
+structure StepRowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends StepRow C P Ty where
   agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
   history : R.AgreedRun m
@@ -1390,6 +1562,15 @@ theorem RowContext.shares {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowCo
 instance {C P Ty : Type} [Code C P] [DecidableEq Ty] : Coe (RowContext C P Ty) (RowRun C P Ty) :=
   ⟨RowContext.toRowRun⟩
 
+instance {C P Ty : Type} [Code C P] [DecidableEq Ty] : Coe (RowWhole C P Ty) (RowRun C P Ty) :=
+  ⟨RowWhole.toRowRun⟩
+
+instance {C P Ty : Type} [Code C P] [DecidableEq Ty] : Coe (RowDone C P Ty) (RowContext C P Ty) :=
+  ⟨RowDone.toRowContext⟩
+
+instance {C P Ty : Type} [Code C P] [DecidableEq Ty] : Coe (RowDone C P Ty) (RowWhole C P Ty) :=
+  ⟨RowDone.toRowWhole⟩
+
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -1402,7 +1583,7 @@ structure RowAccess (d : RowRun C P Ty) where
   added : List RowEvent
   next : Row P
   after : Store
-  path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row before prior
+  path : RowPrefix d.st.reach d.start d.m.store row before prior
   advance : RowAdvance d.st.reach row before access added next after
   rest : execRow d.st.reach next after (prior ++ added) = .ok d.store d.events d.ctl
 
@@ -1434,7 +1615,7 @@ def RowRun.context (d : RowRun C P Ty) : Ctx Ty :=
   ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
 
 def RowRun.snapshot (d : RowRun C P Ty) : Nat → Option Store :=
-  rowStoreBefore d.R.code d.m d.st d.f
+  d.start.storeBefore d.st.reach d.f.point d.m.store
 
 def RowRun.captures (d : RowRun C P Ty) (pre : List (Ev Ty)) : CaptureState Ty :=
   capturesThrough d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
@@ -1446,7 +1627,7 @@ def RowRun.boundary (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store) (prior 
     Prop :=
   pre <+: d.node.evs ∧
   (RowEvent.accesses prior).length = (nodeAccesses d.widths d.context d.input pre).length ∧
-  ∃ row, RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior ∧
+  ∃ row, RowPrefix d.st.reach d.start d.m.store row s prior ∧
     execRow d.st.reach row s prior = .ok d.store d.events d.ctl
 
 /-- The holder is valid at an event boundary at or after the access, and
@@ -1471,7 +1652,7 @@ def RowSelected (d : RowRun C P Ty) (h : Holder Ty) (s : Store) (es : List RowEv
     (w : RowSelection Ty) : Prop :=
   selectedIn d.R.tc (d.R.val d.m d.f) s (d.m.afterRow d.strand s es).trace (d.R.rootTy d.st.frames s) d.b d.f.act
     (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) h w = true ∧
-  w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h.name = true ∧
+  w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true ∧
   w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true
 
 namespace RowSelected
@@ -1487,7 +1668,7 @@ theorem intro (root : s.root? (.binding d.f.act h.name) = some w.held)
     (typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames s) d.b d.f.act h = true)
     (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
       heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true)
-    (qualified : w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h.name = true)
+    (qualified : w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true)
     (known : w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true) :
     RowSelected d h s es w :=
   ⟨selectedIn_iff.mpr ⟨root, places, member, selection, existsAt, valid, typed, fits⟩, qualified, known⟩
@@ -1583,8 +1764,8 @@ def RowAccess.SharesCover {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) 
     d.node.evs = pre ++ e :: post ∧
     evAccesses d.widths c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
     (RowEvent.accesses x.prior).length = (nodeAccesses d.widths c d.input pre).length + left.length ∧
-    ∃ (a a' : RPlace Ty) (t : Nat × String) (s s' : List (StepR Ty)),
-      Loc.cover a t s ∈ sa.locs ∧ Loc.cover a' t s' ∈ h.targets
+    ∃ (a a' : RPlace Ty) (t : Nat × String) (s s' : List (StepR Ty)) (crossed crossed' : Bool),
+      Loc.cover a t s crossed ∈ sa.locs ∧ Loc.cover a' t s' crossed' ∈ h.targets
 
 end
 
@@ -1606,31 +1787,31 @@ and `RowEntryHolder` (#1515). -/
 /-- Each live own-mode binding fits its declared type after the row, apart
 from the pending destination [OWN-17, WIN-1, OP-12]. -/
 def RowLiveFit : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     liveFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true
 
 /-- Entry targets of reference parameters reached by the effect row retain
 their declared shapes outside the pending destination [FN-1, EFF-1, REF-4]. -/
 def RowEntryTargetsFit : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     entryTargetsFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest = true
 
 /-- Each argument temporary present after the row has its self-tail
 parameter's mode and shape [FN-1, FN-10]. -/
 def RowTemporariesFit : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     temporariesFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest = true
 
 /-- After the row, different parameters' effect paths remain apart where
 one writes, including the next activation's arguments [EFF-5, FN-10]. -/
 def RowEntriesApart : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     rowsApartHeld d.store d.b d.f.act = true
 
 /-- Reached entry references and reference argument temporaries select
 parts of the declared referent or element type [TYPE-8, REF-4, FN-10]. -/
 def RowEntriesTyped : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     entriesTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act = true
 
 /-- After the row, the targets entry bindings and argument temporaries pass,
@@ -1655,7 +1836,7 @@ existence, trace validity, typed position and shape conditions of
 `RowSelected`. A payload must belong to the variant the scrutinee holds
 [REF-1, REF-2, REF-4, OP-4, TYPE-2]. -/
 def RowLastBinding : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     ∀ (x : RowAccess d.toRowRun) (h : Holder Ty), x.Matched → x.SurvivesTo h →
     BindsRoot (.binding d.f.act h.name) x.added →
     ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w
@@ -1671,7 +1852,7 @@ the descriptor at each slot step of the known path; its content is a slot
 below a cover's known prefix, which a selection through another reference
 reaches. -/
 def RowBindingOccupied : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
     BindsRoot (.binding d.f.act h.name) x.added →
     RowSelected d.toRowRun h x.after (x.prior ++ x.added) w →
@@ -1706,8 +1887,8 @@ end
 
 /-- `FormedPlacesPresentAt` at every access of every realized row. -/
 def RowFormedPlacesPresent : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : RowAccess d.toRowRun),
-    FormedPlacesPresentAt d x
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) (x : RowAccess d.toRowRun),
+    FormedPlacesPresentAt d.toRowContext x
 
 /-! ### Part 4b (#1013), ownership after a row -/
 
@@ -1715,7 +1896,7 @@ def RowFormedPlacesPresent : Prop :=
 release work in this frame, and its pending destination holds none
 [OWN-17, FN-10, STOR-3, OP-12]. -/
 def RowOwnersLive : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     ownersLive d.store d.b d.f.act d.ctl.pendingDest d.ctl.releasedPlaces d.output = true
 
 /-! ### Part 5 (#922, #1139, #1140), survival in the analysis implies survival at this access -/
@@ -1765,8 +1946,8 @@ def TargetIdentitiesOwn : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j : Nat) (a : AState Ty),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true →
     (R.stateAt fn j = some a ∨ R.outAt fn j = some a) →
-    ∀ h ∈ a.holders, ∀ (anchor : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)),
-      Loc.cover anchor t suf ∈ h.targets →
+    ∀ h ∈ a.holders, ∀ (anchor : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (crossed : Bool),
+      Loc.cover anchor t suf crossed ∈ h.targets →
       t.1 ≤ j ∧ (R.stateAt fn j = some a → t.1 = j → t.2 = h.name ∧ suf = [])
 
 /-- Part 5c2: an edge keeps the second invariant, as `EdgeKeepsAgreement`
@@ -1810,17 +1991,17 @@ and none covers the second's range base [OWN-7, REF-2]. -/
 def SuffixComparison {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool)
     (val : Valuation) (entry store : Store) : Prop :=
   ∀ (act : ActId) (sel x y : Sel) (a b : RPlace Ty) (t : Nat × String)
-    (s s' : List (StepR Ty)),
+    (s s' : List (StepR Ty)) (crossed crossed' : Bool),
     LawfulCells tc → rangesWellFormed store = true → (∀ q, pr q = true → q.holds tc val entry act = true) →
     sel.wellFormed = true →
     shapedFrom tc val store sel s = true → shapedFrom tc val store sel s' = true →
     stepsFrom tc val store sel s = some x → stepsFrom tc val store sel s' = some y →
-    (mayProperPrefix tc pr (.cover a t s) (.cover b t s') = false →
+    (mayProperPrefix tc pr (.cover a t s crossed) (.cover b t s' crossed') = false →
       ∀ w ∈ x.places, (∀ q ∈ y.places, machineRel.properPrefix w q = false) ∧
         ∀ c ∈ y.base?, w.covers c = false) ∧
-    (mayPrefixOrSelf tc pr (.cover a t s) (.cover b t s') = false →
+    (mayPrefixOrSelf tc pr (.cover a t s crossed) (.cover b t s' crossed') = false →
       ∀ w ∈ x.places, (∀ q ∈ y.places, w.covers q = false) ∧ ∀ c ∈ y.base?, w.covers c = false) ∧
-    (overlapsLoc tc pr (.cover a t s) (.cover b t s') = false →
+    (overlapsLoc tc pr (.cover a t s crossed) (.cover b t s' crossed') = false →
       ∀ w ∈ x.places, (∀ q ∈ y.places, w.overlaps q = false) ∧ ∀ c ∈ y.base?, w.covers c = false)
 
 /-- The answer store and the store used to select the two suffixes may differ. -/
@@ -1846,7 +2027,7 @@ def RowSelection.Known (tc : TypeCells Ty) (val : Valuation) (act : ActId)
     (now : Store) (rt : Root → Option Ty) (b : Body Ty) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
   now.root? (.binding act h.name) = some w.held ∧ w.held.targets = some w.targets ∧
   w.loc ∈ h.targets ∧ locHolds tc val now act w.loc w.targets w.held.base = true ∧
-  w.held.qualified tc now rt b h.name = true ∧ w.loc.knownTyped tc val now rt act = true
+  w.held.qualified tc now rt b h = true ∧ w.loc.knownTyped tc val now rt act = true
 
 def RowSelection.Witness (tc : TypeCells Ty) (val : Valuation) (act : ActId) (G : TargetMap)
     (now : Store) (rt : Root → Option Ty) (b : Body Ty) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
@@ -1860,7 +2041,7 @@ theorem RowSelection.Witness.reads {tc : TypeCells Ty} {val : Valuation} {act : 
 /-- The map supplies a selection, so the remaining steps are all projections. -/
 def Loc.suffixResolved : Loc Ty → Prop
   | .path _ => True
-  | .cover _ _ ss => .deref ∉ ss
+  | .cover _ _ ss _ => .deref ∉ ss
 
 /-- The same choice for an operand, after appending the steps written
 through a reference. A cover's suffix runs from the mapped selection. -/
@@ -1869,7 +2050,7 @@ def Loc.selectsUnder (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : 
   l.known.hasDeref = false ∧ locHolds tc val now act l x.places x.base? = true ∧
   match l with
   | .path _ => True
-  | .cover _ t suf => .deref ∉ suf ∧ ∃ start, G t = some start ∧ start.wellFormed = true ∧
+  | .cover _ t suf _ => .deref ∉ suf ∧ ∃ start, G t = some start ∧ start.wellFormed = true ∧
       ∃ walk, stepsFrom tc val now start suf = some walk ∧
         walk.matchesCapture suf x.places x.base? = true
 
@@ -1947,7 +2128,7 @@ def CompareAt (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId) :
     AtComparedCut c.tc val entry now act p x → AtComparedCut c.tc val entry now act q y →
     x.beside y) ∧
   (∀ G l r x y, Loc.selectsUnder c.tc val now act G l x → Loc.selectsUnder c.tc val now act G r y →
-    (mayProperPrefix c.tc c.proves l r = false →
+    (mayProperPrefixAt c l r = false →
       (∀ w ∈ x.places, ∀ z ∈ y.places, machineRel.properPrefix w z = false) ∧ x.missesBase y) ∧
     (mayPrefixOrSelf c.tc c.proves l r = false →
       (∀ w ∈ x.places, ∀ z ∈ y.places, w.covers z = false) ∧ x.missesBase y) ∧
@@ -1960,6 +2141,8 @@ def RowComparisonSound : Prop :=
     LawfulCells c.tc → heldWellFormed entry act = true → heldWellFormed now act = true →
     (∀ name, rootSel now act (.refParam name) = rootSel entry act (.refParam name)) →
     (∀ q, c.proves q = true → q.holds c.tc val entry act = true) →
+    (∀ p q, c.proves (.apart p q) = true →
+      apartGround c.tc c.proves c.body val entry act p q = true) →
     RowComparisons c val entry now act → CompareAt c val entry now act
 
 /-- Part 5c4b: at a frame that agrees with the state on entry to its node and
@@ -1990,7 +2173,7 @@ def SharedTargetsApart : Prop :=
     resolvePlaceWith (formationStep R.tc (R.val m f) store) b store f.act [] p = some sel →
     h ∈ a.holders → h.invalid = none → store.root? (.binding f.act h.name) = some held →
     held.targets = some ts →
-    (∀ lw ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefix R.tc (R.pr fn j) lw l = false) →
+    (∀ lw ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefixAt (ctxAt R.tc (R.pr fn) b j) lw l = false) →
     ∀ w ∈ sel.places, (∀ q ∈ ts, machineRel.properPrefix w q = false) ∧ ∀ c ∈ held.base, w.covers c = false
 
 /-! ### Part 5c4c, correspondence at event and access boundaries -/
@@ -2010,7 +2193,7 @@ def RowRun.formations (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
     resolveFormation d.context val s d.f.act (boundSoFar d.f.act prior) p = some sel ∧
     (d.captures (pre ++ [e])).refs.lookup name = some (some sel) ∧
     (∃ t, d.b.decl? name = some (t, .ref) ∧
-      RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true) ∧
+      sourcePlaced d.R.tc s (d.R.rootTy d.st.frames s) d.b p t sel = true) ∧
     RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act a.refs p = some sel ∧
     RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (boundSoFar d.f.act prior) p = some sel
@@ -2172,7 +2355,7 @@ an empty range's base, occurs at operand evaluation and preparation.
 Earlier events may have rebound a holder. Only scope exits can follow
 the preparation [REF-1, REF-4, FN-10]. -/
 def RowTailSelections : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     (pre : List (Ev Ty)) (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty))
     (dest : Option String) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
     let a := d.captures pre
@@ -2192,7 +2375,7 @@ def RowTailSelections : Prop :=
         .deref ∉ (writtenSteps d.context p).2 ∧
         (holderOf d.context p).all (fun r =>
           (a.input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true ∧
-        RowEdit.selectionTyped d.R.tc d.store (rt d.store) t x = true ∧
+        RowEdit.selectionPlaced d.R.tc d.store (rt d.store) t x = true ∧
         ∃ now source prepared,
           d.snapshot (offset (args.take i)) = some now ∧
           RowEdit.fresh d.context val d.m.store now (rt now) d.f.act a.refs p = some x ∧
@@ -2207,9 +2390,7 @@ def RowPrefixPositions : Prop :=
     (∀ pre, pre <+: d.node.evs → ∃ s prior, d.boundary pre s prior) ∧
     (∀ pre s prior, d.boundary pre s prior → d.prefixPosition pre s prior) ∧
     (∀ x : RowAccess d.toRowRun, (∃ pre e sa, x.atEvent pre e sa) ∧
-      ∀ pre e sa, x.atEvent pre e sa → x.positionFacts sa) ∧
-    (∀ pre fn args writes dest post, d.node.evs = pre ++ .call fn args writes dest true :: post →
-      d.preparedAt pre fn args writes dest)
+      ∀ pre e sa, x.atEvent pre e sa → x.positionFacts sa)
 
 /-- Part 5c4c2. Include the lookup before a name's first binding. -/
 def RowPrefixBindings : Prop :=
@@ -2292,8 +2473,8 @@ def Loc.knownStorageStep (tc : TypeCells Ty) (val : Valuation) (s : Store) (act 
 def Loc.storageStep (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActId)
     (G : TargetMap) (l : Loc Ty) (q : Place) (step : StepR Ty) : Prop :=
   l.knownStorageStep tc val s act q step ∨ (step.isSlot = true ∧
-   (∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (start : Sel) (n : Nat),
-      l = .cover a t suf ∧ G t = some start ∧
+   (∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (crossed : Bool) (start : Sel) (n : Nat),
+      l = .cover a t suf crossed ∧ G t = some start ∧
       suf[n]? = some step ∧ stepsFrom tc val s start (suf.take n) = some (.one q)))
 
 /-- A keyed step reads the enclosing aggregate. Its sparse support can
@@ -2453,9 +2634,9 @@ def RowEditShares : Prop :=
 
 /-- The two accesses of an end take that write a place of the window: its
 consumption of the last slot and its length write. The window is no proper
-ancestor of the surviving holder's selections and covers no range base
-(`RowPop.window_noProper`), so the consumed slot, which lies below the
-window, covers none of them and no range base. It may lie inside a selected
+ancestor of the surviving holder's selections, save a descriptor word of it,
+and covers no range base (`RowPop.window_noProper`), so the consumed slot,
+which lies below the window, covers none of them and no range base. It may lie inside a selected
 place, as when the holder names the window itself. The length write needs
 to exclude storage steps of the holder's location at the window, including
 a step selecting an empty range. A step ending in `next` or `free` is apart from the filled slots
@@ -2517,7 +2698,7 @@ Only a structural write is compared: a store to a primitive asks no prefix
 question [REF-2], and the place it selects can be a proper prefix of a
 holder's selection through another variant's payload. -/
 def RowCallApart : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (e : Ev Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) (e : Ev Ty)
     (fn off i : Nat) (cb : Body Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
     (entry : P) (bindings : List (String × Held)) (dest : List Place) (resume : P)
     (r : RowEntry) (p : RPlace Ty) (v : Held) (h : Holder Ty) (held : Held),
@@ -2535,7 +2716,7 @@ def RowCallApart : Prop :=
     d.store.root? (.binding d.f.act h.name) = some held →
     ((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
     (∀ l ∈ resolve a p, ∀ t ∈ h.targets,
-      mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
+      mayProperPrefixAt c (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
     ∀ q ∈ heldRowPlaces r.path (some v), (∀ y ∈ held.targets.getD [],
       machineRel.properPrefix q y = false) ∧ ∀ b ∈ held.base, q.covers b = false
 
@@ -2580,7 +2761,7 @@ at the finish either holds a value or meets the descriptor's occupancy test
 [WIN-1, OP-4, SHARE-3]. An exact entry target and the whole open state have
 their own fits. A pending destination can still be empty. -/
 def RowSelectedOccupied : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
     RowSelected d.toRowRun h d.store d.events w →
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
@@ -2618,7 +2799,7 @@ above separate these uses of the descriptor. At a last binding,
 `RowLastBinding` supplies a selection and `RowBindingOccupied` gives
 occupancy for any such selection. -/
 def RowHeldFit : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
     RowSelected d.toRowRun h d.store d.events w →
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
@@ -2642,7 +2823,7 @@ invalidates is included at the boundary before that event, where a call still
 passes the reference it holds. The row's end is its last boundary, where
 `RowHeldFit` reads the key sets for the liveness part of `heldFits`. -/
 def RowBoundarySelected : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty),
     ∀ pre s prior, d.boundary pre s prior →
       (∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act t = true →
         slotFilled d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) t = true →

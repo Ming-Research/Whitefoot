@@ -46,14 +46,34 @@ def invalidates {α ρ : Type} (rel : PlaceRel α ρ) : InvEv α ρ → α → B
 
 variable {Ty : Type} [DecidableEq Ty]
 
--- spec REF-2 cea591d5ef173726
+/-- Whether the enclosing row shows that a write of `w` is above no place `t`
+selects, the two rooted at two reference parameters: an entry of the row
+names a place at or below `t`, and the caller compared `w` with it [EFF-5].
+A place above `t` would be above that place too. The row says nothing of a
+path no entry reaches, where the model ends more references than [REF-2]
+does; a cover is left to `mayProperPrefix`. -/
+def reachedApart (c : Ctx Ty) : Loc Ty → Loc Ty → Bool
+  | .path w, .path t =>
+    (match w.root with
+     | .refParam x => t.root != .refParam x
+     | _ => false) &&
+      c.body.row.any fun e => t.root == .refParam e.path.param &&
+        t.steps.isPrefixOf (e.path.place (Ty := Ty)).steps && c.proves (.apart w e.path.place)
+  | _, _ => false
+
+/-- Whether a write of `w` may be above a place `t` selects, in the body `c`
+judges: `mayProperPrefix`, unless the row's entries exclude it. -/
+def mayProperPrefixAt (c : Ctx Ty) (w t : Loc Ty) : Bool :=
+  mayProperPrefix c.tc c.proves w t && !reachedApart c w t
+
+-- spec REF-2 0e55d6ddd158e1a6
 /-- REF-2's relations over static locations, judged by [OWN-7] in the state
 at the node: two index positions on one storage overlap unless proved
 distinct, and an unknown tail proves no absence of a destructive prefix. A
 location rooted at an object's state is rooted at the atomic statement's
 binding that names the state, whose root leaves scope with it [SHARE-2]. -/
 def staticRel (c : Ctx Ty) : PlaceRel (Loc Ty) String where
-  properPrefix := mayProperPrefix c.tc c.proves
+  properPrefix := mayProperPrefixAt c
   prefixOrSelf := mayPrefixOrSelf c.tc c.proves
   rootIs l x :=
     match l.root with
@@ -160,7 +180,7 @@ theorem access_placed {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
     (h : accessRejection c st p = none) : placeRejection c st p = none :=
   (Option.or_eq_none_iff.mp h).1
 
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 /-- In addition to the ordinary prefix rule for targets, any write of
 the selecting set itself ends a borrow, even if the keys stay equal. -/
 def Holder.endedBy (h : Holder Ty) (c : Ctx Ty) (e : InvEv (Loc Ty) String) : Bool :=
@@ -184,7 +204,7 @@ def AState.recordWrite (st : AState Ty) (targets : List (Loc Ty)) : AState Ty :=
 /-- A write of a written place: a structural write invalidates every
 reference that it may be a proper prefix of, a summarized location's witness
 included unless the write is proved at or below its captured target or
-disjoint from its cover (`mayProperPrefix`). An ordinary store to a primitive
+disjoint from its cover (`mayProperPrefixAt`). An ordinary store to a primitive
 leaf cannot remove a selected path, so it preserves every witness; a read
 through it afterwards reads the write's new version, and facts about the old
 contents stay facts about the old values [STATE-3]. -/
@@ -259,7 +279,7 @@ def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option 
         match k.steps[n]? with
         | some (.payload v _) => decide (first ≤ n) && !c.proves (.variant (k.take n) v)
         | _ => false
-    | .cover _ _ suf =>
+    | .cover _ _ suf _ =>
       let first := suf.length - written.length
       (List.range suf.length).any fun n =>
         match suf[n]? with
@@ -310,7 +330,7 @@ private def boundSuffix (target place : Loc Ty) : Option (List (StepR Ty)) :=
   match target, place with
   | .path a, .path b =>
     if a.root == b.root && a.steps.isPrefixOf b.steps then some (b.steps.drop a.steps.length) else none
-  | .cover a i s, .cover b j t =>
+  | .cover a i s _, .cover b j t _ =>
     if a == b && i == j && s.isPrefixOf t then some (t.drop s.length) else none
   | _, _ => none
 
@@ -320,7 +340,7 @@ depend on the shape of its entire base. -/
 private def boundSupport (place : Loc Ty) : List (Loc Ty) :=
   let (root, steps) := match place with
     | .path p => (Loc.path { p with steps := [] }, p.steps)
-    | .cover a i s => (Loc.cover a i [], s)
+    | .cover a i s measured => (Loc.cover a i [] measured, s)
   let (_, supports) := steps.foldl (fun ((base, acc) : Loc Ty × List (Loc Ty)) step =>
     let acc := match step with
       | .index .. => base.extend [.measure Layout.len] :: base.extend [.measure Layout.head] ::
@@ -459,8 +479,8 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
         else some (c.reject "REF-4" "the range obligation lo <= hi <= len is not proved")
     | _ => none
 
--- spec REF-4 2052a12aafd414e3
--- spec REF-4 570895ebd6543f08
+-- spec REF-4 5d122c11425c4d49
+-- spec REF-4 7eab24e2fdbcf082
 /-- The bases of each segment index, selector `all` and page selection a
 formation newly writes: a segment index and `all` go over a run of segments
 (`segmented`), and a page selection over paged storage (a positive
@@ -534,7 +554,7 @@ private def formationSubjects (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Re
     | none => operand.capture.bind (capturedLength st)
   { places := operand.subjects, lengthOrigin }
 
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 /-- The selection path and selector are resolved in the same input state.
 The selector can itself be named through a reference. The entries step
 selects elements, so the formation captures their range and its length as
@@ -631,7 +651,7 @@ prefix of it. A reference `x` cannot be a proper prefix of stays valid
 does not reach, since two places of one root at one depth are one place or
 disjoint [OWN-7], whether or not their indices are proved equal. -/
 def intoWindow (c : Ctx Ty) (w : Ty) (x t : Loc Ty) : Bool :=
-  overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && mayProperPrefix c.tc c.proves x t
+  overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && mayProperPrefixAt c x t
 
 -- spec OP-10 a7dbd24cf201b6ba
 /-- The bounds a reference into the window at `x` was formed under. Its
@@ -987,10 +1007,11 @@ def RPlace.atHeader (h : Nat) (g : String) (p : RPlace Ty) : RPlace Ty :=
 /-- A location as the description of a reference variable `g` that the loop
 of head `h` may rebind holds it: a static path shape with opaque captured
 offsets, and a cover as the holder's own, at its anchor with the target
-identity `(h, g)` and no suffix [REF-1]. -/
+identity `(h, g)` and no suffix, which keeps whether it crossed a measure
+[REF-1]. -/
 def Loc.atHeader (h : Nat) (g : String) : Loc Ty → Loc Ty
   | .path p => .path (p.atHeader h g)
-  | .cover a _ _ => .cover (a.atHeader h g) (h, g) []
+  | .cover a t suf measured => .cover (a.atHeader h g) (h, g) [] (Loc.cover a t suf measured).throughMeasure
 
 /-- A reference variable as loop head `h` takes it from an edge into the head:
 a variable of `rebound`, one a continuing path of the loop may rebind, with its
@@ -1055,9 +1076,10 @@ def reboundAt (b : Body Ty) (h : Nat) : List String :=
 
 /-- A location as a header's description takes it for a root it does not
 hold: a path as it is delivered, and a cover as the holder's own, at its
-anchor with the target identity `tgt` and no suffix [REF-1]. -/
+anchor with the target identity `tgt` and no suffix, which keeps whether it
+crossed a measure [REF-1]. -/
 def Loc.asOwn (tgt : Nat × String) : Loc Ty → Loc Ty
-  | .cover a _ _ => .cover a tgt []
+  | .cover a t suf measured => .cover a tgt [] (Loc.cover a t suf measured).throughMeasure
   | l => l
 
 -- spec REF-1 0cf440c725fd4c9a
@@ -1070,14 +1092,15 @@ hold adds the root, a path as it is delivered and a cover as the holder's own
 own [REF-1]; otherwise the alternatives of that root become one cover
 `R.**` whose known prefix is the longest common identical prefix of them and
 the incoming location, which an existing cover's prefix only shortens and
-further descent leaves as it is. A cover holds no nested `**`. -/
+further descent leaves as it is. A cover holds no nested `**`, and it crossed
+a measure where an alternative it stands for did. -/
 def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (Loc Ty) :=
   if cur.contains l then cur else
   let r := l.root
   let same := cur.filter (·.root == r)
   if same.isEmpty then cur ++ [l.asOwn tgt] else
   let pre := same.foldl (fun acc x => commonPrefix acc x.known.steps) l.known.steps
-  let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
+  let cov : Loc Ty := .cover ⟨r, pre⟩ tgt [] (l.throughMeasure || same.any Loc.throughMeasure)
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
 /-- The location a group with common roots retains for one side of
@@ -1087,7 +1110,7 @@ def summarizePart (t : Nat × String) (same : List (Loc Ty)) (loc : Loc Ty) : Lo
   else if same.all (· == loc) then loc
   else
     let pre := same.foldl (fun p x => commonPrefix p x.known.steps) loc.known.steps
-    .cover ⟨loc.root, pre⟩ t []
+    .cover ⟨loc.root, pre⟩ t [] (loc.throughMeasure || same.any Loc.throughMeasure)
 
 def SelectionDep.matchesRoots (d x : SelectionDep Ty) : Bool :=
   x.target.root == d.target.root && x.selector.root == d.selector.root
@@ -1214,7 +1237,7 @@ def namesDeadLocal (live : List String) (ls : List (Loc Ty)) : Bool :=
     | _ => false
 
 -- spec REF-1 4c5acd2ba36e1d9a
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 /-- The description on entry to loop head `h` of each reference variable in
 scope on its entering edges: what the entering edges deliver in this round,
 the seed, joined with what the header's backedges added in the rounds before,
@@ -1376,7 +1399,8 @@ one slot per root and two per pair of target and selector roots.
 A round that changes a summary adds a
 variable, ends a validity, loses the guarantee of a captured range,
 adds a root to a description, turns a root's shape
-into a cover once, or shortens a cover's prefix. A location a pass delivers
+into a cover once, shortens a cover's prefix, or marks a cover once as one
+that crossed a measure. A location a pass delivers
 is at most `grow` steps longer than the longest location of the summaries the
 pass started from, a shape enters a summary only where a root is added, a
 cover entering where a root is added keeps the anchor of the delivered cover,
@@ -1392,7 +1416,7 @@ def summaryFuel (b : Body Ty) : Nat :=
   -- For each pair of target and selector roots two more prefixes can
   -- grow and shorten, each bounded by the same argument as a target.
   let slots := b.nodes.length * names * (roots + 2 * roots * roots)
-  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
+  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 3) + 2
 
 /-- The contribution of a pass to each head's summary: what each backedge's
 state delivers, each variable the loop may rebind with opaque captured
@@ -1430,13 +1454,73 @@ def analyzeBody (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body T
   let (po, _, conv) := settle tc pr b (summaryFuel b) []
   { pass := po, rejections := po.rejections ++ loopRejections tc pr b po, converged := conv }
 
+/-- Whether a body's effect row writes a path of parameter `x`. -/
+def Body.writesParam (b : Body Ty) (x : String) : Bool :=
+  b.row.any fun e => e.path.param == x && e.cat == .writes
+
+/-- Whether a reference at location `l` of body `b` may select a descriptor
+word: its path crossed a measure, or it starts at what an argument selects and
+the row of `b` writes nothing through that parameter. A written parameter
+receives no reference to a word, for the judgment refuses such an argument
+[TYPE-2]. -/
+def Loc.mayWord (b : Body Ty) (l : Loc Ty) : Bool :=
+  l.throughMeasure ||
+    match l.known.root with
+    | .refParam y => !b.writesParam y
+    | _ => false
+
+/-- Whether an event writes a place that may be a descriptor word or lie
+through one, in the state before it: the target of an assignment or an
+in-place update, either operand of an exchange, or a reference argument at a
+parameter for which the callee's row has a `writes` entry. Each member of the
+target's set is judged [REF-1]. A window operation writes its measures itself,
+and a row may name one among its writes [EFF-2], so neither is judged here;
+the storage passed to such a row is no measure. -/
+def writesMeasure (prog : OwnProgram Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
+  let through := fun (p : RPlace Ty) => (resolve st p).any Loc.throughMeasure
+  let passed := fun (f : Nat) (args : List (Arg Ty)) (off : Nat) =>
+    (List.range args.length).any fun i =>
+      match args[i]?, prog[f]? with
+      | some (.ref p), some cb =>
+        (match cb.params[i + off]? with
+         | some (x, _) => cb.writesParam x && through p
+         | none => false)
+      | _, _ => false
+  match e with
+  | .assign p _ => through p
+  | .swap p q => through p || through q
+  | .update p f args _ => through p || passed f args 1
+  | .call f args _ _ _ => passed f args 0
+  | _ => false
+
+-- spec TYPE-2 295ad915c2692abb
+-- spec TYPE-2 b8996b0a79ecfaca
+-- spec REF-1 21d4358c077a9688
+/-- The writes of descriptor words a body makes [TYPE-2, condition 3], each at
+the state its event is reached in, over the settled pass: a loop head's
+summary keeps whether a location crossed a measure (`Loc.cover`). A declared
+field's `readonly` has no mark in this view: no write to one can break
+storage, and chapter 6 judges it. -/
+def measureRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (prog : OwnProgram Ty) (b : Body Ty)
+    (po : PassOut Ty) : List OwnRejection :=
+  (List.range b.nodes.length).flatMap fun j =>
+    match (po.ins[j]?).bind id, b.nodes[j]? with
+    | some st, some node =>
+      let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
+      (node.evs.foldl (fun (acc : List OwnRejection × AState Ty) e =>
+        (acc.1 ++ (if writesMeasure prog acc.2 e then [c.reject "TYPE-2" "a write to or through a measure"] else []),
+          (evStep c acc.2 e).1)) ([], st)).1
+    | _, _ => []
+
 /-- The rejections of a program's bodies, each function's derivation given
 by `pr`. -/
 def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) :
     List OwnRejection :=
   (List.range prog.length).flatMap fun f =>
     match prog[f]? with
-    | some b => (analyzeBody tc (pr f) b).rejections
+    | some b =>
+      let an := analyzeBody tc (pr f) b
+      an.rejections ++ measureRejections tc (pr f) prog b an.pass
     | none => []
 
 -- spec OWN-8 84435b1d7435c227

@@ -303,7 +303,10 @@ private def placedProblems (current : Bool) : List String :=
         | none => ["no state"]
         | some st =>
           let read := arrivalRead _ F.hist F.referent (some k.records) sf.1 sf.2 m
-          let placed := if current then { read with place := placesAt m.store m.store sf.2.act F.referent } else read
+          let now := fun r => match F.referent r with
+            | some x => referredPlace m.store sf.2.act x
+            | none => read.place r
+          let placed := if current then { read with place := now } else read
           let w := (k.wits.lookup sf.2.act).getD { last := sf.2.point }
           (checkCovers _ st placed (witnessValuation src read sf.2.act sf.2.point w) fun _ => "").problems
     match machines code with
@@ -362,6 +365,10 @@ private def sumDecl2 := fnText "shift(to: &u64, from: &u64) -> made: u64 reads(f
 private def mixed (k : Nat) := steps ++ [part, "let slot = &v[0_u64];", s!"if {k}_u64 == 1_u64 \{", "  set slot = &part^[1_u64];", "}",
   "let a = slot^;", "set slot^ = 9_u64;", "let x = bump(slot: slot);", "let b = v[0_u64];", "let c = v[2_u64];", "let d = c;"]
 
+/-- One of two elements of a run a parameter holds, chosen by the offset. -/
+private def pickDecl := fnText "pick(part: &[u64], i: u64) -> made: u64 reads(part)"
+  ["let slot = &part^[0_u64];", "if i == 1_u64 {", "  set slot = &part^[1_u64];", "}", "let a = slot^;", "return a;"]
+
 #eval report "corners of elements of a run" [
   plain "an element kept after its run is bound again" "" (steps ++ [part, "let slot = &part^[0_u64];", "set part = &v[0_u64..1_u64];",
     "let a = slot^;", "set slot^ = 9_u64;", "let b = v[1_u64];", "let c = part^[0_u64];", "let d = c;"]) [("a", [6], 5), ("b", [8], 9), ("c", [9], 4)],
@@ -379,6 +386,9 @@ private def mixed (k : Nat) := steps ++ [part, "let slot = &v[0_u64];", s!"if {k
     "let a = slot^;", "set slot^ = 9_u64;", "let b = v[1_u64];", "let c = v[2_u64];", "let d = c;"]) [("a", [6], 5), ("b", [8], 9), ("c", [9], 6)],
   plain "elements of a run a parameter holds" putDecl (steps ++ ["let x = put(part: &v[1_u64..3_u64], i: 0_u64);", "let a = v[0_u64];",
     "let b = v[1_u64];", "let c = v[2_u64];", "let d = c;"]) [("x", [3], 9), ("a", [4], 4), ("b", [5], 9), ("c", [6], 8)],
+  plain "an element of a run a parameter holds, read through a joined reference" pickDecl
+    (steps ++ ["let x = pick(part: &v[1_u64..3_u64], i: 0_u64);", "let y = pick(part: &v[1_u64..3_u64], i: 1_u64);", "let z = y;"])
+    [("x", [3], 5), ("y", [4], 6)],
   plain "each element of a run in a loop" "" (steps ++ [part, "for (i in 0_u64..part^.len) {", "  let slot = &part^[i];", "  set slot^ = i;",
     "  let a = slot^;", "}", "let a = v[0_u64];", "let b = v[1_u64];", "let c = v[2_u64];", "let d = c;"]) [("a", [5], 4), ("b", [6], 0), ("c", [7], 1)]]
 

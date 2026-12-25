@@ -11,7 +11,10 @@ rows' points (`SourcePt`), and its edges are those `sourceRowWith` takes
 statement and a function's entry are points of their own, which the
 machine's walk passes without a step (`Passed`). A counted loop's header
 comes before its machine point (phase 2), entered from the preheader with the
-update as its next-header input. Every point's state is then `statesOf`'s,
+update as its next-header input. The end of an activation is a point too,
+which no machine reaches: its state is the one a function's postconditions
+are read in, and the acts that evaluate the returned value lead to it
+(`SrcCode.exits`). Every point's state is then `statesOf`'s,
 computed by the library's rules (`stateAtEntry`, `State.perform`, `join`,
 `header`, `callContinuation`, `State.localInvariant`).
 
@@ -24,9 +27,9 @@ values begin.
 
 namespace Kernel
 
-/-- A point of the symbolic code: a machine point (`tag` empty), or a point
+/-- A point of the symbolic code: a machine point (`tag` empty), a point
 the walk passes without a step: a function's entry, a call's continuation,
-an invariant statement, a loop's header. -/
+an invariant statement, a loop's header; or the end of an activation. -/
 structure SPt where
   fn : String
   pos : SPos
@@ -151,11 +154,53 @@ def Arrive.withHeader {σ : StateSetting} (a : Arrive σ) (last : SPt × List (A
       reads := a.reads ++ [{ input := last, clauses := h.stated }]
       afterHeader := rest }
 
+/-- How an arrival over the edge sets the valuation, but for what it reads and
+a header it passes: `join` is the join input it is. A joining step receives
+its result in the binding's root (in `owns`), without returning from a call
+on this strand. -/
+def SymEdge.arrive {σ : StateSetting} (e : SymEdge σ) (join : Option (String × Nat)) : Arrive σ :=
+  { src := e.src, choice := some e.k, join
+    result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result
+    owns := e.owns, formed := runsFormed (SPt.of e.src) e.acts
+    writes := e.call.toList.flatMap fun c =>
+      (callWrites σ c.info).zipIdx.map fun ((ref, _), i) => (c.info.writeName i, ref)
+    called := e.call.map fun _ => e.callPoint }
+
+/-- The states an edge's atomic entries open: the root of each with the
+binding that holds the reference to it. -/
+def SymEdge.opens {σ : StateSetting} (e : SymEdge σ) : List (String × String) :=
+  e.acts.filterMap fun
+    | .atomic root _ _ _ => (referentBinding root).map (root, ·)
+    | _ => none
+
+/-- The end of an activation: its point, the name of the value it returns
+there and the variants that value may hold [REL-6], and what the edge to it
+sets in the activation's valuation, its call's result and writes among
+them. -/
+structure ExitPoint (σ : StateSetting) where
+  point : SPt
+  value : String
+  info : ExitInfo
+  arrive : Arrive σ
+
+/-- The points an edge that ends its activation adds: its call's
+continuation, where it makes one, and the end, whose state its last acts
+give. -/
+def SymEdge.exitPoints {σ : StateSetting} (e : SymEdge σ) : Option (List (SPt × Into σ SPt) × ExitPoint σ) :=
+  e.exit.map fun x =>
+    let s := SPt.of e.src
+    let point : SPt := { s with tag := s!"exit {e.k}" }
+    (match e.call with
+     | some c => [(e.callPoint, .continuation s e.acts c.info []), (point, .step e.callPoint c.after)]
+     | none => [(point, .step s e.acts)],
+     { point, value := x.value, info := x.info, arrive := e.arrive none })
+
 /-- The symbolic code of one source: how each point's state arises, each
 header's next-header inputs, the points in an order in which each comes after
 those its state is computed from, how each arrival sets its activation's
 valuation by the edge's source and target, each join point with its join's
-name, and each machine point's predecessors, a join's in its inputs' order. -/
+name, each machine point's predecessors, a join's in its inputs' order, and
+the roots each point opens. -/
 structure SrcCode (σ : StateSetting) where
   table : List (SPt × Into σ SPt)
   nexts : List (SPt × List (SPt × List (Act σ)))
@@ -163,12 +208,20 @@ structure SrcCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ))
   joins : List (SourcePt × String) := []
   predecessors : List (SourcePt × List SourcePt) := []
+  /-- The roots each point's row opens (`SymEdge.opens`). -/
+  opened : List (SourcePt × List (String × String)) := []
   /-- Each call a reachable point starts [WAIT-3]: the point, the acts that
   evaluate its arguments and what it is given. A start changes nothing the
   caller knows, so no point's state arises from it. -/
   starts : List (SPt × List (Act σ) × CallInfo σ) := []
+  /-- Each object a reachable point makes: the point, the acts that evaluate
+  the argument and the argument's value. -/
+  objects : List (SPt × List (Act σ) × String) := []
   /-- The local invariants before each function's first point. -/
   entryReads : List (String × List (ReadSite σ)) := []
+  /-- The ends of the activations. No machine arrives at one, so `arrivals`
+  has no edge to it. -/
+  exits : List (ExitPoint σ) := []
   /-- The functions whose headers' summaries still grow in the last round of
   the bound `FnCode.settle` states. Their headers describe no holder. -/
   unsettled : List String := []
@@ -186,6 +239,12 @@ def SrcCode.joinOf {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : Option 
 a join's in its inputs' order. -/
 def SrcCode.preds {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : List SourcePt :=
   (c.predecessors.lookup p).getD []
+
+/-- The roots the row at a point opens: where the point enters an atomic
+statement's block, the statement's state with the statement's binding, whose
+reference gives the state its place [SHARE-2]. -/
+def SrcCode.opens {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : List (String × String) :=
+  (c.opened.lookup p).getD []
 
 /-- The longest common prefix of positions. -/
 def commonPosPrefix : List SPos → SPos
@@ -207,14 +266,16 @@ def forkOf (prm : RowParams) (src : Source) (f : SourceFn) (srcs : List SourcePt
       | none => 0
     some { fn := f.name, pos, phase }
 
+/-- The set `seen` closed under `edges`, over at most `n` passes. -/
+def reachableGo (edges : List (SourcePt × SourcePt)) : Nat → List SourcePt → List SourcePt
+  | 0, seen => seen
+  | n + 1, seen =>
+    let more := ((edges.filter fun e => seen.contains e.1 && !seen.contains e.2).map (·.2)).eraseDups
+    if more.isEmpty then seen else reachableGo edges n (seen ++ more)
+
 /-- Each pass that extends the set reaches a new edge destination. -/
-private def reachableVia (e0 : SourcePt) (edges : List (SourcePt × SourcePt)) : List SourcePt :=
-  let rec go : Nat → List SourcePt → List SourcePt
-    | 0, seen => seen
-    | n + 1, seen =>
-      let more := ((edges.filter fun e => seen.contains e.1 && !seen.contains e.2).map (·.2)).eraseDups
-      if more.isEmpty then seen else go n (seen ++ more)
-  go (edges.length + 1) [e0]
+def reachableVia (e0 : SourcePt) (edges : List (SourcePt × SourcePt)) : List SourcePt :=
+  reachableGo edges (edges.length + 1) [e0]
 
 /-- The machine points reachable from the function's first point. -/
 def reachable {σ : StateSetting} (e0 : SourcePt) (edges : List (SymEdge σ)) : List SourcePt :=
@@ -342,9 +403,8 @@ structure OpenHeader (σ : StateSetting) where
 /-- The header with the places its changes are to. `resolve` gives those of a
 change through a reference value, or nothing where it does not know them, and
 the change may then be to any of `anywhere`. A change of a part below a known
-prefix counts as one of all the prefix covers, though its part is known: the
-header then gives a value of its own to more places than STATE-5 names, never
-to fewer. -/
+prefix is of that part under each value the prefix covers, whatever its type,
+as STATE-5 lets the unknown tail be any of its paths. -/
 def OpenHeader.header {σ : StateSetting} (o : OpenHeader σ)
     (resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))) : HeaderInfo :=
   let places := o.written.flatMap fun
@@ -378,7 +438,7 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
       | [x] =>
         let root := binderName x (q ++ [0])
         opened { base with counted := some { name := x, root, value := s!"L{q} {x} value", ver := s!"L{q} {x}",
-                                             lower := "%lower", upper := "%upper", next := root } }
+                                             lower := "#lower", upper := "#upper", next := root } }
       | _ => none
     else none
   | none => none
@@ -390,27 +450,113 @@ structure FnCode (σ : StateSetting) where
   arrivals : List ((SourcePt × SourcePt) × List (Arrive σ)) := []
   joins : List (SourcePt × String) := []
   preds : List (SourcePt × List SourcePt) := []
+  opened : List (SourcePt × List (String × String)) := []
   starts : List (SPt × List (Act σ) × CallInfo σ) := []
+  objects : List (SPt × List (Act σ) × String) := []
   entryReads : List (String × List (ReadSite σ)) := []
+  exits : List (ExitPoint σ) := []
   /-- What the source gives each header. -/
   headers : List (SPt × OpenHeader σ) := []
   /-- Whether the rounds allowed settle the headers' summaries. -/
   settled : Bool := true
 
 /-- The phases the rows of the statement at `pos` may run in: those of any
-statement, and, for a return, two for each expression of its result list
-(`listStage?`). -/
+statement; for a return, two for each expression of its result list
+(`listStage?`); and for a test, one for each of its edges that leaves a scope
+(`leavePhase`). -/
 def stmtPhases (f : SourceFn) (pos : SPos) : List Nat :=
   let listed := match (stmtAt f.body pos).map (·.stmt) with
     | some s => if s.prod == "return_stmt" then (s.kids.filter (·.prod == "expr")).length else 0
     | none => 0
-  List.range 18 ++ (List.range (2 * listed)).map (20 + ·)
+  let edges := match (stmtAt f.body pos).map (·.stmt) with
+    | some s => if s.prod == "for_stmt" || (testKind? s).isSome then max 2 (blocksOf s).length else 0
+    | none => 0
+  List.range 18 ++ (List.range (2 * listed)).map (20 + ·) ++ (List.range edges).map leavePhase
+
+/-- The edges of every point of a function: those that end an activation,
+and the rest. -/
+def fnEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
+    List (SymEdge σ) × List (SymEdge σ) :=
+  let pts : List SourcePt := (fnPositions f).flatMap fun pos =>
+    (stmtPhases f pos).map fun phase => { fn := f.name, pos, phase }
+  (pts.flatMap (symEdgesOf prm sp src f)).partition (·.exit.isSome)
+
+/-- An edge with its chain: the points it adds, the last with the acts still
+to make, and the loop whose header it passes with what it passes after. -/
+abbrev EdgeChain (σ : StateSetting) :=
+  SymEdge σ × List (SPt × Into σ SPt) × (SPt × List (Act σ)) × Option (SPos × List Passed)
+
+/-- An edge's chain: its continuation point, its invariant points, and its
+end. -/
+def chainOf {σ : StateSetting} (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : SymEdge σ) :
+    EdgeChain σ :=
+  let s := SPt.of e.src
+  let (pts0, start) : List (SPt × Into σ SPt) × (SPt × List (Act σ)) :=
+    match e.call with
+    | some c =>
+      let cp := e.callPoint
+      let (leaves, after) := c.after.partition fun
+        | .leave _ => !e.passed.isEmpty
+        | _ => false
+      ([(cp, .continuation s e.acts c.info after)], (cp, leaves))
+    | none => ([], (s, e.acts))
+  let (vs, last, hdr) := passChain f inv s s!"edge {e.k}" start e.passed 0 pts0
+  (e, vs, last, hdr)
+
+/-- Whether an edge enters the loop at `q` from its loop statement. -/
+def entersOwn {σ : StateSetting} (e : SymEdge σ) (q : SPos) : Bool := e.src.pos == q && e.src.phase == 0
+
+/-- A loop header with the points after it, its next-header inputs, its
+information, its predecessors and what the source gives it. -/
+abbrev HeaderPart (σ : StateSetting) :=
+  List (SPt × Into σ SPt) × (SPt × List (SPt × List (Act σ))) ×
+    (SPos × HeaderInfo × (SPt × List (Act σ))) × (SourcePt × List SourcePt) × (SPt × OpenHeader σ)
+
+/-- The header of the loop at `q`, entered by its loop statement's phase-0
+edge; the other edges that pass it are its next-header inputs. -/
+def headerPartOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) (edges : List (SymEdge σ)) (chains : List (EdgeChain σ)) (q : SPos) :
+    Option (HeaderPart σ) :=
+  let inv := sp.localInvariant f
+  match chains.find? (fun (e, _, _, hdr) => entersOwn e q && (hdr.map (·.1)) == some q) with
+  | some (e, _, entering, some (_, rest)) => do
+    let o ← headerOf prm sp src f q e.dst edges
+    let H : SPt := { fn := f.name, pos := q, tag := "header" }
+    let h := (settled.lookup H).getD (o.header fun _ _ _ => none)
+    let (vs, last, _) := passChain f inv H "header" (H, []) rest 0 []
+    let nextChains := chains.filter fun (e', _, _, hdr') => (hdr'.map (·.1)) == some q && !entersOwn e' q
+    some ((H, (.header entering.1 entering.2 h : Into σ SPt)) :: vs ++
+        [(SPt.of e.dst, (.step last.1 last.2 : Into σ SPt))],
+      (H, nextChains.map fun (_, _, last', _) => last'), (q, h, entering),
+      (e.dst, e.src :: nextChains.map fun (e', _, _, _) => e'.src), (H, o))
+  | _ => none
+
+/-- A machine point that is no header's: a step from its one input, or a
+join. -/
+def joinedOf {σ : StateSetting} (prm : RowParams) (src : Source) (f : SourceFn) (chains : List (EdgeChain σ))
+    (q : SourcePt) :
+    Option ((SPt × Into σ SPt) × (SourcePt × List SourcePt) × Option (SourcePt × String × List (SymEdge σ))) :=
+  let ins := chains.filter fun (e, _, _, hdr) => e.dst == q && hdr.isNone
+  match ins with
+  | [] => none
+  | [(e, _, last, _)] => some ((SPt.of q, (.step last.1 last.2 : Into σ SPt)), (q, [e.src]), none)
+  | _ =>
+    let j := s!"J{q.pos}.{q.phase}"
+    match forkOf prm src f (ins.map fun (e, _, _, _) => e.src) with
+    | some fk =>
+      some ((SPt.of q, (.join j fk (ins.map fun (_, _, last, _) => last) : Into σ SPt)),
+        (q, ins.map fun (e, _, _, _) => e.src), some (q, j, ins.map fun (e, _, _, _) => e))
+    | none => none
+
+/-- The machine points that are no header's and not the first. -/
+def joinTargets {σ : StateSetting} (e0 : SourcePt) (chains : List (EdgeChain σ)) : List SourcePt :=
+  (chains.filterMap fun (e, _, _, hdr) => if hdr.isNone && e.dst != e0 then some e.dst else none).eraseDups
 
 /-- The symbolic code of one function: its points with how each state
 arises, its headers' next-header inputs, how an arrival over each edge from a
-point its runs reach sets the valuation, its join points and each machine
-point's predecessors. `settled` gives a header what the states add to what the
-source alone gives. -/
+point its runs reach sets the valuation, its join points, each machine
+point's predecessors and the ends of its activations. `settled` gives a header
+what the states add to what the source alone gives. -/
 def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo) := []) : FnCode σ :=
   match sp.entry f with
@@ -418,69 +564,21 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
   | some sig =>
     let inv := sp.localInvariant f
     let (e0, passed0) := entryWith f
-    let pts : List SourcePt := (fnPositions f).flatMap fun pos =>
-      (stmtPhases f pos).map fun phase => { fn := f.name, pos, phase }
-    let all := pts.flatMap (symEdgesOf prm sp src f)
+    let (ending, all) := fnEdges prm sp src f
     let live := reachable e0 all
     let edges := all.filter fun e => live.contains e.src
-    -- Each edge's chain: its continuation point, its invariant points, and
-    -- its end.
-    let chains : List (SymEdge σ × List (SPt × Into σ SPt) × (SPt × List (Act σ)) × Option (SPos × List Passed)) :=
-      edges.map fun e =>
-        let s := SPt.of e.src
-        let (pts0, start) : List (SPt × Into σ SPt) × (SPt × List (Act σ)) :=
-          match e.call with
-          | some c =>
-            let cp := e.callPoint
-            let (leaves, after) := c.after.partition fun
-              | .leave _ => !e.passed.isEmpty
-              | _ => false
-            ([(cp, .continuation s e.acts c.info after)], (cp, leaves))
-          | none => ([], (s, e.acts))
-        let (vs, last, hdr) := passChain f inv s s!"edge {e.k}" start e.passed 0 pts0
-        (e, vs, last, hdr)
+    let chains := edges.map (chainOf f inv)
     let chainPts := chains.flatMap fun (_, vs, _, _) => vs
-    -- Loop headers, each entered by its loop statement's phase-0 edge; the
-    -- other edges that pass it are its next-header inputs.
-    let entersOwn := fun (e : SymEdge σ) (q : SPos) => e.src.pos == q && e.src.phase == 0
+    -- Loop headers.
     let loops := (chains.filterMap fun (_, _, _, hdr) => hdr.map (·.1)).eraseDups
-    let headerParts : List (List (SPt × Into σ SPt) × (SPt × List (SPt × List (Act σ))) ×
-        (SPos × HeaderInfo × (SPt × List (Act σ))) × (SourcePt × List SourcePt) × (SPt × OpenHeader σ)) :=
-      loops.filterMap fun q =>
-        match chains.find? (fun (e, _, _, hdr) => entersOwn e q && (hdr.map (·.1)) == some q) with
-        | some (e, _, entering, some (_, rest)) => do
-          let o ← headerOf prm sp src f q e.dst edges
-          let H : SPt := { fn := f.name, pos := q, tag := "header" }
-          let h := (settled.lookup H).getD (o.header fun _ _ _ => none)
-          let (vs, last, _) := passChain f inv H "header" (H, []) rest 0 []
-          let nextChains := chains.filter fun (e', _, _, hdr') => (hdr'.map (·.1)) == some q && !entersOwn e' q
-          some ((H, (.header entering.1 entering.2 h : Into σ SPt)) :: vs ++
-              [(SPt.of e.dst, (.step last.1 last.2 : Into σ SPt))],
-            (H, nextChains.map fun (_, _, last', _) => last'), (q, h, entering),
-            (e.dst, e.src :: nextChains.map fun (e', _, _, _) => e'.src), (H, o))
-        | _ => none
+    let headerParts := loops.filterMap (headerPartOf prm sp src f settled edges chains)
     let headerPts := headerParts.flatMap (·.1)
     -- The entry, with the invariant statements before its first point.
     let E : SPt := { fn := f.name, pos := [], tag := "entry" }
     let (entryVs, entryLast, _) := passChain f inv E "entry" (E, []) passed0 0 []
     let entryPts : List (SPt × Into σ SPt) :=
       (E, .entry sig) :: entryVs ++ [(SPt.of e0, .step entryLast.1 entryLast.2)]
-    -- Every other machine point: a step from its one input, or a join.
-    let targets := (chains.filterMap fun (e, _, _, hdr) =>
-      if hdr.isNone && e.dst != e0 then some e.dst else none).eraseDups
-    let joined : List ((SPt × Into σ SPt) × (SourcePt × List SourcePt) × Option (SourcePt × String × List (SymEdge σ))) :=
-      targets.filterMap fun q =>
-        let ins := chains.filter fun (e, _, _, hdr) => e.dst == q && hdr.isNone
-        match ins with
-        | [] => none
-        | [(e, _, last, _)] => some ((SPt.of q, (.step last.1 last.2 : Into σ SPt)), (q, [e.src]), none)
-        | _ =>
-          let j := s!"J{q.pos}.{q.phase}"
-          match forkOf prm src f (ins.map fun (e, _, _, _) => e.src) with
-          | some fk =>
-            some ((SPt.of q, (.join j fk (ins.map fun (_, _, last, _) => last) : Into σ SPt)),
-              (q, ins.map fun (e, _, _, _) => e.src), some (q, j, ins.map fun (e, _, _, _) => e))
-          | none => none
+    let joined := (joinTargets e0 chains).filterMap (joinedOf prm src f chains)
     let joinOf := fun (e : SymEdge σ) =>
       (joined.filterMap (·.2.2)).findSome? fun (q, j, es) =>
         if q == e.dst then (es.findIdx? fun e' => e'.src == e.src && e'.k == e.k).map fun i => (j, i) else none
@@ -488,43 +586,44 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
       headerParts.map fun (pts, _, (q, passed), _, _) => (q, passed, localReads pts)
     let arrives : List ((SourcePt × SourcePt) × Arrive σ) := chains.map fun (e, vs, last, hdr) =>
       let hr := hdr.bind fun (q, _) => headers.lookup q
-      let a : Arrive σ :=
-        { src := e.src, choice := some e.k, join := joinOf e, reads := localReads vs,
-          -- A joining step receives its result in the binding's root
-          -- (in `owns`), without returning from a call on this strand.
-          result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result,
-          owns := e.owns, formed := runsFormed (SPt.of e.src) e.acts,
-          writes := e.call.toList.flatMap fun c =>
-            (callWrites σ c.info).zipIdx.map fun ((ref, _), i) => (c.info.writeName i, ref),
-          called := e.call.map fun _ => e.callPoint }
+      let a : Arrive σ := { e.arrive (joinOf e) with reads := localReads vs }
       ((e.src, e.dst), a.withHeader last hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
-    { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1),
+    let exits := (ending.filter fun e => live.contains e.src).filterMap SymEdge.exitPoints
+    { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1) ++ exits.flatMap (·.1),
       nexts := headerParts.map (·.2.1),
       arrivals := grouped,
       joins := (joined.filterMap (·.2.2)).map fun (q, j, _) => (q, j),
       preds := headerParts.map (·.2.2.2.1) ++ joined.map (·.2.1),
+      opened := edges.filterMap fun e => if e.opens.isEmpty then none else some (e.src, e.opens),
       starts := edges.filterMap fun e => e.start.map (SPt.of e.src, ·),
+      objects := edges.filterMap fun e => e.object.map (SPt.of e.src, ·),
       entryReads := [(f.name, localReads entryVs)],
+      exits := exits.map (·.2),
       headers := headerParts.map (·.2.2.2.2) }
+
+/-- One pass over `rest`, placing each point whose inputs are placed by then,
+or are not among the `known` points. `placed` holds the placed points last
+first, and so does the list of those that wait. -/
+def topoPass {σ : StateSetting} (known placed : List SPt) (rest : List (SPt × Into σ SPt)) :
+    List SPt × List (SPt × Into σ SPt) :=
+  rest.foldl (fun (acc : List SPt × List (SPt × Into σ SPt)) (qi : SPt × Into σ SPt) =>
+    if qi.2.deps.all fun d => acc.1.contains d || !known.contains d then (qi.1 :: acc.1, acc.2)
+    else (acc.1, qi :: acc.2)) (placed, [])
+
+/-- Passes until none places a point, at most `n` of them. -/
+def topoGo {σ : StateSetting} (known : List SPt) : Nat → List SPt → List (SPt × Into σ SPt) → List SPt
+  | 0, placed, _ => placed.reverse
+  | n + 1, placed, rest =>
+    let next := topoPass known placed rest
+    if next.2.length == rest.length then next.1.reverse
+    else topoGo known n next.1 next.2.reverse
 
 /-- The points in an order in which each follows the points its state is
 computed from. Each pass places, in the table's order, every point whose
 inputs are placed by then, so a chain in the table's order takes one pass. -/
 def topo {σ : StateSetting} (table : List (SPt × Into σ SPt)) : List SPt :=
-  let known := table.map (·.1)
-  let pass := fun (placed : List SPt) (rest : List (SPt × Into σ SPt)) =>
-    rest.foldl (fun (acc : List SPt × List (SPt × Into σ SPt)) (qi : SPt × Into σ SPt) =>
-      if qi.2.deps.all fun d => acc.1.contains d || !known.contains d then (qi.1 :: acc.1, acc.2)
-      else (acc.1, qi :: acc.2)) (placed, [])
-  -- `placed` holds the placed points last first.
-  let rec go : Nat → List SPt → List (SPt × Into σ SPt) → List SPt
-    | 0, placed, _ => placed.reverse
-    | n + 1, placed, rest =>
-      let (placed', wait) := pass placed rest
-      if wait.length == rest.length then placed'.reverse
-      else go n placed' wait.reverse
-  go (table.length + 1) [] table
+  topoGo (table.map (·.1)) (table.length + 1) [] table
 
 instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where
   into c q := ((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])
@@ -655,8 +754,9 @@ def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
     joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds),
-    starts := parts.flatMap (·.starts),
-    entryReads := parts.flatMap (·.entryReads)
+    opened := parts.flatMap (·.opened),
+    starts := parts.flatMap (·.starts), objects := parts.flatMap (·.objects),
+    entryReads := parts.flatMap (·.entryReads), exits := parts.flatMap (·.exits)
     unsettled := (src.fns.zip parts).filterMap fun (f, c) => if c.settled then none else some f.name }
 
 /-- What fails of the premises `StepStaysCovered` takes of a symbolic code

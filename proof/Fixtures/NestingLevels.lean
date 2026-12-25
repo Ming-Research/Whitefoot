@@ -59,6 +59,7 @@ def positionB (n u : Machine P) (z : Strand P) : Bool :=
       z.completed == t.completed && z.redirect == t.redirect &&
       Probe.Determinism.listSame Probe.Determinism.pendingSame
         (z.pending.filter (Pending.programPlace n)) (t.pending.filter (Pending.programPlace u)) &&
+      t.pending.head?.all (Pending.programPlace u) &&
       n.origins.all fun (o, k) => !z.id.isPrefixOf o || Probe.Determinism.countsSame k (u.counts o)
   | none => false
 
@@ -207,15 +208,16 @@ def readyJoins (c : C) (env : Env) (L : Nat) (p : Pair P) : Bool :=
     (serialOk p.high (.strand st.id) &&
       (stepAt c (env.below (L + 1)) p.high (.strand st.id)).any (relatedB c env L p.launches p.low))
 
-/-- The three parts of `SerialBack` at a pair. -/
+/-- The three parts of `SerialBack` at a pair, a step below being matched by one
+above of a source it is under, which is how the proof finds it. -/
 def backB (c : C) (env : Env) (L : Nat) (p : Pair P) : Bool × Bool × Bool :=
   let lo := env.below L
   let hi := env.below (L + 1)
   let m := p.low
   let n := p.high
   let q := joined c env L 6 p
-  let steps := (serialFrom c lo m).all fun (_, m') =>
-    (serialFrom c hi q.high).any fun (s, n') =>
+  let steps := (serialFrom c lo m).all fun (s₀, m') =>
+    (serialFrom c hi q.high).any fun (s, n') => s.under L q.high == s₀ &&
       relatedB c env L (withLaunch c L q.launches q.high n' s) m' n' && (n'.ended.isNone || noneReady L n')
   let returned := !(Probe.Determinism.isFinal c lo m && membersReturnedB m && (n.ended.isNone || noneReady L n)) ||
     (relatedB c env L q.launches m q.high && Probe.Determinism.isFinal c hi q.high &&
@@ -302,6 +304,41 @@ def emptySite : Script := ⟨[
     fun a => exitWith (v a "C") ],
   [ fun _ => .finish (.ret []) ]
 ]⟩
+
+/-- A site of the root that accumulates into `C`, beside a context that starts
+one of its own, whose waiting host call writes its `p`: each binds the result
+of the context it started. The contexts' starts and joins and the host's
+steps fall between any two steps of the site. -/
+def contextBesideSite : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 7)) (.finish (.goto (0, 1))),
+    fun a => .finish (.start (2, 0) [] (some (v a "d")) (0, 2)),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))]),
+       ((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 4))])]
+      [{ cell := v a "C", family := addFamily }] (0, 3)),
+    fun a => .finish (.joinOne (v a "d") (0, 4)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c => .read (v a "x") fun x =>
+      match c, x with
+      | .ref cp _, .owned d => .read cp fun w =>
+          match w with
+          | .owned w => .write cp (.owned (addCodes w d)) (.finish (.ret []))
+          | _ => .outside "not a value"
+      | _, _ => .outside "not a reference and a value" ],
+  [ fun a => .finish (.start (3, 0) [("p", .owned (u8 0))] (some (v a "r")) (2, 1)),
+    fun a => .finish (.joinOne (v a "r") (2, 2)),
+    fun _ => .finish (.ret [u8 1]) ],
+  [ fun a => .finish (.host "read" [] true (v a "status") [v a "p"] (3, 1)),
+    fun _ => .finish (.ret [u8 2]) ]
+]⟩
+
+#guard (finals contextBesideSite MemberOrigins.valueWrite).map (·.ended) == [some (renderHeld (status 14))]
+
+/-- `valueWrite`, the host terminating the execution once `n` host effects
+have taken effect. -/
+def terminatedAfter (n : Nat) : Env :=
+  let e := MemberOrigins.valueWrite
+  { e with inputs := { e.inputs with termination := some (n, status 9) } }
 
 /-- A context that accumulates two members' values into a binding of its own. -/
 def addingContext (body : Nat) : List (ActId → Row Pt) :=
@@ -408,6 +445,13 @@ def twoLoops : Script := ⟨[
   [ fun _ => .finish (.goto (1, 0)) ]
 ]⟩
 
+/-- Every site taken, the first member's host effect first and the host's
+termination after it. -/
+def terminatedBetween : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[0], [1]], firstEnd := [[]],
+                termination := some (1, status 9) },
+    overlap := fun _ _ => true }
+
 /-! ## The parts on the scripts
 
 Each guard walks both sides of one script between two adjacent levels. The
@@ -442,6 +486,11 @@ each pair of every script. -/
 #guard partsHold CleanupTransfer.cutBeforeJoin takeAll 0 [.rows, .calls, .launch, .others]
 #guard partsHold hostBetween takeAll 0 [.rows, .calls, .launch, .join, .others]
 #guard partsHold MemberOrigins.outsideProduction MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
+-- Starts, joins of one binding and the host's steps, its termination among
+-- them, at every machine of a site that accumulates.
+#guard partsHold contextBesideSite MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
+#guard partsHold contextBesideSite (terminatedAfter 0) 0 [.rows, .calls, .launch, .join, .others]
+#guard partsHold contextBesideSite (terminatedAfter 2) 0 [.rows, .calls, .launch, .join, .others]
 -- A launch while a differing site of another context is open: at that level, and
 -- at the level below, whose sites both sides take.
 #guard partsHold twoSites takeAll 1 [.rows, .calls, .launch, .join, .others]
@@ -463,6 +512,15 @@ each pair of every script. -/
   match stepAt twoLoops (takeAll.below 1) m (.strand [0]), stepAt twoLoops (takeAll.below 0) m (.strand []) with
   | some n', some m' => relatedB twoLoops takeAll 0 [] m n' && relatedB twoLoops takeAll 0 [] m' n'
   | _, _ => false
+-- The host's termination takes the place after the first member's host effect,
+-- so the second member's host call, which does not wait, is never in turn at
+-- either level: both executions end there, before the join.
+#guard partsHold twoHosts terminatedBetween 0 [.rows, .calls, .launch, .others]
+#guard (statesOf twoHosts terminatedBetween 30).any fun m =>
+  (match stepStrand twoHosts terminatedBetween m [1] with
+    | .next _ e => e.contains .host
+    | _ => false) &&
+  (stepAt twoHosts terminatedBetween m (.strand [1])).isNone && (stepAt twoHosts terminatedBetween m .terminate).isSome
 -- The first member never returns, so no join is taken.
 #guard partsHold stuckMember takeAll 0 [.rows, .launch]
 -- The walk refuses the member that names its copy and the member whose steps
@@ -512,10 +570,10 @@ def partView : Member Path' :=
 
 def partSites : Sites := oneSite [partView, partView]
 
-/-- The first member's run alone from the launch after two steps of the root,
-its copy holding `x`: what it shows, whether it returned, and its copy. -/
-def contributed (c : Script) (x : Owned) : Option (List Event × Bool × Option String) :=
-  (afterSteps c takeAll [[], []]).map fun m =>
+/-- The first member's run alone from the launch after `steps` steps of the
+root, its copy holding `x`: what it shows, whether it returned, and its copy. -/
+def contributed (c : Script) (x : Owned) (steps : Nat := 2) : Option (List Event × Bool × Option String) :=
+  (afterSteps c takeAll (List.replicate steps [])).map fun m =>
     let start := { m with store := m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned x)) }
     let last := runStrand c takeAll.solo [0] 20 start
     (last.trace.toList, (last.strand? [0]).any (·.completed),

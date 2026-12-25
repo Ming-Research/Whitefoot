@@ -118,6 +118,7 @@ sub parse_corpus_part {
 # parts, never which tests run. Refresh the durations from the engine's
 # per-test times of a full run when the parts drift apart.
 my @heavy = (
+    ['driver::tests::decided_conditions::no_condition_the_new_checker_decides_is_contradicted_by_a_run', 36061],
     ['semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure', 24576],
     ['driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone', 22334],
     ['semantic::tests::kernel_derive::probes::a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles', 17891],

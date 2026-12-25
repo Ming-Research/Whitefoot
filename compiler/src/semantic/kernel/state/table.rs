@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
-use super::rows::{MeasureAfter, StorageRow, Term};
+use super::rows::{GivenResult, MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
 use super::types::{Named, Types};
 use super::unread::Inputs;
@@ -133,6 +133,7 @@ impl State<'_> {
     fn class_of(&mut self, value: IrValueId) -> Result<ValueId, StateFailure> {
         let form = self.form;
         match self.graph.defs.get(value.index()).copied().flatten() {
+            None if self.is_content(value) => self.leaf(value, Vec::new()),
             None => Err(StateFailure(format!("value {} has no definition", value.0))),
             Some(Def::Parameter { block, slot }) => {
                 let role = form.blocks[block]
@@ -295,8 +296,60 @@ impl State<'_> {
         };
         Ok(match handed {
             Some(handed) => handed,
-            None => self.values.intern(Node::Opaque(value)),
+            None => self.own_result(call, value)?,
         })
+    }
+
+    /// A new value for a call's result, with the argument it holds where the
+    /// callee is a construction given one [STATE-3, OP-13].
+    fn own_result(&mut self, call: &IrAnalysisCall, value: IrValueId) -> Result<ValueId, StateFailure> {
+        let result = self.values.intern(Node::Opaque(value));
+        if call.formal_effects.is_none()
+            && let Some(given) = self.callees.get(call.callee.0 as usize).and_then(|callee| callee.given_result)
+            && let Some(position) = given.argument()
+        {
+            let argument = call
+                .arguments
+                .get(position)
+                .ok_or_else(|| StateFailure(format!("callee {} lacks argument {position}", call.callee.0)))?;
+            let held = self.class(argument.value)?;
+            self.given.insert(result, (given, held));
+        }
+        Ok(result)
+    }
+
+    /// Where `path` below `value` leads into what a construction was given:
+    /// that argument's value and the path below it.
+    pub(super) fn given_below(&mut self, value: ValueId, path: &[Step]) -> Result<Option<(ValueId, Path)>, StateFailure> {
+        let (result, above) = match self.values.node(value) {
+            Node::Sub { value, path } => (*value, path.as_slice()),
+            _ => (value, [].as_slice()),
+        };
+        let Some((given, held)) = self.given.get(&result).copied() else {
+            return Ok(None);
+        };
+        let full = [above, path].concat();
+        let full = self.element_path(&full)?;
+        Ok(given.below(&full).map(|rest| (held, rest.to_vec())))
+    }
+
+    /// The content of the box or the frozen object `value`, a construction's
+    /// result.
+    pub(crate) fn given_content(&self, value: ValueId) -> Option<ValueId> {
+        match self.given.get(&value) {
+            Some((GivenResult::Content, held)) => Some(*held),
+            _ => None,
+        }
+    }
+
+    /// Whether `value` is a construction's result that holds an argument, or
+    /// a part of one's own.
+    pub(super) fn is_given(&self, value: ValueId) -> bool {
+        let result = match self.values.node(value) {
+            Node::Sub { value, .. } => *value,
+            _ => value,
+        };
+        self.given.contains_key(&result)
     }
 
     /// The element a taking storage row hands over: the last filled one, the
@@ -455,7 +508,8 @@ impl State<'_> {
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
         let previous = self.graph.previous.get(&content).copied();
         match self.graph.defs.get(content.index()).copied().flatten() {
-            None => Err(StateFailure(format!("content {} has no definition", content.0))),
+            // One an overlapped member begins with (`Graph::resume`).
+            None => Ok(Looked::Value(self.fresh(content, path)?)),
             Some(Def::Parameter { block, slot }) => {
                 if self.graph.is_header(block) {
                     self.header(content, block, slot, root, path)
@@ -487,6 +541,9 @@ impl State<'_> {
                 let IrInstruction::Analysis(instruction) = &form.blocks[block].instructions[index] else {
                     return Err(StateFailure(format!("content {} is no analysis result", content.0)));
                 };
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(Looked::Value(self.fresh(content, path)?));
+                }
                 match instruction {
                     IrAnalysisInstruction::EntryContent { root, .. } => {
                         let path = self.element_path(path)?;
@@ -510,6 +567,22 @@ impl State<'_> {
                 }
             }
         }
+    }
+
+    /// Whether `instruction` writes `root`, a state an atomic statement
+    /// holds, and may write another state that statement holds: two targets
+    /// of one statement may name one object, so a write through one target
+    /// may change what the other's root holds.
+    pub(super) fn reaches_states_held_together(&self, root: IrRootId, instruction: &IrAnalysisInstruction) -> bool {
+        if !matches!(instruction, IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. }) {
+            return false;
+        }
+        self.held_in.get(&root).is_some_and(|statement| {
+            instruction
+                .new_contents()
+                .iter()
+                .any(|write| write.root != root && self.held_in.get(&write.root) == Some(statement))
+        })
     }
 
     /// A write's new content at `path`.
@@ -1588,7 +1661,7 @@ impl State<'_> {
 
     /// The places an instruction of `header`'s loop changes through an access
     /// that may reach `root`, their subscripts unspecified; `None` where one
-    /// is not known.
+    /// is not known or may write the root's object as another atomic target's.
     pub(super) fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         if let Some(writes) = self.loop_written.get(&(header, root)) {
             return Ok(writes.clone());
@@ -1628,6 +1701,11 @@ impl State<'_> {
                     }
                     _ => None,
                 };
+                // The write may be of this root's object through the other
+                // target, at a place no access of this root names.
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(None);
+                }
                 let slot = self.unspecified();
                 let changed = row.and_then(|row| row.changes(slot)).unwrap_or_else(|| vec![Vec::new()]);
                 let mut reached = false;
@@ -1830,6 +1908,9 @@ impl State<'_> {
             && let Some(tag) = self.fixed_tag(&node)
         {
             return Ok(self.values.intern(Node::Constant(i128::from(tag))));
+        }
+        if let Some((held, rest)) = self.given_below(value, &path)? {
+            return self.sub(held, rest);
         }
         let joined = |base: &Path| {
             let mut full = base.clone();

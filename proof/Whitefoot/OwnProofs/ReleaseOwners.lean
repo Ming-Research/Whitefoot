@@ -532,7 +532,7 @@ private theorem return_quiet (row : RowEventsAgree) (frames : R.ReachableFrames)
       have hp := List.all_eq_true.mp ht x hl
       simp only [hd] at hp
       have law : LawfulCells R.tc := by
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
         exact hlaw
       exact (Bool.false_ne_true ((primitive_quiet law hp hfit).symm.trans hw)).elim
     · rw [noArgs i hi] at hv
@@ -583,6 +583,27 @@ private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
         | some => rfl
         | none => simp [hf, hp, hb, hd] at ht
 
+omit [DecidableEq Ty] in
+private theorem rooted_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {frames : List (Frame P)} {t : Ty} {r : Root} (hn : namesFormed prog = true)
+    (ht : stackRootTy prog nodeOf frames store r = some t) : Ordinary r := by
+  intro act x hx
+  rw [hx] at ht
+  simp only [stackRootTy] at ht
+  cases hf : frames.find? (·.act == act) with
+  | none => simp [hf] at ht
+  | some g =>
+    cases hp : nodeOf g.point with
+    | none => simp [hf, hp] at ht
+    | some idx =>
+      cases hb : prog[idx.1]? with
+      | none => simp [hf, hp, hb] at ht
+      | some body =>
+        apply ordinary_decl hn (List.mem_of_getElem? hb)
+        cases hd : body.decl? x with
+        | some => rfl
+        | none => simp [hf, hp, hb, hd] at ht
+
 private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
@@ -601,11 +622,16 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
     | ref p =>
       have eq : q = p := by simpa [he, Held.targets] using hq
       subst q
-      simp only [hi, hx, Bool.not_true, Bool.false_or, bindingTyped, he] at hty
-      exact typed_ordinary hn (Bool.and_eq_true_iff.mp hty).1
+      simp only [hi, hx, Bool.not_true, Bool.false_or, argTyped, bindingTyped, bindingWord, he] at hty
+      rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp hty).1 with part | word
+      · exact typed_ordinary hn part
+      · obtain ⟨z, i, T, _, eq, _, _, root, _⟩ := wordTyped_iff.mp (Bool.and_eq_true_iff.mp word).2
+        rw [eq]
+        exact rooted_ordinary hn root
     | range base es =>
       have mem : q ∈ es := by simpa [he, Held.targets] using hq
-      simp only [hi, hx, Bool.not_true, Bool.false_or, bindingTyped, he] at hty
+      simp only [hi, hx, Bool.not_true, Bool.false_or, argTyped, bindingTyped, bindingWord, he, Bool.and_false,
+        Bool.or_false] at hty
       have held := (Bool.and_eq_true_iff.mp hty).1
       cases hel : tc.elem t with
       | none => simp [hel] at held
@@ -628,7 +654,7 @@ private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat
   have hsel : ∃ q ∈ selPlaces tc val w act l.known, q.covers p = true := by
     cases l with
     | path path => exact ⟨p, List.contains_iff_mem.mp hc, ov_covers_refl p⟩
-    | cover anchor _ _ => exact List.any_eq_true.mp hc
+    | cover anchor _ _ _ => exact List.any_eq_true.mp hc
   obtain ⟨q, hq, hqp⟩ := hsel
   unfold underRow at hu
   obtain ⟨hd, hr⟩ := Bool.and_eq_true_iff.mp hu
@@ -1108,7 +1134,7 @@ private theorem tail_event {e : Ev Ty} (h : Ev.isTailCall e = true) :
 
 /-- The reserved names an ordinary row can write are determined by the
 event containing the static access, even when several events share an argument slot. -/
-theorem ordinary_write_names {C P : Type} [Code C P] (d : RowContext C P Ty)
+theorem ordinary_write_names {C P : Type} [Code C P] (d : RowRun C P Ty)
     {pre post : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {l : Loc Ty}
     (events : d.node.evs = pre ++ e :: post)
     (access : sa ∈ evAccesses d.widths d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input)
@@ -1117,8 +1143,8 @@ theorem ordinary_write_names {C P : Type} [Code C P] (d : RowContext C P Ty)
     ∀ i, l.root = .binding (tempName "arg" i) → ∃ fn args writes dest, e = .call fn args writes dest true := by
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := d.reached.1
   have mem : e ∈ d.node.evs := by simp [events]
-  have good := good_before d.reached d.body d.atNode d.state events
-  have targets := event_targets (kw := d.widths) (c := d.context) names typed d.body d.atNode good pre.length e mem
+  have good := good_before d.reached d.body d.atWhole d.state (d.whole_split events)
+  have targets := event_targets (kw := d.widths) (c := d.context) names typed d.body d.atWhole good pre.length e (d.mem_whole mem)
   have allowed := targets sa access write l loc
   refine ⟨fun x hx => ?_, fun i hi => tail_event ((allowed _ hi).arg_only rfl).1⟩
   exact List.any_eq_false.mp d.ordinary e mem ((allowed _ hx).entry_only rfl).1
@@ -1240,7 +1266,7 @@ private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k 
 end
 
 /-- An ordinary event consumes through source names. The self transfer is the event that consumes argument temporaries. -/
-theorem ordinary_consume_names {C P : Type} [Code C P] (d : RowContext C P Ty)
+theorem ordinary_consume_names {C P : Type} [Code C P] (d : RowRun C P Ty)
     {pre post : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {l : Loc Ty}
     (events : d.node.evs = pre ++ e :: post)
     (access : sa ∈ evAccesses d.widths d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input)
@@ -1248,9 +1274,9 @@ theorem ordinary_consume_names {C P : Type} [Code C P] (d : RowContext C P Ty)
     ∀ x, l.root ≠ .binding (entryName x) := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
   have mem : e ∈ d.node.evs := by simp [events]
-  have good := good_before d.reached d.body d.atNode d.state events
+  have good := good_before d.reached d.body d.atWhole d.state (d.whole_split events)
   have allowed := event_consumes (kw := d.widths) (c := d.context) good pre.length e
-    (event_names names (List.mem_of_getElem? d.body) d.node (List.mem_of_getElem? d.atNode) e mem)
+    (event_names names (List.mem_of_getElem? d.body) d.whole (List.mem_of_getElem? d.atWhole) e (d.mem_whole mem))
     (Bool.eq_false_iff.mpr (List.any_eq_false.mp d.ordinary e mem))
   exact fun x hx => entry_reserved x (allowed sa access consume l loc _ hx)
 
@@ -2872,7 +2898,7 @@ private theorem valid_reached (row : RowEventsAgree) (frames : R.ReachableFrames
   refine hr.invariant (Valid R) (valid_start R) ?_
   intro y y' src reached _ ih step
   have hy := reached.2.2.1
-  obtain ⟨shape, _, own⟩ := reached_inv1 hr.1 hy
+  obtain ⟨shape, own⟩ := reached_inv1 hr.1 hy
   have inv := FrameStep.inv_reaches hy (FrameStep.inv_start R.code)
   cases src
   case host => exact (Strands.StrandsShape.no_production shape step).elim

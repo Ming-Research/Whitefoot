@@ -1,5 +1,10 @@
 # Part L5 of the Lean model: the proofs of the operation table's statements
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L5/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 493 (L5) models chapter 8 of `spec/next/kernel-spec.md`, the operation
 table, in the library `Whitefoot` in `proof/`: each row as a function of part
 L1's values (`Whitefoot/OpRows.lean`, `OpRowsFloat.lean`, `OpWindows.lean`,

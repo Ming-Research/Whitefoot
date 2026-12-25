@@ -171,8 +171,9 @@ def callValued (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State 
   | none => callWritten σ st info
 
 -- spec STATE-3 18d539ec46601c5f
-/-- The call's result: what an operation table row's Result value cell gives,
-and otherwise a value of its own [STATE-3, CALL-6, OP-17]. -/
+/-- The call's result: what an operation table row's Result value cell or a
+construction gives, and otherwise a value of its own [STATE-3, CALL-6, OP-13,
+OP-17]. -/
 def callResult (σ : StateSetting) (st : State σ) (info : CallInfo σ) : SVal :=
   match σ.rowOp info.callee with
   | some op => .handed (tableCall st info op)

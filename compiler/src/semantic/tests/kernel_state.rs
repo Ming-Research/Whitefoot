@@ -35,6 +35,7 @@ use crate::semantic::places::{
 
 mod moved_elements;
 mod row_sequences;
+mod segments;
 
 use super::with_semantics;
 
@@ -1086,6 +1087,19 @@ fn a_join_keeps_only_values_every_arm_holds() {
     assert_ne!(after, y, "the call's result arm differs from y");
 }
 
+/// [STATE-3] the results of the exact multiplication at two operands are one
+/// value in either order, and those of any other row are not.
+#[test]
+fn only_an_exact_product_is_one_value_in_both_orders() {
+    let items = "fn both(n: u64, p: u64) -> result: u64 pure contract {\n  requires n <= p;\n  requires p <= n;\n  requires p <= 1000_u64;\n} {\n  let np = n * p;\n  let pn = p * n;\n  let less = n - p;\n  let more = p - n;\n  let wrapped = n *wrap p;\n  let swapped = p *wrap n;\n  return np;\n}\n";
+    with_state_of(items, "both", |kept, state| {
+        let [np, pn, less, more, wrapped, swapped] = [0, 1, 2, 3, 4, 5].map(|position| bound(kept, state, position));
+        assert_eq!(np, pn, "n * p and p * n: {:?} and {:?}", state.node(np), state.node(pn));
+        assert_ne!(less, more, "n - p and p - n");
+        assert_ne!(wrapped, swapped, "the wrapping row has its own results");
+    });
+}
+
 /// [STATE-1] a loop header renews only the paths its loop may write.
 #[test]
 fn a_loop_header_renews_only_written_paths() {
@@ -1996,6 +2010,151 @@ fn a_map_key_write_renews_an_entry_read_through_a_key_set() {
 fn two_key_sets_renew_each_others_entries() {
     let items = "fn probe(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u8 reads(first), reads(second), writes(m) {\n  let seen = 0_u8;\n  let written = &m^[first^];\n  set written^[0_u64] = Some<u8>(value: 4_u8);\n  let read = &m^[second^];\n  match read^[0_u64] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
     map_reads_are_renewed(items, "probe");
+}
+
+/// The value of each read of a state an atomic statement of `name` holds, in
+/// order, its state having passed its own checks.
+fn held_reads(items: &str, name: &str, run: impl FnOnce(&mut State<'_>, Vec<ValueId>)) {
+    let forms = forms_of(items, &[name]);
+    let form = kept(&forms, name);
+    assert_eq!(exercise(&form.form, form.function.id, &form.callees, form.types()), Ok(()), "{name}'s state");
+    let mut state = form.state().expect("the state forms");
+    let all = instructions(&form.form);
+    let held = all
+        .iter()
+        .filter_map(|(_, instruction)| match instruction {
+            IrAnalysisInstruction::Hold { root, .. } => Some(*root),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut reads = Vec::new();
+    for (point, instruction) in all {
+        let IrAnalysisInstruction::Read { place, .. } = instruction else {
+            continue;
+        };
+        let roots = state.place_roots(point, *place).expect("the roots").unwrap_or_default();
+        if !roots.is_empty() && roots.iter().all(|root| held.contains(root)) {
+            reads.push(state.place_value(point, *place).expect("a value").expect("the held state has a value"));
+        }
+    }
+    run(&mut state, reads);
+}
+
+/// [SHARE-2, STATE-1] an atomic target's binding names the state its
+/// statement holds, a place like any other: two reads with no write between
+/// them are one value, and a read after a write that one arm of a branch
+/// makes is no longer that value.
+#[test]
+fn an_atomic_targets_reads_follow_the_writes_of_the_state_it_holds() {
+    let items = "fn probe(cell: Shared<Counter>, x: u8, flag: Bool) -> result: u8 pure waits {\n  let a = 0_u8;\n  let b = 0_u8;\n  let c = 0_u8;\n  atomic t = &cell {\n    set a = t^.count;\n    set b = t^.count;\n    if flag {\n      set t^.count = x;\n    }\n    set c = t^.count;\n  }\n  return c;\n}\n";
+    held_reads(items, "probe", |state, reads| {
+        let [first, second, after] = reads.as_slice() else {
+            panic!("three reads: {reads:?}");
+        };
+        assert_eq!(first, second);
+        assert_ne!(first, after);
+        let Node::Select { arms, .. } = state.node(*after) else {
+            panic!("the branch's value: {:?}", state.node(*after));
+        };
+        assert!(arms.contains(first), "{arms:?}");
+    });
+}
+
+/// [SHARE-2, STATE-1] two targets of one statement may name one object: a
+/// write through one leaves the other's state a new value.
+#[test]
+fn a_write_through_one_target_renews_another_targets_state() {
+    let items = "fn probe(left: Shared<Counter>, right: Shared<Counter>, x: u8) -> result: u8 pure waits {\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {\n    set a = u^.count;\n    set t^.count = x;\n    set b = u^.count;\n  }\n  return b;\n}\n";
+    held_reads(items, "probe", |state, reads| {
+        let [before, after] = reads.as_slice() else {
+            panic!("two reads: {reads:?}");
+        };
+        assert_ne!(before, after);
+        assert!(is_fresh(state, *after), "{:?}", state.node(*after));
+    });
+}
+
+/// [SHARE-2, STATE-1, STATE-5] the same where references that may name either
+/// target select the places: `r` and `s` name one field where the targets are
+/// one object and each takes another target, so a write through `s`, in a
+/// loop or not, leaves both a read through `r` and a read of a target a new
+/// value.
+#[test]
+fn a_write_through_a_reference_to_either_target_renews_both_states() {
+    let write = "    set s^ = x;\n";
+    let looped = "    for (i in 0_u64..3_u64) {\n      set s^ = x;\n    }\n";
+    for (write, read) in [(write, "t^.count"), (write, "r^"), (looped, "r^"), (looped, "t^.count")] {
+        let items = format!(
+            "fn probe(left: Shared<Counter>, right: Shared<Counter>, x: u8, one: Bool, two: Bool) -> result: u8 pure waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {{\n    let r = &t^.count;\n    if one {{\n      set r = &u^.other;\n    }}\n    let s = &t^.other;\n    if two {{\n      set s = &u^.count;\n    }}\n    set a = {read};\n{write}    set b = {read};\n  }}\n  return b;\n}}\n"
+        );
+        held_reads(&items, "probe", |state, reads| {
+            let [before, after] = reads.as_slice() else {
+                panic!("two reads of {read}: {reads:?}");
+            };
+            assert_ne!(before, after, "{read} after {write}: {:?}", state.node(*after));
+        });
+    }
+}
+
+/// [SHARE-2, EFF-5, STATE-1] a call writes one target through its row, in a
+/// loop or not: where the targets may be one object, the other's state is a
+/// new value.
+#[test]
+fn a_call_that_writes_one_target_renews_the_others_state() {
+    let call = "    stir(c: t);\n";
+    let looped = "    for (i in 0_u64..3_u64) {\n      stir(c: t);\n    }\n";
+    for write in [call, looped] {
+        let items = format!(
+            "fn stir(c: &Counter) -> result: unit writes(c.count) {{\n  set c^.count = 7_u8;\n  return unit;\n}}\n\nfn probe(left: Shared<Counter>, right: Shared<Counter>) -> result: u8 pure waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {{\n    set a = u^.count;\n{write}    set b = u^.count;\n  }}\n  return b;\n}}\n"
+        );
+        held_reads(&items, "probe", |state, reads| {
+            let [before, after] = reads.as_slice() else {
+                panic!("two reads: {reads:?}");
+            };
+            assert_ne!(before, after, "{write}: {:?}", state.node(*after));
+        });
+    }
+}
+
+/// [SHARE-2, STATE-1] two entry targets on two handles may be one entry, the
+/// handles one map and the keys one key: a write of one entry leaves the
+/// other a new value.
+#[test]
+fn a_write_of_one_held_entry_renews_another() {
+    let read = |into: &str| {
+        format!("    match u^ {{\n      Some(value: v) => {{\n        set {into} = v^;\n      }}\n      None() => {{\n      }}\n    }}\n")
+    };
+    let items = format!(
+        "fn probe(left: Shared<ConcurrentHashMap<u8>>, right: Shared<ConcurrentHashMap<u8>>, k: &[u8], l: &[u8]) -> result: u8 reads(k), reads(l) waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left[k], u = &right[l] {{\n{}    set t^ = Some<u8>(value: 9_u8);\n{}  }}\n  return b;\n}}\n",
+        read("a"),
+        read("b"),
+    );
+    held_reads(&items, "probe", |_, reads| {
+        let half = reads.len() / 2;
+        assert!(half > 0 && reads.len() % 2 == 0, "the same reads twice: {reads:?}");
+        for (before, after) in reads[..half].iter().zip(&reads[half..]) {
+            assert_ne!(before, after);
+        }
+    });
+}
+
+/// [SHARE-2, STATE-5, OP-17] a loop calls a front row on a window named by a
+/// reference that may name either target: the first window of one or the
+/// second of the other. Where the targets are one object, the loop may change
+/// a window of each that the reference does not name through that target.
+#[test]
+fn a_storage_row_in_a_loop_through_a_reference_to_either_target_renews_both() {
+    for read in ["t^.second", "u^.first"] {
+        let items = format!(
+            "struct Pair {{\n  first: Ring<u8, 4>;\n  second: Ring<u8, 4>;\n}}\n\nfn probe(left: Shared<Pair>, right: Shared<Pair>, one: Bool) -> result: u64 pure waits {{\n  let a = 0_u64;\n  let b = 0_u64;\n  atomic t = &left, u = &right {{\n    let w = &t^.first;\n    if one {{\n      set w = &u^.second;\n    }}\n    set a = {read}.len;\n    for (i in 0_u64..3_u64) {{\n      if w^.len < 4_u64 {{\n        place_front(window: w, value: 1_u8);\n      }}\n    }}\n    set b = {read}.len;\n  }}\n  let before = a;\n  let after = b;\n  return after;\n}}\n"
+        );
+        with_state_of(&items, "probe", |kept, state| {
+            let before = bound(kept, state, 3);
+            let after = bound(kept, state, 4);
+            assert_ne!(before, after, "len of {read}: {:?}", state.node(after));
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
 }
 
 // Adversarial tests: each checks a value of the table against what the

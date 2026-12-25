@@ -1,13 +1,14 @@
 //! [REL-3, INV-2] a type's invariants at a function's boundary and at a
-//! formation: each invariant a parameter's type, or its referent's, carries
+//! formation: each invariant a parameter's type, or its referent, carries
 //! is a requirement after the written ones, a fact from the entry and a goal
 //! at each call; each one a result's type or a written reference's referent
 //! carries is a postcondition after the written ones, a goal at each exit
 //! and a fact after each call of a function whose definition the build does
 //! not supply; each one a formed value's type carries is a goal at its
 //! formation; and each one a shared object's state carries is a fact where an
-//! atomic statement holds it and a goal at each edge that leaves the
-//! statement's block [SHARE-2]. At a boundary they are in parameter or result order, then in
+//! atomic statement holds it, a goal at each edge that leaves the statement's
+//! block [SHARE-2], and a fact where a close hands the state back [STATE-2].
+//! At a boundary they are in parameter or result order, then in
 //! the carried set's order.
 //!
 //! One list drives every goal: [`super::positions`] gives a site's positions,
@@ -21,6 +22,8 @@
 //!
 //! [`DraftKind::CarriedInvariant`]: super::super::sources::obligations::DraftKind::CarriedInvariant
 
+use std::sync::Arc;
+
 use super::super::relation::{Formed as FormedRelation, Read, Relation, Root, Step, Version};
 use super::super::sources::branches::where_variant;
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
@@ -28,13 +31,14 @@ use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{Formed, RecordKind, Stated};
 use super::super::sources::{Answer, CarriedAt, Claim, ExitAnswer, Goal, Slot, Unsupported, Walk};
 use super::super::sources::payloads;
-use super::super::state::facts::{Fact, Selected};
+use super::super::state::facts::{ClauseName, Fact, Selected};
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::identity::{self, CarriedIdentity, Position};
 use super::limit::CarriedSet;
+use super::limit::Owner;
 use super::positions::{self, Handed, Taken};
-use super::{Carried, Subject, lift, naming};
+use super::{Carried, Subject, lift, naming, part};
 use crate::NodePath;
 use crate::diagnostic_repairs::DESCRIBED_OPEN;
 use crate::ir::{
@@ -42,7 +46,7 @@ use crate::ir::{
 };
 use crate::lowering::{WaitSiteKind, wait_sites};
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{CheckedFunction, CheckedType, FunctionId, NominalId};
+use crate::semantic::model::{CheckedFunction, CheckedNominalKind, CheckedType, FunctionId, NominalId};
 
 /// One carried invariant a site owes or gives: the value it is read of, and
 /// which obligation of the site it is.
@@ -51,26 +55,27 @@ pub(crate) struct Owed {
     pub(crate) subject: Subject,
     pub(crate) carried: Carried,
     pub(crate) identity: CarriedIdentity,
-    /// The type of the value at the position.
-    ty: CheckedType,
+    /// What carries it at the position.
+    owner: Owner,
 }
 
-/// Each invariant `ty` carries, read of `subject` through `within`, the steps
+/// Each invariant `owner` carries, read of `subject` through `within`, the steps
 /// from the subject to the value at `position`.
 fn owed_of(
     walk: &Walk<'_>,
     state: &State<'_>,
-    ty: CheckedType,
+    owner: impl Into<Owner>,
     subject: &Subject,
     position: Position,
     within: &[Step],
 ) -> Result<Vec<Owed>, StateFailure> {
-    match &*walk.context.contracts.carried(ty, state.types()) {
+    let owner = owner.into();
+    match &*walk.context.contracts.carried(owner, state.types()) {
         CarriedSet::Within(carried) => Ok(carried
             .iter()
             .map(|carried| Owed {
                 subject: subject.clone(),
-                ty,
+                owner,
                 identity: CarriedIdentity {
                     position,
                     path: carried.path.clone(),
@@ -114,9 +119,9 @@ fn owed_of_parameter(
     let subject = Subject {
         root: Root::Parameter(taken.ordinal),
         version,
-        referent: taken.referent,
+        referent: taken.referent(),
     };
-    owed_of(walk, state, taken.ty, &subject, position, &[])
+    owed_of(walk, state, taken.owner, &subject, position, &[])
 }
 
 /// The invariants the referents `row` writes carry at their exit versions, in
@@ -260,9 +265,18 @@ fn fact(
     }
     Ok(match lifted {
         FormedRelation::Plain(relation) => binder.instance(state, &relation)?.map(Fact::Relation),
-        FormedRelation::Forall(clause) => {
-            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { lexical: None, clause, at, roots })
-        }
+        FormedRelation::Forall(clause) => clause_roots(state, binder, &clause)?.map(|roots| {
+            let name = match &owed.carried.invariant.formed {
+                Ok(FormedRelation::Forall(declared)) => ClauseName::Carried {
+                    declared: Arc::new(declared.clone()),
+                    part: part(&owed.carried, &owed.subject),
+                },
+                // The lift gave a comparison its path's conditions, and a
+                // step names no range fact by it.
+                Ok(FormedRelation::Plain(_)) | Err(_) => ClauseName::Unnamed,
+            };
+            Fact::Clause { name, clause, at, roots }
+        }),
     })
 }
 
@@ -409,7 +423,7 @@ fn stated(walk: &Walk<'_>, state: &mut State<'_>, site: &Site, owed: &Owed) -> R
             text(site.of.as_ref()).and_then(|statement| naming::held(&statement, target))
         }
         Position::Formed => {
-            let formed = construct.and_then(|construct| naming::formed(state.types(), owed, owed.ty, &construct));
+            let formed = construct.and_then(|construct| naming::formed(state.types(), owed, owed.owner, &construct));
             let instance = formed.filter(|text| !text.contains(DESCRIBED_OPEN));
             return Ok(instance.map(|instance| Stated {
                 instance,
@@ -421,7 +435,7 @@ fn stated(walk: &Walk<'_>, state: &mut State<'_>, site: &Site, owed: &Owed) -> R
     // A result list's values are read through one more step.
     let by_values = matches!(owed.identity.position, Position::Result(_)) && owed.carried.path.len() != owed.identity.path.len();
     let (invariant, path) = (&owed.carried.invariant, &owed.identity.path);
-    let instance = carrier.and_then(|carrier| naming::instance(state.types(), invariant, path, owed.ty, &carrier));
+    let instance = carrier.and_then(|carrier| naming::instance(state.types(), invariant, path, owed.owner, &carrier));
     Ok(instance.map(|instance| Stated {
         instance,
         rebound,
@@ -521,7 +535,7 @@ pub(crate) fn entry_index(entry: &IrBlock) -> usize {
         .map_or(0, |last| last + 1)
 }
 
-/// [REL-3] the invariants each parameter's type, or its referent's,
+/// [REL-3] the invariants each parameter's type, or its referent,
 /// carries hold from `at`, the point [`entry_index`] names, which the walk
 /// reaches after the written requirements: in parameter order, then in
 /// each carried set's order.
@@ -540,7 +554,7 @@ pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>, at: Point) -> Re
 }
 
 /// The invariants a call of `callee` owes as requirements: each its
-/// parameters' types, or their referents', carry, in parameter order.
+/// parameters' types, or their referents, carry, in parameter order.
 fn call_requirements(walk: &Walk<'_>, state: &State<'_>, callee: FunctionId) -> Result<Vec<Owed>, StateFailure> {
     let mut owed = Vec::new();
     for taken in positions::arguments(row_of(state, callee)?) {
@@ -580,7 +594,7 @@ pub(crate) fn guarantees(
     call: &IrAnalysisCall,
     result: IrValueId,
 ) -> Result<bool, StateFailure> {
-    Ok(!walk.context.names.supplied.contains(&call.callee) && !call_postconditions(walk, state, call, result)?.is_empty())
+    Ok(!given_after(walk, state, call, result)?.is_empty())
 }
 
 /// The goal of each invariant `call` owes as a requirement under `binder`,
@@ -638,7 +652,57 @@ pub(crate) fn launch(
     judge(walk, state, derivation, &site, &[(owed, before)])
 }
 
-/// [INV-2, CALL-6] A result carries its invariants from delivery on.
+/// [STATE-2] The invariants the state a close hands back carries, read of the
+/// payload of the `Some` that holds it, in the order of the state's type; none
+/// for a call that closes no object.
+fn closed_state(
+    walk: &Walk<'_>,
+    state: &State<'_>,
+    call: &IrAnalysisCall,
+    result: IrValueId,
+) -> Result<Vec<Owed>, StateFailure> {
+    let Some(ty) = positions::closed_state(state.types(), row_of(state, call.callee)?) else {
+        return Ok(Vec::new());
+    };
+    let held = match type_at(state, result)? {
+        CheckedType::Nominal(option) => match state.types().nominals.get(option.0 as usize).map(|option| &option.kind) {
+            Some(CheckedNominalKind::Enum { variants }) => variants.iter().find(|variant| variant.fields.len() == 1),
+            _ => None,
+        },
+        _ => None,
+    };
+    let within = held
+        .map(|held| Step::Payload {
+            variant: held.tag,
+            field: 0,
+        })
+        .ok_or_else(|| StateFailure("a close returns no option".to_owned()))?;
+    let subject = Subject {
+        root: Root::Result(0),
+        version: Version::Exit,
+        referent: false,
+    };
+    owed_of(walk, state, ty, &subject, Position::Result(0), &[within])
+}
+
+/// The carried invariants that hold after `call`, whose result is `result`:
+/// its postconditions, or, where the build supplies the callee's definition,
+/// only those of the state a close hands back.
+fn given_after(
+    walk: &Walk<'_>,
+    state: &State<'_>,
+    call: &IrAnalysisCall,
+    result: IrValueId,
+) -> Result<Vec<Owed>, StateFailure> {
+    if walk.context.names.supplied.contains(&call.callee) {
+        closed_state(walk, state, call, result)
+    } else {
+        call_postconditions(walk, state, call, result)
+    }
+}
+
+/// [INV-2, CALL-6] A result carries its invariants from delivery on, and so
+/// does the state a close hands back.
 pub(crate) fn deliver(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -648,7 +712,8 @@ pub(crate) fn deliver(
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     let after = Point { index: point.index + 1, ..point };
-    if walk.context.names.supplied.contains(&call.callee) {
+    let owed = given_after(walk, state, call, result)?;
+    if owed.is_empty() {
         return Ok(());
     }
     let value = state.class(result)?;
@@ -663,7 +728,6 @@ pub(crate) fn deliver(
         }),
     };
     let mut facts = Vec::new();
-    let owed = call_postconditions(walk, state, call, result)?;
     for owed in owed {
         match fact(state, &owed, &binder, after)? {
             Ok(fact) => facts.push(fact),

@@ -72,10 +72,10 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     rw [last] at eq
     rw [Option.some.inj eq] at calls
     simp [Ev.callee] at calls
-  let row : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   have outside : StackOrder.ArgumentsOutside A args := by
     rw [actEq]
-    exact StackOrder.arguments row.toRowRun
+    exact StackOrder.arguments row.toRowWhole
   obtain ⟨k, fa, cb, next, edge, enter, body, quiet, nodup, plain, whole, refs⟩ := rowCallArguments row rfl
   have next : R.nodeOf resume = some (fn, k) := next
   have edge : k ∈ node.succ ∨ node.back = some k := edge
@@ -83,7 +83,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have body : R.prog[fa]? = some cb := body
   have quiet : node.evs.any Ev.isTailCall = false := quiet
   have refs : ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧
-      v.sel? = some z ∧ RowEdit.selectionTyped R.tc store (R.rootTy st.frames store) t z = true := refs
+      v.sel? = some z ∧ argPlaced R.tc store (R.rootTy st.frames store) cb x t z = true := refs
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
     (at'.unbegun fun _ _ _ eq => by cases eq)
   have top := StateRuns.top_frame reach run
@@ -168,11 +168,10 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
             exact of_points (Z := fun r => ∀ x, r ≠ .binding A x)
               ⟨fun q hq => away q (List.all_eq_true.mp far.1 q hq),
                 fun q hq => away q (List.all_eq_true.mp far.2 q hq)⟩ (.inl selects)
-          have now : RowEdit.selectionTyped R.tc (commit m1 e).store (R.rootTy st.frames (commit m1 e).store) t z =
-              true := by
+          have now : argPlaced R.tc (commit m1 e).store (R.rootTy st.frames (commit m1 e).store) cb x t z = true := by
             rw [types]
-            exact (RowTail.typed_congr (by cases z <;> exact unread _ free)).trans typed
-          exact (selectionTyped_rt (tall _ (selects_typed targets sel now selects)) t).trans now) (by
+            exact (arg_moved rfl (unread _ free)).trans typed
+          exact (arg_moved (tall _ (selects_typed targets sel (arg_placed now) selects)) rfl).trans now) (by
         rw [stored, calleeAct]
         have free : ∀ x v, (Root.binding A x, v) ∉ store.roots := by
           intro x v old

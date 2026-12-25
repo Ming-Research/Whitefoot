@@ -6,7 +6,7 @@ import Whitefoot.Rearrange
 # The statements of part L12
 
 The sentences of chapter 12 that state a consequence, each a closed `Prop`
-listed in `theorems.txt` with part L12, and the definitions they are stated
+of part L12, and the definitions they are stated
 over. The judgments of `Permission.lean` and `Sharing.lean` reach the machine
 through three parameters that other parts give once they exist: the view of
 each overlap site (part L2's construct table), which concrete places a view's
@@ -32,10 +32,6 @@ that showed each one needed.
 -/
 
 namespace Kernel
-
-/-- Two stores hold the same value at every root. -/
-def SameStore (s s' : Store) : Prop :=
-  ∀ r, s.root? r = s'.root? r
 
 /-- The environment that overlaps nothing, with everything else of `env`. -/
 def Env.inOrder (env : Env) : Env :=
@@ -204,9 +200,10 @@ def CoveredIn {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) : Pro
     m.trace[i]? = some e → e.kind = .access a → m.objectReleaseAt i = false →
     (y, k) ∈ m.members → k.taken = true → y <+: e.origin → AccessCovered V den m y k a
 
+-- spec WAIT-1 360530962e9b0764
 /-- Whether a control is a waiting step: a waiting host call, the beginning
 of an atomic statement, a close, `shared_close` being a waiting call, a
-starting call, whose callee may wait, a join, which waits for the strands an
+starting call, itself a waiting call, a join, which waits for the strands an
 activation started, and the end of the execution, a waiting host call
 [WAIT-1, WAIT-2, WAIT-3, SHARE-2, HOST-2]. -/
 def Control.waits {P : Type} : Control P → Bool
@@ -335,7 +332,7 @@ execution reaching `m` passes, whatever the choice there, at origin `o` after
 view accumulates (`SiteView.acc`), cell `i` of the list being the place that
 each of the view's uses of cell `i` stands for, with an operation's family
 where the view accumulates the cell by an operation and a mark's where by a
-mark [PAR-4, WAIT-2]. A waiting step requires a view that may wait [PAR-1,
+mark [PAR-4, WAIT-2]. A waiting step requires a view that contains one [PAR-1,
 WAIT-1], and each external word read or claim requires a call boundary
 reaching a one-word cell. These are facts of the code's rows. A site
 inside a later member of a taken site whose earlier member never returns is
@@ -681,7 +678,7 @@ def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next walk) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 /-- A member's first frame makes a self-tail transfer only where the member's
 view has a row that leaves it other than by its normal continuation [PAR-1].
 A `return` statement leaves the member, and a self-tail transfer is the sole
@@ -807,6 +804,15 @@ def CopyNamesApart {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     execRow st.reach (Code.rowAt c f.point f.act).checkCopyNames m.store [] = .ok store evs ctl
 
+/-- The row strand `y` of `m` is to execute, if it succeeds, ends no atomic
+statement. A strand that holds no statement ends none in its record or its trace
+when it runs one's end, so only its control says that it did. -/
+def EndsNoStatement {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId) : Prop :=
+  ∀ st f fs store evs ctl, m.strand? y = some st → st.mode = .run → st.pending = [] →
+    st.frames = f :: fs →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+    ∀ next, ctl ≠ .atomicEnd next
+
 /-- No step the execution reaching `m` took names a member's copy of a cell:
 source names come from the construct table [GRAM-13] and the copies' names
 are reserved to the machine, which alone turns a cell into a copy [WAIT-2].
@@ -890,6 +896,11 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     RowSources env m st f evs ctl ∧
     (∀ a ∈ RowEvent.accesses evs, a.shared = true → m.privateWord y a.place.root = true) ∧
     ∀ next, ctl ≠ .atomicEnd next
+
+theorem SoloRow.endsNoStatement {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {y : StrandId}
+    (h : SoloRow c env m y) : EndsNoStatement c m y :=
+  fun st f fs store evs ctl look mode idle frames row =>
+    (h st f fs store evs ctl look mode idle frames row).2.2.2
 
 -- spec PAR-1 7c89a09ef20c9fc2
 -- spec PAR-1 740f48ce4e640be2
@@ -1121,9 +1132,12 @@ def Cell.copyAccess (cl : Cell) (r : StrandReach) (y : StrandId) (i : Nat)
 
 /-- Dataflow of one child [PAR-4] as a relation on its isolated executions.
 Vary the initial copies together. Old values can flow through private
-temporaries, never into control, effects or other storage. At return
-each copy has the same contribution in both runs, including no mark.
-Neither run performs a join. -/
+temporaries, never into control, effects or other storage. From any copies
+no row of the child ends an atomic statement: `SoloRow` says it of the run
+from the launch alone, and a member that ran its starter's end would leave
+the record and trace of one that went on (`endsStarters`,
+`Fixtures/SerialShared.lean`). At return each copy has the same contribution
+in both runs, including no mark. Neither run performs a join. -/
 def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
     (T : Place → Owned → Prop) : Prop :=
   ∀ y k, (y, k) ∈ b.start.members → (y, k) ∉ b.before.members →
@@ -1132,7 +1146,7 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
     b.CopyStarts T y b.start.store ∧
     ∀ s t, b.CopyStarts T y s → b.CopyStarts T y t →
     ∀ u, StepsAlone c env.solo y (fun _ => True) { b.start with store := s } u →
-      CopyNamesApart c u y ∧
+      (CopyNamesApart c u y ∧ EndsNoStatement c u y) ∧
       ∃ v, StepsAlone c env.solo y (fun _ => True) { b.start with store := t } v ∧
         v.strand? y = u.strand? y ∧ v.trace = u.trace ∧ v.origins = u.origins ∧
         v.objects = u.objects ∧ v.store.acts = u.store.acts ∧
@@ -1606,8 +1620,14 @@ def StartedStrandIsolated : Prop :=
       x ≠ [] → IsContext m x → e ∈ m.trace.toList → e.kind = .access a →
       a.place.root = .binding (y, n) name → (x <+: e.strand ↔ x <+: y)
 
--- spec SHARE-3 277f656123a3f1c4
--- spec SHARE-3 c8584a74286c051b
+/-! `AtomicExclusive`, `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` and
+`ReadOnlyNeverWrites` speak of the machine's atomic statement, which holds one
+object. A statement that also names states that settle once [SHARE-2] has no
+row, so a program that runs one meets a reason of `StopOwner.unmodeled` and
+none of the four covers it. -/
+
+-- spec SHARE-3 e21f139e01feccd2
+-- spec SHARE-3 58ab9b2c85edb0e3
 /-- [SHARE-3]: no two strands hold one object at once, so a statement's guard
 and block execute with exclusive access to its object's state; and two
 strands that have not completed reach that state only within one statement:
@@ -1625,7 +1645,7 @@ def AtomicExclusive : Prop :=
 def stepEvents {P : Type} (m m' : Machine P) : List Event :=
   m'.trace.toList.drop m.trace.size
 
--- spec SHARE-3 277f656123a3f1c4
+-- spec SHARE-3 e21f139e01feccd2
 /-- [SHARE-3]: a statement takes effect at a step at which its guard is true,
 on its object's state then and on the value each of its reads of a one-word
 cell observed, every read made before; a source's guard reads no such cell
@@ -1638,7 +1658,7 @@ def GuardHoldsAtEffect : Prop :=
       m.strand? s = some st ∧ st.mode = .atomic o h seen next ∧ seen.length = h.words.length ∧
       evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
 
--- spec SHARE-3 59f67006ee97ef9e
+-- spec SHARE-3 5a52cd7654cdbef6
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
@@ -1666,7 +1686,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146
--- spec SHARE-2 0949f363800acf0b
+-- spec SHARE-2 18ef00b7a68701b6
 /-- [SHARE-1, SHARE-2]: a strand executing a statement on a read-only handle,
 or a member of a site in such a statement's block, makes no step that writes,
 replaces, exchanges or consumes its object's state while the object lives: a

@@ -284,7 +284,7 @@ def obligationsFree (src : Source) (name : String) (args : List (String × Tree)
 
 /-- The view of the statement at a position of a function, when it is a call
 of a function of the source as a whole statement: its accesses, whether it
-may wait [WAIT-1], its boundary nodes and whether it leaves other than by its
+contains a waiting step, a waiting call here [WAIT-1], its boundary nodes and whether it leaves other than by its
 normal continuation, with whether the stand-in proves its obligations. -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Option (Member SitePlace × Bool) :=
   match posInfo f pos with
@@ -500,7 +500,7 @@ def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : Act
       match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
       | some (g, args) =>
         let resume := pi.next.map fun _ => { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase }
-        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none resume
+        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
       | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 

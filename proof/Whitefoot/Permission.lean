@@ -124,7 +124,7 @@ inductive Serves where
   | certificate
   deriving DecidableEq, Repr
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 /-- A node of a call's declared boundary, judged at the call's concrete
 substitution: a type, or a callable's boundary. -/
 inductive BNode where
@@ -150,14 +150,15 @@ structure FootAccess (Q : Type) where
   defines : Bool := false
 
 -- spec PAR-1 6fac68b2e90805a0
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 /-- A member as the judgment reads it: one statement of a block or one
 iteration of a counted loop, with its accesses, the construct-table rows'
 parallel-footprint column with its operand evaluations, each call's
 declared effect row with the actual paths substituted and a read of each key
 set a reference it forms or names depends on, a consumption counting as a
 write, and the variable of a reference as a place of its own, written where an
-assignment rebinds it and read at each use of its name; whether it may wait [WAIT-1]; the boundaries of its calls; and
+assignment rebinds it and read at each use of its name; whether it contains a
+waiting step [WAIT-1]; the boundaries of its calls; and
 whether a construct-table row in it has, in its control column, an edge that
 leaves the member other than by its normal continuation [GRAM-13]. -/
 structure Member (Q : Type) where
@@ -215,7 +216,7 @@ built yet.
 * `basis p q`: whether the basis of that obligation decides it [DER-3], with
   the facts of the problem of `separate`, before any step's relation is
   added [PRF-1]: the derivation's theory step alone, with no instance formed,
-  no definition opened, no join probed and no case split (part L9).
+  no definition opened, no join probed and no case tried (part L9).
 * `identity cell row`: whether the row has an accumulation identity at the
   cell's type [OP-17] (part L3).
 * `body f`: what callee `f`'s body does with a reference parameter's
@@ -245,7 +246,7 @@ structure Judges (Q : Type) where
 
 variable {Q : Type}
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 /-- The nodes a list of boundaries reaches, each visited once: every round
 adds the nodes the ones found so far reach next, and no chain of new nodes is
 longer than the graph has nodes. No implementation body is read. -/
@@ -261,7 +262,7 @@ def Judges.reachesWord (J : Judges Q) (calls : List BNode) : Bool :=
     | .type t => J.oneWord t
     | .callable _ => false
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 -- spec PAR-1 5e3fb12b579fe0be
 /-- Whether a member writes or consumes a place outside the storage it creates
 that holds a shared handle, which such an access may end: the last handle to
@@ -273,9 +274,9 @@ the handle end early. So a write whose place is not resolved counts too, unless
 def Judges.writesHandle (J : Judges Q) (m : Member Q) : Bool :=
   m.accesses.any fun a => a.use.writes && !a.own && !a.defines && J.holdsHandle a.place
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 -- spec PAR-1 7c89a09ef20c9fc2
-/-- Whether a member has no permission at all: it may wait, a call's boundary
+/-- Whether a member has no permission at all: it contains a waiting step, a call's boundary
 reaches a one-word cell, a row leaves it other than by its normal
 continuation, it writes or consumes an outside place that holds a shared
 handle, or one of its obligations is not derived with no fact a member before

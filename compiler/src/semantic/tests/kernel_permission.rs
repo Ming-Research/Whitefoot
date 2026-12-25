@@ -34,12 +34,15 @@ use crate::semantic::kernel::state::recording::Recording as States;
 
 use super::with_semantics;
 
+mod alone;
 mod endless;
 mod enumerated;
 mod key_sets;
+mod layered;
 mod lengths;
 mod rebound;
 mod resting;
+mod segments;
 mod shared;
 mod shared_handles;
 
@@ -978,14 +981,11 @@ fn the_drafts_share2_certificate_is_judged_as_written() {
 }
 
 /// [PRF-1, PAR-3, DER-1] the share2 case whose separation certificate is
-/// needed (`tests/conformance/next/cases`): its certificate holds for the
-/// written body, and without either step on `inv` the pair of writes is left
-/// overlapping, the automatic instances included. The state names no value
-/// for a read of the object an atomic statement holds, so here the step on
-/// `reflexive` has a constant in place of `t^.len`, and a read before the
-/// loop names the binding [SHARE-2]. The active checker refuses the case at
-/// the written body, since its range judgment forgets every location at an
-/// atomic statement, so no concrete instance is made.
+/// needed (`tests/conformance/next/cases`): for the written body, without
+/// either step on `inv` the pair of writes is left overlapping, the automatic
+/// instances included. The active checker refuses the case at the written
+/// body, since its range judgment forgets every location at an atomic
+/// statement, so no concrete instance is made.
 #[test]
 fn the_share2_apart_case_needs_its_written_instances() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -993,10 +993,6 @@ fn the_share2_apart_case_needs_its_written_instances() {
         .expect("the compiler package lives directly under the repository root")
         .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
     let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
-    let written = source
-        .replacen("  atomic t = &store {\n", "  atomic t = &store {\n    let filled = t^.len;\n", 1)
-        .replacen("use reflexive(t^.len);", "use reflexive(0_u64);", 1);
-    assert!(written.contains("let filled") && written.contains("use reflexive(0_u64);"), "{written}");
     let verdict = |source: &str| {
         let (outcome, groups) = judged(source);
         let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
@@ -1004,11 +1000,9 @@ fn the_share2_apart_case_needs_its_written_instances() {
         let counted = only_loop(&records, "scatter");
         (counted.apart.clone(), format!("{outcome}\n{}", report(&records, "scatter")))
     };
-    let (apart, report) = verdict(&written);
-    assert_eq!(apart, Some(Apart::Holds), "{report}");
     for step in ["        use inv(i);\n", "        use inv(j);\n"] {
-        let without = written.replace(step, "");
-        assert_ne!(without, written);
+        let without = source.replace(step, "");
+        assert_ne!(without, source);
         let (apart, report) = verdict(&without);
         assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{apart:?}\n{report}");
     }
@@ -1709,13 +1703,17 @@ fn a_paged_loop_is_apart_until_it_reads_the_next_element() {
 /// Each separation certificate's verdict in the conformance case `id`, by the
 /// function that carries it, over every inventory.
 fn case_certificates(id: &str) -> Vec<(String, Apart)> {
+    source_certificates(&case_source(id))
+}
+
+/// The source of the conformance case `id`.
+fn case_source(id: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
         .join("tests/conformance/cases")
         .join(format!("{id}.wf"));
-    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
-    source_certificates(&source)
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
 }
 
 fn source_certificates(source: &str) -> Vec<(String, Apart)> {
@@ -2497,6 +2495,35 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     assert_overlaps(&source("twice"), "stall");
 }
 
+/// [PAR-3, PRF-1, SHARE-2] the two steps on `inv` separate the iterations,
+/// and the step whose instance is inactive at `Bool`, which alone names the
+/// atomic target, states nothing: the certificate holds.
+#[test]
+fn a_needed_certificate_may_name_an_atomic_target_in_an_inactive_step() {
+    let source = include_str!("../../../../tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
+    let items = source.split("\nfn main()").next().expect("the case has a main");
+    let (apart, report) = certified(items, "scatter");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+}
+
+/// [PAR-2, PAR-3, SHARE-3] each iteration holds a state of its own: the
+/// object may hold 0 in the iteration at 0 and 1 in the one at 1, as another
+/// context changes it between them, and with `order` `[0, 0]` both then write
+/// `out[0]`. A held value that were one in both iterations would make their
+/// branches contradict each other, as one read before the loop does.
+#[test]
+fn two_iterations_read_a_held_state_apart() {
+    let items = |before: &str, inside: &str| {
+        format!(
+            "fn stamp(cell: Shared<u64>, order: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) waits {{\n  let at = 0_u64;\n{before}  let count = order^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let here = at;\n{inside}    if here == k {{\n      let e = order^[k];\n      if e < out^.len {{\n        set out^[e] = k;\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    let (apart, shown) = certified(&items("  atomic t = &cell {\n    set at = t^;\n  }\n", ""), "stamp");
+    assert_eq!(apart, Some(Apart::Holds), "{shown}");
+    let (apart, shown) = certified(&items("", "    atomic t = &cell {\n      set here = t^;\n    }\n"), "stamp");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}\n{shown}");
+}
+
 /// A page formed before two uses beside its window's next slot: a statement
 /// beside an append, and one call that takes the page and appends.
 const PAGE_BESIDE_NEXT: &str = "fn first_of(run: &[u64]) -> result: u64 reads(run) {\n  if run^.len > 0_u64 {\n    return run^[0_u64];\n  }\n  return 0_u64;\n}\n\nfn add(window: &Paged<u64>, run: &[u64]) -> result: unit reads(run), writes(window.next), writes(window.len) contract {\n  requires window^.len < window^.cap;\n} {\n  let value = first_of(run: run);\n  place_back(window: window, value: value);\n  return unit;\n}\n\nfn cut(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.len) {\n  if window^.len > 0_u64 {\n    let old = take_back(window: window);\n  }\n  return unit;\n}\n\nfn aside(window: &Paged<u64>) -> result: u64 writes(window) contract {\n  requires 0_u64 < window^.pages.len;\n} {\n  let page = &window^.pages[0_u64];\n  if window^.len < window^.cap {\n    let seen = first_of(run: page);\n    place_back(window: window, value: 1_u64);\n    return seen;\n  }\n  return 0_u64;\n}\n\nfn together(window: &Paged<u64>) -> result: unit writes(window) contract {\n  requires 0_u64 < window^.pages.len;\n} {\n  let page = &window^.pages[0_u64];\n  if window^.len < window^.cap {\n    add(window: window, run: page);\n  }\n  return unit;\n}\n";
@@ -2775,4 +2802,47 @@ fn a_loop_reads_the_key_sets_of_the_references_it_uses() {
     );
     let (_, apart, shown) = certified_loop(&certified, "outer_set");
     assert_eq!(apart, Apart::Holds, "{shown}");
+}
+
+/// [DER-1 step 1, PAR-3] two iterations read one path below an element a
+/// callee keeps `unchanged`, at each one's own subscript, and each of the two
+/// reads equals the read along that path before the call. The element the
+/// callee writes has no such equality.
+#[test]
+fn two_iterations_each_read_below_an_unchanged_element() {
+    for (row, expected) in [(1, true), (0, false)] {
+        let items = format!(
+            "struct Row {{
+  cells: Array<u64, 8>;
+  spare: u64;
+}}
+
+fn keep(rows: &Array<Row, 4>, with: &Row) -> result: unit reads(with), writes(rows) contract {{
+  ensures forall kept(k in 0_u64..4_u64) when k != 0_u64: rows^[k] unchanged;
+}} {{
+  set rows^[0_u64] = with^;
+  return unit;
+}}
+
+fn over(rows: &Array<Row, 4>, with: &Row, out: &[u64]) -> result: unit reads(with), writes(rows), writes(out) contract {{
+  requires forall sorted(a in 0_u64..8_u64, b in 0_u64..8_u64) when a < b: rows^[{row}_u64].cells[a] < rows^[{row}_u64].cells[b];
+}} {{
+  keep(rows: rows, with: with);
+  for (
+    k in 0_u64..8_u64,
+    apart(i, j) {{
+    }}
+  ) {{
+    let at = rows^[{row}_u64].cells[k];
+    if at < out^.len {{
+      set out^[at] = k;
+    }}
+  }}
+  return unit;
+}}
+"
+        );
+        let (apart, said) = certified(&items, "over");
+        assert_eq!(apart == Some(Apart::Holds), expected, "row {row}: {apart:?}, {said}");
+    }
 }

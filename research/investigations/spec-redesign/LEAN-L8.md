@@ -1,12 +1,21 @@
 # Part L8 of the Lean model: the checker's state
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L8/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 496 (L8) models the state of chapter 11 of `spec/next/kernel-spec.md`:
 STATE-1, STATE-3, STATE-6, STATE-2, STATE-4 and STATE-5, and CALL-6, which
 `proof/Whitefoot/coverage.txt` gives to this part. The part is ten files
 of the library `Whitefoot`: `StateSetting.lean`, `State.lean`,
 `StateSources.lean`, `StateJoin.lean`, `StateCall.lean`, `StateCode.lean`,
 `StateStatements.lean`, and the symbolic code of a source,
-`StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`. Its
+`StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`.
+`StateAcceptance.lean` and `StateJudgments.lean` judge a program by these
+states, `StateReading.lean`, `StateTypes.lean`, `StatePlaces.lean` and
+`StateRows.lean` say when the source is read truly, and `DescribeStatements.lean` states that the symbolic code describes
+the machine. Its
 proofs are in `proof/Whitefoot/StateProof/`: `Basics.lean` holds the lemmas
 every piece reads and the two statements proved so far, `Growing.lean` the
 lemmas on a grown state that pieces 1 and 9b read, `Selections.lean` those on
@@ -87,6 +96,7 @@ needs one takes `StateLaws` whole.
 | `layout_stable` | Preserving the tag, part count and each descriptor at its old path preserves the support paths and lookup result, including failure, for a slot, group or measure. | L3, with L6's selector interpretation |
 | `layout_apart` | In one value, two parts that single steps select are one part of one type or lie apart, and neither holds a word a slot, group or measure lookup reads; and a type with elements has neither fields nor payload fields (`layoutApart`). | L3 |
 | `slots_apart` | No slot a row's selector names (`rowSlots`) holds a word a slot, group or measure lookup reads (`slotsApart`). A row may name a slot no subscript selects, as `next` of a window, of which `layout_apart` says nothing. | L3 |
+| `steps_fields`, `steps_payloads` | Every field and every payload field of a type is among the steps to its parts (`partSteps`), so a header's walk over the values below an unknown tail misses none. | L3 |
 | `measure_inside` | A measure is stored in a word inside its value, never as the whole value (`measurePath` is not `[]`), so a call that writes only a measure leaves the value one of its type's range. | L3 |
 | `projection_row_slots` | The elements a row's selector names on the private projection depend only on its length and supplied arguments. | L3 and L6 |
 | `projection_slots` | The private type keeps the element type, has no range or variants and uses logical offsets within the projection. | L3 |
@@ -150,32 +160,35 @@ read premise of `DerivesSound`.
   declarations and the relations give it comes in as `SourceStateParams`
   (`StateSource.lean`). The fragment's runs instantiate it from the
   fragment's readers (`Fixtures/SourceStates.lean`) and the first case from
-  stand-ins read from its tree (`FirstCaseState.lean`). No statement proves
-  its steps faithful to the rows (the construct table's half of
-  `Describes`).
+  stand-ins read from its tree (`FirstCaseState.lean`). `RowTakesActs`
+  (`DescribeStatements.lean`, open) states that its steps are the
+  rows' (the construct table's half of `Describes`);
+  [the record of #1881](LEAN-L8/1881.md) compares the two form by form, and
+  [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
+  [That of #1914](LEAN-L8/1914.md) says what other sources' steps keep.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
   (`PostconditionsAtReturn`), so `Describes` also says that they hold at
-  every real entry and return. The assembly concludes it by induction on the
-  execution, from the construct table's steps, `StepStaysCovered` at the
-  earlier arrivals, and, for the premises:
+  every real entry and return. For the executions that reach no parallel
+  group, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
+  induction on the execution from the open statements of five pieces, which
+  [S5-PREMISES.md](S5-PREMISES.md) lists with their items. The premises at an
+  entry and a return are `EntriesAndReturns` (#1912), whose proof has:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
     state. The assembly uses `readsDerivation` with the reads of the
     obligations at that call and `derivesSound_derivationSound`;
   - the type invariants REL-3 gives as requirements at an entry
     (`InvariantsAtEntry`) and as postconditions at a return
-    (`InvariantsAtReturn`): nothing in the model owes them. `owedAtCall` and
-    `owedAtExit` owe the written clauses alone (the instance
-    `InvariantAtExit` of `Fixtures/StateCounterexamples.lean`), so until
-    part L7's owed lists hold REL-3's type invariant row these two premises
-    have no provider;
+    (`InvariantsAtReturn`): `CallDerivedGivesInvariants` and
+    `ExitDerivedGivesInvariants`, from `invariantsOwedAtCall` and
+    `invariantsOwedAtExit`. Acceptance derives the first at each call
+    (`callRejections`) and the second at each end (`exitRejections`);
   - the reads of an entry's clauses, available in the entry frame
-    (`ReadUse.available`, in `EntryArrival`): no part of the model gives it
-    yet. It includes that a passed range has no more elements than its
-    length's type counts ("The reads of the entry's clauses"). The assembly
-    has to prove it or list it as an assumption;
+    (`ReadUse.available`, in `EntryArrival`): `ClauseReadsAvailable` states
+    it (open; #2001, with `ReferencesSelect` of #1999). It includes that a
+    passed range has no more elements than its length's type counts ("The reads of the entry's clauses");
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
     at the exit in the exit's view (`exitView`: the result binder reads the
@@ -2045,7 +2058,8 @@ on `44c4ffb2e` passed with guards that record each failure.
 
 The first three corrections change a statement or a premise, which no
 `#guard` sees, so their evidence is a proof: `clauses_agree` that the
-statement's conclusion holds of the instance's clause, `not_sourced` and
+statement's conclusion holds of the instance's clause (now in `MixedPaths`),
+`not_sourced` and
 `not_returned` that the premises are false of the instances. The guards of
 the other three assert the corrected result. On `60a0f8bcb`, which has this
 evidence and none of the corrections, the `proof` check failed at each of
@@ -2278,13 +2292,22 @@ window through another.
 the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
 every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
-row. That is the step that connects a concrete program to the model. No part
-proves any of the five yet. The composition (item 893) takes the `SymRun` as
-given. The arguments below are not proved.
+row. That is the step that connects a concrete program to the model.
+`EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
+runs a body, and one a row makes in place, of an operation table's row for
+one. Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
+its parts are #1998, #1999 and #2000) gives only the evaluation of the call's
+arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
+`SymRun` as given. The arguments below are not proved.
 
 For `writesAlike` and `shownAlike` the argument carries one invariant along the
 run: the version of a formal's referent and the store have the same shape, and
-differ only at or below a place written through another root.
+differ only at or below a place written through another root. It is
+`VersionsFollowStore` (`DescribeStatements.lean`): each piece concludes it of
+the arrivals it gives, and the induction of `piecesDescribe` carries it. `lake
+exe runs` decides it (`versionsFollow`) at every arrival it decides STATE-1
+at, on both schedules of the first case and on the fragment's cases, and
+reports the code that keeps an object's state after its atomic statement.
 
 | Where the valuation comes from | Why the invariant holds after it |
 | --- | --- |
@@ -2554,7 +2577,9 @@ restriction, and the definition would still differ from STATE-5.
 `HeaderVersionReads` states this for every valuation, with the listed parts
 tied to the changed places by a predicate of their own
 (`ChangedPlace.Names`), and `ChangedPlaceCoversRow` that a changed place covers
-every part its entry selects. `StateProof/Header/Places.lean` proves both.
+every part its entry selects. `ChangedPlaceCoversTail` says the same of a write
+below a known prefix, for every path between the two.
+`StateProof/Header/Places.lean` proves all three.
 `Fixtures/PartialWrites.lean` runs `tests/programs/heap_run.wf`, the contents
 one side lacks, every storage row and loops that write through runs. On the
 definitions before this change it fails in each of these parts
@@ -3005,7 +3030,9 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `Describes` for a
-program owes two things:
+program owes two things. The first is `OthersAndAtomic` (#2021, open), which
+also says it of a strand waiting at a guard, and the second is part of
+`EntriesAndReturns` (#1912, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -3013,6 +3040,13 @@ program owes two things:
 - for a call that other strands interleave with, the callee's
   postconditions carried to the constructed return store, by the locality
   of what relations read.
+
+The entry of an atomic statement's block adds the invariants of the object's
+type as facts (`ActTaken`). `ObjectStatesKept` (#2011, open) gives them:
+`Reader.ObjectStatesHold` says that the state of each object no strand holds
+satisfies them, and the induction of `piecesDescribe` carries it from the
+object's creation and from each edge that leaves a block on it, where
+acceptance derived them (`typeInvariantRejections`).
 
 **Runs.**
 
@@ -3180,8 +3214,8 @@ reads a range parameter's referent through the passed range. In
 `RangeInvariant` the arrival passing one element no longer meets the
 premise, and the one passing both is covered (run 50836246383, commit
 6ecc7ea59, where the fixtures and `lake exe runs` passed with their
-recorded totals unchanged). No part of the model provides `InvariantsAtEntry`, so
-no proof changes. Block 3's `TransfersExtend` (the entry state well formed)
+recorded totals unchanged). No part of the model provided `InvariantsAtEntry`
+then, so no proof changed. Block 3's `TransfersExtend` (the entry state well formed)
 and block 11's `UninhabitedBodyDerivesAll` read `stateAtEntry` and now read
 this form. `callContinuation` and `InvariantsAtReturn` read a postcondition
 invariant the same way ("The reads of a call's return (item 1681)").
@@ -3658,7 +3692,7 @@ entry store and the edges its joins took from one pass over the machines,
 `arrivalRecords`, keyed by strand and activation, and place each root by
 `placesAt`: a reference parameter's referent where that reference pointed
 at the activation's entry, and what an atomic statement's binding refers to
-where the binding points at the arrival. `ReadyArrivalsProof.lean` proves three closed statements,
+where the binding pointed as the block was entered. `ReadyArrivalsProof.lean` proves three closed statements,
 listed with part L8: `ArrivalReady`, each arrival is a ready strand of its
 machine; `ReadySinceArrival`, each ready strand arrived at its frame at
 some step and its record has not changed since, a repeated arrival
@@ -4062,7 +4096,10 @@ the reference reaches the array's version at the captured slot
 (`Capture.source`, `Capture.below`), as a write through the run does. The
 parent may also be a reference to one place that a header saved, and the path
 then begins with any step. Below a run it begins with the offset. A header
-that such a reference reaches keeps it as the holder's saved reference.
+that such a reference reaches keeps it as the holder's saved reference. Where
+`part` is a parameter, the element is a place of the root `part^`, whose
+version holds the run's own elements, and a read through the reference is a
+read of that version at the offset (`State.refReadAt`).
 
 **A range step outside a borrow.** In `v[lo..hi][i]` the step forms a run of
 its own, a reference value no name of the source stands for, and the
@@ -4079,8 +4116,9 @@ into a slot of its own, and phase 17 returns them.
 **A parameter bound again.** The root `a^` of a reference parameter stands
 for the place the caller passed [REF-1, STATE-6]. `placesAt` reads that place
 from the activation's entry store, so `set a = b;` leaves it where it was. An
-atomic statement's binding has no value at entry and is bound once, so its
-referent is placed by the store at the point.
+atomic statement's binding has no value at entry, and an assignment in the
+block can point it elsewhere, so the record of the arrivals keeps where it
+pointed as the block was entered ([1911](LEAN-L8/1911.md)).
 
 `Fixtures/MissingStepsTesting.lean` and `Fixtures/UnboundHandlesTesting.lean`
 run programs over each of these and compare them with their states. They
@@ -4113,8 +4151,19 @@ place is not known, as above, have no edge, though the rows carry both out. A
 result list that holds a call has none either, and the rows end outside the
 model there.
 
+A return, and a propagation's failure, that ends its activation at once has
+an edge of its own to an end of the symbolic code (`ExitPoint`,
+`SymEdge.exitPoints`): the point after the acts that evaluate what is
+returned, with the name of that value. A call the row makes in place, as in
+`return std::process::exit_status(code: 0_u8);`, has its continuation before
+it. No machine arrives at an end. `CodeFormed` speaks of the acts on the way
+to it, and an end's obligations are derived in its state. A return that
+releases values, joins contexts or leaves an atomic block passes the phases
+that do so, and its end comes after them.
+
 `incompleteFlow` names each point a run may reach from which the code lacks a
-state or an edge its row takes, so it also finds what no run of a test
+state or an edge its row takes, a returning row's end among them, so it also
+finds what no run of a test
 program reaches. `Fixtures/StatementStepsTesting.lean` runs both checks over
 these statements, and `Fixtures/LeavingAtomic.lean` over those that leave an
 atomic block.
@@ -4143,6 +4192,7 @@ joins, aliases and parts a second time, and the two could disagree. Part L4's
 analysis reads another description of the program, and nothing yet shows that
 the two descriptions agree. The places below a known prefix cannot be listed,
 since a recursive type has no greatest depth, so the header keeps the prefix.
+What a write changes below it is found in the entering value, which is finite.
 
 The rounds derive nothing from a state's facts, so they may keep a join input
 that the final states leave out as contradictory. The settled summary then
@@ -4160,10 +4210,29 @@ listed at the header with the places the reference has where that statement
 stands (`HeaderLoc.changed`), and not with those the header gives the holder,
 which the iteration may have rebound before the write and bound back after it.
 Below a run the change is of the elements at any subscript and keeps the
-fields below them apart. Below a cover it is of the whole known prefix, even
-where the written part is a known field: STATE-5 would change only the places
-that field may have below the prefix. The header then gives a value of its
-own to more places than STATE-5 names, never to fewer.
+fields below them apart. Below a cover it keeps the three parts STATE-5
+compares: the known prefix, an unknown tail that may be any path, and the
+steps the write or the reference adds after the tail (`ChangedPlace.above`
+and `ChangedPlace.path`). A holder's own description at a header ends at its
+tail [REF-1], so steps are added only by references formed from it and by the
+written place.
+
+The overlay reads such a place in the entering value. It walks from the
+prefix to every value below it (`valuesBelow`), by the fields and payload
+fields `partSteps` lists for each type and by every slot, and takes the
+written part below each. The walk is over the value and not over the type, so
+it has no depth limit. `StateLaws` asks that `partSteps` lists every field and
+payload field, since an omitted one would hide a changed part.
+`ChangedPlaceCoversTail` states that no path the tail may stand for is missed.
+
+A payload step in a changed place names a part only where the value holds the
+step's variant, for a known place and below a tail alike: a write through one
+variant leaves what is read through another variant unchanged. The value holds
+the written variant when the write is made, and a change of the variant is a
+write of the whole enum, a changed place of its own. The draft does not state
+this reading yet. OWN-7 calls the payloads of two variants overlapping, and
+STATE-3 says what a read after a write gives only at or below the written
+place, above it, or disjoint from it.
 
 `Arrive.passes` gives the header an edge passes, the state that enters its
 loop and the state the edge brings there, each a point with its acts.
@@ -4288,8 +4357,8 @@ each header version's content in the current iteration for the values of
 their own, the content of each other version with no cases an edge it took
 made (`base`, which the first case's object state needs), and the input
 each join last took. A root that stands for what a reference refers to is
-placed where the reference points, a parameter's where it pointed at entry
-(`placesAt`), and the monitor reads the
+placed where the reference pointed, a parameter's at the activation's entry
+and an atomic statement's as its block was entered (`placesAt`), and the monitor reads the
 state under any state setting, the fragment's or the first case's. STATE-1 says some valuation
 exists, so a failure may lie in the witness and not in the state. An
 arrival whose activation's roots hold the same contents as the last arrival
@@ -4491,10 +4560,13 @@ through `toProblem`. Its theory step gives each atom the
 interval its one-atom bounds give and finds a set contradictory when an
 interval is empty or a bound of several atoms has a least value above zero
 over that box. Its derivation derives a goal when the state's facts with no
-condition, its literal values' equalities with their constants and the
-premises are contradictory with the goal's negation. It derives no `defined`
-obligation but a measure of a name whose type has it. It finds less than
-DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#which-frame-the-proof-needs)
+condition, its literal values' equalities with their constants, its
+constructions' fields' with what they were given and the premises are
+contradictory with the negation of each of the goal's conjuncts. It derives
+no `defined` obligation but three: of a measure of a name whose type has it,
+of an element of an array whose type fixes its length, within its bound, and
+of the referent of a reference parameter that still holds what it was
+passed. It finds less than DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#which-frame-the-proof-needs)
 checks its derived bounds in the named frames of the actual arrivals.
 Item 510's `ModelsUnder` requires each readable name with a content in the
 frame. The second case leaves soundness on arbitrary states and frames

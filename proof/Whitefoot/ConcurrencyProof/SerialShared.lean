@@ -17,10 +17,15 @@ and is the same step below (`OutsideRow`, `OutsideStepLowers`), or of the
 member that runs, which below is its starter (`MemberStands`). That member's
 step below is the one it takes in the run `LevelSite.varied`
 (`MemberRowLowers`, `MemberPendingLowers`), but for the cleanup of an object,
-which the runs need not owe (`MemberCleanupLowers`).
+which the runs need not owe (`MemberCleanupLowers`). The two runs then go on
+(`MemberRunsExtend`), and the site put back after the step is what the
+starter's step left (`MemberLevelRebuilt`).
 
 A row is compared between `execRow` and `applyControl`, so that a call, a
-launch or a return goes on from its control. Machines are compared at a root,
+launch or a return goes on from its control. In between, a row may have written
+a value it read from a copy where the same step's control overwrites it, so the
+stores are not yet those of a site put back: `MemberSite.Beside` relates them,
+and holds from the start of a step to its end. Machines are compared at a root,
 an activation, a strand or a count, never by the order of a list.
 -/
 
@@ -251,19 +256,55 @@ structure Machine.Running (c : C) (env : Env) (T : Place → Owned → Prop) (L 
   first : (o.split n).2 = x :: later
   starter : m.strand? o.site.starter.id = some y
 
-/-- `below` is what the site put back leaves where `n` holds `above` and the run
-`LevelSite.varied` holds `alone`: in the regions of the other sites it is what
-`m` held. -/
-structure Machine.Placed (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P)
-    (above alone below : Store) : Prop where
-  own : ∃ r, o.reduced { n with store := above } = some r ∧
-    let s := ({ o with varied := { o.varied with store := alone } } : LevelSite P).inPlace x r.store
-    (∀ p, (∀ q ∈ os, q.site.starter.id ≠ o.site.starter.id → ¬ q.region p) → below.root? p = s.root? p) ∧
-    ∀ a, (∀ q ∈ os, q.site.starter.id ≠ o.site.starter.id → ¬ q.actRegion a) →
-      (a ∈ below.acts ↔ a ∈ s.acts)
-  others : ∀ q ∈ os, q.site.starter.id ≠ o.site.starter.id →
-    (∀ p, q.region p → below.root? p = m.store.root? p) ∧
-    ∀ a, q.actRegion a → (a ∈ below.acts ↔ a ∈ m.store.acts)
+/-- Whether `r` is the binding of a copy of member `z`. -/
+def Root.copyOf (z : StrandId) : Root → Prop
+  | .binding a name => a = (z, 0) ∧ name.startsWith copyPrefix = true
+  | _ => False
+
+/-- What the starter's store `below` and the store `alone` of the run
+`LevelSite.varied` have in common at a point of a step of member `z`. `base` is
+the starter's store before the step, `acts` the member's activations before the
+step and those it has begun, one it has ended included, `log` the program
+accesses the run has made in the step, and `freed` the root the step has emptied
+to clean up an object, which the run need not do.
+
+Each cell holds what the copy holds, the member's bindings are the same, its
+copies have no binding below, and a place accessed holds the same in both. A
+place that no write covers, a record around a written part included, shows what
+it showed before the step. Nothing is said of the places of `alone` that the
+step has not touched. -/
+structure MemberSite.Beside (b : MemberSite P) (z : StrandId) (base : Store) (acts : ActId → Prop)
+    (log : List Access) (freed : Root → Prop) (below alone : Store) : Prop where
+  cells : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
+    PlaceProjects below (b.starter.reached cl.cell) alone (copyPlace (z, 0) i)
+  own : ∀ a, acts a → (a ∈ below.acts ↔ a ∈ alone.acts) ∧
+    ∀ name, ¬ (Root.binding a name).copyOf z → below.root? (.binding a name) = alone.root? (.binding a name)
+  copies : ∀ r : Root, r.copyOf z → below.root? r = none
+  accessed : ∀ x ∈ log, PlaceProjects below (b.onStack z x.place) alone x.place
+  kept : ∀ p : Place, (∀ a name, p.root = .binding a name → ¬ acts a) → ¬ freed p.root →
+    (∀ x ∈ log, x.writes = true → (b.onStack z x.place).covers p = false) →
+    below.observe p = base.observe p
+  others : ∀ a, ¬ acts a → (a ∈ below.acts ↔ a ∈ base.acts)
+
+/-- The root a strand with record `x` empties next to clean up an object. -/
+def Machine.Frees (n : Machine P) (x : Strand P) (r : Root) : Prop :=
+  ∃ p walk rest d, x.pending = .release p walk :: rest ∧ n.cleanupObject? p = some d ∧ r = p.root
+
+/-- How the two runs of site `o` go on beside a step of its running member `z`
+from `n`. Beside a step of an object's cleanup they stay where they are, and
+beside any other each takes one step, to `actual₁` and `varied₁`. Then each
+does the cleanup of objects it owes, to `actual` and `varied`, where it owes no
+more. -/
+structure LevelSite.GoesOn (c : C) (env : Env) (o : LevelSite P) (z : StrandId) (n : Machine P)
+    (actual₁ varied₁ actual varied : Machine P) : Prop where
+  matched : (n.OwesCleanup z ∧ actual₁ = o.actual ∧ varied₁ = o.varied) ∨
+    (¬ n.OwesCleanup z ∧ stepBy c env.solo o.actual z = some actual₁ ∧
+      stepBy c env.solo o.varied z = some varied₁)
+  beside : varied₁.strand? z = actual₁.strand? z ∧ varied₁.trace = actual₁.trace
+  cleaned : StepsAlone c env.solo z (·.OwesCleanup z) actual₁ actual ∧
+    StepsAlone c env.solo z (·.OwesCleanup z) varied₁ varied
+  after : varied.strand? z = actual.strand? z ∧ varied.trace = actual.trace
+  rested : ¬ actual.OwesCleanup z
 
 /-- The starter below stands where the running member does: it runs the
 member's frames over those of the members after it and its own, in the
@@ -288,15 +329,14 @@ def MemberStands : Prop :=
 /-- Where the running member's next step is a row, the run `varied` executes
 the same row and so does the starter below. The starter's row ends in the
 control of `varied`'s, makes its events with each copy read as the cell it
-stands for, and leaves the store that puts the site back. The member's own
-row in `n` may carry other values, since it read its copy: it is a step of the
-same kind.
+stands for, and leaves a store beside the run's (`MemberSite.Beside`). The
+member's own row in `n` may carry other values, since it read its copy: it is a
+step of the same kind.
 
-Not proved; item 1965 restates and proves it. The last clause asks too much
-before the control is applied. `MemberSite.Contributions` compares the stores of
-the two runs only after a whole step, so where a row writes a value read from a
-copy outside the member's own bindings and the same step's control overwrites
-it, the stores in between may differ there. -/
+The stores are not those of the site put back until the control is applied. A
+row may write a value it read from a copy outside the member's own bindings and
+its control overwrite it, and `MemberSite.Contributions` compares the two runs
+only after a whole step (`carriedOver`, `Fixtures/SerialShared.lean`). -/
 def MemberRowLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
@@ -311,15 +351,13 @@ def MemberRowLowers : Prop :=
         execRow y.reach (Code.rowAt c f.point f.act) m.store [] =
           .ok below (evs'.map (RowEvent.onStack o.site x.id)) ctl' ∧
         ctl'.serialKind = ctl.serialKind ∧
-        m.Placed n os o x above alone below
+        o.site.Beside x.id m.store (· ∈ x.activations) (RowEvent.accesses evs') (fun _ => False) below alone
 
 /-- Where the running member owes a program release or a drop next, the run
 `varied` owes it next too. For a release the place the starter releases holds
-what the run's holds, and leaving both empty leaves the store that puts the
-site back. For a drop the starter's activation has the run's bindings, the
-copies aside.
-
-Not proved; item 1965 proves it. -/
+what the run's holds, and emptying both leaves the starter's store beside
+the run's. For a drop the starter's activation has the run's bindings, the
+copies aside. -/
 def MemberPendingLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
@@ -330,9 +368,10 @@ def MemberPendingLowers : Prop :=
       (∀ p walk, owed = .release p walk →
         m.cleanupObject? (o.site.onStack x.id p) = none ∧
         m.store.get? (o.site.onStack x.id p) = o.varied.store.get? p ∧
-        ∀ above, n.store.put p none = some above →
-          ∃ alone below, o.varied.store.put p none = some alone ∧
-            m.store.put (o.site.onStack x.id p) none = some below ∧ m.Placed n os o x above alone below) ∧
+        ∃ alone below, o.varied.store.put p none = some alone ∧
+          m.store.put (o.site.onStack x.id p) none = some below ∧
+          o.site.Beside x.id m.store (· ∈ x.activations) [{ kind := .consume, place := p }]
+            (fun _ => False) below alone) ∧
       ∀ a, owed = .drop a →
         (a ∈ m.store.acts ↔ a ∈ o.varied.store.acts) ∧
         ∀ name, name.startsWith copyPrefix = false →
@@ -341,9 +380,7 @@ def MemberPendingLowers : Prop :=
 /-- Where the running member owes the cleanup of an object next, the end of its
 life or the release of what it held, the starter owes the same step, and the
 object's record, walk and root are the same in both machines. The run `varied`
-may owe none: there another handle may be the last.
-
-Not proved; item 1965 proves it. -/
+may owe none: there another handle may be the last. -/
 def MemberCleanupLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
@@ -357,35 +394,64 @@ def MemberCleanupLowers : Prop :=
       ∀ r, r = .state d ∨ r = .frozen d ∨ r = .word d →
         (∀ q ∈ os, ¬ q.region r) ∧ m.store.root? r = n.store.root? r
 
-/-- After a step of the running member the two runs alone go on by the same
-steps, none or several, to where they compare with it again: none where the
-step was a cleanup the runs do not owe, several where they owe one that `n`
-does not. While the member has not completed, the site with the runs' new
-machines is open.
-
-Not proved; item 1965 restates and proves it. An open site's copies hold what
-can be put into its cells (`LevelSite.Open`), which the runs alone do not give:
-it is to be a premise on the machines after the step, and the starter's step
-below gives it. -/
+/-- After a step of the running member the two runs alone go on beside it
+(`LevelSite.GoesOn`), to where they compare with it again. While the member has
+not completed, the site with the runs' new machines is open, where what the
+copies hold in the run `varied` can be put into the cells of the reduced
+machine. The runs alone do not give that, since a cell may be a part of a value,
+which holds no reference: the starter's step below does, which
+`MemberLevelRebuilt` uses. -/
 def MemberRunsExtend : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P)
     (later : List (Strand P)) (y : Strand P),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
     stepBy c (env.below (L + 1)) n x.id = some n' →
-      ∃ (x' : Strand P) (actual varied : Machine P), n'.strand? x.id = some x' ∧
-        StepsAlone c env.solo x.id (fun _ => True) o.actual actual ∧
-        StepsAlone c env.solo x.id (fun _ => True) o.varied varied ∧
-        varied.strand? x.id = actual.strand? x.id ∧ varied.trace = actual.trace ∧
+      ∃ (x' : Strand P) (actual₁ varied₁ actual varied : Machine P), n'.strand? x.id = some x' ∧
+        o.GoesOn c env x.id n actual₁ varied₁ actual varied ∧
         (∃ k, o.site.Starts x.id k ∧
           MemberPosition c (env.below (L + 1)) n' x.id k x' o.site.start actual) ∧
-        (x'.completed = false → ({ o with actual, varied } : LevelSite P).OpenAt c env T L n')
+        (x'.completed = false →
+          (∀ r, o.reduced n' = some r → ∀ i cl, o.site.cells[i]? = some cl →
+            (r.store.put (o.site.starter.reached cl.cell)
+              (varied.store.get? (copyPlace (x.id, 0) i))).isSome = true) →
+          ({ o with actual, varied } : LevelSite P).OpenAt c env T L n')
+
+/-- After a whole step of the running member that leaves it not completed, any
+row, release, drop or cleanup of an object, the sites with the runs' new
+machines relate `n'` and `m'`. It takes of `m'` what the step's control or the
+owed step gives: the stores are beside each other at `varied₁`, before the run
+does a cleanup that `n'` has still to do; a root emptied to clean up an object
+is the same in both machines and in no site's region, which
+`MemberCleanupLowers` gives; the starter's record is the member's stacked on the
+rest; and no other record changed. A member's last return is not here: the next
+member runs after it. It is item 1862's. -/
+def MemberLevelRebuilt : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+    (m n m' n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x x' : Strand P)
+    (later : List (Strand P)) (y y' : Strand P) (actual₁ varied₁ actual varied : Machine P)
+    (log : List Access),
+    ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
+    stepBy c (env.below (L + 1)) n x.id = some n' → n'.strand? x.id = some x' → x'.completed = false →
+    o.GoesOn c env x.id n actual₁ varied₁ actual varied →
+    (∀ a, a ∈ log ↔ ∃ e ∈ stepEvents o.varied varied₁, e.kind = .access a) →
+    o.site.Beside x.id m.store (fun a => a ∈ x.activations ∨ a ∈ x'.activations) log (n.Frees x)
+      m'.store varied₁.store →
+    (∀ r, n.Frees x r → m'.store.root? r = n'.store.root? r ∧ ∀ q ∈ os, ¬ q.region r) →
+    m'.strand? o.site.starter.id = some y' →
+    y'.bare = ({ y with
+      frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
+      pending := x'.pending.map (Pending.onStack o.site x.id) } : Strand P).bare →
+    (∀ s, s ≠ o.site.starter.id → m'.strand? s = m.strand? s) →
+    (∀ z, z ∈ m'.members ↔
+      z ∈ n'.members.map fun (w, k) => (w, { k with taken := k.taken && k.origin.length != L })) →
+      let os' := os.map fun q =>
+        if q.site.starter.id = o.site.starter.id then { o with actual, varied } else q
+      n'.LevelSites c env T L os' ∧ m'.LevelAt L n' os'
 
 /-- The second clause of `SerialStepsMatch`, at every kind of step: a member of
 a differing site that is not late takes the same ordered effects as its
-starter below, whether or not the inputs give it its turn.
-
-Not proved; item 1965 proves it. -/
+starter below, whether or not the inputs give it its turn. -/
 def MemberEffect : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n n' : Machine P) (z : StrandId) (e : List Effect),

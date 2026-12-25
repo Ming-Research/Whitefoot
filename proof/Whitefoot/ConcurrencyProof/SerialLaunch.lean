@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.SerialLaunchSite
-import Whitefoot.ConcurrencyProof.SerialLower
+import Whitefoot.ConcurrencyProof.SerialAbove
+import Whitefoot.ConcurrencyProof.SerialOthers
 
 /-!
 # Launches between two adjacent levels
@@ -134,52 +135,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place
 
 open SerialSites SerialLike SerialLower
 
-/-- A serial execution goes on by a step that is not late. -/
-theorem serial_next {a u v : Machine P} {s : StepSource} (path : SerialReaches c env a u)
-    (early : ¬ AfterIncomplete u (u.originOf s.concerns)) (step : stepAt c env u s = some v) :
-    SerialReaches c env a v := by
-  induction path with
-  | refl => exact .step _ _ _ s early step (.refl _)
-  | step a d u src late one _ ih => exact .step a d _ src late one (ih early step)
-
-/-- The relation from the sites that show it. -/
-theorem related_of (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
-    (sites : n.LevelSites c env T L os) (holds : m.LevelAt L n os) : LevelRelated c env T L m n := by
-  obtain ⟨defined, together⟩ := (relatedByRegion C P Q c env J T L m n os above sites).mpr holds
-  exact ⟨shared, os, sites.distinct, fun o ho => ⟨(sites.sites o ho).level, (sites.sites o ho).isOpen⟩,
-    sites.covers, defined, together⟩
-
-/-- A live strand under a member of an open site is that member: the choice
-takes no site inside one, and a member starts no context. -/
-theorem under_member (b : Between c env J T L m n n os) {o : LevelSite P} (ho : o ∈ os) {y : StrandId}
-    (listed : y ∈ o.ids) (look : n.strand? x.id = some x) (pre : y <+: x.id) : n.levelMember L x.id = true := by
-  have site := b.sites.sites o ho
-  obtain ⟨k, starts⟩ := (site.isOpen.children y).mp listed
-  have occ := site.isOpen.launch
-  have taken : Lineage.Taken n y k := ⟨members_kept (occ.1.tail (s := .strand o.site.starter.id)
-    occ.2.2.2.2.2.2.2.1) occ.2.2.2.2.2.2.2.2 _ starts.2.2.2.2.2.2, starts.2.2.1⟩
-  have level : k.origin.length = L := by rw [starts.1]; exact site.level
-  obtain ⟨t, ht, member⟩ := b.state.taken y k taken
-  cases free : x.member with
-  | false =>
-    obtain ⟨t', ht', none⟩ := b.state.contexts x look free y ⟨t, ht⟩ pre
-    rw [ht] at ht'
-    rw [Option.some.inj ht', none] at member
-    cases member
-  | true =>
-    obtain ⟨l, own⟩ := b.state.marked x look free
-    obtain ⟨b₀, occ₀, starts₀⟩ := launched b.all b.path.reaches b.live x.id l own
-    have choice : (env.overlap b₀.frame.origin (b₀.before.counts b₀.frame.origin).sites &&
-      decide (b₀.frame.origin.length < L + 1)) = true := occ₀.2.2.2.2.2.2.1
-    have short := of_decide_eq_true (Bool.and_eq_true_iff.mp choice).2
-    rw [← starts₀.1] at short
-    have lengths : x.id.length ≤ y.length := by
-      rw [starts₀.2.2.2.2.1, starts.2.2.2.2.1]
-      simp only [List.length_append, List.length_cons, List.length_nil, level]
-      omega
-    rw [← Lineage.equal pre lengths]
-    exact level_member.mpr ⟨k, taken, level⟩
-
 /-- The members of the level after the launch: those before it and the new
 ones. -/
 theorem Began.levelMember (w : Began c env b fs evs) (level : b.frame.origin.length = L) {z : StrandId} :
@@ -219,7 +174,7 @@ theorem Began.related (h : Mover c env J T L m b.before os b.starter)
     cases eq
   have reach := b'.reach.tail step
   have above : LevelAbove c env J T L b.start :=
-    ⟨h.faithful, serial_next h.pair.outside early step⟩
+    ⟨h.faithful, serial_tail h.pair.outside early step⟩
   obtain ⟨V, den, facts⟩ := b'.all b.start reach
   have noQ : (env.below L).overlap b.frame.origin (b.before.counts b.frame.origin).sites = false := by
     simp [Env.below, level]
@@ -388,7 +343,9 @@ theorem launch_differs (h : Mover c env J T L m n os x) {f : Frame P} {store : S
   obtain ⟨rfl, rfl⟩ := StrandStep.next.inj (((raw room.1).trans took).symm.trans ok)
   have stepQ := FrameSample.stepAt_of ((raw (g := env.below L) room.1).trans ordered)
     ((stepInTurn_below env L (L + 1) n x.id _).trans turn)
-  obtain ⟨m₁, run, like⟩ := h.rowBelow (g := env.below L) owed mode frames row step
+  obtain ⟨y, hy, _⟩ := h.record
+  obtain ⟨_, both⟩ := h.rowPair step owed mode frames row hy
+  obtain ⟨m₁, run, like⟩ := h.rowBelow (g := env.below L) owed mode frames hy both
     (by rw [Env.below_below (Nat.le_refl L)]; exact room.2) (fun _ => .inr no)
     (by rw [Env.below_below (Nat.le_succ L)]; exact ordered)
   rw [Env.below_below (Nat.le_refl L)] at run
@@ -423,26 +380,7 @@ theorem serialLaunch_outside (faithful : ChoiceFaithful (P := P) c env J T) (pai
   replace look : n.strand? x.id = some x := look
   have origin : n.originOf x.id = x.origin := by rw [Machine.originOf, look]
   have b : Between c env J T L m n n os := ⟨all, pair.outside, live, .refl n, pair.outside.reaches, sites, holds⟩
-  -- The row that reaches the site.
-  obtain ⟨owed, mode, f, fs, store, evs, es, cells, next, frames, row⟩ : x.pending = [] ∧ x.mode = .run ∧
-      ∃ f fs store evs es cells next, x.frames = f :: fs ∧
-        execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs (.overlap es cells next) := by
-    have shape := kind
-    simp only [serialKind, look] at shape
-    split at shape
-    · cases shape
-    rename_i empty
-    have owed : x.pending = [] := by simpa using empty
-    split at shape
-    · rename_i f fs mode frames
-      refine ⟨owed, mode, f, fs, ?_⟩
-      split at shape
-      · rename_i store evs ctl row
-        cases ctl with
-        | overlap es cells next => exact ⟨store, evs, es, cells, next, frames, row⟩
-        | _ => cases shape
-      · cases shape
-    all_goals cases shape
+  obtain ⟨owed, mode, f, fs, store, evs, es, cells, next, frames, row⟩ := SerialAbove.kind_launch kind look
   have out : ∀ o ∈ os, o.Outside (.strand x.id) := by
     intro o ho
     obtain ⟨st, wait, _⟩ := b.waiter ho
@@ -452,8 +390,7 @@ theorem serialLaunch_outside (faithful : ChoiceFaithful (P := P) c env J T) (pai
       have joins := wait.mode
       rw [← Option.some.inj here, mode] at joins
       cases joins
-    · rw [under_member b ho hy look pre] at free
-      cases free
+    · exact SerialAbove.not_under b look free ho hy pre
   have h : Mover c env J T L m n os x :=
     ⟨faithful, pair, sites, holds, live, look, active, out, idle, by rw [← origin]; exact early⟩
   have stays : (StepSource.strand x.id).under L n = .strand x.id := by simp [StepSource.under, free]
@@ -472,7 +409,7 @@ theorem serialLaunch_outside (faithful : ChoiceFaithful (P := P) c env J T) (pai
         by_cases level : f.origin.length = L
         · exact .inr (Bool.eq_false_iff.mpr fun yes => differs ⟨level, yes⟩)
         · exact .inl level) step
-    exact ⟨m', stepM, related_of ⟨faithful, serial_next (s := .strand x.id) pair.outside early step⟩ shared sites' holds'⟩
+    exact ⟨m', stepM, related_of ⟨faithful, serial_tail (src := .strand x.id) pair.outside early step⟩ shared sites' holds'⟩
 
 end
 

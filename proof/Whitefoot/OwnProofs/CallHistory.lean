@@ -416,8 +416,10 @@ theorem pendingPosition_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : 
       simp only [RowEdit.storageAt, RowEdit.addressTy, h.rootTy_eq (R := R) hf r, walk]
     have words (path : Path) : descriptor v ⟨r, path⟩ = descriptor u ⟨r, path⟩ := by
       simp only [descriptor, h.word (q := ⟨r, path⟩) hd]
+    have last : lastPart v ⟨r, p⟩ = lastPart u ⟨r, p⟩ := by
+      simp only [lastPart, same ⟨r, p.dropLast⟩ rfl]
     unfold pendingPosition
-    rw [h.typedAt_eq (fun r' _ => h.rootTy_eq (R := R) hf r') (d := ⟨r, p⟩) hd R.tc t]
+    rw [h.typedAt_eq (fun r' _ => h.rootTy_eq (R := R) hf r') (d := ⟨r, p⟩) hd R.tc t, last]
     unfold slotFilled
     split
     · simp only [storage, words]
@@ -624,6 +626,13 @@ private theorem keysLive (hk : KeysBelow n u) {r : Root} (below : RootBelow n r)
     (hw : u.root? r = some w) : selectorRootsLive v w = selectorRootsLive u w :=
   own_all_congr fun q hq => by rw [h.get (hk r w below hw q hq)]
 
+include ha hr ht in
+private theorem bindingWords (tc : TypeCells Ty) (t : Ty) (x : String) :
+    bindingWord tc v rt' act t x = bindingWord tc u rt act t x := by
+  refine bindingWord_congr (h.binding ha x) fun p ks hw => ?_
+  have hs : SelectionBelow n (Held.ref p ks).sel? := hr _ (ov_root?_mem hw) ha
+  exact ⟨ht p.root hs, h.get (q := ⟨p.root, []⟩) hs⟩
+
 include ha hr in
 omit [DecidableEq Ty] in
 private theorem fits (hk : KeysBelow n u) {extra : List Place} (outside : Outside n extra)
@@ -692,7 +701,8 @@ theorem frame (hk : KeysBelow n u) {extra : List Place} (outside : Outside n ext
   refine ⟨⟨⟨h.fits ha hr hk outside hf, h.owners ha (extra := extra) ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
     List.all_eq_true.mpr ?_⟩
   · simpa only [rowsApartHeld, h.binding ha] using hap
-  · simpa only [refsTyped, entriesTyped, holderTyped, h.bindingType ha hr ht] using hty
+  · simpa only [refsTyped, entriesTyped, holderTyped, argTyped, h.bindingType ha hr ht,
+      h.bindingWords ha hr ht] using hty
   · intro g hg
     cases hi : g.invalid with
     | some => rfl
@@ -938,11 +948,11 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   closed _ _ _ _ _ _ := trivial
   initial reach := by
     refine ⟨rfl, fun i b eq body x ty mem => ?_⟩
-    have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.2.1
+    have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     change (R.nodeOf (Code.entry R.code)).map Prod.fst = some i at eq
     rw [point] at eq
     obtain rfl : 0 = i := Option.some.inj eq
-    have takes : entryTakesNothing R.prog = true := reach.1.2.2.2.2.2.2.2.2.2.2.2.1
+    have takes : entryTakesNothing R.prog = true := reach.1.2.2.2.2.2.2.2.2.2.2.1
     have params : b.params = [] := by simpa [entryTakesNothing, body] using takes
     rw [params] at mem
     cases mem
@@ -1499,7 +1509,7 @@ theorem writesNotConstant (h : R.Reached m) {now : Store} {frames : List (Frame 
 
 /-- An entry binding of the running frame that selects a place in the state of
 an object names the object. -/
-theorem RowContext.entryNames (d : RowContext C P Ty) {name : String} {E : Place} {o : ObjId}
+theorem RowDone.entryNames (d : RowDone C P Ty) {name : String} {E : Place} {o : ObjId}
     (target : E ∈ heldTargets d.m.store (.binding d.f.act (entryName name))) (root : E.root = .state o) :
     StateHeld.Names d.m.trace d.f o := by
   unfold heldTargets at target
@@ -1515,7 +1525,7 @@ theorem RowContext.entryNames (d : RowContext C P Ty) {name : String} {E : Place
 
 /-- The strand holds each object whose state an entry binding of the running
 frame selects a place of. -/
-theorem RowContext.entryHolds (d : RowContext C P Ty) {name : String} {E : Place} {o : ObjId}
+theorem RowDone.entryHolds (d : RowDone C P Ty) {name : String} {E : Place} {o : ObjId}
     (target : E ∈ heldTargets d.m.store (.binding d.f.act (entryName name))) (root : E.root = .state o) :
     o ∈ d.st.holding := by
   obtain ⟨_, live, found, _, _, callers, frames⟩ := d.running
@@ -1538,13 +1548,13 @@ theorem openBinder_of_label {b : Body Ty} {j : Nat} {x : String} (label : ExitFa
 /-- An object whose state a call passes a reference into or saves its
 destination in is the one the statement open at the call holds, or one the
 frame names. -/
-theorem RowContext.callState (d : RowContext C P Ty) {entry resume : P} {args : List (String × Held)}
+theorem RowDone.callState (d : RowDone C P Ty) {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (ctl : d.ctl = .call entry args dests resume) {o : ObjId}
     (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitFacts.UsesState ts v.support o) ∨
       ∃ q ∈ dests, q.root = .state o) :
     d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨ StateHeld.Names d.m.trace d.f o := by
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
-  rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).uses entry args dests
+  rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).uses entry args dests
       resume ctl o used with ⟨held, fn, j, b, x, point, body, label⟩ | named
   · left
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans d.point))
@@ -1569,7 +1579,7 @@ theorem RowContext.callState (d : RowContext C P Ty) {entry resume : P} {args : 
 writes and holding a value where the row starts, is in its storage's window
 there: a waiting frame that owns its storage keeps it (`ownerSlot`), and so
 does the statement that holds the object of a state (`stateSlot`). -/
-theorem RowContext.entrySlot (d : RowContext C P Ty)
+theorem RowDone.entrySlot (d : RowDone C P Ty)
     (all : d.R.AllAgree d.m) {t z : Place} (value : (d.m.store.get? t).isSome = true)
     (holds : ∀ o, t.root = .state o → o ∈ d.st.holding)
     (write : z ∈ writeEntryPlaces d.m.store d.b d.f.act) (cover : z.covers t = true) :
@@ -1581,7 +1591,7 @@ theorem RowContext.entrySlot (d : RowContext C P Ty)
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some found
   have stack := d.reached.stack ended found
   have agree := all.2 ended d.strand d.st found
-  have fits := OpenStates.openFit d.reached d.history d.st mem
+  have fits := (OpenStates.openFit d.reached d.history d.st mem).1
   have typed : ∀ younger g older, d.st.frames = younger ++ g :: older → ∀ t, OpenStates.OpenAs d.R g t →
       ∀ o ∈ d.st.holding, d.R.rootTy d.st.frames d.m.store (.state o) = some t :=
     fun younger g older split t opened o ho => OpenStates.state_type d.reached mem
@@ -1606,7 +1616,7 @@ theorem RowContext.entrySlot (d : RowContext C P Ty)
 
 /-- A reached entry target holds a value where the row starts: the frame
 agrees there with no place exempt (`entryTargetsFit`). -/
-theorem RowContext.entryValue (d : RowContext C P Ty) {name : String} {t : Ty} {E : Place}
+theorem RowDone.entryValue (d : RowDone C P Ty) {name : String} {t : Ty} {E : Place}
     (param : (name, t, BindMode.ref) ∈ d.b.params) (inRow : d.b.inRow name = true)
     (target : E ∈ heldTargets d.m.store (.binding d.f.act (entryName name))) :
     (d.m.store.get? E).isSome = true := by
@@ -1689,16 +1699,17 @@ theorem basesOutside (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
 /-- The saved destination is the one passed by a real call of this
 function, with this resume point. A return cannot redirect that place. The
 references the caller's entry bindings hold are those its row started with. -/
-theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs) :
+theorem Realized.Reached.returnSite (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
+    (hs : st.frames = f :: g :: fs) :
     (∀ p, st.reached p = p) ∧ (∀ u ∈ g :: fs, u.act ≠ f.act) ∧
     ∃ prev sid caller site post events entry args,
       R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
       R.result prev caller site = .ok post events (.call entry args f.dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst ∧
       CallScope.EntriesFrom prev.store m.store g.act := by
-  have mem : st ∈ m.strands := List.mem_of_find?_eq_some h.2.2.1
-  have straight := ((reached_strands h.1.1 h.1.2.2.1).2.2 st mem).redirect
-  have hf := h.1.stack h.live h.2.2.1
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
+  have straight := ((reached_strands h.1 h.2.2.1).2.2 st mem).redirect
+  have hf := h.stack live found
   rw [hs, StackBelow] at hf
   refine ⟨?_, ?_, hf.2.2.1⟩
   · intro p
@@ -1708,6 +1719,15 @@ theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames 
     have hlt := hf.2.2.2.lt u hu
     rw [he] at hlt
     exact Nat.lt_irrefl _ hlt
+
+theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs) :
+    (∀ p, st.reached p = p) ∧ (∀ u ∈ g :: fs, u.act ≠ f.act) ∧
+    ∃ prev sid caller site post events entry args,
+      R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
+      R.result prev caller site = .ok post events (.call entry args f.dests g.point) ∧
+      (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst ∧
+      CallScope.EntriesFrom prev.store m.store g.act :=
+  h.1.returnSite h.live h.2.2.1 hs
 
 omit [Code C P] in
 /-- Both ordinary calls and atomic updates end a node, save a successor
@@ -1770,19 +1790,19 @@ def Realized.ResultSite (R : Realized C P Ty) (now : Store) (g : Frame P) (fn : 
         resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d)))
 
 /-- A saved destination requires a declared result of its type. -/
-private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
-    (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs)
+theorem Realized.Reached.savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
+    (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st) (hs : st.frames = f :: g :: fs)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb)
     (hd : f.dests = [d]) : ∃ t, cb.result = some t ∧ R.ResultSite m.store g fn d t := by
   obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hprev, hrun, hact, hr, heq, kept⟩ :=
-    h.returnSite hs
-  obtain ⟨fi, k, hsite, hz⟩ := realizes_at h.1.1 hrun
+    h.returnSite live found hs
+  obtain ⟨fi, k, hsite, hz⟩ := realizes_at h.1 hrun
   unfold Realized.result at hr
   rw [hr] at hz
   rw [hd] at hr
   obtain ⟨c, a, node, hat, ha, hl⟩ := stepRealizes_ok hz
   obtain ⟨b, hbody, _, hnode, hctx⟩ := nodeAt?_some hat
-  have ht := h.1.1.2.2.2.1
+  have ht := h.1.2.2.2.1
   have callee (i : Nat) (hi : (R.nodeOf entry == some (i, 0)) = true) : i = fn := by
     rw [beq_iff_eq.mp hi, hn] at heq
     exact Option.some.inj heq
@@ -1852,11 +1872,11 @@ private theorem toList_short (o : Option Place) : o.toList = [] ∨ ∃ d, o.toL
 
 /-- A call saves at most one result destination: a call's binding or an
 update's one place. -/
-theorem savedDests (h : R.StepFrom m s st m')
+theorem Realized.Reached.savedDests (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
     (hs : st.frames = f :: g :: fs) : f.dests = [] ∨ ∃ d, f.dests = [d] := by
   obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, _, hrun, _, hr, _⟩ :=
-    h.returnSite hs
-  obtain ⟨fi, k, _, hz⟩ := realizes_at h.1.1 hrun
+    h.returnSite live found hs
+  obtain ⟨fi, k, _, hz⟩ := realizes_at h.1 hrun
   unfold Realized.result at hr
   rw [hr] at hz
   obtain ⟨c, a, node, _, ha, _⟩ := stepRealizes_ok hz
@@ -1878,6 +1898,10 @@ theorem savedDests (h : R.StepFrom m s st m')
     · cases hq
   · cases hh
 
+theorem savedDests (h : R.StepFrom m s st m')
+    (hs : st.frames = f :: g :: fs) : f.dests = [] ∨ ∃ d, f.dests = [d] :=
+  h.1.savedDests h.live h.2.2.1 hs
+
 /-- A successful return to a destination has a value to write, of the
 type promised at the call. -/
 theorem Realized.StepFrom.received {fn j : Nat} {cb : Body Ty} {d : Place} {r : List Owned}
@@ -1885,7 +1909,7 @@ theorem Realized.StepFrom.received {fn j : Nat} {cb : Body Ty} {d : Place} {r : 
     (hs : st.frames = f :: g :: fs) (hr : R.result m st f = .ok store evs (.ret r))
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb) (hd : f.dests = [d]) :
     ∃ t v, cb.result = some t ∧ r = [v] ∧ fitsTy R.tc t v = true ∧ R.ResultSite m.store g fn d t := by
-  obtain ⟨t, ht, hsite⟩ := savedResult h hs hn hb hd
+  obtain ⟨t, ht, hsite⟩ := h.1.savedResult h.live h.2.2.1 hs hn hb hd
   obtain ⟨v, hv, hfit⟩ := h.returnValue hp hm hs hr hn hb ht
   exact ⟨t, v, ht, hv, hfit, hsite⟩
 

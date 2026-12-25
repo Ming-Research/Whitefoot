@@ -18,11 +18,12 @@ const PAIR: &str = "public struct Pair {
 const INTERFACE: &str =
     "public fn main() -> status: std::process::ExitStatus pure doc \"Runs the case.\";\n";
 
-/// An element a slice reaches handed on whole, whose order nothing gives
-/// [TYPE-12], and the same one where a test gives it.
+/// The value of a frozen object handed on whole, whose order nothing gives,
+/// since no reference to the object owns it [TYPE-12, INV-2], and the same one
+/// where a test gives it.
 fn body(tested: bool) -> String {
     let (open, close) = if tested {
-        ("  if pairs^[0_u64].first <= pairs^[0_u64].second {\n    set got = ", "\n  }\n  return got;")
+        ("  if pairs^.inner.first <= pairs^.inner.second {\n    set got = ", "\n  }\n  return got;")
     } else {
         ("  set got = ", "\n  return got;")
     };
@@ -31,11 +32,9 @@ fn body(tested: bool) -> String {
   return pair^.first;
 }}
 
-fn hand(pairs: &[Pair]) -> got: u64 reads(pairs) contract {{
-  requires pairs^.len > 0_u64;
-}} {{
+fn hand(pairs: &Frozen<Pair>) -> got: u64 reads(pairs) {{
   let got = 0_u64;
-{open}look(pair: &pairs^[0_u64]);{close}
+{open}look(pair: &pairs^.inner);{close}
 }}
 {MAIN}"
     )

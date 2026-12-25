@@ -253,13 +253,13 @@ theorem stepWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (fun _ m : Machine P => Keyed m) where
   pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact Keyed.claims _ (Keyed.emit (m := { a with store := t }) (h.keep rfl rfl) y _)
-  set := fun h _ _ _ _ _ _ _ => h.keep rfl rfl
+  set := fun h _ _ _ _ _ _ _ _ => h.keep rfl rfl
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl
   drop := fun h _ => h.keep rfl rfl
-  write := fun h ok => h.write ok
+  write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.keep rfl rfl
   call := by
     intro a m y o args h _ _
@@ -271,13 +271,13 @@ theorem stepWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     exact h.keep rfl rfl
   launch := fun h _ _ => Keyed.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => Keyed.inOrder _ _ _ _ _ h
-  create := fun h _ ok _ => (h.create ok).keep rfl rfl
-  share := fun h ok => h.share ok
-  close := fun h ok _ _ _ _ _ _ _ => (h.close ok).keep rfl rfl
-  begin := fun h ok => h.begin ok
-  complete := fun h ok _ _ _ _ _ _ _ => (h.complete ok).keep rfl rfl
-  reduce := fun h ok => h.reductions ok
-  results := fun h ok => h.results ok
+  create := fun h _ ok _ _ _ => (h.create ok).keep rfl rfl
+  share := fun h ok _ _ => h.share ok
+  close := fun h ok _ _ _ _ _ _ _ _ _ _ => (h.close ok).keep rfl rfl
+  begin := fun h ok _ => h.begin ok
+  complete := fun h ok _ _ _ _ _ _ _ _ => (h.complete ok).keep rfl rfl
+  reduce := fun h ok _ => h.reductions ok
+  results := fun h ok _ => h.results ok
   commit := fun h => h.keep rfl rfl
 
 theorem host (s : StrandId) : HostWalk s (fun _ m : Machine P => Keyed m) where

@@ -66,19 +66,19 @@ def NamesHeld (R : Realized C P Ty) (t : History) (h : List ObjId) (g : Frame P)
 
 section Target
 
-variable (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty} {fn : Nat} {args : List (Arg Ty)}
+variable (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty} {fn : Nat} {args : List (Arg Ty)}
   {ws : List (RPlace Ty)}
 
 /-- The access of the target resolves it afresh, so it has no referent step
 below its reference variable. -/
-private theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
+theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
     .deref ∉ (writtenSteps d.context p).2 := by
   obtain ⟨k', st', hk⟩ := Dests.nodeAccessesFrom_mem_of d.context d.node.evs 0 d.input _ mem
   have static := hk ⟨if targetConsumed d.context p then .consume else .read, resolve st' p,
       targetConsumed d.context p, some p, none⟩
     (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp static
-  obtain ⟨x, _, _, facts⟩ := access_at_static d hi
+  obtain ⟨x, _, _, facts⟩ := access_at_static d.toRowRun hi
   obtain ⟨_, _, held, _⟩ := facts
   simp only [accessHeld] at held
   split at held
@@ -88,13 +88,13 @@ private theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
 
 /-- The holder the target is reached through is valid where the update is
 judged. -/
-private theorem target_valid (he : d.node.evs = pre ++ .update p fn args ws :: post) :
+theorem target_valid (he : d.node.evs = pre ++ .update p fn args ws :: post) :
     (holderOf d.context p).all (fun r =>
       ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true := by
   rw [(d.capturePositions pre).2.2.1]
   let st := pre.foldl (fun s e => (evStep d.context s e).1) d.input
   have clean : (evStep d.context st (.update p fn args ws)).2 = [] :=
-    event_not_rejected d.reached.1.1 d.nodeAtRow pre _ post he
+    event_not_rejected d.reached.1.1 d.nodeAtRow pre _ _ (d.whole_split he)
   simp only [evStep] at clean
   cases hh : holderOf d.context p with
   | none => rfl
@@ -152,9 +152,9 @@ structure RowLeaves (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : S
 
 section Ordinary
 
-variable (d : RowRun C P Ty)
+variable (d : RowWhole C P Ty)
 
-private theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Names d.m.trace d.f o := by
+theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Names d.m.trace d.f o := by
   rcases named with ⟨x, k, ts, base, last, sel⟩ | saved
   · change lastBind (d.m.afterRow d.strand d.store d.events).trace _ = _ at last
     rw [RowKept.trace_after _ (recording d.reached)] at last
@@ -170,7 +170,7 @@ private theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Nam
     · exact .inl ⟨x, k, ts, base, old, sel⟩
   · exact .inr saved
 
-private theorem ordinary_control : controlMatches d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f)
+theorem ordinary_control : controlMatches d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f)
     d.input d.node.evs d.store d.f.act d.ctl = true := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -214,7 +214,7 @@ private theorem ordinary_ends (H : AtomicStackHolds) {callers : List (Frame P)}
 
 /-- A call's node goes on to the caller's resumption, and neither begins nor
 ends a statement. -/
-private theorem call_edge {entry n : P} {args : List (String × Held)} {dests : List Place}
+theorem call_edge {entry n : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests n) :
     (∃ k, d.R.nodeOf n = some (d.fn, k) ∧ (k ∈ d.node.succ ∨ d.node.back = some k)) ∧
       ∀ e ∈ d.node.evs, e.standsAlone = false := by
@@ -386,7 +386,7 @@ theorem row_leaves (H : AtomicStackHolds) (reach : R.Reached m) (run : RunningFr
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowRun C P Ty :=
+    let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := es, ctl, reached := reach, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
@@ -592,7 +592,7 @@ theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
 /-- After the row of a node that begins and ends no atomic statement, the
 running frame still uses only its strand's held states, now for the valid
 references of the state after the node. -/
-theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty)
+theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowWhole C P Ty)
     {callers : List (Frame P)} (frames : d.st.frames = d.f :: callers)
     (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
     frameStatesHeld d.store d.st.holding d.f.act d.b d.output := by
@@ -603,13 +603,13 @@ theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowR
     rintro o ⟨x, k, ts, support, last, sel⟩
     exact named_held H d.reached d.running.2.1 d.running.2.2.1 d.f
       (by rw [frames]; exact List.mem_cons_self) o
-      ((row_leaves H d.reached d.running frames d.result).names o (.inl ⟨x, k, ts, support, last, sel⟩))
+      ((row_leaves H d.reached d.running frames d.ran).names o (.inl ⟨x, k, ts, support, last, sel⟩))
   refine ⟨fun h hh valid held ts get ht => uses_held fun o sel => ?_, fun i x t param =>
     ⟨fun _ held ts get ht => ?_, fun held ts get ht => uses_held fun o sel => ?_⟩⟩
   · rcases out.holders h hh valid o ⟨held, ts, get, ht, sel⟩ with entry | ⟨_, _, here, _⟩
     · exact named o entry
     · exact here
-  · obtain ⟨k, _, last, _⟩ := recordedAfter d.reached d.running d.result _ held ts get ht
+  · obtain ⟨k, _, last, _⟩ := recordedAfter d.reached d.running d.ran _ held ts get ht
     exact uses_held fun o sel => named o ⟨x, k, ts, held.support, last, sel⟩
   · rcases out.temps i x t param o ⟨held, ts, get, ht, sel⟩ with ⟨_, _, here⟩ | entry
     · exact here

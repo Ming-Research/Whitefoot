@@ -122,6 +122,7 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := rowApply
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
@@ -129,7 +130,7 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
       { path := p.map SStep.field, selection := (m.map SRowSelection.measure).getD .whole }
     rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
-    carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
+    carriedClause := fun (k : Nat) => ((d.invariants[k]?).map (·.2)).getD ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra (fragmentSettingOf d)
     theorySup := IntervalTheory.sup (fragmentSettingOf d)
     partSteps := d.partSteps
@@ -219,7 +220,10 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     refOf := refTy,
     stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
-    localInvariant := fun f pos => localInv (relsOf f) pos }
+    localInvariant := fun f pos => localInv (relsOf f) pos,
+    rowReading := fun st r args =>
+      if (rowKeyParts r).1 == "array_filled" then some .always
+      else (readOccurrence kernelTy? st r args).map (.occurrence (Inventory.of []) []) }
 
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/
 def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (sourceStateSettingOf d) :=

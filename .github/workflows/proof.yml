@@ -5,8 +5,9 @@
 # draft has no entry in its list; the build fails when a proof does not check,
 # when any declaration of either model depends on an axiom beyond Lean's
 # standard three, or when a `#guard` of the scripts that drive the draft's
-# machine fails; the theorem table check fails when the draft model's
-# statements and `proof/Whitefoot/theorems.txt` disagree; the conformance
+# machine fails; the theorem check fails when a statement of
+# the draft model is neither proved nor listed under `proof/Whitefoot/open/`,
+# or is both; the conformance
 # comparison fails when the active model disagrees with a conformance case
 # written in its fragment; the run of the draft's machine fails when it does
 # not take a case of that fragment to its expected exit or takes an accepted
@@ -16,7 +17,9 @@
 # grammar rules and GIVE-1 disagrees with the case's verdict in the overlay
 # that .github/check-spec-next.py writes. The stages are in
 # .github/proof-check.sh, which the fast workflow's check `proof` runs too (an
-# agent names it to `run_tests` while it writes). A pull request that changes
+# agent names it to `run_tests` while it writes). The regression of the kept
+# build's cleanup, .github/test-proof-cache.sh, runs in a job of its own beside
+# the stages, so that the build does not wait for it. A pull request that changes
 # the specification, its draft, the models, the conformance cases, the script
 # that writes the overlay, this workflow or its scripts runs it on every
 # push, drafts included, so a covered rule or a compared case cannot change
@@ -131,6 +134,10 @@ jobs:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
           persist-credentials: false
+          # The bases need the history of commits and directories and only
+          # these scripts: a sparse checkout clones without file contents, so
+          # the comparison below reads none (`git diff` would).
+          sparse-checkout: .github
       - name: Choose whether to check
         id: scope
         run: |
@@ -141,7 +148,7 @@ jobs:
           else
             base=$(sh .github/merge-base.sh)
           fi
-          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
+          if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
               tests/programs/bound_context_block_end.wf \
               .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh \
               .github/proof-sources.pl .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
@@ -190,12 +197,6 @@ jobs:
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
-
-      - name: Check cache cleanup with Lake artifacts
-        run: |
-          if [ -f .github/test-proof-cache.sh ]; then
-            bash .github/test-proof-cache.sh
-          fi
 
       # The script that chooses the kept build is this workflow's, so that an
       # older commit's check starts by the same rule.
@@ -248,7 +249,7 @@ jobs:
           echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
-      # the proofs, the draft model's theorem table, the conformance comparison,
+      # the proofs, the draft model's theorem check, the conformance comparison,
       # the run of the draft's machine and the draft's syntax check. Each runs
       # under run-check.pl with its own label, a failed one does not stop the
       # others, and the step ends with a summary of the failures. The fast
@@ -326,6 +327,37 @@ jobs:
           path: ${{ runner.temp }}/stages
           if-no-files-found: error
 
+  # The regression of the kept build's cleanup, beside the job above and under
+  # its condition. The commit checked may lack the script.
+  cache:
+    name: Cache cleanup self-test
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # It runs the checked commit's scripts: its token may only read.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+
+      # elan installs the release `proof/lean-toolchain` pins.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Check cache cleanup with Lake artifacts
+        run: |
+          if [ -f .github/test-proof-cache.sh ]; then
+            bash .github/test-proof-cache.sh
+          fi
+
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
   # in the artifact `test-results`, which the engine reads.
   # The job writes the XML itself from the `needs` JSON and fetches nothing
@@ -333,7 +365,7 @@ jobs:
   # reach it stalls the job to its time limit with no other job failed.
   results:
     name: Test results
-    needs: [scope, proof]
+    needs: [scope, proof, cache]
     if: ${{ !cancelled() && inputs.call }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

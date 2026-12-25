@@ -1,0 +1,15 @@
+struct Mark {
+  value: u64;
+  weight: f64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn whole(a: &Array<Mark, 2>) -> result: unit pure {
+  return unit;
+}
+
+fn make(m: Mark) -> result: unit pure {
+  let a = array_filled::<Mark, 2>(value: m);
+  whole(a: &a);
+  return unit;
+}
