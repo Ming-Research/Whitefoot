@@ -414,7 +414,7 @@ one are the earlier version's. -/
 def st : St := (stateAtEntry stSetting { sig [("q", .ref (.arr u64), true), ("i", u64, false), ("j", u64, false)]
     [upto 5, .rel (lt (n "i") (len (deref "q"))), .rel (lt (n "j") (len (deref "q")))] with fn := "setSecond" }).applyAll
   [.read "vi" "i" [], .lit "one" (u 1) u64, .write "q^" [.index "vi"] (.value "one") "q1"]
-#guard limit st (upto 5)
+#guard derived st (upto 5)
 #guard !derived st (upto 4)
 #guard derived st (.rel (le (.index (deref "q") (n "j")) (lit 5)))
 #guard !derived st (.rel (le (.index (deref "q") (n "j")) (lit 4)))
@@ -432,7 +432,7 @@ def read (st : St) : St := st.applyAll [.read "vr" "r" [], .readThrough "vc" "vr
 #guard !derived (read joined) (.rel (le (n "c") (lit 3)))
 -- The same read written in the relation: the state's read map gives it a value
 -- of its own, which nothing ties to `a` or `b`.
-#guard limit joined (.rel (le (deref "r") (lit 4)))
+#guard derived joined (.rel (le (deref "r") (lit 4)))
 #guard !derived joined (.rel (le (deref "r") (lit 3)))
 /-- On the edge where `x < 2` the first arm ran, and `r` refers to `a`
 [STATE-3, DER-1 steps 2 and 4]. -/
