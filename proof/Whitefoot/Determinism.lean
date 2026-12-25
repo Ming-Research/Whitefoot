@@ -52,26 +52,15 @@ def GuardsNameNoWord [Code C P] (c : C) : Prop :=
     (next : P),
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.atomicBegin o h next) → h.words = []
 
-/-- Every scope that a row of the code ends holds bindings of the activation
-that runs the row [STOR-3]. The end of a scope is no access, so nothing
-orders one strand's end of a binding with another strand's use of it.
-`siteCode_scopesEndOwnBindings` proves it for every `SiteCode`. -/
-def ScopesEndOwnBindings [Code C P] (c : C) : Prop :=
-  ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List RowEvent) (ends : List Root)
-    (rel : List (Place × (Owned → List ObjId))) (next : P),
-    execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.scopeExit ends rel next) →
-      ∀ x ∈ ends, ∃ name, x = .binding act name
-
 /-- What keeps the strands of an execution apart where no access tells of
-it: a started context is given only values [WAIT-3], a scope's end names only
-bindings of its own activation [STOR-3], a guard names no one-word cell
-[SHARE-2], and each step of an execution in any order of the inputs names
-only places its frame may name (`RowsStayLocalIn`). The machine runs code of
-which these fail, which no accepted program is. The first three are theorems
-of every `SiteCode` (`SourceRowsProof.lean`); part L4 gives the fourth. -/
+it: a started context is given only values [WAIT-3], a guard names no
+one-word cell [SHARE-2], and each step of an execution in any order of the
+inputs names only places its frame may name (`RowsStayLocalIn`). The machine
+runs code of which these fail, which no accepted program is. The first two
+are theorems of every `SiteCode` (`SourceRowsProof.lean`);
+part L4 gives the third. -/
 structure StrandsKeepApart [Code C P] (c : C) (env : Env) : Prop where
   values : StartArgsAreValues c
-  scopes : ScopesEndOwnBindings c
   guards : GuardsNameNoWord c
   places : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → RowsStayLocalIn c env.unordered m
 
@@ -669,11 +658,12 @@ theorem inputsDetermineContexts_of (hCommute : StepsCommute) (hKept : EndIsKept)
     (hFresh : CreationFresh) (hOpen : OpenOrdersAllowEveryStep) : InputsDetermineContexts := by
   intro C P _ c env m₁ m₂ hsafe keep r₁ r₂ f₁ f₂ c₁ c₂ x₁ x₂
   have g : Good c env.noExhaustion (Machine.start c) := ⟨hsafe, Reaches.refl _⟩
+  have keep' : StrandsKeepApart c env.noExhaustion := ⟨keep.values, keep.guards, keep.places⟩
   obtain ⟨w₁, p₁, h₁, e₁⟩ := reaches_path hCovered hOpen (reaches_noExhaustion r₁) g c₁
   obtain ⟨w₂, p₂, h₂, e₂⟩ := reaches_path hCovered hOpen (reaches_noExhaustion r₂) g c₂
   obtain ⟨hout, hev⟩ := Confluence.executionsAgree
-    (commuting hCommute hSame hFresh hOpen c env.noExhaustion rfl keep)
-    (ending hKept hSame hEvents hCompleted hOneEnd hFresh hOpen c env.noExhaustion rfl keep) g h₁ h₂
+    (commuting hCommute hSame hFresh hOpen c env.noExhaustion rfl keep')
+    (ending hKept hSame hEvents hCompleted hOneEnd hFresh hOpen c env.noExhaustion rfl keep') g h₁ h₂
     (finish_of e₁ (final_noExhaustion f₁ x₁)) (finish_of e₂ (final_noExhaustion f₂ x₂))
   exact ⟨fun s _ => hev (.strand s), hout⟩
 

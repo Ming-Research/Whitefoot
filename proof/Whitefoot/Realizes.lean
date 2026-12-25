@@ -1883,7 +1883,7 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
   let (rels, ends) := nodeReleases c st0 evs
   match ctl with
   | .scopeExit es rs n =>
-    es == ends.map (Root.binding act) && (releasesMatch c.tc val store act rels rs && evs.getLast?.all Ev.goesOn) &&
+    es == ends && (releasesMatch c.tc val store act rels rs && evs.getLast?.all Ev.goesOn) &&
       next n
   | .call entry args dests resume =>
     let params := fun (f : Nat) => ((prog[f]?).map Body.boundNames).getD []

@@ -1633,10 +1633,9 @@ def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (inf
   | some ((q, ph), passed) =>
     let gone := leavingRootsBy info f fromPos fromPhase q ph established
     let next := mk { fn := f.name, pos := q, phase := ph } passed
-    let ends := gone.map (Root.binding act)
-    match ends, prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
+    match gone, prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
     | [], [] => .finish (.goto next)
-    | _, rel => .finish (.scopeExit ends rel next)
+    | _, rel => .finish (.scopeExit gone rel next)
 
 /-- The test an atomic statement's guard gives the machine, from the row
 that evaluates it: its reads, then the truth it ends with [SHARE-3]. A
@@ -2013,7 +2012,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
   | "expr_stmt", 1 => jump next
   | "expr_stmt", 15 =>
     match s.kids.head?.bind fun c => objectOf prm src (.node "expr" [c]) with
-    | some _ => .finish (.scopeExit [tmp.root] [(tmp, Owned.handles)] again)
+    | some _ => .finish (.scopeExit ["%result"] [(tmp, Owned.handles)] again)
     | none => .outside "a handle no operation of the statement makes"
   | "expr_stmt", _ =>
     match s.kids with

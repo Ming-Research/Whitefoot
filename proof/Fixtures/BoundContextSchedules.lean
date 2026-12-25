@@ -355,7 +355,7 @@ def verdictOf (c : Script) (env : Env) : OrderVerdict :=
 
 /-- Each order of the shared effects whose origins are `origins`, one entry
 per effect, with how the run under it ends. The table speaks of every
-execution only through `InputsDetermineContexts` (`Determinism.lean`), which
+execution only through `InputsDetermineContexts` (`Statements.lean`), which
 is open. -/
 def orderTable (c : Script) (origins : List StrandId) : List (List StrandId × OrderVerdict) :=
   (perms origins).eraseDups.map fun p => (p, verdictOf c { inputs := { sharedOrder := p } })

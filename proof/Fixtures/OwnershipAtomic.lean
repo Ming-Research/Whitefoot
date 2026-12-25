@@ -365,7 +365,7 @@ def ctlText : Control SourcePt → String
   | .atomicBegin _ _ n => s!"atomicBegin, next {ptText n}"
   | .atomicEnd n => s!"atomicEnd, next {ptText n}"
   | .scopeExit es rs n =>
-    s!"scopeExit of {es.map rootText} with {rs.length} releases, next {ptText n}"
+    s!"scopeExit of {es} with {rs.length} releases, next {ptText n}"
   | c => ctlKind c
 
 #eval expectNone "the first case's rows"

@@ -559,7 +559,8 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .scopeExit ends rel next =>
     let rel := rel.map fun (p, w) => (st.reached p, w)
     if rel.all fun (p, _) => ({ kind := .consume, place := p } : Access).admitted st.writes then
-      let m := if ends.isEmpty then m else m.emit s [.scopeEnd ends]
+      let gone := ends.map (Root.binding f.act)
+      let m := if gone.isEmpty then m else m.emit s [.scopeEnd gone]
       .next (m.setStrand { st with frames := here next,
                                    pending := st.pending ++ rel.map fun (p, w) => Pending.release p w }) eff
     else .stop (.stuck "a release of a place whose root does not admit its consumption")

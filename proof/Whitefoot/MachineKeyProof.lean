@@ -58,7 +58,7 @@ theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List O
     · exact hw.resultRelease q f w someWalk
     · cases someWalk
   case scopeExit =>
-    rcases h.2 with ⟨q, gone, rfl⟩ | ⟨q, ended, eq⟩ | ⟨⟨path, op, eq⟩, p, rfl⟩
+    rcases h with ⟨q, gone, rfl⟩ | ⟨q, ended, eq⟩ | ⟨⟨path, op, eq⟩, p, rfl⟩
     · exact hw.release q act gone
     · exact hw.remaining q act ended _ eq
     · intro e he

@@ -383,6 +383,9 @@ import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 import Whitefoot.ConcurrencyProof.MemberLineage.History
 import Whitefoot.ConcurrencyProof.MemberLineage
 import Whitefoot.ConcurrencyProof.MembersNeverWait
+import Whitefoot.ConcurrencyProof.MemberScopes
+import Whitefoot.ConcurrencyProof.MemberGuards
+import Whitefoot.ConcurrencyProof.MemberSpares
 import Whitefoot.ConcurrencyProof.MemberPlaceSources
 import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
 import Whitefoot.ConcurrencyProof.MemberOrdinaryData

@@ -345,7 +345,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     cases ok
     rw [ite_eq_left admits]
     refine ⟨_, rfl, Like.setStrand ?_ (alike same) rfl k⟩
-    cases ends.isEmpty
+    cases (ends.map (Root.binding f.act)).isEmpty
     · exact h.emit k _
     · exact h
   | atomicBegin o hd p =>

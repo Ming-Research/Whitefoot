@@ -221,7 +221,7 @@ theorem after_events [Code C P] {c : C} {env : Env} {src : StepSource} (h : Soun
   -- One strand, or the host, makes all the step's events.
   obtain ⟨τ, own⟩ : ∃ τ, ∀ e ∈ es', e.strand = τ := by
     have new : stepEvents a n = es' := StepCounts.stepEvents_append tr'
-    rcases StepEvents.after step with ⟨_, _, made⟩ | ⟨_, only⟩
+    rcases StepEvents.after step with ⟨_, _, made⟩ | ⟨_, _, only⟩
     · exact ⟨src.concerns, fun e he => (made.log.events (new ▸ he)).1⟩
     · exact ⟨[], fun e he => (only e (new ▸ he)).1⟩
   have cut : ∀ s, (es'.filter fun e => e.source == .strand s) = es' ∨

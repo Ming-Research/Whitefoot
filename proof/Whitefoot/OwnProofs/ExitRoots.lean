@@ -590,13 +590,13 @@ theorem run_tracks (d : RowRun C P Ty) (input : RootTracks d.m.store d.f.act d.i
     have before := EntryHolder.earlier_of_unbound d.context d.node.evs write valid hg
     exact input g before valid r (inherited d (fun _ => ⟨write, user⟩) r p)
 
-/-- Resolve the names in the scope-end event against the output, before
-the machine emits the event or takes the edge. -/
-theorem scope_names (d : RowRun C P Ty) {ends : List Root}
+/-- A name a scope exit ends is no name, target or selector of a holder the
+output keeps valid, before the machine emits the event or takes the edge. -/
+theorem scope_names (d : RowRun C P Ty) {ends : List String}
     {rs : List (Place × (Owned → List ObjId))} {n : P}
     (exit : d.ctl = .scopeExit ends rs n) {g : Holder Ty} (hg : g ∈ d.output.holders)
-    (valid : g.invalid = none) {r : Root} (hr : r ∈ ends) :
-    ∃ x, r = .binding d.f.act x ∧ g.name ≠ x ∧ (∀ l ∈ g.targets, l.root ≠ .binding x) ∧
+    (valid : g.invalid = none) {x : String} (hx : x ∈ ends) :
+    g.name ≠ x ∧ (∀ l ∈ g.targets, l.root ≠ .binding x) ∧
       ∀ dep ∈ g.dependencies, dep.selector.root ≠ .binding x := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true, exit] at acts
@@ -605,12 +605,11 @@ theorem scope_names (d : RowRun C P Ty) {ends : List Root}
   generalize pair : nodeReleases d.context d.input d.node.evs = rels at control
   obtain ⟨rels, names⟩ := rels
   simp only [Bool.and_eq_true, beq_iff_eq] at control
-  rw [control.1.1] at hr
-  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
+  rw [control.1.1] at hx
   have listed : x ∈ (nodeReleases d.context d.input d.node.evs).2 := by rw [pair]; exact hx
   obtain ⟨pre, scopes, last, gone⟩ :=
     ReleaseOwners.exit_last d.context 0 d.input d.node.evs x listed
   rw [d.output_after, last, List.foldl_append, List.foldl_cons, List.foldl_nil] at hg
-  exact ⟨x, rfl, misses_scope _ _ scopes gone hg valid⟩
+  exact misses_scope _ _ scopes gone hg valid
 
 end Kernel.ExitHistory

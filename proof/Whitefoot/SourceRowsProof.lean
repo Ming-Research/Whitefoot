@@ -1,4 +1,5 @@
 import Whitefoot.SourceSites
+import Whitefoot.Determinism
 import Whitefoot.OwnProofs.Store
 
 /-!
@@ -10,8 +11,7 @@ them on the rows.
 Every argument a starting row passes is a value [WAIT-3]. The only rows
 that give overlap sites are the rows of `siteRow`, which list no cells.
 This also settles the premise about the cells at each machine of a run.
-A scope's end names only bindings of the activation that runs the row
-[STOR-3], and an atomic statement's guard names no one-word cell [SHARE-2].
+An atomic statement's guard names no one-word cell [SHARE-2].
 
 An ordinary call or an overlap member can still take a reference. Only the
 starting row checks the result of `withArgs` for references.
@@ -264,13 +264,13 @@ theorem of_takeList {n i : Nat} {k : List Held → Row P} (hk : ∀ hs, RowFinis
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
     {pos : SPos} {ph : Nat} {established : List String} {target : Option Arrival}
     (go : ∀ n, Q (.goto n))
-    (leave : ∀ pt gone n, Q (.scopeExit (gone.map (Root.binding act)) (prm.release pt act gone) n)) :
+    (leave : ∀ ends pt gone n, Q (.scopeExit ends (prm.release pt act gone) n)) :
     RowFinishes Q (edge mk prm info f act pos ph established target) := by
   unfold edge
   repeat' first
     | exact .outside _
     | exact .finish _ (go _)
-    | exact .finish _ (leave _ _ _)
+    | exact .finish _ (leave _ _ _ _)
     | dsimp only
     | split
 
@@ -311,21 +311,6 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
         | none => simp [ownedAll, ht] at ok
         | some vs' => exact ih ht a ha
 
-/-- Every root a scope's end names is a binding of the activation that runs
-the row [STOR-3]. -/
-def OwnBindings (act : ActId) (ends : List Root) : Prop :=
-  ∀ r ∈ ends, ∃ name, r = .binding act name
-
-private theorem ownBindings_map {act : ActId} (names : List String) :
-    OwnBindings act (names.map (Root.binding act)) := fun _ h =>
-  have ⟨name, _, eq⟩ := List.mem_map.mp h
-  ⟨name, eq.symm⟩
-
-private theorem ownBindings_nil {act : ActId} : OwnBindings act [] := fun _ h => nomatch h
-
-private theorem ownBindings_one {act : ActId} {name : String} : OwnBindings act [.binding act name] :=
-  fun _ h => ⟨name, List.mem_singleton.mp h⟩
-
 /-- Besides the start and overlap properties, record where each function
 carried by a control came from, before considering any particular program.
 A row that ends a binding a part moves out of releases what is left of it, and
@@ -339,9 +324,9 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (
         walk = if dest.isNone then prm.resultRelease q f else none
   | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
-  | .scopeExit ends rel _ => OwnBindings act ends ∧ ((∃ q gone, rel = prm.release q act gone) ∨
+  | .scopeExit _ rel _ => (∃ q gone, rel = prm.release q act gone) ∨
       (∃ q ended, prm.remaining q act ended = some rel) ∨
-      (∃ path op, prm.callee src path = .object op) ∧ ∃ p, rel = [(p, Owned.handles)])
+      (∃ path op, prm.callee src path = .object op) ∧ ∃ p, rel = [(p, Owned.handles)]
   | .tail _ _ _ => False
   | ctl => ctl.Plain
 
@@ -356,8 +341,8 @@ private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowPar
   | .atomicBegin _ h _ => ∃ x target ro, pi.stmt.prod = "atomic_stmt" ∧ atomicTargets pi.stmt = [(x, target)] ∧
       prm.readOnlyTarget src pt 0 = some ro ∧ h = atomicHeader prm src pt act pi x ro
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
-  | .scopeExit ends rel _ => OwnBindings act ends ∧ ((∃ q gone, rel = prm.release q act gone) ∨
-      (∃ path op, prm.callee src path = .object op) ∧ ∃ p, rel = [(p, Owned.handles)])
+  | .scopeExit _ rel _ => (∃ q gone, rel = prm.release q act gone) ∨
+      (∃ path op, prm.callee src path = .object op) ∧ ∃ p, rel = [(p, Owned.handles)]
   | .tail _ _ _ => False
   | ctl => ctl.Plain
 
@@ -389,7 +374,7 @@ private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P
   case atomicBegin =>
     obtain ⟨x, target, ro, kind, targets, access, eq⟩ := h
     exact eq.trans (header x target ro kind targets access)
-  case scopeExit => exact ⟨h.1, h.2.imp id Or.inr⟩
+  case scopeExit => exact h.imp id Or.inr
   all_goals exact h
 
 /-- The statement a part move leaves for its second row is of the same form,
@@ -456,15 +441,15 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
        refine ⟨?_, True.intro⟩
        first
          | exact ⟨ownedAll_some (by assumption), ⟨_, rfl, rfl⟩⟩
-         | exact ⟨ownBindings_nil, Or.inl (Exists.intro _ (Exists.intro _ rfl))⟩
+         | exact Or.inl (Exists.intro _ (Exists.intro _ rfl))
          | (rename_i found
             obtain ⟨c, _, found⟩ := Option.bind_eq_some_iff.mp found
-            exact ⟨ownBindings_one, Or.inr ⟨object_source found, _, rfl⟩⟩)
+            exact Or.inr ⟨object_source found, _, rfl⟩)
          | (apply begins <;> assumption)
          | (apply creation_source <;> assumption))
     | (refine .finish _ ⟨True.intro, show startsWhole f.body = true from ?_⟩; assumption)
     | exact RowFinishes.of_edge (fun _ => ⟨True.intro, True.intro⟩)
-        (fun q gone _ => ⟨⟨ownBindings_map gone, Or.inl ⟨q, gone, rfl⟩⟩, True.intro⟩)
+        (fun _ q gone _ => ⟨Or.inl ⟨q, gone, rfl⟩, True.intro⟩)
     | (apply RowFinishes.of_propagateCont <;> intro)
     | apply RowFinishes.of_writeAll
     | apply RowFinishes.write
@@ -497,7 +482,7 @@ private theorem holdRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     induction held with
     | nil =>
       simp only [holdAll]
-      exact .finish _ ⟨⟨ownBindings_nil, Or.inr (Or.inl ⟨pt, m.ended, left⟩)⟩, True.intro⟩
+      exact .finish _ ⟨Or.inr (Or.inl ⟨pt, m.ended, left⟩), True.intro⟩
     | cons entry _ ih =>
       obtain ⟨x, a⟩ := entry
       simp only [holdAll]
@@ -617,21 +602,18 @@ theorem sourceRowWith_joins (mk : SourcePt → List Passed → P) (prm : RowPara
     RowFinishes (Control.SourceJoins mk prm src info pt) (sourceRowWith mk prm src info pt act) :=
   (sourceRowWith_origin_and_joins mk prm src info pt act).mono fun _ h => h.2
 
-/-- What a row guarantees at a scope's end and at the start of an atomic
-statement: the scope is its own activation's, and the guard names no one-word
-cell. -/
-def Control.Within (act : ActId) : Control P → Prop
-  | .scopeExit ends _ _ => OwnBindings act ends
+/-- What a row guarantees at the start of an atomic statement: its guard names
+no one-word cell. -/
+def Control.NamesNoWord : Control P → Prop
   | .atomicBegin _ h _ => h.words = []
   | _ => True
 
-theorem sourceRowWith_within (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
+theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes (Control.Within act) (sourceRowWith mk prm src info pt act) := by
+    RowFinishes Control.NamesNoWord (sourceRowWith mk prm src info pt act) := by
   apply (sourceRowWith_fromSource mk prm src info pt act).mono
   intro ctl h
   cases ctl
-  case scopeExit => exact h.1
   case atomicBegin =>
     have eq : _ = atomicHeaderBy info prm src pt act := h
     show _ = []
@@ -667,26 +649,22 @@ theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
     | exact .finish _ True.intro
     | split
 
-theorem SiteCode.rowAt_within (c : SiteCode) (pt : SourcePt) (act : ActId) :
-    RowFinishes (Control.Within act) (Code.rowAt c pt act) := by
-  change RowFinishes (Control.Within act) (c.rowAt pt act)
+theorem SiteCode.rowAt_namesNoWord (c : SiteCode) (pt : SourcePt) (act : ActId) :
+    RowFinishes Control.NamesNoWord (Code.rowAt c pt act) := by
+  change RowFinishes Control.NamesNoWord (c.rowAt pt act)
   unfold SiteCode.rowAt siteRow memberCallRow
   repeat' first
     | exact .outside _
     | exact .finish _ True.intro
-    | exact sourceRowWith_within _ _ _ _ _ _
+    | exact sourceRowWith_namesNoWord _ _ _ _ _ _
     | (unfold callRow; apply RowFinishes.of_withArgs; intro)
     | split
 
 /-! ## The premises about the code: of part L12, and of `InputsDetermineContexts` -/
 
-theorem siteCode_scopesEndOwnBindings (c : SiteCode) : ScopesEndOwnBindings c := by
-  intro pt act r s s' accs ends rel next h
-  exact own_execRow_finishes r (c.rowAt_within pt act) h
-
 theorem siteCode_guardsNameNoWord (c : SiteCode) : GuardsNameNoWord c := by
   intro pt act r s s' accs o h next run
-  exact own_execRow_finishes r (c.rowAt_within pt act) run
+  exact own_execRow_finishes r (c.rowAt_namesNoWord pt act) run
 
 theorem siteCode_startArgsAreValues (c : SiteCode) : StartArgsAreValues c := by
   intro pt act r s s' accs entry args dest next walk h
