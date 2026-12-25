@@ -4,43 +4,38 @@ on:
     branches: ['wf-try/**']
 permissions:
   contents: read
-env:
-  CARGO_INCREMENTAL: 0
-  CARGO_TERM_COLOR: never
 jobs:
-  groups:
-    name: ${{ matrix.group }} (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { group: static, os: macos-15 }
-          - { group: corpus, os: ubuntu-24.04 }
+  probe:
+    name: simultaneous setpgid (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          submodules: true
-      - name: Run the group
-        env:
-          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
-          WHITEFOOT_CHECK_TIMEOUT: 2100
-          GROUP: ${{ matrix.group }}
+      - name: Count refused calls
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then sudo sysctl -w kernel.core_pattern=core; fi
-          sh .github/host-toolchain.sh start
-          rustup component add clippy rustfmt
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          started=$(date +%s)
-          status=0
-          make check-group GROUP="$GROUP" > group.log 2>&1 || status=$?
-          echo "group seconds: $(($(date +%s) - started)), status $status"
-          grep -E 'skipped|latenesses|test result:|FAILED|panicked|^make.*Error|== END check' group.log | cut -c 1-300 | head -80
-          if [ "$status" -ne 0 ]; then tail -n 60 group.log | cut -c 1-300; fi
-          if [ "$status" -ne 0 ]; then
-            grep -v 'proof/Whitefoot' group.log | grep -E -B40 'Error [0-9]+' | cut -c 1-300 | head -90
-            grep -E 'test-run-check|test-proof-check|host-toolchain|FAIL|fail:' group.log | cut -c 1-300 | head -40
-          fi
-          exit "$status"
+          cat > probe.pl <<'P'
+          use strict; use warnings; use POSIX qw(setpgid);
+          my ($parent_too, $rounds) = @ARGV;
+          my %seen;
+          for (1 .. $rounds) {
+              my $child = fork;
+              defined $child or die "fork: $!";
+              if ($child == 0) {
+                  exit 0 if defined setpgid(0, 0);
+                  my $why = "$!";
+                  my $own = getpgrp() == $$ ? 1 : 0;
+                  my $again = defined setpgid(0, 0) ? 1 : 0;
+                  my $after = getpgrp() == $$ ? 1 : 0;
+                  print "refused: $why; own group $own; second call $again; own group then $after\n";
+                  exit 1;
+              }
+              setpgid($child, $child) if $parent_too;
+              waitpid $child, 0;
+              $seen{$?}++;
+          }
+          print "parent_too=$parent_too rounds=$rounds statuses: ", join(" ", map {"$_:$seen{$_}"} sort keys %seen), "\n";
+          P
+          perl probe.pl 1 20000 > both.txt
+          head -n 5 both.txt; tail -n 1 both.txt
+          grep -c refused both.txt || true
+          grep refused both.txt | sort | uniq -c
+          perl probe.pl 0 20000 | tail -n 3
