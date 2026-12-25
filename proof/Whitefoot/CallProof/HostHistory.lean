@@ -3,6 +3,7 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.ReplayEffects
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.SafetyMachine
 
 /-! # The shape of an execution's external history (HOST-2)
 
@@ -545,17 +546,21 @@ theorem Live.call (h : Live m C O D) {o : StrandId} {e : Event} {st : Strand P}
     · exact h.holds z hz k d ws p v mz
   · intro z hz y hy k d ws p v d' ws' p' v' mz my same
     rw [strands] at hz hy
-    rcases set_mem hz with rfl | ⟨hz, _⟩
-    · rcases set_mem hy with rfl | ⟨hy, _⟩
+    rcases set_mem hz with rfl | ⟨hz', _⟩
+    · rcases set_mem hy with rfl | ⟨hy', _⟩
       · rfl
       · have at_ := origin (by rw [mz]; exact trivial)
         obtain ⟨rfl, _⟩ := mode _ _ _ _ _ mz
-        exact absurd (at_ ▸ same ▸ old y hy _ _ _ _ _ my) new
-    · rcases set_mem hy with rfl | ⟨hy, _⟩
+        have was := old y hy' _ _ _ _ _ my
+        rw [← same, at_] at was
+        exact absurd was new
+    · rcases set_mem hy with rfl | ⟨hy', _⟩
       · have at_ := origin (by rw [my]; exact trivial)
         obtain ⟨rfl, _⟩ := mode _ _ _ _ _ my
-        exact absurd (at_ ▸ same ▸ old z hz _ _ _ _ _ mz) new
-      · exact h.one z hz y hy k d ws p v d' ws' p' v' mz my same
+        have was := old z hz' _ _ _ _ _ mz
+        rw [same, at_] at was
+        exact absurd was new
+      · exact h.one z hz' y hy' k d ws p v d' ws' p' v' mz my same
 
 /-- The production of the outcome strand `x` waits for. -/
 theorem Live.produce (h : Live m C O D) {x st : Strand P} {k : Nat} {d : Place} {ws : List Place} {p : P} {v : Held}
@@ -602,17 +607,17 @@ theorem Live.produce (h : Live m C O D) {x st : Strand P} {k : Nat} {d : Place} 
       exact ⟨List.mem_cons_of_mem _ a, b⟩
   · intro z hz y hy k' d₁ ws₁ p₁ v₁ d₂ ws₂ p₂ v₂ mz my same
     rw [strands] at hz hy
-    rcases set_mem hz with rfl | ⟨hz, _⟩
-    · rcases set_mem hy with rfl | ⟨hy, _⟩
+    rcases set_mem hz with rfl | ⟨hz', _⟩
+    · rcases set_mem hy with rfl | ⟨hy', _⟩
       · rfl
       · rw [mode] at mz
         cases mz
-        exact id_.trans (h.one x mem y hy _ _ _ _ _ _ _ _ _ at_ my (origin.symm.trans same))
-    · rcases set_mem hy with rfl | ⟨hy, _⟩
+        exact id_.trans (h.one x mem y hy' _ _ _ _ _ _ _ _ _ at_ my (origin.symm.trans same))
+    · rcases set_mem hy with rfl | ⟨hy', _⟩
       · rw [mode] at my
         cases my
-        exact (h.one z hz x mem _ _ _ _ _ _ _ _ _ mz at_ (same.trans origin)).trans id_.symm
-      · exact h.one z hz y hy _ _ _ _ _ _ _ _ _ mz my same
+        exact (h.one z hz' x mem _ _ _ _ _ _ _ _ _ mz at_ (same.trans origin)).trans id_.symm
+      · exact h.one z hz' y hy' _ _ _ _ _ _ _ _ _ mz my same
 
 /-- The resume of strand `x`, which takes the outcome it holds. -/
 theorem Live.resume (h : Live m C O D) {x st : Strand P} {k : Nat} {d : Place} {ws : List Place} {p : P} {v : Held}
@@ -654,11 +659,11 @@ theorem Live.resume (h : Live m C O D) {x st : Strand P} {k : Nat} {d : Place} {
       · exact b mem'
   · intro z hz y hy k' d₁ ws₁ p₁ v₁ d₂ ws₂ p₂ v₂ mz my same
     rw [strands] at hz hy
-    rcases set_mem hz with rfl | ⟨hz, _⟩
+    rcases set_mem hz with rfl | ⟨hz', _⟩
     · exact absurd (by rw [mz]; exact trivial) still
-    · rcases set_mem hy with rfl | ⟨hy, _⟩
+    · rcases set_mem hy with rfl | ⟨hy', _⟩
       · exact absurd (by rw [my]; exact trivial) still
-      · exact h.one z hz y hy _ _ _ _ _ _ _ _ _ mz my same
+      · exact h.one z hz' y hy' _ _ _ _ _ _ _ _ _ mz my same
 
 /-! ## Each step -/
 
@@ -699,8 +704,8 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame
     · split at ok
       · cases ok
       · cases ok
-        refine (h.call (o := f.origin) (e := { strand := st.id, kind := .hostCall fn args (m.counts f.origin).hostCalls,
-            origin := f.origin })
+        refine (h.call (o := f.origin)
+          (e := { strand := st.id, kind := .hostCall fn args (m.counts f.origin).hostCalls, origin := f.origin })
           (st := { st with mode := .host (m.counts f.origin).hostCalls dest ws next Option.none }) ?_ ?_
           (counted fun o => ?_) ?_ (fun _ => ?_) ?_).good
         · refine (history_emit (m := m.setCounts _ _) record _ _).trans ?_
@@ -725,10 +730,14 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame
         · rename_i hd
           cases ok
           have written := (Tally.writes (.refl _) hw).write hd
-          refine (h.call (o := f.origin) (e := { strand := st.id, kind := .hostNow fn args (m.counts f.origin).hostCalls
-              (env.inputs.hostOutcome f.origin (m.counts f.origin).hostCalls)
-              (((ws.map st.reached).zip (env.inputs.hostWrites f.origin (m.counts f.origin).hostCalls)).map Prod.snd)
-              accs, origin := f.origin })
+          refine (h.call (o := f.origin)
+            (e := {
+              strand := st.id
+              kind := .hostNow fn args (m.counts f.origin).hostCalls
+                (env.inputs.hostOutcome f.origin (m.counts f.origin).hostCalls)
+                (((ws.map st.reached).zip (env.inputs.hostWrites f.origin (m.counts f.origin).hostCalls)).map Prod.snd)
+                accs
+              origin := f.origin })
             (st := { st with frames := { f with point := next } :: callers }) ?_ ?_
             (counted fun o => ?_) ?_ (fun at_ => ?_) ?_).good
           · refine (history_same written (by simp)).trans ?_
@@ -757,8 +766,9 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame
     · cases ok
       have new : (f.origin, (m.counts f.origin).hostCalls) ∉ C := fun mem => Nat.lt_irrefl _ (h.used _ _ mem)
       have called : ({ m with ended := some status } : Machine P).originOf st.id = f.origin := origin
-      refine h.over (l := [{ strand := st.id, kind := .hostCall fn args (m.counts f.origin).hostCalls,
-          origin := f.origin }, { strand := st.id, kind := .ended, origin := f.origin }]) ?_ ?_ ?_
+      refine h.over (l := [
+          { strand := st.id, kind := .hostCall fn args (m.counts f.origin).hostCalls, origin := f.origin },
+          { strand := st.id, kind := .ended, origin := f.origin }]) ?_ ?_ ?_
       · refine (history_emit (m := { m with ended := some status }) record _ _).trans ?_
         rw [FrameStep.emitted, called]
         rfl
@@ -801,13 +811,13 @@ theorem strand [Code K P] {c : K} {env : Env} (record : m.record = true) (h : Li
           have calm : Calm m ((({ m with store := store } : Machine P).emit x.id
               (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)) :=
             (Calm.refl m).same (ReplaySteps.rowMachine_strands m x.id store evs)
-              fun o => by rw [show _ = _ from ReplaySteps.rowMachine_counts m x.id store evs o]
-          refine control (row.record.trans record) (h.calm calm (history_same row none)) rfl ?_ none frames ok
+              fun o => congrArg Counts.hostCalls (ReplaySteps.rowMachine_counts m x.id store evs o)
+          refine control (row.record.trans record) (h.calm calm (history_same row none)) (by rfl) ?_ none
+            (by exact frames) ok
           have look' : ((({ m with store := store } : Machine P).emit x.id
               (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).strand? x.id = some x := by
-            unfold Machine.strand?
-            rw [show _ = _ from ReplaySteps.rowMachine_strands m x.id store evs, id_]
-            exact look
+            have look : m.strand? x.id = some x := by rw [id_]; exact look
+            exact (congrArg (List.find? (·.id == x.id)) (ReplaySteps.rowMachine_strands m x.id store evs)).trans look
           show Machine.originOf _ x.id = f.origin
           rw [originOf_found look']
           unfold Strand.origin
@@ -880,10 +890,13 @@ theorem production {env : Env} (record : m.record = true) (h : Live m C O D)
           cases made
           cases ok
           obtain ⟨more, tr, quiet⟩ := silent (Tally.writes (.refl _) hpairs) (by simp)
-          refine (h.produce (v := env.inputs.hostOutcome x.origin k) (e := { strand := s,
+          refine (h.produce (v := env.inputs.hostOutcome x.origin k)
+            (e := {
+              strand := s
               kind := .hostProduce k (env.inputs.hostOutcome x.origin k)
-                (((ws.map x.reached).zip (env.inputs.hostWrites x.origin k)).map Prod.snd),
-              origin := x.origin, byHost := true })
+                (((ws.map x.reached).zip (env.inputs.hostWrites x.origin k)).map Prod.snd)
+              origin := x.origin
+              byHost := true })
             (st := { x with mode := .host k dest ws next (some (env.inputs.hostOutcome x.origin k)) })
             mem mode ?_ ?_ ?_ ?_ rfl rfl rfl).good
           · have first := FrameStep.emit_eq m s [.hostProduce k (env.inputs.hostOutcome x.origin k)
@@ -923,7 +936,7 @@ theorem start [Code K P] (c : K) : Live (Machine.start c : Machine P) [] [] [] :
     intro z hz
     simp only [Machine.start, List.mem_singleton] at hz
     rw [hz]
-  refine ⟨fun _ => rfl, fun _ _ h => by cases h, fun _ h => h, fun _ h => h, ?_, ?_, ?_⟩
+  refine ⟨fun _ => rfl, fun _ _ h => (by cases h), fun _ h => h, fun _ h => h, ?_, ?_, ?_⟩
   · intro z hz k d ws p mode
     rw [run z hz] at mode
     cases mode
@@ -939,7 +952,8 @@ end HostHistory
 open HostHistory in
 theorem hostHistoryWellFormed : HostHistoryWellFormed := by
   intro C P _ c env m reach
-  refine (reaches_invariant Good (start c).good ?_ reach).1
+  suffices all : HostHistory.Good m from all.1
+  refine reaches_invariant HostHistory.Good (HostHistory.start c).good ?_ reach
   intro m n src reached good step
   have record := (FrameStep.inv_reaches reached (FrameStep.inv_start c)).record
   have running : m.ended = none := by

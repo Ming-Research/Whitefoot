@@ -52,7 +52,7 @@ each integer of it. -/
 theorem full {ints : List Int} {lo hi i : Int} (nd : ints.Nodup) (inside : ∀ k ∈ ints, lo ≤ k ∧ k ≤ hi)
     (count : (ints.length : Int) = hi - lo + 1) (low : lo ≤ i) (high : i ≤ hi) : i ∈ ints := by
   refine Classical.byContradiction fun out => ?_
-  have longer : (i :: ints).length ≤ ((List.range ints.length).map fun n => lo + (n : Int)).length := by
+  have longer : (i :: ints).length ≤ ((List.range ints.length).map fun n : Nat => lo + (n : Int)).length := by
     refine L3.ConstNames.nodup_length (List.nodup_cons.mpr ⟨out, nd⟩) fun k hk => ?_
     have bounds : lo ≤ k ∧ k ≤ hi := by
       rcases List.mem_cons.mp hk with rfl | hk
@@ -106,7 +106,7 @@ theorem matchSelectsExactlyOne : MatchSelectsExactlyOne := by
   rename_i once
   have nd := distinct once
   split at covered
-  · rename_i vs _ hvs
+  · rename_i vs _ hvs _
     obtain ⟨n, hn, mem⟩ := variants_ vs hvs
     refine counted (l := .variant n) (fun x hx => ?_) nd fun no => ?_
     · have kind := kinds x hx
@@ -124,7 +124,11 @@ theorem matchSelectsExactlyOne : MatchSelectsExactlyOne := by
       · rename_i none_
         refine Classical.byContradiction fun out => ?_
         have : n ∈ vs.filter fun v => !arms.flatten.contains (.variant v) :=
-          List.mem_filter.mpr ⟨mem, by simpa using out⟩
+          List.mem_filter.mpr ⟨mem, by
+            show (!arms.flatten.contains (.variant n)) = true
+            cases eq : arms.flatten.contains (Label.variant n) with
+            | false => rfl
+            | true => exact absurd (List.contains_iff_mem.mp eq) out⟩
         rw [List.isEmpty_iff.mp none_] at this
         cases this
       · cases covered

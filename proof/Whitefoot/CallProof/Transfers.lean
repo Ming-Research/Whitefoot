@@ -44,7 +44,8 @@ theorem transferred (look : m.strand? s = some st) (frames : st.frames = f :: ca
         rw [ReplayEffects.setStrand_store, ReplayEffects.setCounts_store, Machine.emit_store,
           ReplaySteps.rowMachine_store]
   · rw [done]
-    exact ReplaySteps.found look (ReplaySteps.foundId look) strands
+    have id_ : st.id = s := ReplaySteps.foundId look
+    exact ReplaySteps.found look id_ strands
 
 end Transfers
 

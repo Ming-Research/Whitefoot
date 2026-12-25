@@ -110,15 +110,16 @@ instance : TypeSys Letter where
   resultParts _ := none
   step _ _ := none
 
+def cells : TypeCells Letter :=
+  { copy := fun _ => true, dropStatus := fun _ => .allowed, fields := fun _ => [], variants := fun _ => [],
+    elem := fun _ => none, window := fun _ => false, subscript := fun _ => ⟨true, false, fun _ _ i => i⟩,
+    rangeKind := fun _ => none, pageSize := fun _ => 1, segmentExtent := fun _ _ _ => none,
+    segmented := fun _ => false, handle := fun _ => false, primitive := fun _ => false,
+    releaseAction := fun _ => false, word := .one }
+
 def reading : Realization Letter Pt :=
   { site := fun _ => none, entry := fun _ => none,
-    states := fun _ _ => { tc := {
-        copy := fun _ => true, dropStatus := fun _ => .allowed, fields := fun _ => [], variants := fun _ => [],
-        elem := fun _ => none, window := fun _ => false, subscript := fun _ => ⟨true, false, fun _ _ i => i⟩,
-        rangeKind := fun _ => none, pageSize := fun _ => 1, segmentExtent := fun _ _ _ => none,
-        segmented := fun _ => false, handle := fun _ => false, primitive := fun _ => false,
-        releaseAction := fun _ => false, word := .one },
-      pr := fun _ => false, resolve := fun _ => none, opened := [] },
+    states := fun _ _ => { tc := cells, pr := fun _ => false, resolve := fun _ => none, opened := [] },
     val := fun _ _ _ => 0, variantOf := fun _ _ => some "A", okTag := 0, errTag := 1 }
 
 def arms : List (List Label) := [[.variant "A"], [.int 5]]
@@ -192,9 +193,10 @@ namespace OneRange
 
 open Probe.Calls ComparedCalls
 
-def reading : Realization FTy Nat :=
-  { realization true 0 1 with val := fun _ _ s =>
-      if s == symIx "lo" then 0 else if s == symIx "hi" then 3 else if s == symIx "j" then 1 else 0 }
+def positions (s : Sym) : Nat :=
+  if s == symIx "lo" then 0 else if s == symIx "hi" then 3 else if s == symIx "j" then 1 else 0
+
+def reading : Realization FTy Nat := { realization true 0 1 with val := fun _ _ => positions }
 
 def run : CodePath := loc "w" [.range "lo" "hi"]
 

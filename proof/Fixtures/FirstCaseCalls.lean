@@ -278,7 +278,7 @@ theorem start_row (act : ActId) :
 
 theorem main_1_0_1 : Plain fnMain bodyMain (atMain [1, 0, 1] 0) 6 := fun act =>
   node_source (g := fnWait) (by decide) (by decide) rfl rfl rfl <|
-    Probe.RowsRealized.rowEnds_mono (fun _ ⟨_, _, eq⟩ => ⟨_, _, rfl, Or.inr ⟨rfl, _, _, _, eq, rfl⟩⟩) (fun _ h => h)
+    Probe.RowsRealized.rowEnds_mono (fun _ ⟨_, _, eq⟩ => ⟨_, _, rfl, Or.inr ⟨rfl, _, _, _, eq, fun _ => rfl, rfl⟩⟩) (fun _ h => h)
       (start_row act)
 
 theorem nodesRealized : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn String Unit) (b : BodyView String),

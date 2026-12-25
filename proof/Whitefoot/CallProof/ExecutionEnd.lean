@@ -50,6 +50,7 @@ theorem keepsActs (step : stepAt c env m src = some n) (running : m.ended = none
     refine Eq.trans ?_ row
     rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
     · have empty : st.id = [] := (ReplaySteps.foundId look).trans root
+      rw [empty]
       simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
       split at control
       · cases control
