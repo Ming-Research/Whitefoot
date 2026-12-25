@@ -40,6 +40,7 @@
 #                       directory with all their products: leaves out only what
 #                       is left to the last machine. A module of PLAN that Lake
 #                       found up to date has no new trace, and is not left out.
+#                       Prints `U S F` alone, F with those counted.
 #   select CONFIG USE   Chooses the entries of the repository's cache to start
 #                       from and writes `key`, `restore_keys`, `kept` and `cost`
 #                       to $GITHUB_OUTPUT. `kept` says whether the cache holds a
@@ -712,7 +713,7 @@ sub joined {
     my %planned = read_plan($plan);
     my @left = grep { $last{$_} } keys %planned;
     write_record(grep { !($last{$_} && exists $planned{$_}) } keys %sha);
-    printf "%d %.0f\n", scalar @left, sum0(@planned{@left}) / 1000;
+    printf "%d %.0f %d\n", scalar @left, sum0(@planned{@left}) / 1000, keys(%planned) - @left;
 }
 
 sub split_build {

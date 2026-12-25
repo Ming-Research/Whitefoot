@@ -28,6 +28,7 @@
 #   parts/N        what part N uploaded
 #   parts.txt      `N CONCLUSION ARTIFACT` for each part, as last listed
 #   parts-missing  the numbers of the parts waited for and not found, one a line
+#   parts-finished how many modules of the plan the parts finished together
 set -e
 cat > "$RUNNER_TEMP/parts.jq" <<'JQ'
 [$artifacts[][].artifacts[] | select(.expired | not)] as $made
@@ -89,6 +90,7 @@ else
   # only the lines after the first say.
   left=$(perl "$RUNNER_TEMP/proof-start.pl" partial "$BEGAN" "$BEGAN" "$RUNNER_TEMP/parts.plan" /dev/null)
 fi
-read -r modules seconds _ <<< "${left%%$'\n'*}"
-echo "Modules left, and their seconds: $modules $seconds. The products were in place after $SECONDS s."
+read -r modules seconds finished _ <<< "${left%%$'\n'*}"
+echo "$finished" > "$RUNNER_TEMP/parts-finished"
+echo "Modules left, and their seconds: $modules $seconds. The parts finished $finished. The products were in place after $SECONDS s."
 echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"

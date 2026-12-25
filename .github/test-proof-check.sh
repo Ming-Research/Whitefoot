@@ -1345,12 +1345,19 @@ broad_build() {
     echo narrow > "$work/proof-logs/build-class"
     RUNNER_TEMP=$work bash -e "$work/fast-broad.sh"
     expect_keep 'a joined build' fast none formal:main1 0 "$(cat "$work/proof-logs/build-class")" - fast:head
-    # The last machine finished none of what the parts left, and they finished
-    # the rest.
-    echo 0 > "$work/proof-logs/finished"
-    RUNNER_TEMP=$work bash -e "$work/fast-broad.sh"
-    expect_keep 'a joined build that failed' fast none formal:main1 1 "$(cat "$work/proof-logs/build-class")" 9 fast:head-partial-9 \
-        "$(cat "$work/proof-logs/finished" 2> /dev/null || true)"
+    [ ! -e "$work/proof-logs/finished" ] || fail 'a joined build that passed has a count of modules finished'
+    # The build failed: how many modules the parts finished, then the last machine.
+    while read -r parts last sum key; do
+        echo "$parts" > "$work/parts-finished"
+        echo "$last" > "$work/proof-logs/finished"
+        RUNNER_TEMP=$work bash -e "$work/fast-broad.sh"
+        [ "$(cat "$work/proof-logs/finished")" = "$sum" ] || fail "a joined build of $parts and $last modules counts $(cat "$work/proof-logs/finished")"
+        expect_keep "a failed joined build of $parts and $last modules" fast none formal:main1 1 "$(cat "$work/proof-logs/build-class")" 9 "$key" "$sum"
+    done <<'COUNTS'
+3 0 3 fast:head-partial-9
+0 2 2 fast:head-partial-9
+0 0 0 -
+COUNTS
 }
 start_case broad_build
 # More roots than a key of GitHub's 512 characters holds: the key names none.
@@ -1711,8 +1718,9 @@ STANDIN
         ( cd "$runner/temp/products" && python3 -I -m zipfile -c "$FAKE_JOIN/$((number + 70)).zip" part.tar.zst )
         printf 'Lean part (%s) %s\n' "$number" "$conclusion" >> "$FAKE_JOIN/parts"
     }
-    # expect_join CASE PLANNED LEFT WAITS [MISSING]: LEFT is what the record
-    # leaves out, and MISSING the parts waited for and not found.
+    # expect_join CASE PLANNED LEFT WAITS FINISHED [MISSING]: LEFT is what the
+    # record leaves out, FINISHED how many modules of the plan the parts
+    # finished, and MISSING the parts waited for and not found.
     expect_join() {
         jq -Rn '[{jobs: [inputs | capture("^(?<name>.*\\)) (?<conclusion>.*)$") | . + {started_at: "2027-01-15T08:00:00Z"}]}]' \
             < "$FAKE_JOIN/parts" > "$FAKE_JOIN/jobs"
@@ -1726,7 +1734,9 @@ STANDIN
         got=$(find proof -name '*.lean' | sed 's|^proof/||' | LC_ALL=C sort | grep -vxF -f <(cut -d' ' -f2 proof/.lake/whitefoot-sources) | tr '\n' ' ') || true
         [ "$got" = "$3" ] || fail "$1: leaves out '$got', not '$3': $(cat "$work/join.txt")"
         got=$(tr '\n' ' ' < "$FAKE_JOIN/last/parts-missing")
-        [ "$got" = "${5:-}" ] || fail "$1: names '$got' as not found, not '${5:-}': $(cat "$work/join.txt")"
+        [ "$got" = "${6:-}" ] || fail "$1: names '$got' as not found, not '${6:-}': $(cat "$work/join.txt")"
+        got=$(cat "$FAKE_JOIN/last/parts-finished")
+        [ "$got" = "$5" ] || fail "$1: the parts finished $got modules, not $5: $(cat "$work/join.txt")"
     }
     new_join() {
         export FAKE_JOIN=$work/join-$1
@@ -1754,21 +1764,21 @@ STANDIN
     part_made 0 success Mid Sub/Right
     part_made 1 success Mid Sub/Left
     listed 0 1
-    expect_join 'every part over a restored build' classify 'Checks.lean Whitefoot.lean ' 0
+    expect_join 'every part over a restored build' classify 'Checks.lean Whitefoot.lean ' 0 3
     # The fractions of the files' times came through the archive.
     perl "$sources" record
     grep -qx '1250 Sub/Left.lean' proof/whitefoot-times || fail "a part's module lost its time: $(tr '\n' ' ' < proof/whitefoot-times)"
     divided_times
     rm -rf proof/.lake
     restored_far
-    FAKE_LAG=2 expect_join 'the list lags' classify 'Checks.lean Whitefoot.lean ' '0 5 10'
+    FAKE_LAG=2 expect_join 'the list lags' classify 'Checks.lean Whitefoot.lean ' '0 5 10' 3
     rm -rf proof/.lake
     restored_far
-    FAKE_CUT=70 expect_join 'a fetch that ends early' classify 'Checks.lean Whitefoot.lean ' '0 5'
+    FAKE_CUT=70 expect_join 'a fetch that ends early' classify 'Checks.lean Whitefoot.lean ' '0 5' 3
     rm -rf proof/.lake
     restored_far
     listed 1
-    expect_join 'an artifact that never appears' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' '0 '
+    expect_join 'an artifact that never appears' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' 2 '0 '
     grep -q '^::warning::' "$work/join.txt" || fail 'a part that never appeared was not said'
     # An artifact of an earlier attempt of the job is not this attempt's.
     rm -rf proof/.lake
@@ -1776,11 +1786,11 @@ STANDIN
     listed 0 1
     sed 's/"id":70,/&"early":1,/' <(jq -c . "$FAKE_JOIN/artifacts") | jq '.[0].artifacts |= map(if .early then .created_at = "2027-01-15T07:00:00Z" else . end)' > "$FAKE_JOIN/early"
     mv "$FAKE_JOIN/early" "$FAKE_JOIN/artifacts"
-    expect_join "an earlier attempt's artifact" classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' '0 '
+    expect_join "an earlier attempt's artifact" classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' 2 '0 '
     # A run that cannot be listed says nothing of any part, so all are named.
     rm -rf proof/.lake
     restored_far
-    FAKE_UNLISTED=1 expect_join 'a run that cannot be listed' classify 'Checks.lean Mid.lean Sub/Left.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' '0 1 '
+    FAKE_UNLISTED=1 expect_join 'a run that cannot be listed' classify 'Checks.lean Mid.lean Sub/Left.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' 0 '0 1 '
 
     # Lake finds a module up to date where what it imports came out the same, so
     # a part that passed has no new files of it: it is not left. Parts that
@@ -1790,10 +1800,10 @@ STANDIN
     part_made 0 success Mid Sub/Right
     part_made 1 success Mid
     listed 0 1
-    expect_join 'a module that a part found up to date' classify 'Checks.lean Whitefoot.lean ' 0
+    expect_join 'a module that a part found up to date' classify 'Checks.lean Whitefoot.lean ' 0 3
     rm -rf proof/.lake
     restored_far
-    FAKE_START=other expect_join 'parts from another start' classify 'Checks.lean Sub/Left.lean Whitefoot.lean ' 0
+    FAKE_START=other expect_join 'parts from another start' classify 'Checks.lean Sub/Left.lean Whitefoot.lean ' 0 2
 
     # A part stopped before it packed anything: nothing is waited for, and Mid,
     # which the other part built too, is not left.
@@ -1802,23 +1812,31 @@ STANDIN
     printf 'Lean part (0) cancelled\n' >> "$FAKE_JOIN/parts"
     part_made 1 success Mid Sub/Left
     listed 1
-    expect_join 'a part that was stopped' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0
+    expect_join 'a part that was stopped' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2
     # A part whose build failed leaves what it finished.
     new_join failed
     restored_far
     part_made 0 failure Mid
     part_made 1 failure Mid Sub/Left
     listed 0 1
-    expect_join 'a part whose build failed' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0
+    expect_join 'a part whose build failed' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2
+
+    # Every part stopped at Mid, which they all make first.
+    new_join broken
+    restored_far
+    part_made 0 failure
+    part_made 1 failure
+    listed 0 1
+    expect_join 'parts that finished no module' classify 'Checks.lean Mid.lean Sub/Left.lean Sub/Right.lean Whitefoot.lean ' 0 0
 
     new_join nothing
     part_made 0 success Base Mid Sub/Left Sub/Right
     part_made 1 success Far Solo
     listed 0 1
-    expect_join 'every part of a build from nothing' cold 'Checks.lean Whitefoot.lean ' 0
+    expect_join 'every part of a build from nothing' cold 'Checks.lean Whitefoot.lean ' 0 6
     rm -rf proof/.lake
     listed 0
-    expect_join 'a part missing from a build from nothing' cold 'Checks.lean Far.lean Solo.lean Whitefoot.lean ' '0 5 10 20 40' '1 '
+    expect_join 'a part missing from a build from nothing' cold 'Checks.lean Far.lean Solo.lean Whitefoot.lean ' '0 5 10 20 40' 4 '1 '
     rm "$work/bin/sleep"
     mv "$work/bin/gh-caches" "$work/bin/gh"
 else
