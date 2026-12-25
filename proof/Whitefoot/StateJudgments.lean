@@ -160,8 +160,8 @@ def State.bindPlace (st : State σ) (p : ActPath) : Option (State σ × Term × 
     (view, t, ty)
 
 /-- The number of elements the offsets of a place select among, as a term of
-the state with the bindings the term reads: the extent of the run a reference
-to one captured [REF-4], and elsewhere the `len` of the type's Measures cell,
+the state with the bindings the term reads: the length of the run a reference
+to one captured, a value of the reference alone [REF-4], and elsewhere the `len` of the type's Measures cell,
 the literal the cell fixes or the measure of the value there. It is none for
 a base whose cell gives none and for a reference that may be to a run or to
 a whole value. -/
@@ -180,8 +180,8 @@ def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
   | [], some ref =>
     match ofRun ref with
     | some (true, _) =>
-      let (view, t) := st.bindOperand "the run" "the run's version" ref
-      some (view, .measure (.deref t) "len")
+      let (view, length) := st.lengthNode ref
+      some (view.bindOperand "the length" "the length's version" length)
     | some (_, true) => whole
     | _ => none
   | _, _ => whole
