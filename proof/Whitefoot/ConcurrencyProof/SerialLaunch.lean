@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.SerialLaunchSite
+import Whitefoot.ConcurrencyProof.SerialLaunchMember
 import Whitefoot.ConcurrencyProof.SerialAbove
 import Whitefoot.ConcurrencyProof.SerialOthers
 
@@ -16,9 +17,8 @@ two levels treat alike is `outsideStepLowers`. One they treat differently is
 compared in two steps: the launch in order from the machine above, `q`, is the
 step below by the same row (`Mover.rowBelow`), and the new site put back on its
 starter's stack gives `q` (`newSite_lower`). So the new site joins the open
-ones (`Began.related`). The second case needs the member's row on its starter's
-stack and is open (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`,
-section 7).
+ones (`Began.related`). `SerialLaunchMember.member_launch` proves the second
+case, in which both levels execute the site in order.
 -/
 
 namespace Kernel
@@ -117,12 +117,6 @@ theorem settled_launch (m : Machine P) {es : List (P × List (String × Held))} 
       ((startMembers m y o' site' cells r 0 es).1.setStrand st') :=
   ((Settled.setStrand _ _).trans ((Settled.emit _ y quiet).trans (settled_order es 0 m))).trans
     ((Settled.setStrand _ _).trans (settled_start es 0 m)).symm
-
-theorem quiet_bindings (fs : List (Frame P)) (es : List (P × List (String × Held))) :
-    ∀ k ∈ FrameSites.bindings fs es, SerialJoins.hostKind k = false := by
-  intro k hk
-  obtain ⟨⟨_, _, _⟩, _, hk⟩ := List.mem_flatMap.mp hk
-  exact SerialLike.quiet_bind _ _ k hk
 
 end
 
@@ -355,7 +349,7 @@ theorem launch_differs (h : Mover c env J T L m n os x) {f : Frame P} {store : S
   obtain ⟨_, _, w⟩ := began (h.faithful.within (env.below_within (L + 1))) occurs
   subst done
   exact ⟨_, stepM, Began.related (b := ⟨n, x, f, es, cells, next, store, _⟩) h w level stepQ earlyM stepM
-    (like.commit _) ((settled_launch _ (quiet_bindings _ _)).commit _)⟩
+    (like.commit _) ((settled_launch _ (SerialLaunchMember.quiet_bindings _ _)).commit _)⟩
 
 /-- The launch of a strand that is no member of a site that differs, as
 `SerialLaunch` asks for it. -/
@@ -414,4 +408,20 @@ theorem serialLaunch_outside (faithful : ChoiceFaithful (P := P) c env J T) (pai
 end
 
 end LaunchSite
+
+theorem serialLaunch : SerialLaunch := by
+  intro C P Q _ c env J T L m n faithful pair
+  refine ⟨fun s n' early kind step => ?_, fun z n' e member early _ raw =>
+    memberEffect C P Q c env J T L m n n' z e faithful pair member early raw⟩
+  cases s with
+  | strand z =>
+    cases member : n.levelMember L z with
+    | false => exact LaunchSite.serialLaunch_outside faithful pair member early kind step
+    | true =>
+      obtain ⟨_, _, raw⟩ := stepBy_next (show stepBy c (env.below (L + 1)) n z = some n' from step)
+      obtain ⟨_, _, _, _, _, run, rfl, _, _⟩ := SerialMemberEffect.runs_member faithful pair member early raw
+      exact SerialLaunchMember.member_launch faithful run early kind step
+  | host z => cases kind
+  | terminate => cases kind
+
 end Kernel
