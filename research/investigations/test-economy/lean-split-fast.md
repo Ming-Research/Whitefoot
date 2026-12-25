@@ -154,3 +154,42 @@ cache held:
 
 One whose commit the engine's records do not show as an engineer's request for
 `proof` is left out. The two groups are judged together by the criterion above.
+
+By the time these ran the cache had dropped the chosen builds, so every arm of
+the four built the whole model from nothing. Two runs of a commit that was meant
+to be a small check lost their start too and built 1,264 modules from main's
+build. All six count: both arms began together and from the same state.
+
+| Commit | Work (s) | One machine (s), its CPU | Divided (s) | Slowest part | Joining | Saved |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| c94b2e29503f (#1956) | all | 2,123, EPYC 9V74 | 1,220 | 931 | 67 | 43% |
+| ac1190ce4503 (#1936) | all | 2,053, Xeon 8573C | 1,479 | 1,144 | 41 | 28% |
+| ef5af7440c41 (#2039) | all | 1,954, EPYC 9V45 | 1,616 | 1,283 | 45 | 17% |
+| d6fc94999b73 (#2039) | all | 1,822, Xeon 6975P-C | 1,395 | 1,155 | 42 | 23% |
+| 9ebf222386a5 (#1879) | 6,052 | 2,087, Xeon 8573C | 1,202 | 966 | 25 | 42% |
+| 9ebf222386a5 (#1879), again | 6,052 | 1,865, EPYC 9V74 | 1,378 | 1,135 | 25 | 26% |
+| Together | | 11,904 | 8,290 | | | 30% |
+
+Runs 51770438978, 51770440574, 51770439294, 51770437897, 51770439226 and
+51770437795. Fetching the products at once cut the joining from 63 to 139 s to
+25 to 67 s. The slowest part is on an EPYC 7763 in four of the six.
+
+In 51770438747 part 0 was cancelled after 4 minutes: `proof` built the 158
+modules left, ran every stage, and failed saying `not every Lean part passed: 0
+ended in cancelled`.
+
+## Third group, chosen before it ran
+
+The criterion still lacks commits between 600 and 800 s, and a second small
+check on one CPU model. Both arms may take only the builds named, which the cache
+had used within the half hour before:
+
+| Commit | Start | Work (s) |
+| --- | --- | ---: |
+| 421f67aa7e18 (#1936) | the build of 7f2c649931df, else of 517dbaf9ebb2 | 3,149 or 2,790 |
+| a3917725acd2 (#1928) | the build of d3e9a7801195 | 2,779 |
+| 5fc74af5e3f7 | the build of d3e9a7801195 | 2,785 |
+
+A run whose start is gone again counts in the sum and not in this group. Three
+runs of a3917725acd2 from main's build of 20df90700dbd, 502 s of work, are the
+small checks, compared on each CPU model that both arms met.
