@@ -38,12 +38,13 @@ use super::super::goal::{
     EvaluatedValueOccurrence, GoalDatum, GoalExpression, GoalOperation, GoalProjection,
 };
 use super::super::model::{
-    BindingId, CheckedCallSeparationPositions, CheckedConversionMode, CheckedExpression,
-    CheckedFunction, CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
+    BindingId, CheckedConversionMode, CheckedExpression, CheckedFunction,
+    CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
 };
 use super::super::permission::visit_read_bindings;
 use super::super::places::{CapturedTerm, CapturedValue};
 use crate::NodePath;
+use crate::diagnostic_repairs::SeparationForm;
 
 /// [MSR-1] observe the measure that has no declared field to reference.
 pub(super) fn derived_measure_borrow(place: &str) -> String {
@@ -57,14 +58,16 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
 
 /// [REL-5] a written form the draft's rules do not form, by how it fails
 /// the rule's condition: each sentence names the source change at the
-/// refused form that lets the relation form. A bare truth value has none: the
-/// one accepted form writes `is True`, which the active grammar does not admit
-/// in a clause, so no program carries that repair out. The switch to the
-/// draft's rules (#480) adds it with the program that does.
+/// refused form that lets the relation form. A bare truth value and a relation
+/// compared with `==` or `!=` have none: the accepted forms write `is True`
+/// and truth rows applied to relations, which the active grammar does not
+/// admit in a clause, so no program carries those repairs out. A relation of
+/// too many nodes, which the active rules accept, has none yet either. The
+/// switch to the draft's rules (#480) adds them with the programs that do.
 pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> Option<&'static str> {
     use super::super::RelationRefusal;
     Some(match reason {
-        RelationRefusal::BareTruth => return None,
+        RelationRefusal::BareTruth | RelationRefusal::RelationAsValue | RelationRefusal::TooManyNodes => return None,
         RelationRefusal::Product => {
             "multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic"
         }
@@ -1661,7 +1664,7 @@ pub(super) fn loop_invariant_backedge(disposition: Disposition, name: &str) -> S
 }
 
 /// [EFF-5] a call whose two substituted entries no admitted family separated,
-/// by the first position the checker handed over and by whether one argument
+/// by what is not proved of them and by whether one argument
 /// supplies both entries. The facts may already refute the separation, so
 /// proving it is offered only where it can hold; changing what the call
 /// passes works either way [DIAG-1]. A position beside a window's `next` or
@@ -1671,34 +1674,37 @@ pub(super) fn loop_invariant_backedge(disposition: Disposition, name: &str) -> S
 /// supplies both entries, the callee's row can instead name their common path
 /// once.
 pub(super) fn call_separation(
-    position: Option<CheckedCallSeparationPositions>,
+    form: SeparationForm,
     one_argument: bool,
 ) -> &'static str {
-    use CheckedCallSeparationPositions as Positions;
-    match (position, one_argument) {
-        (Some(Positions::Live(_)), false) => {
+    match (form, one_argument) {
+        (SeparationForm::INDEX_AND_WINDOW, false) => {
             "when the index can be below the window's length here, prove that before this call; otherwise pass an index this call proves below it"
         }
-        (Some(Positions::Live(_)), true) => {
+        (SeparationForm::INDEX_AND_WINDOW, true) => {
             "when the index can be below the window's length here, prove that before this call; otherwise pass an index this call proves below it, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
-        (Some(Positions::IndexOutsideRange(..)), false) => {
+        (SeparationForm::INDEX_OUTSIDE_RANGE, false) => {
             "when the index can lie outside the range here, prove before this call that it is below the range's start or at or after its end; otherwise pass positions this call proves apart"
         }
-        (Some(Positions::IndexOutsideRange(..)), true) => {
+        (SeparationForm::INDEX_OUTSIDE_RANGE, true) => {
             "when the index can lie outside the range here, prove before this call that it is below the range's start or at or after its end; otherwise pass positions this call proves apart, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
-        (Some(Positions::RangeWithinLength(_)), false) => {
+        (SeparationForm::RANGE_WITHIN_LENGTH, false) => {
             "when the range can end at or below the window's length here, prove that before this call; otherwise pass a range this call proves ends there"
         }
-        (Some(Positions::RangeWithinLength(_)), true) => {
+        (SeparationForm::RANGE_WITHIN_LENGTH, true) => {
             "when the range can end at or below the window's length here, prove that before this call; otherwise pass a range this call proves ends there, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
-        (Some(Positions::Ranges(..)), false) => {
+        (SeparationForm::RANGES, false) => {
             "when the two ranges can lie apart here, prove before this call that one ends at or before the other starts, or that one is empty; otherwise pass ranges this call proves apart"
         }
-        (Some(Positions::Ranges(..)), true) => {
+        (SeparationForm::RANGES, true) => {
             "when the two ranges can lie apart here, prove before this call that one ends at or before the other starts, or that one is empty; otherwise pass ranges this call proves apart, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
+        }
+        (SeparationForm::PLACES_APART, false) => "pass places this call proves do not overlap",
+        (SeparationForm::PLACES_APART, true) => {
+            "pass places this call proves do not overlap, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
         (_, false) => {
             "when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap"
@@ -1708,6 +1714,10 @@ pub(super) fn call_separation(
         }
     }
 }
+
+/// [OP-11] an exchange whose two places are not proved to be apart, or to be
+/// two of one length.
+pub(super) const EXCHANGE_SEPARATION: &str = "prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation";
 
 /// Where an opaque struct that a constructor `call` or a destructuring `let`
 /// names comes from, which selects the repair of its refusal [TYPE-2].
@@ -1931,6 +1941,15 @@ pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> Str
     }
 }
 
+/// [FN-4] a supplied function's contract reads a place its formal does not
+/// name.
+pub(super) const UNNAMED_SUPPLIED_READ: &str = "state the clause that reads this place in the formal's contract, or remove it from the supplied function's contract";
+
+/// [EFF-5] a call reads, in a contract, a place below one reference parameter
+/// of the enclosing function that this function does not name, beside a write
+/// through another.
+pub(super) const UNPASSED_CONTRACT_READ: &str = "state the callee's clause that reads the unnamed place in the enclosing function's contract, so that each of its callers compares the two places";
+
 /// [EFF-5] a call writes or consumes a key set that selects the entries one
 /// of its reference arguments names [SHARE-2].
 pub(super) const KEY_SET_OVERLAP: &str = "pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference";
@@ -2006,7 +2025,7 @@ pub(in crate::semantic) fn certificate_repair(
             "in place of `{multiplicity}`, name a live binding or a named const of an unsigned integer type, binding the value with a `let` of that type before the invariant where it is proved nonnegative"
         ),
         Alternative::NameFound { name } => format!(
-            "in place of `{name}`, name a range requirement of the function, a range invariant of a loop whose header encloses the step, or an invariant the first value's type declares"
+            "in place of `{name}`, name a range requirement of the function, a range invariant of a loop whose body encloses the step, or an invariant the first value's type declares"
         ),
         Alternative::NameOneFact { name } => format!(
             "rename the range fact or the type invariant named `{name}`, so that one lookup finds the name"

@@ -528,12 +528,13 @@ private theorem Kept.strand (h : Kept m) (reach : R.Reached m) {e : List Effect}
         | (cases step; apply Kept.install; exact h.emit _ _ (by simp))
 
 private theorem kept (reach : R.Reached m) : Kept m := by
-  refine reaches_invariant Kept ?_ ?_ reach.2.2.1
+  refine reach.invariant Kept ?_ ?_
   · refine ⟨rfl, ?_⟩
     intro r x ts hx ht
     obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some hx
     simp [Held.targets] at ht
-  intro x y src path h step
+  intro x y src hr _ h step
+  have path := hr.2.2.1
   cases src with
   | host => exact (Strands.StrandsShape.no_production (reached_strands reach.1 path) step).elim
   | terminate =>
@@ -559,7 +560,6 @@ private theorem kept (reach : R.Reached m) : Kept m := by
       · exact (Option.some.inj step).symm
       · cases step
     subst eq
-    have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
     exact h.strand (n := z) hr hs
 
 theorem recording (reach : R.Reached m) : m.record = true := (kept reach).1
@@ -579,8 +579,8 @@ theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
     Logged x.before (d.m.afterRow d.strand x.before x.prior).trace := by
   rw [RowKept.trace_after _ (recording d.reached)]
   obtain ⟨_, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  exact (recordedAt d.reached).upto x.path fun b y hb =>
-    StackOrder.claims_plain d.stepChecks.1 b y (by rw [whole]; simp [hb])
+  exact (recordedAt d.reached).upto x.path fun b y hb claim =>
+    Option.isNone_iff_eq_none.mp (d.claims b (some y) (by rw [whole]; simp [hb]) claim)
 
 theorem recordsAt (reach : R.Reached m) (act : ActId) (state : AState Ty) :
     records m.store m.trace act state (accessible act) := by

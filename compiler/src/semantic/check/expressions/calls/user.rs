@@ -14,8 +14,8 @@ use super::super::super::super::goal::{
     GoalProjection,
 };
 use super::super::super::super::model::{
-    BindingId, CheckedCallContract, CheckedEffectStep, CheckedEffects, CheckedExpression, CheckedMode, CheckedNominalKind,
-    CheckedRangeSource, CheckedSegmentSelect, CheckedSegmentSource,
+    BindingId, CheckedCallAccess, CheckedCallContract, CheckedEffectStep, CheckedEffects, CheckedExpression, CheckedMode, CheckedNominalKind,
+    CheckedRangeSource, CheckedReferenceEvent, CheckedSegmentSelect, CheckedSegmentSource,
     CheckedSetTarget, CheckedStatePath, CheckedType,
 };
 use super::super::super::super::places::{
@@ -26,8 +26,9 @@ use super::super::super::super::place_graph::Side;
 use super::super::super::super::places::compare::{
     Comparison, Known, Meeting, separable_by_position,
 };
-use super::super::super::separations::{ComparedEntry, OpenPairs, OpenRule, call_comparison};
-use super::super::super::contract_reads::{ContractReadStep, range_term_goal};
+use super::super::super::separations::{ComparedEntry, EventSite, OpenPairs, OpenRule, call_comparison};
+use super::super::super::boundary_names::{BoundaryNames, Naming};
+use super::super::super::contract_reads::{ContractReadStep, range_term_goal, row_call_steps};
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
@@ -70,6 +71,8 @@ impl EntryAccess {
 /// how it was spelled.
 #[derive(Clone)]
 struct SubstitutedEntry {
+    /// The entry in the call's own terms, for the judgments a proof answers.
+    stated: CheckedCallAccess,
     /// A proof-only contract observation; compared only across arguments.
     contract_read: bool,
     /// The stop of a contract read whose place ends above a position the
@@ -93,6 +96,11 @@ struct SubstitutedEntry {
     /// actual argument, and the places one entry may name are alternatives
     /// that never conflict with each other [EFF-5].
     origin: usize,
+}
+
+/// An argument's position in its call.
+fn parameter_position(argument: usize) -> Result<u32, CheckStop> {
+    u32::try_from(argument).map_err(|_| SemanticCompilerFailure::CounterOverflow.into())
 }
 
 /// A bound call's row and contract come from the same instantiated formal.
@@ -580,7 +588,13 @@ impl<'unit> Checker<'_, 'unit> {
         // [EFF-5] would otherwise report against that row.
         let atomic_target =
             self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
-        let contract_reads = self.contract_read_footprint(check_context, signature)?;
+        // [OP-11] an exchange's two arguments may name one place and it has no
+        // body that relies on what its contract reads, so it compares none.
+        let contract_reads = if Checker::is_swap_row(signature) {
+            Vec::new()
+        } else {
+            self.contract_read_footprint(check_context, signature)?
+        };
         let mut compared = substituted.clone();
         let origin_start = substituted
             .iter()
@@ -705,6 +719,10 @@ impl<'unit> Checker<'_, 'unit> {
             }
             if let Some(actual) = actual_paths.get(argument).filter(|actual| !actual.is_empty()) {
                 compared.push(SubstitutedEntry {
+                    stated: CheckedCallAccess::Below {
+                        argument: parameter_position(argument)?,
+                        steps: self.types.contract_call_steps(read, signature, node),
+                    },
                     contract_read: true,
                     stop: read.stop.clone(),
                     key_set: false,
@@ -728,6 +746,9 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             compared.push(SubstitutedEntry {
+                stated: CheckedCallAccess::KeySets {
+                    argument: parameter_position(argument)?,
+                },
                 contract_read: false,
                 stop: None,
                 key_set: true,
@@ -739,6 +760,15 @@ impl<'unit> Checker<'_, 'unit> {
             });
         }
         self.check_call_pairwise_disjointness(node, signature, &compared, bindings)?;
+        self.check_contract_reads_passed_on(
+            FunctionContext {
+                check_context,
+                function,
+            },
+            node,
+            &compared,
+            bindings,
+        )?;
         self.check_held_call(node, function, signature, &actual_paths, bindings)?;
         let selected = self.types.signatures.get(target.0 as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
@@ -1022,7 +1052,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let exchange = Checker::is_swap_row(signature);
         let formal = Checker::formal_row_places(signature)?;
-        let (comparison, met) = call_comparison(exchange);
+        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
         let mut unstated = None;
         for (index, left) in entries.iter().enumerate() {
             let mut open = Vec::new();
@@ -1082,6 +1112,7 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             let compared = |entry: &SubstitutedEntry| ComparedEntry {
+                stated: entry.stated.clone(),
                 place: entry.place.clone(),
                 contract_indices: entry.contract_indices.clone(),
                 argument: entry.argument,
@@ -1109,6 +1140,156 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
+    /// [EFF-5] a compared pair with a write, below two reference parameters of
+    /// the enclosing function, is admitted only where that function names a
+    /// path at or above each: its own callers compare nothing else, so the two
+    /// places may be one.
+    ///
+    /// Only a contract read is asked here. Every other entry is an effect of
+    /// the body, which [EFF-2], defined first, refuses where the row does not
+    /// name it; so a pair whose written place the row does not name is left to
+    /// that rule too.
+    fn check_contract_reads_passed_on(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        entries: &[SubstitutedEntry],
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        let FunctionContext {
+            check_context,
+            function,
+        } = context;
+        let parameters = |checker: &Self, entry: &SubstitutedEntry| {
+            entry
+                .place
+                .roots()
+                .into_iter()
+                .filter_map(|root| checker.reference_parameter(function, root, bindings))
+                .collect::<Vec<_>>()
+        };
+        let mut names = None;
+        let mut unsettled = None;
+        for read in entries.iter().filter(|entry| entry.contract_read) {
+            let read_below = parameters(self, read);
+            if read_below.is_empty() {
+                continue;
+            }
+            for write in entries {
+                if write.argument == read.argument || !write.access.writes() {
+                    continue;
+                }
+                let written_below = parameters(self, write);
+                if !written_below
+                    .iter()
+                    .any(|written| read_below.iter().any(|read| read != written))
+                {
+                    continue;
+                }
+                if names.is_none() {
+                    let reads = self.contract_read_footprint(check_context, function)?;
+                    let row = &function.declared_effects;
+                    names = Some((
+                        self.boundary_names(node, function, &[&row.reads, &row.writes], &reads)?,
+                        self.boundary_names(node, function, &[&row.writes], &[])?,
+                    ));
+                }
+                let Some((boundary, writes)) = &names else {
+                    return Err(SemanticCompilerFailure::InvalidResolution.into());
+                };
+                if self
+                    .naming_of_places(function, writes, &write.place, &[], bindings)
+                    .iter()
+                    .any(|(_, naming)| *naming != Naming::Named)
+                {
+                    continue;
+                }
+                let read_naming = self.naming_of_places(
+                    function,
+                    boundary,
+                    &read.place,
+                    &read.contract_indices,
+                    bindings,
+                );
+                for (parameter, naming) in read_naming {
+                    let Some(written) = written_below.iter().find(|one| **one != parameter) else {
+                        continue;
+                    };
+                    match (naming, &read.stop) {
+                        (Naming::Named, _) => {}
+                        (Naming::Unsettled(stop), _) => {
+                            unsettled.get_or_insert(stop);
+                        }
+                        (Naming::Unnamed, Some(stop)) => {
+                            unsettled.get_or_insert(Some(stop.clone()));
+                        }
+                        (Naming::Unnamed, None) => {
+                            return self.refuse_unpassed_read(
+                                context,
+                                node,
+                                boundary,
+                                (read, parameter),
+                                (write, *written),
+                                bindings,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        match unsettled {
+            Some(stop) => self.unsettled_naming(node, stop),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses the first place of `read` that `names` does not name, beside
+    /// the first of `write`, each below its parameter.
+    fn refuse_unpassed_read(
+        &self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        names: &BoundaryNames,
+        (read, read_below): (&SubstitutedEntry, usize),
+        (write, written_below): (&SubstitutedEntry, usize),
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        let function = context.function;
+        let below = |place: &ResolvedPlace, parameter: usize| {
+            self.reference_parameter(function, place.root, bindings) == Some(parameter)
+        };
+        let unnamed = read.place.list(Listing::Rejection).into_iter().find(|place| {
+            below(place, read_below)
+                && self
+                    .naming_of_places(
+                        function,
+                        names,
+                        &self.types.places.one(place),
+                        &read.contract_indices,
+                        bindings,
+                    )
+                    .iter()
+                    .all(|(_, naming)| *naming == Naming::Unnamed)
+        });
+        let written = write
+            .place
+            .list(Listing::Rejection)
+            .into_iter()
+            .find(|place| below(place, written_below));
+        let (Some(unnamed), Some(written)) = (unnamed, written) else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        };
+        self.types.declarations.issue_node(
+            SemanticRule::Eff5,
+            node,
+            SemanticIssueKind::UnpassedContractRead {
+                unnamed: self.types.render_resolved_place(&unnamed, bindings)?,
+                written: self.types.render_resolved_place(&written, bindings)?,
+                mechanical_fix: super::super::super::repairs::UNPASSED_CONTRACT_READ,
+            },
+        )
+    }
+
     /// Refuses the first pair of paths of `left` and one of `rights` that no
     /// position a proof can name separates.
     fn refuse_call_pair(
@@ -1120,7 +1301,7 @@ impl<'unit> Checker<'_, 'unit> {
         formal: &[ResolvedPlace],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
-        let (comparison, met) = call_comparison(exchange);
+        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
         let refused = |meeting: Meeting| met(meeting) && !meeting.admitted();
         let first = rights
             .iter()
@@ -1301,6 +1482,10 @@ impl<'unit> TypeContext<'unit> {
                     EntryAccess::Read
                 };
                 entries.push(SubstitutedEntry {
+                    stated: CheckedCallAccess::Below {
+                        argument: parameter_position(index)?,
+                        steps: row_call_steps(signature, &formal.steps),
+                    },
                     contract_read: false,
                     stop: None,
                     key_set: false,
@@ -1327,6 +1512,9 @@ impl<'unit> TypeContext<'unit> {
                     .is_copy_place_type(check_context, signature, index)
                     .is_none_or(|copy| !copy);
                 entries.push(SubstitutedEntry {
+                    stated: CheckedCallAccess::Value {
+                        argument: parameter_position(index)?,
+                    },
                     contract_read: false,
                     stop: None,
                     key_set: false,
@@ -1426,7 +1614,10 @@ impl<'unit> TypeContext<'unit> {
                 bindings,
                 &entry.place,
                 &event,
-                Some(self.declarations.tree.path(node)?),
+                Some(EventSite {
+                    path: self.declarations.tree.path(node)?,
+                    event: CheckedReferenceEvent::Call(entry.stated.clone()),
+                }),
             )?;
         }
         Ok(())
@@ -2029,7 +2220,11 @@ impl<'unit> TypeContext<'unit> {
             if shifts_origin || removes_selection {
                 Checker::invalidate_window_references(bindings, &window, shifts_origin);
             } else {
-                self.preserve_window_references(site, bindings, &window)?;
+                let asked = EventSite {
+                    path: site,
+                    event: CheckedReferenceEvent::Call(entry.stated.clone()),
+                };
+                self.preserve_window_references(&asked, bindings, &window)?;
             }
         }
         Ok(())

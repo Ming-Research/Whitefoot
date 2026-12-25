@@ -67,6 +67,7 @@ def firstCaseRelSetting : RelSetting where
   sameTy := MT.agrees
   named s := (intSuffixes.find? (·.1 == s)).map fun (_, bits, signed) => MT.owned (.int bits signed)
   int b s := MT.owned (.int b s)
+  float w := some (MT.owned (.float w))
   isInteger t :=
     match t with
     | .owned (.int ..) => true
@@ -123,6 +124,7 @@ def firstCaseStateSetting : StateSetting :=
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := fun r ws =>
       let (row, targs) := rowKeyParts r
       (firstCaseParams.operation row targs ws).toOption
@@ -133,7 +135,10 @@ def firstCaseStateSetting : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := fun _ => false
-    theorySup := fun _ _ => none }
+    theorySup := fun _ _ => none
+    -- No type of the first case has a field, a payload field or a `Box`'s content.
+    partSteps := fun _ => []
+    partDepth := 0 }
 
 /-- The integer a term of a state is where it is a constant: a literal, a
 value that is one, or a name the source reads, or a root, whose version
@@ -340,7 +345,7 @@ def firstCaseBindings (prm : RowParams) (src : Source) (f : SourceFn) : List (St
           match firstCaseAtomTy env lo with
           | some t =>
             (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), t)) ++
-              [(binderName "%lower" pos, t), (binderName "%upper" pos, t)] ++ acc
+              [(hiddenName "lower" pos, t), (hiddenName "upper" pos, t)] ++ acc
           | none => acc
         | _ => acc
       else if s.prod == "atomic_stmt" then
@@ -373,6 +378,7 @@ def stateParamsOf (prm : RowParams) (src : Source) : SourceStateParams firstCase
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-- The first case's symbolic code: part L8's code of its source under the
 rows' parameters. -/

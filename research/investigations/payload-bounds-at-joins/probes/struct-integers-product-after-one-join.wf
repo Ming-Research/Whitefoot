@@ -1,0 +1,25 @@
+fn small(width: u32) -> result: u32 pure contract {
+  requires width <= 100_u32;
+  ensures result <= 100_u32;
+} {
+  return width;
+}
+
+fn probe(flag: Bool) -> result: u32 pure {
+  let width = if flag {
+    give small(width: 1_u32);
+  } else {
+    give small(width: 2_u32);
+  }
+  let height = if flag {
+    give small(width: 3_u32);
+  } else {
+    give small(width: 4_u32);
+  }
+  let area = width * height;
+  return area;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

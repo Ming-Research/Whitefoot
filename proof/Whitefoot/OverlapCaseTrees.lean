@@ -38,7 +38,7 @@ theorem overlapCase_permissionKeepsInOrder (h : PermissionKeepsInOrder) (T : Pla
         Final overlapCaseCode env'.inOrder m' ∧ SameStore m.store m'.store ∧ m'.ended = m.ended ∧
         HostOrderAdmits m (history m'.trace) (history m.trace)) := by
   obtain ⟨ha, hb⟩ := h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges T
-    (overlapCaseChoiceFaithful T env hno)
+    (overlapCaseChoiceFaithful T env hno) (overlapCaseHandlesFaithful env)
   refine ⟨fun m hr hnt hf => ?_, fun m hr hc hnt hf => ?_⟩
   · exact ha m hr hf (overlapCaseInOrderFinals env m hno hr hnt hf)
   · exact hb m hr hc hnt hf (overlapCaseSettled env m hno hr hnt hf)
@@ -76,7 +76,8 @@ theorem overlapCase_takenReordersToSerial (h : TakenReordersToSerial) (T : Place
     (hr : Reaches overlapCaseCode env (Machine.start overlapCaseCode) m) (hc : OrdersCover env m)
     (hnt : ¬ HostTerminated m) :
     ∃ (env' : Env) (m₁ m₂ : Machine SourcePt), Rearranged overlapCaseCode env env' m m₁ m₂ ∧
-      (Final overlapCaseCode env m → NoSerialStep overlapCaseCode env' m₁ m₁) :=
+      (Final overlapCaseCode env m → (m.ended = none → m.OwesNothing) →
+        NoSerialStep overlapCaseCode env' m₁ m₁) :=
   h SiteCode SourcePt SitePlace overlapCaseCode env overlapCaseCode.judges T m
     (overlapCaseTakenFaithful T env m hno hr hc hnt)
 

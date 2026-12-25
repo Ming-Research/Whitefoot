@@ -7,7 +7,7 @@ import Whitefoot.OwnProofs.ExitHoldRow
 
 A write in the state of an object that comes from no entry of the running
 function's row is made through the binding of an atomic statement of the
-function (`WriteSource.lean`). That binding is bound by its statement's begin
+function (`WrittenRoots.lean`). That binding is bound by its statement's begin
 alone, and a strand begins a statement only where it holds no object, so no
 frame below has a statement open then, nor afterwards: a frame below does not
 move while the frame above it is there. The binding keeps its reference after
@@ -75,7 +75,7 @@ def belowTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   At u _ _ g rest := Below R u g rest
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep hk k := fun fn j b pt hb y hy ⟨r, p⟩ => k fn j b pt hb y hy ⟨r, (hk _ List.mem_cons_self).1 y r p⟩
+  keep hk _ k := fun fn j b pt hb y hy ⟨r, p⟩ => k fn j b pt hb y hy ⟨r, (hk _ List.mem_cons_self).1 y r p⟩
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial

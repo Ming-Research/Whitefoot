@@ -16,7 +16,7 @@ A map's key is a `&[u8]` that the runtime hashes and compares.
 - rejected: an agent proposed a key of any type with a `HashMapKey` binding; the owner rejected it, because the runtime would then call the writer's hash and equality under a cell's lock in the middle of a probe.
 
 ### decision statement-names-map-parts-by-target
-A statement names a map's parts by targets: `e = &h[k]` for an entry, `es = &h[ks]` for a key set's, `t = &h` for the whole; under the draft it names one object and reaches its maps by paths.
+A statement names a map's parts by targets: `e = &h[k]` for an entry, `es = &h[ks]` for a key set's, `t = &h` for the whole; under the draft it names handles alone and reaches maps by paths.
 - replaced: Reaching a table through the state's binding, with header grants and their provenance, was on main; the owner changed it, because each target now names a map handle directly, and a callee receives a map only through a whole target.
 - replaced: An implicit whole hold, when a block formed any other path to a table, was on main; the owner changed it, because the header then said less than the block held, and the slowest hold a statement can take was the one it did not show.
 - replaced: A whole-map statement that held every entry was on main; the owner changed it, because a statement names the entries it reaches in its header, and counting is an operation on the table.
@@ -61,6 +61,10 @@ The map type is `ConcurrentHashMap<V>`, the key set `KeySet`, and the entries a 
 `map_clear` makes every entry of a map `None` through any `&ConcurrentHashMap<V>`, and the old values are released after the hold.
 - replaced: Refusing `map_clear` and clearing by a swap with a fresh map was on main; the owner changed it, because a nonwaiting callee that holds the map through a reference, such as a script's command executor, cannot take the second map a swap needs.
 - rejected: an agent proposed clearing by a scan that writes `None` under every key; the owner rejected it, because it copies every key and releases every value under the hold.
+
+### decision map-values-are-released-in-an-input-order
+Releasing a map and `map_clear` release every value the entries hold, one after another in an order that is an input of the execution [PRE-1].
+- rejected: an agent proposed the order of the keys' bytes, as a scan step gives; the overseer rejected it for the owner, because sorting costs time and memory at each release, while a program can hardly see that order, unlike a scan's.
 
 ### decision key-set-read-key-copies-a-prefix
 `key_set_read_key` copies as many first bytes of a key set's key at an index as a range holds, and returns the key's length.

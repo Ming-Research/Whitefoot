@@ -1,5 +1,5 @@
 import Fixtures.OwnershipCounterexamples
-import Fixtures.OwnershipAtomicRealizesWalk
+import Fixtures.OwnershipAtomicRealizes
 import Fixtures.OwnershipAtomicTesting
 
 /-! # A parameter and a second atomic binding of the same state
@@ -373,7 +373,7 @@ private def holderOrigins : Option (List Bool) := do
 end CompareOrigins
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     (h : Holder Ty) (w : RowSelection Ty) (mem : h ∈ d.output.holders) (valid : h.invalid = none)
     (sel : RowSelected d.toRowRun h d.store d.events w)
     (fit : fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true)
@@ -676,7 +676,7 @@ first step at point `pt` (`boundaryFindings`). -/
 private def boundaryAt (L : Lowered) (pt : Pt) : Option (List Finding) := do
   let (m, f, _) ← stepAt L pt
   let (st, _) ← rootFrame m
-  return boundaryFindings cells L m st f
+  return boundaryFindings cells L [] m st f
 
 /-- `g(&v, &v[1])`, `g`'s effect row `row`, the call recording the written
 paths `ws`; `g` takes `p`'s last element. -/
@@ -1300,7 +1300,7 @@ def rangeReadActs (element : Bool) : Option (Bool × Bool × Bool) := do
   let .ok s rows ctl := res | none
   let val := valOf [] f.act
   let before := stepStoreBefore l m
-  let ss := nodeAccesses c a node.evs
+  let ss := nodeAccesses (keyWidths val) c a node.evs
   return (accessesHeld c val m.store before (stackRootTy l.prog some st.frames) f.act rows ss,
     accessesMatch cells val m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss,
     controlMatches c 0 l.prog some val a node.evs s f.act ctl)

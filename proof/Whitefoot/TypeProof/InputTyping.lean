@@ -13,7 +13,7 @@ original typing forms has nominals in `key`. -/
 
 namespace Kernel.L3.InputTyping
 
-open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield Next)
+open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield returnsLoop Next)
 open Modules (PlaceW AtomW ExprW CallW StmtW TyW Site Param indexed)
 open ModuleTables (Known known_named known_run known_param)
 open InputInventory (Agree known_unit known_u64 element_known fieldOf_eq fieldMode_eq fieldOf_known isWindow_eq
@@ -219,7 +219,8 @@ structure Reads (key : DeclId → Prop) (a b : NameScope) (ia ib : Inventory) : 
     ∀ x ∈ s.results, KnownMT key (paramMT b x)
   preludeKnown : ∀ n f, Prelude.function? n = some f →
     ∀ x ∈ f.header.results, KnownMT key (paramMT (preludeScope n f.header) x)
-  ops : ∀ op ts us t, b.l3.readResult op ts us = some t → (∀ u ∈ ts ++ us, Known key u) →
+  ops : ∀ ctx op ts us, (∀ u ∈ us, Known key u) → opRowType ia ctx op ts us = opRowType ib ctx op ts us
+  opsKnown : ∀ ctx op ts us t, opRowType ib ctx op ts us = some t → (∀ u ∈ ts ++ us, Known key u) →
     Known key t
   calls : ∀ j c, (j, c) ∈ b.d.writtenCalls → CallReads key a b (some j) c
   destrs : ∀ i s, (i, s) ∈ indexed b.d.stmts → ∀ q bare bs rest src moved,
@@ -273,6 +274,8 @@ macro_rules
         | exact known_run.mpr $valid
         | exact known_run.mp $valid
         | exact element_known $valid
+        | exact InputInventory.subscriptType_known $A $valid
+        | exact InputInventory.rangeReference_known $valid (by assumption)
         | exact known_run.mpr (element_known $valid)
         | exact known_run.mpr (known_run.mp $valid)
         | exact True.intro
@@ -296,17 +299,84 @@ macro_rules
       repeat' first
         | with_reducible rfl
         | simp only [isWindow_eq $A valid, measuresOf_eq $A valid, fieldOf_eq $A valid,
-            fieldMode_eq $A valid,            ($A).element _ valid]
+            fieldMode_eq $A valid, InputInventory.subscriptFault_eq $A valid,
+            InputInventory.hasPages_eq $A valid, InputInventory.hasSegments_eq $A valid,
+            InputInventory.subscriptType_eq $A valid,
+            InputInventory.rangeReference_eq $A valid, ($A).element _ valid]
         | split
     · place_step_known $A valid))
 
+theorem baseKnown {p : PlaceW} {found : Found} {start : PlaceTy} (R : Reads key a cx.sc ia cx.inv)
+    (L : KnownLocals key cx.locals) (get : lookup cx.sc (placeBaseUse p pt) = .ok found)
+    (initial : foundTy cx found = some start) : KnownMT key start.mt := by
+  unfold foundTy at initial
+  split at initial
+  · split at initial
+    · cases initial
+      exact R.constParamKnown _
+    · split at initial
+      · rename_i lt hlt
+        cases initial
+        exact L.lookup hlt
+      · cases initial
+  · cases initial
+    exact constMode_known (R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2
+  · cases initial
+
+theorem baseEq {p : PlaceW} {found : Found} (R : Reads key a cx.sc ia cx.inv)
+    (get : lookup cx.sc (placeBaseUse p pt) = .ok found) :
+    foundTy (lift a ia cx) found = foundTy cx found := by
+  rcases found with l | ⟨t, cls⟩
+  · simp only [foundTy, lift_sc, lift_localTy, R.constParam]
+  · rcases t with n | ⟨r, dv⟩ | ⟨r, dv, v⟩ | ⟨n, dom⟩
+    · rfl
+    · rcases r with ⟨mm, nn⟩ | n
+      · cases cls
+        case namedConst =>
+          simp only [foundTy, lift_sc, (R.namedConst (placeBaseUse p pt) rfl mm nn dv get).1]
+        all_goals rfl
+      · rfl
+    · rfl
+    · rfl
+
+theorem stepsEq {p : PlaceW} (R : Reads key a cx.sc ia cx.inv) :
+    typedSteps (lift a ia cx) pt p = typedSteps cx pt p := by
+  have each : indexMT (lift a ia cx) pt = indexMT cx pt := by
+    funext i
+    cases i with
+    | lit => rfl
+    | name x site =>
+      simp only [indexMT, lift_sc, R.single (placeBaseUse { base := x, site } pt) rfl]
+      cases get : lookup cx.sc (placeBaseUse { base := x, site } pt) with
+      | error => rfl
+      | ok found => simp only [baseEq R get]
+  simp only [typedSteps, each]
+
+theorem missesEq {p : PlaceW} (R : Reads key a cx.sc ia cx.inv) :
+    offsetMisses a pt p = offsetMisses cx.sc pt p := by
+  have each : ∀ i : Modules.IndexW, ((i.use? pt).bind fun use =>
+      match lookup a use with
+      | .error miss => missRejection use miss
+      | .ok _ => none) = (i.use? pt).bind fun use =>
+      match lookup cx.sc use with
+      | .error miss => missRejection use miss
+      | .ok _ => none := by
+    intro i
+    cases i with
+    | lit => rfl
+    | name x site =>
+      simp only [Modules.IndexW.use?, Option.bind_some, R.single (placeBaseUse { base := x, site } pt) rfl]
+  unfold offsetMisses
+  exact congrArg (List.filterMap · _) (funext each)
+
 set_option maxHeartbeats 3000000 in
-theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
+theorem placeKnown {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)
     (L : KnownLocals key cx.locals) :
-    Returns (placeTy cx pt p writing) (WhenSome fun pl => KnownMT key pl.mt) := by
+    Returns (placeTy cx pt p how) (WhenSome fun pl => KnownMT key pl.mt) := by
   have A := R.inv
   unfold placeTy
   dsimp only
+  refine returnsAfter fun _ => ?_
   split
   · repeat' first
       | with_reducible refine returnsAfter (fun _ => ?_)
@@ -317,20 +387,8 @@ theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.in
   split
   · exact returnsPure True.intro
   rename_i start initial
-  have base : KnownMT key start.mt := by
-    split at initial
-    · split at initial
-      · cases initial
-        exact R.constParamKnown _
-      · split at initial
-        · rename_i lt hlt
-          cases initial
-          exact L.lookup hlt
-        · cases initial
-    · cases initial
-      exact constMode_known (R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2
-    · cases initial
-  refine returnsBind (Scope.loop (P := placeOK key) base ?_) ?_
+  have base : KnownMT key start.mt := baseKnown R L get initial
+  refine returnsBind (returnsLoop (P := placeOK key) base ?_) ?_
   · rintro step _ ⟨⟨mt, root⟩, ok, k⟩ valid
     change KnownMT key mt at valid
     place_step_known A valid
@@ -341,46 +399,23 @@ theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.in
     · exact True.intro
 
 set_option maxHeartbeats 3000000 in
-theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
+theorem placeEq {p : PlaceW} {how : PlaceUse} (R : Reads key a cx.sc ia cx.inv)
     (L : KnownLocals key cx.locals) :
-    placeTy (lift a ia cx) pt p writing = placeTy cx pt p writing := by
+    placeTy (lift a ia cx) pt p how = placeTy cx pt p how := by
   have A := R.inv
   unfold placeTy
-  simp only [lift_sc, lift_inv, lift_localTy, R.single (placeBaseUse p pt) rfl, R.constParam,
+  simp only [lift_sc, lift_inv, R.single (placeBaseUse p pt) rfl, missesEq R, stepsEq R,
     noteEq R.std, R.m]
+  refine congrArg (emitAll _ _ >>= ·) (funext fun _ => ?_)
   split
   · rfl
   rename_i found get
-  rcases found with l | ⟨t, cls⟩
-  · dsimp only
-    split
-    · rfl
-    · rename_i s0 initial
-      have h0 : KnownMT key s0.mt := by
-        split at initial
-        · cases initial
-          exact R.constParamKnown _
-        · split at initial
-          · rename_i lt hlt
-            cases initial
-            exact L.lookup hlt
-          · cases initial
-      congr 1
-      exact loop_congr (P := placeOK key) h0 (by place_step A)
-  · rcases t with n | ⟨r, dv⟩ | ⟨r, dv, v⟩ | ⟨n, dom⟩
-    · rfl
-    · rcases r with ⟨mm, nn⟩ | n
-      · cases cls
-        case namedConst =>
-          dsimp only
-          have nc := R.namedConst (placeBaseUse p pt) rfl mm nn dv get
-          rw [nc.1]
-          congr 1
-          exact loop_congr (P := placeOK key) (constMode_known nc.2) (by place_step A)
-        all_goals rfl
-      · rfl
-    · rfl
-    · rfl
+  rw [baseEq R get]
+  split
+  · rfl
+  rename_i s0 initial
+  congr 1
+  exact loop_congr (P := placeOK key) (baseKnown R L get initial) (by place_step A)
 
 theorem CallReads.targsFns {b : NameScope} {c : CallW} (C : CallReads key a b pt c) :
     writtenFns a pt c.site c.targs = writtenFns b pt c.site c.targs := by
@@ -489,17 +524,17 @@ theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals ke
   | read p => simp only [atomTy, placeEq R L]
   | move p => simp only [atomTy, placeEq R L]
   | borrow p =>
-    have known : ∀ (q : PlaceW) t r,
-        (Id.run ((placeTy cx pt q false).run {})).1 = some ⟨.owned t, r⟩ → Known key t := by
-      intro q t r h
-      have k := (placeKnown (pt := pt) (p := q) (writing := false) R L).run {}
-      change ((placeTy cx pt q false).run {}).1 = _ at h
+    have known : ∀ (q : PlaceW) (how : PlaceUse) t r,
+        (Id.run ((placeTy cx pt q how).run {})).1 = some ⟨.owned t, r⟩ → Known key t := by
+      intro q how t r h
+      have k := (placeKnown (pt := pt) (p := q) (how := how) R L).run {}
+      change ((placeTy cx pt q how).run {}).1 = _ at h
       rw [h] at k
       exact k
     simp only [atomTy, placeEq R L, lift_inv]
     repeat' first
       | with_reducible rfl
-      | rw [judgeMsr1Borrow_eq A (known _ _ _ ‹_›)]
+      | rw [judgeMsr1Borrow_eq A (known _ _ _ _ ‹_›)]
       | split
 
 /-! ## Congruences of runs -/
@@ -762,7 +797,7 @@ theorem constructEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.lo
     constructionTy (lift a ia cx) pt c id v = constructionTy cx pt c id v := by
   unfold constructionTy constructedTy
   rw [lift_inv, variantFault_eq R.inv ok.1]
-  simp only [lift_sc, lift_inv, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareKinds, C.bareFns, ok.2,
+  simp only [lift_sc, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareKinds, C.bareFns, ok.2,
     checkOperandsEq R L atoms, checkArgsEq R L atoms]
 
 theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Option String}
@@ -893,7 +928,7 @@ theorem inferredKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.
   split
   · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
   try dsimp only
-  refine returnsBind (Scope.loop (P := fun (st : List Ty × Bool) => ∀ t ∈ st.1, Known key t)
+  refine returnsBind (returnsLoop (P := fun (st : List Ty × Bool) => ∀ t ∈ st.1, Known key t)
     (fun _ h => nomatch h) ?_) ?_
   · rintro ⟨_, x⟩ hx ⟨ts, typed⟩ hts
     try dsimp only
@@ -1005,7 +1040,11 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
   | some target =>
     cases target with
     | construct id v => simp only [constructEq R L C atoms ok]
-    | op name => simp only [checkOperandsEq R L atoms, C.targs, C.targsKinds, operandsEq R L atoms, lift_sc, R.l3]
+    | op name =>
+      simp only [checkOperandsEq R L atoms, C.targs, C.targsKinds, operandsEq R L atoms, lift_sc, lift_inv, lift_bounds]
+      cases ops : operandTypes cx pt c with
+      | none => rfl
+      | some us => simp only [R.ops cx.bounds name _ us (operandKnown R L atoms ops)]
     | member r iface name =>
       simp only [memberEq R ok, lift_sc, R.d, checkArgsEq R L atoms, checkOperandsEq R L atoms]
     | formal g => simp only [lift_sc, R.d, formalEq R ok, checkArgsEq R L atoms]
@@ -1058,11 +1097,11 @@ theorem callKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
           simp only
           refine returnsPure ?_
           change WhenSome (Results key)
-            ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
-          cases get : cx.sc.l3.readResult name targs us with
+            ((opRowType cx.inv cx.bounds name targs us).map fun u => [MT.owned u])
+          cases get : opRowType cx.inv cx.bounds name targs us with
           | none => exact True.intro
           | some t =>
-            refine resultOne (R.ops _ _ _ _ get ?_)
+            refine resultOne (R.opsKnown _ _ _ _ _ get ?_)
             intro u hu
             rcases List.mem_append.mp hu with ty | val
             · exact C.targsKnown xs read u (opTypes written u ty)
@@ -1139,7 +1178,14 @@ theorem exprEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     split
     · rename_i u w
       have ku : Known key u := kx
-      simp only [lift_inv, lift_bounds, lift_sc, R.l3, InputInventory.eqVerdict_eq A ku]
+      have kw : Known key w := ky
+      have row := R.ops cx.bounds op [] [u, w] (by
+        intro z hz
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
+        rcases hz with rfl | rfl
+        · exact ku
+        · exact kw)
+      simp only [lift_inv, lift_bounds, InputInventory.eqVerdict_eq A ku, row]
     · rfl
   | call c => simp only [exprTy, callEq R L (E.calls c rfl) E.args]
 
@@ -1166,10 +1212,10 @@ theorem exprKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
       split
       · exact returnsAfter fun _ => returnsPure True.intro
       · refine returnsPure ?_
-        cases get : cx.sc.l3.readResult op [] [u, w] with
+        cases get : opRowType cx.inv cx.bounds op [] [u, w] with
         | none => exact True.intro
         | some t =>
-          refine R.ops op [] [u, w] t get ?_
+          refine R.opsKnown _ op [] [u, w] t get ?_
           intro z hz
           simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hz
           rcases hz with rfl | rfl
@@ -1202,31 +1248,47 @@ theorem rootGivenEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (
     (borrowed : Bool) : rootGiven a pt p borrowed = rootGiven b pt p borrowed := by
   simp only [rootGiven, placeBaseUse, R.singleMk]
 
-theorem exprGivenEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (pt : Point) (selected : Bool)
-    (e : ExprW) : exprGiven a pt selected e = exprGiven b pt selected e := by
-  rcases e with (_ | p | p | p) | _ | _ <;> simp only [exprGiven, rootGivenEq R]
+theorem crossedEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) (p : PlaceW) :
+    crossed (lift a ia cx) pt p = crossed cx pt p := by
+  simp only [crossed, placeEq R L]
 
-theorem rebindsEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (i : Nat) (s : StmtW) :
-    rebinds a i s = rebinds b i s := by
+theorem exprGivenEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) (selected : Bool)
+    (e : ExprW) : exprGiven (lift a ia cx) pt selected e = exprGiven cx pt selected e := by
+  rcases e with (_ | p | p | p) | _ | _ <;> simp only [exprGiven, lift_sc, rootGivenEq R, crossedEq R L]
+
+theorem rebindsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) (i : Nat) (s : StmtW) :
+    rebinds (lift a ia cx) i s = rebinds cx i s := by
   unfold rebinds
-  simp only [exprGivenEq R, rootGivenEq R, R.d]
+  simp only [exprGivenEq R L, lift_sc, rootGivenEq R, R.d]
+
+theorem barriersEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
+    bodyBarriers (lift a ia cx) = bodyBarriers cx := by
+  simp only [bodyBarriers, lift_sc, R.d, rebindsEq R L]
 
 /-- The conditions of SET-1 on a target, read in the restricted scope. -/
-theorem setConditionsEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (pt : Point)
+theorem setConditionsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     (target : PlaceW) (pl : PlaceTy) (live : Bool) :
-    setConditions a pt target pl live = setConditions b pt target pl live := by
-  have refs : readOnlyReferences a pt = readOnlyReferences b pt := by
-    simp only [readOnlyReferences, R.d, rebindsEq R]
-  have root : writableRooted a pt target pl = writableRooted b pt target pl := by
+    setConditions (lift a ia cx) pt target pl live = setConditions cx pt target pl live := by
+  have root : writableRooted (lift a ia cx) pt target pl = writableRooted cx pt target pl := by
     obtain ⟨mt, root⟩ := pl
-    cases root <;> simp only [writableRooted, rootGivenEq R, refs]
+    cases root <;> simp only [writableRooted, lift_sc, R.d, rootGivenEq R, barriersEq R L]
   unfold setConditions
   rw [root]
+
+theorem writesEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
+    judgeWrites (lift a ia cx) = judgeWrites cx := by
+  have through : writtenThrough (lift a ia cx) = writtenThrough cx := by
+    funext w
+    simp only [writtenThrough, lift_sc, rootGivenEq R, lift_locals]
+  have fault : barrierFault (lift a ia cx) = barrierFault cx := by
+    funext settled w
+    simp only [barrierFault, through, lift_sc, R.d]
+  simp only [judgeWrites, writeFaults, through, fault, barriersEq R L]
 
 theorem assignEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     {target : PlaceW} {e : ExprW} {live : Bool} (E : ExprSrc key a cx.sc pt e) :
     assignTy (lift a ia cx) pt target e live = assignTy cx pt target e live := by
-  simp only [assignTy, exprEq R L E, placeEq R L, lift_sc, setConditionsEq R]
+  simp only [assignTy, exprEq R L E, placeEq R L, setConditionsEq R L]
 
 theorem jumpEq (R : Reads key a cx.sc ia cx.inv) {i : Nat} {label : Option String} {site : Site} :
     jumpTy (lift a ia cx) i label site = jumpTy cx i label site := by
@@ -1312,7 +1374,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
     try dsimp only
     refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
-      refine Scope.loop (P := KnownLocals key) KnownLocals.nil ?_
+      refine returnsLoop (P := KnownLocals key) KnownLocals.nil ?_
       intro arm _ prior ok
       try dsimp only
       cases arm.head with
@@ -1322,7 +1384,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (Scope.loop ok ?_)
+          · refine returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split
@@ -1582,7 +1644,7 @@ theorem bodyLoop {xs : List (Nat × StmtW)}
         post (lift a ia) (forIn xs (cx, []) step >>= fun r => pure r.1) ∧
       Returns (forIn xs (cx, []) step >>= fun r => pure r.1)
         (fun c => c.sc = cx.sc ∧ c.inv = cx.inv ∧ KnownLocals key c.locals) := by
-  refine ⟨?_, returnsBind (Scope.loop h0 fun x hx y hy => (h x hx y hy).2)
+  refine ⟨?_, returnsBind (returnsLoop h0 fun x hx y hy => (h x hx y hy).2)
     fun r hr => returnsPure hr⟩
   rw [show ((lift a ia cx, []) : TCtx × Pending) = inLoop a ia (cx, []) from rfl, loopPost h0 h,
     bindPost, postBind]
@@ -1604,6 +1666,100 @@ theorem AtomSrc.expr {b : NameScope} {x : AtomW} (h : AtomSrc b.d pt x) : ExprSr
     exact h
   calls _ h := nomatch h
 
+theorem referentKnown {m : MT} {t : Ty} (h : KnownMT key m) (get : m.referent? = some t) : Known key t := by
+  rcases m with u | (u | ⟨p, u⟩) | r
+  · obtain rfl : u = t := Option.some.inj get
+    exact h
+  · obtain rfl : u = t := Option.some.inj get
+    exact h
+  · obtain rfl : Ty.run p u = t := Option.some.inj get
+    exact known_run.mpr h
+  · cases get
+
+/-- A row's reference operands are judged alike at known arguments and
+operands: every type the judgment asks the row about is known. -/
+theorem rowOperandFaults_eq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (ctx : List Bound)
+    (op : String) (targs : List Ty)
+    (xs : List (AtomW × Option MT)) (known : ∀ x ∈ xs, WhenSome (KnownMT key) x.2) :
+    rowOperandFaults ia ctx op targs xs = rowOperandFaults ib ctx op targs xs := by
+  unfold rowOperandFaults
+  cases read : xs.mapM fun x => x.2.bind MT.referent? with
+  | none => rfl
+  | some ts =>
+    have operands : ∀ t ∈ ts, Known key t := by
+      intro t ht
+      obtain ⟨x, hx, e⟩ := mapM_mem read t ht
+      obtain ⟨m, hm, get⟩ := Option.bind_eq_some_iff.mp e
+      have k : WhenSome (KnownMT key) x.2 := known x hx
+      rw [hm] at k
+      exact referentKnown k get
+    have bool : Known key Ty.bool := InputInventory.known_bool R.inv
+    have table : ∀ t ∈ ts ++ NumTy.all.map NumTy.ty ++ [Ty.bool], Known key t := by
+      intro t ht
+      rcases List.mem_append.mp ht with ht | ht
+      · rcases List.mem_append.mp ht with ht | ht
+        · exact operands t ht
+        · obtain ⟨n, _, rfl⟩ := List.mem_map.mp ht
+          cases n <;> exact ModuleTables.known_leaf rfl
+      · rw [List.mem_singleton.mp ht]
+        exact bool
+    have asked (i : Nat) (u : Ty) (hu : Known key u) : ∀ us ∈ (indexed ts).foldr (fun (j, t) rest =>
+        (if j == i then [u] else if j == 0 then [t] else ts ++ NumTy.all.map NumTy.ty ++ [Ty.bool]).flatMap
+          fun x => rest.map (x :: ·)) [[]], ∀ t ∈ us, Known key t := by
+      have within : ∀ x ∈ indexed ts, Known key x.2 := fun x hx => operands x.2 (List.of_mem_zip hx).2
+      generalize indexed ts = rows at within
+      induction rows with
+      | nil =>
+        intro us hus t ht
+        rw [List.mem_singleton.mp hus] at ht
+        cases ht
+      | cons row rows ih =>
+        intro us hus t ht
+        obtain ⟨x, hx, hus⟩ := List.mem_flatMap.mp hus
+        obtain ⟨rest, hrest, rfl⟩ := List.mem_map.mp hus
+        rcases List.mem_cons.mp ht with rfl | ht
+        · split at hx
+          · rw [List.mem_singleton.mp hx]
+            exact hu
+          · split at hx
+            · rw [List.mem_singleton.mp hx]
+              exact within row List.mem_cons_self
+            · exact table _ hx
+        · exact ih (fun y hy => within y (List.mem_cons_of_mem _ hy)) rest hrest t ht
+    have takes (i : Nat) (u : Ty) (hu : Known key u) :
+        (((indexed ts).foldr (fun (j, t) rest =>
+          (if j == i then [u] else if j == 0 then [t] else ts ++ NumTy.all.map NumTy.ty ++ [Ty.bool]).flatMap
+            fun x => rest.map (x :: ·)) [[]]).any fun us => (opRowType ia ctx op targs us).isSome) =
+        (((indexed ts).foldr (fun (j, t) rest =>
+          (if j == i then [u] else if j == 0 then [t] else ts ++ NumTy.all.map NumTy.ty ++ [Ty.bool]).flatMap
+            fun x => rest.map (x :: ·)) [[]]).any fun us => (opRowType ib ctx op targs us).isSome) := by
+      rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
+      constructor <;> rintro ⟨us, hus, h⟩ <;> refine ⟨us, hus, ?_⟩
+      · rw [← R.ops ctx op targs us (asked i u hu us hus)]
+        exact h
+      · rw [R.ops ctx op targs us (asked i u hu us hus)]
+        exact h
+    dsimp only
+    refine InputInventory.flatMap_congr' fun x hx => ?_
+    obtain ⟨i, at_, m⟩ := x
+    dsimp only
+    cases m with
+    | none => rfl
+    | some m =>
+      cases m with
+      | owned => rfl
+      | unread => rfl
+      | ref k =>
+        have first := InputInventory.find?_congr' fun u hu => takes i u (table u hu)
+        have mine : WhenSome (KnownMT key) (some (MT.ref k)) := known _ (List.of_mem_zip hx).2
+        dsimp only
+        rw [first]
+        cases k with
+        | one t =>
+          have hk : Known key t := mine
+          simp only [referenceFault, takes i t hk]
+        | run => rfl
+
 theorem operandFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {e : ExprW}
     (E : ExprSrc key a cx.sc pt e) : operandFaults (lift a ia cx) pt e = operandFaults cx pt e := by
   cases e with
@@ -1611,12 +1767,26 @@ theorem operandFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key c
   | «infix» op l r site =>
     have hl := exprMTEq R L (AtomSrc.expr (E.atoms l List.mem_cons_self))
     have hr := exprMTEq R L (AtomSrc.expr (E.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)))
-    simp only [operandFaults, hl, hr, lift_sc, R.l3]
+    simp only [operandFaults, hl, hr, lift_inv, lift_bounds]
+    refine rowOperandFaults_eq R _ _ _ _ ?_
+    intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact exprMTKnown R L (AtomSrc.expr (E.atoms l List.mem_cons_self))
+    · exact exprMTKnown R L (AtomSrc.expr (E.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)))
   | call c =>
     have args : (c.args.map fun x => (x.2, exprMT (lift a ia cx) pt (.atom x.2))) =
         c.args.map fun x => (x.2, exprMT cx pt (.atom x.2)) :=
       List.map_congr_left fun x hx => by rw [exprMTEq R L (AtomSrc.expr (E.args x hx))]
-    simp only [operandFaults, resolveEq R (E.calls c rfl), lift_sc, (E.calls c rfl).targs, R.l3, args]
+    simp only [operandFaults, resolveEq R (E.calls c rfl), lift_sc, lift_inv, lift_bounds, (E.calls c rfl).targs, args]
+    split
+    · split
+      · refine rowOperandFaults_eq R _ _ _ _ ?_
+        intro x hx
+        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+        exact exprMTKnown R L (AtomSrc.expr (E.args y hy))
+      · rfl
+    · rfl
 
 theorem scrutineeFault_eq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : MT} (h : KnownMT key m) :
     scrutineeFault ia e m = scrutineeFault ib e m := by
@@ -1872,6 +2042,20 @@ theorem headerKnownLocals {b : NameScope} {ib : Inventory} (R : Reads key a b ia
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
   exact R.headerKnown p hp
 
+theorem declEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
+    declTy (lift a ia cx) = post (lift a ia) (declTy cx) := by
+  have body := bodyEq R L
+  unfold declTy
+  rw [headerFaultsEq R, body.1, postBind]
+  refine bind_right fun _ => ?_
+  rw [bindPost, postBind]
+  refine bind_congr' body.2 fun last known => ?_
+  obtain ⟨hsc, hinv, locals⟩ := known
+  have R' : Reads key a last.sc ia last.inv := by rw [hsc, hinv]; exact R
+  change (judgeWrites (lift a ia last) >>= fun _ => pure (lift a ia last)) = _
+  rw [writesEq R' locals]
+  rfl
+
 /-- The restricted typing of a declaration gives the original's state, and
 its context with the restricted scope and inventory; the original's final
 locals are known. -/
@@ -1881,7 +2065,7 @@ theorem typeDeclEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) :
         KnownLocals key (typeDeclState b ib).2.locals) := by
   have hb := bodyEq (cx := TCtx.of b ib) R (headerKnownLocals R)
   refine ⟨?_, hb.2.run ((headerFaults (TCtx.of b ib)).run {}).2⟩
-  simp only [typeDeclState, ctxEq R, headerFaultsEq (cx := TCtx.of b ib) R, hb.1]
+  simp only [typeDeclState, ctxEq R, declEq (cx := TCtx.of b ib) R (headerKnownLocals R)]
   rfl
 
 end Kernel.L3.InputTyping

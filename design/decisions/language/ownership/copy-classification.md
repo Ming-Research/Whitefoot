@@ -8,9 +8,14 @@ A type has two capabilities, copy and drop; copy, affine and linear are prose na
 - rejected: an agent proposed giving references a class so that one can be copied, stored or returned; the owner rejected it, because a reference names a path and owns no storage, and a stored one would outlive the path it names.
 
 ### decision copy-is-structural
-A type has copy or drop exactly when every part it owns has it and its declaration does not remove it, so a struct of copy fields and a tag-only enum are copy.
+A type has copy or drop when every part it owns has it and neither its declaration nor its row of the type property table removes it, so a struct of copy fields is copy.
 - replaced: Copy only for primitives and tag-only enums, with every other owned composite affine, was on main; the owner changed it, because small value structs must be copyable, the rule was only a starting simplification, and structural copy hides no cost.
 - rejected: an agent proposed making every enum affine whatever its payload, Bool included; the owner rejected it, because it bought no safety and forced integer-flag workarounds that cost a measured 1.6 to 1.8 times on scanner kernels.
+
+### decision a-runtime-capacity-array-has-no-copy
+`Array<T>`, whose capacity is known only when it is built, has no copy whatever its element, while `Array<T, N>` has its element's copy [TYPE-12].
+- replaced: The draft giving `Array<T>` its element's copy, with the compiler's differing answer excused in a comparison, was on main; the owner changed it, because no place can receive such a copy: a value of the type lives only in its box.
+- rejected: an agent proposed keeping the copy capability and refusing each copy of a whole array by a separate rule; the owner rejected it, because the type would then meet a `copy` bound although no program could copy a value of it.
 
 ### decision nocopy-and-nodrop-modifiers
 A declaration removes a capability with `nocopy` or `nodrop`, at most one of them, and `nodrop` removes copy together with drop.

@@ -28,11 +28,14 @@ mod reads;
 mod targets;
 #[cfg(test)]
 mod tests;
+mod together;
 mod type_invariants;
 mod windows;
 
 use ordinary::GoalFailure;
 use targets::Target;
+use together::Together;
+pub(crate) use together::{Answer, Question, WithheldLoop};
 
 use super::super::UnsupportedSemanticFeature;
 use super::super::model::{
@@ -96,6 +99,31 @@ pub(super) struct Recording {
     pub(super) unplaced: Vec<Unplaced>,
 }
 
+/// One certified loop where its walk begins.
+#[derive(Clone, Copy)]
+struct Certificate<'loop_> {
+    entry: &'loop_ State,
+    id: CheckedLoopId,
+    binder: BindingId,
+    low: &'loop_ Linear,
+    high: &'loop_ Linear,
+    apart: &'loop_ super::super::range_facts::CheckedApart,
+    body: &'loop_ [CheckedStatement],
+}
+
+/// What one judgment of a certificate came to.
+struct Separated {
+    failure: Option<ApartFailure>,
+    /// A pair's derivation needs numbers beyond this checker's.
+    beyond_arithmetic: bool,
+    /// The two accesses of each pair left open, or one access twice where the
+    /// certificate cannot place it.
+    open: Vec<[NodePath; 2]>,
+    writes: Vec<NodePath>,
+    reads: Vec<NodePath>,
+    again: Again,
+}
+
 /// Only a representable, precisely judged open goal is an ordinary rejection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum DeferredAnswer {
@@ -139,6 +167,8 @@ pub(super) struct Walker<'program> {
     alone: Alone,
     again: Again,
     recording: Option<Recording>,
+    /// The layers a certificate is asked to hold beside [PAR-1].
+    together: Together,
     /// The state at each `break`, by the loop it leaves.
     breaks: BTreeMap<u32, Vec<State>>,
     continues: BTreeMap<u32, Vec<State>>,
@@ -253,6 +283,7 @@ impl<'program> Walker<'program> {
             alone: Alone::No,
             again: Again::default(),
             recording: None,
+            together: Together::default(),
             breaks: BTreeMap::new(),
             continues: BTreeMap::new(),
             gives: Vec::new(),
@@ -642,7 +673,10 @@ impl<'program> Walker<'program> {
     ) {
         // Every caller owes a range clause. Deferred ordinary obligations
         // use ordinary_goal and must still be proved in symbolic bodies.
-        if self.dry > 0 || self.scope == JudgmentScope::Symbolic {
+        if self.dry > 0
+            || self.scope == JudgmentScope::Symbolic
+            || !self.together.questions.is_empty()
+        {
             return;
         }
         let prior_issues = self.issues.len();
@@ -679,7 +713,14 @@ impl<'program> Walker<'program> {
         let mut state = state;
         // Each invocation, including each loop dry walk, has its own starts.
         let mut pending = BTreeMap::<usize, Vec<PendingResult>>::new();
+        // While the members of an overlapped run advance the state, their
+        // accesses are already recorded, and the recording waits here with
+        // the index the run ends before.
+        let mut overlapped: Option<(usize, Option<Recording>)> = None;
         for index in 0..=statements.len() {
+            if let Some((_, recording)) = overlapped.take_if(|(end, _)| *end == index) {
+                self.recording = recording;
+            }
             if let Some(results) = pending.remove(&index) {
                 for result in results {
                     for clause in result.clauses {
@@ -693,6 +734,19 @@ impl<'program> Walker<'program> {
                 break;
             };
             self.statement_reachability(statement, true);
+            if (self.recording.is_some() || overlapped.is_some())
+                && let Some(length) = self.overlapped_run_at(statement)
+            {
+                // A run may begin with the last member of the one before.
+                let before = overlapped.take();
+                let first_recorded = before.is_some();
+                if let Some((_, recording)) = before {
+                    self.recording = recording;
+                }
+                let end = (index + length).min(statements.len());
+                self.overlapped_run(&state, &statements[index..end], first_recorded);
+                overlapped = Some((end, self.recording.take()));
+            }
             if let CheckedStatement::Let {
                 node_path,
                 binding,
@@ -721,6 +775,9 @@ impl<'program> Walker<'program> {
             }
             let prior_issues = self.issues.len();
             let Some(after) = self.statement(state, statement) else {
+                if let Some((_, recording)) = overlapped {
+                    self.recording = recording;
+                }
                 // A return, transfer or state-excluded continuation owes
                 // nothing after it. A stopped walk does not prove that the
                 // continuation is unreachable.
@@ -1935,6 +1992,33 @@ impl<'program> Walker<'program> {
         }
     }
 
+    /// [RANGE-5] The read of a measure of the place `target` names, written
+    /// out or made by forming a reference that captures the length [REF-4].
+    /// Below an element it is an access of that element. Where the walk does
+    /// not place it, the certificate takes what the root's reference may
+    /// reach. A measure of a whole place is changed by a write of the whole
+    /// alone, which no certificate admits.
+    fn length_access(&mut self, state: &State, target: &Target, root: PlaceRoot, node: &NodePath) {
+        match target {
+            Target::Element {
+                container, indices, ..
+            } => self.access(*container, indices, false, node, state),
+            Target::Either(members) => {
+                for member in members {
+                    self.length_access(state, member, root, node);
+                }
+            }
+            Target::Unknown => {
+                if let PlaceRoot::Binding(binding) = root
+                    && let Some(Value::Ref(view)) = state.values.get(&binding).cloned()
+                {
+                    self.unplaced_view(&view, false, node, state);
+                }
+            }
+            Target::Location(_) | Target::Run { .. } | Target::Row { .. } => {}
+        }
+    }
+
     // ----- expressions -----
 
     fn int(&mut self, state: &mut State, expression: &CheckedExpression) -> Linear {
@@ -2322,7 +2406,12 @@ impl<'program> Walker<'program> {
             }
             CheckedExpression::ContainerMeasure { measure, root } => {
                 let barrier = Self::root_barrier(state, root.root);
-                match self.path_target(state, root.root, &root.path) {
+                let target = self.path_target(state, root.root, &root.path);
+                if !matches!(target, Target::Element { .. }) {
+                    let cite = self.cite.clone();
+                    self.length_access(state, &target, root.root, &cite);
+                }
+                match target {
                     Target::Location(location) => {
                         let location = state.resolve(&location);
                         let arity = if matches!(root.ty, CheckedType::Segments { .. }) {
@@ -2366,6 +2455,16 @@ impl<'program> Walker<'program> {
             }
             CheckedExpression::RangeMeasure { measure, root } => {
                 let value = match root.formation.as_deref() {
+                    // [MSR-1] A length written of the selected run itself is
+                    // read here, where a reference captured it earlier.
+                    Some(CheckedExpression::BorrowSegment {
+                        carrier,
+                        root,
+                        segment,
+                        ..
+                    }) => Some(Value::Ref(
+                        self.segment_view(state, carrier, root, segment, true),
+                    )),
                     Some(formation) => Some(self.eval(state, formation)),
                     None => state.values.get(&root.binding).cloned(),
                 };
@@ -2394,8 +2493,13 @@ impl<'program> Walker<'program> {
                 carrier,
                 place,
                 measure,
-            } => match self.range_element(state, place) {
-                Some((container, indices, mut projection, barrier)) => {
+            } => match self.range_element_view(state, place) {
+                View::Element {
+                    container,
+                    indices,
+                    mut projection,
+                    barrier,
+                } => {
                     if let Some(path) = &mut projection {
                         path.push(CheckedRangeProjection::Measure(*measure));
                     }
@@ -2409,7 +2513,10 @@ impl<'program> Walker<'program> {
                         barrier.as_ref(),
                     )
                 }
-                None => self.opaque_of(expression.ty()),
+                view => {
+                    self.unplaced_view(&view, false, carrier, state);
+                    self.opaque_of(expression.ty())
+                }
             },
             CheckedExpression::BorrowRangeIndex { place, .. } => {
                 Value::Ref(self.range_element_view(state, place))
@@ -2431,99 +2538,15 @@ impl<'program> Walker<'program> {
                 }
                 Value::Ref(self.view_of(state, root.root, &root.path))
             }
-            CheckedExpression::BorrowSegment { root, segment, .. } => {
-                let (target, barrier) = match root {
-                    crate::semantic::CheckedSegmentSource::Storage(root) => {
-                        let barrier = Self::root_barrier(state, root.root);
-                        (self.path_target(state, root.root, &root.path), barrier)
-                    }
-                    crate::semantic::CheckedSegmentSource::Element(place) => {
-                        match self.range_element(state, place) {
-                            Some((container, indices, projection, barrier)) => (
-                                Target::Element {
-                                    container,
-                                    indices,
-                                    projection,
-                                },
-                                barrier,
-                            ),
-                            None => (Target::Unknown, None),
-                        }
-                    }
-                };
-                let (CheckedSegmentSelect::One(index) | CheckedSegmentSelect::Page(index)) =
-                    segment
-                else {
-                    return Value::Ref(View::Unknown);
-                };
-                let row = self.int(state, &index.offset);
-                let page = matches!(segment, CheckedSegmentSelect::Page(_));
-                let length = self.target_measure(
-                    state,
-                    &target,
-                    root.ty(),
-                    if page {
-                        CheckedMeasure::Pages
-                    } else {
-                        CheckedMeasure::Length
-                    },
-                );
-                self.ordinary_bound(state, &index.obligation, &row, length);
-                if page {
-                    // OWN-7 deliberately supplies no page/logical-index
-                    // arithmetic. Retain the page's logical write footprint
-                    // without pretending that page-local reads have an index.
-                    return Value::Ref(self.unindexed_view(state, target, barrier));
-                }
-                match target {
-                    Target::Location(location) => {
-                        let location = state.resolve(&location);
-                        match state.container(&mut self.world, location, 2) {
-                            Some(container) => {
-                                let generation = state.generation(container);
-                                let length =
-                                    self.world
-                                        .segment_length(container, generation, row.clone());
-                                Value::Ref(View::Run {
-                                    container,
-                                    prefix: vec![row],
-                                    offset: Linear::constant(0),
-                                    length,
-                                    barrier: None,
-                                    projection: Vec::new(),
-                                })
-                            }
-                            None => Value::Ref(View::Unknown),
-                        }
-                    }
-                    Target::Element {
-                        container,
-                        mut indices,
-                        projection: Some(mut projection),
-                    } => {
-                        projection.push(CheckedRangeProjection::Index(indices.len() as u32));
-                        indices.push(row);
-                        let mut length_path = projection.clone();
-                        length_path.push(CheckedRangeProjection::Measure(CheckedMeasure::Length));
-                        let version = state.version(&mut self.world, container);
-                        let length = self.world.read(
-                            version,
-                            indices.clone(),
-                            length_path,
-                            Some(IntegerType::U64),
-                        );
-                        projection.push(CheckedRangeProjection::Index(indices.len() as u32));
-                        Value::Ref(View::Run {
-                            container,
-                            prefix: indices,
-                            offset: Linear::constant(0),
-                            length,
-                            barrier,
-                            projection,
-                        })
-                    }
-                    _ => Value::Ref(View::Unknown),
-                }
+            CheckedExpression::BorrowSegment {
+                carrier,
+                root,
+                segment,
+                forms_reference,
+                ..
+            } => {
+                let reads_length = segment.length_read(*forms_reference).is_some();
+                Value::Ref(self.segment_view(state, carrier, root, segment, reads_length))
             }
             CheckedExpression::RangeOf {
                 carrier,
@@ -3056,7 +3079,20 @@ impl<'program> Walker<'program> {
             if !affine.is_empty() || !invariants.is_empty() {
                 self.alone = Alone::Proved;
             }
-            self.apart(&entry, id, node, binder, &low, &high, &apart, body);
+            let certificate = Certificate {
+                entry: &entry,
+                id,
+                binder,
+                low: &low,
+                high: &high,
+                apart: &apart,
+                body,
+            };
+            if self.together.questions.is_empty() {
+                self.apart(&certificate, node);
+            } else {
+                self.answer(&certificate);
+            }
             self.alone = Alone::No;
         }
         // The certificate's walks moved the cite into the body.
@@ -3125,18 +3161,19 @@ impl<'program> Walker<'program> {
 
     // ----- the certificate -----
 
-    #[allow(clippy::too_many_arguments)]
-    fn apart(
-        &mut self,
-        entry: &State,
-        id: CheckedLoopId,
-        node: &NodePath,
-        binder: BindingId,
-        low: &Linear,
-        high: &Linear,
-        apart: &super::super::range_facts::CheckedApart,
-        body: &[CheckedStatement],
-    ) {
+    /// Runs the two executions of a certified loop's body and judges each
+    /// write of the first against every access of the second: up to the first
+    /// pair it leaves open, or, where `every`, all of them.
+    fn separate(&mut self, certificate: &Certificate<'_>, every: bool) -> Separated {
+        let Certificate {
+            entry,
+            binder,
+            low,
+            high,
+            apart,
+            body,
+            ..
+        } = *certificate;
         let first = self.world.opaque(None);
         let second = self.world.opaque(None);
         let mark = self.world.origin_mark();
@@ -3145,7 +3182,7 @@ impl<'program> Walker<'program> {
         for iteration in [&first, &second] {
             self.again.dropped.clear();
             #[cfg(test)]
-            alone::tests::execution();
+            alone::tests::execution(!self.together.questions.is_empty());
             let mut state = entry.clone();
             state.values.insert(binder, Value::Int(iteration.clone()));
             state.conds.push(literal(
@@ -3198,6 +3235,7 @@ impl<'program> Walker<'program> {
             .any(|access| access.container.is_none() && access.write);
         let mut failure: Option<ApartFailure> = None;
         let mut beyond_arithmetic = false;
+        let mut open = Vec::new();
         // An access the certificate cannot place, against a written container.
         for access in left.unplaced.iter().chain(right.unplaced.iter()) {
             let reaches = match access.container {
@@ -3206,8 +3244,9 @@ impl<'program> Walker<'program> {
                     shared(&self.world, container) && (written.contains(&container) || everything)
                 }
             };
-            if reaches && (access.write || !access.descriptor) && failure.is_none() {
-                failure = Some(ApartFailure::Unplaced {
+            if reaches && (access.write || !access.descriptor) {
+                open.push([access.node.clone(), access.node.clone()]);
+                failure.get_or_insert_with(|| ApartFailure::Unplaced {
                     access: access.node.clone(),
                 });
             }
@@ -3221,6 +3260,7 @@ impl<'program> Walker<'program> {
                 .copied()
                 .find(|fact| self.facts[*fact as usize].clause.declaration == step.fact)
             else {
+                open.push([step.node.clone(), step.node.clone()]);
                 failure.get_or_insert(ApartFailure::Use {
                     step: step.node.clone(),
                     reason: "the fact it names does not hold where the loop begins",
@@ -3236,6 +3276,7 @@ impl<'program> Walker<'program> {
                 match self.certificate_term(entry, &frame, argument, &iterations) {
                     Some(value) => arguments.push(value),
                     None => {
+                        open.push([step.node.clone(), step.node.clone()]);
                         failure.get_or_insert(ApartFailure::Use {
                             step: step.node.clone(),
                             reason: "an argument names a place the judgment cannot view",
@@ -3247,7 +3288,7 @@ impl<'program> Walker<'program> {
         }
         let mut certified_writes = Vec::new();
         let mut certified_reads = Vec::new();
-        if failure.is_none() {
+        if failure.is_none() || every {
             'pairs: for write in left.accesses.iter().filter(|access| access.write) {
                 if !shared(&self.world, write.container) {
                     continue;
@@ -3275,37 +3316,39 @@ impl<'program> Walker<'program> {
                             .units
                             .push(literal(at.clone(), Relation::Equal, index.clone()));
                     }
-                    match facts::judge(
+                    let verdict = facts::judge(
                         &mut self.world,
                         &self.facts,
                         &entry.facts,
                         &entry.guarded,
                         &written_instances,
                         query,
-                    ) {
-                        Ok(Verdict::Refuted) => {}
-                        Ok(Verdict::Open) => {
-                            failure = Some(ApartFailure::Overlap {
+                    );
+                    if matches!(verdict, Ok(Verdict::Refuted)) {
+                        continue;
+                    }
+                    open.push([write.node.clone(), other.node.clone()]);
+                    match verdict {
+                        Ok(_) => {
+                            failure.get_or_insert_with(|| ApartFailure::Overlap {
                                 write: write.node.clone(),
                                 other: other.node.clone(),
                                 other_write: other.write,
                                 unproved: Vec::new(),
                                 steps: Vec::new(),
                             });
-                            break 'pairs;
                         }
-                        Err(Capacity::Arithmetic) => {
-                            beyond_arithmetic = true;
-                            break 'pairs;
-                        }
+                        Err(Capacity::Arithmetic) => beyond_arithmetic = true,
                         Err(capacity) => {
-                            failure = Some(ApartFailure::Capacity {
+                            failure.get_or_insert_with(|| ApartFailure::Capacity {
                                 write: write.node.clone(),
                                 other: other.node.clone(),
                                 ceiling: capacity.describe(),
                             });
-                            break 'pairs;
                         }
+                    }
+                    if !every {
+                        break 'pairs;
                     }
                 }
             }
@@ -3321,7 +3364,27 @@ impl<'program> Walker<'program> {
                 }
             }
         }
-        let again = std::mem::take(&mut self.again);
+        Separated {
+            failure,
+            beyond_arithmetic,
+            open,
+            writes: certified_writes,
+            reads: certified_reads,
+            again: std::mem::take(&mut self.again),
+        }
+    }
+
+    /// Judges a loop's certificate, and retains one that holds.
+    fn apart(&mut self, certificate: &Certificate<'_>, node: &NodePath) {
+        let Certificate { id, apart, .. } = *certificate;
+        let Separated {
+            mut failure,
+            beyond_arithmetic,
+            writes: certified_writes,
+            reads: certified_reads,
+            again,
+            ..
+        } = self.separate(certificate, false);
         if let Some((fact, ceiling)) = again.ceiling {
             failure = Some(ApartFailure::BodyCapacity { fact, ceiling });
         } else {
@@ -3396,6 +3459,7 @@ impl<'program> Walker<'program> {
         // A certificate argument names the loop's own state: form it in a
         // frame over the entry state, its iterations bound.
         let clause = CheckedRangeClause {
+            carried: false,
             contract_reads: Vec::new(),
             declaration: synthetic_declaration(),
             name: String::new(),

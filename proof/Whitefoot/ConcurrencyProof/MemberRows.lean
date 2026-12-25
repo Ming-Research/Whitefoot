@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.MemberParents
 import Whitefoot.ConcurrencyProof.MemberRowControl
 import Whitefoot.ConcurrencyProof.MemberBirths
+import Whitefoot.ConcurrencyProof.MemberTakes
 import Whitefoot.ConcurrencyProof.ReplayAdvance
 import Whitefoot.ConcurrencyProof.ReplayPlaces
 
@@ -160,7 +161,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (stepM : stepBy c env m y = some (commit u₂ e))
     (stepN : stepBy c env.solo n y = some (commit v₂ e₂))
     (edited : Edited m.store n.store u₂.store v₂.store) :
-    ∃ s' v, MemberPosition c env (commit u₂ e) y k s' start v := by
+    ∃ s', MemberPosition c env (commit u₂ e) y k s' start (commit v₂ e₂) := by
   have reach : st.reach = t.reach := both.control.2.2.1
   have doneS : st.completed = t.completed := both.control.2.1
   have countsRow : ∀ o, y <+: o →
@@ -176,7 +177,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
       obtain ⟨_, strandsT, countsT, _⟩ := ReplayEffects.ret_cons ctlT rfl
       have lookS := ReplayAdvance.foundRow e strandsS both.lookS rfl
       have lookT := ReplayAdvance.foundRow e₂ strandsT both.lookT rfl
-      refine ⟨_, _, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
+      refine ⟨_, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
       · exact controlAfter both.control rfl doneS rfl rfl (both.emptyS.trans both.emptyT.symm)
           (fun p hp => by
             have hp' : p ∈ st.pending := hp
@@ -200,7 +201,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
         ReplayEffects.ret_last ctlT both.control.2.2.2.2.2.2.2.2.2.1 both.named
       have lookS := ReplayAdvance.foundRow e strandsS both.lookS rfl
       have lookT := ReplayAdvance.foundRow e₂ strandsT both.lookT rfl
-      refine ⟨_, _, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
+      refine ⟨_, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
       · exact controlAfter both.control rfl rfl rfl rfl (both.emptyS.trans both.emptyT.symm)
           (fun p hp => by
             have hp' : p ∈ st.pending := hp
@@ -242,7 +243,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
       exact soloHeldObjectsLive C P Q c env J V den T m facts live y k start pos.birth _
         (ReplayControl.snoc pos.alone trivial stepN) _ lookT (doneS.symm.trans both.active) o
         (ReplayPlaces.writesHeld held)
-    refine ⟨_, _, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
+    refine ⟨_, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
     · refine controlAfter both.control rfl doneS rfl rfl ?_ ?_ ?_ rfl rfl rfl rfl rfl rfl rfl rfl
       · show st.pending ++ (E.rel.map fun x => (x.1.redirectBy st.reach.redirect, x.2)).map
             (fun x => Pending.release x.1 x.2) ++ E.drops.map Pending.drop =
@@ -304,7 +305,9 @@ theorem launched {members : List (P × List (String × Held))} {cells : List Cel
     (choice : env.overlap f.origin (m.counts f.origin).sites = true)
     {u : Machine P} (step : stepBy c env m y = some u)
     (look : u.strand? y = some { st with steps := st.steps + 1, mode := .joining ids cells next }) :
-    MemberAdvance c env m y k st start n u := by
+    ∃ b ids', MemberWaiting c env u y k { st with steps := st.steps + 1, mode := .joining ids cells next } b
+      ids' n ∧ ({ st with steps := st.steps + 1, mode := .joining ids cells next } : Strand P).completed = false ∧
+      b.before = m ∧ b.starter = st ∧ b.start = u := by
   have id : st.id = y := pos.id
   have lookS : m.strand? st.id = some st := by rw [id]; exact both.lookS
   have step' : stepBy c env m st.id = some u := by rw [id]; exact step
@@ -333,7 +336,7 @@ theorem launched {members : List (P × List (String × Held))} {cells : List Cel
     · intro done
       rw [unfinished] at done
       cases done
-  exact ⟨_, .inr ⟨b, ids, waiting, both.active, rfl, rfl, rfl⟩⟩
+  exact ⟨b, ids, waiting, both.active, rfl, rfl, rfl⟩
 
 /-! ## The step -/
 
@@ -353,9 +356,13 @@ theorem originAt {f : Frame P} {fs : List (Frame P)} (look : m.strand? y = some 
     (frames : st.frames = f :: fs) : m.originOf y = f.origin := by
   simp only [Machine.originOf, look, Strand.origin, frames]
 
-theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending = []) :
-    MemberTransferAt c env m y k st := by
-  intro start n member taken running pos active place
+/-- The step a member that owes nothing takes, by the steps `MemberTakes`
+tells. -/
+theorem rowTransfer (facts : MemberFacts c env J V den T m) (empty : st.pending = [])
+    (taken : k.taken = true) (member : (y, k) ∈ m.members) (running : m.ended = none)
+    (pos : MemberPosition c env m y k st start n) (active : st.completed = false)
+    (place : ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) :
+    MemberStepResult c env m y (MemberTakes.MemberTransfer c env m y k st start n) := by
   have hist := memberLineage C P Q c env J V den T m facts y k st start member taken running
     pos.strand active pos.birth
   have agree := MemberParents.agreesNeeded facts hist pos place
@@ -416,7 +423,8 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
         fun _ => Effect.shared)).strand? y =
         some { st with steps := st.steps + 1, mode := .joining ids cells next } :=
       (congrArg (Machine.strand? u) pos.id).symm.trans look
-    exact launched facts running pos both choice stepM look'
+    obtain ⟨b, ids', waits⟩ := launched facts running pos both choice stepM look'
+    exact ⟨_, .inr ⟨b, ids', waits⟩⟩
   -- The two sides of the control.
   have storeS := ReplaySteps.rowMachine_store m st.id a' evs
   have storeT := ReplaySteps.rowMachine_store n t.id b' evs
@@ -425,6 +433,9 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
       (rowMachine n t.id b' evs).store := by
     rw [storeS, storeT]
     exact rowEdits
+  have rowEdits' : ∀ x ∈ RowEvent.accesses evs, PlaceAgrees (rowMachine m st.id a' evs).store
+      (rowMachine n t.id b' evs).store x.place :=
+    fun x hx => edits.place _ (agree _ (needs x hx)).1
   have sides : Sides m n (rowMachine m st.id a' evs) (rowMachine n t.id b' evs) y
       { st with steps := st.steps + 1 } { t with steps := t.steps + 1 } f := by
     refine
@@ -483,9 +494,22 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
   refine ⟨u₂, e, raw.trans (here.trans ctlS), fun turn => ?_⟩
   have stepM : stepBy c env m y = some (commit u₂ e) := by
     simp only [stepBy, raw.trans (here.trans ctlS), turn, ↓reduceIte]
-  obtain ⟨s', v, next⟩ := goesOn facts running pos solo.inv both ctlS ctlT stepM stepN
+  obtain ⟨s', next⟩ := goesOn facts running pos solo.inv both ctlS ctlT stepM stepN
     (edits.trans edited)
-  exact ⟨s', .inl ⟨v, next⟩⟩
+  obtain ⟨left, right⟩ := MemberTakes.control_follows sides (fun _ _ => rfl) now notEnd shown ctlS ctlT edited
+  have steps := MemberTakes.row_follows (e := e) (e₂ := e₂) invM.record solo.frame.record
+    (fun x hx => edited.place _ (rowEdits' x hx)) left right
+  refine ⟨s', .inl ⟨_, _, next, .refl _, .inr ⟨?_, stepN, steps⟩⟩⟩
+  rintro ⟨s₀, x, xs, look, owes, _⟩
+  obtain rfl := Option.some.inj (pos.strand.symm.trans look)
+  rw [empty] at owes
+  cases owes
+
+theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending = []) :
+    MemberTransferAt c env m y k st := by
+  intro start n member taken running pos active place
+  obtain ⟨n', e, raw, post⟩ := rowTransfer facts empty taken member running pos active place
+  exact ⟨n', e, raw, fun turn => (post turn).advance⟩
 
 end MemberRows
 

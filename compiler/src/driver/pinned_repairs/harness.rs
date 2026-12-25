@@ -61,6 +61,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::captured_indices::CAPTURED_INDICES)
         .chain(super::cell_consumption::CELL_CONSUMPTION)
         .chain(super::content_moves::CONTENT_MOVES)
+        .chain(super::contract_places::CONTRACT_PLACES)
         .chain(super::derived_measures::DERIVED_MEASURES)
         .chain(super::effect_row_categories::EFFECT_ROW_CATEGORIES)
         .chain(super::prelude_opaque::PRELUDE_OPAQUE)
@@ -90,6 +91,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::postcondition_places::POSTCONDITION_PLACES)
         .chain(super::common_syntax::COMMON_SYNTAX)
         .chain(super::reserved_names::RESERVED_NAMES)
+        .chain(super::place_separations::SEPARATIONS)
 }
 
 /// What a pinned rejection must show [DIAG-1]: a source rejection under the
@@ -360,28 +362,36 @@ pub(super) fn run() -> &'static Run {
 }
 
 /// Every pair only the draft's rules carry out: those of its shared-state
-/// rules, of its relation formation, of the new checker's answers and of its
-/// limits on carried invariants and on generic expansion.
+/// rules, of its relation formation, of the new checker's answers, of its
+/// limits on carried invariants and on generic expansion, of the carried
+/// invariants themselves, of a type that contains itself and of the references
+/// a loop header describes.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
         .chain(super::draft_relations::DRAFT_RELATIONS)
         .chain(super::draft_sources::DRAFT_SOURCES)
+        .chain(super::place_separations::DRAFT_SEPARATIONS)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
+        .chain(super::draft_types::DRAFT_TYPES)
+        .chain(super::draft_type_invariants::DRAFT_TYPE_INVARIANTS)
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
-        .chain(std::iter::once(super::draft_sources::over_ceiling()))
+        .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
         .chain(super::draft_expansion::draft_expansion())
 }
 
-/// Checks the draft's pairs [`draft_pairs`], and one pair of the grammar both
-/// rule sets share, under the draft's rules once for the whole test binary.
+/// Checks the draft's pairs [`draft_pairs`], one pair of the grammar both rule
+/// sets share and those of two places that both give, under the draft's rules
+/// once for the whole test binary.
 pub(super) fn draft_run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
     RUN.get_or_init(|| {
         let mut printed = Vec::new();
-        let pairs = draft_pairs().chain(std::iter::once(
-            &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
-        ));
+        let pairs = draft_pairs()
+            .chain(std::iter::once(
+                &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
+            ))
+            .chain(super::place_separations::SEPARATIONS);
         let results = checked(pairs, RuleSet::Draft, &mut printed);
         Run {
             printed,
@@ -497,6 +507,8 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NotAnInteger => "NotAnInteger",
         RelationRefusal::NotARelation => "NotARelation",
         RelationRefusal::BareTruth => "BareTruth",
+        RelationRefusal::RelationAsValue => "RelationAsValue",
+        RelationRefusal::TooManyNodes => "TooManyNodes",
         RelationRefusal::NoSuchStep => "NoSuchStep",
         RelationRefusal::UnboundRoot => "UnboundRoot",
         RelationRefusal::PendingSpawnResult => "PendingSpawnResult",
@@ -689,10 +701,14 @@ fn a_complete_pair_passes_and_names_its_kind() {
 /// active run would show nothing carried out.
 #[test]
 fn a_draft_pair_judged_under_the_active_rules_fails() {
+    let mut carried_out = Vec::new();
     for pair in draft_pairs() {
-        let why = check_pair(pair, RuleSet::Active).expect_err(pair.name);
-        assert!(why.starts_with(pair.name), "{why}");
+        match check_pair(pair, RuleSet::Active) {
+            Ok(_) => carried_out.push(pair.name),
+            Err(why) => assert!(why.starts_with(pair.name), "{why}"),
+        }
     }
+    assert!(carried_out.is_empty(), "the active rules carry out {carried_out:?}");
 }
 
 /// A run whose pairs reach `kinds`.

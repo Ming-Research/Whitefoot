@@ -1,5 +1,6 @@
 mod acceptance;
 mod behavior;
+mod boundary_names;
 mod cleanup;
 mod contract_reads;
 mod control;
@@ -37,6 +38,7 @@ pub(in crate::semantic) mod repairs;
 mod requires;
 mod schedule;
 mod separations;
+mod shared_handles;
 mod spawn;
 mod summary_repairs;
 mod support;
@@ -322,7 +324,10 @@ struct LocalBinding {
     /// passed on every path to here. An index names a row's index parameter
     /// only while it does, since a row evaluates that parameter once at the
     /// call. A write of the binding ends it, and a join or loop header holds
-    /// it only when every incoming edge does.
+    /// it only when every incoming edge does. For a reference parameter it is
+    /// the referent that is as the call passed it: a write anywhere in the
+    /// referent ends it, and so does every loop header, without a restart
+    /// that would ask whether the loop writes there.
     call_value: bool,
 }
 
@@ -1359,6 +1364,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
         self.collect_type_invariants(check_context)?;
+        self.form_generic_invariants(check_context)?;
         self.judge_constant_invariants(&items)?;
         self.admit_postcondition_selectors(check_context)?;
         self.collect_contract_reads(check_context)?;
@@ -1455,6 +1461,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     ))
         });
 
+        self.form_generic_invariants(check_context)?;
         let postcondition_schedule = self.analyze_function_inventory(
             &mut function_inventory,
             &callees,
@@ -1596,7 +1603,20 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         for (function, judged) in functions.iter_mut().zip(ranges) {
             function.range_facts.certified = judged.certified;
         }
-        let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
+        let certificates = super::range_judgment::Certificates::new(
+            &functions,
+            &self.types.nominals,
+            &self.types.elements,
+            &self.types.checked_constants,
+            self.types.declarations.resolved,
+        );
+        let mut permission = analyze_permission(
+            &functions,
+            &permission_signatures,
+            &shared_handles::HandleTypes::new(self.types),
+            &ordinary,
+            &|function, questions| certificates.ask(function, questions),
+        );
         #[cfg(test)]
         self.record_permission_verdicts(&functions, &permission_signatures, &permission);
         prepare_storage_ledger(
@@ -2161,7 +2181,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let pending_reads = self
             .types
             .declarations
-            .plan_joins(&statements, &mut self.body.waiting.context_awaits)?;
+            .plan_joins(&statements, &mut self.body.waiting)?;
         let check_context = &CheckContext {
             pending_reads: (!pending_reads.is_empty()).then_some(&pending_reads),
             ..*check_context
@@ -2436,6 +2456,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         } else {
             None
         };
+        let open = std::mem::take(&mut self.body.open_pairs);
+        let (separations, mut questions) = self.separations(&open)?;
+        questions.sort_by_key(|question| question.site.components().to_vec());
         let function = CheckedFunction {
             prelude_element,
             formal_hypothesis: signature.formal_parameter.is_some(),
@@ -2484,12 +2507,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .collect(),
             reference_key_sets: std::mem::take(&mut self.body.reference_key_sets),
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
-            call_separations: {
-                let open = std::mem::take(&mut self.body.open_pairs);
-                let mut separations = self.separations(&open)?;
-                separations.sort_by_key(|separation| separation.site.components().to_vec());
-                separations
-            },
+            call_separations: questions,
+            separations,
             permission_separation_queries: Vec::new(),
             waiting: super::model::CheckedWaiting {
                 waits: signature.waits,
@@ -3244,9 +3263,12 @@ impl<'unit> TypeContext<'unit> {
     /// told their row was wrong and left to derive both sides by hand. Both
     /// are in hand here, and so is the exact difference.
     ///
-    /// Each entry names exactly one path, every `reads` entry precedes every
-    /// `writes` entry [EFF-1], so the rendered row is one a declaration can
-    /// carry as written.
+    /// Each entry names exactly one path, and every `reads` entry precedes
+    /// every `writes` entry. Within a category the entries follow the order of
+    /// the parameters at their roots, and those of one parameter the byte
+    /// order of their paths. The draft's rules refuse a row in another order
+    /// [EFF-1] and the active ones admit any order within a category, so a
+    /// declaration can carry the rendered row as written under both.
     fn render_effect_row(
         &self,
         effects: &EffectRow,
@@ -3254,12 +3276,16 @@ impl<'unit> TypeContext<'unit> {
     ) -> Result<String, CheckStop> {
         let mut entries = Vec::with_capacity(effects.reads.len() + effects.writes.len());
         for (category, paths) in [("reads", &effects.reads), ("writes", &effects.writes)] {
+            let mut placed = Vec::with_capacity(paths.len());
             for path in paths {
-                entries.push(format!(
-                    "{category}({})",
-                    self.render_effect_path(path, signature)?
-                ));
+                let parameter = signature
+                    .parameters
+                    .iter()
+                    .position(|parameter| parameter.declaration == path.root);
+                placed.push((parameter, self.render_effect_path(path, signature)?));
             }
+            placed.sort();
+            entries.extend(placed.into_iter().map(|(_, path)| format!("{category}({path})")));
         }
         // [EFF-1] the row has two categories. Allocation carries no effect
         // entry [STOR-8], so an allocating boundary still writes `pure` where

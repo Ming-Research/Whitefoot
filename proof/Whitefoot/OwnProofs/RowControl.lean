@@ -16,7 +16,7 @@ node, judged at the state on entry to the node it reaches (`advance`, from
 `StackNext.along`), or it
 stays at its node, judged at the state on entry to that node, while the strand
 waits (`stay`). `ofRow` gives what every such step starts from: the row's data
-(`RowContext`), with the frames that wait below its frame.
+(`RowDone`), with the frames that wait below its frame.
 
 `allAgree_of_others` puts a step's `AllAgree` together from the stack of the
 strand that takes it, that of any strand it starts, and `OtherStrandsAgree`. It
@@ -33,9 +33,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 section Step
 variable {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand P}
 
-theorem next_reached (h : R.StepFrom m s st m') : R.Reached m' :=
-  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2⟩
-
 /-- The invariant after a step of strand `s`, from its stack and that of a
 strand the step starts. -/
 theorem allAgree_of_others (others : OtherStrandsAgree) (h : R.StepFrom m s st m')
@@ -43,7 +40,7 @@ theorem allAgree_of_others (others : OtherStrandsAgree) (h : R.StepFrom m s st m
     (acting : m'.ended = none → R.StackAgrees m' (pendingPlaces X.pending) X.frames)
     (started : m'.ended = none → ∀ t x, m.strand? t = none → m'.strand? t = some x →
       R.StackAgrees m' (pendingPlaces x.pending) x.frames) : R.AllAgree m' := by
-  refine ⟨ExitHistory.recording (next_reached h), fun live t x ht => ?_⟩
+  refine ⟨ExitHistory.recording h.next_reached, fun live t x ht => ?_⟩
   by_cases same : t = s
   · rw [same, found] at ht
     cases ht
@@ -179,25 +176,25 @@ theorem silent_row {r : StrandReach} {row : Row P} {u v : Store} {es : List RowE
 /-! ## The row of a step -/
 
 /-- To prove a step's `AllAgree` where its strand runs a row that does not end
-with a jump, it is enough to prove it of the row's `RowContext`, with the
+with a jump, it is enough to prove it of the row's `RowDone`, with the
 frames that wait below the running one in agreement. -/
 theorem ofRow {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
-    (use : ∀ d : RowContext C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
+    (use : ∀ d : RowDone C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
       d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → d.R.AllAgree m') : R.AllAgree m' := by
   obtain ⟨run, both⟩ := StackNext.before h hp hm hfr
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := both.1
   obtain ⟨node, a', o, atNode, ordinary, state', out⟩ := ExitOthers.row_node h.1 run hres plain point body
-  exact use
+  exact use (StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
       reached := h.1, running := run, point, body, atNode, ordinary, state, out, result := hres
       agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run point body state
-      history := h.2.2.2.2.2 }
+      history := h.2.2.2.2.2.1 })
     h hfr both.2 rfl
 
-variable (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P} {X : Strand P}
+variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P} {X : Strand P}
 
 /-- The machine just after the row's events. -/
 abbrev rowMachine : Machine P := d.m.afterRow d.strand d.store d.events
@@ -208,18 +205,18 @@ theorem after_row (row : RowEventsAgreeShared) :
     frameAgrees d.R.tc (d.R.val d.m d.f) d.store (rowMachine d).trace (d.R.rootTy d.st.frames d.store) d.b d.f.act
       d.ctl.pendingDest d.ctl.releasedPlaces d.output (d.ctl.waitingBinder d.node) = true :=
   row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output d.store d.events d.ctl d.reached
-    d.running d.point d.body d.atNode d.ordinary d.state d.out d.agrees d.shared d.history d.result
+    d.running d.point d.body d.atNode d.ordinary d.state d.out d.agrees d.shared d.history d.ran
 
 /-- So do the frames that wait below it. -/
 theorem waits_after_row (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) :
     (d.R.valuedAt d.m).SuspendedAgree (rowMachine d) d.st.frames d.ctl.pendingDest d.f callers :=
   suspendedFramesAgree C P Ty d.R d.m d.strand d.st d.f callers d.store d.events d.ctl d.reached d.running frames
-    ⟨d.fn, d.j, d.b, d.input, d.point, d.body, d.state, d.agrees⟩ waits d.history d.result
+    ⟨d.fn, d.j, d.b, d.input, d.point, d.body, d.state, d.agrees⟩ waits d.history d.ran
 
 /-- The edge the row's control takes. -/
 theorem control_edge : Strands.ControlEdge d.R.nodeOf d.fn d.node d.ctl := by
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   refine Strands.controlMatches_edge (cx := d.context) d.atNode ?_ acts.2
   intro g k last

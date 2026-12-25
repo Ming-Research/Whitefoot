@@ -146,7 +146,7 @@ theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -436,7 +436,7 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_clear reach run reach' agree ended old running hfr res S hss
-    · obtain ⟨st', hstr, hid, _, _, _, hfr'⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', hstr, hid, _, _, _, hfr', _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       refine still_clear (st := st) old mem hstr hid
         (StackOrder.joining_store hend hs hcomp hexh hp hmode .refl (StackOrder.result_plain reach) hss) fun held => ?_
       rw [hfr] at held
@@ -454,7 +454,7 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
 
 /-- At every machine of an agreed run no place a frame writes on its return
 covers a key set that a valid reference of a frame below it depends on. -/
-theorem savedClear {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) :
+theorem savedClear (reach : R.Reached m) (run : R.AgreedRun m) :
     m.ended = none → ∀ y ∈ m.strands, Clear R m.store y.frames := by
   induction run with
   | start _ _ =>
@@ -462,11 +462,10 @@ theorem savedClear {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRu
     simp only [Machine.start, List.mem_singleton] at hy
     subst hy
     exact List.pairwise_singleton _ _
-  | @step m m' src run step agree share old =>
+  | @step m m' src run step agree _ old =>
     intro ended
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
-    have there : R.Reached m' :=
-      ⟨reach.1, reach.2.1, reaches_of_agreed (.step src run step agree share), reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
+    have there := reach
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step
@@ -480,7 +479,7 @@ theorem savedClear {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRu
         · cases next
       rw [eq] at there agree ended ⊢
       have live : m.ended = none := (stepStrand_next_shape hu).1
-      have kept := step_clear (m₂ := u) here run there agree ended (old live) hu
+      have kept := step_clear (m₂ := u) here run there agree ended (old here live) hu
       exact kept
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
