@@ -51,7 +51,7 @@ def prefixesCover (val : Valuation) (s : Store) (act : ActId) (l : Loc T) (q : P
 
 /-- The store with the ring's `head` at slot 2. -/
 def moved (s : Store) : Store :=
-  s.setRoot (.binding ([], 0) "w") (.owned (storage 3 4 2 [none, some (u 3), some (u 4), some (u 5)]))
+  s.setRoot (.binding ([], 0) "w") (some (.owned (storage 3 4 2 [none, some (u 3), some (u 4), some (u 5)])))
 
 /-- Of the accesses the callee's first step makes in `w`: whether every
 location of the node of an access's kind that selects its place in `moved`
