@@ -1740,11 +1740,11 @@ begin and the store at guard evaluation. `stepLeaves` checks
 `openStateFit` when a row finishes. None takes a holder's selection or
 frame agreement as input.
 
-* `firstAtomic_realizes` uses the subtree walk to check the object key
+* `firstCase_realizes` uses the first case's walk to check the object key
   and declarations at begin, the state at guard attempts, the open
   state at row exit and full fit at handback. The kernel checks that
-  the list of creation types in `firstMain` and `firstWait` is exactly
-  `["u64"]`. Every creation witness names a node in that list's
+  the list of creation types in `firstCaseBodies` is exactly
+  `["u64"]` (`firstCase_creationTypes`). Every creation witness names a node in that list's
   construction (`CreatedAs.declared`).
 * `SecondCaseRuns.LoweredWalk.realizes` uses its walk to rule out
   creation controls, begins and waiting statements. Its running rows
@@ -6276,8 +6276,8 @@ slices of one array [OWN-7].
 
 The concurrent walk proof from #1224 uses an arbitrary answer function.
 `answersGroundedAt` supplies its covering comparisons at the machines
-that pass the walk's test. In `firstAtomic_realizes` the answer function
-is constantly false, so the theorem still has no extra hypothesis.
+that pass the walk's test. In `firstCase_realizes` the answer function
+(`firstCaseNoFacts`) is constantly false, so the theorem still has no extra hypothesis.
 
 In `emptyAtTake` the required pair is `q` and `p`. The first run has
 no entry for `q` and the two whole windows coincide. Dropping the
@@ -11562,8 +11562,8 @@ A walk whose test at each machine includes the Bool gives
 The host's termination keeps the strands and the objects
 (`terminate_shape`, `terminate_objects`). `runPremises_of_walk` takes that
 test. Both instances add it to their walks:
-`realizedTest`, which the kernel checks over the 102 subtrees of
-`firstAtomic`, and the second case's `node` in `SecondCaseWalk.lean`. The
+`firstCaseRealized`, part of the test of the first case's walk (until #1942
+the test of the transcription's 102 subtrees), and the second case's `node` in `SecondCaseWalk.lean`. The
 counterexamples fixture walks every interleaving with exactly the Bool as
 its test. The results are false for `earlyEnd` and `twice` and true for
 `atomicShell`, `two` and `atomicG`, and the same walks with no test are all
@@ -15267,8 +15267,10 @@ have nothing to do with strands:
 No code other than the fixtures' lowering (`Fixtures/Lowering.lean`) has been
 shown to realize a program, and no theorem states `RealizesProgram` of any
 code. (Since #1224 one does, of the fixtures' lowering of the first case's
-transcription: `OwnFixture.firstAtomic_realizes`, in the section
-"Realization for several strands (#1224)" below.) Bringing the construct table's rows and the relation together is work
+transcription, in the section "Realization for several strands (#1224)"
+below. #1942 has since repaired the four reasons and proved the relation of
+`firstCaseCode` itself, in place of the transcription:
+[its section](#the-first-case-on-the-construct-tables-code-1942).) Bringing the construct table's rows and the relation together is work
 of its own, which a whole program proved through parts L2 and L4 (#1222) and
 the delivery of the interface (#762) meet too.
 
@@ -15685,6 +15687,12 @@ applies them to it.
 
 ## Realization for several strands (#1224): the first case's instance theorem
 
+This section records the proof of the hand transcription. #1942 retired it,
+with its modules `Fixtures/OwnershipAtomicRealizesWalk*.lean` and the
+`firstAtomic_*` theorems named here, once
+[the same was proved of the construct table's code](#the-first-case-on-the-construct-tables-code-1942).
+`WalkSplit.lean` and `WalkRealizes.lean` serve that proof.
+
 The third of the three items #1221 split the work into: a theorem that the
 first case's transcription, lowered by the fixtures' lowering
 (`OwnFixture.firstAtomic`, `Fixtures/OwnershipAtomic.lean`), realizes its
@@ -15888,11 +15896,16 @@ a body, and a premise of the proof of safety
 (`OwnershipPremises`, `proof/Whitefoot/SafetyPremises.lean`). No program is
 rejected for it, and it is no part of `Reader.Accepts`.
 
-**What is proved, and of which code.** The first concurrent case's instance
-theorem (the section above) is of code a lowering in the fixtures gives from
-a body transcribed by hand. The second whole program's ownership is of a
-lowered transcription too. Neither is of the code `Rows.lean` gives, and
-neither carries over to it: that code differs from its body in the ways below.
+This section is what #502 found. #1942 has repaired the differences and
+proved the first case's code
+([the next section](#the-first-case-on-the-construct-tables-code-1942)).
+
+**What was proved then, and of which code.** The first concurrent case's
+instance theorem (the section above) was of code a lowering in the fixtures
+gives from a body transcribed by hand. The second whole program's ownership
+is of a lowered transcription too. Neither is of the code `Rows.lean` gives,
+and neither carried over to it: that code differed from its body in the ways
+below.
 
 **The comparison.** `proof/Fixtures/RowsAgainstRealization.lean` runs
 `firstCaseCode`, the construct table's code of
@@ -15923,9 +15936,69 @@ executions. It says nothing of the rows this program does not use. It is a
 mismatch between two parts of the model: nothing here shows a defect of the
 draft or of the compiler.
 
-**Who repairs it.** #1225 decides on each row which side changes, and then
-empties the pinned list. The safety statement does not depend on its choice:
-the relation is named only in the premises.
+## The first case on the construct table's code (#1942)
+
+`firstCase_realizes` (`proof/Whitefoot/FirstCaseRealizes.lean`) proves
+`RealizesProgram` of `firstCaseCode`, the code the construct table gives for
+`tests/programs/bound_context_block_end.wf`, under every environment.
+`firstCase_realizesCalls` (`proof/Fixtures/FirstCaseCalls.lean`) proves
+chapter 9's `RealizesCalls` of it. The walk under both is the one the case's
+safety and progress use
+([its record](../places-and-progress/FIRST-CASE.md#the-generated-code-realizes-its-program-1942)).
+The theorem of the hand transcription and its walk of 102 subtrees are
+retired. The transcription itself, `OwnFixture.firstAtomic`, stays as the
+base of the fixtures' faulty variants.
+
+**What changed.** The rows changed, and `RealizesProgram` did not. The
+numbers are the table's in [the section above](#the-construct-tables-code-against-the-realization-502).
+
+| | What the rows do now | Rule |
+|---|---|---|
+| 1 | a creation and every release carry `releaseWalk` of the type | STOR-3 |
+| 2 | bindings the rows make for themselves start with `#`, and the bodies declare them as locals | GRAM-13 |
+| 3 | the row that tests a value only chooses the successor; where that edge leaves a scope, a row at `leavePhase k` takes it | STOR-3 |
+| 4 | an assignment over a held value reads it, writes the new one and releases the old one on the edge, for every type | SET-1, WIN-4 |
+| 5 | a return holds its results in locals, releases on one edge, then takes the results back and returns | EXEC-6, OWN-16 |
+| 6 | an edge releases every live own binding, also where the release does no work | STOR-3 |
+
+A call that stands as a statement gives each result a local and releases it
+in a step of its own (`discardPhase`), where the parameters give the releases
+(`RowParams.discarded`).
+
+**What the parts that supply the bodies have to follow** (#762, #1225).
+
+- **One scope for each binding, the last declared first.** The rows end
+  bindings in that order. A body read off the derivation tree therefore
+  gives each binding a scope of its own in that order (`releaseParam`,
+  `Interface/Constructs.lean`). `edgeReleases` gives the same releases, in
+  the same order, for one scope that lists the block in declaration order.
+  The other way, one scope for each block, would have the rows list each
+  scope in declaration order and release in reverse. A counted loop's two
+  captures belong to the loop: they come after its binder and before every
+  binding declared outside it, on each edge that leaves the loop
+  (`rootsBefore`). A binding the rows make for a call's result, which no
+  source declares, comes first.
+- **A held result with copy is read.** A return takes such a result back by a
+  read, since a use of a value with copy does not consume it [OWN-16].
+  Chapter 9's `TakesToReturn` (`Realize.lean`) asked for a consuming take of
+  every result; it now admits a read where the result's type has copy.
+- **A call binds each reference parameter's entry target.** Chapter 7 reads
+  the target a parameter had at entry from the binding `entryName` gives.
+  The machine's call now writes that binding beside the parameter's own.
+  The draft asks for the target at entry in three rules. A row's path rooted
+  at reference parameter i takes actual argument i's path (EFF-5). An access
+  is attributed to the path its reference names, not to the reference variable
+  (EFF-2). An assignment that rebinds a reference variable writes no storage
+  (REF-1), so after one the parameter's own binding no longer gives the target
+  the first two rules speak of.
+- **Several results.** The rows give one value for each declared result, as
+  chapter 9 asks. Chapter 7's bodies name at most one result and
+  `controlMatches` compares a return's values with it, so a function with
+  several results realizes no body. #1891 owns this.
+
+**What stays open.** Every other program (#1225), the constructs
+`controlMatches` does not admit (#1876, #1889, #1890), and bodies read off
+the source in place of hand-written ones (#762).
 
 ## The frame proofs for several strands (#1514)
 
@@ -16257,8 +16330,8 @@ storage type, from the resolved types, is still to be given with the field
 steps.
 
 A whole statement or a result list that makes a handle holds it in a slot of
-the activation until it is released or returned. Those slots are `%result` and
-`%list` with the expression's number, and the statement's end releases the
+the activation until it is released or returned. Those slots are `#result` and
+`#list` with the expression's number, and the statement's end releases the
 first [STOR-3].
 
 ## The reads of a map's key (#1828)
