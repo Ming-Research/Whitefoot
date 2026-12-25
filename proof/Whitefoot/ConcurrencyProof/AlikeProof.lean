@@ -372,7 +372,7 @@ theorem likeCongr (w : Counting ok) (s : StrandId) : Congr (P := P) s (Like ok t
         rw [List.find?_append, List.find?_append]
         rcases (h.strands x).out with ⟨ha, hb⟩ | ⟨y, k, hk, ha, hb⟩
         · rw [show a.strands.find? (·.id == x) = none from ha, show b.strands.find? (·.id == x) = none from hb]
-          show StepCongr.Lookup ok ([st].find? _) ([st].find? _)
+          rw [Option.none_or]
           cases [st].find? fun y => y.id == x with
           | none => exact .absent
           | some u => exact .found u u.steps (w.refl _)

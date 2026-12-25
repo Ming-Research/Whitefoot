@@ -273,7 +273,7 @@ theorem last_same (h : EventsAlike (stepEvents d d₁) (stepEvents x x₁)) (obj
   have through : ∀ l : List Event, l.filterMap f = (l.map Event.key).filterMap f := fun l => by
     rw [List.filterMap_map]
     exact congrArg (fun g => l.filterMap g) (funext fun e => (key e).symm)
-  rw [through, through, h.1]
+  exact (through _).trans ((congrArg (List.filterMap f) h.1).trans (through _).symm)
 
 section
 variable [Code C P] {c : C} {env : Env} {src : StepSource}
