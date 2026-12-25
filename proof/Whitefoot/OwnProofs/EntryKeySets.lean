@@ -984,7 +984,7 @@ theorem joining_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     (h : stepStrand R.code R.env m s = .next m₂ e) : KeysHeld R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1
-  obtain ⟨st', hstr, hid, _, _, _, hfr'⟩ := joining_out hend hs hc hx hp hm hfr h
+  obtain ⟨st', hstr, hid, _, _, _, hfr', _⟩ := joining_out hend hs hc hx hp hm hfr h
   have waited := joining_done hend hs hc hx hp hm h
   have ended : ∀ i ∈ ids, ∀ y, m.strand? i = some y → y.completed = true := by
     intro i hi y hy

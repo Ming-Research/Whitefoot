@@ -27,50 +27,56 @@ variable {Ty : Type} [DecidableEq Ty]
 private def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
   a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))
 
-private theorem allowsCoveredFields (c : Ctx Ty) (k : Nat) (fields : List Nat) :
-    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none, none⟩ : SAccess Ty)).all
-      (rowAllows c) = true := by
+section
+variable {q : SAccess Ty → Bool}
+
+omit [DecidableEq Ty] in
+private theorem allCoveredFields (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none, none⟩ = true) (k : Nat)
+    (fields : List Nat) :
+    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none, none⟩ : SAccess Ty)).all q = true := by
   apply List.all_eq_true.mpr
   intro a ha
   obtain ⟨i, _, rfl⟩ := List.mem_map.mp ha
-  rfl
+  exact fresh _
 
 /-- The event index names only the temporaries for a displaced value or
 covered fields. Their writes are to whole bindings of this activation. -/
-private theorem allowsAtIndex (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) (k : Nat) :
-    (evAccesses kw c st k e).all (rowAllows c) = (evAccesses kw c st 0 e).all (rowAllows c) := by
+private theorem allAtIndex (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none, none⟩ = true) (c : Ctx Ty)
+    (st : AState Ty) (e : Ev Ty) (k : Nat) : (evAccesses kw c st k e).all q = (evAccesses kw c st 0 e).all q := by
   cases e <;> try rfl
   case assign p s =>
     cases h : targetJudgment c (useLeaves c st s.leaves).1 p <;>
-      simp only [evAccesses, h, List.all_append, List.all_cons] <;> rfl
+      simp only [evAccesses, h, List.all_append, List.all_cons, fresh] <;> rfl
   all_goals
     simp only [evAccesses, List.all_append]
     split
-    · rw [allowsCoveredFields, allowsCoveredFields]
+    · rw [allCoveredFields fresh, allCoveredFields fresh]
     · rfl
 
 /-- The fold in `programEvsAll` and the list in `nodeAccessesFrom` visit
 each event in the same state. -/
-private theorem allowsFrom (c : Ctx Ty) (ok : AState Ty → Ev Ty → Bool)
-    (allows : ∀ st e, ok st e = true → (evAccesses kw c st 0 e).all (rowAllows c) = true)
+private theorem allFrom (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none, none⟩ = true) (c : Ctx Ty)
+    (ok : AState Ty → Ev Ty → Bool) (allows : ∀ st e, ok st e = true → (evAccesses kw c st 0 e).all q = true)
     (es : List (Ev Ty)) (st : AState Ty) (start : Bool) (k : Nat)
     (h : (es.foldl (fun (acc : Bool × AState Ty) e =>
       (acc.1 && ok acc.2 e, (evStep c acc.2 e).1)) (start, st)).1 = true) :
-    start = true ∧ (nodeAccessesFrom kw c k st es).all (rowAllows c) = true := by
+    start = true ∧ (nodeAccessesFrom kw c k st es).all q = true := by
   induction es generalizing st start k with
   | nil => exact ⟨h, rfl⟩
   | cons e es ih =>
     obtain ⟨he, hrest⟩ := ih (evStep c st e).1 (start && ok st e) (k + 1) h
     obtain ⟨hs, hok⟩ := Bool.and_eq_true_iff.mp he
     refine ⟨hs, ?_⟩
-    rw [nodeAccessesFrom, List.all_append, allowsAtIndex, allows st e hok, hrest, Bool.and_true]
+    rw [nodeAccessesFrom, List.all_append, allAtIndex fresh, allows st e hok, hrest, Bool.and_true]
 
-private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
-    (hn : nodeAt? tc prog pr fn j = some (c, st, node))
+/-- What a check of each event of a program says of the event's accesses holds
+of the node's, where it holds of a write of a whole binding. -/
+theorem nodeAccesses_all (fresh : ∀ x, q ⟨.write, [bindingLoc x], false, none, none⟩ = true) {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {fn j : Nat} {c : Ctx Ty} {st : AState Ty}
+    {node : Node Ty} (hn : nodeAt? tc prog pr fn j = some (c, st, node))
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool} (hp : programEvsAll tc pr prog ok = true)
-    (allows : ∀ s e, ok fn c.body c s e = true → (evAccesses kw c s 0 e).all (rowAllows c) = true) :
-    (nodeAccesses kw c st node.evs).all (rowAllows c) = true := by
+    (allows : ∀ s e, ok fn c.body c s e = true → (evAccesses kw c s 0 e).all q = true) :
+    (nodeAccesses kw c st node.evs).all q = true := by
   obtain ⟨b, hb, hs, hj, rfl⟩ := nodeAt?_some hn
   obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
   obtain ⟨hidx, _⟩ := List.getElem?_eq_some_iff.mp hj
@@ -79,7 +85,9 @@ private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
   simp only [hb] at hf
   have he := List.all_eq_true.mp hf j (List.mem_range.mpr hidx)
   simp only [hs, hj, Option.bind_some, id] at he
-  exact (allowsFrom (ctxAt tc (pr fn) b j) (ok fn b (ctxAt tc (pr fn) b j)) allows node.evs st true 0 he).2
+  exact (allFrom fresh (ctxAt tc (pr fn) b j) (ok fn b (ctxAt tc (pr fn) b j)) allows node.evs st true 0 he).2
+
+end
 
 /-- Keep the order of the node's accesses when using row coverage. The row
 check judges one read of each key's bytes, which stands for all of them. -/
@@ -89,7 +97,7 @@ theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
     (nodeAccesses kw c st node.evs).all (fun a =>
       a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))) = true := by
   unfold rowsCover at hr
-  have static := allowsAtNode (kw := oneRead) hn (Bool.and_eq_true_iff.mp hr).2 (by
+  have static := nodeAccesses_all (kw := oneRead) (q := rowAllows c) (fun _ => rfl) hn (Bool.and_eq_true_iff.mp hr).2 (by
     intro s e h
     exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
   refine List.all_eq_true.mpr fun a ha => ?_
@@ -230,6 +238,18 @@ private theorem outsideParam {p : RPlace Ty} {q a : Place}
   apply outsideRoot hr
   rw [OutsideActivation, ← (ov_covers_iff.mp (ov_covers_trans hrq hqa)).1]
   exact ho
+
+/-- A location that selects a place of another activation is rooted at a
+reference parameter. -/
+theorem outsideLocation {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
+    (hc : concretizesB tc val st act l a = true) (ho : OutsideActivation act a) :
+    ∃ x, l.known.root = .refParam x := by
+  obtain ⟨q, hq, hqa⟩ := knownCovers hc
+  refine outsideParam ?_ hq hqa ho
+  intro s hs he
+  subst s
+  simp [RPlace.hasDeref] at nd
+  exact nd hs
 
 /-- Follow a successful selection back to the prefix the judgment compared
 with the row entry, dropping only steps that preserve coverage. -/

@@ -71,7 +71,7 @@ variable (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty} {fn : N
 
 /-- The access of the target resolves it afresh, so it has no referent step
 below its reference variable. -/
-private theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
+theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
     .deref ∉ (writtenSteps d.context p).2 := by
   obtain ⟨k', st', hk⟩ := Dests.nodeAccessesFrom_mem_of d.context d.node.evs 0 d.input _ mem
   have static := hk ⟨if targetConsumed d.context p then .consume else .read, resolve st' p,
@@ -88,7 +88,7 @@ private theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
 
 /-- The holder the target is reached through is valid where the update is
 judged. -/
-private theorem target_valid (he : d.node.evs = pre ++ .update p fn args ws :: post) :
+theorem target_valid (he : d.node.evs = pre ++ .update p fn args ws :: post) :
     (holderOf d.context p).all (fun r =>
       ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true := by
   rw [(d.capturePositions pre).2.2.1]
@@ -154,7 +154,7 @@ section Ordinary
 
 variable (d : RowWhole C P Ty)
 
-private theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Names d.m.trace d.f o := by
+theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Names d.m.trace d.f o := by
   rcases named with ⟨x, k, ts, base, last, sel⟩ | saved
   · change lastBind (d.m.afterRow d.strand d.store d.events).trace _ = _ at last
     rw [RowKept.trace_after _ (recording d.reached)] at last
@@ -170,7 +170,7 @@ private theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Nam
     · exact .inl ⟨x, k, ts, base, old, sel⟩
   · exact .inr saved
 
-private theorem ordinary_control : controlMatches d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f)
+theorem ordinary_control : controlMatches d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f)
     d.input d.node.evs d.store d.f.act d.ctl = true := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -214,7 +214,7 @@ private theorem ordinary_ends (H : AtomicStackHolds) {callers : List (Frame P)}
 
 /-- A call's node goes on to the caller's resumption, and neither begins nor
 ends a statement. -/
-private theorem call_edge {entry n : P} {args : List (String × Held)} {dests : List Place}
+theorem call_edge {entry n : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests n) :
     (∃ k, d.R.nodeOf n = some (d.fn, k) ∧ (k ∈ d.node.succ ∨ d.node.back = some k)) ∧
       ∀ e ∈ d.node.evs, e.standsAlone = false := by

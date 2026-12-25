@@ -84,7 +84,8 @@ instance : Code (LinkedCode P) (CallPoint P) where
 /-- The same point table supplies the non-host entries and the ownership
 of every internal continuation to L6. -/
 def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
-    (valuation : Machine (CallPoint P) → Frame (CallPoint P) → Valuation) :
+    (valuation : Machine (CallPoint P) → Frame (CallPoint P) → Valuation)
+    (targets : Machine (CallPoint P) → Frame (CallPoint P) → Nat × String → Option Sel := fun _ _ _ => none) :
     Realization Ty (CallPoint P) where
   site
     | .source pt => src.site pt
@@ -99,6 +100,7 @@ def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
     | .resume i => c.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name
   states := src.states
   val := valuation
+  targets := targets
   variantOf t v :=
     match t with
     | .named (.prelude owner) .. => do
