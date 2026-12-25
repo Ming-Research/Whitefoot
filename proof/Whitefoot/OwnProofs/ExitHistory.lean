@@ -149,7 +149,7 @@ theorem scopeOfTracks
   let d : RowWhole C P Ty := StepRow.whole
     { R := R, m := m, strand := s, st := st, f := f, fn := fn, j := j, b := b
       node := node, input := input, output := o, store := store, events := es, ctl := .scopeExit ends rs n
-      reached := reach, running := run, point := pt, body := hb, atNode := hn, ordinary := ordinary
+      runs := reach.bare, running := run, point := pt, body := hb, atNode := hn, ordinary := ordinary
       state := Realized.stateAt_of hb hi, out := out, result := res }
   exact rowRecords d rfl (rows C P Ty d)
 

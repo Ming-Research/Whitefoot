@@ -157,6 +157,11 @@ import Fixtures.OwnershipAtomicTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.TwoStateTypes
+import Fixtures.TwoStateTypesWalk1
+import Fixtures.TwoStateTypesWalk2
+import Fixtures.TwoStateTypesRealizes
+import Fixtures.WaitingForm
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
