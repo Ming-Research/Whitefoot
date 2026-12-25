@@ -432,7 +432,7 @@ theorem Given.serialPart (G : Given c env J T b)
   have follows : ∀ f, Relevant b f →
       u.trace.toList.filter (ordered f) = sl.flatMap fun x => x.label.events.filter (ordered f) :=
     fun f rel => (runs.follows G.premises (.refl _) ((rel.bare like).back reach after.reaches)).trans
-      (List.nil_append _)
+      (by rw [start_filter, List.nil_append])
   by_cases calm : b.OwesNothing
   · obtain ⟨v, clean, own⟩ := (cleanupsSettle.2 C P c env u G.premises reach live).2 fun _ => True
     obtain ⟨_, drained, same⟩ := cleaned G.premises clean reach live
