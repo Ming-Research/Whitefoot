@@ -110,7 +110,7 @@ no warnings 'redefine';
 1;
 PERL
     REFUSED_AFTER_SETTING=1 perl -I"$dir" -MRefused "$runner" set sh -c 'echo ran > "$1"' sh "$dir/set" \
-        > "$dir/set.log" 2>&1
+        > "$dir/set.log" 2>&1 || { cat "$dir/set.log"; return 1; }
     test -s "$dir/set"
     status=0
     REFUSED_AFTER_SETTING= perl -I"$dir" -MRefused "$runner" unset sh -c 'echo ran > "$1"' sh "$dir/unset" \
