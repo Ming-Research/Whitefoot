@@ -193,37 +193,79 @@ theorem give_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
 
 /-! ## A branch on a condition's value -/
 
+variable (R src fn) in
+/-- What a conditional's row does with its condition's value (`stmtRow`). -/
+def branchRow (act : ActId) (P : SourcePt) (blocks : Nat) (first other next : Option Arrival) (h : Held) :
+    Row SourcePt :=
+  match h with
+  | .owned (.agg false 1 .nil) => edge (fun q _ => q) (R.params src) posInfo fn act P.pos P.phase [] first
+  | .owned (.agg false 0 .nil) =>
+    if blocks ≥ 2 then edge (fun q _ => q) (R.params src) posInfo fn act P.pos P.phase [] other
+    else edge (fun q _ => q) (R.params src) posInfo fn act P.pos P.phase [] next
+  | _ => .outside "a condition that is no Bool"
+
 /-- The two edges of a conditional, on the value `v` of its condition. -/
 theorem does_branch {P : SourcePt} (row : AtRow R src env m prior s f st0 strand fn P pi rd fuel)
-    {acts : List (Act (R.setting src))} {v yes no : String} {first second : Option Arrival}
+    {acts : List (Act (R.setting src))} {v yes no : String} {blocks : Nat} {first other next : Option Arrival}
     {es : List (SymEdge (R.setting src))}
     (made : ∀ e ∈ mkEdge fn P [] 0 first (acts ++ [.branch v true yes]) none [] ++
-      mkEdge fn P [] 1 second (acts ++ [.branch v false no]) none [], e ∈ es)
+      mkEdge fn P [] 1 (if blocks ≥ 2 then other else next) (acts ++ [.branch v false no]) none [], e ∈ es)
     (typed : (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
     (along : Along R src m prior s f st0 inputs acts a held) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll acts) a w →
-      contentIn (evalAll (R.setting src) w (st0.applyAll acts)) ((st0.applyAll acts).canon v) = some h)
-    {blocks : Nat} {other next : Option Arrival} (which : second = if blocks ≥ 2 then other else next) :
+      contentIn (evalAll (R.setting src) w (st0.applyAll acts)) ((st0.applyAll acts).canon v) = some h) :
     Does strand.reach (Went R src m prior s f st0 inputs es) (R.SiteReached src)
-      (match h with
-        | .owned (.agg false 1 .nil) =>
-          edge (fun q _ => q) (R.params src) posInfo fn f.act P.pos P.phase [] first
-        | .owned (.agg false 0 .nil) =>
-          if blocks ≥ 2 then edge (fun q _ => q) (R.params src) posInfo fn f.act P.pos P.phase [] other
-          else edge (fun q _ => q) (R.params src) posInfo fn f.act P.pos P.phase [] next
-        | _ => .outside "a condition that is no Bool") a.store := by
-  split
+      (branchRow R src fn f.act P blocks first other next h) a.store := by
+  revert value
+  unfold branchRow
+  split <;> intro value
   · exact does_edge row.named (along.step (taken_branch (truth := true) typed value)) (.refl _) fun e mem =>
       made e (List.mem_append_left _ mem)
   · have went : Does strand.reach (Went R src m prior s f st0 inputs es) (R.SiteReached src)
-        (edge (fun q _ => q) (R.params src) posInfo fn f.act P.pos P.phase [] second) a.store :=
+        (edge (fun q _ => q) (R.params src) posInfo fn f.act P.pos P.phase []
+          (if blocks ≥ 2 then other else next)) a.store :=
       does_edge row.named (along.step (taken_branch (truth := false) typed value)) (.refl _) fun e mem =>
         made e (List.mem_append_right _ mem)
-    rw [which] at went
     split
-    · next many => rwa [if_pos many] at went
-    · next few => rwa [if_neg few] at went
+    · next many => rwa [ite_eq_left many] at went
+    · next few => rwa [ite_eq_right few] at went
   · exact does_outside fun owner => absurd owner (by decide +kernel)
+
+/-- A row that evaluates a condition and branches on it. -/
+theorem condition_takes {P : SourcePt} (row : AtRow R src env m prior s f st0 strand fn P pi rd fuel) {c : Tree}
+    (inside : WalkedIn pi.stmt c) {tag v yes no : String} {acts : List (Act (R.setting src))}
+    (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel tag c =
+      some (acts, v)) {blocks : Nat} {first other next : Option Arrival}
+    (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn P pi.stmt rd fuel =
+      mkEdge fn P [] 0 first (acts ++ [.branch v true yes]) none [] ++
+        mkEdge fn P [] 1 (if blocks ≥ 2 then other else next) (acts ++ [.branch v false no]) none [])
+    (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo P f.act fn pi =
+      withExpr (R.params src) (R.source src) f.act rd.names fuel c
+        (branchRow R src fn f.act P blocks first other next))
+    (typed : (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
+    (begun : Along R src m prior s f st0 inputs [] a held) :
+    Takes R src m prior s f st0 inputs strand fn P pi rd fuel a.store := by
+  have edge_ : OnEdge R src f st0 acts := by
+    cases left : mkEdge fn P [] 0 first (acts ++ [.branch v true yes]) none [] with
+    | cons e es =>
+      refine OnEdge.before (onEdge_of_made (fn := fn) (acts := acts ++ [.branch v true yes])
+        (fun e mem => row.listed e ?_) (by rw [left]; exact List.cons_ne_nil _ _)
+        (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil)))
+      rw [edges]
+      exact List.mem_append_left _ mem
+    | nil =>
+      refine OnEdge.before (onEdge_of_made (fn := fn) (acts := acts ++ [.branch v false no])
+        (fun e mem => row.listed e ?_) (fun none_ => row.some_ ?_)
+        (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil)))
+      · rw [edges]
+        exact List.mem_append_right _ mem
+      · rw [edges, left, none_]
+        rfl
+  unfold Takes
+  rw [edges, steps]
+  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun edge_ ?_
+  intro h b out along _ value
+  exact does_branch row (fun _ mem => mem) typed along value
 
 theorem if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "if_stmt") {c : Tree} (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)
@@ -235,46 +277,52 @@ theorem if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 
         (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
     (begun : Along R src m prior s f st0 inputs [] a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store := by
-  have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have form : valueForm? pi.stmt = none := by simp [valueForm?, kind]
+  have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, form, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       s!"{pos}.{0} {"condition"}" c with
   | none =>
     refine absurd ?_ row.some_
-    simp only [stmtEdges, test, form, kind, expr, declared, gives, Option.getD_none]
+    simp only [stmtEdges, test, form, expr, declared, gives, Option.getD_none, Option.getD_some]
   | some found =>
     obtain ⟨acts, v⟩ := found
-    have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
-        fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (enterWith fn.body pos 0)
-          (acts ++ [.branch v true s!"{pos}.{0} {"true"}"]) none [] ++
-        mkEdge fn ⟨name, pos, 0, caller⟩ [] 1
-          (if (blocksOf pi.stmt).length ≥ 2 then enterWith fn.body pos 1 else followingWith fn.body pos)
-          (acts ++ [.branch v false s!"{pos}.{0} {"false"}"]) none [] := by
-      simp only [stmtEdges, test, form, kind, expr, declared, gives, Option.getD_none]
-    have edge_ : OnEdge R src f st0 acts := by
-      cases first : mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (enterWith fn.body pos 0)
-          (acts ++ [.branch v true s!"{pos}.{0} {"true"}"]) none [] with
-      | cons e es =>
-        refine OnEdge.before (onEdge_of_made (fn := fn) (fun e mem => row.listed e ?_)
-          (by rw [first]; exact List.cons_ne_nil _ _)
-          (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil)))
-        rw [edges]
-        exact List.mem_append_left _ mem
-      | nil =>
-        refine OnEdge.before (onEdge_of_made (fn := fn) (pt := ⟨name, pos, 0, caller⟩) (established := []) (k := 1)
-          (owns := []) (fun e mem => row.listed e ?_) (fun none_ => row.some_ ?_)
-          (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil)))
-        · rw [edges]
-          exact List.mem_append_right _ mem
-        · rw [edges, first, none_]
-          rfl
-    unfold Takes
-    rw [edges]
-    simp only [stmtRow, kind, expr, call, object, next, row.scope, row.fuels, BEq.rfl, ↓reduceIte]
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun edge_ ?_
-    intro h b out along _ value
-    exact does_branch row (fun _ mem => mem) (typed _ _ _ gives) along value rfl
+    refine condition_takes row inside gives (first := enterWith fn.body pos 0) (other := enterWith fn.body pos 1)
+      (next := followingWith fn.body pos) (blocks := (blocksOf pi.stmt).length)
+      (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") ?_ ?_ (typed _ _ _ gives) begun
+    · simp only [stmtEdges, test, form, expr, declared, gives, Option.getD_none, Option.getD_some]
+    · simp only [stmtRow, kind, expr, call, object, next, row.scope, row.fuels, BEq.rfl, ↓reduceIte] <;> rfl
+
+/-- A binding whose initializer is a conditional, which has a block for each
+way. -/
+theorem value_if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
+    (kind : pi.stmt.prod = "let_stmt") (bound : formOf pi.stmt = none) {w : Tree}
+    (form : valueForm? pi.stmt = some w) (test : w.prod = "value_if") (blocks : 2 ≤ (blocksOf w).length) {c : Tree}
+    (expr : w.kids.find? (·.prod == "expr") = some c)
+    (inside : WalkedIn pi.stmt c) (call : callOf (R.params src) (R.source src) c = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
+    (object : objectOf (R.params src) (R.source src) c = none)
+    (typed : ∀ tag acts v, exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
+      tag c = some (acts, v) →
+        (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
+    (begun : Along R src m prior s f st0 inputs [] a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store := by
+  have test' : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, form, test]
+  have next : pi.next = followingWith fn.body pos := row.next
+  cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
+      s!"{pos}.{0} {"condition"}" c with
+  | none =>
+    refine absurd ?_ row.some_
+    simp only [stmtEdges, test', form, expr, declared, gives, Option.getD_some]
+  | some found =>
+    obtain ⟨acts, v⟩ := found
+    refine condition_takes row inside gives (first := enterWith fn.body pos 0) (other := enterWith fn.body pos 1)
+      (next := followingWith fn.body pos) (blocks := 2)
+      (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") ?_ ?_ (typed _ _ _ gives) begun
+    · simp only [stmtEdges, test', form, expr, declared, gives, Option.getD_some, ge_iff_le, blocks,
+        Nat.le_refl, ↓reduceIte]
+    · simp only [stmtRow, kind, bound, form, test, expr, call, object, next, row.scope, row.fuels, BEq.rfl,
+        ↓reduceIte] <;> rfl
 
 end Writing
 
