@@ -484,8 +484,13 @@ def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Opt
   (firstFaultItem inv env items).map (·.2)
 
 -- spec CONST-2 1e1f091c366696a8
--- spec CONST-2 f681d11e91ef2889
--- spec CONST-2 000f4f432c63d400
+-- spec CONST-2 ca7f5c14d161be8a
+-- spec CONST-2 8f0f46abfd3c291c
+-- spec CONST-2 63c2385430930271
+-- spec CONST-2 964ad55c68b0c198
+-- spec CONST-2 fcd90197196b8035
+-- spec CONST-2 e525e71bac124e20
+-- spec CONST-2 eeec7d40d72622d1
 /-- CONST-2 over a module: the lookups in the resolution stage, refused with
 the lookup payload; then, in the semantic stage, each const item's type
 admitted, the dependency graph acyclic, each `cvalue` defining a value of its

@@ -40,7 +40,8 @@ structure WrittenEntry where
 
 /-- The one spelling of a step: a field, a measure and a window part are
 `.IDENT`; a payload step `.TYPEID.IDENT`; a page selection `.pages` then its
-position. -/
+position. The unknown descendant of a loop-header summary has none: no type
+supplies it, so `eff1Check` refuses a row that holds one. -/
 def RStep.spell : RStep → List EffStep
   | .field n => [.dot n]
   | .payload v f => [.payload v f]
@@ -52,6 +53,7 @@ def RStep.spell : RStep → List EffStep
   | .page p => [.dot "pages", .index p]
   | .index p => [.index p]
   | .range lo hi => [.range lo hi]
+  | .below _ _ => []
 
 -- spec EFF-1 10ea3fca640f6938
 /-- An entry's one spelling [FORM-1]: its root is the bare name of its
@@ -127,7 +129,13 @@ inductive Eff1Why where
   | notCanonical
   deriving DecidableEq, Repr
 
--- spec EFF-1 a4a3329bef29e594
+-- spec EFF-1 bb327c452e876a15
+-- spec EFF-1 36752bf794351caa
+-- spec EFF-1 b433ca47a42175f8
+-- spec EFF-1 8058afcc8c898502
+-- spec EFF-1 7170395f60afff80
+-- spec EFF-1 3f83ea264825f7ea
+-- spec EFF-1 cdb402c72c2051b8
 /-- An EFF-1 rejection, at the entry of this place in written order, and for
 one out of order at the complete row. -/
 structure Eff1Fail where
@@ -146,7 +154,7 @@ def firstUnsupplied {T : Type} [TypeSys T] : T → List RStep → Nat → Option
     | none => some k
 
 -- spec EFF-1 faadb09654cc7c89
--- spec EFF-1 9ca02c676835e36e
+-- spec EFF-1 6dd6dca2592bedf3
 /-- EFF-1's judgment of a row over the callable's parameters `params`: each
 entry in written order stands after no write entry where it is a read entry,
 names a path rooted at a reference parameter of the same callable, continues
@@ -179,12 +187,12 @@ def eff1Check {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (row : Ef
 -- spec EFF-2 4640612369e2eed7
 /-- The steps of a resolved place down to its nearest statically nameable
 enclosing path: a position whose value is not a value parameter of the
-callable, a dynamic element or range or an unknown descendant, ends the path
-before it, so no row writes a wildcard. -/
+callable, a dynamic element or range, or an unknown descendant
+(`RStep.below`), ends the path before it, so no row writes a wildcard. -/
 def staticPrefix (valueParams : List String) : List RStep → List RStep
   | [] => []
   | s :: rest =>
-    if s.names.all valueParams.contains then s :: staticPrefix valueParams rest else []
+    if !s.isBelow && s.names.all valueParams.contains then s :: staticPrefix valueParams rest else []
 
 -- spec EFF-2 08916e7f501d7fe3
 -- spec EFF-2 dbc11c3de54c5bef

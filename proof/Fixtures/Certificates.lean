@@ -12,7 +12,7 @@ few named consts added, and they hold:
 - the certificates of the conformance cases with PRF-1 or PRF-2 among their
   rules, transcribed step by step, each with its target under the draft:
   the T3 ledger's or ready line's (`tests/conformance/next/ledger/t3.jsonl`,
-  `research/investigations/spec-redesign/T3-READY-LINES.jsonl`), or, for a
+  `tests/conformance/next/ready/t3.jsonl`), or, for a
   case with no T3 line, the verdict the PRF sentence it cites gives. Group
   (i) cases are decided by PRF-1's and PRF-2's own conditions, so their
   verdict here agrees with the target. Group (ii) cases rest on the

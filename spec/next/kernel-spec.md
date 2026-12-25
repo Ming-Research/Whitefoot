@@ -84,7 +84,7 @@ A call that does not start a context executes in its caller's strand, in order, 
 A strand waits legally at a host call until the host has produced its outcome [HOST-2], at an atomic statement until the statement takes effect [SHARE-3], and at a join until the strand it joins has completed.
 A strand reaches a legal wait at each waiting host call, atomic statement and join it begins, also where that wait ends at once.
 An overlapped member accesses, for each cell it accumulates [PAR-4], a copy of its own, a binding new to that member: for an operation accumulation the copy starts at the row's accumulation identity [OP-17] and the join combines the members' copies into the cell in member order; for a mark the copy records whether the member marked the cell, starting unmarked, and the join writes the mark to each cell some member marked and to no other.
-For progress, a step of an overlapped member is a step of the context within which it was started, and the join of an overlapped run is no wait of that context. While, at every point of the execution, the contexts that from that point never reach their completion or a legal wait are at most as many as the invocation's runtime driver count [PRE-2], and every evaluation of an atomic statement's guard and every execution of its block [SHARE-2] ends in finitely many steps, each context that does not wait, or waits for a host outcome that has been produced or for a context that has completed, eventually takes its next step, and each atomic statement that has begun, and that has no guard or whose guard is true in its object's state at every point from some point on, eventually takes effect.
+For progress, a step of an overlapped member is a step of the context within which it was started, and the join of an overlapped run is no wait of that context. While, at every point of the execution, the contexts that from that point never reach their completion or a legal wait are at most as many as the invocation's runtime driver count [PRE-2], each context that does not wait, or waits for a host outcome that has been produced or for a context that has completed, eventually takes its next step. While, in addition, every evaluation of an atomic statement's guard and every execution of its block [SHARE-2] ends in finitely many steps, each atomic statement that has begun, and that has no guard or whose guard is true in its object's state at every point from some point on, eventually takes effect.
 No overlapped strand contains a waiting call [PAR-1, PAR-2], so an overlapped strand never waits for the host.
 Rejection: none.
 
@@ -1091,9 +1091,10 @@ The rejected conditions:
 1. a name whose lookup fails, in the resolution stage, at the use, with [TYPE-6]'s lookup payload;
 2. an operator with a mode word, in the semantic stage, at the operator;
 3. a name declared with another type than P, in the semantic stage, at the const argument;
-4. a value outside the range of the unsigned integer type of width 64, a zero divisor, or a value outside the closed range of P [FORM-7], in the semantic stage, where `const-reject` judges it: the value of a literal or a named const at the const argument that writes it, and an operation's value, its divisor and the range of P at the const argument for one that names no const generic and no interface const binder, and at the type argument of the concrete instantiation [FN-2] that evaluates a symbolic one.
+4. a value outside the range of the unsigned integer type of width 64, a zero divisor, or a value outside the closed range of P [FORM-7], in the semantic stage, where `const-reject` judges it: the value of a literal or a named const at the const argument that writes it, and an operation's value, its divisor and the range of P at the const argument for one that names no const generic and no interface const binder, and at the type argument of the concrete instantiation [FN-2] that evaluates a symbolic one;
+5. a derivation that fails at a production of the fence above, in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4], at the bytes, the failure boundary [GRAM-1], with the expected terminals.
 
-Rejection: [CONST-1] at the failed condition's site, payload the condition, the spelling, and for a value the value and the range it leaves.
+Rejection: [CONST-1] at the failed condition's site, payload the condition, the spelling, for a value the value and the range it leaves, and for condition 5 the expected terminals.
 
 [CONST-2] A `const IDENT: type = cvalue;` item declares an immutable, program-lifetime, read-only static value, with the `cvalue` production of the fence below.
 
@@ -1112,8 +1113,16 @@ A const whose type has fields is additionally read via its field suffixes exactl
 A const is laid out as one read-only static value in its type's ordinary representation.
 This rule adds no use of a const: an arm label [GRAM-12] and a relation [REL-1] each state which consts they admit.
 An IDENT `cvalue` whose lexical lookup [TYPE-6] finds no visible const of its spelling fails this rule at the use, the IDENT, payload its spelling, its role, the const class, and either the origins of the consts of that spelling not visible there or, where there is none, the classes of the visible declarations of that spelling.
-The lookup of an IDENT `cvalue` is judged in the resolution stage, and every other condition of this rule in the semantic stage [DIAG-4].
-Rejection: [CONST-2] at the const item for a type that is not admitted, at the use for an IDENT `cvalue` that its lookup does not resolve, at the `cvalue` that does not define a value of the type, a STRING of another byte length among them, at the first const in item order on a dependency cycle, or at the target or argument that writes a const item, payload the condition that fails, with the lookup payload above for an unresolved IDENT, and with a repair [DIAG-5] that states a STRING's byte length.
+The rejected conditions, condition 2 judged in the resolution stage, conditions 1 and 3 to 5 in the semantic stage and condition 6 in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4]:
+
+1. a type that is not admitted, at the const item;
+2. an IDENT `cvalue` that its lookup does not resolve, at the use, with the lookup payload above;
+3. a `cvalue` that does not define a value of the type, a STRING of another byte length among them, at the `cvalue`, with a repair [DIAG-5] that states a STRING's byte length;
+4. a dependency cycle, at the first const in item order on it;
+5. a write of a const item, at the target or argument that writes it;
+6. a derivation that fails at a production of the fence above, at the bytes, the failure boundary [GRAM-1], with the expected terminals.
+
+Rejection: [CONST-2] at the failed condition's site, payload the condition and the fields it names.
 
 ### Generics
 
@@ -1784,9 +1793,17 @@ For a parameter of either range-reference kind [TYPE-8], the bare root names its
 The row describes observations and changes of ordinary Whitefoot state. It does not tell memory from outside state, describes no scheduling mechanism and carries no capability category; every type follows the same path, exactness, substitution and ownership rules.
 A read entry states every observation at its path and below it. A write entry states that the operation writes, replaces, moves out of or frees the storage at its path and below it, so it states every access there.
 An entry is covered by another entry of the row when it is a read entry and the other is a write entry whose path followed by zero or more suffixes is its path, or when both have one category and the other's path followed by one or more suffixes is its path.
-The entries are judged in written order, each for these conditions in turn: a read entry stands after no write entry, the root is a reference parameter of the callable, its type supplies each step, no earlier entry of its category comes after it in the canonical order, and the path is not repeated in its category. Once every entry meets them, the entries are judged in written order for one that another entry covers.
-This rule is judged in the semantic stage [DIAG-4].
-Rejection: [EFF-1] at the complete `effects` for a read entry after a write entry or for an entry that an earlier one of its category comes after in the canonical order, and otherwise at the entry, payload which condition fails: a root that is no reference parameter of the callable, a step its type does not supply, a path repeated in its category, or an entry another entry covers, with the first covering entry in written order, the disposition redundant [DIAG-1] and a repair [DIAG-5] that deletes the covered entry.
+The rejected conditions, conditions 1 to 6 judged in the semantic stage and condition 7 in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4]; the semantic stage judges the entries in written order, each for conditions 1 to 5 in turn, and, once every entry meets those, in written order for condition 6:
+
+1. a read entry after a write entry, at the complete `effects`;
+2. an entry whose root is no reference parameter of the callable, at the entry;
+3. an entry with a step its type does not supply, at the entry;
+4. an entry that an earlier entry of its category comes after in the canonical order, at the complete `effects`;
+5. an entry whose path is repeated in its category, at the entry;
+6. an entry another entry covers, at the entry, with the first covering entry in written order, the disposition redundant [DIAG-1] and a repair [DIAG-5] that deletes the covered entry;
+7. a derivation that fails at a production of the fence above, at the bytes, the failure boundary [GRAM-1], with the expected terminals.
+
+Rejection: [EFF-1] at the failed condition's site, payload the condition and the fields it names.
 
 [EFF-2] A function declaration's effect row is exact: every declared entry is exhibited by its body, and every access its body exhibits lies under a declared entry.
 A concrete function declaration exhibits the union of what its body's constructs contribute by the Declared effect cells of the construct table [GRAM-13], attributed and projected as below.
@@ -1908,7 +1925,8 @@ A variant atom `e is V` compares the variant tag of the value e, whose type has 
 A truth row [OP-17] applied to relations combines them: `band`, `bor` and `bxor` take two relations and `bnot` one, and a combination nests to any depth.
 A definition names the relation or the value its right-hand side states; its name stands for that right-hand side, substituted before formation, in each later definition and clause of its block.
 A range clause `forall NAME(x in a..b, ...) when g1, ...: c1, ...` holds when, for every tuple of integers each within its half-open range, each conclusion c holds wherever every guard g holds and the reads that conclusion depends on are defined [REL-4].
-Rejection: none.
+This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].
+Rejection: [REL-1] at the bytes, the failure boundary [GRAM-1], payload the expected terminals.
 
 [REL-2] A value in a relation is a constant, a read, or the result, applied to values, of an operation table row that is no domain query row and whose domain holds for every operand of its operand types; an affine expression combines values with `+` and `-`, and with `*` where at least one of its two factors is a constant expression.
 - A constant is a typed integer or float literal, a named const [CONST-2] or an integer const generic [MSR-6]. A constant expression is an affine expression whose values are all integer constants; it folds to one mathematical integer, exactly, with no bound on its size.

@@ -144,26 +144,15 @@ The exchange of #217 has its refusal already: `op11-neg-wildcard-ancestor-exchan
 citing REF-1, REF-2, OWN-7 and OP-11, which are kept) rejects the exchange of a place with its own ancestor by OP-11, so
 it has no entry and is not rewritten.
 
-## Rows the draft rules cannot judge yet
+## Rows whose source calls `shared_map_new`
 
-A row here is a complete ledger line. The ledger test judges each entry of `t6.jsonl` under the draft rules and
-fails an entry whose target they do not reach, so these three are held here, and the block named beside each moves
-it into `t6.jsonl` when its checker merges and the row's target holds.
+The draft's prelude has no `shared_map_new`, so the draft refuses these two sources at that name. Each is removed, and a case
+that keeps its question in one-object form replaces it.
 
-| Row | What the draft rules reach today | Moved by |
+| Row | Its line | Replaced by |
 | --- | --- | --- |
-| `eff1-pos-entries-indexed-payload-row` | judgment differs: reject OP-1, the unresolved `shared_map_new`, an earlier stage than EFF-1's | C10, as the row below |
-| `eff1-pos-entries-indexed-payload-row-in-order` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10, the shared-state checker with a map a field of a state |
-| `share-neg-map-entries-as-a-range` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10 |
-
-```jsonl
-{"id":"eff1-pos-entries-indexed-payload-row","target":{"kind":"reject","rule":"EFF-1"},"rules":["EFF-1"],"class":"tightened","why":"[EFF-1] orders the entries of a category by their reference parameters, and those of one parameter by the bytes of their paths, and a row of this source is in another order, so it is rejected at its complete `effects`. The row before was reject SHARE-2, which the case eff1-pos-entries-indexed-payload-row-in-order now has."}
-{"id":"eff1-pos-entries-indexed-payload-row-in-order","target":{"kind":"reject","rule":"SHARE-2"},"rules":["EFF-1","EFF-2","SHARE-2"],"class":"new-case","why":"eff1-pos-entries-indexed-payload-row with its effect row in EFF-1's order. Not one of the four classes of conclusion section 6 for an accepted program that becomes rejected (redundant-rule fallout, over the ceiling N, left out of the eight, snapshot and held): its ground is section 5, chapter 12, one shared object per atomic statement, and the rule map's row of SHARE-2. The binding of an atomic statement is the whole state of one handle's object, and entry and key-set targets leave, with the map a field of the state. The target `&store[keys]` names no handle's place, so under the redesigned rules the statement is SHARE-2's rejection at its handle (the failed condition is that the place is a handle). This is a reading of the map row and of SHARE-2's text: the shared-state work (C10 with T7) settles the form of the rejection when the new checker lands."}
-{"id":"share-neg-map-entries-as-a-range","target":{"kind":"reject","rule":"SHARE-2"},"rules":["REF-4","SHARE-2"],"class":"tightened","why":"Not one of the four classes of conclusion section 6 for an accepted program that becomes rejected (redundant-rule fallout, over the ceiling N, left out of the eight, snapshot and held): its ground is section 5, chapter 12, one shared object per atomic statement, and the rule map's row of SHARE-2. The binding of an atomic statement is the whole state of one handle's object, and entry and key-set targets leave, with the map a field of the state. The target `&store[keys]` names no handle's place, so under the redesigned rules the statement is SHARE-2's rejection at its handle (the failed condition is that the place is a handle). This is a reading of the map row and of SHARE-2's text: the shared-state work (C10 with T7) settles the form of the rejection when the new checker lands."}
-```
-
-The last two rows read the target as SHARE-2's rejection at the handle, from the rule map's note on SHARE-2 and the text of
-SHARE-2; if C10 or T7 settles another rule or location for an entry target, the row changes before it moves.
+| `eff1-pos-entries-indexed-payload-row` | `ledger/t6.jsonl`: removed | `eff1-pos-entries-indexed-payload-row-one-object`, run 41 |
+| `share-neg-map-entries-as-a-range` | `ledger/t7.jsonl`: removed | `share-neg-map-entries-as-a-range-one-object`, reject REF-4 |
 
 ## The cases of other families that cite OWN-1, REF-4, EFF-2 or ERR-4
 
