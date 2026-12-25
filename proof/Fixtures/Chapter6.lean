@@ -1052,20 +1052,20 @@ def pageCountReference : Probe :=
        stmt (.letE "observed" (.atom (rd "count" ⟨f, 160, 167⟩ [.referent]))) ⟨f, 145, 167⟩]
       ⟨f, 0, 50⟩ ⟨f, 170, 215⟩]
 
--- tests/conformance/cases/msr1-pos-declared-ring-measure-borrows.wf
+-- tests/conformance/next/cases/msr1-pos-declared-ring-measure-borrows-in-order.wf
 def ringMeasureBorrows : Probe :=
-  let f := caseFile "msr1-pos-declared-ring-measure-borrows"
+  let f := caseFile "msr1-pos-declared-ring-measure-borrows-in-order"
   let ringRef : Param := { name := "window", kind := "&", ty := tyN "Ring" [tyP "u8", [.const { left := .num 2 }]] }
   let u64Result (n : String) : Param := { name := n, ty := tyP "u64" }
   let borrowOf (x m : String) (s b : Site) : StmtW :=
     stmt (.letE x (.atom (.borrow (place "window" b [.referent, .field m])))) s
   let differs (x v code : String) (b : Nat) (cond ret : Site) : List StmtW :=
     [stmt (.ifS (.infix "!=" (rd x cond) (lit v "u64" cond) cond) b (b + 1)) cond, stdExitWith code ret [b]]
-  accepts "msr1-pos-declared-ring-measure-borrows"
+  accepts "msr1-pos-declared-ring-measure-borrows-in-order"
     [.decl (fnView "measures"
       { params := [ringRef], results := [u64Result "length", u64Result "capacity", u64Result "origin"],
-        row := [.lit "reads", .binder "window", .lit ".len", .lit "reads", .binder "window", .lit ".cap",
-                .lit "reads", .binder "window", .lit ".head"] }
+        row := [.lit "reads", .binder "window", .lit ".cap", .lit "reads", .binder "window", .lit ".head",
+                .lit "reads", .binder "window", .lit ".len"] }
       [borrowOf "length_ref" "len" ⟨f, 140, 170⟩ ⟨f, 157, 169⟩,
        borrowOf "capacity_ref" "cap" ⟨f, 173, 205⟩ ⟨f, 192, 204⟩,
        borrowOf "origin_ref" "head" ⟨f, 208, 239⟩ ⟨f, 225, 238⟩,
@@ -2279,10 +2279,16 @@ private def fixedSlots := tyN "Slots" [tyP "u8", [.const { left := .num 2 }]]
 private def clearFormal : FnSigW :=
   { unitSigW with
     params := [{ name := "w", kind := "&", ty := fixedSlots }]
-    row := [.lit "writes", .binder "w", .lit ".filled", .lit "writes", .binder "w", .lit ".len"] }
+    row := [.lit "writes", .binder "w", .lit ".filled", .lit "writes", .binder "w", .lit ".len"],
+    clauses := [.ensures [.binder "w", .lit "^", .lit ".cap", .lit "==", .lit "entry", .lit "(", .binder "w",
+      .lit ")", .lit "^", .lit ".cap"]] }
 
 #guard suppliedArgument true "clear" [fixedSlots, tyP "u8"] clearFormal == []
 #guard suppliedArgument true "clear" [fixedSlots, tyP "u64"] clearFormal == [("OP-10", cat 62 64)]
+-- clear's contract reads the capacity, so a formal that does not name it is
+-- refused at condition 4.
+#guard suppliedArgument true "clear" [fixedSlots, tyP "u8"] { clearFormal with clauses := [] } ==
+  [("FN-4", cat 62 64)]
 #guard suppliedArgument false "free_empty" [tyP "u8"]
   { unitSigW with params := [{ name := "x", ty := tyP "u8" }] } == [("OP-14", cat 62 64)]
 

@@ -54,6 +54,8 @@ import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
 import Fixtures.Relations
 import Fixtures.States
+import Fixtures.ActualPostcondition
+import Fixtures.ContractPlaces
 import Fixtures.SourceStates
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
@@ -209,6 +211,8 @@ import Fixtures.StateCounterexamples
 import Fixtures.JoinPartBounds
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
+import Fixtures.ContractTruthValues
+import Fixtures.NodeCounts
 import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting

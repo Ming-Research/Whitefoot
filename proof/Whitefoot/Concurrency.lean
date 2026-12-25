@@ -804,6 +804,15 @@ def CopyNamesApart {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     execRow st.reach (Code.rowAt c f.point f.act).checkCopyNames m.store [] = .ok store evs ctl
 
+/-- The row strand `y` of `m` is to execute, if it succeeds, ends no atomic
+statement. A strand that holds no statement ends none in its record or its trace
+when it runs one's end, so only its control says that it did. -/
+def EndsNoStatement {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId) : Prop :=
+  ∀ st f fs store evs ctl, m.strand? y = some st → st.mode = .run → st.pending = [] →
+    st.frames = f :: fs →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+    ∀ next, ctl ≠ .atomicEnd next
+
 /-- No step the execution reaching `m` took names a member's copy of a cell:
 source names come from the construct table [GRAM-13] and the copies' names
 are reserved to the machine, which alone turns a cell into a copy [WAIT-2].
@@ -887,6 +896,11 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     RowSources env m st f evs ctl ∧
     (∀ a ∈ RowEvent.accesses evs, a.shared = true → m.privateWord y a.place.root = true) ∧
     ∀ next, ctl ≠ .atomicEnd next
+
+theorem SoloRow.endsNoStatement {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {y : StrandId}
+    (h : SoloRow c env m y) : EndsNoStatement c m y :=
+  fun st f fs store evs ctl look mode idle frames row =>
+    (h st f fs store evs ctl look mode idle frames row).2.2.2
 
 -- spec PAR-1 7c89a09ef20c9fc2
 -- spec PAR-1 740f48ce4e640be2
@@ -1118,9 +1132,12 @@ def Cell.copyAccess (cl : Cell) (r : StrandReach) (y : StrandId) (i : Nat)
 
 /-- Dataflow of one child [PAR-4] as a relation on its isolated executions.
 Vary the initial copies together. Old values can flow through private
-temporaries, never into control, effects or other storage. At return
-each copy has the same contribution in both runs, including no mark.
-Neither run performs a join. -/
+temporaries, never into control, effects or other storage. From any copies
+no row of the child ends an atomic statement: `SoloRow` says it of the run
+from the launch alone, and a member that ran its starter's end would leave
+the record and trace of one that went on (`endsStarters`,
+`Fixtures/SerialShared.lean`). At return each copy has the same contribution
+in both runs, including no mark. Neither run performs a join. -/
 def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
     (T : Place → Owned → Prop) : Prop :=
   ∀ y k, (y, k) ∈ b.start.members → (y, k) ∉ b.before.members →
@@ -1129,7 +1146,7 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
     b.CopyStarts T y b.start.store ∧
     ∀ s t, b.CopyStarts T y s → b.CopyStarts T y t →
     ∀ u, StepsAlone c env.solo y (fun _ => True) { b.start with store := s } u →
-      CopyNamesApart c u y ∧
+      (CopyNamesApart c u y ∧ EndsNoStatement c u y) ∧
       ∃ v, StepsAlone c env.solo y (fun _ => True) { b.start with store := t } v ∧
         v.strand? y = u.strand? y ∧ v.trace = u.trace ∧ v.origins = u.origins ∧
         v.objects = u.objects ∧ v.store.acts = u.store.acts ∧
