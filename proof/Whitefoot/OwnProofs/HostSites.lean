@@ -750,7 +750,7 @@ theorem dest_ready : ∃ td, h.cb.result = some td ∧
     obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
     obtain ⟨_, position, _⟩ := CheckedCall.firstUpdate (d := d) check rowEventsAgreeShared last cut good shared
       facts.held ok type layout tags pend sel matched fit
-      (d.entryUpdateSlot agree rowBoundarySelected last cut good shared ok pend sel matched)
+      (d.entryUpdateSlot agree rowBoundarySelected last cut pend)
       (d.holderUpdateSlot agree rowBoundarySelected last cut pend)
     refine ⟨_, result, position, ?_⟩
     have fixed : ∀ c, dest.root ≠ .constant c := by
