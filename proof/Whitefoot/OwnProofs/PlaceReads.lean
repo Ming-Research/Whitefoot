@@ -152,6 +152,7 @@ theorem word_there (law : LawfulCells tc) {q : Place} {S : Ty} {ws : Path} (good
   obtain ⟨w, value, _⟩ := RowHeldFit.word_value law word fit (by simp [exemptUnder])
   exact ⟨RowHeldFit.below_there pq value, by simp [Store.holds, value]⟩
 
+omit [DecidableEq Ty] in
 /-- The boundaries of a run of segments that is there exist and hold a value. -/
 theorem bounds_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt [] q)
     (base : RowEdit.storageAt tc s rt q = some S) (bounds : tc.boundsPart S i = true) :

@@ -391,6 +391,7 @@ theorem fold_none : ∀ ss : List (StepR Ty),
   | [] => rfl
   | _ :: ss => fold_none ss
 
+omit [DecidableEq Ty] in
 /-- The length of selected entries is good where it exists. -/
 theorem Good.of_length (law : LawfulCells tc) {K : List Place} {q : Place}
     (len : RowEdit.lengthPlace tc s rt q = true) (there : s.placeExists q = true) : Good tc s rt K q := by
