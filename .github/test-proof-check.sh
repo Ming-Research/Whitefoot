@@ -1271,6 +1271,10 @@ start_case expect_keep 'a restored build of the same sources that was not listed
 #
 #   Base 10 <- Mid 10 <- Left 20, Right 30     Solo 5     Far 40
 #   Whitefoot (a root) imports Left, Right, Solo and Far
+#   Checks 1 imports Mid and is in no root, as a library of its own is
+#
+# To build Checks, Lake first builds all of the shared library that Mid is in,
+# so no machine is given it: it is left to the last one, as the root is.
 #
 # On two machines Right and what it needs is 50 s and Far is 40 s; Left then
 # goes beside Right, whose machine has Base and Mid, or beside Far, for 80 s,
@@ -1288,6 +1292,7 @@ printf 'import Base\ndef xMid := 1\n' > proof/Mid.lean
 mkdir proof/Sub
 for stem in Left Right; do printf 'import Mid\ndef x%s := 1\n' "$stem" > "proof/Sub/$stem.lean"; done
 printf 'import Sub.Left\nimport Sub.Right\nimport Solo\nimport Far\n' > proof/Whitefoot.lean
+printf 'import Mid\ndef xChecks := 1\n' > proof/Checks.lean
 git add proof
 git commit -q -m base
 base_tree=$(git rev-parse HEAD:proof)
@@ -1298,7 +1303,7 @@ echo '-- changed' >> proof/Mid.lean
 git commit -q -a -m mid
 divided_times() {
     printf '%s\n' '10000 Base.lean' '10000 Mid.lean' '20000 Sub/Left.lean' '30000 Sub/Right.lean' '5000 Solo.lean' \
-        '40000 Far.lean' '1000 Whitefoot.lean' > proof/whitefoot-times
+        '40000 Far.lean' '1000 Whitefoot.lean' '1000 Checks.lean' > proof/whitefoot-times
 }
 divided_times
 # expect_split CASE KEY MACHINES SECONDS PARTS TARGETS ESTIMATES
@@ -1431,7 +1436,7 @@ STANDIN
     }
     restored_far() {
         # The build of `far`: what it was made from, and all of its files.
-        make_products . 1700000000 Base Mid Sub/Left Sub/Right Solo Far Whitefoot
+        make_products . 1700000000 Base Mid Sub/Left Sub/Right Solo Far Whitefoot Checks
         git ls-tree -r --name-only far_tag -- proof | grep 'lean$' | while read -r file; do
             printf '%s %s\n' "$(git show "far_tag:$file" | perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)')" "${file#proof/}"
         done > proof/.lake/whitefoot-sources
@@ -1448,18 +1453,18 @@ STANDIN
     part_made 0 success Mid Sub/Right
     part_made 1 success Mid Sub/Left
     listed 0 1
-    expect_join 'every part over a restored build' classify 'Whitefoot.lean ' 0
+    expect_join 'every part over a restored build' classify 'Checks.lean Whitefoot.lean ' 0
     # The fractions of the files' times came through the archive.
     perl "$sources" record
     grep -qx '1250 Sub/Left.lean' proof/whitefoot-times || fail "a part's module lost its time: $(tr '\n' ' ' < proof/whitefoot-times)"
     divided_times
     rm -rf proof/.lake
     restored_far
-    FAKE_LAG=2 expect_join 'the list lags' classify 'Whitefoot.lean ' '0 5 10'
+    FAKE_LAG=2 expect_join 'the list lags' classify 'Checks.lean Whitefoot.lean ' '0 5 10'
     rm -rf proof/.lake
     restored_far
     listed 1
-    expect_join 'an artifact that never appears' classify 'Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40'
+    expect_join 'an artifact that never appears' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40'
     grep -q '^::warning::' "$work/join.txt" || fail 'a part that never appeared was not said'
     # An artifact of an earlier attempt of the job is not this attempt's.
     rm -rf proof/.lake
@@ -1467,7 +1472,7 @@ STANDIN
     listed 0 1
     sed 's/"id":70,/&"early":1,/' <(jq -c . "$FAKE_JOIN/artifacts") | jq '.[0].artifacts |= map(if .early then .created_at = "2027-01-15T07:00:00Z" else . end)' > "$FAKE_JOIN/early"
     mv "$FAKE_JOIN/early" "$FAKE_JOIN/artifacts"
-    expect_join "an earlier attempt's artifact" classify 'Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40'
+    expect_join "an earlier attempt's artifact" classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40'
 
     # Lake finds a module up to date where what it imports came out the same, so
     # a part that passed has no new files of it: it is not left. Parts that
@@ -1477,10 +1482,10 @@ STANDIN
     part_made 0 success Mid Sub/Right
     part_made 1 success Mid
     listed 0 1
-    expect_join 'a module that a part found up to date' classify 'Whitefoot.lean ' 0
+    expect_join 'a module that a part found up to date' classify 'Checks.lean Whitefoot.lean ' 0
     rm -rf proof/.lake
     restored_far
-    FAKE_START=other expect_join 'parts from another start' classify 'Sub/Left.lean Whitefoot.lean ' 0
+    FAKE_START=other expect_join 'parts from another start' classify 'Checks.lean Sub/Left.lean Whitefoot.lean ' 0
 
     # A part stopped before it packed anything: nothing is waited for, and Mid,
     # which the other part built too, is not left.
@@ -1489,23 +1494,23 @@ STANDIN
     printf 'Lean part (0) cancelled\n' >> "$FAKE_JOIN/parts"
     part_made 1 success Mid Sub/Left
     listed 1
-    expect_join 'a part that was stopped' classify 'Sub/Right.lean Whitefoot.lean ' 0
+    expect_join 'a part that was stopped' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0
     # A part whose build failed leaves what it finished.
     new_join failed
     restored_far
     part_made 0 failure Mid
     part_made 1 failure Mid Sub/Left
     listed 0 1
-    expect_join 'a part whose build failed' classify 'Sub/Right.lean Whitefoot.lean ' 0
+    expect_join 'a part whose build failed' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0
 
     new_join nothing
     part_made 0 success Base Mid Sub/Left Sub/Right
     part_made 1 success Far Solo
     listed 0 1
-    expect_join 'every part of a build from nothing' cold 'Whitefoot.lean ' 0
+    expect_join 'every part of a build from nothing' cold 'Checks.lean Whitefoot.lean ' 0
     rm -rf proof/.lake
     listed 0
-    expect_join 'a part missing from a build from nothing' cold 'Far.lean Solo.lean Whitefoot.lean ' '0 5 10 20 40'
+    expect_join 'a part missing from a build from nothing' cold 'Checks.lean Far.lean Solo.lean Whitefoot.lean ' '0 5 10 20 40'
     rm "$work/bin/sleep"
     mv "$work/bin/gh-caches" "$work/bin/gh"
 else
