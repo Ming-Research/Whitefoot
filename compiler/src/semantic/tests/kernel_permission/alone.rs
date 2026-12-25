@@ -898,6 +898,31 @@ fn adjacent_loops_work_grows_at_most_five_fold_when_they_double() {
     grows_at_most_five_fold("adjacent loops", [4, 8, 16], sized, |count| [count - 1, 1, count]);
 }
 
+/// [PAR-4] the places one iteration accumulates, any two of which may be one
+/// cell, each read copied into a binding first.
+#[test]
+fn accumulated_places_work_grows_at_most_five_fold_when_they_double() {
+    let sized = |count| {
+        format!(
+            "fn alone(hist: &Array<u64, 8>{}) -> result: unit {}writes(hist) contract {{\n{}}} {{\n  let count = a1^.len;\n  for (k in 0_u64..count) {{\n{}  }}\n  return unit;\n}}\n",
+            each(count, |at| format!(", a{at}: &[u64]")),
+            each(count, |at| format!("reads(a{at}), ")),
+            each(count, |at| format!("  requires a1^.len <= a{at}^.len;\n")),
+            each(count, |at| format!("    let x{at} = a{at}^[k];\n    if x{at} < 8_u64 {{\n      let old{at} = hist^[x{at}];\n      set hist^[x{at}] = old{at} +wrap 1_u64;\n    }}\n")),
+        )
+    };
+    let mut report = Vec::new();
+    for count in [4, 8, 16] {
+        let (now, functions) = work(&sized(count));
+        let (_, permissions) = function(&functions, "alone");
+        assert_eq!(kind(&permissions.loops[0].verdict), "granted", "{}", super::report(&functions, "alone"));
+        report.push(now);
+    }
+    eprintln!("accumulated places: instructions, values, theory calls, literals: {report:?}");
+    let within = report.windows(2).all(|pair| (0..4).all(|at| pair[1][at] <= 5 * pair[0][at].max(1)));
+    assert!(within, "{report:?}");
+}
+
 /// [PAR-1] an outer pair each of whose writes is apart by the call before it
 /// alone, which takes from each write its overlap with that call: the layers
 /// inside are judged one by one, and the branches still make a run.

@@ -151,3 +151,38 @@ fn two_places_accumulate_where_a_branch_skips_one() {
         true,
     );
 }
+
+/// [PAR-1, DER-1] two accesses no two distinct iterations both make are
+/// disjoint, in a loop without a certificate as in one with it.
+#[test]
+fn a_write_only_one_iteration_makes_is_apart_with_no_certificate() {
+    let source = |name: &str, last: &str, tested: &str| {
+        format!(
+            "fn {name}(out: &Array<u64, 4>) -> result: unit writes(out) {{\n  for (k in 0_u64..{last}) {{\n    if {tested} {{\n      set out^[0_u64] = k;\n    }}\n  }}\n  return unit;\n}}\n\n"
+        )
+    };
+    let cases = [
+        ("one_writes", "4_u64", "k == 1_u64", "granted"),
+        ("two_write", "4_u64", "k <= 1_u64", "Refuted"),
+        ("one_runs", "1_u64", "k <= 1_u64", "granted"),
+        ("two_run", "2_u64", "k <= 1_u64", "Refuted"),
+    ];
+    let items = cases.map(|(name, last, tested, _)| source(name, last, tested)).concat();
+    let (outcome, groups) = judged(&format!("{items}{MAIN}"));
+    assert_eq!(outcome, "accepted", "the fixture is accepted");
+    let functions = concrete_of(groups);
+    for (name, _, _, expected) in cases {
+        let (_, permissions) = function(&functions, name);
+        assert_eq!(kind(&permissions.loops[0].verdict), expected, "{}", report(&functions, name));
+    }
+}
+
+/// [PAR-4] a row's result written through a binding the iteration declares
+/// accumulates, and one that also goes out does not.
+#[test]
+fn a_result_written_through_a_binding_accumulates() {
+    let result = "let next = hist[x] +wrap 1_u64;\nset hist[x] = next;";
+    each(&[("result_copied", result)], true);
+    let out = format!("{result}\nset out^[k] = next;");
+    each(&[("result_out", out.as_str())], false);
+}

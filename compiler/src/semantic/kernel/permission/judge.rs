@@ -20,7 +20,9 @@
 //! are disjoint where some position separates every pair of paths, refuted
 //! where some pair surely meets at every position, and open otherwise. Two
 //! members' accesses are judged with the facts each member has at its own
-//! access as well, its branch conditions among them. A loop whose
+//! access as well, its branch conditions among them; where those are
+//! contradictory together no two members make both, and the two are disjoint
+//! whatever their places [DER-1]. A loop whose
 //! certificate holds needs no judgment of its pairs [PAR-3]. Two
 //! iterations' values are named once per iteration, so a value of the loop
 //! is never the same in both. Nor is a value of a loop inside one of two
@@ -315,6 +317,12 @@ struct Pairing<'s, 'f, 'a> {
     /// What each condition posed so far comes to, over the iterations its
     /// two operand groups are of, at the two iterations' accesses.
     answers: Answers,
+    /// Whether some condition of the pair being compared was not found to
+    /// fail, which its facts would all do were they contradictory.
+    met: bool,
+    /// Whether the two accesses at each `reached` asked of are ever both
+    /// made.
+    together: HashMap<Vec<(u8, Point)>, bool>,
     /// The ceiling a problem of the pair being compared exceeds, the atoms'
     /// where problems of it exceed both [DER-2].
     ceiling: Option<Ceiling>,
@@ -370,9 +378,11 @@ pub(super) fn pairs(
         seen: Seen::new(),
         reached: Vec::new(),
         answers: Answers::default(),
+        met: false,
+        together: HashMap::new(),
         ceiling: None,
     };
-    for (position, one) in first.iter().enumerate() {
+    'judged: for (position, one) in first.iter().enumerate() {
         let others = if matches!(members, Members::Iterations(_)) { &second[position..] } else { second };
         for other in others {
             if !one.access.kind.writes() && !other.access.kind.writes() {
@@ -399,6 +409,10 @@ pub(super) fn pairs(
             if first_found.is_none() {
                 first_found = Some(overlapping);
             }
+            // Only whether a pair is refuted is asked, and the first is it.
+            if refuted.is_some() && matches!(decide, Decide::Surely) {
+                break 'judged;
+            }
         }
     }
     Ok(Judged {
@@ -417,8 +431,47 @@ fn site(tree: &Tree<'_>, met: &Met) -> AccessSite {
 }
 
 impl Pairing<'_, '_, '_> {
-    /// How two accesses stand: `None` where they are disjoint.
+    /// How two accesses stand: `None` where they are disjoint, by their places
+    /// or because no two members make both [PAR-1, DER-1].
     fn disposition(&mut self, one: &Met, other: &Met) -> Result<Option<Disposition>, StateFailure> {
+        self.reached = match self.members {
+            Members::Iterations(_) => vec![(1, one.point), (2, other.point)],
+            Members::Statements { facts: Facts::AtEach, .. } => vec![(0, one.point), (0, other.point)],
+            Members::Statements { facts: Facts::BeforeFirst, .. } => Vec::new(),
+        };
+        self.met = false;
+        let Some(disposition) = self.of_places(one, other)? else {
+            return Ok(None);
+        };
+        let left_open = matches!(self.decide, Decide::Surely) && disposition != Disposition::Refuted;
+        Ok((self.met || left_open || self.together()?).then_some(disposition))
+    }
+
+    /// Whether some two members may make the accesses at `reached`, by the
+    /// facts both hold there, asked once of two points.
+    fn together(&mut self) -> Result<bool, StateFailure> {
+        if self.reached.is_empty() {
+            return Ok(true);
+        }
+        if let Some(together) = self.together.get(&self.reached) {
+            return Ok(*together);
+        }
+        let counted = match self.members {
+            Members::Iterations(counted) => Some(counted),
+            Members::Statements { .. } => None,
+        };
+        let (steps, basis): (&[Fact], bool) = match self.decide {
+            Decide::Standard | Decide::Surely => (&[], false),
+            Decide::WithSteps(steps) => (steps, false),
+            Decide::Basis => (&[], true),
+        };
+        let together = !derive::never_together(self.state, self.at, counted, &self.reached, steps, basis)?;
+        self.together.insert(self.reached.clone(), together);
+        Ok(together)
+    }
+
+    /// How the places of two accesses stand: `None` where they are disjoint.
+    fn of_places(&mut self, one: &Met, other: &Met) -> Result<Option<Disposition>, StateFailure> {
         let (left, right) = match (&one.access.place, &other.access.place) {
             (Accessed::Places { node: left, .. }, Accessed::Places { node: right, .. }) => (*left, *right),
             (left, right) => {
@@ -438,11 +491,6 @@ impl Pairing<'_, '_, '_> {
         let places = self.state.places_mut();
         let (Some(left), Some(right)) = (stored(places, left), stored(places, right)) else {
             return Ok(None);
-        };
-        self.reached = match self.members {
-            Members::Iterations(_) => vec![(1, one.point), (2, other.point)],
-            Members::Statements { facts: Facts::AtEach, .. } => vec![(0, one.point), (0, other.point)],
-            Members::Statements { facts: Facts::BeforeFirst, .. } => Vec::new(),
         };
         self.ceiling = None;
         let one_argument = one.point == other.point
@@ -564,6 +612,7 @@ impl Pairing<'_, '_, '_> {
             })
         })?;
         self.exceeded(ceiling);
+        self.met |= answer != Answer::Fails;
         Ok(answer)
     }
 

@@ -633,7 +633,7 @@ pub(crate) mod counted {
     }
 
     /// Counts `instructions` more walked and `values` more copied.
-    pub(super) fn add(instructions: usize, values: usize) {
+    pub(in crate::semantic::kernel::permission) fn add(instructions: usize, values: usize) {
         WORK.with(|work| {
             let [walked, copied] = work.get();
             work.set([walked + instructions, copied + values]);

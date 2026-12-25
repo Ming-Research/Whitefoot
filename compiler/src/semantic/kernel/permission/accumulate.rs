@@ -10,17 +10,17 @@
 //!
 //! A read accumulates the cell it reads where an accumulating write of its
 //! member into that cell takes the value it reads as its old value, and that
-//! value reaches nothing else of the member. What it reaches is followed by
-//! value: the results of the rows that take it, or a result of such a row,
-//! as their old value; the writes of those results into the cell; and copies
-//! of them into bindings the member itself declares, whose reads give the
-//! same values and are followed in turn. Two places of one storage that may be
-//! one cell, `cells[x]` and `cells[y]`, are followed together where the
-//! writes of both take one row: where they are one cell the second write
-//! takes the first one's result as its old value, and where they are two the
-//! value does not reach it. A write into another cell, a copy
-//! into a binding the member does not declare, an operand of any other
-//! instruction, a subscript or a branch is something else. A read of one
+//! value reaches nothing else of the member. What it reaches is followed from
+//! instruction to instruction: the row of such a write that takes it as its
+//! old value, and that row's result; the write of the result into the cell;
+//! and copies into bindings the member itself declares, each of whose reads is
+//! followed in turn, whatever else the binding is given. A write into another
+//! cell, a copy into a binding the member does not declare, an operand of any
+//! other instruction, a call's access of a copy, a subscript or a branch is
+//! something else. What a later read of the cell gives back is that read's
+//! own to answer for, so two places of one storage that may be one cell,
+//! `cells[x]` and `cells[y]`, are judged each by its own reads and writes,
+//! and the pair judgment asks that both take one row. A read of one
 //! place whose value equals another cell's old value accumulates neither.
 //! So every accumulating access accesses the cell it accumulates, and two
 //! accesses of two members are a pair of accumulating accesses of one cell
@@ -51,6 +51,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedType, CheckedValue};
+use crate::semantic::place_graph::PlaceId;
 use crate::{IrConstant, IrOperation, IrType};
 
 /// One access of a member: where it stands and its place among its
@@ -65,16 +66,33 @@ pub(crate) struct Met {
 /// The accumulating accesses of a set of members, by point and place.
 pub(crate) type Tags = HashMap<(Point, usize), Accumulation>;
 
-/// A write that accumulates by an operation.
-struct Folding {
-    point: Point,
-    /// The cell it writes.
-    cell: Accessed,
-    written: ValueId,
-    old: ValueId,
-    /// The operand of the row that is not the old value.
-    added: ValueId,
-    row: &'static str,
+/// The writes of a member that accumulate by an operation, by the place each
+/// writes and the value the place holds before it.
+#[derive(Default)]
+struct Foldings {
+    /// The row that takes an old value of a place.
+    rows: HashMap<(PlaceId, ValueId), &'static str>,
+    /// Each old value of a place with the result of the row that takes it.
+    results: HashSet<(PlaceId, ValueId, ValueId)>,
+    /// Each write with its place and what it writes.
+    writes: HashSet<(PlaceId, Point, ValueId)>,
+}
+
+/// Where a member uses each value, and accesses each root.
+struct Uses<'m> {
+    of: HashMap<IrValueId, Vec<Use>>,
+    accesses: HashMap<IrRootId, Vec<&'m Met>>,
+    /// The accesses that may be of any root.
+    anywhere: Vec<&'m Met>,
+}
+
+/// One use of a value.
+#[derive(Clone, Copy)]
+enum Use {
+    /// An operand of the instruction at a point.
+    Operand(Point),
+    /// A subscript of a place, or a branch.
+    Selects,
 }
 
 /// How a callee's body accesses the referent of one of its parameters.
@@ -226,7 +244,7 @@ pub(crate) fn accumulating(
     let mut tags = Tags::new();
     for &(points, member) in members {
         let own = iteration_roots(state, points);
-        let mut foldings = Vec::new();
+        let mut foldings = Foldings::default();
         for met in member {
             let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
             match instruction {
@@ -234,9 +252,13 @@ pub(crate) fn accumulating(
                     if met.access.kind == AccessKind::Write =>
                 {
                     let written = state.class(*value)?;
-                    if let Some(folding) = folding(state, met, *place, written)? {
-                        tags.insert((met.point, met.index), Accumulation::Row(folding.row));
-                        foldings.push(folding);
+                    if let (Accessed::Places { node, .. }, Some((old, row))) =
+                        (&met.access.place, folding(state, met.point, *place, written)?)
+                    {
+                        tags.insert((met.point, met.index), Accumulation::Row(row));
+                        foldings.rows.entry((*node, old)).or_insert(row);
+                        foldings.results.insert((*node, old, written));
+                        foldings.writes.insert((*node, met.point, written));
                     } else if storage_free(state, written, &mut HashMap::new()) {
                         let marked = marked(state, written)?;
                         tags.insert((met.point, met.index), Accumulation::Mark(marked));
@@ -252,6 +274,10 @@ pub(crate) fn accumulating(
                 }
             }
         }
+        if foldings.rows.is_empty() {
+            continue;
+        }
+        let uses = Uses::new(state, points, member);
         for met in member {
             let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
             let IrInstruction::Analysis(IrAnalysisInstruction::Read { result, .. }) = instruction else {
@@ -259,22 +285,14 @@ pub(crate) fn accumulating(
             };
             // A read accumulates only the cell it reads, by that cell's
             // accumulating writes [PAR-4].
-            if !matches!(met.access.place, Accessed::Places { .. }) {
-                continue;
-            }
-            let of_cell = foldings
-                .iter()
-                .filter(|folding| folding.cell == met.access.place)
-                .collect::<Vec<_>>();
-            let read = state.class(*result)?;
-            let Some(row) = of_cell.iter().find(|folding| folding.old == read).map(|folding| folding.row) else {
+            let Accessed::Places { node, .. } = met.access.place else {
                 continue;
             };
-            let others = foldings
-                .iter()
-                .filter(|folding| folding.row == row && folding.cell != met.access.place)
-                .collect::<Vec<_>>();
-            if reaches_only_foldings(state, points, &own, read, (of_cell, &others))? {
+            let read = state.class(*result)?;
+            let Some(&row) = foldings.rows.get(&(node, read)) else {
+                continue;
+            };
+            if reaches_only_foldings(state, &own, &uses, &foldings, (node, *result))? {
                 tags.insert((met.point, met.index), Accumulation::Row(row));
             }
         }
@@ -282,11 +300,16 @@ pub(crate) fn accumulating(
     Ok(tags)
 }
 
-/// The operation accumulation the write `met` of `written` at `place` is, if
-/// it is one: a row with an accumulation identity at the written type, one
-/// operand the place's value before the write and the other not naming it.
-fn folding(state: &mut State<'_>, met: &Met, place: IrPlaceId, written: ValueId) -> Result<Option<Folding>, StateFailure> {
-    let point = met.point;
+/// The operation accumulation the write of `written` at `place` is, if it is
+/// one, by the place's value before the write and the row: one with an
+/// accumulation identity at the written type, one operand that value and the
+/// other not naming it.
+fn folding(
+    state: &mut State<'_>,
+    point: Point,
+    place: IrPlaceId,
+    written: ValueId,
+) -> Result<Option<(ValueId, &'static str)>, StateFailure> {
     let Node::Operation { row, operands } = state.node(written).clone() else {
         return Ok(None);
     };
@@ -312,14 +335,7 @@ fn folding(state: &mut State<'_>, met: &Met, place: IrPlaceId, written: ValueId)
     if names(state, other, old, &mut HashMap::new()) {
         return Ok(None);
     }
-    Ok(Some(Folding {
-        point,
-        cell: met.access.place.clone(),
-        written,
-        old,
-        added: other,
-        row,
-    }))
+    Ok(Some((old, row)))
 }
 
 /// The spelling of a row of the operation table that has an accumulation
@@ -517,151 +533,119 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
     named
 }
 
-/// What the value of a place before a write is followed by: the value read,
-/// the values it reaches, and what is known of the values met.
-struct Followed<'v> {
-    read: ValueId,
-    chain: &'v HashSet<ValueId>,
-    /// Whether each value names `read`.
-    named: &'v mut HashMap<ValueId, bool>,
-    /// Whether each value is read back.
-    back: HashMap<ValueId, bool>,
-}
+impl<'m> Uses<'m> {
+    /// The uses of the member at `points`, whose accesses `member` are.
+    fn new(state: &State<'_>, points: &[Point], member: &'m [Met]) -> Self {
+        #[cfg(test)]
+        super::alone::counted::add(points.len(), 0);
+        let form = state.form();
+        let mut of: HashMap<IrValueId, Vec<Use>> = HashMap::new();
+        let mut blocks = HashSet::new();
+        for point in points {
+            blocks.insert(point.block);
+            let instruction = &form.blocks[point.block.index()].instructions[point.index];
+            for operand in instruction.operands() {
+                of.entry(operand).or_default().push(Use::Operand(*point));
+            }
+            let place = match instruction {
+                IrInstruction::Analysis(instruction) => instruction.place(),
+                _ => None,
+            };
+            for operand in place.into_iter().flat_map(|place| form.analysis.places[place.index()].operands()) {
+                of.entry(operand).or_default().push(Use::Selects);
+            }
+        }
+        for block in blocks {
+            for operand in form.blocks[block.index()].terminator.operands() {
+                if !state.is_content(operand) {
+                    of.entry(operand).or_default().push(Use::Selects);
+                }
+            }
+        }
+        let mut accesses: HashMap<IrRootId, Vec<&'m Met>> = HashMap::new();
+        let mut anywhere = Vec::new();
+        for met in member {
+            match &met.access.place {
+                Accessed::Places { roots, .. } | Accessed::Unresolved { within: Some(roots) } => {
+                    for root in roots {
+                        accesses.entry(*root).or_default().push(met);
+                    }
+                }
+                Accessed::Unresolved { within: None } => anywhere.push(met),
+            }
+        }
+        Self { of, accesses, anywhere }
+    }
 
-impl Followed<'_> {
-    /// Whether `old`, a place's value before a write, reads back a value the
-    /// read one reaches where the place is the one that value was written to,
-    /// and names the read value in no other way.
-    fn read_back(&mut self, state: &State<'_>, old: ValueId) -> bool {
-        if let Some(back) = self.back.get(&old) {
-            return *back;
-        }
-        self.back.insert(old, false);
-        let Node::Cond { conditions, then, otherwise } = state.node(old) else {
-            return false;
-        };
-        let tested = conditions
-            .iter()
-            .flat_map(|condition| condition.operands())
-            .any(|operand| names(state, operand, self.read, self.named));
-        if tested {
-            return false;
-        }
-        let carried = [*then, *otherwise].map(|arm| (arm, self.chain.contains(&arm) || self.read_back(state, arm)));
-        let back = carried.iter().any(|(_, carried)| *carried)
-            && carried
-                .iter()
-                .all(|(arm, carried)| *carried || !names(state, *arm, self.read, self.named));
-        self.back.insert(old, back);
-        back
+    /// The accesses that may be of `root`.
+    fn accesses_of(&self, root: IrRootId) -> impl Iterator<Item = &'m Met> {
+        self.accesses.get(&root).into_iter().flatten().chain(&self.anywhere).copied()
     }
 }
 
-/// Whether the value `read` reaches, in the member at `points`, only
-/// `foldings`, its cell's, and those of `others`, which write other places by
-/// the same row, that take it as their old value and not as their other
-/// operand. The values it reaches are `read`, each folding's result whose old
-/// value is one of them, and what another place's old value is where that
-/// place is the cell; the only uses that name `read` are those rows, the
-/// writes of those values by foldings, an earlier one's that `read` reads back
-/// included, and copies of them into a whole binding the member declares, one
-/// of `own`.
+/// Whether the value `result` a read of the place `cell` gives reaches, in
+/// the member of `uses`, only the member's accumulating writes of that place,
+/// as their old value: each use of it, of a row's result it is the old value
+/// of and of each read of a binding either is copied into is such a row, such
+/// a write, a copy into a whole binding the member declares, one of `own`, or
+/// a proof. A binding's reads are followed with no regard to order, so one
+/// that also gives another value is followed for both.
 fn reaches_only_foldings(
     state: &mut State<'_>,
-    points: &[Point],
     own: &HashSet<IrRootId>,
-    read: ValueId,
-    (mut foldings, others): (Vec<&Folding>, &[&Folding]),
+    uses: &Uses<'_>,
+    foldings: &Foldings,
+    (cell, result): (PlaceId, IrValueId),
 ) -> Result<bool, StateFailure> {
-    let mut chain = HashSet::from([read]);
-    let mut seen = HashMap::new();
-    loop {
-        let before = chain.len();
-        for other in others {
-            if chain.contains(&other.written) {
-                continue;
-            }
-            let mut followed = Followed { read, chain: &chain, named: &mut seen, back: HashMap::new() };
-            if followed.read_back(state, other.old) {
-                chain.extend([other.old, other.written]);
-                foldings.push(*other);
-            }
-        }
-        for folding in &foldings {
-            if chain.contains(&folding.old) {
-                chain.insert(folding.written);
-            }
-        }
-        if chain.len() == before {
-            break;
-        }
-    }
-    if foldings
-        .iter()
-        .any(|folding| chain.contains(&folding.old) && names(state, folding.added, read, &mut seen))
-    {
-        return Ok(false);
-    }
     let form = state.form();
-    let mut blocks = Vec::new();
-    for point in points {
-        if !blocks.contains(&point.block) {
-            blocks.push(point.block);
-        }
-        let instruction = &form.blocks[point.block.index()].instructions[point.index];
-        let mut named = false;
-        for operand in instruction.operands() {
-            let class = state.class(operand)?;
-            named |= names(state, class, read, &mut seen);
-        }
-        let place = match instruction {
-            IrInstruction::Analysis(instruction) => instruction.place(),
-            _ => None,
-        };
-        let mut subscripted = false;
-        if let Some(place) = place {
-            for operand in form.analysis.places[place.index()].operands() {
-                let class = state.class(operand)?;
-                subscripted |= names(state, class, read, &mut seen);
-            }
-        }
-        if subscripted {
-            return Ok(false);
-        }
-        if !named {
-            continue;
-        }
-        let allowed = match instruction {
-            IrInstruction::Define { result, .. } => {
-                let result = state.class(*result)?;
-                foldings
-                    .iter()
-                    .any(|folding| chain.contains(&folding.old) && folding.written == result)
-            }
-            IrInstruction::Analysis(IrAnalysisInstruction::Write { place, value, .. }) => {
-                let written = state.class(*value)?;
-                let place = &form.analysis.places[place.index()];
-                chain.contains(&written)
-                    && (foldings
-                        .iter()
-                        .any(|folding| folding.point == *point && folding.written == written)
-                        || (place.steps.is_empty() && own.contains(&place.base)))
-            }
-            IrInstruction::Analysis(IrAnalysisInstruction::Proof(_)) => true,
-            _ => false,
-        };
-        if !allowed {
-            return Ok(false);
-        }
-    }
-    for block in blocks {
-        for operand in form.blocks[block.index()].terminator.operands() {
-            if state.is_content(operand) {
-                continue;
-            }
-            let class = state.class(operand)?;
-            if names(state, class, read, &mut seen) {
+    let mut followed = HashSet::from([result]);
+    let mut copies = HashSet::new();
+    let mut next = vec![result];
+    while let Some(value) = next.pop() {
+        for used in uses.of.get(&value).into_iter().flatten() {
+            #[cfg(test)]
+            super::alone::counted::add(1, 0);
+            let Use::Operand(point) = *used else {
                 return Ok(false);
+            };
+            match &form.blocks[point.block.index()].instructions[point.index] {
+                IrInstruction::Define { result, .. } => {
+                    let step = (cell, state.class(value)?, state.class(*result)?);
+                    if !foldings.results.contains(&step) {
+                        return Ok(false);
+                    }
+                    if followed.insert(*result) {
+                        next.push(*result);
+                    }
+                }
+                IrInstruction::Analysis(IrAnalysisInstruction::Write { place, value, .. }) => {
+                    if foldings.writes.contains(&(cell, point, state.class(*value)?)) {
+                        continue;
+                    }
+                    let place = &form.analysis.places[place.index()];
+                    if !place.steps.is_empty() || !own.contains(&place.base) {
+                        return Ok(false);
+                    }
+                    if !copies.insert(place.base) {
+                        continue;
+                    }
+                    for met in uses.accesses_of(place.base) {
+                        #[cfg(test)]
+                        super::alone::counted::add(1, 0);
+                        match &form.blocks[met.point.block.index()].instructions[met.point.index] {
+                            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, .. }) => {
+                                if followed.insert(*result) {
+                                    next.push(*result);
+                                }
+                            }
+                            IrInstruction::Analysis(IrAnalysisInstruction::Write { .. })
+                                if met.access.kind == AccessKind::Write => {}
+                            _ => return Ok(false),
+                        }
+                    }
+                }
+                IrInstruction::Analysis(IrAnalysisInstruction::Proof(_)) => {}
+                _ => return Ok(false),
             }
         }
     }
